@@ -62,6 +62,7 @@ pub struct Element {
     pub(crate) text: Option<TextSpec>,
     pub(crate) scrolls: bool,
     pub(crate) offset: Option<Prop<[f32; 2]>>,
+    pub(crate) opacity: Option<Prop<f32>>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
     pub(crate) region: Option<RegionSpec>,
@@ -113,6 +114,7 @@ fn flex(direction: FlexDirection) -> Element {
         text: None,
         scrolls: false,
         offset: None,
+        opacity: None,
         position: None,
         rows: None,
         region: None,
@@ -302,6 +304,14 @@ impl Element {
     /// anything out: it paints in a layer of its own and moving it is moving that layer.
     pub fn offset<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.offset = Some(by.into_prop().0);
+        self
+    }
+
+    /// How much of the element and of everything in it shows, from 0 to 1. Like `offset`, it
+    /// paints in a layer of its own and changing it lays nothing out. On the GPU paths each
+    /// quad and glyph fades by itself: where two of them overlap, the one below shows through.
+    pub fn opacity<Kind>(mut self, opacity: impl IntoProp<f32, Kind>) -> Self {
+        self.opacity = Some(opacity.into_prop().0);
         self
     }
 

@@ -43,6 +43,8 @@ enum Binding {
     Each(usize, Box<dyn FnMut() -> KeyedList>),
     /// A pane and how far it is moved from where layout put it.
     Offset(usize, Box<dyn Fn() -> [f32; 2]>),
+    /// A pane and how much of it shows.
+    Opacity(usize, Box<dyn Fn() -> f32>),
 }
 
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
@@ -147,6 +149,9 @@ struct Pane {
     keyed: Option<Keyed>,
     /// How far an `offset` moves the pane from where layout put it.
     offset: [f32; 2],
+    /// How much of the pane shows by its own `opacity`, and with the panes it is in.
+    opacity: f32,
+    fade: f32,
     /// The reactive scope this pane was mounted in; the screen's has none.
     owner: Option<Scope>,
     /// Where its content sits on the screen, and the part of the screen it shows through.
@@ -184,6 +189,8 @@ impl Pane {
             region: None,
             keyed: None,
             offset: [0.0, 0.0],
+            opacity: 1.0,
+            fade: 1.0,
             owner: None,
             shift: [0.0, 0.0],
             clip: None,
@@ -405,17 +412,25 @@ impl Host {
             .radius(element.radius)
             .border(element.border.0, element.border.1);
         let node = self.alloc(parent, style);
-        let pane = match element.offset {
-            Some(offset) => {
-                let moved = self.open_pane(scene, None, pane);
-                self.moved_of[node] = Some(moved);
+        let pane = match (element.offset, element.opacity) {
+            (None, None) => pane,
+            (offset, opacity) => {
+                let own = self.open_pane(scene, None, pane);
+                self.moved_of[node] = Some(own);
                 match offset {
-                    Prop::Fixed(by) => self.panes[moved].offset = by,
-                    Prop::Reactive(by) => bindings.push(Binding::Offset(moved, by)),
+                    Some(Prop::Fixed(by)) => self.panes[own].offset = by,
+                    Some(Prop::Reactive(by)) => bindings.push(Binding::Offset(own, by)),
+                    None => {}
                 }
-                moved
+                match opacity {
+                    Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
+                    Some(Prop::Reactive(opacity)) => {
+                        bindings.push(Binding::Opacity(own, opacity));
+                    }
+                    None => {}
+                }
+                own
             }
-            None => pane,
         };
         if fill.is_some() {
             let layer = self.layer_in(scene, pane);
@@ -629,6 +644,13 @@ impl Host {
     fn set_offset(&mut self, pane: usize, by: [f32; 2]) {
         if self.panes[pane].offset != by {
             self.panes[pane].offset = by;
+            self.scroll_dirty = true;
+        }
+    }
+
+    fn set_opacity(&mut self, pane: usize, opacity: f32) {
+        if self.panes[pane].opacity != opacity {
+            self.panes[pane].opacity = opacity;
             self.scroll_dirty = true;
         }
     }
@@ -1094,7 +1116,8 @@ impl Host {
                 continue;
             }
             let outer = &self.panes[self.panes[index].parent];
-            let (shift, outer_clip) = (outer.shift, outer.clip);
+            let (shift, outer_clip, outer_fade) = (outer.shift, outer.clip, outer.fade);
+            self.panes[index].fade = outer_fade * self.panes[index].opacity;
             match self.panes[index].node {
                 Some(node) => {
                     if std::mem::take(&mut self.panes[index].stale) {
@@ -1120,6 +1143,7 @@ impl Host {
             for layer in &pane.layers {
                 scene[*layer].set_offset(pane.shift);
                 scene[*layer].set_clip(pane.clip);
+                scene[*layer].set_opacity(pane.fade);
             }
         }
     }
@@ -1465,6 +1489,10 @@ fn bind(bindings: Vec<Binding>) {
             Binding::Offset(pane, by) => effect(move || {
                 let by = by();
                 with(|host| host.set_offset(pane, by));
+            }),
+            Binding::Opacity(pane, opacity) => effect(move || {
+                let opacity = opacity();
+                with(|host| host.set_opacity(pane, opacity));
             }),
         };
     }

@@ -779,6 +779,40 @@ mod tests {
     }
 
     #[test]
+    fn an_opacity_fades_the_layers_of_a_subtree_and_of_what_is_in_it() {
+        let mut scene = Scene::new();
+        let shown = signal(1.0_f32);
+        let card = column()
+            .size(40.0, 40.0)
+            .background(RED)
+            .opacity(move || shown.get())
+            .child(row().size(10.0, 10.0).background(GREEN).opacity(0.5));
+        host::mount(&mut scene, framed(card));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        let fade = |scene: &Scene, x: f32, y: f32| {
+            let layer = scene.hit_test(x, y).unwrap().layer;
+            scene[layer].opacity()
+        };
+        assert_eq!(fade(&scene, 30.0, 50.0), 1.0);
+        assert_eq!(fade(&scene, 5.0, 25.0), 0.5, "the child has its own");
+        settle(&mut scene);
+
+        shown.set(0.5);
+        assert_eq!(
+            host::flush(&mut scene, 100.0, 100.0, 1.0),
+            0,
+            "no node was placed"
+        );
+        assert_eq!(fade(&scene, 30.0, 50.0), 0.5);
+        assert_eq!(
+            fade(&scene, 5.0, 25.0),
+            0.25,
+            "and fades with the card it is in"
+        );
+        assert_eq!(fade(&scene, 50.0, 10.0), 1.0, "the header is not in it");
+    }
+
+    #[test]
     fn what_comes_after_a_scroll_element_paints_above_its_content() {
         let mut scene = Scene::new();
         host::mount(&mut scene, framed_list());
