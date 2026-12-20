@@ -2,6 +2,7 @@ use std::ptr::NonNull;
 
 use aratu_render::{FrameStart, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
+use block2::RcBlock;
 use objc2::msg_send;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -79,11 +80,6 @@ impl SurfaceTarget {
             width,
             height,
         })
-    }
-
-    fn as_contents(&self) -> &AnyObject {
-        let object: &CFType = &self.surface;
-        object.as_ref()
     }
 
     /// Desenha a cena já sincronizada e devolve as linhas RGBA, de cima para baixo, e os draw calls.
@@ -263,16 +259,22 @@ impl WindowRenderer for SurfaceBackend {
         let Some(commands) = pending.commands else {
             return;
         };
+        let layer = self.layer.clone();
+        let surface = self.targets[pending.target].surface.clone();
+        let show = RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+            let contents: &CFType = &surface;
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
+            unsafe { layer.setContents(Some(contents.as_ref())) };
+            CATransaction::commit();
+        });
+        // SAFETY: the block has the handler's signature, and Metal copies it. It runs on a
+        // Metal thread once the GPU has the commands, which is when the compositor may read
+        // the surface; all it does there is one explicit transaction, which Core Animation
+        // accepts from any thread, on a layer and a surface that it keeps alive.
+        unsafe { commands.addScheduledHandler(RcBlock::as_ptr(&show)) };
         commands.commit();
-        commands.waitUntilScheduled();
-        CATransaction::begin();
-        CATransaction::setDisableActions(true);
-        // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
-        unsafe {
-            self.layer
-                .setContents(Some(self.targets[pending.target].as_contents()));
-        }
-        CATransaction::commit();
         self.shown = Some(pending.target);
     }
 }

@@ -78,6 +78,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-render",
  "aratu-scene",
+ "block2 0.6.2",
  "bytemuck",
  "objc2 0.6.5",
  "objc2-core-foundation",
