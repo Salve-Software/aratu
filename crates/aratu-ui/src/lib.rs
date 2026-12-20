@@ -9,6 +9,7 @@ mod list_tests;
 #[cfg(test)]
 mod scroll_tests;
 mod sections;
+mod spring;
 #[cfg(test)]
 mod text_tests;
 
@@ -16,8 +17,9 @@ use std::time::Instant;
 
 use aratu_shell::{App, Config, Cx, Error, Input, Pointer, Report, Tick};
 
-pub use animation::animate;
+pub use animation::{animate, spring, stop_animation};
 pub use aratu_shell::Insets;
+pub use spring::Spring;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;

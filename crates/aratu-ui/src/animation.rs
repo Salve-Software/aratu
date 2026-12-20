@@ -6,12 +6,20 @@ use std::cell::RefCell;
 
 use aratu_reactive::{Signal, batch, untrack};
 
+use crate::Spring;
+
+enum Motion {
+    Ease { seconds: f32 },
+    Spring { model: Spring, velocity: f64 },
+}
+
 struct Animation {
     signal: Signal<f32>,
     from: f32,
     to: f32,
-    elapsed: f32,
-    seconds: f32,
+    elapsed: f64,
+    velocity: f64,
+    motion: Motion,
 }
 
 thread_local! {
@@ -21,17 +29,71 @@ thread_local! {
 /// Takes `signal` from the value it has to `to` in `seconds`, fast at first and slowing to a
 /// stop. An animation already running on the signal gives way to this one.
 pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
+    start(signal, to, |_| Motion::Ease { seconds });
+}
+
+/// Retarget a signal without losing the velocity of its current animation.
+pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
+    start(signal, to, |velocity| Motion::Spring { model, velocity });
+}
+
+/// Leave the signal at its current value and return whether it was moving.
+pub fn stop_animation(signal: Signal<f32>) -> bool {
+    RUNNING.with_borrow_mut(|running| {
+        let before = running.len();
+        running.retain(|animation| animation.signal != signal);
+        before != running.len()
+    })
+}
+
+fn start(signal: Signal<f32>, to: f32, motion: impl FnOnce(f64) -> Motion) {
     let from = untrack(|| signal.get());
     RUNNING.with_borrow_mut(|running| {
-        running.retain(|animation| animation.signal != signal);
+        let previous = running
+            .iter()
+            .position(|animation| animation.signal == signal);
+        let velocity = previous.map_or(0.0, |index| running.swap_remove(index).velocity);
         running.push(Animation {
             signal,
             from,
             to,
             elapsed: 0.0,
-            seconds,
+            velocity,
+            motion: motion(velocity),
         });
     });
+}
+
+impl Animation {
+    fn step(&mut self, dt: f32) -> bool {
+        if !self.signal.is_alive() {
+            return false;
+        }
+        self.elapsed += f64::from(dt);
+        let distance = f64::from(self.from) - f64::from(self.to);
+        let (remaining, velocity, done) = match self.motion {
+            Motion::Ease { seconds } if self.elapsed < f64::from(seconds) => {
+                let left = 1.0 - self.elapsed / f64::from(seconds);
+                (
+                    distance * left.powi(3),
+                    -3.0 * distance * left.powi(2) / f64::from(seconds),
+                    false,
+                )
+            }
+            Motion::Ease { .. } => (0.0, 0.0, true),
+            Motion::Spring { model, velocity } => {
+                let (x, v) = model.sample(distance, velocity, self.elapsed);
+                (x, v, x.abs() < 0.0001 && v.abs() < 0.001)
+            }
+        };
+        self.velocity = velocity;
+        self.signal.set(if done {
+            self.to
+        } else {
+            (f64::from(self.to) + remaining) as f32
+        });
+        !done
+    }
 }
 
 pub(crate) fn running() -> bool {
@@ -45,22 +107,7 @@ pub(crate) fn advance(dt: f32) -> bool {
     }
     batch(|| {
         RUNNING.with_borrow_mut(|running| {
-            running.retain_mut(|animation| {
-                if !animation.signal.is_alive() {
-                    return false;
-                }
-                animation.elapsed += dt;
-                let done = animation.elapsed >= animation.seconds;
-                let value = match done {
-                    true => animation.to,
-                    false => {
-                        let left = 1.0 - animation.elapsed / animation.seconds;
-                        animation.from + (animation.to - animation.from) * (1.0 - left.powi(3))
-                    }
-                };
-                animation.signal.set(value);
-                !done
-            });
+            running.retain_mut(|animation| animation.step(dt));
         })
     });
     running()
@@ -71,6 +118,31 @@ mod tests {
     use aratu_reactive::signal;
 
     use super::*;
+
+    #[test]
+    fn a_spring_reverses_without_a_velocity_jump() {
+        let value = signal(0.0);
+        spring(value, 100.0, Spring::default());
+        advance(0.03);
+        let at_turn = value.get();
+        spring(value, 0.0, Spring::default());
+        assert!(advance(0.001));
+        assert!(value.get() > at_turn, "momentum carries the value forward");
+        assert!(!advance(5.0));
+        assert_eq!(value.get(), 0.0);
+    }
+
+    #[test]
+    fn stopping_a_spring_preserves_the_last_value() {
+        let value = signal(1.0);
+        spring(value, 0.0, Spring::new(3.0, 1.0));
+        advance(0.1);
+        let stopped = value.get();
+        assert!(stop_animation(value));
+        assert!(!stop_animation(value));
+        assert!(!advance(1.0));
+        assert_eq!(value.get(), stopped);
+    }
 
     #[test]
     fn an_effect_sees_one_complete_frame_and_can_start_another_animation() {
