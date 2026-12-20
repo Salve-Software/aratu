@@ -1,13 +1,15 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use aratu_reactive::{Signal, effect, signal, unowned, untrack};
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
 use aratu_text::{Paragraph, TextStyle, TextSystem};
-use taffy::prelude::{AvailableSpace, Size, Style, TaffyTree};
+use taffy::prelude::{AvailableSpace, Size, Style, TaffyAuto, TaffyTree, length};
+use taffy::style::CompactLength;
 
-use crate::element::{Element, Prop, Restyle};
+use crate::element::{Element, Prop, Restyle, RowSpec};
 
 const ATLAS_SIZE: u32 = 1024;
 /// How far a touch travels before it scrolls instead of tapping, in points.
@@ -20,6 +22,11 @@ const FLING: f32 = 50.0;
 const DECAY: f32 = 2.002;
 /// Coasting ends below this speed, in points per second.
 const SLOWEST: f32 = 10.0;
+/// Rows a list keeps mounted beyond the ones in its box, at each end.
+const OVERSCAN: usize = 2;
+/// How far a list scrolls from the origin of its rows before they are given a nearer one:
+/// `f32` rectangles are exact to a 128th of a point up to here.
+const REBASE: f64 = 65_536.0;
 
 type Tap = Box<dyn FnMut()>;
 
@@ -29,7 +36,39 @@ enum Binding {
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
     /// A pane and the signal its position is tied to.
-    Position(usize, Signal<f32>),
+    Position(usize, Signal<f64>),
+}
+
+/// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
+/// its signal holds.
+struct Rows {
+    count: usize,
+    height: f32,
+    /// A row's height plus the gap to the next one.
+    pitch: f64,
+    build: Rc<dyn Fn(Signal<usize>) -> Element>,
+    /// The node the rows hang from, as tall as all of them together.
+    spacer: usize,
+    mounted: Vec<Row>,
+    /// The indices the mounted rows cover.
+    window: (usize, usize),
+}
+
+struct Row {
+    node: usize,
+    index: Signal<usize>,
+    shows: usize,
+}
+
+/// What a list still needs for its rows to cover its box, to be done outside the host:
+/// both run the app's code.
+enum Wanted {
+    Show(Signal<usize>, usize),
+    Mount {
+        pane: usize,
+        index: usize,
+        build: Rc<dyn Fn(Signal<usize>) -> Element>,
+    },
 }
 
 /// A block of text: the content, and the glyphs it put in the scene, relative to its corner.
@@ -52,9 +91,12 @@ struct Pane {
     layers: Vec<LayerId>,
     /// A nested pane came after the last layer: what paints next needs a new one.
     sealed: bool,
-    scrolled: f32,
+    scrolled: f64,
     /// How far it can scroll: the content's height beyond the element's.
-    extent: f32,
+    extent: f64,
+    /// The scroll position its layers' rectangles are relative to; only a list moves it.
+    base: f64,
+    rows: Option<Rows>,
     /// Where its content sits on the screen, and the part of the screen it shows through.
     shift: [f32; 2],
     clip: Option<Rect>,
@@ -62,8 +104,8 @@ struct Pane {
     /// Points per second it is coasting at after a release; zero at rest.
     speed: f32,
     /// The signal that follows `scrolled`, and the value it was last given.
-    position: Option<Signal<f32>>,
-    published: f32,
+    position: Option<Signal<f64>>,
+    published: f64,
 }
 
 /// A touch that went down on a pane that can scroll.
@@ -85,6 +127,8 @@ impl Pane {
             sealed: false,
             scrolled: 0.0,
             extent: 0.0,
+            base: 0.0,
+            rows: None,
             shift: [0.0, 0.0],
             clip: None,
             stale: true,
@@ -106,6 +150,8 @@ struct Host {
     pending: Vec<usize>,
     /// Each node's box on the screen, before rounding to the pixel.
     frames: Vec<Rect>,
+    /// What a list adds to a row's place in its layout, to put it where its index is.
+    lifts: Vec<f32>,
     /// Nodes with layout to redo, in themselves or in some descendant.
     touched: Vec<bool>,
     resized: Vec<bool>,
@@ -122,6 +168,8 @@ struct Host {
     /// The pane a scroll element opens for its children.
     pane_of: Vec<Option<usize>>,
     scroll_dirty: bool,
+    /// A row moved: nodes need placing though no layout changed.
+    lifted: bool,
     drag: Option<Drag>,
     view: (f32, f32, f32),
     layout_dirty: bool,
@@ -141,6 +189,7 @@ impl Default for Host {
             next_sibling: Vec::new(),
             pending: Vec::new(),
             frames: Vec::new(),
+            lifts: Vec::new(),
             touched: Vec::new(),
             resized: Vec::new(),
             styles: Vec::new(),
@@ -154,6 +203,7 @@ impl Default for Host {
             panes: Vec::new(),
             pane_of: Vec::new(),
             scroll_dirty: false,
+            lifted: false,
             drag: None,
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
@@ -215,6 +265,7 @@ impl Host {
         self.first_child.push(None);
         self.next_sibling.push(None);
         self.frames.push(Rect::default());
+        self.lifts.push(0.0);
         self.touched.push(false);
         self.resized.push(false);
         self.styles.push(style);
@@ -297,12 +348,162 @@ impl Host {
                     }
                     previous = Some(index);
                 }
+                if let Some(rows) = element.rows {
+                    let index = self.layout_nodes.len();
+                    let gap = element.layout.gap.height.into_raw();
+                    let gap = match gap.tag() == CompactLength::LENGTH_TAG {
+                        true => gap.value(),
+                        false => 0.0,
+                    };
+                    let spacer = self.add_spacer(scene, inside, &rows, gap, node, bindings);
+                    children.push(spacer);
+                    match previous {
+                        Some(previous) => self.next_sibling[previous] = Some(index),
+                        None => self.first_child[node] = Some(index),
+                    }
+                    self.panes[inside].rows = Some(Rows {
+                        count: rows.count,
+                        height: rows.height,
+                        pitch: f64::from(rows.height + gap),
+                        build: rows.build,
+                        spacer: index,
+                        mounted: Vec::new(),
+                        window: (0, 0),
+                    });
+                }
                 self.tree.new_with_children(element.layout, &children)
             }
         }
         .expect("taffy accepts any style and its own node ids");
         self.layout_nodes[node] = layout_node;
         layout_node
+    }
+
+    /// The node a list's rows hang from: it takes the room of all of them, so the list scrolls
+    /// as far as if they were mounted.
+    fn add_spacer(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        rows: &RowSpec,
+        gap: f32,
+        parent: usize,
+        bindings: &mut Vec<Binding>,
+    ) -> taffy::NodeId {
+        let all = rows.count as f32 * (rows.height + gap) - gap;
+        let spacer = crate::element::column().height(all.max(0.0));
+        self.add(scene, pane, spacer, Some(parent), bindings)
+    }
+
+    /// Mounts one more row of a list, showing `shows`.
+    fn add_row(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        mut row: Element,
+        index: Signal<usize>,
+        shows: usize,
+    ) -> Vec<Binding> {
+        let mut bindings = Vec::new();
+        let Some(rows) = &self.panes[pane].rows else {
+            return bindings;
+        };
+        let (spacer, last) = (rows.spacer, rows.mounted.last().map(|row| row.node));
+        let lift = (shows as f64 * rows.pitch - self.panes[pane].base) as f32;
+        row.layout.position = taffy::Position::Absolute;
+        row.layout.inset = taffy::Rect {
+            left: length(0.0),
+            right: length(0.0),
+            top: length(0.0),
+            bottom: TaffyAuto::AUTO,
+        };
+        row.layout.size.height = length(rows.height);
+
+        let node = self.layout_nodes.len();
+        let layout = self.add(scene, pane, row, Some(spacer), &mut bindings);
+        self.tree
+            .add_child(self.layout_nodes[spacer], layout)
+            .expect("both are nodes of this tree");
+        match last {
+            Some(last) => self.next_sibling[last] = Some(node),
+            None => self.first_child[spacer] = Some(node),
+        }
+        self.lifts[node] = lift;
+        self.layout_dirty = true;
+        self.touch(node);
+        if let Some(rows) = &mut self.panes[pane].rows {
+            rows.mounted.push(Row { node, index, shows });
+        }
+        bindings
+    }
+
+    /// Makes every list's rows cover what its box shows, plus the overscan: rows that
+    /// scrolled out take the indices that scrolled in, and what is left over is `Wanted`.
+    fn recycle(&mut self) -> Vec<Wanted> {
+        let mut wanted = Vec::new();
+        let mut lifted = Vec::new();
+        for index in 0..self.panes.len() {
+            let Some(node) = self.panes[index].node else {
+                continue;
+            };
+            let frame = self.frames[node];
+            let pane = &mut self.panes[index];
+            let Some(rows) = &mut pane.rows else {
+                continue;
+            };
+            if frame.h <= 0.0 || rows.count == 0 {
+                continue;
+            }
+            let top = pane.scrolled - f64::from(self.frames[rows.spacer].y - frame.y);
+            let bottom = top + f64::from(frame.h);
+            let row_at = |y: f64| (y / rows.pitch).max(0.0);
+            let last = (row_at(bottom).ceil() as usize + OVERSCAN).min(rows.count);
+            let first = (row_at(top) as usize).saturating_sub(OVERSCAN).min(last);
+            let rebase = (pane.scrolled - pane.base).abs() > REBASE;
+            if (first, last) == rows.window && !rebase {
+                continue;
+            }
+            rows.window = (first, last);
+            if rebase {
+                pane.base = first as f64 * rows.pitch;
+                self.scroll_dirty = true;
+            }
+
+            let inside = |shows: usize| (first..last).contains(&shows);
+            let mut covered = vec![false; last - first];
+            let mut free = Vec::new();
+            for (slot, row) in rows.mounted.iter().enumerate() {
+                match inside(row.shows) {
+                    true => covered[row.shows - first] = true,
+                    false => free.push(slot),
+                }
+            }
+            for shows in (first..last).filter(|shows| !covered[shows - first]) {
+                match free.pop() {
+                    Some(slot) => {
+                        rows.mounted[slot].shows = shows;
+                        wanted.push(Wanted::Show(rows.mounted[slot].index, shows));
+                    }
+                    None => wanted.push(Wanted::Mount {
+                        pane: index,
+                        index: shows,
+                        build: Rc::clone(&rows.build),
+                    }),
+                }
+            }
+            for row in &rows.mounted {
+                let lift = (row.shows as f64 * rows.pitch - pane.base) as f32;
+                lifted.push((row.node, lift));
+            }
+        }
+        for (node, lift) in lifted {
+            if self.lifts[node] != lift {
+                self.lifts[node] = lift;
+                self.touch(node);
+                self.lifted = true;
+            }
+        }
+        wanted
     }
 
     fn touch(&mut self, mut node: usize) {
@@ -378,9 +579,12 @@ impl Host {
             let rescaled = self.view.2 != scale;
             self.view = (width, height, scale);
             self.layout_dirty = false;
+            self.lifted = false;
             self.lay_out(width, height);
             placed = self.place(scene, scale, rescaled);
             self.scroll_dirty = true;
+        } else if std::mem::take(&mut self.lifted) {
+            placed = self.place(scene, scale, false);
         }
         if std::mem::take(&mut self.scroll_dirty) {
             self.place_panes(scene, scale);
@@ -404,7 +608,7 @@ impl Host {
     }
 
     /// How far a scroll element's children reach below its own box.
-    fn extent(&self, node: usize) -> f32 {
+    fn extent(&self, node: usize) -> f64 {
         let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
         let mut bottom = 0.0_f32;
         let mut next = self.first_child[node];
@@ -413,13 +617,13 @@ impl Host {
             bottom = bottom.max(inner.location.y + inner.size.height);
             next = self.next_sibling[child];
         }
-        (bottom + layout.padding.bottom - layout.size.height).max(0.0)
+        f64::from((bottom + layout.padding.bottom - layout.size.height).max(0.0))
     }
 
     /// Gives every pane's layers their place on the screen: the offset its scrolling adds up
     /// to and the box it shows through. A pane's parent always comes before it.
     fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
-        let edge = |value: f32| (value * scale).round() / scale;
+        let edge = |value: f64| ((value * f64::from(scale)).round() / f64::from(scale)) as f32;
         for index in 0..self.panes.len() {
             let Some(node) = self.panes[index].node else {
                 continue;
@@ -435,7 +639,7 @@ impl Host {
             let frame = snap(self.frames[node], scale);
             let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
             let pane = &mut self.panes[index];
-            pane.shift = [shift[0], shift[1] - edge(pane.scrolled)];
+            pane.shift = [shift[0], shift[1] - edge(pane.scrolled - pane.base)];
             pane.clip = Some(outer_clip.map_or(shown, |outer| intersection(shown, outer)));
             for layer in &pane.layers {
                 scene[*layer].set_offset(pane.shift);
@@ -453,7 +657,7 @@ impl Host {
 
     fn scroll(&mut self, pane: usize, by: f32) -> bool {
         let pane = &mut self.panes[pane];
-        let scrolled = (pane.scrolled + by).clamp(0.0, pane.extent);
+        let scrolled = (pane.scrolled + f64::from(by)).clamp(0.0, pane.extent);
         let moved = scrolled != pane.scrolled;
         pane.scrolled = scrolled;
         self.scroll_dirty |= moved;
@@ -462,7 +666,7 @@ impl Host {
 
     /// Puts a pane where the app asked. Before its first layout there is no end to stop at:
     /// the layout cuts the position to it.
-    fn scroll_to(&mut self, pane: usize, to: f32) {
+    fn scroll_to(&mut self, pane: usize, to: f64) {
         let pane = &mut self.panes[pane];
         if to == pane.scrolled {
             return;
@@ -476,7 +680,7 @@ impl Host {
     }
 
     /// The panes whose position moved since their signal was last written.
-    fn moved(&mut self) -> Vec<(Signal<f32>, f32)> {
+    fn moved(&mut self) -> Vec<(Signal<f64>, f64)> {
         let moved = |pane: &mut Pane| {
             let position = pane.position.filter(|_| pane.published != pane.scrolled)?;
             pane.published = pane.scrolled;
@@ -615,7 +819,7 @@ impl Host {
             let origin = parent.map_or(Rect::default(), |parent| self.frames[parent]);
             let frame = Rect::new(
                 origin.x + layout.location.x,
-                origin.y + layout.location.y,
+                origin.y + layout.location.y + self.lifts[node],
                 layout.size.width,
                 layout.size.height,
             );
@@ -742,6 +946,12 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
         host.add(scene, 0, root, None, &mut bindings);
         bindings
     });
+    bind(bindings);
+}
+
+/// Starts the effects that keep the mounted nodes up to date. It runs outside the host: each
+/// effect runs once here, and comes back into it.
+fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
         match binding {
             Binding::Layout(node, restyle) => effect(move || {
@@ -787,10 +997,30 @@ pub(crate) fn set_safe_area(insets: Insets) {
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     publish();
     let mut placed = with(|host| host.flush(scene, width, height, scale));
+    while recycle(scene) {
+        placed += with(|host| host.flush(scene, width, height, scale));
+    }
     if publish() {
         placed += with(|host| host.flush(scene, width, height, scale));
     }
     placed
+}
+
+/// Gives the lists the rows their boxes show now; `true` when something changed.
+fn recycle(scene: &mut Scene) -> bool {
+    let wanted = with(Host::recycle);
+    let changed = !wanted.is_empty();
+    for wanted in wanted {
+        match wanted {
+            Wanted::Show(index, shows) => index.set(shows),
+            Wanted::Mount { pane, index, build } => {
+                let shown = unowned(|| signal(index));
+                let row = build(shown);
+                bind(with(|host| host.add_row(scene, pane, row, shown, index)));
+            }
+        }
+    }
+    changed || with(|host| host.lifted)
 }
 
 /// Writes the position signals of the panes that scrolled. It runs outside the host: the

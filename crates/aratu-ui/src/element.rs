@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use aratu_reactive::Signal;
 use aratu_scene::Rgba;
 use aratu_shell::Insets;
@@ -57,8 +59,16 @@ pub struct Element {
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) scrolls: bool,
-    pub(crate) position: Option<Signal<f32>>,
+    pub(crate) position: Option<Signal<f64>>,
+    pub(crate) rows: Option<RowSpec>,
     pub(crate) children: Vec<Element>,
+}
+
+/// The rows of a `list`: how many, how tall, and how to build the one that shows an index.
+pub(crate) struct RowSpec {
+    pub(crate) count: usize,
+    pub(crate) height: f32,
+    pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
 }
 
 pub(crate) struct TextSpec {
@@ -83,6 +93,7 @@ fn flex(direction: FlexDirection) -> Element {
         text: None,
         scrolls: false,
         position: None,
+        rows: None,
         children: Vec::new(),
     }
 }
@@ -102,6 +113,23 @@ pub fn scroll() -> Element {
     element.layout.overflow.y = Overflow::Scroll;
     element.layout.flex_shrink = 1.0;
     element.scrolls = true;
+    element
+}
+
+/// A scroll element over `count` rows of one height that mounts only the rows near its box.
+/// `row` builds one from the signal of the index it shows; as rows scroll out they are given
+/// the next index instead of being built again. Its `gap` is the space between rows.
+pub fn list(
+    count: usize,
+    row_height: f32,
+    row: impl Fn(Signal<usize>) -> Element + 'static,
+) -> Element {
+    let mut element = scroll();
+    element.rows = Some(RowSpec {
+        count,
+        height: row_height,
+        build: Rc::new(row),
+    });
     element
 }
 
@@ -237,7 +265,7 @@ impl Element {
 
     /// Ties how far a scroll element has scrolled to `position`, in points: scrolling writes
     /// the signal, and writing the signal scrolls.
-    pub fn position(mut self, position: Signal<f32>) -> Self {
+    pub fn position(mut self, position: Signal<f64>) -> Self {
         self.position = Some(position);
         self
     }

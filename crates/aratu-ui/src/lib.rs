@@ -13,7 +13,7 @@ pub use aratu_shell::Insets;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
-pub use element::{Element, Fixed, IntoProp, Reactive, column, row, scroll, text};
+pub use element::{Element, Fixed, IntoProp, Reactive, column, list, row, scroll, text};
 pub use host::safe_area;
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
@@ -138,7 +138,7 @@ mod tests {
     }
 
     /// A 20-point header, ten 30-point rows that scroll, and a 10-point footer.
-    fn list() -> Element {
+    fn framed_list() -> Element {
         column()
             .fill()
             .child(row().height(20.0).background(BLUE))
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn a_scroll_element_shows_its_children_only_inside_its_box() {
         let mut scene = Scene::new();
-        host::mount(&mut scene, list());
+        host::mount(&mut scene, framed_list());
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         assert_eq!(
@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn scrolling_moves_a_layer_and_places_no_node() {
         let mut scene = Scene::new();
-        host::mount(&mut scene, list());
+        host::mount(&mut scene, framed_list());
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         settle(&mut scene);
 
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn scrolling_stops_at_both_ends() {
         let mut scene = Scene::new();
-        host::mount(&mut scene, list());
+        host::mount(&mut scene, framed_list());
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         assert!(host::scroll_at(50.0, 50.0, 1_000.0));
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn coasting_ends_where_the_content_ends() {
         let mut scene = Scene::new();
-        host::mount(&mut scene, list());
+        host::mount(&mut scene, framed_list());
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         assert!(fling(85.0));
 
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn a_position_signal_follows_the_scrolling_and_leads_it() {
         let mut scene = Scene::new();
-        let position = signal(0.0_f32);
+        let position = signal(0.0_f64);
         let rows = (0..10).map(|_| row().height(30.0).background(RED));
         let root = column()
             .fill()
@@ -331,10 +331,110 @@ mod tests {
         assert_eq!(position.get(), 200.0, "cut to where the content ends");
     }
 
+    /// 30-point rows filling the view; the even ones red, the odd ones green.
+    fn striped(count: usize) -> Element {
+        let stripe = |index: Signal<usize>| {
+            row().background(move || {
+                if index.get().is_multiple_of(2) {
+                    RED
+                } else {
+                    GREEN
+                }
+            })
+        };
+        list(count, 30.0, stripe).fill()
+    }
+
+    #[test]
+    fn a_list_mounts_only_the_rows_near_its_box() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, striped(1_000));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        assert_eq!(
+            scene.layers()[0].quads.len(),
+            6,
+            "the four rows in the box and two past its end"
+        );
+        assert_eq!(
+            quad_at(&scene, 50.0, 45.0).0,
+            Rect::new(0.0, 30.0, 100.0, 30.0)
+        );
+        assert!(host::scroll_at(50.0, 50.0, 1.0e9));
+        assert_eq!(
+            scrolled(&mut scene, 0),
+            29_900.0,
+            "as far as all the rows go"
+        );
+    }
+
+    #[test]
+    fn rows_that_scroll_out_come_back_showing_what_scrolled_in() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, striped(1_000));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        host::scroll_at(50.0, 50.0, 300.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        let (rect, style) = quad_at(&scene, 50.0, 15.0);
+        assert_eq!(rect, Rect::new(0.0, 300.0, 100.0, 30.0), "the eleventh row");
+        assert_eq!(style.fill, RED);
+        assert_eq!(quad_at(&scene, 50.0, 45.0).1.fill, GREEN);
+        let mounted = scene.layers()[0].quads.len();
+        assert_eq!(mounted, 8, "two before the box, four in it, two after");
+
+        host::scroll_at(50.0, 50.0, 20_000.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(quad_at(&scene, 50.0, 5.0).1.fill, RED, "row 676");
+        assert_eq!(quad_at(&scene, 50.0, 15.0).1.fill, GREEN, "row 677");
+        assert_eq!(scene.layers()[0].quads.len(), mounted, "the same rows");
+    }
+
+    #[test]
+    fn a_tap_reaches_the_index_a_row_shows_now() {
+        let mut scene = Scene::new();
+        let tapped = Rc::new(Cell::new(usize::MAX));
+        let rows = {
+            let tapped = Rc::clone(&tapped);
+            list(1_000, 30.0, move |index| {
+                let tapped = Rc::clone(&tapped);
+                row()
+                    .background(RED)
+                    .on_tap(move || tapped.set(index.get()))
+            })
+        };
+        host::mount(&mut scene, rows.fill());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        host::scroll_at(50.0, 50.0, 300.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        let node = host::tappable_at(&scene, 50.0, 45.0).expect("a row under the point");
+        host::tap(node);
+
+        assert_eq!(tapped.get(), 11);
+    }
+
+    #[test]
+    fn rows_stay_exact_twenty_million_points_down() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, striped(1_000_000));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        host::scroll_at(50.0, 50.0, 20_000_000.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        let hit = scene.hit_test(50.0, 15.0).expect("row 666,667");
+        let rect = scene[hit.layer].quads.rect(hit.quad).unwrap();
+        let [_, offset] = scene[hit.layer].offset();
+        assert_eq!(rect.y + offset, 10.0, "it starts 10 points into the box");
+        assert!(rect.y.abs() < 70_000.0, "kept near the origin: {}", rect.y);
+        assert_eq!(scene[hit.layer].quads.style(hit.quad).unwrap().fill, GREEN);
+    }
+
     #[test]
     fn what_comes_after_a_scroll_element_paints_above_its_content() {
         let mut scene = Scene::new();
-        host::mount(&mut scene, list());
+        host::mount(&mut scene, framed_list());
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         let layer = |y: f32| scene.hit_test(50.0, y).unwrap().layer.index();

@@ -117,7 +117,7 @@ fn item(index: usize) -> Element {
         )
 }
 
-fn screen(count: usize, position: Signal<f32>) -> Element {
+fn screen(count: usize, position: Signal<f64>) -> Element {
     let around = |safe: Insets| safe + Insets::all(16.0);
     column()
         .fill()
@@ -174,10 +174,10 @@ fn main() -> ExitCode {
         backend: args.backend,
     };
 
-    let position = signal(0.0_f32);
+    let position = signal(0.0_f64);
     let (auto, count) = (args.auto, args.count);
-    let mut step = args.speed;
-    let mut before = f32::NAN;
+    let mut step = f64::from(args.speed);
+    let mut before = f64::NAN;
     let scrolling = move |_| {
         if !auto {
             return false;
