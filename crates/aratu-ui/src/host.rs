@@ -212,6 +212,7 @@ struct Pane {
     /// The signal that follows `scrolled`, and the value it was last given.
     position: Option<Signal<f64>>,
     published: f64,
+    overlay: Option<usize>,
 }
 
 /// A touch that went down on a pane that can scroll.
@@ -251,6 +252,7 @@ impl Pane {
             released_at: None,
             position: None,
             published: 0.0,
+            overlay: None,
         }
     }
 }
@@ -380,8 +382,10 @@ impl Host {
         }
     }
 
-    /// The topmost scene layer of a pane and of the panes inside it.
+    /// The topmost scene layer of a pane and of the panes inside it, below its overlay and its
+    /// scroll indicator: what that pane paints in the flow goes above it.
     fn top_of(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
+        let overlay = self.panes[pane].overlay;
         let inside = |layer: &LayerId| {
             if self.panes[pane]
                 .indicator
@@ -395,11 +399,27 @@ impl Host {
                 if index == pane {
                     return true;
                 }
+                if Some(index) == overlay {
+                    return false;
+                }
                 owner = (index != 0).then(|| self.panes[index].parent);
             }
             false
         };
         scene.order().iter().rev().copied().find(inside)
+    }
+
+    /// The pane absolute elements in `pane` paint into, made on the first of them.
+    fn overlay_of(&mut self, scene: &mut Scene, pane: usize) -> usize {
+        if let Some(overlay) = self.panes[pane].overlay {
+            return overlay;
+        }
+        let sealed = self.panes[pane].sealed;
+        let overlay = self.open_pane(scene, None, pane);
+        self.panes[overlay].owner = self.panes[pane].owner;
+        self.panes[pane].sealed = sealed;
+        self.panes[pane].overlay = Some(overlay);
+        overlay
     }
 
     /// A pane inside `parent`, with its first layer above everything `parent` has painted.
@@ -476,6 +496,10 @@ impl Host {
             .radius(element.radius)
             .border(element.border.0, element.border.1);
         let node = self.alloc(parent, style);
+        let pane = match element.overlay {
+            true => self.overlay_of(scene, pane),
+            false => pane,
+        };
         let pane = match (element.offset, element.opacity) {
             (None, None) => pane,
             (offset, opacity) => {
@@ -1012,6 +1036,9 @@ impl Host {
 
     /// Takes a pane's layers out of the scene and frees its slot.
     fn close_pane(&mut self, scene: &mut Scene, pane: usize) {
+        if let Some(overlay) = self.panes[pane].overlay.take() {
+            self.close_pane(scene, overlay);
+        }
         if let Some(thumb) = self.panes[pane].indicator.take() {
             self.pane_of_layer.remove(&thumb.layer);
             scene.remove_layer(thumb.layer);

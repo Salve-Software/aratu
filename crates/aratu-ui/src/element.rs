@@ -74,6 +74,7 @@ pub struct Element {
     pub(crate) indicator: Option<Rgba>,
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
+    pub(crate) overlay: bool,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
     pub(crate) region: Option<RegionSpec>,
@@ -117,6 +118,7 @@ fn flex(direction: FlexDirection) -> Element {
     Element {
         layout: Style {
             display: Display::Flex,
+            position: taffy::Position::Relative,
             flex_direction: direction,
             flex_shrink: 0.0,
             ..Style::default()
@@ -132,6 +134,7 @@ fn flex(direction: FlexDirection) -> Element {
         indicator: None,
         offset: None,
         opacity: None,
+        overlay: false,
         position: None,
         rows: None,
         region: None,
@@ -324,6 +327,36 @@ impl Element {
                 bottom: length(insets.bottom),
             };
         })
+    }
+
+    /// Takes the element out of the flow, to be placed by `top`, `right`, `bottom` and `left`
+    /// inside its parent's padding. It paints above everything in the flow of its scroll
+    /// element or screen, with the other absolute elements there in the order they were added.
+    pub fn absolute(mut self) -> Self {
+        self.layout.position = taffy::Position::Absolute;
+        self.overlay = true;
+        self
+    }
+
+    pub fn top<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.inset.top = length(pixels))
+    }
+
+    pub fn right<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.inset.right = length(pixels))
+    }
+
+    pub fn bottom<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.inset.bottom = length(pixels))
+    }
+
+    pub fn left<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.inset.left = length(pixels))
+    }
+
+    /// The same distance from every edge of the parent, for an absolute element that covers it.
+    pub fn inset(self, pixels: f32) -> Self {
+        self.top(pixels).right(pixels).bottom(pixels).left(pixels)
     }
 
     pub fn margin_auto(mut self) -> Self {

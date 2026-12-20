@@ -7,6 +7,8 @@ mod host;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]
+mod overlay_tests;
+#[cfg(test)]
 mod scroll_tests;
 mod sections;
 mod spring;
