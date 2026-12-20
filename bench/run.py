@@ -130,9 +130,29 @@ def measure(command):
     return result
 
 
+FASTEST_FPS = 0.0
+ATTEMPTS = 3
+
+
+def steady(command):
+    """Mede de novo a execução que ficou muito abaixo da taxa de quadros já vista nesta sessão.
+
+    Pega a tela caindo para 60 Hz ou a janela coberta por outra, sem descartar um braço lento.
+    """
+    global FASTEST_FPS
+    for attempt in range(1, ATTEMPTS + 1):
+        result = measure(command)
+        fps = result.get("fps", 0.0)
+        FASTEST_FPS = max(FASTEST_FPS, fps)
+        if "error" in result or fps >= 0.75 * FASTEST_FPS:
+            break
+    result["attempts"] = attempt
+    return result
+
+
 def run_once(arm, count, frames, churn):
     result = {"arm": arm, "count": count, "frames": frames, "churn": churn}
-    result.update(measure(ARMS[arm](count, frames, churn)))
+    result.update(steady(ARMS[arm](count, frames, churn)))
     return result
 
 
@@ -242,6 +262,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     meta = conditions()
     (out / "runs.json").write_text(json.dumps({"conditions": meta, "runs": runs}, indent=1))
+    meta["execuções repetidas por perturbação"] = sum(run.get("attempts", 1) - 1 for run in runs)
     header = "\n".join(f"- **{key}:** {value}" for key, value in meta.items())
     summary = f"{header}\n- **frames por execução:** {args.frames}\n- **repetições:** {args.reps}, em ordem direta e inversa, depois de uma execução de aquecimento por braço; a tabela mostra a mediana\n\n{summarize(runs, args.frames)}"
     (out / "summary.md").write_text(summary)

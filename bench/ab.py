@@ -12,7 +12,7 @@ import shlex
 import statistics
 import sys
 
-from run import ROOT, measure
+from run import ROOT, measure, steady
 
 SHORT = 2
 
@@ -32,7 +32,7 @@ ROWS = [
 
 def sample(command, frames):
     short = measure([*command, "--frames", str(SHORT)])
-    long = measure([*command, "--frames", str(frames + SHORT)])
+    long = steady([*command, "--frames", str(frames + SHORT)])
     for run in (short, long):
         if "error" in run:
             return {"error": run["error"]}
