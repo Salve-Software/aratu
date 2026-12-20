@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -133,6 +133,29 @@ frame:
 In both suites the adaptive backend is ahead of AppKit on process CPU, main-thread work and time
 to first frame in all eight cases. Peak memory on the small scenes went from 96-124 MB to 19-32 MB
 (AppKit: 17-18 MB).
+
+### The switch to Metal does not stall the frame
+
+Creating Metal lazily put the device, the shader library and the pipelines inside the frame that
+switched: 2.4 to 5.4 ms on the main thread, of which 0.3 ms are the surfaces themselves. They are
+now made on another thread once the scene has been busy for 2 frames, 2 frames ahead of the switch.
+If they are not ready by then, the scene stays on layers one more frame instead of waiting. A scene
+too large for layers still waits: nothing else can draw it.
+
+`rects`, 1,000 quads all moving, 240 frames, 8 interleaved runs, longest frame of the run
+(main-thread work):
+
+|                 | min      | median   | max      |
+| --------------- | -------: | -------: | -------: |
+| created inline  | 2,996 µs | 5,729 µs | 7,427 µs |
+| warmed up       | 867 µs   | 962 µs   | 1,141 µs |
+
+The median and the 99th percentile of the frame work did not move (141 and 286 µs against 143 and
+297 µs). The cost: a scene that is busy for 2 or 3 frames and calms down holds the unused device
+and pipelines for the next 600 frames, 0.7 MB of footprint (17.6 to 18.3 MB).
+
+On the iOS simulator the same inline setup took 1.5 s with 10,000 quads at the first frame. That
+case is not covered by the warm-up, and the simulator is not a device.
 
 ### Step 4 was not built
 
