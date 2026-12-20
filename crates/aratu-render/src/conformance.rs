@@ -7,6 +7,7 @@ use crate::SyncStats;
 const WHITE: Rgba = Rgba::WHITE;
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 
 const RECT_BYTES: u64 = 16;
 const STYLE_BYTES: u64 = 16;
@@ -79,6 +80,7 @@ macro_rules! conformance_tests {
             a_translucent_border_shows_the_fill_beneath_it
             a_clipped_layer_paints_only_inside_its_clip
             the_clip_stays_put_when_its_layer_moves
+            layers_paint_in_the_scene_order_and_leave_when_removed
         );
     };
     (glyphs $stage:ty) => {
@@ -247,6 +249,46 @@ pub fn the_clip_stays_put_when_its_layer_moves<S: Stage>() {
         WHITE,
         "and the clip cut what went past its edge"
     );
+}
+
+pub fn layers_paint_in_the_scene_order_and_leave_when_removed<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let bottom = scene.push_layer();
+    let top = scene.push_layer();
+    scene[bottom]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 48.0, 48.0), QuadStyle::fill(RED));
+    scene[top]
+        .quads
+        .insert(Rect::new(32.0, 32.0, 32.0, 32.0), QuadStyle::fill(BLUE));
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(40, 40), BLUE);
+
+    let middle = scene.insert_layer(Some(bottom));
+    scene[middle]
+        .quads
+        .insert(Rect::new(16.0, 16.0, 32.0, 32.0), QuadStyle::fill(GREEN));
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(20, 20), GREEN, "above the layer it was put on");
+    assert_eq!(shot.at(40, 40), BLUE, "and below the one made before it");
+
+    scene.remove_layer(top);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(40, 40), GREEN, "the top layer left");
+
+    let again = scene.insert_layer(None);
+    scene[again]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 64.0, 64.0), QuadStyle::fill(BLUE));
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(60, 60), BLUE, "its slot came back under the others");
+    assert_eq!(shot.at(40, 40), GREEN);
+    assert_eq!(shot.at(4, 4), RED);
 }
 
 pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {
