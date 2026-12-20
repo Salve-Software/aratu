@@ -3,7 +3,6 @@ use std::ptr::NonNull;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{Atlas, AtlasRegion, GlyphStyle, QuadStyle, Rect, Rgba, Scene};
-use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
@@ -13,6 +12,7 @@ use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
+use crate::host::host_layer;
 use crate::surface::bgra_surface;
 
 const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
@@ -157,6 +157,7 @@ pub struct LayerTree {
     colors: HashMap<Rgba, CFRetained<CGColor>>,
     tints: HashMap<Rgba, Tint>,
     atlas_size: (u32, u32),
+    reveal: bool,
 }
 
 impl Default for LayerTree {
@@ -176,7 +177,13 @@ impl LayerTree {
             colors: HashMap::new(),
             tints: HashMap::new(),
             atlas_size: (0, 0),
+            reveal: false,
         }
+    }
+
+    /// Volta a mostrar a árvore na mesma transação da próxima sincronização.
+    pub(crate) fn reveal_on_sync(&mut self) {
+        self.reveal = true;
     }
 
     /// A camada que contém a cena. Quem a hospeda garante a origem no canto de cima à esquerda.
@@ -194,6 +201,9 @@ impl LayerTree {
         let mut stats = SyncStats::default();
         CATransaction::begin();
         CATransaction::setDisableActions(true);
+        if std::mem::take(&mut self.reveal) {
+            self.root.setHidden(false);
+        }
 
         if !scene.atlas.is_empty() && scene.atlas.size() != self.atlas_size {
             self.atlas_size = scene.atlas.size();
@@ -332,26 +342,7 @@ pub struct LayerBackend {
 
 impl LayerBackend {
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
-        let host: Option<Retained<CALayer>> = match window {
-            RawWindowHandle::AppKit(handle) => {
-                // SAFETY: the handle names the window's `NSView`, which winit keeps alive for
-                // as long as the window exists.
-                let view: &AnyObject = unsafe { handle.ns_view.cast().as_ref() };
-                // SAFETY: `NSView` has both methods; `layer` returns a `CALayer` or nil.
-                unsafe {
-                    let _: () = msg_send![view, setWantsLayer: true];
-                    msg_send![view, layer]
-                }
-            }
-            RawWindowHandle::UiKit(handle) => {
-                // SAFETY: as above, for the `UIView`, whose `layer` is never nil.
-                let view: &AnyObject = unsafe { handle.ui_view.cast().as_ref() };
-                // SAFETY: `UIView` has `layer`, which returns a `CALayer`.
-                unsafe { msg_send![view, layer] }
-            }
-            _ => return Err(Error::UnsupportedWindow),
-        };
-        let host = host.ok_or(Error::UnsupportedWindow)?;
+        let host = host_layer(window)?;
         let tree = LayerTree::new();
         tree.root()
             .setGeometryFlipped(cfg!(target_os = "macos") && !host.contentsAreFlipped());

@@ -3,9 +3,9 @@ use std::ptr::NonNull;
 use aratu_render::{FrameStart, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
 use block2::RcBlock;
-use objc2::msg_send;
+use objc2::Message;
 use objc2::rc::{Retained, autoreleasepool};
-use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
 use objc2_io_surface::{
@@ -20,6 +20,7 @@ use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::{Error, Gpu};
+use crate::host::host_layer;
 use crate::quads::QuadRenderer;
 
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
@@ -139,49 +140,60 @@ pub struct SurfaceBackend {
     size: (u32, u32),
     shown: Option<usize>,
     pending: Option<Pending>,
+    cover: Option<Retained<CALayer>>,
 }
 
 impl SurfaceBackend {
     /// Quem chama precisa dar o compasso dos frames: nada aqui espera pelo vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
-        let host: Option<Retained<CALayer>> = match window {
-            RawWindowHandle::AppKit(handle) => {
-                // SAFETY: the handle names the window's `NSView`, which winit keeps alive for
-                // as long as the window exists.
-                let view: &AnyObject = unsafe { handle.ns_view.cast().as_ref() };
-                // SAFETY: `NSView` has both methods; `layer` returns a `CALayer` or nil.
-                unsafe {
-                    let _: () = msg_send![view, setWantsLayer: true];
-                    msg_send![view, layer]
-                }
-            }
-            RawWindowHandle::UiKit(handle) => {
-                // SAFETY: as above, for the `UIView`, whose `layer` is never nil.
-                let view: &AnyObject = unsafe { handle.ui_view.cast().as_ref() };
-                // SAFETY: `UIView` has `layer`, which returns a `CALayer`.
-                unsafe { msg_send![view, layer] }
-            }
-            _ => return Err(Error::UnsupportedWindow),
-        };
-        let host = host.ok_or(Error::UnsupportedWindow)?;
-        let layer = CALayer::new();
-        layer.setOpaque(true);
-        host.addSublayer(&layer);
+        let host = host_layer(window)?;
+        Self::attach(&host, None, width, height)
+    }
 
+    /// Pendura a camada das superfícies em `host`, por baixo de `above` quando dado.
+    pub(crate) fn attach(
+        host: &CALayer,
+        above: Option<&CALayer>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, Error> {
         let gpu = Gpu::new()?;
         let quads = QuadRenderer::new(&gpu, SurfaceTarget::FORMAT)?;
+        let layer = CALayer::new();
+        layer.setOpaque(true);
+        match above {
+            Some(sibling) => host.insertSublayer_below(&layer, Some(sibling)),
+            None => host.addSublayer(&layer),
+        }
         let mut backend = Self {
             gpu,
             quads,
-            host,
+            host: host.retain(),
             layer,
             targets: Vec::new(),
             size: (0, 0),
             shown: None,
             pending: None,
+            cover: None,
         };
         backend.resize(width, height);
         Ok(backend)
+    }
+
+    /// Esconde `cover` na mesma transação que mostrar o próximo frame.
+    pub(crate) fn hide_when_shown(&mut self, cover: &CALayer) {
+        self.cover = Some(cover.retain());
+    }
+
+    /// Desiste do frame que `begin` começou.
+    pub(crate) fn cancel(&mut self) {
+        self.pending = None;
+    }
+}
+
+impl Drop for SurfaceBackend {
+    fn drop(&mut self) {
+        self.layer.removeFromSuperlayer();
     }
 }
 
@@ -256,18 +268,22 @@ impl WindowRenderer for SurfaceBackend {
         };
         let layer = self.layer.clone();
         let surface = self.targets[pending.target].surface.clone();
+        let cover = self.cover.take();
         let show = RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
             let contents: &CFType = &surface;
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
             unsafe { layer.setContents(Some(contents.as_ref())) };
+            if let Some(cover) = &cover {
+                cover.setHidden(true);
+            }
             CATransaction::commit();
         });
         // SAFETY: the block has the handler's signature, and Metal copies it. It runs on a
         // Metal thread once the GPU has the commands, which is when the compositor may read
         // the surface; all it does there is one explicit transaction, which Core Animation
-        // accepts from any thread, on a layer and a surface that it keeps alive.
+        // accepts from any thread, on layers and a surface that it keeps alive.
         unsafe { commands.addScheduledHandler(RcBlock::as_ptr(&show)) };
         commands.commit();
         self.shown = Some(pending.target);
