@@ -159,6 +159,47 @@ mod tests {
     }
 
     #[test]
+    fn a_reactive_width_lays_out_again_and_moves_what_follows() {
+        let width = signal(20.0_f32);
+        let mut scene = Scene::new();
+        let root = row()
+            .fill()
+            .child(
+                row()
+                    .width(move || width.get())
+                    .height(10.0)
+                    .background(RED),
+            )
+            .child(row().size(10.0, 10.0).background(GREEN))
+            .child(column().child(row().size(10.0, 10.0).background(BLUE)));
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 20.0, 10.0));
+        assert_eq!(
+            quad_at(&scene, 25.0, 5.0).0,
+            Rect::new(20.0, 0.0, 10.0, 10.0)
+        );
+
+        width.set(50.0);
+        let placed = host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 50.0, 10.0));
+        assert_eq!(
+            quad_at(&scene, 55.0, 5.0).0,
+            Rect::new(50.0, 0.0, 10.0, 10.0)
+        );
+        assert_eq!(
+            quad_at(&scene, 65.0, 5.0).0,
+            Rect::new(60.0, 0.0, 10.0, 10.0),
+            "a grandchild moves with its parent"
+        );
+        assert_eq!(placed, 5, "every node moved or is on the path");
+
+        width.set(50.0);
+        assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+    }
+
+    #[test]
     fn edges_land_on_device_pixels() {
         let mut scene = Scene::new();
         let root = row()

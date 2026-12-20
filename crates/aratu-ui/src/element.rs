@@ -41,9 +41,16 @@ impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Axis {
+    Width,
+    Height,
+}
+
 /// A descrição de um elemento e dos seus filhos, consumida uma vez ao montar a tela.
 pub struct Element {
     pub(crate) layout: Style,
+    pub(crate) extents: Vec<(Axis, Box<dyn Fn() -> f32>)>,
     pub(crate) background: Option<Prop<Rgba>>,
     pub(crate) radius: f32,
     pub(crate) border: (f32, Rgba),
@@ -65,6 +72,7 @@ fn flex(direction: FlexDirection) -> Element {
             flex_direction: direction,
             ..Style::default()
         },
+        extents: Vec::new(),
         background: None,
         radius: 0.0,
         border: (0.0, Rgba::TRANSPARENT),
@@ -94,13 +102,19 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
 }
 
 impl Element {
-    pub fn width(mut self, pixels: f32) -> Self {
-        self.layout.size.width = length(pixels);
+    pub fn width<Kind>(mut self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        match pixels.into_prop().0 {
+            Prop::Fixed(pixels) => self.layout.size.width = length(pixels),
+            Prop::Reactive(pixels) => self.extents.push((Axis::Width, pixels)),
+        }
         self
     }
 
-    pub fn height(mut self, pixels: f32) -> Self {
-        self.layout.size.height = length(pixels);
+    pub fn height<Kind>(mut self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        match pixels.into_prop().0 {
+            Prop::Fixed(pixels) => self.layout.size.height = length(pixels),
+            Prop::Reactive(pixels) => self.extents.push((Axis::Height, pixels)),
+        }
         self
     }
 

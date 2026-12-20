@@ -4,15 +4,16 @@ use std::collections::HashMap;
 use aratu_reactive::effect;
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_text::{Paragraph, TextStyle, TextSystem};
-use taffy::prelude::{AvailableSpace, Size, TaffyTree};
+use taffy::prelude::{AvailableSpace, Dimension, Size, TaffyTree, length};
 
-use crate::element::{Element, Prop};
+use crate::element::{Axis, Element, Prop};
 
 const ATLAS_SIZE: u32 = 1024;
 
 type Tap = Box<dyn FnMut()>;
 
 enum Binding {
+    Extent(usize, Axis, Box<dyn Fn() -> f32>),
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
 }
@@ -127,6 +128,9 @@ impl Host {
         if let Some(Prop::Reactive(color)) = element.background {
             bindings.push(Binding::Fill(node, color));
         }
+        for (axis, pixels) in element.extents {
+            bindings.push(Binding::Extent(node, axis, pixels));
+        }
 
         let layout_node = match element.text {
             Some(spec) => {
@@ -178,6 +182,28 @@ impl Host {
                 Some(parent) => node = parent,
                 None => break,
             }
+        }
+    }
+
+    fn set_extent(&mut self, node: usize, axis: Axis, pixels: f32) {
+        let layout_node = self.layout_nodes[node];
+        let mut style = self
+            .tree
+            .style(layout_node)
+            .expect("every node was created in this tree")
+            .clone();
+        let extent = match axis {
+            Axis::Width => &mut style.size.width,
+            Axis::Height => &mut style.size.height,
+        };
+        let pixels: Dimension = length(pixels);
+        if *extent != pixels {
+            *extent = pixels;
+            self.tree
+                .set_style(layout_node, style)
+                .expect("every node was created in this tree");
+            self.layout_dirty = true;
+            self.touch(node);
         }
     }
 
@@ -386,6 +412,10 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
     });
     for binding in bindings {
         match binding {
+            Binding::Extent(node, axis, pixels) => effect(move || {
+                let pixels = pixels();
+                with(|host| host.set_extent(node, axis, pixels));
+            }),
             Binding::Fill(node, color) => effect(move || {
                 let color = color();
                 with(|host| host.set_fill(node, color));
