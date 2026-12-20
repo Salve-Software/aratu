@@ -54,23 +54,44 @@ impl TextSystem {
         }
     }
 
-    /// Largura e altura que o texto ocupa, quebrando linha em `max_width` quando dado.
-    pub fn measure(&mut self, text: &str, style: TextStyle, max_width: Option<f32>) -> (f32, f32) {
-        extent(&self.shape(text, style, max_width))
+    /// Forma `text` sem limite de largura; o parágrafo guarda o resultado para ser reusado.
+    pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
+        let metrics = Metrics::new(style.size, style.line_height);
+        let mut buffer = Buffer::new(&mut self.fonts, metrics);
+        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        Paragraph {
+            buffer,
+            style,
+            width: None,
+        }
     }
 
-    /// Emite um glifo por caractere visível, relativo ao canto do bloco, e devolve o tamanho.
-    pub fn lay_out(
+    pub fn set_text(&mut self, paragraph: &mut Paragraph, text: &str) {
+        paragraph
+            .buffer
+            .set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        paragraph.buffer.shape_until_scroll(&mut self.fonts, false);
+    }
+
+    /// Quebra as linhas em `width`; não faz nada se a largura já é essa.
+    pub fn set_width(&mut self, paragraph: &mut Paragraph, width: Option<f32>) {
+        if paragraph.width != width {
+            paragraph.width = width;
+            paragraph.buffer.set_size(width, None);
+            paragraph.buffer.shape_until_scroll(&mut self.fonts, false);
+        }
+    }
+
+    /// Emite um glifo por caractere visível, relativo ao canto do parágrafo.
+    pub fn emit(
         &mut self,
-        text: &str,
-        style: TextStyle,
-        max_width: Option<f32>,
+        paragraph: &Paragraph,
         scale: f32,
         atlas: &mut Atlas,
         mut emit: impl FnMut(Rect, GlyphStyle),
-    ) -> (f32, f32) {
-        let buffer = self.shape(text, style, max_width);
-        for run in buffer.layout_runs() {
+    ) {
+        for run in paragraph.buffer.layout_runs() {
             let baseline = (run.line_y * scale).round() as i32;
             for glyph in run.glyphs {
                 let physical = glyph.physical((0.0, 0.0), scale);
@@ -84,19 +105,33 @@ impl TextSystem {
                     f32::from(width) / scale,
                     f32::from(height) / scale,
                 );
-                emit(rect, GlyphStyle::new(x, y, width, height, style.color));
+                let color = paragraph.style.color;
+                emit(rect, GlyphStyle::new(x, y, width, height, color));
             }
         }
-        extent(&buffer)
     }
 
-    fn shape(&mut self, text: &str, style: TextStyle, max_width: Option<f32>) -> Buffer {
-        let metrics = Metrics::new(style.size, style.line_height);
-        let mut buffer = Buffer::new(&mut self.fonts, metrics);
-        buffer.set_size(max_width, None);
-        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.fonts, false);
-        buffer
+    /// Largura e altura que o texto ocupa, quebrando linha em `max_width` quando dado.
+    pub fn measure(&mut self, text: &str, style: TextStyle, max_width: Option<f32>) -> (f32, f32) {
+        let mut paragraph = self.paragraph(text, style);
+        self.set_width(&mut paragraph, max_width);
+        paragraph.extent()
+    }
+
+    /// Forma, quebra e emite de uma vez, para texto que não vai mudar.
+    pub fn lay_out(
+        &mut self,
+        text: &str,
+        style: TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+        atlas: &mut Atlas,
+        emit: impl FnMut(Rect, GlyphStyle),
+    ) -> (f32, f32) {
+        let mut paragraph = self.paragraph(text, style);
+        self.set_width(&mut paragraph, max_width);
+        self.emit(&paragraph, scale, atlas, emit);
+        paragraph.extent()
     }
 
     fn raster(&mut self, key: CacheKey, atlas: &mut Atlas) -> Option<Raster> {
@@ -121,10 +156,21 @@ impl TextSystem {
     }
 }
 
-fn extent(buffer: &Buffer) -> (f32, f32) {
-    buffer.layout_runs().fold((0.0, 0.0), |(width, _), run| {
-        (f32::max(width, run.line_w), run.line_top + run.line_height)
-    })
+/// Um texto já formado, que guarda as linhas para medir e emitir sem formar de novo.
+pub struct Paragraph {
+    buffer: Buffer,
+    style: TextStyle,
+    width: Option<f32>,
+}
+
+impl Paragraph {
+    pub fn extent(&self) -> (f32, f32) {
+        self.buffer
+            .layout_runs()
+            .fold((0.0, 0.0), |(width, _), run| {
+                (f32::max(width, run.line_w), run.line_top + run.line_height)
+            })
+    }
 }
 
 #[cfg(test)]
@@ -198,6 +244,23 @@ mod tests {
         assert_eq!(placed[0].1.atlas, placed[1].1.atlas);
         assert_eq!(again[0].1.atlas, placed[0].1.atlas);
         assert!(!atlas.is_dirty(), "nothing new to rasterize");
+    }
+
+    #[test]
+    fn a_paragraph_is_measured_and_rewritten_without_starting_over() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(256, 256);
+        let mut paragraph = system.paragraph("12", STYLE);
+        let (two_digits, _) = paragraph.extent();
+
+        system.set_text(&mut paragraph, "123");
+        let (three_digits, height) = paragraph.extent();
+        let mut emitted = 0;
+        system.emit(&paragraph, 1.0, &mut atlas, |_, _| emitted += 1);
+
+        assert!(three_digits > two_digits);
+        assert_eq!(height, 20.0);
+        assert_eq!(emitted, 3);
     }
 
     #[test]

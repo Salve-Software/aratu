@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use aratu_reactive::effect;
 use aratu_scene::{Atlas, GlyphId, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
-use aratu_text::{TextStyle, TextSystem};
+use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Size, TaffyTree};
 
 use crate::element::{Element, Prop};
@@ -20,7 +20,7 @@ enum Binding {
 /// Um bloco de texto: o conteúdo, e os glifos que ele pôs na cena, relativos ao seu canto.
 struct Label {
     content: String,
-    style: TextStyle,
+    paragraph: Paragraph,
     glyphs: Vec<(GlyphId, Rect)>,
     placed_at: Option<(Rect, f32)>,
     stale: bool,
@@ -117,17 +117,21 @@ impl Host {
                         String::new()
                     }
                 };
+                let style = TextStyle::new(spec.size, spec.color);
+                let paragraph = self
+                    .text
+                    .get_or_insert_with(TextSystem::new)
+                    .paragraph(&content, style);
                 self.labels.insert(
                     node,
                     Label {
                         content,
-                        style: TextStyle::new(spec.size, spec.color),
+                        paragraph,
                         glyphs: Vec::new(),
                         placed_at: None,
                         stale: true,
                     },
                 );
-                self.text.get_or_insert_with(TextSystem::new);
                 if scene.atlas.is_empty() {
                     scene.atlas = Atlas::new(ATLAS_SIZE, ATLAS_SIZE);
                 }
@@ -159,6 +163,9 @@ impl Host {
             return;
         };
         if label.content != content {
+            if let Some(text) = self.text.as_mut() {
+                text.set_text(&mut label.paragraph, &content);
+            }
             label.content = content;
             label.stale = true;
             self.layout_dirty = true;
@@ -202,14 +209,15 @@ impl Host {
                     let (Some(node), Some(text)) = (node, text.as_mut()) else {
                         return Size::ZERO;
                     };
-                    let Some(label) = labels.get(node) else {
+                    let Some(label) = labels.get_mut(node) else {
                         return Size::ZERO;
                     };
                     let limit = known.width.or(match available.width {
                         AvailableSpace::Definite(limit) => Some(limit),
                         _ => None,
                     });
-                    let (width, height) = text.measure(&label.content, label.style, limit);
+                    text.set_width(&mut label.paragraph, limit);
+                    let (width, height) = label.paragraph.extent();
                     Size {
                         width: width.ceil(),
                         height,
@@ -252,14 +260,10 @@ impl Host {
                     scene[layer].glyphs.remove(glyph);
                 }
                 let mut placed = Vec::new();
-                text.lay_out(
-                    &label.content,
-                    label.style,
-                    Some(rect.w),
-                    scale,
-                    &mut scene.atlas,
-                    |glyph, style| placed.push((glyph, style)),
-                );
+                text.set_width(&mut label.paragraph, Some(rect.w));
+                text.emit(&label.paragraph, scale, &mut scene.atlas, |glyph, style| {
+                    placed.push((glyph, style))
+                });
                 let glyphs = &mut scene[layer].glyphs;
                 label.glyphs = placed
                     .into_iter()
