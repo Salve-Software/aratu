@@ -17,7 +17,8 @@ usage: rects [options]
   --frames N          stop after N frames and print a report
   --json              print the report as one line of JSON
   --screenshot PATH   render one frame offscreen to a PNG and exit
-  --scale S           device scale of the screenshot (default 2)";
+  --scale S           device scale of the screenshot (default 2)
+  --size WxH          window size in logical pixels (default 1200x800)";
 
 struct Args {
     options: Options,
@@ -25,6 +26,7 @@ struct Args {
     json: bool,
     screenshot: Option<PathBuf>,
     scale: f32,
+    size: (f32, f32),
 }
 
 impl Args {
@@ -35,6 +37,7 @@ impl Args {
             json: false,
             screenshot: None,
             scale: 2.0,
+            size: Config::default().size,
         };
         while let Some(flag) = args.next() {
             let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -43,6 +46,7 @@ impl Args {
                 "--churn" => parsed.options.churn = number(&flag, &value()?)?,
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--scale" => parsed.scale = number(&flag, &value()?)?,
+                "--size" => parsed.size = size(&flag, &value()?)?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--auto" => parsed.options.auto = true,
                 "--json" => parsed.json = true,
@@ -59,8 +63,15 @@ fn number<T: std::str::FromStr>(flag: &str, text: &str) -> Result<T, String> {
         .map_err(|_| format!("{flag} expects a number, got {text:?}"))
 }
 
+fn size(flag: &str, text: &str) -> Result<(f32, f32), String> {
+    let (width, height) = text
+        .split_once('x')
+        .ok_or_else(|| format!("{flag} expects WIDTHxHEIGHT, got {text:?}"))?;
+    Ok((number(flag, width)?, number(flag, height)?))
+}
+
 fn screenshot(args: &Args, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let (width, height) = Config::default().size;
+    let (width, height) = args.size;
     let viewport = Viewport {
         width: (width * args.scale) as u32,
         height: (height * args.scale) as u32,
@@ -119,6 +130,7 @@ fn main() -> ExitCode {
     let config = Config {
         title: format!("Aratu: {} quads", args.options.count),
         background: BACKGROUND,
+        size: args.size,
         max_frames: args.frames,
         on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
         ..Config::default()
