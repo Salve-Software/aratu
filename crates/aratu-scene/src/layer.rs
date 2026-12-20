@@ -283,14 +283,28 @@ impl<S: Copy + PartialEq> Store<S> {
 }
 
 /// What one draw call draws together and one offset moves together; slot order is paint order.
-#[derive(Default)]
 pub struct Layer {
     pub quads: Store<QuadStyle>,
     pub glyphs: Store<GlyphStyle>,
     offset: [f32; 2],
+    opacity: f32,
     clip: Option<Rect>,
     dirty_offset: bool,
     dirty_clip: bool,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Self {
+            quads: Store::default(),
+            glyphs: Store::default(),
+            offset: [0.0, 0.0],
+            opacity: 1.0,
+            clip: None,
+            dirty_offset: false,
+            dirty_clip: false,
+        }
+    }
 }
 
 impl Layer {
@@ -301,6 +315,19 @@ impl Layer {
     pub fn set_offset(&mut self, offset: [f32; 2]) {
         if self.offset != offset {
             self.offset = offset;
+            self.dirty_offset = true;
+        }
+    }
+
+    pub fn opacity(&self) -> f32 {
+        self.opacity
+    }
+
+    /// How much of the layer shows, from 0 to 1. It is reported with the offset: the two
+    /// travel together to a backend.
+    pub fn set_opacity(&mut self, opacity: f32) {
+        if self.opacity != opacity {
+            self.opacity = opacity;
             self.dirty_offset = true;
         }
     }
