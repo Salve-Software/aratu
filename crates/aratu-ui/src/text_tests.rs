@@ -339,3 +339,48 @@ fn a_new_key_replaces_a_wrapped_label_with_reactive_text() {
     }
     assert_eq!(colors, [Rgba::rgb(255, 0, 0)]);
 }
+
+fn create_and_clear_rows(label: fn(u32) -> String) -> f64 {
+    use std::time::Instant;
+
+    let items = signal(Vec::<u32>::new());
+    let mut scene = Scene::new();
+    let rows = scroll().fill().each(
+        move || items.get(),
+        |item| *item,
+        move |item| {
+            row()
+                .height(24.0)
+                .child(text(format!("{item}")).font_size(14.0))
+                .child(text(label(item)).font_size(14.0))
+        },
+    );
+    host::mount(&mut scene, rows);
+    host::flush(&mut scene, 432.0, 900.0, 2.0);
+    let mut rounds = Vec::new();
+    for round in 0..150_u32 {
+        let first = round * 1_000;
+        let start = Instant::now();
+        items.set((first..first + 1_000).collect());
+        host::flush(&mut scene, 432.0, 900.0, 2.0);
+        items.set(Vec::new());
+        host::flush(&mut scene, 432.0, 900.0, 2.0);
+        rounds.push(start.elapsed().as_secs_f64() * 1e3);
+    }
+    rounds.sort_by(f64::total_cmp);
+    rounds[rounds.len() / 2]
+}
+
+#[test]
+#[ignore = "reports a timing for bench/text.py"]
+fn measure_repeated_row_text() {
+    let median = create_and_clear_rows(|_| String::from("a row of the list"));
+    println!("\n{{\"create_clear_ms\":{median:.3}}}");
+}
+
+#[test]
+#[ignore = "reports a timing for bench/text.py"]
+fn measure_unique_row_text() {
+    let median = create_and_clear_rows(|item| format!("w{item} q{item} z{item}"));
+    println!("\n{{\"create_clear_ms\":{median:.3}}}");
+}
