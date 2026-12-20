@@ -1,8 +1,8 @@
 # ADR-0009: Apresentar pelas Camadas do Compositor do Sistema
 
-**Status:** Proposto
-**Data:** 2026-12-19
-**Versão:** 1.0
+**Status:** Aprovado no passo 1; passos 2 a 4 propostos
+**Data:** 2026-12-20
+**Versão:** 1.1
 
 ---
 
@@ -49,7 +49,7 @@ quem desenha por ele é o WindowServer.
 
 ## Decisão
 
-Proposta, em três passos. Cada um só começa depois de medir o anterior com `bench/run.py`.
+Em quatro passos, cada um medido antes do seguinte. O primeiro está feito.
 
 1. **Apresentar por `IOSurface` como `contents` de uma `CALayer`**, no lugar do
    `CAMetalLayer`. O Aratu desenha numa textura criada sobre a superfície, espera o command
@@ -63,14 +63,59 @@ Proposta, em três passos. Cada um só começa depois de medir o anterior com `b
 3. **Mudança pequena sem GPU.** Um quad sozinho que muda todo frame, como um ladrilho que
    troca de cor, é promovido a `CALayer` própria com cor e raio. Só entra se os dois primeiros
    passos não bastarem.
+4. **Dano pequeno rasterizado na CPU.** Acrescentado depois de medir o passo 1: escrever
+   pixels na superfície pela CPU e trocar o `contents` custa 249 µs por frame num programa
+   mínimo, contra 506 a 520 µs com um render pass. Um frame que só repinta uns poucos
+   retângulos não precisaria da GPU.
 
-Nenhum passo foi implementado. Os números do piso são de um programa mínimo, não do Aratu, e
-o ganho de cada passo é hipótese até ser medido no `tiles` e no `rects`.
+Todas essas ideias serão experimentadas e medidas. Os passos 2 a 4 continuam sendo hipótese até
+terem número.
+
+### Resultado do passo 1
+
+Implementado em `crates/aratu-metal/src/surface.rs` e padrão no macOS desde 2026-12-20
+(`Backend::Surface`; o iOS continua no `CAMetalLayer` até ser testado lá). O compasso dos
+frames vem de um display link (`FrameClock`), porque sem `nextDrawable` nada mais espera
+pelo vsync. Medições em `docs/benchmarks/2026-12-20-macos-surface.md`; `tiles` com 180
+ladrilhos, mediana de 5 execuções intercaladas, MacBook M4 na tomada:
+
+| Medida                              | CAMetalLayer | superfície | appkit-tiles |
+| ----------------------------------- | -----------: | ---------: | -----------: |
+| CPU do processo por frame           | 875 µs       | 702 µs     | 517 µs       |
+| Trabalho na thread principal p50    | 243 µs       | 226 µs     | 418 µs       |
+| Intervalo entre frames p99          | 8,93 ms      | 8,46 ms    | 8,37 ms      |
+| Pico de memória                     | 89 MB        | 95 MB      | 17 MB        |
+
+Nas duas suítes, a CPU do processo caiu nos oito casos e o Aratu passou a ganhar do AppKit em
+seis deles; continua perdendo nas duas telas pequenas em que quase nada muda.
+
+Três detalhes que a implementação precisou acertar:
+
+- **Transação explícita.** O winit desenha depois do observador de commit do Core Animation.
+  Com transação implícita o `contents` só ia para o compositor no ciclo seguinte: faltava
+  superfície livre e o app caía para 80 fps.
+- **Entrega no handler de agendamento.** Esperar a GPU na thread principal
+  (`waitUntilScheduled`) custava 250 µs de parede por frame. Trocar o `contents` no handler
+  que o Metal chama ao agendar levou o trabalho da thread principal de 472 para 226 µs, por
+  uns 60 µs a mais de CPU.
+- **Superfícies marcadas como sRGB.** Sem o perfil, o compositor mostra os valores direto no
+  espaço da tela (P3) e as cores saem mais saturadas que as do `CAMetalLayer`.
 
 ---
 
 ## Alternativas Consideradas
 
+- **Command buffer sem retenção** (`commandBufferWithUnretainedReferences`). O programa
+  mínimo prometia 64 µs por frame. No Aratu deu 710 contra 688 µs apresentando por superfície
+  e 795 contra 876 µs por `CAMetalLayer`, com faixas sobrepostas e sentidos opostos. Como
+  obriga a esperar a GPU antes de trocar qualquer buffer, não entrou.
+- **Trocar o `contents` sem esperar a GPU.** Mesma CPU das outras duas formas (500 µs no
+  programa mínimo). Rejeitada: sob carga o compositor pode ler a superfície antes de o frame
+  ser agendado e mostrar a imagem de três frames atrás.
+- **`CAMetalDisplayLink`.** 664 contra 698 µs no programa mínimo: melhora pouco e continua
+  acima da superfície (506 a 520 µs).
+- **Deixar o conjunto de superfícies crescer.** Guardava uma quarta para sempre depois da
+  rajada de frames da abertura, 15 MB na janela do `rects`. Três bastam para 119 fps.
 - **Continuar no `CAMetalLayer` e reduzir o custo de codificar.** O Aratu está 50 µs acima do
   piso de 700 µs; zerar essa diferença ainda deixa 175 µs atrás do AppKit.
 - **Backend só de `CALayer`, uma por quad.** É o braço `appkit-layers`: com 100 mil quads em
@@ -98,8 +143,16 @@ o ganho de cada passo é hipótese até ser medido no `tiles` e no `rects`.
   `aratu-metal`. Mitigação: continua sendo o único crate com `unsafe`.
 - **O contrato de backend (ADR-0008) cresce**: apresentar deixa de ser "um alvo por janela".
   O wgpu continuaria apresentando a tela inteira.
-- **Memória.** Três superfícies de 864 x 1800 somam 18,7 MB, contra 12,4 MB de dois drawables;
-  uma superfície por camada da cena multiplica isso. Sem mitigação definida.
+- **Memória.** Medido: 5 a 6 MB a mais na janela do `tiles` (864 x 1800) e 12 a 18 MB na do
+  `rects` (2400 x 1600), o tamanho de uma superfície. Com duas, o frame seguinte acharia a
+  anterior ainda em uso pelo compositor. Uma superfície por camada da cena (passo 2)
+  multiplica isso. Sem mitigação definida.
+- **Um frame sem superfície livre é pulado**, onde o `nextDrawable` esperava. Com o
+  compositor atrasado, a cadência cai em degraus de um frame.
+- **Sem display link não há compasso.** Em macOS anterior ao 14 o shell volta para o
+  `CAMetalLayer`.
+- **A thread do Metal mexe numa `CALayer`.** É permitido dentro de transação explícita, mas é
+  mais um ponto de concorrência num crate com `unsafe`.
 - **Conteúdo e transformação podem chegar em frames diferentes** se não forem commitados
   juntos, e duas camadas podem rasgar entre si. Mitigação: uma `CATransaction` por frame,
   depois do `waitUntilScheduled`.
@@ -112,7 +165,8 @@ o ganho de cada passo é hipótese até ser medido no `tiles` e no `rects`.
 
 ## Referências
 
-- `docs/benchmarks/2026-12-19-macos-tiles.md`, `bench/floor.py`, `bench/macos/present-floor/`
+- `docs/benchmarks/2026-12-19-macos-tiles.md`, `docs/benchmarks/2026-12-20-macos-surface.md`
+- `bench/floor.py`, `bench/ab.py`, `bench/macos/present-floor/`
 - ADR-0005, ADR-0008
 - Camadas nativas do Firefox no macOS (Core Animation com `IOSurface`), que partiram do mesmo
   problema
