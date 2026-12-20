@@ -136,3 +136,89 @@ impl<A: App> Session<A> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aratu_render::SyncStats;
+    use aratu_scene::Rgba;
+
+    #[derive(Default)]
+    struct Recorder(Vec<Tick>);
+
+    impl App for Recorder {
+        fn start(&mut self, _: &mut Cx) {}
+
+        fn frame(&mut self, _: &mut Cx, tick: Tick) -> bool {
+            self.0.push(tick);
+            true
+        }
+    }
+
+    struct Renderer(FrameStart);
+
+    impl WindowRenderer for Renderer {
+        fn resize(&mut self, _: u32, _: u32) {}
+
+        fn size(&self) -> (u32, u32) {
+            (8, 8)
+        }
+
+        fn begin(&mut self) -> FrameStart {
+            std::mem::replace(&mut self.0, FrameStart::Ready)
+        }
+
+        fn sync(&mut self, _: &mut Scene, _: f32) -> SyncStats {
+            SyncStats {
+                bytes: 32,
+                writes: 1,
+            }
+        }
+
+        fn render(&mut self, _: Rgba) -> u32 {
+            3
+        }
+
+        fn present(&mut self) {}
+    }
+
+    const VIEW: View = View {
+        width: 8.0,
+        height: 8.0,
+        scale: 1.0,
+        safe_area: crate::Insets::all(0.0),
+    };
+
+    #[test]
+    fn a_tick_reports_the_last_drawn_frame_across_retries() {
+        let config = Config {
+            max_frames: Some(2),
+            ..Config::default()
+        };
+        let mut session = Session::new(config, Recorder::default());
+        let mut renderer = Renderer(FrameStart::Ready);
+        session.frame(&mut renderer, VIEW);
+        assert!(session.app.0[0].previous.is_none());
+        renderer.0 = FrameStart::Retry;
+        assert!(matches!(session.frame(&mut renderer, VIEW), Step::Retry));
+        renderer.0 = FrameStart::Skip;
+        assert!(matches!(session.frame(&mut renderer, VIEW), Step::Skipped));
+        assert!(matches!(session.frame(&mut renderer, VIEW), Step::Finished));
+        let tick = session.app.0[1];
+        assert_eq!(tick.frame, 1);
+        let sample = tick.previous.expect("the first frame was drawn");
+        assert_eq!(sample.work(), tick.work);
+        assert_eq!(sample.bytes_uploaded, 32);
+        assert_eq!(sample.draw_calls, 3);
+    }
+
+    #[test]
+    fn unbounded_runs_keep_no_frame_samples() {
+        let mut session = Session::new(Config::default(), Recorder::default());
+        let mut renderer = Renderer(FrameStart::Ready);
+        session.frame(&mut renderer, VIEW);
+        session.frame(&mut renderer, VIEW);
+        assert!(session.app.0[1].previous.is_none());
+        assert!(session.samples.is_empty());
+    }
+}
