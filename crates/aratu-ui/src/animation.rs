@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use aratu_reactive::{Signal, untrack};
+use aratu_reactive::{Signal, batch, untrack};
 
 struct Animation {
     signal: Signal<f32>,
@@ -38,34 +38,31 @@ pub(crate) fn running() -> bool {
     RUNNING.with_borrow(|running| !running.is_empty())
 }
 
-/// Moves every animation `dt` seconds on; `true` while one is still running. The signals are
-/// written after the list is let go: what reads them may start an animation.
+/// Publish one frame after releasing the queue so effects can schedule the next frame.
 pub(crate) fn advance(dt: f32) -> bool {
-    let steps: Vec<(Signal<f32>, f32)> = RUNNING.with_borrow_mut(|running| {
-        let mut steps = Vec::with_capacity(running.len());
-        running.retain_mut(|animation| {
-            if !animation.signal.is_alive() {
-                return false;
-            }
-            animation.elapsed += dt;
-            let done = animation.elapsed >= animation.seconds;
-            let value = match done {
-                true => animation.to,
-                false => {
-                    let left = 1.0 - animation.elapsed / animation.seconds;
-                    animation.from + (animation.to - animation.from) * (1.0 - left.powi(3))
-                }
-            };
-            steps.push((animation.signal, value));
-            !done
-        });
-        steps
-    });
-    for (signal, value) in steps {
-        if signal.is_alive() {
-            signal.set(value);
-        }
+    if !running() {
+        return false;
     }
+    batch(|| {
+        RUNNING.with_borrow_mut(|running| {
+            running.retain_mut(|animation| {
+                if !animation.signal.is_alive() {
+                    return false;
+                }
+                animation.elapsed += dt;
+                let done = animation.elapsed >= animation.seconds;
+                let value = match done {
+                    true => animation.to,
+                    false => {
+                        let left = 1.0 - animation.elapsed / animation.seconds;
+                        animation.from + (animation.to - animation.from) * (1.0 - left.powi(3))
+                    }
+                };
+                animation.signal.set(value);
+                !done
+            });
+        })
+    });
     running()
 }
 
@@ -74,6 +71,26 @@ mod tests {
     use aratu_reactive::signal;
 
     use super::*;
+
+    #[test]
+    fn an_effect_sees_one_complete_frame_and_can_start_another_animation() {
+        let first = signal(0.0);
+        let second = signal(0.0);
+        let next = signal(0.0);
+        aratu_reactive::effect(move || {
+            let pair = (first.get(), second.get());
+            assert_eq!(pair.0, pair.1, "no intermediate frame");
+            if pair.0 == 1.0 {
+                animate(next, 1.0, 0.5);
+            }
+        });
+        animate(first, 1.0, 0.5);
+        animate(second, 1.0, 0.5);
+        assert!(advance(0.5));
+        assert_eq!(next.get(), 0.0);
+        assert!(!advance(0.5));
+        assert_eq!(next.get(), 1.0);
+    }
 
     #[test]
     fn unmounting_a_subtree_stops_its_animations() {
