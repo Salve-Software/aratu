@@ -1,4 +1,5 @@
-/// Native arm of the `tiles` scenario: one CALayer per tile and CATextLayer for the labels.
+/// Native arm of the `tiles` scenario: one CALayer per tile and CATextLayer for the labels;
+/// `--spin` turns and pulses every tile each frame instead of flipping some.
 import AppKit
 import QuartzCore
 
@@ -6,11 +7,17 @@ struct Options {
     var count = 180
     var frames = 600
     var churn = 8
+    var spin = false
 
     init(arguments: [String]) {
         var index = 1
-        while index + 1 < arguments.count {
-            let value = Int(arguments[index + 1]) ?? 0
+        while index < arguments.count {
+            if arguments[index] == "--spin" {
+                spin = true
+                index += 1
+                continue
+            }
+            let value = index + 1 < arguments.count ? Int(arguments[index + 1]) ?? 0 : 0
             switch arguments[index] {
             case "--count": count = value
             case "--frames": frames = value
@@ -153,6 +160,19 @@ final class TilesView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if options.spin {
+            let seconds = now - (starts.first ?? now)
+            for (index, square) in tiles.enumerated() {
+                let phase = Double(index)
+                let turn = seconds * 1.5 + phase * 0.07
+                let pulse = 0.85 + 0.15 * sin(seconds * 2.0 + phase * 0.13)
+                square.setAffineTransform(
+                    CGAffineTransform(rotationAngle: turn).scaledBy(x: pulse, y: pulse)
+                )
+            }
+            CATransaction.commit()
+            return
+        }
         for _ in 0..<options.churn {
             cursor = (cursor * 1_103_515_245 + 12_345) % 2_147_483_648
             let index = cursor % tiles.count

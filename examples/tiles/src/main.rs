@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use aratu_shell::{Backend, Config};
+use aratu_shell::{Backend, Config, Tick};
 use aratu_ui::{Element, Insets, Rgba, Signal, batch, column, memo, row, safe_area, signal, text};
 
 const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
@@ -21,6 +21,7 @@ usage: tiles [options]
   --count N        tiles on the screen (default 180)
   --auto           flip tiles without input
   --churn N        with --auto, tiles flipped per frame (default 8)
+  --spin           with --auto, turn and pulse every tile each frame instead of flipping
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON
   --backend NAME   wgpu, metal, surface, layers or adaptive (the default on macOS)
@@ -30,6 +31,7 @@ struct Args {
     count: usize,
     auto: bool,
     churn: usize,
+    spin: bool,
     frames: Option<u64>,
     json: bool,
     backend: Backend,
@@ -42,6 +44,7 @@ impl Args {
             count: 180,
             auto: false,
             churn: 8,
+            spin: false,
             frames: None,
             json: false,
             backend: Backend::Auto,
@@ -56,6 +59,7 @@ impl Args {
                 "--backend" => parsed.backend = backend(&value()?)?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--auto" => parsed.auto = true,
+                "--spin" => parsed.spin = true,
                 "--json" => parsed.json = true,
                 "--help" | "-h" => return Err(String::new()),
                 _ => return Err(format!("unknown option {flag}")),
@@ -83,15 +87,32 @@ fn backend(name: &str) -> Result<Backend, String> {
     }
 }
 
-fn tile(on: Signal<bool>) -> Element {
-    row()
+fn tile(on: Signal<bool>, index: usize, clock: Option<Signal<f32>>) -> Element {
+    let tile = row()
         .size(TILE, TILE)
         .radius(10.0)
         .background(move || if on.get() { LIT } else { DIM })
-        .on_tap(move || on.update(|lit| *lit = !*lit))
+        .on_tap(move || on.update(|lit| *lit = !*lit));
+    match clock {
+        Some(clock) => {
+            let phase = index as f32;
+            tile.rotation(move || turn(clock.get(), phase))
+                .scale(move || pulse(clock.get(), phase))
+        }
+        None => tile,
+    }
 }
 
-fn screen(tiles: Vec<Signal<bool>>) -> Element {
+/// The angle of a spinning tile, the same in every arm of the benchmark.
+fn turn(seconds: f32, phase: f32) -> f32 {
+    seconds * 1.5 + phase * 0.07
+}
+
+fn pulse(seconds: f32, phase: f32) -> f32 {
+    0.85 + 0.15 * (seconds * 2.0 + phase * 0.13).sin()
+}
+
+fn screen(tiles: Vec<Signal<bool>>, clock: Option<Signal<f32>>) -> Element {
     let lit = {
         let tiles = tiles.clone();
         memo(move || tiles.iter().filter(|tile| tile.get()).count())
@@ -121,7 +142,14 @@ fn screen(tiles: Vec<Signal<bool>>) -> Element {
                 .radius(5.0)
                 .background(move || if lit.get() == total { DONE } else { PANEL }),
         )
-        .child(row().wrap().gap(8.0).children(tiles.into_iter().map(tile)))
+        .child(
+            row().wrap().gap(8.0).children(
+                tiles
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(index, on)| tile(on, index, clock)),
+            ),
+        )
 }
 
 #[cfg(target_vendor = "apple")]
@@ -188,7 +216,8 @@ fn main() -> ExitCode {
         for tile in tiles.iter().step_by(3) {
             tile.set(true);
         }
-        return match screenshot(path, screen(tiles)) {
+        let clock = args.spin.then(|| signal(1.0_f32));
+        return match screenshot(path, screen(tiles, clock)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("tiles: {error}");
@@ -198,10 +227,15 @@ fn main() -> ExitCode {
     }
     let flipped = tiles.clone();
     let (auto, churn) = (args.auto, args.churn);
+    let clock = (args.auto && args.spin).then(|| signal(0.0_f32));
     let mut cursor = 0usize;
-    let flip_some = move |_| {
+    let flip_some = move |tick: Tick| {
         if !auto || flipped.is_empty() {
             return false;
+        }
+        if let Some(clock) = clock {
+            clock.set(tick.time.as_secs_f32());
+            return true;
         }
         batch(|| {
             for _ in 0..churn {
@@ -212,7 +246,7 @@ fn main() -> ExitCode {
         true
     };
 
-    match aratu_ui::run_with(config, move || screen(tiles), flip_some) {
+    match aratu_ui::run_with(config, move || screen(tiles, clock), flip_some) {
         Ok(report) => {
             if args.frames.is_some() {
                 if args.json {

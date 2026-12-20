@@ -34,9 +34,9 @@ def tiles(*extra):
     ]
 
 
-def native(name):
+def native(name, *extra):
     return lambda count, frames, churn: [
-        str(ROOT / "bench" / "build" / name),
+        str(ROOT / "bench" / "build" / name), *extra,
         "--count", str(count), "--frames", str(frames), "--churn", str(churn),
     ]
 
@@ -84,6 +84,17 @@ SUITES = {
         },
         "scenarios": {"flip": 8},
         "counts": "180,1800",
+    },
+    # Every tile turns and pulses each frame: one transform per element.
+    "spin": {
+        "arms": {
+            "aratu": tiles("--spin"),
+            "aratu-metal": tiles("--spin", "--backend", "metal"),
+            "appkit-tiles": native("appkit-tiles", "--spin"),
+        },
+        "scenarios": {"spin": 0},
+        "counts": "180,1800",
+        "heading": "tiles, all turning",
     },
     # The scenario's value is the points scrolled per frame.
     "list": {
