@@ -768,6 +768,7 @@ impl Host {
             self.taps.remove(&node);
             let _ = self.tree.remove(self.layout_nodes[node]);
             self.parents[node] = None;
+            self.next_sibling[node] = None;
             self.lifts[node] = 0.0;
             self.touched[node] = false;
             self.resized[node] = false;

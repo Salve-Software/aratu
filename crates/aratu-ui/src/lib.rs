@@ -658,6 +658,43 @@ mod tests {
     }
 
     #[test]
+    fn a_node_slot_used_again_keeps_nothing_of_its_last_use() {
+        let mut scene = Scene::new();
+        let items = signal(Vec::<u32>::new());
+        let root = column().fill().each(
+            move || items.get(),
+            |item| *item,
+            |_| {
+                row()
+                    .height(10.0)
+                    .child(row().width(10.0).background(RED))
+                    .child(row().width(10.0).background(GREEN))
+            },
+        );
+        host::mount(&mut scene, root);
+        let show = |scene: &mut Scene, list: Vec<u32>| {
+            items.set(list);
+            host::flush(scene, 100.0, 200.0, 1.0);
+        };
+        show(&mut scene, (0..10).collect());
+        show(&mut scene, (0..5).collect());
+        show(&mut scene, (20..30).collect());
+        show(&mut scene, (25..27).collect());
+        assert_eq!(
+            quad_at(&scene, 5.0, 15.0).1.fill,
+            RED,
+            "the second of two rows"
+        );
+        assert_eq!(quad_at(&scene, 15.0, 15.0).1.fill, GREEN);
+        assert_eq!(scene.hit_test(5.0, 25.0), None);
+
+        show(&mut scene, Vec::new());
+        assert_eq!(scene.hit_test(5.0, 5.0), None);
+        let live: usize = scene.layers().iter().map(|layer| layer.quads.len()).sum();
+        assert_eq!(live, 0, "every quad left with its row");
+    }
+
+    #[test]
     fn a_child_whose_key_left_stops_reacting_and_frees_its_slots() {
         let mut scene = Scene::new();
         let items = signal(vec![1_u32, 2]);
