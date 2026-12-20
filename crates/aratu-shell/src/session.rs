@@ -84,6 +84,7 @@ impl<A: App> Session<A> {
             time: start - *self.epoch.get_or_insert(start),
             delta: self.last_frame.map_or(Duration::ZERO, |last| start - last),
             work: self.last_work,
+            previous: self.samples.last().copied(),
         };
         self.last_frame = Some(start);
 

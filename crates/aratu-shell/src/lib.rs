@@ -153,6 +153,8 @@ pub struct Tick {
     pub delta: Duration,
     /// The CPU work of the frame before this one, from its update to its presentation.
     pub work: Duration,
+    /// The preceding frame's stages when collecting a bounded run.
+    pub previous: Option<FrameSample>,
 }
 
 /// The app as the shell sees it: builds the scene, reacts to input and animates.

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use aratu_reactive::{Scope, scope};
-use aratu_shell::{Backend, Config};
+use aratu_shell::{Backend, Config, FrameSample};
 use aratu_ui::{Element, Rgba, Signal, batch, row, scroll, signal, text};
 
 const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
@@ -132,7 +132,11 @@ pub fn run(rows: u32, rounds: u64, frames: Option<u64>, backend: Backend) -> Exi
         };
         match tick.frame % REST {
             1 => apply(step, items, &mut next, rows),
-            2 => record.borrow_mut()[step].push(tick.work),
+            2 => {
+                if let Some(sample) = tick.previous {
+                    record.borrow_mut()[step].push(sample);
+                }
+            }
             _ => {}
         }
         true
@@ -154,11 +158,15 @@ pub fn run(rows: u32, rounds: u64, frames: Option<u64>, backend: Backend) -> Exi
         eprintln!("rows: incomplete sample");
         return ExitCode::FAILURE;
     }
-    let fields: Vec<String> = STEPS
-        .iter()
-        .zip(spent.iter())
-        .map(|(step, times)| format!("\"{step}_us\":{:.1}", median(times.clone())))
-        .collect();
+    let mut fields = Vec::new();
+    for (step, samples) in STEPS.iter().zip(spent.iter()) {
+        let stage = |read: fn(&FrameSample) -> Duration| median(samples.iter().map(read).collect());
+        fields.push(format!("\"{step}_us\":{:.1}", stage(FrameSample::work)));
+        fields.push(format!("\"{step}_update_us\":{:.1}", stage(|s| s.update)));
+        fields.push(format!("\"{step}_upload_us\":{:.1}", stage(|s| s.upload)));
+        fields.push(format!("\"{step}_encode_us\":{:.1}", stage(|s| s.encode)));
+        fields.push(format!("\"{step}_present_us\":{:.1}", stage(|s| s.present)));
+    }
     println!(
         "{{\"rows\":{},\"rounds\":{},{}}}",
         rows,
