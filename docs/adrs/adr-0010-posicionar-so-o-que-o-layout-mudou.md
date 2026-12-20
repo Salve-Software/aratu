@@ -9,8 +9,8 @@
 ## Contexto
 
 **Situação Atual:**
-O `aratu-ui` usa o taffy para o flexbox (ADR-0006 cuida de quem pede layout; aqui é o que
-acontece depois). O taffy já refaz só os nós sujos e os ancestrais deles.
+O `aratu-ui` usa o taffy para o flexbox. O taffy já refaz só os nós sujos e os ancestrais
+deles; o problema estava no que rodava depois dele.
 
 **Problema Identificado:**
 Depois de cada layout, duas passadas percorriam a árvore inteira:
@@ -37,8 +37,8 @@ proporcional ao número de ladrilhos, que não tinham nada a ver com a mudança.
 - **Quem muda o layout marca o caminho até a raiz** (`touched`). É o mesmo caminho que o taffy
   suja.
 - **`place` pula a subárvore de um nó** quando as quatro condições valem: o nó não está
-  marcado, a caixa dele não mudou, o pai não mudou de tamanho e a escala é a mesma. A última
-  condição do pai existe porque medidas em porcentagem do filho dependem do tamanho do pai.
+  marcado, a caixa dele não mudou, o pai não mudou de tamanho e a escala é a mesma. A
+  condição sobre o pai existe porque medidas em porcentagem dependem do tamanho dele.
 - **O arredondamento do taffy fica desligado** (`disable_rounding`). O `place` arredonda as
   bordas da caixa acumulada, só dos nós que visita, para o pixel físico (`snap`): meio ponto é
   um pixel em tela 2x.
