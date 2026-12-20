@@ -45,7 +45,7 @@ SUITES = {
     "rects": {
         "arms": {
             "aratu": rects(),
-            "aratu-metal": rects("--backend", "metal"),
+            "aratu-surface": rects("--backend", "surface"),
             "aratu-wgpu": rects("--backend", "wgpu"),
             "appkit-layers": native("appkit-layers"),
         },
@@ -55,7 +55,7 @@ SUITES = {
     "tiles": {
         "arms": {
             "aratu": tiles(),
-            "aratu-metal": tiles("--backend", "metal"),
+            "aratu-surface": tiles("--backend", "surface"),
             "aratu-wgpu": tiles("--backend", "wgpu"),
             "appkit-tiles": native("appkit-tiles"),
         },
