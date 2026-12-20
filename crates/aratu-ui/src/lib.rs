@@ -739,6 +739,40 @@ mod tests {
     }
 
     #[test]
+    fn an_offset_moves_a_subtree_without_placing_a_node() {
+        let mut scene = Scene::new();
+        let by = signal([0.0_f32, 0.0]);
+        let card = column()
+            .size(40.0, 40.0)
+            .background(RED)
+            .offset(move || by.get())
+            .child(row().size(10.0, 10.0).background(GREEN));
+        host::mount(&mut scene, framed(card));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(
+            quad_at(&scene, 5.0, 25.0).1.fill,
+            GREEN,
+            "the child, at the card's corner"
+        );
+        settle(&mut scene);
+
+        by.set([30.0, 12.0]);
+        assert_eq!(
+            host::flush(&mut scene, 100.0, 100.0, 1.0),
+            0,
+            "no node was placed"
+        );
+        assert_eq!(scene.hit_test(5.0, 25.0), None, "the card left");
+        assert_eq!(quad_at(&scene, 35.0, 37.0).1.fill, GREEN, "with its child");
+        assert_eq!(quad_at(&scene, 60.0, 50.0).1.fill, RED);
+        assert_eq!(
+            quad_at(&scene, 50.0, 65.0).1.fill,
+            GREEN,
+            "the footer after it paints above where they overlap"
+        );
+    }
+
+    #[test]
     fn what_comes_after_a_scroll_element_paints_above_its_content() {
         let mut scene = Scene::new();
         host::mount(&mut scene, framed_list());

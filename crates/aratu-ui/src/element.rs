@@ -61,6 +61,7 @@ pub struct Element {
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) scrolls: bool,
+    pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
     pub(crate) region: Option<RegionSpec>,
@@ -111,6 +112,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_tap: None,
         text: None,
         scrolls: false,
+        offset: None,
         position: None,
         rows: None,
         region: None,
@@ -293,6 +295,13 @@ impl Element {
         if let Some(text) = &mut self.text {
             text.color = color.into_prop().0;
         }
+        self
+    }
+
+    /// Moves the element and everything in it by `by` points, across and down, without laying
+    /// anything out: it paints in a layer of its own and moving it is moving that layer.
+    pub fn offset<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
+        self.offset = Some(by.into_prop().0);
         self
     }
 

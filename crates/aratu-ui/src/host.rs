@@ -41,6 +41,8 @@ enum Binding {
     Shown(usize, Box<dyn Fn() -> bool>),
     /// A keyed list's pane and what gives its children as they should be now.
     Each(usize, Box<dyn FnMut() -> KeyedList>),
+    /// A pane and how far it is moved from where layout put it.
+    Offset(usize, Box<dyn Fn() -> [f32; 2]>),
 }
 
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
@@ -143,6 +145,8 @@ struct Pane {
     rows: Option<Rows>,
     region: Option<Region>,
     keyed: Option<Keyed>,
+    /// How far an `offset` moves the pane from where layout put it.
+    offset: [f32; 2],
     /// The reactive scope this pane was mounted in; the screen's has none.
     owner: Option<Scope>,
     /// Where its content sits on the screen, and the part of the screen it shows through.
@@ -179,6 +183,7 @@ impl Pane {
             rows: None,
             region: None,
             keyed: None,
+            offset: [0.0, 0.0],
             owner: None,
             shift: [0.0, 0.0],
             clip: None,
@@ -228,6 +233,8 @@ struct Host {
     mounting: Option<Scope>,
     /// The pane a scroll element opens for its children.
     pane_of: Vec<Option<usize>>,
+    /// The pane an element with an `offset` paints into, itself included.
+    moved_of: Vec<Option<usize>>,
     scroll_dirty: bool,
     /// A row moved: nodes need placing though no layout changed.
     lifted: bool,
@@ -270,6 +277,7 @@ impl Default for Host {
             regions_dirty: false,
             mounting: None,
             pane_of: Vec::new(),
+            moved_of: Vec::new(),
             scroll_dirty: false,
             lifted: false,
             drag: None,
@@ -376,6 +384,7 @@ impl Host {
         self.quads.push(None);
         self.label_of.push(None);
         self.pane_of.push(None);
+        self.moved_of.push(None);
         self.layout_nodes.len() - 1
     }
 
@@ -396,6 +405,18 @@ impl Host {
             .radius(element.radius)
             .border(element.border.0, element.border.1);
         let node = self.alloc(parent, style);
+        let pane = match element.offset {
+            Some(offset) => {
+                let moved = self.open_pane(scene, None, pane);
+                self.moved_of[node] = Some(moved);
+                match offset {
+                    Prop::Fixed(by) => self.panes[moved].offset = by,
+                    Prop::Reactive(by) => bindings.push(Binding::Offset(moved, by)),
+                }
+                moved
+            }
+            None => pane,
+        };
         if fill.is_some() {
             let layer = self.layer_in(scene, pane);
             let quad = (layer, scene[layer].quads.insert(Rect::default(), style));
@@ -605,6 +626,13 @@ impl Host {
 
     /// Makes every list's rows cover what its box shows, plus the overscan: rows that
     /// scrolled out take the indices that scrolled in, and what is left over is `Wanted`.
+    fn set_offset(&mut self, pane: usize, by: [f32; 2]) {
+        if self.panes[pane].offset != by {
+            self.panes[pane].offset = by;
+            self.scroll_dirty = true;
+        }
+    }
+
     /// A `show` wants its content mounted or not.
     fn want(&mut self, pane: usize, wanted: bool) {
         if let Some(region) = &mut self.panes[pane].region
@@ -752,6 +780,9 @@ impl Host {
                 next = self.next_sibling[child].take();
             }
             if let Some(pane) = self.pane_of[node].take() {
+                self.close_pane(scene, pane);
+            }
+            if let Some(pane) = self.moved_of[node].take() {
                 self.close_pane(scene, pane);
             }
             if let Some((layer, quad)) = self.quads[node].take() {
@@ -1080,7 +1111,8 @@ impl Host {
                 }
                 None => {
                     let pane = &mut self.panes[index];
-                    pane.shift = shift;
+                    let [across, down] = pane.offset.map(|by| edge(f64::from(by)));
+                    pane.shift = [shift[0] + across, shift[1] + down];
                     pane.clip = outer_clip;
                 }
             }
@@ -1429,6 +1461,10 @@ fn bind(bindings: Vec<Binding>) {
             Binding::Each(pane, mut list) => effect(move || {
                 let list = list();
                 with(|host| host.want_list(pane, list));
+            }),
+            Binding::Offset(pane, by) => effect(move || {
+                let by = by();
+                with(|host| host.set_offset(pane, by));
             }),
         };
     }
