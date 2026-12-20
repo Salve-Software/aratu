@@ -84,7 +84,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Render thread separate from the UI thread
 - [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
 - [x] Retargetable damped springs and cancellation (ADR-0021)
-- [ ] Animations of scale and layout
+- [x] Scale and rotation of a subtree through its layers' transform (ADR-0028)
+- [ ] Animations of layout
 - [ ] Animation kernel evaluated on the render thread
 - [ ] Layout and shaping on workers
 
