@@ -59,31 +59,34 @@ touched.
 
 ## Against native
 
-Measured on a MacBook M4 against AppKit `CALayer` apps, 600 frames at 120 Hz. It is a signal, not a
-verdict: one Mac, no phone yet. Method, raw data and where we lose are in
+Measured on a MacBook M4 against AppKit apps made of `CALayer`s, 600 frames at 120 Hz, median of 3
+runs. A signal, not a verdict: one Mac, no phone yet. Method, raw data and where we lose are in
 [`docs/benchmarks/`](docs/benchmarks).
 
-| Element screen (`tiles`), 8 tiles and one text changing per frame | Aratu  | AppKit |
-| ----------------------------------------------------------------- | -----: | -----: |
-| 180 tiles: time to first frame                                    | 104 ms | 119 ms |
-| 180 tiles: main-thread work per frame, p50                        | 227 µs | 345 µs |
-| 180 tiles: process CPU                                            | 0.54 s | 0.36 s |
-| 1,800 tiles: main-thread work per frame, p50                      | 280 µs | 726 µs |
-| 1,800 tiles: process CPU                                          | 0.55 s | 0.59 s |
-| Peak memory                                                       | 96 MB  | 17 MB  |
+| Element screen (`tiles`), 8 tiles and one label changing per frame | Aratu  | AppKit |
+| ------------------------------------------------------------------ | -----: | -----: |
+| 180 tiles: time to first frame                                     | 100 ms | 122 ms |
+| 180 tiles: main-thread work per frame, p50                         | 312 µs | 404 µs |
+| 180 tiles: process CPU                                             | 0.36 s | 0.38 s |
+| 180 tiles: peak memory                                             | 27 MB  | 17 MB  |
+| 1,800 tiles: main-thread work per frame, p50                       | 387 µs | 592 µs |
+| 1,800 tiles: process CPU                                           | 0.43 s | 0.52 s |
 
-| Loose quads (`rects`): 100,000 in the scene, 1,000 moving per frame | Aratu  | AppKit |
-| ------------------------------------------------------------------- | -----: | -----: |
-| Time to first frame                                                 | 106 ms | 700 ms |
-| Main-thread work per frame, p50                                     | 147 µs | 7.2 ms |
-| Process CPU                                                         | 0.50 s | 4.97 s |
-| Late frames                                                         | 1      | 46     |
+| Loose quads (`rects`): 100,000 in the scene, 1,000 moving per frame | Aratu  | AppKit  |
+| -------------------------------------------------------------------- | -----: | ------: |
+| Time to first frame                                                  | 126 ms | 728 ms  |
+| Main-thread work per frame, p50                                      | 166 µs | 7.2 ms  |
+| Process CPU                                                          | 0.55 s | 4.98 s  |
+| Frame interval p99                                                   | 8.5 ms | 25.0 ms |
 
-Where Aratu still loses: on memory, and on process CPU on small screens where almost nothing
-changes. Both come from drawing its own window on the GPU: every frame submits a render pass,
-something a `CALayer` app leaves to the WindowServer.
-[ADR-0009](docs/adrs/adr-0009-presenting-through-compositor-layers.md) records what has already been
-done against it and what is left to try.
+Aratu is ahead on process CPU, main-thread work and time to first frame in all eight cases of the
+two suites. It gets there by choosing per scene: a small, calm scene is shown as compositor layers,
+with no GPU work in the process; a large or busy one is drawn with Metal
+([ADR-0009](docs/adrs/adr-0009-presenting-through-compositor-layers.md)).
+
+Where it still loses: peak memory in six of the eight cases (27 MB against 17 MB on layers, about
+130 MB against 17 to 27 MB once Metal is in use), and 0.03 to 0.11 ms of frame interval p99 on the
+small scenes.
 
 ## Inside
 
