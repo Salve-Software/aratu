@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -56,6 +56,36 @@ a `list` is unmounted and mounted 20 times, and the scene ends with the same lay
 quad slots. The timing test of a text change on a mounted screen did not move (write 5.9 µs,
 flush 2.7 µs, against 5.6 and 2.5 µs before).
 
+### Keyed children (version 1.1)
+
+`each(items, key, child)` on an element keeps one child per item of a list, after the element's
+other children.
+
+- **A child is built once per key**, in a scope of its own, and stays mounted while its key
+  stays in the list. It is unmounted, and its scope disposed, when the key leaves.
+- **The list is read inside an effect**, which gives each key a small id and hands the host the
+  ids in order, with a builder for the new ones. The host never sees the items or their type.
+- **A change is applied in three steps**: unmount the children whose ids left, build and mount
+  the new ones, then set the container's children in the order of the list. Moving a child
+  changes its place in layout and nothing else.
+- **The children share the pane their container opened**: they do not overlap, so the slot
+  order among them does not matter.
+
+1,000 rows of two labels each (`time_keyed_rows`, MacBook M4, `--release`, 3 runs):
+
+| Operation          | Time             |
+| ------------------ | ---------------: |
+| create 1,000       | 17.6 to 18.7 ms  |
+| append 1,000       | 15.3 to 16.0 ms  |
+| replace 1,000      | 15.8 to 18.2 ms  |
+| remove 1,000       | 1.2 to 1.3 ms    |
+| clear              | 0.55 to 0.78 ms  |
+| swap 2 of 1,000    | 127 to 132 µs    |
+| remove 1 of 1,000  | 203 to 215 µs    |
+
+Building a row is mostly shaping its two labels. Swapping and removing one still walk the whole
+list once: the list is given as a whole, and its ids are compared as a whole.
+
 ---
 
 ## Alternatives Considered
@@ -83,7 +113,10 @@ flush 2.7 µs, against 5.6 and 2.5 µs before).
 - **Siblings mounted at different times share a layer only in slot order**: two that overlap
   may paint in the order their slots were free, not in tree order. Nothing can make siblings
   overlap yet.
-- **No keyed list of mounted children yet** (`for_each`): a `show` per item is the only way.
+- **A keyed change costs in proportion to the list**, not to the change: 0.13 ms to swap two
+  rows of 1,000.
+- **A child does not follow its item**: it is built from the item its key first came with. What
+  changes inside an item has to be a signal.
 
 ### Neutral
 
