@@ -69,6 +69,7 @@ pub struct Element {
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) scrolls: Option<Axis>,
+    pub(crate) elastic: bool,
     pub(crate) indicator: Option<Rgba>,
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
@@ -121,6 +122,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_tap: None,
         text: None,
         scrolls: None,
+        elastic: cfg!(target_os = "ios"),
         indicator: None,
         offset: None,
         opacity: None,
@@ -377,6 +379,12 @@ impl Element {
     /// Show a noninteractive thumb at the trailing edge while content exceeds the viewport.
     pub fn scroll_indicator(mut self, color: Rgba) -> Self {
         self.indicator = Some(color);
+        self
+    }
+
+    /// Enables the elastic touch response at scroll edges, on by default on iOS.
+    pub fn overscroll(mut self, enabled: bool) -> Self {
+        self.elastic = enabled;
         self
     }
 

@@ -99,6 +99,102 @@ fn a_drag_keeps_its_axis_when_the_finger_changes_direction() {
 }
 
 #[test]
+fn pulling_past_the_start_moves_the_layer_without_changing_the_position() {
+    let mut scene = Scene::new();
+    let position = signal(0.0);
+    let root = crate::list(100, 25.0, |_| row().background(Rgba::BLACK))
+        .position(position)
+        .overscroll(true)
+        .fill();
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    let layer = scene.hit_test(5.0, 5.0).expect("first row").layer;
+    scene[layer].quads.flush_rects(|_, _| {});
+    scene[layer].quads.flush_styles(|_, _| {});
+    assert!(!host::drag_begin(50.0, 20.0, 0.0));
+    assert!(host::drag_move(50.0, 40.0, 0.02));
+    assert!(host::drag_move(50.0, 80.0, 0.06));
+    assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+    let offset = scene[layer].offset()[1];
+    assert!(offset > 0.0 && offset < 40.0);
+    assert_eq!(position.get(), 0.0);
+    assert!(scene.hit_test(5.0, 1.0).is_none());
+    assert!(!scene[layer].quads.is_dirty());
+    assert!(!host::coast(0.01), "the finger still holds the list");
+
+    assert!(
+        host::drag_end(0.3),
+        "a stationary release also springs back"
+    );
+    for _ in 0..120 {
+        if !host::coast(1.0 / 120.0) {
+            break;
+        }
+    }
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(scene[layer].offset(), [0.0, 0.0]);
+    assert_eq!(position.get(), 0.0);
+    assert!(!scene[layer].quads.is_dirty());
+}
+
+#[test]
+fn a_horizontal_fling_bounces_at_the_end_without_exporting_overscroll() {
+    let mut scene = Scene::new();
+    let position = signal(80.0);
+    mount(
+        &mut scene,
+        strip(position).overscroll(true).fill(),
+        100.0,
+        80.0,
+        1.0,
+    );
+    let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
+    assert!(!host::drag_begin(90.0, 40.0, 0.0));
+    assert!(host::drag_move(70.0, 40.0, 0.02));
+    assert!(host::drag_move(60.0, 40.0, 0.03));
+    assert!(host::drag_end(0.04));
+    let mut bounced = false;
+    for _ in 0..240 {
+        let moving = host::coast(1.0 / 120.0);
+        host::flush(&mut scene, 100.0, 80.0, 1.0);
+        let [x, y] = scene[layer].offset();
+        bounced |= x < -160.0;
+        assert_eq!(y, 0.0);
+        assert!(position.get() <= 160.0);
+        if !moving {
+            break;
+        }
+    }
+    assert!(bounced);
+    assert_eq!(position.get(), 160.0);
+    assert_eq!(scene[layer].offset(), [-160.0, 0.0]);
+}
+
+#[test]
+fn a_programmatic_jump_cancels_the_edge_return() {
+    let mut scene = Scene::new();
+    let position = signal(0.0);
+    mount(
+        &mut scene,
+        strip(position).overscroll(true).fill(),
+        100.0,
+        80.0,
+        1.0,
+    );
+    let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
+    host::drag_begin(15.0, 40.0, 0.0);
+    assert!(host::drag_move(35.0, 40.0, 0.02));
+    assert!(host::drag_move(85.0, 40.0, 0.06));
+    assert!(host::drag_end(0.3));
+    host::flush(&mut scene, 100.0, 80.0, 1.0);
+    assert!(scene[layer].offset()[0] > 0.0);
+
+    position.set(50.0);
+    host::flush(&mut scene, 100.0, 80.0, 1.0);
+    assert!(!host::coast(1.0 / 60.0));
+    assert_eq!(scene[layer].offset(), [-50.0, 0.0]);
+}
+
+#[test]
 fn an_indicator_moves_without_rewriting_its_quad_or_intercepting_taps() {
     let position = signal(0.0);
     let tapped = signal(false);

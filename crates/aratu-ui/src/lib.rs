@@ -161,7 +161,11 @@ mod tests {
         column()
             .fill()
             .child(row().height(20.0).background(BLUE))
-            .child(scroll().children((0..10).map(|_| row().height(30.0).background(RED))))
+            .child(
+                scroll()
+                    .overscroll(false)
+                    .children((0..10).map(|_| row().height(30.0).background(RED))),
+            )
             .child(row().height(10.0).background(GREEN))
     }
 

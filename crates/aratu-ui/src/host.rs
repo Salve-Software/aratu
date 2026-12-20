@@ -1,6 +1,8 @@
+mod elastic;
 mod indicator;
 mod measure;
 
+use elastic::Elastic;
 use indicator::Indicator;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -185,6 +187,7 @@ struct Pane {
     sealed: bool,
     axis: Axis,
     indicator: Option<Indicator>,
+    elastic: Option<Elastic>,
     scrolled: f64,
     /// Distance the content extends beyond the viewport on the scroll axis.
     extent: f64,
@@ -230,6 +233,7 @@ impl Pane {
             sealed: false,
             axis: Axis::Vertical,
             indicator: None,
+            elastic: None,
             scrolled: 0.0,
             extent: 0.0,
             base: 0.0,
@@ -573,6 +577,7 @@ impl Host {
                     (Some(axis), _) => {
                         let inside = self.open_pane(scene, Some(node), pane);
                         self.panes[inside].axis = axis;
+                        self.panes[inside].elastic = element.elastic.then(Elastic::default);
                         self.pane_of[node] = Some(inside);
                         if let Some(position) = element.position {
                             self.panes[inside].position = Some(position);
@@ -1345,7 +1350,17 @@ impl Host {
                     let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
                     let pane = &mut self.panes[index];
                     pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
-                    let distance = edge(pane.scrolled - pane.base);
+                    if let Some(elastic) = &mut pane.elastic {
+                        let by = elastic.offset();
+                        if (by < 0.0 && pane.scrolled > 0.0)
+                            || (by > 0.0 && pane.scrolled < pane.extent)
+                            || (by != 0.0 && pane.extent == 0.0)
+                        {
+                            elastic.reset();
+                        }
+                    }
+                    let by = pane.elastic.as_ref().map_or(0.0, Elastic::offset);
+                    let distance = edge(pane.scrolled - pane.base + by);
                     pane.shift = match pane.axis {
                         Axis::Horizontal => [shift[0] - distance, shift[1]],
                         Axis::Vertical => [shift[0], shift[1] - distance],
@@ -1394,7 +1409,31 @@ impl Host {
     fn scroll(&mut self, pane: usize, by: f32) -> bool {
         let pane = &mut self.panes[pane];
         let scrolled = (pane.scrolled + f64::from(by)).clamp(0.0, pane.extent);
-        let moved = scrolled != pane.scrolled;
+        let reset = pane.elastic.as_mut().is_some_and(Elastic::reset);
+        let moved = reset || scrolled != pane.scrolled;
+        pane.scrolled = scrolled;
+        self.scroll_dirty |= moved;
+        moved
+    }
+
+    fn viewport_axis(&self, index: usize) -> f32 {
+        let pane = &self.panes[index];
+        pane.node.map_or(0.0, |node| {
+            let frame = self.frames[node];
+            pane.axis.component(frame.w, frame.h)
+        })
+    }
+
+    fn drag_by(&mut self, index: usize, by: f32) -> bool {
+        if self.panes[index].elastic.is_none() {
+            return self.scroll(index, by);
+        }
+        let viewport = self.viewport_axis(index);
+        let pane = &mut self.panes[index];
+        let elastic = pane.elastic.as_mut().expect("elastic scroll pane");
+        let before = elastic.offset();
+        let scrolled = elastic.drag(pane.scrolled, by, pane.extent, viewport);
+        let moved = scrolled != pane.scrolled || elastic.offset() != before;
         pane.scrolled = scrolled;
         self.scroll_dirty |= moved;
         moved
@@ -1408,6 +1447,9 @@ impl Host {
             return;
         }
         pane.speed = 0.0;
+        if let Some(elastic) = &mut pane.elastic {
+            elastic.reset();
+        }
         pane.scrolled = to.max(0.0);
         self.scroll_dirty = true;
     }
@@ -1433,6 +1475,7 @@ impl Host {
         while ancestor != 0 {
             let current = &mut self.panes[ancestor];
             caught |= std::mem::take(&mut current.speed) != 0.0;
+            caught |= current.elastic.as_ref().is_some_and(|e| e.offset() != 0.0);
             ancestor = current.parent;
         }
         self.drag = Some(Drag {
@@ -1466,7 +1509,7 @@ impl Host {
             drag.last = axis.component(x, y);
         }
         let current = self.panes[drag.pane].axis.component(x, y);
-        self.scroll(drag.pane, drag.last - current);
+        self.drag_by(drag.pane, drag.last - current);
         drag.last = current;
         drag.trail.retain(|(then, _)| at - then <= TRAIL);
         drag.trail.push((at, [x, y]));
@@ -1479,15 +1522,17 @@ impl Host {
         let Some(drag) = self.drag.take().filter(|drag| drag.scrolling) else {
             return false;
         };
-        let recent = drag.trail.iter().find(|(then, _)| at - then <= TRAIL);
-        let (Some(&(then, from)), Some(&(now, to))) = (recent, drag.trail.last()) else {
-            return false;
-        };
-        if now <= then {
-            return false;
-        }
         let axis = self.panes[drag.pane].axis;
-        let speed = axis.component(from[0] - to[0], from[1] - to[1]) / (now - then) as f32;
+        let recent = drag.trail.iter().find(|(then, _)| at - then <= TRAIL);
+        let speed = match (recent, drag.trail.last()) {
+            (Some(&(then, from)), Some(&(now, to))) if now > then => {
+                axis.component(from[0] - to[0], from[1] - to[1]) / (now - then) as f32
+            }
+            _ => 0.0,
+        };
+        if self.release_edge(drag.pane, speed) {
+            return true;
+        }
         if speed.abs() < FLING {
             return false;
         }
@@ -1495,24 +1540,54 @@ impl Host {
         true
     }
 
+    fn release_edge(&mut self, index: usize, speed: f32) -> bool {
+        if self.panes[index]
+            .elastic
+            .as_ref()
+            .is_none_or(|elastic| elastic.offset() == 0.0)
+        {
+            return false;
+        }
+        let viewport = self.viewport_axis(index);
+        self.panes[index]
+            .elastic
+            .as_mut()
+            .is_some_and(|elastic| elastic.release(speed, viewport))
+    }
+
     /// Moves what is coasting by `dt` seconds of it; `true` while something still moves.
     fn coast(&mut self, dt: f32) -> bool {
         let kept = (-DECAY * dt).exp();
         let mut coasting = false;
+        let dragging = self
+            .drag
+            .as_ref()
+            .filter(|drag| drag.scrolling)
+            .map(|d| d.pane);
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
+            if let Some(elastic) = &mut self.panes[index].elastic
+                && elastic.offset() != 0.0
+            {
+                if dragging != Some(index) {
+                    coasting |= elastic.advance(dt);
+                    self.scroll_dirty = true;
+                }
+                continue;
+            }
             let speed = self.panes[index].speed;
             if speed == 0.0 {
                 continue;
             }
-            let moved = self.scroll(index, speed * (1.0 - kept) / DECAY);
+            let moved = self.drag_by(index, speed * (1.0 - kept) / DECAY);
             let slower = speed * kept;
+            let returning = self.release_edge(index, slower);
             let pane = &mut self.panes[index];
-            pane.speed = match moved && slower.abs() >= SLOWEST {
+            pane.speed = match moved && !returning && slower.abs() >= SLOWEST {
                 true => slower,
                 false => 0.0,
             };
-            coasting |= pane.speed != 0.0;
+            coasting |= returning || pane.speed != 0.0;
         }
         coasting
     }
