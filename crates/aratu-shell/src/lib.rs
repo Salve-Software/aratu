@@ -13,7 +13,7 @@ use aratu_scene::{Rgba, Scene};
 
 pub use stats::{FrameSample, Report};
 
-/// Which backend draws the window. `Auto` is `Adaptive` on macOS, `Metal` on iOS, `Wgpu` elsewhere.
+/// Which backend draws the window. `Auto` is `Adaptive` on macOS and iOS, `Wgpu` elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
     #[default]
