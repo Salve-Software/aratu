@@ -106,7 +106,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Custom Android shell, with control over input timing
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
 - [ ] Keyboard on iOS and Android; multi-line text input
-- [ ] Accessibility: VoiceOver and TalkBack
+- [x] An accessibility tree from the elements, read by VoiceOver on iOS (ADR-0027)
+- [ ] Accessibility on macOS and TalkBack on Android
 - [ ] Embedded native views (map, camera, webview)
 - [ ] Navigation and lifecycle
 
