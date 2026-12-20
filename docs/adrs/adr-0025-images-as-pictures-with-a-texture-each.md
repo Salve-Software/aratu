@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -63,10 +63,11 @@ The feed benchmark ([report](../benchmarks/2026-12-20-macos-feed.md)) scrolls 16
 A layer showing several images issues a draw call per run of the same image, so ten distinct
 avatars on screen are about ten draw calls. A box that changes size decodes again, at the new
 size; there are no mipmaps, so a box that shrinks after the decode samples a larger image.
-Decoding is not cancelled when a row scrolls away before its image is ready. Pixels are copied
+When the last element waiting for an image leaves before its decode is done, the request is
+cancelled (version 1.1): skipped if no worker took it, its result dropped otherwise. Pixels are copied
 once into each backend's texture or surface, so a shown image costs its pixels twice: in the
-scene and in the backend. An element showing only an image has no quad, so taps on it go to its
-nearest ancestor with a background.
+scene and in the backend. An element with `on_tap` and no background gets a transparent quad, so an image
+in it takes taps.
 
 ## References
 
