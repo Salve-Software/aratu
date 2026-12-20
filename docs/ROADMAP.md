@@ -23,9 +23,15 @@ ela mira volta para a prancheta antes de a próxima começar.
 
 ## Fase 2 — Texto
 
-- [ ] Shaping e quebra de linha, com cache
-- [ ] Atlas de glifos na GPU, um draw call por camada também para texto
-- [ ] Fallback de fontes, emoji, direita para esquerda
+- [x] Shaping e quebra de linha (`aratu-text`, sobre o cosmic-text)
+- [x] Atlas de glifos na cena, enviado à GPU só na região que mudou
+- [x] Glifos como instâncias, um draw call por camada (backend Metal)
+- [x] Elemento `text`, com conteúdo fixo ou reativo (`aratu-ui`)
+- [ ] Glifos no backend wgpu (os testes de conformidade já existem: `conformance_tests!(glyphs ..)`)
+- [ ] Guardar o texto já formado por rótulo, em vez de formar duas vezes por mudança
+- [ ] Carregar só as fontes usadas, em vez de varrer as do sistema na abertura
+- [ ] Atlas que cresce ou descarta quando enche; emoji e glifos coloridos
+- [ ] Fallback de fontes, direita para esquerda
 - [ ] Benchmark: tela cheia de texto contra UILabel e TextView
 
 ## Fase 3 — Núcleo de UI
