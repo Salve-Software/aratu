@@ -135,6 +135,7 @@ mod tests {
             layer.take_offset_change();
             layer.take_clip_change();
         }
+        scene.take_reorder();
     }
 
     /// A 20-point header, ten 30-point rows that scroll, and a 10-point footer.
