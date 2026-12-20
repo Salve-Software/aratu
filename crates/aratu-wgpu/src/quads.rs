@@ -1,7 +1,9 @@
 use std::num::NonZeroU64;
 
 use aratu_render::{SyncStats, Viewport};
-use aratu_scene::{Atlas, GlyphStyle, QuadStyle, Rect, Rgba, Scene, Store};
+use aratu_scene::{
+    Atlas, GlyphStyle, Image, ImageStyle, Images, PictureRun, QuadStyle, Rect, Rgba, Scene, Store,
+};
 use bytemuck::{Pod, Zeroable};
 
 use crate::Gpu;
@@ -83,20 +85,32 @@ impl GpuStore {
     }
 
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_range(pass, 0, self.slots);
+    }
+
+    fn draw_range(&self, pass: &mut wgpu::RenderPass<'_>, first: u32, count: u32) {
         pass.set_vertex_buffer(0, self.rects.slice(..u64::from(self.slots) * RECT_SIZE));
         pass.set_vertex_buffer(
             1,
             self.styles.slice(..u64::from(self.slots) * self.style_size),
         );
-        pass.draw(0..4, 0..self.slots);
+        pass.draw(0..4, first..first + count);
     }
 }
 
 #[derive(Default)]
 struct GpuLayer {
     quads: Option<GpuStore>,
+    pictures: Option<GpuStore>,
+    runs: Vec<PictureRun>,
     glyphs: Option<GpuStore>,
     clip: Option<Rect>,
+}
+
+/// An image's texture, for the generation of its slot, and what binds it to the picture pipeline.
+struct GpuImage {
+    generation: u32,
+    bind_group: wgpu::BindGroup,
 }
 
 struct GpuAtlas {
@@ -105,10 +119,14 @@ struct GpuAtlas {
     size: (u32, u32),
 }
 
-/// Draws a scene: the quads and glyphs of each layer, from persistent buffers.
+/// Draws a scene: the quads, pictures and glyphs of each layer, from persistent buffers, with
+/// a texture per image the pictures show.
 pub struct QuadRenderer {
     quad_pipeline: wgpu::RenderPipeline,
+    picture_pipeline: wgpu::RenderPipeline,
     glyph_pipeline: wgpu::RenderPipeline,
+    images: Vec<Option<GpuImage>>,
+    removals: u64,
     layer_layout: wgpu::BindGroupLayout,
     atlas_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -221,6 +239,27 @@ impl QuadRenderer {
                 ],
             },
         );
+        let picture_pipeline = pipeline(
+            "aratu pictures",
+            wgpu::include_wgsl!("picture.wgsl"),
+            &[Some(&layer_layout), Some(&atlas_layout)],
+            wgpu::VertexBufferLayout {
+                array_stride: size_of::<ImageStyle>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &[
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Uint16x4,
+                        offset: 0,
+                        shader_location: 1,
+                    },
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32,
+                        offset: 12,
+                        shader_location: 2,
+                    },
+                ],
+            },
+        );
         let glyph_pipeline = pipeline(
             "aratu glyphs",
             wgpu::include_wgsl!("glyph.wgsl"),
@@ -246,7 +285,10 @@ impl QuadRenderer {
 
         Self {
             quad_pipeline,
+            picture_pipeline,
             glyph_pipeline,
+            images: Vec::new(),
+            removals: 0,
             layer_layout,
             atlas_layout,
             sampler,
@@ -286,6 +328,7 @@ impl QuadRenderer {
         scene.take_reorder();
         self.order.clear();
         self.order.extend(scene.order().iter().map(|id| id.index()));
+        let mut pictures_changed = scene.images.removals() != self.removals;
         for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
             if index == self.layers.len() {
                 self.layers.push(GpuLayer::default());
@@ -293,6 +336,11 @@ impl QuadRenderer {
             }
             let target = &mut self.layers[index];
             GpuStore::sync(&mut target.quads, gpu, &mut layer.quads, &mut stats);
+            if layer.pictures.is_dirty() {
+                layer.pictures.runs(&mut target.runs);
+                pictures_changed = true;
+            }
+            GpuStore::sync(&mut target.pictures, gpu, &mut layer.pictures, &mut stats);
             GpuStore::sync(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats);
             if layer.take_clip_change() {
                 target.clip = layer.clip();
@@ -313,8 +361,97 @@ impl QuadRenderer {
             }
         }
 
+        if pictures_changed {
+            self.sync_images(gpu, &scene.images, &mut stats);
+        }
         self.sync_atlas(gpu, &mut scene.atlas, &mut stats);
         stats
+    }
+
+    /// Drops the textures of removed images and makes one for each image a picture shows.
+    fn sync_images(&mut self, gpu: &Gpu, images: &Images, stats: &mut SyncStats) {
+        if images.removals() != self.removals {
+            self.removals = images.removals();
+            for (slot, made) in self.images.iter_mut().enumerate() {
+                let current = images.slot(slot as u32).map(|(generation, _)| generation);
+                if made.as_ref().map(|made| made.generation) != current {
+                    *made = None;
+                }
+            }
+        }
+        for index in 0..self.layers.len() {
+            for at in 0..self.layers[index].runs.len() {
+                let image = self.layers[index].runs[at].image;
+                let slot = image as usize;
+                let Some((generation, pixels)) = images.slot(image) else {
+                    continue;
+                };
+                if slot >= self.images.len() {
+                    self.images.resize_with(slot + 1, || None);
+                }
+                if self.images[slot]
+                    .as_ref()
+                    .is_some_and(|made| made.generation == generation)
+                {
+                    continue;
+                }
+                let bind_group = self.upload(gpu, pixels);
+                self.images[slot] = Some(GpuImage {
+                    generation,
+                    bind_group,
+                });
+                stats.add(pixels.pixels().len() as u64);
+            }
+        }
+    }
+
+    fn upload(&self, gpu: &Gpu, image: &Image) -> wgpu::BindGroup {
+        let size = wgpu::Extent3d {
+            width: image.width(),
+            height: image.height(),
+            depth_or_array_layers: 1,
+        };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aratu image"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            image.pixels(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(image.width() * 4),
+                rows_per_image: None,
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("aratu image"),
+            layout: &self.atlas_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
     }
 
     fn sync_atlas(&mut self, gpu: &Gpu, atlas: &mut Atlas, stats: &mut SyncStats) {
@@ -445,6 +582,22 @@ impl QuadRenderer {
                 pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
                 quads.draw(pass);
                 draw_calls += 1;
+            }
+            if let Some(pictures) = &layer.pictures {
+                let mut bound = false;
+                for run in &layer.runs {
+                    let Some(Some(image)) = self.images.get(run.image as usize) else {
+                        continue;
+                    };
+                    if !bound {
+                        pass.set_pipeline(&self.picture_pipeline);
+                        pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
+                        bound = true;
+                    }
+                    pass.set_bind_group(1, &image.bind_group, &[]);
+                    pictures.draw_range(pass, run.first as u32, run.count as u32);
+                    draw_calls += 1;
+                }
             }
             if let (Some(glyphs), Some(atlas)) = (&layer.glyphs, &self.atlas) {
                 pass.set_pipeline(&self.glyph_pipeline);

@@ -52,3 +52,4 @@ impl Stage for WgpuStage {
 
 conformance_tests!(WgpuStage);
 conformance_tests!(glyphs WgpuStage);
+conformance_tests!(images WgpuStage);
