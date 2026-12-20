@@ -64,11 +64,14 @@ Medido com 1.000 quads no `pan` (`docs/benchmarks/2026-12-19-macos-rects-metal.m
 | Pico de memória                     | 175 MB  | 109 MB  | 17 MB         |
 | Intervalo entre frames p99          | 9,01 ms | 9,00 ms | 8,36 ms       |
 
-Dos três requisitos, um foi cumprido por inteiro. A thread principal agora trabalha menos que
-a do AppKit em todos os tamanhos, e o CPU do processo ganha quando os quads se mexem. O CPU
-com a cena só se deslocando e a memória continuam atrás, e a memória não tem como passar: um
-app Swift mínimo com `CAMetalLayer` ocupa 101 MB neste Mac. O laço por display link ficou para
-depois.
+Dois requisitos foram cumpridos por inteiro: a vantagem com 10 mil e 100 mil quads se manteve,
+e os testes de pixel passam nos dois backends. O primeiro foi cumprido em parte. A thread
+principal agora trabalha menos que a do AppKit em todos os tamanhos, e o CPU do processo ganha
+quando os quads se mexem. O CPU com a cena só se deslocando e a memória continuam atrás.
+
+A memória não tem como passar no macOS: um app Swift mínimo com uma janela `CAMetalLayer`
+ocupa 101 MB neste Mac, 49 deles num pool fixo do driver que aparece com a janela, e não só
+com buffer privado como o Contexto supunha. O laço por display link ficou para depois.
 
 ---
 
