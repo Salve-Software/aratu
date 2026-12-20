@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::marker::PhantomData;
 
 use bytemuck::{Pod, Zeroable};
@@ -122,7 +124,8 @@ pub struct Store<S> {
     rects: Vec<Rect>,
     styles: Vec<S>,
     generations: Vec<u32>,
-    free: Vec<u32>,
+    /// The lowest free slot goes first: what is inserted in paint order then paints in it.
+    free: BinaryHeap<Reverse<u32>>,
     live: usize,
     dirty_rects: DirtyPages,
     dirty_styles: DirtyPages,
@@ -135,7 +138,7 @@ impl<S> Default for Store<S> {
             rects: Vec::new(),
             styles: Vec::new(),
             generations: Vec::new(),
-            free: Vec::new(),
+            free: BinaryHeap::new(),
             live: 0,
             dirty_rects: DirtyPages::default(),
             dirty_styles: DirtyPages::default(),
@@ -147,7 +150,7 @@ impl<S> Default for Store<S> {
 impl<S: Copy + PartialEq> Store<S> {
     pub fn insert(&mut self, rect: Rect, style: S) -> SlotId<S> {
         let slot = match self.free.pop() {
-            Some(slot) => {
+            Some(Reverse(slot)) => {
                 self.rects[slot as usize] = rect;
                 self.styles[slot as usize] = style;
                 slot
@@ -171,7 +174,7 @@ impl<S: Copy + PartialEq> Store<S> {
         let removed = (self.rects[slot], self.styles[slot]);
         self.rects[slot] = Rect::default();
         self.generations[slot] = self.generations[slot].wrapping_add(1);
-        self.free.push(slot as u32);
+        self.free.push(Reverse(slot as u32));
         self.dirty_rects.mark(slot);
         self.changes = self.changes.saturating_add(1);
         self.live -= 1;
@@ -388,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn the_most_recently_freed_slot_is_reused_first() {
+    fn the_lowest_free_slot_is_reused_first() {
         let mut store = Store::default();
         let ids: Vec<_> = (0..4)
             .map(|i| store.insert(Rect::new(i as f32, 0.0, 1.0, 1.0), RED))
@@ -398,7 +401,7 @@ mod tests {
 
         let back = store.insert(Rect::new(9.0, 0.0, 1.0, 1.0), RED);
         assert_eq!(store.hit_test(9.5, 0.5), Some(back));
-        assert_eq!(back.slot, 2);
+        assert_eq!(back.slot, 1);
     }
 
     #[test]
