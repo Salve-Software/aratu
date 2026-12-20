@@ -108,8 +108,14 @@ pub struct QuadRenderer {
     viewport: Option<Viewport>,
 }
 
-impl QuadRenderer {
-    pub fn new(gpu: &Gpu, format: MTLPixelFormat) -> Result<Self, Error> {
+/// The compiled pipelines: what takes long to make, and what any thread may make.
+pub(crate) struct Pipelines {
+    quad: Pipeline,
+    glyph: Pipeline,
+}
+
+impl Pipelines {
+    pub(crate) fn new(gpu: &Gpu, format: MTLPixelFormat) -> Result<Self, Error> {
         let source = NSString::from_str(include_str!("quad.metal"));
         let library = gpu
             .device
@@ -140,8 +146,21 @@ impl QuadRenderer {
         };
 
         Ok(Self {
-            quad_pipeline: pipeline("vs_main", "fs_main")?,
-            glyph_pipeline: pipeline("glyph_vs", "glyph_fs")?,
+            quad: pipeline("vs_main", "fs_main")?,
+            glyph: pipeline("glyph_vs", "glyph_fs")?,
+        })
+    }
+}
+
+impl QuadRenderer {
+    pub fn new(gpu: &Gpu, format: MTLPixelFormat) -> Result<Self, Error> {
+        Self::with_pipelines(gpu, Pipelines::new(gpu, format)?)
+    }
+
+    pub(crate) fn with_pipelines(gpu: &Gpu, pipelines: Pipelines) -> Result<Self, Error> {
+        Ok(Self {
+            quad_pipeline: pipelines.quad,
+            glyph_pipeline: pipelines.glyph,
             uniforms: gpu.shared_buffer(MIN_LAYERS * UNIFORM_SIZE)?,
             uniform_capacity: MIN_LAYERS,
             layers: Vec::new(),

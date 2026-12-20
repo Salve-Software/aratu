@@ -1,12 +1,15 @@
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
-use crate::gpu::Error;
+use crate::gpu::{Error, Gpu};
 use crate::host::host_layer;
 use crate::layers::LayerTree;
+use crate::quads::Pipelines;
 use crate::surface::SurfaceBackend;
 
 /// Above this a scene never becomes layers: so many nodes cost more to make and keep than to draw.
@@ -17,6 +20,8 @@ const FEW_NODES: usize = 3072;
 const BUSY: u32 = 256;
 const QUIET: u32 = 96;
 const BUSY_FRAMES: u32 = 4;
+/// Busy frames in a row after which Metal starts being prepared, ahead of the switch.
+const WARM_FRAMES: u32 = 2;
 const QUIET_FRAMES: u32 = 30;
 /// How many frames on layers until Metal, unused, is dropped.
 const KEEP_FRAMES: u32 = 600;
@@ -72,6 +77,28 @@ impl Policy {
         self.path = Some(path);
         self.streak = BUSY_FRAMES;
     }
+
+    /// The scene is on layers and has been busy for long enough that a switch is likely.
+    fn warming(&self) -> bool {
+        self.path == Some(Path::Layers) && self.streak >= WARM_FRAMES
+    }
+}
+
+type Prepared = Result<(Gpu, Pipelines), Error>;
+
+/// Makes the device and the pipelines on another thread: they take milliseconds, and hundreds of
+/// them the first time an installed app compiles its shaders.
+fn warm_up() -> Option<Receiver<Prepared>> {
+    let (sender, receiver) = channel();
+    std::thread::Builder::new()
+        .name("aratu-metal-warmup".into())
+        .spawn(move || {
+            autoreleasepool(|_| {
+                let _ = sender.send(SurfaceBackend::prepare());
+            });
+        })
+        .ok()?;
+    Some(receiver)
 }
 
 /// Uses the compositor's layers while the scene is small and changes little, and Metal when it
@@ -80,6 +107,7 @@ pub struct AdaptiveBackend {
     host: Retained<CALayer>,
     tree: LayerTree,
     surface: Option<SurfaceBackend>,
+    warmup: Option<Receiver<Prepared>>,
     policy: Policy,
     active: Path,
     idle_frames: u32,
@@ -99,6 +127,7 @@ impl AdaptiveBackend {
             host,
             tree,
             surface: None,
+            warmup: None,
             policy: Policy::default(),
             active: Path::Layers,
             idle_frames: 0,
@@ -109,11 +138,37 @@ impl AdaptiveBackend {
         Ok(backend)
     }
 
-    fn enter_surface(&mut self, scene: &mut Scene) -> bool {
+    /// What `warm_up` made, if it is ready; `wait` blocks for it, and makes it here when
+    /// nothing was started.
+    fn prepared(&mut self, wait: bool) -> Option<Prepared> {
+        let Some(warmup) = self.warmup.take() else {
+            return wait.then(SurfaceBackend::prepare);
+        };
+        match warmup.try_recv() {
+            Ok(prepared) => Some(prepared),
+            Err(TryRecvError::Empty) if wait => {
+                Some(warmup.recv().unwrap_or_else(|_| SurfaceBackend::prepare()))
+            }
+            Err(TryRecvError::Empty) => {
+                self.warmup = Some(warmup);
+                None
+            }
+            Err(TryRecvError::Disconnected) => Some(SurfaceBackend::prepare()),
+        }
+    }
+
+    /// `must` is a scene too large for layers: it waits for Metal instead of staying on them.
+    fn enter_surface(&mut self, scene: &mut Scene, must: bool) -> bool {
         if self.surface.is_none() {
+            if self.warmup.is_none() && !must {
+                self.warmup = warm_up();
+            }
+            let Some(Ok(prepared)) = self.prepared(must || self.warmup.is_none()) else {
+                return false;
+            };
             let (width, height) = self.size;
             let below = Some(self.tree.root());
-            match SurfaceBackend::attach(&self.host, below, width, height) {
+            match SurfaceBackend::attach(prepared, &self.host, below, width, height) {
                 Ok(surface) => self.surface = Some(surface),
                 Err(_) => return false,
             }
@@ -183,9 +238,15 @@ impl WindowRenderer for AdaptiveBackend {
         }
 
         let wanted = self.policy.choose(nodes, changes);
+        if self.surface.is_none() && self.warmup.is_none() && self.policy.warming() {
+            self.warmup = warm_up();
+            self.idle_frames = 0;
+        }
         if wanted != self.active {
             match wanted {
-                Path::Surface if self.enter_surface(scene) => self.active = Path::Surface,
+                Path::Surface if self.enter_surface(scene, nodes > MOST_NODES) => {
+                    self.active = Path::Surface;
+                }
                 Path::Surface => self.policy.stay(Path::Layers),
                 Path::Layers => {
                     self.enter_layers(scene);
@@ -201,6 +262,7 @@ impl WindowRenderer for AdaptiveBackend {
                 self.idle_frames = self.idle_frames.saturating_add(1);
                 if self.idle_frames == KEEP_FRAMES {
                     self.surface = None;
+                    self.warmup = None;
                 }
                 self.tree.sync(scene)
             }
@@ -250,6 +312,22 @@ mod tests {
         for _ in 0..QUIET_FRAMES * 2 {
             assert_eq!(policy.choose(MOST_NODES + 1, 0), Path::Surface);
         }
+    }
+
+    #[test]
+    fn a_busy_streak_warms_metal_before_the_switch() {
+        let mut policy = Policy::default();
+        policy.choose(500, 500);
+        assert!(!policy.warming());
+
+        policy.choose(500, BUSY + 1);
+        assert!(!policy.warming(), "one busy frame is not a trend");
+
+        assert_eq!(policy.choose(500, BUSY + 1), Path::Layers);
+        assert!(policy.warming(), "still on layers, and Metal is on its way");
+
+        policy.choose(500, 0);
+        assert!(!policy.warming(), "calm again");
     }
 
     #[test]

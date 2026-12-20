@@ -21,7 +21,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::{Error, Gpu};
 use crate::host::host_layer;
-use crate::quads::QuadRenderer;
+use crate::quads::{Pipelines, QuadRenderer};
 
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
 const SURFACES: usize = 3;
@@ -147,18 +147,26 @@ impl SurfaceBackend {
     /// The caller must pace the frames: nothing here waits for vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
-        Self::attach(&host, None, width, height)
+        Self::attach(Self::prepare()?, &host, None, width, height)
+    }
+
+    /// The device and the pipelines: the slow part of starting, and the part that needs no
+    /// window, so it can be made on any thread.
+    pub(crate) fn prepare() -> Result<(Gpu, Pipelines), Error> {
+        let gpu = Gpu::new()?;
+        let pipelines = Pipelines::new(&gpu, SurfaceTarget::FORMAT)?;
+        Ok((gpu, pipelines))
     }
 
     /// Hangs the layer of the surfaces on `host`, below `above` when given.
     pub(crate) fn attach(
+        (gpu, pipelines): (Gpu, Pipelines),
         host: &CALayer,
         above: Option<&CALayer>,
         width: u32,
         height: u32,
     ) -> Result<Self, Error> {
-        let gpu = Gpu::new()?;
-        let quads = QuadRenderer::new(&gpu, SurfaceTarget::FORMAT)?;
+        let quads = QuadRenderer::with_pipelines(&gpu, pipelines)?;
         let layer = CALayer::new();
         layer.setOpaque(true);
         match above {
