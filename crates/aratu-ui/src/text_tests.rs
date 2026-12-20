@@ -1,6 +1,6 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::{Rgba, column, host, row, scroll, signal, text};
+use crate::{Rgba, column, host, list, row, scroll, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
     let mut changed = Vec::new();
@@ -257,4 +257,39 @@ fn time_keyed_rows() {
     step("remove 1 of 1,000", without);
     step("replace 1,000", (5_000..6_000).collect());
     step("clear", Vec::new());
+}
+
+/// What a frame of scrolling a list costs the UI, with and without a row to recycle.
+#[test]
+#[ignore = "prints timings; run with --release --ignored --nocapture"]
+fn time_list_scrolling() {
+    use std::time::{Duration, Instant};
+
+    let mut scene = Scene::new();
+    let rows = list(100_000, 64.0, |index| {
+        row()
+            .padding(12.0)
+            .gap(12.0)
+            .background(Rgba::BLACK)
+            .child(row().size(40.0, 40.0).background(Rgba::WHITE))
+            .child(
+                column()
+                    .child(text(move || format!("Row {}", index.get() + 1)).font_size(16.0))
+                    .child(text("Moves with one offset").font_size(13.0)),
+            )
+    });
+    host::mount(&mut scene, rows.fill().gap(8.0));
+    host::flush(&mut scene, 432.0, 900.0, 2.0);
+
+    let rounds = 2_000;
+    for (name, by) in [("12 points", 12.0), ("72 points, a row each", 72.0)] {
+        let mut spent = Duration::ZERO;
+        for _ in 0..rounds {
+            let start = Instant::now();
+            host::scroll_at(200.0, 400.0, by);
+            host::flush(&mut scene, 432.0, 900.0, 2.0);
+            spent += start.elapsed();
+        }
+        println!("{name}: {:?} a frame", spent / rounds);
+    }
 }
