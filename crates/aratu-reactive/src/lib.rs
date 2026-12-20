@@ -1,0 +1,448 @@
+//! Signals finos: quando um valor muda, só quem leu aquele valor roda de novo.
+
+mod runtime;
+
+use std::marker::PhantomData;
+use std::rc::Rc;
+
+use runtime::{Computed, Kind, NodeId, Value};
+
+/// Um valor observável; copiar o handle não copia o valor.
+pub struct Signal<T> {
+    id: NodeId,
+    marker: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for Signal<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Signal<T> {}
+
+pub fn signal<T: 'static>(value: T) -> Signal<T> {
+    Signal {
+        id: runtime::create(Kind::Signal, Some(Rc::new(value)), None),
+        marker: PhantomData,
+    }
+}
+
+impl<T: 'static> Signal<T> {
+    pub fn get(self) -> T
+    where
+        T: Clone,
+    {
+        self.with(T::clone)
+    }
+
+    pub fn get_untracked(self) -> T
+    where
+        T: Clone,
+    {
+        self.with_untracked(T::clone)
+    }
+
+    pub fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        f(&typed::<T>(self.id, true))
+    }
+
+    pub fn with_untracked<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        f(&typed::<T>(self.id, false))
+    }
+
+    /// Só avisa quem depende se o valor for diferente do atual.
+    pub fn set(self, value: T)
+    where
+        T: PartialEq,
+    {
+        if self.with_untracked(|current| *current != value) {
+            runtime::write(self.id, Rc::new(value));
+        }
+    }
+
+    /// Altera o valor no lugar e sempre avisa quem depende.
+    pub fn update(self, f: impl FnOnce(&mut T)) {
+        let mut value = Rc::try_unwrap(typed_taken::<T>(self.id))
+            .unwrap_or_else(|_| panic!("signal updated while it is being read"));
+        f(&mut value);
+        runtime::write(self.id, Rc::new(value));
+    }
+
+    pub fn is_alive(self) -> bool {
+        runtime::is_alive(self.id)
+    }
+}
+
+/// Um valor derivado, recalculado só quando o que ele leu mudou.
+pub struct Memo<T> {
+    id: NodeId,
+    marker: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for Memo<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Memo<T> {}
+
+pub fn memo<T: PartialEq + 'static>(mut f: impl FnMut() -> T + 'static) -> Memo<T> {
+    let compute = Box::new(move |old: Option<Value>| {
+        let new = f();
+        let same = old
+            .as_deref()
+            .and_then(|old| old.downcast_ref::<T>())
+            .is_some_and(|old| *old == new);
+        Computed {
+            value: Some(Rc::new(new)),
+            changed: !same,
+        }
+    });
+    Memo {
+        id: runtime::create(Kind::Memo, None, Some(compute)),
+        marker: PhantomData,
+    }
+}
+
+impl<T: 'static> Memo<T> {
+    pub fn get(self) -> T
+    where
+        T: Clone,
+    {
+        self.with(T::clone)
+    }
+
+    pub fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        f(&typed::<T>(self.id, true))
+    }
+
+    pub fn with_untracked<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        f(&typed::<T>(self.id, false))
+    }
+}
+
+/// Código que roda de novo sempre que algo que ele leu muda.
+#[derive(Clone, Copy)]
+pub struct Effect {
+    id: NodeId,
+}
+
+pub fn effect(mut f: impl FnMut() + 'static) -> Effect {
+    let compute = Box::new(move |_| {
+        f();
+        Computed {
+            value: None,
+            changed: false,
+        }
+    });
+    let id = runtime::create(Kind::Effect, None, Some(compute));
+    runtime::run_now(id);
+    Effect { id }
+}
+
+impl Effect {
+    pub fn dispose(self) {
+        runtime::dispose(self.id);
+    }
+}
+
+/// Dono de tudo o que foi criado dentro dele; liberá-lo libera signals, memos e effects.
+#[derive(Clone, Copy)]
+pub struct Scope {
+    id: NodeId,
+}
+
+pub fn scope<R>(f: impl FnOnce() -> R) -> (Scope, R) {
+    let id = runtime::create(Kind::Scope, None, None);
+    let result = runtime::scoped(id, f);
+    (Scope { id }, result)
+}
+
+impl Scope {
+    pub fn run<R>(self, f: impl FnOnce() -> R) -> R {
+        runtime::scoped(self.id, f)
+    }
+
+    pub fn dispose(self) {
+        runtime::dispose(self.id);
+    }
+}
+
+/// Roda `f` quando o effect ou scope atual for refeito ou liberado.
+pub fn on_cleanup(f: impl FnOnce() + 'static) {
+    runtime::on_cleanup(f);
+}
+
+/// Junta várias escritas: os effects rodam uma vez, no fim.
+pub fn batch<R>(f: impl FnOnce() -> R) -> R {
+    runtime::batch(f)
+}
+
+/// Lê signals sem criar dependência.
+pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
+    runtime::untrack(f)
+}
+
+fn typed<T: 'static>(id: NodeId, tracked: bool) -> Rc<T> {
+    downcast(runtime::read(id, tracked))
+}
+
+fn typed_taken<T: 'static>(id: NodeId) -> Rc<T> {
+    downcast(runtime::take(id))
+}
+
+fn downcast<T: 'static>(value: Option<Value>) -> Rc<T> {
+    value
+        .expect("signal used after its scope was disposed")
+        .downcast::<T>()
+        .unwrap_or_else(|_| panic!("signal holds a value of another type"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use super::*;
+
+    fn counter() -> (Rc<Cell<u32>>, impl Fn() + Clone) {
+        let count = Rc::new(Cell::new(0));
+        let bump = {
+            let count = count.clone();
+            move || count.set(count.get() + 1)
+        };
+        (count, bump)
+    }
+
+    #[test]
+    fn an_effect_runs_once_and_again_when_what_it_read_changes() {
+        let a = signal(1);
+        let b = signal(10);
+        let seen = Rc::new(Cell::new(0));
+        let (runs, bump) = counter();
+        effect({
+            let seen = seen.clone();
+            move || {
+                seen.set(a.get());
+                bump();
+            }
+        });
+        assert_eq!((runs.get(), seen.get()), (1, 1));
+
+        a.set(2);
+        assert_eq!((runs.get(), seen.get()), (2, 2));
+
+        b.set(11);
+        assert_eq!(runs.get(), 2, "it never read b");
+    }
+
+    #[test]
+    fn setting_the_same_value_notifies_nobody() {
+        let a = signal(5);
+        let (runs, bump) = counter();
+        effect(move || {
+            a.get();
+            bump();
+        });
+
+        a.set(5);
+        assert_eq!(runs.get(), 1);
+
+        a.update(|value| *value += 0);
+        assert_eq!(runs.get(), 2, "update always notifies");
+    }
+
+    #[test]
+    fn a_memo_is_computed_lazily_and_cached() {
+        let a = signal(2);
+        let (computes, bump) = counter();
+        let doubled = memo(move || {
+            bump();
+            a.get() * 2
+        });
+        assert_eq!(computes.get(), 0, "nobody asked yet");
+
+        assert_eq!(doubled.get(), 4);
+        assert_eq!(doubled.get(), 4);
+        assert_eq!(computes.get(), 1);
+
+        a.set(3);
+        assert_eq!(computes.get(), 1, "still nobody asked");
+        assert_eq!(doubled.get(), 6);
+        assert_eq!(computes.get(), 2);
+    }
+
+    #[test]
+    fn an_effect_skips_a_memo_whose_value_did_not_change() {
+        let a = signal(1);
+        let parity = memo(move || a.get() % 2);
+        let (runs, bump) = counter();
+        effect(move || {
+            parity.get();
+            bump();
+        });
+        assert_eq!(runs.get(), 1);
+
+        a.set(3);
+        assert_eq!(runs.get(), 1, "still odd");
+
+        a.set(4);
+        assert_eq!(runs.get(), 2);
+    }
+
+    #[test]
+    fn a_diamond_runs_its_effect_once_with_consistent_values() {
+        let a = signal(1);
+        let left = memo(move || a.get() + 1);
+        let right = memo(move || a.get() * 10);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        effect({
+            let seen = seen.clone();
+            move || seen.borrow_mut().push((left.get(), right.get()))
+        });
+
+        a.set(2);
+
+        assert_eq!(*seen.borrow(), [(2, 10), (3, 20)]);
+    }
+
+    #[test]
+    fn dependencies_follow_the_branch_that_actually_ran() {
+        let use_a = signal(true);
+        let a = signal(1);
+        let b = signal(100);
+        let (runs, bump) = counter();
+        effect(move || {
+            if use_a.get() {
+                a.get()
+            } else {
+                b.get()
+            };
+            bump();
+        });
+
+        b.set(101);
+        assert_eq!(runs.get(), 1, "b is not read while use_a holds");
+
+        use_a.set(false);
+        assert_eq!(runs.get(), 2);
+
+        a.set(2);
+        assert_eq!(runs.get(), 2, "a is no longer read");
+
+        b.set(102);
+        assert_eq!(runs.get(), 3);
+    }
+
+    #[test]
+    fn a_batch_runs_each_effect_once() {
+        let a = signal(1);
+        let b = signal(2);
+        let sum = Rc::new(Cell::new(0));
+        let (runs, bump) = counter();
+        effect({
+            let sum = sum.clone();
+            move || {
+                sum.set(a.get() + b.get());
+                bump();
+            }
+        });
+
+        batch(|| {
+            a.set(10);
+            b.set(20);
+            assert_eq!(runs.get(), 1, "nothing runs inside the batch");
+        });
+
+        assert_eq!((runs.get(), sum.get()), (2, 30));
+    }
+
+    #[test]
+    fn untracked_reads_create_no_dependency() {
+        let a = signal(1);
+        let (runs, bump) = counter();
+        effect(move || {
+            untrack(|| a.get());
+            a.get_untracked();
+            bump();
+        });
+
+        a.set(2);
+        assert_eq!(runs.get(), 1);
+    }
+
+    #[test]
+    fn disposing_a_scope_stops_its_effects_and_runs_cleanups() {
+        let a = signal(1);
+        let (runs, bump) = counter();
+        let (cleaned, mark_cleaned) = counter();
+        let (owner, inner) = scope(|| {
+            on_cleanup(mark_cleaned);
+            effect(move || {
+                a.get();
+                bump();
+            });
+            signal(7)
+        });
+        assert!(inner.is_alive());
+
+        owner.dispose();
+        a.set(2);
+
+        assert_eq!(runs.get(), 1);
+        assert_eq!(cleaned.get(), 1);
+        assert!(!inner.is_alive());
+        assert!(a.is_alive(), "a was created outside the scope");
+    }
+
+    #[test]
+    fn rerunning_an_effect_disposes_what_its_last_run_created() {
+        let outer = signal(0);
+        let inner = signal(0);
+        let (inner_runs, bump_inner) = counter();
+        let (cleaned, mark_cleaned) = counter();
+        effect(move || {
+            outer.get();
+            on_cleanup(mark_cleaned.clone());
+            let bump_inner = bump_inner.clone();
+            effect(move || {
+                inner.get();
+                bump_inner();
+            });
+        });
+        assert_eq!(inner_runs.get(), 1);
+
+        outer.set(1);
+        assert_eq!(cleaned.get(), 1);
+        assert_eq!(inner_runs.get(), 2, "a fresh inner effect ran");
+
+        inner.set(1);
+        assert_eq!(inner_runs.get(), 3, "only the live inner effect reruns");
+    }
+
+    #[test]
+    fn a_disposed_effect_never_runs_again() {
+        let a = signal(1);
+        let (runs, bump) = counter();
+        let watcher = effect(move || {
+            a.get();
+            bump();
+        });
+
+        watcher.dispose();
+        a.set(2);
+
+        assert_eq!(runs.get(), 1);
+    }
+
+    #[test]
+    fn a_freed_slot_does_not_resurrect_an_old_handle() {
+        let (owner, old) = scope(|| signal(1));
+        owner.dispose();
+        let new = signal(2);
+
+        assert!(!old.is_alive());
+        assert_eq!(new.get(), 2);
+    }
+}
