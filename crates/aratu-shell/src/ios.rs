@@ -1,14 +1,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_metal::uikit::{Geometry, Host, KeyModifiers, KeyPress, TouchPhase};
+use aratu_metal::uikit::{AccessItem, Geometry, Host, KeyModifiers, KeyPress, TouchPhase};
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer, View, Waker};
+use crate::{
+    App, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer, Role, View, Waker,
+};
 
 struct State<A> {
     session: Session<A>,
@@ -38,6 +40,9 @@ impl<A: App> State<A> {
         }
         if let Some(caret) = self.session.take_text_input() {
             aratu_metal::uikit::take_text(caret.is_some());
+        }
+        if self.session.take_access_changed() {
+            aratu_metal::uikit::access_changed();
         }
     }
 
@@ -155,6 +160,39 @@ impl<A: App + 'static> Host for Shared<A> {
 
     fn text(&mut self, text: String) {
         self.0.borrow_mut().deliver(Input::Text(text));
+    }
+
+    fn access(&mut self) -> Vec<AccessItem> {
+        let traits = |role: Role| match role {
+            Role::Button => 1,
+            Role::Image => 1 << 2,
+            Role::Text => 1 << 6,
+            Role::Header => 1 << 16,
+            Role::TextField => 0,
+        };
+        let mut state = self.0.borrow_mut();
+        state
+            .session
+            .access()
+            .into_iter()
+            .map(|access| AccessItem {
+                id: access.id,
+                frame: access.frame,
+                label: access.label,
+                value: access.value,
+                traits: traits(access.role),
+            })
+            .collect()
+    }
+
+    fn activate(&mut self, id: u64) -> bool {
+        let mut state = self.0.borrow_mut();
+        let view = state.view;
+        if state.session.activate(view, id) {
+            state.schedule();
+        }
+        state.settle();
+        true
     }
 
     fn key(&mut self, key: KeyPress, modifiers: KeyModifiers) {

@@ -11,8 +11,8 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, extern_class,
     extern_protocol, msg_send,
 };
-use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
-use objc2_foundation::NSString;
+use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
+use objc2_foundation::{NSArray, NSString};
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +51,17 @@ pub enum KeyPress {
     Character(char),
 }
 
+/// An element as VoiceOver reads it: its frame in the view in points, its name, its value and
+/// its `UIAccessibilityTraits`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AccessItem {
+    pub id: u64,
+    pub frame: [f32; 4],
+    pub label: String,
+    pub value: String,
+    pub traits: u64,
+}
+
 /// Shift, Option and Command, as held with a key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyModifiers {
@@ -74,6 +85,15 @@ pub trait Host {
     }
     fn key(&mut self, key: KeyPress, modifiers: KeyModifiers) {
         let _ = (key, modifiers);
+    }
+    /// What VoiceOver may read, in reading order.
+    fn access(&mut self) -> Vec<AccessItem> {
+        Vec::new()
+    }
+    /// VoiceOver activated an element; `true` when something was done.
+    fn activate(&mut self, id: u64) -> bool {
+        let _ = id;
+        false
     }
 }
 
@@ -106,6 +126,26 @@ thread_local! {
     static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
     static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
     static OBSERVERS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
+    static ACCESS: RefCell<Option<Retained<NSArray<AccessElement>>>> = const { RefCell::new(None) };
+}
+
+#[link(name = "UIKit", kind = "framework")]
+unsafe extern "C" {
+    fn UIAccessibilityIsVoiceOverRunning() -> bool;
+    fn UIAccessibilityPostNotification(notification: u32, argument: Option<&AnyObject>);
+    static UIAccessibilityLayoutChangedNotification: u32;
+}
+
+/// Drops the elements VoiceOver was given and, when it runs, tells it to ask again.
+pub fn access_changed() {
+    ACCESS.set(None);
+    // SAFETY: both are plain UIKit functions callable on the main thread; the notification is
+    // UIKit's exported constant and takes no argument.
+    unsafe {
+        if UIAccessibilityIsVoiceOverRunning() {
+            UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, None);
+        }
+    }
 }
 
 #[link(name = "UIKit", kind = "framework")]
@@ -225,6 +265,56 @@ extern_protocol!(
     unsafe trait UIApplicationDelegate: NSObjectProtocol + MainThreadOnly {}
 );
 
+extern_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "UIAccessibilityElement"]
+    struct AccessibilityElement;
+);
+
+define_class!(
+    // SAFETY: `UIAccessibilityElement` may be subclassed, and `AccessElement` has no `Drop`.
+    #[unsafe(super(AccessibilityElement, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AratuAccessElement"]
+    #[ivars = Cell<u64>]
+    struct AccessElement;
+
+    impl AccessElement {
+        #[unsafe(method(accessibilityActivate))]
+        fn activate(&self) -> bool {
+            let id = self.ivars().get();
+            let mut done = false;
+            with_host(|host| done = host.activate(id));
+            done
+        }
+    }
+);
+
+impl AccessElement {
+    fn new(container: &Surface, item: &AccessItem) -> Option<Retained<Self>> {
+        let this = Self::alloc(MainThreadMarker::from(container)).set_ivars(Cell::new(item.id));
+        // SAFETY: `initWithAccessibilityContainer:` is the designated initializer of
+        // `UIAccessibilityElement`, and the setters take a string, a string, the traits bitmask
+        // and a rectangle in the container's coordinates.
+        unsafe {
+            let this: Option<Retained<Self>> =
+                msg_send![super(this), initWithAccessibilityContainer: container];
+            let this = this?;
+            let [x, y, width, height] = item.frame.map(CGFloat::from);
+            let frame = CGRect {
+                origin: CGPoint { x, y },
+                size: CGSize { width, height },
+            };
+            let _: () = msg_send![&*this, setAccessibilityLabel: &*NSString::from_str(&item.label)];
+            let _: () = msg_send![&*this, setAccessibilityValue: &*NSString::from_str(&item.value)];
+            let _: () = msg_send![&*this, setAccessibilityTraits: item.traits];
+            let _: () = msg_send![&*this, setAccessibilityFrameInContainerSpace: frame];
+            Some(this)
+        }
+    }
+}
+
 extern_protocol!(
     #[allow(clippy::missing_safety_doc)]
     // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
@@ -334,6 +424,19 @@ define_class!(
             true
         }
 
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_accessibility_element(&self) -> bool {
+            false
+        }
+
+        #[unsafe(method_id(accessibilityElements))]
+        fn accessibility_elements(&self) -> Retained<NSArray<AccessElement>> {
+            match ACCESS.with_borrow(Clone::clone) {
+                Some(known) => known,
+                None => self.build_access(),
+            }
+        }
+
         #[unsafe(method(pressesBegan:withEvent:))]
         fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
             if !self.press(presses) {
@@ -380,6 +483,19 @@ struct SurfaceState {
 }
 
 impl Surface {
+    /// The elements VoiceOver reads, made from what the host exposes and kept until it changes.
+    fn build_access(&self) -> Retained<NSArray<AccessElement>> {
+        let mut items = Vec::new();
+        with_host(|host| items = host.access());
+        let elements: Vec<Retained<AccessElement>> = items
+            .iter()
+            .filter_map(|item| AccessElement::new(self, item))
+            .collect();
+        let elements = NSArray::from_retained_slice(&elements);
+        ACCESS.set(Some(elements.clone()));
+        elements
+    }
+
     fn cover_with_keyboard(&self, frame: CGRect) {
         // SAFETY: `UIView` has `bounds` and `convertRect:fromView:`, which with nil converts
         // from the window, whose coordinates are the screen's for a full-screen window.
