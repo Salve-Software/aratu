@@ -12,6 +12,7 @@ const INTERFACE_FONTS: &[&str] = &[
     "/System/Library/Fonts/SFNS.ttf",
     "/System/Library/Fonts/CoreUI/SFUI.ttf",
     "/System/Library/Fonts/Core/SFUI.ttf",
+    "/system/fonts/Roboto-Regular.ttf",
 ];
 
 /// Font size and line height in logical pixels, and the color.
