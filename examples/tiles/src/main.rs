@@ -23,7 +23,7 @@ usage: tiles [options]
   --churn N        with --auto, tiles flipped per frame (default 8)
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON
-  --backend NAME   wgpu or metal (default: metal on Apple platforms)
+  --backend NAME   wgpu, metal or surface (default: metal on Apple)
   --screenshot P   render one frame offscreen to a PNG and exit (Apple only)";
 
 struct Args {
@@ -74,7 +74,10 @@ fn backend(name: &str) -> Result<Backend, String> {
     match name {
         "wgpu" => Ok(Backend::Wgpu),
         "metal" => Ok(Backend::Metal),
-        _ => Err(format!("--backend expects wgpu or metal, got {name:?}")),
+        "surface" => Ok(Backend::Surface),
+        _ => Err(format!(
+            "--backend expects wgpu, metal or surface, got {name:?}"
+        )),
     }
 }
 
