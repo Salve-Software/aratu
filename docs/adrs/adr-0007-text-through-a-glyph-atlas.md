@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -33,6 +33,8 @@ glyph, one draw call per layer, uploading only what changed.
 - **Rasterization at device size:** the glyph is generated at `size x scale` pixels and drawn
   one-to-one, with linear sampling.
 - **The label keeps the shaped paragraph** (`Paragraph`), to measure and emit without shaping again.
+- **Left-to-right text is laid out from cached words** (version 1.1, ADR-0023). cosmic-text
+  shapes each word once and lays out text with right-to-left runs.
 - **Only the interface font at startup.** Reading all the installed fonts cost 8 ms with the file
   cache warm and 82 ms cold, and the first label another 4 to 6 ms choosing among them. Reading only
   the system one, 2.8 ms and 0.14 ms with the cache warm (`time_the_first_label`). The others come
@@ -96,4 +98,4 @@ it went to 38,176.
 
 - `crates/aratu-text/`, `crates/aratu-scene/src/atlas.rs`
 - `crates/aratu-render/src/conformance.rs` (glyph cases)
-- ADR-0002, ADR-0003, ADR-0017
+- ADR-0002, ADR-0003, ADR-0017, ADR-0023
