@@ -18,7 +18,7 @@ pub use stats::{FrameSample, Report};
 
 const WHEEL_LINE: f32 = 40.0;
 
-/// Qual backend desenha a janela. `Auto` é `Surface` no macOS, `Metal` no iOS e `Wgpu` no resto.
+/// Qual backend desenha a janela. `Auto` é `Adaptive` no macOS, `Metal` no iOS e `Wgpu` no resto.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
     #[default]
@@ -30,6 +30,8 @@ pub enum Backend {
     Surface,
     /// Uma `CALayer` por quad e por glifo, desenhadas pelo compositor do sistema (ADR-0009).
     Layers,
+    /// `Layers` enquanto a cena é pequena e calma, `Surface` quando cresce ou se agita.
+    Adaptive,
 }
 
 pub struct Config {
@@ -181,6 +183,7 @@ fn create_apple_renderer(
     Ok(match backend {
         Backend::Surface => Box::new(aratu_metal::SurfaceBackend::new(handle, width, height)?),
         Backend::Layers => Box::new(aratu_metal::LayerBackend::new(handle, width, height)?),
+        Backend::Adaptive => Box::new(aratu_metal::AdaptiveBackend::new(handle, width, height)?),
         _ => Box::new(aratu_metal::WindowBackend::new(handle, width, height)?),
     })
 }
@@ -286,8 +289,10 @@ impl<A: App> Runner<A> {
         let size = window.inner_size();
         let pacer = Pacer::new(&window);
         let backend = match self.config.backend {
-            Backend::Auto if cfg!(target_os = "macos") && pacer.ticks() => Backend::Surface,
-            Backend::Surface | Backend::Layers if !pacer.ticks() => Backend::Metal,
+            Backend::Auto if cfg!(target_os = "macos") && pacer.ticks() => Backend::Adaptive,
+            Backend::Surface | Backend::Layers | Backend::Adaptive if !pacer.ticks() => {
+                Backend::Metal
+            }
             chosen => chosen,
         };
         let renderer = create_renderer(backend, &window, size.width, size.height)?;
