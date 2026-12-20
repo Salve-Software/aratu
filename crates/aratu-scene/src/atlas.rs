@@ -98,13 +98,18 @@ impl Atlas {
         });
     }
 
+    /// Quantas linhas, a partir do topo, já têm algum retângulo reservado.
+    pub fn used_height(&self) -> u32 {
+        self.shelf_y + self.shelf_height
+    }
+
     pub fn take_dirty(&mut self) -> Option<AtlasRegion> {
         self.dirty.take()
     }
 
     /// Marca para envio tudo o que já foi reservado; o resto do atlas ainda é zero.
     pub fn invalidate(&mut self) {
-        let used = self.shelf_y + self.shelf_height;
+        let used = self.used_height();
         if used > 0 {
             self.dirty = Some(AtlasRegion {
                 x: 0,
