@@ -436,6 +436,11 @@ impl Layer {
         self.dirty_clip = true;
     }
 
+    /// The offset, opacity or transform changed since a backend last took the change.
+    pub fn offset_changed(&self) -> bool {
+        self.dirty_offset
+    }
+
     pub fn take_offset_change(&mut self) -> bool {
         std::mem::take(&mut self.dirty_offset)
     }
@@ -566,6 +571,10 @@ mod tests {
         layer.set_offset([0.0, -300.0]);
         assert!(layer.is_dirty());
         assert_eq!(flushed_rect_runs(&mut layer.quads), []);
+        assert!(
+            layer.offset_changed(),
+            "reading leaves the change for the backend"
+        );
         assert!(layer.take_offset_change());
         assert!(!layer.take_offset_change());
 

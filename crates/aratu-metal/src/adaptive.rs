@@ -233,6 +233,7 @@ impl WindowRenderer for AdaptiveBackend {
         for layer in scene.layers_mut() {
             nodes += layer.quads.slots() + layer.pictures.slots() + layer.glyphs.slots();
             changes = changes
+                .saturating_add(u32::from(layer.offset_changed()))
                 .saturating_add(layer.quads.take_changes())
                 .saturating_add(layer.pictures.take_changes())
                 .saturating_add(layer.glyphs.take_changes());
