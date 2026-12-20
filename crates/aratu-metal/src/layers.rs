@@ -81,7 +81,9 @@ impl<S: Copy + PartialEq> Nodes<S> {
         if before == rect {
             return;
         }
-        if before.w == rect.w && before.h == rect.h {
+        if rect.w <= 0.0 || rect.h <= 0.0 {
+            self.nodes[slot].setHidden(true);
+        } else if before.w == rect.w && before.h == rect.h {
             position(&self.nodes[slot], rect);
         } else {
             place(&self.nodes[slot], rect);
