@@ -41,6 +41,21 @@ def native(name):
     ]
 
 
+def listing(*extra):
+    return lambda count, frames, speed: [
+        str(ROOT / "target" / "release" / "list"),
+        "--auto", "--json", *extra,
+        "--count", str(count), "--frames", str(frames), "--speed", str(speed),
+    ]
+
+
+def native_list(name):
+    return lambda count, frames, speed: [
+        str(ROOT / "bench" / "build" / name),
+        "--count", str(count), "--frames", str(frames), "--speed", str(speed),
+    ]
+
+
 SUITES = {
     "rects": {
         "arms": {
@@ -62,8 +77,20 @@ SUITES = {
         "scenarios": {"flip": 8},
         "counts": "180,1800",
     },
+    # The scenario's value is the points scrolled per frame.
+    "list": {
+        "arms": {
+            "aratu": listing(),
+            "aratu-surface": listing("--backend", "surface"),
+            "appkit-list": native_list("appkit-list"),
+        },
+        "scenarios": {"scroll": 12, "fling": 60},
+        "counts": "1000,100000",
+        "heading": "rows ({moving} points scrolled per frame)",
+    },
 }
 
+HEADING = "elements ({moving} changing per frame)"
 ARMS = SUITES["rects"]["arms"]
 SCENARIOS = SUITES["rects"]["scenarios"]
 
@@ -137,6 +164,8 @@ def measure(command):
 
 FASTEST_FPS = 0.0
 ATTEMPTS = 3
+# A run shorter than this is a warm-up: too few intervals to tell a frame rate.
+SETTLED_FRAMES = 60
 
 
 def steady(command):
@@ -147,6 +176,8 @@ def steady(command):
     global FASTEST_FPS
     for attempt in range(1, ATTEMPTS + 1):
         result = measure(command)
+        if result.get("frames", SETTLED_FRAMES) < SETTLED_FRAMES:
+            break
         fps = result.get("fps", 0.0)
         FASTEST_FPS = max(FASTEST_FPS, fps)
         if result.get("error") != "timeout" and ("error" in result or fps >= 0.75 * FASTEST_FPS):
@@ -162,7 +193,7 @@ def run_once(arm, count, frames, churn):
 
 
 def build():
-    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles", "-p", "list"], cwd=ROOT, check=True)
     out = ROOT / "bench" / "build"
     out.mkdir(exist_ok=True)
     for source in sorted((ROOT / "bench" / "macos").glob("*/main.swift")):
@@ -198,7 +229,7 @@ def summarize(runs, frames):
     for scenario, count in groups:
         moving = "none" if SCENARIOS[scenario] == 0 else f"{SCENARIOS[scenario]:,}"
         count_text = f"{count:,}"
-        lines.append(f"### `{scenario}`, {count_text} elements ({moving} changing per frame)\n")
+        lines.append(f"### `{scenario}`, {count_text} {HEADING.format(moving=moving)}\n")
         lines.append("| Measure | " + " | ".join(ARMS) + " |")
         lines.append("| --- | " + " | ".join("---:" for _ in ARMS) + " |")
         rows = [
@@ -236,9 +267,10 @@ def main():
     parser.add_argument("--arms")
     args = parser.parse_args()
 
-    global ARMS, SCENARIOS
+    global ARMS, SCENARIOS, HEADING
     suite = SUITES[args.suite]
     ARMS, SCENARIOS = suite["arms"], suite["scenarios"]
+    HEADING = suite.get("heading", HEADING)
     args.arms = args.arms or ",".join(ARMS)
     args.counts = args.counts or suite["counts"]
     args.scenarios = args.scenarios or ",".join(SCENARIOS)
