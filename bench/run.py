@@ -3,12 +3,14 @@
 
 import argparse
 import json
+import os
 import pathlib
 import platform
 import re
 import statistics
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -94,33 +96,41 @@ def parse_time_l(stderr):
     return usage
 
 
-def run_once(arm, count, frames, churn):
-    command = ["/usr/bin/time", "-l", *ARMS[arm](count, frames, churn)]
+def measure(command):
+    """Roda um comando que imprime `first-frame` e uma linha de JSON, e mede o processo de fora."""
     server_before = window_server_cpu_seconds()
     started = time.perf_counter()
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    result = {"arm": arm, "count": count, "frames": frames, "churn": churn}
-    try:
-        for line in process.stdout:
-            line = line.strip()
-            if line == "first-frame":
-                result["startup_ms"] = (time.perf_counter() - started) * 1e3
-            elif line.startswith("{"):
-                result.update(json.loads(line))
-        stderr = process.stderr.read()
-        process.wait(timeout=RUN_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        result["error"] = "timeout"
-        return result
+    process = subprocess.Popen(
+        ["/usr/bin/time", "-l", *command], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    watchdog = threading.Timer(RUN_TIMEOUT_S, process.kill)
+    watchdog.start()
+    result = {}
+    for line in process.stdout:
+        line = line.strip()
+        if line == "first-frame":
+            result["startup_ms"] = (time.perf_counter() - started) * 1e3
+        elif line.startswith("{"):
+            result.update(json.loads(line))
+    stderr = process.stderr.read()
+    _, status, usage = os.wait4(process.pid, 0)
+    watchdog.cancel()
     server_after = window_server_cpu_seconds()
+
     result.update(parse_time_l(stderr))
-    if "user_s" in result:
-        result["cpu_s"] = result["user_s"] + result["sys_s"]
+    result["user_s"], result["sys_s"] = usage.ru_utime, usage.ru_stime
+    result["cpu_s"] = usage.ru_utime + usage.ru_stime
     if server_before is not None and server_after is not None:
         result["window_server_cpu_s"] = server_after - server_before
-    if process.returncode != 0:
-        result["error"] = f"exit {process.returncode}"
+    code = os.waitstatus_to_exitcode(status)
+    if code != 0:
+        result["error"] = "timeout" if code < 0 else f"exit {code}"
+    return result
+
+
+def run_once(arm, count, frames, churn):
+    result = {"arm": arm, "count": count, "frames": frames, "churn": churn}
+    result.update(measure(ARMS[arm](count, frames, churn)))
     return result
 
 
