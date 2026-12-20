@@ -118,7 +118,7 @@ Mac, na bateria, duas repetições.
 ## Leitura
 
 - **Abertura:** o Aratu chega ao primeiro frame em 97 a 129 ms em todos os tamanhos. O AppKit
-  leva 118 ms com 1.000 quads e 607 a 673 ms com 100 mil.
+  leva de 118 a 145 ms com 1.000 quads e de 607 a 673 ms com 100 mil.
 - **Trabalho na thread principal:** de 128 a 146 µs no Aratu, qualquer que seja o tamanho. No
   AppKit, 279 µs com 1.000 quads parados, 758 µs com 1.000 em movimento e 7.160 µs com 100 mil.
 - **CPU do processo:** o Aratu fica em 0,52 a 0,54 s em todos os casos. Perde só com 1.000
@@ -126,8 +126,11 @@ Mac, na bateria, duas repetições.
   até 0,54 contra 5,02 s.
 - **Memória:** perde até 10 mil quads (109 contra 17 MB, 110 contra 27 MB) e ganha com 100 mil
   (119 contra 148 MB).
-- **Cadência:** o p99 do intervalo entre frames do Aratu fica em 9,0 a 9,1 ms; o do AppKit é
-  8,4 ms nas cenas pequenas e passa de 13 ms com 100 mil quads.
+- **Cadência:** o p99 do intervalo entre frames do Aratu fica em 9,0 a 9,1 ms. O do AppKit é
+  8,4 ms com 1.000 quads, 8,5 a 10,6 ms com 10 mil e 13 a 22 ms com 100 mil.
+- **WindowServer:** com o Aratu ele gasta de 2,3 a 2,4 s em qualquer tamanho. Com o AppKit,
+  3,6 a 3,9 s com 10 mil quads e 7,1 a 7,7 s com 100 mil: parte do custo das camadas nativas
+  não aparece na conta do processo.
 
 A CPU do caso em que o Aratu perde é o piso de apresentar por `CAMetalLayer`, medido em
 `2026-12-19-macos-tiles.md`; a proposta para sair dele é o ADR-0009.
