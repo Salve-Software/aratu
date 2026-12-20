@@ -3,15 +3,15 @@ use std::ptr::NonNull;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{
-    Atlas, AtlasRegion, GlyphStyle, Image, ImageStyle, Images, QuadStyle, Rect, Rgba, Scene,
+    Atlas, AtlasRegion, GlyphStyle, Image, ImageStyle, Images, Layer, QuadStyle, Rect, Rgba, Scene,
     Transform,
 };
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CFType, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGColor;
 use objc2_io_surface::{IOSurfaceLockOptions, IOSurfaceRef};
-use objc2_quartz_core::{CALayer, CATransaction, CATransform3D};
+use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
@@ -109,36 +109,76 @@ impl<S: Copy + PartialEq> Nodes<S> {
 }
 
 struct Group {
-    /// Cuts `container` to the scene layer's clip; a layer with no clip cuts nothing.
-    clipper: Retained<CALayer>,
+    /// Cuts `container` to the scene layer's clip; made when the layer first has one, so a
+    /// layer that never clips is one node shallower for the compositor.
+    clipper: Option<Retained<CALayer>>,
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
     glyphs: Nodes<GlyphStyle>,
+    opacity: f32,
+    placed: Placed,
+}
+
+impl Group {
+    /// The node the group stacks and fades by: its clipper once it has one.
+    fn top(&self) -> &CALayer {
+        self.clipper.as_deref().unwrap_or(&self.container)
+    }
+}
+
+/// Puts `container` in a new clipper that takes its place, stacking and fading as it did.
+fn enclose(root: &CALayer, container: &CALayer) -> Retained<CALayer> {
+    let clipper = node(root);
+    clipper.setZPosition(container.zPosition());
+    clipper.setOpacity(container.opacity());
+    container.setZPosition(0.0);
+    container.setOpacity(1.0);
+    clipper.addSublayer(container);
+    clipper
+}
+
+/// Where a group's container sits in its clipper: a layer that is not turned moves by its
+/// position alone, so scrolling sets one property; a turned one keeps its position at the
+/// origin and moves by the translation of its transform, which also sets one.
+#[derive(Clone, Copy, PartialEq)]
+struct Placed {
+    position: [f32; 2],
     transform: Transform,
 }
 
-/// The scale and rotation of `transform` for a layer whose anchor point is its origin.
-fn turn(transform: Transform) -> CATransform3D {
-    let [a, b, c, d] = transform.matrix.map(f64::from);
-    CATransform3D {
-        m11: a,
-        m12: b,
-        m13: 0.0,
-        m14: 0.0,
-        m21: c,
-        m22: d,
-        m23: 0.0,
-        m24: 0.0,
-        m31: 0.0,
-        m32: 0.0,
-        m33: 1.0,
-        m34: 0.0,
-        m41: 0.0,
-        m42: 0.0,
-        m43: 0.0,
-        m44: 1.0,
+impl Placed {
+    const ORIGIN: Self = Self {
+        position: [0.0, 0.0],
+        transform: Transform::IDENTITY,
+    };
+
+    fn of(layer: &Layer) -> Self {
+        let clip = layer.clip().unwrap_or_default();
+        let transform = layer.transform();
+        let [x, y] = transform.apply(layer.offset());
+        let corner = [x - clip.x, y - clip.y];
+        match transform.is_identity() {
+            true => Self {
+                position: corner,
+                transform: Transform::IDENTITY,
+            },
+            false => Self {
+                position: [0.0, 0.0],
+                transform: Transform {
+                    matrix: transform.matrix,
+                    translate: corner,
+                },
+            },
+        }
     }
+}
+
+/// `transform` for a layer whose anchor point is its origin.
+fn turn(transform: Transform) -> CGAffineTransform {
+    let [a, b, c, d] = transform.matrix.map(f64::from);
+    let [tx, ty] = transform.translate.map(f64::from);
+    CGAffineTransform { a, b, c, d, tx, ty }
 }
 
 /// An image's pixels as BGRA in a surface the compositor shows, for the generation of its slot.
@@ -458,29 +498,25 @@ impl LayerTree {
         }
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.groups.len() {
-                let clipper = node(&self.root);
-                let container = node(&clipper);
+                let container = node(&self.root);
                 self.groups.push(Group {
                     quads: Nodes::new(&container),
                     pictures: Nodes::new(&container),
                     glyphs: Nodes::new(&container),
                     container,
-                    clipper,
-                    transform: Transform::IDENTITY,
+                    clipper: None,
+                    opacity: 1.0,
+                    placed: Placed::ORIGIN,
                 });
                 layer.invalidate();
             }
-            let Group {
-                clipper,
-                container,
-                quads,
-                pictures,
-                glyphs,
-                transform,
-            } = &mut self.groups[index];
+            let group = &mut self.groups[index];
             let moved = layer.take_offset_change();
             let clipped = layer.take_clip_change();
-            if clipped {
+            if clipped && (layer.clip().is_some() || group.clipper.is_some()) {
+                let clipper = group
+                    .clipper
+                    .get_or_insert_with(|| enclose(&self.root, &group.container));
                 clipper.setMasksToBounds(layer.clip().is_some());
                 place(clipper, layer.clip().unwrap_or_default());
                 clipper.setHidden(
@@ -489,20 +525,28 @@ impl LayerTree {
                         .is_some_and(|clip| clip.w <= 0.0 || clip.h <= 0.0),
                 );
             }
-            if moved {
-                clipper.setOpacity(layer.opacity());
-                if *transform != layer.transform() {
-                    *transform = layer.transform();
-                    container.setTransform(turn(*transform));
-                }
+            if moved && group.opacity != layer.opacity() {
+                group.opacity = layer.opacity();
+                group.top().setOpacity(group.opacity);
             }
+            let Group {
+                container,
+                quads,
+                pictures,
+                glyphs,
+                placed,
+                ..
+            } = group;
             if moved || clipped {
-                let [x, y] = layer.transform().apply(layer.offset());
-                let clip = layer.clip().unwrap_or_default();
-                container.setPosition(CGPoint {
-                    x: f64::from(x - clip.x),
-                    y: f64::from(y - clip.y),
-                });
+                let now = Placed::of(layer);
+                if now.position != placed.position {
+                    let [x, y] = now.position.map(f64::from);
+                    container.setPosition(CGPoint { x, y });
+                }
+                if now.transform != placed.transform {
+                    container.setAffineTransform(turn(now.transform));
+                }
+                *placed = now;
             }
             if moved {
                 stats.add(0);
@@ -581,7 +625,7 @@ impl LayerTree {
         }
         if restack {
             for (depth, &index) in self.order.iter().enumerate() {
-                self.groups[index].clipper.setZPosition(depth as f64);
+                self.groups[index].top().setZPosition(depth as f64);
             }
         }
 
