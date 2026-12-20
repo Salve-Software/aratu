@@ -1,0 +1,14 @@
+[package]
+name = "list"
+description = "A long list of rows with text that scrolls by wheel, by touch and by itself."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-shell.workspace = true
+aratu-ui.workspace = true
+
+[lints]
+workspace = true
