@@ -1,5 +1,9 @@
 //! A list of rows with text: scrolling moves one layer, and only the rows near the view exist.
 
+mod sections;
+
+pub use sections::section_screen;
+
 use aratu_ui::{
     Element, Insets, Rgba, Signal, column, list, row, safe_area, scroll, signal, text,
     variable_list,

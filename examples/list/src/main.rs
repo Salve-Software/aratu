@@ -5,13 +5,14 @@ use std::process::ExitCode;
 
 use aratu_shell::{Backend, Config};
 use aratu_ui::signal;
-use list::{BACKGROUND, screen, variable_screen};
+use list::{BACKGROUND, screen, section_screen, variable_screen};
 
 const USAGE: &str = "\
 usage: list [options]
 
   --count N        rows in the list (default 10000)
   --all            mount every row instead of the ones near the view
+  --sections       group twenty rows under each header with horizontal shortcuts
   --variation N    use indexed heights, adding N points to every second row
   --auto           scroll without input, down and back up
   --speed N        with --auto, points scrolled per frame (default 12)
@@ -22,6 +23,7 @@ usage: list [options]
 struct Args {
     count: usize,
     all: bool,
+    sections: bool,
     variation: Option<f32>,
     auto: bool,
     speed: f32,
@@ -35,6 +37,7 @@ impl Args {
         let mut parsed = Self {
             count: 10_000,
             all: false,
+            sections: false,
             variation: None,
             auto: false,
             speed: 12.0,
@@ -50,12 +53,16 @@ impl Args {
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--backend" => parsed.backend = backend(&value()?)?,
                 "--variation" => parsed.variation = Some(number(&flag, &value()?)?),
+                "--sections" => parsed.sections = true,
                 "--all" => parsed.all = true,
                 "--auto" => parsed.auto = true,
                 "--json" => parsed.json = true,
                 "--help" | "-h" => return Err(String::new()),
                 _ => return Err(format!("unknown option {flag}")),
             }
+        }
+        if parsed.sections && (parsed.all || parsed.variation.is_some()) {
+            return Err("--sections cannot be combined with --all or --variation".into());
         }
         if let Some(extra) = parsed.variation {
             if !extra.is_finite() || extra < 0.0 {
@@ -131,6 +138,7 @@ fn main() -> ExitCode {
     };
 
     let root = move || match args.variation {
+        _ if args.sections => section_screen(count, position),
         Some(extra) => variable_screen(count, extra, position),
         None => screen(count, all, position),
     };

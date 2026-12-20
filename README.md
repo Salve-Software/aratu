@@ -38,6 +38,7 @@ Requires stable Rust (1.95 or newer).
 cargo run -p tiles --release                              # tap a tile
 cargo run -p list --release                               # scroll 10,000 rows and tap one
 cargo run -p list --release -- --variation 32              # alternate 64 and 96 points
+cargo run -p list --release -- --sections                 # section headers and scroll shortcuts
 cargo run -p rects --release                              # drag a quad; scroll to move everything
 cargo run -p rects --release -- --auto --frames 600       # benchmark: prints the report
 cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
