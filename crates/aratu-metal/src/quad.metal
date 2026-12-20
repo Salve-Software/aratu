@@ -6,7 +6,7 @@ struct Layer {
     float2 scale;
     float2 offset;
     float pixel;
-    float pad0;
+    float opacity;
     float pad1;
     float pad2;
 };
@@ -26,6 +26,7 @@ struct VertexOut {
     float4 border [[flat]];
     float2 shape [[flat]];
     float per_pixel [[flat]];
+    float opacity [[flat]];
 };
 
 vertex VertexOut vs_main(
@@ -58,6 +59,7 @@ vertex VertexOut vs_main(
     out.border = float4(border.rgb * border.a, border.a);
     out.shape = float2(min(style.radius, min(half_size.x, half_size.y)), style.border_width);
     out.per_pixel = 1.0 / layer.pixel;
+    out.opacity = layer.opacity;
     return out;
 }
 
@@ -75,7 +77,7 @@ fragment float4 fs_main(VertexOut in [[stage_in]]) {
         float4 edge = in.border + in.fill * (1.0 - in.border.a);
         color = mix(edge, in.fill, inside_border);
     }
-    return color * coverage;
+    return color * coverage * in.opacity;
 }
 
 struct Glyph {
@@ -111,7 +113,7 @@ vertex GlyphOut glyph_vs(
 
     out.position = float4(position * layer.scale + float2(-1.0, 1.0), 0.0, 1.0);
     out.texel = float2(glyph.atlas.xy) + corner * float2(glyph.atlas.zw);
-    out.color = float4(color.rgb * color.a, color.a);
+    out.color = float4(color.rgb * color.a, color.a) * layer.opacity;
     return out;
 }
 

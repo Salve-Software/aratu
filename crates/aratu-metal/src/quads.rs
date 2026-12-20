@@ -25,7 +25,8 @@ struct LayerUniform {
     scale: [f32; 2],
     offset: [f32; 2],
     pixel: f32,
-    _pad: [f32; 3],
+    opacity: f32,
+    _pad: [f32; 2],
 }
 
 const UNIFORM_SIZE: usize = size_of::<LayerUniform>();
@@ -216,7 +217,8 @@ impl QuadRenderer {
                     scale: [2.0 / logical_width, -2.0 / logical_height],
                     offset: layer.offset(),
                     pixel: 1.0 / viewport.scale,
-                    _pad: [0.0; 3],
+                    opacity: layer.opacity(),
+                    _pad: [0.0; 2],
                 };
                 write(
                     &self.uniforms,

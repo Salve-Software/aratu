@@ -328,6 +328,9 @@ impl LayerTree {
                         .is_some_and(|clip| clip.w <= 0.0 || clip.h <= 0.0),
                 );
             }
+            if moved {
+                clipper.setOpacity(layer.opacity());
+            }
             if moved || clipped {
                 let [x, y] = layer.offset();
                 let clip = layer.clip().unwrap_or_default();
