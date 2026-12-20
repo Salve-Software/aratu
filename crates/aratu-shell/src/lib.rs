@@ -18,12 +18,13 @@ pub use stats::{FrameSample, Report};
 
 const WHEEL_LINE: f32 = 40.0;
 
-/// Qual backend de GPU desenha a janela; `Auto` é Metal nas plataformas Apple e wgpu nas demais.
+/// Qual backend desenha a janela. `Auto` é `Surface` no macOS, `Metal` no iOS e `Wgpu` no resto.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
     #[default]
     Auto,
     Wgpu,
+    /// Metal apresentando por `CAMetalLayer`.
     Metal,
     /// Metal desenhando em `IOSurface` e apresentando por uma `CALayer` comum (ADR-0009).
     Surface,
@@ -283,6 +284,7 @@ impl<A: App> Runner<A> {
         let size = window.inner_size();
         let pacer = Pacer::new(&window);
         let backend = match self.config.backend {
+            Backend::Auto if cfg!(target_os = "macos") && pacer.ticks() => Backend::Surface,
             Backend::Surface if !pacer.ticks() => Backend::Metal,
             chosen => chosen,
         };
