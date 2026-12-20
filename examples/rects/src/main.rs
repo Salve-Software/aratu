@@ -15,12 +15,13 @@ usage: rects [options]
   --count N           quads on the board (default 100000)
   --auto              animate without input: pan the board and orbit one quad
   --churn N           with --auto, also move N quads every frame
+  --burst N           with --churn, stop moving quads after N frames
   --frames N          stop after N frames and print a report
   --json              print the report as one line of JSON
   --screenshot PATH   render one frame offscreen to a PNG and exit
   --scale S           device scale of the screenshot (default 2)
   --size WxH          window size in logical pixels (default 1200x800)
-  --backend NAME      wgpu, metal, surface or layers (default: surface on macOS)";
+  --backend NAME      wgpu, metal, surface, layers or adaptive (the default on macOS)";
 
 struct Args {
     options: Options,
@@ -48,6 +49,7 @@ impl Args {
             match flag.as_str() {
                 "--count" => parsed.options.count = number(&flag, &value()?)?,
                 "--churn" => parsed.options.churn = number(&flag, &value()?)?,
+                "--burst" => parsed.options.burst = Some(number(&flag, &value()?)?),
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--scale" => parsed.scale = number(&flag, &value()?)?,
                 "--size" => parsed.size = size(&flag, &value()?)?,
@@ -81,8 +83,9 @@ fn backend(name: &str) -> Result<Backend, String> {
         "metal" => Ok(Backend::Metal),
         "surface" => Ok(Backend::Surface),
         "layers" => Ok(Backend::Layers),
+        "adaptive" => Ok(Backend::Adaptive),
         _ => Err(format!(
-            "--backend expects wgpu, metal, surface or layers, got {name:?}"
+            "--backend expects wgpu, metal, surface, layers or adaptive, got {name:?}"
         )),
     }
 }

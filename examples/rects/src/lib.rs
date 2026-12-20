@@ -19,6 +19,7 @@ pub struct Options {
     pub count: usize,
     pub auto: bool,
     pub churn: usize,
+    pub burst: Option<u64>,
 }
 
 impl Default for Options {
@@ -27,6 +28,7 @@ impl Default for Options {
             count: 100_000,
             auto: false,
             churn: 0,
+            burst: None,
         }
     }
 }
@@ -188,7 +190,7 @@ impl Rects {
         scene[board.base].set_offset([x + dx, y + dy]);
     }
 
-    fn animate(&mut self, scene: &mut Scene, view: View, seconds: f32) {
+    fn animate(&mut self, scene: &mut Scene, view: View, seconds: f32, frame: u64) {
         let Some(board) = &self.board else { return };
 
         let reach = 300.0;
@@ -216,6 +218,9 @@ impl Rects {
             }
         }
 
+        if self.options.burst.is_some_and(|frames| frame >= frames) {
+            return;
+        }
         for (index, quad) in board.quads.iter().take(self.options.churn).enumerate() {
             let rest = home(index, board.columns);
             let phase = seconds * 3.0 + index as f32;
@@ -298,7 +303,7 @@ impl App for Rects {
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         if self.options.auto {
-            self.animate(cx.scene, cx.view, tick.time.as_secs_f32());
+            self.animate(cx.scene, cx.view, tick.time.as_secs_f32(), tick.frame);
             return true;
         }
         if let Gesture::Pressing { x, y, since } = self.gesture {
