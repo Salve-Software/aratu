@@ -87,6 +87,7 @@ macro_rules! conformance_tests {
     (glyphs $stage:ty) => {
         $crate::conformance_tests!(@cases $stage;
             a_glyph_is_painted_through_the_atlas
+            a_moved_glyph_keeps_its_extent_until_hidden
             glyph_coverage_scales_the_color
             glyphs_paint_above_the_quads_of_their_layer
             the_atlas_uploads_only_what_changed
@@ -492,6 +493,42 @@ pub fn a_glyph_is_painted_through_the_atlas<S: Stage>() {
     for (x, y) in [(9, 10), (14, 10), (10, 9), (10, 14), (2, 2)] {
         assert_eq!(shot.at(x, y), WHITE, "({x}, {y})");
     }
+}
+
+pub fn a_moved_glyph_keeps_its_extent_until_hidden<S: Stage>() {
+    let Some(mut stage) = S::open(32, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(16, 16);
+    let layer = scene.push_layer();
+    let style = solid_glyph(&mut scene, 4, 6, 255, BLUE);
+    let id = scene[layer]
+        .glyphs
+        .insert(Rect::new(2.0, 3.0, 4.0, 6.0), style);
+    stage.sync(&mut scene);
+
+    scene[layer].glyphs.set_position(id, 12.0, 20.0);
+    let moved = stage.sync(&mut scene);
+    expect_bytes::<S>(moved, RECT_BYTES, "only the glyph rectangle");
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(2, 3), WHITE, "old position");
+    assert_eq!(shot.at(12, 20), BLUE, "new origin");
+    assert_eq!(shot.at(15, 25), BLUE, "last pixel");
+    assert_eq!(shot.at(16, 25), WHITE, "past the right edge");
+    assert_eq!(stage.sync(&mut scene), SyncStats::default(), "idle");
+
+    scene[layer].glyphs.remove(id);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(12, 20), WHITE, "hidden slot");
+
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(0.0, 0.0, 4.0, 6.0), style);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(0, 0), BLUE, "reused at the origin");
+    assert_eq!(shot.at(12, 20), WHITE, "no stale position");
 }
 
 pub fn glyph_coverage_scales_the_color<S: Stage>() {
