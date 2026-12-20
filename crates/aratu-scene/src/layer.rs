@@ -285,7 +285,9 @@ pub struct Layer {
     pub quads: Store<QuadStyle>,
     pub glyphs: Store<GlyphStyle>,
     offset: [f32; 2],
+    clip: Option<Rect>,
     dirty_offset: bool,
+    dirty_clip: bool,
 }
 
 impl Layer {
@@ -300,18 +302,35 @@ impl Layer {
         }
     }
 
+    /// The part of the view the layer may paint, which its offset does not move.
+    pub fn clip(&self) -> Option<Rect> {
+        self.clip
+    }
+
+    pub fn set_clip(&mut self, clip: Option<Rect>) {
+        if self.clip != clip {
+            self.clip = clip;
+            self.dirty_clip = true;
+        }
+    }
+
     pub fn is_dirty(&self) -> bool {
-        self.dirty_offset || self.quads.is_dirty() || self.glyphs.is_dirty()
+        self.dirty_offset || self.dirty_clip || self.quads.is_dirty() || self.glyphs.is_dirty()
     }
 
     pub fn invalidate(&mut self) {
         self.quads.invalidate();
         self.glyphs.invalidate();
         self.dirty_offset = true;
+        self.dirty_clip = true;
     }
 
     pub fn take_offset_change(&mut self) -> bool {
         std::mem::take(&mut self.dirty_offset)
+    }
+
+    pub fn take_clip_change(&mut self) -> bool {
+        std::mem::take(&mut self.dirty_clip)
     }
 }
 

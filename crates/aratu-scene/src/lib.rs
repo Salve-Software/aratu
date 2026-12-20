@@ -67,6 +67,9 @@ impl Scene {
             .enumerate()
             .rev()
             .find_map(|(index, layer)| {
+                if layer.clip().is_some_and(|clip| !clip.contains(x, y)) {
+                    return None;
+                }
                 let [dx, dy] = layer.offset();
                 let quad = layer.quads.hit_test(x - dx, y - dy)?;
                 Some(Hit {
@@ -138,6 +141,28 @@ mod tests {
             })
         );
         assert_eq!(scene.hit_test(15.0, 5.0), None);
+    }
+
+    #[test]
+    fn hit_test_stops_at_the_clip_of_a_layer() {
+        let mut scene = Scene::new();
+        let below = scene.push_layer();
+        let above = scene.push_layer();
+        let (rect, style) = quad(0.0, 0.0);
+        let under = scene[below].quads.insert(rect, style);
+        let over = scene[above].quads.insert(rect, style);
+        scene[above].set_clip(Some(Rect::new(0.0, 0.0, 4.0, 4.0)));
+
+        let inside = Hit {
+            layer: above,
+            quad: over,
+        };
+        let outside = Hit {
+            layer: below,
+            quad: under,
+        };
+        assert_eq!(scene.hit_test(2.0, 2.0), Some(inside));
+        assert_eq!(scene.hit_test(6.0, 6.0), Some(outside));
     }
 
     #[test]
