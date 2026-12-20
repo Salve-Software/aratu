@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 aratu-scene = { path = "crates/aratu-scene" }
+aratu-image = { path = "crates/aratu-image" }
 aratu-metal = { path = "crates/aratu-metal" }
 aratu-reactive = { path = "crates/aratu-reactive" }
 aratu-render = { path = "crates/aratu-render" }
@@ -29,6 +30,7 @@ unicode-bidi = { version = "0.3.18", default-features = false, features = [
 unicode-linebreak = "0.1.5"
 wgpu = "31"
 winit = "0.30"
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

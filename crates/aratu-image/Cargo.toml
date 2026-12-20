@@ -1,0 +1,16 @@
+[package]
+name = "aratu-image"
+description = "Decodes PNG and JPEG into premultiplied RGBA at the size they are shown, off the main thread."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-scene.workspace = true
+png.workspace = true
+thiserror.workspace = true
+zune-jpeg.workspace = true
+
+[lints]
+workspace = true

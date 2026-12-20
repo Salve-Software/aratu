@@ -1,0 +1,262 @@
+//! Decodes PNG and JPEG into premultiplied RGBA, scaled down to the size it is shown at.
+
+mod decoder;
+mod resize;
+
+use std::io::Cursor;
+
+use aratu_scene::Image;
+
+pub use decoder::{Decoded, Decoder, Request, Source};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the data is neither a PNG nor a JPEG")]
+    Unknown,
+    #[error("the PNG does not decode: {0}")]
+    Png(#[from] png::DecodingError),
+    #[error("the JPEG does not decode: {0}")]
+    Jpeg(String),
+    #[error("the image has no pixels")]
+    Empty,
+    #[error("the file cannot be read: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// Decodes `bytes` and scales the image down, never up, to the smallest size that still covers
+/// `cover` pixels across and down; with no `cover` the image keeps its size.
+pub fn decode(bytes: &[u8], cover: Option<(u32, u32)>) -> Result<Image, Error> {
+    let (width, height, mut rgba) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        decode_png(bytes)?
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        decode_jpeg(bytes)?
+    } else {
+        return Err(Error::Unknown);
+    };
+    premultiply(&mut rgba);
+    let (to_width, to_height) = match cover {
+        Some(target) => covering(width, height, target),
+        None => (width, height),
+    };
+    let pixels = if (to_width, to_height) == (width, height) {
+        rgba
+    } else {
+        resize::shrink(&rgba, width, height, to_width, to_height)
+    };
+    Image::new(to_width, to_height, pixels).ok_or(Error::Empty)
+}
+
+/// The smallest size with the image's aspect that covers `target`, no larger than the image.
+fn covering(width: u32, height: u32, target: (u32, u32)) -> (u32, u32) {
+    let scale = f64::max(
+        f64::from(target.0) / f64::from(width),
+        f64::from(target.1) / f64::from(height),
+    );
+    if scale >= 1.0 {
+        return (width, height);
+    }
+    let side = |length: u32| ((f64::from(length) * scale).ceil() as u32).clamp(1, length);
+    (side(width), side(height))
+}
+
+fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info()?;
+    let size = reader.output_buffer_size().ok_or(Error::Empty)?;
+    let mut buffer = vec![0; size];
+    let frame = reader.next_frame(&mut buffer)?;
+    buffer.truncate(frame.buffer_size());
+    let rgba = match frame.color_type {
+        png::ColorType::Rgba => buffer,
+        png::ColorType::Rgb => expand(&buffer, 3, |texel| [texel[0], texel[1], texel[2], 255]),
+        png::ColorType::GrayscaleAlpha => {
+            expand(&buffer, 2, |texel| [texel[0], texel[0], texel[0], texel[1]])
+        }
+        png::ColorType::Grayscale => {
+            expand(&buffer, 1, |texel| [texel[0], texel[0], texel[0], 255])
+        }
+        png::ColorType::Indexed => return Err(Error::Empty),
+    };
+    Ok((frame.width, frame.height, rgba))
+}
+
+fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
+    use zune_jpeg::JpegDecoder;
+    use zune_jpeg::zune_core::colorspace::ColorSpace;
+    use zune_jpeg::zune_core::options::DecoderOptions;
+
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let mut decoder = JpegDecoder::new_with_options(Cursor::new(bytes), options);
+    let pixels = decoder
+        .decode()
+        .map_err(|error| Error::Jpeg(format!("{error:?}")))?;
+    let info = decoder.info().ok_or(Error::Empty)?;
+    Ok((u32::from(info.width), u32::from(info.height), pixels))
+}
+
+fn expand(texels: &[u8], channels: usize, to_rgba: impl Fn(&[u8]) -> [u8; 4]) -> Vec<u8> {
+    let mut rgba = Vec::with_capacity(texels.len() / channels * 4);
+    for texel in texels.chunks_exact(channels) {
+        rgba.extend_from_slice(&to_rgba(texel));
+    }
+    rgba
+}
+
+fn premultiply(rgba: &mut [u8]) {
+    for texel in rgba.chunks_exact_mut(4) {
+        let alpha = u16::from(texel[3]);
+        if alpha == 255 {
+            continue;
+        }
+        for channel in &mut texel[..3] {
+            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    const JPEG: &[u8] = include_bytes!("../tests/fixtures/halves.jpg");
+
+    fn png(width: u32, height: u32, color: png::ColorType, texels: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(color);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().expect("a header");
+        writer.write_image_data(texels).expect("the texels");
+        writer.finish().expect("the end");
+        bytes
+    }
+
+    fn texel(image: &Image, x: u32, y: u32) -> [u8; 4] {
+        let at = ((y * image.width() + x) * 4) as usize;
+        image.pixels()[at..at + 4].try_into().expect("four bytes")
+    }
+
+    fn near(actual: [u8; 4], expected: [u8; 4], slack: u8) -> bool {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(a, e)| a.abs_diff(e) <= slack)
+    }
+
+    #[test]
+    fn a_png_with_alpha_comes_out_premultiplied() {
+        let bytes = png(
+            2,
+            1,
+            png::ColorType::Rgba,
+            &[255, 0, 0, 128, 0, 0, 255, 255],
+        );
+
+        let image = decode(&bytes, None).expect("a PNG");
+
+        assert_eq!((image.width(), image.height()), (2, 1));
+        assert_eq!(texel(&image, 0, 0), [128, 0, 0, 128]);
+        assert_eq!(texel(&image, 1, 0), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_png_with_no_alpha_or_color_becomes_opaque_rgba() {
+        let rgb = png(1, 1, png::ColorType::Rgb, &[10, 20, 30]);
+        let gray = png(1, 1, png::ColorType::Grayscale, &[77]);
+
+        assert_eq!(
+            texel(&decode(&rgb, None).expect("rgb"), 0, 0),
+            [10, 20, 30, 255]
+        );
+        assert_eq!(
+            texel(&decode(&gray, None).expect("gray"), 0, 0),
+            [77, 77, 77, 255]
+        );
+    }
+
+    #[test]
+    fn a_jpeg_decodes_to_its_colors() {
+        let image = decode(JPEG, None).expect("a JPEG");
+
+        assert_eq!((image.width(), image.height()), (32, 16));
+        assert!(
+            near(texel(&image, 4, 8), [220, 30, 30, 255], 12),
+            "{:?}",
+            texel(&image, 4, 8)
+        );
+        assert!(
+            near(texel(&image, 28, 8), [30, 30, 220, 255], 12),
+            "{:?}",
+            texel(&image, 28, 8)
+        );
+    }
+
+    #[test]
+    fn an_image_shrinks_to_the_smallest_size_that_covers_the_target() {
+        let image = decode(JPEG, Some((8, 2))).expect("a JPEG");
+
+        assert_eq!(
+            (image.width(), image.height()),
+            (8, 4),
+            "covers 8 across, keeps 2:1"
+        );
+        assert!(near(texel(&image, 0, 2), [220, 30, 30, 255], 16));
+        assert!(near(texel(&image, 7, 2), [30, 30, 220, 255], 16));
+    }
+
+    #[test]
+    fn an_image_is_never_scaled_up() {
+        let image = decode(JPEG, Some((400, 400))).expect("a JPEG");
+
+        assert_eq!((image.width(), image.height()), (32, 16));
+    }
+
+    #[test]
+    fn other_data_is_not_an_image() {
+        assert!(matches!(decode(b"GIF89a", None), Err(Error::Unknown)));
+        assert!(decode(b"\x89PNG\r\n\x1a\nbroken", None).is_err());
+    }
+
+    #[test]
+    fn the_decoder_reports_each_request_and_wakes_its_owner() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        let woken = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&woken);
+        let decoder = Decoder::new(2, move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        let bytes: Arc<[u8]> = Arc::from(JPEG);
+        for id in 0..3 {
+            decoder.submit(Request {
+                id,
+                source: Source::Bytes(Arc::clone(&bytes)),
+                cover: Some((16, 8)),
+            });
+        }
+        decoder.submit(Request {
+            id: 9,
+            source: Source::File("/nonexistent/aratu.png".into()),
+            cover: None,
+        });
+
+        let mut results = Vec::new();
+        while results.len() < 4 {
+            results.extend(decoder.finished());
+            std::thread::yield_now();
+        }
+        drop(decoder);
+
+        results.sort_by_key(|result| result.id);
+        let sizes: Vec<_> = results[..3]
+            .iter()
+            .map(|result| result.image.as_ref().map(|image| image.width()).ok())
+            .collect();
+        assert_eq!(sizes, [Some(16), Some(16), Some(16)]);
+        assert!(matches!(results[3].image, Err(Error::Io(_))));
+        assert_eq!(woken.load(Ordering::SeqCst), 4);
+    }
+}

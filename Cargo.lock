@@ -73,6 +73,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-image"
+version = "0.0.1"
+dependencies = [
+ "aratu-scene",
+ "png",
+ "thiserror 2.0.21",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "aratu-metal"
 version = "0.0.1"
 dependencies = [
@@ -3039,3 +3049,18 @@ name = "zlib-rs"
 version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
+
+[[package]]
+name = "zune-core"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb8a0807f7c01457d0379ba880ba6322660448ddebc890ce29bb64da71fb40f9"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+dependencies = [
+ "zune-core",
+]

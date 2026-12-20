@@ -7,6 +7,7 @@ is shown, and a backend does not know about the app.**
 crates/aratu-scene     what is on screen, in columns, and what changed
 crates/aratu-reactive  signals, memos, effects
 crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene's atlas
+crates/aratu-image     PNG and JPEG decoded to premultiplied RGBA on worker threads
 crates/aratu-ui        elements, layout, reactive properties on top of the scene
 crates/aratu-render    the backend contract and its conformance tests; no GPU code
 crates/aratu-metal     Apple backends: Metal, IOSurface, compositor layers; the only `unsafe`
@@ -19,7 +20,8 @@ docs/benchmarks/       measured numbers
 ```
 
 Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← backends ← `aratu-shell` ←
-`aratu-ui` ← app. `aratu-reactive` and `aratu-text` depend on nothing above the scene.
+`aratu-ui` ← app. `aratu-reactive`, `aratu-text` and `aratu-image` depend on nothing above the
+scene.
 
 ## Where each thing lives
 
