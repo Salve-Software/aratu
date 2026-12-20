@@ -424,6 +424,15 @@ pub(crate) fn take(id: NodeId) -> Option<Value> {
     with(|runtime| runtime.node_mut(id).and_then(|node| node.value.take()))
 }
 
+/// Devolve o valor tirado por `take` sem avisar ninguém.
+pub(crate) fn put(id: NodeId, value: Value) {
+    with(|runtime| {
+        if let Some(node) = runtime.node_mut(id) {
+            node.value = Some(value);
+        }
+    });
+}
+
 pub(crate) fn write(id: NodeId, value: Value) {
     with(|runtime| {
         if let Some(node) = runtime.node_mut(id) {

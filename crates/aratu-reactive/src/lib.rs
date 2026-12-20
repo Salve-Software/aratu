@@ -56,17 +56,26 @@ impl<T: 'static> Signal<T> {
     where
         T: PartialEq,
     {
-        if self.with_untracked(|current| *current != value) {
-            runtime::write(self.id, Rc::new(value));
+        let mut current = typed_taken::<T>(self.id);
+        if *current == value {
+            return runtime::put(self.id, current);
+        }
+        match Rc::get_mut(&mut current) {
+            Some(slot) => {
+                *slot = value;
+                runtime::write(self.id, current);
+            }
+            None => runtime::write(self.id, Rc::new(value)),
         }
     }
 
     /// Altera o valor no lugar e sempre avisa quem depende.
     pub fn update(self, f: impl FnOnce(&mut T)) {
-        let mut value = Rc::try_unwrap(typed_taken::<T>(self.id))
-            .unwrap_or_else(|_| panic!("signal updated while it is being read"));
-        f(&mut value);
-        runtime::write(self.id, Rc::new(value));
+        let mut value = typed_taken::<T>(self.id);
+        let slot = Rc::get_mut(&mut value)
+            .unwrap_or_else(|| panic!("signal updated while it is being read"));
+        f(slot);
+        runtime::write(self.id, value);
     }
 
     pub fn is_alive(self) -> bool {
@@ -434,6 +443,36 @@ mod tests {
         a.set(2);
 
         assert_eq!(runs.get(), 1);
+    }
+
+    #[test]
+    fn writing_a_signal_keeps_its_allocation() {
+        let a = signal(1_u64);
+        let address =
+            |signal: Signal<u64>| signal.with_untracked(|value| std::ptr::from_ref(value) as usize);
+        let before = address(a);
+
+        a.set(2);
+        a.update(|value| *value += 1);
+
+        assert_eq!(a.get(), 3);
+        assert_eq!(address(a), before);
+    }
+
+    #[test]
+    fn a_signal_can_be_set_while_it_is_being_read() {
+        let a = signal(1);
+        let (runs, bump) = counter();
+        effect(move || {
+            a.get();
+            bump();
+        });
+
+        a.with_untracked(|value| a.set(*value + 1));
+        a.with_untracked(|value| a.set(*value));
+
+        assert_eq!(a.get(), 2);
+        assert_eq!(runs.get(), 2, "the second set changed nothing");
     }
 
     #[test]
