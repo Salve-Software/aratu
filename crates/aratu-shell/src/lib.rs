@@ -25,6 +25,8 @@ pub enum Backend {
     Auto,
     Wgpu,
     Metal,
+    /// Metal desenhando em `IOSurface` e apresentando por uma `CALayer` comum (ADR-0009).
+    Surface,
 }
 
 pub struct Config {
@@ -153,16 +155,16 @@ fn create_renderer(
     width: u32,
     height: u32,
 ) -> Result<Box<dyn WindowRenderer>, Error> {
-    let metal = match backend {
-        Backend::Auto => cfg!(target_vendor = "apple"),
-        Backend::Metal => true,
-        Backend::Wgpu => false,
+    let backend = match backend {
+        Backend::Auto if cfg!(target_vendor = "apple") => Backend::Metal,
+        Backend::Auto => Backend::Wgpu,
+        chosen => chosen,
     };
-    if metal {
-        return create_metal_renderer(window, width, height);
+    if backend == Backend::Wgpu {
+        let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
+        return Ok(Box::new(renderer));
     }
-    let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
-    Ok(Box::new(renderer))
+    create_metal_renderer(window, width, height, backend == Backend::Surface)
 }
 
 #[cfg(target_vendor = "apple")]
@@ -170,11 +172,14 @@ fn create_metal_renderer(
     window: &Arc<Window>,
     width: u32,
     height: u32,
+    surface: bool,
 ) -> Result<Box<dyn WindowRenderer>, Error> {
     let handle = window.window_handle()?.as_raw();
-    Ok(Box::new(aratu_metal::WindowBackend::new(
-        handle, width, height,
-    )?))
+    Ok(if surface {
+        Box::new(aratu_metal::SurfaceBackend::new(handle, width, height)?)
+    } else {
+        Box::new(aratu_metal::WindowBackend::new(handle, width, height)?)
+    })
 }
 
 #[cfg(not(target_vendor = "apple"))]
@@ -182,6 +187,7 @@ fn create_metal_renderer(
     _: &Arc<Window>,
     _: u32,
     _: u32,
+    _: bool,
 ) -> Result<Box<dyn WindowRenderer>, Error> {
     Err(Error::MetalUnavailable)
 }
@@ -205,6 +211,13 @@ impl Pacer {
     #[cfg(not(target_vendor = "apple"))]
     fn new(_: &Arc<Window>) -> Self {
         Self {}
+    }
+
+    fn ticks(&self) -> bool {
+        #[cfg(target_vendor = "apple")]
+        return self.clock.is_some();
+        #[cfg(not(target_vendor = "apple"))]
+        false
     }
 
     /// Pede um frame no próximo vsync.
@@ -268,8 +281,12 @@ impl<A: App> Runner<A> {
         let window = Arc::new(event_loop.create_window(attributes)?);
 
         let size = window.inner_size();
-        let renderer = create_renderer(self.config.backend, &window, size.width, size.height)?;
         let pacer = Pacer::new(&window);
+        let backend = match self.config.backend {
+            Backend::Surface if !pacer.ticks() => Backend::Metal,
+            chosen => chosen,
+        };
+        let renderer = create_renderer(backend, &window, size.width, size.height)?;
         Ok(Gfx {
             window,
             renderer,
