@@ -158,4 +158,5 @@ mod layers {
 
     conformance_tests!(LayerStage);
     conformance_tests!(glyphs LayerStage);
+    conformance_tests!(images LayerStage);
 }

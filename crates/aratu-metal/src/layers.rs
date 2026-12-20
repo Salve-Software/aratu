@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::ptr::NonNull;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
-use aratu_scene::{Atlas, AtlasRegion, GlyphStyle, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{
+    Atlas, AtlasRegion, GlyphStyle, Image, ImageStyle, Images, QuadStyle, Rect, Rgba, Scene,
+};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
@@ -110,7 +112,101 @@ struct Group {
     clipper: Retained<CALayer>,
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
+    pictures: Nodes<ImageStyle>,
     glyphs: Nodes<GlyphStyle>,
+}
+
+/// An image's pixels as BGRA in a surface the compositor shows, for the generation of its slot.
+struct Picture {
+    generation: u32,
+    surface: CFRetained<IOSurfaceRef>,
+    size: (u32, u32),
+}
+
+impl Picture {
+    fn new(generation: u32, image: &Image) -> Option<Self> {
+        let (width, height) = (image.width(), image.height());
+        let surface = bgra_surface(width, height)?;
+        let options = IOSurfaceLockOptions::empty();
+        // SAFETY: a null seed is allowed.
+        if unsafe { surface.lock(options, std::ptr::null_mut()) } != 0 {
+            return None;
+        }
+        let stride = surface.bytes_per_row();
+        let base: NonNull<u8> = surface.base_address().cast();
+        for (row, texels) in image.pixels().chunks_exact(width as usize * 4).enumerate() {
+            // SAFETY: while locked, the surface maps `height` rows of `stride` bytes at `base`,
+            // each at least `width` texels of four bytes.
+            let line = unsafe {
+                std::slice::from_raw_parts_mut(base.as_ptr().add(row * stride), texels.len())
+            };
+            for (to, from) in line.chunks_exact_mut(4).zip(texels.chunks_exact(4)) {
+                to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+            }
+        }
+        // SAFETY: the surface was locked above with these same options.
+        unsafe { surface.unlock(options, std::ptr::null_mut()) };
+        Some(Self {
+            generation,
+            surface,
+            size: (width, height),
+        })
+    }
+
+    /// Shows `style.source` of the image. An edge of the source inside the image is moved in by
+    /// half a texel, so the compositor's filtering does not take in the texels beyond it.
+    fn show(&self, node: &CALayer, style: &ImageStyle) {
+        let object: &CFType = &self.surface;
+        // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
+        unsafe { node.setContents(Some(object.as_ref())) };
+        let [x, y, width, height] = style.source.map(f64::from);
+        let (across, down) = (f64::from(self.size.0), f64::from(self.size.1));
+        let inset = |start: f64, length: f64, total: f64| {
+            let low = if start > 0.0 { 0.5 } else { 0.0 };
+            let high = if start + length < total { 0.5 } else { 0.0 };
+            let length = (length - low - high).max(0.0);
+            ((start + low) / total, length / total)
+        };
+        let (left, wide) = inset(x, width, across);
+        let (top, tall) = inset(y, height, down);
+        node.setContentsRect(CGRect {
+            origin: CGPoint { x: left, y: top },
+            size: CGSize {
+                width: wide,
+                height: tall,
+            },
+        });
+    }
+}
+
+/// What a picture node shows: its image's surface, made on first use, or nothing once the
+/// image left the scene.
+fn show_picture(
+    node: &CALayer,
+    style: &ImageStyle,
+    images: &Images,
+    pictures: &mut Vec<Option<Picture>>,
+) {
+    let slot = style.image as usize;
+    let current = images.slot(style.image);
+    let stale = pictures
+        .get(slot)
+        .and_then(Option::as_ref)
+        .map(|picture| picture.generation)
+        != current.map(|(generation, _)| generation);
+    if stale {
+        if slot >= pictures.len() {
+            pictures.resize_with(slot + 1, || None);
+        }
+        pictures[slot] = current.and_then(|(generation, image)| Picture::new(generation, image));
+    }
+    match &pictures[slot] {
+        Some(picture) => picture.show(node, style),
+        // SAFETY: clearing the contents is always allowed.
+        None => unsafe { node.setContents(None) },
+    }
+    node.setCornerRadius(f64::from(style.radius));
+    node.setMasksToBounds(style.radius > 0.0);
 }
 
 /// The glyph atlas already multiplied by a color, ready to be the `contents` of a node.
@@ -222,6 +318,8 @@ pub struct LayerTree {
     order: Vec<usize>,
     colors: HashMap<Rgba, CFRetained<CGColor>>,
     tints: HashMap<Rgba, Tint>,
+    pictures: Vec<Option<Picture>>,
+    removals: u64,
     atlas_size: (u32, u32),
     reveal: bool,
 }
@@ -243,6 +341,8 @@ impl LayerTree {
             order: Vec::new(),
             colors: HashMap::new(),
             tints: HashMap::new(),
+            pictures: Vec::new(),
+            removals: 0,
             atlas_size: (0, 0),
             reveal: false,
         }
@@ -318,13 +418,26 @@ impl LayerTree {
             self.order.extend(order);
         }
 
-        let (layers, atlas, _) = scene.split();
+        let (layers, atlas, images) = scene.split();
+        let removed = images.removals() != self.removals;
+        if removed {
+            self.removals = images.removals();
+            for group in &self.groups {
+                let pictures = &group.pictures;
+                for (node, shown) in pictures.nodes.iter().zip(&pictures.shown) {
+                    if let Some(style) = &shown.1 {
+                        show_picture(node, style, images, &mut self.pictures);
+                    }
+                }
+            }
+        }
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.groups.len() {
                 let clipper = node(&self.root);
                 let container = node(&clipper);
                 self.groups.push(Group {
                     quads: Nodes::new(&container),
+                    pictures: Nodes::new(&container),
                     glyphs: Nodes::new(&container),
                     container,
                     clipper,
@@ -335,6 +448,7 @@ impl LayerTree {
                 clipper,
                 container,
                 quads,
+                pictures,
                 glyphs,
             } = &mut self.groups[index];
             let moved = layer.take_offset_change();
@@ -364,6 +478,7 @@ impl LayerTree {
             }
 
             quads.trim(layer.quads.slots());
+            pictures.trim(layer.pictures.slots());
             glyphs.trim(layer.glyphs.slots());
             quads.grow(layer.quads.slots());
             layer.quads.flush_rects(|first, rects| {
@@ -381,6 +496,23 @@ impl LayerTree {
                         node.setCornerRadius(f64::from(style.radius));
                         node.setBorderWidth(f64::from(style.border_width));
                         node.setBorderColor(Some(cached(colors, style.border_color)));
+                        stats.add(0);
+                    }
+                }
+            });
+
+            pictures.grow(layer.pictures.slots());
+            layer.pictures.flush_rects(|first, rects| {
+                for (slot, rect) in (first..).zip(rects) {
+                    pictures.place(slot, *rect, &mut stats);
+                }
+            });
+            let surfaces = &mut self.pictures;
+            layer.pictures.flush_styles(|first, styles| {
+                for (slot, style) in (first..).zip(styles) {
+                    if pictures.shown[slot].1 != Some(*style) {
+                        pictures.shown[slot].1 = Some(*style);
+                        show_picture(&pictures.nodes[slot], style, images, surfaces);
                         stats.add(0);
                     }
                 }

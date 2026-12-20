@@ -231,9 +231,10 @@ impl WindowRenderer for AdaptiveBackend {
         let mut nodes = 0;
         let mut changes = 0_u32;
         for layer in scene.layers_mut() {
-            nodes += layer.quads.slots() + layer.glyphs.slots();
+            nodes += layer.quads.slots() + layer.pictures.slots() + layer.glyphs.slots();
             changes = changes
                 .saturating_add(layer.quads.take_changes())
+                .saturating_add(layer.pictures.take_changes())
                 .saturating_add(layer.glyphs.take_changes());
         }
 
