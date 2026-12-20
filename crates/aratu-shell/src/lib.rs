@@ -28,6 +28,8 @@ pub enum Backend {
     Metal,
     /// Metal desenhando em `IOSurface` e apresentando por uma `CALayer` comum (ADR-0009).
     Surface,
+    /// Uma `CALayer` por quad e por glifo, desenhadas pelo compositor do sistema (ADR-0009).
+    Layers,
 }
 
 pub struct Config {
@@ -165,30 +167,30 @@ fn create_renderer(
         let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
         return Ok(Box::new(renderer));
     }
-    create_metal_renderer(window, width, height, backend == Backend::Surface)
+    create_apple_renderer(window, width, height, backend)
 }
 
 #[cfg(target_vendor = "apple")]
-fn create_metal_renderer(
+fn create_apple_renderer(
     window: &Arc<Window>,
     width: u32,
     height: u32,
-    surface: bool,
+    backend: Backend,
 ) -> Result<Box<dyn WindowRenderer>, Error> {
     let handle = window.window_handle()?.as_raw();
-    Ok(if surface {
-        Box::new(aratu_metal::SurfaceBackend::new(handle, width, height)?)
-    } else {
-        Box::new(aratu_metal::WindowBackend::new(handle, width, height)?)
+    Ok(match backend {
+        Backend::Surface => Box::new(aratu_metal::SurfaceBackend::new(handle, width, height)?),
+        Backend::Layers => Box::new(aratu_metal::LayerBackend::new(handle, width, height)?),
+        _ => Box::new(aratu_metal::WindowBackend::new(handle, width, height)?),
     })
 }
 
 #[cfg(not(target_vendor = "apple"))]
-fn create_metal_renderer(
+fn create_apple_renderer(
     _: &Arc<Window>,
     _: u32,
     _: u32,
-    _: bool,
+    _: Backend,
 ) -> Result<Box<dyn WindowRenderer>, Error> {
     Err(Error::MetalUnavailable)
 }
@@ -285,7 +287,7 @@ impl<A: App> Runner<A> {
         let pacer = Pacer::new(&window);
         let backend = match self.config.backend {
             Backend::Auto if cfg!(target_os = "macos") && pacer.ticks() => Backend::Surface,
-            Backend::Surface if !pacer.ticks() => Backend::Metal,
+            Backend::Surface | Backend::Layers if !pacer.ticks() => Backend::Metal,
             chosen => chosen,
         };
         let renderer = create_renderer(backend, &window, size.width, size.height)?;
