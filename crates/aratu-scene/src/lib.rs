@@ -1,11 +1,13 @@
 //! Cena retida em colunas, com o registro do que mudou desde o último frame.
 
+mod atlas;
 mod color;
 mod dirty;
 mod layer;
 
 use std::ops::{Index, IndexMut};
 
+pub use atlas::{Atlas, AtlasRegion};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS};
 pub use layer::{GlyphId, GlyphStyle, Layer, QuadId, QuadStyle, Rect, SlotId, Store};
@@ -29,6 +31,7 @@ pub struct Hit {
 #[derive(Default)]
 pub struct Scene {
     layers: Vec<Layer>,
+    pub atlas: Atlas,
 }
 
 impl Scene {
@@ -50,7 +53,7 @@ impl Scene {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.layers.iter().any(Layer::is_dirty)
+        self.atlas.is_dirty() || self.layers.iter().any(Layer::is_dirty)
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
