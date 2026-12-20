@@ -526,6 +526,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "feed"
+version = "0.0.1"
+dependencies = [
+ "aratu-shell",
+ "aratu-ui",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -49,6 +49,14 @@ def listing(*extra):
     ]
 
 
+def feed(*extra):
+    return lambda count, frames, speed: [
+        str(ROOT / "target" / "release" / "feed"),
+        "--auto", "--json", *extra,
+        "--count", str(count), "--frames", str(frames), "--speed", str(speed),
+    ]
+
+
 def native_list(name):
     return lambda count, frames, speed: [
         str(ROOT / "bench" / "build" / name),
@@ -87,6 +95,17 @@ SUITES = {
         "scenarios": {"scroll": 12, "fling": 60},
         "counts": "1000,100000",
         "heading": "rows ({moving} points scrolled per frame)",
+    },
+    # The scenario's value is the points scrolled per frame.
+    "feed": {
+        "arms": {
+            "aratu": feed(),
+            "aratu-surface": feed("--backend", "surface"),
+            "appkit-feed": native_list("appkit-feed"),
+        },
+        "scenarios": {"scroll": 12, "fling": 60},
+        "counts": "1000,100000",
+        "heading": "posts ({moving} points scrolled per frame)",
     },
 }
 
@@ -193,7 +212,7 @@ def run_once(arm, count, frames, churn):
 
 
 def build():
-    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles", "-p", "list"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles", "-p", "list", "-p", "feed"], cwd=ROOT, check=True)
     out = ROOT / "bench" / "build"
     out.mkdir(exist_ok=True)
     for source in sorted((ROOT / "bench" / "macos").glob("*/main.swift")):
