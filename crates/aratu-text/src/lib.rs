@@ -1,0 +1,221 @@
+//! Texto: forma as linhas e rasteriza cada glifo uma vez no atlas da cena.
+
+use std::collections::HashMap;
+
+use aratu_scene::{Atlas, GlyphStyle, Rect, Rgba};
+use cosmic_text::{
+    Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
+};
+
+/// Tamanho da fonte e altura da linha em pixels lógicos, e a cor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyle {
+    pub size: f32,
+    pub line_height: f32,
+    pub color: Rgba,
+}
+
+impl TextStyle {
+    pub fn new(size: f32, color: Rgba) -> Self {
+        Self {
+            size,
+            line_height: (size * 1.25).round(),
+            color,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Raster {
+    atlas: [u16; 4],
+    left: i32,
+    top: i32,
+}
+
+/// As fontes do sistema e o que já foi rasterizado no atlas.
+pub struct TextSystem {
+    fonts: FontSystem,
+    rasterizer: SwashCache,
+    rasters: HashMap<CacheKey, Option<Raster>>,
+}
+
+impl Default for TextSystem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TextSystem {
+    pub fn new() -> Self {
+        Self {
+            fonts: FontSystem::new(),
+            rasterizer: SwashCache::new(),
+            rasters: HashMap::new(),
+        }
+    }
+
+    /// Largura e altura que o texto ocupa, quebrando linha em `max_width` quando dado.
+    pub fn measure(&mut self, text: &str, style: TextStyle, max_width: Option<f32>) -> (f32, f32) {
+        extent(&self.shape(text, style, max_width))
+    }
+
+    /// Emite um glifo por caractere visível, relativo ao canto do bloco, e devolve o tamanho.
+    pub fn lay_out(
+        &mut self,
+        text: &str,
+        style: TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+        atlas: &mut Atlas,
+        mut emit: impl FnMut(Rect, GlyphStyle),
+    ) -> (f32, f32) {
+        let buffer = self.shape(text, style, max_width);
+        for run in buffer.layout_runs() {
+            let baseline = (run.line_y * scale).round() as i32;
+            for glyph in run.glyphs {
+                let physical = glyph.physical((0.0, 0.0), scale);
+                let Some(raster) = self.raster(physical.cache_key, atlas) else {
+                    continue;
+                };
+                let [x, y, width, height] = raster.atlas;
+                let rect = Rect::new(
+                    (physical.x + raster.left) as f32 / scale,
+                    (baseline + physical.y - raster.top) as f32 / scale,
+                    f32::from(width) / scale,
+                    f32::from(height) / scale,
+                );
+                emit(rect, GlyphStyle::new(x, y, width, height, style.color));
+            }
+        }
+        extent(&buffer)
+    }
+
+    fn shape(&mut self, text: &str, style: TextStyle, max_width: Option<f32>) -> Buffer {
+        let metrics = Metrics::new(style.size, style.line_height);
+        let mut buffer = Buffer::new(&mut self.fonts, metrics);
+        buffer.set_size(max_width, None);
+        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        buffer
+    }
+
+    fn raster(&mut self, key: CacheKey, atlas: &mut Atlas) -> Option<Raster> {
+        if let Some(known) = self.rasters.get(&key) {
+            return *known;
+        }
+        let raster = self
+            .rasterizer
+            .get_image_uncached(&mut self.fonts, key)
+            .filter(|image| image.content == SwashContent::Mask)
+            .and_then(|image| {
+                let region = atlas.allocate(image.placement.width, image.placement.height)?;
+                atlas.write(region, &image.data);
+                Some(Raster {
+                    atlas: region,
+                    left: image.placement.left,
+                    top: image.placement.top,
+                })
+            });
+        self.rasters.insert(key, raster);
+        raster
+    }
+}
+
+fn extent(buffer: &Buffer) -> (f32, f32) {
+    buffer.layout_runs().fold((0.0, 0.0), |(width, _), run| {
+        (f32::max(width, run.line_w), run.line_top + run.line_height)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STYLE: TextStyle = TextStyle {
+        size: 16.0,
+        line_height: 20.0,
+        color: Rgba::BLACK,
+    };
+
+    fn glyphs(system: &mut TextSystem, atlas: &mut Atlas, text: &str) -> Vec<(Rect, GlyphStyle)> {
+        let mut out = Vec::new();
+        system.lay_out(text, STYLE, None, 1.0, atlas, |rect, glyph| {
+            out.push((rect, glyph))
+        });
+        out
+    }
+
+    #[test]
+    fn longer_text_measures_wider_and_one_line_is_one_line_height() {
+        let mut system = TextSystem::new();
+
+        let (short, height) = system.measure("Hi", STYLE, None);
+        let (long, _) = system.measure("Hi there, crab", STYLE, None);
+
+        assert!(short > 0.0 && long > short, "{short} then {long}");
+        assert_eq!(height, 20.0);
+    }
+
+    #[test]
+    fn text_wraps_at_the_given_width() {
+        let mut system = TextSystem::new();
+        let (full, _) = system.measure("one two three four", STYLE, None);
+
+        let (width, height) = system.measure("one two three four", STYLE, Some(full / 2.0));
+
+        assert!(width <= full / 2.0, "{width} of {full}");
+        assert!(height >= 40.0, "at least two lines, got {height}");
+    }
+
+    #[test]
+    fn each_visible_character_becomes_one_glyph_left_to_right() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(256, 256);
+
+        let placed = glyphs(&mut system, &mut atlas, "a b c");
+
+        assert_eq!(placed.len(), 3, "spaces draw nothing");
+        assert!(placed[0].0.x < placed[1].0.x && placed[1].0.x < placed[2].0.x);
+        for (rect, _) in &placed {
+            assert!(rect.w > 0.0 && rect.h > 0.0);
+            assert!(
+                rect.y >= 0.0 && rect.y + rect.h <= 20.0,
+                "inside the line: {rect:?}"
+            );
+        }
+        assert!(atlas.is_dirty());
+    }
+
+    #[test]
+    fn a_repeated_glyph_is_rasterized_once() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(256, 256);
+
+        let placed = glyphs(&mut system, &mut atlas, "aa");
+        atlas.take_dirty();
+        let again = glyphs(&mut system, &mut atlas, "a");
+
+        assert_eq!(placed[0].1.atlas, placed[1].1.atlas);
+        assert_eq!(again[0].1.atlas, placed[0].1.atlas);
+        assert!(!atlas.is_dirty(), "nothing new to rasterize");
+    }
+
+    #[test]
+    fn a_denser_display_gets_more_texels_for_the_same_logical_size() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(256, 256);
+        let mut at = |scale: f32, atlas: &mut Atlas| {
+            let mut first = None;
+            system.lay_out("M", STYLE, None, scale, atlas, |rect, glyph| {
+                first.get_or_insert((rect, glyph));
+            });
+            first.expect("one glyph")
+        };
+
+        let (rect_1x, glyph_1x) = at(1.0, &mut atlas);
+        let (rect_2x, glyph_2x) = at(2.0, &mut atlas);
+
+        assert!(glyph_2x.atlas[2] > glyph_1x.atlas[2], "more texels across");
+        assert!((rect_2x.w - rect_1x.w).abs() <= 1.0, "about the same width");
+    }
+}

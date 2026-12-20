@@ -1,0 +1,14 @@
+[package]
+name = "aratu-text"
+description = "Shapes text and rasterizes its glyphs into the scene's atlas, once per glyph."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-scene.workspace = true
+cosmic-text = "0.19.0"
+
+[lints]
+workspace = true
