@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -38,6 +38,15 @@ puts the cursor at its end. The field reserves two quads right after its backgro
 selection and then the caret, so they keep their paint order whatever is mounted later. The
 caret blinks every 530 ms, solid while typing, on frames asked for by time.
 
+### iOS (version 1.1)
+
+The UIKit host view adopts `UIKeyInput` and becomes first responder while a field takes text,
+which shows the keyboard: inserted text comes as `Text`, a return as Enter, delete as Backspace.
+Arrows, Home, End, Escape, forward delete and Command shortcuts from a hardware keyboard come from
+`pressesBegan:withEvent:`. The view follows `UIKeyboardWillChangeFrameNotification` and
+`UIKeyboardWillHideNotification`, and how far the keyboard covers it becomes the bottom of the
+safe area while it is up, so content padded by `safe_area()` rises above it.
+
 ## Alternatives Considered
 
 - **cosmic-text's `Editor`.** It has motions and selection, but it owns its buffer and its own
@@ -55,8 +64,9 @@ caret blinks every 530 ms, solid while typing, on frames asked for by time.
 compositor updates per frame in the first run (M4, layers backend).
 
 The field is one line: Enter submits and pasted line breaks become spaces. Text wider than the
-field is not scrolled, and drags do not select yet. iOS receives no keys until its host view
-adopts `UIKeyInput`, and Android's soft keyboard is not shown; both get `request_frame_at`. There
+field is not scrolled, and drags do not select yet. On iOS there are no compositions,
+autocorrection or marked text until the view adopts `UITextInput`, and the safe area jumps to the
+keyboard's height instead of following its animation. Android's soft keyboard is not shown. There
 is no accessibility for fields yet. An editable paragraph costs a cosmic-text buffer, as every
 label did before ADR-0023.
 
