@@ -24,7 +24,6 @@ use crate::quads::QuadRenderer;
 
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
 const SURFACES: usize = 3;
-const MOST_SURFACES: usize = 6;
 
 /// Uma superfície que o compositor do sistema sabe mostrar, e a textura que desenha nela.
 pub struct SurfaceTarget {
@@ -208,17 +207,8 @@ impl WindowRenderer for SurfaceBackend {
         }
         let free = (0..self.targets.len())
             .find(|&index| self.shown != Some(index) && !self.targets[index].surface.is_in_use());
-        let target = match free {
-            Some(target) => target,
-            None if self.targets.len() < MOST_SURFACES => {
-                let (width, height) = self.size;
-                match SurfaceTarget::new(&self.gpu, width, height) {
-                    Ok(target) => self.targets.push(target),
-                    Err(_) => return FrameStart::Retry,
-                }
-                self.targets.len() - 1
-            }
-            None => return FrameStart::Retry,
+        let Some(target) = free else {
+            return FrameStart::Retry;
         };
         self.pending = Some(Pending {
             target,
