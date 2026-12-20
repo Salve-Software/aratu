@@ -8,10 +8,10 @@ The aratu is a crab of the Brazilian mangroves, known for its agility. Rust's ma
 
 ## Status
 
-Early prototype. It already builds screens with layout, text and touch, and has
-already been measured against AppKit on the Mac. It does not run on iOS 27 yet, has not been
-measured on a phone, and lacks almost everything a real app needs: lists, images, keyboard,
-accessibility. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+Early prototype. It already builds screens with layout, text, touch and scrolling lists, runs on
+macOS and on the iOS simulator, and has been measured against AppKit on the Mac. It has not been
+measured on a phone, does not run on Android yet, and lacks much of what a real app needs:
+images, keyboard, accessibility. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
 
@@ -22,6 +22,10 @@ What works today:
 - on macOS, presentation through `IOSurface` paced by the display link, without `CAMetalLayer`
 - fine-grained signals, flexbox layout and elements with reactive properties
 - text: shaping, line breaking and glyphs drawn from an atlas on the GPU
+- scrolling as one layer offset, by wheel or by touch with coasting, and a virtualized list
+- content mounted and unmounted after the screen is up: by a condition, or one child per item
+- a subtree moved by its layer offset, and signals animated per frame
+- on iOS, a UIKit host of its own with touch and safe area
 - on-demand drawing: with a static screen, the process sleeps
 
 ## Running
@@ -30,11 +34,13 @@ Requires stable Rust (1.95 or newer).
 
 ```sh
 cargo run -p tiles --release                              # tap a tile
+cargo run -p list --release                               # scroll 10,000 rows; tap one
 cargo run -p rects --release                              # drag a quad; scroll to move everything
 cargo run -p rects --release -- --auto --frames 600       # benchmark: prints the report
 cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
 cargo test --workspace
 python3 bench/run.py                                      # compares against AppKit
+sh examples/list/ios/bundle.sh                            # an .app for the iOS simulator
 ```
 
 ## A component
@@ -79,14 +85,24 @@ runs. A signal, not a verdict: one Mac, no phone yet. Method, raw data and where
 | Process CPU                                                          | 0.55 s | 4.98 s  |
 | Frame interval p99                                                   | 8.5 ms | 25.0 ms |
 
-Aratu is ahead on process CPU, main-thread work and time to first frame in all eight cases of the
-two suites. It gets there by choosing per scene: a small, calm scene is shown as compositor layers,
-with no GPU work in the process; a large or busy one is drawn with Metal
-([ADR-0009](docs/adrs/adr-0009-presenting-through-compositor-layers.md)).
+| List of 100,000 rows (`list`) against `NSTableView`, 12 points scrolled per frame | Aratu  | AppKit   |
+| ---------------------------------------------------------------------------------- | -----: | -------: |
+| Time to first frame                                                                | 118 ms | 141 ms   |
+| Main-thread work per frame, p50                                                    | 119 µs | 1,720 µs |
+| Process CPU                                                                        | 0.33 s | 1.24 s   |
+| Peak memory                                                                        | 19 MB  | 18 MB    |
+| Frame interval p99                                                                 | 8.7 ms | 8.6 ms   |
 
-Where it still loses: peak memory in six of the eight cases (19 to 24 MB against 17 to 18 MB on
-layers, about 130 MB against 17 to 27 MB once Metal is in use), and 0.03 to 0.11 ms of frame
-interval p99 on the small scenes.
+Aratu is ahead on process CPU, main-thread work and time to first frame in all twelve cases of the
+three suites. It gets there by choosing per scene: a small, calm scene is shown as compositor
+layers, with no GPU work in the process; a large or busy one is drawn with Metal
+([ADR-0009](docs/adrs/adr-0009-presenting-through-compositor-layers.md)). A list mounts only the
+rows near the view and scrolls by moving one layer
+([ADR-0012](docs/adrs/adr-0012-scrolling-as-a-layer-offset.md)).
+
+Where it still loses: peak memory in eight of the twelve cases (19 to 24 MB against 17 to 18 MB
+on layers, about 130 MB against 17 to 27 MB once Metal is in use), and frame interval p99 on the
+small scenes and in the list, by 0.03 to 0.44 ms.
 
 ## Inside
 
@@ -94,10 +110,10 @@ interval p99 on the small scenes.
 | ---------------- | ---------------------------------------------------------- |
 | `aratu-scene`    | what is on screen, in columns, and what changed            |
 | `aratu-reactive` | signals, memos and effects                                 |
-| `aratu-ui`       | elements, layout and reactive properties                   |
+| `aratu-ui`       | elements, layout, scrolling, lists and reactive properties |
 | `aratu-text`     | shaping and rasterization of glyphs into the scene's atlas |
 | `aratu-render`   | the contract of a GPU backend and the pixel tests          |
-| `aratu-metal`    | Metal backend: shared buffers written in place             |
+| `aratu-metal`    | Apple backends (Metal, compositor layers) and the iOS host |
 | `aratu-wgpu`     | wgpu backend, for the other platforms                      |
 | `aratu-shell`    | window, input and the decision of when to draw             |
 
