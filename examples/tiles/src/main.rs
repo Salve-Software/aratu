@@ -4,7 +4,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use aratu_shell::{Backend, Config};
-use aratu_ui::{Element, Rgba, Signal, batch, column, memo, row, signal, text};
+use aratu_ui::{Element, Insets, Rgba, Signal, batch, column, memo, row, safe_area, signal, text};
 
 const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
 const PANEL: Rgba = Rgba::hex(0x1e293b);
@@ -99,7 +99,7 @@ fn screen(tiles: Vec<Signal<bool>>) -> Element {
     let total = tiles.len();
     column()
         .fill()
-        .padding(16.0)
+        .padding_edges(|| safe_area() + Insets::all(16.0))
         .gap(12.0)
         .background(BACKGROUND)
         .child(
