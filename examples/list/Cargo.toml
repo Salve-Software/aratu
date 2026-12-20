@@ -10,5 +10,6 @@ publish.workspace = true
 aratu-shell.workspace = true
 aratu-ui.workspace = true
 
-[lints]
-workspace = true
+# The Android entry point is an exported symbol, which `unsafe_code` covers.
+[lints.rust]
+unsafe_code = "deny"
