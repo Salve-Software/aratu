@@ -1,0 +1,224 @@
+//! Elementos, layout e propriedades reativas em cima da cena.
+
+mod element;
+mod host;
+
+use aratu_shell::{App, Config, Cx, Error, Input, Report, Tick};
+
+pub use aratu_reactive::{Signal, batch, effect, memo, signal, untrack};
+pub use aratu_scene::Rgba;
+pub use element::{Element, Fixed, IntoProp, Reactive, column, row};
+
+/// Monta a tela devolvida por `root` e roda até a janela fechar.
+pub fn run(config: Config, root: impl FnOnce() -> Element) -> Result<Report, Error> {
+    run_with(config, root, |_| false)
+}
+
+/// Como `run`, chamando `on_frame` antes de cada frame; devolver `true` pede o próximo.
+pub fn run_with(
+    config: Config,
+    root: impl FnOnce() -> Element,
+    on_frame: impl FnMut(Tick) -> bool,
+) -> Result<Report, Error> {
+    aratu_shell::run(
+        config,
+        Screen {
+            root: Some(root),
+            on_frame,
+            pressed: None,
+        },
+    )
+}
+
+struct Screen<R, F> {
+    root: Option<R>,
+    on_frame: F,
+    pressed: Option<usize>,
+}
+
+impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
+    fn start(&mut self, cx: &mut Cx) {
+        if let Some(root) = self.root.take() {
+            host::mount(cx.scene, root());
+        }
+        host::flush(cx.scene, cx.view.width, cx.view.height);
+    }
+
+    fn input(&mut self, cx: &mut Cx, input: Input) {
+        match input {
+            Input::Down { x, y, .. } => self.pressed = host::tappable_at(cx.scene, x, y),
+            Input::Up { x, y, .. } => {
+                let released = host::tappable_at(cx.scene, x, y);
+                if let Some(node) = self.pressed.take()
+                    && released == Some(node)
+                {
+                    host::tap(node);
+                }
+            }
+            Input::Move { .. } | Input::Scroll { .. } | Input::Resize => {}
+        }
+        host::flush(cx.scene, cx.view.width, cx.view.height);
+    }
+
+    fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
+        let animating = (self.on_frame)(tick);
+        host::flush(cx.scene, cx.view.width, cx.view.height);
+        animating
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use aratu_scene::{QuadStyle, Rect, Scene};
+
+    use super::*;
+
+    const RED: Rgba = Rgba::rgb(255, 0, 0);
+    const GREEN: Rgba = Rgba::rgb(0, 255, 0);
+    const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+
+    fn quad_at(scene: &Scene, x: f32, y: f32) -> (Rect, QuadStyle) {
+        let hit = scene.hit_test(x, y).expect("a quad under the point");
+        let layer = &scene[hit.layer];
+        (
+            layer.rect(hit.quad).unwrap(),
+            layer.style(hit.quad).unwrap(),
+        )
+    }
+
+    fn settle(scene: &mut Scene) {
+        for layer in scene.layers_mut() {
+            layer.flush_rects(|_, _| {});
+            layer.flush_styles(|_, _| {});
+            layer.take_offset_change();
+        }
+    }
+
+    #[test]
+    fn children_are_laid_out_inside_their_parent() {
+        let mut scene = Scene::new();
+        let root = column()
+            .fill()
+            .padding(10.0)
+            .gap(5.0)
+            .child(row().height(20.0).background(RED))
+            .child(row().height(30.0).background(GREEN));
+
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 200.0);
+
+        assert_eq!(
+            quad_at(&scene, 15.0, 15.0).0,
+            Rect::new(10.0, 10.0, 80.0, 20.0)
+        );
+        assert_eq!(
+            quad_at(&scene, 15.0, 40.0).0,
+            Rect::new(10.0, 35.0, 80.0, 30.0)
+        );
+        assert_eq!(scene.hit_test(15.0, 32.0), None, "the gap is empty");
+    }
+
+    #[test]
+    fn resizing_the_view_moves_only_what_layout_moves() {
+        let mut scene = Scene::new();
+        let root = row()
+            .fill()
+            .child(row().width(40.0).background(RED))
+            .child(row().grow(1.0).background(GREEN));
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 50.0);
+        assert_eq!(
+            quad_at(&scene, 50.0, 10.0).0,
+            Rect::new(40.0, 0.0, 60.0, 50.0)
+        );
+        settle(&mut scene);
+
+        host::flush(&mut scene, 100.0, 50.0);
+        assert!(!scene.is_dirty(), "same size, nothing to do");
+
+        host::flush(&mut scene, 140.0, 50.0);
+        assert_eq!(
+            quad_at(&scene, 50.0, 10.0).0,
+            Rect::new(40.0, 0.0, 100.0, 50.0)
+        );
+        assert_eq!(
+            quad_at(&scene, 10.0, 10.0).0,
+            Rect::new(0.0, 0.0, 40.0, 50.0)
+        );
+    }
+
+    #[test]
+    fn a_reactive_background_restyles_its_quad_when_the_signal_changes() {
+        let on = signal(false);
+        let mut scene = Scene::new();
+        let root = row()
+            .fill()
+            .child(
+                row()
+                    .size(10.0, 10.0)
+                    .background(move || if on.get() { GREEN } else { RED }),
+            )
+            .child(row().size(10.0, 10.0).background(BLUE));
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 100.0);
+        assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, RED);
+        settle(&mut scene);
+
+        on.set(true);
+        assert!(!scene.is_dirty(), "the scene changes at flush, not at set");
+        host::flush(&mut scene, 100.0, 100.0);
+
+        assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, GREEN);
+        assert_eq!(quad_at(&scene, 15.0, 5.0).1.fill, BLUE);
+        let mut rects_touched = 0;
+        scene.layers_mut()[0].flush_rects(|_, _| rects_touched += 1);
+        assert_eq!(rects_touched, 0, "a color change moves nothing");
+    }
+
+    #[test]
+    fn a_tap_reaches_the_nearest_handler_up_the_tree() {
+        let taps = Rc::new(Cell::new(0));
+        let mut scene = Scene::new();
+        let root = row().fill().child(
+            row()
+                .size(50.0, 50.0)
+                .background(RED)
+                .on_tap({
+                    let taps = taps.clone();
+                    move || taps.set(taps.get() + 1)
+                })
+                .child(row().size(20.0, 20.0).background(BLUE)),
+        );
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 100.0);
+
+        let on_child = host::tappable_at(&scene, 5.0, 5.0).expect("the parent handles it");
+        host::tap(on_child);
+        assert_eq!(taps.get(), 1);
+
+        assert_eq!(host::tappable_at(&scene, 40.0, 40.0), Some(on_child));
+        assert_eq!(host::tappable_at(&scene, 80.0, 80.0), None);
+    }
+
+    #[test]
+    fn a_tap_handler_can_write_the_signal_that_paints_it() {
+        let on = signal(false);
+        let mut scene = Scene::new();
+        let root = row().fill().child(
+            row()
+                .size(10.0, 10.0)
+                .background(move || if on.get() { GREEN } else { RED })
+                .on_tap(move || on.update(|value| *value = !*value)),
+        );
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 100.0);
+
+        host::tap(host::tappable_at(&scene, 5.0, 5.0).unwrap());
+        host::flush(&mut scene, 100.0, 100.0);
+
+        assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, GREEN);
+    }
+}
