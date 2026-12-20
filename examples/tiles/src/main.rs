@@ -23,7 +23,7 @@ usage: tiles [options]
   --churn N        with --auto, tiles flipped per frame (default 8)
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON
-  --backend NAME   wgpu, metal or surface (default: metal on Apple)
+  --backend NAME   wgpu, metal or surface (default: surface on macOS)
   --screenshot P   render one frame offscreen to a PNG and exit (Apple only)";
 
 struct Args {
