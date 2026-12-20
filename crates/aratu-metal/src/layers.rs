@@ -76,6 +76,8 @@ impl<S: Copy + PartialEq> Nodes<S> {
 }
 
 struct Group {
+    /// Cuts `container` to the scene layer's clip; a layer with no clip cuts nothing.
+    clipper: Retained<CALayer>,
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
     glyphs: Nodes<GlyphStyle>,
@@ -278,25 +280,42 @@ impl LayerTree {
         let (layers, atlas) = scene.split();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.groups.len() {
-                let container = node(&self.root);
+                let clipper = node(&self.root);
+                let container = node(&clipper);
                 self.groups.push(Group {
                     quads: Nodes::new(&container),
                     glyphs: Nodes::new(&container),
                     container,
+                    clipper,
                 });
                 layer.invalidate();
             }
             let Group {
+                clipper,
                 container,
                 quads,
                 glyphs,
             } = &mut self.groups[index];
-            if layer.take_offset_change() {
+            let moved = layer.take_offset_change();
+            let clipped = layer.take_clip_change();
+            if clipped {
+                clipper.setMasksToBounds(layer.clip().is_some());
+                place(clipper, layer.clip().unwrap_or_default());
+                clipper.setHidden(
+                    layer
+                        .clip()
+                        .is_some_and(|clip| clip.w <= 0.0 || clip.h <= 0.0),
+                );
+            }
+            if moved || clipped {
                 let [x, y] = layer.offset();
+                let clip = layer.clip().unwrap_or_default();
                 container.setPosition(CGPoint {
-                    x: f64::from(x),
-                    y: f64::from(y),
+                    x: f64::from(x - clip.x),
+                    y: f64::from(y - clip.y),
                 });
+            }
+            if moved {
                 stats.add(0);
             }
 

@@ -9,8 +9,8 @@ use objc2_foundation::NSString;
 use objc2_metal::{
     MTLBlendFactor, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLDevice, MTLLibrary,
     MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder,
-    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLSize,
-    MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
+    MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
 use crate::gpu::{Buffer, Error, Gpu, write};
@@ -90,6 +90,7 @@ impl GpuStore {
 struct GpuLayer {
     quads: Option<GpuStore>,
     glyphs: Option<GpuStore>,
+    clip: Option<Rect>,
 }
 
 struct GpuAtlas {
@@ -199,6 +200,9 @@ impl QuadRenderer {
             let target = &mut self.layers[index];
             GpuStore::sync::<QuadStyle>(&mut target.quads, gpu, &mut layer.quads, &mut stats)?;
             GpuStore::sync::<GlyphStyle>(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats)?;
+            if layer.take_clip_change() {
+                target.clip = layer.clip();
+            }
 
             if layer.take_offset_change() || rewrite_uniforms {
                 let uniform = LayerUniform {
@@ -308,8 +312,28 @@ impl QuadRenderer {
         let Some(encoder) = commands.renderCommandEncoderWithDescriptor(&pass) else {
             return 0;
         };
+        let bounds = Viewport {
+            width: target.width() as u32,
+            height: target.height() as u32,
+            scale: self.viewport.map_or(1.0, |viewport| viewport.scale),
+        };
+        let whole = [0, 0, bounds.width, bounds.height];
+        let mut scissor = whole;
         let mut draw_calls = 0;
         for (index, layer) in self.layers.iter().enumerate() {
+            let Some(wanted) = layer.clip.map_or(Some(whole), |clip| bounds.scissor(clip)) else {
+                continue;
+            };
+            if wanted != scissor {
+                scissor = wanted;
+                let [x, y, width, height] = wanted.map(|side| side as usize);
+                encoder.setScissorRect(MTLScissorRect {
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+            }
             if let Some(quads) = &layer.quads {
                 encoder.setRenderPipelineState(&self.quad_pipeline);
                 self.draw(&encoder, quads, index);
