@@ -44,6 +44,9 @@ pub(crate) fn advance(dt: f32) -> bool {
     let steps: Vec<(Signal<f32>, f32)> = RUNNING.with_borrow_mut(|running| {
         let mut steps = Vec::with_capacity(running.len());
         running.retain_mut(|animation| {
+            if !animation.signal.is_alive() {
+                return false;
+            }
             animation.elapsed += dt;
             let done = animation.elapsed >= animation.seconds;
             let value = match done {
@@ -59,7 +62,9 @@ pub(crate) fn advance(dt: f32) -> bool {
         steps
     });
     for (signal, value) in steps {
-        signal.set(value);
+        if signal.is_alive() {
+            signal.set(value);
+        }
     }
     running()
 }
@@ -69,6 +74,29 @@ mod tests {
     use aratu_reactive::signal;
 
     use super::*;
+
+    #[test]
+    fn unmounting_a_subtree_stops_its_animations() {
+        let (owner, value) = aratu_reactive::scope(|| signal(0.0));
+        animate(value, 10.0, 2.0);
+        owner.dispose();
+        assert!(!advance(0.1));
+    }
+
+    #[test]
+    fn one_write_can_dispose_a_later_target_in_the_same_frame() {
+        let first = signal(0.0);
+        let (owner, second) = aratu_reactive::scope(|| signal(0.0));
+        aratu_reactive::effect(move || {
+            if first.get() > 0.0 {
+                owner.dispose();
+            }
+        });
+        animate(first, 1.0, 0.1);
+        animate(second, 1.0, 0.1);
+        assert!(!advance(0.1));
+        assert!(!second.is_alive());
+    }
 
     #[test]
     fn an_animation_slows_into_its_target_and_ends_on_it() {
