@@ -65,12 +65,12 @@ runs. A signal, not a verdict: one Mac, no phone yet. Method, raw data and where
 
 | Element screen (`tiles`), 8 tiles and one label changing per frame | Aratu  | AppKit |
 | ------------------------------------------------------------------ | -----: | -----: |
-| 180 tiles: time to first frame                                     | 100 ms | 122 ms |
-| 180 tiles: main-thread work per frame, p50                         | 312 µs | 404 µs |
-| 180 tiles: process CPU                                             | 0.36 s | 0.38 s |
-| 180 tiles: peak memory                                             | 27 MB  | 17 MB  |
-| 1,800 tiles: main-thread work per frame, p50                       | 387 µs | 592 µs |
-| 1,800 tiles: process CPU                                           | 0.43 s | 0.52 s |
+| 180 tiles: time to first frame                                     | 96 ms  | 122 ms |
+| 180 tiles: main-thread work per frame, p50                         | 312 µs | 430 µs |
+| 180 tiles: process CPU                                             | 0.35 s | 0.38 s |
+| 180 tiles: peak memory                                             | 19 MB  | 17 MB  |
+| 1,800 tiles: main-thread work per frame, p50                       | 423 µs | 653 µs |
+| 1,800 tiles: process CPU                                           | 0.46 s | 0.56 s |
 
 | Loose quads (`rects`): 100,000 in the scene, 1,000 moving per frame | Aratu  | AppKit  |
 | -------------------------------------------------------------------- | -----: | ------: |
@@ -84,9 +84,9 @@ two suites. It gets there by choosing per scene: a small, calm scene is shown as
 with no GPU work in the process; a large or busy one is drawn with Metal
 ([ADR-0009](docs/adrs/adr-0009-presenting-through-compositor-layers.md)).
 
-Where it still loses: peak memory in six of the eight cases (27 MB against 17 MB on layers, about
-130 MB against 17 to 27 MB once Metal is in use), and 0.03 to 0.11 ms of frame interval p99 on the
-small scenes.
+Where it still loses: peak memory in six of the eight cases (19 to 24 MB against 17 to 18 MB on
+layers, about 130 MB against 17 to 27 MB once Metal is in use), and 0.03 to 0.11 ms of frame
+interval p99 on the small scenes.
 
 ## Inside
 

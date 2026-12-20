@@ -222,11 +222,18 @@ to 0.24-0.43 s and memory from 96-124 MB to 19-32 MB. Main-thread work goes up i
 235 to 312 µs and from 285 to 387 µs, because the compositor's commit runs on the main thread.
 On the scenes that go to Metal the two columns are the same within noise.
 
+## After this report
+
+The tinted copies of the atlas were sized by the rows the atlas has in use instead of by the whole
+atlas. `tiles` rerun the same way (`bench/results/2026-12-20-1337-tiles/`): peak memory went from 27
+to 19 MB with 180 tiles and from 32 to 24 MB with 1,800, against 17 and 18 MB for AppKit. Process
+CPU stayed at 0.35 against 0.38 s and 0.46 against 0.56 s.
+
 ## Caveats
 
 - The policy is two thresholds calibrated on these scenarios on this machine: 4,096 nodes and 256
   changes per frame. A scene near them may be on the wrong side.
 - A border that is not opaque looks different on the two paths: the compositor blends it over the
   fill, the SDF shader does not.
-- Each text color on the layers path has its own tinted copy of the atlas.
+- Each text color on the layers path has its own tinted copy of the rows of the atlas in use.
 - Nothing here was tested on iOS, where the layer tree should work the same way.
