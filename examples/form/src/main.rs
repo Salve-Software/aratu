@@ -4,7 +4,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use aratu_shell::Config;
-use aratu_ui::{Element, Rgba, Signal, column, row, signal, text, text_input};
+use aratu_ui::{Element, Insets, Rgba, Signal, column, row, safe_area, signal, text, text_input};
 
 const BACKGROUND: Rgba = Rgba::hex(0xf1f5f9);
 const FIELD: Rgba = Rgba::WHITE;
@@ -48,7 +48,7 @@ fn screen(message: Signal<String>) -> Element {
     };
     column()
         .fill()
-        .padding(24.0)
+        .padding_edges(|| safe_area() + Insets::all(24.0))
         .gap(12.0)
         .background(BACKGROUND)
         .child(text("Write to the crab").font_size(24.0).bold().color(INK))
