@@ -5,7 +5,9 @@ mod host;
 #[cfg(test)]
 mod text_tests;
 
-use aratu_shell::{App, Config, Cx, Error, Input, Report, Tick};
+use std::time::Instant;
+
+use aratu_shell::{App, Config, Cx, Error, Input, Pointer, Report, Tick};
 
 pub use aratu_shell::Insets;
 
@@ -37,6 +39,7 @@ pub fn run_with(
             root: Some(root),
             on_frame,
             pressed: None,
+            started: Instant::now(),
         },
     )
 }
@@ -45,6 +48,7 @@ struct Screen<R, F> {
     root: Option<R>,
     on_frame: F,
     pressed: Option<usize>,
+    started: Instant,
 }
 
 fn flush(cx: &mut Cx) {
@@ -62,9 +66,23 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
+        let now = self.started.elapsed().as_secs_f64();
         match input {
-            Input::Down { x, y, .. } => self.pressed = host::tappable_at(cx.scene, x, y),
-            Input::Up { x, y, .. } => {
+            Input::Down { x, y, pointer } => {
+                self.pressed = host::tappable_at(cx.scene, x, y);
+                if pointer == Pointer::Touch && host::drag_begin(x, y, now) {
+                    self.pressed = None;
+                }
+            }
+            Input::Move { y, pointer, .. } => {
+                if pointer == Pointer::Touch && host::drag_move(y, now) {
+                    self.pressed = None;
+                }
+            }
+            Input::Up { x, y, pointer } => {
+                if pointer == Pointer::Touch && host::drag_end(now) {
+                    cx.request_frame();
+                }
                 let released = host::tappable_at(cx.scene, x, y);
                 if let Some(node) = self.pressed.take()
                     && released == Some(node)
@@ -75,15 +93,16 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Scroll { x, y, dy, .. } => {
                 host::scroll_at(x, y, -dy);
             }
-            Input::Move { .. } | Input::Resize => {}
+            Input::Resize => {}
         }
         flush(cx);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let animating = (self.on_frame)(tick);
+        let coasting = host::coast(tick.delta.as_secs_f32());
         flush(cx);
-        animating
+        animating || coasting
     }
 }
 
@@ -188,6 +207,100 @@ mod tests {
         assert!(
             !host::scroll_at(50.0, 10.0, 10.0),
             "the header does not scroll"
+        );
+    }
+
+    /// A hundred 30-point rows scrolling in the whole view.
+    fn long_list() -> Element {
+        scroll()
+            .fill()
+            .children((0..100).map(|_| row().height(30.0).background(RED)))
+    }
+
+    /// A touch that goes down at `from`, travels up 80 points in 80 ms and lifts.
+    fn fling(from: f32) -> bool {
+        host::drag_begin(50.0, from, 0.0);
+        for step in 1..=8 {
+            host::drag_move(from - 10.0 * step as f32, 0.01 * f64::from(step));
+        }
+        host::drag_end(0.08)
+    }
+
+    fn scrolled(scene: &mut Scene, layer: usize) -> f32 {
+        host::flush(scene, 100.0, 100.0, 1.0);
+        -scene.layers()[layer].offset()[1]
+    }
+
+    #[test]
+    fn a_touch_scrolls_once_it_travels_past_the_slop() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, long_list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        assert!(!host::drag_begin(50.0, 80.0, 0.0));
+        assert!(!host::drag_move(75.0, 0.01), "five points is still a tap");
+        assert!(host::drag_move(60.0, 0.02), "twenty is a scroll");
+        assert_eq!(scrolled(&mut scene, 0), 0.0, "which starts from here");
+
+        assert!(host::drag_move(40.0, 0.03));
+        assert_eq!(scrolled(&mut scene, 0), 20.0);
+    }
+
+    #[test]
+    fn a_fast_release_coasts_and_comes_to_rest() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, long_list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        assert!(fling(90.0), "1,000 points per second");
+        let released = scrolled(&mut scene, 0);
+        assert_eq!(released, 70.0);
+
+        let mut frames = 0;
+        while host::coast(1.0 / 120.0) {
+            frames += 1;
+            assert!(frames < 2_000, "it never came to rest");
+        }
+        let coasted = scrolled(&mut scene, 0) - released;
+        assert!(
+            (494.0..=495.0).contains(&coasted),
+            "990 points per second shed at 2.002 per second is 494.5 points, got {coasted}"
+        );
+    }
+
+    #[test]
+    fn a_touch_stops_content_that_is_coasting() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, long_list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert!(fling(90.0));
+        assert!(host::coast(1.0 / 120.0));
+
+        assert!(host::drag_begin(50.0, 50.0, 1.0), "the touch caught it");
+
+        assert!(!host::coast(1.0 / 120.0));
+        assert!(
+            !host::drag_end(1.2),
+            "lifting without moving leaves it at rest"
+        );
+    }
+
+    #[test]
+    fn coasting_ends_where_the_content_ends() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert!(fling(85.0));
+
+        let mut frames = 0;
+        while host::coast(1.0 / 120.0) {
+            frames += 1;
+        }
+
+        assert_eq!(scrolled(&mut scene, 1), 230.0);
+        assert!(
+            frames < 60,
+            "it stopped at the edge instead of pushing on it"
         );
     }
 

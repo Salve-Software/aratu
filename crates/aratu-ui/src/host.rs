@@ -10,6 +10,16 @@ use taffy::prelude::{AvailableSpace, Size, Style, TaffyTree};
 use crate::element::{Element, Prop, Restyle};
 
 const ATLAS_SIZE: u32 = 1024;
+/// How far a touch travels before it scrolls instead of tapping, in points.
+const SLOP: f32 = 10.0;
+/// How far back the speed of a release is measured, in seconds.
+const TRAIL: f64 = 0.1;
+/// The slowest release that leaves the content coasting, in points per second.
+const FLING: f32 = 50.0;
+/// Rate at which coasting content loses speed: UIKit's 0.998 per millisecond, per second.
+const DECAY: f32 = 2.002;
+/// Coasting ends below this speed, in points per second.
+const SLOWEST: f32 = 10.0;
 
 type Tap = Box<dyn FnMut()>;
 
@@ -47,6 +57,18 @@ struct Pane {
     shift: [f32; 2],
     clip: Option<Rect>,
     stale: bool,
+    /// Points per second it is coasting at after a release; zero at rest.
+    speed: f32,
+}
+
+/// A touch that went down on a pane that can scroll.
+struct Drag {
+    pane: usize,
+    start: f32,
+    last: f32,
+    scrolling: bool,
+    /// When and where the touch was lately, to tell its speed at release.
+    trail: Vec<(f64, f32)>,
 }
 
 impl Pane {
@@ -61,6 +83,7 @@ impl Pane {
             shift: [0.0, 0.0],
             clip: None,
             stale: true,
+            speed: 0.0,
         }
     }
 }
@@ -90,6 +113,7 @@ struct Host {
     /// The pane a scroll element opens for its children.
     pane_of: Vec<Option<usize>>,
     scroll_dirty: bool,
+    drag: Option<Drag>,
     view: (f32, f32, f32),
     layout_dirty: bool,
     restyled: Vec<usize>,
@@ -119,6 +143,7 @@ impl Default for Host {
             panes: Vec::new(),
             pane_of: Vec::new(),
             scroll_dirty: false,
+            drag: None,
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
             restyled: Vec::new(),
@@ -397,19 +422,99 @@ impl Host {
         }
     }
 
-    /// Scrolls the innermost pane under the point that has somewhere to go.
-    fn scroll_at(&mut self, x: f32, y: f32, by: f32) -> bool {
-        let under = |pane: &&mut Pane| {
+    /// The innermost pane under the point that has somewhere to scroll to.
+    fn pane_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.panes.iter().rposition(|pane| {
             pane.extent > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y))
-        };
-        let Some(pane) = self.panes.iter_mut().rev().find(under) else {
-            return false;
-        };
+        })
+    }
+
+    fn scroll(&mut self, pane: usize, by: f32) -> bool {
+        let pane = &mut self.panes[pane];
         let scrolled = (pane.scrolled + by).clamp(0.0, pane.extent);
         let moved = scrolled != pane.scrolled;
         pane.scrolled = scrolled;
         self.scroll_dirty |= moved;
         moved
+    }
+
+    /// A touch went down; `true` when it stopped content that was coasting.
+    fn drag_begin(&mut self, x: f32, y: f32, at: f64) -> bool {
+        self.drag = None;
+        let Some(pane) = self.pane_at(x, y) else {
+            return false;
+        };
+        let caught = std::mem::take(&mut self.panes[pane].speed) != 0.0;
+        self.drag = Some(Drag {
+            pane,
+            start: y,
+            last: y,
+            scrolling: caught,
+            trail: vec![(at, y)],
+        });
+        caught
+    }
+
+    /// The touch moved; `true` once it is scrolling and no longer a tap.
+    fn drag_move(&mut self, y: f32, at: f64) -> bool {
+        let Some(drag) = &mut self.drag else {
+            return false;
+        };
+        if !drag.scrolling {
+            if (y - drag.start).abs() < SLOP {
+                return false;
+            }
+            drag.scrolling = true;
+            drag.last = y;
+        }
+        let by = drag.last - y;
+        drag.last = y;
+        drag.trail.retain(|(then, _)| at - then <= TRAIL);
+        drag.trail.push((at, y));
+        let pane = drag.pane;
+        self.scroll(pane, by);
+        true
+    }
+
+    /// The touch lifted; `true` when it left the content coasting.
+    fn drag_end(&mut self, at: f64) -> bool {
+        let Some(drag) = self.drag.take().filter(|drag| drag.scrolling) else {
+            return false;
+        };
+        let recent = drag.trail.iter().find(|(then, _)| at - then <= TRAIL);
+        let (Some(&(then, from)), Some(&(now, to))) = (recent, drag.trail.last()) else {
+            return false;
+        };
+        if now <= then {
+            return false;
+        }
+        let speed = (from - to) / (now - then) as f32;
+        if speed.abs() < FLING {
+            return false;
+        }
+        self.panes[drag.pane].speed = speed;
+        true
+    }
+
+    /// Moves what is coasting by `dt` seconds of it; `true` while something still moves.
+    fn coast(&mut self, dt: f32) -> bool {
+        let kept = (-DECAY * dt).exp();
+        let mut coasting = false;
+        for index in 0..self.panes.len() {
+            let speed = self.panes[index].speed;
+            if speed == 0.0 {
+                continue;
+            }
+            let moved = self.scroll(index, speed * (1.0 - kept) / DECAY);
+            let slower = speed * kept;
+            let pane = &mut self.panes[index];
+            pane.speed = match moved && slower.abs() >= SLOWEST {
+                true => slower,
+                false => 0.0,
+            };
+            coasting |= pane.speed != 0.0;
+        }
+        coasting
     }
 
     fn lay_out(&mut self, width: f32, height: f32) {
@@ -628,7 +733,26 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
 
 /// Scrolls what is under the point by `by` points; `false` when nothing there can move.
 pub(crate) fn scroll_at(x: f32, y: f32, by: f32) -> bool {
-    with(|host| host.scroll_at(x, y, by))
+    with(|host| match host.pane_at(x, y) {
+        Some(pane) => host.scroll(pane, by),
+        None => false,
+    })
+}
+
+pub(crate) fn drag_begin(x: f32, y: f32, at: f64) -> bool {
+    with(|host| host.drag_begin(x, y, at))
+}
+
+pub(crate) fn drag_move(y: f32, at: f64) -> bool {
+    with(|host| host.drag_move(y, at))
+}
+
+pub(crate) fn drag_end(at: f64) -> bool {
+    with(|host| host.drag_end(at))
+}
+
+pub(crate) fn coast(dt: f32) -> bool {
+    with(|host| host.coast(dt))
 }
 
 /// The element with `on_tap` nearest to the point, going up through the parents.
