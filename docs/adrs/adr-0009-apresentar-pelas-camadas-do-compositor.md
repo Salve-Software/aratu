@@ -1,7 +1,7 @@
 # ADR-0009: Apresentar pelas Camadas do Compositor do Sistema
 
 **Status:** Proposto
-**Data:** 2026-12-20
+**Data:** 2026-12-19
 **Versão:** 1.0
 
 ---
