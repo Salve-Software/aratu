@@ -77,6 +77,8 @@ macro_rules! conformance_tests {
             a_translucent_fill_blends_with_what_is_below
             a_layer_that_outgrows_its_buffers_is_rebuilt
             a_translucent_border_shows_the_fill_beneath_it
+            a_clipped_layer_paints_only_inside_its_clip
+            the_clip_stays_put_when_its_layer_moves
         );
     };
     (glyphs $stage:ty) => {
@@ -191,6 +193,60 @@ pub fn moving_a_layer_uploads_only_its_uniform<S: Stage>() {
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(5, 5), WHITE);
     assert_eq!(shot.at(25, 35), RED);
+}
+
+pub fn a_clipped_layer_paints_only_inside_its_clip<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 2.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let below = scene.push_layer();
+    let above = scene.push_layer();
+    let whole = Rect::new(0.0, 0.0, 32.0, 32.0);
+    scene[below].quads.insert(whole, QuadStyle::fill(BLUE));
+    scene[above].quads.insert(whole, QuadStyle::fill(RED));
+    scene[above].set_clip(Some(Rect::new(8.0, 8.0, 16.0, 16.0)));
+    stage.sync(&mut scene);
+
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(16, 16), RED, "the clip's first pixel");
+    assert_eq!(shot.at(47, 47), RED, "and its last");
+    assert_eq!(shot.at(15, 15), BLUE, "outside it the layer below shows");
+    assert_eq!(shot.at(48, 48), BLUE);
+
+    scene[above].set_clip(None);
+    let unclipped = stage.sync(&mut scene);
+    expect_upload::<S>(unclipped, SyncStats::default(), "a clip sends nothing");
+    assert_eq!(stage.shoot(WHITE).at(2, 2), RED);
+}
+
+pub fn the_clip_stays_put_when_its_layer_moves<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene[layer]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 16.0, 16.0), QuadStyle::fill(RED));
+    scene[layer].set_clip(Some(Rect::new(16.0, 16.0, 32.0, 32.0)));
+    scene[layer].set_offset([16.0, 16.0]);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(20, 20), RED);
+    assert_eq!(shot.at(40, 20), WHITE);
+
+    scene[layer].set_offset([40.0, 16.0]);
+    stage.sync(&mut scene);
+
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(20, 20), WHITE, "the quad left");
+    assert_eq!(shot.at(44, 20), RED, "to where the offset took it");
+    assert_eq!(
+        shot.at(52, 20),
+        WHITE,
+        "and the clip cut what went past its edge"
+    );
 }
 
 pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {
