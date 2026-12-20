@@ -15,11 +15,14 @@ ela mira volta para a prancheta antes de a próxima começar.
 
 - [x] Protocolo e harness de benchmark (`docs/benchmarks/`, `bench/run.py`)
 - [x] macOS: braço AppKit + CALayer
+- [x] macOS: tela de elementos com texto (`tiles`) contra CALayer e CATextLayer
 - [ ] macOS: braço SwiftUI
 - [ ] iOS: `rects` no simulador e em aparelho; braços UIKit e SwiftUI
 - [ ] Android: `rects` no emulador e em aparelho; braços Views e Compose
 - [x] Custo fixo por frame: backend Metal direto no lugar do wgpu (ADR-0005)
-- [ ] Rolagem pelo compositor do sistema, para cena que só se desloca
+- [x] Medir o piso de apresentar um frame no macOS (`bench/floor.py`)
+- [ ] Apresentar por `IOSurface` no lugar do `CAMetalLayer` (ADR-0009, passo 1)
+- [ ] Rolagem pelo compositor do sistema, para cena que só se desloca (ADR-0009, passo 2)
 
 ## Fase 2 — Texto
 
@@ -27,9 +30,10 @@ ela mira volta para a prancheta antes de a próxima começar.
 - [x] Atlas de glifos na cena, enviado à GPU só na região que mudou
 - [x] Glifos como instâncias, um draw call por camada (backend Metal)
 - [x] Elemento `text`, com conteúdo fixo ou reativo (`aratu-ui`)
-- [ ] Glifos no backend wgpu (os testes de conformidade já existem: `conformance_tests!(glyphs ..)`)
-- [ ] Guardar o texto já formado por rótulo, em vez de formar duas vezes por mudança
-- [ ] Carregar só as fontes usadas, em vez de varrer as do sistema na abertura
+- [x] Glifos no backend wgpu, com os mesmos testes de conformidade
+- [x] Guardar o texto já formado por rótulo, em vez de formar duas vezes por mudança
+- [x] Ler só a fonte de interface na abertura; as outras, quando um texto pede
+- [ ] Buscar no CoreText só a fonte que cobre o glifo que faltou
 - [ ] Atlas que cresce ou descarta quando enche; emoji e glifos coloridos
 - [ ] Fallback de fontes, direita para esquerda
 - [ ] Benchmark: tela cheia de texto contra UILabel e TextView
