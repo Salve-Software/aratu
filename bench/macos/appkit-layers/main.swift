@@ -1,4 +1,4 @@
-/// Braço nativo do cenário `rects`: um CALayer por quad, movidos pelo Core Animation.
+/// Native arm of the `rects` scenario: one CALayer per quad, moved by Core Animation.
 import AppKit
 import QuartzCore
 

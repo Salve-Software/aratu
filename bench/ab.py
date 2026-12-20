@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Compara variantes do mesmo cenário, intercaladas, separando a CPU da abertura da CPU por frame.
+"""Compares variants of the same scenario, interleaved, separating startup CPU from per-frame CPU.
 
-Cada variante é `nome=comando`; o comando recebe `--frames N` no fim.
+Each variant is `name=command`; the command receives `--frames N` at the end.
 
-    python3 bench/ab.py antes="bench/build/tiles-before --auto --json" \\
-                        depois="target/release/tiles --auto --json"
+    python3 bench/ab.py before="bench/build/tiles-before --auto --json" \\
+                        after="target/release/tiles --auto --json"
 """
 
 import argparse
@@ -17,16 +17,16 @@ from run import ROOT, measure, steady
 SHORT = 2
 
 ROWS = [
-    ("Abertura até o primeiro frame, ms", "startup_ms", "{:.0f}"),
-    ("Intervalo entre frames p99, ms", "interval_p99_ms", "{:.2f}"),
-    ("Frames atrasados", "late_frames", "{:.0f}"),
-    ("Trabalho na thread principal p50, µs", "work_p50_us", "{:.0f}"),
-    ("Trabalho na thread principal p99, µs", "work_p99_us", "{:.0f}"),
-    ("CPU por frame em modo usuário, µs", "frame_user_us", "{:.0f}"),
-    ("CPU por frame no kernel, µs", "frame_sys_us", "{:.0f}"),
-    ("CPU por frame, µs", "frame_cpu_us", "{:.0f}"),
-    ("CPU da abertura, ms", "start_cpu_ms", "{:.0f}"),
-    ("Pico de memória, MB", "peak_footprint_mb", "{:.0f}"),
+    ("Time to first frame, ms", "startup_ms", "{:.0f}"),
+    ("Frame interval p99, ms", "interval_p99_ms", "{:.2f}"),
+    ("Late frames", "late_frames", "{:.0f}"),
+    ("Main-thread work p50, µs", "work_p50_us", "{:.0f}"),
+    ("Main-thread work p99, µs", "work_p99_us", "{:.0f}"),
+    ("CPU per frame, user, µs", "frame_user_us", "{:.0f}"),
+    ("CPU per frame, kernel, µs", "frame_sys_us", "{:.0f}"),
+    ("CPU per frame, µs", "frame_cpu_us", "{:.0f}"),
+    ("Startup CPU, ms", "start_cpu_ms", "{:.0f}"),
+    ("Peak memory, MB", "peak_footprint_mb", "{:.0f}"),
 ]
 
 
@@ -47,7 +47,7 @@ def sample(command, frames):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("variants", nargs="+", metavar="nome=comando")
+    parser.add_argument("variants", nargs="+", metavar="name=command")
     parser.add_argument("--frames", type=int, default=600)
     parser.add_argument("--reps", type=int, default=5)
     args = parser.parse_args()
@@ -66,11 +66,11 @@ def main():
         for name in order:
             row = sample(variants[name], args.frames)
             samples[name].append(row)
-            status = row.get("error") or f"{row['frame_cpu_us']:.0f} µs de CPU por frame"
+            status = row.get("error") or f"{row['frame_cpu_us']:.0f} µs of CPU per frame"
             print(f"rep {rep} {name:12} {status}", file=sys.stderr, flush=True)
 
-    print(f"{args.frames} frames, {args.reps} repetições intercaladas; mediana (mínimo a máximo)\n")
-    print("| Medida | " + " | ".join(variants) + " |")
+    print(f"{args.frames} frames, {args.reps} interleaved repetitions; median (minimum to maximum)\n")
+    print("| Measure | " + " | ".join(variants) + " |")
     print("| --- |" + " ---: |" * len(variants))
     for label, key, form in ROWS:
         cells = []
@@ -80,7 +80,7 @@ def main():
                 cells.append("—")
                 continue
             middle, low, high = statistics.median(values), min(values), max(values)
-            cells.append(f"{form.format(middle)} ({form.format(low)} a {form.format(high)})")
+            cells.append(f"{form.format(middle)} ({form.format(low)} to {form.format(high)})")
         print(f"| {label} | " + " | ".join(cells) + " |")
 
 

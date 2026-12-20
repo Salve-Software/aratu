@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Roda o mesmo cenário em cada braço e mede de fora: CPU, memória, abertura e cadência."""
+"""Runs the same scenario in each arm and measures from outside: CPU, memory, startup and cadence."""
 
 import argparse
 import json
@@ -100,7 +100,7 @@ def parse_time_l(stderr):
 
 
 def measure(command):
-    """Roda um comando que imprime `first-frame` e uma linha de JSON, e mede o processo de fora."""
+    """Runs a command that prints `first-frame` and one line of JSON, and measures the process from outside."""
     server_before = window_server_cpu_seconds()
     started = time.perf_counter()
     process = subprocess.Popen(
@@ -140,9 +140,9 @@ ATTEMPTS = 3
 
 
 def steady(command):
-    """Mede de novo a execução que ficou muito abaixo da taxa de quadros já vista nesta sessão.
+    """Measures again a run that fell far below the frame rate already seen in this session.
 
-    Pega a tela caindo para 60 Hz ou a janela coberta por outra, sem descartar um braço lento.
+    Catches the display dropping to 60 Hz or the window covered by another, without discarding a slow arm.
     """
     global FASTEST_FPS
     for attempt in range(1, ATTEMPTS + 1):
@@ -196,21 +196,21 @@ def summarize(runs, frames):
     order = list(SCENARIOS)
     groups = sorted({(run["scenario"], run["count"]) for run in runs}, key=lambda g: (order.index(g[0]), g[1]))
     for scenario, count in groups:
-        moving = "nenhum" if SCENARIOS[scenario] == 0 else f"{SCENARIOS[scenario]:,}".replace(",", ".")
-        count_text = f"{count:,}".replace(",", ".")
-        lines.append(f"### `{scenario}`, {count_text} elementos ({moving} mudando por frame)\n")
-        lines.append("| Medida | " + " | ".join(ARMS) + " |")
+        moving = "none" if SCENARIOS[scenario] == 0 else f"{SCENARIOS[scenario]:,}"
+        count_text = f"{count:,}"
+        lines.append(f"### `{scenario}`, {count_text} elements ({moving} changing per frame)\n")
+        lines.append("| Measure | " + " | ".join(ARMS) + " |")
         lines.append("| --- | " + " | ".join("---:" for _ in ARMS) + " |")
         rows = [
-            ("Abertura até o primeiro frame, ms", "startup_ms", "{:.0f}"),
-            ("Frames por segundo", "fps", "{:.1f}"),
-            ("Intervalo entre frames p99, ms", "interval_p99_us", None),
-            ("Frames atrasados", "late_frames", "{:.0f}"),
-            ("Trabalho na thread principal p50, µs", "work_p50_us", "{:.0f}"),
-            ("Trabalho na thread principal p99, µs", "work_p99_us", "{:.0f}"),
-            ("CPU do processo, s", "cpu_s", "{:.2f}"),
-            ("CPU do WindowServer, s", "window_server_cpu_s", "{:.2f}"),
-            ("Pico de memória, MB", "peak_footprint_mb", "{:.0f}"),
+            ("Time to first frame, ms", "startup_ms", "{:.0f}"),
+            ("Frames per second", "fps", "{:.1f}"),
+            ("Frame interval p99, ms", "interval_p99_us", None),
+            ("Late frames", "late_frames", "{:.0f}"),
+            ("Main-thread work p50, µs", "work_p50_us", "{:.0f}"),
+            ("Main-thread work p99, µs", "work_p99_us", "{:.0f}"),
+            ("Process CPU, s", "cpu_s", "{:.2f}"),
+            ("WindowServer CPU, s", "window_server_cpu_s", "{:.2f}"),
+            ("Peak memory, MB", "peak_footprint_mb", "{:.0f}"),
         ]
         for label, key, pattern in rows:
             cells = []
@@ -267,12 +267,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     meta = conditions()
     (out / "runs.json").write_text(json.dumps({"conditions": meta, "runs": runs}, indent=1))
-    meta["execuções repetidas por perturbação"] = sum(run.get("attempts", 1) - 1 for run in runs)
+    meta["runs repeated after a disturbance"] = sum(run.get("attempts", 1) - 1 for run in runs)
     header = "\n".join(f"- **{key}:** {value}" for key, value in meta.items())
-    summary = f"{header}\n- **frames por execução:** {args.frames}\n- **repetições:** {args.reps}, em ordem direta e inversa, depois de uma execução de aquecimento por braço; a tabela mostra a mediana\n\n{summarize(runs, args.frames)}"
+    summary = f"{header}\n- **frames per run:** {args.frames}\n- **repetitions:** {args.reps}, in forward and reverse order, after one warm-up run per arm; the table shows the median\n\n{summarize(runs, args.frames)}"
     (out / "summary.md").write_text(summary)
     print(summary)
-    print(f"\nresultados em {out.relative_to(ROOT)}", file=sys.stderr)
+    print(f"\nresults in {out.relative_to(ROOT)}", file=sys.stderr)
 
 
 if __name__ == "__main__":

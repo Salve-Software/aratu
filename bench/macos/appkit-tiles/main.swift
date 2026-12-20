@@ -1,4 +1,4 @@
-/// Braço nativo do cenário `tiles`: um CALayer por ladrilho e CATextLayer nos rótulos.
+/// Native arm of the `tiles` scenario: one CALayer per tile and CATextLayer for the labels.
 import AppKit
 import QuartzCore
 
@@ -81,7 +81,7 @@ final class TilesView: NSView {
         self.options = options
         let inner = frame.width - 2 * padding
         counter = label(
-            "0 de \(options.count) acesos", size: 14, color: Palette.muted,
+            "0 of \(options.count) lit", size: 14, color: Palette.muted,
             frame: CGRect(x: padding + 14, y: padding + 14 + 28 + 2, width: inner - 28, height: 18)
         )
         super.init(frame: frame)
@@ -160,7 +160,7 @@ final class TilesView: NSView {
             litCount += states[index] ? 1 : -1
             tiles[index].backgroundColor = states[index] ? Palette.lit : Palette.dim
         }
-        counter.string = "\(litCount) de \(tiles.count) acesos"
+        counter.string = "\(litCount) of \(tiles.count) lit"
         bar.backgroundColor = litCount == tiles.count ? Palette.done : Palette.panel
         CATransaction.commit()
     }
