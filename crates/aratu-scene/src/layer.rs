@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::{DirtyPages, Rgba};
+use crate::{DirtyPages, Rgba, Transform};
 
 /// Position and size in logical pixels, relative to the layer.
 #[repr(C)]
@@ -337,6 +337,7 @@ pub struct Layer {
     pub pictures: Store<ImageStyle>,
     pub glyphs: Store<GlyphStyle>,
     offset: [f32; 2],
+    transform: Transform,
     opacity: f32,
     clip: Option<Rect>,
     dirty_offset: bool,
@@ -351,6 +352,7 @@ impl Default for Layer {
             pictures: Store::default(),
             glyphs: Store::default(),
             offset: [0.0, 0.0],
+            transform: Transform::IDENTITY,
             opacity: 1.0,
             clip: None,
             dirty_offset: false,
@@ -377,6 +379,18 @@ impl Layer {
     pub fn set_offset(&mut self, offset: [f32; 2]) {
         if self.offset != offset {
             self.offset = offset;
+            self.dirty_offset = true;
+        }
+    }
+
+    pub fn transform(&self) -> Transform {
+        self.transform
+    }
+
+    /// Scales and turns the layer after its offset; it travels with the offset to a backend.
+    pub fn set_transform(&mut self, transform: Transform) {
+        if self.transform != transform {
+            self.transform = transform;
             self.dirty_offset = true;
         }
     }

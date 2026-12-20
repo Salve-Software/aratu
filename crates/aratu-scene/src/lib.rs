@@ -5,6 +5,7 @@ mod color;
 mod dirty;
 mod images;
 mod layer;
+mod transform;
 
 use std::ops::{Index, IndexMut};
 
@@ -16,6 +17,7 @@ pub use layer::{
     GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, QuadStyle, Rect, SlotId,
     Store,
 };
+pub use transform::Transform;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LayerId(u32);
@@ -124,6 +126,7 @@ impl Scene {
             if !layer.hit_testable() || layer.clip().is_some_and(|clip| !clip.contains(x, y)) {
                 return None;
             }
+            let [x, y] = layer.transform().invert([x, y])?;
             let [dx, dy] = layer.offset();
             let quad = layer.quads.hit_test(x - dx, y - dy)?;
             Some(Hit { layer: *id, quad })
@@ -257,6 +260,22 @@ mod tests {
         assert_eq!(under, top, "the freed id is given out again");
         assert_eq!(scene.order(), [under, bottom, middle]);
         assert!(scene[under].quads.is_empty());
+    }
+
+    #[test]
+    fn hit_test_follows_the_layer_transform() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let (rect, style) = quad(10.0, 10.0);
+        let id = scene[layer].quads.insert(rect, style);
+        scene[layer].set_transform(Transform::around([15.0, 15.0], 2.0, 0.0));
+
+        assert_eq!(
+            scene.hit_test(6.0, 6.0).map(|hit| hit.quad),
+            Some(id),
+            "grown"
+        );
+        assert_eq!(scene.hit_test(26.0, 26.0), None, "past the grown corner");
     }
 
     #[test]
