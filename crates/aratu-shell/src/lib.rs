@@ -8,7 +8,7 @@ mod session;
 mod stats;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aratu_scene::{Rgba, Scene};
 
@@ -108,7 +108,32 @@ pub enum Pointer {
     Touch,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A key an app reacts to beyond the text it types; `Character` comes with a shortcut's modifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    Enter,
+    Escape,
+    Tab,
+    Character(char),
+}
+
+/// The modifier keys held; `command` is ⌘ on Apple platforms and Ctrl elsewhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub alt: bool,
+    pub command: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Input {
     Down {
         x: f32,
@@ -133,6 +158,16 @@ pub enum Input {
         dy: f32,
     },
     Resize,
+    /// A key went down, or repeats while held.
+    Key {
+        key: Key,
+        modifiers: Modifiers,
+    },
+    /// Text to put where the cursor is: typed, or committed by an input method.
+    Text(String),
+    /// What an input method is composing, shown at the cursor until it commits; empty when it
+    /// stops.
+    Compose(String),
 }
 
 /// Asks the shell for a frame from any thread, when work done elsewhere has finished.
@@ -155,16 +190,38 @@ impl std::fmt::Debug for Waker {
     }
 }
 
+/// What the app asked of the shell during one call: a frame now, a frame later, and whether it
+/// takes text and where its caret is, in points.
+#[derive(Debug, Default)]
+pub(crate) struct Wants {
+    pub(crate) frame: bool,
+    pub(crate) frame_at: Option<Instant>,
+    pub(crate) text_input: Option<Option<[f32; 4]>>,
+}
+
 pub struct Cx<'a> {
     pub scene: &'a mut Scene,
     pub view: View,
-    wants_frame: &'a mut bool,
+    wants: &'a mut Wants,
     waker: &'a Waker,
 }
 
 impl Cx<'_> {
     pub fn request_frame(&mut self) {
-        *self.wants_frame = true;
+        self.wants.frame = true;
+    }
+
+    /// A frame no earlier than `at`, for something that changes with time, such as a blinking
+    /// caret; the earliest of several asks wins.
+    pub fn request_frame_at(&mut self, at: Instant) {
+        let wants = &mut self.wants;
+        wants.frame_at = Some(wants.frame_at.map_or(at, |earlier| earlier.min(at)));
+    }
+
+    /// `Some` while the app takes text, with the caret's rectangle for the input method's
+    /// window; `None` when it stops.
+    pub fn set_text_input(&mut self, caret: Option<[f32; 4]>) {
+        self.wants.text_input = Some(caret);
     }
 
     pub fn waker(&self) -> Waker {

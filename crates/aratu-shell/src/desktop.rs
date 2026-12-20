@@ -1,17 +1,21 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use aratu_render::WindowRenderer;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::dpi::{LogicalPosition, LogicalSize};
+use winit::event::{
+    ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent,
+};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key as Logical, ModifiersState, NamedKey};
 #[cfg(target_vendor = "apple")]
 use winit::raw_window_handle::HasWindowHandle;
 use winit::window::{Window, WindowId};
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View, Waker};
+use crate::{App, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer, View, Waker};
 
 const WHEEL_LINE: f32 = 40.0;
 
@@ -65,6 +69,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         started: false,
         cursor: (0.0, 0.0),
         touch: None,
+        modifiers: Modifiers::default(),
+        wake_at: None,
         failure: None,
     };
     event_loop.run_app(&mut runner)?;
@@ -211,7 +217,48 @@ struct Runner<A> {
     started: bool,
     cursor: (f32, f32),
     touch: Option<u64>,
+    modifiers: Modifiers,
+    wake_at: Option<Instant>,
     failure: Option<Error>,
+}
+
+/// The key a press means to an app, if it means one: named keys, and characters with ⌘ on Apple
+/// platforms or Ctrl elsewhere.
+fn key_of(event: &KeyEvent, modifiers: Modifiers) -> Option<Key> {
+    Some(match &event.logical_key {
+        Logical::Named(NamedKey::Backspace) => Key::Backspace,
+        Logical::Named(NamedKey::Delete) => Key::Delete,
+        Logical::Named(NamedKey::ArrowLeft) => Key::Left,
+        Logical::Named(NamedKey::ArrowRight) => Key::Right,
+        Logical::Named(NamedKey::ArrowUp) => Key::Up,
+        Logical::Named(NamedKey::ArrowDown) => Key::Down,
+        Logical::Named(NamedKey::Home) => Key::Home,
+        Logical::Named(NamedKey::End) => Key::End,
+        Logical::Named(NamedKey::Enter) => Key::Enter,
+        Logical::Named(NamedKey::Escape) => Key::Escape,
+        Logical::Named(NamedKey::Tab) => Key::Tab,
+        Logical::Character(text) if modifiers.command => Key::Character(text.chars().next()?),
+        _ => return None,
+    })
+}
+
+/// The text a press types, unless a shortcut takes it or it is a control character.
+fn typed(event: &KeyEvent, modifiers: Modifiers) -> Option<String> {
+    let text = event.text.as_ref()?;
+    let printable = !modifiers.command && !text.chars().any(char::is_control);
+    printable.then(|| text.to_string())
+}
+
+fn modifiers_of(state: ModifiersState) -> Modifiers {
+    Modifiers {
+        shift: state.shift_key(),
+        alt: state.alt_key(),
+        command: if cfg!(target_vendor = "apple") {
+            state.super_key()
+        } else {
+            state.control_key()
+        },
+    }
 }
 
 impl<A: App> Runner<A> {
@@ -245,6 +292,7 @@ impl<A: App> Runner<A> {
         if self.session.input(gfx.view(), input) {
             gfx.pacer.schedule(&gfx.window);
         }
+        self.settle();
     }
 
     fn draw(&mut self, event_loop: &ActiveEventLoop) {
@@ -255,6 +303,27 @@ impl<A: App> Runner<A> {
             Step::Drawn { more: false } | Step::Skipped => gfx.pacer.rest(),
             Step::Finished => event_loop.exit(),
         }
+        self.settle();
+    }
+
+    /// Carries out what the app asked during its last call: a later frame and text input.
+    fn settle(&mut self) {
+        if let Some(at) = self.session.take_frame_at() {
+            self.wake_at = Some(self.wake_at.map_or(at, |earlier| earlier.min(at)));
+        }
+        let (Some(caret), Some(gfx)) = (self.session.take_text_input(), &self.gfx) else {
+            return;
+        };
+        match caret {
+            Some([x, y, width, height]) => {
+                gfx.window.set_ime_allowed(true);
+                gfx.window.set_ime_cursor_area(
+                    LogicalPosition::new(x, y),
+                    LogicalSize::new(width, height),
+                );
+            }
+            None => gfx.window.set_ime_allowed(false),
+        }
     }
 }
 
@@ -263,6 +332,22 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
         if let Some(gfx) = &self.gfx {
             gfx.pacer.schedule(&gfx.window);
         }
+    }
+
+    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
+        if let StartCause::ResumeTimeReached { .. } = cause {
+            self.wake_at = None;
+            if let Some(gfx) = &self.gfx {
+                gfx.pacer.schedule(&gfx.window);
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(match self.wake_at {
+            Some(at) => ControlFlow::WaitUntil(at),
+            None => ControlFlow::Wait,
+        });
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -332,6 +417,19 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                     },
                 });
             }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers_of(modifiers.state());
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let modifiers = self.modifiers;
+                if let Some(text) = typed(&event, modifiers) {
+                    self.dispatch(Input::Text(text));
+                } else if let Some(key) = key_of(&event, modifiers) {
+                    self.dispatch(Input::Key { key, modifiers });
+                }
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => self.dispatch(Input::Text(text)),
+            WindowEvent::Ime(Ime::Preedit(text, _)) => self.dispatch(Input::Compose(text)),
             WindowEvent::MouseWheel { delta, .. } => {
                 let (dx, dy) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => (x * WHEEL_LINE, y * WHEEL_LINE),

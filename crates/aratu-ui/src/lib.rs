@@ -114,7 +114,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Scroll { x, y, dx, dy } => {
                 host::scroll_at(x, y, -dx, -dy);
             }
-            Input::Resize => {}
+            Input::Resize | Input::Key { .. } | Input::Text(_) | Input::Compose(_) => {}
         }
         flush(cx);
         if animation::running() {

@@ -47,6 +47,12 @@ pub fn wake() {
     dispatch2::DispatchQueue::main().exec_async(|| with_host(|host| host.woken()));
 }
 
+/// Calls the host's `woken` on the main thread once `delay` has passed.
+pub fn wake_after(delay: std::time::Duration) {
+    let when = dispatch2::DispatchTime::try_from(delay).unwrap_or(dispatch2::DispatchTime::NOW);
+    let _ = dispatch2::DispatchQueue::main().after(when, || with_host(|host| host.woken()));
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct EdgeInsets {

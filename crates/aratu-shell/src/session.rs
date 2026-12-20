@@ -4,7 +4,7 @@ use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::Scene;
 
 use crate::stats::{FrameSample, Report};
-use crate::{App, Config, Cx, Input, Tick, View, Waker};
+use crate::{App, Config, Cx, Input, Tick, View, Waker, Wants};
 
 /// How a call to `Session::frame` ended.
 pub(crate) enum Step {
@@ -19,7 +19,7 @@ pub(crate) struct Session<A> {
     config: Config,
     app: A,
     scene: Scene,
-    wants_frame: bool,
+    wants: Wants,
     waker: Waker,
     epoch: Option<Instant>,
     last_frame: Option<Instant>,
@@ -34,7 +34,7 @@ impl<A: App> Session<A> {
             config,
             app,
             scene: Scene::new(),
-            wants_frame: false,
+            wants: Wants::default(),
             waker,
             epoch: None,
             last_frame: None,
@@ -56,7 +56,7 @@ impl<A: App> Session<A> {
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
-            wants_frame: &mut self.wants_frame,
+            wants: &mut self.wants,
             waker: &self.waker,
         };
         self.app.start(&mut cx);
@@ -67,11 +67,21 @@ impl<A: App> Session<A> {
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
-            wants_frame: &mut self.wants_frame,
+            wants: &mut self.wants,
             waker: &self.waker,
         };
         self.app.input(&mut cx, input);
-        self.wants_frame || self.scene.is_dirty()
+        self.wants.frame || self.scene.is_dirty()
+    }
+
+    /// When the app wants its next frame by time, if it asked; asking again replaces it.
+    pub(crate) fn take_frame_at(&mut self) -> Option<Instant> {
+        self.wants.frame_at.take()
+    }
+
+    /// The app's last change to whether it takes text, if it made one.
+    pub(crate) fn take_text_input(&mut self) -> Option<Option<[f32; 4]>> {
+        self.wants.text_input.take()
     }
 
     pub(crate) fn frame(&mut self, renderer: &mut dyn WindowRenderer, view: View) -> Step {
@@ -92,11 +102,11 @@ impl<A: App> Session<A> {
         };
         self.last_frame = Some(start);
 
-        self.wants_frame = false;
+        self.wants.frame = false;
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
-            wants_frame: &mut self.wants_frame,
+            wants: &mut self.wants,
             waker: &self.waker,
         };
         let animating = self.app.frame(&mut cx, tick);
@@ -137,7 +147,7 @@ impl<A: App> Session<A> {
             return Step::Finished;
         }
         Step::Drawn {
-            more: animating || self.wants_frame || self.scene.is_dirty(),
+            more: animating || self.wants.frame || self.scene.is_dirty(),
         }
     }
 }
@@ -245,6 +255,35 @@ mod tests {
             .expect("the thread ran");
 
         assert_eq!(woken.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn the_earliest_frame_asked_for_and_the_last_text_input_are_taken_once() {
+        struct Asker(Instant);
+
+        impl App for Asker {
+            fn start(&mut self, _: &mut Cx) {}
+
+            fn input(&mut self, cx: &mut Cx, _: Input) {
+                cx.request_frame_at(self.0 + Duration::from_millis(500));
+                cx.request_frame_at(self.0 + Duration::from_millis(200));
+                cx.set_text_input(Some([1.0, 2.0, 1.0, 16.0]));
+                cx.set_text_input(None);
+            }
+        }
+
+        let now = Instant::now();
+        let mut session = Session::new(Config::default(), Asker(now), Waker::new(|| {}));
+
+        session.input(VIEW, Input::Text("a".into()));
+
+        assert_eq!(
+            session.take_frame_at(),
+            Some(now + Duration::from_millis(200))
+        );
+        assert_eq!(session.take_frame_at(), None);
+        assert_eq!(session.take_text_input(), Some(None));
+        assert_eq!(session.take_text_input(), None);
     }
 
     #[test]

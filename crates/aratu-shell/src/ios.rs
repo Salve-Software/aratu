@@ -31,11 +31,21 @@ impl<A: App> State<A> {
         }
     }
 
+    /// Sets the wake-up the app asked for, and drops its text input wishes: no keyboard yet.
+    fn settle(&mut self) {
+        if let Some(at) = self.session.take_frame_at() {
+            aratu_metal::uikit::wake_after(at.saturating_duration_since(std::time::Instant::now()));
+        }
+        self.session.take_text_input();
+    }
+
     fn tick(&mut self) {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        match self.session.frame(renderer.as_mut(), self.view) {
+        let step = self.session.frame(renderer.as_mut(), self.view);
+        self.settle();
+        match step {
             Step::Drawn { more: true } | Step::Retry => self.schedule(),
             Step::Drawn { more: false } | Step::Skipped => self.rest(),
             Step::Finished => {
@@ -126,6 +136,7 @@ impl<A: App + 'static> Host for Shared<A> {
         if state.session.input(view, input) {
             state.schedule();
         }
+        state.settle();
     }
 
     fn woken(&mut self) {
