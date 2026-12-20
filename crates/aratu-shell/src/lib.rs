@@ -1,4 +1,4 @@
-//! Shell da plataforma: janela, entrada e a decisão de quando desenhar um frame.
+//! Platform shell: window, input and the decision of when to draw a frame.
 
 mod stats;
 
@@ -18,19 +18,19 @@ pub use stats::{FrameSample, Report};
 
 const WHEEL_LINE: f32 = 40.0;
 
-/// Qual backend desenha a janela. `Auto` é `Adaptive` no macOS, `Metal` no iOS e `Wgpu` no resto.
+/// Which backend draws the window. `Auto` is `Adaptive` on macOS, `Metal` on iOS, `Wgpu` elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
     #[default]
     Auto,
     Wgpu,
-    /// Metal apresentando por `CAMetalLayer`.
+    /// Metal presenting through `CAMetalLayer`.
     Metal,
-    /// Metal desenhando em `IOSurface` e apresentando por uma `CALayer` comum (ADR-0009).
+    /// Metal drawing into an `IOSurface` and presenting through a plain `CALayer` (ADR-0009).
     Surface,
-    /// Uma `CALayer` por quad e por glifo, desenhadas pelo compositor do sistema (ADR-0009).
+    /// One `CALayer` per quad and per glyph, drawn by the system compositor (ADR-0009).
     Layers,
-    /// `Layers` enquanto a cena é pequena e calma, `Surface` quando cresce ou se agita.
+    /// `Layers` while the scene is small and calm, `Surface` when it grows or gets busy.
     Adaptive,
 }
 
@@ -97,7 +97,7 @@ pub struct Tick {
     pub delta: Duration,
 }
 
-/// O app visto pelo shell: monta a cena, reage à entrada e anima.
+/// The app as the shell sees it: builds the scene, reacts to input and animates.
 pub trait App {
     fn start(&mut self, cx: &mut Cx);
 
@@ -105,7 +105,7 @@ pub trait App {
         let _ = (cx, input);
     }
 
-    /// Roda antes de cada frame desenhado; devolver `true` pede o próximo.
+    /// Runs before each drawn frame; returning `true` asks for the next one.
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let _ = (cx, tick);
         false
@@ -129,7 +129,7 @@ pub enum Error {
     MetalUnavailable,
 }
 
-/// Roda até a janela fechar ou `max_frames` ser atingido; no iOS não retorna.
+/// Runs until the window closes or `max_frames` is reached; on iOS it does not return.
 pub fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let event_loop = EventLoop::new()?;
     let mut runner = Runner {
@@ -198,7 +198,7 @@ fn create_apple_renderer(
     Err(Error::MetalUnavailable)
 }
 
-/// Quem dá o compasso dos frames: o vsync da tela quando há, senão o próprio laço de eventos.
+/// What paces the frames: the display's vsync when there is one, otherwise the event loop itself.
 struct Pacer {
     #[cfg(target_vendor = "apple")]
     clock: Option<aratu_metal::FrameClock>,
@@ -226,7 +226,7 @@ impl Pacer {
         false
     }
 
-    /// Pede um frame no próximo vsync.
+    /// Asks for a frame on the next vsync.
     fn schedule(&self, window: &Window) {
         #[cfg(target_vendor = "apple")]
         if let Some(clock) = &self.clock {
@@ -235,7 +235,7 @@ impl Pacer {
         window.request_redraw();
     }
 
-    /// Ninguém pediu frame: o relógio para até o próximo `schedule`.
+    /// Nobody asked for a frame: the clock stops until the next `schedule`.
     fn rest(&self) {
         #[cfg(target_vendor = "apple")]
         if let Some(clock) = &self.clock {

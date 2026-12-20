@@ -1,10 +1,10 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
-/// Um frame conta como atrasado quando o intervalo passa deste múltiplo da mediana.
+/// A frame counts as late when the interval exceeds this multiple of the median.
 const LATE_FACTOR: f64 = 1.5;
 
-/// Tempos de um frame, por etapa, e o que ele mandou para a GPU.
+/// Timings of one frame, per stage, and what it sent to the GPU.
 #[derive(Clone, Copy, Debug)]
 pub struct FrameSample {
     pub at: Instant,
@@ -19,7 +19,7 @@ pub struct FrameSample {
 }
 
 impl FrameSample {
-    /// Trabalho do frame na CPU, sem a espera pelo vsync em `acquire`.
+    /// The frame's work on the CPU, without the wait for vsync in `acquire`.
     pub fn work(&self) -> Duration {
         self.update + self.upload + self.encode + self.present
     }
@@ -52,7 +52,7 @@ impl Percentiles {
     }
 }
 
-/// Resumo de uma execução: o primeiro frame à parte, e o regime depois dele.
+/// Summary of one run: the first frame apart, and the steady state after it.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub frames: usize,
@@ -127,7 +127,7 @@ impl Report {
         (self.frames - 1) as f64 / self.wall.as_secs_f64()
     }
 
-    /// Uma linha de JSON, para os scripts de benchmark.
+    /// One line of JSON, for the benchmark scripts.
     pub fn to_json(&self) -> String {
         let us = |duration: Duration| duration.as_secs_f64() * 1e6;
         format!(
