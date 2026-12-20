@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use aratu_shell::{Backend, Config};
 use aratu_ui::signal;
-use list::{BACKGROUND, screen, section_screen, variable_screen};
+use list::{BACKGROUND, measured_screen, screen, section_screen, variable_screen};
 
 const USAGE: &str = "\
 usage: list [options]
@@ -14,6 +14,7 @@ usage: list [options]
   --all            mount every row instead of the ones near the view
   --sections       group twenty rows under each header with horizontal shortcuts
   --variation N    use indexed heights, adding N points to every second row
+  --measure        measure heights as rows enter the window, including --variation
   --auto           scroll without input, down and back up
   --speed N        with --auto, points scrolled per frame (default 12)
   --frames N       stop after N frames and print a report
@@ -25,6 +26,7 @@ struct Args {
     all: bool,
     sections: bool,
     variation: Option<f32>,
+    measure: bool,
     auto: bool,
     speed: f32,
     frames: Option<u64>,
@@ -39,6 +41,7 @@ impl Args {
             all: false,
             sections: false,
             variation: None,
+            measure: false,
             auto: false,
             speed: 12.0,
             frames: None,
@@ -53,6 +56,7 @@ impl Args {
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--backend" => parsed.backend = backend(&value()?)?,
                 "--variation" => parsed.variation = Some(number(&flag, &value()?)?),
+                "--measure" => parsed.measure = true,
                 "--sections" => parsed.sections = true,
                 "--all" => parsed.all = true,
                 "--auto" => parsed.auto = true,
@@ -61,8 +65,13 @@ impl Args {
                 _ => return Err(format!("unknown option {flag}")),
             }
         }
-        if parsed.sections && (parsed.all || parsed.variation.is_some()) {
-            return Err("--sections cannot be combined with --all or --variation".into());
+        if parsed.sections && (parsed.all || parsed.variation.is_some() || parsed.measure) {
+            return Err(
+                "--sections cannot be combined with --all, --variation or --measure".into(),
+            );
+        }
+        if parsed.measure && parsed.all {
+            return Err("--measure requires a virtualized list".into());
         }
         if let Some(extra) = parsed.variation {
             if !extra.is_finite() || extra < 0.0 {
@@ -139,6 +148,7 @@ fn main() -> ExitCode {
 
     let root = move || match args.variation {
         _ if args.sections => section_screen(count, position),
+        extra if args.measure => measured_screen(count, extra.unwrap_or(0.0), position),
         Some(extra) => variable_screen(count, extra, position),
         None => screen(count, all, position),
     };

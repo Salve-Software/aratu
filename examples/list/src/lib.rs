@@ -5,8 +5,8 @@ mod sections;
 pub use sections::section_screen;
 
 use aratu_ui::{
-    Element, Insets, Rgba, Signal, column, list, row, safe_area, scroll, signal, text,
-    variable_list,
+    Element, Insets, Rgba, Signal, column, list, measured_list, row, safe_area, scroll, signal,
+    text, variable_list,
 };
 
 pub const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
@@ -72,15 +72,24 @@ pub fn screen(count: usize, all: bool, position: Signal<f64>) -> Element {
 /// The same content with an indexed height per row and extra space on odd indices.
 pub fn variable_screen(count: usize, extra: f32, position: Signal<f64>) -> Element {
     let heights = (0..count)
-        .map(|index| {
-            if index.is_multiple_of(2) {
-                ROW_HEIGHT
-            } else {
-                ROW_HEIGHT + extra
-            }
-        })
+        .map(|index| row_height(index, extra))
         .collect::<Vec<_>>();
     frame(count, position, variable_list(heights, item))
+}
+
+pub fn measured_screen(count: usize, extra: f32, position: Signal<f64>) -> Element {
+    let rows = measured_list(count, ROW_HEIGHT + extra / 2.0, move |index| {
+        item(index).height(move || row_height(index.get(), extra))
+    });
+    frame(count, position, rows)
+}
+
+fn row_height(index: usize, extra: f32) -> f32 {
+    if index.is_multiple_of(2) {
+        ROW_HEIGHT
+    } else {
+        ROW_HEIGHT + extra
+    }
 }
 
 fn frame(count: usize, position: Signal<f64>, rows: Element) -> Element {
