@@ -5,14 +5,14 @@ mod words;
 
 use aratu_scene::{Atlas, GlyphStyle, Rect, Rgba};
 use cosmic_text::{
-    Attrs, AttrsList, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
-    fontdb,
+    Attrs, AttrsList, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, FontSystem, Metrics,
+    Shaping, SwashCache, SwashContent, fontdb,
 };
 use rustc_hash::FxHashMap;
 use unicode_bidi::BidiClass;
 
 use lines::Lines;
-use words::Words;
+use words::{Shaper, Words};
 
 /// Where each system keeps its interface font.
 const INTERFACE_FONTS: &[&str] = &[
@@ -22,12 +22,41 @@ const INTERFACE_FONTS: &[&str] = &[
     "/system/fonts/Roboto-Regular.ttf",
 ];
 
-/// Font size and line height in logical pixels, and the color.
+/// Stroke thickness from 100 to 900, as CSS and OpenType number it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Weight(pub u16);
+
+impl Weight {
+    pub const THIN: Self = Self(100);
+    pub const LIGHT: Self = Self(300);
+    pub const REGULAR: Self = Self(400);
+    pub const MEDIUM: Self = Self(500);
+    pub const SEMIBOLD: Self = Self(600);
+    pub const BOLD: Self = Self(700);
+    pub const HEAVY: Self = Self(800);
+    pub const BLACK: Self = Self(900);
+}
+
+/// Where each line sits across the width of its paragraph, in the direction of the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// Font size and line height in logical pixels, color, weight, slant, alignment and the most
+/// lines shown: the last one shown ends with an ellipsis when text is left out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
     pub line_height: f32,
     pub color: Rgba,
+    pub weight: Weight,
+    pub italic: bool,
+    pub align: Align,
+    pub max_lines: Option<u32>,
 }
 
 impl TextStyle {
@@ -36,6 +65,34 @@ impl TextStyle {
             size,
             line_height: (size * 1.25).round(),
             color,
+            weight: Weight::REGULAR,
+            italic: false,
+            align: Align::Start,
+            max_lines: None,
+        }
+    }
+}
+
+/// The attributes cosmic-text shapes a weight and slant with.
+struct FontStyle {
+    weight: Weight,
+    italic: bool,
+    attrs: Attrs<'static>,
+    list: AttrsList,
+}
+
+impl FontStyle {
+    fn new(weight: Weight, italic: bool) -> Self {
+        let slant = match italic {
+            true => fontdb::Style::Italic,
+            false => fontdb::Style::Normal,
+        };
+        let attrs = Attrs::new().weight(fontdb::Weight(weight.0)).style(slant);
+        Self {
+            weight,
+            italic,
+            list: AttrsList::new(&attrs),
+            attrs,
         }
     }
 }
@@ -87,7 +144,7 @@ impl Rasters {
 /// is already in the atlas.
 pub struct TextSystem {
     fonts: FontSystem,
-    attrs: AttrsList,
+    styles: Vec<FontStyle>,
     words: Words,
     rasters: Rasters,
     every_font: bool,
@@ -114,7 +171,7 @@ impl TextSystem {
         }
         Self {
             fonts: font_system(db),
-            attrs: AttrsList::new(&Attrs::new()),
+            styles: vec![FontStyle::new(Weight::REGULAR, false)],
             words: Words::default(),
             rasters: Rasters::new(),
             every_font,
@@ -154,29 +211,66 @@ impl TextSystem {
         self.wrap(paragraph);
     }
 
+    fn style_of(&mut self, weight: Weight, italic: bool) -> u16 {
+        let known = |style: &FontStyle| style.weight == weight && style.italic == italic;
+        let index = match self.styles.iter().position(known) {
+            Some(index) => index,
+            None => {
+                self.styles.push(FontStyle::new(weight, italic));
+                self.styles.len() - 1
+            }
+        };
+        u16::try_from(index).expect("fewer than 65,536 font styles")
+    }
+
     fn shape_lines(&mut self, paragraph: &mut Paragraph, text: &str) {
-        let size = paragraph.style.size;
+        let style = paragraph.style;
+        let index = self.style_of(style.weight, style.italic);
         let lines = paragraph.layout.lines();
-        lines.fill(text, size, &mut self.words, &mut self.fonts, &self.attrs);
-        if !self.every_font && lines.has_missing_glyph() {
+        for attempt in 0..2 {
+            let mut shaper = Shaper {
+                fonts: &mut self.fonts,
+                words: &mut self.words,
+                attrs: &self.styles[usize::from(index)].list,
+                style: index,
+            };
+            lines.fill(text, style.size, style.max_lines, &mut shaper);
+            if attempt > 0 || self.every_font || !lines.has_missing_glyph() {
+                break;
+            }
             self.load_every_font();
-            lines.fill(text, size, &mut self.words, &mut self.fonts, &self.attrs);
         }
     }
 
     fn shape_buffer(&mut self, paragraph: &mut Paragraph, text: &str) {
-        let metrics = Metrics::new(paragraph.style.size, paragraph.style.line_height);
+        let style = paragraph.style;
+        let index = usize::from(self.style_of(style.weight, style.italic));
+        let metrics = Metrics::new(style.size, style.line_height);
         let shaped = paragraph.layout.shaped(&mut self.fonts, metrics);
         let buffer = &mut shaped.buffer;
+        let align = match style.align {
+            Align::Start => None,
+            Align::Center => Some(cosmic_text::Align::Center),
+            Align::End => Some(cosmic_text::Align::End),
+        };
+        buffer.set_ellipsize(match style.max_lines {
+            Some(lines) => Ellipsize::End(EllipsizeHeightLimit::Lines(lines.max(1) as usize)),
+            None => Ellipsize::None,
+        });
         buffer.set_size(None, None);
-        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        let attrs = &self.styles[index].attrs;
+        buffer.set_text(text, attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
         if !self.every_font && has_missing_glyph(buffer) {
             self.load_every_font();
-            buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+            let attrs = &self.styles[index].attrs;
+            buffer.set_text(text, attrs, Shaping::Advanced, align);
             buffer.shape_until_scroll(&mut self.fonts, false);
         }
-        shaped.unwrapped_width = unwrapped_width(buffer);
+        shaped.unwrapped_width = match style.align {
+            Align::Start => unwrapped_width(buffer),
+            Align::Center | Align::End => None,
+        };
     }
 
     fn load_every_font(&mut self) {
@@ -242,7 +336,15 @@ impl TextSystem {
         };
         match &paragraph.layout {
             Layout::Lines(lines) => {
-                lines.place(paragraph.style.line_height, scale, words, place);
+                let style = &paragraph.style;
+                lines.place(
+                    style.align,
+                    paragraph.width,
+                    style.line_height,
+                    scale,
+                    words,
+                    place,
+                );
             }
             Layout::Shaped(shaped) => {
                 for run in shaped.buffer.layout_runs() {
@@ -413,6 +515,10 @@ mod tests {
         size: 16.0,
         line_height: 20.0,
         color: Rgba::BLACK,
+        weight: Weight::REGULAR,
+        italic: false,
+        align: Align::Start,
+        max_lines: None,
     };
 
     fn glyphs(system: &mut TextSystem, atlas: &mut Atlas, text: &str) -> Vec<(Rect, GlyphStyle)> {
@@ -478,9 +584,29 @@ mod tests {
             Some(140.0),
             Some(1000.0),
         ];
-        for style in [STYLE, TextStyle::new(13.0, Rgba::WHITE)] {
+        let styles = [
+            STYLE,
+            TextStyle::new(13.0, Rgba::WHITE),
+            TextStyle {
+                weight: Weight::BOLD,
+                ..STYLE
+            },
+            TextStyle {
+                align: Align::Center,
+                ..STYLE
+            },
+            TextStyle {
+                align: Align::End,
+                weight: Weight::SEMIBOLD,
+                ..STYLE
+            },
+        ];
+        for style in styles {
             for text in texts {
                 for width in widths {
+                    if width.is_none() && style.align != Align::Start {
+                        continue;
+                    }
                     let mut words = system.paragraph(text, style);
                     let mut cosmic = shaped_by_cosmic_text(&mut system, text, style);
                     system.set_width(&mut words, width);
@@ -495,6 +621,158 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn first_glyph_x(system: &mut TextSystem, paragraph: &Paragraph) -> f32 {
+        let mut atlas = Atlas::new(256, 256);
+        emitted(system, paragraph, &mut atlas)
+            .first()
+            .expect("a visible glyph")
+            .0
+            .x
+    }
+
+    #[test]
+    fn bold_text_is_wider_and_has_rasters_of_its_own() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(512, 512);
+        let regular = system.paragraph("Hello crab", STYLE);
+        let bold = system.paragraph(
+            "Hello crab",
+            TextStyle {
+                weight: Weight::BOLD,
+                ..STYLE
+            },
+        );
+
+        assert!(
+            bold.extent().0 > regular.extent().0,
+            "bold strokes take room"
+        );
+        let regular = emitted(&mut system, &regular, &mut atlas);
+        let bold = emitted(&mut system, &bold, &mut atlas);
+        assert_eq!(regular.len(), bold.len());
+        assert_ne!(regular[0].1.atlas, bold[0].1.atlas, "another raster");
+    }
+
+    #[test]
+    fn each_weight_shapes_a_word_of_its_own() {
+        let mut system = TextSystem::new();
+        system.paragraph("crab", STYLE);
+        let known = system.words.len();
+
+        system.paragraph(
+            "crab",
+            TextStyle {
+                weight: Weight::BOLD,
+                ..STYLE
+            },
+        );
+
+        assert_eq!(system.words.len(), known + 1);
+    }
+
+    #[test]
+    fn aligned_lines_take_the_room_left_in_the_width() {
+        let mut system = TextSystem::new();
+        let aligned = |system: &mut TextSystem, align| {
+            let mut paragraph = system.paragraph("Hi", TextStyle { align, ..STYLE });
+            system.set_width(&mut paragraph, Some(200.0));
+            paragraph
+        };
+        let start = aligned(&mut system, Align::Start);
+        let center = aligned(&mut system, Align::Center);
+        let end = aligned(&mut system, Align::End);
+        let room = 200.0 - start.extent().0;
+
+        let start = first_glyph_x(&mut system, &start);
+        let center = first_glyph_x(&mut system, &center);
+        let end = first_glyph_x(&mut system, &end);
+
+        assert!(
+            (center - start - room / 2.0).abs() <= 1.0,
+            "{start} {center}"
+        );
+        assert!((end - start - room).abs() <= 1.0, "{start} {end}");
+    }
+
+    #[test]
+    fn max_lines_cuts_wrapped_text_with_an_ellipsis() {
+        let mut system = TextSystem::new();
+        let style = TextStyle {
+            max_lines: Some(2),
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph("one two three four five six seven", style);
+        let (unwrapped, height) = paragraph.extent();
+
+        system.set_width(&mut paragraph, Some(unwrapped / 3.0));
+
+        let (width, cut) = paragraph.extent();
+        assert_eq!(cut, 2.0 * height, "two lines");
+        assert!(width <= unwrapped / 3.0, "{width} fits");
+        let Layout::Lines(lines) = &paragraph.layout else {
+            panic!("left-to-right text is laid out from words");
+        };
+        assert!(lines.ellipsized());
+    }
+
+    #[test]
+    fn max_lines_counts_lines_made_by_line_endings() {
+        let mut system = TextSystem::new();
+        let style = TextStyle {
+            max_lines: Some(2),
+            ..STYLE
+        };
+
+        let paragraph = system.paragraph("a\nb\nc", style);
+
+        assert_eq!(paragraph.extent().1, 40.0, "two lines of 20");
+        let Layout::Lines(lines) = &paragraph.layout else {
+            panic!("left-to-right text is laid out from words");
+        };
+        assert!(lines.ellipsized());
+    }
+
+    #[test]
+    fn text_that_fits_in_its_lines_has_no_ellipsis() {
+        let mut system = TextSystem::new();
+        let style = TextStyle {
+            max_lines: Some(1),
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph("short", style);
+        let plain = system.paragraph("short", STYLE);
+
+        system.set_width(&mut paragraph, Some(200.0));
+
+        assert_eq!(paragraph.extent(), plain.extent());
+        let Layout::Lines(lines) = &paragraph.layout else {
+            panic!("left-to-right text is laid out from words");
+        };
+        assert!(!lines.ellipsized());
+    }
+
+    #[test]
+    fn a_single_line_cut_ends_with_one_more_glyph_than_it_keeps() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(512, 512);
+        let style = TextStyle {
+            max_lines: Some(1),
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph("abcdefghij", style);
+        let (unwrapped, _) = paragraph.extent();
+
+        system.set_width(&mut paragraph, Some(unwrapped / 2.0));
+
+        let glyphs = emitted(&mut system, &paragraph, &mut atlas);
+        assert!(
+            glyphs.len() > 1 && glyphs.len() < 10,
+            "{} glyphs",
+            glyphs.len()
+        );
+        assert!(paragraph.extent().0 <= unwrapped / 2.0);
     }
 
     #[test]
