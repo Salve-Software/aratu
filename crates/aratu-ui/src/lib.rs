@@ -11,6 +11,12 @@ pub use aratu_reactive::{Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
 pub use element::{Element, Fixed, IntoProp, Reactive, column, row, text};
 
+/// Monta `root` numa cena sem janela, já com layout; para testes e capturas de tela.
+pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
+    host::mount(scene, root);
+    host::flush(scene, width, height, scale);
+}
+
 /// Monta a tela devolvida por `root` e roda até a janela fechar.
 pub fn run(config: Config, root: impl FnOnce() -> Element) -> Result<Report, Error> {
     run_with(config, root, |_| false)
