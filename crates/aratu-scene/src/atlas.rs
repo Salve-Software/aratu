@@ -102,13 +102,15 @@ impl Atlas {
         self.dirty.take()
     }
 
+    /// Marca para envio tudo o que já foi reservado; o resto do atlas ainda é zero.
     pub fn invalidate(&mut self) {
-        if !self.is_empty() {
+        let used = self.shelf_y + self.shelf_height;
+        if used > 0 {
             self.dirty = Some(AtlasRegion {
                 x: 0,
                 y: 0,
                 width: self.width,
-                height: self.height,
+                height: used,
             });
         }
     }
@@ -167,6 +169,26 @@ mod tests {
         };
         assert_eq!(atlas.take_dirty(), Some(dirty));
         assert_eq!(atlas.take_dirty(), None);
+    }
+
+    #[test]
+    fn invalidating_resends_only_the_shelves_in_use() {
+        let mut atlas = Atlas::new(64, 64);
+        atlas.invalidate();
+        assert!(!atlas.is_dirty(), "nothing was allocated yet");
+
+        let region = atlas.allocate(4, 6).unwrap();
+        atlas.write(region, &[255; 24]);
+        atlas.take_dirty();
+        atlas.invalidate();
+
+        let used = AtlasRegion {
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 6,
+        };
+        assert_eq!(atlas.take_dirty(), Some(used));
     }
 
     #[test]

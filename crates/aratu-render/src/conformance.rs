@@ -325,8 +325,8 @@ pub fn a_glyph_is_painted_through_the_atlas<S: Stage>() {
     let first = stage.sync(&mut scene);
     assert_eq!(
         first.bytes,
-        RECT_BYTES + GLYPH_BYTES + UNIFORM_BYTES + 16 * 16,
-        "one glyph, the layer uniform and the whole new atlas"
+        RECT_BYTES + GLYPH_BYTES + UNIFORM_BYTES + 16 * 4,
+        "one glyph, the layer uniform and the one shelf in use"
     );
     let shot = stage.shoot(WHITE);
 
