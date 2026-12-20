@@ -1,9 +1,13 @@
 mod elastic;
+#[cfg(any(target_os = "android", test))]
+mod fling;
 mod indicator;
 mod measure;
+mod momentum;
 
 use elastic::Elastic;
 use indicator::Indicator;
+use momentum::Momentum;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -27,10 +31,6 @@ const SLOP: f32 = 10.0;
 const TRAIL: f64 = 0.1;
 /// The slowest release that leaves the content coasting, in points per second.
 const FLING: f32 = 50.0;
-/// Rate at which coasting content loses speed: UIKit's 0.998 per millisecond, per second.
-const DECAY: f32 = 2.002;
-/// Coasting ends below this speed, in points per second.
-const SLOWEST: f32 = 10.0;
 /// Rows a list keeps mounted beyond the ones in its box, at each end.
 const OVERSCAN: usize = 2;
 /// How far a list scrolls from the origin of its rows before they are given a nearer one:
@@ -207,8 +207,8 @@ struct Pane {
     shift: [f32; 2],
     clip: Option<Rect>,
     stale: bool,
-    /// Points per second it is coasting at after a release; zero at rest.
-    speed: f32,
+    momentum: Momentum,
+    released_at: Option<f64>,
     /// The signal that follows `scrolled`, and the value it was last given.
     position: Option<Signal<f64>>,
     published: f64,
@@ -247,7 +247,8 @@ impl Pane {
             shift: [0.0, 0.0],
             clip: None,
             stale: true,
-            speed: 0.0,
+            momentum: Momentum::default(),
+            released_at: None,
             position: None,
             published: 0.0,
         }
@@ -1446,7 +1447,7 @@ impl Host {
         if to == pane.scrolled {
             return;
         }
-        pane.speed = 0.0;
+        pane.momentum.stop();
         if let Some(elastic) = &mut pane.elastic {
             elastic.reset();
         }
@@ -1474,7 +1475,7 @@ impl Host {
         let mut ancestor = pane;
         while ancestor != 0 {
             let current = &mut self.panes[ancestor];
-            caught |= std::mem::take(&mut current.speed) != 0.0;
+            caught |= current.momentum.stop();
             caught |= current.elastic.as_ref().is_some_and(|e| e.offset() != 0.0);
             ancestor = current.parent;
         }
@@ -1530,14 +1531,14 @@ impl Host {
             }
             _ => 0.0,
         };
-        if self.release_edge(drag.pane, speed) {
-            return true;
+        let returning = self.release_edge(drag.pane, speed);
+        let pane = &mut self.panes[drag.pane];
+        let moving =
+            returning || (speed.is_finite() && speed.abs() >= FLING && pane.momentum.start(speed));
+        if moving {
+            pane.released_at = Some(at);
         }
-        if speed.abs() < FLING {
-            return false;
-        }
-        self.panes[drag.pane].speed = speed;
-        true
+        moving
     }
 
     fn release_edge(&mut self, index: usize, speed: f32) -> bool {
@@ -1556,8 +1557,7 @@ impl Host {
     }
 
     /// Moves what is coasting by `dt` seconds of it; `true` while something still moves.
-    fn coast(&mut self, dt: f32) -> bool {
-        let kept = (-DECAY * dt).exp();
+    fn coast(&mut self, dt: f32, now: Option<f64>) -> bool {
         let mut coasting = false;
         let dragging = self
             .drag
@@ -1566,7 +1566,14 @@ impl Host {
             .map(|d| d.pane);
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
-            if let Some(elastic) = &mut self.panes[index].elastic
+            let pane = &mut self.panes[index];
+            let dt = pane
+                .released_at
+                .take()
+                .zip(now)
+                .map_or(dt, |(released, now)| dt.min((now - released) as f32))
+                .max(0.0);
+            if let Some(elastic) = &mut pane.elastic
                 && elastic.offset() != 0.0
             {
                 if dragging != Some(index) {
@@ -1575,19 +1582,26 @@ impl Host {
                 }
                 continue;
             }
-            let speed = self.panes[index].speed;
-            if speed == 0.0 {
+            let Some(step) = pane.momentum.advance(dt) else {
+                continue;
+            };
+            if step.distance == 0.0 {
+                coasting |= step.moving;
                 continue;
             }
-            let moved = self.drag_by(index, speed * (1.0 - kept) / DECAY);
-            let slower = speed * kept;
-            let returning = self.release_edge(index, slower);
+            let moved = self.drag_by(index, step.distance);
+            let returning = self.release_edge(index, step.velocity);
             let pane = &mut self.panes[index];
-            pane.speed = match moved && !returning && slower.abs() >= SLOWEST {
-                true => slower,
-                false => 0.0,
-            };
-            coasting |= returning || pane.speed != 0.0;
+            let at_edge = pane.elastic.is_none()
+                && (if step.distance > 0.0 {
+                    pane.scrolled == pane.extent
+                } else {
+                    pane.scrolled == 0.0
+                });
+            if returning || !moved || at_edge {
+                pane.momentum.stop();
+            }
+            coasting |= returning || (step.moving && moved && !at_edge);
         }
         coasting
     }
@@ -1952,8 +1966,13 @@ pub(crate) fn drag_end(at: f64) -> bool {
     with(|host| host.drag_end(at))
 }
 
+pub(crate) fn coast_at(dt: f32, now: f64) -> bool {
+    with(|host| host.coast(dt, Some(now)))
+}
+
+#[cfg(test)]
 pub(crate) fn coast(dt: f32) -> bool {
-    with(|host| host.coast(dt))
+    with(|host| host.coast(dt, None))
 }
 
 /// The element with `on_tap` nearest to the point, going up through the parents.

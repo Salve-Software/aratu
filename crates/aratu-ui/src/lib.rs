@@ -117,7 +117,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let animating = (self.on_frame)(tick);
-        let coasting = host::coast(tick.delta.as_secs_f32());
+        let coasting = host::coast_at(
+            tick.delta.as_secs_f32(),
+            self.started.elapsed().as_secs_f64(),
+        );
         animation::advance_frame(tick.delta.as_secs_f32());
         flush(cx);
         animating || coasting || animation::running()
@@ -291,9 +294,14 @@ mod tests {
             assert!(frames < 2_000, "it never came to rest");
         }
         let coasted = scrolled(&mut scene, 1) - released;
+        let expected = if cfg!(target_os = "android") {
+            194.0..=195.0
+        } else {
+            494.0..=495.0
+        };
         assert!(
-            (494.0..=495.0).contains(&coasted),
-            "990 points per second shed at 2.002 per second is 494.5 points, got {coasted}"
+            expected.contains(&coasted),
+            "a release at 1,000 points per second should coast {expected:?}, got {coasted}"
         );
     }
 
@@ -312,6 +320,18 @@ mod tests {
             !host::drag_end(1.2),
             "lifting without moving leaves it at rest"
         );
+    }
+
+    #[test]
+    fn a_fling_starts_at_release_even_if_the_last_frame_was_long_ago() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, long_list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert!(fling(90.0));
+        let released = scrolled(&mut scene, 1);
+        assert!(host::coast_at(30.0, 0.09));
+        let traveled = scrolled(&mut scene, 1) - released;
+        assert!((8.0..=11.0).contains(&traveled));
     }
 
     #[test]
