@@ -5,6 +5,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
+#[cfg(target_vendor = "apple")]
 use winit::raw_window_handle::HasWindowHandle;
 use winit::window::{Window, WindowId};
 
@@ -14,8 +15,29 @@ use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View};
 
 const WHEEL_LINE: f32 = 40.0;
 
+#[cfg(target_os = "android")]
+static ACTIVITY: std::sync::OnceLock<crate::AndroidApp> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub(crate) fn set_activity(activity: crate::AndroidApp) {
+    let _ = ACTIVITY.set(activity);
+}
+
+#[cfg(target_os = "android")]
+fn event_loop() -> Result<EventLoop<()>, Error> {
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+
+    let activity = ACTIVITY.get().cloned().ok_or(Error::NoActivity)?;
+    Ok(EventLoop::builder().with_android_app(activity).build()?)
+}
+
+#[cfg(not(target_os = "android"))]
+fn event_loop() -> Result<EventLoop<()>, Error> {
+    Ok(EventLoop::new()?)
+}
+
 pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
-    let event_loop = EventLoop::new()?;
+    let event_loop = event_loop()?;
     let mut runner = Runner {
         session: Session::new(config, app),
         gfx: None,
@@ -211,6 +233,11 @@ impl<A: App> ApplicationHandler for Runner<A> {
             self.session.start(gfx.view());
         }
         gfx.window.request_redraw();
+    }
+
+    /// Android takes the window's surface away with the activity; `resumed` opens another.
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.gfx = None;
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {

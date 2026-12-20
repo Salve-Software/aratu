@@ -12,6 +12,14 @@ use std::time::Duration;
 use aratu_scene::{Rgba, Scene};
 
 pub use stats::{FrameSample, Report};
+#[cfg(target_os = "android")]
+pub use winit::platform::android::activity::AndroidApp;
+
+/// Gives the shell the activity it runs in; an Android entry point calls it before `run`.
+#[cfg(target_os = "android")]
+pub fn set_activity(activity: AndroidApp) {
+    desktop::set_activity(activity);
+}
 
 /// Which backend draws the window. `Auto` is `Adaptive` on macOS and iOS, `Wgpu` elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -179,6 +187,9 @@ pub enum Error {
     Handle(#[from] winit::raw_window_handle::HandleError),
     #[error("the Metal backend only exists on Apple platforms")]
     MetalUnavailable,
+    #[cfg(target_os = "android")]
+    #[error("no activity to run in: call `set_activity` before `run`")]
+    NoActivity,
 }
 
 /// Runs until the window closes or `max_frames` is reached.
