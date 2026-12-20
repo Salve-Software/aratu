@@ -120,7 +120,7 @@ final class BoardView: NSView {
         self.link = link
 
         let observer = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, 0
+            kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max
         ) { [unowned self] _, _ in self.frameCommitted() }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
