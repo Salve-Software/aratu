@@ -129,4 +129,8 @@ de camadas nativas numa tela em que pouca coisa muda. O caminho para ganhar est�
   ainda depende do bloqueio em `nextDrawable`.
 - O trabalho na thread principal do AppKit é medido até um observador do run loop que roda
   depois do commit do Core Animation, o que inclui o custo de codificar a transação.
+- **A barra do Aratu estava com altura zero nesta medição.** A grade não cabe na janela, e o
+  flexbox encolhia a barra de 10 pontos até sumir; o AppKit a desenhava. Corrigido depois
+  (`fix(ui): keep sizes on overflow`). É um quad a menos entre 183 ou 1.803; não foi medido de
+  novo.
 - Uma só máquina, na bateria. Falta medir no iPhone.
