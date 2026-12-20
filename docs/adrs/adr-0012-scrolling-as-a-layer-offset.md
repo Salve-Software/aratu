@@ -80,10 +80,10 @@ Against an `NSTableView` that reuses its row views (`docs/benchmarks/2026-12-20-
 
 | Case                               | Process CPU   | Main-thread work p50 | Peak memory |
 | ---------------------------------- | ------------: | -------------------: | ----------: |
-| 1,000 rows, 12 points per frame    | 0.33 / 1.23 s | 120 / 1,743 µs       | 19 / 18 MB  |
-| 100,000 rows, 12 points per frame  | 0.33 / 1.20 s | 120 / 1,690 µs       | 19 / 18 MB  |
-| 1,000 rows, 60 points per frame    | 0.40 / 1.48 s | 346 / 2,249 µs       | 19 / 19 MB  |
-| 100,000 rows, 60 points per frame  | 0.42 / 1.57 s | 342 / 2,349 µs       | 19 / 18 MB  |
+| 1,000 rows, 12 points per frame    | 0.32 / 1.21 s | 118 / 1,657 µs       | 19 / 18 MB  |
+| 100,000 rows, 12 points per frame  | 0.33 / 1.24 s | 119 / 1,720 µs       | 19 / 18 MB  |
+| 1,000 rows, 60 points per frame    | 0.43 / 1.52 s | 354 / 2,283 µs       | 19 / 19 MB  |
+| 100,000 rows, 60 points per frame  | 0.41 / 1.53 s | 342 / 2,304 µs       | 19 / 19 MB  |
 
 So few nodes are mounted that the adaptive backend keeps the list on compositor layers.
 
