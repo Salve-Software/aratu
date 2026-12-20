@@ -21,7 +21,9 @@ ela mira volta para a prancheta antes de a próxima começar.
 - [ ] Android: `rects` no emulador e em aparelho; braços Views e Compose
 - [x] Custo fixo por frame: backend Metal direto no lugar do wgpu (ADR-0005)
 - [x] Medir o piso de apresentar um frame no macOS (`bench/floor.py`)
-- [ ] Apresentar por `IOSurface` no lugar do `CAMetalLayer` (ADR-0009, passo 1)
+- [x] Apresentar por `IOSurface` no lugar do `CAMetalLayer` (ADR-0009, passo 1)
+- [x] Compasso dos frames por display link
+- [ ] Rasterizar na CPU o dano pequeno, sem enviar à GPU (ADR-0009, passo 4)
 - [ ] Rolagem pelo compositor do sistema, para cena que só se desloca (ADR-0009, passo 2)
 
 ## Fase 2 — Texto
