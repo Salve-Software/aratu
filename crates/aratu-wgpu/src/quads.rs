@@ -37,6 +37,7 @@ impl GpuStore {
         stats: &mut SyncStats,
     ) {
         if store.slots() == 0 {
+            *slot = None;
             return;
         }
         let style_size = size_of::<S>() as u64;
@@ -115,6 +116,8 @@ pub struct QuadRenderer {
     uniform_stride: u64,
     uniform_capacity: usize,
     layers: Vec<GpuLayer>,
+    /// The layers to draw, back to front.
+    order: Vec<usize>,
     atlas: Option<GpuAtlas>,
     viewport: Option<Viewport>,
 }
@@ -251,6 +254,7 @@ impl QuadRenderer {
             uniform_stride,
             uniform_capacity: MIN_LAYERS,
             layers: Vec::new(),
+            order: Vec::new(),
             atlas: None,
             viewport: None,
         }
@@ -278,6 +282,9 @@ impl QuadRenderer {
         let logical_width = viewport.width as f32 / viewport.scale;
         let logical_height = viewport.height as f32 / viewport.scale;
 
+        scene.take_reorder();
+        self.order.clear();
+        self.order.extend(scene.order().iter().map(|id| id.index()));
         for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
             if index == self.layers.len() {
                 self.layers.push(GpuLayer::default());
@@ -420,7 +427,8 @@ impl QuadRenderer {
         let whole = [0, 0, bounds.width, bounds.height];
         let mut scissor = whole;
         let mut draw_calls = 0;
-        for (index, layer) in self.layers.iter().enumerate() {
+        for &index in &self.order {
+            let layer = &self.layers[index];
             let Some(wanted) = layer.clip.map_or(Some(whole), |clip| bounds.scissor(clip)) else {
                 continue;
             };
