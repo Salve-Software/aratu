@@ -6,6 +6,7 @@ mod heights;
 mod host;
 #[cfg(test)]
 mod list_tests;
+mod sections;
 #[cfg(test)]
 mod text_tests;
 
@@ -22,6 +23,7 @@ pub use element::{
     Element, Fixed, IntoProp, Reactive, column, list, row, scroll, show, text, variable_list,
 };
 pub use host::safe_area;
+pub use sections::{Section, SectionRow, section_list};
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
 pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
