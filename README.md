@@ -25,7 +25,7 @@ What works today:
 - horizontal and vertical scrolling by layer offset, nested gestures and coasting, and a virtualized list
   with a fixed or reactive count, supplied row heights and scrolling section headers
 - content mounted and unmounted after the screen is up: by a condition, or one child per item
-- a subtree moved by its layer offset, and signals animated per frame
+- a subtree moved by its layer offset, cubic easing and retargetable damped springs
 - on iOS, a UIKit host of its own with touch and safe area
 - on Android, winit's `NativeActivity` backend and wgpu, in an APK built without Gradle
 - on-demand drawing: with a static screen, the process sleeps

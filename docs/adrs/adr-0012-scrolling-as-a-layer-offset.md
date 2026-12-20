@@ -157,6 +157,6 @@ offscreen pass, which nothing has asked for yet.
 
 ## References
 
-- ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020
+- ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020, ADR-0021
 - `crates/aratu-ui/src/host.rs` (`Pane`), `crates/aratu-scene/src/layer.rs` (`Layer::clip`)
 - `examples/list`
