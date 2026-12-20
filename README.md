@@ -20,6 +20,7 @@ O que funciona hoje:
 - retângulos com canto arredondado e borda, desenhados na GPU por SDF
 - um draw call por camada, a partir de buffers que persistem entre frames
 - backend Metal direto no macOS e no iOS, e wgpu nas outras plataformas
+- no macOS, apresentação por `IOSurface` no compasso do display link, sem `CAMetalLayer`
 - signals finos, layout flexbox e elementos com propriedades reativas
 - texto: shaping, quebra de linha e glifos desenhados a partir de um atlas na GPU
 - desenho sob demanda: com a tela parada, o processo dorme
@@ -59,29 +60,30 @@ leu: a cor daquele ladrilho, o texto daquele contador. O resto da tela não é t
 ## Contra o nativo
 
 Medido num MacBook M4 contra apps AppKit de `CALayer`, 600 frames a 120 Hz. É sinal, não
-veredito: um Mac, na bateria, sem celular ainda. Método, dados brutos e onde perdemos em
+veredito: um Mac, sem celular ainda. Método, dados brutos e onde perdemos em
 [`docs/benchmarks/`](docs/benchmarks).
 
-| Tela de elementos (`tiles`): 180 ladrilhos, 8 e um texto mudando por frame | Aratu  | AppKit |
-| -------------------------------------------------------------------------- | -----: | -----: |
-| Abertura até o primeiro frame                                              | 105 ms | 134 ms |
-| Trabalho na thread principal por frame, p50                                | 245 µs | 400 µs |
-| O mesmo com 1.800 ladrilhos                                                | 336 µs | 735 µs |
-| CPU do processo                                                            | 0,54 s | 0,38 s |
-| Pico de memória                                                            | 90 MB  | 17 MB  |
+| Tela de elementos (`tiles`), 8 ladrilhos e um texto mudando por frame | Aratu  | AppKit |
+| ---------------------------------------------------------------------- | -----: | -----: |
+| 180 ladrilhos: abertura até o primeiro frame                           | 104 ms | 119 ms |
+| 180 ladrilhos: trabalho na thread principal por frame, p50             | 227 µs | 345 µs |
+| 180 ladrilhos: CPU do processo                                         | 0,54 s | 0,36 s |
+| 1.800 ladrilhos: trabalho na thread principal por frame, p50           | 280 µs | 726 µs |
+| 1.800 ladrilhos: CPU do processo                                       | 0,55 s | 0,59 s |
+| Pico de memória                                                        | 96 MB  | 17 MB  |
 
 | Quads soltos (`rects`): 100 mil na cena, 1.000 se movendo por frame | Aratu  | AppKit  |
 | -------------------------------------------------------------------- | -----: | ------: |
-| Abertura até o primeiro frame                                        | 117 ms | 673 ms  |
-| Trabalho na thread principal por frame, p50                          | 143 µs | 7,2 ms  |
-| CPU do processo                                                      | 0,54 s | 5,02 s  |
-| Frames atrasados                                                     | 2      | 56      |
+| Abertura até o primeiro frame                                        | 106 ms | 700 ms  |
+| Trabalho na thread principal por frame, p50                          | 147 µs | 7,2 ms  |
+| CPU do processo                                                      | 0,50 s | 4,97 s  |
+| Frames atrasados                                                     | 1      | 46      |
 
-Onde o Aratu ainda perde: em tela pequena, na CPU do processo e na memória. As duas vêm de
-desenhar a própria janela com Metal. Apresentar um frame por `CAMetalLayer` custa cerca de
-700 µs de CPU sem desenhar nada, e o Aratu inteiro soma 750 µs; num app de `CALayer` quem
-desenha é o WindowServer. A proposta para sair desse piso está no
-[ADR-0009](docs/adrs/adr-0009-apresentar-pelas-camadas-do-compositor.md).
+Onde o Aratu ainda perde: em memória, e em CPU do processo nas telas pequenas em que quase
+nada muda. As duas vêm de desenhar a própria janela na GPU: cada frame envia um render pass,
+coisa que um app de `CALayer` deixa para o WindowServer. O
+[ADR-0009](docs/adrs/adr-0009-apresentar-pelas-camadas-do-compositor.md) registra o que já foi
+feito contra isso e o que falta tentar.
 
 ## Por dentro
 
