@@ -291,6 +291,7 @@ pub struct Layer {
     clip: Option<Rect>,
     dirty_offset: bool,
     dirty_clip: bool,
+    hit_testable: bool,
 }
 
 impl Default for Layer {
@@ -303,11 +304,21 @@ impl Default for Layer {
             clip: None,
             dirty_offset: false,
             dirty_clip: false,
+            hit_testable: true,
         }
     }
 }
 
 impl Layer {
+    /// Decorative layers can pass pointer input through to the content below.
+    pub fn set_hit_testable(&mut self, enabled: bool) {
+        self.hit_testable = enabled;
+    }
+
+    pub fn hit_testable(&self) -> bool {
+        self.hit_testable
+    }
+
     pub fn offset(&self) -> [f32; 2] {
         self.offset
     }

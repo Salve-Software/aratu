@@ -115,7 +115,7 @@ impl Scene {
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
         self.order.iter().rev().find_map(|id| {
             let layer = &self.layers[id.index()];
-            if layer.clip().is_some_and(|clip| !clip.contains(x, y)) {
+            if !layer.hit_testable() || layer.clip().is_some_and(|clip| !clip.contains(x, y)) {
                 return None;
             }
             let [dx, dy] = layer.offset();
@@ -186,6 +186,25 @@ mod tests {
             })
         );
         assert_eq!(scene.hit_test(15.0, 5.0), None);
+    }
+
+    #[test]
+    fn an_overlay_can_pass_hits_through_without_changing_draw_order() {
+        let mut scene = Scene::new();
+        let below = scene.push_layer();
+        let above = scene.push_layer();
+        let (rect, style) = quad(0.0, 0.0);
+        scene[below].quads.insert(rect, style);
+        scene[above].quads.insert(rect, style);
+        scene[above].set_hit_testable(false);
+        assert_eq!(scene.hit_test(2.0, 2.0).unwrap().layer, below);
+        assert_eq!(scene.order(), &[below, above]);
+        scene[above].set_hit_testable(true);
+        assert_eq!(scene.hit_test(2.0, 2.0).unwrap().layer, above);
+        scene[above].set_hit_testable(false);
+        scene.remove_layer(above);
+        let reused = scene.push_layer();
+        assert!(scene[reused].hit_testable());
     }
 
     #[test]
