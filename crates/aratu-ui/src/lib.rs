@@ -241,10 +241,10 @@ mod tests {
         assert!(!host::drag_begin(50.0, 80.0, 0.0));
         assert!(!host::drag_move(75.0, 0.01), "five points is still a tap");
         assert!(host::drag_move(60.0, 0.02), "twenty is a scroll");
-        assert_eq!(scrolled(&mut scene, 0), 0.0, "which starts from here");
+        assert_eq!(scrolled(&mut scene, 1), 0.0, "which starts from here");
 
         assert!(host::drag_move(40.0, 0.03));
-        assert_eq!(scrolled(&mut scene, 0), 20.0);
+        assert_eq!(scrolled(&mut scene, 1), 20.0);
     }
 
     #[test]
@@ -254,7 +254,7 @@ mod tests {
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         assert!(fling(90.0), "1,000 points per second");
-        let released = scrolled(&mut scene, 0);
+        let released = scrolled(&mut scene, 1);
         assert_eq!(released, 70.0);
 
         let mut frames = 0;
@@ -262,7 +262,7 @@ mod tests {
             frames += 1;
             assert!(frames < 2_000, "it never came to rest");
         }
-        let coasted = scrolled(&mut scene, 0) - released;
+        let coasted = scrolled(&mut scene, 1) - released;
         assert!(
             (494.0..=495.0).contains(&coasted),
             "990 points per second shed at 2.002 per second is 494.5 points, got {coasted}"
@@ -322,7 +322,7 @@ mod tests {
 
         position.set(100.0);
         assert_eq!(
-            scrolled(&mut scene, 0),
+            scrolled(&mut scene, 1),
             100.0,
             "writing the signal scrolled"
         );
@@ -353,7 +353,7 @@ mod tests {
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         assert_eq!(
-            scene.layers()[0].quads.len(),
+            scene.layers()[1].quads.len(),
             6,
             "the four rows in the box and two past its end"
         );
@@ -363,7 +363,7 @@ mod tests {
         );
         assert!(host::scroll_at(50.0, 50.0, 1.0e9));
         assert_eq!(
-            scrolled(&mut scene, 0),
+            scrolled(&mut scene, 1),
             29_900.0,
             "as far as all the rows go"
         );
@@ -398,14 +398,14 @@ mod tests {
         assert_eq!(rect, Rect::new(0.0, 300.0, 100.0, 30.0), "the eleventh row");
         assert_eq!(style.fill, RED);
         assert_eq!(quad_at(&scene, 50.0, 45.0).1.fill, GREEN);
-        let mounted = scene.layers()[0].quads.len();
+        let mounted = scene.layers()[1].quads.len();
         assert_eq!(mounted, 8, "two before the box, four in it, two after");
 
         host::scroll_at(50.0, 50.0, 20_000.0);
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         assert_eq!(quad_at(&scene, 50.0, 5.0).1.fill, RED, "row 676");
         assert_eq!(quad_at(&scene, 50.0, 15.0).1.fill, GREEN, "row 677");
-        assert_eq!(scene.layers()[0].quads.len(), mounted, "the same rows");
+        assert_eq!(scene.layers()[1].quads.len(), mounted, "the same rows");
     }
 
     #[test]
