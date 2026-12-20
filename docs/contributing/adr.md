@@ -1,45 +1,46 @@
 # ADRs — Architecture Decision Records
 
-Decisões arquiteturais do Aratu são registradas em `docs/adrs/`, em português, seguindo
+Aratu's architectural decisions are recorded in `docs/adrs/`, in English, following
 `docs/adrs/adr-template.md`.
 
-## Quando escrever uma ADR
+## When to write an ADR
 
-Escreva quando a decisão **sobrevive à tarefa** e um dev futuro perguntaria "por que assim?":
+Write one when the decision **outlives the task** and a future developer would ask "why this way?":
 
-- Escolha entre bibliotecas ou abordagens com trade-off real
-- Técnica de desempenho que deixa o código menos óbvio
-- Convenção estrutural do projeto (onde mora o quê)
-- Hipótese de desempenho que foi medida e descartada
-- Reversão de uma decisão anterior
+- Choice between libraries or approaches with a real trade-off
+- Performance technique that makes the code less obvious
+- Structural convention of the project (what lives where)
+- Performance hypothesis that was measured and discarded
+- Reversal of an earlier decision
 
-Não escreva para tarefa executada sem bifurcação. ADR registra **decisão**, não changelog.
+Do not write one for a task carried out with no fork in the road. An ADR records a **decision**, not
+a changelog.
 
-## Formato
+## Format
 
-- Arquivo: `docs/adrs/adr-NNNN-slug-em-kebab.md`, numeração incremental de 4 dígitos.
-- Seções: Contexto, Decisão, Alternativas Consideradas, Consequências, Referências.
-- Copie a estrutura do template, mas **remova os blocos de instrução** (`> 📝 ...`) e os
-  exemplos entre colchetes.
+- File: `docs/adrs/adr-NNNN-kebab-case-slug.md`, 4-digit incremental numbering.
+- Sections: Context, Decision, Alternatives Considered, Consequences, References.
+- Copy the structure of the template, but **remove the instruction blocks** (`> 📝 ...`) and the
+  bracketed examples.
 
-## Como escrever
+## How to write
 
-**Seja concreto.** A ADR vale pelo que ela preserva de específico:
+**Be concrete.** An ADR is worth the specifics it preserves:
 
-- Números medidos, não adjetivos — "mover um quad envia 1.024 bytes", não "envia pouco"
-- Aparelho, build e comando de cada número
-- Versões exatas quando o comportamento depende delas
+- Measured numbers, not adjectives: "moving a quad uploads 1,024 bytes", not "uploads little"
+- Device, build and command for each number
+- Exact versions when the behavior depends on them
 
-**Registre o que foi rejeitado e por quê.** É a parte mais consultada: impede que alguém
-refaça o caminho já descartado. Otimização que não rendeu também é decisão.
+**Record what was rejected and why.** It is the most consulted part: it keeps anyone from walking
+the discarded path again. An optimization that did not pay off is a decision too.
 
-**Consequências negativas são obrigatórias.** Toda decisão tem custo. Inclua mitigação quando
-existir — e quando não existir, diga também.
+**Negative consequences are mandatory.** Every decision has a cost. Include the mitigation when
+there is one, and when there is none, say so too.
 
-**Status.** Nasce `Aprovado` (ou `Proposto`, se ainda em discussão). Quando uma decisão for
-substituída, marque a antiga como `Substituído por ADR-NNNN` em vez de apagá-la.
+**Status.** An ADR starts as `Accepted` (or `Proposed`, if still under discussion). When a decision
+is superseded, mark the old one as `Superseded by ADR-NNNN` instead of deleting it.
 
-## Referência cruzada
+## Cross-references
 
-ADRs relacionadas se citam na seção Referências. As regras em `docs/contributing/` citam o número
-da ADR que as originou.
+Related ADRs cite each other in the References section. The conventions in `docs/contributing/` cite
+the number of the ADR they came from.

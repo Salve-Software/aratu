@@ -1,36 +1,36 @@
-# Lint e formatação
+# Lint and formatting
 
 ```sh
 cargo fmt
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-**Meta: zero erro e zero warning.** Warning acumulado vira ruído e o próximo erro real passa
-despercebido.
+**Goal: zero errors and zero warnings.** Accumulated warnings become noise, and the next real error
+goes unnoticed.
 
-## rustfmt decide o estilo
+## rustfmt decides the style
 
-Não existe `rustfmt.toml`. O padrão do rustfmt é o estilo da comunidade inteira, e discutir
-largura de linha não deixa nenhum frame mais rápido. Não formate à mão: escreva e rode
-`cargo fmt`.
+There is no `rustfmt.toml`. The rustfmt default is the style of the whole community, and arguing
+about line width makes no frame faster. Do not format by hand: write, then run `cargo fmt`.
 
-## Lints do projeto
+## Project lints
 
-Ficam em `[workspace.lints]` no `Cargo.toml` da raiz, e cada crate herda com
+They live in `[workspace.lints]` in the root `Cargo.toml`, and each crate inherits them with
 `[lints] workspace = true`.
 
-**`unsafe_code = "forbid"`.** Nenhum crate tem `unsafe` hoje. Quando um precisar (shell nativo,
-GPU sem validação), ele troca para `deny` no próprio `Cargo.toml`, isola o `unsafe` num módulo
-pequeno e registra o motivo numa ADR.
+**`unsafe_code = "forbid"`.** Only `aratu-metal` has `unsafe`, to call Objective-C (ADR-0005). It
+sets `unsafe_op_in_unsafe_fn = "deny"` and `clippy::undocumented_unsafe_blocks = "deny"` in its own
+`Cargo.toml`, and every block carries a `// SAFETY:` comment. Another crate that needs `unsafe`
+does the same and records the reason in an ADR.
 
-## Suprimir um lint
+## Suppressing a lint
 
-Só com `#[expect(nome_do_lint, reason = "...")]`, no menor escopo possível. `#[allow]` solto
-não entra: ele continua lá depois que o motivo some, e o `expect` avisa quando deixa de ser
-necessário.
+Only with `#[expect(lint_name, reason = "...")]`, in the smallest possible scope. A bare `#[allow]`
+is not accepted: it stays there after the reason is gone, while `expect` warns when it is no longer
+needed.
 
-## Ao mexer no lint
+## When changing lints
 
-- Lint novo precisa de motivo. Se for gosto, é assunto do rustfmt.
-- Formatação em massa vai em commit próprio (`style:`), nunca junto com mudança de lógica.
-- Corrija o que o clippy aponta em vez de calar. Ele quase sempre aponta o jeito idiomático.
+- A new lint needs a reason. If it is a matter of taste, it belongs to rustfmt.
+- Mass formatting goes in its own commit (`style:`), never together with a logic change.
+- Fix what clippy flags instead of silencing it. It almost always points to the idiomatic way.

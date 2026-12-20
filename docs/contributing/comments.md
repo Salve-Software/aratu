@@ -1,92 +1,93 @@
-# Comentários
+# Comments
 
-**Só doc comment (`///` e `//!`), de uma linha. Comentário `//` dentro do código é proibido.**
+**Only doc comments (`///` and `//!`), one line each. `//` comments inside the code are forbidden.**
 
-Não é preferência nem "use com moderação": é regra. Se você está pensando "mas este aqui é
-importante", a resposta continua sendo não — o lugar dele é a mensagem de commit ou uma ADR.
+This is not a preference, nor "use sparingly": it is a rule. If you are thinking "but this one is
+important", the answer is still no: it belongs in the commit message or in an ADR.
 
-Comentário é em **português**. Identificador, nome de arquivo e string de código continuam em
-inglês.
+Comments are in **English**, like everything else in the repository: identifiers, file names,
+strings, docs, ADRs, rules, benchmark reports, script output and commit messages.
 
-## Onde o doc comment pode ficar
+## Where a doc comment may go
 
-**Só no topo de uma declaração**, e a lista é fechada:
+**Only above a declaration**, and the list is closed:
 
-- crate ou módulo: `//!`, uma linha, no topo do arquivo
-- struct, enum, trait e type alias
-- função e método
-- constante e static
+- crate or module: `//!`, one line, at the top of the file
+- struct, enum, trait and type alias
+- function and method
+- constant and static
 
-Diz o que **aquela** coisa é ou de onde o valor veio. A maioria dos itens não precisa de
-nenhum: se o nome e os tipos já dizem, não escreva.
+It says what **that** thing is or where the value came from. Most items need none: if the name and
+the types already say it, write nothing.
 
 ```rust
-/// Slots por página suja: mudar um quad reenvia no máximo uma página (1 KiB de rects).
+/// Slots per dirty page: changing one quad re-uploads at most one page (1 KiB of rects).
 pub const PAGE_SLOTS: usize = 64;
 ```
 
-**Bloco de parágrafo é proibido**, inclusive em doc comment. Uma linha ou nada. Sem lista,
-sem seção `# Examples`, sem `# Panics`.
+**Paragraph blocks are forbidden**, doc comments included. One line or nothing. No lists, no
+`# Examples` section, no `# Panics`.
 
-## Doc comment no meio do código é proibido
+## Doc comments in the middle of the code are forbidden
 
-Fora daquela lista, não existe caso. Nada dentro de função, entre duas linhas de um bloco, no
-fim de uma linha. Isso vale para **campo de struct** e **variante de enum**: o doc fica em
-cima do tipo, não em cima do campo.
+Outside that list, there is no valid case. Nothing inside a function, between two lines of a block,
+or at the end of a line. This applies to **struct fields** and **enum variants**: the doc goes above
+the type, not above the field.
 
 ```rust
-// ❌ em cima do campo
+// ❌ above the field
 pub struct Viewport {
-    /// Quantos pixels físicos formam um pixel lógico.
+    /// How many physical pixels make up one logical pixel.
     pub scale: f32,
 }
 
-// ❌ dentro da função
+// ❌ inside the function
 pub fn sync(&mut self, scene: &mut Scene) {
-    // o viewport faz parte do uniform de toda camada
+    // the viewport is part of every layer's uniform
     let rewrite = self.viewport != Some(viewport);
 }
 
-// ✅ no topo do que está sendo declarado, e mais nada
-/// Área de desenho em pixels físicos; `scale` é quantos deles formam um pixel lógico.
+// ✅ above what is being declared, and nothing else
+/// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.
 pub struct Viewport {
     pub scale: f32,
 }
 ```
 
-Shader segue a mesma regra: uma linha no topo do arquivo `.wgsl`, nada dentro.
+Shaders follow the same rule: one line at the top of the `.wgsl` file, nothing inside.
 
-Teste não tem comentário. O nome do teste diz o que ele prova, e a mensagem do `assert!` diz o
-que aquele ponto confere.
+Tests have no comments. The test name says what it proves, and the `assert!` message says what that
+point checks.
 
-## O que não é comentário
+## What is not a comment
 
-- `// SAFETY:` antes de um bloco `unsafe`. É convenção obrigatória da comunidade, e o clippy
-  cobra (`undocumented_unsafe_blocks`).
-- Atributo com motivo: `#[expect(clippy::too_many_arguments, reason = "mirrors the wgpu call")]`.
-  Supressão sem `reason` não entra.
-- Mensagem de `assert!` e de `expect("...")`. São strings, e em inglês.
+- `// SAFETY:` before an `unsafe` block. It is a mandatory community convention, and clippy enforces
+  it (`undocumented_unsafe_blocks`).
+- Attribute with a reason:
+  `#[expect(clippy::too_many_arguments, reason = "mirrors the wgpu call")]`. A suppression without a
+  `reason` is not accepted.
+- `assert!` and `expect("...")` messages. They are strings, and in English.
 
-## Onde o contexto vai
+## Where the context goes
 
-| O que é                                | Onde vai                             |
-| -------------------------------------- | ------------------------------------ |
-| Por que o código está assim            | mensagem de commit                   |
-| Decisão com alternativa descartada     | `docs/adrs/`                         |
-| Convenção que vale para o projeto      | `docs/contributing/`                     |
-| Armadilha de GPU, driver ou plataforma | ADR, e o teste que trava a regressão |
-| Número medido                          | `docs/benchmarks/`                   |
+| What it is                            | Where it goes                                 |
+| ------------------------------------- | --------------------------------------------- |
+| Why the code is the way it is         | commit message                                |
+| Decision with a discarded alternative | `docs/adrs/`                                  |
+| Project-wide convention               | `docs/contributing/`                          |
+| GPU, driver or platform pitfall       | ADR, and the test that catches the regression |
+| Measured number                       | `docs/benchmarks/`                            |
 
-**Um teste vale mais que um comentário.** Se remover uma linha quebra algo, escreva o teste
-que falha.
+**A test is worth more than a comment.** If removing a line breaks something, write the test that
+fails.
 
-## Nome no lugar de comentário
+## A name instead of a comment
 
-Antes de querer explicar, renomeie.
+Before explaining, rename.
 
 ```rust
 // ❌
-// evita reenviar tudo quando só um quad mudou
+// avoids re-uploading everything when only one quad changed
 let pages = Vec::new();
 
 // ✅

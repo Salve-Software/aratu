@@ -1,56 +1,54 @@
-# Como escrevemos Rust
+# How we write Rust
 
-O jeito que os projetos grandes da comunidade escrevem hoje (rust-analyzer, Bevy, Zed, wgpu,
-ruff). `docs/guia-rust.md` explica cada item para quem vem de TypeScript.
+The way the community's large projects write it today (rust-analyzer, Bevy, Zed, wgpu, ruff).
 
 ## Workspace
 
-- **Um workspace, crates em `crates/`, sem aninhar.** Nome com prefixo `aratu-`.
-- **Dependência em uma direção só.** Um crate nunca importa quem está acima dele
-  (`architecture.md` tem o mapa).
-- **Versão de dependência mora na raiz**, em `[workspace.dependencies]`. O crate declara
-  `nome.workspace = true`.
-- **`Cargo.lock` é commitado.**
-- **Dependência nova precisa de motivo**, e de preferência é uma que a comunidade já usa. Cada
-  crate a mais custa tempo de compilação e tamanho de binário.
+- **One workspace, crates in `crates/`, no nesting.** Names carry the `aratu-` prefix.
+- **Dependencies go in one direction only.** A crate never imports one above it (`architecture.md`
+  has the map).
+- **Dependency versions live in the root**, in `[workspace.dependencies]`. The crate declares
+  `name.workspace = true`.
+- **`Cargo.lock` is committed.**
+- **A new dependency needs a reason**, and is preferably one the community already uses. Every extra
+  crate costs compile time and binary size.
 
-## Módulos e API pública
+## Modules and public API
 
-- **`lib.rs` é a fachada:** declara módulos privados e reexporta com `pub use`. Quem usa o
-  crate nunca escreve o caminho de um módulo interno.
-- **Um conceito por arquivo.** Sem `mod.rs`: `layer.rs`, e `layer/` se precisar de filhos.
-- **Privado por padrão.** `pub(crate)` antes de `pub`. Cada item público é uma promessa.
-- **ID é newtype**, nunca `u32` solto: `LayerId`, `QuadId`.
-- **Nomes seguem as API Guidelines:** getter sem `get_`, construtor `new` e `with_*`,
-  conversões `as_`, `to_` e `into_`, tipos em `UpperCamelCase`, o resto em `snake_case`.
-- **Derive o que couber:** `Debug` sempre; `Clone`, `Copy`, `PartialEq`, `Default` quando
-  fizer sentido.
+- **`lib.rs` is the facade:** it declares private modules and re-exports with `pub use`. Users of
+  the crate never write the path of an internal module.
+- **One concept per file.** No `mod.rs`: `layer.rs`, and `layer/` if it needs children.
+- **Private by default.** `pub(crate)` before `pub`. Every public item is a promise.
+- **An ID is a newtype**, never a bare `u32`: `LayerId`, `QuadId`.
+- **Names follow the API Guidelines:** getters without `get_`, constructors `new` and `with_*`,
+  conversions `as_`, `to_` and `into_`, types in `UpperCamelCase`, the rest in `snake_case`.
+- **Derive what fits:** `Debug` always; `Clone`, `Copy`, `PartialEq`, `Default` when they make
+  sense.
 
-## Erros
+## Errors
 
-- **Um enum de erro por crate, com `thiserror`.** Variante embrulha o erro de origem com
-  `#[from]`; propaga-se com `?`.
-- **`unwrap()` só em teste.** Em código de biblioteca, `expect("motivo")` apenas para
-  invariante que o próprio código garante.
-- **Mensagem de erro em inglês, minúscula, sem ponto final.**
-- **`Option` para ausência esperada** (`layer.rect(id)` de um quad removido), `Result` para
-  falha.
+- **One error enum per crate, with `thiserror`.** Variants wrap the source error with `#[from]`;
+  propagate with `?`.
+- **`unwrap()` only in tests.** In library code, `expect("reason")` only for an invariant the code
+  itself guarantees.
+- **Error messages in English, lowercase, no trailing period.**
+- **`Option` for expected absence** (`layer.rect(id)` of a removed quad), `Result` for failure.
 
-## Dados
+## Data
 
-- **Colunas no lugar de objetos.** Um `Vec` por campo, indexado por slot, em vez de
-  `Vec<Struct>` com campos quentes e frios misturados.
-- **Índice no lugar de referência.** Nada de `Rc<RefCell<T>>` para ligar elementos.
-- **O que vai para a GPU é `Pod`** (`bytemuck`), com `#[repr(C)]` e sem padding implícito.
-- **Conversão numérica explícita:** `u64::from(x)` quando não perde; `as` só quando truncar é
-  a intenção.
+- **Columns instead of objects.** One `Vec` per field, indexed by slot, instead of a `Vec<Struct>`
+  with hot and cold fields mixed.
+- **Index instead of reference.** No `Rc<RefCell<T>>` to link elements.
+- **What goes to the GPU is `Pod`** (`bytemuck`), with `#[repr(C)]` and no implicit padding.
+- **Explicit numeric conversion:** `u64::from(x)` when it is lossless; `as` only when truncating is
+  the intent.
 
 ## `unsafe`
 
-Proibido no workspace (`lint.md`). Quando for inevitável: crate ou módulo próprio, o menor
-possível, com `// SAFETY:` em cada bloco e teste rodando sob Miri.
+Forbidden in the workspace (`lint.md`). When it is unavoidable: its own crate or module, as small as
+possible, with `// SAFETY:` on every block and tests running under Miri.
 
-## Edição e toolchain
+## Edition and toolchain
 
-Edição 2024, Rust estável. `let` encadeado em `if` (`if let Some(a) = x && let Some(b) = y`)
-é o jeito de achatar condição aninhada.
+Edition 2024, stable Rust. Flatten nested conditions with `let` chains in `if`
+(`if let Some(a) = x && let Some(b) = y`).

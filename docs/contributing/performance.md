@@ -1,43 +1,45 @@
-# Desempenho
+# Performance
 
-Desempenho é o critério de toda decisão do Aratu. Quando duas opções empatam em tudo menos
-nisso, ganha a mais rápida; quando a mais rápida custa clareza, ela ganha do mesmo jeito e a
-ADR explica.
+Performance is the criterion for every decision in Aratu. When two options tie on everything but
+that, the faster one wins; when the faster one costs clarity, it wins all the same and the ADR
+explains why.
 
-## Nenhuma afirmação sem medição
+## No claim without a measurement
 
-"Mais rápido", "ganha do nativo" e "sem custo" só existem com número. Todo número publicado
-tem aparelho, sistema, build, data e comando, e mora em `docs/benchmarks/`.
+"Faster", "beats native" and "no cost" only exist with a number. Every published number has a
+device, OS, build, date and command, and lives in `docs/benchmarks/`.
 
-- **Perfil `ship`** (`cargo build --profile ship`) para todo número publicado.
-- **Aparelho físico** para número de celular. Simulador e Mac servem de sinal, e o texto diz
-  que é sinal.
-- **O braço nativo é o melhor nativo possível.** Reuso de célula, Baseline Profile, R8, release.
-  Ganhar de nativo mal escrito não convence ninguém.
-- **Publique onde perdemos.** Tabela só com vitória é propaganda.
-- **Ordem direta e inversa**, e o mesmo medidor externo para todos os braços.
-- **Otimização precisa de antes e depois**, no mesmo cenário. Sem os dois números, é palpite.
-- **Todo cenário roda num tamanho pequeno e num dez vezes maior.** Custo que cresce com o
-  tamanho da tela, e não com o da mudança, só aparece no maior.
-- **CPU do processo se separa em abertura e por frame**, rodando 2 frames e depois 602. A CPU
-  por frame tem piso da plataforma (`bench/floor.py`); compare com ele antes de otimizar.
+- **`ship` profile** (`cargo build --profile ship`) for every published number.
+- **Physical device** for any phone measurement. Simulator and Mac serve as a signal, and the text
+  says so.
+- **The native arm is the best native possible.** Cell reuse, Baseline Profile, R8, release. Beating
+  badly written native code convinces no one.
+- **Publish where we lose.** A table with only wins is advertising.
+- **Forward and reverse order**, and the same external meter for every arm.
+- **An optimization needs a before and an after**, in the same scenario. Without both numbers, it is
+  a guess.
+- **Every scenario runs at a small size and at one ten times larger.** A cost that grows with the
+  size of the screen, and not with the size of the change, only shows up at the larger one.
+- **Process CPU is split into startup and per-frame**, by running 2 frames and then 602. Per-frame
+  CPU has a platform floor (`bench/floor.py`); compare against it before optimizing.
 
-## Regras do caminho quente
+## Hot path rules
 
-- **O custo de um frame segue o tamanho da mudança, não o da cena.** Mexer em um quad não pode
-  reenviar a coluna. Trave com teste que conta bytes (`tests.md`).
-- **Tela parada, zero trabalho.** Nenhum frame é desenhado sem mudança na cena ou pedido do app.
-- **Sem alocação por frame.** Nada de `Vec::new()`, `format!` ou `Box` dentro de `sync`,
-  `render` ou do laço de eventos em regime.
-- **Sem objeto por elemento.** Elemento é um índice em colunas. Nada de `Box<dyn Trait>`,
-  `Rc` ou `Arc` por nó.
-- **Um draw call por camada.** Estado de GPU muda entre camadas, nunca entre quads.
-- **Shader pronto antes do primeiro frame.** Pipeline nunca é criado durante um frame.
-- **Mover muitos de uma vez é uniform.** Scroll, pan e transformação de grupo mexem no offset
-  da camada, não em cada rect.
+- **The cost of a frame follows the size of the change, not the size of the scene.** Changing one
+  quad must not re-upload the column. Lock it in with a test that counts bytes (`tests.md`).
+- **Idle screen, zero work.** No frame is drawn without a change in the scene or a request from the
+  app.
+- **No per-frame allocation.** No `Vec::new()`, `format!` or `Box` inside `sync`, `render` or the
+  event loop in steady state.
+- **No per-element object.** An element is an index into columns. No `Box<dyn Trait>`, `Rc` or `Arc`
+  per node.
+- **One draw call per layer.** GPU state changes between layers, never between quads.
+- **Shaders ready before the first frame.** A pipeline is never created during a frame.
+- **Moving many at once is a uniform.** Scroll, pan and group transforms change the layer offset,
+  not each rect.
 
-## Antes de otimizar
+## Before optimizing
 
-1. Meça no cenário de benchmark, não num micro-teste inventado.
-2. Ache a etapa que domina (`update`, `upload`, `encode`, `present` no relatório do shell).
-3. Mude uma coisa. Meça de novo. Registre os dois números no commit ou na ADR.
+1. Measure in the benchmark scenario, not in a made-up microbenchmark.
+2. Find the stage that dominates (`update`, `upload`, `encode`, `present` in the shell report).
+3. Change one thing. Measure again. Record both numbers in the commit or in the ADR.

@@ -1,51 +1,63 @@
-# Arquitetura
+# Architecture
 
-Framework de UI em Rust que desenha a tela inteira na GPU. Fronteira principal: **a cena não
-conhece a GPU, e o renderizador não conhece a plataforma.**
+A UI framework in Rust that owns the whole screen. Main boundary: **the scene does not know how it
+is shown, and a backend does not know about the app.**
 
 ```
-crates/aratu-scene    o que está na tela, em colunas, e o que mudou
-crates/aratu-render   GPU: buffers persistentes, pipelines, shaders
-crates/aratu-shell    plataforma: janela, entrada, quando desenhar
-examples/             apps de demonstração, que também são cenários de benchmark
-bench/                braços nativos e scripts de medição
-docs/adrs/            decisões
-docs/benchmarks/      números medidos
+crates/aratu-scene     what is on screen, in columns, and what changed
+crates/aratu-reactive  signals, memos, effects
+crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene's atlas
+crates/aratu-ui        elements, layout, reactive properties on top of the scene
+crates/aratu-render    the backend contract and its conformance tests; no GPU code
+crates/aratu-metal     Apple backends: Metal, IOSurface, compositor layers; the only `unsafe`
+crates/aratu-wgpu      wgpu backend for the other platforms
+crates/aratu-shell     platform: window, input, when to draw
+examples/              demo apps, which are also benchmark scenarios
+bench/                 native arms and measurement scripts
+docs/adrs/             decisions
+docs/benchmarks/       measured numbers
 ```
 
-Dependência em uma direção só: `aratu-scene` ← `aratu-render` ← `aratu-shell` ← app.
+Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← backends ← `aratu-shell` ←
+`aratu-ui` ← app. `aratu-reactive` and `aratu-text` depend on nothing above the scene.
 
-## Onde cada coisa mora
+## Where each thing lives
 
-- Dado que a tela mostra → coluna em `aratu-scene`
-- Tudo que chama wgpu → `aratu-render`
-- Tudo que chama winit ou API de plataforma → `aratu-shell`
-- Shader → arquivo `.wgsl` ao lado do módulo que o usa, embutido com `include_wgsl!`
-- Exemplo → `examples/<nome>/`, com o app em `lib.rs` e os argumentos em `main.rs`
-- Braço nativo de benchmark → `bench/<plataforma>/<braço>/`
-- Número medido → `docs/benchmarks/`
+- Data the screen shows → column in `aratu-scene`
+- Everything that calls wgpu → `aratu-wgpu`
+- Everything that calls Metal, Core Animation or IOSurface → `aratu-metal`
+- Everything that calls winit → `aratu-shell`
+- What every backend must do → `aratu-render`, as a trait method or a conformance case
+- Shader → file next to the module that uses it, embedded at build time
+- Example → `examples/<name>/`, with the app in `lib.rs` and the arguments in `main.rs`
+- Native benchmark arm → `bench/<platform>/<arm>/`
+- Measured number → `docs/benchmarks/`
 
-## Regras de manutenção
+## Maintenance rules
 
-- **A cena não depende de wgpu.** É ela que vai virar snapshot em disco, atravessar threads e
-  rodar em teste sem placa de vídeo (ADR-0002).
-- **Slot é estável, e ordem de slot é ordem de pintura dentro da camada.** Quad nunca muda de
-  slot; o slot liberado por último é reusado primeiro. Z-order fino entre elementos vai exigir
-  outra técnica quando a árvore de nós chegar (ADR-0002).
-- **Slot livre é rect vazio.** O vertex shader colapsa quad com largura ou altura zero. Não
-  use rect vazio para esconder elemento vivo esperando que ele ainda responda a toque.
-- **Uma coluna, um buffer na GPU.** Posição muda muito e estilo muda pouco; juntos, cada
-  movimento reenviaria o estilo (ADR-0002).
-- **Mover a camada é uniform, não rect.** Scroll e pan mudam `Layer::set_offset`: 32 bytes,
-  qualquer que seja o número de quads.
-- **Mistura em espaço gama.** O alvo de desenho não tem sufixo sRGB, na janela e no offscreen,
-  para a cor bater com UIKit, Android e navegadores (ADR-0003).
-- **Shader compila em `QuadRenderer::new`.** Nenhum pipeline nasce durante um frame.
-- **wgpu e winit são ponto de partida.** Ficam presos a um crate cada um para a troca por
-  wgpu-hal e por shells próprios não vazar (ADR-0004).
-- **O shell espera o drawable antes de chamar o app.** Assim o estado é lido o mais tarde
-  possível antes de ir para a tela. Inverter a ordem soma até um frame de latência.
-- **O relatório separa o primeiro frame do regime.** O primeiro envia a cena inteira; misturar
-  os dois esconde o custo de abertura e infla o p99.
-- **Exemplo é cenário de benchmark.** Todo exemplo aceita `--auto --frames N` e imprime o
-  relatório, para o mesmo roteiro rodar nos braços nativos.
+- **The scene does not depend on any backend.** It is the part that will become a snapshot on disk, cross
+  threads and run in tests without a GPU (ADR-0002).
+- **Slots are stable, and slot order is paint order within the layer.** A quad never changes slots;
+  the slot freed last is reused first. Fine-grained z-order between elements will need another
+  technique when the node tree arrives (ADR-0002).
+- **A free slot is an empty rect.** The vertex shader collapses any quad with zero width or height.
+  Do not use an empty rect to hide a live element and expect it to still respond to touch.
+- **A backend follows the size of the change.** It reads dirty pages and touches only what they
+  name, whether that means uploading 64 rects or updating one compositor layer (ADR-0002, ADR-0009).
+- **One column, one GPU buffer.** Position changes often and style rarely; together, every move
+  would re-upload the style (ADR-0002).
+- **Moving the layer is a uniform, not a rect.** Scroll and pan go through `Layer::set_offset`: 32
+  bytes, whatever the number of quads.
+- **Gamma-space blending.** The render target has no sRGB suffix, in the window and offscreen alike,
+  so colors match UIKit, Android and browsers (ADR-0003).
+- **Shaders compile in `QuadRenderer::new`.** No pipeline is created during a frame.
+- **wgpu and winit are the starting point.** Each is confined to one crate, so replacing them does
+  not leak (ADR-0004). On Apple platforms wgpu is already replaced (ADR-0005, ADR-0009).
+- **Frames are paced by the display's refresh.** Where a display link exists, the shell asks for a
+  frame on its tick and pauses it when nobody wants one.
+- **The shell starts the frame in the backend before calling the app.** That way the state is read
+  as late as possible before it reaches the screen.
+- **The report separates the first frame from steady state.** The first one uploads the whole scene;
+  mixing the two hides the startup cost and inflates the p99.
+- **Examples are benchmark scenarios.** Every example accepts `--auto --frames N` and prints the
+  report, so the same scripted sequence runs in the native arms.

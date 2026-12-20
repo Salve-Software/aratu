@@ -1,38 +1,41 @@
-# Testes
+# Tests
 
-`cargo test --workspace`. Todo módulo com lógica tem teste, e todo teste roda sem interação.
+`cargo test --workspace`. Every module with logic has tests, and every test runs without
+interaction.
 
-## Onde moram
+## Where they live
 
-- Teste de unidade → no mesmo arquivo, em `#[cfg(test)] mod tests`
-- Teste que usa só a API pública do crate → `crates/<crate>/tests/`
-- Teste de desenho → `crates/aratu-render/tests/`, na GPU de verdade
+- Unit test → in the same file, in `#[cfg(test)] mod tests`
+- Test that uses only the crate's public API → `crates/<crate>/tests/`
+- Drawing test → a case in `crates/aratu-render/src/conformance.rs`, run by each backend from its
+  own `tests/` on the real GPU
 
-## Desenho se testa com pixel
+## Drawing is tested with pixels
 
-O teste monta uma cena pequena, desenha offscreen e confere pixels exatos e bytes enviados.
-O `Stage` de `crates/aratu-render/tests/quads.rs` é o modelo. Use cores puras (0 ou 255 por
-canal) para a comparação ser exata, e um viewport não quadrado para pegar eixo invertido.
+The test builds a small scene, draws it offscreen and checks exact pixels and uploaded bytes. A
+backend implements `Stage` and gets every case through `conformance_tests!`; a backend that uploads
+nothing sets `COUNTS_UPLOADS = false` and runs the pixel checks alone. Use pure colors (0 or 255 per
+channel) so the comparison is exact, and a non-square viewport to catch a flipped axis.
 
-Em máquina sem GPU o teste **pula**, não falha: `Stage::new` devolve `None`.
+On a machine without a GPU the test **skips** instead of failing: `Stage::open` returns `None`.
 
-## Desempenho se testa com contagem, não com relógio
+## Performance is tested with counts, not with a clock
 
-Tempo varia com a máquina; bytes e draw calls não. A regra "o custo segue o tamanho da
-mudança" é travada por teste que conta:
+Time varies with the machine; bytes and draw calls do not. The rule "the cost follows the size of
+the change" is locked in by a test that counts:
 
 ```rust
 scene[layer].set_position(ids[5_000], 2.0, 200.0);
 assert_eq!(stage.sync(&mut scene), SyncStats { bytes: PAGE_SLOTS as u64 * RECT_BYTES, writes: 1 });
 ```
 
-Número de relógio vai para `docs/benchmarks/`, medido pelo protocolo de `performance.md`.
+Clock numbers go in `docs/benchmarks/`, measured by the protocol in `performance.md`.
 
-## Como escrever
+## How to write
 
-- **O nome é uma frase que afirma o comportamento:** `moving_a_layer_uploads_only_its_uniform`,
-  não `test_offset`.
-- **Três casos:** o caminho feliz, o que **não** deve acontecer, e a borda.
-- **Um comportamento por teste.** Se o nome precisa de "and", são dois testes.
-- **Sem `unwrap()` escondendo o que falhou:** `assert_eq!` com mensagem no ponto que confere.
-- **Correção de bug começa pelo teste que falha.**
+- **The name is a sentence that states the behavior:** `moving_a_layer_uploads_only_its_uniform`,
+  not `test_offset`.
+- **Three cases:** the happy path, what must **not** happen, and the edge case.
+- **One behavior per test.** If the name needs "and", it is two tests.
+- **No `unwrap()` hiding what failed:** `assert_eq!` with a message at the point it checks.
+- **A bug fix starts with the failing test.**
