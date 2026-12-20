@@ -13,11 +13,13 @@ ela mira volta para a prancheta antes de a próxima começar.
 
 ## Fase 1 — Medir contra o nativo
 
-- [ ] Protocolo e harness de benchmark (`docs/benchmarks/`, `bench/`)
-- [ ] macOS: braços AppKit + CALayer e SwiftUI
+- [x] Protocolo e harness de benchmark (`docs/benchmarks/`, `bench/run.py`)
+- [x] macOS: braço AppKit + CALayer
+- [ ] macOS: braço SwiftUI
 - [ ] iOS: `rects` no simulador e em aparelho; braços UIKit e SwiftUI
 - [ ] Android: `rects` no emulador e em aparelho; braços Views e Compose
-- [ ] Custo fixo por frame: medir wgpu contra wgpu-hal e Metal direto
+- [x] Custo fixo por frame: backend Metal direto no lugar do wgpu (ADR-0005)
+- [ ] Rolagem pelo compositor do sistema, para cena que só se desloca
 
 ## Fase 2 — Texto
 
@@ -28,9 +30,12 @@ ela mira volta para a prancheta antes de a próxima começar.
 
 ## Fase 3 — Núcleo de UI
 
-- [ ] Árvore de nós em colunas
-- [ ] Layout incremental
-- [ ] Signals finos, sem diff de árvore
+- [x] Signals finos, sem diff de árvore (`aratu-reactive`)
+- [x] Elementos em colunas, com layout flexbox (`aratu-ui`, sobre o taffy)
+- [x] Propriedade reativa: cor de fundo ligada a signal
+- [ ] Propriedades reativas de layout (tamanho, visibilidade)
+- [ ] Filhos dinâmicos: inserir e remover elementos depois de montar
+- [ ] Z-order que não dependa da ordem de montagem
 - [ ] Macro `view!`, que resolve no build o que é estático
 - [ ] Imagens, recorte e opacidade por camada
 
@@ -60,7 +65,8 @@ ela mira volta para a prancheta antes de a próxima começar.
 
 ## Fase 8 — Plataforma
 
-- [ ] Shells próprios para iOS e Android, com controle do tempo de entrada
+- [ ] Shell de iOS próprio, com `UIScene`: o winit 0.30 não abre no iOS 27
+- [ ] Shell de Android próprio, com controle do tempo de entrada
 - [ ] Teclado e IME
 - [ ] Acessibilidade: VoiceOver e TalkBack
 - [ ] Views nativas embutidas (mapa, câmera, webview)
