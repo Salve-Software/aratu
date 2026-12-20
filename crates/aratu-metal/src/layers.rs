@@ -26,12 +26,16 @@ fn node(parent: &CALayer) -> Retained<CALayer> {
     node
 }
 
-fn place(node: &CALayer, rect: Rect) {
-    node.setHidden(rect.w <= 0.0 || rect.h <= 0.0);
+fn position(node: &CALayer, rect: Rect) {
     node.setPosition(CGPoint {
         x: f64::from(rect.x),
         y: f64::from(rect.y),
     });
+}
+
+fn place(node: &CALayer, rect: Rect) {
+    node.setHidden(rect.w <= 0.0 || rect.h <= 0.0);
+    position(node, rect);
     node.setBounds(CGRect {
         origin: ORIGIN,
         size: CGSize {
@@ -70,6 +74,20 @@ impl<S: Copy + PartialEq> Nodes<S> {
                 self.shown[slot] = (Rect::default(), None);
             }
         }
+    }
+
+    fn place(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
+        let before = self.shown[slot].0;
+        if before == rect {
+            return;
+        }
+        if before.w == rect.w && before.h == rect.h {
+            position(&self.nodes[slot], rect);
+        } else {
+            place(&self.nodes[slot], rect);
+        }
+        self.shown[slot].0 = rect;
+        stats.add(0);
     }
 
     fn grow(&mut self, slots: usize) {
@@ -348,11 +366,7 @@ impl LayerTree {
             quads.grow(layer.quads.slots());
             layer.quads.flush_rects(|first, rects| {
                 for (slot, rect) in (first..).zip(rects) {
-                    if quads.shown[slot].0 != *rect {
-                        quads.shown[slot].0 = *rect;
-                        place(&quads.nodes[slot], *rect);
-                        stats.add(0);
-                    }
+                    quads.place(slot, *rect, &mut stats);
                 }
             });
             let colors = &mut self.colors;
@@ -373,11 +387,7 @@ impl LayerTree {
             glyphs.grow(layer.glyphs.slots());
             layer.glyphs.flush_rects(|first, rects| {
                 for (slot, rect) in (first..).zip(rects) {
-                    if glyphs.shown[slot].0 != *rect {
-                        glyphs.shown[slot].0 = *rect;
-                        place(&glyphs.nodes[slot], *rect);
-                        stats.add(0);
-                    }
+                    glyphs.place(slot, *rect, &mut stats);
                 }
             });
             let tints = &mut self.tints;
