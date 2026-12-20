@@ -1,6 +1,6 @@
 //! Testes de pixel que todo backend passa: desenham cenas pequenas e conferem pixels e bytes.
 
-use aratu_scene::{PAGE_SLOTS, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Atlas, GlyphStyle, PAGE_SLOTS, QuadStyle, Rect, Rgba, Scene};
 
 use crate::SyncStats;
 
@@ -11,6 +11,7 @@ const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 const RECT_BYTES: u64 = 16;
 const STYLE_BYTES: u64 = 16;
 const UNIFORM_BYTES: u64 = 32;
+const GLYPH_BYTES: u64 = 16;
 
 /// Um frame lido de volta da GPU, em RGBA, de cima para baixo.
 pub struct Shot {
@@ -53,6 +54,14 @@ macro_rules! conformance_tests {
             logical_pixels_scale_with_the_display
             a_translucent_fill_blends_with_what_is_below
             a_layer_that_outgrows_its_buffers_is_rebuilt
+        );
+    };
+    (glyphs $stage:ty) => {
+        $crate::conformance_tests!(@cases $stage;
+            a_glyph_is_painted_through_the_atlas
+            glyph_coverage_scales_the_color
+            glyphs_paint_above_the_quads_of_their_layer
+            the_atlas_uploads_only_what_changed
         );
     };
     (@cases $stage:ty; $($case:ident)*) => {
@@ -276,13 +285,139 @@ pub fn a_layer_that_outgrows_its_buffers_is_rebuilt<S: Stage>() {
         .insert(Rect::new(40.0, 40.0, 8.0, 8.0), QuadStyle::fill(BLUE));
 
     let grown = stage.sync(&mut scene);
-    assert_eq!(
-        grown.bytes,
-        3_002 * (RECT_BYTES + STYLE_BYTES) + UNIFORM_BYTES
-    );
+    assert_eq!(grown.bytes, 3_002 * (RECT_BYTES + STYLE_BYTES));
 
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(4, 4), RED, "the quad from before the rebuild");
     assert_eq!(shot.at(44, 44), BLUE);
     assert_eq!(shot.at(20, 20), WHITE);
+}
+
+fn solid_glyph(
+    scene: &mut Scene,
+    width: u32,
+    height: u32,
+    coverage: u8,
+    color: Rgba,
+) -> GlyphStyle {
+    let at = scene
+        .atlas
+        .allocate(width, height)
+        .expect("room in the atlas");
+    scene
+        .atlas
+        .write(at, &vec![coverage; (width * height) as usize]);
+    GlyphStyle::new(at[0], at[1], at[2], at[3], color)
+}
+
+pub fn a_glyph_is_painted_through_the_atlas<S: Stage>() {
+    let Some(mut stage) = S::open(32, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(16, 16);
+    let layer = scene.push_layer();
+    let glyph = solid_glyph(&mut scene, 4, 4, 255, BLUE);
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(10.0, 10.0, 4.0, 4.0), glyph);
+
+    let first = stage.sync(&mut scene);
+    assert_eq!(
+        first.bytes,
+        RECT_BYTES + GLYPH_BYTES + UNIFORM_BYTES + 16 * 16,
+        "one glyph, the layer uniform and the whole new atlas"
+    );
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.draw_calls, 1);
+    for (x, y) in [(10, 10), (13, 10), (10, 13), (13, 13)] {
+        assert_eq!(shot.at(x, y), BLUE, "({x}, {y})");
+    }
+    for (x, y) in [(9, 10), (14, 10), (10, 9), (10, 14), (2, 2)] {
+        assert_eq!(shot.at(x, y), WHITE, "({x}, {y})");
+    }
+}
+
+pub fn glyph_coverage_scales_the_color<S: Stage>() {
+    let Some(mut stage) = S::open(16, 16, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(16, 16);
+    let layer = scene.push_layer();
+    let glyph = solid_glyph(&mut scene, 8, 8, 128, Rgba::BLACK);
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(4.0, 4.0, 8.0, 8.0), glyph);
+
+    stage.sync(&mut scene);
+    let Rgba([r, g, b, a]) = stage.shoot(WHITE).at(8, 8);
+
+    assert_eq!(a, 255);
+    assert!(
+        (126..=128).contains(&r) && r == g && g == b,
+        "got ({r}, {g}, {b})"
+    );
+}
+
+pub fn glyphs_paint_above_the_quads_of_their_layer<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(16, 16);
+    let layer = scene.push_layer();
+    let glyph = solid_glyph(&mut scene, 4, 4, 255, BLUE);
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(8.0, 8.0, 4.0, 4.0), glyph);
+    scene[layer]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 20.0, 20.0), QuadStyle::fill(RED));
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.draw_calls, 2);
+    assert_eq!(shot.at(9, 9), BLUE);
+    assert_eq!(shot.at(2, 2), RED);
+    assert_eq!(shot.at(25, 25), WHITE);
+}
+
+pub fn the_atlas_uploads_only_what_changed<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(64, 64);
+    let layer = scene.push_layer();
+    let glyph = solid_glyph(&mut scene, 4, 4, 255, BLUE);
+    let id = scene[layer]
+        .glyphs
+        .insert(Rect::new(10.0, 10.0, 4.0, 4.0), glyph);
+    stage.sync(&mut scene);
+    assert_eq!(stage.sync(&mut scene), SyncStats::default(), "no change");
+
+    solid_glyph(&mut scene, 2, 3, 255, BLUE);
+    assert_eq!(
+        stage.sync(&mut scene),
+        SyncStats {
+            bytes: 6,
+            writes: 1
+        },
+        "a two by three region"
+    );
+
+    scene[layer].glyphs.set_position(id, 30.0, 30.0);
+    assert_eq!(
+        stage.sync(&mut scene),
+        SyncStats {
+            bytes: RECT_BYTES,
+            writes: 1
+        }
+    );
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(11, 11), WHITE, "where it was");
+    assert_eq!(shot.at(31, 31), BLUE, "where it is");
 }
