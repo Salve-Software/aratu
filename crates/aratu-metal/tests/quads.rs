@@ -110,3 +110,50 @@ mod surface {
     conformance_tests!(SurfaceStage);
     conformance_tests!(glyphs SurfaceStage);
 }
+
+#[cfg(target_os = "macos")]
+mod layers {
+    use aratu_metal::{LayerOffscreen, LayerTree};
+
+    use super::*;
+
+    struct LayerStage {
+        tree: LayerTree,
+        target: LayerOffscreen,
+        width: u32,
+    }
+
+    impl Stage for LayerStage {
+        const COUNTS_UPLOADS: bool = false;
+
+        fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
+            let tree = LayerTree::new();
+            match LayerOffscreen::new(&tree, width, height, scale) {
+                Ok(target) => Some(Self {
+                    tree,
+                    target,
+                    width,
+                }),
+                Err(error) => {
+                    eprintln!("skipping compositor test: {error}");
+                    None
+                }
+            }
+        }
+
+        fn sync(&mut self, scene: &mut Scene) -> SyncStats {
+            self.tree.sync(scene)
+        }
+
+        fn shoot(&mut self, clear: Rgba) -> Shot {
+            Shot {
+                pixels: self.target.shoot(&mut self.tree, clear),
+                width: self.width,
+                draw_calls: 0,
+            }
+        }
+    }
+
+    conformance_tests!(LayerStage);
+    conformance_tests!(glyphs LayerStage);
+}
