@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -55,7 +55,37 @@ frame, 600 frames, 3 runs, Metal path):
 | 200   | 111 to 151 µs        | 229 to 323 µs | 32 bytes        |
 | 2,000 | 143 to 165 µs        | 281 to 292 µs | 32 bytes        |
 
-The 32 bytes are the one layer uniform. There is no native arm for this scenario yet.
+The 32 bytes are the one layer uniform.
+
+### The virtualized list (version 1.1)
+
+`list(count, row_height, row)` is a scroll element that mounts only the rows near its box, two
+beyond each end.
+
+- **`row` is built from a signal of the index it shows.** A row that scrolls out is given the
+  index that scrolled in by writing that signal: its text and colors follow through their own
+  bindings, and nothing is mounted or unmounted while scrolling.
+- **Rows hang from a spacer** as tall as all of them, so the list scrolls as far as if they
+  were mounted. Each row sits at the spacer's top in layout, and a per-node lift puts it at its
+  index: moving a row is placing its subtree again, with no layout pass.
+- **The host's nodes link to their children** instead of spanning a pre-order range, so rows can
+  be mounted after the screen is, when the box grows.
+- **Scroll positions are `f64`**, and a list's rectangles are relative to a base that follows
+  it, moved when the list is 65,536 points away from it. `f32` rectangles 20 million points down
+  would be exact to 2 points; with the base they stay exact
+  (`rows_stay_exact_twenty_million_points_down`).
+
+Against an `NSTableView` that reuses its row views (`docs/benchmarks/2026-12-20-macos-list.md`,
+600 frames, median of 3 runs, Aratu / AppKit):
+
+| Case                               | Process CPU   | Main-thread work p50 | Peak memory |
+| ---------------------------------- | ------------: | -------------------: | ----------: |
+| 1,000 rows, 12 points per frame    | 0.33 / 1.23 s | 120 / 1,743 µs       | 19 / 18 MB  |
+| 100,000 rows, 12 points per frame  | 0.33 / 1.20 s | 120 / 1,690 µs       | 19 / 18 MB  |
+| 1,000 rows, 60 points per frame    | 0.40 / 1.48 s | 346 / 2,249 µs       | 19 / 19 MB  |
+| 100,000 rows, 60 points per frame  | 0.42 / 1.57 s | 342 / 2,349 µs       | 19 / 18 MB  |
+
+So few nodes are mounted that the adaptive backend keeps the list on compositor layers.
 
 ---
 
@@ -82,9 +112,11 @@ The 32 bytes are the one layer uniform. There is no native arm for this scenario
 
 ### Negative
 
-- **Every row is mounted, laid out and drawn**, visible or not: the first frame and the GPU work
-  grow with the list.
-  - **Mitigation:** the virtualized list (roadmap), on top of the same panes.
+- **A `scroll` element mounts, lays out and draws every child**, visible or not. Mounting all of
+  2,000 rows took 0.56 s of process CPU and 150 MB where the `list` took 0.33 s and 18 MB.
+  - **Mitigation:** `list`, for rows of one height.
+- **`list` takes one row height and a fixed count.** Rows of their own height need measuring
+  what is not mounted.
 - **No overscroll bounce, no scroll indicators, vertical only.**
 - **Each pane adds scene layers**: two draw calls per layer on the GPU paths.
 - **One touch at a time**: a second finger is ignored (ADR-0011).
