@@ -1,193 +1,193 @@
-# ADR-[NÚMERO]: [Título Descritivo da Decisão]
+# ADR-[NUMBER]: [Descriptive Title of the Decision]
 
-> **📝 Instruções:**
+> **📝 Instructions:**
 >
-> - **Número:** Use sequência incremental de 4 dígitos (0001, 0002, 0003...)
-> - **Arquivo:** `adr-NNNN-slug-em-kebab.md`, em `docs/adrs/`
-> - **Título:** Seja claro e específico sobre qual decisão está sendo documentada
-> - **Formato:** Use verbos no presente ou substantivos (ex: "Uso de Redis Pub/Sub", "Escolha do Banco de Dados NoSQL")
+> - **Number:** Use an incremental 4-digit sequence (0001, 0002, 0003...)
+> - **File:** `adr-NNNN-kebab-case-slug.md`, in `docs/adrs/`
+> - **Title:** Be clear and specific about which decision is being documented
+> - **Format:** Use present-tense verbs or nouns (e.g. "Use of Redis Pub/Sub", "Choice of the NoSQL Database")
 >
-> **Exemplos de títulos:**
+> **Example titles:**
 >
-> - "Adoção de Kubernetes para Orquestração de Containers"
-> - "Uso de Event Sourcing para Auditoria"
-> - "Migração de Monolito para Microserviços"
+> - "Adoption of Kubernetes for Container Orchestration"
+> - "Use of Event Sourcing for Auditing"
+> - "Migration from Monolith to Microservices"
 
-**Status:** [Proposto | Aprovado | Substituído por ADR-NNNN | Descontinuado]
-**Data:** [AAAA-MM-DD]
-**Versão:** 1.0
+**Status:** [Proposed | Accepted | Superseded by ADR-NNNN | Deprecated]
+**Date:** [YYYY-MM-DD]
+**Version:** 1.0
 
 ---
 
-## Contexto
+## Context
 
-> **📝 Instruções:** Descreva o cenário, problema ou necessidade que motivou esta decisão arquitetural. Explique:
+> **📝 Instructions:** Describe the scenario, problem or need that motivated this architectural decision. Explain:
 >
-> - **Qual é o problema atual?** (situação existente, dificuldades, limitações)
-> - **Por que isso é importante?** (impacto no negócio, usuários, equipe)
-> - **Quais são os requisitos/restrições?** (técnicos, de negócio, regulatórios)
-> - **Qual o contexto técnico e de negócio?** (sistema atual, integrações, volume)
+> - **What is the current problem?** (existing situation, difficulties, limitations)
+> - **Why does this matter?** (impact on the business, users, team)
+> - **What are the requirements/constraints?** (technical, business, regulatory)
+> - **What is the technical and business context?** (current system, integrations, volume)
 >
-> **Dica:** Seja factual e objetivo. Forneça dados quantitativos quando possível (ex: volume de requisições, tempo de resposta atual, número de usuários).
+> **Tip:** Be factual and objective. Provide quantitative data when possible (e.g. request volume, current response time, number of users).
 
-### Estrutura sugerida:
+### Suggested structure:
 
-**Situação Atual:**  
-[Descrever o estado atual do sistema/processo e suas limitações]
+**Current Situation:**  
+[Describe the current state of the system/process and its limitations]
 
-**Problema Identificado:**  
-[Explicar claramente qual problema precisa ser resolvido]
+**Problem:**  
+[Explain clearly which problem needs to be solved]
 
-**Impacto:**  
-[Detalhar como este problema afeta usuários, negócio ou operações]
+**Impact:**  
+[Detail how this problem affects users, the business or operations]
 
-**Requisitos:**
+**Requirements:**
 
-- [Requisito 1: ex: Deve suportar X requisições/segundo]
-- [Requisito 2: ex: Latência máxima de Y milissegundos]
-- [Requisito 3: ex: Deve ser compatível com infraestrutura existente]
+- [Requirement 1: e.g. Must support X requests/second]
+- [Requirement 2: e.g. Maximum latency of Y milliseconds]
+- [Requirement 3: e.g. Must be compatible with the existing infrastructure]
 
-**Restrições:**
+**Constraints:**
 
-- [Restrição 1: ex: Orçamento limitado]
-- [Restrição 2: ex: Tempo de implementação < 3 meses]
-- [Restrição 3: ex: Deve usar stack tecnológica já adotada]
+- [Constraint 1: e.g. Limited budget]
+- [Constraint 2: e.g. Implementation time < 3 months]
+- [Constraint 3: e.g. Must use the technology stack already adopted]
 
-**Contexto Técnico:**  
-[Informações sobre arquitetura atual, integrações, dependências]
+**Technical Context:**  
+[Information about the current architecture, integrations, dependencies]
 
 ---
 
-## Decisão
+## Decision
 
-> **📝 Instruções:** Descreva claramente qual decisão foi tomada. Seja específico e direto.
+> **📝 Instructions:** Describe clearly which decision was made. Be specific and direct.
 >
-> - **O QUE** será feito (tecnologia, padrão, abordagem escolhida)
-> - **COMO** será implementado (visão de alto nível)
-> - **ONDE** será aplicado (escopo - todo sistema, módulo específico, etc.)
-> - **QUANDO** será implementado (agora, gradualmente, futuramente)
+> - **WHAT** will be done (technology, pattern, chosen approach)
+> - **HOW** it will be implemented (high-level view)
+> - **WHERE** it will be applied (scope - whole system, specific module, etc.)
+> - **WHEN** it will be implemented (now, gradually, in the future)
 
-### Estrutura sugerida:
+### Suggested structure:
 
-**Decisão Principal:**  
-[Descrever a decisão tomada de forma clara e direta. Ex: "Adotaremos Redis Pub/Sub como mecanismo de mensageria para comunicação assíncrona entre serviços"]
+**Main Decision:**  
+[Describe the decision made clearly and directly. E.g. "We will adopt Redis Pub/Sub as the messaging mechanism for asynchronous communication between services"]
 
-**Justificativa Técnica:**  
-[Explicar por que esta é a melhor escolha técnica considerando o contexto]
+**Technical Rationale:**  
+[Explain why this is the best technical choice given the context]
 
-**Escopo de Aplicação:**  
-[Definir onde e como esta decisão será aplicada]
+**Scope of Application:**  
+[Define where and how this decision will be applied]
 
-- **Abrangência:** [Sistema completo | Módulo X | Novo desenvolvimento]
-- **Timeline:** [Imediato | Gradual | Próxima versão]
-- **Exceções:** [Casos onde esta decisão NÃO se aplica]
+- **Coverage:** [Whole system | Module X | New development]
+- **Timeline:** [Immediate | Gradual | Next version]
+- **Exceptions:** [Cases where this decision does NOT apply]
 
-**Detalhes de Implementação (opcional):**
+**Implementation Details (optional):**
 
-- [Detalhe 1: ex: Configuração de cluster Redis]
-- [Detalhe 2: ex: Padrão de naming para canais/tópicos]
-- [Detalhe 3: ex: Estratégia de retry e error handling]
+- [Detail 1: e.g. Redis cluster configuration]
+- [Detail 2: e.g. Naming convention for channels/topics]
+- [Detail 3: e.g. Retry and error handling strategy]
 
-**Responsáveis:**  
-[Time ou pessoas responsáveis pela implementação]
-Exemplo: Squad de Vendas Transacionais + Squad de Infraestrutura
-
----
-
-## Alternativas Consideradas
-
-> **📝 O que mais foi avaliado:** Liste outras opções e por que foram descartadas.
-
-1. **[Alternativa 1]**: [Por que foi rejeitada]
-2. **[Alternativa 2]**: [Por que foi rejeitada]
-3. **[Alternativa 3]**: [Por que foi rejeitada]
-
-### Comparação de Alternativas
-
-> **📝 Dica:** Use tabela comparativa quando avaliar múltiplas opções
-
-| Critério                  | [Decisão Escolhida]  | [Alternativa 1]      | [Alternativa 2]      | [Alternativa 3]      |
-| ------------------------- | -------------------- | -------------------- | -------------------- | -------------------- |
-| **Complexidade**          | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   |
-| **Custo**                 | [Baixo/Médio/Alto]   | [Baixo/Médio/Alto]   | [Baixo/Médio/Alto]   | [Baixo/Médio/Alto]   |
-| **Performance**           | [Ruim/Boa/Excelente] | [Ruim/Boa/Excelente] | [Ruim/Boa/Excelente] | [Ruim/Boa/Excelente] |
-| **Maturidade**            | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   |
-| **Time to Market**        | [Longo/Médio/Rápido] | [Longo/Médio/Rápido] | [Longo/Médio/Rápido] | [Longo/Médio/Rápido] |
-| **Escalabilidade**        | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   | [Baixa/Média/Alta]   |
-| **Suporte da Comunidade** | [Baixo/Médio/Alto]   | [Baixo/Médio/Alto]   | [Baixo/Médio/Alto]   | [Baixo/Médio/Alto]   |
-| **Fit com Stack Atual**   | [Ruim/Bom/Excelente] | [Ruim/Bom/Excelente] | [Ruim/Bom/Excelente] | [Ruim/Bom/Excelente] |
+**Owners:**  
+[Team or people responsible for the implementation]
+Example: Transactional Sales Squad + Infrastructure Squad
 
 ---
 
-## Consequências
+## Alternatives Considered
 
-> **📝 Instruções:** Liste os impactos dessa decisão. Seja honesto e realista sobre prós e contras.
+> **📝 What else was evaluated:** List other options and why they were discarded.
+
+1. **[Alternative 1]**: [Why it was rejected]
+2. **[Alternative 2]**: [Why it was rejected]
+3. **[Alternative 3]**: [Why it was rejected]
+
+### Comparison of Alternatives
+
+> **📝 Tip:** Use a comparison table when evaluating multiple options
+
+| Criterion                  | [Chosen Decision]     | [Alternative 1]       | [Alternative 2]       | [Alternative 3]       |
+| -------------------------- | --------------------- | --------------------- | --------------------- | --------------------- |
+| **Complexity**             | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     |
+| **Cost**                   | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     |
+| **Performance**            | [Poor/Good/Excellent] | [Poor/Good/Excellent] | [Poor/Good/Excellent] | [Poor/Good/Excellent] |
+| **Maturity**               | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     |
+| **Time to Market**         | [Long/Medium/Fast]    | [Long/Medium/Fast]    | [Long/Medium/Fast]    | [Long/Medium/Fast]    |
+| **Scalability**            | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     |
+| **Community Support**      | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     | [Low/Medium/High]     |
+| **Fit with Current Stack** | [Poor/Good/Excellent] | [Poor/Good/Excellent] | [Poor/Good/Excellent] | [Poor/Good/Excellent] |
+
+---
+
+## Consequences
+
+> **📝 Instructions:** List this decision's impacts. Be honest and realistic about pros and cons.
 >
-> - Consequências **positivas** (benefícios, melhorias esperadas)
-> - Consequências **negativas** (trade-offs, limitações, riscos)
-> - Consequências **neutras** (mudanças que não são boas nem ruins)
+> - **Positive** consequences (benefits, expected improvements)
+> - **Negative** consequences (trade-offs, limitations, risks)
+> - **Neutral** consequences (changes that are neither good nor bad)
 >
-> **Importante:** Toda decisão tem trade-offs. Documentar os negativos mostra maturidade arquitetural.
+> **Important:** Every decision has trade-offs. Documenting the negative ones shows architectural maturity.
 
-### Positivas ✅
+### Positive ✅
 
-> **📝 Dica:** Seja específico sobre os benefícios. Use métricas quando possível.
+> **📝 Tip:** Be specific about the benefits. Use metrics when possible.
 
-- **[Benefício 1]**: [Descrição do impacto positivo]
-  - _Exemplo: Redução de 40% no tempo de resposta da API_
+- **[Benefit 1]**: [Description of the positive impact]
+  - _Example: 40% reduction in API response time_
 
-- **[Benefício 2]**: [Descrição do impacto positivo]
-  - _Exemplo: Simplificação da arquitetura, removendo 3 componentes intermediários_
+- **[Benefit 2]**: [Description of the positive impact]
+  - _Example: Simplification of the architecture, removing 3 intermediate components_
 
-- **[Benefício 3]**: [Descrição do impacto positivo]
-  - _Exemplo: Redução de custo operacional em USD 500/mês_
+- **[Benefit 3]**: [Description of the positive impact]
+  - _Example: Operating cost reduced by USD 500/month_
 
-- **[Benefício 4]**: [Descrição do impacto positivo]
-  - _Exemplo: Melhora a experiência do usuário eliminando timeouts_
+- **[Benefit 4]**: [Description of the positive impact]
+  - _Example: Improves the user experience by eliminating timeouts_
 
-- **[Benefício 5]**: [Descrição do impacto positivo]
-  - _Exemplo: Facilita onboarding de novos desenvolvedores (tecnologia conhecida)_
-
----
-
-### Negativas ⚠️
-
-> **📝 Dica:** Seja transparente sobre limitações e riscos. Identifique planos de mitigação quando possível.
-
-- **[Trade-off 1]**: [Descrição do impacto negativo]
-  - _Exemplo: Mensagens podem ser perdidas em caso de falha (sem garantia de entrega)_
-  - **Mitigação:** [Como minimizar este impacto, se possível]
-
-- **[Trade-off 2]**: [Descrição do impacto negativo]
-  - _Exemplo: Não há histórico ou replay de eventos_
-  - **Mitigação:** [Estratégia para lidar com esta limitação]
-
-- **[Trade-off 3]**: [Descrição do impacto negativo]
-  - _Exemplo: Acoplamento temporal entre publisher e subscriber_
-  - **Mitigação:** [Como minimizar ou aceitar este risco]
-
-- **[Trade-off 4]**: [Descrição do impacto negativo]
-  - _Exemplo: Aumenta a superfície de monitoramento (mais um serviço para observar)_
-  - **Mitigação:** [Implementação de dashboards e alertas dedicados]
-
-- **[Trade-off 5]**: [Descrição do impacto negativo]
-  - _Exemplo: Dependência de infraestrutura adicional (Redis cluster)_
-  - **Mitigação:** [Setup de HA e backup strategies]
+- **[Benefit 5]**: [Description of the positive impact]
+  - _Example: Makes onboarding new developers easier (familiar technology)_
 
 ---
 
-### Neutras ℹ️
+### Negative ⚠️
 
-> **📝 Instruções:** Liste mudanças que são simplesmente diferentes, sem serem melhores ou piores, mas que tem um impacto direto na forma como os serviços serão implementados
+> **📝 Tip:** Be transparent about limitations and risks. Identify mitigation plans when possible.
 
-- [Mudança 1: ex: Necessidade de aprender nova ferramenta/tecnologia]
-- [Mudança 2: ex: Alteração no processo de deploy]
-- [Mudança 3: ex: Mudança na estrutura de dados/schemas]
-- [Mudança 4: ex: Necessidade de autenticação adicional entre serviços]
+- **[Trade-off 1]**: [Description of the negative impact]
+  - _Example: Messages can be lost in case of failure (no delivery guarantee)_
+  - **Mitigation:** [How to minimize this impact, if possible]
+
+- **[Trade-off 2]**: [Description of the negative impact]
+  - _Example: There is no event history or replay_
+  - **Mitigation:** [Strategy for dealing with this limitation]
+
+- **[Trade-off 3]**: [Description of the negative impact]
+  - _Example: Temporal coupling between publisher and subscriber_
+  - **Mitigation:** [How to minimize or accept this risk]
+
+- **[Trade-off 4]**: [Description of the negative impact]
+  - _Example: Increases the monitoring surface (one more service to observe)_
+  - **Mitigation:** [Implementation of dedicated dashboards and alerts]
+
+- **[Trade-off 5]**: [Description of the negative impact]
+  - _Example: Dependency on additional infrastructure (Redis cluster)_
+  - **Mitigation:** [HA setup and backup strategies]
 
 ---
 
-## Referências
+### Neutral ℹ️
+
+> **📝 Instructions:** List changes that are simply different, without being better or worse, but that have a direct impact on how the services will be implemented
+
+- [Change 1: e.g. Need to learn a new tool/technology]
+- [Change 2: e.g. Change in the deploy process]
+- [Change 3: e.g. Change in the data structure/schemas]
+- [Change 4: e.g. Need for additional authentication between services]
+
+---
+
+## References
 
 - [Link 1]
 - [Link 2]

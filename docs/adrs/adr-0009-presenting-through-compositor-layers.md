@@ -1,0 +1,173 @@
+# ADR-0009: Presenting through the System Compositor's Layers
+
+**Status:** Accepted for step 1; steps 2 to 4 proposed
+**Date:** 2026-12-20
+**Version:** 1.1
+
+---
+
+## Context
+
+**Current Situation:**
+The Metal backend (ADR-0005) draws the whole screen into a `CAMetalLayer`. Every frame in which
+anything changes submits a command buffer to the GPU and presents a drawable.
+
+**Problem:**
+In the `tiles` scenario with 180 tiles (`docs/benchmarks/2026-12-19-macos-tiles.md`, MacBook M4,
+macOS 26.6.2, 120 Hz, `--release`), Aratu does less work than AppKit on the main thread (245 against
+400 µs per frame) and still spends more process CPU:
+
+| Process CPU per frame   | user   | kernel | total  |
+| ----------------------- | -----: | -----: | -----: |
+| aratu (Metal)           | 450 µs | 300 µs | 750 µs |
+| appkit-tiles (CALayers) | 433 µs | 90 µs  | 525 µs |
+
+A minimal Swift program (`python3 bench/floor.py`) shows that the difference is the price of
+presenting through Metal, not what Aratu does before that:
+
+| What the program does per frame                             | total  |
+| ----------------------------------------------------------- | -----: |
+| nothing, only receives the display link                     | 133 µs |
+| changes the color of one `CALayer`                          | 283 µs |
+| one Metal render pass into a texture, without presenting    | 433 µs |
+| the same, and the texture becomes the `contents` of a layer | 517 µs |
+| the same, presented through `CAMetalLayer`                  | 700 µs |
+
+All of Aratu sits 50 µs above the last row. There is nothing to trim in the framework that would
+take it from 750 to less than 525: submitting a command buffer already costs 300 µs on top of the
+display link, and presenting it through the `CAMetalLayer` another 267. A `CALayer` app pays neither
+of the two, because the one that draws on its behalf is the WindowServer.
+
+**Requirements:**
+
+- Process CPU lower than that of `appkit-tiles` in `tiles` with 180 tiles
+- Scrolling and transform animation without sending a command to the GPU every frame
+- Keep what is already won: main-thread work and scenes of 10,000 and 100,000 quads
+- The conformance tests still hold for what is drawn on the GPU
+
+---
+
+## Decision
+
+In four steps, each one measured before the next. The first is done.
+
+1. **Present through an `IOSurface` as the `contents` of a `CALayer`**, in place of the
+   `CAMetalLayer`. Aratu draws into a texture created over the surface, waits for the command buffer
+   to be scheduled (`waitUntilScheduled`) and swaps the `contents` inside a `CATransaction`. Three
+   surfaces, picking one that the compositor is not using (`IOSurfaceIsInUse`). The measured floor
+   drops from 700 to 517 µs.
+2. **One system layer per scene layer.** Each `Layer` of `aratu-scene` becomes a `CALayer` with its
+   own surface, redrawn only when its content changes. Offset, scale and opacity become properties
+   of the `CALayer`: scrolling then costs what changing a property costs (283 µs at the floor), with
+   no render pass.
+3. **Small change without the GPU.** A lone quad that changes every frame, such as a tile that
+   changes color, is promoted to a `CALayer` of its own with color and radius. It only goes in if
+   the first two steps are not enough.
+4. **Small damage rasterized on the CPU.** Added after measuring step 1: writing pixels into the
+   surface from the CPU and swapping the `contents` costs 249 µs per frame in a minimal program,
+   against 506 to 520 µs with a render pass. A frame that only repaints a few rectangles would not
+   need the GPU.
+
+All of these ideas are to be tried and measured. Steps 2 to 4 remain hypotheses until they have
+numbers.
+
+### Result of step 1
+
+Implemented in `crates/aratu-metal/src/surface.rs` and the default on macOS since 2026-12-20
+(`Backend::Surface`; iOS stays on the `CAMetalLayer` until it is tested there). Frame pacing comes
+from a display link (`FrameClock`), because without `nextDrawable` nothing else waits for vsync.
+Measurements in `docs/benchmarks/2026-12-20-macos-surface.md`; `tiles` with 180 tiles, median of 5
+interleaved runs, MacBook M4 on AC power:
+
+| Measure               | CAMetalLayer | surface | appkit-tiles |
+| --------------------- | -----------: | ------: | -----------: |
+| Process CPU per frame | 875 µs       | 702 µs  | 517 µs       |
+| Main-thread work p50  | 243 µs       | 226 µs  | 418 µs       |
+| Frame interval p99    | 8.93 ms      | 8.46 ms | 8.37 ms      |
+| Peak memory           | 89 MB        | 95 MB   | 17 MB        |
+
+In the two suites, process CPU dropped in all eight cases and Aratu now beats AppKit in six of them;
+it still loses on the two small screens in which almost nothing changes.
+
+Three details that the implementation had to get right:
+
+- **Explicit transaction.** winit draws after Core Animation's commit observer. With an implicit
+  transaction the `contents` only went to the compositor on the next cycle: there was no free
+  surface left and the app dropped to 80 fps.
+- **Delivery in the scheduled handler.** Waiting for the GPU on the main thread
+  (`waitUntilScheduled`) cost 250 µs of wall-clock time per frame. Swapping the `contents` in the
+  handler that Metal calls when it schedules took main-thread work from 472 to 226 µs, for some
+  60 µs more CPU.
+- **Surfaces tagged as sRGB.** Without the profile, the compositor shows the values directly in the
+  display's space (P3) and the colors come out more saturated than those of the `CAMetalLayer`.
+
+---
+
+## Alternatives Considered
+
+- **Unretained command buffer** (`commandBufferWithUnretainedReferences`). The minimal program
+  promised 64 µs per frame. In Aratu it gave 710 against 688 µs presenting through a surface and 795
+  against 876 µs through `CAMetalLayer`, with overlapping ranges and opposite directions. Since it
+  forces waiting for the GPU before replacing any buffer, it did not go in.
+- **Swapping the `contents` without waiting for the GPU.** Same CPU as the other two ways (500 µs in
+  the minimal program). Rejected: under load the compositor can read the surface before the frame is
+  scheduled and show the image from three frames ago.
+- **`CAMetalDisplayLink`.** 664 against 698 µs in the minimal program: it improves little and stays
+  above the surface (506 to 520 µs).
+- **Letting the set of surfaces grow.** It kept a fourth one forever after the burst of frames at
+  startup, 15 MB in the `rects` window. Three are enough for 119 fps.
+- **Staying on the `CAMetalLayer` and reducing the cost of encoding.** Aratu is 50 µs above the
+  700 µs floor; zeroing that difference still leaves it 175 µs behind AppKit.
+- **A `CALayer`-only backend, one per quad.** That is the `appkit-layers` arm: with 100,000 quads in
+  motion it takes 7,470 µs per frame on the main thread, against 147 µs for Aratu. It suits the few
+  promoted elements of step 3, not the scene.
+- **Rasterizing on the CPU the regions that change**, straight into the surface. It sends no command
+  to the GPU, but it means two rasterizers that have to give the same pixel. It stays as a fallback
+  if step 3 does not cover text that changes every frame.
+- **Accepting the difference.** Rejected: a screen in which little changes per frame is the common
+  case of an app, and it is where we lose today.
+
+---
+
+## Consequences
+
+**Positive:**
+
+- The CPU of a small frame now depends on how many layers changed, not on there being a frame
+- Scrolling through the compositor, which was already on the roadmap, comes out of the same
+  mechanism
+- A layer that does not change is neither redrawn nor resent
+
+**Negative:**
+
+- **More `unsafe` code and more platform API** (`IOSurface`, `CATransaction`) in `aratu-metal`.
+  Mitigation: it remains the only crate with `unsafe`.
+- **The backend contract (ADR-0008) grows**: presenting stops being "one target per window". wgpu
+  would keep presenting the whole screen.
+- **Memory.** Measured: 5 to 6 MB more in the `tiles` window (864 x 1800) and 12 to 18 MB in the
+  `rects` one (2400 x 1600), the size of one surface. With two, the next frame would find the
+  previous one still in use by the compositor. One surface per scene layer (step 2) multiplies that.
+  No mitigation defined.
+- **A frame with no free surface is skipped**, where `nextDrawable` used to wait. With the
+  compositor running late, frame pacing drops in steps of one frame.
+- **Without a display link there is no frame pacing.** On macOS earlier than 14 the shell falls back
+  to the `CAMetalLayer`.
+- **Metal's thread touches a `CALayer`.** It is allowed inside an explicit transaction, but it is
+  one more point of concurrency in a crate with `unsafe`.
+- **Content and transform can arrive in different frames** if they are not committed together, and
+  two layers can tear against each other. Mitigation: one `CATransaction` per frame, after the
+  `waitUntilScheduled`.
+- **The pixel tests do not see the system's compositing.** What the `CALayer` does with the surface
+  only shows up in a screenshot.
+- **Android needs a design of its own** (`SurfaceControl`). There, native also sends to the GPU on
+  every frame that changes, so the disadvantage may not even exist; it remains to be measured.
+
+---
+
+## References
+
+- `docs/benchmarks/2026-12-19-macos-tiles.md`, `docs/benchmarks/2026-12-20-macos-surface.md`
+- `bench/floor.py`, `bench/ab.py`, `bench/macos/present-floor/`
+- ADR-0005, ADR-0008
+- Firefox's native layers on macOS (Core Animation with `IOSurface`), which started from the same
+  problem

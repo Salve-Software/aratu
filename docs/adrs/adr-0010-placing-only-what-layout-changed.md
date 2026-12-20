@@ -1,0 +1,94 @@
+# ADR-0010: Placing Only What Layout Changed
+
+**Status:** Accepted
+**Date:** 2026-12-20
+**Version:** 1.0
+
+---
+
+## Context
+
+**Current Situation:**
+`aratu-ui` uses taffy for flexbox. taffy already redoes only the dirty nodes and their ancestors;
+the problem was in what ran after it.
+
+**Problem:**
+After every layout, two passes walked the whole tree:
+
+- taffy's rounding (`round_layout`), which goes down through every node on each `compute_layout`
+- `aratu-ui`'s `place`, which read the layout of each node and wrote the rectangle into the scene
+
+In `tiles` (`docs/benchmarks/2026-12-19-macos-tiles.md`), changing the counter's text cost in
+proportion to the number of tiles, which had nothing to do with the change.
+
+**Requirements:**
+
+- Changing a node visits that node, its ancestors and what actually moved
+- Edges on the physical pixel, with no gap between neighbors
+- No dependency on an internal detail of taffy
+
+---
+
+## Decision
+
+- **The nodes are kept in pre-order**, and each one stores where its subtree ends (`subtree_ends`).
+  Skipping a subtree is skipping a contiguous range of the columns.
+- **Whatever changes the layout marks the path up to the root** (`touched`). It is the same path
+  that taffy dirties.
+- **`place` skips a node's subtree** when the four conditions hold: the node is not marked, its box
+  did not change, the parent did not change size and the scale is the same. The condition on the
+  parent exists because percentage dimensions depend on its size.
+- **taffy's rounding is turned off** (`disable_rounding`). `place` rounds the edges of the
+  accumulated box, only for the nodes it visits, to the physical pixel (`snap`): half a point is one
+  pixel on a 2x screen.
+
+Measured in `tiles` (MacBook M4, `--release`, main-thread work per frame, p50):
+
+| Tiles | before   | after    |
+| ----- | -------: | -------: |
+| 180   | 373 µs   | 315 µs   |
+| 1,800 | 1,801 µs | 1,508 µs |
+
+The rest of the cost with 1,800 tiles came from the signals, fixed separately (ADR-0006,
+version 1.1).
+
+Locked in by `a_text_change_revisits_only_the_path_down_to_its_label` (504 nodes mounted, 3 visited
+on a text change) and `edges_land_on_device_pixels`.
+
+---
+
+## Alternatives Considered
+
+- **Comparing the layout of all the nodes and writing only the different ones.** The scene already
+  ignores an equal rectangle; the cost was the visit, not the write.
+- **Asking taffy which nodes got a new layout.** Version 0.17 does not expose that.
+- **Keeping taffy's rounding and skipping only in `place`.** One whole pass per layout was left
+  over, and the rounding was to the point, not to the pixel.
+
+---
+
+## Consequences
+
+**Positive:**
+
+- The cost of repositioning follows what moved
+- Crisp edges on 2x and 3x screens for fractional dimensions in points
+
+**Negative:**
+
+- **The skip rule depends on what the layout uses.** It holds for flexbox with dimensions in points
+  and percentages of the parent. A new property whose result depends on something else (the window
+  size, for example) has to mark the affected nodes, or they are left with the old box and no error
+  at all.
+- **Moving a node still visits all of its descendants**, because the scene stores absolute position.
+  It goes away when the content that moves together becomes a layer with its own offset.
+- **The position can now be half a point**, where before it was always whole. Whoever compares
+  rectangles in a test has to account for the scale.
+
+---
+
+## References
+
+- `crates/aratu-ui/src/host.rs`
+- `docs/benchmarks/2026-12-19-macos-tiles.md`
+- ADR-0002, ADR-0006
