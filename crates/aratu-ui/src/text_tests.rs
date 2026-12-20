@@ -85,12 +85,41 @@ fn a_label_in_an_item_that_shrinks_wraps_inside_its_share_of_the_row() {
     host::flush(&mut scene, 400.0, 400.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
-    let right = glyphs.iter().map(|glyph| glyph.x + glyph.w).fold(0.0, f32::max);
-    let bottom = glyphs.iter().map(|glyph| glyph.y + glyph.h).fold(0.0, f32::max);
+    let right = glyphs
+        .iter()
+        .map(|glyph| glyph.x + glyph.w)
+        .fold(0.0, f32::max);
+    let bottom = glyphs
+        .iter()
+        .map(|glyph| glyph.y + glyph.h)
+        .fold(0.0, f32::max);
 
-    assert!(glyphs.iter().all(|glyph| glyph.x >= 60.0), "right of the square");
+    assert!(
+        glyphs.iter().all(|glyph| glyph.x >= 60.0),
+        "right of the square"
+    );
     assert!(right <= 201.0, "inside the row: {right}");
     assert!(bottom > 20.0, "more than one line: {bottom}");
+}
+
+#[test]
+fn a_label_with_padding_draws_inside_it() {
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column()
+            .fill()
+            .child(text("Hi there").padding(10.0).width(60.0).background(Rgba::WHITE)),
+    );
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+
+    let glyphs = changed_glyph_rects(&mut scene);
+    let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
+    let top = glyphs.iter().map(|glyph| glyph.y).fold(f32::MAX, f32::min);
+    let right = glyphs.iter().map(|glyph| glyph.x + glyph.w).fold(0.0, f32::max);
+
+    assert!(left >= 10.0 && top >= 10.0, "inside the padding: {left}, {top}");
+    assert!(right <= 50.5, "wrapped inside the padding: {right}");
 }
 
 #[test]

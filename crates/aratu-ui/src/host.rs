@@ -582,6 +582,7 @@ impl Host {
                     italic: spec.italic,
                     align: spec.align,
                     max_lines: spec.max_lines,
+                    editable: false,
                     ..TextStyle::new(spec.size, color)
                 };
                 let layer = self.layer_in(scene, pane);
@@ -1750,7 +1751,16 @@ impl Host {
                 scene[layer].quads.set_rect(quad, rect);
             }
             if let Some(label) = self.label_of[node] {
-                self.place_label(scene, label, frame, [rect.x, rect.y], scale);
+                let (inset, outset) = (layout.padding, layout.border);
+                let (left, top) = (inset.left + outset.left, inset.top + outset.top);
+                let content = Rect::new(
+                    frame.x + left,
+                    frame.y + top,
+                    (frame.w - left - inset.right - outset.right).max(0.0),
+                    (frame.h - top - inset.bottom - outset.bottom).max(0.0),
+                );
+                let at = snap(content, scale);
+                self.place_label(scene, label, content, [at.x, at.y], scale);
             }
             if self.picture_of[node].is_some() {
                 self.place_picture(scene, node, scale);
