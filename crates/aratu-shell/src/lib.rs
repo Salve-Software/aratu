@@ -186,9 +186,49 @@ fn create_metal_renderer(
     Err(Error::MetalUnavailable)
 }
 
+/// Quem dá o compasso dos frames: o vsync da tela quando há, senão o próprio laço de eventos.
+struct Pacer {
+    #[cfg(target_vendor = "apple")]
+    clock: Option<aratu_metal::FrameClock>,
+}
+
+impl Pacer {
+    #[cfg(target_vendor = "apple")]
+    fn new(window: &Arc<Window>) -> Self {
+        let clock = window.window_handle().ok().and_then(|handle| {
+            let window = window.clone();
+            aratu_metal::FrameClock::new(handle.as_raw(), move || window.request_redraw())
+        });
+        Self { clock }
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn new(_: &Arc<Window>) -> Self {
+        Self {}
+    }
+
+    /// Pede um frame no próximo vsync.
+    fn schedule(&self, window: &Window) {
+        #[cfg(target_vendor = "apple")]
+        if let Some(clock) = &self.clock {
+            return clock.set_running(true);
+        }
+        window.request_redraw();
+    }
+
+    /// Ninguém pediu frame: o relógio para até o próximo `schedule`.
+    fn rest(&self) {
+        #[cfg(target_vendor = "apple")]
+        if let Some(clock) = &self.clock {
+            clock.set_running(false);
+        }
+    }
+}
+
 struct Gfx {
     window: Arc<Window>,
     renderer: Box<dyn WindowRenderer>,
+    pacer: Pacer,
 }
 
 impl Gfx {
@@ -229,7 +269,12 @@ impl<A: App> Runner<A> {
 
         let size = window.inner_size();
         let renderer = create_renderer(self.config.backend, &window, size.width, size.height)?;
-        Ok(Gfx { window, renderer })
+        let pacer = Pacer::new(&window);
+        Ok(Gfx {
+            window,
+            renderer,
+            pacer,
+        })
     }
 
     fn dispatch(&mut self, input: Input) {
@@ -241,7 +286,7 @@ impl<A: App> Runner<A> {
         };
         self.app.input(&mut cx, input);
         if self.wants_frame || self.scene.is_dirty() {
-            gfx.window.request_redraw();
+            gfx.pacer.schedule(&gfx.window);
         }
     }
 
@@ -251,8 +296,8 @@ impl<A: App> Runner<A> {
         let before_acquire = Instant::now();
         match gfx.renderer.begin() {
             FrameStart::Ready => {}
-            FrameStart::Retry => return gfx.window.request_redraw(),
-            FrameStart::Skip => return,
+            FrameStart::Retry => return gfx.pacer.schedule(&gfx.window),
+            FrameStart::Skip => return gfx.pacer.rest(),
         }
 
         let start = Instant::now();
@@ -306,7 +351,9 @@ impl<A: App> Runner<A> {
         if self.config.max_frames.is_some_and(|max| self.frames >= max) {
             event_loop.exit();
         } else if animating || self.wants_frame || self.scene.is_dirty() {
-            gfx.window.request_redraw();
+            gfx.pacer.schedule(&gfx.window);
+        } else {
+            gfx.pacer.rest();
         }
     }
 }
