@@ -1,7 +1,9 @@
 use std::ptr::NonNull;
 
 use aratu_render::{SyncStats, Viewport};
-use aratu_scene::{Atlas, GlyphStyle, QuadStyle, Rect, Rgba, Scene, Store};
+use aratu_scene::{
+    Atlas, GlyphStyle, ImageStyle, Images, PictureRun, QuadStyle, Rect, Rgba, Scene, Store,
+};
 use bytemuck::{Pod, Zeroable};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -91,6 +93,8 @@ impl GpuStore {
 #[derive(Default)]
 struct GpuLayer {
     quads: Option<GpuStore>,
+    pictures: Option<GpuStore>,
+    runs: Vec<PictureRun>,
     glyphs: Option<GpuStore>,
     clip: Option<Rect>,
 }
@@ -100,10 +104,14 @@ struct GpuAtlas {
     size: (u32, u32),
 }
 
-/// Draws a scene: the quads and glyphs of each layer, from persistent buffers.
+/// Draws a scene: the quads, pictures and glyphs of each layer, from persistent buffers, with
+/// a texture per image the pictures show.
 pub struct QuadRenderer {
     quad_pipeline: Pipeline,
+    picture_pipeline: Pipeline,
     glyph_pipeline: Pipeline,
+    textures: Vec<Option<(u32, Texture)>>,
+    removals: u64,
     uniforms: Buffer,
     uniform_capacity: usize,
     layers: Vec<GpuLayer>,
@@ -138,6 +146,7 @@ fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error>
 /// The compiled pipelines: what takes long to make, and what any thread may make.
 pub(crate) struct Pipelines {
     quad: Pipeline,
+    picture: Pipeline,
     glyph: Pipeline,
 }
 
@@ -170,6 +179,7 @@ impl Pipelines {
 
         Ok(Self {
             quad: pipeline("vs_main", "fs_main")?,
+            picture: pipeline("picture_vs", "picture_fs")?,
             glyph: pipeline("glyph_vs", "glyph_fs")?,
         })
     }
@@ -183,7 +193,10 @@ impl QuadRenderer {
     pub(crate) fn with_pipelines(gpu: &Gpu, pipelines: Pipelines) -> Result<Self, Error> {
         Ok(Self {
             quad_pipeline: pipelines.quad,
+            picture_pipeline: pipelines.picture,
             glyph_pipeline: pipelines.glyph,
+            textures: Vec::new(),
+            removals: 0,
             uniforms: gpu.shared_buffer(MIN_LAYERS * UNIFORM_SIZE)?,
             uniform_capacity: MIN_LAYERS,
             layers: Vec::new(),
@@ -218,6 +231,7 @@ impl QuadRenderer {
         scene.take_reorder();
         self.order.clear();
         self.order.extend(scene.order().iter().map(|id| id.index()));
+        let mut pictures_changed = scene.images.removals() != self.removals;
         for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
             if index == self.layers.len() {
                 self.layers.push(GpuLayer::default());
@@ -225,6 +239,16 @@ impl QuadRenderer {
             }
             let target = &mut self.layers[index];
             GpuStore::sync::<QuadStyle>(&mut target.quads, gpu, &mut layer.quads, &mut stats)?;
+            if layer.pictures.is_dirty() {
+                layer.pictures.runs(&mut target.runs);
+                pictures_changed = true;
+            }
+            GpuStore::sync::<ImageStyle>(
+                &mut target.pictures,
+                gpu,
+                &mut layer.pictures,
+                &mut stats,
+            )?;
             GpuStore::sync::<GlyphStyle>(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats)?;
             if layer.take_clip_change() {
                 target.clip = layer.clip();
@@ -247,8 +271,49 @@ impl QuadRenderer {
             }
         }
 
+        if pictures_changed {
+            self.sync_textures(gpu, &scene.images, &mut stats)?;
+        }
         self.sync_atlas(gpu, &mut scene.atlas, &mut stats)?;
         Ok(stats)
+    }
+
+    /// Drops the textures of removed images and makes one for each image a picture shows.
+    fn sync_textures(
+        &mut self,
+        gpu: &Gpu,
+        images: &Images,
+        stats: &mut SyncStats,
+    ) -> Result<(), Error> {
+        if images.removals() != self.removals {
+            self.removals = images.removals();
+            for (slot, texture) in self.textures.iter_mut().enumerate() {
+                let current = images.slot(slot as u32).map(|(generation, _)| generation);
+                if texture.as_ref().map(|(generation, _)| *generation) != current {
+                    *texture = None;
+                }
+            }
+        }
+        for layer in &self.layers {
+            for run in &layer.runs {
+                let slot = run.image as usize;
+                let Some((generation, image)) = images.slot(run.image) else {
+                    continue;
+                };
+                if slot >= self.textures.len() {
+                    self.textures.resize_with(slot + 1, || None);
+                }
+                if self.textures[slot]
+                    .as_ref()
+                    .is_some_and(|(made, _)| *made == generation)
+                {
+                    continue;
+                }
+                self.textures[slot] = Some((generation, upload(gpu, image)?));
+                stats.add(image.pixels().len() as u64);
+            }
+        }
+        Ok(())
     }
 
     fn sync_atlas(
@@ -367,6 +432,22 @@ impl QuadRenderer {
                 self.draw(&encoder, quads, index);
                 draw_calls += 1;
             }
+            if let Some(pictures) = &layer.pictures {
+                let mut bound = false;
+                for run in &layer.runs {
+                    let Some(Some((_, texture))) = self.textures.get(run.image as usize) else {
+                        continue;
+                    };
+                    if !bound {
+                        encoder.setRenderPipelineState(&self.picture_pipeline);
+                        bound = true;
+                    }
+                    // SAFETY: the encoder retains the texture until the command buffer completes.
+                    unsafe { encoder.setFragmentTexture_atIndex(Some(texture), 0) };
+                    self.draw_run(&encoder, pictures, index, *run);
+                    draw_calls += 1;
+                }
+            }
             if let (Some(glyphs), Some(atlas)) = (&layer.glyphs, &self.atlas) {
                 encoder.setRenderPipelineState(&self.glyph_pipeline);
                 // SAFETY: the encoder retains the texture until the command buffer completes.
@@ -401,6 +482,67 @@ impl QuadRenderer {
     }
 }
 
+impl QuadRenderer {
+    fn draw_run(&self, encoder: &Encoder, store: &GpuStore, layer: usize, run: PictureRun) {
+        // SAFETY: as in `draw`; the run lies within the `slots` instances `sync` sized the
+        // buffers for, since it was taken from the same store.
+        unsafe {
+            encoder.setVertexBuffer_offset_atIndex(Some(&store.rects), 0, RECTS_INDEX);
+            encoder.setVertexBuffer_offset_atIndex(Some(&store.styles), 0, STYLES_INDEX);
+            encoder.setVertexBuffer_offset_atIndex(
+                Some(&self.uniforms),
+                layer * UNIFORM_SIZE,
+                LAYER_INDEX,
+            );
+            encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
+                MTLPrimitiveType::TriangleStrip,
+                0,
+                4,
+                run.count,
+                run.first,
+            );
+        }
+    }
+}
+
+/// A texture holding `image`, which is premultiplied RGBA.
+fn upload(gpu: &Gpu, image: &aratu_scene::Image) -> Result<Texture, Error> {
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    // SAFETY: the format is a plain 8-bit RGBA format and the size is a valid 2D extent.
+    let descriptor = unsafe {
+        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            MTLPixelFormat::RGBA8Unorm,
+            width,
+            height,
+            false,
+        )
+    };
+    descriptor.setUsage(MTLTextureUsage::ShaderRead);
+    descriptor.setStorageMode(MTLStorageMode::Shared);
+    let texture = gpu
+        .device
+        .newTextureWithDescriptor(&descriptor)
+        .ok_or(Error::Allocation("an image"))?;
+    let region = MTLRegion {
+        origin: MTLOrigin { x: 0, y: 0, z: 0 },
+        size: MTLSize {
+            width,
+            height,
+            depth: 1,
+        },
+    };
+    // SAFETY: `Image` holds exactly `width * height` texels of four bytes, rows packed.
+    unsafe {
+        texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(
+            region,
+            0,
+            NonNull::from(image.pixels()).cast(),
+            width * 4,
+        );
+    }
+    Ok(texture)
+}
+
 fn clear_color(color: Rgba) -> MTLClearColor {
     let [red, green, blue, alpha] = color.0.map(|channel| f64::from(channel) / 255.0);
     MTLClearColor {
@@ -421,7 +563,14 @@ mod tests {
             return;
         };
         let library = built_library(&gpu).expect("the library loads on the machine that built it");
-        for name in ["vs_main", "fs_main", "glyph_vs", "glyph_fs"] {
+        for name in [
+            "vs_main",
+            "fs_main",
+            "picture_vs",
+            "picture_fs",
+            "glyph_vs",
+            "glyph_fs",
+        ] {
             let found = library.newFunctionWithName(&NSString::from_str(name));
             assert!(found.is_some(), "{name} is missing");
         }

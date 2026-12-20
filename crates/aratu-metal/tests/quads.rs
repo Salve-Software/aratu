@@ -55,6 +55,7 @@ impl Stage for MetalStage {
 
 conformance_tests!(MetalStage);
 conformance_tests!(glyphs MetalStage);
+conformance_tests!(images MetalStage);
 
 mod surface {
     use super::*;
@@ -109,6 +110,7 @@ mod surface {
 
     conformance_tests!(SurfaceStage);
     conformance_tests!(glyphs SurfaceStage);
+    conformance_tests!(images SurfaceStage);
 }
 
 #[cfg(target_os = "macos")]
