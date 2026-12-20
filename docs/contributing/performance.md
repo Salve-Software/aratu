@@ -17,6 +17,10 @@ tem aparelho, sistema, build, data e comando, e mora em `docs/benchmarks/`.
 - **Publique onde perdemos.** Tabela só com vitória é propaganda.
 - **Ordem direta e inversa**, e o mesmo medidor externo para todos os braços.
 - **Otimização precisa de antes e depois**, no mesmo cenário. Sem os dois números, é palpite.
+- **Todo cenário roda num tamanho pequeno e num dez vezes maior.** Custo que cresce com o
+  tamanho da tela, e não com o da mudança, só aparece no maior.
+- **CPU do processo se separa em abertura e por frame**, rodando 2 frames e depois 602. A CPU
+  por frame tem piso da plataforma (`bench/floor.py`); compare com ele antes de otimizar.
 
 ## Regras do caminho quente
 
