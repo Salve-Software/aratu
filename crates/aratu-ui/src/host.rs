@@ -1,4 +1,5 @@
 mod indicator;
+mod measure;
 
 use indicator::Indicator;
 use std::cell::RefCell;
@@ -85,6 +86,7 @@ enum Binding {
 struct Rows {
     heights: Heights,
     gap: f32,
+    measured_width: Option<f32>,
     trim: bool,
     build: Rc<dyn Fn(Signal<usize>) -> Element>,
     /// The node the rows hang from, as tall as all of them together.
@@ -95,7 +97,7 @@ struct Rows {
 }
 
 struct Row {
-    height: f32,
+    height: Option<f32>,
     scope: Scope,
     node: usize,
     index: Signal<usize>,
@@ -268,6 +270,7 @@ struct Host {
     panes: Vec<Pane>,
     /// The panes in use, each after the one it is in.
     pane_order: Vec<usize>,
+    measured_panes: Vec<usize>,
     pane_of_layer: HashMap<LayerId, usize>,
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
@@ -315,6 +318,7 @@ impl Default for Host {
             text: None,
             panes: Vec::new(),
             pane_order: Vec::new(),
+            measured_panes: Vec::new(),
             pane_of_layer: HashMap::new(),
             free_nodes: Vec::new(),
             free_labels: Vec::new(),
@@ -588,7 +592,10 @@ impl Host {
                             Heights::Variable(Vec::new())
                         }
                     };
-                    let height = heights.extent(gap);
+                    if matches!(heights, Heights::Measured(_)) {
+                        self.measured_panes.push(inside);
+                    }
+                    let height = heights.extent(gap) as f32;
                     let index = self.add_spacer(scene, inside, height, node, bindings);
                     children.push(self.layout_nodes[index]);
                     match previous {
@@ -598,6 +605,7 @@ impl Host {
                     self.panes[inside].rows = Some(Rows {
                         heights,
                         gap,
+                        measured_width: None,
                         trim: false,
                         build: rows.build,
                         spacer: index,
@@ -675,8 +683,16 @@ impl Host {
             top: length(0.0),
             bottom: TaffyAuto::AUTO,
         };
-        let height = rows.heights.height(shows);
-        row.layout.size.height = length(height);
+        let height = if matches!(rows.heights, Heights::Measured(_)) {
+            if row.layout.size.height.into_raw().tag() == CompactLength::PERCENT_TAG {
+                row.layout.size.height = TaffyAuto::AUTO;
+            }
+            None
+        } else {
+            let height = rows.heights.height(shows);
+            row.layout.size.height = length(height);
+            Some(height)
+        };
 
         self.mounting = Some(scope);
         let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
@@ -708,24 +724,39 @@ impl Host {
         let Some(rows) = &mut self.panes[pane].rows else {
             return;
         };
+        let count = heights.count();
+        let old_count = rows.heights.count();
         if heights == rows.heights {
             return;
         }
-        if heights.count() < rows.heights.count() {
+        if let (Heights::Measured(live), Heights::Measured(_)) = (&mut rows.heights, &heights) {
+            if count == old_count {
+                return;
+            }
+            live.resize(count);
+        } else {
+            if matches!(heights, Heights::Measured(_)) {
+                self.measured_panes.push(pane);
+            }
+            rows.heights = heights;
+        }
+        if count < old_count {
             rows.trim = true;
             self.regions_dirty = true;
         }
-        rows.heights = heights;
         self.resize_spacer(pane);
     }
 
     fn resize_spacer(&mut self, pane: usize) {
-        let Some(rows) = &mut self.panes[pane].rows else {
+        let pane = &mut self.panes[pane];
+        let Some(rows) = &mut pane.rows else {
             return;
         };
+        pane.stale = true;
+        self.scroll_dirty = true;
         rows.window = (0, 0);
         let spacer = rows.spacer;
-        let height = rows.heights.extent(rows.gap);
+        let height = rows.heights.extent(rows.gap) as f32;
         let mut style = self.layout_style(spacer);
         style.size.height = length(height);
         self.set_layout_style(spacer, style);
@@ -965,6 +996,7 @@ impl Host {
             scene.remove_layer(layer);
         }
         self.pane_order.retain(|listed| *listed != pane);
+        self.measured_panes.retain(|listed| *listed != pane);
         self.panes[pane] = Pane::new(None, 0);
         self.free_panes.push(pane);
         if self.drag.as_ref().is_some_and(|drag| drag.pane == pane) {
@@ -1105,6 +1137,7 @@ impl Host {
                     Some(slot) => {
                         rows.mounted[slot].shows = shows;
                         wanted.push(Wanted::Index(rows.mounted[slot].index, shows));
+                        self.layout_dirty |= matches!(rows.heights, Heights::Measured(_));
                     }
                     None => wanted.push(Wanted::Row {
                         pane: index,
@@ -1116,9 +1149,11 @@ impl Host {
             }
             for row in &mut rows.mounted {
                 let lift = (rows.heights.offset(row.shows, rows.gap) - pane.base) as f32;
-                let height = rows.heights.height(row.shows);
-                let resize = (height != row.height).then_some(height);
-                row.height = height;
+                let resize = row.height.and_then(|before| {
+                    let height = rows.heights.height(row.shows);
+                    row.height = Some(height);
+                    (height != before).then_some(height)
+                });
                 lifted.push((row.node, lift, resize));
             }
         }
@@ -1219,9 +1254,15 @@ impl Host {
         if self.layout_dirty || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
             self.view = (width, height, scale);
-            self.layout_dirty = false;
             self.lifted = false;
-            self.lay_out(width, height);
+            loop {
+                self.layout_dirty = false;
+                self.lay_out(width, height);
+                self.measure_rows();
+                if !self.layout_dirty {
+                    break;
+                }
+            }
             placed = self.place(scene, scale, rescaled);
             self.scroll_dirty = true;
         } else if std::mem::take(&mut self.lifted) {
@@ -1282,7 +1323,9 @@ impl Host {
             match self.panes[index].node {
                 Some(node) => {
                     if std::mem::take(&mut self.panes[index].stale) {
-                        self.panes[index].extent = self.extent(node, self.panes[index].axis);
+                        self.panes[index].extent = self
+                            .measured_extent(index, node)
+                            .unwrap_or_else(|| self.extent(node, self.panes[index].axis));
                     }
                     let frame = snap(self.frames[node], scale);
                     let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);

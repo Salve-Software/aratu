@@ -1,9 +1,14 @@
 //! Row offsets in logical points, independent of the gaps between rows.
 
+mod measured;
+
+pub(crate) use measured::Measured;
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Heights {
     Uniform { count: usize, height: f32 },
     Variable(Vec<f64>),
+    Measured(Measured),
 }
 
 impl Heights {
@@ -25,6 +30,7 @@ impl Heights {
         match self {
             Self::Uniform { count, .. } => *count,
             Self::Variable(ends) => ends.len(),
+            Self::Measured(measured) => measured.count(),
         }
     }
 
@@ -32,6 +38,9 @@ impl Heights {
         match self {
             Self::Uniform { height, .. } => *height,
             Self::Variable(ends) => (ends[index] - prefix(ends, index)) as f32,
+            Self::Measured(measured) => {
+                (measured.offset(index + 1, 0.0) - measured.offset(index, 0.0)) as f32
+            }
         }
     }
 
@@ -39,11 +48,12 @@ impl Heights {
         match self {
             Self::Uniform { height, .. } => index as f64 * (f64::from(*height) + f64::from(gap)),
             Self::Variable(ends) => prefix(ends, index) + index as f64 * f64::from(gap),
+            Self::Measured(measured) => measured.offset(index, gap),
         }
     }
 
-    pub(crate) fn extent(&self, gap: f32) -> f32 {
-        (self.offset(self.count(), gap) - f64::from(gap)).max(0.0) as f32
+    pub(crate) fn extent(&self, gap: f32) -> f64 {
+        (self.offset(self.count(), gap) - f64::from(gap)).max(0.0)
     }
 
     /// The half-open range of rows intersecting the viewport, before overscan.
@@ -54,6 +64,9 @@ impl Heights {
             let first = (top / pitch).floor() as usize;
             let last = (bottom / pitch).ceil() as usize;
             return (first.min(count), last.min(count));
+        }
+        if let Self::Measured(measured) = self {
+            return measured.visible(top, bottom, gap);
         }
         let bound = |y: f64, inclusive: bool| {
             let (mut lo, mut hi) = (0, count);

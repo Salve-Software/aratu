@@ -3,7 +3,10 @@ use std::rc::Rc;
 
 use aratu_scene::{Rect, Scene};
 
-use crate::{Element, Rgba, Signal, host, list, mount, row, signal, variable_list};
+use crate::{
+    Element, Rgba, Signal, column, host, list, measured_list, mount, row, signal, text,
+    variable_list,
+};
 
 const EVEN: Rgba = Rgba::rgb(255, 0, 0);
 const ODD: Rgba = Rgba::rgb(0, 255, 0);
@@ -118,4 +121,95 @@ fn a_reactive_gap_updates_offsets_and_scroll_extent() {
     gap.set(0.0);
     host::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(position.get(), 0.0);
+}
+
+#[test]
+fn measuring_a_row_above_the_view_keeps_the_anchor_at_the_same_pixel() {
+    let extra = signal(0.0);
+    let position = signal(0.0);
+    let root = measured_list(200, 30.0, move |index| {
+        stripe(index).child(row().height(move || {
+            if index.get() == 99 {
+                30.0 + extra.get()
+            } else {
+                30.0
+            }
+        }))
+    })
+    .gap(3.0)
+    .position(position)
+    .fill();
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    position.set(3305.0);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    let anchor = at(&scene, 5.0);
+    assert_eq!(anchor, (Rect::new(0.0, -5.0, 100.0, 30.0), EVEN));
+
+    extra.set(35.0);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(position.get(), 3340.0);
+    assert_eq!(at(&scene, 5.0), anchor);
+}
+
+#[test]
+fn measuring_after_a_distant_jump_reuses_the_mounted_rows() {
+    let position = signal(0.0);
+    let builds = Rc::new(Cell::new(0));
+    let built = Rc::clone(&builds);
+    let root = measured_list(100_000, 30.0, move |index| {
+        built.set(built.get() + 1);
+        stripe(index).height(move || if index.get() == 50_000 { 45.0 } else { 30.0 })
+    })
+    .position(position)
+    .fill();
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    for (target, height) in [(1_500_003.0, 45.0), (63.0, 30.0), (1_500_003.0, 45.0)] {
+        position.set(target);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(at(&scene, 1.0), (Rect::new(0.0, -3.0, 100.0, height), EVEN));
+    }
+    assert!(builds.get() <= 10);
+}
+
+#[test]
+fn a_measured_row_can_wrap_its_text_when_the_view_resizes() {
+    let root = measured_list(100, 40.0, |_| {
+        column()
+            .fill()
+            .background(EVEN)
+            .child(text("A row whose content wraps across several lines."))
+    })
+    .fill();
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 400.0, 300.0, 1.0);
+    let wide = at(&scene, 1.0).0.h;
+    assert!(wide > 1.0 && wide < 40.0);
+
+    host::flush(&mut scene, 100.0, 300.0, 1.0);
+    let narrow = at(&scene, 1.0).0.h;
+    assert!(narrow > wide, "row heights were {wide} and {narrow}");
+    assert_eq!(at(&scene, narrow + 1.0).0.y, narrow);
+}
+
+#[test]
+fn shrinking_the_measured_tail_clamps_and_publishes_the_position() {
+    let position = signal(500.0);
+    let count = signal(20);
+    let root = measured_list(
+        move || count.get(),
+        30.0,
+        |index| stripe(index).height(30.0),
+    )
+    .position(position)
+    .fill();
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    assert_eq!(position.get(), 500.0);
+
+    count.set(7);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(position.get(), 110.0);
+    assert_eq!(at(&scene, 99.0).0, Rect::new(0.0, 70.0, 100.0, 30.0));
 }

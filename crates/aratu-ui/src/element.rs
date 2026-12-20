@@ -195,6 +195,23 @@ pub fn variable_list<Kind>(
     rows(heights.into_prop().0, Heights::variable, row)
 }
 
+/// A virtualized list that measures rows as they mount and uses an estimate for unseen rows.
+pub fn measured_list<Kind>(
+    count: impl IntoProp<usize, Kind>,
+    estimated_height: f32,
+    row: impl Fn(Signal<usize>) -> Element + 'static,
+) -> Element {
+    assert!(
+        estimated_height.is_finite() && estimated_height >= 1.0,
+        "estimated row height must be finite and at least one point"
+    );
+    rows(
+        count.into_prop().0,
+        move |count| Heights::Measured(crate::heights::Measured::new(count, estimated_height)),
+        row,
+    )
+}
+
 fn rows<T: 'static>(
     sizes: Prop<T>,
     convert: impl Fn(T) -> Heights + 'static,

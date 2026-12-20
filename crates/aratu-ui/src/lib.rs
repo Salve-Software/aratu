@@ -24,8 +24,8 @@ pub use spring::Spring;
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
 pub use element::{
-    Element, Fixed, IntoProp, Reactive, column, horizontal_scroll, list, row, scroll, show, text,
-    variable_list,
+    Element, Fixed, IntoProp, Reactive, column, horizontal_scroll, list, measured_list, row,
+    scroll, show, text, variable_list,
 };
 pub use host::safe_area;
 pub use sections::{Section, SectionRow, section_list};
