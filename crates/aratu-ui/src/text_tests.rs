@@ -1,6 +1,6 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::{Rgba, column, host, row, signal, text};
+use crate::{Rgba, column, host, row, scroll, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
     let mut changed = Vec::new();
@@ -216,4 +216,45 @@ fn time_a_label_change() {
         flush += written.elapsed();
     }
     println!("write {:?}, flush {:?}", write / rounds, flush / rounds);
+}
+
+/// What the usual operations on a keyed list of rows with text cost, one each.
+#[test]
+#[ignore = "prints timings; run with --release --ignored --nocapture"]
+fn time_keyed_rows() {
+    use std::time::Instant;
+
+    let items = signal(Vec::<u32>::new());
+    let mut scene = Scene::new();
+    let rows = scroll().fill().each(
+        move || items.get(),
+        |item| *item,
+        |item| {
+            row()
+                .height(24.0)
+                .child(text(format!("{item}")).font_size(14.0))
+                .child(text("a row of the list").font_size(14.0))
+        },
+    );
+    host::mount(&mut scene, rows);
+    host::flush(&mut scene, 432.0, 900.0, 2.0);
+
+    let mut step = |name: &str, list: Vec<u32>| {
+        let start = Instant::now();
+        items.set(list);
+        host::flush(&mut scene, 432.0, 900.0, 2.0);
+        println!("{name}: {:?}", start.elapsed());
+    };
+    let first: Vec<u32> = (0..1_000).collect();
+    step("create 1,000", first.clone());
+    step("append 1,000", (0..2_000).collect());
+    step("remove 1,000", first.clone());
+    let mut swapped = first.clone();
+    swapped.swap(1, 998);
+    step("swap 2 of 1,000", swapped);
+    let mut without = first.clone();
+    without.remove(500);
+    step("remove 1 of 1,000", without);
+    step("replace 1,000", (5_000..6_000).collect());
+    step("clear", Vec::new());
 }
