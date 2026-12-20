@@ -1,10 +1,10 @@
-//! A list of rows with text: scrolling moves one layer and repaints no row.
+//! A list of rows with text: scrolling moves one layer, and only the rows near the view exist.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use aratu_shell::{Backend, Config};
-use aratu_ui::{Element, Insets, Rgba, Signal, column, row, safe_area, scroll, signal, text};
+use aratu_ui::{Element, Insets, Rgba, Signal, column, list, row, safe_area, scroll, signal, text};
 
 const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
 const PANEL: Rgba = Rgba::hex(0x1e293b);
@@ -23,10 +23,13 @@ const NOTES: [&str; 4] = [
     "Tapped where it is now",
 ];
 
+const ROW_HEIGHT: f32 = 64.0;
+
 const USAGE: &str = "\
 usage: list [options]
 
-  --count N        rows in the list (default 200)
+  --count N        rows in the list (default 10000)
+  --all            mount every row instead of the ones near the view
   --auto           scroll without input, down and back up
   --speed N        with --auto, points scrolled per frame (default 12)
   --frames N       stop after N frames and print a report
@@ -35,6 +38,7 @@ usage: list [options]
 
 struct Args {
     count: usize,
+    all: bool,
     auto: bool,
     speed: f32,
     frames: Option<u64>,
@@ -45,7 +49,8 @@ struct Args {
 impl Args {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut parsed = Self {
-            count: 200,
+            count: 10_000,
+            all: false,
             auto: false,
             speed: 12.0,
             frames: None,
@@ -59,6 +64,7 @@ impl Args {
                 "--speed" => parsed.speed = number(&flag, &value()?)?,
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--backend" => parsed.backend = backend(&value()?)?,
+                "--all" => parsed.all = true,
                 "--auto" => parsed.auto = true,
                 "--json" => parsed.json = true,
                 "--help" | "-h" => return Err(String::new()),
@@ -87,9 +93,10 @@ fn backend(name: &str) -> Result<Backend, String> {
     }
 }
 
-fn item(index: usize) -> Element {
+fn item(index: Signal<usize>) -> Element {
     let picked = signal(false);
     row()
+        .height(ROW_HEIGHT)
         .padding(12.0)
         .gap(12.0)
         .radius(12.0)
@@ -99,26 +106,30 @@ fn item(index: usize) -> Element {
             row()
                 .size(40.0, 40.0)
                 .radius(20.0)
-                .background(ACCENTS[index % ACCENTS.len()]),
+                .background(move || ACCENTS[index.get() % ACCENTS.len()]),
         )
         .child(
             column()
                 .gap(2.0)
                 .child(
-                    text(format!("Row {}", index + 1))
+                    text(move || format!("Row {}", index.get() + 1))
                         .font_size(16.0)
                         .color(INK),
                 )
                 .child(
-                    text(NOTES[index % NOTES.len()])
+                    text(move || NOTES[index.get() % NOTES.len()].to_owned())
                         .font_size(13.0)
                         .color(MUTED),
                 ),
         )
 }
 
-fn screen(count: usize, position: Signal<f64>) -> Element {
+fn screen(count: usize, all: bool, position: Signal<f64>) -> Element {
     let around = |safe: Insets| safe + Insets::all(16.0);
+    let rows = match all {
+        true => scroll().children((0..count).map(|index| item(signal(index)))),
+        false => list(count, ROW_HEIGHT, item),
+    };
     column()
         .fill()
         .background(BACKGROUND)
@@ -135,16 +146,14 @@ fn screen(count: usize, position: Signal<f64>) -> Element {
                 .child(text(format!("{count} rows")).font_size(14.0).color(MUTED)),
         )
         .child(
-            scroll()
-                .position(position)
+            rows.position(position)
                 .padding_edges(move || {
                     around(Insets {
                         top: 0.0,
                         ..safe_area()
                     })
                 })
-                .gap(8.0)
-                .children((0..count).map(item)),
+                .gap(8.0),
         )
 }
 
@@ -175,7 +184,7 @@ fn main() -> ExitCode {
     };
 
     let position = signal(0.0_f64);
-    let (auto, count) = (args.auto, args.count);
+    let (auto, count, all) = (args.auto, args.count, args.all);
     let mut step = f64::from(args.speed);
     let mut before = f64::NAN;
     let scrolling = move |_| {
@@ -191,7 +200,7 @@ fn main() -> ExitCode {
         true
     };
 
-    match aratu_ui::run_with(config, move || screen(count, position), scrolling) {
+    match aratu_ui::run_with(config, move || screen(count, all, position), scrolling) {
         Ok(report) => {
             if args.frames.is_some() {
                 if args.json {
