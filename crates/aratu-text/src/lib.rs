@@ -217,6 +217,15 @@ pub struct Paragraph {
 }
 
 impl Paragraph {
+    pub fn color(&self) -> Rgba {
+        self.style.color
+    }
+
+    /// Vale para os glifos emitidos daqui em diante; os que já estão na cena não mudam.
+    pub fn set_color(&mut self, color: Rgba) {
+        self.style.color = color;
+    }
+
     pub fn extent(&self) -> (f32, f32) {
         self.buffer
             .layout_runs()
