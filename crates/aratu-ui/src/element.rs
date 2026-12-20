@@ -61,7 +61,14 @@ pub struct Element {
     pub(crate) scrolls: bool,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
+    pub(crate) region: Option<RegionSpec>,
     pub(crate) children: Vec<Element>,
+}
+
+/// What a `show` mounts, and the condition it mounts it on.
+pub(crate) struct RegionSpec {
+    pub(crate) when: Box<dyn Fn() -> bool>,
+    pub(crate) build: Rc<dyn Fn() -> Element>,
 }
 
 /// The rows of a `list`: how many, how tall, and how to build the one that shows an index.
@@ -94,6 +101,7 @@ fn flex(direction: FlexDirection) -> Element {
         scrolls: false,
         position: None,
         rows: None,
+        region: None,
         children: Vec::new(),
     }
 }
@@ -113,6 +121,18 @@ pub fn scroll() -> Element {
     element.layout.overflow.y = Overflow::Scroll;
     element.layout.flex_shrink = 1.0;
     element.scrolls = true;
+    element
+}
+
+/// Mounts what `child` builds while `when` is true and unmounts it while it is not: its nodes
+/// leave the screen and its signals and effects are disposed. While unmounted it takes no room.
+pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
+    let mut element = flex(FlexDirection::Column);
+    element.layout.display = Display::None;
+    element.region = Some(RegionSpec {
+        when: Box::new(when),
+        build: Rc::new(child),
+    });
     element
 }
 

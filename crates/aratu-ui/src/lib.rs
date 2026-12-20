@@ -13,7 +13,7 @@ pub use aratu_shell::Insets;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
-pub use element::{Element, Fixed, IntoProp, Reactive, column, list, row, scroll, text};
+pub use element::{Element, Fixed, IntoProp, Reactive, column, list, row, scroll, show, text};
 pub use host::safe_area;
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
@@ -447,6 +447,156 @@ mod tests {
         assert_eq!(rect.y + offset, 10.0, "it starts 10 points into the box");
         assert!(rect.y.abs() < 70_000.0, "kept near the origin: {}", rect.y);
         assert_eq!(scene[hit.layer].quads.style(hit.quad).unwrap().fill, GREEN);
+    }
+
+    /// A 20-point header, a 10-point footer and, between them, whatever `between` mounts.
+    fn framed(between: Element) -> Element {
+        column()
+            .fill()
+            .child(row().height(20.0).background(BLUE))
+            .child(between)
+            .child(row().height(10.0).background(GREEN))
+    }
+
+    #[test]
+    fn show_mounts_and_unmounts_its_child_with_the_condition() {
+        let mut scene = Scene::new();
+        let open = signal(false);
+        let panel = show(move || open.get(), || row().height(30.0).background(RED));
+        host::mount(&mut scene, framed(panel));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(
+            quad_at(&scene, 50.0, 25.0).1.fill,
+            GREEN,
+            "unmounted, it takes no room"
+        );
+
+        open.set(true);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(
+            quad_at(&scene, 50.0, 25.0),
+            (Rect::new(0.0, 20.0, 100.0, 30.0), QuadStyle::fill(RED))
+        );
+        assert_eq!(
+            quad_at(&scene, 50.0, 55.0).1.fill,
+            GREEN,
+            "the footer made room"
+        );
+
+        open.set(false);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(quad_at(&scene, 50.0, 25.0).1.fill, GREEN);
+        assert_eq!(
+            scene.hit_test(50.0, 55.0),
+            None,
+            "and nothing is left behind"
+        );
+    }
+
+    #[test]
+    fn what_show_mounts_paints_between_what_is_around_it() {
+        let mut scene = Scene::new();
+        let open = signal(false);
+        let panel = show(move || open.get(), || row().height(30.0).background(RED));
+        host::mount(&mut scene, framed(panel));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        open.set(true);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        let depth = |y: f32| {
+            let layer = scene.hit_test(50.0, y).unwrap().layer;
+            scene.order().iter().position(|id| *id == layer).unwrap()
+        };
+        assert!(depth(10.0) < depth(30.0), "above the header before it");
+        assert!(depth(30.0) < depth(55.0), "below the footer after it");
+    }
+
+    #[test]
+    fn what_show_unmounts_stops_reacting() {
+        let mut scene = Scene::new();
+        let open = signal(true);
+        let color = signal(RED);
+        let runs = Rc::new(Cell::new(0));
+        let panel = {
+            let runs = Rc::clone(&runs);
+            show(
+                move || open.get(),
+                move || {
+                    let runs = Rc::clone(&runs);
+                    row().height(30.0).background(move || {
+                        runs.set(runs.get() + 1);
+                        color.get()
+                    })
+                },
+            )
+        };
+        host::mount(&mut scene, framed(panel));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        color.set(GREEN);
+        assert_eq!(runs.get(), 2);
+
+        open.set(false);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        color.set(BLUE);
+        assert_eq!(runs.get(), 2, "its effect was disposed with it");
+
+        open.set(true);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(runs.get(), 3);
+        assert_eq!(
+            quad_at(&scene, 50.0, 25.0).1.fill,
+            BLUE,
+            "built again from now"
+        );
+    }
+
+    #[test]
+    fn mounting_again_takes_the_slots_the_last_time_left() {
+        let mut scene = Scene::new();
+        let open = signal(true);
+        let panel = show(
+            move || open.get(),
+            || {
+                column()
+                    .background(RED)
+                    .child(
+                        scroll()
+                            .height(40.0)
+                            .children((0..5).map(|_| row().height(20.0).background(BLUE))),
+                    )
+                    .child(list(100, 10.0, |_| row().background(GREEN)).height(30.0))
+            },
+        );
+        host::mount(&mut scene, framed(panel));
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+        let layers = scene.layers().len();
+        let slots = |scene: &Scene| -> usize {
+            scene.layers().iter().map(|layer| layer.quads.slots()).sum()
+        };
+        let quads = slots(&scene);
+        assert_eq!(
+            quad_at(&scene, 50.0, 30.0).1.fill,
+            BLUE,
+            "a row of the scroll"
+        );
+        assert_eq!(
+            quad_at(&scene, 50.0, 65.0).1.fill,
+            GREEN,
+            "a row of the list"
+        );
+
+        for _ in 0..20 {
+            open.set(false);
+            host::flush(&mut scene, 100.0, 200.0, 1.0);
+            assert_eq!(quad_at(&scene, 50.0, 25.0).1.fill, GREEN, "only the footer");
+            open.set(true);
+            host::flush(&mut scene, 100.0, 200.0, 1.0);
+        }
+
+        assert_eq!(scene.layers().len(), layers);
+        assert_eq!(slots(&scene), quads);
+        assert_eq!(quad_at(&scene, 50.0, 30.0).1.fill, BLUE);
+        assert_eq!(quad_at(&scene, 50.0, 65.0).1.fill, GREEN);
     }
 
     #[test]

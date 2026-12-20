@@ -2,11 +2,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use aratu_reactive::{Signal, effect, signal, unowned, untrack};
+use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
 use aratu_text::{Paragraph, TextStyle, TextSystem};
-use taffy::prelude::{AvailableSpace, Size, Style, TaffyAuto, TaffyTree, length};
+use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
 use crate::element::{Element, Prop, Restyle, RowSpec};
@@ -37,6 +37,8 @@ enum Binding {
     Text(usize, Box<dyn Fn() -> String>),
     /// A pane and the signal its position is tied to.
     Position(usize, Signal<f64>),
+    /// A region's pane and the condition its content is mounted on.
+    Shown(usize, Box<dyn Fn() -> bool>),
 }
 
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
@@ -63,12 +65,32 @@ struct Row {
 /// What a list still needs for its rows to cover its box, to be done outside the host:
 /// both run the app's code.
 enum Wanted {
-    Show(Signal<usize>, usize),
-    Mount {
+    /// A mounted row takes another index.
+    Index(Signal<usize>, usize),
+    /// A list needs one more row, built in the scope its pane lives in.
+    Row {
         pane: usize,
         index: usize,
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
+        owner: Option<Scope>,
     },
+    /// A region's content is to be built and mounted.
+    Enter {
+        pane: usize,
+        build: Rc<dyn Fn() -> Element>,
+        owner: Option<Scope>,
+    },
+    /// A region's content was unmounted; its scope is left to dispose.
+    Leave(Scope),
+}
+
+/// What a `show` holds: how to build its content, whether it should be mounted, and the node
+/// and scope of what is.
+struct Region {
+    build: Rc<dyn Fn() -> Element>,
+    wrapper: usize,
+    wanted: bool,
+    mounted: Option<(usize, Scope)>,
 }
 
 /// A block of text: the content, and the glyphs it put in the scene, relative to its corner.
@@ -97,6 +119,9 @@ struct Pane {
     /// The scroll position its layers' rectangles are relative to; only a list moves it.
     base: f64,
     rows: Option<Rows>,
+    region: Option<Region>,
+    /// The reactive scope this pane was mounted in; the screen's has none.
+    owner: Option<Scope>,
     /// Where its content sits on the screen, and the part of the screen it shows through.
     shift: [f32; 2],
     clip: Option<Rect>,
@@ -129,6 +154,8 @@ impl Pane {
             extent: 0.0,
             base: 0.0,
             rows: None,
+            region: None,
+            owner: None,
             shift: [0.0, 0.0],
             clip: None,
             stale: true,
@@ -171,6 +198,8 @@ struct Host {
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
     free_panes: Vec<usize>,
+    /// A `show` changed its mind: content to mount or unmount.
+    regions_dirty: bool,
     /// The pane a scroll element opens for its children.
     pane_of: Vec<Option<usize>>,
     scroll_dirty: bool,
@@ -212,6 +241,7 @@ impl Default for Host {
             free_nodes: Vec::new(),
             free_labels: Vec::new(),
             free_panes: Vec::new(),
+            regions_dirty: false,
             pane_of: Vec::new(),
             scroll_dirty: false,
             lifted: false,
@@ -273,7 +303,11 @@ impl Host {
             true => None,
             false => self.top_of(scene, parent),
         };
-        let pane = Pane::new(node, parent);
+        let mut pane = Pane::new(node, parent);
+        pane.owner = match self.panes.is_empty() {
+            true => None,
+            false => self.scope_in(parent),
+        };
         let index = match self.free_panes.pop() {
             Some(index) => {
                 self.panes[index] = pane;
@@ -293,6 +327,13 @@ impl Host {
         self.panes[index].layers.push(layer);
         self.scroll_dirty = true;
         index
+    }
+
+    /// The reactive scope that what is mounted into `pane` belongs to.
+    fn scope_in(&self, pane: usize) -> Option<Scope> {
+        let pane = &self.panes[pane];
+        let content = pane.region.as_ref().and_then(|region| region.mounted);
+        content.map(|(_, scope)| scope).or(pane.owner)
     }
 
     /// A node with nothing in it yet, in a slot that is free or new.
@@ -398,8 +439,20 @@ impl Host {
                 self.tree.new_leaf_with_context(element.layout, node)
             }
             None => {
-                let inside = match element.scrolls {
-                    true => {
+                let inside = match (element.scrolls, element.region) {
+                    (false, Some(region)) => {
+                        let inside = self.open_pane(scene, None, pane);
+                        self.pane_of[node] = Some(inside);
+                        self.panes[inside].region = Some(Region {
+                            build: region.build,
+                            wrapper: node,
+                            wanted: false,
+                            mounted: None,
+                        });
+                        bindings.push(Binding::Shown(inside, region.when));
+                        inside
+                    }
+                    (true, _) => {
                         let inside = self.open_pane(scene, Some(node), pane);
                         self.pane_of[node] = Some(inside);
                         if let Some(position) = element.position {
@@ -408,7 +461,7 @@ impl Host {
                         }
                         inside
                     }
-                    false => pane,
+                    (false, None) => pane,
                 };
                 let mut children = Vec::with_capacity(element.children.len());
                 let mut previous = None;
@@ -512,9 +565,144 @@ impl Host {
 
     /// Makes every list's rows cover what its box shows, plus the overscan: rows that
     /// scrolled out take the indices that scrolled in, and what is left over is `Wanted`.
-    fn recycle(&mut self) -> Vec<Wanted> {
+    /// A `show` wants its content mounted or not.
+    fn want(&mut self, pane: usize, wanted: bool) {
+        if let Some(region) = &mut self.panes[pane].region
+            && region.wanted != wanted
+        {
+            region.wanted = wanted;
+            self.regions_dirty = true;
+        }
+    }
+
+    /// Mounts a region's content, built in `scope`; `None` when it is no longer wanted.
+    fn enter(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        content: Element,
+        scope: Scope,
+    ) -> Option<Vec<Binding>> {
+        let region = self.panes[pane].region.as_mut()?;
+        if !region.wanted || region.mounted.is_some() {
+            return None;
+        }
+        let wrapper = region.wrapper;
+        region.mounted = Some((usize::MAX, scope));
+        let mut bindings = Vec::new();
+        let child = self.add(scene, pane, content, Some(wrapper), &mut bindings);
+        if let Some(region) = &mut self.panes[pane].region {
+            region.mounted = Some((child, scope));
+        }
+        self.first_child[wrapper] = Some(child);
+        self.tree
+            .add_child(self.layout_nodes[wrapper], self.layout_nodes[child])
+            .expect("both are nodes of this tree");
+        self.display(wrapper, Display::Flex);
+        self.touch(child);
+        Some(bindings)
+    }
+
+    /// Unmounts a region's content and gives back the scope it was built in.
+    fn leave(&mut self, scene: &mut Scene, pane: usize) -> Option<Scope> {
+        let region = self.panes[pane].region.as_mut()?;
+        let (child, scope) = region.mounted.take()?;
+        let wrapper = region.wrapper;
+        self.remove(scene, child);
+        self.first_child[wrapper] = None;
+        self.display(wrapper, Display::None);
+        self.touch(wrapper);
+        let kept = self.panes[pane].layers.len().min(1);
+        for layer in self.panes[pane].layers.split_off(kept) {
+            self.pane_of_layer.remove(&layer);
+            scene.remove_layer(layer);
+        }
+        self.panes[pane].sealed = false;
+        Some(scope)
+    }
+
+    fn display(&mut self, node: usize, display: Display) {
+        let mut style = self.layout_style(node);
+        style.display = display;
+        self.set_layout_style(node, style);
+    }
+
+    /// Takes a node and everything under it out of the layout, the scene and the host.
+    fn remove(&mut self, scene: &mut Scene, root: usize) {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            let mut next = self.first_child[node].take();
+            while let Some(child) = next {
+                pending.push(child);
+                next = self.next_sibling[child].take();
+            }
+            if let Some(pane) = self.pane_of[node].take() {
+                self.close_pane(scene, pane);
+            }
+            if let Some((layer, quad)) = self.quads[node].take() {
+                scene[layer].quads.remove(quad);
+                self.by_quad.remove(&(layer, quad));
+            }
+            if let Some(label) = self.label_of[node].take() {
+                let label_ref = &mut self.labels[label];
+                for (glyph, _) in label_ref.glyphs.drain(..) {
+                    scene[label_ref.layer].glyphs.remove(glyph);
+                }
+                self.free_labels.push(label);
+            }
+            self.taps.remove(&node);
+            let _ = self.tree.remove(self.layout_nodes[node]);
+            self.parents[node] = None;
+            self.lifts[node] = 0.0;
+            self.touched[node] = false;
+            self.resized[node] = false;
+            self.free_nodes.push(node);
+        }
+        self.layout_dirty = true;
+    }
+
+    /// Takes a pane's layers out of the scene and frees its slot.
+    fn close_pane(&mut self, scene: &mut Scene, pane: usize) {
+        for layer in std::mem::take(&mut self.panes[pane].layers) {
+            self.pane_of_layer.remove(&layer);
+            scene.remove_layer(layer);
+        }
+        self.pane_order.retain(|listed| *listed != pane);
+        self.panes[pane] = Pane::new(None, 0);
+        self.free_panes.push(pane);
+        if self.drag.as_ref().is_some_and(|drag| drag.pane == pane) {
+            self.drag = None;
+        }
+    }
+
+    fn recycle(&mut self, scene: &mut Scene) -> Vec<Wanted> {
         let mut wanted = Vec::new();
         let mut lifted = Vec::new();
+        if std::mem::take(&mut self.regions_dirty) {
+            let mut leaving = Vec::new();
+            for &index in &self.pane_order {
+                let Some(region) = &self.panes[index].region else {
+                    continue;
+                };
+                match (region.wanted, region.mounted) {
+                    (true, None) => wanted.push(Wanted::Enter {
+                        pane: index,
+                        build: Rc::clone(&region.build),
+                        owner: self.panes[index].owner,
+                    }),
+                    (false, Some(_)) => leaving.push(index),
+                    _ => {}
+                }
+            }
+            for pane in leaving {
+                // An outer region that left took this one with it.
+                if self.pane_order.contains(&pane)
+                    && let Some(scope) = self.leave(scene, pane)
+                {
+                    wanted.push(Wanted::Leave(scope));
+                }
+            }
+        }
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
             let Some(node) = self.panes[index].node else {
@@ -556,12 +744,13 @@ impl Host {
                 match free.pop() {
                     Some(slot) => {
                         rows.mounted[slot].shows = shows;
-                        wanted.push(Wanted::Show(rows.mounted[slot].index, shows));
+                        wanted.push(Wanted::Index(rows.mounted[slot].index, shows));
                     }
-                    None => wanted.push(Wanted::Mount {
+                    None => wanted.push(Wanted::Row {
                         pane: index,
                         index: shows,
                         build: Rc::clone(&rows.build),
+                        owner: pane.owner,
                     }),
                 }
             }
@@ -1063,6 +1252,10 @@ fn bind(bindings: Vec<Binding>) {
                 let to = position.get();
                 with(|host| host.scroll_to(pane, to));
             }),
+            Binding::Shown(pane, when) => effect(move || {
+                let wanted = when();
+                with(|host| host.want(pane, wanted));
+            }),
         };
     }
 }
@@ -1096,19 +1289,41 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
 
 /// Gives the lists the rows their boxes show now; `true` when something changed.
 fn recycle(scene: &mut Scene) -> bool {
-    let wanted = with(Host::recycle);
+    let wanted = with(|host| host.recycle(scene));
     let changed = !wanted.is_empty();
     for wanted in wanted {
         match wanted {
-            Wanted::Show(index, shows) => index.set(shows),
-            Wanted::Mount { pane, index, build } => {
-                let shown = unowned(|| signal(index));
-                let row = build(shown);
-                bind(with(|host| host.add_row(scene, pane, row, shown, index)));
+            Wanted::Index(index, shows) => index.set(shows),
+            Wanted::Row {
+                pane,
+                index,
+                build,
+                owner,
+            } => {
+                let mount = || {
+                    let shown = signal(index);
+                    let row = build(shown);
+                    bind(with(|host| host.add_row(scene, pane, row, shown, index)));
+                };
+                match owner {
+                    Some(owner) => owner.run(mount),
+                    None => unowned(mount),
+                }
             }
+            Wanted::Enter { pane, build, owner } => {
+                let (content, element) = match owner {
+                    Some(owner) => owner.run(|| scope(|| build())),
+                    None => unowned(|| scope(|| build())),
+                };
+                match with(|host| host.enter(scene, pane, element, content)) {
+                    Some(bindings) => content.run(|| bind(bindings)),
+                    None => content.dispose(),
+                }
+            }
+            Wanted::Leave(content) => content.dispose(),
         }
     }
-    changed || with(|host| host.lifted)
+    changed || with(|host| host.lifted || host.layout_dirty)
 }
 
 /// Writes the position signals of the panes that scrolled. It runs outside the host: the
