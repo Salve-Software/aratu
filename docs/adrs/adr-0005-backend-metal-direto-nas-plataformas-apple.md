@@ -1,6 +1,6 @@
 # ADR-0005: Backend Metal Direto nas Plataformas Apple
 
-**Status:** Proposto
+**Status:** Aprovado
 **Data:** 2026-12-19
 **Versão:** 1.0
 
@@ -51,6 +51,24 @@ Escrever um backend Metal para iOS e macOS, atrás da mesma interface do renderi
 
 O wgpu continua sendo o backend do Android (Vulkan) e dos testes até haver número que
 justifique trocá-lo lá também.
+
+### Resultado
+
+Implementado em `crates/aratu-metal`, com os mesmos oito testes de pixel do backend wgpu.
+Medido com 1.000 quads no `pan` (`docs/benchmarks/2026-12-19-macos-rects-metal.md`):
+
+| Medida                              | wgpu    | Metal   | appkit-layers |
+| ----------------------------------- | ------: | ------: | ------------: |
+| Trabalho na thread principal p50    | 392 µs  | 127 µs  | 285 µs        |
+| CPU do processo, 600 frames         | 0,84 s  | 0,52 s  | 0,33 s        |
+| Pico de memória                     | 175 MB  | 109 MB  | 17 MB         |
+| Intervalo entre frames p99          | 9,01 ms | 9,00 ms | 8,36 ms       |
+
+Dos três requisitos, um foi cumprido por inteiro. A thread principal agora trabalha menos que
+a do AppKit em todos os tamanhos, e o CPU do processo ganha quando os quads se mexem. O CPU
+com a cena só se deslocando e a memória continuam atrás, e a memória não tem como passar: um
+app Swift mínimo com `CAMetalLayer` ocupa 101 MB neste Mac. O laço por display link ficou para
+depois.
 
 ---
 
