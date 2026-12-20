@@ -1,5 +1,6 @@
 //! Worker threads that decode images and report each one as it is done.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -32,10 +33,12 @@ pub struct Decoded {
 }
 
 /// A pool of threads taking requests in the order they came; `done` runs on a worker after each
-/// result is ready to be taken with `finished`.
+/// result is ready to be taken with `finished`. A request cancelled before a worker takes it is
+/// skipped and gives no result.
 pub struct Decoder {
     requests: Option<Sender<Request>>,
     results: Receiver<Decoded>,
+    cancelled: Arc<Mutex<HashSet<u64>>>,
     workers: Vec<JoinHandle<()>>,
 }
 
@@ -44,22 +47,33 @@ impl Decoder {
         let (requests, queue) = channel::<Request>();
         let (report, results) = channel();
         let queue = Arc::new(Mutex::new(queue));
+        let cancelled = Arc::new(Mutex::new(HashSet::new()));
         let done = Arc::new(done);
         let workers = (0..threads.max(1))
             .filter_map(|index| {
                 let queue = Arc::clone(&queue);
+                let cancelled = Arc::clone(&cancelled);
                 let report = report.clone();
                 let done = Arc::clone(&done);
                 std::thread::Builder::new()
                     .name(format!("aratu-decode-{index}"))
-                    .spawn(move || work(&queue, &report, &*done))
+                    .spawn(move || work(&queue, &cancelled, &report, &*done))
                     .ok()
             })
             .collect();
         Self {
             requests: Some(requests),
             results,
+            cancelled,
             workers,
+        }
+    }
+
+    /// Asks that request `id` be skipped. One a worker already took still reports its result,
+    /// which `finished` then leaves out.
+    pub fn cancel(&self, id: u64) {
+        if let Ok(mut cancelled) = self.cancelled.lock() {
+            cancelled.insert(id);
         }
     }
 
@@ -69,9 +83,13 @@ impl Decoder {
         }
     }
 
-    /// The results ready now, without waiting for the others.
+    /// The results ready now, without waiting for the others, less the cancelled ones.
     pub fn finished(&self) -> impl Iterator<Item = Decoded> + '_ {
-        self.results.try_iter()
+        self.results.try_iter().filter(|decoded| {
+            self.cancelled
+                .lock()
+                .map_or(true, |mut cancelled| !cancelled.remove(&decoded.id))
+        })
     }
 }
 
@@ -84,7 +102,12 @@ impl Drop for Decoder {
     }
 }
 
-fn work(queue: &Mutex<Receiver<Request>>, report: &Sender<Decoded>, done: &dyn Fn()) {
+fn work(
+    queue: &Mutex<Receiver<Request>>,
+    cancelled: &Mutex<HashSet<u64>>,
+    report: &Sender<Decoded>,
+    done: &dyn Fn(),
+) {
     loop {
         let next = match queue.lock() {
             Ok(queue) => queue.recv(),
@@ -93,6 +116,12 @@ fn work(queue: &Mutex<Receiver<Request>>, report: &Sender<Decoded>, done: &dyn F
         let Ok(request) = next else {
             return;
         };
+        if cancelled
+            .lock()
+            .is_ok_and(|mut cancelled| cancelled.remove(&request.id))
+        {
+            continue;
+        }
         let image = match &request.source {
             Source::Static(bytes) => decode(bytes, request.cover),
             Source::Bytes(bytes) => decode(bytes, request.cover),
@@ -110,5 +139,59 @@ fn work(queue: &Mutex<Receiver<Request>>, report: &Sender<Decoded>, done: &dyn F
             return;
         }
         done();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const JPEG: &[u8] = include_bytes!("../tests/fixtures/halves.jpg");
+
+    fn request(id: u64) -> Request {
+        Request {
+            id,
+            source: Source::Static(JPEG),
+            cover: None,
+        }
+    }
+
+    #[test]
+    fn a_request_cancelled_before_a_worker_takes_it_is_never_decoded() {
+        let (requests, queue) = channel();
+        let (report, results) = channel();
+        let cancelled = Mutex::new(HashSet::from([2]));
+        for id in 1..=3 {
+            requests.send(request(id)).expect("the queue is open");
+        }
+        drop(requests);
+
+        work(&Mutex::new(queue), &cancelled, &report, &|| {});
+
+        let ids: Vec<u64> = results.try_iter().map(|decoded| decoded.id).collect();
+        assert_eq!(ids, [1, 3]);
+        assert!(
+            cancelled.lock().expect("unpoisoned").is_empty(),
+            "the mark is spent"
+        );
+    }
+
+    #[test]
+    fn a_result_that_came_back_after_its_cancel_is_left_out() {
+        let decoder = Decoder::new(1, || {});
+        decoder.submit(request(7));
+        let mut waited = 0;
+        while decoder.results.try_recv().is_err() && waited < 5_000 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            waited += 1;
+        }
+        decoder.submit(request(8));
+        decoder.cancel(8);
+        decoder.cancel(9);
+
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let late: Vec<u64> = decoder.finished().map(|decoded| decoded.id).collect();
+
+        assert!(late.is_empty(), "{late:?}");
     }
 }
