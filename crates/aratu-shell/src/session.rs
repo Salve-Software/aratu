@@ -4,7 +4,7 @@ use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::Scene;
 
 use crate::stats::{FrameSample, Report};
-use crate::{App, Config, Cx, Input, Tick, View, Waker, Wants};
+use crate::{Access, App, Config, Cx, Input, Tick, View, Waker, Wants};
 
 /// How a call to `Session::frame` ended.
 pub(crate) enum Step {
@@ -82,6 +82,48 @@ impl<A: App> Session<A> {
     /// The app's last change to whether it takes text, if it made one.
     pub(crate) fn take_text_input(&mut self) -> Option<Option<[f32; 4]>> {
         self.wants.text_input.take()
+    }
+
+    /// Whether what the app exposes to assistive technologies changed since last asked.
+    #[cfg_attr(
+        not(target_os = "ios"),
+        expect(
+            dead_code,
+            reason = "only the iOS host reads the accessibility tree yet"
+        )
+    )]
+    pub(crate) fn take_access_changed(&mut self) -> bool {
+        std::mem::take(&mut self.wants.access_changed)
+    }
+
+    #[cfg_attr(
+        not(target_os = "ios"),
+        expect(
+            dead_code,
+            reason = "only the iOS host reads the accessibility tree yet"
+        )
+    )]
+    pub(crate) fn access(&mut self) -> Vec<Access> {
+        self.app.access()
+    }
+
+    /// Activates an element for an assistive technology and says whether a frame is wanted.
+    #[cfg_attr(
+        not(target_os = "ios"),
+        expect(
+            dead_code,
+            reason = "only the iOS host reads the accessibility tree yet"
+        )
+    )]
+    pub(crate) fn activate(&mut self, view: View, id: u64) -> bool {
+        let mut cx = Cx {
+            scene: &mut self.scene,
+            view,
+            wants: &mut self.wants,
+            waker: &self.waker,
+        };
+        self.app.activate(&mut cx, id);
+        self.wants.frame || self.scene.is_dirty()
     }
 
     pub(crate) fn frame(&mut self, renderer: &mut dyn WindowRenderer, view: View) -> Step {

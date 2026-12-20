@@ -190,13 +190,36 @@ impl std::fmt::Debug for Waker {
     }
 }
 
-/// What the app asked of the shell during one call: a frame now, a frame later, and whether it
-/// takes text and where its caret is, in points.
+/// What an element is to an assistive technology.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Text,
+    Header,
+    Button,
+    Image,
+    TextField,
+}
+
+/// An element as an assistive technology reads it: where it is in the window, in points, what
+/// it is, its name and, for a field, its text. `id` names it when it is activated.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Access {
+    pub id: u64,
+    pub frame: [f32; 4],
+    pub role: Role,
+    pub label: String,
+    pub value: String,
+}
+
+/// What the app asked of the shell during one call: a frame now, a frame later, whether it
+/// takes text and where its caret is, in points, and whether what it exposes to assistive
+/// technologies changed.
 #[derive(Debug, Default)]
 pub(crate) struct Wants {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
     pub(crate) text_input: Option<Option<[f32; 4]>>,
+    pub(crate) access_changed: bool,
 }
 
 pub struct Cx<'a> {
@@ -227,6 +250,11 @@ impl Cx<'_> {
     pub fn waker(&self) -> Waker {
         self.waker.clone()
     }
+
+    /// What `App::access` returns changed: an assistive technology reads it again.
+    pub fn access_changed(&mut self) {
+        self.wants.access_changed = true;
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -252,6 +280,16 @@ pub trait App {
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let _ = (cx, tick);
         false
+    }
+
+    /// The elements an assistive technology may read, in reading order.
+    fn access(&mut self) -> Vec<Access> {
+        Vec::new()
+    }
+
+    /// An assistive technology activated the element `id`, as a tap would.
+    fn activate(&mut self, cx: &mut Cx, id: u64) {
+        let _ = (cx, id);
     }
 }
 
