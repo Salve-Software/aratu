@@ -1,3 +1,6 @@
+mod indicator;
+
+use indicator::Indicator;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -171,6 +174,7 @@ struct Pane {
     /// A nested pane came after the last layer: what paints next needs a new one.
     sealed: bool,
     axis: Axis,
+    indicator: Option<Indicator>,
     scrolled: f64,
     /// Distance the content extends beyond the viewport on the scroll axis.
     extent: f64,
@@ -215,6 +219,7 @@ impl Pane {
             layers: Vec::new(),
             sealed: false,
             axis: Axis::Vertical,
+            indicator: None,
             scrolled: 0.0,
             extent: 0.0,
             base: 0.0,
@@ -359,6 +364,13 @@ impl Host {
     /// The topmost scene layer of a pane and of the panes inside it.
     fn top_of(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
         let inside = |layer: &LayerId| {
+            if self.panes[pane]
+                .indicator
+                .as_ref()
+                .is_some_and(|thumb| thumb.layer == *layer)
+            {
+                return false;
+            }
             let mut owner = self.pane_of_layer.get(layer).copied();
             while let Some(index) = owner {
                 if index == pane {
@@ -592,6 +604,13 @@ impl Host {
                         mounted: Vec::new(),
                         window: (0, 0),
                     });
+                }
+                if element.scrolls.is_some()
+                    && let Some(color) = element.indicator
+                {
+                    let layer = scene.insert_layer(self.top_of(scene, inside));
+                    self.pane_of_layer.insert(layer, inside);
+                    self.panes[inside].indicator = Some(Indicator::new(scene, layer, color));
                 }
                 if let Some(keyed) = element.keyed {
                     self.pane_of[node] = Some(inside);
@@ -937,6 +956,10 @@ impl Host {
 
     /// Takes a pane's layers out of the scene and frees its slot.
     fn close_pane(&mut self, scene: &mut Scene, pane: usize) {
+        if let Some(thumb) = self.panes[pane].indicator.take() {
+            self.pane_of_layer.remove(&thumb.layer);
+            scene.remove_layer(thumb.layer);
+        }
         for layer in std::mem::take(&mut self.panes[pane].layers) {
             self.pane_of_layer.remove(&layer);
             scene.remove_layer(layer);
@@ -1271,6 +1294,9 @@ impl Host {
                         Axis::Vertical => [shift[0], shift[1] - distance],
                     };
                     pane.clip = Some(outer_clip.map_or(shown, |outer| intersection(shown, outer)));
+                    if let Some(thumb) = &pane.indicator {
+                        thumb.place(scene, pane, shown, scale);
+                    }
                 }
                 None => {
                     let pane = &mut self.panes[index];

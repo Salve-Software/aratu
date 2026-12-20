@@ -69,6 +69,7 @@ pub struct Element {
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) scrolls: Option<Axis>,
+    pub(crate) indicator: Option<Rgba>,
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
     pub(crate) position: Option<Signal<f64>>,
@@ -120,6 +121,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_tap: None,
         text: None,
         scrolls: None,
+        indicator: None,
         offset: None,
         opacity: None,
         position: None,
@@ -352,6 +354,12 @@ impl Element {
     /// quad and glyph fades by itself: where two of them overlap, the one below shows through.
     pub fn opacity<Kind>(mut self, opacity: impl IntoProp<f32, Kind>) -> Self {
         self.opacity = Some(opacity.into_prop().0);
+        self
+    }
+
+    /// Show a noninteractive thumb at the trailing edge while content exceeds the viewport.
+    pub fn scroll_indicator(mut self, color: Rgba) -> Self {
+        self.indicator = Some(color);
         self
     }
 

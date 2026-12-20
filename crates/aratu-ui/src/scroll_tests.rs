@@ -97,3 +97,87 @@ fn a_drag_keeps_its_axis_when_the_finger_changes_direction() {
     host::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(y.get(), 20.0);
 }
+
+#[test]
+fn an_indicator_moves_without_rewriting_its_quad_or_intercepting_taps() {
+    let position = signal(0.0);
+    let tapped = signal(false);
+    let mut scene = Scene::new();
+    let root = scroll()
+        .fill()
+        .scroll_indicator(Rgba::WHITE)
+        .position(position)
+        .child(
+            row()
+                .height(200.0)
+                .background(Rgba::BLACK)
+                .on_tap(move || tapped.set(true)),
+        );
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    let overlay = *scene.order().last().unwrap();
+    assert!(!scene[overlay].hit_testable());
+    assert_eq!(scene[overlay].offset(), [95.0, 2.0]);
+    let node = host::tappable_at(&scene, 96.0, 6.0).expect("content beneath the indicator");
+    host::tap(node);
+    assert!(tapped.get());
+    scene[overlay].quads.flush_rects(|_, _| {});
+    scene[overlay].quads.flush_styles(|_, _| {});
+    position.set(100.0);
+    assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+    assert_eq!(scene[overlay].offset(), [95.0, 50.0]);
+    assert!(!scene[overlay].quads.is_dirty());
+    host::flush(&mut scene, 100.0, 300.0, 1.0);
+    assert_eq!(scene[overlay].offset(), [0.0, 0.0]);
+    scene[overlay]
+        .quads
+        .flush_rects(|_, rects| assert_eq!(rects, [Rect::default()]));
+}
+
+#[test]
+fn rows_mounted_later_stay_below_the_thumb() {
+    let count = signal(0_usize);
+    let mut scene = Scene::new();
+    let root = crate::list(
+        move || count.get(),
+        20.0,
+        |_| row().background(Rgba::BLACK).opacity(0.5),
+    )
+    .fill()
+    .scroll_indicator(Rgba::WHITE);
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    let overlay = *scene.order().last().unwrap();
+    count.set(100);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(scene.order().last(), Some(&overlay));
+    assert_eq!(scene[overlay].offset(), [95.0, 2.0]);
+    count.set(0);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(scene.order().last(), Some(&overlay));
+    assert_eq!(scene[overlay].offset(), [0.0, 0.0]);
+}
+
+#[test]
+fn an_unmounted_scroll_pane_releases_its_indicator_layer() {
+    let open = signal(false);
+    let mut scene = Scene::new();
+    let root = crate::show(
+        move || open.get(),
+        || {
+            strip(signal(0.0))
+                .size(100.0, 80.0)
+                .scroll_indicator(Rgba::WHITE)
+        },
+    );
+    mount(&mut scene, root, 100.0, 80.0, 1.0);
+    let initial = scene.order().len();
+    for _ in 0..4 {
+        open.set(true);
+        host::flush(&mut scene, 100.0, 80.0, 1.0);
+        let thumb = *scene.order().last().unwrap();
+        assert_eq!(scene[thumb].offset(), [2.0, 75.0]);
+        open.set(false);
+        host::flush(&mut scene, 100.0, 80.0, 1.0);
+        assert_eq!(scene.order().len(), initial);
+        assert!(scene.order().iter().all(|id| scene[*id].hit_testable()));
+    }
+}
