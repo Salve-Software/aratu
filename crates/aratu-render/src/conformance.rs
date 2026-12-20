@@ -76,6 +76,7 @@ macro_rules! conformance_tests {
             logical_pixels_scale_with_the_display
             a_translucent_fill_blends_with_what_is_below
             a_layer_that_outgrows_its_buffers_is_rebuilt
+            a_translucent_border_shows_the_fill_beneath_it
         );
     };
     (glyphs $stage:ty) => {
@@ -476,4 +477,32 @@ pub fn glyphs_survive_the_atlas_filling_up<S: Stage>() {
     );
     assert_eq!(shot.at(21, 21), RED, "a glyph from the rows used later");
     assert_eq!(shot.at(12, 12), WHITE);
+}
+
+pub fn a_translucent_border_shows_the_fill_beneath_it<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene[layer].quads.insert(
+        Rect::new(4.0, 4.0, 24.0, 24.0),
+        QuadStyle::fill(BLUE).border(4.0, Rgba::new(255, 0, 0, 128)),
+    );
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    let Rgba([r, g, b, a]) = shot.at(6, 16);
+    assert_eq!(
+        (g, a),
+        (0, 255),
+        "red over blue, with no white showing through"
+    );
+    assert!(
+        (127..=129).contains(&r) && (126..=128).contains(&b),
+        "got ({r}, {b})"
+    );
+    assert_eq!(shot.at(16, 16), BLUE, "inside the border");
+    assert_eq!(shot.at(1, 16), WHITE, "outside");
 }
