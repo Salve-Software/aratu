@@ -151,6 +151,8 @@ pub struct Tick {
     pub frame: u64,
     pub time: Duration,
     pub delta: Duration,
+    /// The CPU work of the frame before this one, from its update to its presentation.
+    pub work: Duration,
 }
 
 /// The app as the shell sees it: builds the scene, reacts to input and animates.

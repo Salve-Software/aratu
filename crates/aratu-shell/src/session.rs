@@ -22,6 +22,7 @@ pub(crate) struct Session<A> {
     wants_frame: bool,
     epoch: Option<Instant>,
     last_frame: Option<Instant>,
+    last_work: Duration,
     frames: u64,
     samples: Vec<FrameSample>,
 }
@@ -35,6 +36,7 @@ impl<A: App> Session<A> {
             wants_frame: false,
             epoch: None,
             last_frame: None,
+            last_work: Duration::ZERO,
             frames: 0,
             samples: Vec::new(),
         }
@@ -81,6 +83,7 @@ impl<A: App> Session<A> {
             frame: self.frames,
             time: start - *self.epoch.get_or_insert(start),
             delta: self.last_frame.map_or(Duration::ZERO, |last| start - last),
+            work: self.last_work,
         };
         self.last_frame = Some(start);
 
@@ -101,6 +104,7 @@ impl<A: App> Session<A> {
 
         renderer.present();
         let presented = Instant::now();
+        self.last_work = presented - start;
 
         if self.frames == 0
             && let Some(announce) = self.config.on_first_frame
