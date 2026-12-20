@@ -25,6 +25,31 @@ use crate::quads::QuadRenderer;
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
 const SURFACES: usize = 3;
 
+/// Uma superfície BGRA de 8 bits marcada como sRGB, que o compositor do sistema sabe mostrar.
+pub(crate) fn bgra_surface(width: u32, height: u32) -> Option<CFRetained<IOSurfaceRef>> {
+    let numbers = [width as i32, height as i32, 4, BGRA].map(CFNumber::new_i32);
+    // SAFETY: IOSurface exports these as immutable string constants.
+    let keys: [&CFString; 4] = unsafe {
+        [
+            kIOSurfaceWidth,
+            kIOSurfaceHeight,
+            kIOSurfaceBytesPerElement,
+            kIOSurfacePixelFormat,
+        ]
+    };
+    let values = numbers.each_ref().map(|number| &**number);
+    let properties = CFDictionary::from_slices(&keys, &values);
+    // SAFETY: the dictionary holds only documented keys, each with the number it expects.
+    let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }?;
+    // SAFETY: CoreGraphics exports the name as an immutable string constant.
+    let srgb = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    if let Some(profile) = srgb.and_then(|space| space.property_list()) {
+        // SAFETY: this key takes the property list of a color space, which `profile` is.
+        unsafe { surface.set_value(kIOSurfaceColorSpace, &profile) };
+    }
+    Some(surface)
+}
+
 /// Uma superfície que o compositor do sistema sabe mostrar, e a textura que desenha nela.
 pub struct SurfaceTarget {
     surface: CFRetained<IOSurfaceRef>,
@@ -37,27 +62,7 @@ impl SurfaceTarget {
     pub const FORMAT: MTLPixelFormat = MTLPixelFormat::BGRA8Unorm;
 
     pub fn new(gpu: &Gpu, width: u32, height: u32) -> Result<Self, Error> {
-        let numbers = [width as i32, height as i32, 4, BGRA].map(CFNumber::new_i32);
-        // SAFETY: IOSurface exports these as immutable string constants.
-        let keys: [&CFString; 4] = unsafe {
-            [
-                kIOSurfaceWidth,
-                kIOSurfaceHeight,
-                kIOSurfaceBytesPerElement,
-                kIOSurfacePixelFormat,
-            ]
-        };
-        let values = numbers.each_ref().map(|number| &**number);
-        let properties = CFDictionary::from_slices(&keys, &values);
-        // SAFETY: the dictionary holds only documented keys, each with the number it expects.
-        let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }
-            .ok_or(Error::Allocation("a surface"))?;
-        // SAFETY: CoreGraphics exports the name as an immutable string constant.
-        let srgb = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        if let Some(profile) = srgb.and_then(|space| space.property_list()) {
-            // SAFETY: this key takes the property list of a color space, which `profile` is.
-            unsafe { surface.set_value(kIOSurfaceColorSpace, &profile) };
-        }
+        let surface = bgra_surface(width, height).ok_or(Error::Allocation("a surface"))?;
 
         // SAFETY: the format is a plain 8-bit color format and the size is a valid 2D extent.
         let descriptor = unsafe {
