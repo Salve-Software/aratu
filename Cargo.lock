@@ -2063,8 +2063,12 @@ dependencies = [
 name = "tiles"
 version = "0.0.1"
 dependencies = [
+ "aratu-metal",
+ "aratu-render",
+ "aratu-scene",
  "aratu-shell",
  "aratu-ui",
+ "png",
 ]
 
 [[package]]
