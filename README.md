@@ -23,7 +23,8 @@ What works today:
 - fine-grained signals, flexbox layout and elements with reactive properties
 - text: shaping, line breaking and glyphs drawn from an atlas on the GPU
 - horizontal and vertical scrolling by layer offset, nested gestures and coasting, and a virtualized list
-  with a fixed or reactive count, supplied row heights and scrolling section headers
+  with a fixed or reactive count, supplied or measured row heights and scrolling section headers
+- elastic touch scrolling at the edges on iOS
 - content mounted and unmounted after the screen is up: by a condition, or one child per item
 - a subtree moved by its layer offset, cubic easing and retargetable damped springs
 - on iOS, a UIKit host of its own with touch and safe area
@@ -38,6 +39,7 @@ Requires stable Rust (1.95 or newer).
 cargo run -p tiles --release                              # tap a tile
 cargo run -p list --release                               # scroll 10,000 rows and tap one
 cargo run -p list --release -- --variation 32              # alternate 64 and 96 points
+cargo run -p list --release -- --variation 32 --measure    # measure the same rows as they mount
 cargo run -p list --release -- --sections                 # section headers and scroll shortcuts
 cargo run -p rects --release                              # drag a quad; scroll to move everything
 cargo run -p rects --release -- --auto --frames 600       # benchmark: prints the report

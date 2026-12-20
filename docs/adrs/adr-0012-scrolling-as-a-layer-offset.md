@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -74,6 +74,18 @@ crossing the tap threshold and keeps it until release. Ties select the vertical 
 Start with the innermost scrollable pane and follow its ancestors to find the matching axis.
 A new touch interrupts coasting on that chain. Reaching an edge does not hand the drag to a
 different pane. No second axis or independent physics loop is needed on a pane.
+
+### Elastic touch scrolling (version 1.6)
+
+On iOS, a touch can pull the scroll layer beyond the content bounds. `overscroll(bool)` enables
+or disables this on a pane. Resistance increases as the distance grows. Releasing a pull or
+flinging into an edge returns the layer to the boundary with a critically damped spring.
+The logical position, row window and indicator remain within the content bounds. Wheel
+input and a programmatic jump clear the transient displacement. The returning layer uses
+the existing frame loop and needs no new layout, view or draw call.
+
+This applies to scroll panes with scrollable content. The resistance and spring frequency are
+framework parameters. Scrolling behavior still uses the original decay on Android.
 
 ### The virtualized list (version 1.1)
 
