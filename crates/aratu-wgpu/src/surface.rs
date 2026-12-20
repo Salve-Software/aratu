@@ -85,7 +85,8 @@ impl RenderSurface {
                 self.surface.configure(&gpu.device, &self.config);
                 Acquired::Retry
             }
-            Current::Timeout | Current::Occluded | Current::Validation => Acquired::Skip,
+            Current::Timeout => Acquired::Retry,
+            Current::Occluded | Current::Validation => Acquired::Skip,
         }
     }
 }
