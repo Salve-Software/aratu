@@ -125,6 +125,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-scene",
  "cosmic-text",
+ "sys-locale",
 ]
 
 [[package]]

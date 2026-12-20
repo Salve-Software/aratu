@@ -4,8 +4,15 @@ use std::collections::HashMap;
 
 use aratu_scene::{Atlas, GlyphStyle, Rect, Rgba};
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
+    Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent, fontdb,
 };
+
+/// Onde cada sistema guarda a sua fonte de interface.
+const INTERFACE_FONTS: &[&str] = &[
+    "/System/Library/Fonts/SFNS.ttf",
+    "/System/Library/Fonts/CoreUI/SFUI.ttf",
+    "/System/Library/Fonts/Core/SFUI.ttf",
+];
 
 /// Tamanho da fonte e altura da linha em pixels lógicos, e a cor.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,11 +39,12 @@ struct Raster {
     top: i32,
 }
 
-/// As fontes do sistema e o que já foi rasterizado no atlas.
+/// A fonte de interface, as outras quando um texto precisa delas, e o que já está no atlas.
 pub struct TextSystem {
     fonts: FontSystem,
     rasterizer: SwashCache,
     rasters: HashMap<CacheKey, Option<Raster>>,
+    every_font: bool,
 }
 
 impl Default for TextSystem {
@@ -46,11 +54,23 @@ impl Default for TextSystem {
 }
 
 impl TextSystem {
+    /// Lê só a fonte de interface; as demais ficam para o primeiro texto que ela não cobre.
     pub fn new() -> Self {
+        let mut db = fontdb::Database::new();
+        for path in INTERFACE_FONTS {
+            if db.is_empty() {
+                let _ = db.load_font_file(path);
+            }
+        }
+        let every_font = db.is_empty();
+        if every_font {
+            db.load_system_fonts();
+        }
         Self {
-            fonts: FontSystem::new(),
+            fonts: font_system(db),
             rasterizer: SwashCache::new(),
             rasters: HashMap::new(),
+            every_font,
         }
     }
 
@@ -58,8 +78,7 @@ impl TextSystem {
     pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
         let metrics = Metrics::new(style.size, style.line_height);
         let mut buffer = Buffer::new(&mut self.fonts, metrics);
-        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.fonts, false);
+        self.shape(&mut buffer, text);
         Paragraph {
             buffer,
             style,
@@ -68,10 +87,25 @@ impl TextSystem {
     }
 
     pub fn set_text(&mut self, paragraph: &mut Paragraph, text: &str) {
-        paragraph
-            .buffer
-            .set_text(text, &Attrs::new(), Shaping::Advanced, None);
-        paragraph.buffer.shape_until_scroll(&mut self.fonts, false);
+        self.shape(&mut paragraph.buffer, text);
+    }
+
+    fn shape(&mut self, buffer: &mut Buffer, text: &str) {
+        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        if !self.every_font && has_missing_glyph(buffer) {
+            self.load_every_font();
+            buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+            buffer.shape_until_scroll(&mut self.fonts, false);
+        }
+    }
+
+    fn load_every_font(&mut self) {
+        let lean = std::mem::replace(&mut self.fonts, font_system(fontdb::Database::new()));
+        let (_, mut db) = lean.into_locale_and_db();
+        db.load_system_fonts();
+        self.fonts = font_system(db);
+        self.every_font = true;
     }
 
     /// Quebra as linhas em `width`; não faz nada se a largura já é essa.
@@ -154,6 +188,25 @@ impl TextSystem {
         self.rasters.insert(key, raster);
         raster
     }
+}
+
+fn font_system(mut db: fontdb::Database) -> FontSystem {
+    let family = db
+        .faces()
+        .next()
+        .and_then(|face| face.families.first())
+        .map(|family| family.0.clone());
+    if let Some(family) = family {
+        db.set_sans_serif_family(family);
+    }
+    let locale = sys_locale::get_locale().unwrap_or_else(|| String::from("en-US"));
+    FontSystem::new_with_locale_and_db(locale, db)
+}
+
+fn has_missing_glyph(buffer: &Buffer) -> bool {
+    buffer
+        .layout_runs()
+        .any(|run| run.glyphs.iter().any(|glyph| glyph.glyph_id == 0))
 }
 
 /// Um texto já formado, que guarda as linhas para medir e emitir sem formar de novo.
@@ -261,6 +314,46 @@ mod tests {
         assert!(three_digits > two_digits);
         assert_eq!(height, 20.0);
         assert_eq!(emitted, 3);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn text_the_interface_font_does_not_cover_brings_in_the_other_fonts() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(256, 256);
+        assert!(!system.every_font, "starts with the interface font alone");
+
+        let latin = glyphs(&mut system, &mut atlas, "Aratu");
+        assert_eq!(latin.len(), 5);
+        assert!(!system.every_font);
+
+        let kanji = glyphs(&mut system, &mut atlas, "日本");
+        assert!(system.every_font);
+        assert_eq!(kanji.len(), 2, "drawn with a font that has them");
+    }
+
+    #[test]
+    #[ignore = "prints timings: cargo test --release -p aratu-text time_ -- --ignored --nocapture"]
+    fn time_the_first_label() {
+        use std::time::Instant;
+
+        let start = Instant::now();
+        let mut system = TextSystem::new();
+        let fonts = start.elapsed();
+        let mut atlas = Atlas::new(1024, 1024);
+        let shaping = Instant::now();
+        let mut paragraph = system.paragraph("Aratu 0 de 180 acesos", STYLE);
+        let shaped = shaping.elapsed();
+        let emitting = Instant::now();
+        system.emit(&paragraph, 2.0, &mut atlas, |_, _| {});
+        let emitted = emitting.elapsed();
+        let again = Instant::now();
+        system.set_text(&mut paragraph, "Aratu 1 de 180 acesos");
+        system.emit(&paragraph, 2.0, &mut atlas, |_, _| {});
+        println!(
+            "fonts {fonts:?}, first shape {shaped:?}, first emit {emitted:?}, next label {:?}",
+            again.elapsed()
+        );
     }
 
     #[test]

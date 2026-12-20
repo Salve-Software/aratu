@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 aratu-scene.workspace = true
 cosmic-text = "0.19.0"
+sys-locale = "0.3.2"
 
 [lints]
 workspace = true
