@@ -12,7 +12,7 @@ import shlex
 import statistics
 import sys
 
-from run import ROOT, measure, steady
+from run import ATTEMPTS, ROOT, measure, steady
 
 SHORT = 2
 
@@ -31,18 +31,25 @@ ROWS = [
 
 
 def sample(command, frames):
-    short = measure([*command, "--frames", str(SHORT)])
-    long = steady([*command, "--frames", str(frames + SHORT)])
-    for run in (short, long):
-        if "error" in run:
-            return {"error": run["error"]}
-    row = dict(long)
-    row["interval_p99_ms"] = long.get("interval_p99_us", 0) / 1e3
-    row["frame_user_us"] = (long["user_s"] - short["user_s"]) * 1e6 / frames
-    row["frame_sys_us"] = (long["sys_s"] - short["sys_s"]) * 1e6 / frames
-    row["frame_cpu_us"] = row["frame_user_us"] + row["frame_sys_us"]
-    row["start_cpu_ms"] = short["cpu_s"] * 1e3
-    return row
+    for _ in range(ATTEMPTS):
+        short = measure([*command, "--frames", str(SHORT)])
+        long = steady([*command, "--frames", str(frames + SHORT)])
+        for run in (short, long):
+            if "error" in run:
+                return {"error": run["error"]}
+        user = long["user_s"] - short["user_s"]
+        kernel = long["sys_s"] - short["sys_s"]
+        if user < 0 or kernel < 0:
+            print("retrying a pair with a negative CPU delta", file=sys.stderr, flush=True)
+            continue
+        row = dict(long)
+        row["interval_p99_ms"] = long.get("interval_p99_us", 0) / 1e3
+        row["frame_user_us"] = user * 1e6 / frames
+        row["frame_sys_us"] = kernel * 1e6 / frames
+        row["frame_cpu_us"] = row["frame_user_us"] + row["frame_sys_us"]
+        row["start_cpu_ms"] = short["cpu_s"] * 1e3
+        return row
+    return {"error": "negative CPU delta after repeated startup measurements"}
 
 
 def main():
@@ -70,6 +77,10 @@ def main():
             print(f"rep {rep} {name:12} {status}", file=sys.stderr, flush=True)
 
     print(f"{args.frames} frames, {args.reps} interleaved repetitions; median (minimum to maximum)\n")
+    for name, rows in samples.items():
+        failures = sum("error" in row for row in rows)
+        if failures:
+            print(f"{name}: {failures} failed repetitions out of {args.reps}\n")
     print("| Measure | " + " | ".join(variants) + " |")
     print("| --- |" + " ---: |" * len(variants))
     for label, key, form in ROWS:
