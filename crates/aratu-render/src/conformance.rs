@@ -71,7 +71,7 @@ pub fn a_quad_has_a_fill_a_border_and_round_corners<S: Stage>() {
     };
     let mut scene = Scene::new();
     let layer = scene.push_layer();
-    scene[layer].insert(
+    scene[layer].quads.insert(
         Rect::new(10.0, 10.0, 40.0, 40.0),
         QuadStyle::fill(RED).radius(10.0).border(2.0, BLUE),
     );
@@ -103,7 +103,7 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
         .map(|index| {
             let (column, row) = (index % 100, index / 100);
             let rect = Rect::new(column as f32 * 4.0, row as f32 * 4.0, 2.0, 2.0);
-            scene[layer].insert(rect, QuadStyle::fill(RED))
+            scene[layer].quads.insert(rect, QuadStyle::fill(RED))
         })
         .collect();
 
@@ -115,7 +115,7 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
     assert_eq!(first.writes, 3, "each column once, plus the layer uniform");
     assert_eq!(stage.sync(&mut scene), SyncStats::default(), "no change");
 
-    scene[layer].set_position(ids[5_000], 2.0, 200.0);
+    scene[layer].quads.set_position(ids[5_000], 2.0, 200.0);
     let moved = stage.sync(&mut scene);
     assert_eq!(
         moved,
@@ -138,7 +138,9 @@ pub fn moving_a_layer_uploads_only_its_uniform<S: Stage>() {
     };
     let mut scene = Scene::new();
     let layer = scene.push_layer();
-    scene[layer].insert(Rect::new(0.0, 0.0, 10.0, 10.0), QuadStyle::fill(RED));
+    scene[layer]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 10.0, 10.0), QuadStyle::fill(RED));
     stage.sync(&mut scene);
     assert_eq!(stage.shoot(WHITE).at(5, 5), RED);
 
@@ -162,11 +164,15 @@ pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {
     };
     let mut scene = Scene::new();
     let layer = scene.push_layer();
-    let gone = scene[layer].insert(Rect::new(10.0, 10.0, 20.0, 20.0), QuadStyle::fill(RED));
-    scene[layer].insert(Rect::new(40.0, 10.0, 20.0, 20.0), QuadStyle::fill(BLUE));
+    let gone = scene[layer]
+        .quads
+        .insert(Rect::new(10.0, 10.0, 20.0, 20.0), QuadStyle::fill(RED));
+    scene[layer]
+        .quads
+        .insert(Rect::new(40.0, 10.0, 20.0, 20.0), QuadStyle::fill(BLUE));
     stage.sync(&mut scene);
 
-    scene[layer].remove(gone);
+    scene[layer].quads.remove(gone);
     assert_eq!(
         stage.sync(&mut scene),
         SyncStats {
@@ -189,9 +195,13 @@ pub fn later_slots_and_later_layers_paint_on_top<S: Stage>() {
     let mut scene = Scene::new();
     let below = scene.push_layer();
     let above = scene.push_layer();
-    scene[below].insert(Rect::new(0.0, 0.0, 30.0, 30.0), QuadStyle::fill(RED));
-    scene[below].insert(Rect::new(10.0, 10.0, 30.0, 30.0), QuadStyle::fill(BLUE));
-    scene[above].insert(
+    scene[below]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 30.0, 30.0), QuadStyle::fill(RED));
+    scene[below]
+        .quads
+        .insert(Rect::new(10.0, 10.0, 30.0, 30.0), QuadStyle::fill(BLUE));
+    scene[above].quads.insert(
         Rect::new(20.0, 20.0, 30.0, 30.0),
         QuadStyle::fill(Rgba::BLACK),
     );
@@ -211,7 +221,9 @@ pub fn logical_pixels_scale_with_the_display<S: Stage>() {
     };
     let mut scene = Scene::new();
     let layer = scene.push_layer();
-    scene[layer].insert(Rect::new(10.0, 10.0, 40.0, 40.0), QuadStyle::fill(RED));
+    scene[layer]
+        .quads
+        .insert(Rect::new(10.0, 10.0, 40.0, 40.0), QuadStyle::fill(RED));
 
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);
@@ -228,7 +240,7 @@ pub fn a_translucent_fill_blends_with_what_is_below<S: Stage>() {
     };
     let mut scene = Scene::new();
     let layer = scene.push_layer();
-    scene[layer].insert(
+    scene[layer].quads.insert(
         Rect::new(0.0, 0.0, 16.0, 16.0),
         QuadStyle::fill(Rgba::new(255, 0, 0, 128)),
     );
@@ -249,13 +261,19 @@ pub fn a_layer_that_outgrows_its_buffers_is_rebuilt<S: Stage>() {
     };
     let mut scene = Scene::new();
     let layer = scene.push_layer();
-    scene[layer].insert(Rect::new(0.0, 0.0, 8.0, 8.0), QuadStyle::fill(RED));
+    scene[layer]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 8.0, 8.0), QuadStyle::fill(RED));
     stage.sync(&mut scene);
 
     for _ in 0..3_000 {
-        scene[layer].insert(Rect::new(-50.0, -50.0, 8.0, 8.0), QuadStyle::fill(BLUE));
+        scene[layer]
+            .quads
+            .insert(Rect::new(-50.0, -50.0, 8.0, 8.0), QuadStyle::fill(BLUE));
     }
-    scene[layer].insert(Rect::new(40.0, 40.0, 8.0, 8.0), QuadStyle::fill(BLUE));
+    scene[layer]
+        .quads
+        .insert(Rect::new(40.0, 40.0, 8.0, 8.0), QuadStyle::fill(BLUE));
 
     let grown = stage.sync(&mut scene);
     assert_eq!(

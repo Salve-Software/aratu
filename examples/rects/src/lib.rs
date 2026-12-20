@@ -44,7 +44,11 @@ impl Board {
         let overlay = scene.push_layer();
         let columns = (count as f64).sqrt().ceil().max(1.0) as usize;
         let quads = (0..count)
-            .map(|index| scene[base].insert(home(index, columns), style(index, columns)))
+            .map(|index| {
+                scene[base]
+                    .quads
+                    .insert(home(index, columns), style(index, columns))
+            })
             .collect();
         Self {
             base,
@@ -146,11 +150,13 @@ impl Rects {
             return false;
         };
         let [dx, dy] = scene[board.base].offset();
-        let Some((rect, style)) = scene[board.base].remove(hit.quad) else {
+        let Some((rect, style)) = scene[board.base].quads.remove(hit.quad) else {
             return false;
         };
         let lifted = rect.at(rect.x + dx, rect.y + dy);
-        let quad = scene[board.overlay].insert(lifted, LIFTED_BORDER.radius(RADIUS));
+        let quad = scene[board.overlay]
+            .quads
+            .insert(lifted, LIFTED_BORDER.radius(RADIUS));
         self.gesture = Gesture::Dragging {
             quad,
             index,
@@ -166,10 +172,12 @@ impl Rects {
         if let Gesture::Dragging {
             quad, index, style, ..
         } = self.gesture
-            && let Some((rect, _)) = scene[board.overlay].remove(quad)
+            && let Some((rect, _)) = scene[board.overlay].quads.remove(quad)
         {
             let [dx, dy] = scene[board.base].offset();
-            board.quads[index] = scene[board.base].insert(rect.at(rect.x - dx, rect.y - dy), style);
+            board.quads[index] = scene[board.base]
+                .quads
+                .insert(rect.at(rect.x - dx, rect.y - dy), style);
         }
         self.gesture = Gesture::Idle;
     }
@@ -197,17 +205,21 @@ impl Rects {
         );
         match self.cursor {
             Some(cursor) => {
-                scene[board.overlay].set_rect(cursor, orbit);
+                scene[board.overlay].quads.set_rect(cursor, orbit);
             }
             None => {
-                self.cursor = Some(scene[board.overlay].insert(orbit, LIFTED_BORDER.radius(14.0)));
+                self.cursor = Some(
+                    scene[board.overlay]
+                        .quads
+                        .insert(orbit, LIFTED_BORDER.radius(14.0)),
+                );
             }
         }
 
         for (index, quad) in board.quads.iter().take(self.options.churn).enumerate() {
             let rest = home(index, board.columns);
             let phase = seconds * 3.0 + index as f32;
-            scene[board.base].set_position(
+            scene[board.base].quads.set_position(
                 *quad,
                 rest.x + 3.0 * phase.sin(),
                 rest.y + 3.0 * phase.cos(),
@@ -271,7 +283,9 @@ impl App for Rects {
                     ..
                 } => {
                     if let Some(board) = &self.board {
-                        cx.scene[board.overlay].set_position(quad, x - grab_x, y - grab_y);
+                        cx.scene[board.overlay]
+                            .quads
+                            .set_position(quad, x - grab_x, y - grab_y);
                     }
                 }
                 Gesture::Idle => {}

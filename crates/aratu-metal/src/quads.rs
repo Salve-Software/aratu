@@ -125,21 +125,21 @@ impl QuadRenderer {
 
         for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
             if index == self.layers.len() {
-                self.layers.push(GpuLayer::new(gpu, layer.slots())?);
+                self.layers.push(GpuLayer::new(gpu, layer.quads.slots())?);
                 layer.invalidate();
-            } else if layer.slots() > self.layers[index].capacity {
-                self.layers[index] = GpuLayer::new(gpu, layer.slots())?;
+            } else if layer.quads.slots() > self.layers[index].capacity {
+                self.layers[index] = GpuLayer::new(gpu, layer.quads.slots())?;
                 layer.invalidate();
             }
             let target = &mut self.layers[index];
-            target.slots = layer.slots();
+            target.slots = layer.quads.slots();
 
-            layer.flush_rects(|first, rects| {
+            layer.quads.flush_rects(|first, rects| {
                 let bytes: &[u8] = bytemuck::cast_slice(rects);
                 write(&target.rects, first * RECT_SIZE, bytes);
                 stats.add(bytes.len() as u64);
             });
-            layer.flush_styles(|first, styles| {
+            layer.quads.flush_styles(|first, styles| {
                 let bytes: &[u8] = bytemuck::cast_slice(styles);
                 write(&target.styles, first * STYLE_SIZE, bytes);
                 stats.add(bytes.len() as u64);

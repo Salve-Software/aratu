@@ -84,15 +84,15 @@ mod tests {
         let hit = scene.hit_test(x, y).expect("a quad under the point");
         let layer = &scene[hit.layer];
         (
-            layer.rect(hit.quad).unwrap(),
-            layer.style(hit.quad).unwrap(),
+            layer.quads.rect(hit.quad).unwrap(),
+            layer.quads.style(hit.quad).unwrap(),
         )
     }
 
     fn settle(scene: &mut Scene) {
         for layer in scene.layers_mut() {
-            layer.flush_rects(|_, _| {});
-            layer.flush_styles(|_, _| {});
+            layer.quads.flush_rects(|_, _| {});
+            layer.quads.flush_styles(|_, _| {});
             layer.take_offset_change();
         }
     }
@@ -174,7 +174,9 @@ mod tests {
         assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, GREEN);
         assert_eq!(quad_at(&scene, 15.0, 5.0).1.fill, BLUE);
         let mut rects_touched = 0;
-        scene.layers_mut()[0].flush_rects(|_, _| rects_touched += 1);
+        scene.layers_mut()[0]
+            .quads
+            .flush_rects(|_, _| rects_touched += 1);
         assert_eq!(rects_touched, 0, "a color change moves nothing");
     }
 

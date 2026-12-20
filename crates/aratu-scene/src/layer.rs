@@ -1,7 +1,10 @@
+use std::marker::PhantomData;
+
 use bytemuck::{Pod, Zeroable};
 
 use crate::{DirtyPages, Rgba};
 
+/// Posição e tamanho em pixels lógicos, relativos à camada.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Rect {
@@ -57,29 +60,90 @@ impl QuadStyle {
     }
 }
 
-/// Deixa de resolver quando o quad é removido, mesmo que o slot seja reusado.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct QuadId {
-    slot: u32,
-    generation: u32,
+/// De onde um glifo sai no atlas (em texels) e com que cor é pintado.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct GlyphStyle {
+    pub atlas: [u16; 4],
+    pub color: Rgba,
+    pub page: u32,
 }
 
-/// Quads de um draw call, movidos juntos por um offset; a ordem dos slots é a ordem de pintura.
-#[derive(Default)]
-pub struct Layer {
+impl GlyphStyle {
+    pub const fn new(x: u16, y: u16, w: u16, h: u16, color: Rgba) -> Self {
+        Self {
+            atlas: [x, y, w, h],
+            color,
+            page: 0,
+        }
+    }
+}
+
+/// Deixa de resolver quando o item é removido, mesmo que o slot seja reusado.
+pub struct SlotId<S> {
+    slot: u32,
+    generation: u32,
+    marker: PhantomData<fn() -> S>,
+}
+
+pub type QuadId = SlotId<QuadStyle>;
+pub type GlyphId = SlotId<GlyphStyle>;
+
+impl<S> Clone for SlotId<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for SlotId<S> {}
+
+impl<S> PartialEq for SlotId<S> {
+    fn eq(&self, other: &Self) -> bool {
+        (self.slot, self.generation) == (other.slot, other.generation)
+    }
+}
+
+impl<S> Eq for SlotId<S> {}
+
+impl<S> std::hash::Hash for SlotId<S> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.slot, self.generation).hash(state);
+    }
+}
+
+impl<S> std::fmt::Debug for SlotId<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SlotId({}v{})", self.slot, self.generation)
+    }
+}
+
+/// Duas colunas de instâncias, retângulo e estilo, com slots estáveis e páginas sujas.
+pub struct Store<S> {
     rects: Vec<Rect>,
-    styles: Vec<QuadStyle>,
+    styles: Vec<S>,
     generations: Vec<u32>,
     free: Vec<u32>,
     live: usize,
-    offset: [f32; 2],
     dirty_rects: DirtyPages,
     dirty_styles: DirtyPages,
-    dirty_offset: bool,
 }
 
-impl Layer {
-    pub fn insert(&mut self, rect: Rect, style: QuadStyle) -> QuadId {
+impl<S> Default for Store<S> {
+    fn default() -> Self {
+        Self {
+            rects: Vec::new(),
+            styles: Vec::new(),
+            generations: Vec::new(),
+            free: Vec::new(),
+            live: 0,
+            dirty_rects: DirtyPages::default(),
+            dirty_styles: DirtyPages::default(),
+        }
+    }
+}
+
+impl<S: Copy + PartialEq> Store<S> {
+    pub fn insert(&mut self, rect: Rect, style: S) -> SlotId<S> {
         let slot = match self.free.pop() {
             Some(slot) => {
                 self.rects[slot as usize] = rect;
@@ -96,13 +160,10 @@ impl Layer {
         self.dirty_rects.mark(slot as usize);
         self.dirty_styles.mark(slot as usize);
         self.live += 1;
-        QuadId {
-            slot,
-            generation: self.generations[slot as usize],
-        }
+        self.id(slot as usize)
     }
 
-    pub fn remove(&mut self, id: QuadId) -> Option<(Rect, QuadStyle)> {
+    pub fn remove(&mut self, id: SlotId<S>) -> Option<(Rect, S)> {
         let slot = self.slot(id)?;
         let removed = (self.rects[slot], self.styles[slot]);
         self.rects[slot] = Rect::default();
@@ -113,19 +174,19 @@ impl Layer {
         Some(removed)
     }
 
-    pub fn contains(&self, id: QuadId) -> bool {
+    pub fn contains(&self, id: SlotId<S>) -> bool {
         self.slot(id).is_some()
     }
 
-    pub fn rect(&self, id: QuadId) -> Option<Rect> {
+    pub fn rect(&self, id: SlotId<S>) -> Option<Rect> {
         self.slot(id).map(|slot| self.rects[slot])
     }
 
-    pub fn style(&self, id: QuadId) -> Option<QuadStyle> {
+    pub fn style(&self, id: SlotId<S>) -> Option<S> {
         self.slot(id).map(|slot| self.styles[slot])
     }
 
-    pub fn set_rect(&mut self, id: QuadId, rect: Rect) -> bool {
+    pub fn set_rect(&mut self, id: SlotId<S>, rect: Rect) -> bool {
         let Some(slot) = self.slot(id) else {
             return false;
         };
@@ -136,14 +197,14 @@ impl Layer {
         true
     }
 
-    pub fn set_position(&mut self, id: QuadId, x: f32, y: f32) -> bool {
+    pub fn set_position(&mut self, id: SlotId<S>, x: f32, y: f32) -> bool {
         match self.rect(id) {
             Some(rect) => self.set_rect(id, rect.at(x, y)),
             None => false,
         }
     }
 
-    pub fn set_style(&mut self, id: QuadId, style: QuadStyle) -> bool {
+    pub fn set_style(&mut self, id: SlotId<S>, style: S) -> bool {
         let Some(slot) = self.slot(id) else {
             return false;
         };
@@ -152,17 +213,6 @@ impl Layer {
             self.dirty_styles.mark(slot);
         }
         true
-    }
-
-    pub fn offset(&self) -> [f32; 2] {
-        self.offset
-    }
-
-    pub fn set_offset(&mut self, offset: [f32; 2]) {
-        if self.offset != offset {
-            self.offset = offset;
-            self.dirty_offset = true;
-        }
     }
 
     pub fn len(&self) -> usize {
@@ -179,21 +229,17 @@ impl Layer {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty_offset || !self.dirty_rects.is_empty() || !self.dirty_styles.is_empty()
+        !self.dirty_rects.is_empty() || !self.dirty_styles.is_empty()
     }
 
-    pub fn hit_test(&self, x: f32, y: f32) -> Option<QuadId> {
+    pub fn hit_test(&self, x: f32, y: f32) -> Option<SlotId<S>> {
         let slot = self.rects.iter().rposition(|rect| rect.contains(x, y))?;
-        Some(QuadId {
-            slot: slot as u32,
-            generation: self.generations[slot],
-        })
+        Some(self.id(slot))
     }
 
     pub fn invalidate(&mut self) {
         self.dirty_rects.mark_all(self.rects.len());
         self.dirty_styles.mark_all(self.styles.len());
-        self.dirty_offset = true;
     }
 
     pub fn flush_rects(&mut self, mut upload: impl FnMut(usize, &[Rect])) {
@@ -202,19 +248,59 @@ impl Layer {
             .drain(rects.len(), |run| upload(run.start, &rects[run]));
     }
 
-    pub fn flush_styles(&mut self, mut upload: impl FnMut(usize, &[QuadStyle])) {
+    pub fn flush_styles(&mut self, mut upload: impl FnMut(usize, &[S])) {
         let styles = &self.styles;
         self.dirty_styles
             .drain(styles.len(), |run| upload(run.start, &styles[run]));
     }
 
-    pub fn take_offset_change(&mut self) -> bool {
-        std::mem::take(&mut self.dirty_offset)
+    fn id(&self, slot: usize) -> SlotId<S> {
+        SlotId {
+            slot: slot as u32,
+            generation: self.generations[slot],
+            marker: PhantomData,
+        }
     }
 
-    fn slot(&self, id: QuadId) -> Option<usize> {
+    fn slot(&self, id: SlotId<S>) -> Option<usize> {
         let slot = id.slot as usize;
         (self.generations.get(slot) == Some(&id.generation)).then_some(slot)
+    }
+}
+
+/// O que um draw call desenha junto e um offset move junto; a ordem dos slots é a de pintura.
+#[derive(Default)]
+pub struct Layer {
+    pub quads: Store<QuadStyle>,
+    pub glyphs: Store<GlyphStyle>,
+    offset: [f32; 2],
+    dirty_offset: bool,
+}
+
+impl Layer {
+    pub fn offset(&self) -> [f32; 2] {
+        self.offset
+    }
+
+    pub fn set_offset(&mut self, offset: [f32; 2]) {
+        if self.offset != offset {
+            self.offset = offset;
+            self.dirty_offset = true;
+        }
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty_offset || self.quads.is_dirty() || self.glyphs.is_dirty()
+    }
+
+    pub fn invalidate(&mut self) {
+        self.quads.invalidate();
+        self.glyphs.invalidate();
+        self.dirty_offset = true;
+    }
+
+    pub fn take_offset_change(&mut self) -> bool {
+        std::mem::take(&mut self.dirty_offset)
     }
 }
 
@@ -225,103 +311,118 @@ mod tests {
 
     const RED: QuadStyle = QuadStyle::fill(Rgba::rgb(255, 0, 0));
 
-    fn flushed_rect_runs(layer: &mut Layer) -> Vec<(usize, usize)> {
+    fn flushed_rect_runs(store: &mut Store<QuadStyle>) -> Vec<(usize, usize)> {
         let mut runs = Vec::new();
-        layer.flush_rects(|first, data| runs.push((first, data.len())));
+        store.flush_rects(|first, data| runs.push((first, data.len())));
         runs
     }
 
     #[test]
-    fn removed_quads_stop_resolving_even_after_their_slot_is_reused() {
-        let mut layer = Layer::default();
-        let a = layer.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
-        let b = layer.insert(Rect::new(1.0, 0.0, 1.0, 1.0), RED);
+    fn removed_items_stop_resolving_even_after_their_slot_is_reused() {
+        let mut store = Store::default();
+        let a = store.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
+        let b = store.insert(Rect::new(1.0, 0.0, 1.0, 1.0), RED);
 
-        assert_eq!(layer.remove(a), Some((Rect::new(0.0, 0.0, 1.0, 1.0), RED)));
-        assert!(!layer.contains(a));
-        assert_eq!(layer.remove(a), None);
-        assert_eq!(layer.len(), 1);
+        assert_eq!(store.remove(a), Some((Rect::new(0.0, 0.0, 1.0, 1.0), RED)));
+        assert!(!store.contains(a));
+        assert_eq!(store.remove(a), None);
+        assert_eq!(store.len(), 1);
 
-        let c = layer.insert(Rect::new(2.0, 0.0, 1.0, 1.0), RED);
-        assert_eq!(layer.slots(), 2, "the freed slot is reused");
-        assert!(!layer.contains(a));
-        assert!(!layer.set_position(a, 9.0, 9.0));
-        assert_eq!(layer.rect(c), Some(Rect::new(2.0, 0.0, 1.0, 1.0)));
-        assert_eq!(layer.rect(b), Some(Rect::new(1.0, 0.0, 1.0, 1.0)));
+        let c = store.insert(Rect::new(2.0, 0.0, 1.0, 1.0), RED);
+        assert_eq!(store.slots(), 2, "the freed slot is reused");
+        assert!(!store.contains(a));
+        assert!(!store.set_position(a, 9.0, 9.0));
+        assert_eq!(store.rect(c), Some(Rect::new(2.0, 0.0, 1.0, 1.0)));
+        assert_eq!(store.rect(b), Some(Rect::new(1.0, 0.0, 1.0, 1.0)));
     }
 
     #[test]
     fn the_most_recently_freed_slot_is_reused_first() {
-        let mut layer = Layer::default();
+        let mut store = Store::default();
         let ids: Vec<_> = (0..4)
-            .map(|i| layer.insert(Rect::new(i as f32, 0.0, 1.0, 1.0), RED))
+            .map(|i| store.insert(Rect::new(i as f32, 0.0, 1.0, 1.0), RED))
             .collect();
-        layer.remove(ids[1]);
-        layer.remove(ids[2]);
+        store.remove(ids[1]);
+        store.remove(ids[2]);
 
-        let back = layer.insert(Rect::new(9.0, 0.0, 1.0, 1.0), RED);
-        assert_eq!(layer.hit_test(9.5, 0.5), Some(back));
+        let back = store.insert(Rect::new(9.0, 0.0, 1.0, 1.0), RED);
+        assert_eq!(store.hit_test(9.5, 0.5), Some(back));
         assert_eq!(back.slot, 2);
     }
 
     #[test]
     fn a_free_slot_is_empty_and_cannot_be_hit() {
-        let mut layer = Layer::default();
-        let id = layer.insert(Rect::new(0.0, 0.0, 10.0, 10.0), RED);
-        layer.remove(id);
+        let mut store = Store::default();
+        let id = store.insert(Rect::new(0.0, 0.0, 10.0, 10.0), RED);
+        store.remove(id);
 
-        assert_eq!(layer.hit_test(5.0, 5.0), None);
+        assert_eq!(store.hit_test(5.0, 5.0), None);
         let mut rects = Vec::new();
-        layer.flush_rects(|_, data| rects.extend_from_slice(data));
+        store.flush_rects(|_, data| rects.extend_from_slice(data));
         assert_eq!(rects, [Rect::default()]);
     }
 
     #[test]
-    fn a_quad_with_an_empty_rect_is_still_a_quad() {
-        let mut layer = Layer::default();
-        let id = layer.insert(Rect::default(), RED);
-        assert!(layer.contains(id));
-        assert!(layer.set_rect(id, Rect::new(0.0, 0.0, 4.0, 4.0)));
+    fn an_item_with_an_empty_rect_is_still_an_item() {
+        let mut store = Store::default();
+        let id = store.insert(Rect::default(), RED);
+        assert!(store.contains(id));
+        assert!(store.set_rect(id, Rect::new(0.0, 0.0, 4.0, 4.0)));
     }
 
     #[test]
     fn a_change_dirties_only_its_own_page_of_its_own_column() {
-        let mut layer = Layer::default();
+        let mut store = Store::default();
         let ids: Vec<_> = (0..1_000)
-            .map(|i| layer.insert(Rect::new(i as f32, 0.0, 1.0, 1.0), RED))
+            .map(|i| store.insert(Rect::new(i as f32, 0.0, 1.0, 1.0), RED))
             .collect();
-        assert_eq!(flushed_rect_runs(&mut layer), [(0, 1_000)]);
-        layer.flush_styles(|_, _| {});
+        assert_eq!(flushed_rect_runs(&mut store), [(0, 1_000)]);
+        store.flush_styles(|_, _| {});
 
-        layer.set_position(ids[500], 0.0, 7.0);
-        assert_eq!(flushed_rect_runs(&mut layer), [(448, PAGE_SLOTS)]);
+        store.set_position(ids[500], 0.0, 7.0);
+        assert_eq!(flushed_rect_runs(&mut store), [(448, PAGE_SLOTS)]);
 
         let mut style_runs = 0;
-        layer.flush_styles(|_, _| style_runs += 1);
-        assert_eq!(style_runs, 0, "moving a quad leaves the style column alone");
+        store.flush_styles(|_, _| style_runs += 1);
+        assert_eq!(style_runs, 0, "moving an item leaves its style alone");
 
-        layer.set_style(ids[999], RED.radius(3.0));
-        assert_eq!(flushed_rect_runs(&mut layer), []);
+        store.set_style(ids[999], RED.radius(3.0));
+        assert_eq!(flushed_rect_runs(&mut store), []);
         let mut runs = Vec::new();
-        layer.flush_styles(|first, data| runs.push((first, data.len())));
+        store.flush_styles(|first, data| runs.push((first, data.len())));
         assert_eq!(runs, [(960, 40)]);
     }
 
     #[test]
-    fn moving_the_layer_changes_no_quad_data() {
+    fn moving_the_layer_changes_no_instance_data() {
         let mut layer = Layer::default();
-        layer.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
-        flushed_rect_runs(&mut layer);
-        layer.flush_styles(|_, _| {});
+        layer.quads.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
+        flushed_rect_runs(&mut layer.quads);
+        layer.quads.flush_styles(|_, _| {});
         assert!(!layer.take_offset_change());
 
         layer.set_offset([0.0, -300.0]);
         assert!(layer.is_dirty());
-        assert_eq!(flushed_rect_runs(&mut layer), []);
+        assert_eq!(flushed_rect_runs(&mut layer.quads), []);
         assert!(layer.take_offset_change());
         assert!(!layer.take_offset_change());
 
         layer.set_offset([0.0, -300.0]);
         assert!(!layer.is_dirty());
+    }
+
+    #[test]
+    fn quads_and_glyphs_keep_separate_slots_and_dirty_pages() {
+        let mut layer = Layer::default();
+        layer.quads.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
+        flushed_rect_runs(&mut layer.quads);
+        layer.quads.flush_styles(|_, _| {});
+
+        let glyph = GlyphStyle::new(0, 0, 8, 8, Rgba::WHITE);
+        layer.glyphs.insert(Rect::new(0.0, 0.0, 8.0, 8.0), glyph);
+
+        assert!(!layer.quads.is_dirty());
+        assert!(layer.glyphs.is_dirty());
+        assert_eq!((layer.quads.slots(), layer.glyphs.slots()), (1, 1));
     }
 }

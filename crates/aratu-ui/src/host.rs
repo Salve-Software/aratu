@@ -53,7 +53,7 @@ impl Host {
         let style = QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT))
             .radius(element.radius)
             .border(element.border.0, element.border.1);
-        let quad = fill.map(|_| scene[layer].insert(Rect::default(), style));
+        let quad = fill.map(|_| scene[layer].quads.insert(Rect::default(), style));
 
         self.layout_nodes.push(taffy::NodeId::new(0));
         self.parents.push(parent);
@@ -118,13 +118,13 @@ impl Host {
                 if let Some(quad) = self.quads[node] {
                     let rect =
                         Rect::new(origin[0], origin[1], layout.size.width, layout.size.height);
-                    scene[layer].set_rect(quad, rect);
+                    scene[layer].quads.set_rect(quad, rect);
                 }
             }
         }
         for node in self.restyled.drain(..) {
             if let Some(quad) = self.quads[node] {
-                scene[layer].set_style(quad, self.styles[node]);
+                scene[layer].quads.set_style(quad, self.styles[node]);
             }
         }
     }

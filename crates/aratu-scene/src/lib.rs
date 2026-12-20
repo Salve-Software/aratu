@@ -8,7 +8,7 @@ use std::ops::{Index, IndexMut};
 
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS};
-pub use layer::{Layer, QuadId, QuadStyle, Rect};
+pub use layer::{GlyphId, GlyphStyle, Layer, QuadId, QuadStyle, Rect, SlotId, Store};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LayerId(u32);
@@ -60,7 +60,7 @@ impl Scene {
             .rev()
             .find_map(|(index, layer)| {
                 let [dx, dy] = layer.offset();
-                let quad = layer.hit_test(x - dx, y - dy)?;
+                let quad = layer.quads.hit_test(x - dx, y - dy)?;
                 Some(Hit {
                     layer: LayerId(index as u32),
                     quad,
@@ -100,8 +100,8 @@ mod tests {
         let below = scene.push_layer();
         let above = scene.push_layer();
         let (rect, style) = quad(0.0, 0.0);
-        let first = scene[below].insert(rect, style);
-        let second = scene[below].insert(rect, style);
+        let first = scene[below].quads.insert(rect, style);
+        let second = scene[below].quads.insert(rect, style);
 
         assert_eq!(
             scene.hit_test(5.0, 5.0),
@@ -111,7 +111,7 @@ mod tests {
             })
         );
 
-        let top = scene[above].insert(rect, style);
+        let top = scene[above].quads.insert(rect, style);
         assert_eq!(
             scene.hit_test(5.0, 5.0),
             Some(Hit {
@@ -120,8 +120,8 @@ mod tests {
             })
         );
 
-        scene[above].remove(top);
-        scene[below].remove(second);
+        scene[above].quads.remove(top);
+        scene[below].quads.remove(second);
         assert_eq!(
             scene.hit_test(5.0, 5.0),
             Some(Hit {
@@ -137,7 +137,7 @@ mod tests {
         let mut scene = Scene::new();
         let layer = scene.push_layer();
         let (rect, style) = quad(0.0, 0.0);
-        let id = scene[layer].insert(rect, style);
+        let id = scene[layer].quads.insert(rect, style);
         scene[layer].set_offset([100.0, 50.0]);
 
         assert_eq!(scene.hit_test(5.0, 5.0), None);
@@ -149,18 +149,18 @@ mod tests {
         let mut scene = Scene::new();
         let layer = scene.push_layer();
         let (rect, style) = quad(0.0, 0.0);
-        let id = scene[layer].insert(rect, style);
+        let id = scene[layer].quads.insert(rect, style);
         assert!(scene.is_dirty());
 
-        scene[layer].flush_rects(|_, _| {});
-        scene[layer].flush_styles(|_, _| {});
+        scene[layer].quads.flush_rects(|_, _| {});
+        scene[layer].quads.flush_styles(|_, _| {});
         scene[layer].take_offset_change();
         assert!(!scene.is_dirty());
 
-        scene[layer].set_rect(id, rect);
+        scene[layer].quads.set_rect(id, rect);
         assert!(!scene.is_dirty(), "writing the same value is not a change");
 
-        scene[layer].set_position(id, 1.0, 0.0);
+        scene[layer].quads.set_position(id, 1.0, 0.0);
         assert!(scene.is_dirty());
     }
 }
