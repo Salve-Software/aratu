@@ -1,3 +1,7 @@
+// Where thread locals are not native, the macro's own expansion trips this lint on an
+// initializer that is already `const`.
+#![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
+
 use std::cell::RefCell;
 
 use aratu_reactive::{Signal, untrack};
