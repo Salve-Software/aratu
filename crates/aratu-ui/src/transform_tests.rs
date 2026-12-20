@@ -179,3 +179,51 @@ fn assistive_technologies_see_the_scaled_box() {
         .expect("the button");
     assert_eq!(go.frame, [30.0, 40.0, 80.0, 40.0]);
 }
+
+#[test]
+#[ignore = "reports timings of turning every element each frame"]
+fn measure_spinning_elements() {
+    let hot = spin_frames(std::time::Duration::ZERO);
+    let idle = spin_frames(std::time::Duration::from_millis(7));
+    println!(
+        "\n{{\"hot_effects_us\":{:.1},\"hot_flush_us\":{:.1},\"idle_effects_us\":{:.1},\"idle_flush_us\":{:.1}}}",
+        hot.0, hot.1, idle.0, idle.1
+    );
+}
+
+/// Median microseconds the effects and the flush of a frame take when every one of 1,800
+/// elements turns, with `rest` between frames as a display would leave.
+fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
+    let mut scene = Scene::new();
+    let clock = signal(0.0_f32);
+    let tiles = (0..1800).map(|index| {
+        let phase = index as f32;
+        row()
+            .size(44.0, 44.0)
+            .background(RED)
+            .rotation(move || clock.get() * 1.5 + phase * 0.07)
+            .scale(move || 0.85 + 0.15 * (clock.get() * 2.0 + phase * 0.13).sin())
+    });
+    mount(
+        &mut scene,
+        row().wrap().gap(8.0).children(tiles),
+        432.0,
+        900.0,
+        2.0,
+    );
+    let (mut effects, mut placing) = (Vec::new(), Vec::new());
+    for frame in 0..400 {
+        let start = std::time::Instant::now();
+        clock.set(frame as f32 / 120.0);
+        let set = start.elapsed();
+        host::flush(&mut scene, 432.0, 900.0, 2.0);
+        effects.push(set.as_secs_f64() * 1e6);
+        placing.push((start.elapsed() - set).as_secs_f64() * 1e6);
+        std::thread::sleep(rest);
+    }
+    let median = |values: &mut Vec<f64>| {
+        values.sort_by(f64::total_cmp);
+        values[values.len() / 2]
+    };
+    (median(&mut effects), median(&mut placing))
+}
