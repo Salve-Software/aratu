@@ -113,18 +113,22 @@ pub struct QuadRenderer {
     viewport: Option<Viewport>,
 }
 
-/// The shaders as the build compiled them (`build.rs`).
+/// The shaders as the build compiled them (`build.rs`); `None` when this system does not take
+/// the library.
 #[cfg(aratu_metallib)]
-fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error> {
+fn built_library(gpu: &Gpu) -> Option<Retained<ProtocolObject<dyn MTLLibrary>>> {
     static COMPILED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quad.metallib"));
-    gpu.device
-        .newLibraryWithData_error(&dispatch2::DispatchData::from_static_bytes(COMPILED))
-        .map_err(|error| Error::Shader(error.localizedDescription().to_string()))
+    let data = dispatch2::DispatchData::from_static_bytes(COMPILED);
+    gpu.device.newLibraryWithData_error(&data).ok()
 }
 
-/// The shaders compiled from source, where the build had no Metal toolchain.
-#[cfg(not(aratu_metallib))]
+/// The shaders the build compiled, or compiled from source when it had no Metal toolchain or
+/// its library does not load here.
 fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error> {
+    #[cfg(aratu_metallib)]
+    if let Some(library) = built_library(gpu) {
+        return Ok(library);
+    }
     let source = NSString::from_str(include_str!("quad.metal"));
     gpu.device
         .newLibraryWithSource_options_error(&source, None)
@@ -404,5 +408,22 @@ fn clear_color(color: Rgba) -> MTLClearColor {
         green: green * alpha,
         blue: blue * alpha,
         alpha,
+    }
+}
+
+#[cfg(all(test, aratu_metallib))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_library_the_build_compiled_loads_and_has_every_function() {
+        let Ok(gpu) = Gpu::new() else {
+            return;
+        };
+        let library = built_library(&gpu).expect("the library loads on the machine that built it");
+        for name in ["vs_main", "fs_main", "glyph_vs", "glyph_fs"] {
+            let found = library.newFunctionWithName(&NSString::from_str(name));
+            assert!(found.is_some(), "{name} is missing");
+        }
     }
 }

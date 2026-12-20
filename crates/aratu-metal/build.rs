@@ -12,12 +12,24 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(aratu_metallib)");
 
     let target = env::var("TARGET").unwrap_or_default();
+    // The oldest system the library has to load on: the one the build targets, or rustc's own
+    // default where nothing sets it.
+    let oldest = |variable: &str, default: &str| {
+        println!("cargo::rerun-if-env-changed={variable}");
+        env::var(variable).unwrap_or_else(|_| default.to_owned())
+    };
     let (sdk, deployment) = if target.ends_with("-apple-ios-sim") || target == "x86_64-apple-ios" {
-        ("iphonesimulator", "-mios-simulator-version-min=16.0")
+        let ios = oldest("IPHONEOS_DEPLOYMENT_TARGET", "13.0");
+        (
+            "iphonesimulator",
+            format!("-mios-simulator-version-min={ios}"),
+        )
     } else if target.ends_with("-apple-ios") {
-        ("iphoneos", "-mios-version-min=16.0")
+        let ios = oldest("IPHONEOS_DEPLOYMENT_TARGET", "13.0");
+        ("iphoneos", format!("-mios-version-min={ios}"))
     } else if target.ends_with("-apple-darwin") {
-        ("macosx", "-mmacosx-version-min=13.0")
+        let macos = oldest("MACOSX_DEPLOYMENT_TARGET", "11.0");
+        ("macosx", format!("-mmacosx-version-min={macos}"))
     } else {
         return;
     };
@@ -27,7 +39,7 @@ fn main() {
     let (air, library) = (out.join("quad.air"), out.join("quad.metallib"));
     let compiled = xcrun(sdk, "metal", |command| {
         command
-            .arg(deployment)
+            .arg(&deployment)
             .arg("-c")
             .arg("src/quad.metal")
             .arg("-o")
