@@ -17,7 +17,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] macOS: AppKit + CALayer arm
 - [x] macOS: element screen with text (`tiles`) against CALayer and CATextLayer
 - [ ] macOS: SwiftUI arm
-- [ ] iOS: `rects` on the simulator and on a device; UIKit and SwiftUI arms
+- [x] iOS: `rects` and `tiles` on the simulator, on the four Apple backends
+- [ ] iOS: on a device; UIKit and SwiftUI arms
 - [ ] Android: `rects` on the emulator and on a device; Views and Compose arms
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
@@ -81,7 +82,8 @@ targets goes back to the drawing board before the next one starts.
 
 ## Phase 8 — Platform
 
-- [ ] Custom iOS shell, with `UIScene`: winit 0.30 does not open on iOS 27
+- [x] Custom iOS shell, with `UIScene`, touch and safe area (ADR-0011)
+- [ ] iOS: more than one touch, rotation, life-cycle events
 - [ ] Custom Android shell, with control over input timing
 - [ ] Keyboard and IME
 - [ ] Accessibility: VoiceOver and TalkBack
