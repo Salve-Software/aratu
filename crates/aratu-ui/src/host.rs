@@ -9,7 +9,7 @@ use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
-use crate::element::{Element, KeyedList, Prop, Restyle, RowSpec};
+use crate::element::{Element, KeyedList, Prop, Restyle};
 
 const ATLAS_SIZE: u32 = 1024;
 /// Maximum combined string and glyph capacity kept by a vacant label slot.
@@ -30,9 +30,14 @@ const OVERSCAN: usize = 2;
 /// `f32` rectangles are exact to a 128th of a point up to here.
 const REBASE: f64 = 65_536.0;
 
+fn list_height(count: usize, height: f32, gap: f32) -> f32 {
+    (count as f32 * (height + gap) - gap).max(0.0)
+}
+
 type Tap = Box<dyn FnMut()>;
 
 enum Binding {
+    Count(usize, Box<dyn Fn() -> usize>),
     Layout(usize, Restyle),
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
@@ -53,6 +58,8 @@ enum Binding {
 /// its signal holds.
 struct Rows {
     count: usize,
+    gap: f32,
+    trim: bool,
     height: f32,
     /// A row's height plus the gap to the next one.
     pitch: f64,
@@ -65,6 +72,7 @@ struct Rows {
 }
 
 struct Row {
+    scope: Scope,
     node: usize,
     index: Signal<usize>,
     shows: usize,
@@ -541,14 +549,24 @@ impl Host {
                         true => gap.value(),
                         false => 0.0,
                     };
-                    let index = self.add_spacer(scene, inside, &rows, gap, node, bindings);
+                    let count = match rows.count {
+                        Prop::Fixed(count) => count,
+                        Prop::Reactive(read) => {
+                            bindings.push(Binding::Count(inside, read));
+                            0
+                        }
+                    };
+                    let height = list_height(count, rows.height, gap);
+                    let index = self.add_spacer(scene, inside, height, node, bindings);
                     children.push(self.layout_nodes[index]);
                     match previous {
                         Some(previous) => self.next_sibling[previous] = Some(index),
                         None => self.first_child[node] = Some(index),
                     }
                     self.panes[inside].rows = Some(Rows {
-                        count: rows.count,
+                        count,
+                        gap,
+                        trim: false,
                         height: rows.height,
                         pitch: f64::from(rows.height + gap),
                         build: rows.build,
@@ -588,13 +606,11 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         pane: usize,
-        rows: &RowSpec,
-        gap: f32,
+        height: f32,
         parent: usize,
         bindings: &mut Vec<Binding>,
     ) -> usize {
-        let all = rows.count as f32 * (rows.height + gap) - gap;
-        let mut spacer = crate::element::column().height(all.max(0.0));
+        let mut spacer = crate::element::column().height(height);
         spacer.layout.position = taffy::Position::Relative;
         self.add(scene, pane, spacer, Some(parent), bindings)
     }
@@ -607,6 +623,7 @@ impl Host {
         mut row: Element,
         index: Signal<usize>,
         shows: usize,
+        scope: Scope,
     ) -> Vec<Binding> {
         let mut bindings = Vec::new();
         let Some(rows) = &self.panes[pane].rows else {
@@ -623,7 +640,7 @@ impl Host {
         };
         row.layout.size.height = length(rows.height);
 
-        self.mounting = self.panes[pane].owner;
+        self.mounting = Some(scope);
         let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
         self.mounting = None;
         let layout = self.layout_nodes[node];
@@ -638,13 +655,64 @@ impl Host {
         self.layout_dirty = true;
         self.touch(node);
         if let Some(rows) = &mut self.panes[pane].rows {
-            rows.mounted.push(Row { node, index, shows });
+            rows.mounted.push(Row {
+                node,
+                index,
+                shows,
+                scope,
+            });
         }
         bindings
     }
 
-    /// Makes every list's rows cover what its box shows, plus the overscan: rows that
-    /// scrolled out take the indices that scrolled in, and what is left over is `Wanted`.
+    fn set_count(&mut self, pane: usize, count: usize) {
+        let Some(rows) = &mut self.panes[pane].rows else {
+            return;
+        };
+        if count == rows.count {
+            return;
+        }
+        if count < rows.count {
+            rows.trim = true;
+            self.regions_dirty = true;
+        }
+        rows.count = count;
+        let spacer = rows.spacer;
+        let height = list_height(count, rows.height, rows.gap);
+        let mut style = self.layout_style(spacer);
+        style.size.height = length(height);
+        self.set_layout_style(spacer, style);
+    }
+
+    fn trim_rows(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
+        let Some(rows) = &mut self.panes[pane].rows else {
+            return;
+        };
+        rows.trim = false;
+        let mut removed = Vec::new();
+        rows.mounted.retain(|row| {
+            if row.shows < rows.count {
+                return true;
+            }
+            removed.push((row.node, row.scope));
+            false
+        });
+        if removed.is_empty() {
+            return;
+        }
+        rows.window = (0, 0);
+        let mut next = None;
+        for row in rows.mounted.iter().rev() {
+            self.next_sibling[row.node] = next;
+            next = Some(row.node);
+        }
+        self.first_child[rows.spacer] = next;
+        for (node, scope) in removed {
+            self.remove(scene, node);
+            wanted.push(Wanted::Leave(scope));
+        }
+    }
+
     fn set_offset(&mut self, pane: usize, by: [f32; 2]) {
         if self.panes[pane].offset != by {
             self.panes[pane].offset = by;
@@ -899,6 +967,15 @@ impl Host {
         let mut wanted = Vec::new();
         let mut lifted = Vec::new();
         if std::mem::take(&mut self.regions_dirty) {
+            let shrinking: Vec<_> = self
+                .pane_order
+                .iter()
+                .copied()
+                .filter(|&pane| self.panes[pane].rows.as_ref().is_some_and(|rows| rows.trim))
+                .collect();
+            for pane in shrinking {
+                self.trim_rows(scene, pane, &mut wanted);
+            }
             let mut leaving = Vec::new();
             for &index in &self.pane_order {
                 let Some(region) = &self.panes[index].region else {
@@ -1488,6 +1565,10 @@ fn bind(bindings: Vec<Binding>) {
                 let content = content();
                 with(|host| host.set_text(node, content));
             }),
+            Binding::Count(pane, read) => effect(move || {
+                let count = read();
+                with(|host| host.set_count(pane, count));
+            }),
             Binding::Position(pane, position) => effect(move || {
                 let to = position.get();
                 with(|host| host.scroll_to(pane, to));
@@ -1552,15 +1633,18 @@ fn recycle(scene: &mut Scene) -> bool {
                 build,
                 owner,
             } => {
-                let mount = || {
-                    let shown = signal(index);
-                    let row = build(shown);
-                    bind(with(|host| host.add_row(scene, pane, row, shown, index)));
+                let build_row = || {
+                    scope(|| {
+                        let shown = signal(index);
+                        (shown, build(shown))
+                    })
                 };
-                match owner {
-                    Some(owner) => owner.run(mount),
-                    None => unowned(mount),
-                }
+                let (scope, (shown, row)) = match owner {
+                    Some(owner) => owner.run(build_row),
+                    None => unowned(build_row),
+                };
+                let bindings = with(|host| host.add_row(scene, pane, row, shown, index, scope));
+                scope.run(|| bind(bindings));
             }
             Wanted::Enter { pane, build, owner } => {
                 let (content, element) = match owner {

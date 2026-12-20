@@ -87,7 +87,7 @@ pub(crate) struct RegionSpec {
 
 /// The rows of a `list`: how many, how tall, and how to build the one that shows an index.
 pub(crate) struct RowSpec {
-    pub(crate) count: usize,
+    pub(crate) count: Prop<usize>,
     pub(crate) height: f32,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
 }
@@ -156,14 +156,15 @@ pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'st
 /// A scroll element over `count` rows of one height that mounts only the rows near its box.
 /// `row` builds one from the signal of the index it shows; as rows scroll out they are given
 /// the next index instead of being built again. Its `gap` is the space between rows.
-pub fn list(
-    count: usize,
+/// A reactive count keeps the scroll position within the new extent as rows enter or leave.
+pub fn list<Kind>(
+    count: impl IntoProp<usize, Kind>,
     row_height: f32,
     row: impl Fn(Signal<usize>) -> Element + 'static,
 ) -> Element {
     let mut element = scroll();
     element.rows = Some(RowSpec {
-        count,
+        count: count.into_prop().0,
         height: row_height,
         build: Rc::new(row),
     });

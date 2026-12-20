@@ -353,6 +353,89 @@ mod tests {
     }
 
     #[test]
+    fn a_reactive_count_grows_from_zero_without_building_offscreen_rows() {
+        let count = signal(0_usize);
+        let built = Rc::new(Cell::new(0));
+        let builds = Rc::clone(&built);
+        let root = list(
+            move || count.get(),
+            30.0,
+            move |_| {
+                builds.set(builds.get() + 1);
+                row().background(RED)
+            },
+        )
+        .fill();
+        let mut scene = Scene::new();
+        mount(&mut scene, root, 100.0, 100.0, 1.0);
+        assert_eq!(built.get(), 0);
+        count.set(2);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(built.get(), 2);
+        assert!(scene.hit_test(50.0, 75.0).is_none());
+        count.set(100_000);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(built.get(), 6, "four visible rows and two for overscan");
+        assert_eq!(quad_at(&scene, 50.0, 75.0).1.fill, RED);
+    }
+
+    #[test]
+    fn a_shrinking_list_clamps_its_position_with_gaps() {
+        let count = signal(100_000_usize);
+        let position = signal(0.0);
+        let root = list(
+            move || count.get(),
+            30.0,
+            |index| row().background(move || if index.get() == 3 { GREEN } else { RED }),
+        )
+        .gap(4.0)
+        .position(position)
+        .fill();
+        let mut scene = Scene::new();
+        mount(&mut scene, root, 100.0, 100.0, 1.0);
+        position.set(2_000_000.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        count.set(4);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(position.get(), 32.0);
+        assert_eq!(quad_at(&scene, 50.0, 90.0).1.fill, GREEN);
+        count.set(0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(position.get(), 0.0);
+        assert!(scene.hit_test(50.0, 10.0).is_none());
+        count.set(1);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(quad_at(&scene, 50.0, 10.0).1.fill, RED);
+    }
+
+    #[test]
+    fn shrinking_disposes_only_rows_past_the_new_count() {
+        let count = signal(4_usize);
+        let disposed = Rc::new(Cell::new(0));
+        let cleanups = Rc::clone(&disposed);
+        let root = list(
+            move || count.get(),
+            30.0,
+            move |_| {
+                let cleanups = Rc::clone(&cleanups);
+                aratu_reactive::on_cleanup(move || cleanups.set(cleanups.get() + 1));
+                row().background(BLUE)
+            },
+        )
+        .fill();
+        let mut scene = Scene::new();
+        mount(&mut scene, root, 100.0, 100.0, 1.0);
+        count.set(2);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(disposed.get(), 2);
+        assert_eq!(quad_at(&scene, 50.0, 50.0).1.fill, BLUE);
+        assert!(scene.hit_test(50.0, 75.0).is_none());
+        count.set(0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(disposed.get(), 4);
+    }
+
+    #[test]
     fn a_list_mounts_only_the_rows_near_its_box() {
         let mut scene = Scene::new();
         host::mount(&mut scene, striped(1_000));
