@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -86,6 +86,17 @@ Against an `NSTableView` that reuses its row views (`docs/benchmarks/2026-12-20-
 | 100,000 rows, 60 points per frame  | 0.41 / 1.53 s | 342 / 2,304 µs       | 19 / 19 MB  |
 
 So few nodes are mounted that the adaptive backend keeps the list on compositor layers.
+
+### Moving any subtree (version 1.2)
+
+`offset(by)` gives an element a pane of its own that neither scrolls nor clips: the element and
+everything in it paint there, and `by` is added to the pane's layer offset. A frame that changes
+it places no node and uploads one uniform, or sets one layer position on the compositor path.
+`animate(signal, to, seconds)` drives a signal one step per frame, easing out, and the shell
+keeps drawing while an animation runs.
+
+With the header of `examples/list` sliding 120 points over a second, the 100 frames of one run
+took 32 µs of main-thread work at the median and uploaded nothing.
 
 ---
 
