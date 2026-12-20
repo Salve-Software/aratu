@@ -1,7 +1,7 @@
 //! Roda os testes de conformidade no backend Metal, na GPU de verdade.
 #![cfg(target_vendor = "apple")]
 
-use aratu_metal::{Gpu, Offscreen, QuadRenderer};
+use aratu_metal::{Gpu, Offscreen, QuadRenderer, SurfaceTarget};
 use aratu_render::conformance::{Shot, Stage};
 use aratu_render::{SyncStats, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
@@ -55,3 +55,58 @@ impl Stage for MetalStage {
 
 conformance_tests!(MetalStage);
 conformance_tests!(glyphs MetalStage);
+
+mod surface {
+    use super::*;
+
+    struct SurfaceStage {
+        gpu: Gpu,
+        renderer: QuadRenderer,
+        target: SurfaceTarget,
+        viewport: Viewport,
+    }
+
+    impl Stage for SurfaceStage {
+        fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
+            let gpu = match Gpu::new() {
+                Ok(gpu) => gpu,
+                Err(error) => {
+                    eprintln!("skipping GPU test: {error}");
+                    return None;
+                }
+            };
+            let renderer =
+                QuadRenderer::new(&gpu, SurfaceTarget::FORMAT).expect("the quad pipeline");
+            let target = SurfaceTarget::new(&gpu, width, height).expect("the surface target");
+            let viewport = Viewport {
+                width,
+                height,
+                scale,
+            };
+            Some(Self {
+                gpu,
+                renderer,
+                target,
+                viewport,
+            })
+        }
+
+        fn sync(&mut self, scene: &mut Scene) -> SyncStats {
+            self.renderer
+                .sync(&self.gpu, scene, self.viewport)
+                .expect("the scene's buffers")
+        }
+
+        fn shoot(&mut self, clear: Rgba) -> Shot {
+            let (pixels, draw_calls) = self.target.shoot(&self.gpu, &self.renderer, clear);
+            Shot {
+                pixels,
+                width: self.viewport.width,
+                draw_calls,
+            }
+        }
+    }
+
+    conformance_tests!(SurfaceStage);
+    conformance_tests!(glyphs SurfaceStage);
+}
