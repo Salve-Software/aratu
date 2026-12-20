@@ -141,12 +141,29 @@ impl Runtime {
                 }
             }
         };
-        if let Some(owner) = self.owner
-            && let Some(owner) = self.node_mut(owner)
-        {
-            owner.owned.push(id);
+        if let Some(owner) = self.owner {
+            self.adopt(owner, id);
         }
         id
+    }
+
+    /// Reclaim disposed child IDs before growing, leaving room for another batch of children.
+    fn adopt(&mut self, owner: NodeId, child: NodeId) {
+        let Some(parent) = self.node_mut(owner) else {
+            return;
+        };
+        let capacity = parent.owned.capacity();
+        if capacity == 0 || parent.owned.len() < capacity {
+            parent.owned.push(child);
+            return;
+        }
+        let mut owned = std::mem::take(&mut parent.owned);
+        owned.retain(|id| self.node(*id).is_some());
+        if owned.len() > capacity / 2 {
+            owned.reserve(capacity / 2 + 1);
+        }
+        owned.push(child);
+        self.nodes[owner.index as usize].owned = owned;
     }
 
     /// Records that the running node read `source`, reusing the edge from the previous run.
@@ -575,4 +592,32 @@ pub(crate) fn links() -> (usize, usize) {
         let allocated = runtime.links.len();
         (allocated - runtime.free_links.len(), allocated)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_lived_scope_does_not_accumulate_disposed_children() {
+        let mut runtime = Runtime::default();
+        let parent = runtime.create(Kind::Scope, None, None);
+        runtime.owner = Some(parent);
+        let kept = runtime.create(Kind::Signal, None, None);
+        for _ in 0..1024 {
+            let child = runtime.create(Kind::Scope, None, None);
+            runtime.release(child, &mut Vec::new());
+        }
+        let owned = &runtime.node(parent).expect("live parent").owned;
+        assert!(owned.len() <= 8, "{} retained child IDs", owned.len());
+        assert_eq!(owned[0], kept);
+        runtime.owner = None;
+        let unrelated = runtime.create(Kind::Scope, None, None);
+        runtime.release(parent, &mut Vec::new());
+        assert!(runtime.node(kept).is_none());
+        assert!(
+            runtime.node(unrelated).is_some(),
+            "a reused slot has a new owner"
+        );
+    }
 }
