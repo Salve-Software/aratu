@@ -33,12 +33,12 @@ work fell from 71.372 to 70.194 ms. See the [protocol and results](../benchmarks
 Old allocations may outlive their content. At 1,000 rows median process CPU fell from 1.009 to
 0.976 s while peak footprint rose from 103.769 to 108.119 MB. The process meter cannot attribute
 that entire increase to a particular allocation. A long label followed by short ones can retain
-excess capacity. No shrinking policy has been measured.
+excess capacity. ADR-0018 limits what vacant slots keep.
 
 Tests compare a reset paragraph with a fresh one after a size and width change, check an empty
 replacement, and exercise a reactive label mounted over a wrapped one.
 
 ## References
 
-- ADR-0007, ADR-0013, ADR-0015
+- ADR-0007, ADR-0013, ADR-0015, ADR-0018
 - `crates/aratu-text/src/lib.rs`, `crates/aratu-ui/src/host.rs`
