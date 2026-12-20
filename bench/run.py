@@ -15,24 +15,52 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "bench" / "results"
 RUN_TIMEOUT_S = 180
 
-ARMS = {
-    "aratu": lambda count, frames, churn: [
+def rects(*extra):
+    return lambda count, frames, churn: [
         str(ROOT / "target" / "release" / "rects"),
-        "--auto", "--json",
+        "--auto", "--json", *extra,
         "--count", str(count), "--frames", str(frames), "--churn", str(churn),
-    ],
-    "aratu-wgpu": lambda count, frames, churn: [
-        str(ROOT / "target" / "release" / "rects"),
-        "--auto", "--json", "--backend", "wgpu",
+    ]
+
+
+def tiles(*extra):
+    return lambda count, frames, churn: [
+        str(ROOT / "target" / "release" / "tiles"),
+        "--auto", "--json", *extra,
         "--count", str(count), "--frames", str(frames), "--churn", str(churn),
-    ],
-    "appkit-layers": lambda count, frames, churn: [
-        str(ROOT / "bench" / "build" / "appkit-layers"),
+    ]
+
+
+def native(name):
+    return lambda count, frames, churn: [
+        str(ROOT / "bench" / "build" / name),
         "--count", str(count), "--frames", str(frames), "--churn", str(churn),
-    ],
+    ]
+
+
+SUITES = {
+    "rects": {
+        "arms": {
+            "aratu": rects(),
+            "aratu-wgpu": rects("--backend", "wgpu"),
+            "appkit-layers": native("appkit-layers"),
+        },
+        "scenarios": {"pan": 0, "churn": 1000},
+        "counts": "1000,10000,100000",
+    },
+    "tiles": {
+        "arms": {
+            "aratu": tiles(),
+            "aratu-wgpu": tiles("--backend", "wgpu"),
+            "appkit-tiles": native("appkit-tiles"),
+        },
+        "scenarios": {"flip": 8},
+        "counts": "180,1800",
+    },
 }
 
-SCENARIOS = {"pan": 0, "churn": 1000}
+ARMS = SUITES["rects"]["arms"]
+SCENARIOS = SUITES["rects"]["scenarios"]
 
 
 def sh(*command):
@@ -97,7 +125,7 @@ def run_once(arm, count, frames, churn):
 
 
 def build():
-    subprocess.run(["cargo", "build", "--release", "-p", "rects"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles"], cwd=ROOT, check=True)
     out = ROOT / "bench" / "build"
     out.mkdir(exist_ok=True)
     for source in sorted((ROOT / "bench" / "macos").glob("*/main.swift")):
@@ -128,11 +156,12 @@ def cell(value, pattern):
 
 def summarize(runs, frames):
     lines = []
-    groups = sorted({(run["scenario"], run["count"]) for run in runs}, key=lambda g: (g[0] != "pan", g[1]))
+    order = list(SCENARIOS)
+    groups = sorted({(run["scenario"], run["count"]) for run in runs}, key=lambda g: (order.index(g[0]), g[1]))
     for scenario, count in groups:
         moving = "nenhum" if SCENARIOS[scenario] == 0 else f"{SCENARIOS[scenario]:,}".replace(",", ".")
         count_text = f"{count:,}".replace(",", ".")
-        lines.append(f"### `{scenario}`, {count_text} quads ({moving} em movimento por frame)\n")
+        lines.append(f"### `{scenario}`, {count_text} elementos ({moving} mudando por frame)\n")
         lines.append("| Medida | " + " | ".join(ARMS) + " |")
         lines.append("| --- | " + " | ".join("---:" for _ in ARMS) + " |")
         rows = [
@@ -162,12 +191,20 @@ def summarize(runs, frames):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=sorted(SUITES), default="rects")
     parser.add_argument("--frames", type=int, default=600)
-    parser.add_argument("--counts", default="1000,10000,100000")
-    parser.add_argument("--scenarios", default="pan,churn")
+    parser.add_argument("--counts")
+    parser.add_argument("--scenarios")
     parser.add_argument("--reps", type=int, default=2)
-    parser.add_argument("--arms", default=",".join(ARMS))
+    parser.add_argument("--arms")
     args = parser.parse_args()
+
+    global ARMS, SCENARIOS
+    suite = SUITES[args.suite]
+    ARMS, SCENARIOS = suite["arms"], suite["scenarios"]
+    args.arms = args.arms or ",".join(ARMS)
+    args.counts = args.counts or suite["counts"]
+    args.scenarios = args.scenarios or ",".join(SCENARIOS)
 
     arms = [arm for arm in args.arms.split(",") if arm in ARMS]
     counts = [int(count) for count in args.counts.split(",")]
@@ -187,7 +224,7 @@ def main():
                     status = run.get("error", f"{run.get('fps', 0):.1f} fps, cpu {run.get('cpu_s', 0):.2f} s")
                     print(f"{scenario:6} {count:>7} rep {rep} {arm:14} {status}", file=sys.stderr, flush=True)
 
-    out = RESULTS / time.strftime("%Y-%m-%d-%H%M")
+    out = RESULTS / (time.strftime("%Y-%m-%d-%H%M") + "-" + args.suite)
     out.mkdir(parents=True, exist_ok=True)
     meta = conditions()
     (out / "runs.json").write_text(json.dumps({"conditions": meta, "runs": runs}, indent=1))
