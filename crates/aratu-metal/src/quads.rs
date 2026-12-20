@@ -41,6 +41,33 @@ const RECTS_INDEX: usize = 0;
 const STYLES_INDEX: usize = 1;
 const LAYER_INDEX: usize = 2;
 
+/// What the encoder holds from the draws before, so each draw sets only what changed.
+#[derive(Default)]
+struct Bound {
+    pipeline: Option<usize>,
+    texture: Option<usize>,
+    uniforms: bool,
+}
+
+impl Bound {
+    fn pipeline(&mut self, encoder: &Encoder, pipeline: &Pipeline) {
+        let key = std::ptr::from_ref::<ProtocolObject<_>>(pipeline).addr();
+        if self.pipeline != Some(key) {
+            encoder.setRenderPipelineState(pipeline);
+            self.pipeline = Some(key);
+        }
+    }
+
+    fn texture(&mut self, encoder: &Encoder, texture: &ProtocolObject<dyn MTLTexture>) {
+        let key = std::ptr::from_ref(texture).addr();
+        if self.texture != Some(key) {
+            // SAFETY: the encoder retains the texture until the command buffer completes.
+            unsafe { encoder.setFragmentTexture_atIndex(Some(texture), 0) };
+            self.texture = Some(key);
+        }
+    }
+}
+
 /// The two columns of a `Store` on the GPU, in shared memory.
 struct GpuStore {
     rects: Buffer,
@@ -414,6 +441,7 @@ impl QuadRenderer {
         };
         let whole = [0, 0, bounds.width, bounds.height];
         let mut scissor = whole;
+        let mut bound = Bound::default();
         let mut draw_calls = 0;
         for &index in &self.order {
             let layer = &self.layers[index];
@@ -431,31 +459,25 @@ impl QuadRenderer {
                 });
             }
             if let Some(quads) = &layer.quads {
-                encoder.setRenderPipelineState(&self.quad_pipeline);
-                self.draw(&encoder, quads, index);
+                bound.pipeline(&encoder, &self.quad_pipeline);
+                self.draw(&encoder, &mut bound, quads, index);
                 draw_calls += 1;
             }
             if let Some(pictures) = &layer.pictures {
-                let mut bound = false;
                 for run in &layer.runs {
                     let Some(Some((_, texture))) = self.textures.get(run.image as usize) else {
                         continue;
                     };
-                    if !bound {
-                        encoder.setRenderPipelineState(&self.picture_pipeline);
-                        bound = true;
-                    }
-                    // SAFETY: the encoder retains the texture until the command buffer completes.
-                    unsafe { encoder.setFragmentTexture_atIndex(Some(texture), 0) };
-                    self.draw_run(&encoder, pictures, index, *run);
+                    bound.pipeline(&encoder, &self.picture_pipeline);
+                    bound.texture(&encoder, texture);
+                    self.draw_run(&encoder, &mut bound, pictures, index, *run);
                     draw_calls += 1;
                 }
             }
             if let (Some(glyphs), Some(atlas)) = (&layer.glyphs, &self.atlas) {
-                encoder.setRenderPipelineState(&self.glyph_pipeline);
-                // SAFETY: the encoder retains the texture until the command buffer completes.
-                unsafe { encoder.setFragmentTexture_atIndex(Some(&atlas.texture), 0) };
-                self.draw(&encoder, glyphs, index);
+                bound.pipeline(&encoder, &self.glyph_pipeline);
+                bound.texture(&encoder, &atlas.texture);
+                self.draw(&encoder, &mut bound, glyphs, index);
                 draw_calls += 1;
             }
         }
@@ -463,18 +485,30 @@ impl QuadRenderer {
         draw_calls
     }
 
-    fn draw(&self, encoder: &Encoder, store: &GpuStore, layer: usize) {
-        // SAFETY: the encoder retains the three buffers until the command buffer completes; the
-        // uniform offset is within `uniform_capacity` layers; and `sync` sized both instance
-        // buffers for at least `slots` instances.
+    /// Binds the instance columns of `store` and the uniform of `layer`.
+    fn bind(&self, encoder: &Encoder, bound: &mut Bound, store: &GpuStore, layer: usize) {
+        // SAFETY: the encoder retains the three buffers until the command buffer completes, and
+        // the uniform offset is within `uniform_capacity` layers.
         unsafe {
             encoder.setVertexBuffer_offset_atIndex(Some(&store.rects), 0, RECTS_INDEX);
             encoder.setVertexBuffer_offset_atIndex(Some(&store.styles), 0, STYLES_INDEX);
-            encoder.setVertexBuffer_offset_atIndex(
-                Some(&self.uniforms),
-                layer * UNIFORM_SIZE,
-                LAYER_INDEX,
-            );
+            if bound.uniforms {
+                encoder.setVertexBufferOffset_atIndex(layer * UNIFORM_SIZE, LAYER_INDEX);
+            } else {
+                encoder.setVertexBuffer_offset_atIndex(
+                    Some(&self.uniforms),
+                    layer * UNIFORM_SIZE,
+                    LAYER_INDEX,
+                );
+                bound.uniforms = true;
+            }
+        }
+    }
+
+    fn draw(&self, encoder: &Encoder, bound: &mut Bound, store: &GpuStore, layer: usize) {
+        self.bind(encoder, bound, store, layer);
+        // SAFETY: `sync` sized both instance buffers for at least `slots` instances.
+        unsafe {
             encoder.drawPrimitives_vertexStart_vertexCount_instanceCount(
                 MTLPrimitiveType::TriangleStrip,
                 0,
@@ -486,17 +520,18 @@ impl QuadRenderer {
 }
 
 impl QuadRenderer {
-    fn draw_run(&self, encoder: &Encoder, store: &GpuStore, layer: usize, run: PictureRun) {
-        // SAFETY: as in `draw`; the run lies within the `slots` instances `sync` sized the
-        // buffers for, since it was taken from the same store.
+    fn draw_run(
+        &self,
+        encoder: &Encoder,
+        bound: &mut Bound,
+        store: &GpuStore,
+        layer: usize,
+        run: PictureRun,
+    ) {
+        self.bind(encoder, bound, store, layer);
+        // SAFETY: the run lies within the `slots` instances `sync` sized the buffers for, since
+        // it was taken from the same store.
         unsafe {
-            encoder.setVertexBuffer_offset_atIndex(Some(&store.rects), 0, RECTS_INDEX);
-            encoder.setVertexBuffer_offset_atIndex(Some(&store.styles), 0, STYLES_INDEX);
-            encoder.setVertexBuffer_offset_atIndex(
-                Some(&self.uniforms),
-                layer * UNIFORM_SIZE,
-                LAYER_INDEX,
-            );
             encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                 MTLPrimitiveType::TriangleStrip,
                 0,
