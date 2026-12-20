@@ -3,6 +3,7 @@
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
 
 use std::cell::RefCell;
+use std::time::Instant;
 
 use aratu_reactive::{Signal, batch, untrack};
 
@@ -17,6 +18,7 @@ struct Animation {
     signal: Signal<f32>,
     from: f32,
     to: f32,
+    started: Instant,
     elapsed: f64,
     velocity: f64,
     motion: Motion,
@@ -57,6 +59,7 @@ fn start(signal: Signal<f32>, to: f32, motion: impl FnOnce(f64) -> Motion) {
             signal,
             from,
             to,
+            started: Instant::now(),
             elapsed: 0.0,
             velocity,
             motion: motion(velocity),
@@ -101,16 +104,27 @@ pub(crate) fn running() -> bool {
 }
 
 /// Publish one frame after releasing the queue so effects can schedule the next frame.
-pub(crate) fn advance(dt: f32) -> bool {
-    if !running() {
-        return false;
+pub(crate) fn advance_frame(dt: f32) {
+    if running() {
+        advance_at(dt, Some(Instant::now()));
     }
+}
+
+fn advance_at(dt: f32, now: Option<Instant>) {
     batch(|| {
         RUNNING.with_borrow_mut(|running| {
-            running.retain_mut(|animation| animation.step(dt));
+            running.retain_mut(|animation| {
+                let step = match now {
+                    Some(now) if animation.elapsed == 0.0 => dt.min(
+                        now.saturating_duration_since(animation.started)
+                            .as_secs_f32(),
+                    ),
+                    _ => dt,
+                };
+                animation.step(step)
+            });
         })
     });
-    running()
 }
 
 #[cfg(test)]
@@ -118,6 +132,22 @@ mod tests {
     use aratu_reactive::signal;
 
     use super::*;
+
+    fn advance(dt: f32) -> bool {
+        advance_at(dt, None);
+        running()
+    }
+
+    #[test]
+    fn an_animation_started_after_idle_does_not_consume_the_idle_interval() {
+        let value = signal(0.0);
+        animate(value, 100.0, 1.0);
+        let start = RUNNING.with_borrow(|queue| queue[0].started);
+        advance_at(30.0, Some(start + std::time::Duration::from_millis(500)));
+        assert!(running());
+        assert_eq!(value.get(), 87.5);
+        stop_animation(value);
+    }
 
     #[test]
     fn a_spring_reverses_without_a_velocity_jump() {

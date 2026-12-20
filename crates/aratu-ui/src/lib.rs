@@ -109,18 +109,18 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             }
             Input::Resize => {}
         }
+        flush(cx);
         if animation::running() {
             cx.request_frame();
         }
-        flush(cx);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let animating = (self.on_frame)(tick);
         let coasting = host::coast(tick.delta.as_secs_f32());
-        let moving = animation::advance(tick.delta.as_secs_f32());
+        animation::advance_frame(tick.delta.as_secs_f32());
         flush(cx);
-        animating || coasting || moving
+        animating || coasting || animation::running()
     }
 }
 
