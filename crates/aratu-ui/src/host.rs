@@ -87,13 +87,29 @@ enum Binding {
     Shown(usize, Box<dyn Fn() -> bool>),
     /// A keyed list's pane and what gives its children as they should be now.
     Each(usize, Box<dyn FnMut() -> KeyedList>),
-    /// A pane and how far it is moved from where layout put it.
-    Offset(usize, Box<dyn Fn() -> [f32; 2]>),
-    /// A pane and how much of it shows.
-    Opacity(usize, Box<dyn Fn() -> f32>),
-    Scale(usize, Box<dyn Fn() -> f32>),
-    Rotation(usize, Box<dyn Fn() -> f32>),
+    /// An element's own pane and how it moves, fades, grows and turns.
+    Motion(usize, Motion),
 }
+
+/// The reactive offset, opacity, scale and rotation of one element, followed by one effect:
+/// animations usually change several of them together.
+#[derive(Default)]
+struct Motion {
+    offset: Option<Box<dyn Fn() -> [f32; 2]>>,
+    opacity: Option<Box<dyn Fn() -> f32>>,
+    scale: Option<Box<dyn Fn() -> f32>>,
+    rotation: Option<Box<dyn Fn() -> f32>>,
+}
+
+impl Motion {
+    fn is_empty(&self) -> bool {
+        self.offset.is_none()
+            && self.opacity.is_none()
+            && self.scale.is_none()
+            && self.rotation.is_none()
+    }
+}
+
 
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
 /// its signal holds.
@@ -548,18 +564,6 @@ impl Host {
             true => {
                 let own = self.open_pane(scene, None, pane);
                 self.moved_of[node] = Some(own);
-                match element.offset {
-                    Some(Prop::Fixed(by)) => self.panes[own].offset = by,
-                    Some(Prop::Reactive(by)) => bindings.push(Binding::Offset(own, by)),
-                    None => {}
-                }
-                match element.opacity {
-                    Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
-                    Some(Prop::Reactive(opacity)) => {
-                        bindings.push(Binding::Opacity(own, opacity));
-                    }
-                    None => {}
-                }
                 if turned {
                     self.panes[own].turn = Some(Turn {
                         node,
@@ -567,17 +571,29 @@ impl Host {
                         radians: 0.0,
                     });
                 }
+                let mut motion = Motion::default();
+                match element.offset {
+                    Some(Prop::Fixed(by)) => self.panes[own].offset = by,
+                    Some(Prop::Reactive(by)) => motion.offset = Some(by),
+                    None => {}
+                }
+                match element.opacity {
+                    Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
+                    Some(Prop::Reactive(opacity)) => motion.opacity = Some(opacity),
+                    None => {}
+                }
                 match element.scale {
                     Some(Prop::Fixed(by)) => self.set_scale(own, by),
-                    Some(Prop::Reactive(by)) => bindings.push(Binding::Scale(own, by)),
+                    Some(Prop::Reactive(by)) => motion.scale = Some(by),
                     None => {}
                 }
                 match element.rotation {
                     Some(Prop::Fixed(radians)) => self.set_rotation(own, radians),
-                    Some(Prop::Reactive(radians)) => {
-                        bindings.push(Binding::Rotation(own, radians));
-                    }
+                    Some(Prop::Reactive(radians)) => motion.rotation = Some(radians),
                     None => {}
+                }
+                if !motion.is_empty() {
+                    bindings.push(Binding::Motion(own, motion));
                 }
                 own
             }
@@ -2046,21 +2062,25 @@ fn bind(bindings: Vec<Binding>) {
                 let list = list();
                 with(|host| host.want_list(pane, list));
             }),
-            Binding::Offset(pane, by) => effect(move || {
-                let by = by();
-                with(|host| host.set_offset(pane, by));
-            }),
-            Binding::Opacity(pane, opacity) => effect(move || {
-                let opacity = opacity();
-                with(|host| host.set_opacity(pane, opacity));
-            }),
-            Binding::Scale(pane, by) => effect(move || {
-                let by = by();
-                with(|host| host.set_scale(pane, by));
-            }),
-            Binding::Rotation(pane, radians) => effect(move || {
-                let radians = radians();
-                with(|host| host.set_rotation(pane, radians));
+            Binding::Motion(pane, motion) => effect(move || {
+                let offset = motion.offset.as_ref().map(|by| by());
+                let opacity = motion.opacity.as_ref().map(|opacity| opacity());
+                let scale = motion.scale.as_ref().map(|by| by());
+                let rotation = motion.rotation.as_ref().map(|radians| radians());
+                with(|host| {
+                    if let Some(by) = offset {
+                        host.set_offset(pane, by);
+                    }
+                    if let Some(opacity) = opacity {
+                        host.set_opacity(pane, opacity);
+                    }
+                    if let Some(by) = scale {
+                        host.set_scale(pane, by);
+                    }
+                    if let Some(radians) = rotation {
+                        host.set_rotation(pane, radians);
+                    }
+                });
             }),
         };
     }
