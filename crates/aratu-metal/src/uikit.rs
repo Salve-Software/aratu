@@ -38,6 +38,13 @@ pub trait Host {
     fn resized(&mut self, geometry: Geometry);
     /// A touch, in points from the view's top left corner.
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
+    /// Some thread called `wake`.
+    fn woken(&mut self) {}
+}
+
+/// Calls the host's `woken` on the main thread, soon; any thread may call it.
+pub fn wake() {
+    dispatch2::DispatchQueue::main().exec_async(|| with_host(|host| host.woken()));
 }
 
 #[repr(C)]

@@ -7,6 +7,7 @@ mod ios;
 mod session;
 mod stats;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use aratu_scene::{Rgba, Scene};
@@ -134,15 +135,40 @@ pub enum Input {
     Resize,
 }
 
+/// Asks the shell for a frame from any thread, when work done elsewhere has finished.
+#[derive(Clone)]
+pub struct Waker(Arc<dyn Fn() + Send + Sync>);
+
+impl Waker {
+    pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(wake))
+    }
+
+    pub fn wake(&self) {
+        (self.0)();
+    }
+}
+
+impl std::fmt::Debug for Waker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Waker")
+    }
+}
+
 pub struct Cx<'a> {
     pub scene: &'a mut Scene,
     pub view: View,
     wants_frame: &'a mut bool,
+    waker: &'a Waker,
 }
 
 impl Cx<'_> {
     pub fn request_frame(&mut self) {
         *self.wants_frame = true;
+    }
+
+    pub fn waker(&self) -> Waker {
+        self.waker.clone()
     }
 }
 

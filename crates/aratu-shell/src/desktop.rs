@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use aratu_render::WindowRenderer;
 use winit::application::ApplicationHandler;
@@ -11,7 +11,7 @@ use winit::window::{Window, WindowId};
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View};
+use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View, Waker};
 
 const WHEEL_LINE: f32 = 40.0;
 
@@ -32,23 +32,35 @@ fn activity() -> Option<crate::AndroidApp> {
     ACTIVITY.read().ok().and_then(|current| current.clone())
 }
 
+/// What a `Waker` sends the event loop from another thread.
+#[derive(Clone, Copy, Debug)]
+struct Wake;
+
 #[cfg(target_os = "android")]
-fn event_loop() -> Result<EventLoop<()>, Error> {
+fn event_loop() -> Result<EventLoop<Wake>, Error> {
     use winit::platform::android::EventLoopBuilderExtAndroid;
 
     let activity = activity().ok_or(Error::NoActivity)?;
-    Ok(EventLoop::builder().with_android_app(activity).build()?)
+    Ok(EventLoop::with_user_event()
+        .with_android_app(activity)
+        .build()?)
 }
 
 #[cfg(not(target_os = "android"))]
-fn event_loop() -> Result<EventLoop<()>, Error> {
-    Ok(EventLoop::new()?)
+fn event_loop() -> Result<EventLoop<Wake>, Error> {
+    Ok(EventLoop::with_user_event().build()?)
 }
 
 pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let event_loop = event_loop()?;
+    let proxy = Mutex::new(event_loop.create_proxy());
+    let waker = Waker::new(move || {
+        if let Ok(proxy) = proxy.lock() {
+            let _ = proxy.send_event(Wake);
+        }
+    });
     let mut runner = Runner {
-        session: Session::new(config, app),
+        session: Session::new(config, app, waker),
         gfx: None,
         started: false,
         cursor: (0.0, 0.0),
@@ -246,7 +258,13 @@ impl<A: App> Runner<A> {
     }
 }
 
-impl<A: App> ApplicationHandler for Runner<A> {
+impl<A: App> ApplicationHandler<Wake> for Runner<A> {
+    fn user_event(&mut self, _: &ActiveEventLoop, _: Wake) {
+        if let Some(gfx) = &self.gfx {
+            gfx.pacer.schedule(&gfx.window);
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
             return;

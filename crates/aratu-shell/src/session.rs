@@ -4,7 +4,7 @@ use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::Scene;
 
 use crate::stats::{FrameSample, Report};
-use crate::{App, Config, Cx, Input, Tick, View};
+use crate::{App, Config, Cx, Input, Tick, View, Waker};
 
 /// How a call to `Session::frame` ended.
 pub(crate) enum Step {
@@ -20,6 +20,7 @@ pub(crate) struct Session<A> {
     app: A,
     scene: Scene,
     wants_frame: bool,
+    waker: Waker,
     epoch: Option<Instant>,
     last_frame: Option<Instant>,
     last_work: Duration,
@@ -28,12 +29,13 @@ pub(crate) struct Session<A> {
 }
 
 impl<A: App> Session<A> {
-    pub(crate) fn new(config: Config, app: A) -> Self {
+    pub(crate) fn new(config: Config, app: A, waker: Waker) -> Self {
         Self {
             config,
             app,
             scene: Scene::new(),
             wants_frame: false,
+            waker,
             epoch: None,
             last_frame: None,
             last_work: Duration::ZERO,
@@ -55,6 +57,7 @@ impl<A: App> Session<A> {
             scene: &mut self.scene,
             view,
             wants_frame: &mut self.wants_frame,
+            waker: &self.waker,
         };
         self.app.start(&mut cx);
     }
@@ -65,6 +68,7 @@ impl<A: App> Session<A> {
             scene: &mut self.scene,
             view,
             wants_frame: &mut self.wants_frame,
+            waker: &self.waker,
         };
         self.app.input(&mut cx, input);
         self.wants_frame || self.scene.is_dirty()
@@ -93,6 +97,7 @@ impl<A: App> Session<A> {
             scene: &mut self.scene,
             view,
             wants_frame: &mut self.wants_frame,
+            waker: &self.waker,
         };
         let animating = self.app.frame(&mut cx, tick);
         let updated = Instant::now();
@@ -195,7 +200,7 @@ mod tests {
             max_frames: Some(2),
             ..Config::default()
         };
-        let mut session = Session::new(config, Recorder::default());
+        let mut session = Session::new(config, Recorder::default(), Waker::new(|| {}));
         let mut renderer = Renderer(FrameStart::Ready);
         session.frame(&mut renderer, VIEW);
         assert!(session.app.0[0].previous.is_none());
@@ -213,8 +218,38 @@ mod tests {
     }
 
     #[test]
+    fn the_app_gets_the_shells_waker_to_call_from_any_thread() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        #[derive(Default)]
+        struct Keeper(Option<Waker>);
+
+        impl App for Keeper {
+            fn start(&mut self, cx: &mut Cx) {
+                self.0 = Some(cx.waker());
+            }
+        }
+
+        let woken = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&woken);
+        let waker = Waker::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        });
+        let mut session = Session::new(Config::default(), Keeper::default(), waker);
+        session.start(VIEW);
+        let kept = session.app.0.clone().expect("the app kept the waker");
+
+        std::thread::spawn(move || kept.wake())
+            .join()
+            .expect("the thread ran");
+
+        assert_eq!(woken.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn unbounded_runs_keep_no_frame_samples() {
-        let mut session = Session::new(Config::default(), Recorder::default());
+        let mut session = Session::new(Config::default(), Recorder::default(), Waker::new(|| {}));
         let mut renderer = Renderer(FrameStart::Ready);
         session.frame(&mut renderer, VIEW);
         session.frame(&mut renderer, VIEW);

@@ -8,7 +8,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View};
+use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View, Waker};
 
 struct State<A> {
     session: Session<A>,
@@ -127,11 +127,15 @@ impl<A: App + 'static> Host for Shared<A> {
             state.schedule();
         }
     }
+
+    fn woken(&mut self) {
+        self.0.borrow().schedule();
+    }
 }
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     let state = State {
-        session: Session::new(config, app),
+        session: Session::new(config, app, Waker::new(aratu_metal::uikit::wake)),
         renderer: None,
         clock: None,
         view: View {
