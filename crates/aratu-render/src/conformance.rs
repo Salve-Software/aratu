@@ -34,11 +34,33 @@ impl Shot {
 
 /// Um backend desenhando fora da tela; `open` devolve `None` em máquina sem GPU.
 pub trait Stage: Sized {
+    /// Se o backend envia colunas à GPU e desenha por draw call. Quem não faz isso passa só
+    /// pelas conferências de pixel.
+    const COUNTS_UPLOADS: bool = true;
+
     fn open(width: u32, height: u32, scale: f32) -> Option<Self>;
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats;
 
     fn shoot(&mut self, clear: Rgba) -> Shot;
+}
+
+fn expect_upload<S: Stage>(actual: SyncStats, expected: SyncStats, what: &str) {
+    if S::COUNTS_UPLOADS {
+        assert_eq!(actual, expected, "{what}");
+    }
+}
+
+fn expect_bytes<S: Stage>(actual: SyncStats, expected: u64, what: &str) {
+    if S::COUNTS_UPLOADS {
+        assert_eq!(actual.bytes, expected, "{what}");
+    }
+}
+
+fn expect_draw_calls<S: Stage>(shot: &Shot, expected: u32) {
+    if S::COUNTS_UPLOADS {
+        assert_eq!(shot.draw_calls, expected, "draw calls");
+    }
 }
 
 /// Declara um `#[test]` por caso de conformidade, para o backend dado.
@@ -88,7 +110,7 @@ pub fn a_quad_has_a_fill_a_border_and_round_corners<S: Stage>() {
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);
 
-    assert_eq!(shot.draw_calls, 1);
+    expect_draw_calls::<S>(&shot, 1);
     assert_eq!(shot.at(30, 30), RED, "center");
     assert_eq!(shot.at(30, 13), RED, "just inside the border");
     assert_eq!(shot.at(30, 10), BLUE, "top edge");
@@ -117,25 +139,28 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
         .collect();
 
     let first = stage.sync(&mut scene);
-    assert_eq!(
-        first.bytes,
-        10_000 * (RECT_BYTES + STYLE_BYTES) + UNIFORM_BYTES
+    let everything = SyncStats {
+        bytes: 10_000 * (RECT_BYTES + STYLE_BYTES) + UNIFORM_BYTES,
+        writes: 3,
+    };
+    expect_upload::<S>(
+        first,
+        everything,
+        "each column once, plus the layer uniform",
     );
-    assert_eq!(first.writes, 3, "each column once, plus the layer uniform");
-    assert_eq!(stage.sync(&mut scene), SyncStats::default(), "no change");
+    let idle = stage.sync(&mut scene);
+    assert_eq!(idle, SyncStats::default(), "no change");
 
     scene[layer].quads.set_position(ids[5_000], 2.0, 200.0);
     let moved = stage.sync(&mut scene);
-    assert_eq!(
-        moved,
-        SyncStats {
-            bytes: PAGE_SLOTS as u64 * RECT_BYTES,
-            writes: 1
-        }
-    );
+    let one_page = SyncStats {
+        bytes: PAGE_SLOTS as u64 * RECT_BYTES,
+        writes: 1,
+    };
+    expect_upload::<S>(moved, one_page, "one page of rects");
 
     let shot = stage.shoot(WHITE);
-    assert_eq!(shot.draw_calls, 1, "ten thousand quads, one draw call");
+    expect_draw_calls::<S>(&shot, 1);
     assert_eq!(shot.at(0, 200), WHITE, "where it was");
     assert_eq!(shot.at(2, 200), RED, "where it is");
     assert_eq!(shot.at(4, 200), RED, "its neighbour did not move");
@@ -154,13 +179,12 @@ pub fn moving_a_layer_uploads_only_its_uniform<S: Stage>() {
     assert_eq!(stage.shoot(WHITE).at(5, 5), RED);
 
     scene[layer].set_offset([20.0, 30.0]);
-    assert_eq!(
-        stage.sync(&mut scene),
-        SyncStats {
-            bytes: UNIFORM_BYTES,
-            writes: 1
-        }
-    );
+    let moved = stage.sync(&mut scene);
+    let one_uniform = SyncStats {
+        bytes: UNIFORM_BYTES,
+        writes: 1,
+    };
+    expect_upload::<S>(moved, one_uniform, "the layer uniform");
 
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(5, 5), WHITE);
@@ -182,13 +206,12 @@ pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {
     stage.sync(&mut scene);
 
     scene[layer].quads.remove(gone);
-    assert_eq!(
-        stage.sync(&mut scene),
-        SyncStats {
-            bytes: 2 * RECT_BYTES,
-            writes: 1
-        }
-    );
+    let removed = stage.sync(&mut scene);
+    let two_rects = SyncStats {
+        bytes: 2 * RECT_BYTES,
+        writes: 1,
+    };
+    expect_upload::<S>(removed, two_rects, "the page with the two quads");
 
     let shot = stage.shoot(WHITE);
     for (x, y) in [(20, 20), (10, 10), (0, 0), (63, 63)] {
@@ -218,7 +241,7 @@ pub fn later_slots_and_later_layers_paint_on_top<S: Stage>() {
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);
 
-    assert_eq!(shot.draw_calls, 2);
+    expect_draw_calls::<S>(&shot, 2);
     assert_eq!(shot.at(5, 5), RED);
     assert_eq!(shot.at(15, 15), BLUE, "the later slot covers the earlier");
     assert_eq!(shot.at(25, 25), Rgba::BLACK, "the upper layer covers both");
@@ -285,7 +308,7 @@ pub fn a_layer_that_outgrows_its_buffers_is_rebuilt<S: Stage>() {
         .insert(Rect::new(40.0, 40.0, 8.0, 8.0), QuadStyle::fill(BLUE));
 
     let grown = stage.sync(&mut scene);
-    assert_eq!(grown.bytes, 3_002 * (RECT_BYTES + STYLE_BYTES));
+    expect_bytes::<S>(grown, 3_002 * (RECT_BYTES + STYLE_BYTES), "both columns");
 
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(4, 4), RED, "the quad from before the rebuild");
@@ -323,14 +346,14 @@ pub fn a_glyph_is_painted_through_the_atlas<S: Stage>() {
         .insert(Rect::new(10.0, 10.0, 4.0, 4.0), glyph);
 
     let first = stage.sync(&mut scene);
-    assert_eq!(
-        first.bytes,
+    expect_bytes::<S>(
+        first,
         RECT_BYTES + GLYPH_BYTES + UNIFORM_BYTES + 16 * 4,
-        "one glyph, the layer uniform and the one shelf in use"
+        "one glyph, the layer uniform and the one shelf in use",
     );
     let shot = stage.shoot(WHITE);
 
-    assert_eq!(shot.draw_calls, 1);
+    expect_draw_calls::<S>(&shot, 1);
     for (x, y) in [(10, 10), (13, 10), (10, 13), (13, 13)] {
         assert_eq!(shot.at(x, y), BLUE, "({x}, {y})");
     }
@@ -379,7 +402,7 @@ pub fn glyphs_paint_above_the_quads_of_their_layer<S: Stage>() {
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);
 
-    assert_eq!(shot.draw_calls, 2);
+    expect_draw_calls::<S>(&shot, 2);
     assert_eq!(shot.at(9, 9), BLUE);
     assert_eq!(shot.at(2, 2), RED);
     assert_eq!(shot.at(25, 25), WHITE);
@@ -397,26 +420,24 @@ pub fn the_atlas_uploads_only_what_changed<S: Stage>() {
         .glyphs
         .insert(Rect::new(10.0, 10.0, 4.0, 4.0), glyph);
     stage.sync(&mut scene);
-    assert_eq!(stage.sync(&mut scene), SyncStats::default(), "no change");
+    let idle = stage.sync(&mut scene);
+    assert_eq!(idle, SyncStats::default(), "no change");
 
     solid_glyph(&mut scene, 2, 3, 255, BLUE);
-    assert_eq!(
-        stage.sync(&mut scene),
-        SyncStats {
-            bytes: 6,
-            writes: 1
-        },
-        "a two by three region"
-    );
+    let rasterized = stage.sync(&mut scene);
+    let region = SyncStats {
+        bytes: 6,
+        writes: 1,
+    };
+    expect_upload::<S>(rasterized, region, "a two by three region");
 
     scene[layer].glyphs.set_position(id, 30.0, 30.0);
-    assert_eq!(
-        stage.sync(&mut scene),
-        SyncStats {
-            bytes: RECT_BYTES,
-            writes: 1
-        }
-    );
+    let moved = stage.sync(&mut scene);
+    let one_rect = SyncStats {
+        bytes: RECT_BYTES,
+        writes: 1,
+    };
+    expect_upload::<S>(moved, one_rect, "the glyph's rect");
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(11, 11), WHITE, "where it was");
     assert_eq!(shot.at(31, 31), BLUE, "where it is");
