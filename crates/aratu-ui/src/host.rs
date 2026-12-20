@@ -10,6 +10,7 @@ use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree,
 use taffy::style::CompactLength;
 
 use crate::element::{Element, KeyedList, Prop, Restyle};
+use crate::heights::Heights;
 
 const ATLAS_SIZE: u32 = 1024;
 /// Maximum combined string and glyph capacity kept by a vacant label slot.
@@ -30,14 +31,19 @@ const OVERSCAN: usize = 2;
 /// `f32` rectangles are exact to a 128th of a point up to here.
 const REBASE: f64 = 65_536.0;
 
-fn list_height(count: usize, height: f32, gap: f32) -> f32 {
-    (count as f32 * (height + gap) - gap).max(0.0)
+fn row_gap(style: &Style) -> f32 {
+    let gap = style.gap.height.into_raw();
+    if gap.tag() == CompactLength::LENGTH_TAG {
+        gap.value().max(0.0)
+    } else {
+        0.0
+    }
 }
 
 type Tap = Box<dyn FnMut()>;
 
 enum Binding {
-    Count(usize, Box<dyn Fn() -> usize>),
+    Heights(usize, Box<dyn Fn() -> Heights>),
     Layout(usize, Restyle),
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
@@ -57,12 +63,9 @@ enum Binding {
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
 /// its signal holds.
 struct Rows {
-    count: usize,
+    heights: Heights,
     gap: f32,
     trim: bool,
-    height: f32,
-    /// A row's height plus the gap to the next one.
-    pitch: f64,
     build: Rc<dyn Fn(Signal<usize>) -> Element>,
     /// The node the rows hang from, as tall as all of them together.
     spacer: usize,
@@ -72,6 +75,7 @@ struct Rows {
 }
 
 struct Row {
+    height: f32,
     scope: Scope,
     node: usize,
     index: Signal<usize>,
@@ -544,19 +548,15 @@ impl Host {
                     previous = Some(index);
                 }
                 if let Some(rows) = element.rows {
-                    let gap = element.layout.gap.height.into_raw();
-                    let gap = match gap.tag() == CompactLength::LENGTH_TAG {
-                        true => gap.value(),
-                        false => 0.0,
-                    };
-                    let count = match rows.count {
-                        Prop::Fixed(count) => count,
+                    let gap = row_gap(&element.layout);
+                    let heights = match rows.heights {
+                        Prop::Fixed(heights) => heights,
                         Prop::Reactive(read) => {
-                            bindings.push(Binding::Count(inside, read));
-                            0
+                            bindings.push(Binding::Heights(inside, read));
+                            Heights::Variable(Vec::new())
                         }
                     };
-                    let height = list_height(count, rows.height, gap);
+                    let height = heights.extent(gap);
                     let index = self.add_spacer(scene, inside, height, node, bindings);
                     children.push(self.layout_nodes[index]);
                     match previous {
@@ -564,11 +564,9 @@ impl Host {
                         None => self.first_child[node] = Some(index),
                     }
                     self.panes[inside].rows = Some(Rows {
-                        count,
+                        heights,
                         gap,
                         trim: false,
-                        height: rows.height,
-                        pitch: f64::from(rows.height + gap),
                         build: rows.build,
                         spacer: index,
                         mounted: Vec::new(),
@@ -630,7 +628,7 @@ impl Host {
             return bindings;
         };
         let (spacer, last) = (rows.spacer, rows.mounted.last().map(|row| row.node));
-        let lift = (shows as f64 * rows.pitch - self.panes[pane].base) as f32;
+        let lift = (rows.heights.offset(shows, rows.gap) - self.panes[pane].base) as f32;
         row.layout.position = taffy::Position::Absolute;
         row.layout.inset = taffy::Rect {
             left: length(0.0),
@@ -638,7 +636,8 @@ impl Host {
             top: length(0.0),
             bottom: TaffyAuto::AUTO,
         };
-        row.layout.size.height = length(rows.height);
+        let height = rows.heights.height(shows);
+        row.layout.size.height = length(height);
 
         self.mounting = Some(scope);
         let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
@@ -656,6 +655,7 @@ impl Host {
         self.touch(node);
         if let Some(rows) = &mut self.panes[pane].rows {
             rows.mounted.push(Row {
+                height,
                 node,
                 index,
                 shows,
@@ -665,20 +665,28 @@ impl Host {
         bindings
     }
 
-    fn set_count(&mut self, pane: usize, count: usize) {
+    fn set_heights(&mut self, pane: usize, heights: Heights) {
         let Some(rows) = &mut self.panes[pane].rows else {
             return;
         };
-        if count == rows.count {
+        if heights == rows.heights {
             return;
         }
-        if count < rows.count {
+        if heights.count() < rows.heights.count() {
             rows.trim = true;
             self.regions_dirty = true;
         }
-        rows.count = count;
+        rows.heights = heights;
+        self.resize_spacer(pane);
+    }
+
+    fn resize_spacer(&mut self, pane: usize) {
+        let Some(rows) = &mut self.panes[pane].rows else {
+            return;
+        };
+        rows.window = (0, 0);
         let spacer = rows.spacer;
-        let height = list_height(count, rows.height, rows.gap);
+        let height = rows.heights.extent(rows.gap);
         let mut style = self.layout_style(spacer);
         style.size.height = length(height);
         self.set_layout_style(spacer, style);
@@ -691,7 +699,7 @@ impl Host {
         rows.trim = false;
         let mut removed = Vec::new();
         rows.mounted.retain(|row| {
-            if row.shows < rows.count {
+            if row.shows < rows.heights.count() {
                 return true;
             }
             removed.push((row.node, row.scope));
@@ -1022,21 +1030,21 @@ impl Host {
             let Some(rows) = &mut pane.rows else {
                 continue;
             };
-            if frame.h <= 0.0 || rows.count == 0 {
+            if frame.h <= 0.0 || rows.heights.count() == 0 {
                 continue;
             }
             let top = pane.scrolled - f64::from(self.frames[rows.spacer].y - frame.y);
             let bottom = top + f64::from(frame.h);
-            let row_at = |y: f64| (y / rows.pitch).max(0.0);
-            let last = (row_at(bottom).ceil() as usize + OVERSCAN).min(rows.count);
-            let first = (row_at(top) as usize).saturating_sub(OVERSCAN).min(last);
+            let (start, end) = rows.heights.visible(top, bottom, rows.gap);
+            let last = end.saturating_add(OVERSCAN).min(rows.heights.count());
+            let first = start.saturating_sub(OVERSCAN).min(last);
             let rebase = (pane.scrolled - pane.base).abs() > REBASE;
             if (first, last) == rows.window && !rebase {
                 continue;
             }
             rows.window = (first, last);
             if rebase {
-                pane.base = first as f64 * rows.pitch;
+                pane.base = rows.heights.offset(first, rows.gap);
                 self.scroll_dirty = true;
             }
 
@@ -1063,12 +1071,20 @@ impl Host {
                     }),
                 }
             }
-            for row in &rows.mounted {
-                let lift = (row.shows as f64 * rows.pitch - pane.base) as f32;
-                lifted.push((row.node, lift));
+            for row in &mut rows.mounted {
+                let lift = (rows.heights.offset(row.shows, rows.gap) - pane.base) as f32;
+                let height = rows.heights.height(row.shows);
+                let resize = (height != row.height).then_some(height);
+                row.height = height;
+                lifted.push((row.node, lift, resize));
             }
         }
-        for (node, lift) in lifted {
+        for (node, lift, resize) in lifted {
+            if let Some(height) = resize {
+                let mut style = self.layout_style(node);
+                style.size.height = length(height);
+                self.set_layout_style(node, style);
+            }
             if self.lifts[node] != lift {
                 self.lifts[node] = lift;
                 self.touch(node);
@@ -1097,6 +1113,13 @@ impl Host {
 
     fn set_layout_style(&mut self, node: usize, style: Style) {
         if self.layout_style(node) != style {
+            if let Some(pane) = self.pane_of[node]
+                && let Some(rows) = &mut self.panes[pane].rows
+                && rows.gap != row_gap(&style)
+            {
+                rows.gap = row_gap(&style);
+                self.resize_spacer(pane);
+            }
             self.tree
                 .set_style(self.layout_nodes[node], style)
                 .expect("every node was created in this tree");
@@ -1560,9 +1583,9 @@ fn bind(bindings: Vec<Binding>) {
                 let content = content();
                 with(|host| host.set_text(node, content));
             }),
-            Binding::Count(pane, read) => effect(move || {
-                let count = read();
-                with(|host| host.set_count(pane, count));
+            Binding::Heights(pane, read) => effect(move || {
+                let heights = read();
+                with(|host| host.set_heights(pane, heights));
             }),
             Binding::Position(pane, position) => effect(move || {
                 let to = position.get();

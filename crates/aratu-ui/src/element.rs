@@ -10,6 +10,8 @@ use taffy::prelude::{
     AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
 };
 
+use crate::heights::Heights;
+
 pub(crate) enum Prop<T> {
     Fixed(T),
     Reactive(Box<dyn Fn() -> T>),
@@ -87,8 +89,7 @@ pub(crate) struct RegionSpec {
 
 /// The rows of a `list`: how many, how tall, and how to build the one that shows an index.
 pub(crate) struct RowSpec {
-    pub(crate) count: Prop<usize>,
-    pub(crate) height: f32,
+    pub(crate) heights: Prop<Heights>,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
 }
 
@@ -162,10 +163,33 @@ pub fn list<Kind>(
     row_height: f32,
     row: impl Fn(Signal<usize>) -> Element + 'static,
 ) -> Element {
+    let uniform = move |count| Heights::Uniform {
+        count,
+        height: row_height,
+    };
+    rows(count.into_prop().0, uniform, row)
+}
+
+/// A virtualized list with one positive finite height per index, supplied directly or by a signal read.
+pub fn variable_list<Kind>(
+    heights: impl IntoProp<Vec<f32>, Kind>,
+    row: impl Fn(Signal<usize>) -> Element + 'static,
+) -> Element {
+    rows(heights.into_prop().0, Heights::variable, row)
+}
+
+fn rows<T: 'static>(
+    sizes: Prop<T>,
+    convert: impl Fn(T) -> Heights + 'static,
+    row: impl Fn(Signal<usize>) -> Element + 'static,
+) -> Element {
+    let heights = match sizes {
+        Prop::Fixed(value) => Prop::Fixed(convert(value)),
+        Prop::Reactive(read) => Prop::Reactive(Box::new(move || convert(read()))),
+    };
     let mut element = scroll();
     element.rows = Some(RowSpec {
-        count: count.into_prop().0,
-        height: row_height,
+        heights,
         build: Rc::new(row),
     });
     element

@@ -2,7 +2,10 @@
 
 mod animation;
 mod element;
+mod heights;
 mod host;
+#[cfg(test)]
+mod list_tests;
 #[cfg(test)]
 mod text_tests;
 
@@ -15,7 +18,9 @@ pub use aratu_shell::Insets;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
-pub use element::{Element, Fixed, IntoProp, Reactive, column, list, row, scroll, show, text};
+pub use element::{
+    Element, Fixed, IntoProp, Reactive, column, list, row, scroll, show, text, variable_list,
+};
 pub use host::safe_area;
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
