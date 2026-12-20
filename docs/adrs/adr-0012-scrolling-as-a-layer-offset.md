@@ -85,7 +85,9 @@ Against an `NSTableView` that reuses its row views (`docs/benchmarks/2026-12-20-
 | 1,000 rows, 60 points per frame    | 0.43 / 1.52 s | 354 / 2,283 µs       | 19 / 19 MB  |
 | 100,000 rows, 60 points per frame  | 0.41 / 1.53 s | 342 / 2,304 µs       | 19 / 19 MB  |
 
-So few nodes are mounted that the adaptive backend keeps the list on compositor layers.
+So few nodes are mounted that the adaptive backend keeps the list on compositor layers. Of a
+frame's work the UI's share is 1.3 to 1.9 µs at 12 points per frame, and 6.7 to 7.0 µs when every
+frame recycles a row (`time_list_scrolling`, with no renderer).
 
 ### Moving any subtree (version 1.2)
 
