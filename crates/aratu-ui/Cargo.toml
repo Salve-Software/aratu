@@ -10,6 +10,7 @@ publish.workspace = true
 aratu-reactive.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true
+aratu-text.workspace = true
 taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
 
 [lints]

@@ -29,6 +29,12 @@ impl<T> IntoProp<T, Fixed> for T {
     }
 }
 
+impl IntoProp<String, Fixed> for &str {
+    fn into_prop(self) -> PropBox<String> {
+        PropBox(Prop::Fixed(self.to_owned()))
+    }
+}
+
 impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     fn into_prop(self) -> PropBox<T> {
         PropBox(Prop::Reactive(Box::new(self)))
@@ -42,7 +48,14 @@ pub struct Element {
     pub(crate) radius: f32,
     pub(crate) border: (f32, Rgba),
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
+    pub(crate) text: Option<TextSpec>,
     pub(crate) children: Vec<Element>,
+}
+
+pub(crate) struct TextSpec {
+    pub(crate) content: Prop<String>,
+    pub(crate) size: f32,
+    pub(crate) color: Rgba,
 }
 
 fn flex(direction: FlexDirection) -> Element {
@@ -56,6 +69,7 @@ fn flex(direction: FlexDirection) -> Element {
         radius: 0.0,
         border: (0.0, Rgba::TRANSPARENT),
         on_tap: None,
+        text: None,
         children: Vec::new(),
     }
 }
@@ -66,6 +80,17 @@ pub fn row() -> Element {
 
 pub fn column() -> Element {
     flex(FlexDirection::Column)
+}
+
+/// Um bloco de texto; aceita um literal ou uma closure que lê signals.
+pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
+    let mut element = flex(FlexDirection::Row);
+    element.text = Some(TextSpec {
+        content: content.into_prop().0,
+        size: 16.0,
+        color: Rgba::BLACK,
+    });
+    element
 }
 
 impl Element {
@@ -133,6 +158,20 @@ impl Element {
 
     pub fn border(mut self, width: f32, color: Rgba) -> Self {
         self.border = (width, color);
+        self
+    }
+
+    pub fn font_size(mut self, pixels: f32) -> Self {
+        if let Some(text) = &mut self.text {
+            text.size = pixels;
+        }
+        self
+    }
+
+    pub fn color(mut self, color: Rgba) -> Self {
+        if let Some(text) = &mut self.text {
+            text.color = color;
+        }
         self
     }
 

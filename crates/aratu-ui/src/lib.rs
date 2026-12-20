@@ -2,12 +2,14 @@
 
 mod element;
 mod host;
+#[cfg(test)]
+mod text_tests;
 
 use aratu_shell::{App, Config, Cx, Error, Input, Report, Tick};
 
 pub use aratu_reactive::{Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
-pub use element::{Element, Fixed, IntoProp, Reactive, column, row};
+pub use element::{Element, Fixed, IntoProp, Reactive, column, row, text};
 
 /// Monta a tela devolvida por `root` e roda até a janela fechar.
 pub fn run(config: Config, root: impl FnOnce() -> Element) -> Result<Report, Error> {
@@ -41,7 +43,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         if let Some(root) = self.root.take() {
             host::mount(cx.scene, root());
         }
-        host::flush(cx.scene, cx.view.width, cx.view.height);
+        host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
@@ -57,12 +59,12 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             }
             Input::Move { .. } | Input::Scroll { .. } | Input::Resize => {}
         }
-        host::flush(cx.scene, cx.view.width, cx.view.height);
+        host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let animating = (self.on_frame)(tick);
-        host::flush(cx.scene, cx.view.width, cx.view.height);
+        host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
         animating
     }
 }
@@ -108,7 +110,7 @@ mod tests {
             .child(row().height(30.0).background(GREEN));
 
         host::mount(&mut scene, root);
-        host::flush(&mut scene, 100.0, 200.0);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
 
         assert_eq!(
             quad_at(&scene, 15.0, 15.0).0,
@@ -129,17 +131,17 @@ mod tests {
             .child(row().width(40.0).background(RED))
             .child(row().grow(1.0).background(GREEN));
         host::mount(&mut scene, root);
-        host::flush(&mut scene, 100.0, 50.0);
+        host::flush(&mut scene, 100.0, 50.0, 1.0);
         assert_eq!(
             quad_at(&scene, 50.0, 10.0).0,
             Rect::new(40.0, 0.0, 60.0, 50.0)
         );
         settle(&mut scene);
 
-        host::flush(&mut scene, 100.0, 50.0);
+        host::flush(&mut scene, 100.0, 50.0, 1.0);
         assert!(!scene.is_dirty(), "same size, nothing to do");
 
-        host::flush(&mut scene, 140.0, 50.0);
+        host::flush(&mut scene, 140.0, 50.0, 1.0);
         assert_eq!(
             quad_at(&scene, 50.0, 10.0).0,
             Rect::new(40.0, 0.0, 100.0, 50.0)
@@ -163,13 +165,13 @@ mod tests {
             )
             .child(row().size(10.0, 10.0).background(BLUE));
         host::mount(&mut scene, root);
-        host::flush(&mut scene, 100.0, 100.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
         assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, RED);
         settle(&mut scene);
 
         on.set(true);
         assert!(!scene.is_dirty(), "the scene changes at flush, not at set");
-        host::flush(&mut scene, 100.0, 100.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, GREEN);
         assert_eq!(quad_at(&scene, 15.0, 5.0).1.fill, BLUE);
@@ -195,7 +197,7 @@ mod tests {
                 .child(row().size(20.0, 20.0).background(BLUE)),
         );
         host::mount(&mut scene, root);
-        host::flush(&mut scene, 100.0, 100.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         let on_child = host::tappable_at(&scene, 5.0, 5.0).expect("the parent handles it");
         host::tap(on_child);
@@ -216,10 +218,10 @@ mod tests {
                 .on_tap(move || on.update(|value| *value = !*value)),
         );
         host::mount(&mut scene, root);
-        host::flush(&mut scene, 100.0, 100.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         host::tap(host::tappable_at(&scene, 5.0, 5.0).unwrap());
-        host::flush(&mut scene, 100.0, 100.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, GREEN);
     }

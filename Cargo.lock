@@ -134,6 +134,7 @@ dependencies = [
  "aratu-reactive",
  "aratu-scene",
  "aratu-shell",
+ "aratu-text",
  "taffy",
 ]
 
