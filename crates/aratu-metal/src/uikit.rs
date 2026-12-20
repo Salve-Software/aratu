@@ -1,0 +1,253 @@
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int};
+use std::ptr::NonNull;
+
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, extern_class,
+    extern_protocol, msg_send,
+};
+use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
+use objc2_foundation::NSString;
+use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchPhase {
+    Began,
+    Moved,
+    Ended,
+    Cancelled,
+}
+
+/// What the app's one view tells its owner, always on the main thread.
+pub trait Host {
+    /// The view has a size: its handle, its size in pixels and the display scale.
+    fn attached(&mut self, view: RawWindowHandle, width: u32, height: u32, scale: f32);
+    fn resized(&mut self, width: u32, height: u32, scale: f32);
+    /// A touch, in points from the view's top left corner.
+    fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
+}
+
+thread_local! {
+    static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
+}
+
+fn with_host(f: impl FnOnce(&mut dyn Host)) {
+    HOST.with_borrow_mut(|host| {
+        if let Some(host) = host {
+            f(host.as_mut());
+        }
+    });
+}
+
+extern_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "UIResponder"]
+    struct Responder;
+);
+
+extern_class!(
+    #[unsafe(super(Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "UIView"]
+    struct View;
+);
+
+extern_protocol!(
+    #[allow(clippy::missing_safety_doc)]
+    // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
+    unsafe trait UIApplicationDelegate: NSObjectProtocol + MainThreadOnly {}
+);
+
+extern_protocol!(
+    #[allow(clippy::missing_safety_doc)]
+    // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
+    unsafe trait UISceneDelegate: NSObjectProtocol + MainThreadOnly {}
+);
+
+extern_protocol!(
+    #[allow(clippy::missing_safety_doc)]
+    // SAFETY: UIKit's protocol of this name inherits from `UISceneDelegate`.
+    unsafe trait UIWindowSceneDelegate: UISceneDelegate {}
+);
+
+define_class!(
+    // SAFETY: `UIView` may be subclassed, and `Surface` has no `Drop`.
+    #[unsafe(super(View, Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AratuView"]
+    #[ivars = Cell<bool>]
+    struct Surface;
+
+    impl Surface {
+        #[unsafe(method_id(initWithFrame:))]
+        fn init_with_frame(this: Allocated<Self>, frame: CGRect) -> Option<Retained<Self>> {
+            let this = this.set_ivars(Cell::new(false));
+            // SAFETY: `initWithFrame:` is the designated initializer of `UIView`.
+            unsafe { msg_send![super(this), initWithFrame: frame] }
+        }
+
+        #[unsafe(method(layoutSubviews))]
+        fn layout_subviews(&self) {
+            // SAFETY: `UIView` implements `layoutSubviews`, `bounds` and `traitCollection`
+            // with these signatures, and a `UITraitCollection` has a `displayScale`.
+            let (bounds, scale): (CGRect, CGFloat) = unsafe {
+                let _: () = msg_send![super(self), layoutSubviews];
+                let traits: Retained<AnyObject> = msg_send![self, traitCollection];
+                (msg_send![self, bounds], msg_send![&*traits, displayScale])
+            };
+            let width = (bounds.size.width * scale).round() as u32;
+            let height = (bounds.size.height * scale).round() as u32;
+            if width == 0 || height == 0 {
+                return;
+            }
+            if self.ivars().replace(true) {
+                with_host(|host| host.resized(width, height, scale as f32));
+            } else {
+                let view = NonNull::from(self).cast();
+                let handle = RawWindowHandle::UiKit(UiKitWindowHandle::new(view));
+                with_host(|host| host.attached(handle, width, height, scale as f32));
+            }
+        }
+
+        #[unsafe(method(touchesBegan:withEvent:))]
+        fn touches_began(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.touch(TouchPhase::Began, touches);
+        }
+
+        #[unsafe(method(touchesMoved:withEvent:))]
+        fn touches_moved(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.touch(TouchPhase::Moved, touches);
+        }
+
+        #[unsafe(method(touchesEnded:withEvent:))]
+        fn touches_ended(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.touch(TouchPhase::Ended, touches);
+        }
+
+        #[unsafe(method(touchesCancelled:withEvent:))]
+        fn touches_cancelled(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.touch(TouchPhase::Cancelled, touches);
+        }
+    }
+);
+
+impl Surface {
+    fn touch(&self, phase: TouchPhase, touches: &AnyObject) {
+        // SAFETY: `touches` is the `NSSet` of `UITouch` that UIKit passes to these methods;
+        // `anyObject` returns one of them or nil.
+        let touch: Option<Retained<AnyObject>> = unsafe { msg_send![touches, anyObject] };
+        let Some(touch) = touch else { return };
+        // SAFETY: `UITouch` has `locationInView:`, which takes a view and returns a point.
+        let point: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
+        with_host(|host| host.touch(phase, point.x as f32, point.y as f32));
+    }
+}
+
+define_class!(
+    // SAFETY: `UIResponder` may be subclassed, and `SceneDelegate` has no `Drop`.
+    #[unsafe(super(Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AratuSceneDelegate"]
+    #[ivars = RefCell<Option<Retained<AnyObject>>>]
+    struct SceneDelegate;
+
+    impl SceneDelegate {
+        #[unsafe(method_id(init))]
+        fn init(this: Allocated<Self>) -> Option<Retained<Self>> {
+            let this = this.set_ivars(RefCell::new(None));
+            // SAFETY: `init` is the designated initializer of `UIResponder`.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    unsafe impl NSObjectProtocol for SceneDelegate {}
+
+    unsafe impl UISceneDelegate for SceneDelegate {
+        #[unsafe(method(scene:willConnectToSession:options:))]
+        fn will_connect(&self, scene: &AnyObject, _session: &AnyObject, _options: &AnyObject) {
+            let mtm = MainThreadMarker::from(self);
+            // SAFETY: UIKit connects a `UIWindowScene` here, which is what
+            // `initWithWindowScene:` takes; the other calls are plain UIKit setters and
+            // getters with these signatures, on objects created just above.
+            unsafe {
+                let window: Allocated<AnyObject> = msg_send![class!(UIWindow), alloc];
+                let window: Retained<AnyObject> = msg_send![window, initWithWindowScene: scene];
+                let bounds: CGRect = msg_send![&*window, bounds];
+                let view: Option<Retained<Surface>> =
+                    msg_send![Surface::alloc(mtm), initWithFrame: bounds];
+                let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];
+                let _: () = msg_send![&*controller, setView: view.as_deref()];
+                let _: () = msg_send![&*window, setRootViewController: &*controller];
+                let _: () = msg_send![&*window, makeKeyAndVisible];
+                self.ivars().replace(Some(window));
+            }
+        }
+    }
+
+    unsafe impl UIWindowSceneDelegate for SceneDelegate {}
+);
+
+define_class!(
+    // SAFETY: `UIResponder` may be subclassed, and `AppDelegate` has no `Drop`.
+    #[unsafe(super(Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AratuAppDelegate"]
+    struct AppDelegate;
+
+    unsafe impl NSObjectProtocol for AppDelegate {}
+
+    unsafe impl UIApplicationDelegate for AppDelegate {
+        #[unsafe(method(application:didFinishLaunchingWithOptions:))]
+        fn did_finish_launching(&self, _app: &AnyObject, _options: Option<&AnyObject>) -> bool {
+            true
+        }
+
+        #[unsafe(method_id(application:configurationForConnectingSceneSession:options:))]
+        fn scene_configuration(
+            &self,
+            _app: &AnyObject,
+            session: &AnyObject,
+            _options: &AnyObject,
+        ) -> Retained<AnyObject> {
+            let delegate: &AnyClass = SceneDelegate::class();
+            // SAFETY: `session` is the `UISceneSession` being connected, which has a `role`;
+            // `UISceneConfiguration` has this initializer and a `delegateClass` setter.
+            unsafe {
+                let role: Retained<AnyObject> = msg_send![session, role];
+                let configuration: Allocated<AnyObject> =
+                    msg_send![class!(UISceneConfiguration), alloc];
+                let configuration: Retained<AnyObject> = msg_send![
+                    configuration,
+                    initWithName: &*NSString::from_str("Default"),
+                    sessionRole: &*role
+                ];
+                let _: () = msg_send![&*configuration, setDelegateClass: delegate];
+                configuration
+            }
+        }
+    }
+);
+
+#[link(name = "UIKit", kind = "framework")]
+unsafe extern "C" {
+    fn UIApplicationMain(
+        argc: c_int,
+        argv: *mut *mut c_char,
+        principal: Option<&NSString>,
+        delegate: Option<&NSString>,
+    ) -> c_int;
+}
+
+/// Starts the app with one full-screen view that reports to `host`; it never returns.
+pub fn run(host: Box<dyn Host>) -> ! {
+    HOST.set(Some(host));
+    let _ = (SceneDelegate::class(), Surface::class());
+    let delegate = NSString::from_str(AppDelegate::class().name().to_str().unwrap_or_default());
+    // SAFETY: a null argument vector with a count of zero is accepted, and the delegate
+    // class was registered by `AppDelegate::class()` above.
+    unsafe { UIApplicationMain(0, std::ptr::null_mut(), None, Some(&delegate)) };
+    unreachable!("UIApplicationMain does not return")
+}

@@ -11,6 +11,8 @@ mod layers;
 mod offscreen;
 mod quads;
 mod surface;
+#[cfg(target_os = "ios")]
+pub mod uikit;
 mod window;
 
 pub use adaptive::AdaptiveBackend;
