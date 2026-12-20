@@ -41,6 +41,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Keep the already shaped text per label, instead of shaping twice per change
 - [x] Read only the interface font at startup; the others, when a text asks for them
 - [x] Left-to-right text from a bounded cache of shaped words (ADR-0023)
+- [x] Weights, italic, alignment and a line limit with an ellipsis (ADR-0023)
 - [ ] Fetch from CoreText only the font that covers the glyph that was missing
 - [ ] Atlas that grows or evicts when it fills up; emoji and color glyphs
 - [ ] Font fallback, right to left

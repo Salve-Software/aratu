@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -37,6 +37,15 @@ Text with no right-to-left run, tab, bidi control or separator inside a line is 
   than the line, and the white space before a break left out of both lines. Baselines, subpixel
   bins and raster keys are computed as cosmic-text computes them.
 - A width that every unwrapped line fits in keeps the unwrapped lines.
+
+### Styles (version 1.1)
+
+A cache key is one private-use character for the font style, then the word: the same word in
+regular and bold is two entries. A weight sets the `wght` axis of the system font, which is
+variable; a face with no italic is skewed by cosmic-text. Lines are aligned across the
+paragraph's width, or across its widest line when it has none. `max_lines` keeps that many lines
+of the whole paragraph, line endings included; the last one keeps the glyphs that fit before an
+ellipsis, without trailing white space. The ellipsis is shaped as a word of the same style.
 
 Any other text goes through a cosmic-text `Buffer` as before. Its paragraphs are also laid out
 once without a limit and keep that layout at any width that fits their left-to-right lines.
@@ -75,7 +84,11 @@ left alignment and no ellipsis. Attributes per run will need a key per style in 
 
 The two paths differ where the fast one keeps two punctuation marks in one word: cosmic-text
 breaks there unless the font forms a ligature, and it shapes the marks apart, without kerning
-between them. A word that shapes to no glyph makes no line of its own in the fast path.
+between them. A word that shapes to no glyph makes no line of its own in the fast path. With no
+width, cosmic-text aligns each line of the text across its own widest line, and its line limit
+counts the lines of each line of the text separately; the fast path does both for the whole
+paragraph. The comparison test covers weights and alignment only at a given width, and not
+ellipses.
 
 The cache holds at most 4,096 words, each with its key and a boxed glyph slice. Dropping a full
 generation frees 2,048 entries in one call. Shaping still depends on cosmic-text's `ShapeWord`
