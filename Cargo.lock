@@ -118,6 +118,7 @@ dependencies = [
  "aratu-render",
  "aratu-scene",
  "aratu-wgpu",
+ "raw-window-handle",
  "thiserror 2.0.21",
  "winit",
 ]
