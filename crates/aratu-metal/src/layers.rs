@@ -62,6 +62,16 @@ impl<S: Copy + PartialEq> Nodes<S> {
         }
     }
 
+    /// Hides the nodes past `slots`: a store that was emptied no longer has them.
+    fn trim(&mut self, slots: usize) {
+        for slot in slots..self.nodes.len() {
+            if self.shown[slot] != (Rect::default(), None) {
+                self.nodes[slot].setHidden(true);
+                self.shown[slot] = (Rect::default(), None);
+            }
+        }
+    }
+
     fn grow(&mut self, slots: usize) {
         while self.nodes.len() < slots {
             if self.nodes.len() == self.pages.len() * GROUP {
@@ -188,6 +198,8 @@ impl Tint {
 pub struct LayerTree {
     root: Retained<CALayer>,
     groups: Vec<Group>,
+    /// The scene layers back to front, as the groups are stacked now.
+    order: Vec<usize>,
     colors: HashMap<Rgba, CFRetained<CGColor>>,
     tints: HashMap<Rgba, Tint>,
     atlas_size: (u32, u32),
@@ -208,6 +220,7 @@ impl LayerTree {
         Self {
             root,
             groups: Vec::new(),
+            order: Vec::new(),
             colors: HashMap::new(),
             tints: HashMap::new(),
             atlas_size: (0, 0),
@@ -277,6 +290,14 @@ impl LayerTree {
             }
         }
 
+        scene.take_reorder();
+        let order = scene.order().iter().map(|id| id.index());
+        let restack = !order.clone().eq(self.order.iter().copied());
+        if restack {
+            self.order.clear();
+            self.order.extend(order);
+        }
+
         let (layers, atlas) = scene.split();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.groups.len() {
@@ -319,6 +340,8 @@ impl LayerTree {
                 stats.add(0);
             }
 
+            quads.trim(layer.quads.slots());
+            glyphs.trim(layer.glyphs.slots());
             quads.grow(layer.quads.slots());
             layer.quads.flush_rects(|first, rects| {
                 for (slot, rect) in (first..).zip(rects) {
@@ -377,6 +400,11 @@ impl LayerTree {
                     stats.add(0);
                 }
             });
+        }
+        if restack {
+            for (depth, &index) in self.order.iter().enumerate() {
+                self.groups[index].clipper.setZPosition(depth as f64);
+            }
         }
 
         CATransaction::commit();
