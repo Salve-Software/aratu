@@ -1,0 +1,63 @@
+use std::ptr::NonNull;
+
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_metal::{
+    MTLBuffer, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLResourceOptions,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("this machine has no Metal device")]
+    NoDevice,
+    #[error("Metal refused to allocate {0}")]
+    Allocation(&'static str),
+    #[error("the quad shader does not compile: {0}")]
+    Shader(String),
+    #[error("the quad pipeline cannot be built: {0}")]
+    Pipeline(String),
+    #[error("the window has no AppKit or UIKit view")]
+    UnsupportedWindow,
+}
+
+pub(crate) type Device = Retained<ProtocolObject<dyn MTLDevice>>;
+pub(crate) type CommandQueue = Retained<ProtocolObject<dyn MTLCommandQueue>>;
+pub(crate) type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
+
+/// Conexão com a GPU; uma por processo.
+pub struct Gpu {
+    pub(crate) device: Device,
+    pub(crate) queue: CommandQueue,
+}
+
+impl Gpu {
+    pub fn new() -> Result<Self, Error> {
+        let device = MTLCreateSystemDefaultDevice().ok_or(Error::NoDevice)?;
+        let queue = device
+            .newCommandQueue()
+            .ok_or(Error::Allocation("a command queue"))?;
+        Ok(Self { device, queue })
+    }
+
+    /// Buffer em memória compartilhada: a CPU escreve direto, sem cópia intermediária nem blit.
+    pub(crate) fn shared_buffer(&self, bytes: usize) -> Result<Buffer, Error> {
+        let options =
+            MTLResourceOptions::StorageModeShared | MTLResourceOptions::CPUCacheModeWriteCombined;
+        self.device
+            .newBufferWithLength_options(bytes, options)
+            .ok_or(Error::Allocation("a buffer"))
+    }
+}
+
+pub(crate) fn write(buffer: &Buffer, offset: usize, bytes: &[u8]) {
+    assert!(
+        offset + bytes.len() <= buffer.length(),
+        "write past the end of a GPU buffer"
+    );
+    let contents: NonNull<u8> = buffer.contents().cast();
+    // SAFETY: the buffer is shared-storage, so `contents` points at `length()` writable bytes
+    // for as long as the buffer lives, and the range was just checked against that length.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr().add(offset), bytes.len());
+    }
+}

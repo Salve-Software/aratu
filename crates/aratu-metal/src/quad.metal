@@ -1,0 +1,78 @@
+// Cada quad é uma instância de quatro vértices; cantos, borda e antialiasing saem de um SDF.
+#include <metal_stdlib>
+using namespace metal;
+
+struct Layer {
+    float2 scale;
+    float2 offset;
+    float pixel;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+struct Style {
+    uchar4 fill;
+    uchar4 border;
+    float radius;
+    float border_width;
+};
+
+struct VertexOut {
+    float4 position [[position]];
+    float2 local;
+    float2 half_size [[flat]];
+    float4 fill [[flat]];
+    float4 border [[flat]];
+    float2 shape [[flat]];
+    float per_pixel [[flat]];
+};
+
+vertex VertexOut vs_main(
+    uint vertex_id [[vertex_id]],
+    uint instance_id [[instance_id]],
+    const device float4 *rects [[buffer(0)]],
+    const device Style *styles [[buffer(1)]],
+    constant Layer &layer [[buffer(2)]]
+) {
+    VertexOut out = {};
+    float4 rect = rects[instance_id];
+    float2 size = rect.zw;
+    if (size.x <= 0.0 || size.y <= 0.0) {
+        out.position = float4(-2.0, -2.0, 0.0, 1.0);
+        return out;
+    }
+
+    Style style = styles[instance_id];
+    float2 corner = float2(float(vertex_id & 1u), float((vertex_id >> 1u) & 1u));
+    float2 half_size = size * 0.5;
+    float2 local = (corner * 2.0 - 1.0) * (half_size + layer.pixel);
+    float2 position = rect.xy + half_size + local + layer.offset;
+    float4 fill = float4(style.fill) / 255.0;
+    float4 border = float4(style.border) / 255.0;
+
+    out.position = float4(position * layer.scale + float2(-1.0, 1.0), 0.0, 1.0);
+    out.local = local;
+    out.half_size = half_size;
+    out.fill = float4(fill.rgb * fill.a, fill.a);
+    out.border = float4(border.rgb * border.a, border.a);
+    out.shape = float2(min(style.radius, min(half_size.x, half_size.y)), style.border_width);
+    out.per_pixel = 1.0 / layer.pixel;
+    return out;
+}
+
+fragment float4 fs_main(VertexOut in [[stage_in]]) {
+    float radius = in.shape.x;
+    float border_width = in.shape.y;
+
+    float2 q = abs(in.local) - in.half_size + radius;
+    float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+    float coverage = saturate(0.5 - distance * in.per_pixel);
+
+    float4 color = in.fill;
+    if (border_width > 0.0) {
+        float inside_border = saturate(0.5 - (distance + border_width) * in.per_pixel);
+        color = mix(in.border, in.fill, inside_border);
+    }
+    return color * coverage;
+}

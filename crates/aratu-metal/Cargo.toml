@@ -1,0 +1,31 @@
+[package]
+name = "aratu-metal"
+description = "Metal backend: shared buffers written in place, two drawables, no intermediate layer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-render.workspace = true
+aratu-scene.workspace = true
+bytemuck.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+objc2-metal = "0.3"
+objc2-quartz-core = "0.3"
+raw-window-handle = "0.6"
+raw-window-metal = "1.1"
+
+[dev-dependencies]
+aratu-render = { workspace = true, features = ["conformance"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
