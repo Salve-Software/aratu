@@ -1,0 +1,398 @@
+use std::collections::VecDeque;
+use std::path::PathBuf;
+
+use aratu_image::{Decoder, Request, Source};
+use aratu_scene::{ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
+use aratu_shell::Waker;
+use rustc_hash::FxHashMap;
+
+use super::{Host, snap};
+use crate::element::{Fit, ImageSource};
+
+/// Pixels of decoded images that no element shows are kept up to this many bytes.
+const SPARE_BYTES: usize = 16 << 20;
+/// Sizes asked of the decoder are rounded up to a multiple of this many pixels, so boxes of
+/// nearly the same size share one decode.
+const SIZE_STEP: u32 = 16;
+
+/// Where an image came from, by address for what is in memory.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Origin {
+    Memory(usize, usize),
+    File(PathBuf),
+}
+
+/// A decoded image: its origin and the size in pixels it was decoded to cover.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Key {
+    origin: Origin,
+    cover: (u32, u32),
+}
+
+enum State {
+    Decoding,
+    Ready(ImageId),
+    Failed,
+}
+
+/// A decoded image or one on its way, how many elements show it, and which of them wait for
+/// the decode to finish.
+struct Entry {
+    state: State,
+    users: usize,
+    waiting: Vec<usize>,
+}
+
+/// The image an element shows, how it fills the element, and its picture in the scene once
+/// the image is ready.
+pub(super) struct Shown {
+    source: ImageSource,
+    fit: Fit,
+    radius: f32,
+    layer: LayerId,
+    key: Option<Key>,
+    picture: Option<PictureId>,
+}
+
+/// The images elements show, shared by origin and size. One nobody shows stays among the
+/// spares, oldest first, until their pixels pass `SPARE_BYTES`.
+#[derive(Default)]
+pub(super) struct Pictures {
+    pub(super) shown: Vec<Option<Shown>>,
+    pub(super) free: Vec<usize>,
+    entries: FxHashMap<Key, Entry>,
+    requests: FxHashMap<u64, Key>,
+    next_request: u64,
+    spare: VecDeque<Key>,
+    spare_bytes: usize,
+    decoder: Option<Decoder>,
+    pub(super) waker: Option<Waker>,
+}
+
+impl Pictures {
+    fn decoder(&mut self) -> &Decoder {
+        let waker = self.waker.clone();
+        self.decoder.get_or_insert_with(|| {
+            let threads = std::thread::available_parallelism()
+                .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
+            Decoder::new(threads, move || {
+                if let Some(waker) = &waker {
+                    waker.wake();
+                }
+            })
+        })
+    }
+}
+
+impl Host {
+    pub(super) fn add_picture(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        source: ImageSource,
+        fit: Fit,
+        radius: f32,
+    ) {
+        let layer = self.layer_in(scene, pane);
+        let shown = Shown {
+            source,
+            fit,
+            radius,
+            layer,
+            key: None,
+            picture: None,
+        };
+        let pictures = &mut self.pictures;
+        let index = match pictures.free.pop() {
+            Some(index) => {
+                pictures.shown[index] = Some(shown);
+                index
+            }
+            None => {
+                pictures.shown.push(Some(shown));
+                pictures.shown.len() - 1
+            }
+        };
+        self.picture_of[node] = Some(index);
+    }
+
+    pub(super) fn set_image(&mut self, node: usize, source: ImageSource) {
+        let Some(index) = self.picture_of[node] else {
+            return;
+        };
+        let shown = self.pictures.shown[index].as_mut().expect("a shown image");
+        if shown.source != source {
+            shown.source = source;
+            self.reimaged.push(node);
+        }
+    }
+
+    /// Gives the element's picture the image for its box now, asking for a decode the first
+    /// time an origin is shown at a size.
+    pub(super) fn place_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
+        let Some(index) = self.picture_of[node] else {
+            return;
+        };
+        let frame = self.frames[node];
+        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let wanted = (frame.w > 0.0 && frame.h > 0.0).then(|| {
+            let pixels = |length: f32| {
+                ((length * scale).ceil() as u32)
+                    .next_multiple_of(SIZE_STEP)
+                    .max(1)
+            };
+            key_of(&shown.source, (pixels(frame.w), pixels(frame.h)))
+        });
+        if shown.key != wanted {
+            let old = self.pictures.shown[index]
+                .as_mut()
+                .and_then(|shown| shown.key.take());
+            if let Some(old) = old {
+                self.release(scene, &old, node);
+            }
+            if let Some(key) = &wanted {
+                self.acquire(scene, key, node);
+            }
+            if let Some(shown) = self.pictures.shown[index].as_mut() {
+                shown.key = wanted;
+            }
+        }
+        self.show_picture(scene, node, scale);
+    }
+
+    /// Puts the element's picture where its fit puts the image, or takes it out of the scene
+    /// while there is no image to show.
+    fn show_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
+        let Some(index) = self.picture_of[node] else {
+            return;
+        };
+        let frame = self.frames[node];
+        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let ready = shown
+            .key
+            .as_ref()
+            .and_then(|key| self.pictures.entries.get(key))
+            .and_then(|entry| match entry.state {
+                State::Ready(id) => Some(id),
+                State::Decoding | State::Failed => None,
+            });
+        let placed = ready.and_then(|id| {
+            let image = scene.images.get(id)?;
+            let size = (image.width(), image.height());
+            (frame.w > 0.0 && frame.h > 0.0)
+                .then(|| fitted(frame, size, shown.fit, shown.radius, id, scale))
+        });
+        let shown = self.pictures.shown[index].as_mut().expect("a shown image");
+        let pictures = &mut scene[shown.layer].pictures;
+        match (placed, shown.picture) {
+            (Some((rect, style)), Some(picture)) if pictures.contains(picture) => {
+                pictures.set_rect(picture, rect);
+                pictures.set_style(picture, style);
+            }
+            (Some((rect, style)), _) => shown.picture = Some(pictures.insert(rect, style)),
+            (None, Some(picture)) => {
+                pictures.remove(picture);
+                shown.picture = None;
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn acquire(&mut self, scene: &mut Scene, key: &Key, node: usize) {
+        let pictures = &mut self.pictures;
+        if let Some(entry) = pictures.entries.get_mut(key) {
+            if entry.users == 0
+                && let Some(at) = pictures.spare.iter().position(|spare| spare == key)
+            {
+                pictures.spare.remove(at);
+                if let State::Ready(id) = entry.state {
+                    pictures.spare_bytes -=
+                        scene.images.get(id).map_or(0, |image| image.pixels().len());
+                }
+            }
+            entry.users += 1;
+            if matches!(entry.state, State::Decoding) {
+                entry.waiting.push(node);
+            }
+            return;
+        }
+        let index = self.picture_of[node].expect("a shown image");
+        let source = self.pictures.shown[index]
+            .as_ref()
+            .expect("a shown image")
+            .source
+            .clone();
+        let state = match source {
+            ImageSource::Pixels(image) => State::Ready(scene.images.insert(image)),
+            ImageSource::Static(bytes) => self.request(key, Source::Static(bytes)),
+            ImageSource::Bytes(bytes) => self.request(key, Source::Bytes(bytes)),
+            ImageSource::File(path) => self.request(key, Source::File(path)),
+        };
+        let waiting = match state {
+            State::Decoding => vec![node],
+            State::Ready(_) | State::Failed => Vec::new(),
+        };
+        self.pictures.entries.insert(
+            key.clone(),
+            Entry {
+                state,
+                users: 1,
+                waiting,
+            },
+        );
+    }
+
+    fn request(&mut self, key: &Key, source: Source) -> State {
+        let pictures = &mut self.pictures;
+        let id = pictures.next_request;
+        pictures.next_request += 1;
+        pictures.requests.insert(id, key.clone());
+        pictures.decoder().submit(Request {
+            id,
+            source,
+            cover: Some(key.cover),
+        });
+        State::Decoding
+    }
+
+    fn release(&mut self, scene: &mut Scene, key: &Key, node: usize) {
+        let pictures = &mut self.pictures;
+        let Some(entry) = pictures.entries.get_mut(key) else {
+            return;
+        };
+        entry.users -= 1;
+        if matches!(entry.state, State::Decoding) {
+            entry.waiting.retain(|user| *user != node);
+        }
+        if entry.users > 0 {
+            return;
+        }
+        if let State::Ready(id) = entry.state {
+            pictures.spare_bytes += scene.images.get(id).map_or(0, |image| image.pixels().len());
+        }
+        pictures.spare.push_back(key.clone());
+        self.trim_spares(scene);
+    }
+
+    /// Removes the oldest spare images until the others fit in `SPARE_BYTES`.
+    fn trim_spares(&mut self, scene: &mut Scene) {
+        let pictures = &mut self.pictures;
+        while pictures.spare_bytes > SPARE_BYTES {
+            let Some(oldest) = pictures.spare.pop_front() else {
+                break;
+            };
+            if let Some(entry) = pictures.entries.remove(&oldest)
+                && let State::Ready(id) = entry.state
+                && let Some(image) = scene.images.remove(id)
+            {
+                pictures.spare_bytes -= image.pixels().len();
+            }
+        }
+    }
+
+    /// Takes the images the decoder finished into the scene and shows them; `true` if any.
+    pub(super) fn take_decoded(&mut self, scene: &mut Scene, scale: f32) -> bool {
+        let Some(decoder) = &self.pictures.decoder else {
+            return false;
+        };
+        let finished: Vec<_> = decoder.finished().collect();
+        if finished.is_empty() {
+            return false;
+        }
+        for decoded in finished {
+            let Some(key) = self.pictures.requests.remove(&decoded.id) else {
+                continue;
+            };
+            let Some(entry) = self.pictures.entries.get_mut(&key) else {
+                continue;
+            };
+            entry.state = match decoded.image {
+                Ok(image) => {
+                    let bytes = image.pixels().len();
+                    let id = scene.images.insert(image);
+                    if entry.users == 0 {
+                        self.pictures.spare_bytes += bytes;
+                    }
+                    State::Ready(id)
+                }
+                Err(_) => State::Failed,
+            };
+            for node in std::mem::take(&mut entry.waiting) {
+                self.show_picture(scene, node, scale);
+            }
+        }
+        self.trim_spares(scene);
+        true
+    }
+
+    pub(super) fn remove_picture(&mut self, scene: &mut Scene, node: usize) {
+        let Some(index) = self.picture_of[node].take() else {
+            return;
+        };
+        let Some(shown) = self.pictures.shown[index].take() else {
+            return;
+        };
+        if let Some(picture) = shown.picture {
+            scene[shown.layer].pictures.remove(picture);
+        }
+        if let Some(key) = &shown.key {
+            self.release(scene, key, node);
+        }
+        self.pictures.free.push(index);
+    }
+}
+
+fn key_of(source: &ImageSource, cover: (u32, u32)) -> Key {
+    let memory = |bytes: &[u8]| Origin::Memory(bytes.as_ptr() as usize, bytes.len());
+    let origin = match source {
+        ImageSource::Pixels(image) => memory(image.pixels()),
+        ImageSource::Static(bytes) => memory(bytes),
+        ImageSource::Bytes(bytes) => memory(bytes),
+        ImageSource::File(path) => Origin::File(path.clone()),
+    };
+    let cover = match source {
+        ImageSource::Pixels(_) => (0, 0),
+        _ => cover,
+    };
+    Key { origin, cover }
+}
+
+/// The rectangle and style of a picture showing an image of `size` texels in `frame`.
+fn fitted(
+    frame: Rect,
+    (width, height): (u32, u32),
+    fit: Fit,
+    radius: f32,
+    image: ImageId,
+    scale: f32,
+) -> (Rect, ImageStyle) {
+    let (across, down) = (width as f32, height as f32);
+    let whole = [0, 0, width as u16, height as u16];
+    let (rect, source) = match fit {
+        Fit::Fill => (frame, whole),
+        Fit::Contain => {
+            let ratio = f32::min(frame.w / across, frame.h / down);
+            let (w, h) = (across * ratio, down * ratio);
+            let x = frame.x + (frame.w - w) / 2.0;
+            let y = frame.y + (frame.h - h) / 2.0;
+            (Rect::new(x, y, w, h), whole)
+        }
+        Fit::Cover => {
+            let ratio = f32::max(frame.w / across, frame.h / down);
+            let (w, h) = (
+                (frame.w / ratio).round().clamp(1.0, across),
+                (frame.h / ratio).round().clamp(1.0, down),
+            );
+            let x = ((across - w) / 2.0).round();
+            let y = ((down - h) / 2.0).round();
+            (frame, [x as u16, y as u16, w as u16, h as u16])
+        }
+    };
+    let style = ImageStyle {
+        source,
+        image: image.slot(),
+        radius,
+    };
+    (snap(rect, scale), style)
+}

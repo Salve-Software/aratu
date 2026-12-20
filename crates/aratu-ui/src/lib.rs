@@ -5,6 +5,8 @@ mod element;
 mod heights;
 mod host;
 #[cfg(test)]
+mod image_tests;
+#[cfg(test)]
 mod list_tests;
 #[cfg(test)]
 mod overlay_tests;
@@ -24,11 +26,12 @@ pub use aratu_shell::Insets;
 pub use spring::Spring;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
+pub use aratu_scene::Image;
 pub use aratu_scene::Rgba;
 pub use aratu_text::{Align as TextAlign, Weight};
 pub use element::{
-    Element, Fixed, IntoProp, Reactive, column, horizontal_scroll, list, measured_list, row,
-    scroll, show, text, variable_list,
+    Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
+    measured_list, row, scroll, show, text, variable_list,
 };
 pub use host::safe_area;
 pub use sections::{Section, SectionRow, section_list};
@@ -75,6 +78,7 @@ fn flush(cx: &mut Cx) {
 
 impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     fn start(&mut self, cx: &mut Cx) {
+        host::set_waker(cx.waker());
         host::set_safe_area(cx.view.safe_area);
         if let Some(root) = self.root.take() {
             host::mount(cx.scene, root());

@@ -12,6 +12,7 @@ use crate::{Error, decode};
 /// Where encoded bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
+    Static(&'static [u8]),
     Bytes(Arc<[u8]>),
     File(PathBuf),
 }
@@ -93,6 +94,7 @@ fn work(queue: &Mutex<Receiver<Request>>, report: &Sender<Decoded>, done: &dyn F
             return;
         };
         let image = match &request.source {
+            Source::Static(bytes) => decode(bytes, request.cover),
             Source::Bytes(bytes) => decode(bytes, request.cover),
             Source::File(path) => std::fs::read(path)
                 .map_err(Error::from)

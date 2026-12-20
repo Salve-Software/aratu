@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use aratu_reactive::Signal;
-use aratu_scene::Rgba;
+use aratu_scene::{Image, Rgba};
 use aratu_shell::Insets;
 use aratu_text::{Align, Weight};
 use taffy::Overflow;
@@ -51,6 +53,92 @@ impl IntoProp<String, Fixed> for &str {
     }
 }
 
+/// Where an image comes from: pixels already decoded, or a PNG or JPEG in memory or in a file.
+/// Two elements with the same bytes or file share one decoded image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImageSource {
+    Pixels(Image),
+    Static(&'static [u8]),
+    Bytes(Arc<[u8]>),
+    File(PathBuf),
+}
+
+impl From<Image> for ImageSource {
+    fn from(image: Image) -> Self {
+        Self::Pixels(image)
+    }
+}
+
+impl From<&'static [u8]> for ImageSource {
+    fn from(bytes: &'static [u8]) -> Self {
+        Self::Static(bytes)
+    }
+}
+
+impl<const N: usize> From<&'static [u8; N]> for ImageSource {
+    fn from(bytes: &'static [u8; N]) -> Self {
+        Self::Static(bytes)
+    }
+}
+
+impl From<Arc<[u8]>> for ImageSource {
+    fn from(bytes: Arc<[u8]>) -> Self {
+        Self::Bytes(bytes)
+    }
+}
+
+impl From<PathBuf> for ImageSource {
+    fn from(path: PathBuf) -> Self {
+        Self::File(path)
+    }
+}
+
+impl From<&Path> for ImageSource {
+    fn from(path: &Path) -> Self {
+        Self::File(path.to_owned())
+    }
+}
+
+impl IntoProp<ImageSource, Fixed> for Image {
+    fn into_prop(self) -> PropBox<ImageSource> {
+        PropBox(Prop::Fixed(self.into()))
+    }
+}
+
+impl IntoProp<ImageSource, Fixed> for &'static [u8] {
+    fn into_prop(self) -> PropBox<ImageSource> {
+        PropBox(Prop::Fixed(self.into()))
+    }
+}
+
+impl<const N: usize> IntoProp<ImageSource, Fixed> for &'static [u8; N] {
+    fn into_prop(self) -> PropBox<ImageSource> {
+        PropBox(Prop::Fixed(self.into()))
+    }
+}
+
+impl IntoProp<ImageSource, Fixed> for Arc<[u8]> {
+    fn into_prop(self) -> PropBox<ImageSource> {
+        PropBox(Prop::Fixed(self.into()))
+    }
+}
+
+impl IntoProp<ImageSource, Fixed> for PathBuf {
+    fn into_prop(self) -> PropBox<ImageSource> {
+        PropBox(Prop::Fixed(self.into()))
+    }
+}
+
+/// How an image fills its element: `Cover` crops it to fill the box, `Contain` shows all of it
+/// inside the box, `Fill` stretches it to the box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fit {
+    #[default]
+    Cover,
+    Contain,
+    Fill,
+}
+
 impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     fn into_prop(self) -> PropBox<T> {
         PropBox(Prop::Reactive(Box::new(self)))
@@ -69,6 +157,7 @@ pub struct Element {
     pub(crate) border: (f32, Rgba),
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
+    pub(crate) picture: Option<PictureSpec>,
     pub(crate) scrolls: Option<Axis>,
     pub(crate) elastic: bool,
     pub(crate) indicator: Option<Rgba>,
@@ -103,6 +192,11 @@ pub(crate) struct RowSpec {
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
 }
 
+pub(crate) struct PictureSpec {
+    pub(crate) source: Prop<ImageSource>,
+    pub(crate) fit: Fit,
+}
+
 pub(crate) struct TextSpec {
     pub(crate) content: Prop<String>,
     pub(crate) size: f32,
@@ -129,6 +223,7 @@ fn flex(direction: FlexDirection) -> Element {
         border: (0.0, Rgba::TRANSPARENT),
         on_tap: None,
         text: None,
+        picture: None,
         scrolls: None,
         elastic: cfg!(target_os = "ios"),
         indicator: None,
@@ -241,6 +336,18 @@ fn rows<T: 'static>(
 }
 
 /// A block of text; accepts a literal or a closure that reads signals.
+/// An image filling the element's box as `fit` says, `Cover` unless set. The element has no size
+/// of its own: give it one, or an aspect ratio and one side. Encoded images are decoded on worker
+/// threads at the size the box has on screen, and show once they are ready.
+pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
+    let mut element = flex(FlexDirection::Row);
+    element.picture = Some(PictureSpec {
+        source: source.into_prop().0,
+        fit: Fit::Cover,
+    });
+    element
+}
+
 pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
     let mut element = flex(FlexDirection::Row);
     element.text = Some(TextSpec {
@@ -327,6 +434,19 @@ impl Element {
                 bottom: length(insets.bottom),
             };
         })
+    }
+
+    pub fn fit(mut self, fit: Fit) -> Self {
+        if let Some(picture) = &mut self.picture {
+            picture.fit = fit;
+        }
+        self
+    }
+
+    /// Width over height: with one side set, the other follows.
+    pub fn aspect_ratio(mut self, ratio: f32) -> Self {
+        self.layout.aspect_ratio = Some(ratio);
+        self
     }
 
     /// Takes the element out of the flow, to be placed by `top`, `right`, `bottom` and `left`

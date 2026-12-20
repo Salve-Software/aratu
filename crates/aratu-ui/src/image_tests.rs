@@ -1,0 +1,216 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use aratu_scene::{Image, ImageStyle, Rect, Scene};
+
+use crate::{Fit, ImageSource, column, host, image, signal};
+
+fn solid(width: u32, height: u32) -> Image {
+    Image::new(width, height, vec![255; (width * height * 4) as usize]).expect("a valid size")
+}
+
+fn png(width: u32, height: u32) -> Arc<[u8]> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("a header");
+    writer
+        .write_image_data(&vec![200; (width * height * 4) as usize])
+        .expect("the texels");
+    writer.finish().expect("the end");
+    bytes.into()
+}
+
+fn pictures(scene: &Scene) -> Vec<(Rect, ImageStyle)> {
+    let mut shown = Vec::new();
+    for layer in scene.order() {
+        let store = &scene[*layer].pictures;
+        for (rect, style) in store.rects().iter().zip(store.styles()) {
+            if rect.w > 0.0 && rect.h > 0.0 {
+                shown.push((*rect, *style));
+            }
+        }
+    }
+    shown
+}
+
+fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        host::flush(scene, width, height, scale);
+        if !pictures(scene).is_empty() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn decoded_pixels_fill_the_box_at_once() {
+    let mut scene = Scene::new();
+    let root = column()
+        .fill()
+        .child(image(solid(2, 2)).size(40.0, 20.0).fit(Fit::Fill));
+
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+
+    let shown = pictures(&scene);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, Rect::new(0.0, 0.0, 40.0, 20.0));
+    assert_eq!(shown[0].1.source, [0, 0, 2, 2]);
+}
+
+#[test]
+fn cover_crops_the_middle_of_the_image_to_the_box() {
+    let mut scene = Scene::new();
+    let root = column().fill().child(image(solid(40, 20)).size(20.0, 20.0));
+
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+
+    let shown = pictures(&scene);
+    assert_eq!(shown[0].0, Rect::new(0.0, 0.0, 20.0, 20.0));
+    assert_eq!(
+        shown[0].1.source,
+        [10, 0, 20, 20],
+        "the square in the middle"
+    );
+}
+
+#[test]
+fn contain_shows_all_of_the_image_centered_in_the_box() {
+    let mut scene = Scene::new();
+    let root = column()
+        .fill()
+        .child(image(solid(40, 20)).size(20.0, 20.0).fit(Fit::Contain));
+
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+
+    let shown = pictures(&scene);
+    assert_eq!(shown[0].0, Rect::new(0.0, 5.0, 20.0, 10.0));
+    assert_eq!(shown[0].1.source, [0, 0, 40, 20]);
+}
+
+#[test]
+fn the_element_radius_rounds_the_picture() {
+    let mut scene = Scene::new();
+    let root = column()
+        .fill()
+        .child(image(solid(4, 4)).size(40.0, 40.0).radius(20.0));
+
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+
+    assert_eq!(pictures(&scene)[0].1.radius, 20.0);
+}
+
+#[test]
+fn an_encoded_image_shows_once_decoded_at_the_size_of_its_box() {
+    let mut scene = Scene::new();
+    let bytes = png(256, 128);
+    let root = column().fill().child(image(bytes).size(32.0, 16.0));
+
+    crate::mount(&mut scene, root, 200.0, 100.0, 2.0);
+    assert!(pictures(&scene).is_empty(), "nothing until it is decoded");
+    settle(&mut scene, 200.0, 100.0, 2.0);
+
+    let shown = pictures(&scene);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, Rect::new(0.0, 0.0, 32.0, 16.0));
+    let image = scene
+        .images
+        .slot(shown[0].1.image)
+        .expect("the decoded image")
+        .1;
+    assert_eq!(
+        (image.width(), image.height()),
+        (64, 32),
+        "two pixels per point"
+    );
+}
+
+#[test]
+fn elements_showing_the_same_bytes_at_one_size_share_a_decode() {
+    let mut scene = Scene::new();
+    let bytes = png(8, 8);
+    let avatar = |bytes: &Arc<[u8]>| image(Arc::clone(bytes)).size(16.0, 16.0);
+    let root = column()
+        .fill()
+        .child(avatar(&bytes))
+        .child(avatar(&bytes))
+        .child(avatar(&bytes));
+
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+    settle(&mut scene, 200.0, 100.0, 1.0);
+    std::thread::sleep(Duration::from_millis(20));
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+
+    assert_eq!(pictures(&scene).len(), 3);
+    assert_eq!(scene.images.len(), 1);
+}
+
+#[test]
+fn a_reactive_source_switches_the_picture_to_the_other_image() {
+    let mut scene = Scene::new();
+    let first = solid(2, 2);
+    let second = solid(3, 3);
+    let flipped = signal(false);
+    let source = {
+        let (first, second) = (first.clone(), second.clone());
+        move || {
+            ImageSource::Pixels(if flipped.get() {
+                second.clone()
+            } else {
+                first.clone()
+            })
+        }
+    };
+    let root = column()
+        .fill()
+        .child(image(source).size(10.0, 10.0).fit(Fit::Fill));
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+    let before = pictures(&scene)[0].1;
+
+    flipped.set(true);
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+
+    let after = pictures(&scene)[0].1;
+    assert_eq!(before.source, [0, 0, 2, 2]);
+    assert_eq!(after.source, [0, 0, 3, 3]);
+    assert_ne!(after.image, before.image);
+}
+
+#[test]
+fn an_image_nobody_shows_waits_among_the_spares_until_they_pass_the_budget() {
+    let mut scene = Scene::new();
+    let big: Vec<Image> = (0..6).map(|_| solid(1024, 1024)).collect();
+    let shown = signal(6_usize);
+    let root = column()
+        .fill()
+        .children(big.iter().enumerate().map(|(at, picture)| {
+            let picture = picture.clone();
+            image(move || ImageSource::Pixels(picture.clone()))
+                .size(10.0, 10.0)
+                .hidden(move || at >= shown.get())
+        }));
+    crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
+    assert_eq!(scene.images.len(), 6, "all of them shown");
+
+    shown.set(1);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+
+    assert_eq!(pictures(&scene).len(), 1);
+    assert_eq!(
+        scene.images.len(),
+        5,
+        "the shown one and four spares of 4 MB"
+    );
+    assert_eq!(scene.images.bytes(), 5 << 22);
+
+    shown.set(2);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(
+        scene.images.len(),
+        6,
+        "the evicted image comes back, the spares stay"
+    );
+}

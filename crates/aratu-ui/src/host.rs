@@ -4,22 +4,24 @@ mod fling;
 mod indicator;
 mod measure;
 mod momentum;
+mod pictures;
 
 use elastic::Elastic;
 use indicator::Indicator;
 use momentum::Momentum;
+use pictures::Pictures;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
-use aratu_shell::Insets;
+use aratu_shell::{Insets, Waker};
 use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
-use crate::element::{Axis, Element, KeyedList, Prop, Restyle};
+use crate::element::{Axis, Element, ImageSource, KeyedList, Prop, Restyle};
 use crate::heights::Heights;
 
 const ATLAS_SIZE: u32 = 1024;
@@ -71,6 +73,7 @@ enum Binding {
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
+    Image(usize, Box<dyn Fn() -> ImageSource>),
     /// A pane and the signal its position is tied to.
     Position(usize, Signal<f64>),
     /// A region's pane and the condition its content is mounted on.
@@ -277,6 +280,9 @@ struct Host {
     quads: Vec<Option<(LayerId, QuadId)>>,
     label_of: Vec<Option<usize>>,
     labels: Vec<Option<Label>>,
+    picture_of: Vec<Option<usize>>,
+    pictures: Pictures,
+    reimaged: Vec<usize>,
     emitted: Vec<(Rect, GlyphStyle)>,
     taps: HashMap<usize, Tap>,
     by_quad: HashMap<(LayerId, QuadId), usize>,
@@ -328,6 +334,9 @@ impl Default for Host {
             quads: Vec::new(),
             label_of: Vec::new(),
             labels: Vec::new(),
+            picture_of: Vec::new(),
+            pictures: Pictures::default(),
+            reimaged: Vec::new(),
             emitted: Vec::new(),
             taps: HashMap::new(),
             by_quad: HashMap::new(),
@@ -474,6 +483,7 @@ impl Host {
         self.styles.push(style);
         self.quads.push(None);
         self.label_of.push(None);
+        self.picture_of.push(None);
         self.pane_of.push(None);
         self.moved_of.push(None);
         self.layout_nodes.len() - 1
@@ -528,6 +538,17 @@ impl Host {
         }
         if let Some(tap) = element.on_tap {
             self.taps.insert(node, tap);
+        }
+        if let Some(spec) = element.picture {
+            let source = match spec.source {
+                Prop::Fixed(source) => source,
+                Prop::Reactive(source) => {
+                    let first = untrack(&source);
+                    bindings.push(Binding::Image(node, source));
+                    first
+                }
+            };
+            self.add_picture(scene, pane, node, source, spec.fit, element.radius);
         }
         if let Some(Prop::Reactive(color)) = element.background {
             bindings.push(Binding::Fill(node, color));
@@ -1010,6 +1031,7 @@ impl Host {
                 scene[layer].quads.remove(quad);
                 self.by_quad.remove(&(layer, quad));
             }
+            self.remove_picture(scene, node);
             if let Some(label) = self.label_of[node].take() {
                 let label_ref = self.labels[label].as_mut().expect("mounted label");
                 for (glyph, _) in label_ref.glyphs.drain(..) {
@@ -1344,6 +1366,12 @@ impl Host {
                 scene[layer].quads.set_style(quad, self.styles[node]);
             }
         }
+        for at in 0..self.reimaged.len() {
+            let node = self.reimaged[at];
+            self.place_picture(scene, node, scale);
+        }
+        self.reimaged.clear();
+        self.take_decoded(scene, scale);
         placed
     }
 
@@ -1721,6 +1749,9 @@ impl Host {
             if let Some(label) = self.label_of[node] {
                 self.place_label(scene, label, frame, [rect.x, rect.y], scale);
             }
+            if self.picture_of[node].is_some() {
+                self.place_picture(scene, node, scale);
+            }
             if let Some(pane) = self.pane_of[node] {
                 self.panes[pane].stale = true;
             }
@@ -1845,6 +1876,10 @@ fn bind(bindings: Vec<Binding>) {
                 let content = content();
                 with(|host| host.set_text(node, content));
             }),
+            Binding::Image(node, source) => effect(move || {
+                let source = source();
+                with(|host| host.set_image(node, source));
+            }),
             Binding::Heights(pane, read) => effect(move || {
                 let heights = read();
                 with(|host| host.set_heights(pane, heights));
@@ -1877,6 +1912,11 @@ fn bind(bindings: Vec<Binding>) {
 /// follows the view.
 pub fn safe_area() -> Insets {
     SAFE_AREA.with(|area| area.get())
+}
+
+/// Who decoders wake when an image is ready to be shown.
+pub(crate) fn set_waker(waker: Waker) {
+    with(|host| host.pictures.waker = Some(waker));
 }
 
 pub(crate) fn set_safe_area(insets: Insets) {
