@@ -238,6 +238,6 @@ into each surface. The layer tree covers the same scenes without any of that.
 - `docs/benchmarks/2026-12-19-macos-tiles.md`, `docs/benchmarks/2026-12-20-macos-surface.md`,
   `docs/benchmarks/2026-12-20-macos-adaptive.md`
 - `bench/floor.py`, `bench/ab.py`, `bench/macos/present-floor/`
-- ADR-0005, ADR-0008
+- ADR-0005, ADR-0008, ADR-0016
 - Firefox's native layers on macOS (Core Animation with `IOSurface`), which started from the same
   problem
