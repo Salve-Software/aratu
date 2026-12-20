@@ -194,6 +194,12 @@ pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
     runtime::untrack(f)
 }
 
+/// Runs `f` outside the current effect or scope: what it creates has no owner, so only
+/// disposing it by hand ends it.
+pub fn unowned<R>(f: impl FnOnce() -> R) -> R {
+    runtime::unowned(f)
+}
+
 fn typed<T: 'static>(id: NodeId, tracked: bool) -> Rc<T> {
     downcast(runtime::read(id, tracked))
 }
@@ -428,6 +434,28 @@ mod tests {
 
         inner.set(1);
         assert_eq!(inner_runs.get(), 3, "only the live inner effect reruns");
+    }
+
+    #[test]
+    fn what_is_created_unowned_outlives_the_effect_that_created_it() {
+        let trigger = signal(0);
+        let kept = Rc::new(Cell::new(None));
+        let creator = {
+            let kept = Rc::clone(&kept);
+            effect(move || {
+                trigger.get();
+                if kept.get().is_none() {
+                    kept.set(Some(unowned(|| signal(7))));
+                }
+            })
+        };
+        let kept: Signal<i32> = kept.get().expect("the effect ran");
+
+        trigger.set(1);
+        assert_eq!(kept.get(), 7, "the rerun left it alone");
+
+        creator.dispose();
+        assert_eq!(kept.get(), 7, "and so did disposing the effect");
     }
 
     #[test]

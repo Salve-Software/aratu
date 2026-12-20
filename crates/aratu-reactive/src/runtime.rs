@@ -536,6 +536,13 @@ pub(crate) fn untrack<R>(f: impl FnOnce() -> R) -> R {
     result
 }
 
+pub(crate) fn unowned<R>(f: impl FnOnce() -> R) -> R {
+    let saved = with(|runtime| (runtime.observer.take(), runtime.owner.take()));
+    let result = f();
+    with(|runtime| (runtime.observer, runtime.owner) = saved);
+    result
+}
+
 pub(crate) fn scoped<R>(owner: NodeId, f: impl FnOnce() -> R) -> R {
     let saved = with(|runtime| (runtime.observer.take(), runtime.owner.replace(owner)));
     let result = f();
