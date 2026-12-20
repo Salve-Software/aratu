@@ -135,6 +135,14 @@ enum Wanted {
     Arrange(usize),
 }
 
+#[derive(Default)]
+struct RowScratch {
+    covered: Vec<bool>,
+    free: Vec<usize>,
+    placements: Vec<(usize, f32, Option<f32>)>,
+    wanted: Vec<Wanted>,
+}
+
 /// The children an `each` keeps: by id, in the order they are in, and what is still to be done
 /// to them.
 struct Keyed {
@@ -271,6 +279,7 @@ struct Host {
     /// The panes in use, each after the one it is in.
     pane_order: Vec<usize>,
     measured_panes: Vec<usize>,
+    row_scratch: RowScratch,
     pane_of_layer: HashMap<LayerId, usize>,
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
@@ -319,6 +328,7 @@ impl Default for Host {
             panes: Vec::new(),
             pane_order: Vec::new(),
             measured_panes: Vec::new(),
+            row_scratch: RowScratch::default(),
             pane_of_layer: HashMap::new(),
             free_nodes: Vec::new(),
             free_labels: Vec::new(),
@@ -1046,9 +1056,7 @@ impl Host {
         }
     }
 
-    fn recycle(&mut self, scene: &mut Scene) -> Vec<Wanted> {
-        let mut wanted = Vec::new();
-        let mut lifted = Vec::new();
+    fn recycle(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
         if std::mem::take(&mut self.regions_dirty) {
             let shrinking: Vec<_> = self
                 .pane_order
@@ -1057,7 +1065,7 @@ impl Host {
                 .filter(|&pane| self.panes[pane].rows.as_ref().is_some_and(|rows| rows.trim))
                 .collect();
             for pane in shrinking {
-                self.trim_rows(scene, pane, &mut wanted);
+                self.trim_rows(scene, pane, wanted);
             }
             let mut leaving = Vec::new();
             for &index in &self.pane_order {
@@ -1092,7 +1100,7 @@ impl Host {
                 })
                 .collect();
             for pane in listed {
-                self.settle_list(scene, pane, &mut wanted);
+                self.settle_list(scene, pane, wanted);
             }
         }
         for at in 0..self.pane_order.len() {
@@ -1124,20 +1132,23 @@ impl Host {
             }
 
             let inside = |shows: usize| (first..last).contains(&shows);
-            let mut covered = vec![false; last - first];
-            let mut free = Vec::new();
+            let scratch = &mut self.row_scratch;
+            scratch.covered.clear();
+            scratch.covered.resize(last - first, false);
+            scratch.free.clear();
             for (slot, row) in rows.mounted.iter().enumerate() {
                 match inside(row.shows) {
-                    true => covered[row.shows - first] = true,
-                    false => free.push(slot),
+                    true => scratch.covered[row.shows - first] = true,
+                    false => scratch.free.push(slot),
                 }
             }
-            for shows in (first..last).filter(|shows| !covered[shows - first]) {
-                match free.pop() {
+            let measured = matches!(rows.heights, Heights::Measured(_));
+            for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {
+                match scratch.free.pop() {
                     Some(slot) => {
                         rows.mounted[slot].shows = shows;
                         wanted.push(Wanted::Index(rows.mounted[slot].index, shows));
-                        self.layout_dirty |= matches!(rows.heights, Heights::Measured(_));
+                        self.layout_dirty |= measured;
                     }
                     None => wanted.push(Wanted::Row {
                         pane: index,
@@ -1154,10 +1165,13 @@ impl Host {
                     row.height = Some(height);
                     (height != before).then_some(height)
                 });
-                lifted.push((row.node, lift, resize));
+                if self.lifts[row.node] != lift || resize.is_some() {
+                    scratch.placements.push((row.node, lift, resize));
+                }
             }
         }
-        for (node, lift, resize) in lifted {
+        let mut placements = std::mem::take(&mut self.row_scratch.placements);
+        for (node, lift, resize) in placements.drain(..) {
             if let Some(height) = resize {
                 let mut style = self.layout_style(node);
                 style.size.height = length(height);
@@ -1169,7 +1183,7 @@ impl Host {
                 self.lifted = true;
             }
         }
-        wanted
+        self.row_scratch.placements = placements;
     }
 
     fn touch(&mut self, mut node: usize) {
@@ -1763,9 +1777,18 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
 
 /// Gives the lists the rows their boxes show now; `true` when something changed.
 fn recycle(scene: &mut Scene) -> bool {
-    let wanted = with(|host| host.recycle(scene));
+    let (mut wanted, reuse) = with(|host| {
+        let reuse = !host.regions_dirty;
+        let mut wanted = if reuse {
+            std::mem::take(&mut host.row_scratch.wanted)
+        } else {
+            Vec::new()
+        };
+        host.recycle(scene, &mut wanted);
+        (wanted, reuse)
+    });
     let changed = !wanted.is_empty();
-    for wanted in wanted {
+    for wanted in wanted.drain(..) {
         match wanted {
             Wanted::Index(index, shows) => index.set(shows),
             Wanted::Row {
@@ -1814,7 +1837,12 @@ fn recycle(scene: &mut Scene) -> bool {
             Wanted::Arrange(pane) => with(|host| host.arrange(pane)),
         }
     }
-    changed || with(|host| host.lifted || host.layout_dirty)
+    with(|host| {
+        if reuse && wanted.capacity() >= host.row_scratch.wanted.capacity() {
+            host.row_scratch.wanted = wanted;
+        }
+        changed || host.lifted || host.layout_dirty
+    })
 }
 
 /// Writes the position signals of the panes that scrolled. It runs outside the host: the
