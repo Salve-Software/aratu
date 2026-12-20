@@ -13,6 +13,8 @@ MODES = {
     "idle": "nada, só recebe o display link",
     "layer": "troca a cor de uma CALayer",
     "layers": "troca a cor de nove CALayers",
+    "retained": "180 CALayers: troca a cor de nove e reescreve um rótulo de 250 x 40",
+    "glyphs": "180 CALayers: troca a cor de nove e o recorte de três glifos num atlas",
     "cpu": "escreve 44 x 44 pixels numa superfície e a põe como contents",
     "offscreen": "um render pass Metal numa superfície, sem apresentar",
     "unretained": "o mesmo, com command buffer sem retenção",

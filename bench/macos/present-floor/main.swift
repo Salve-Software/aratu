@@ -3,7 +3,7 @@ import IOSurface
 import Metal
 import QuartzCore
 
-let usage = "usage: present-floor <idle|layer|layers|offscreen|unretained|surface|surface-async|surface-nowait|cpu|metal|metal-link> <frames>"
+let usage = "usage: present-floor <idle|layer|layers|retained|glyphs|offscreen|unretained|surface|surface-async|surface-nowait|cpu|metal|metal-link> <frames>"
 guard CommandLine.arguments.count == 3, let frameLimit = Int(CommandLine.arguments[2]) else {
     FileHandle.standardError.write(Data((usage + "\n").utf8))
     exit(2)
@@ -11,10 +11,11 @@ guard CommandLine.arguments.count == 3, let frameLimit = Int(CommandLine.argumen
 let limit = frameLimit
 let mode = CommandLine.arguments[1]
 let (width, height) = (864, 1800)
-let device = MTLCreateSystemDefaultDevice()!
-let queue = device.makeCommandQueue()!
+let usesMetal = !["idle", "layer", "layers", "retained", "glyphs"].contains(mode)
+let device: MTLDevice! = usesMetal ? MTLCreateSystemDefaultDevice() : nil
+let queue: MTLCommandQueue! = usesMetal ? device.makeCommandQueue() : nil
 
-func makeSurface() -> IOSurface {
+func makeSurface(_ width: Int = width, _ height: Int = height) -> IOSurface {
     IOSurface(properties: [
         .width: width, .height: height, .bytesPerElement: 4,
         .pixelFormat: 0x4247_5241 as UInt32,
@@ -34,6 +35,12 @@ final class FloorView: NSView, CAMetalDisplayLinkDelegate {
     let plain = CALayer()
     let small = CALayer()
     var many: [CALayer] = []
+    var tiles: [CALayer] = []
+    var lit: [Bool] = []
+    var cursor = 0
+    let label = CALayer()
+    var labelSurfaces: [IOSurface] = []
+    var glyphs: [CALayer] = []
     var surfaces: [IOSurface] = []
     var targets: [MTLTexture] = []
     var link: CADisplayLink?
@@ -61,6 +68,34 @@ final class FloorView: NSView, CAMetalDisplayLinkDelegate {
                 tile.cornerRadius = 10
                 plain.addSublayer(tile)
                 many.append(tile)
+            }
+            if mode == "retained" || mode == "glyphs" {
+                for index in 0..<180 {
+                    let tile = CALayer()
+                    tile.frame = CGRect(x: 16 + 52 * (index % 7), y: 120 + 52 * (index / 7), width: 44, height: 44)
+                    tile.cornerRadius = 10
+                    tile.backgroundColor = CGColor(red: 0.2, green: 0.25, blue: 0.33, alpha: 1)
+                    plain.addSublayer(tile)
+                    tiles.append(tile)
+                    lit.append(false)
+                }
+                label.frame = CGRect(x: 30, y: 60, width: 256, height: 32)
+                plain.addSublayer(label)
+                labelSurfaces = [makeSurface(512, 64), makeSurface(512, 64), makeSurface(512, 64)]
+            }
+            if mode == "glyphs" {
+                let atlas = makeSurface(512, 512)
+                atlas.lock(options: [], seed: nil)
+                memset(atlas.baseAddress, 200, atlas.bytesPerRow * 512)
+                atlas.unlock(options: [], seed: nil)
+                for index in 0..<16 {
+                    let glyph = CALayer()
+                    glyph.frame = CGRect(x: 30 + 9 * index, y: 60, width: 8, height: 14)
+                    glyph.contents = atlas
+                    glyph.contentsRect = CGRect(x: Double(index) / 32, y: 0, width: 1.0 / 32, height: 1.0 / 18)
+                    plain.addSublayer(glyph)
+                    glyphs.append(glyph)
+                }
             }
             layer = plain
         }
@@ -153,6 +188,44 @@ final class FloorView: NSView, CAMetalDisplayLinkDelegate {
             clear(targets[frames % 3]).commit()
         case "unretained":
             clear(targets[frames % 3], unretained: true).commit()
+        case "glyphs":
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for _ in 0..<8 {
+                cursor = (cursor * 1_103_515_245 + 12_345) % 2_147_483_648
+                let index = cursor % tiles.count
+                lit[index].toggle()
+                tiles[index].backgroundColor = lit[index]
+                    ? CGColor(red: 0.13, green: 0.83, blue: 0.93, alpha: 1)
+                    : CGColor(red: 0.2, green: 0.25, blue: 0.33, alpha: 1)
+            }
+            small.backgroundColor = CGColor(red: shade, green: 0.2, blue: 0.3, alpha: 1)
+            for index in 0..<3 {
+                let cell = Double((frames + index * 7) % 32) / 32
+                glyphs[index].contentsRect = CGRect(x: cell, y: 0, width: 1.0 / 32, height: 1.0 / 18)
+            }
+            CATransaction.commit()
+        case "retained":
+            let surface = labelSurfaces[frames % 3]
+            surface.lock(options: [], seed: nil)
+            let stride = surface.bytesPerRow
+            for row in 0..<40 {
+                memset(surface.baseAddress + (12 + row) * stride, Int32(frames % 200), 250 * 4)
+            }
+            surface.unlock(options: [], seed: nil)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for _ in 0..<8 {
+                cursor = (cursor * 1_103_515_245 + 12_345) % 2_147_483_648
+                let index = cursor % tiles.count
+                lit[index].toggle()
+                tiles[index].backgroundColor = lit[index]
+                    ? CGColor(red: 0.13, green: 0.83, blue: 0.93, alpha: 1)
+                    : CGColor(red: 0.2, green: 0.25, blue: 0.33, alpha: 1)
+            }
+            small.backgroundColor = CGColor(red: shade, green: 0.2, blue: 0.3, alpha: 1)
+            label.contents = surface
+            CATransaction.commit()
         case "layers":
             CATransaction.begin()
             CATransaction.setDisableActions(true)
