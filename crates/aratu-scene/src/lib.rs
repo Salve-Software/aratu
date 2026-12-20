@@ -1,0 +1,166 @@
+//! Cena retida em colunas, com o registro do que mudou desde o último frame.
+
+mod color;
+mod dirty;
+mod layer;
+
+use std::ops::{Index, IndexMut};
+
+pub use color::Rgba;
+pub use dirty::{DirtyPages, PAGE_SLOTS};
+pub use layer::{Layer, QuadId, QuadStyle, Rect};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LayerId(u32);
+
+impl LayerId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub layer: LayerId,
+    pub quad: QuadId,
+}
+
+/// Pilha de camadas; cada camada vira um draw call, na ordem em que foi criada.
+#[derive(Default)]
+pub struct Scene {
+    layers: Vec<Layer>,
+}
+
+impl Scene {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push_layer(&mut self) -> LayerId {
+        self.layers.push(Layer::default());
+        LayerId(self.layers.len() as u32 - 1)
+    }
+
+    pub fn layers(&self) -> &[Layer] {
+        &self.layers
+    }
+
+    pub fn layers_mut(&mut self) -> &mut [Layer] {
+        &mut self.layers
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.layers.iter().any(Layer::is_dirty)
+    }
+
+    pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
+        self.layers
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, layer)| {
+                let [dx, dy] = layer.offset();
+                let quad = layer.hit_test(x - dx, y - dy)?;
+                Some(Hit {
+                    layer: LayerId(index as u32),
+                    quad,
+                })
+            })
+    }
+}
+
+impl Index<LayerId> for Scene {
+    type Output = Layer;
+
+    fn index(&self, id: LayerId) -> &Layer {
+        &self.layers[id.index()]
+    }
+}
+
+impl IndexMut<LayerId> for Scene {
+    fn index_mut(&mut self, id: LayerId) -> &mut Layer {
+        &mut self.layers[id.index()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quad(x: f32, y: f32) -> (Rect, QuadStyle) {
+        (
+            Rect::new(x, y, 10.0, 10.0),
+            QuadStyle::fill(Rgba::rgb(255, 0, 0)),
+        )
+    }
+
+    #[test]
+    fn hit_test_prefers_the_top_layer_and_the_last_quad() {
+        let mut scene = Scene::new();
+        let below = scene.push_layer();
+        let above = scene.push_layer();
+        let (rect, style) = quad(0.0, 0.0);
+        let first = scene[below].insert(rect, style);
+        let second = scene[below].insert(rect, style);
+
+        assert_eq!(
+            scene.hit_test(5.0, 5.0),
+            Some(Hit {
+                layer: below,
+                quad: second
+            })
+        );
+
+        let top = scene[above].insert(rect, style);
+        assert_eq!(
+            scene.hit_test(5.0, 5.0),
+            Some(Hit {
+                layer: above,
+                quad: top
+            })
+        );
+
+        scene[above].remove(top);
+        scene[below].remove(second);
+        assert_eq!(
+            scene.hit_test(5.0, 5.0),
+            Some(Hit {
+                layer: below,
+                quad: first
+            })
+        );
+        assert_eq!(scene.hit_test(15.0, 5.0), None);
+    }
+
+    #[test]
+    fn hit_test_follows_the_layer_offset() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let (rect, style) = quad(0.0, 0.0);
+        let id = scene[layer].insert(rect, style);
+        scene[layer].set_offset([100.0, 50.0]);
+
+        assert_eq!(scene.hit_test(5.0, 5.0), None);
+        assert_eq!(scene.hit_test(105.0, 55.0), Some(Hit { layer, quad: id }));
+    }
+
+    #[test]
+    fn a_flushed_scene_is_clean_until_something_changes() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let (rect, style) = quad(0.0, 0.0);
+        let id = scene[layer].insert(rect, style);
+        assert!(scene.is_dirty());
+
+        scene[layer].flush_rects(|_, _| {});
+        scene[layer].flush_styles(|_, _| {});
+        scene[layer].take_offset_change();
+        assert!(!scene.is_dirty());
+
+        scene[layer].set_rect(id, rect);
+        assert!(!scene.is_dirty(), "writing the same value is not a change");
+
+        scene[layer].set_position(id, 1.0, 0.0);
+        assert!(scene.is_dirty());
+    }
+}
