@@ -17,6 +17,8 @@ O que funciona hoje:
 - cena retida em colunas, que sabe o que mudou desde o último frame
 - retângulos com canto arredondado e borda, desenhados na GPU por SDF
 - um draw call por camada, a partir de buffers que persistem entre frames
+- backend Metal direto no macOS e no iOS, e wgpu nas outras plataformas
+- signals finos, layout flexbox e elementos com propriedades reativas
 - desenho sob demanda: com a tela parada, o processo dorme
 
 ## Rodando
@@ -24,34 +26,57 @@ O que funciona hoje:
 Precisa de Rust estável (1.95 ou mais novo).
 
 ```sh
+cargo run -p tiles --release                              # toque num ladrilho
 cargo run -p rects --release                              # arraste um quad; role para mover tudo
 cargo run -p rects --release -- --auto --frames 600       # benchmark: imprime o relatório
 cargo run -p rects -- --screenshot quads.png              # um frame, sem abrir janela
 cargo test --workspace
+python3 bench/run.py                                      # compara com AppKit
 ```
 
-## Primeiro número
+## Um componente
 
-MacBook M4, tela de 120 Hz, build `--release`, 100 mil quads animados por 600 frames:
+```rust
+fn tile(on: Signal<bool>) -> Element {
+    row()
+        .size(44.0, 44.0)
+        .radius(10.0)
+        .background(move || if on.get() { LIT } else { DIM })
+        .on_tap(move || on.update(|lit| *lit = !*lit))
+}
+```
 
-| Medida                           | Valor            |
-| -------------------------------- | ---------------- |
-| Frames por segundo               | 118,5            |
-| Intervalo entre frames, p99      | 8,97 ms          |
-| Trabalho de CPU por frame, p50   | 403 µs           |
-| Trabalho de CPU por frame, p99   | 666 µs           |
-| Bytes enviados à GPU por frame   | 48               |
-| Draw calls                       | 2                |
+A função roda uma vez, ao montar a tela. Quando o signal muda, roda só a closure da cor, e só
+aquele quad é reenviado à GPU.
 
-É só o Aratu contra ele mesmo. A comparação com AppKit, UIKit e Compose é o próximo passo.
+## Contra o nativo
+
+Medido num MacBook M4 contra um app AppKit com um `CALayer` por quad, 600 frames a 120 Hz.
+Detalhes, método e dados brutos em [`docs/benchmarks/`](docs/benchmarks).
+
+| 1.000 quads se movendo por frame, 100 mil na cena | Aratu  | AppKit  |
+| -------------------------------------------------- | -----: | ------: |
+| Trabalho na thread principal por frame, p50        | 147 µs | 7,5 ms  |
+| CPU do processo                                    | 0,53 s | 5,38 s  |
+| Frames atrasados                                   | 2      | 48      |
+| Abertura até o primeiro frame                      | 117 ms | 597 ms  |
+
+Onde o Aratu ainda perde: com 1.000 quads que só se deslocam em bloco, o AppKit gasta menos
+CPU no processo (0,33 s contra 0,52 s), e um app que desenha a própria janela com Metal ocupa
+mais memória que um de CALayers (109 MB contra 17 MB neste Mac). Ainda não há medição em
+celular.
 
 ## Por dentro
 
-| Crate          | Papel                                                        |
-| -------------- | ------------------------------------------------------------ |
-| `aratu-scene`  | o que está na tela, em colunas, e o que mudou                |
-| `aratu-render` | GPU: buffers persistentes, um draw call por camada           |
-| `aratu-shell`  | janela, entrada e a decisão de quando desenhar               |
+| Crate            | Papel                                                      |
+| ---------------- | ---------------------------------------------------------- |
+| `aratu-scene`    | o que está na tela, em colunas, e o que mudou              |
+| `aratu-reactive` | signals, memos e effects                                   |
+| `aratu-ui`       | elementos, layout e propriedades reativas                  |
+| `aratu-render`   | o contrato de um backend de GPU e os testes de pixel       |
+| `aratu-metal`    | backend Metal: buffers compartilhados escritos no lugar    |
+| `aratu-wgpu`     | backend wgpu, para as demais plataformas                   |
+| `aratu-shell`    | janela, entrada e a decisão de quando desenhar             |
 
 As decisões estão em [`docs/adrs/`](docs/adrs), e as convenções do código em
 [`docs/contributing/`](docs/contributing). Quem vem de TypeScript começa por
