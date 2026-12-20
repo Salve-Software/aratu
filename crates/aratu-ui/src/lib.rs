@@ -1,5 +1,7 @@
 //! Elements, layout and reactive properties on top of the scene.
 
+#[cfg(test)]
+mod access_tests;
 mod animation;
 mod editing;
 mod element;
@@ -22,10 +24,10 @@ mod text_tests;
 
 use std::time::Instant;
 
-use aratu_shell::{App, Config, Cx, Error, Input, Pointer, Report, Tick};
+use aratu_shell::{Access, App, Config, Cx, Error, Input, Pointer, Report, Tick};
 
 pub use animation::{animate, spring, stop_animation};
-pub use aratu_shell::Insets;
+pub use aratu_shell::{Insets, Role};
 pub use spring::Spring;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
@@ -82,8 +84,12 @@ fn flush(cx: &mut Cx) {
 }
 
 impl<R, F> Screen<R, F> {
-    /// Tells the shell where a focused field's caret is, and asks for the frame it blinks on.
+    /// Tells the shell where a focused field's caret is, asks for the frame it blinks on, and
+    /// says when what assistive technologies read may have changed.
     fn follow_caret(&mut self, cx: &mut Cx) {
+        if cx.scene.is_dirty() {
+            cx.access_changed();
+        }
         let (caret, blink) = host::caret();
         if caret != self.caret {
             self.caret = caret;
@@ -144,6 +150,16 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         if animation::running() {
             cx.request_frame();
         }
+    }
+
+    fn access(&mut self) -> Vec<Access> {
+        host::access_tree()
+    }
+
+    fn activate(&mut self, cx: &mut Cx, id: u64) {
+        host::activate(id);
+        flush(cx);
+        self.follow_caret(cx);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {

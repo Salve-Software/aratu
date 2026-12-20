@@ -1,3 +1,4 @@
+mod access;
 mod elastic;
 mod fields;
 #[cfg(any(target_os = "android", test))]
@@ -19,12 +20,12 @@ use std::time::Instant;
 
 use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
-use aratu_shell::{Insets, Key, Modifiers, Waker};
+use aratu_shell::{Access, Insets, Key, Modifiers, Waker};
 use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
-use crate::element::{Axis, Element, ImageSource, KeyedList, Prop, Restyle};
+use crate::element::{AccessSpec, Axis, Element, ImageSource, KeyedList, Prop, Restyle};
 use crate::heights::Heights;
 
 const ATLAS_SIZE: u32 = 1024;
@@ -288,6 +289,7 @@ struct Host {
     pictures: Pictures,
     reimaged: Vec<usize>,
     fields: HashMap<usize, Field>,
+    access_specs: HashMap<usize, AccessSpec>,
     focused: Option<usize>,
     blink_from: Instant,
     fields_stale: bool,
@@ -346,6 +348,7 @@ impl Default for Host {
             pictures: Pictures::default(),
             reimaged: Vec::new(),
             fields: HashMap::new(),
+            access_specs: HashMap::new(),
             focused: None,
             blink_from: Instant::now(),
             fields_stale: false,
@@ -551,6 +554,9 @@ impl Host {
         }
         if let Some(tap) = element.on_tap {
             self.taps.insert(node, tap);
+        }
+        if let Some(access) = element.access {
+            self.access_specs.insert(node, access);
         }
         let editable = element.field.is_some();
         if let Some(spec) = element.field {
@@ -1056,6 +1062,7 @@ impl Host {
             }
             self.remove_picture(scene, node);
             self.remove_field(scene, node);
+            self.access_specs.remove(&node);
             if let Some(label) = self.label_of[node].take() {
                 let label_ref = self.labels[label].as_mut().expect("mounted label");
                 for (glyph, _) in label_ref.glyphs.drain(..) {
@@ -1995,6 +2002,19 @@ fn finish(edited: Edited) {
     {
         handler(&text);
         with(|host| host.give_back_submit(node, handler));
+    }
+}
+
+/// What assistive technologies may read now, in reading order.
+pub(crate) fn access_tree() -> Vec<Access> {
+    with(|host| host.access_tree())
+}
+
+/// Does for an assistive technology what a tap on the element would do.
+pub(crate) fn activate(id: u64) {
+    let node = id as usize;
+    if with(|host| host.activate(node)) {
+        tap(node);
     }
 }
 

@@ -26,6 +26,14 @@ pub(super) struct Field {
 }
 
 impl Field {
+    pub(super) fn placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.editing.text
+    }
+
     /// What the label shows: the text with the composition at the cursor, or the placeholder.
     fn shown(&self) -> (String, bool) {
         if self.editing.text.is_empty() && self.composing.is_empty() {
@@ -171,6 +179,19 @@ impl Host {
         field.editing.place(index, false);
         self.show_field(node);
         true
+    }
+
+    /// Focuses a field with its cursor at the end, as an assistive technology activating it.
+    pub(super) fn focus_field(&mut self, node: usize) {
+        let Some(field) = self.fields.get_mut(&node) else {
+            return;
+        };
+        field.composing.clear();
+        let end = field.editing.text.len();
+        field.editing.place(end, false);
+        self.focused = Some(node);
+        self.blink_from = Instant::now();
+        self.show_field(node);
     }
 
     /// Applies a key to the focused field.

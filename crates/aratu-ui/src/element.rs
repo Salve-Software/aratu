@@ -7,6 +7,7 @@ use std::sync::Arc;
 use aratu_reactive::Signal;
 use aratu_scene::{Image, Rgba};
 use aratu_shell::Insets;
+use aratu_shell::Role;
 use aratu_text::{Align, Weight};
 use taffy::Overflow;
 use taffy::prelude::{
@@ -165,6 +166,7 @@ pub struct Element {
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
     pub(crate) overlay: bool,
+    pub(crate) access: Option<AccessSpec>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
     pub(crate) region: Option<RegionSpec>,
@@ -191,6 +193,15 @@ pub(crate) struct RegionSpec {
 pub(crate) struct RowSpec {
     pub(crate) heights: Prop<Heights>,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
+}
+
+/// What an element tells assistive technologies beyond what it is: a name in place of the text
+/// in it, a role, or that it and everything in it are left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AccessSpec {
+    pub(crate) label: Option<String>,
+    pub(crate) role: Option<Role>,
+    pub(crate) hidden: bool,
 }
 
 /// What Enter calls in a `text_input`, with its text.
@@ -242,6 +253,7 @@ fn flex(direction: FlexDirection) -> Element {
         offset: None,
         opacity: None,
         overlay: false,
+        access: None,
         position: None,
         rows: None,
         region: None,
@@ -486,6 +498,25 @@ impl Element {
     /// Width over height: with one side set, the other follows.
     pub fn aspect_ratio(mut self, ratio: f32) -> Self {
         self.layout.aspect_ratio = Some(ratio);
+        self
+    }
+
+    /// What assistive technologies call the element, in place of the text inside it.
+    pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
+        self.access.get_or_insert_default().label = Some(label.into());
+        self
+    }
+
+    /// What assistive technologies take the element for: a text, a button and a field are
+    /// known without it, a header or an image are not.
+    pub fn accessibility_role(mut self, role: Role) -> Self {
+        self.access.get_or_insert_default().role = Some(role);
+        self
+    }
+
+    /// Leaves the element and everything in it out of what assistive technologies read.
+    pub fn accessibility_hidden(mut self) -> Self {
+        self.access.get_or_insert_default().hidden = true;
         self
     }
 
