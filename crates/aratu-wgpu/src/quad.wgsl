@@ -63,7 +63,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var color = in.fill;
     if border_width > 0.0 {
         let inside_border = clamp(0.5 - (distance + border_width) * per_pixel, 0.0, 1.0);
-        color = mix(in.border, in.fill, inside_border);
+        let edge = in.border + in.fill * (1.0 - in.border.a);
+        color = mix(edge, in.fill, inside_border);
     }
     return color * coverage;
 }
