@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -72,6 +72,28 @@ and memory, are still behind.
 There is no way for memory to pass on macOS: a minimal Swift app with a `CAMetalLayer` window takes
 101 MB on this Mac, 49 of them in a fixed driver pool that appears with the window, and not only
 with a private buffer as the Context assumed. The display link loop was left for later.
+
+### Shaders compiled at build time (version 1.1)
+
+The backend compiled `quad.metal` from source every time a process created its pipelines. A build
+script now compiles it into a Metal library for the target's SDK (`xcrun metal`, `xcrun
+metallib`), embedded in the binary and loaded with `newLibraryWithData`. A build with no Metal
+toolchain keeps compiling the source at run time.
+
+MacBook M4, `rects --backend metal`, one fresh process per run, 12 interleaved runs:
+
+|                        | from source | built library |
+| ---------------------- | ----------: | ------------: |
+| library, median        | 459 µs      | 26 µs         |
+| library and pipelines  | 1,490 µs    | 1,080 µs      |
+
+The first time a process sees a given source the difference is larger: 145, 159 and 323 ms to
+compile it in three such runs, against 0.05 ms to load the library. What the library does not
+remove is the pipelines' own first compilation, 157 ms in the one run that had it.
+
+On the iOS simulator the first launch after an install took 1.13 s of first-frame work from
+source and 0.96 s with the library, and later launches 117 to 140 ms either way: there the setup
+is slow for other reasons, and the simulator is not a device.
 
 ---
 
