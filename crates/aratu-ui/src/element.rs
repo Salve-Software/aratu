@@ -67,6 +67,7 @@ fn flex(direction: FlexDirection) -> Element {
         layout: Style {
             display: Display::Flex,
             flex_direction: direction,
+            flex_shrink: 0.0,
             ..Style::default()
         },
         restyles: Vec::new(),
@@ -134,6 +135,11 @@ impl Element {
 
     pub fn grow<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(factor, |style, factor| style.flex_grow = factor)
+    }
+
+    /// Quanto o elemento cede quando os irmãos não cabem; o padrão é zero, como no Yoga.
+    pub fn shrink<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(factor, |style, factor| style.flex_shrink = factor)
     }
 
     /// Enquanto for verdadeiro, o elemento e os filhos saem do layout e da tela.

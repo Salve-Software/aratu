@@ -200,6 +200,33 @@ mod tests {
     }
 
     #[test]
+    fn a_sized_element_keeps_its_size_when_its_siblings_overflow() {
+        let mut scene = Scene::new();
+        let root = column()
+            .fill()
+            .child(row().height(10.0).background(RED))
+            .child(row().height(300.0).background(GREEN))
+            .child(row().height(40.0).shrink(1.0).background(BLUE));
+
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+
+        assert_eq!(
+            quad_at(&scene, 5.0, 5.0).0,
+            Rect::new(0.0, 0.0, 100.0, 10.0)
+        );
+        assert_eq!(
+            quad_at(&scene, 5.0, 150.0).0,
+            Rect::new(0.0, 10.0, 100.0, 300.0)
+        );
+        assert_eq!(
+            scene.hit_test(5.0, 315.0),
+            None,
+            "only what asked to shrink did"
+        );
+    }
+
+    #[test]
     fn grow_and_padding_follow_their_signals() {
         let share = signal(1.0_f32);
         let inset = signal(0.0_f32);
