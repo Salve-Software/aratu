@@ -58,20 +58,30 @@ leu: a cor daquele ladrilho, o texto daquele contador. O resto da tela não é t
 
 ## Contra o nativo
 
-Medido num MacBook M4 contra um app AppKit com um `CALayer` por quad, 600 frames a 120 Hz.
-Detalhes, método e dados brutos em [`docs/benchmarks/`](docs/benchmarks).
+Medido num MacBook M4 contra apps AppKit de `CALayer`, 600 frames a 120 Hz. É sinal, não
+veredito: um Mac, na bateria, sem celular ainda. Método, dados brutos e onde perdemos em
+[`docs/benchmarks/`](docs/benchmarks).
 
-| 1.000 quads se movendo por frame, 100 mil na cena | Aratu  | AppKit  |
-| -------------------------------------------------- | -----: | ------: |
-| Trabalho na thread principal por frame, p50        | 147 µs | 7,5 ms  |
-| CPU do processo                                    | 0,53 s | 5,38 s  |
-| Frames atrasados                                   | 2      | 48      |
-| Abertura até o primeiro frame                      | 117 ms | 597 ms  |
+| Tela de elementos (`tiles`): 180 ladrilhos, 8 e um texto mudando por frame | Aratu  | AppKit |
+| -------------------------------------------------------------------------- | -----: | -----: |
+| Abertura até o primeiro frame                                              | 105 ms | 134 ms |
+| Trabalho na thread principal por frame, p50                                | 245 µs | 400 µs |
+| O mesmo com 1.800 ladrilhos                                                | 336 µs | 735 µs |
+| CPU do processo                                                            | 0,54 s | 0,38 s |
+| Pico de memória                                                            | 90 MB  | 17 MB  |
 
-Onde o Aratu ainda perde: com 1.000 quads que só se deslocam em bloco, o AppKit gasta menos
-CPU no processo (0,33 s contra 0,52 s), e um app que desenha a própria janela com Metal ocupa
-mais memória que um de CALayers (109 MB contra 17 MB neste Mac). Ainda não há medição em
-celular.
+| Quads soltos (`rects`): 100 mil na cena, 1.000 se movendo por frame | Aratu  | AppKit  |
+| -------------------------------------------------------------------- | -----: | ------: |
+| Abertura até o primeiro frame                                        | 117 ms | 673 ms  |
+| Trabalho na thread principal por frame, p50                          | 143 µs | 7,2 ms  |
+| CPU do processo                                                      | 0,54 s | 5,02 s  |
+| Frames atrasados                                                     | 2      | 56      |
+
+Onde o Aratu ainda perde: em tela pequena, na CPU do processo e na memória. As duas vêm de
+desenhar a própria janela com Metal. Apresentar um frame por `CAMetalLayer` custa cerca de
+700 µs de CPU sem desenhar nada, e o Aratu inteiro soma 750 µs; num app de `CALayer` quem
+desenha é o WindowServer. A proposta para sair desse piso está no
+[ADR-0009](docs/adrs/adr-0009-apresentar-pelas-camadas-do-compositor.md).
 
 ## Por dentro
 
