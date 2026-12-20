@@ -81,6 +81,7 @@ macro_rules! conformance_tests {
             a_clipped_layer_paints_only_inside_its_clip
             the_clip_stays_put_when_its_layer_moves
             layers_paint_in_the_scene_order_and_leave_when_removed
+            a_layer_fades_everything_in_it
         );
     };
     (glyphs $stage:ty) => {
@@ -289,6 +290,37 @@ pub fn layers_paint_in_the_scene_order_and_leave_when_removed<S: Stage>() {
     assert_eq!(shot.at(60, 60), BLUE, "its slot came back under the others");
     assert_eq!(shot.at(40, 40), GREEN);
     assert_eq!(shot.at(4, 4), RED);
+}
+
+pub fn a_layer_fades_everything_in_it<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene[layer].quads.insert(
+        Rect::new(0.0, 0.0, 32.0, 32.0),
+        QuadStyle::fill(RED).border(8.0, BLUE),
+    );
+    scene[layer].set_opacity(0.5);
+    stage.sync(&mut scene);
+
+    let half = |channel: u8| (126..=129).contains(&channel);
+    let shot = stage.shoot(WHITE);
+    let Rgba([r, g, b, a]) = shot.at(16, 16);
+    assert!(
+        r == 255 && half(g) && half(b) && a == 255,
+        "the fill: ({r}, {g}, {b})"
+    );
+    let Rgba([r, g, b, _]) = shot.at(3, 16);
+    assert!(
+        half(r) && half(g) && b == 255,
+        "the border, with none of the fill under it: ({r}, {g}, {b})"
+    );
+
+    scene[layer].set_opacity(1.0);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(16, 16), RED);
 }
 
 pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {
