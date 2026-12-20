@@ -117,3 +117,33 @@ fn a_text_change_rewrites_only_the_glyphs_that_differ() {
     assert_eq!(rewritten, 7, "only the page that holds the last glyph");
     assert_eq!(glyphs.slots(), 71, "the same slots");
 }
+
+#[test]
+#[ignore = "prints timings: cargo test --release -p aratu-ui time_ -- --ignored --nocapture"]
+fn time_a_label_change() {
+    use std::time::{Duration, Instant};
+
+    let count = signal(0_u32);
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column().fill().child(
+            column()
+                .child(text("Aratu").font_size(22.0))
+                .child(text(move || format!("{} de 180 acesos", count.get())).font_size(14.0)),
+        ),
+    );
+    host::flush(&mut scene, 432.0, 900.0, 2.0);
+
+    let rounds = 5000;
+    let (mut write, mut flush) = (Duration::ZERO, Duration::ZERO);
+    for round in 1..=rounds {
+        let start = Instant::now();
+        count.set(round * 7 % 180);
+        let written = Instant::now();
+        host::flush(&mut scene, 432.0, 900.0, 2.0);
+        write += written - start;
+        flush += written.elapsed();
+    }
+    println!("write {:?}, flush {:?}", write / rounds, flush / rounds);
+}
