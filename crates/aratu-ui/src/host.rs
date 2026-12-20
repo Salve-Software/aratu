@@ -12,6 +12,8 @@ use taffy::style::CompactLength;
 use crate::element::{Element, KeyedList, Prop, Restyle, RowSpec};
 
 const ATLAS_SIZE: u32 = 1024;
+/// Maximum combined string and glyph capacity kept by a vacant label slot.
+const VACANT_LABEL_BYTES: usize = 4096;
 /// How far a touch travels before it scrolls instead of tapping, in points.
 const SLOP: f32 = 10.0;
 /// How far back the speed of a release is measured, in seconds.
@@ -221,7 +223,7 @@ struct Host {
     styles: Vec<QuadStyle>,
     quads: Vec<Option<(LayerId, QuadId)>>,
     label_of: Vec<Option<usize>>,
-    labels: Vec<Label>,
+    labels: Vec<Option<Label>>,
     emitted: Vec<(Rect, GlyphStyle)>,
     taps: HashMap<usize, Tap>,
     by_quad: HashMap<(LayerId, QuadId), usize>,
@@ -467,31 +469,30 @@ impl Host {
                 let style = TextStyle::new(spec.size, color);
                 let layer = self.layer_in(scene, pane);
                 let text = self.text.get_or_insert_with(TextSystem::new);
-                self.label_of[node] = Some(match self.free_labels.pop() {
-                    Some(index) => {
-                        let label = &mut self.labels[index];
-                        debug_assert!(label.glyphs.is_empty());
-                        text.reset(&mut label.paragraph, &content, style);
-                        label.content = content;
-                        label.shaped_for = None;
-                        label.origin = [0.0, 0.0];
-                        label.stale = true;
-                        label.layer = layer;
-                        index
-                    }
-                    None => {
-                        self.labels.push(Label {
-                            paragraph: text.paragraph(&content, style),
-                            content,
-                            glyphs: Vec::new(),
-                            shaped_for: None,
-                            origin: [0.0, 0.0],
-                            stale: true,
-                            layer,
-                        });
-                        self.labels.len() - 1
-                    }
+                let index = self.free_labels.pop().unwrap_or_else(|| {
+                    self.labels.push(None);
+                    self.labels.len() - 1
                 });
+                if let Some(label) = &mut self.labels[index] {
+                    debug_assert!(label.glyphs.is_empty());
+                    text.reset(&mut label.paragraph, &content, style);
+                    label.content = content;
+                    label.shaped_for = None;
+                    label.origin = [0.0, 0.0];
+                    label.stale = true;
+                    label.layer = layer;
+                } else {
+                    self.labels[index] = Some(Label {
+                        paragraph: text.paragraph(&content, style),
+                        content,
+                        glyphs: Vec::new(),
+                        shaped_for: None,
+                        origin: [0.0, 0.0],
+                        stale: true,
+                        layer,
+                    });
+                }
+                self.label_of[node] = Some(index);
                 if scene.atlas.is_empty() {
                     scene.atlas = Atlas::new(ATLAS_SIZE, ATLAS_SIZE);
                 }
@@ -815,9 +816,14 @@ impl Host {
                 self.by_quad.remove(&(layer, quad));
             }
             if let Some(label) = self.label_of[node].take() {
-                let label_ref = &mut self.labels[label];
+                let label_ref = self.labels[label].as_mut().expect("mounted label");
                 for (glyph, _) in label_ref.glyphs.drain(..) {
                     scene[label_ref.layer].glyphs.remove(glyph);
+                }
+                let bytes = label_ref.content.capacity()
+                    + label_ref.glyphs.capacity() * size_of::<(GlyphId, Rect)>();
+                if bytes > VACANT_LABEL_BYTES {
+                    self.labels[label] = None;
                 }
                 self.free_labels.push(label);
             }
@@ -1026,7 +1032,10 @@ impl Host {
         let Some(label) = self.label_of[node] else {
             return;
         };
-        let paragraph = &mut self.labels[label].paragraph;
+        let paragraph = &mut self.labels[label]
+            .as_mut()
+            .expect("mounted label")
+            .paragraph;
         if paragraph.color() != color {
             paragraph.set_color(color);
             self.recolored.push(label);
@@ -1044,7 +1053,7 @@ impl Host {
         let Some(label) = self.label_of[node] else {
             return;
         };
-        let label = &mut self.labels[label];
+        let label = self.labels[label].as_mut().expect("mounted label");
         if label.content != content {
             if let Some(text) = self.text.as_mut() {
                 text.set_text(&mut label.paragraph, &content);
@@ -1079,7 +1088,9 @@ impl Host {
             self.place_panes(scene, scale);
         }
         for label in self.recolored.drain(..) {
-            let label = &self.labels[label];
+            let Some(label) = &self.labels[label] else {
+                continue;
+            };
             let glyphs = &mut scene[label.layer].glyphs;
             for (glyph, _) in &label.glyphs {
                 if let Some(mut style) = glyphs.style(*glyph) {
@@ -1298,7 +1309,7 @@ impl Host {
                     let Some(label) = label_of[*node] else {
                         return Size::ZERO;
                     };
-                    let label = &mut labels[label];
+                    let label = labels[label].as_mut().expect("mounted label");
                     let limit = known.width.or(match available.width {
                         AvailableSpace::Definite(limit) => Some(limit),
                         _ => None,
@@ -1372,7 +1383,7 @@ impl Host {
         let Some(text) = self.text.as_mut() else {
             return;
         };
-        let label = &mut self.labels[label];
+        let label = self.labels[label].as_mut().expect("mounted label");
         let layer = label.layer;
         let ([x, y], width) = (at, frame.w);
         if frame.w <= 0.0 || frame.h <= 0.0 {

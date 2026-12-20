@@ -6,6 +6,7 @@ fn capacity() -> usize {
     with(|host| {
         host.labels
             .iter()
+            .flatten()
             .map(|label| {
                 label.glyphs.capacity() * size_of::<(GlyphId, Rect)>() + label.content.capacity()
             })
@@ -61,4 +62,61 @@ fn measure_label_capacity() {
             "\n{{\"labels_{count}\":{{\"long_bytes\":{long},\"vacant_bytes\":{vacant},\"short_bytes\":{short},\"clear_ms\":{clear:.3},\"remount_ms\":{replace:.3}}}}}"
         );
     }
+}
+
+#[test]
+fn vacant_slots_release_large_labels() {
+    let mut scene = Scene::new();
+    let keys = mount_labels(&mut scene, 2);
+    assert!(capacity() > 8192);
+    keys.set(Vec::new());
+    flush(&mut scene, 432.0, 900.0, 2.0);
+    assert_eq!(capacity(), 0, "oversized buffers left with their labels");
+    keys.set(vec![2, 3]);
+    flush(&mut scene, 432.0, 900.0, 2.0);
+    assert!(capacity() < 8192);
+    assert_eq!(with(|host| host.labels.len()), 2, "slot indices are reused");
+}
+
+#[test]
+fn vacant_slots_keep_small_labels_for_reuse() {
+    let mut scene = Scene::new();
+    let keys = mount_labels(&mut scene, 1);
+    keys.set(vec![1]);
+    flush(&mut scene, 432.0, 900.0, 2.0);
+    let small = capacity();
+    assert!(small > 0);
+    keys.set(Vec::new());
+    flush(&mut scene, 432.0, 900.0, 2.0);
+    assert_eq!(capacity(), small);
+}
+
+#[test]
+fn a_long_label_does_not_evict_its_small_neighbor() {
+    let mut scene = Scene::new();
+    let keys = mount_labels(&mut scene, 1);
+    keys.set(vec![0, 1]);
+    flush(&mut scene, 432.0, 900.0, 2.0);
+    keys.set(vec![1]);
+    flush(&mut scene, 432.0, 900.0, 2.0);
+    assert_eq!(with(|host| host.labels.iter().flatten().count()), 1);
+    assert_eq!(
+        scene
+            .layers()
+            .iter()
+            .map(|layer| layer.glyphs.len())
+            .sum::<usize>(),
+        2
+    );
+    keys.set(vec![0, 1]);
+    flush(&mut scene, 432.0, 900.0, 2.0);
+    assert_eq!(with(|host| host.labels.len()), 2);
+    assert_eq!(
+        scene
+            .layers()
+            .iter()
+            .map(|layer| layer.glyphs.len())
+            .sum::<usize>(),
+        514
+    );
 }
