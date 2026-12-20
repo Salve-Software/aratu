@@ -1,4 +1,4 @@
-//! Backend wgpu: colunas da cena em buffers persistentes na GPU, um draw call por camada.
+//! wgpu backend: the scene's columns in persistent GPU buffers, one draw call per layer.
 
 mod gpu;
 mod offscreen;

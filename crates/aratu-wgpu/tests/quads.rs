@@ -1,4 +1,4 @@
-//! Roda os testes de conformidade no backend wgpu, na GPU de verdade.
+//! Runs the conformance tests on the wgpu backend, on the real GPU.
 
 use aratu_render::conformance::{Shot, Stage};
 use aratu_render::{SyncStats, Viewport, conformance_tests};

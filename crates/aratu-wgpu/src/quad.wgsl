@@ -1,4 +1,4 @@
-// Cada quad é uma instância de quatro vértices; cantos, borda e antialiasing saem de um SDF.
+// Each quad is one instance of four vertices; corners, border and antialiasing come from an SDF.
 
 struct Layer {
     scale: vec2<f32>,

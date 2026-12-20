@@ -1,4 +1,4 @@
-// Cada glifo é uma instância de quatro vértices que amostra a cobertura no atlas.
+// Each glyph is one instance of four vertices that samples the coverage in the atlas.
 
 struct Layer {
     scale: vec2<f32>,

@@ -20,7 +20,7 @@ const RECT_SIZE: u64 = size_of::<Rect>() as u64;
 const MIN_SLOTS: usize = 1024;
 const MIN_LAYERS: usize = 8;
 
-/// As duas colunas de um `Store` na GPU.
+/// The two columns of a `Store` on the GPU.
 struct GpuStore {
     rects: wgpu::Buffer,
     styles: wgpu::Buffer,
@@ -102,7 +102,7 @@ struct GpuAtlas {
     size: (u32, u32),
 }
 
-/// Desenha uma cena: quads e glifos de cada camada, a partir de buffers persistentes.
+/// Draws a scene: the quads and glyphs of each layer, from persistent buffers.
 pub struct QuadRenderer {
     quad_pipeline: wgpu::RenderPipeline,
     glyph_pipeline: wgpu::RenderPipeline,
@@ -255,7 +255,7 @@ impl QuadRenderer {
         }
     }
 
-    /// Envia à GPU só as páginas que mudaram e deixa a cena limpa.
+    /// Sends to the GPU only the pages that changed and leaves the scene clean.
     pub fn sync(&mut self, gpu: &Gpu, scene: &mut Scene, viewport: Viewport) -> SyncStats {
         let mut stats = SyncStats::default();
 
@@ -382,7 +382,7 @@ impl QuadRenderer {
         stats.add(u64::from(region.width * region.height));
     }
 
-    /// Limpa `target` e desenha a cena do último `sync`; devolve o número de draw calls.
+    /// Clears `target` and draws the scene from the last `sync`; returns the number of draw calls.
     pub fn render(&self, gpu: &Gpu, target: &wgpu::TextureView, clear: Rgba) -> u32 {
         let mut encoder = gpu
             .device

@@ -12,7 +12,7 @@ pub enum Error {
     Device(#[from] wgpu::RequestDeviceError),
 }
 
-/// Conexão com a GPU; uma por processo.
+/// Connection to the GPU; one per process.
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
