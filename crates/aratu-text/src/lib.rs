@@ -77,32 +77,35 @@ impl TextSystem {
     /// Shapes `text` with no width limit; the paragraph keeps the result to be reused.
     pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
         let metrics = Metrics::new(style.size, style.line_height);
-        let mut buffer = Buffer::new(&mut self.fonts, metrics);
-        self.shape(&mut buffer, text);
-        Paragraph {
-            buffer,
+        let mut paragraph = Paragraph {
+            buffer: Buffer::new(&mut self.fonts, metrics),
             style,
             width: None,
-        }
+            unwrapped_width: None,
+        };
+        self.shape(&mut paragraph, text);
+        paragraph
     }
 
     /// Reuses a paragraph for a new label, with no width constraint from the previous layout.
     pub fn reset(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
         paragraph.style = style;
         paragraph.width = None;
-        paragraph.buffer.set_metrics_and_size(
-            Metrics::new(style.size, style.line_height),
-            None,
-            None,
-        );
-        self.shape(&mut paragraph.buffer, text);
+        paragraph
+            .buffer
+            .set_metrics(Metrics::new(style.size, style.line_height));
+        self.shape(paragraph, text);
     }
 
     pub fn set_text(&mut self, paragraph: &mut Paragraph, text: &str) {
-        self.shape(&mut paragraph.buffer, text);
+        self.shape(paragraph, text);
     }
 
-    fn shape(&mut self, buffer: &mut Buffer, text: &str) {
+    /// Shapes and lays out without a width limit, then wraps at the paragraph's width if the
+    /// lines do not fit in it.
+    fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
+        let buffer = &mut paragraph.buffer;
+        buffer.set_size(None, None);
         buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
         if !self.every_font && has_missing_glyph(buffer) {
@@ -110,6 +113,8 @@ impl TextSystem {
             buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
             buffer.shape_until_scroll(&mut self.fonts, false);
         }
+        paragraph.unwrapped_width = unwrapped_width(buffer);
+        self.wrap(paragraph);
     }
 
     fn load_every_font(&mut self) {
@@ -120,11 +125,23 @@ impl TextSystem {
         self.every_font = true;
     }
 
-    /// Wraps the lines at `width`; does nothing if that is already the width.
+    /// Wraps the lines at `width`; lays out again only if the lines break differently there.
     pub fn set_width(&mut self, paragraph: &mut Paragraph, width: Option<f32>) {
         if paragraph.width != width {
             paragraph.width = width;
-            paragraph.buffer.set_size(width, None);
+            self.wrap(paragraph);
+        }
+    }
+
+    fn wrap(&mut self, paragraph: &mut Paragraph) {
+        let fits = paragraph.unwrapped_width.is_some_and(|unwrapped| {
+            paragraph
+                .width
+                .is_none_or(|width| unwrapped <= width.max(0.0))
+        });
+        let limit = if fits { None } else { paragraph.width };
+        if paragraph.buffer.size().0 != limit {
+            paragraph.buffer.set_size(limit, None);
             paragraph.buffer.shape_until_scroll(&mut self.fonts, false);
         }
     }
@@ -215,6 +232,14 @@ fn font_system(mut db: fontdb::Database) -> FontSystem {
     FontSystem::new_with_locale_and_db(locale, db)
 }
 
+/// The widest line, when every line runs left to right: those keep their glyph positions at
+/// any width that fits them.
+fn unwrapped_width(buffer: &Buffer) -> Option<f32> {
+    buffer.layout_runs().try_fold(0.0_f32, |widest, run| {
+        (!run.rtl).then_some(widest.max(run.line_w))
+    })
+}
+
 fn has_missing_glyph(buffer: &Buffer) -> bool {
     buffer
         .layout_runs()
@@ -226,6 +251,7 @@ pub struct Paragraph {
     buffer: Buffer,
     style: TextStyle,
     width: Option<f32>,
+    unwrapped_width: Option<f32>,
 }
 
 impl Paragraph {
@@ -263,6 +289,58 @@ mod tests {
             out.push((rect, glyph))
         });
         out
+    }
+
+    fn emitted(
+        system: &mut TextSystem,
+        paragraph: &Paragraph,
+        atlas: &mut Atlas,
+    ) -> Vec<(Rect, GlyphStyle)> {
+        let mut out = Vec::new();
+        system.emit(paragraph, 2.0, atlas, |rect, glyph| out.push((rect, glyph)));
+        out
+    }
+
+    #[test]
+    fn a_width_the_lines_fit_in_keeps_the_unwrapped_layout() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(256, 256);
+        let mut paragraph = system.paragraph("one two", STYLE);
+        let (unwrapped, height) = paragraph.extent();
+        let before = emitted(&mut system, &paragraph, &mut atlas);
+
+        system.set_width(&mut paragraph, Some(unwrapped.ceil()));
+
+        assert_eq!(paragraph.buffer.size().0, None, "not laid out again");
+        assert_eq!(paragraph.extent(), (unwrapped, height));
+        assert_eq!(emitted(&mut system, &paragraph, &mut atlas), before);
+    }
+
+    #[test]
+    fn widening_a_wrapped_paragraph_restores_its_lines() {
+        let mut system = TextSystem::new();
+        let mut paragraph = system.paragraph("one two three", STYLE);
+        let (unwrapped, height) = paragraph.extent();
+
+        system.set_width(&mut paragraph, Some(unwrapped / 2.0));
+        assert!(paragraph.extent().1 > height, "wrapped");
+        system.set_width(&mut paragraph, Some(unwrapped + 10.0));
+
+        assert_eq!(paragraph.extent(), (unwrapped, height));
+    }
+
+    #[test]
+    fn new_text_wraps_at_the_width_already_set() {
+        let mut system = TextSystem::new();
+        let mut paragraph = system.paragraph("one two", STYLE);
+        let (pair, height) = paragraph.extent();
+        system.set_width(&mut paragraph, Some(pair.ceil()));
+
+        system.set_text(&mut paragraph, "one two one two");
+
+        let (width, wrapped) = paragraph.extent();
+        assert!(width <= pair.ceil(), "{width} fits in {pair}");
+        assert!(wrapped > height, "{wrapped} is more than one line");
     }
 
     #[test]
