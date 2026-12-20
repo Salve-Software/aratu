@@ -19,7 +19,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] macOS: SwiftUI arm
 - [x] iOS: `rects` and `tiles` on the simulator, on the four Apple backends
 - [ ] iOS: on a device; UIKit and SwiftUI arms
-- [ ] Android: `rects` on the emulator and on a device; Views and Compose arms
+- [x] Android: `rects` and `list` on the emulator (ADR-0014)
+- [ ] Android: on a device; Views and Compose arms
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
 - [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
