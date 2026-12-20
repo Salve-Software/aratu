@@ -1,6 +1,6 @@
 # A virtualized list against `NSTableView`, on macOS
 
-**Date:** 2026-12-20. **Raw data:** `bench/results/2026-12-20-1456-list/`.
+**Date:** 2026-12-20. **Raw data:** `bench/results/2026-12-20-1504-list/`.
 
 The first scrolling scenario: a list of rows with a rounded panel, a round badge and two lines of
 text, scrolled by a fixed step on every frame. Aratu's side is `examples/list` on the `list`
@@ -12,7 +12,7 @@ A signal, not a verdict: one Mac, no phone yet.
 
 ## Conditions
 
-- **date:** 2026-12-20 14:56 -0300
+- **date:** 2026-12-20 15:04 -0300
 - **machine:** Apple M4
 - **model:** Mac16,1
 - **os:** macOS 26.6.2
@@ -33,74 +33,74 @@ A signal, not a verdict: one Mac, no phone yet.
 
 | Measure | aratu | aratu-surface | appkit-list |
 | --- | ---: | ---: | ---: |
-| Time to first frame, ms | 114 | 120 | 150 |
-| Frames per second | 119.3 | 119.2 | 119.7 |
-| Frame interval p99, ms | 8.55 | 8.79 | 8.65 |
-| Late frames | 1 | 1 | 2 |
-| Main-thread work p50, µs | 120 | 155 | 1743 |
-| Main-thread work p99, µs | 810 | 493 | 3455 |
-| Process CPU, s | 0.33 | 0.55 | 1.23 |
-| WindowServer CPU, s | 2.10 | 2.42 | 2.38 |
-| Peak memory, MB | 19 | 97 | 18 |
+| Time to first frame, ms | 114 | 122 | 136 |
+| Frames per second | 119.3 | 119.2 | 120.0 |
+| Frame interval p99, ms | 8.82 | 8.87 | 8.62 |
+| Late frames | 1 | 1 | 0 |
+| Main-thread work p50, µs | 118 | 155 | 1657 |
+| Main-thread work p99, µs | 810 | 499 | 3703 |
+| Process CPU, s | 0.32 | 0.53 | 1.21 |
+| WindowServer CPU, s | 2.01 | 2.40 | 2.41 |
+| Peak memory, MB | 19 | 96 | 18 |
 
 ### `scroll`, 100,000 rows (12 points scrolled per frame)
 
 | Measure | aratu | aratu-surface | appkit-list |
 | --- | ---: | ---: | ---: |
-| Time to first frame, ms | 133 | 130 | 140 |
-| Frames per second | 119.5 | 119.4 | 119.8 |
-| Frame interval p99, ms | 8.54 | 8.65 | 8.72 |
-| Late frames | 1 | 1 | 1 |
-| Main-thread work p50, µs | 120 | 154 | 1690 |
-| Main-thread work p99, µs | 816 | 499 | 3580 |
-| Process CPU, s | 0.33 | 0.54 | 1.20 |
-| WindowServer CPU, s | 1.92 | 2.41 | 2.46 |
-| Peak memory, MB | 19 | 96 | 18 |
+| Time to first frame, ms | 118 | 134 | 141 |
+| Frames per second | 119.4 | 119.4 | 119.8 |
+| Frame interval p99, ms | 8.73 | 8.77 | 8.57 |
+| Late frames | 1 | 2 | 1 |
+| Main-thread work p50, µs | 119 | 158 | 1720 |
+| Main-thread work p99, µs | 809 | 487 | 3520 |
+| Process CPU, s | 0.33 | 0.54 | 1.24 |
+| WindowServer CPU, s | 1.95 | 2.38 | 2.41 |
+| Peak memory, MB | 19 | 101 | 18 |
 
 ### `fling`, 1,000 rows (60 points scrolled per frame)
 
 | Measure | aratu | aratu-surface | appkit-list |
 | --- | ---: | ---: | ---: |
-| Time to first frame, ms | 126 | 106 | 135 |
-| Frames per second | 119.2 | 119.3 | 119.7 |
-| Frame interval p99, ms | 8.87 | 8.77 | 8.53 |
-| Late frames | 2 | 2 | 1 |
-| Main-thread work p50, µs | 346 | 284 | 2249 |
-| Main-thread work p99, µs | 781 | 560 | 4307 |
-| Process CPU, s | 0.40 | 0.58 | 1.48 |
-| WindowServer CPU, s | 1.96 | 2.35 | 2.46 |
-| Peak memory, MB | 19 | 96 | 19 |
+| Time to first frame, ms | 118 | 131 | 150 |
+| Frames per second | 119.2 | 119.1 | 119.7 |
+| Frame interval p99, ms | 8.85 | 8.83 | 8.41 |
+| Late frames | 2 | 3 | 1 |
+| Main-thread work p50, µs | 354 | 293 | 2283 |
+| Main-thread work p99, µs | 722 | 547 | 4423 |
+| Process CPU, s | 0.43 | 0.61 | 1.52 |
+| WindowServer CPU, s | 2.04 | 2.39 | 2.42 |
+| Peak memory, MB | 19 | 101 | 19 |
 
 ### `fling`, 100,000 rows (60 points scrolled per frame)
 
 | Measure | aratu | aratu-surface | appkit-list |
 | --- | ---: | ---: | ---: |
-| Time to first frame, ms | 121 | 125 | 143 |
-| Frames per second | 118.7 | 119.2 | 119.7 |
-| Frame interval p99, ms | 8.71 | 8.73 | 8.39 |
-| Late frames | 2 | 1 | 1 |
-| Main-thread work p50, µs | 342 | 297 | 2349 |
-| Main-thread work p99, µs | 692 | 548 | 4497 |
-| Process CPU, s | 0.42 | 0.60 | 1.57 |
-| WindowServer CPU, s | 2.05 | 2.28 | 2.41 |
-| Peak memory, MB | 19 | 96 | 18 |
+| Time to first frame, ms | 126 | 129 | 150 |
+| Frames per second | 119.1 | 119.0 | 119.7 |
+| Frame interval p99, ms | 8.76 | 8.81 | 8.69 |
+| Late frames | 2 | 2 | 1 |
+| Main-thread work p50, µs | 342 | 289 | 2304 |
+| Main-thread work p99, µs | 692 | 574 | 4335 |
+| Process CPU, s | 0.41 | 0.61 | 1.53 |
+| WindowServer CPU, s | 2.01 | 2.18 | 2.47 |
+| Peak memory, MB | 19 | 96 | 19 |
 
 ## Reading
 
-- **Process CPU**: 0.33 to 0.42 s for Aratu against 1.20 to 1.57 s for `NSTableView`, 3.6 to 3.7
+- **Process CPU**: 0.32 to 0.43 s for Aratu against 1.21 to 1.53 s for `NSTableView`, 3.5 to 3.8
   times less in each of the four cases.
-- **Main-thread work per frame**: 120 µs against 1,690 to 1,743 µs at 12 points per frame, and
-  342 to 346 µs against 2,249 to 2,349 µs at 60. At 60 points per frame a row is recycled on
-  almost every frame.
-- **Time to first frame**: 114 to 133 ms against 135 to 150 ms.
+- **Main-thread work per frame**: 118 and 119 µs against 1,657 and 1,720 µs at 12 points per
+  frame, and 354 and 342 µs against 2,283 and 2,304 µs at 60. At 60 points per frame a row is
+  recycled on almost every frame.
+- **Time to first frame**: 114 to 126 ms against 136 to 150 ms.
 - **The length of the list does not show**: 1,000 and 100,000 rows cost the same on both sides.
-- **Peak memory**: 19 MB against 18 to 19 MB. Behind by 1 MB in three cases, level in one.
-- **Frame interval p99**: ahead at 12 points per frame (8.54 and 8.55 ms against 8.65 and
-  8.72 ms), behind at 60 (8.71 and 8.87 ms against 8.39 and 8.53 ms).
-- **Metal costs more here**: forcing the surface backend raises process CPU to 0.54 to 0.60 s and
-  peak memory to 96 MB. Its 99th percentile of frame work is lower (493 to 560 µs against 692 to
-  816 µs): a recycled row is a handful of instance writes there, and one layer update per glyph
-  on the compositor path.
+- **Peak memory**: 19 MB against 18 to 19 MB. Behind by 1 MB at 12 points per frame, level at 60.
+- **Frame interval p99**: behind in the four cases, by 0.07 to 0.44 ms (8.73 to 8.85 ms against
+  8.41 to 8.69 ms).
+- **Metal costs more here**: forcing the surface backend raises process CPU to 0.53 to 0.61 s and
+  peak memory to 96 to 101 MB. Its 99th percentile of frame work is lower (487 to 574 µs against
+  692 to 810 µs): a recycled row is a handful of instance writes there, and one layer update per
+  glyph on the compositor path.
 
 ## Caveats
 
