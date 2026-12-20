@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::hash::Hash;
 use std::rc::Rc;
 
 use aratu_reactive::Signal;
@@ -62,7 +64,17 @@ pub struct Element {
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
     pub(crate) region: Option<RegionSpec>,
+    pub(crate) keyed: Option<KeyedSpec>,
     pub(crate) children: Vec<Element>,
+}
+
+/// A keyed list as it should be now: the id of each child in order, with how to build the ones
+/// whose key is new.
+pub(crate) type KeyedList = Vec<(u32, Option<Box<dyn FnOnce() -> Element>>)>;
+
+/// The children an `each` keeps in step with a list.
+pub(crate) struct KeyedSpec {
+    pub(crate) list: Box<dyn FnMut() -> KeyedList>,
 }
 
 /// What a `show` mounts, and the condition it mounts it on.
@@ -102,6 +114,7 @@ fn flex(direction: FlexDirection) -> Element {
         position: None,
         rows: None,
         region: None,
+        keyed: None,
         children: Vec::new(),
     }
 }
@@ -292,6 +305,51 @@ impl Element {
 
     pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
         self.on_tap = Some(Box::new(handler));
+        self
+    }
+
+    /// Keeps one child per item of `items`, in its order, after the element's other children.
+    /// A child is built once, when its key first appears, and stays mounted while the key
+    /// stays in the list; when the key leaves, the child is unmounted and what it created is
+    /// disposed. Of two items with one key the first counts.
+    pub fn each<T: 'static, K: Eq + Hash + 'static>(
+        mut self,
+        items: impl Fn() -> Vec<T> + 'static,
+        key: impl Fn(&T) -> K + 'static,
+        child: impl Fn(T) -> Element + 'static,
+    ) -> Self {
+        let child = Rc::new(child);
+        let mut ids: HashMap<K, u32> = HashMap::new();
+        let mut next = 0_u32;
+        let list = move || {
+            let items = items();
+            let mut seen = HashMap::with_capacity(items.len());
+            let mut list: KeyedList = Vec::with_capacity(items.len());
+            for item in items {
+                let key = key(&item);
+                if seen.contains_key(&key) {
+                    continue;
+                }
+                let id = match ids.get(&key) {
+                    Some(id) => {
+                        list.push((*id, None));
+                        *id
+                    }
+                    None => {
+                        let child = Rc::clone(&child);
+                        list.push((next, Some(Box::new(move || child(item)))));
+                        next += 1;
+                        next - 1
+                    }
+                };
+                seen.insert(key, id);
+            }
+            ids = seen;
+            list
+        };
+        self.keyed = Some(KeyedSpec {
+            list: Box::new(list),
+        });
         self
     }
 

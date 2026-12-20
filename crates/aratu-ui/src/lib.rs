@@ -599,6 +599,108 @@ mod tests {
         assert_eq!(quad_at(&scene, 50.0, 65.0).1.fill, GREEN);
     }
 
+    /// A row per number, ten points tall for each unit of it.
+    fn bars(items: Signal<Vec<u32>>, built: Rc<Cell<u32>>) -> Element {
+        column()
+            .fill()
+            .child(row().height(5.0).background(BLUE))
+            .each(
+                move || items.get(),
+                |item| *item,
+                move |item| {
+                    built.set(built.get() + 1);
+                    row().height(10.0 * item as f32).background(RED)
+                },
+            )
+    }
+
+    #[test]
+    fn each_keeps_one_child_per_item_in_the_order_of_the_list() {
+        let mut scene = Scene::new();
+        let items = signal(vec![1, 2, 3]);
+        let built = Rc::new(Cell::new(0));
+        host::mount(&mut scene, bars(items, Rc::clone(&built)));
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+        let bar = |scene: &Scene, y: f32| quad_at(scene, 50.0, y).0;
+        assert_eq!(
+            bar(&scene, 2.0),
+            Rect::new(0.0, 0.0, 100.0, 5.0),
+            "what was there stays first"
+        );
+        assert_eq!(bar(&scene, 10.0), Rect::new(0.0, 5.0, 100.0, 10.0));
+        assert_eq!(bar(&scene, 20.0), Rect::new(0.0, 15.0, 100.0, 20.0));
+        assert_eq!(bar(&scene, 40.0), Rect::new(0.0, 35.0, 100.0, 30.0));
+
+        items.set(vec![3, 1]);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+        assert_eq!(
+            bar(&scene, 10.0),
+            Rect::new(0.0, 5.0, 100.0, 30.0),
+            "3 came first"
+        );
+        assert_eq!(
+            bar(&scene, 40.0),
+            Rect::new(0.0, 35.0, 100.0, 10.0),
+            "then 1"
+        );
+        assert_eq!(scene.hit_test(50.0, 50.0), None, "2 left");
+        assert_eq!(built.get(), 3, "moving a child does not build it again");
+
+        items.set(vec![3, 4, 1]);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+        assert_eq!(
+            bar(&scene, 40.0),
+            Rect::new(0.0, 35.0, 100.0, 40.0),
+            "4 in between"
+        );
+        assert_eq!(bar(&scene, 80.0), Rect::new(0.0, 75.0, 100.0, 10.0));
+        assert_eq!(built.get(), 4);
+    }
+
+    #[test]
+    fn a_child_whose_key_left_stops_reacting_and_frees_its_slots() {
+        let mut scene = Scene::new();
+        let items = signal(vec![1_u32, 2]);
+        let color = signal(RED);
+        let runs = Rc::new(Cell::new(0));
+        let root = {
+            let runs = Rc::clone(&runs);
+            column().fill().each(
+                move || items.get(),
+                |item| *item,
+                move |_| {
+                    let runs = Rc::clone(&runs);
+                    row().height(10.0).background(move || {
+                        runs.set(runs.get() + 1);
+                        color.get()
+                    })
+                },
+            )
+        };
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+        assert_eq!(runs.get(), 2);
+
+        items.set(vec![2]);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+        color.set(GREEN);
+        assert_eq!(runs.get(), 3, "only the child that stayed ran again");
+
+        let slots = |scene: &Scene| -> usize {
+            scene.layers().iter().map(|layer| layer.quads.slots()).sum()
+        };
+        let before = slots(&scene);
+        for round in 0..20_u32 {
+            items.set(vec![2, 100 + round]);
+            host::flush(&mut scene, 100.0, 200.0, 1.0);
+        }
+        assert_eq!(
+            slots(&scene),
+            before,
+            "each new child took the slot the last one left"
+        );
+    }
+
     #[test]
     fn what_comes_after_a_scroll_element_paints_above_its_content() {
         let mut scene = Scene::new();

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
@@ -9,7 +9,7 @@ use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
-use crate::element::{Element, Prop, Restyle, RowSpec};
+use crate::element::{Element, KeyedList, Prop, Restyle, RowSpec};
 
 const ATLAS_SIZE: u32 = 1024;
 /// How far a touch travels before it scrolls instead of tapping, in points.
@@ -39,6 +39,8 @@ enum Binding {
     Position(usize, Signal<f64>),
     /// A region's pane and the condition its content is mounted on.
     Shown(usize, Box<dyn Fn() -> bool>),
+    /// A keyed list's pane and what gives its children as they should be now.
+    Each(usize, Box<dyn FnMut() -> KeyedList>),
 }
 
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
@@ -82,6 +84,26 @@ enum Wanted {
     },
     /// A region's content was unmounted; its scope is left to dispose.
     Leave(Scope),
+    /// A keyed list has a new child to build and mount.
+    Insert {
+        pane: usize,
+        id: u32,
+        build: Box<dyn FnOnce() -> Element>,
+        owner: Option<Scope>,
+    },
+    /// A keyed list's children are all mounted and can be put in order.
+    Arrange(usize),
+}
+
+/// The children an `each` keeps: by id, in the order they are in, and what is still to be done
+/// to them.
+struct Keyed {
+    container: usize,
+    /// The container's children that are not the list's; they stay first.
+    fixed: Vec<usize>,
+    mounted: HashMap<u32, (usize, Scope)>,
+    wanted: Option<Vec<u32>>,
+    builders: HashMap<u32, Box<dyn FnOnce() -> Element>>,
 }
 
 /// What a `show` holds: how to build its content, whether it should be mounted, and the node
@@ -120,6 +142,7 @@ struct Pane {
     base: f64,
     rows: Option<Rows>,
     region: Option<Region>,
+    keyed: Option<Keyed>,
     /// The reactive scope this pane was mounted in; the screen's has none.
     owner: Option<Scope>,
     /// Where its content sits on the screen, and the part of the screen it shows through.
@@ -155,6 +178,7 @@ impl Pane {
             base: 0.0,
             rows: None,
             region: None,
+            keyed: None,
             owner: None,
             shift: [0.0, 0.0],
             clip: None,
@@ -198,8 +222,10 @@ struct Host {
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
     free_panes: Vec<usize>,
-    /// A `show` changed its mind: content to mount or unmount.
+    /// A `show` changed its mind or an `each` its list: content to mount or unmount.
     regions_dirty: bool,
+    /// The scope of the content being mounted now: the panes it opens belong to it.
+    mounting: Option<Scope>,
     /// The pane a scroll element opens for its children.
     pane_of: Vec<Option<usize>>,
     scroll_dirty: bool,
@@ -242,6 +268,7 @@ impl Default for Host {
             free_labels: Vec::new(),
             free_panes: Vec::new(),
             regions_dirty: false,
+            mounting: None,
             pane_of: Vec::new(),
             scroll_dirty: false,
             lifted: false,
@@ -306,7 +333,7 @@ impl Host {
         let mut pane = Pane::new(node, parent);
         pane.owner = match self.panes.is_empty() {
             true => None,
-            false => self.scope_in(parent),
+            false => self.mounting.or(self.panes[parent].owner),
         };
         let index = match self.free_panes.pop() {
             Some(index) => {
@@ -327,13 +354,6 @@ impl Host {
         self.panes[index].layers.push(layer);
         self.scroll_dirty = true;
         index
-    }
-
-    /// The reactive scope that what is mounted into `pane` belongs to.
-    fn scope_in(&self, pane: usize) -> Option<Scope> {
-        let pane = &self.panes[pane];
-        let content = pane.region.as_ref().and_then(|region| region.mounted);
-        content.map(|(_, scope)| scope).or(pane.owner)
     }
 
     /// A node with nothing in it yet, in a slot that is free or new.
@@ -440,6 +460,7 @@ impl Host {
             }
             None => {
                 let inside = match (element.scrolls, element.region) {
+                    (false, None) if element.keyed.is_some() => self.open_pane(scene, None, pane),
                     (false, Some(region)) => {
                         let inside = self.open_pane(scene, None, pane);
                         self.pane_of[node] = Some(inside);
@@ -496,6 +517,23 @@ impl Host {
                         window: (0, 0),
                     });
                 }
+                if let Some(keyed) = element.keyed {
+                    self.pane_of[node] = Some(inside);
+                    let mut fixed = Vec::new();
+                    let mut next = self.first_child[node];
+                    while let Some(child) = next {
+                        fixed.push(child);
+                        next = self.next_sibling[child];
+                    }
+                    self.panes[inside].keyed = Some(Keyed {
+                        container: node,
+                        fixed,
+                        mounted: HashMap::new(),
+                        wanted: None,
+                        builders: HashMap::new(),
+                    });
+                    bindings.push(Binding::Each(inside, keyed.list));
+                }
                 self.tree.new_with_children(element.layout, &children)
             }
         }
@@ -545,7 +583,9 @@ impl Host {
         };
         row.layout.size.height = length(rows.height);
 
+        self.mounting = self.panes[pane].owner;
         let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
+        self.mounting = None;
         let layout = self.layout_nodes[node];
         self.tree
             .add_child(self.layout_nodes[spacer], layout)
@@ -588,9 +628,10 @@ impl Host {
             return None;
         }
         let wrapper = region.wrapper;
-        region.mounted = Some((usize::MAX, scope));
         let mut bindings = Vec::new();
+        self.mounting = Some(scope);
         let child = self.add(scene, pane, content, Some(wrapper), &mut bindings);
+        self.mounting = None;
         if let Some(region) = &mut self.panes[pane].region {
             region.mounted = Some((child, scope));
         }
@@ -619,6 +660,80 @@ impl Host {
         }
         self.panes[pane].sealed = false;
         Some(scope)
+    }
+
+    /// An `each` has its list as it should be now.
+    fn want_list(&mut self, pane: usize, list: KeyedList) {
+        let Some(keyed) = &mut self.panes[pane].keyed else {
+            return;
+        };
+        let mut wanted = Vec::with_capacity(list.len());
+        for (id, build) in list {
+            wanted.push(id);
+            if let Some(build) = build {
+                keyed.builders.insert(id, build);
+            }
+        }
+        keyed.wanted = Some(wanted);
+        self.regions_dirty = true;
+    }
+
+    /// Mounts a child of a keyed list, built in `scope`, as the container's last for now.
+    fn insert(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        id: u32,
+        child: Element,
+        scope: Scope,
+    ) -> Vec<Binding> {
+        let mut bindings = Vec::new();
+        let Some(container) = self.panes[pane].keyed.as_ref().map(|keyed| keyed.container) else {
+            return bindings;
+        };
+        self.mounting = Some(scope);
+        let node = self.add(scene, pane, child, Some(container), &mut bindings);
+        self.mounting = None;
+        self.tree
+            .add_child(self.layout_nodes[container], self.layout_nodes[node])
+            .expect("both are nodes of this tree");
+        if let Some(keyed) = &mut self.panes[pane].keyed {
+            keyed.mounted.insert(id, (node, scope));
+        }
+        self.touch(node);
+        self.layout_dirty = true;
+        bindings
+    }
+
+    /// Puts a keyed list's children in the order its list has them.
+    fn arrange(&mut self, pane: usize) {
+        let Some(keyed) = &mut self.panes[pane].keyed else {
+            return;
+        };
+        let Some(wanted) = keyed.wanted.take() else {
+            return;
+        };
+        let container = keyed.container;
+        let listed = wanted.iter().filter_map(|id| keyed.mounted.get(id));
+        let nodes: Vec<usize> = keyed
+            .fixed
+            .iter()
+            .copied()
+            .chain(listed.map(|(node, _)| *node))
+            .collect();
+        keyed.builders.clear();
+
+        let layouts: Vec<taffy::NodeId> =
+            nodes.iter().map(|node| self.layout_nodes[*node]).collect();
+        self.tree
+            .set_children(self.layout_nodes[container], &layouts)
+            .expect("all are nodes of this tree");
+        self.first_child[container] = nodes.first().copied();
+        for (at, node) in nodes.iter().enumerate() {
+            self.next_sibling[*node] = nodes.get(at + 1).copied();
+        }
+        self.touch(container);
+        self.layout_dirty = true;
     }
 
     fn display(&mut self, node: usize, display: Display) {
@@ -675,6 +790,48 @@ impl Host {
         }
     }
 
+    /// Unmounts the children of a keyed list whose keys left it, and asks for the ones whose
+    /// keys are new and then for the order.
+    fn settle_list(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
+        let owner = self.panes[pane].owner;
+        let Some(keyed) = &mut self.panes[pane].keyed else {
+            return;
+        };
+        let Some(list) = &keyed.wanted else {
+            return;
+        };
+        let kept: HashSet<u32> = list.iter().copied().collect();
+        let gone: Vec<u32> = keyed
+            .mounted
+            .keys()
+            .copied()
+            .filter(|id| !kept.contains(id))
+            .collect();
+        let mut removed = Vec::with_capacity(gone.len());
+        for id in gone {
+            if let Some(child) = keyed.mounted.remove(&id) {
+                removed.push(child);
+            }
+        }
+        for id in list {
+            if !keyed.mounted.contains_key(id)
+                && let Some(build) = keyed.builders.remove(id)
+            {
+                wanted.push(Wanted::Insert {
+                    pane,
+                    id: *id,
+                    build,
+                    owner,
+                });
+            }
+        }
+        wanted.push(Wanted::Arrange(pane));
+        for (node, scope) in removed {
+            self.remove(scene, node);
+            wanted.push(Wanted::Leave(scope));
+        }
+    }
+
     fn recycle(&mut self, scene: &mut Scene) -> Vec<Wanted> {
         let mut wanted = Vec::new();
         let mut lifted = Vec::new();
@@ -701,6 +858,18 @@ impl Host {
                 {
                     wanted.push(Wanted::Leave(scope));
                 }
+            }
+            let listed: Vec<usize> = self
+                .pane_order
+                .iter()
+                .copied()
+                .filter(|index| {
+                    let keyed = &self.panes[*index].keyed;
+                    keyed.as_ref().is_some_and(|keyed| keyed.wanted.is_some())
+                })
+                .collect();
+            for pane in listed {
+                self.settle_list(scene, pane, &mut wanted);
             }
         }
         for at in 0..self.pane_order.len() {
@@ -1256,6 +1425,10 @@ fn bind(bindings: Vec<Binding>) {
                 let wanted = when();
                 with(|host| host.want(pane, wanted));
             }),
+            Binding::Each(pane, mut list) => effect(move || {
+                let list = list();
+                with(|host| host.want_list(pane, list));
+            }),
         };
     }
 }
@@ -1321,6 +1494,20 @@ fn recycle(scene: &mut Scene) -> bool {
                 }
             }
             Wanted::Leave(content) => content.dispose(),
+            Wanted::Insert {
+                pane,
+                id,
+                build,
+                owner,
+            } => {
+                let (content, element) = match owner {
+                    Some(owner) => owner.run(|| scope(build)),
+                    None => unowned(|| scope(build)),
+                };
+                let bindings = with(|host| host.insert(scene, pane, id, element, content));
+                content.run(|| bind(bindings));
+            }
+            Wanted::Arrange(pane) => with(|host| host.arrange(pane)),
         }
     }
     changed || with(|host| host.lifted || host.layout_dirty)
