@@ -494,6 +494,23 @@ impl Paragraph {
         self.style.color = color;
     }
 
+    /// The narrowest the paragraph gets without breaking a word: its widest word.
+    pub fn min_width(&self) -> f32 {
+        match &self.layout {
+            Layout::Lines(lines) => lines.widest_word(),
+            Layout::Shaped(shaped) => shaped
+                .buffer
+                .lines
+                .iter()
+                .filter_map(|line| line.shape_opt())
+                .flat_map(|shape| &shape.spans)
+                .flat_map(|span| &span.words)
+                .filter(|word| !word.blank)
+                .map(|word| word.width(self.style.size))
+                .fold(0.0, f32::max),
+        }
+    }
+
     pub fn extent(&self) -> (f32, f32) {
         match &self.layout {
             Layout::Lines(lines) => (lines.width(), lines.height(self.style.line_height)),
@@ -773,6 +790,37 @@ mod tests {
             glyphs.len()
         );
         assert!(paragraph.extent().0 <= unwrapped / 2.0);
+    }
+
+    #[test]
+    fn the_narrowest_width_is_the_widest_word() {
+        let mut system = TextSystem::new();
+        let mut paragraph = system.paragraph("a wide crab", STYLE);
+        let (wide, _) = system.measure("wide", STYLE, None);
+        let (crab, _) = system.measure("crab", STYLE, None);
+
+        let narrowest = paragraph.min_width();
+        system.set_width(&mut paragraph, Some(narrowest));
+
+        assert_eq!(narrowest, wide.max(crab));
+        assert_eq!(
+            paragraph.extent().1,
+            60.0,
+            "one word a line, \"a wide\" does not fit"
+        );
+    }
+
+    #[test]
+    fn right_to_left_text_also_reports_its_widest_word() {
+        let mut system = TextSystem::new();
+        let paragraph = system.paragraph("שלום עולם", STYLE);
+
+        assert!(matches!(paragraph.layout, Layout::Shaped(_)));
+        let narrowest = paragraph.min_width();
+        assert!(
+            narrowest > 0.0 && narrowest < paragraph.extent().0,
+            "{narrowest}"
+        );
     }
 
     #[test]

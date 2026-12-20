@@ -1695,10 +1695,12 @@ impl Host {
                         return Size::ZERO;
                     };
                     let label = labels[label].as_mut().expect("mounted label");
-                    let limit = known.width.or(match available.width {
-                        AvailableSpace::Definite(limit) => Some(limit),
-                        _ => None,
-                    });
+                    let limit = match (known.width, available.width) {
+                        (Some(width), _) => Some(width),
+                        (None, AvailableSpace::Definite(limit)) => Some(limit),
+                        (None, AvailableSpace::MinContent) => Some(label.paragraph.min_width()),
+                        (None, AvailableSpace::MaxContent) => None,
+                    };
                     text.set_width(&mut label.paragraph, limit);
                     let (width, height) = label.paragraph.extent();
                     Size {

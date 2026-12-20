@@ -65,6 +65,35 @@ fn a_label_cut_to_one_line_stays_one_line_tall_in_a_narrow_box() {
 }
 
 #[test]
+fn a_label_in_an_item_that_shrinks_wraps_inside_its_share_of_the_row() {
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column().fill().child(
+            row()
+                .width(200.0)
+                .gap(10.0)
+                .child(row().size(50.0, 50.0))
+                .child(
+                    column()
+                        .grow(1.0)
+                        .shrink(1.0)
+                        .child(text("words that do not fit in one line of this row")),
+                ),
+        ),
+    );
+    host::flush(&mut scene, 400.0, 400.0, 1.0);
+
+    let glyphs = changed_glyph_rects(&mut scene);
+    let right = glyphs.iter().map(|glyph| glyph.x + glyph.w).fold(0.0, f32::max);
+    let bottom = glyphs.iter().map(|glyph| glyph.y + glyph.h).fold(0.0, f32::max);
+
+    assert!(glyphs.iter().all(|glyph| glyph.x >= 60.0), "right of the square");
+    assert!(right <= 201.0, "inside the row: {right}");
+    assert!(bottom > 20.0, "more than one line: {bottom}");
+}
+
+#[test]
 fn a_bold_label_is_wider_than_a_regular_one() {
     let mut scene = Scene::new();
     host::mount(

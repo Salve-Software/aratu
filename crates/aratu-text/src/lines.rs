@@ -90,6 +90,18 @@ impl Lines {
         }
     }
 
+    /// The widest word: no line is narrower than it unless the word is broken.
+    pub fn widest_word(&self) -> f32 {
+        (0..self.words.len())
+            .filter(|word| !self.words[*word].1)
+            .map(|word| {
+                self.glyphs[self.word_glyphs(word)]
+                    .iter()
+                    .fold(0.0_f32, |sum, glyph| sum + self.size * glyph.advance)
+            })
+            .fold(0.0, f32::max)
+    }
+
     pub fn width(&self) -> f32 {
         self.rows
             .iter()
