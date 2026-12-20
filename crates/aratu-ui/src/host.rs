@@ -19,7 +19,7 @@ enum Binding {
     Text(usize, Box<dyn Fn() -> String>),
 }
 
-/// Um bloco de texto: o conteúdo, e os glifos que ele pôs na cena, relativos ao seu canto.
+/// A block of text: the content, and the glyphs it put in the scene, relative to its corner.
 struct Label {
     content: String,
     paragraph: Paragraph,
@@ -29,16 +29,16 @@ struct Label {
     stale: bool,
 }
 
-/// A tela montada: uma coluna por propriedade, indexada pelo nó, em ordem de pintura.
+/// The mounted screen: one column per property, indexed by node, in paint order.
 struct Host {
     tree: TaffyTree<usize>,
     layout_nodes: Vec<taffy::NodeId>,
     parents: Vec<Option<usize>>,
-    /// Onde acaba a subárvore de cada nó; em pré-ordem ela é um trecho contínuo.
+    /// Where each node's subtree ends; in pre-order it is one contiguous range.
     subtree_ends: Vec<usize>,
-    /// A caixa de cada nó na tela, antes de arredondar para o pixel.
+    /// Each node's box on the screen, before rounding to the pixel.
     frames: Vec<Rect>,
-    /// Nós com layout a refazer neles ou em algum descendente.
+    /// Nodes with layout to redo, in themselves or in some descendant.
     touched: Vec<bool>,
     resized: Vec<bool>,
     styles: Vec<QuadStyle>,
@@ -420,7 +420,7 @@ impl Host {
     }
 }
 
-/// Arredonda as bordas da caixa para o pixel físico mais próximo.
+/// Rounds the edges of the box to the nearest physical pixel.
 fn snap(frame: Rect, scale: f32) -> Rect {
     let edge = |value: f32| (value * scale).round() / scale;
     let (x, y) = (edge(frame.x), edge(frame.y));
@@ -465,12 +465,12 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
     }
 }
 
-/// Aplica o que mudou à cena e devolve quantos nós precisaram ser reposicionados.
+/// Applies what changed to the scene and returns how many nodes had to be placed again.
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     with(|host| host.flush(scene, width, height, scale))
 }
 
-/// O elemento com `on_tap` mais próximo do ponto, subindo pelos pais.
+/// The element with `on_tap` nearest to the point, going up through the parents.
 pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<usize> {
     let hit = scene.hit_test(x, y)?;
     with(|host| {

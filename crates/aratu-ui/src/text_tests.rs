@@ -200,7 +200,7 @@ fn time_a_label_change() {
         column().fill().child(
             column()
                 .child(text("Aratu").font_size(22.0))
-                .child(text(move || format!("{} de 180 acesos", count.get())).font_size(14.0)),
+                .child(text(move || format!("{} of 180 lit", count.get())).font_size(14.0)),
         ),
     );
     host::flush(&mut scene, 432.0, 900.0, 2.0);

@@ -1,4 +1,4 @@
-//! Elementos, layout e propriedades reativas em cima da cena.
+//! Elements, layout and reactive properties on top of the scene.
 
 mod element;
 mod host;
@@ -11,18 +11,18 @@ pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
 pub use element::{Element, Fixed, IntoProp, Reactive, column, row, text};
 
-/// Monta `root` numa cena sem janela, já com layout; para testes e capturas de tela.
+/// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
 pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
     host::mount(scene, root);
     host::flush(scene, width, height, scale);
 }
 
-/// Monta a tela devolvida por `root` e roda até a janela fechar.
+/// Mounts the screen returned by `root` and runs until the window closes.
 pub fn run(config: Config, root: impl FnOnce() -> Element) -> Result<Report, Error> {
     run_with(config, root, |_| false)
 }
 
-/// Como `run`, chamando `on_frame` antes de cada frame; devolver `true` pede o próximo.
+/// Like `run`, calling `on_frame` before each frame; returning `true` asks for the next one.
 pub fn run_with(
     config: Config,
     root: impl FnOnce() -> Element,

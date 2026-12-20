@@ -8,13 +8,13 @@ pub(crate) enum Prop<T> {
     Reactive(Box<dyn Fn() -> T>),
 }
 
-/// Marca um valor fixo em `IntoProp`.
+/// Marks a fixed value in `IntoProp`.
 pub struct Fixed;
 
-/// Marca uma closure reativa em `IntoProp`.
+/// Marks a reactive closure in `IntoProp`.
 pub struct Reactive;
 
-/// Aceita um valor ou uma closure que lê signals; a closure roda de novo quando eles mudam.
+/// Accepts a value or a closure that reads signals; the closure runs again when they change.
 pub trait IntoProp<T, Kind> {
     #[doc(hidden)]
     fn into_prop(self) -> PropBox<T>;
@@ -41,10 +41,10 @@ impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     }
 }
 
-/// Uma propriedade de layout reativa: lê os signals e escreve no estilo do nó.
+/// A reactive layout property: reads the signals and writes into the node's style.
 pub(crate) type Restyle = Box<dyn Fn(&mut Style)>;
 
-/// A descrição de um elemento e dos seus filhos, consumida uma vez ao montar a tela.
+/// The description of an element and its children, consumed once when mounting the screen.
 pub struct Element {
     pub(crate) layout: Style,
     pub(crate) restyles: Vec<Restyle>,
@@ -88,7 +88,7 @@ pub fn column() -> Element {
     flex(FlexDirection::Column)
 }
 
-/// Um bloco de texto; aceita um literal ou uma closure que lê signals.
+/// A block of text; accepts a literal or a closure that reads signals.
 pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
     let mut element = flex(FlexDirection::Row);
     element.text = Some(TextSpec {
@@ -126,7 +126,7 @@ impl Element {
         self.width(width).height(height)
     }
 
-    /// Ocupa todo o espaço do pai.
+    /// Takes up all of the parent's space.
     pub fn fill(mut self) -> Self {
         self.layout.size.width = percent(1.0);
         self.layout.size.height = percent(1.0);
@@ -137,12 +137,12 @@ impl Element {
         self.layout_prop(factor, |style, factor| style.flex_grow = factor)
     }
 
-    /// Quanto o elemento cede quando os irmãos não cabem; o padrão é zero, como no Yoga.
+    /// How much the element yields when its siblings do not fit; the default is zero, as in Yoga.
     pub fn shrink<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(factor, |style, factor| style.flex_shrink = factor)
     }
 
-    /// Enquanto for verdadeiro, o elemento e os filhos saem do layout e da tela.
+    /// While true, the element and its children leave the layout and the screen.
     pub fn hidden<Kind>(self, hidden: impl IntoProp<bool, Kind>) -> Self {
         self.layout_prop(hidden, |style, hidden| {
             style.display = if hidden { Display::None } else { Display::Flex }
