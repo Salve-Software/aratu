@@ -81,6 +81,16 @@ impl GlyphStyle {
     }
 }
 
+/// Which image an instance shows by its slot, the part of it in texels, and the radius its
+/// corners are rounded by in logical pixels.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct ImageStyle {
+    pub source: [u16; 4],
+    pub image: u32,
+    pub radius: f32,
+}
+
 /// Stops resolving when the item is removed, even if the slot is reused.
 pub struct SlotId<S> {
     slot: u32,
@@ -90,6 +100,7 @@ pub struct SlotId<S> {
 
 pub type QuadId = SlotId<QuadStyle>;
 pub type GlyphId = SlotId<GlyphStyle>;
+pub type PictureId = SlotId<ImageStyle>;
 
 impl<S> Clone for SlotId<S> {
     fn clone(&self) -> Self {
@@ -232,6 +243,15 @@ impl<S: Copy + PartialEq> Store<S> {
         self.live == 0
     }
 
+    /// Every slot's rectangle, a free slot's empty, in paint order.
+    pub fn rects(&self) -> &[Rect] {
+        &self.rects
+    }
+
+    pub fn styles(&self) -> &[S] {
+        &self.styles
+    }
+
     /// Length of the columns counting free slots: it is the instance count of the draw call.
     pub fn slots(&self) -> usize {
         self.rects.len()
@@ -282,9 +302,39 @@ impl<S: Copy + PartialEq> Store<S> {
     }
 }
 
-/// What one draw call draws together and one offset moves together; slot order is paint order.
+/// Consecutive picture slots that show the same image: what one draw call can draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PictureRun {
+    pub first: usize,
+    pub count: usize,
+    pub image: u32,
+}
+
+impl Store<ImageStyle> {
+    /// The runs of pictures in slot order, leaving out free and empty slots.
+    pub fn runs(&self, runs: &mut Vec<PictureRun>) {
+        runs.clear();
+        for (slot, (rect, style)) in self.rects.iter().zip(&self.styles).enumerate() {
+            if rect.w <= 0.0 || rect.h <= 0.0 {
+                continue;
+            }
+            match runs.last_mut() {
+                Some(run) if run.image == style.image => run.count = slot + 1 - run.first,
+                _ => runs.push(PictureRun {
+                    first: slot,
+                    count: 1,
+                    image: style.image,
+                }),
+            }
+        }
+    }
+}
+
+/// What one offset moves together. Quads paint first, then images, then glyphs; within each,
+/// slot order is paint order.
 pub struct Layer {
     pub quads: Store<QuadStyle>,
+    pub pictures: Store<ImageStyle>,
     pub glyphs: Store<GlyphStyle>,
     offset: [f32; 2],
     opacity: f32,
@@ -298,6 +348,7 @@ impl Default for Layer {
     fn default() -> Self {
         Self {
             quads: Store::default(),
+            pictures: Store::default(),
             glyphs: Store::default(),
             offset: [0.0, 0.0],
             opacity: 1.0,
@@ -356,11 +407,16 @@ impl Layer {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty_offset || self.dirty_clip || self.quads.is_dirty() || self.glyphs.is_dirty()
+        self.dirty_offset
+            || self.dirty_clip
+            || self.quads.is_dirty()
+            || self.pictures.is_dirty()
+            || self.glyphs.is_dirty()
     }
 
     pub fn invalidate(&mut self) {
         self.quads.invalidate();
+        self.pictures.invalidate();
         self.glyphs.invalidate();
         self.dirty_offset = true;
         self.dirty_clip = true;
@@ -501,6 +557,34 @@ mod tests {
 
         layer.set_offset([0.0, -300.0]);
         assert!(!layer.is_dirty());
+    }
+
+    #[test]
+    fn pictures_of_one_image_in_a_row_make_one_run() {
+        let mut store = Store::default();
+        let style = |image| ImageStyle {
+            source: [0, 0, 1, 1],
+            image,
+            radius: 0.0,
+        };
+        let rect = Rect::new(0.0, 0.0, 1.0, 1.0);
+        store.insert(rect, style(3));
+        let gap = store.insert(rect, style(3));
+        store.insert(rect, style(3));
+        store.insert(rect, style(5));
+        store.insert(Rect::default(), style(5));
+        store.insert(rect, style(3));
+        store.remove(gap);
+
+        let mut runs = Vec::new();
+        store.runs(&mut runs);
+
+        let run = |first, count, image| PictureRun {
+            first,
+            count,
+            image,
+        };
+        assert_eq!(runs, [run(0, 3, 3), run(3, 1, 5), run(5, 1, 3)]);
     }
 
     #[test]

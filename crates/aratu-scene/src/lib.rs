@@ -3,6 +3,7 @@
 mod atlas;
 mod color;
 mod dirty;
+mod images;
 mod layer;
 
 use std::ops::{Index, IndexMut};
@@ -10,7 +11,11 @@ use std::ops::{Index, IndexMut};
 pub use atlas::{Atlas, AtlasRegion};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS};
-pub use layer::{GlyphId, GlyphStyle, Layer, QuadId, QuadStyle, Rect, SlotId, Store};
+pub use images::{Image, ImageId, Images};
+pub use layer::{
+    GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, QuadStyle, Rect, SlotId,
+    Store,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LayerId(u32);
@@ -36,6 +41,7 @@ pub struct Scene {
     free: Vec<u32>,
     reordered: bool,
     pub atlas: Atlas,
+    pub images: Images,
 }
 
 impl Scene {
@@ -103,9 +109,9 @@ impl Scene {
         &mut self.layers
     }
 
-    /// The layers to change and the atlas to read, at the same time.
-    pub fn split(&mut self) -> (&mut [Layer], &Atlas) {
-        (&mut self.layers, &self.atlas)
+    /// The layers to change and the atlas and images to read, at the same time.
+    pub fn split(&mut self) -> (&mut [Layer], &Atlas, &Images) {
+        (&mut self.layers, &self.atlas, &self.images)
     }
 
     pub fn is_dirty(&self) -> bool {

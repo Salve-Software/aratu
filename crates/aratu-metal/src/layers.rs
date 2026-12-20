@@ -318,7 +318,7 @@ impl LayerTree {
             self.order.extend(order);
         }
 
-        let (layers, atlas) = scene.split();
+        let (layers, atlas, _) = scene.split();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.groups.len() {
                 let clipper = node(&self.root);
