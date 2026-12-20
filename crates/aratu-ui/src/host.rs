@@ -95,13 +95,15 @@ impl Pane {
     }
 }
 
-/// The mounted screen: one column per property, indexed by node, in paint order.
+/// The mounted screen: one column per property, indexed by node.
 struct Host {
     tree: TaffyTree<usize>,
     layout_nodes: Vec<taffy::NodeId>,
     parents: Vec<Option<usize>>,
-    /// Where each node's subtree ends; in pre-order it is one contiguous range.
-    subtree_ends: Vec<usize>,
+    first_child: Vec<Option<usize>>,
+    next_sibling: Vec<Option<usize>>,
+    /// Nodes `place` still has to look at; kept between calls for its allocation.
+    pending: Vec<usize>,
     /// Each node's box on the screen, before rounding to the pixel.
     frames: Vec<Rect>,
     /// Nodes with layout to redo, in themselves or in some descendant.
@@ -135,7 +137,9 @@ impl Default for Host {
             tree,
             layout_nodes: Vec::new(),
             parents: Vec::new(),
-            subtree_ends: Vec::new(),
+            first_child: Vec::new(),
+            next_sibling: Vec::new(),
+            pending: Vec::new(),
             frames: Vec::new(),
             touched: Vec::new(),
             resized: Vec::new(),
@@ -208,7 +212,8 @@ impl Host {
 
         self.layout_nodes.push(taffy::NodeId::new(0));
         self.parents.push(parent);
-        self.subtree_ends.push(node + 1);
+        self.first_child.push(None);
+        self.next_sibling.push(None);
         self.frames.push(Rect::default());
         self.touched.push(false);
         self.resized.push(false);
@@ -281,17 +286,22 @@ impl Host {
                     }
                     false => pane,
                 };
-                let children: Vec<_> = element
-                    .children
-                    .into_iter()
-                    .map(|child| self.add(scene, inside, child, Some(node), bindings))
-                    .collect();
+                let mut children = Vec::with_capacity(element.children.len());
+                let mut previous = None;
+                for child in element.children {
+                    let index = self.layout_nodes.len();
+                    children.push(self.add(scene, inside, child, Some(node), bindings));
+                    match previous {
+                        Some(previous) => self.next_sibling[previous] = Some(index),
+                        None => self.first_child[node] = Some(index),
+                    }
+                    previous = Some(index);
+                }
                 self.tree.new_with_children(element.layout, &children)
             }
         }
         .expect("taffy accepts any style and its own node ids");
         self.layout_nodes[node] = layout_node;
-        self.subtree_ends[node] = self.layout_nodes.len();
         layout_node
     }
 
@@ -397,11 +407,11 @@ impl Host {
     fn extent(&self, node: usize) -> f32 {
         let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
         let mut bottom = 0.0_f32;
-        let mut child = node + 1;
-        while child < self.subtree_ends[node] {
+        let mut next = self.first_child[node];
+        while let Some(child) = next {
             let inner = self.tree.unrounded_layout(self.layout_nodes[child]);
             bottom = bottom.max(inner.location.y + inner.size.height);
-            child = self.subtree_ends[child];
+            next = self.next_sibling[child];
         }
         (bottom + layout.padding.bottom - layout.size.height).max(0.0)
     }
@@ -597,9 +607,9 @@ impl Host {
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
         let mut placed = 0;
-        let mut next = 0;
-        while next < self.frames.len() {
-            let node = next;
+        let mut pending = std::mem::take(&mut self.pending);
+        pending.push(0);
+        while let Some(node) = pending.pop() {
             let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
             let parent = self.parents[node];
             let origin = parent.map_or(Rect::default(), |parent| self.frames[parent]);
@@ -612,10 +622,15 @@ impl Host {
             let before = self.frames[node];
             let inherited = parent.is_some_and(|parent| self.resized[parent]);
             if !(everything || inherited || self.touched[node] || frame != before) {
-                next = self.subtree_ends[node];
                 continue;
             }
-            next = node + 1;
+            let first = pending.len();
+            let mut next = self.first_child[node];
+            while let Some(child) = next {
+                pending.push(child);
+                next = self.next_sibling[child];
+            }
+            pending[first..].reverse();
             placed += 1;
             self.frames[node] = frame;
             self.touched[node] = false;
@@ -632,6 +647,7 @@ impl Host {
                 self.panes[pane].stale = true;
             }
         }
+        self.pending = pending;
         placed
     }
 
