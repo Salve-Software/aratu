@@ -15,19 +15,28 @@ use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View};
 
 const WHEEL_LINE: f32 = 40.0;
 
+/// The activity the shell runs in. The system starts a new one in the same process when the
+/// app is opened again, so the latest replaces the one before.
 #[cfg(target_os = "android")]
-static ACTIVITY: std::sync::OnceLock<crate::AndroidApp> = std::sync::OnceLock::new();
+static ACTIVITY: std::sync::RwLock<Option<crate::AndroidApp>> = std::sync::RwLock::new(None);
 
 #[cfg(target_os = "android")]
 pub(crate) fn set_activity(activity: crate::AndroidApp) {
-    let _ = ACTIVITY.set(activity);
+    if let Ok(mut current) = ACTIVITY.write() {
+        *current = Some(activity);
+    }
+}
+
+#[cfg(target_os = "android")]
+fn activity() -> Option<crate::AndroidApp> {
+    ACTIVITY.read().ok().and_then(|current| current.clone())
 }
 
 #[cfg(target_os = "android")]
 fn event_loop() -> Result<EventLoop<()>, Error> {
     use winit::platform::android::EventLoopBuilderExtAndroid;
 
-    let activity = ACTIVITY.get().cloned().ok_or(Error::NoActivity)?;
+    let activity = activity().ok_or(Error::NoActivity)?;
     Ok(EventLoop::builder().with_android_app(activity).build()?)
 }
 
@@ -157,9 +166,31 @@ impl Gfx {
             width: size.width as f32 / scale,
             height: size.height as f32 / scale,
             scale,
-            safe_area: Insets::default(),
+            safe_area: safe_area(size.width, size.height, scale),
         }
     }
+}
+
+/// What the system bars cover: the window, less the rectangle the activity says is for content.
+#[cfg(target_os = "android")]
+fn safe_area(width: u32, height: u32, scale: f32) -> Insets {
+    let content = activity().map(|activity| activity.content_rect());
+    let Some(content) = content.filter(|rect| rect.right > rect.left && rect.bottom > rect.top)
+    else {
+        return Insets::default();
+    };
+    let points = |pixels: i32| pixels.max(0) as f32 / scale;
+    Insets {
+        top: points(content.top),
+        right: points(width as i32 - content.right),
+        bottom: points(height as i32 - content.bottom),
+        left: points(content.left),
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn safe_area(_: u32, _: u32, _: f32) -> Insets {
+    Insets::default()
 }
 
 struct Runner<A> {
