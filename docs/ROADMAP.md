@@ -51,7 +51,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Reactive property: background color bound to a signal
 - [x] Reactive layout properties: width, height, `grow`, `padding` and `gap`
 - [x] Reactive visibility (`hidden`): the element leaves the layout and its glyphs are removed
-- [ ] Dynamic children: insert and remove elements after mounting
+- [x] Content mounted and unmounted with a condition (`show`), in its own reactive scope (ADR-0013)
+- [ ] A keyed list of mounted children (`for_each`)
 - [ ] Z-order that does not depend on mount order
 - [ ] `view!` macro, which resolves at build time what is static
 - [ ] Images, clipping and opacity per layer
