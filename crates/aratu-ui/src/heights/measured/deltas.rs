@@ -5,6 +5,7 @@ const BLOCK_ROWS: usize = 64;
 #[derive(Debug, PartialEq)]
 pub(super) struct Deltas {
     count: usize,
+    span: usize,
     root: Option<Node>,
 }
 
@@ -26,7 +27,11 @@ struct Block([f64; BLOCK_ROWS]);
 
 impl Deltas {
     pub(super) fn new(count: usize) -> Self {
-        Self { count, root: None }
+        Self {
+            count,
+            span: 1,
+            root: None,
+        }
     }
 
     pub(super) fn count(&self) -> usize {
@@ -39,51 +44,63 @@ impl Deltas {
 
     pub(super) fn clear(&mut self) {
         self.root = None;
+        self.span = 1;
     }
 
     pub(super) fn resize(&mut self, count: usize) {
         let before = std::mem::replace(&mut self.count, count);
-        let Some(mut root) = self.root.take() else {
-            return;
-        };
-        let mut span = block_span(before);
-        let wanted = block_span(count);
-        while span < wanted {
-            root = Node::Branch(Box::new(Branch {
-                total: root.total(),
-                left: Some(root),
-                right: None,
-            }));
-            span *= 2;
-        }
-        while span > wanted {
-            let Node::Branch(branch) = root else {
-                unreachable!("multiple blocks are held by a branch");
-            };
-            let Some(left) = branch.left else {
-                return;
-            };
-            root = left;
-            span /= 2;
-        }
-        self.root = Some(root);
         if count < before {
-            truncate(&mut self.root, span, count);
+            truncate(&mut self.root, self.span, count);
+            self.compact();
         }
     }
 
     pub(super) fn set(&mut self, index: usize, height: f32, estimate: f64) -> bool {
-        set(
-            &mut self.root,
-            block_span(self.count),
-            index,
-            height,
-            estimate,
-        )
+        let estimated = f64::from(height) == estimate;
+        let wanted = block_span(index + 1);
+        if wanted > self.span {
+            if estimated {
+                return false;
+            }
+            self.grow(wanted);
+        }
+        let changed = set(&mut self.root, self.span, index, height, estimate);
+        if changed && estimated {
+            self.compact();
+        }
+        changed
     }
 
     pub(super) fn prefix(&self, count: usize) -> f64 {
-        prefix(self.root.as_ref(), block_span(self.count), count)
+        prefix(self.root.as_ref(), self.span, count)
+    }
+
+    fn grow(&mut self, wanted: usize) {
+        if let Some(mut root) = self.root.take() {
+            while self.span < wanted {
+                root = Node::Branch(Box::new(Branch {
+                    total: root.total(),
+                    left: Some(root),
+                    right: None,
+                }));
+                self.span *= 2;
+            }
+            self.root = Some(root);
+        }
+        self.span = wanted;
+    }
+
+    fn compact(&mut self) {
+        while let Some(Node::Branch(branch)) = &mut self.root {
+            if branch.right.is_some() {
+                break;
+            }
+            self.root = branch.left.take();
+            self.span /= 2;
+        }
+        if self.root.is_none() {
+            self.span = 1;
+        }
     }
 
     /// Finds the greatest prefix length satisfying the bound on its accumulated pitch.
@@ -92,7 +109,14 @@ impl Deltas {
             let end = rows as f64 * pitch + delta;
             end < point || (inclusive && end == point)
         };
-        let (mut node, mut span) = (self.root.as_ref(), block_span(self.count));
+        let (mut node, mut span) = (self.root.as_ref(), self.span);
+        if span <= self.count / BLOCK_ROWS {
+            let head = span * BLOCK_ROWS;
+            let sum = total(node);
+            if passes(head, sum) {
+                return estimate_bound(head, self.count, |index| passes(index, sum));
+            }
+        }
         let (mut start, mut delta) = (0, 0.0);
         while span > 1 {
             let (left, right) = match node {
@@ -126,6 +150,18 @@ impl Deltas {
         }
         start + rows
     }
+}
+
+fn estimate_bound(mut first: usize, mut last: usize, passes: impl Fn(usize) -> bool) -> usize {
+    while first < last {
+        let mid = first + (last - first).div_ceil(2);
+        if passes(mid) {
+            first = mid;
+        } else {
+            last = mid - 1;
+        }
+    }
+    first
 }
 
 impl Node {
@@ -333,5 +369,23 @@ mod tests {
         assert!(deltas.is_empty());
         assert_eq!(deltas.prefix(deltas.count()), 0.0);
         assert_eq!(deltas.count(), 100_000);
+        assert_eq!(deltas.span, 1);
+    }
+
+    #[test]
+    fn the_tree_grows_with_corrections_instead_of_the_row_count() {
+        let mut deltas = Deltas::new(64);
+        assert!(deltas.set(7, 60.0, 40.0));
+        deltas.resize(1_000_000);
+        assert!(!deltas.set(500_000, 40.0, 40.0));
+        assert_eq!(deltas.span, 1);
+        assert_eq!(deltas.bound(40_000_020.0, 40.0, true), 1_000_000);
+        assert_eq!(deltas.bound(40_000_020.0, 40.0, false), 999_999);
+
+        assert!(deltas.set(500_000, 80.0, 40.0));
+        assert!(deltas.span > 1);
+        assert!(deltas.set(500_000, 40.0, 40.0));
+        assert_eq!(deltas.span, 1);
+        assert_eq!(deltas.prefix(1_000_000), 20.0);
     }
 }
