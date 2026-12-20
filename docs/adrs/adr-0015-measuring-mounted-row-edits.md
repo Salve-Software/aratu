@@ -34,5 +34,5 @@ within an arm.
 
 ## References
 
-- ADR-0012, ADR-0013, ADR-0016
+- ADR-0012, ADR-0013, ADR-0016, ADR-0017
 - [macOS results and protocol](../benchmarks/2026-12-20-macos-rows.md)

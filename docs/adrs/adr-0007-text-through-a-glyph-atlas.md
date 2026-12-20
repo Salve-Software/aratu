@@ -96,4 +96,4 @@ it went to 38,176.
 
 - `crates/aratu-text/`, `crates/aratu-scene/src/atlas.rs`
 - `crates/aratu-render/src/conformance.rs` (glyph cases)
-- ADR-0002, ADR-0003
+- ADR-0002, ADR-0003, ADR-0017

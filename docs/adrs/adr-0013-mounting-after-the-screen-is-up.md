@@ -127,6 +127,6 @@ once: the list is given as a whole, and its ids are compared as a whole.
 
 ## References
 
-- ADR-0002, ADR-0006, ADR-0010, ADR-0012, ADR-0015
+- ADR-0002, ADR-0006, ADR-0010, ADR-0012, ADR-0015, ADR-0017
 - `crates/aratu-scene/src/lib.rs` (`Scene::order`), `crates/aratu-ui/src/host.rs` (`Pane`,
   `Region`)
