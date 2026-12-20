@@ -20,7 +20,7 @@ usage: rects [options]
   --screenshot PATH   render one frame offscreen to a PNG and exit
   --scale S           device scale of the screenshot (default 2)
   --size WxH          window size in logical pixels (default 1200x800)
-  --backend NAME      wgpu, metal or surface (default: surface on macOS)";
+  --backend NAME      wgpu, metal, surface or layers (default: surface on macOS)";
 
 struct Args {
     options: Options,
@@ -80,8 +80,9 @@ fn backend(name: &str) -> Result<Backend, String> {
         "wgpu" => Ok(Backend::Wgpu),
         "metal" => Ok(Backend::Metal),
         "surface" => Ok(Backend::Surface),
+        "layers" => Ok(Backend::Layers),
         _ => Err(format!(
-            "--backend expects wgpu, metal or surface, got {name:?}"
+            "--backend expects wgpu, metal, surface or layers, got {name:?}"
         )),
     }
 }
