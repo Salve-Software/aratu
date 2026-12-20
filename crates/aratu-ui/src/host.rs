@@ -4,16 +4,16 @@ use std::collections::HashMap;
 use aratu_reactive::effect;
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_text::{Paragraph, TextStyle, TextSystem};
-use taffy::prelude::{AvailableSpace, Dimension, Size, TaffyTree, length};
+use taffy::prelude::{AvailableSpace, Size, Style, TaffyTree};
 
-use crate::element::{Axis, Element, Prop};
+use crate::element::{Element, Prop, Restyle};
 
 const ATLAS_SIZE: u32 = 1024;
 
 type Tap = Box<dyn FnMut()>;
 
 enum Binding {
-    Extent(usize, Axis, Box<dyn Fn() -> f32>),
+    Layout(usize, Restyle),
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
 }
@@ -128,8 +128,8 @@ impl Host {
         if let Some(Prop::Reactive(color)) = element.background {
             bindings.push(Binding::Fill(node, color));
         }
-        for (axis, pixels) in element.extents {
-            bindings.push(Binding::Extent(node, axis, pixels));
+        for restyle in element.restyles {
+            bindings.push(Binding::Layout(node, restyle));
         }
 
         let layout_node = match element.text {
@@ -185,22 +185,17 @@ impl Host {
         }
     }
 
-    fn set_extent(&mut self, node: usize, axis: Axis, pixels: f32) {
-        let layout_node = self.layout_nodes[node];
-        let mut style = self
-            .tree
-            .style(layout_node)
+    fn layout_style(&self, node: usize) -> Style {
+        self.tree
+            .style(self.layout_nodes[node])
             .expect("every node was created in this tree")
-            .clone();
-        let extent = match axis {
-            Axis::Width => &mut style.size.width,
-            Axis::Height => &mut style.size.height,
-        };
-        let pixels: Dimension = length(pixels);
-        if *extent != pixels {
-            *extent = pixels;
+            .clone()
+    }
+
+    fn set_layout_style(&mut self, node: usize, style: Style) {
+        if self.layout_style(node) != style {
             self.tree
-                .set_style(layout_node, style)
+                .set_style(self.layout_nodes[node], style)
                 .expect("every node was created in this tree");
             self.layout_dirty = true;
             self.touch(node);
@@ -412,9 +407,10 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
     });
     for binding in bindings {
         match binding {
-            Binding::Extent(node, axis, pixels) => effect(move || {
-                let pixels = pixels();
-                with(|host| host.set_extent(node, axis, pixels));
+            Binding::Layout(node, restyle) => effect(move || {
+                let mut style = with(|host| host.layout_style(node));
+                restyle(&mut style);
+                with(|host| host.set_layout_style(node, style));
             }),
             Binding::Fill(node, color) => effect(move || {
                 let color = color();

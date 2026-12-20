@@ -200,6 +200,32 @@ mod tests {
     }
 
     #[test]
+    fn grow_and_padding_follow_their_signals() {
+        let share = signal(1.0_f32);
+        let inset = signal(0.0_f32);
+        let mut scene = Scene::new();
+        let root = row()
+            .fill()
+            .padding(move || inset.get())
+            .child(row().grow(move || share.get()).background(RED))
+            .child(row().grow(1.0).background(GREEN));
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 40.0, 1.0);
+        assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 50.0, 40.0));
+
+        share.set(3.0);
+        host::flush(&mut scene, 100.0, 40.0, 1.0);
+        assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 75.0, 40.0));
+
+        inset.set(10.0);
+        host::flush(&mut scene, 100.0, 40.0, 1.0);
+        assert_eq!(
+            quad_at(&scene, 15.0, 15.0).0,
+            Rect::new(10.0, 10.0, 60.0, 20.0)
+        );
+    }
+
+    #[test]
     fn edges_land_on_device_pixels() {
         let mut scene = Scene::new();
         let root = row()

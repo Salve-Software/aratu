@@ -41,16 +41,13 @@ impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Axis {
-    Width,
-    Height,
-}
+/// Uma propriedade de layout reativa: lê os signals e escreve no estilo do nó.
+pub(crate) type Restyle = Box<dyn Fn(&mut Style)>;
 
 /// A descrição de um elemento e dos seus filhos, consumida uma vez ao montar a tela.
 pub struct Element {
     pub(crate) layout: Style,
-    pub(crate) extents: Vec<(Axis, Box<dyn Fn() -> f32>)>,
+    pub(crate) restyles: Vec<Restyle>,
     pub(crate) background: Option<Prop<Rgba>>,
     pub(crate) radius: f32,
     pub(crate) border: (f32, Rgba),
@@ -72,7 +69,7 @@ fn flex(direction: FlexDirection) -> Element {
             flex_direction: direction,
             ..Style::default()
         },
-        extents: Vec::new(),
+        restyles: Vec::new(),
         background: None,
         radius: 0.0,
         border: (0.0, Rgba::TRANSPARENT),
@@ -102,20 +99,26 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
 }
 
 impl Element {
-    pub fn width<Kind>(mut self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        match pixels.into_prop().0 {
-            Prop::Fixed(pixels) => self.layout.size.width = length(pixels),
-            Prop::Reactive(pixels) => self.extents.push((Axis::Width, pixels)),
+    fn layout_prop<T: 'static, Kind>(
+        mut self,
+        value: impl IntoProp<T, Kind>,
+        apply: fn(&mut Style, T),
+    ) -> Self {
+        match value.into_prop().0 {
+            Prop::Fixed(value) => apply(&mut self.layout, value),
+            Prop::Reactive(value) => self
+                .restyles
+                .push(Box::new(move |style| apply(style, value()))),
         }
         self
     }
 
-    pub fn height<Kind>(mut self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        match pixels.into_prop().0 {
-            Prop::Fixed(pixels) => self.layout.size.height = length(pixels),
-            Prop::Reactive(pixels) => self.extents.push((Axis::Height, pixels)),
-        }
-        self
+    pub fn width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.size.width = length(pixels))
+    }
+
+    pub fn height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.size.height = length(pixels))
     }
 
     pub fn size(self, width: f32, height: f32) -> Self {
@@ -129,9 +132,8 @@ impl Element {
         self
     }
 
-    pub fn grow(mut self, factor: f32) -> Self {
-        self.layout.flex_grow = factor;
-        self
+    pub fn grow<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(factor, |style, factor| style.flex_grow = factor)
     }
 
     pub fn wrap(mut self) -> Self {
@@ -139,9 +141,10 @@ impl Element {
         self
     }
 
-    pub fn padding(mut self, pixels: f32) -> Self {
-        self.layout.padding = taffy::Rect::length(pixels);
-        self
+    pub fn padding<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| {
+            style.padding = taffy::Rect::length(pixels)
+        })
     }
 
     pub fn margin_auto(mut self) -> Self {
@@ -149,9 +152,10 @@ impl Element {
         self
     }
 
-    pub fn gap(mut self, pixels: f32) -> Self {
-        self.layout.gap = taffy::Size::length(pixels);
-        self
+    pub fn gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| {
+            style.gap = taffy::Size::length(pixels)
+        })
     }
 
     pub fn center(mut self) -> Self {
