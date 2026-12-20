@@ -7,6 +7,7 @@ import os
 import pathlib
 import platform
 import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -15,7 +16,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "bench" / "results"
-RUN_TIMEOUT_S = 180
+RUN_TIMEOUT_S = 60
 
 def rects(*extra):
     return lambda count, frames, churn: [
@@ -103,9 +104,13 @@ def measure(command):
     server_before = window_server_cpu_seconds()
     started = time.perf_counter()
     process = subprocess.Popen(
-        ["/usr/bin/time", "-l", *command], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        ["/usr/bin/time", "-l", *command],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
     )
-    watchdog = threading.Timer(RUN_TIMEOUT_S, process.kill)
+    watchdog = threading.Timer(RUN_TIMEOUT_S, os.killpg, (process.pid, signal.SIGKILL))
     watchdog.start()
     result = {}
     for line in process.stdout:
@@ -144,7 +149,7 @@ def steady(command):
         result = measure(command)
         fps = result.get("fps", 0.0)
         FASTEST_FPS = max(FASTEST_FPS, fps)
-        if "error" in result or fps >= 0.75 * FASTEST_FPS:
+        if result.get("error") != "timeout" and ("error" in result or fps >= 0.75 * FASTEST_FPS):
             break
     result["attempts"] = attempt
     return result
