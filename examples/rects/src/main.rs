@@ -3,9 +3,10 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use aratu_render::{Gpu, OFFSCREEN_FORMAT, Offscreen, QuadRenderer, Viewport};
+use aratu_render::Viewport;
 use aratu_scene::Scene;
 use aratu_shell::Config;
+use aratu_wgpu::{Gpu, OFFSCREEN_FORMAT, Offscreen, QuadRenderer};
 use rects::{BACKGROUND, Board, Options, Rects};
 
 const USAGE: &str = "\
@@ -133,7 +134,6 @@ fn main() -> ExitCode {
         size: args.size,
         max_frames: args.frames,
         on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
-        ..Config::default()
     };
     match aratu_shell::run(config, Rects::new(args.options)) {
         Ok(report) => {

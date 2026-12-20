@@ -1,30 +1,10 @@
 use std::num::NonZeroU64;
 
+use aratu_render::{SyncStats, Viewport};
 use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
 use bytemuck::{Pod, Zeroable};
 
 use crate::Gpu;
-
-/// Área de desenho em pixels físicos; `scale` é quantos deles formam um pixel lógico.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Viewport {
-    pub width: u32,
-    pub height: u32,
-    pub scale: f32,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SyncStats {
-    pub bytes: u64,
-    pub writes: u32,
-}
-
-impl SyncStats {
-    fn add(&mut self, bytes: u64) {
-        self.bytes += bytes;
-        self.writes += 1;
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]

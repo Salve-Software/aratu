@@ -1,0 +1,21 @@
+[package]
+name = "aratu-wgpu"
+description = "wgpu backend: persistent instance buffers, one draw call per layer, uploads only what changed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-render.workspace = true
+aratu-scene.workspace = true
+bytemuck.workspace = true
+pollster.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+aratu-render = { workspace = true, features = ["conformance"] }
+
+[lints]
+workspace = true

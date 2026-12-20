@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 aratu-render.workspace = true
 aratu-scene.workspace = true
+aratu-wgpu.workspace = true
 thiserror.workspace = true
 winit.workspace = true
 

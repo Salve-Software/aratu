@@ -77,10 +77,6 @@ name = "aratu-render"
 version = "0.0.1"
 dependencies = [
  "aratu-scene",
- "bytemuck",
- "pollster",
- "thiserror 2.0.21",
- "wgpu",
 ]
 
 [[package]]
@@ -96,8 +92,21 @@ version = "0.0.1"
 dependencies = [
  "aratu-render",
  "aratu-scene",
+ "aratu-wgpu",
  "thiserror 2.0.21",
  "winit",
+]
+
+[[package]]
+name = "aratu-wgpu"
+version = "0.0.1"
+dependencies = [
+ "aratu-render",
+ "aratu-scene",
+ "bytemuck",
+ "pollster",
+ "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]
@@ -1445,6 +1454,7 @@ dependencies = [
  "aratu-render",
  "aratu-scene",
  "aratu-shell",
+ "aratu-wgpu",
  "png",
 ]
 

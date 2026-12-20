@@ -10,6 +10,7 @@ publish.workspace = true
 aratu-render.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true
+aratu-wgpu.workspace = true
 png.workspace = true
 
 [lints]

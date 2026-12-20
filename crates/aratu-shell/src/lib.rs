@@ -5,7 +5,7 @@ mod stats;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aratu_render::{Acquired, Gpu, QuadRenderer, RenderSurface, Viewport};
+use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -100,7 +100,7 @@ pub enum Error {
     #[error("cannot create the window: {0}")]
     Window(#[from] winit::error::OsError),
     #[error(transparent)]
-    Gpu(#[from] aratu_render::Error),
+    Gpu(#[from] aratu_wgpu::Error),
 }
 
 /// Roda até a janela fechar ou `max_frames` ser atingido; no iOS não retorna.
@@ -130,9 +130,7 @@ pub fn run(config: Config, app: impl App) -> Result<Report, Error> {
 
 struct Gfx {
     window: Arc<Window>,
-    gpu: Gpu,
-    surface: RenderSurface,
-    renderer: QuadRenderer,
+    renderer: Box<dyn WindowRenderer>,
 }
 
 impl Gfx {
@@ -172,13 +170,10 @@ impl<A: App> Runner<A> {
         let window = Arc::new(event_loop.create_window(attributes)?);
 
         let size = window.inner_size();
-        let (gpu, surface) = Gpu::with_surface(window.clone(), size.width, size.height)?;
-        let renderer = QuadRenderer::new(&gpu, surface.format());
+        let renderer = aratu_wgpu::WindowBackend::new(window.clone(), size.width, size.height)?;
         Ok(Gfx {
             window,
-            gpu,
-            surface,
-            renderer,
+            renderer: Box::new(renderer),
         })
     }
 
@@ -199,11 +194,11 @@ impl<A: App> Runner<A> {
         let Some(gfx) = self.gfx.as_mut() else { return };
 
         let before_acquire = Instant::now();
-        let frame = match gfx.surface.acquire(&gfx.gpu) {
-            Acquired::Frame(frame) => frame,
-            Acquired::Retry => return gfx.window.request_redraw(),
-            Acquired::Skip => return,
-        };
+        match gfx.renderer.begin() {
+            FrameStart::Ready => {}
+            FrameStart::Retry => return gfx.window.request_redraw(),
+            FrameStart::Skip => return,
+        }
 
         let start = Instant::now();
         let tick = Tick {
@@ -223,21 +218,13 @@ impl<A: App> Runner<A> {
         let animating = self.app.frame(&mut cx, tick);
         let updated = Instant::now();
 
-        let (width, height) = gfx.surface.size();
-        let viewport = Viewport {
-            width,
-            height,
-            scale: view.scale,
-        };
-        let sync = gfx.renderer.sync(&gfx.gpu, &mut self.scene, viewport);
+        let sync = gfx.renderer.sync(&mut self.scene, view.scale);
         let uploaded = Instant::now();
 
-        let draw_calls = gfx
-            .renderer
-            .render(&gfx.gpu, &frame.view, self.config.background);
+        let draw_calls = gfx.renderer.render(self.config.background);
         let encoded = Instant::now();
 
-        frame.present(&gfx.gpu);
+        gfx.renderer.present();
         let presented = Instant::now();
 
         if self.frames == 0
@@ -302,7 +289,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => self.draw(event_loop),
             WindowEvent::Resized(size) => {
-                gfx.surface.resize(&gfx.gpu, size.width, size.height);
+                gfx.renderer.resize(size.width, size.height);
                 gfx.window.request_redraw();
                 self.dispatch(Input::Resize);
             }
