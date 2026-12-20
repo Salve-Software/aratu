@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use aratu_render::Viewport;
 use aratu_scene::Scene;
-use aratu_shell::Config;
+use aratu_shell::{Backend, Config};
 use aratu_wgpu::{Gpu, OFFSCREEN_FORMAT, Offscreen, QuadRenderer};
 use rects::{BACKGROUND, Board, Options, Rects};
 
@@ -19,7 +19,8 @@ usage: rects [options]
   --json              print the report as one line of JSON
   --screenshot PATH   render one frame offscreen to a PNG and exit
   --scale S           device scale of the screenshot (default 2)
-  --size WxH          window size in logical pixels (default 1200x800)";
+  --size WxH          window size in logical pixels (default 1200x800)
+  --backend NAME      wgpu or metal (default: metal on Apple platforms)";
 
 struct Args {
     options: Options,
@@ -28,6 +29,7 @@ struct Args {
     screenshot: Option<PathBuf>,
     scale: f32,
     size: (f32, f32),
+    backend: Backend,
 }
 
 impl Args {
@@ -39,6 +41,7 @@ impl Args {
             screenshot: None,
             scale: 2.0,
             size: Config::default().size,
+            backend: Backend::Auto,
         };
         while let Some(flag) = args.next() {
             let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -48,6 +51,7 @@ impl Args {
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--scale" => parsed.scale = number(&flag, &value()?)?,
                 "--size" => parsed.size = size(&flag, &value()?)?,
+                "--backend" => parsed.backend = backend(&value()?)?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--auto" => parsed.options.auto = true,
                 "--json" => parsed.json = true,
@@ -69,6 +73,14 @@ fn size(flag: &str, text: &str) -> Result<(f32, f32), String> {
         .split_once('x')
         .ok_or_else(|| format!("{flag} expects WIDTHxHEIGHT, got {text:?}"))?;
     Ok((number(flag, width)?, number(flag, height)?))
+}
+
+fn backend(name: &str) -> Result<Backend, String> {
+    match name {
+        "wgpu" => Ok(Backend::Wgpu),
+        "metal" => Ok(Backend::Metal),
+        _ => Err(format!("--backend expects wgpu or metal, got {name:?}")),
+    }
 }
 
 fn screenshot(args: &Args, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -132,6 +144,7 @@ fn main() -> ExitCode {
         title: format!("Aratu: {} quads", args.options.count),
         background: BACKGROUND,
         size: args.size,
+        backend: args.backend,
         max_frames: args.frames,
         on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
     };
