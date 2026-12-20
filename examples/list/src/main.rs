@@ -8,6 +8,7 @@ use aratu_ui::{Element, Insets, Rgba, Signal, column, list, row, safe_area, scro
 
 const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
 const PANEL: Rgba = Rgba::hex(0x1e293b);
+const PICKED: Rgba = Rgba::hex(0x334155);
 const INK: Rgba = Rgba::hex(0xe2e8f0);
 const MUTED: Rgba = Rgba::hex(0x94a3b8);
 const ACCENTS: [Rgba; 4] = [
@@ -100,7 +101,7 @@ fn item(index: Signal<usize>) -> Element {
         .padding(12.0)
         .gap(12.0)
         .radius(12.0)
-        .background(move || if picked.get() { ACCENTS[0] } else { PANEL })
+        .background(move || if picked.get() { PICKED } else { PANEL })
         .on_tap(move || picked.update(|picked| *picked = !*picked))
         .child(
             row()
