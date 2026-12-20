@@ -9,6 +9,7 @@ mod host;
 mod layer_shot;
 mod layers;
 mod offscreen;
+pub mod pasteboard;
 mod quads;
 mod surface;
 #[cfg(target_os = "ios")]

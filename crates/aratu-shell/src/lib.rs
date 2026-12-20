@@ -279,6 +279,23 @@ pub enum Error {
     NoActivity,
 }
 
+/// The system clipboard, for plain text; empty where the platform has none yet.
+pub mod clipboard {
+    pub fn read() -> Option<String> {
+        #[cfg(target_vendor = "apple")]
+        return aratu_metal::pasteboard::read();
+        #[cfg(not(target_vendor = "apple"))]
+        None
+    }
+
+    pub fn write(text: &str) {
+        #[cfg(target_vendor = "apple")]
+        aratu_metal::pasteboard::write(text);
+        #[cfg(not(target_vendor = "apple"))]
+        let _ = text;
+    }
+}
+
 /// Runs until the window closes or `max_frames` is reached.
 ///
 /// On iOS it does not return: at `max_frames` it prints the report as one line of JSON and exits.
