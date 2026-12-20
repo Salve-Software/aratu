@@ -90,6 +90,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-reactive"
+version = "0.0.1"
+
+[[package]]
 name = "aratu-render"
 version = "0.0.1"
 dependencies = [

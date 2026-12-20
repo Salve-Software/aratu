@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 aratu-scene = { path = "crates/aratu-scene" }
 aratu-metal = { path = "crates/aratu-metal" }
+aratu-reactive = { path = "crates/aratu-reactive" }
 aratu-render = { path = "crates/aratu-render" }
 aratu-shell = { path = "crates/aratu-shell" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
