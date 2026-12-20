@@ -1631,3 +1631,6 @@ pub(crate) fn tap(node: usize) {
     handler();
     with(|host| host.taps.insert(node, handler));
 }
+
+#[cfg(test)]
+mod retention;
