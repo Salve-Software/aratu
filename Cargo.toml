@@ -23,6 +23,10 @@ png = "0.18"
 pollster = "1"
 rustc-hash = "2.1.5"
 thiserror = "2.0.21"
+unicode-bidi = { version = "0.3.18", default-features = false, features = [
+    "hardcoded-data",
+] }
+unicode-linebreak = "0.1.5"
 wgpu = "31"
 winit = "0.30"
 

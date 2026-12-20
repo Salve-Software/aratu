@@ -1,10 +1,18 @@
 //! Text: shapes the lines and rasterizes each glyph once into the scene's atlas.
 
+mod lines;
+mod words;
+
 use aratu_scene::{Atlas, GlyphStyle, Rect, Rgba};
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent, fontdb,
+    Attrs, AttrsList, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
+    fontdb,
 };
 use rustc_hash::FxHashMap;
+use unicode_bidi::BidiClass;
+
+use lines::Lines;
+use words::Words;
 
 /// Where each system keeps its interface font.
 const INTERFACE_FONTS: &[&str] = &[
@@ -39,11 +47,49 @@ struct Raster {
     top: i32,
 }
 
-/// The interface font, the others when a text needs them, and what is already in the atlas.
+/// Glyph images already in the atlas, by what was drawn; `None` for one that draws nothing.
+struct Rasters {
+    rasterizer: SwashCache,
+    known: FxHashMap<CacheKey, Option<Raster>>,
+}
+
+impl Rasters {
+    fn new() -> Self {
+        Self {
+            rasterizer: SwashCache::new(),
+            known: FxHashMap::default(),
+        }
+    }
+
+    fn get(&mut self, fonts: &mut FontSystem, key: CacheKey, atlas: &mut Atlas) -> Option<Raster> {
+        if let Some(known) = self.known.get(&key) {
+            return *known;
+        }
+        let raster = self
+            .rasterizer
+            .get_image_uncached(fonts, key)
+            .filter(|image| image.content == SwashContent::Mask)
+            .and_then(|image| {
+                let region = atlas.allocate(image.placement.width, image.placement.height)?;
+                atlas.write(region, &image.data);
+                Some(Raster {
+                    atlas: region,
+                    left: image.placement.left,
+                    top: image.placement.top,
+                })
+            });
+        self.known.insert(key, raster);
+        raster
+    }
+}
+
+/// The interface font, the others when a text needs them, the words already shaped and what
+/// is already in the atlas.
 pub struct TextSystem {
     fonts: FontSystem,
-    rasterizer: SwashCache,
-    rasters: FxHashMap<CacheKey, Option<Raster>>,
+    attrs: AttrsList,
+    words: Words,
+    rasters: Rasters,
     every_font: bool,
 }
 
@@ -68,20 +114,19 @@ impl TextSystem {
         }
         Self {
             fonts: font_system(db),
-            rasterizer: SwashCache::new(),
-            rasters: FxHashMap::default(),
+            attrs: AttrsList::new(&Attrs::new()),
+            words: Words::default(),
+            rasters: Rasters::new(),
             every_font,
         }
     }
 
     /// Shapes `text` with no width limit; the paragraph keeps the result to be reused.
     pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
-        let metrics = Metrics::new(style.size, style.line_height);
         let mut paragraph = Paragraph {
-            buffer: Buffer::new(&mut self.fonts, metrics),
             style,
             width: None,
-            unwrapped_width: None,
+            layout: Layout::Lines(Lines::default()),
         };
         self.shape(&mut paragraph, text);
         paragraph
@@ -91,9 +136,6 @@ impl TextSystem {
     pub fn reset(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
         paragraph.style = style;
         paragraph.width = None;
-        paragraph
-            .buffer
-            .set_metrics(Metrics::new(style.size, style.line_height));
         self.shape(paragraph, text);
     }
 
@@ -104,7 +146,28 @@ impl TextSystem {
     /// Shapes and lays out without a width limit, then wraps at the paragraph's width if the
     /// lines do not fit in it.
     fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
-        let buffer = &mut paragraph.buffer;
+        if runs_left_to_right(text) {
+            self.shape_lines(paragraph, text);
+        } else {
+            self.shape_buffer(paragraph, text);
+        }
+        self.wrap(paragraph);
+    }
+
+    fn shape_lines(&mut self, paragraph: &mut Paragraph, text: &str) {
+        let size = paragraph.style.size;
+        let lines = paragraph.layout.lines();
+        lines.fill(text, size, &mut self.words, &mut self.fonts, &self.attrs);
+        if !self.every_font && lines.has_missing_glyph() {
+            self.load_every_font();
+            lines.fill(text, size, &mut self.words, &mut self.fonts, &self.attrs);
+        }
+    }
+
+    fn shape_buffer(&mut self, paragraph: &mut Paragraph, text: &str) {
+        let metrics = Metrics::new(paragraph.style.size, paragraph.style.line_height);
+        let shaped = paragraph.layout.shaped(&mut self.fonts, metrics);
+        let buffer = &mut shaped.buffer;
         buffer.set_size(None, None);
         buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
@@ -113,8 +176,7 @@ impl TextSystem {
             buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
             buffer.shape_until_scroll(&mut self.fonts, false);
         }
-        paragraph.unwrapped_width = unwrapped_width(buffer);
-        self.wrap(paragraph);
+        shaped.unwrapped_width = unwrapped_width(buffer);
     }
 
     fn load_every_font(&mut self) {
@@ -122,6 +184,7 @@ impl TextSystem {
         let (_, mut db) = lean.into_locale_and_db();
         db.load_system_fonts();
         self.fonts = font_system(db);
+        self.words.clear();
         self.every_font = true;
     }
 
@@ -134,15 +197,19 @@ impl TextSystem {
     }
 
     fn wrap(&mut self, paragraph: &mut Paragraph) {
-        let fits = paragraph.unwrapped_width.is_some_and(|unwrapped| {
-            paragraph
-                .width
-                .is_none_or(|width| unwrapped <= width.max(0.0))
-        });
-        let limit = if fits { None } else { paragraph.width };
-        if paragraph.buffer.size().0 != limit {
-            paragraph.buffer.set_size(limit, None);
-            paragraph.buffer.shape_until_scroll(&mut self.fonts, false);
+        let width = paragraph.width;
+        match &mut paragraph.layout {
+            Layout::Lines(lines) => lines.wrap(width, &self.words),
+            Layout::Shaped(shaped) => {
+                let fits = shaped
+                    .unwrapped_width
+                    .is_some_and(|unwrapped| width.is_none_or(|width| unwrapped <= width.max(0.0)));
+                let limit = if fits { None } else { width };
+                if shaped.buffer.size().0 != limit {
+                    shaped.buffer.set_size(limit, None);
+                    shaped.buffer.shape_until_scroll(&mut self.fonts, false);
+                }
+            }
         }
     }
 
@@ -154,22 +221,37 @@ impl TextSystem {
         atlas: &mut Atlas,
         mut emit: impl FnMut(Rect, GlyphStyle),
     ) {
-        for run in paragraph.buffer.layout_runs() {
-            let baseline = (run.line_y * scale).round() as i32;
-            for glyph in run.glyphs {
-                let physical = glyph.physical((0.0, 0.0), scale);
-                let Some(raster) = self.raster(physical.cache_key, atlas) else {
-                    continue;
-                };
+        let color = paragraph.style.color;
+        let Self {
+            fonts,
+            words,
+            rasters,
+            ..
+        } = self;
+        let mut place = |baseline: i32, key: CacheKey, left: i32, down: i32| {
+            if let Some(raster) = rasters.get(fonts, key, atlas) {
                 let [x, y, width, height] = raster.atlas;
                 let rect = Rect::new(
-                    (physical.x + raster.left) as f32 / scale,
-                    (baseline + physical.y - raster.top) as f32 / scale,
+                    (left + raster.left) as f32 / scale,
+                    (baseline + down - raster.top) as f32 / scale,
                     f32::from(width) / scale,
                     f32::from(height) / scale,
                 );
-                let color = paragraph.style.color;
                 emit(rect, GlyphStyle::new(x, y, width, height, color));
+            }
+        };
+        match &paragraph.layout {
+            Layout::Lines(lines) => {
+                lines.place(paragraph.style.line_height, scale, words, place);
+            }
+            Layout::Shaped(shaped) => {
+                for run in shaped.buffer.layout_runs() {
+                    let baseline = (run.line_y * scale).round() as i32;
+                    for glyph in run.glyphs {
+                        let physical = glyph.physical((0.0, 0.0), scale);
+                        place(baseline, physical.cache_key, physical.x, physical.y);
+                    }
+                }
             }
         }
     }
@@ -196,27 +278,6 @@ impl TextSystem {
         self.emit(&paragraph, scale, atlas, emit);
         paragraph.extent()
     }
-
-    fn raster(&mut self, key: CacheKey, atlas: &mut Atlas) -> Option<Raster> {
-        if let Some(known) = self.rasters.get(&key) {
-            return *known;
-        }
-        let raster = self
-            .rasterizer
-            .get_image_uncached(&mut self.fonts, key)
-            .filter(|image| image.content == SwashContent::Mask)
-            .and_then(|image| {
-                let region = atlas.allocate(image.placement.width, image.placement.height)?;
-                atlas.write(region, &image.data);
-                Some(Raster {
-                    atlas: region,
-                    left: image.placement.left,
-                    top: image.placement.top,
-                })
-            });
-        self.rasters.insert(key, raster);
-        raster
-    }
 }
 
 fn font_system(mut db: fontdb::Database) -> FontSystem {
@@ -230,6 +291,33 @@ fn font_system(mut db: fontdb::Database) -> FontSystem {
     }
     let locale = sys_locale::get_locale().unwrap_or_else(|| String::from("en-US"));
     FontSystem::new_with_locale_and_db(locale, db)
+}
+
+/// Whether every character runs left to right or takes the direction around it, with no
+/// direction controls, tabs or separators inside a line.
+fn runs_left_to_right(text: &str) -> bool {
+    text.chars().all(|c| match c {
+        '\n' | '\r' => true,
+        '\t' | '\u{0b}' | '\u{1c}'..='\u{1f}' => false,
+        ' '..='~' => true,
+        c => !matches!(
+            unicode_bidi::bidi_class(c),
+            BidiClass::R
+                | BidiClass::AL
+                | BidiClass::AN
+                | BidiClass::B
+                | BidiClass::S
+                | BidiClass::LRE
+                | BidiClass::LRO
+                | BidiClass::RLE
+                | BidiClass::RLO
+                | BidiClass::PDF
+                | BidiClass::LRI
+                | BidiClass::RLI
+                | BidiClass::FSI
+                | BidiClass::PDI
+        ),
+    })
 }
 
 /// The widest line, when every line runs left to right: those keep their glyph positions at
@@ -246,12 +334,52 @@ fn has_missing_glyph(buffer: &Buffer) -> bool {
         .any(|run| run.glyphs.iter().any(|glyph| glyph.glyph_id == 0))
 }
 
+/// A paragraph laid out by cosmic-text, with its widest line when all of them run left to right.
+struct Shaped {
+    buffer: Buffer,
+    unwrapped_width: Option<f32>,
+}
+
+/// Left-to-right text is laid out from cached words; text with right-to-left runs, by
+/// cosmic-text.
+enum Layout {
+    Lines(Lines),
+    Shaped(Box<Shaped>),
+}
+
+impl Layout {
+    fn lines(&mut self) -> &mut Lines {
+        if let Self::Shaped(_) = self {
+            *self = Self::Lines(Lines::default());
+        }
+        match self {
+            Self::Lines(lines) => lines,
+            Self::Shaped(_) => unreachable!("replaced above"),
+        }
+    }
+
+    fn shaped(&mut self, fonts: &mut FontSystem, metrics: Metrics) -> &mut Shaped {
+        match self {
+            Self::Shaped(shaped) => shaped.buffer.set_metrics(metrics),
+            Self::Lines(_) => {
+                *self = Self::Shaped(Box::new(Shaped {
+                    buffer: Buffer::new(fonts, metrics),
+                    unwrapped_width: None,
+                }));
+            }
+        }
+        match self {
+            Self::Shaped(shaped) => shaped,
+            Self::Lines(_) => unreachable!("replaced above"),
+        }
+    }
+}
+
 /// An already shaped text, which keeps the lines to measure and emit without shaping again.
 pub struct Paragraph {
-    buffer: Buffer,
     style: TextStyle,
     width: Option<f32>,
-    unwrapped_width: Option<f32>,
+    layout: Layout,
 }
 
 impl Paragraph {
@@ -265,11 +393,15 @@ impl Paragraph {
     }
 
     pub fn extent(&self) -> (f32, f32) {
-        self.buffer
-            .layout_runs()
-            .fold((0.0, 0.0), |(width, _), run| {
-                (f32::max(width, run.line_w), run.line_top + run.line_height)
-            })
+        match &self.layout {
+            Layout::Lines(lines) => (lines.width(), lines.height(self.style.line_height)),
+            Layout::Shaped(shaped) => shaped
+                .buffer
+                .layout_runs()
+                .fold((0.0, 0.0), |(width, _), run| {
+                    (f32::max(width, run.line_w), run.line_top + run.line_height)
+                }),
+        }
     }
 }
 
@@ -301,6 +433,128 @@ mod tests {
         out
     }
 
+    fn shaped_by_cosmic_text(system: &mut TextSystem, text: &str, style: TextStyle) -> Paragraph {
+        let mut paragraph = Paragraph {
+            style,
+            width: None,
+            layout: Layout::Lines(Lines::default()),
+        };
+        system.shape_buffer(&mut paragraph, text);
+        system.wrap(&mut paragraph);
+        paragraph
+    }
+
+    #[test]
+    fn cached_words_lay_out_like_cosmic_text() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(1024, 1024);
+        let texts = [
+            "",
+            "Hello",
+            "a row of the list",
+            "Row 1234",
+            "one two three four five six seven",
+            "  leading",
+            "trailing  ",
+            "multiple   spaces in   between",
+            "line\nbreak",
+            "ends with a break\n",
+            "\n\n",
+            "a\r\nb",
+            "e-mail x/y/z (a) [b]",
+            "naïve café déjà vu",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "日本語のテキストです",
+            "emoji 😀 inside",
+        ];
+        let widths = [
+            None,
+            Some(0.0),
+            Some(1.0),
+            Some(12.0),
+            Some(30.0),
+            Some(55.5),
+            Some(80.0),
+            Some(140.0),
+            Some(1000.0),
+        ];
+        for style in [STYLE, TextStyle::new(13.0, Rgba::WHITE)] {
+            for text in texts {
+                for width in widths {
+                    let mut words = system.paragraph(text, style);
+                    let mut cosmic = shaped_by_cosmic_text(&mut system, text, style);
+                    system.set_width(&mut words, width);
+                    system.set_width(&mut cosmic, width);
+                    assert!(matches!(words.layout, Layout::Lines(_)), "{text:?}");
+                    assert_eq!(words.extent(), cosmic.extent(), "{text:?} at {width:?}");
+                    assert_eq!(
+                        emitted(&mut system, &words, &mut atlas),
+                        emitted(&mut system, &cosmic, &mut atlas),
+                        "{text:?} at {width:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_with_a_right_to_left_run_is_laid_out_by_cosmic_text() {
+        let mut system = TextSystem::new();
+
+        let mixed = system.paragraph("abc שלום", STYLE);
+        let tabbed = system.paragraph("a\tb", STYLE);
+        let latin = system.paragraph("abc", STYLE);
+
+        assert!(matches!(mixed.layout, Layout::Shaped(_)));
+        assert!(matches!(tabbed.layout, Layout::Shaped(_)));
+        assert!(matches!(latin.layout, Layout::Lines(_)));
+    }
+
+    #[test]
+    fn a_word_is_shaped_once_for_every_size() {
+        let mut system = TextSystem::new();
+        system.paragraph("crab crab", STYLE);
+        let known = system.words.len();
+
+        system.paragraph("crab", TextStyle::new(30.0, Rgba::BLACK));
+
+        assert_eq!(known, 2, "the word and the space");
+        assert_eq!(system.words.len(), known, "no new entry");
+    }
+
+    #[test]
+    fn the_word_cache_keeps_two_generations_at_most() {
+        let mut system = TextSystem::new();
+        for word in 0..5_000 {
+            system.paragraph(&format!("w{word}"), STYLE);
+        }
+        assert!(
+            system.words.len() <= 2 * 2048,
+            "{} words",
+            system.words.len()
+        );
+        assert!(system.words.len() > 2048, "the younger generation is full");
+    }
+
+    #[test]
+    fn punctuation_marks_stay_in_one_word() {
+        let mut system = TextSystem::new();
+        let arrow = system.paragraph("a->b", STYLE);
+        let (width, height) = arrow.extent();
+        let mut narrow = system.paragraph("a->b", STYLE);
+
+        system.set_width(&mut narrow, Some(width * 0.6));
+
+        assert!(narrow.extent().1 > height, "wrapped");
+        let Layout::Lines(lines) = &narrow.layout else {
+            panic!("left-to-right text is laid out from words");
+        };
+        assert!(
+            lines.row_lengths().all(|glyphs| glyphs != 1),
+            "no line holds `-` or `>` alone"
+        );
+    }
+
     #[test]
     fn a_width_the_lines_fit_in_keeps_the_unwrapped_layout() {
         let mut system = TextSystem::new();
@@ -311,7 +565,10 @@ mod tests {
 
         system.set_width(&mut paragraph, Some(unwrapped.ceil()));
 
-        assert_eq!(paragraph.buffer.size().0, None, "not laid out again");
+        let Layout::Lines(lines) = &paragraph.layout else {
+            panic!("left-to-right text is laid out from words");
+        };
+        assert_eq!(lines.limit(), None, "not broken again");
         assert_eq!(paragraph.extent(), (unwrapped, height));
         assert_eq!(emitted(&mut system, &paragraph, &mut atlas), before);
     }

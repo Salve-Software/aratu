@@ -11,6 +11,8 @@ aratu-scene.workspace = true
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
 rustc-hash.workspace = true
 sys-locale = "0.3.2"
+unicode-bidi.workspace = true
+unicode-linebreak.workspace = true
 
 [lints]
 workspace = true
