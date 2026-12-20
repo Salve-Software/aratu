@@ -43,7 +43,8 @@ ela mira volta para a prancheta antes de a próxima começar.
 - [x] Signals finos, sem diff de árvore (`aratu-reactive`)
 - [x] Elementos em colunas, com layout flexbox (`aratu-ui`, sobre o taffy)
 - [x] Propriedade reativa: cor de fundo ligada a signal
-- [ ] Propriedades reativas de layout (tamanho, visibilidade)
+- [x] Propriedades reativas de layout: largura, altura, `grow`, `padding` e `gap`
+- [ ] Visibilidade reativa (esconder um elemento e os glifos dele)
 - [ ] Filhos dinâmicos: inserir e remover elementos depois de montar
 - [ ] Z-order que não dependa da ordem de montagem
 - [ ] Macro `view!`, que resolve no build o que é estático
