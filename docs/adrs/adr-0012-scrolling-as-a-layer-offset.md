@@ -134,8 +134,7 @@ offscreen pass, which nothing has asked for yet.
 - **A `scroll` element mounts, lays out and draws every child**, visible or not. Mounting all of
   2,000 rows took 0.56 s of process CPU and 150 MB where the `list` took 0.33 s and 18 MB.
   - **Mitigation:** `list`, for rows of one height.
-- **`list` takes one row height.** Rows of their own height need measuring
-  what is not mounted.
+- **`list` takes one row height.** `variable_list` accepts supplied heights (ADR-0020).
 - **No overscroll bounce, no scroll indicators, vertical only.**
 - **Each pane adds scene layers**: two draw calls per layer on the GPU paths.
 - **One touch at a time**: a second finger is ignored (ADR-0011).
@@ -148,6 +147,6 @@ offscreen pass, which nothing has asked for yet.
 
 ## References
 
-- ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019
+- ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020
 - `crates/aratu-ui/src/host.rs` (`Pane`), `crates/aratu-scene/src/layer.rs` (`Layer::clip`)
 - `examples/list`

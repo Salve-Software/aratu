@@ -49,6 +49,6 @@ gaps, cleanup, regrowth and both write orders for a batched count and position c
 
 ## References
 
-- ADR-0006, ADR-0012
+- ADR-0006, ADR-0012, ADR-0020
 - `crates/aratu-ui/src/element.rs`, `crates/aratu-ui/src/host.rs`
 - `crates/aratu-reactive/src/runtime.rs`

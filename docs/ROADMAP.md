@@ -66,7 +66,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Scroll element: a clip per layer, scrolling as one offset, touch with coasting (ADR-0012)
 - [x] Virtualized list of rows of one height, recycled through their index signal (ADR-0012)
 - [x] Reactive row counts with scroll clamping and row cleanup (ADR-0019)
-- [ ] Lists with rows of their own height and sections
+- [x] Virtualized lists with supplied row heights and sections (ADR-0020)
+- [ ] Measure unknown heights and preserve the viewport anchor as estimates change
 - [ ] Each platform's scroll physics: overscroll bounce, indicators, Android's fling curve
 - [ ] Scrolling that knows the future: prepare rows with a deadline, from the trajectory
 - [ ] Benchmark: feed of 100,000 items against UICollectionView, RecyclerView and LazyColumn
