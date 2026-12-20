@@ -14,6 +14,7 @@ aratu-metal = { path = "crates/aratu-metal" }
 aratu-reactive = { path = "crates/aratu-reactive" }
 aratu-render = { path = "crates/aratu-render" }
 aratu-shell = { path = "crates/aratu-shell" }
+aratu-ui = { path = "crates/aratu-ui" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
