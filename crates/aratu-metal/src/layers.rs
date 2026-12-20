@@ -17,6 +17,7 @@ use crate::surface::bgra_surface;
 
 const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 const GROUP: usize = 16;
+const TINT_ROWS: u32 = 64;
 
 fn node(parent: &CALayer) -> Retained<CALayer> {
     let node = CALayer::new();
@@ -84,14 +85,22 @@ struct Group {
 struct Tint {
     surface: CFRetained<IOSurfaceRef>,
     color: Rgba,
+    height: u32,
 }
 
 impl Tint {
+    /// As tall as the rows the atlas has in use, not as the atlas: the surface is all resident.
     fn new(atlas: &Atlas, color: Rgba) -> Option<Self> {
-        let (width, height) = atlas.size();
+        let (width, full) = atlas.size();
+        let height = atlas
+            .used_height()
+            .max(TINT_ROWS)
+            .next_power_of_two()
+            .min(full);
         let tint = Self {
             surface: bgra_surface(width, height)?,
             color,
+            height,
         };
         let used = AtlasRegion {
             x: 0,
@@ -146,6 +155,29 @@ impl Tint {
     fn as_contents(&self) -> &AnyObject {
         let object: &CFType = &self.surface;
         object.as_ref()
+    }
+
+    fn holds(&self, atlas: &Atlas) -> bool {
+        atlas.used_height() <= self.height
+    }
+
+    fn show(&self, node: &CALayer, style: &GlyphStyle, atlas_width: u32, replace: bool) {
+        if replace {
+            // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
+            unsafe { node.setContents(Some(self.as_contents())) };
+        }
+        let [x, y, width, height] = style.atlas.map(f64::from);
+        let (across, down) = (f64::from(atlas_width), f64::from(self.height));
+        node.setContentsRect(CGRect {
+            origin: CGPoint {
+                x: x / across,
+                y: y / down,
+            },
+            size: CGSize {
+                width: width / across,
+                height: height / down,
+            },
+        });
     }
 }
 
@@ -212,13 +244,37 @@ impl LayerTree {
                 layer.glyphs.invalidate();
             }
         }
+        let (atlas_width, _) = self.atlas_size;
+        let outgrown: Vec<Rgba> = self
+            .tints
+            .values()
+            .filter(|tint| !tint.holds(&scene.atlas))
+            .map(|tint| tint.color)
+            .collect();
+        for color in &outgrown {
+            if let Some(tint) = Tint::new(&scene.atlas, *color) {
+                self.tints.insert(*color, tint);
+            }
+        }
         if let Some(region) = scene.atlas.take_dirty() {
             for tint in self.tints.values() {
-                stats.add(tint.write(&scene.atlas, region));
+                if !outgrown.contains(&tint.color) {
+                    stats.add(tint.write(&scene.atlas, region));
+                }
+            }
+        }
+        for group in &self.groups {
+            let glyphs = &group.glyphs;
+            for (node, shown) in glyphs.nodes.iter().zip(&glyphs.shown) {
+                if let Some(style) = &shown.1
+                    && outgrown.contains(&style.color)
+                    && let Some(tint) = self.tints.get(&style.color)
+                {
+                    tint.show(node, style, atlas_width, true);
+                }
             }
         }
 
-        let (atlas_width, atlas_height) = self.atlas_size;
         let (layers, atlas) = scene.split();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.groups.len() {
@@ -298,23 +354,7 @@ impl LayerTree {
                         .1
                         .is_none_or(|shown| shown.color != style.color);
                     glyphs.shown[slot].1 = Some(*style);
-                    let node = &glyphs.nodes[slot];
-                    if recolored {
-                        // SAFETY: an `IOSurface` is one of the object types a layer accepts
-                        // as its contents.
-                        unsafe { node.setContents(Some(tint.as_contents())) };
-                    }
-                    let [x, y, width, height] = style.atlas.map(f64::from);
-                    node.setContentsRect(CGRect {
-                        origin: CGPoint {
-                            x: x / f64::from(atlas_width),
-                            y: y / f64::from(atlas_height),
-                        },
-                        size: CGSize {
-                            width: width / f64::from(atlas_width),
-                            height: height / f64::from(atlas_height),
-                        },
-                    });
+                    tint.show(&glyphs.nodes[slot], style, atlas_width, recolored);
                     stats.add(0);
                 }
             });
