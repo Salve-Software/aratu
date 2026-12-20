@@ -1,4 +1,4 @@
-//! Texto: forma as linhas e rasteriza cada glifo uma vez no atlas da cena.
+//! Text: shapes the lines and rasterizes each glyph once into the scene's atlas.
 
 use std::collections::HashMap;
 
@@ -7,14 +7,14 @@ use cosmic_text::{
     Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent, fontdb,
 };
 
-/// Onde cada sistema guarda a sua fonte de interface.
+/// Where each system keeps its interface font.
 const INTERFACE_FONTS: &[&str] = &[
     "/System/Library/Fonts/SFNS.ttf",
     "/System/Library/Fonts/CoreUI/SFUI.ttf",
     "/System/Library/Fonts/Core/SFUI.ttf",
 ];
 
-/// Tamanho da fonte e altura da linha em pixels lógicos, e a cor.
+/// Font size and line height in logical pixels, and the color.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
@@ -39,7 +39,7 @@ struct Raster {
     top: i32,
 }
 
-/// A fonte de interface, as outras quando um texto precisa delas, e o que já está no atlas.
+/// The interface font, the others when a text needs them, and what is already in the atlas.
 pub struct TextSystem {
     fonts: FontSystem,
     rasterizer: SwashCache,
@@ -54,7 +54,7 @@ impl Default for TextSystem {
 }
 
 impl TextSystem {
-    /// Lê só a fonte de interface; as demais ficam para o primeiro texto que ela não cobre.
+    /// Reads only the interface font; the others wait for the first text it does not cover.
     pub fn new() -> Self {
         let mut db = fontdb::Database::new();
         for path in INTERFACE_FONTS {
@@ -74,7 +74,7 @@ impl TextSystem {
         }
     }
 
-    /// Forma `text` sem limite de largura; o parágrafo guarda o resultado para ser reusado.
+    /// Shapes `text` with no width limit; the paragraph keeps the result to be reused.
     pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
         let metrics = Metrics::new(style.size, style.line_height);
         let mut buffer = Buffer::new(&mut self.fonts, metrics);
@@ -108,7 +108,7 @@ impl TextSystem {
         self.every_font = true;
     }
 
-    /// Quebra as linhas em `width`; não faz nada se a largura já é essa.
+    /// Wraps the lines at `width`; does nothing if that is already the width.
     pub fn set_width(&mut self, paragraph: &mut Paragraph, width: Option<f32>) {
         if paragraph.width != width {
             paragraph.width = width;
@@ -117,7 +117,7 @@ impl TextSystem {
         }
     }
 
-    /// Emite um glifo por caractere visível, relativo ao canto do parágrafo.
+    /// Emits one glyph per visible character, relative to the corner of the paragraph.
     pub fn emit(
         &mut self,
         paragraph: &Paragraph,
@@ -145,14 +145,14 @@ impl TextSystem {
         }
     }
 
-    /// Largura e altura que o texto ocupa, quebrando linha em `max_width` quando dado.
+    /// Width and height the text takes up, wrapping lines at `max_width` when given.
     pub fn measure(&mut self, text: &str, style: TextStyle, max_width: Option<f32>) -> (f32, f32) {
         let mut paragraph = self.paragraph(text, style);
         self.set_width(&mut paragraph, max_width);
         paragraph.extent()
     }
 
-    /// Forma, quebra e emite de uma vez, para texto que não vai mudar.
+    /// Shapes, wraps and emits in one go, for text that will not change.
     pub fn lay_out(
         &mut self,
         text: &str,
@@ -209,7 +209,7 @@ fn has_missing_glyph(buffer: &Buffer) -> bool {
         .any(|run| run.glyphs.iter().any(|glyph| glyph.glyph_id == 0))
 }
 
-/// Um texto já formado, que guarda as linhas para medir e emitir sem formar de novo.
+/// An already shaped text, which keeps the lines to measure and emit without shaping again.
 pub struct Paragraph {
     buffer: Buffer,
     style: TextStyle,
@@ -221,7 +221,7 @@ impl Paragraph {
         self.style.color
     }
 
-    /// Vale para os glifos emitidos daqui em diante; os que já estão na cena não mudam.
+    /// Applies to the glyphs emitted from now on; those already in the scene do not change.
     pub fn set_color(&mut self, color: Rgba) {
         self.style.color = color;
     }
@@ -351,13 +351,13 @@ mod tests {
         let fonts = start.elapsed();
         let mut atlas = Atlas::new(1024, 1024);
         let shaping = Instant::now();
-        let mut paragraph = system.paragraph("Aratu 0 de 180 acesos", STYLE);
+        let mut paragraph = system.paragraph("Aratu 0 of 180 lit", STYLE);
         let shaped = shaping.elapsed();
         let emitting = Instant::now();
         system.emit(&paragraph, 2.0, &mut atlas, |_, _| {});
         let emitted = emitting.elapsed();
         let again = Instant::now();
-        system.set_text(&mut paragraph, "Aratu 1 de 180 acesos");
+        system.set_text(&mut paragraph, "Aratu 1 of 180 lit");
         system.emit(&paragraph, 2.0, &mut atlas, |_, _| {});
         println!(
             "fonts {fonts:?}, first shape {shaped:?}, first emit {emitted:?}, next label {:?}",
