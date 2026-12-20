@@ -21,6 +21,15 @@ impl<T> Clone for Signal<T> {
 
 impl<T> Copy for Signal<T> {}
 
+/// Two handles are equal when they are the same signal, whatever it holds.
+impl<T> PartialEq for Signal<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl<T> Eq for Signal<T> {}
+
 pub fn signal<T: 'static>(value: T) -> Signal<T> {
     Signal {
         id: runtime::create(Kind::Signal, Some(Rc::new(value)), None),
