@@ -36,17 +36,24 @@ impl Measured {
         index as f64 * (self.estimate + f64::from(gap)) + self.deltas.prefix(index)
     }
 
+    pub(crate) fn row_at(&self, top: f64, gap: f32) -> usize {
+        if top <= 0.0 {
+            return 0;
+        }
+        let pitch = self.estimate + f64::from(gap);
+        if self.deltas.is_empty() {
+            ((top / pitch).floor() as usize).min(self.count())
+        } else {
+            self.deltas.bound(top, pitch, true)
+        }
+    }
+
     pub(crate) fn visible(&self, top: f64, bottom: f64, gap: f32) -> (usize, usize) {
         let pitch = self.estimate + f64::from(gap);
         let count = self.count();
-        if self.deltas.is_empty() {
-            return (
-                ((top / pitch).floor() as usize).min(count),
-                ((bottom / pitch).ceil() as usize).min(count),
-            );
-        }
-        let first = self.deltas.bound(top, pitch, true);
-        let last = if bottom > 0.0 {
+        let last = if self.deltas.is_empty() {
+            ((bottom / pitch).ceil() as usize).min(count)
+        } else if bottom > 0.0 {
             self.deltas
                 .bound(bottom, pitch, false)
                 .saturating_add(1)
@@ -54,7 +61,7 @@ impl Measured {
         } else {
             0
         };
-        (first, last)
+        (self.row_at(top, gap), last)
     }
 }
 

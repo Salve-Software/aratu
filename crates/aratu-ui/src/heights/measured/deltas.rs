@@ -46,8 +46,8 @@ impl Deltas {
         let Some(mut root) = self.root.take() else {
             return;
         };
-        let mut span = blocks(before);
-        let wanted = blocks(count);
+        let mut span = block_span(before);
+        let wanted = block_span(count);
         while span < wanted {
             root = Node::Branch(Box::new(Branch {
                 total: root.total(),
@@ -73,11 +73,17 @@ impl Deltas {
     }
 
     pub(super) fn set(&mut self, index: usize, height: f32, estimate: f64) -> bool {
-        set(&mut self.root, blocks(self.count), index, height, estimate)
+        set(
+            &mut self.root,
+            block_span(self.count),
+            index,
+            height,
+            estimate,
+        )
     }
 
     pub(super) fn prefix(&self, count: usize) -> f64 {
-        prefix(self.root.as_ref(), blocks(self.count), count)
+        prefix(self.root.as_ref(), block_span(self.count), count)
     }
 
     /// Finds the greatest prefix length satisfying the bound on its accumulated pitch.
@@ -86,7 +92,7 @@ impl Deltas {
             let end = rows as f64 * pitch + delta;
             end < point || (inclusive && end == point)
         };
-        let (mut node, mut span) = (self.root.as_ref(), blocks(self.count));
+        let (mut node, mut span) = (self.root.as_ref(), block_span(self.count));
         let (mut start, mut delta) = (0, 0.0);
         while span > 1 {
             let (left, right) = match node {
@@ -154,8 +160,19 @@ impl Block {
         delta
     }
 
+    fn point(&self, index: usize) -> f64 {
+        let first = index & (index + 1);
+        let mut delta = self.0[index];
+        let mut end = index;
+        while end > first {
+            delta -= self.0[end - 1];
+            end &= end - 1;
+        }
+        delta
+    }
+
     fn set(&mut self, index: usize, height: f32, estimate: f64) -> bool {
-        let old = estimate + self.prefix(index + 1) - self.prefix(index);
+        let old = estimate + self.point(index);
         if old as f32 == height {
             return false;
         }
@@ -185,7 +202,7 @@ fn total(node: Option<&Node>) -> f64 {
     node.map_or(0.0, Node::total)
 }
 
-fn blocks(count: usize) -> usize {
+fn block_span(count: usize) -> usize {
     count.div_ceil(BLOCK_ROWS).next_power_of_two()
 }
 

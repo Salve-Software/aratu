@@ -18,7 +18,7 @@ impl Host {
                 continue;
             }
             let top = pane.scrolled - f64::from(spacer.location.y);
-            let first = heights.visible(top, top, rows.gap).0;
+            let first = heights.row_at(top, rows.gap);
             let old_offset = heights.offset(first, rows.gap);
             let mut changed = rows
                 .measured_width
