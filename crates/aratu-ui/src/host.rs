@@ -1212,14 +1212,12 @@ impl Host {
             match self.panes[index].node {
                 Some(node) => {
                     if std::mem::take(&mut self.panes[index].stale) {
-                        let extent = self.extent(node);
-                        let pane = &mut self.panes[index];
-                        pane.extent = extent;
-                        pane.scrolled = pane.scrolled.clamp(0.0, extent);
+                        self.panes[index].extent = self.extent(node);
                     }
                     let frame = snap(self.frames[node], scale);
                     let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
                     let pane = &mut self.panes[index];
+                    pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
                     pane.shift = [shift[0], shift[1] - edge(pane.scrolled - pane.base)];
                     pane.clip = Some(outer_clip.map_or(shown, |outer| intersection(shown, outer)));
                 }
@@ -1257,18 +1255,15 @@ impl Host {
         moved
     }
 
-    /// Puts a pane where the app asked. Before its first layout there is no end to stop at:
-    /// the layout cuts the position to it.
+    /// Defer the upper bound until layout includes any count change from the same batch.
     fn scroll_to(&mut self, pane: usize, to: f64) {
         let pane = &mut self.panes[pane];
+        pane.published = to;
         if to == pane.scrolled {
             return;
         }
         pane.speed = 0.0;
-        pane.scrolled = match pane.stale {
-            true => to.max(0.0),
-            false => to.clamp(0.0, pane.extent),
-        };
+        pane.scrolled = to.max(0.0);
         self.scroll_dirty = true;
     }
 

@@ -380,6 +380,29 @@ mod tests {
     }
 
     #[test]
+    fn a_scroll_request_uses_the_count_from_the_same_batch() {
+        let count = signal(2_usize);
+        let position = signal(0.0);
+        let root = list(move || count.get(), 30.0, |_| row().background(RED))
+            .position(position)
+            .fill();
+        let mut scene = Scene::new();
+        mount(&mut scene, root, 100.0, 100.0, 1.0);
+        batch(|| {
+            position.set(500.0);
+            count.set(10);
+        });
+        assert_eq!(scrolled(&mut scene, 1), 200.0);
+        assert_eq!(position.get(), 200.0);
+        batch(|| {
+            count.set(100);
+            position.set(700.0);
+        });
+        assert_eq!(scrolled(&mut scene, 1), 700.0);
+        assert_eq!(position.get(), 700.0);
+    }
+
+    #[test]
     fn a_shrinking_list_clamps_its_position_with_gaps() {
         let count = signal(100_000_usize);
         let position = signal(0.0);
