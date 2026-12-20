@@ -113,6 +113,24 @@ pub struct QuadRenderer {
     viewport: Option<Viewport>,
 }
 
+/// The shaders as the build compiled them (`build.rs`).
+#[cfg(aratu_metallib)]
+fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error> {
+    static COMPILED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quad.metallib"));
+    gpu.device
+        .newLibraryWithData_error(&dispatch2::DispatchData::from_static_bytes(COMPILED))
+        .map_err(|error| Error::Shader(error.localizedDescription().to_string()))
+}
+
+/// The shaders compiled from source, where the build had no Metal toolchain.
+#[cfg(not(aratu_metallib))]
+fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error> {
+    let source = NSString::from_str(include_str!("quad.metal"));
+    gpu.device
+        .newLibraryWithSource_options_error(&source, None)
+        .map_err(|error| Error::Shader(error.localizedDescription().to_string()))
+}
+
 /// The compiled pipelines: what takes long to make, and what any thread may make.
 pub(crate) struct Pipelines {
     quad: Pipeline,
@@ -121,11 +139,7 @@ pub(crate) struct Pipelines {
 
 impl Pipelines {
     pub(crate) fn new(gpu: &Gpu, format: MTLPixelFormat) -> Result<Self, Error> {
-        let source = NSString::from_str(include_str!("quad.metal"));
-        let library = gpu
-            .device
-            .newLibraryWithSource_options_error(&source, None)
-            .map_err(|error| Error::Shader(error.localizedDescription().to_string()))?;
+        let library = library(gpu)?;
         let pipeline = |vertex: &str, fragment: &str| -> Result<Pipeline, Error> {
             let function = |name: &str| {
                 library
