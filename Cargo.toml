@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace.dependencies]
+aratu-scene = { path = "crates/aratu-scene" }
+aratu-render = { path = "crates/aratu-render" }
+aratu-shell = { path = "crates/aratu-shell" }
+
+bytemuck = { version = "1.25", features = ["derive"] }
+png = "0.18"
+pollster = "1"
+thiserror = "2.0.21"
+wgpu = "31"
+winit = "0.30"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+
+[profile.ship]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
