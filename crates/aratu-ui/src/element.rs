@@ -1,4 +1,5 @@
 use aratu_scene::Rgba;
+use aratu_shell::Insets;
 use taffy::prelude::{
     AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
 };
@@ -157,6 +158,18 @@ impl Element {
     pub fn padding<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(pixels, |style, pixels| {
             style.padding = taffy::Rect::length(pixels)
+        })
+    }
+
+    /// Padding with its own amount on each side.
+    pub fn padding_edges<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
+        self.layout_prop(insets, |style, insets| {
+            style.padding = taffy::Rect {
+                left: length(insets.left),
+                right: length(insets.right),
+                top: length(insets.top),
+                bottom: length(insets.bottom),
+            };
         })
     }
 

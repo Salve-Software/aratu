@@ -1,8 +1,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use aratu_reactive::effect;
+use aratu_reactive::{Signal, effect, signal, unowned, untrack};
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_shell::Insets;
 use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Size, Style, TaffyTree};
 
@@ -86,6 +87,7 @@ impl Default for Host {
 }
 
 thread_local! {
+    static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
     static HOST: RefCell<Host> = RefCell::new(Host::default());
 }
 
@@ -463,6 +465,20 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
             }),
         };
     }
+}
+
+/// What system UI covers at each edge of the view; a reactive property that reads it
+/// follows the view.
+pub fn safe_area() -> Insets {
+    SAFE_AREA.with(|area| area.get())
+}
+
+pub(crate) fn set_safe_area(insets: Insets) {
+    SAFE_AREA.with(|area| {
+        if untrack(|| area.get()) != insets {
+            area.set(insets);
+        }
+    });
 }
 
 /// Applies what changed to the scene and returns how many nodes had to be placed again.

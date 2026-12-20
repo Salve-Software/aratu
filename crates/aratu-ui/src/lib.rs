@@ -7,9 +7,12 @@ mod text_tests;
 
 use aratu_shell::{App, Config, Cx, Error, Input, Report, Tick};
 
+pub use aratu_shell::Insets;
+
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
 pub use element::{Element, Fixed, IntoProp, Reactive, column, row, text};
+pub use host::safe_area;
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
 pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
@@ -44,12 +47,18 @@ struct Screen<R, F> {
     pressed: Option<usize>,
 }
 
+fn flush(cx: &mut Cx) {
+    host::set_safe_area(cx.view.safe_area);
+    host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
+}
+
 impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     fn start(&mut self, cx: &mut Cx) {
+        host::set_safe_area(cx.view.safe_area);
         if let Some(root) = self.root.take() {
             host::mount(cx.scene, root());
         }
-        host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
+        flush(cx);
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
@@ -65,12 +74,12 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             }
             Input::Move { .. } | Input::Scroll { .. } | Input::Resize => {}
         }
-        host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
+        flush(cx);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let animating = (self.on_frame)(tick);
-        host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
+        flush(cx);
         animating
     }
 }
@@ -127,6 +136,56 @@ mod tests {
             Rect::new(10.0, 35.0, 80.0, 30.0)
         );
         assert_eq!(scene.hit_test(15.0, 32.0), None, "the gap is empty");
+    }
+
+    #[test]
+    fn each_side_can_have_its_own_padding() {
+        let mut scene = Scene::new();
+        let insets = Insets {
+            top: 10.0,
+            right: 20.0,
+            bottom: 30.0,
+            left: 40.0,
+        };
+        let root = column()
+            .fill()
+            .padding_edges(insets)
+            .child(row().grow(1.0).background(RED));
+
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+
+        assert_eq!(
+            quad_at(&scene, 50.0, 50.0).0,
+            Rect::new(40.0, 10.0, 40.0, 160.0)
+        );
+    }
+
+    #[test]
+    fn padding_bound_to_the_safe_area_follows_the_view() {
+        let mut scene = Scene::new();
+        let root = column()
+            .fill()
+            .padding_edges(safe_area)
+            .child(row().grow(1.0).background(RED));
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+        assert_eq!(
+            quad_at(&scene, 50.0, 100.0).0,
+            Rect::new(0.0, 0.0, 100.0, 200.0)
+        );
+
+        host::set_safe_area(Insets {
+            top: 50.0,
+            bottom: 30.0,
+            ..Insets::default()
+        });
+        host::flush(&mut scene, 100.0, 200.0, 1.0);
+
+        assert_eq!(
+            quad_at(&scene, 50.0, 100.0).0,
+            Rect::new(0.0, 50.0, 100.0, 120.0)
+        );
     }
 
     #[test]
