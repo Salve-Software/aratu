@@ -107,18 +107,27 @@ fn a_label_with_padding_draws_inside_it() {
     let mut scene = Scene::new();
     host::mount(
         &mut scene,
-        column()
-            .fill()
-            .child(text("Hi there").padding(10.0).width(60.0).background(Rgba::WHITE)),
+        column().fill().child(
+            text("Hi there")
+                .padding(10.0)
+                .width(60.0)
+                .background(Rgba::WHITE),
+        ),
     );
     host::flush(&mut scene, 200.0, 200.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
     let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
     let top = glyphs.iter().map(|glyph| glyph.y).fold(f32::MAX, f32::min);
-    let right = glyphs.iter().map(|glyph| glyph.x + glyph.w).fold(0.0, f32::max);
+    let right = glyphs
+        .iter()
+        .map(|glyph| glyph.x + glyph.w)
+        .fold(0.0, f32::max);
 
-    assert!(left >= 10.0 && top >= 10.0, "inside the padding: {left}, {top}");
+    assert!(
+        left >= 10.0 && top >= 10.0,
+        "inside the padding: {left}, {top}"
+    );
     assert!(right <= 50.5, "wrapped inside the padding: {right}");
 }
 
