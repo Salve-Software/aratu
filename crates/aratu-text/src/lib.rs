@@ -4,9 +4,11 @@ mod lines;
 mod words;
 
 use aratu_scene::{Atlas, GlyphStyle, Rect, Rgba};
+use std::ops::Range;
+
 use cosmic_text::{
-    Attrs, AttrsList, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, FontSystem, Metrics,
-    Shaping, SwashCache, SwashContent, fontdb,
+    Attrs, AttrsList, Buffer, CacheKey, Cursor, Ellipsize, EllipsizeHeightLimit, FontSystem,
+    Metrics, Shaping, SwashCache, SwashContent, fontdb,
 };
 use rustc_hash::FxHashMap;
 use unicode_bidi::BidiClass;
@@ -47,7 +49,8 @@ pub enum Align {
 }
 
 /// Font size and line height in logical pixels, color, weight, slant, alignment and the most
-/// lines shown: the last one shown ends with an ellipsis when text is left out.
+/// lines shown: the last one shown ends with an ellipsis when text is left out. An `editable`
+/// paragraph keeps where each glyph came from in the text, for carets and selections.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
@@ -57,6 +60,7 @@ pub struct TextStyle {
     pub italic: bool,
     pub align: Align,
     pub max_lines: Option<u32>,
+    pub editable: bool,
 }
 
 impl TextStyle {
@@ -69,6 +73,7 @@ impl TextStyle {
             italic: false,
             align: Align::Start,
             max_lines: None,
+            editable: false,
         }
     }
 }
@@ -203,7 +208,7 @@ impl TextSystem {
     /// Shapes and lays out without a width limit, then wraps at the paragraph's width if the
     /// lines do not fit in it.
     fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
-        if runs_left_to_right(text) {
+        if !paragraph.style.editable && runs_left_to_right(text) {
             self.shape_lines(paragraph, text);
         } else {
             self.shape_buffer(paragraph, text);
@@ -494,6 +499,54 @@ impl Paragraph {
         self.style.color = color;
     }
 
+    /// Where a caret before byte `index` stands: its x, and the top and height of its line.
+    /// `None` unless the paragraph is editable.
+    pub fn caret(&self, index: usize) -> Option<[f32; 3]> {
+        let Layout::Shaped(shaped) = &self.layout else {
+            return None;
+        };
+        let mut end = None;
+        for run in shaped.buffer.layout_runs() {
+            for glyph in run.glyphs {
+                let rtl = glyph.level.is_rtl();
+                if glyph.start >= index {
+                    let x = if rtl { glyph.x + glyph.w } else { glyph.x };
+                    return Some([x, run.line_top, run.line_height]);
+                }
+                let x = if rtl { glyph.x } else { glyph.x + glyph.w };
+                end = Some([x, run.line_top, run.line_height]);
+            }
+            if run.glyphs.is_empty() {
+                end = Some([0.0, run.line_top, run.line_height]);
+            }
+        }
+        end
+    }
+
+    /// The byte nearest to a point of the paragraph, for a caret put there; `None` unless the
+    /// paragraph is editable.
+    pub fn index_at(&self, x: f32, y: f32) -> Option<usize> {
+        let Layout::Shaped(shaped) = &self.layout else {
+            return None;
+        };
+        shaped.buffer.hit(x, y).map(|cursor| cursor.index)
+    }
+
+    /// Calls `each` with a rectangle per line covering the text between two bytes; nothing
+    /// unless the paragraph is editable.
+    pub fn highlight(&self, range: Range<usize>, mut each: impl FnMut(Rect)) {
+        let Layout::Shaped(shaped) = &self.layout else {
+            return;
+        };
+        for run in shaped.buffer.layout_runs() {
+            let start = Cursor::new(run.line_i, range.start);
+            let end = Cursor::new(run.line_i, range.end);
+            for (x, width) in run.highlight(start, end) {
+                each(Rect::new(x, run.line_top, width, run.line_height));
+            }
+        }
+    }
+
     /// The narrowest the paragraph gets without breaking a word: its widest word.
     pub fn min_width(&self) -> f32 {
         match &self.layout {
@@ -536,6 +589,7 @@ mod tests {
         italic: false,
         align: Align::Start,
         max_lines: None,
+        editable: false,
     };
 
     fn glyphs(system: &mut TextSystem, atlas: &mut Atlas, text: &str) -> Vec<(Rect, GlyphStyle)> {
@@ -821,6 +875,71 @@ mod tests {
             narrowest > 0.0 && narrowest < paragraph.extent().0,
             "{narrowest}"
         );
+    }
+
+    const EDITABLE: TextStyle = TextStyle {
+        editable: true,
+        ..STYLE
+    };
+
+    #[test]
+    fn a_caret_stands_between_the_glyphs_around_its_byte() {
+        let mut system = TextSystem::new();
+        let paragraph = system.paragraph("crab", EDITABLE);
+        let (width, _) = paragraph.extent();
+        let (cr, _) = system.measure("cr", STYLE, None);
+
+        let start = paragraph.caret(0).expect("an editable paragraph");
+        let middle = paragraph.caret(2).expect("an editable paragraph");
+        let end = paragraph.caret(4).expect("an editable paragraph");
+
+        assert_eq!(start, [0.0, 0.0, 20.0]);
+        assert!(
+            (middle[0] - cr).abs() < 0.5,
+            "{middle:?} against {cr}, give or take the kerning of r and a"
+        );
+        assert!((end[0] - width).abs() < 0.01, "{end:?} against {width}");
+    }
+
+    #[test]
+    fn an_empty_editable_paragraph_has_a_caret_at_its_start() {
+        let mut system = TextSystem::new();
+        let paragraph = system.paragraph("", EDITABLE);
+        assert_eq!(paragraph.caret(0), Some([0.0, 0.0, 20.0]));
+    }
+
+    #[test]
+    fn a_point_maps_to_the_nearest_byte_and_back() {
+        let mut system = TextSystem::new();
+        let paragraph = system.paragraph("crab", EDITABLE);
+        let [x, _, _] = paragraph.caret(2).expect("an editable paragraph");
+
+        assert_eq!(paragraph.index_at(x + 0.5, 10.0), Some(2));
+        assert_eq!(paragraph.index_at(-5.0, 10.0), Some(0));
+        assert_eq!(paragraph.index_at(500.0, 10.0), Some(4));
+    }
+
+    #[test]
+    fn a_highlight_covers_the_bytes_between_two_carets() {
+        let mut system = TextSystem::new();
+        let paragraph = system.paragraph("hello crab", EDITABLE);
+        let [from, _, _] = paragraph.caret(6).expect("an editable paragraph");
+        let [to, _, _] = paragraph.caret(10).expect("an editable paragraph");
+        let mut rects = Vec::new();
+
+        paragraph.highlight(6..10, |rect| rects.push(rect));
+
+        assert_eq!(rects.len(), 1);
+        assert!((rects[0].x - from).abs() < 0.01 && (rects[0].x + rects[0].w - to).abs() < 0.01);
+        assert_eq!((rects[0].y, rects[0].h), (0.0, 20.0));
+    }
+
+    #[test]
+    fn a_label_has_no_caret() {
+        let mut system = TextSystem::new();
+        let label = system.paragraph("crab", STYLE);
+        assert_eq!(label.caret(0), None);
+        assert_eq!(label.index_at(1.0, 1.0), None);
     }
 
     #[test]
