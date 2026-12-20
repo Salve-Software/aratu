@@ -72,6 +72,45 @@ fn a_label_that_only_moves_keeps_its_glyphs_and_rasterizes_nothing() {
 }
 
 #[test]
+fn a_hidden_element_leaves_the_layout_and_the_screen() {
+    let hidden = signal(false);
+    let mut scene = Scene::new();
+    let fill_at = |scene: &Scene, x: f32, y: f32| {
+        let hit = scene.hit_test(x, y).expect("a quad under the point");
+        scene[hit.layer].quads.style(hit.quad).unwrap().fill
+    };
+    host::mount(
+        &mut scene,
+        column()
+            .fill()
+            .child(
+                column()
+                    .hidden(move || hidden.get())
+                    .child(row().size(20.0, 20.0).background(Rgba::BLACK))
+                    .child(text("Hi")),
+            )
+            .child(row().size(20.0, 20.0).background(Rgba::WHITE)),
+    );
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(fill_at(&scene, 5.0, 5.0), Rgba::BLACK);
+    assert_eq!(scene.layers()[0].glyphs.len(), 2);
+
+    hidden.set(true);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(
+        fill_at(&scene, 5.0, 5.0),
+        Rgba::WHITE,
+        "what follows moves up"
+    );
+    assert_eq!(scene.layers()[0].glyphs.len(), 0);
+
+    hidden.set(false);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(fill_at(&scene, 5.0, 5.0), Rgba::BLACK);
+    assert_eq!(scene.layers()[0].glyphs.len(), 2);
+}
+
+#[test]
 fn a_text_change_revisits_only_the_path_down_to_its_label() {
     let count = signal(1);
     let mut scene = Scene::new();

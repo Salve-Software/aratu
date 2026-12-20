@@ -320,7 +320,7 @@ impl Host {
                 scene[layer].quads.set_rect(quad, rect);
             }
             if let Some(label) = self.label_of[node] {
-                self.place_label(scene, layer, label, frame.w, [rect.x, rect.y], scale);
+                self.place_label(scene, layer, label, frame, [rect.x, rect.y], scale);
             }
         }
         placed
@@ -331,7 +331,7 @@ impl Host {
         scene: &mut Scene,
         layer: LayerId,
         label: usize,
-        width: f32,
+        frame: Rect,
         at: [f32; 2],
         scale: f32,
     ) {
@@ -339,8 +339,14 @@ impl Host {
             return;
         };
         let label = &mut self.labels[label];
-        let [x, y] = at;
-        if label.stale || label.shaped_for != Some((width, scale)) {
+        let ([x, y], width) = (at, frame.w);
+        if frame.w <= 0.0 || frame.h <= 0.0 {
+            let glyphs = &mut scene[layer].glyphs;
+            for (glyph, _) in label.glyphs.drain(..) {
+                glyphs.remove(glyph);
+            }
+            label.shaped_for = None;
+        } else if label.stale || label.shaped_for != Some((width, scale)) {
             let emitted = &mut self.emitted;
             text.set_width(&mut label.paragraph, Some(width));
             text.emit(&label.paragraph, scale, &mut scene.atlas, |glyph, style| {

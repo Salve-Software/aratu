@@ -136,6 +136,13 @@ impl Element {
         self.layout_prop(factor, |style, factor| style.flex_grow = factor)
     }
 
+    /// Enquanto for verdadeiro, o elemento e os filhos saem do layout e da tela.
+    pub fn hidden<Kind>(self, hidden: impl IntoProp<bool, Kind>) -> Self {
+        self.layout_prop(hidden, |style, hidden| {
+            style.display = if hidden { Display::None } else { Display::Flex }
+        })
+    }
+
     pub fn wrap(mut self) -> Self {
         self.layout.flex_wrap = taffy::FlexWrap::Wrap;
         self
