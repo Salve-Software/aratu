@@ -211,6 +211,8 @@ def main():
     scenarios = [name for name in args.scenarios.split(",") if name in SCENARIOS]
 
     build()
+    for arm in arms:
+        run_once(arm, counts[0], 2, 0)
 
     runs = []
     for scenario in scenarios:
@@ -229,7 +231,7 @@ def main():
     meta = conditions()
     (out / "runs.json").write_text(json.dumps({"conditions": meta, "runs": runs}, indent=1))
     header = "\n".join(f"- **{key}:** {value}" for key, value in meta.items())
-    summary = f"{header}\n- **frames por execução:** {args.frames}\n- **repetições:** {args.reps}, em ordem direta e inversa; a tabela mostra a mediana\n\n{summarize(runs, args.frames)}"
+    summary = f"{header}\n- **frames por execução:** {args.frames}\n- **repetições:** {args.reps}, em ordem direta e inversa, depois de uma execução de aquecimento por braço; a tabela mostra a mediana\n\n{summarize(runs, args.frames)}"
     (out / "summary.md").write_text(summary)
     print(summary)
     print(f"\nresultados em {out.relative_to(ROOT)}", file=sys.stderr)
