@@ -59,7 +59,7 @@ pub struct Element {
 pub(crate) struct TextSpec {
     pub(crate) content: Prop<String>,
     pub(crate) size: f32,
-    pub(crate) color: Rgba,
+    pub(crate) color: Prop<Rgba>,
 }
 
 fn flex(direction: FlexDirection) -> Element {
@@ -93,7 +93,7 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
     element.text = Some(TextSpec {
         content: content.into_prop().0,
         size: 16.0,
-        color: Rgba::BLACK,
+        color: Prop::Fixed(Rgba::BLACK),
     });
     element
 }
@@ -193,9 +193,9 @@ impl Element {
         self
     }
 
-    pub fn color(mut self, color: Rgba) -> Self {
+    pub fn color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
         if let Some(text) = &mut self.text {
-            text.color = color;
+            text.color = color.into_prop().0;
         }
         self
     }

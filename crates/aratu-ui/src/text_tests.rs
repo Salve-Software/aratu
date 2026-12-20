@@ -72,6 +72,37 @@ fn a_label_that_only_moves_keeps_its_glyphs_and_rasterizes_nothing() {
 }
 
 #[test]
+fn a_reactive_text_color_repaints_the_glyphs_without_layout() {
+    const WARM: Rgba = Rgba::rgb(255, 0, 0);
+    let warm = signal(false);
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column().fill().child(text("Hi").color(
+            move || {
+                if warm.get() { WARM } else { Rgba::BLACK }
+            },
+        )),
+    );
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+    let glyphs = &mut scene.layers_mut()[0].glyphs;
+    glyphs.flush_rects(|_, _| {});
+    glyphs.flush_styles(|_, _| {});
+
+    warm.set(true);
+    let placed = host::flush(&mut scene, 200.0, 100.0, 1.0);
+
+    assert_eq!(placed, 0, "a color needs no layout");
+    let glyphs = &mut scene.layers_mut()[0].glyphs;
+    let mut colors = Vec::new();
+    glyphs.flush_styles(|_, styles| colors.extend(styles.iter().map(|style| style.color)));
+    assert_eq!(colors, [WARM, WARM]);
+    let mut moved = 0;
+    glyphs.flush_rects(|_, rects| moved += rects.len());
+    assert_eq!(moved, 0);
+}
+
+#[test]
 fn a_hidden_element_leaves_the_layout_and_the_screen() {
     let hidden = signal(false);
     let mut scene = Scene::new();

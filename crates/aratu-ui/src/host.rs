@@ -15,6 +15,7 @@ type Tap = Box<dyn FnMut()>;
 enum Binding {
     Layout(usize, Restyle),
     Fill(usize, Box<dyn Fn() -> Rgba>),
+    Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
 }
 
@@ -52,6 +53,7 @@ struct Host {
     view: (f32, f32, f32),
     layout_dirty: bool,
     restyled: Vec<usize>,
+    recolored: Vec<usize>,
 }
 
 impl Default for Host {
@@ -78,6 +80,7 @@ impl Default for Host {
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
             restyled: Vec::new(),
+            recolored: Vec::new(),
         }
     }
 }
@@ -141,7 +144,14 @@ impl Host {
                         String::new()
                     }
                 };
-                let style = TextStyle::new(spec.size, spec.color);
+                let color = match spec.color {
+                    Prop::Fixed(color) => color,
+                    Prop::Reactive(color) => {
+                        bindings.push(Binding::Ink(node, color));
+                        Rgba::TRANSPARENT
+                    }
+                };
+                let style = TextStyle::new(spec.size, color);
                 let paragraph = self
                     .text
                     .get_or_insert_with(TextSystem::new)
@@ -202,6 +212,17 @@ impl Host {
         }
     }
 
+    fn set_ink(&mut self, node: usize, color: Rgba) {
+        let Some(label) = self.label_of[node] else {
+            return;
+        };
+        let paragraph = &mut self.labels[label].paragraph;
+        if paragraph.color() != color {
+            paragraph.set_color(color);
+            self.recolored.push(label);
+        }
+    }
+
     fn set_fill(&mut self, node: usize, color: Rgba) {
         if self.styles[node].fill != color {
             self.styles[node].fill = color;
@@ -239,6 +260,16 @@ impl Host {
             self.layout_dirty = false;
             self.lay_out(width, height);
             placed = self.place(scene, layer, scale, rescaled);
+        }
+        for label in self.recolored.drain(..) {
+            let label = &self.labels[label];
+            let glyphs = &mut scene[layer].glyphs;
+            for (glyph, _) in &label.glyphs {
+                if let Some(mut style) = glyphs.style(*glyph) {
+                    style.color = label.paragraph.color();
+                    glyphs.set_style(*glyph, style);
+                }
+            }
         }
         for node in self.restyled.drain(..) {
             if let Some(quad) = self.quads[node] {
@@ -421,6 +452,10 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
             Binding::Fill(node, color) => effect(move || {
                 let color = color();
                 with(|host| host.set_fill(node, color));
+            }),
+            Binding::Ink(node, color) => effect(move || {
+                let color = color();
+                with(|host| host.set_ink(node, color));
             }),
             Binding::Text(node, content) => effect(move || {
                 let content = content();
