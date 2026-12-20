@@ -293,3 +293,49 @@ fn time_list_scrolling() {
         println!("{name}: {:?} a frame", spent / rounds);
     }
 }
+
+#[test]
+fn a_new_key_replaces_a_wrapped_label_with_reactive_text() {
+    let mut scene = Scene::new();
+    let keys = signal(vec![0]);
+    let name = signal(String::from("Hi"));
+    let root = column().fill().each(
+        move || keys.get(),
+        |key| *key,
+        move |key| {
+            if key == 0 {
+                text("many old words").width(40.0).font_size(12.0)
+            } else {
+                text(move || name.get())
+                    .font_size(24.0)
+                    .color(Rgba::rgb(255, 0, 0))
+            }
+        },
+    );
+    host::mount(&mut scene, root);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    keys.set(vec![1]);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+
+    let live = |scene: &Scene| {
+        scene
+            .layers()
+            .iter()
+            .map(|layer| layer.glyphs.len())
+            .sum::<usize>()
+    };
+    assert_eq!(live(&scene), 2, "only the new text remains");
+    name.set(String::new());
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(live(&scene), 0, "the replacement follows its own signal");
+    name.set(String::from("A"));
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(live(&scene), 1);
+    let mut colors = Vec::new();
+    for layer in scene.layers_mut() {
+        layer
+            .glyphs
+            .flush_styles(|_, styles| colors.push(styles[0].color));
+    }
+    assert_eq!(colors, [Rgba::rgb(255, 0, 0)]);
+}

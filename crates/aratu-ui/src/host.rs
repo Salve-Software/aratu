@@ -465,27 +465,30 @@ impl Host {
                     }
                 };
                 let style = TextStyle::new(spec.size, color);
-                let paragraph = self
-                    .text
-                    .get_or_insert_with(TextSystem::new)
-                    .paragraph(&content, style);
                 let layer = self.layer_in(scene, pane);
-                let label = Label {
-                    content,
-                    paragraph,
-                    glyphs: Vec::new(),
-                    shaped_for: None,
-                    origin: [0.0, 0.0],
-                    stale: true,
-                    layer,
-                };
+                let text = self.text.get_or_insert_with(TextSystem::new);
                 self.label_of[node] = Some(match self.free_labels.pop() {
                     Some(index) => {
-                        self.labels[index] = label;
+                        let label = &mut self.labels[index];
+                        debug_assert!(label.glyphs.is_empty());
+                        text.reset(&mut label.paragraph, &content, style);
+                        label.content = content;
+                        label.shaped_for = None;
+                        label.origin = [0.0, 0.0];
+                        label.stale = true;
+                        label.layer = layer;
                         index
                     }
                     None => {
-                        self.labels.push(label);
+                        self.labels.push(Label {
+                            paragraph: text.paragraph(&content, style),
+                            content,
+                            glyphs: Vec::new(),
+                            shaped_for: None,
+                            origin: [0.0, 0.0],
+                            stale: true,
+                            layer,
+                        });
                         self.labels.len() - 1
                     }
                 });

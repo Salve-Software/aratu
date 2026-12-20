@@ -87,6 +87,18 @@ impl TextSystem {
         }
     }
 
+    /// Reuses a paragraph for a new label, with no width constraint from the previous layout.
+    pub fn reset(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
+        paragraph.style = style;
+        paragraph.width = None;
+        paragraph.buffer.set_metrics_and_size(
+            Metrics::new(style.size, style.line_height),
+            None,
+            None,
+        );
+        self.shape(&mut paragraph.buffer, text);
+    }
+
     pub fn set_text(&mut self, paragraph: &mut Paragraph, text: &str) {
         self.shape(&mut paragraph.buffer, text);
     }
@@ -252,6 +264,31 @@ mod tests {
             out.push((rect, glyph))
         });
         out
+    }
+
+    #[test]
+    fn a_reset_paragraph_has_the_metrics_of_a_new_one() {
+        let mut system = TextSystem::new();
+        let mut paragraph = system.paragraph("small\nold label", STYLE);
+        system.set_width(&mut paragraph, Some(12.0));
+        let style = TextStyle::new(24.0, Rgba::rgb(255, 0, 0));
+        system.reset(&mut paragraph, "New label", style);
+        let mut fresh = system.paragraph("New label", style);
+        assert_eq!(paragraph.color(), style.color);
+        assert_eq!(paragraph.extent(), fresh.extent());
+        system.set_width(&mut paragraph, Some(12.0));
+        system.set_width(&mut fresh, Some(12.0));
+        assert_eq!(paragraph.extent(), fresh.extent());
+    }
+
+    #[test]
+    fn an_empty_replacement_has_no_old_glyphs() {
+        let mut system = TextSystem::new();
+        let mut paragraph = system.paragraph("old", STYLE);
+        system.reset(&mut paragraph, "", STYLE);
+        let mut atlas = Atlas::new(64, 64);
+        system.emit(&paragraph, 1.0, &mut atlas, |_, _| panic!("stale glyph"));
+        assert_eq!(paragraph.extent(), system.paragraph("", STYLE).extent());
     }
 
     #[test]
