@@ -1,10 +1,13 @@
-//! A form with two text inputs and a button; what is sent shows in a list below.
+//! A form at the bottom of the screen, two text inputs and a button, under the list of what was
+//! sent; on iOS it rises above the keyboard.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use aratu_shell::Config;
-use aratu_ui::{Element, Insets, Rgba, Signal, column, row, safe_area, signal, text, text_input};
+use aratu_ui::{
+    Element, Insets, Rgba, Signal, column, row, safe_area, scroll, signal, text, text_input,
+};
 
 const BACKGROUND: Rgba = Rgba::hex(0xf1f5f9);
 const FIELD: Rgba = Rgba::WHITE;
@@ -52,23 +55,12 @@ fn screen(message: Signal<String>) -> Element {
         .gap(12.0)
         .background(BACKGROUND)
         .child(text("Write to the crab").font_size(24.0).bold().color(INK))
-        .child(field(name, "Your name", send))
-        .child(field(message, "A message", send))
-        .child(
-            row()
-                .padding(12.0)
-                .radius(10.0)
-                .background(ACCENT)
-                .center()
-                .on_tap(send)
-                .child(text("Send").font_size(16.0).bold().color(Rgba::WHITE)),
-        )
         .child(
             text(move || format!("{} sent", sent.with(Vec::len)))
                 .font_size(13.0)
                 .color(MUTED),
         )
-        .child(column().gap(6.0).each(
+        .child(scroll().grow(1.0).shrink(1.0).gap(6.0).each(
             move || sent.get().into_iter().enumerate().collect::<Vec<_>>(),
             |(at, _)| *at,
             |(_, (who, what))| {
@@ -80,6 +72,21 @@ fn screen(message: Signal<String>) -> Element {
                     .child(text(what).font_size(14.0).color(INK))
             },
         ))
+        .child(field(name, "Your name", send))
+        .child(
+            row()
+                .gap(8.0)
+                .child(field(message, "A message", send).grow(1.0).shrink(1.0))
+                .child(
+                    row()
+                        .padding(12.0)
+                        .radius(10.0)
+                        .background(ACCENT)
+                        .center()
+                        .on_tap(send)
+                        .child(text("Send").font_size(16.0).bold().color(Rgba::WHITE)),
+                ),
+        )
 }
 
 struct Args {
