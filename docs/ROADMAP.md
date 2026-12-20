@@ -57,6 +57,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Content mounted and unmounted with a condition (`show`), in its own reactive scope (ADR-0013)
 - [x] Keyed children: one child per item of a list, built once per key (`each`, ADR-0013)
 - [x] Measure edits to mounted keyed rows against AppKit views and layers (ADR-0015)
+- [x] Absolute elements above the flow, in one overlay per pane (ADR-0024)
 - [ ] Z-order that does not depend on mount order
 - [ ] `view!` macro, which resolves at build time what is static
 - [x] Clipping per layer (ADR-0012)
