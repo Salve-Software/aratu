@@ -1,5 +1,7 @@
 //! The linear map and translation a layer is drawn through, after its offset.
 
+use crate::Rect;
+
 /// `matrix` is `[a, b, c, d]`: a point `(x, y)` maps to `(a x + c y, b x + d y)`, and then moves
 /// by `translate`, in window points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +50,25 @@ impl Transform {
             a * x + c * y + self.translate[0],
             b * x + d * y + self.translate[1],
         ]
+    }
+
+    /// The upright box around where `rect` maps to.
+    pub fn bounds(&self, rect: Rect) -> Rect {
+        if self.is_identity() {
+            return rect;
+        }
+        let corners = [
+            self.apply([rect.x, rect.y]),
+            self.apply([rect.x + rect.w, rect.y]),
+            self.apply([rect.x, rect.y + rect.h]),
+            self.apply([rect.x + rect.w, rect.y + rect.h]),
+        ];
+        let (mut low, mut high) = (corners[0], corners[0]);
+        for [x, y] in corners {
+            low = [low[0].min(x), low[1].min(y)];
+            high = [high[0].max(x), high[1].max(y)];
+        }
+        Rect::new(low[0], low[1], high[0] - low[0], high[1] - low[1])
     }
 
     /// The point that maps to `point`; `None` when the map flattens the plane.
@@ -135,5 +156,16 @@ mod tests {
     fn the_scale_of_a_turn_is_its_growth() {
         assert!((Transform::around([4.0, 9.0], 2.5, 1.1).scale() - 2.5).abs() < 1e-5);
         assert_eq!(Transform::IDENTITY.scale(), 1.0);
+    }
+
+    #[test]
+    fn the_bounds_of_a_turned_square_hold_its_corners() {
+        let turn = Transform::around([5.0, 5.0], 1.0, std::f32::consts::FRAC_PI_4);
+        let bounds = turn.bounds(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let half = 50.0_f32.sqrt();
+        assert!((bounds.x - (5.0 - half)).abs() < 1e-4);
+        assert!((bounds.w - 2.0 * half).abs() < 1e-4);
+        let rect = Rect::new(1.0, 2.0, 3.0, 4.0);
+        assert_eq!(Transform::IDENTITY.bounds(rect), rect);
     }
 }
