@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -56,6 +56,14 @@ frame, 600 frames, 3 runs, Metal path):
 | 2,000 | 143 to 165 µs        | 281 to 292 µs | 32 bytes        |
 
 The 32 bytes are the one layer uniform.
+
+### Scroll indicators (version 1.5)
+
+`scroll_indicator(color)` adds one decorative layer above the pane's content. Later mounts go
+below it. The thumb uses the visible fraction of the track, with an 18-point minimum limited
+by available space. Its layer moves along the trailing edge with the same clip and opacity as
+the pane. Hit testing skips that layer. A pane with no overflow gives the thumb an empty rect.
+The extra layer and quad exist only on request. There is no fade timer or thumb dragging.
 
 ### One axis per pane (version 1.4)
 
@@ -145,7 +153,7 @@ offscreen pass, which nothing has asked for yet.
   2,000 rows took 0.56 s of process CPU and 150 MB where the `list` took 0.33 s and 18 MB.
   - **Mitigation:** `list`, for rows of one height.
 - **`list` takes one row height.** `variable_list` accepts supplied heights (ADR-0020).
-- **No overscroll bounce or scroll indicators.** Virtualized lists are vertical.
+- **No overscroll bounce.** Virtualized lists are vertical.
 - **Each pane adds scene layers**: two draw calls per layer on the GPU paths.
 - **One touch at a time**: a second finger is ignored (ADR-0011).
 
