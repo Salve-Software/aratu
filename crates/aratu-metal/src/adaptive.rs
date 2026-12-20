@@ -9,16 +9,16 @@ use crate::host::host_layer;
 use crate::layers::LayerTree;
 use crate::surface::SurfaceBackend;
 
-/// Acima disto a cena nunca vira camadas: criar e manter tantos nós custa mais que desenhar.
+/// Above this a scene never becomes layers: so many nodes cost more to make and keep than to draw.
 const MOST_NODES: usize = 4096;
-/// Abaixo disto uma cena que estava no Metal pode voltar para as camadas.
+/// Below this a scene that was on Metal may go back to layers.
 const FEW_NODES: usize = 3072;
-/// Mudanças por frame acima das quais o Metal sai mais barato que o compositor.
+/// Changes per frame above which Metal comes out cheaper than the compositor.
 const BUSY: u32 = 256;
 const QUIET: u32 = 96;
 const BUSY_FRAMES: u32 = 4;
 const QUIET_FRAMES: u32 = 30;
-/// Quantos frames nas camadas até o Metal, sem uso, ser solto.
+/// How many frames on layers until Metal, unused, is dropped.
 const KEEP_FRAMES: u32 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +27,8 @@ enum Path {
     Surface,
 }
 
-/// Escolhe o caminho de cada frame pelo tamanho da cena e por quanto dela mudou, com folga
-/// nos dois sentidos para não ficar alternando.
+/// Chooses the path of each frame by the size of the scene and by how much of it changed, with
+/// slack in both directions so it does not keep switching.
 #[derive(Default)]
 struct Policy {
     path: Option<Path>,
@@ -67,15 +67,15 @@ impl Policy {
         next
     }
 
-    /// O caminho escolhido não pôde começar neste frame; tenta de novo no próximo.
+    /// The chosen path could not start on this frame; tries again on the next one.
     fn stay(&mut self, path: Path) {
         self.path = Some(path);
         self.streak = BUSY_FRAMES;
     }
 }
 
-/// Usa as camadas do compositor enquanto a cena é pequena e muda pouco, e o Metal quando ela
-/// cresce ou se agita; o Metal só é criado quando faz falta (ADR-0009).
+/// Uses the compositor's layers while the scene is small and changes little, and Metal when it
+/// grows or gets busy; Metal is only created when it is needed (ADR-0009).
 pub struct AdaptiveBackend {
     host: Retained<CALayer>,
     tree: LayerTree,
@@ -88,7 +88,7 @@ pub struct AdaptiveBackend {
 }
 
 impl AdaptiveBackend {
-    /// Quem chama precisa dar o compasso dos frames: nada aqui espera pelo vsync.
+    /// The caller must pace the frames: nothing here waits for vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
         let tree = LayerTree::new();

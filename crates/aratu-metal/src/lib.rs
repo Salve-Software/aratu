@@ -1,4 +1,4 @@
-//! Backend Metal: buffers compartilhados escritos no lugar, sem camada intermediária.
+//! Metal backend: shared buffers written in place, no intermediate layer.
 #![cfg(target_vendor = "apple")]
 
 mod adaptive;

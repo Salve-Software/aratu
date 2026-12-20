@@ -1,4 +1,4 @@
-//! Roda os testes de conformidade no backend Metal, na GPU de verdade.
+//! Runs the conformance tests on the Metal backend, on the real GPU.
 #![cfg(target_vendor = "apple")]
 
 use aratu_metal::{Gpu, Offscreen, QuadRenderer, SurfaceTarget};

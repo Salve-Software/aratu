@@ -24,7 +24,7 @@ pub(crate) type Device = Retained<ProtocolObject<dyn MTLDevice>>;
 pub(crate) type CommandQueue = Retained<ProtocolObject<dyn MTLCommandQueue>>;
 pub(crate) type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
 
-/// Conexão com a GPU; uma por processo.
+/// Connection to the GPU; one per process.
 pub struct Gpu {
     pub(crate) device: Device,
     pub(crate) queue: CommandQueue,
@@ -39,7 +39,7 @@ impl Gpu {
         Ok(Self { device, queue })
     }
 
-    /// Buffer em memória compartilhada: a CPU escreve direto, sem cópia intermediária nem blit.
+    /// Buffer in shared memory: the CPU writes directly, with no intermediate copy or blit.
     pub(crate) fn shared_buffer(&self, bytes: usize) -> Result<Buffer, Error> {
         let options =
             MTLResourceOptions::StorageModeShared | MTLResourceOptions::CPUCacheModeWriteCombined;

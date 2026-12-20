@@ -25,13 +25,13 @@ define_class!(
     }
 );
 
-/// O vsync da tela onde a janela está: chama `tick` na thread principal a cada atualização.
+/// The vsync of the display the window is on: calls `tick` on the main thread at every refresh.
 pub struct FrameClock {
     link: Retained<CADisplayLink>,
 }
 
 impl FrameClock {
-    /// Nasce parado. `None` fora da thread principal ou num sistema sem display link por view.
+    /// Starts out stopped. `None` off the main thread or on a system with no per-view display link.
     pub fn new(window: RawWindowHandle, tick: impl Fn() + 'static) -> Option<Self> {
         MainThreadMarker::new()?;
         let ticker = Ticker::alloc().set_ivars(Box::new(tick) as Box<dyn Fn()>);

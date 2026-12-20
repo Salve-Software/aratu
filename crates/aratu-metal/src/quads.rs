@@ -37,7 +37,7 @@ const RECTS_INDEX: usize = 0;
 const STYLES_INDEX: usize = 1;
 const LAYER_INDEX: usize = 2;
 
-/// As duas colunas de um `Store` na GPU, em memória compartilhada.
+/// The two columns of a `Store` on the GPU, in shared memory.
 struct GpuStore {
     rects: Buffer,
     styles: Buffer,
@@ -97,7 +97,7 @@ struct GpuAtlas {
     size: (u32, u32),
 }
 
-/// Desenha uma cena: quads e glifos de cada camada, a partir de buffers persistentes.
+/// Draws a scene: the quads and glyphs of each layer, from persistent buffers.
 pub struct QuadRenderer {
     quad_pipeline: Pipeline,
     glyph_pipeline: Pipeline,
@@ -150,7 +150,7 @@ impl QuadRenderer {
         })
     }
 
-    /// Escreve nos buffers só as páginas que mudaram e deixa a cena limpa.
+    /// Writes to the buffers only the pages that changed and leaves the scene clean.
     pub fn sync(
         &mut self,
         gpu: &Gpu,
@@ -271,7 +271,7 @@ impl QuadRenderer {
         Ok(())
     }
 
-    /// Limpa `target` e codifica a cena em `commands`; devolve o número de draw calls.
+    /// Clears `target` and encodes the scene into `commands`; returns the number of draw calls.
     pub fn encode(
         &self,
         commands: &ProtocolObject<dyn MTLCommandBuffer>,

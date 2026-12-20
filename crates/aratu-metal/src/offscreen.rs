@@ -11,7 +11,7 @@ use objc2_metal::{
 use crate::gpu::{Error, Gpu};
 use crate::quads::QuadRenderer;
 
-/// Textura para desenhar fora da tela e ler de volta, em testes e capturas.
+/// Texture to draw offscreen and read back, in tests and screenshots.
 pub struct Offscreen {
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
     width: u32,
@@ -44,7 +44,7 @@ impl Offscreen {
         })
     }
 
-    /// Desenha a cena já sincronizada e devolve as linhas RGBA, de cima para baixo, e os draw calls.
+    /// Draws the already synced scene and returns the RGBA rows, top to bottom, and the draw calls.
     pub fn shoot(&self, gpu: &Gpu, quads: &QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
         autoreleasepool(|_| {
             let Some(commands) = gpu.queue.commandBuffer() else {

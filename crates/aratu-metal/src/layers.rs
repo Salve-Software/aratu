@@ -40,10 +40,10 @@ fn place(node: &CALayer, rect: Rect) {
     });
 }
 
-/// Os nós de um `Store`: uma `CALayer` por slot, e o que cada uma mostra agora.
+/// The nodes of a `Store`: one `CALayer` per slot, and what each one shows now.
 ///
-/// Ficam em grupos do tamanho de uma página suja: o compositor refaz a lista de irmãos de
-/// quem mudou, e assim ela tem 64 nós, não a camada inteira.
+/// They sit in groups of `GROUP`: the compositor rebuilds the sibling list of whatever
+/// changed, and this way that list is short instead of the whole layer.
 struct Nodes<S> {
     parent: Retained<CALayer>,
     pages: Vec<Retained<CALayer>>,
@@ -80,7 +80,7 @@ struct Group {
     glyphs: Nodes<GlyphStyle>,
 }
 
-/// O atlas de glifos já multiplicado por uma cor, pronto para ser o `contents` de um nó.
+/// The glyph atlas already multiplied by a color, ready to be the `contents` of a node.
 struct Tint {
     surface: CFRetained<IOSurfaceRef>,
     color: Rgba,
@@ -149,8 +149,8 @@ impl Tint {
     }
 }
 
-/// A cena como uma árvore de `CALayer`: um nó por quad e por glifo, desenhados pelo
-/// compositor do sistema. Mudar uma cor ou uma posição é mudar uma propriedade de um nó.
+/// The scene as a `CALayer` tree: one node per quad and per glyph, drawn by the system
+/// compositor. Changing a color or a position is changing one property of one node.
 pub struct LayerTree {
     root: Retained<CALayer>,
     groups: Vec<Group>,
@@ -181,12 +181,12 @@ impl LayerTree {
         }
     }
 
-    /// Volta a mostrar a árvore na mesma transação da próxima sincronização.
+    /// Shows the tree again in the same transaction as the next sync.
     pub(crate) fn reveal_on_sync(&mut self) {
         self.reveal = true;
     }
 
-    /// A camada que contém a cena. Quem a hospeda garante a origem no canto de cima à esquerda.
+    /// The layer that contains the scene. Its host guarantees the origin at the top-left corner.
     pub fn root(&self) -> &CALayer {
         &self.root
     }
@@ -196,7 +196,7 @@ impl LayerTree {
         self.root.setBackgroundColor(Some(color));
     }
 
-    /// Leva aos nós o que mudou na cena desde a última vez e deixa a cena limpa.
+    /// Takes to the nodes what changed in the scene since last time and leaves the scene clean.
     pub fn sync(&mut self, scene: &mut Scene) -> SyncStats {
         let mut stats = SyncStats::default();
         CATransaction::begin();
@@ -332,7 +332,7 @@ fn cached(colors: &mut HashMap<Rgba, CFRetained<CGColor>>, color: Rgba) -> &CGCo
     })
 }
 
-/// Apresenta a cena pelo compositor do sistema, sem desenhar nada na GPU do processo.
+/// Presents the scene through the system compositor, drawing nothing on the GPU from this process.
 pub struct LayerBackend {
     host: Retained<CALayer>,
     tree: LayerTree,

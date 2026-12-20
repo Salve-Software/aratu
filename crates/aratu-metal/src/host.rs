@@ -6,7 +6,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
 
-/// A camada da view da janela, onde os backends penduram as suas.
+/// The layer of the window's view, where the backends hang their own.
 pub(crate) fn host_layer(window: RawWindowHandle) -> Result<Retained<CALayer>, Error> {
     let layer: Option<Retained<CALayer>> = match window {
         RawWindowHandle::AppKit(handle) => {

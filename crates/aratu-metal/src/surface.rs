@@ -26,7 +26,7 @@ use crate::quads::QuadRenderer;
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
 const SURFACES: usize = 3;
 
-/// Uma superfície BGRA de 8 bits marcada como sRGB, que o compositor do sistema sabe mostrar.
+/// An 8-bit BGRA surface tagged as sRGB, which the system compositor knows how to show.
 pub(crate) fn bgra_surface(width: u32, height: u32) -> Option<CFRetained<IOSurfaceRef>> {
     let numbers = [width as i32, height as i32, 4, BGRA].map(CFNumber::new_i32);
     // SAFETY: IOSurface exports these as immutable string constants.
@@ -51,7 +51,7 @@ pub(crate) fn bgra_surface(width: u32, height: u32) -> Option<CFRetained<IOSurfa
     Some(surface)
 }
 
-/// Uma superfície que o compositor do sistema sabe mostrar, e a textura que desenha nela.
+/// A surface the system compositor knows how to show, and the texture that draws into it.
 pub struct SurfaceTarget {
     surface: CFRetained<IOSurfaceRef>,
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
@@ -87,7 +87,7 @@ impl SurfaceTarget {
         })
     }
 
-    /// Desenha a cena já sincronizada e devolve as linhas RGBA, de cima para baixo, e os draw calls.
+    /// Draws the already synced scene and returns the RGBA rows, top to bottom, and the draw calls.
     pub fn shoot(&self, gpu: &Gpu, quads: &QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
         autoreleasepool(|_| {
             let Some(commands) = gpu.queue.commandBuffer() else {
@@ -130,7 +130,7 @@ struct Pending {
     commands: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
 }
 
-/// Apresenta trocando o `contents` de uma `CALayer` comum, sem `CAMetalLayer` (ADR-0009).
+/// Presents by swapping the `contents` of a plain `CALayer`, without `CAMetalLayer` (ADR-0009).
 pub struct SurfaceBackend {
     gpu: Gpu,
     quads: QuadRenderer,
@@ -144,13 +144,13 @@ pub struct SurfaceBackend {
 }
 
 impl SurfaceBackend {
-    /// Quem chama precisa dar o compasso dos frames: nada aqui espera pelo vsync.
+    /// The caller must pace the frames: nothing here waits for vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
         Self::attach(&host, None, width, height)
     }
 
-    /// Pendura a camada das superfícies em `host`, por baixo de `above` quando dado.
+    /// Hangs the layer of the surfaces on `host`, below `above` when given.
     pub(crate) fn attach(
         host: &CALayer,
         above: Option<&CALayer>,
@@ -180,12 +180,12 @@ impl SurfaceBackend {
         Ok(backend)
     }
 
-    /// Esconde `cover` na mesma transação que mostrar o próximo frame.
+    /// Hides `cover` in the same transaction that shows the next frame.
     pub(crate) fn hide_when_shown(&mut self, cover: &CALayer) {
         self.cover = Some(cover.retain());
     }
 
-    /// Desiste do frame que `begin` começou.
+    /// Gives up on the frame that `begin` started.
     pub(crate) fn cancel(&mut self) {
         self.pending = None;
     }

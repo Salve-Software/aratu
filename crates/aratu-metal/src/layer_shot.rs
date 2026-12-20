@@ -18,10 +18,10 @@ use objc2_quartz_core::{
 use crate::gpu::{Error, Gpu};
 use crate::layers::LayerTree;
 
-/// Desenha uma `LayerTree` fora da tela com o compositor do sistema, para testes e capturas.
+/// Draws a `LayerTree` offscreen with the system compositor, for tests and screenshots.
 ///
-/// O palco tem a geometria invertida, como a view de uma janela, e a imagem sai de baixo
-/// para cima; `shoot` a devolve de cima para baixo.
+/// The stage has flipped geometry, like the view of a window, and the image comes out bottom
+/// to top; `shoot` returns it top to bottom.
 pub struct LayerOffscreen {
     gpu: Gpu,
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
@@ -101,7 +101,7 @@ impl LayerOffscreen {
         })
     }
 
-    /// As linhas RGBA, de cima para baixo, da árvore como está agora.
+    /// The RGBA rows, top to bottom, of the tree as it is now.
     pub fn shoot(&self, tree: &mut LayerTree, clear: Rgba) -> Vec<u8> {
         autoreleasepool(|_| {
             CATransaction::begin();
