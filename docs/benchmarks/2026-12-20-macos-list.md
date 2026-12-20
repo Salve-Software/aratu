@@ -99,8 +99,8 @@ A signal, not a verdict: one Mac, no phone yet.
   8.41 to 8.69 ms).
 - **Metal costs more here**: forcing the surface backend raises process CPU to 0.53 to 0.61 s and
   peak memory to 96 to 101 MB. Its 99th percentile of frame work is lower (487 to 574 µs against
-  692 to 810 µs): a recycled row is a handful of instance writes there, and one layer update per
-  glyph on the compositor path.
+  692 to 810 µs). The UI's share of a frame that recycles a row is 7 µs (`time_list_scrolling`),
+  so the rest of those frames is in the backends; it has not been broken down.
 
 ## Caveats
 
