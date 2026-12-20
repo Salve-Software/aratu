@@ -1,4 +1,4 @@
-//! Testes de pixel que todo backend passa: desenham cenas pequenas e conferem pixels e bytes.
+//! Pixel tests every backend passes: they draw small scenes and check pixels and bytes.
 
 use aratu_scene::{Atlas, GlyphStyle, PAGE_SLOTS, QuadStyle, Rect, Rgba, Scene};
 
@@ -13,7 +13,7 @@ const STYLE_BYTES: u64 = 16;
 const UNIFORM_BYTES: u64 = 32;
 const GLYPH_BYTES: u64 = 16;
 
-/// Um frame lido de volta da GPU, em RGBA, de cima para baixo.
+/// A frame read back from the GPU, in RGBA, top to bottom.
 pub struct Shot {
     pub pixels: Vec<u8>,
     pub width: u32,
@@ -32,10 +32,10 @@ impl Shot {
     }
 }
 
-/// Um backend desenhando fora da tela; `open` devolve `None` em máquina sem GPU.
+/// A backend drawing offscreen; `open` returns `None` on a machine without a GPU.
 pub trait Stage: Sized {
-    /// Se o backend envia colunas à GPU e desenha por draw call. Quem não faz isso passa só
-    /// pelas conferências de pixel.
+    /// Whether the backend sends columns to the GPU and draws by draw call. One that does not
+    /// goes through the pixel checks only.
     const COUNTS_UPLOADS: bool = true;
 
     fn open(width: u32, height: u32, scale: f32) -> Option<Self>;
@@ -63,7 +63,7 @@ fn expect_draw_calls<S: Stage>(shot: &Shot, expected: u32) {
     }
 }
 
-/// Declara um `#[test]` por caso de conformidade, para o backend dado.
+/// Declares one `#[test]` per conformance case, for the given backend.
 #[macro_export]
 macro_rules! conformance_tests {
     ($stage:ty) => {
