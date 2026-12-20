@@ -7,9 +7,13 @@ struct Layer {
     float2 offset;
     float pixel;
     float opacity;
-    float pad1;
-    float pad2;
+    float2 translate;
+    float4 matrix;
 };
+
+static float2 transformed(constant Layer &layer, float2 point) {
+    return layer.matrix.xy * point.x + layer.matrix.zw * point.y + layer.translate;
+}
 
 struct Style {
     uchar4 fill;
@@ -48,7 +52,7 @@ vertex VertexOut vs_main(
     float2 corner = float2(float(vertex_id & 1u), float((vertex_id >> 1u) & 1u));
     float2 half_size = size * 0.5;
     float2 local = (corner * 2.0 - 1.0) * (half_size + layer.pixel);
-    float2 position = rect.xy + half_size + local + layer.offset;
+    float2 position = transformed(layer, rect.xy + half_size + local + layer.offset);
     float4 fill = float4(style.fill) / 255.0;
     float4 border = float4(style.border) / 255.0;
 
@@ -108,7 +112,7 @@ vertex GlyphOut glyph_vs(
 
     Glyph glyph = glyphs[instance_id];
     float2 corner = float2(float(vertex_id & 1u), float((vertex_id >> 1u) & 1u));
-    float2 position = rect.xy + corner * rect.zw + layer.offset;
+    float2 position = transformed(layer, rect.xy + corner * rect.zw + layer.offset);
     float4 color = float4(glyph.color) / 255.0;
 
     out.position = float4(position * layer.scale + float2(-1.0, 1.0), 0.0, 1.0);
@@ -157,7 +161,7 @@ vertex PictureOut picture_vs(
     Picture picture = pictures[instance_id];
     float2 corner = float2(float(vertex_id & 1u), float((vertex_id >> 1u) & 1u));
     float2 half_size = rect.zw * 0.5;
-    float2 position = rect.xy + corner * rect.zw + layer.offset;
+    float2 position = transformed(layer, rect.xy + corner * rect.zw + layer.offset);
 
     out.position = float4(position * layer.scale + float2(-1.0, 1.0), 0.0, 1.0);
     out.texel = float2(picture.source.xy) + corner * float2(picture.source.zw);

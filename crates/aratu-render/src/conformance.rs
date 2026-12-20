@@ -2,6 +2,7 @@
 
 use aratu_scene::{
     Atlas, GlyphStyle, Image, ImageId, ImageStyle, PAGE_SLOTS, QuadStyle, Rect, Rgba, Scene,
+    Transform,
 };
 
 use crate::SyncStats;
@@ -13,7 +14,7 @@ const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 
 const RECT_BYTES: u64 = 16;
 const STYLE_BYTES: u64 = 16;
-const UNIFORM_BYTES: u64 = 32;
+const UNIFORM_BYTES: u64 = 48;
 const GLYPH_BYTES: u64 = 16;
 
 /// A frame read back from the GPU, in RGBA, top to bottom.
@@ -84,6 +85,9 @@ macro_rules! conformance_tests {
             the_clip_stays_put_when_its_layer_moves
             layers_paint_in_the_scene_order_and_leave_when_removed
             a_layer_fades_everything_in_it
+            a_scaled_layer_grows_around_its_pivot
+            a_turned_layer_turns_its_quads
+            a_transform_is_one_uniform_write
         );
     };
     (glyphs $stage:ty) => {
@@ -921,4 +925,76 @@ pub fn a_layer_fades_and_clips_its_pictures<S: Stage>() {
         "half red over white: ({r}, {g}, {b})"
     );
     assert_eq!(shot.at(40, 4), WHITE, "clipped");
+}
+
+pub fn a_scaled_layer_grows_around_its_pivot<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene[layer]
+        .quads
+        .insert(Rect::new(20.0, 20.0, 10.0, 10.0), QuadStyle::fill(RED));
+    scene[layer].set_offset([4.0, 0.0]);
+    scene[layer].set_transform(Transform::around([29.0, 25.0], 2.0, 0.0));
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.at(20, 16), RED, "the grown top left");
+    assert_eq!(shot.at(38, 34), RED, "the grown bottom right");
+    assert_eq!(shot.at(18, 14), WHITE, "outside");
+    assert_eq!(shot.at(40, 36), WHITE, "outside");
+}
+
+pub fn a_turned_layer_turns_its_quads<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene[layer]
+        .quads
+        .insert(Rect::new(12.0, 28.0, 40.0, 8.0), QuadStyle::fill(BLUE));
+    scene[layer].set_transform(Transform::around(
+        [32.0, 32.0],
+        1.0,
+        std::f32::consts::FRAC_PI_2,
+    ));
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.at(32, 14), BLUE, "the bar now stands upright");
+    assert_eq!(shot.at(32, 49), BLUE);
+    assert_eq!(shot.at(14, 32), WHITE, "where its left end was");
+    assert_eq!(shot.at(49, 32), WHITE, "where its right end was");
+}
+
+pub fn a_transform_is_one_uniform_write<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    for x in 0..8 {
+        scene[layer].quads.insert(
+            Rect::new(x as f32 * 8.0, 0.0, 6.0, 6.0),
+            QuadStyle::fill(RED),
+        );
+    }
+    stage.sync(&mut scene);
+
+    scene[layer].set_transform(Transform::around([32.0, 32.0], 0.5, 0.0));
+    let turned = stage.sync(&mut scene);
+
+    expect_upload::<S>(
+        turned,
+        SyncStats {
+            bytes: UNIFORM_BYTES,
+            writes: 1,
+        },
+        "the layer uniform alone",
+    );
 }

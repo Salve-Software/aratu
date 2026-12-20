@@ -15,7 +15,8 @@ struct LayerUniform {
     offset: [f32; 2],
     pixel: f32,
     opacity: f32,
-    _pad: [f32; 2],
+    translate: [f32; 2],
+    matrix: [f32; 4],
 }
 
 const UNIFORM_SIZE: u64 = size_of::<LayerUniform>() as u64;
@@ -347,12 +348,14 @@ impl QuadRenderer {
             }
 
             if layer.take_offset_change() || rewrite_uniforms {
+                let transform = layer.transform();
                 let uniform = LayerUniform {
                     scale: [2.0 / logical_width, -2.0 / logical_height],
                     offset: layer.offset(),
-                    pixel: 1.0 / viewport.scale,
+                    pixel: 1.0 / (viewport.scale * transform.scale()).max(f32::MIN_POSITIVE),
                     opacity: layer.opacity(),
-                    _pad: [0.0; 2],
+                    translate: transform.translate,
+                    matrix: transform.matrix,
                 };
                 let offset = index as u64 * self.uniform_stride;
                 gpu.queue
