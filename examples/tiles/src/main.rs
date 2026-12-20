@@ -1,4 +1,4 @@
-//! Uma tela feita de elementos: tocar num ladrilho repinta só aquele ladrilho.
+//! A screen built from elements: tapping a tile repaints only that tile.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -110,7 +110,7 @@ fn screen(tiles: Vec<Signal<bool>>) -> Element {
                 .background(PANEL)
                 .child(text("Aratu").font_size(22.0).color(INK))
                 .child(
-                    text(move || format!("{} de {total} acesos", lit.get()))
+                    text(move || format!("{} of {total} lit", lit.get()))
                         .font_size(14.0)
                         .color(MUTED),
                 ),

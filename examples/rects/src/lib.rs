@@ -1,4 +1,4 @@
-//! Primeiro spike: um tabuleiro de retângulos arredondados para arrastar e rolar.
+//! First spike: a board of rounded rectangles to drag and scroll.
 
 use std::time::{Duration, Instant};
 
