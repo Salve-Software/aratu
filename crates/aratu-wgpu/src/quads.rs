@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 
 use aratu_render::{SyncStats, Viewport};
-use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Atlas, GlyphStyle, QuadStyle, Rect, Rgba, Scene, Store};
 use bytemuck::{Pod, Zeroable};
 
 use crate::Gpu;
@@ -17,55 +17,112 @@ struct LayerUniform {
 
 const UNIFORM_SIZE: u64 = size_of::<LayerUniform>() as u64;
 const RECT_SIZE: u64 = size_of::<Rect>() as u64;
-const STYLE_SIZE: u64 = size_of::<QuadStyle>() as u64;
-
 const MIN_SLOTS: usize = 1024;
 const MIN_LAYERS: usize = 8;
 
-struct GpuLayer {
+/// As duas colunas de um `Store` na GPU.
+struct GpuStore {
     rects: wgpu::Buffer,
     styles: wgpu::Buffer,
+    style_size: u64,
     capacity: usize,
     slots: u32,
 }
 
-impl GpuLayer {
-    fn new(gpu: &Gpu, slots: usize) -> Self {
-        let capacity = slots.next_power_of_two().max(MIN_SLOTS);
-        let column = |label, stride: u64| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: capacity as u64 * stride,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        Self {
-            rects: column("aratu rects", RECT_SIZE),
-            styles: column("aratu styles", STYLE_SIZE),
-            capacity,
-            slots: 0,
+impl GpuStore {
+    fn sync<S: Pod + PartialEq>(
+        slot: &mut Option<Self>,
+        gpu: &Gpu,
+        store: &mut Store<S>,
+        stats: &mut SyncStats,
+    ) {
+        if store.slots() == 0 {
+            return;
         }
+        let style_size = size_of::<S>() as u64;
+        if slot
+            .as_ref()
+            .is_none_or(|target| store.slots() > target.capacity)
+        {
+            let capacity = store.slots().next_power_of_two().max(MIN_SLOTS);
+            let column = |label, stride: u64| {
+                gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: capacity as u64 * stride,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            };
+            *slot = Some(Self {
+                rects: column("aratu rects", RECT_SIZE),
+                styles: column("aratu styles", style_size),
+                style_size,
+                capacity,
+                slots: 0,
+            });
+            store.invalidate();
+        }
+        let Some(target) = slot else {
+            return;
+        };
+        target.slots = store.slots() as u32;
+        store.flush_rects(|first, rects| {
+            let bytes: &[u8] = bytemuck::cast_slice(rects);
+            gpu.queue
+                .write_buffer(&target.rects, first as u64 * RECT_SIZE, bytes);
+            stats.add(bytes.len() as u64);
+        });
+        store.flush_styles(|first, styles| {
+            let bytes: &[u8] = bytemuck::cast_slice(styles);
+            gpu.queue
+                .write_buffer(&target.styles, first as u64 * style_size, bytes);
+            stats.add(bytes.len() as u64);
+        });
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.rects.slice(..u64::from(self.slots) * RECT_SIZE));
+        pass.set_vertex_buffer(
+            1,
+            self.styles.slice(..u64::from(self.slots) * self.style_size),
+        );
+        pass.draw(0..4, 0..self.slots);
     }
 }
 
+#[derive(Default)]
+struct GpuLayer {
+    quads: Option<GpuStore>,
+    glyphs: Option<GpuStore>,
+}
+
+struct GpuAtlas {
+    texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+    size: (u32, u32),
+}
+
+/// Desenha uma cena: quads e glifos de cada camada, a partir de buffers persistentes.
 pub struct QuadRenderer {
-    pipeline: wgpu::RenderPipeline,
-    bind_layout: wgpu::BindGroupLayout,
+    quad_pipeline: wgpu::RenderPipeline,
+    glyph_pipeline: wgpu::RenderPipeline,
+    layer_layout: wgpu::BindGroupLayout,
+    atlas_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     uniform_stride: u64,
     uniform_capacity: usize,
     layers: Vec<GpuLayer>,
+    atlas: Option<GpuAtlas>,
     viewport: Option<Viewport>,
 }
 
 impl QuadRenderer {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::include_wgsl!("quad.wgsl"));
 
-        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aratu layer"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -78,69 +135,122 @@ impl QuadRenderer {
                 count: None,
             }],
         });
-
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("aratu quads"),
-            bind_group_layouts: &[Some(&bind_layout)],
-            immediate_size: 0,
+        let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aratu atlas"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("aratu quads"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: RECT_SIZE,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x4],
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: STYLE_SIZE,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![
-                            1 => Unorm8x4,
-                            2 => Unorm8x4,
-                            3 => Float32x2,
-                        ],
-                    }),
+        let rects = wgpu::VertexBufferLayout {
+            array_stride: RECT_SIZE,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+        };
+        let pipeline = |label,
+                        shader: wgpu::ShaderModuleDescriptor<'_>,
+                        groups: &[Option<&wgpu::BindGroupLayout>],
+                        styles: wgpu::VertexBufferLayout<'_>| {
+            let shader = device.create_shader_module(shader);
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(rects.clone()), Some(styles)],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
+        let quad_pipeline = pipeline(
+            "aratu quads",
+            wgpu::include_wgsl!("quad.wgsl"),
+            &[Some(&layer_layout)],
+            wgpu::VertexBufferLayout {
+                array_stride: size_of::<QuadStyle>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    1 => Unorm8x4,
+                    2 => Unorm8x4,
+                    3 => Float32x2,
                 ],
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
+        );
+        let glyph_pipeline = pipeline(
+            "aratu glyphs",
+            wgpu::include_wgsl!("glyph.wgsl"),
+            &[Some(&layer_layout), Some(&atlas_layout)],
+            wgpu::VertexBufferLayout {
+                array_stride: size_of::<GlyphStyle>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![1 => Uint16x4, 2 => Unorm8x4],
             },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
+        );
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("aratu atlas"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
         });
 
         let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment);
         let uniform_stride = UNIFORM_SIZE.next_multiple_of(alignment);
-        let (uniforms, bind_group) = create_uniforms(gpu, &bind_layout, uniform_stride, MIN_LAYERS);
+        let (uniforms, bind_group) =
+            create_uniforms(gpu, &layer_layout, uniform_stride, MIN_LAYERS);
 
         Self {
-            pipeline,
-            bind_layout,
+            quad_pipeline,
+            glyph_pipeline,
+            layer_layout,
+            atlas_layout,
+            sampler,
             uniforms,
             bind_group,
             uniform_stride,
             uniform_capacity: MIN_LAYERS,
             layers: Vec::new(),
+            atlas: None,
             viewport: None,
         }
     }
@@ -148,7 +258,6 @@ impl QuadRenderer {
     /// Envia à GPU só as páginas que mudaram e deixa a cena limpa.
     pub fn sync(&mut self, gpu: &Gpu, scene: &mut Scene, viewport: Viewport) -> SyncStats {
         let mut stats = SyncStats::default();
-        let queue = &gpu.queue;
 
         let mut rewrite_uniforms = self.viewport != Some(viewport);
         self.viewport = Some(viewport);
@@ -158,7 +267,7 @@ impl QuadRenderer {
             self.uniform_capacity = layer_count.next_power_of_two();
             (self.uniforms, self.bind_group) = create_uniforms(
                 gpu,
-                &self.bind_layout,
+                &self.layer_layout,
                 self.uniform_stride,
                 self.uniform_capacity,
             );
@@ -170,25 +279,12 @@ impl QuadRenderer {
 
         for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
             if index == self.layers.len() {
-                self.layers.push(GpuLayer::new(gpu, layer.quads.slots()));
+                self.layers.push(GpuLayer::default());
                 layer.invalidate();
-            } else if layer.quads.slots() > self.layers[index].capacity {
-                self.layers[index] = GpuLayer::new(gpu, layer.quads.slots());
-                layer.quads.invalidate();
             }
             let target = &mut self.layers[index];
-            target.slots = layer.quads.slots() as u32;
-
-            layer.quads.flush_rects(|first, rects| {
-                let bytes: &[u8] = bytemuck::cast_slice(rects);
-                queue.write_buffer(&target.rects, first as u64 * RECT_SIZE, bytes);
-                stats.add(bytes.len() as u64);
-            });
-            layer.quads.flush_styles(|first, styles| {
-                let bytes: &[u8] = bytemuck::cast_slice(styles);
-                queue.write_buffer(&target.styles, first as u64 * STYLE_SIZE, bytes);
-                stats.add(bytes.len() as u64);
-            });
+            GpuStore::sync(&mut target.quads, gpu, &mut layer.quads, &mut stats);
+            GpuStore::sync(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats);
 
             if layer.take_offset_change() || rewrite_uniforms {
                 let uniform = LayerUniform {
@@ -198,14 +294,95 @@ impl QuadRenderer {
                     _pad: [0.0; 3],
                 };
                 let offset = index as u64 * self.uniform_stride;
-                queue.write_buffer(&self.uniforms, offset, bytemuck::bytes_of(&uniform));
+                gpu.queue
+                    .write_buffer(&self.uniforms, offset, bytemuck::bytes_of(&uniform));
                 stats.add(UNIFORM_SIZE);
             }
         }
 
+        self.sync_atlas(gpu, &mut scene.atlas, &mut stats);
         stats
     }
 
+    fn sync_atlas(&mut self, gpu: &Gpu, atlas: &mut Atlas, stats: &mut SyncStats) {
+        if atlas.is_empty() {
+            return;
+        }
+        let (width, height) = atlas.size();
+        if self
+            .atlas
+            .as_ref()
+            .is_none_or(|current| current.size != (width, height))
+        {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("aratu atlas"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aratu atlas"),
+                layout: &self.atlas_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
+            self.atlas = Some(GpuAtlas {
+                texture,
+                bind_group,
+                size: (width, height),
+            });
+            atlas.invalidate();
+        }
+        let (Some(region), Some(target)) = (atlas.take_dirty(), &self.atlas) else {
+            return;
+        };
+        let first = (region.y * width + region.x) as usize;
+        let last = ((region.y + region.height - 1) * width + region.x + region.width) as usize;
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: region.x,
+                    y: region.y,
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &atlas.pixels()[first..last],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: region.width,
+                height: region.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        stats.add(u64::from(region.width * region.height));
+    }
+
+    /// Limpa `target` e desenha a cena do último `sync`; devolve o número de draw calls.
     pub fn render(&self, gpu: &Gpu, target: &wgpu::TextureView, clear: Rgba) -> u32 {
         let mut encoder = gpu
             .device
@@ -214,7 +391,7 @@ impl QuadRenderer {
             });
         let draw_calls = {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("aratu quads"),
+                label: Some("aratu scene"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,
@@ -234,17 +411,21 @@ impl QuadRenderer {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
         let mut draw_calls = 0;
-        pass.set_pipeline(&self.pipeline);
         for (index, layer) in self.layers.iter().enumerate() {
-            if layer.slots == 0 {
-                continue;
-            }
             let uniform_offset = (index as u64 * self.uniform_stride) as u32;
-            pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
-            pass.set_vertex_buffer(0, layer.rects.slice(..u64::from(layer.slots) * RECT_SIZE));
-            pass.set_vertex_buffer(1, layer.styles.slice(..u64::from(layer.slots) * STYLE_SIZE));
-            pass.draw(0..4, 0..layer.slots);
-            draw_calls += 1;
+            if let Some(quads) = &layer.quads {
+                pass.set_pipeline(&self.quad_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
+                quads.draw(pass);
+                draw_calls += 1;
+            }
+            if let (Some(glyphs), Some(atlas)) = (&layer.glyphs, &self.atlas) {
+                pass.set_pipeline(&self.glyph_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
+                pass.set_bind_group(1, &atlas.bind_group, &[]);
+                glyphs.draw(pass);
+                draw_calls += 1;
+            }
         }
         draw_calls
     }
