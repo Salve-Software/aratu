@@ -7,7 +7,7 @@ mod text_tests;
 
 use aratu_shell::{App, Config, Cx, Error, Input, Report, Tick};
 
-pub use aratu_reactive::{Signal, batch, effect, memo, signal, untrack};
+pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
 pub use element::{Element, Fixed, IntoProp, Reactive, column, row, text};
 
