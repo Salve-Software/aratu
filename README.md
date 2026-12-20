@@ -9,9 +9,9 @@ The aratu is a crab of the Brazilian mangroves, known for its agility. Rust's ma
 ## Status
 
 Early prototype. It already builds screens with layout, text, touch and scrolling lists, runs on
-macOS and on the iOS simulator, and has been measured against AppKit on the Mac. It has not been
-measured on a phone, does not run on Android yet, and lacks much of what a real app needs:
-images, keyboard, accessibility. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+macOS, on the iOS simulator and on an Android emulator, and has been measured against AppKit on
+the Mac. It has not been measured on a phone, and lacks much of what a real app needs: images,
+keyboard, accessibility. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
 
@@ -26,6 +26,7 @@ What works today:
 - content mounted and unmounted after the screen is up: by a condition, or one child per item
 - a subtree moved by its layer offset, and signals animated per frame
 - on iOS, a UIKit host of its own with touch and safe area
+- on Android, winit's `NativeActivity` backend and wgpu, in an APK built without Gradle
 - on-demand drawing: with a static screen, the process sleeps
 
 ## Running
@@ -41,6 +42,7 @@ cargo run -p rects -- --screenshot quads.png              # one frame, without o
 cargo test --workspace
 python3 bench/run.py                                      # compares against AppKit
 sh examples/list/ios/bundle.sh                            # an .app for the iOS simulator
+sh examples/list/android/bundle.sh                        # an .apk, with the NDK and SDK tools
 ```
 
 ## A component
