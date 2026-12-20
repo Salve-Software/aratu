@@ -3,7 +3,7 @@
 #[cfg(feature = "conformance")]
 pub mod conformance;
 
-use aratu_scene::{Rgba, Scene};
+use aratu_scene::{Rect, Rgba, Scene};
 
 /// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -11,6 +11,21 @@ pub struct Viewport {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
+}
+
+impl Viewport {
+    /// `clip` in whole physical pixels and cut to the viewport, as x, y, width and height;
+    /// `None` when none of it is inside.
+    pub fn scissor(&self, clip: Rect) -> Option<[u32; 4]> {
+        let edge =
+            |value: f32, limit: u32| ((value * self.scale).round().max(0.0) as u32).min(limit);
+        let (left, right) = (edge(clip.x, self.width), edge(clip.x + clip.w, self.width));
+        let (top, bottom) = (
+            edge(clip.y, self.height),
+            edge(clip.y + clip.h, self.height),
+        );
+        (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
+    }
 }
 
 /// What one `sync` sent to the GPU.
@@ -51,4 +66,29 @@ pub trait WindowRenderer {
     fn render(&mut self, clear: Rgba) -> u32;
 
     fn present(&mut self);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scissor_is_whole_pixels_cut_to_the_viewport() {
+        let viewport = Viewport {
+            width: 100,
+            height: 50,
+            scale: 2.0,
+        };
+
+        assert_eq!(
+            viewport.scissor(Rect::new(10.0, 5.0, 20.0, 10.0)),
+            Some([20, 10, 40, 20])
+        );
+        assert_eq!(
+            viewport.scissor(Rect::new(-10.0, -10.0, 30.0, 100.0)),
+            Some([0, 0, 40, 50])
+        );
+        assert_eq!(viewport.scissor(Rect::new(60.0, 0.0, 10.0, 10.0)), None);
+        assert_eq!(viewport.scissor(Rect::new(10.0, 10.0, 0.0, 10.0)), None);
+    }
 }
