@@ -34,7 +34,7 @@ pub(crate) enum Kind {
     Scope,
 }
 
-/// `observer` leu `source`; a aresta fica na lista de dependências de um e na de assinantes do outro.
+/// `observer` read `source`; the edge is on one's dependency list and the other's subscriber list.
 #[derive(Clone, Copy)]
 struct Link {
     source: u32,
@@ -53,11 +53,11 @@ struct Node {
     value: Option<Value>,
     compute: Option<Compute>,
     deps: u32,
-    /// Enquanto o nó roda, a última dependência confirmada; fora disso, o fim da lista.
+    /// While the node runs, the last confirmed dependency; otherwise, the end of the list.
     deps_tail: u32,
     subs: u32,
     subs_tail: u32,
-    /// Muda toda vez que a lista de dependências muda.
+    /// Changes every time the dependency list changes.
     revision: u32,
     owned: Vec<NodeId>,
     cleanups: Vec<Cleanup>,
@@ -149,7 +149,7 @@ impl Runtime {
         id
     }
 
-    /// Registra que o nó em execução leu `source`, reaproveitando a aresta da execução anterior.
+    /// Records that the running node read `source`, reusing the edge from the previous run.
     fn track(&mut self, source: NodeId) {
         let Some(observer) = self.observer else {
             return;
@@ -242,7 +242,7 @@ impl Runtime {
         self.free_links.push(index);
     }
 
-    /// Solta as dependências que a execução que acabou não voltou a ler.
+    /// Drops the dependencies that the run that just ended did not read again.
     fn purge(&mut self, observer: u32) {
         let node = &self.nodes[observer as usize];
         let mut stale = match node.deps_tail {
@@ -256,7 +256,7 @@ impl Runtime {
         }
     }
 
-    /// A fonte desta dependência e a dependência seguinte.
+    /// The source of this dependency and the next dependency.
     fn dependency(&self, link: u32) -> (NodeId, u32) {
         let Link {
             source, next_dep, ..
@@ -304,7 +304,7 @@ impl Runtime {
         self.walk = walk;
     }
 
-    /// Suja o nó e diz se ele estava limpo, caso em que seus assinantes precisam conferir.
+    /// Dirties the node and says whether it was clean, in which case its subscribers must check.
     fn stain(&mut self, index: u32, state: State) -> bool {
         let node = &mut self.nodes[index as usize];
         let was = node.state;
@@ -424,7 +424,7 @@ pub(crate) fn take(id: NodeId) -> Option<Value> {
     with(|runtime| runtime.node_mut(id).and_then(|node| node.value.take()))
 }
 
-/// Devolve o valor tirado por `take` sem avisar ninguém.
+/// Puts back the value taken by `take` without notifying anyone.
 pub(crate) fn put(id: NodeId, value: Value) {
     with(|runtime| {
         if let Some(node) = runtime.node_mut(id) {
@@ -561,7 +561,7 @@ pub(crate) fn dispose(id: NodeId) {
     }
 }
 
-/// Quantas arestas estão em uso e quantas já foram alocadas, nesta thread.
+/// How many edges are in use and how many have been allocated, on this thread.
 #[cfg(test)]
 pub(crate) fn links() -> (usize, usize) {
     with(|runtime| {

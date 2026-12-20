@@ -1,4 +1,4 @@
-//! Signals finos: quando um valor muda, só quem leu aquele valor roda de novo.
+//! Fine-grained signals: when a value changes, only what read that value runs again.
 
 mod runtime;
 
@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use runtime::{Computed, Kind, NodeId, Value};
 
-/// Um valor observável; copiar o handle não copia o valor.
+/// An observable value; copying the handle does not copy the value.
 pub struct Signal<T> {
     id: NodeId,
     marker: PhantomData<fn() -> T>,
@@ -51,7 +51,7 @@ impl<T: 'static> Signal<T> {
         f(&typed::<T>(self.id, false))
     }
 
-    /// Só avisa quem depende se o valor for diferente do atual.
+    /// Notifies dependents only if the value differs from the current one.
     pub fn set(self, value: T)
     where
         T: PartialEq,
@@ -69,7 +69,7 @@ impl<T: 'static> Signal<T> {
         }
     }
 
-    /// Altera o valor no lugar e sempre avisa quem depende.
+    /// Changes the value in place and always notifies dependents.
     pub fn update(self, f: impl FnOnce(&mut T)) {
         let mut value = typed_taken::<T>(self.id);
         let slot = Rc::get_mut(&mut value)
@@ -83,7 +83,7 @@ impl<T: 'static> Signal<T> {
     }
 }
 
-/// Um valor derivado, recalculado só quando o que ele leu mudou.
+/// A derived value, recomputed only when what it read has changed.
 pub struct Memo<T> {
     id: NodeId,
     marker: PhantomData<fn() -> T>,
@@ -132,7 +132,7 @@ impl<T: 'static> Memo<T> {
     }
 }
 
-/// Código que roda de novo sempre que algo que ele leu muda.
+/// Code that runs again whenever something it read changes.
 #[derive(Clone, Copy)]
 pub struct Effect {
     id: NodeId,
@@ -157,7 +157,7 @@ impl Effect {
     }
 }
 
-/// Dono de tudo o que foi criado dentro dele; liberá-lo libera signals, memos e effects.
+/// Owner of everything created inside it; disposing it disposes signals, memos and effects.
 #[derive(Clone, Copy)]
 pub struct Scope {
     id: NodeId,
@@ -179,17 +179,17 @@ impl Scope {
     }
 }
 
-/// Roda `f` quando o effect ou scope atual for refeito ou liberado.
+/// Runs `f` when the current effect or scope is rerun or disposed.
 pub fn on_cleanup(f: impl FnOnce() + 'static) {
     runtime::on_cleanup(f);
 }
 
-/// Junta várias escritas: os effects rodam uma vez, no fim.
+/// Groups several writes: the effects run once, at the end.
 pub fn batch<R>(f: impl FnOnce() -> R) -> R {
     runtime::batch(f)
 }
 
-/// Lê signals sem criar dependência.
+/// Reads signals without creating a dependency.
 pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
     runtime::untrack(f)
 }
