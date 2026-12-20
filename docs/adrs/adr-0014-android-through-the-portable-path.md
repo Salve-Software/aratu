@@ -43,8 +43,10 @@ window and the input, and the wgpu backend for drawing.
 - **Text** loads Roboto by path, like the interface font of the other systems (ADR-0007).
 
 **Verified** on an emulator (Pixel 10 image, Android 17, arm64): `rects` draws its 1,000 quads
-and `list` its 10,000 rows, with text, and scrolls and coasts by touch. An emulator is not a
-device: no number from it is recorded.
+and `list` its 10,000 rows, with text, and scrolls and coasts by touch. Sent to the background
+and opened again, `list` comes back in the same process with its screen where it was: the scene
+is retained and only the renderer is made again. An emulator is not a device: no number from it
+is recorded.
 
 ---
 
@@ -72,7 +74,7 @@ device: no number from it is recorded.
 - **None of what was built for Apple's compositor exists here**: every changed frame goes
   through the GPU, paced by the swapchain. The native toolkits there do the same.
 - **The life cycle is not handled beyond the surface**: the process was seen to stay after its
-  activity was closed.
+  activity was closed, and the app is not told when it goes to the background.
 - **An exported symbol in the examples** is the one place outside `aratu-metal` where
   `unsafe_code` is allowed.
 
