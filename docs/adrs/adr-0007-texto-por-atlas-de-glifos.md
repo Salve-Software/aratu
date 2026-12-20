@@ -70,8 +70,9 @@ passou a 38.176.
 
 **Negativas:**
 
-- **`FontSystem::new()` varre as fontes do sistema na abertura.** Ainda não medido; é
-  candidato a pesar no cold start. Mitigação prevista: carregar só as fontes usadas.
+- **`FontSystem::new()` varre as fontes do sistema na abertura.** Medido com o disco quente:
+  `tiles` chega ao primeiro frame em 114 ms, contra 101 ms do `rects` sem texto e 114 ms do
+  app de CALayers (mediana de 5 execuções). Falta medir a frio e no celular.
 - **Sem emoji e sem glifo colorido.** O atlas tem um canal; imagem colorida é descartada.
 - **O atlas não cresce nem descarta.** Quando enche, glifo novo não aparece.
 - **Todo o texto de uma camada pinta por cima de todos os quads dela.** Um painel que deveria
