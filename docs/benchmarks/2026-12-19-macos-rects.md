@@ -1,11 +1,11 @@
-# Aratu contra AppKit no macOS: cenário `rects`
+# Aratu against AppKit on macOS: `rects` scenario
 
-**Data:** 2026-12-19. **Dados brutos:** `bench/results/2026-12-19-2239/`.
+**Date:** 2026-12-19. **Raw data:** `bench/results/2026-12-19-2239/`.
 
-Primeiro sinal, não veredito. É um Mac, não um celular; o build é `--release`, não `ship`;
-foram só duas repetições, e o notebook estava na bateria.
+A first signal, not a verdict. It is a Mac, not a phone; the build is `--release`, not `ship`; there
+were only two repetitions, and the laptop was on battery.
 
-## Condições
+## Conditions
 
 - **date:** 2026-12-19 22:39 -0300
 - **machine:** Apple M4
@@ -15,174 +15,172 @@ foram só duas repetições, e o notebook estava na bateria.
 - **commit:** 458e82f
 - **rustc:** rustc 1.95.0 (59807616e 2026-04-14)
 - **swiftc:** Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)
-- **tela:** 120 Hz, janela de 1200 x 800 pontos (2400 x 1600 pixels)
-- **execução:** 600 frames, 2 repetições em ordem direta e inversa; as tabelas mostram a mediana
-- **comando:** `python3 bench/run.py`
+- **display:** 120 Hz, window of 1200 x 800 points (2400 x 1600 pixels)
+- **run:** 600 frames, 2 repetitions in forward and reverse order; the tables show the median
+- **command:** `python3 bench/run.py`
 
-## O que cada braço faz
+## What each arm does
 
-O cenário é o mesmo: um tabuleiro de quads de 20 x 20 com canto arredondado, que se desloca
-inteiro numa curva, e um quad maior que gira por cima. No `churn`, além disso, 1.000 quads
-mudam de posição a cada frame.
+The scenario is the same: a board of 20 x 20 quads with rounded corners, which moves as a whole
+along a curve, and a larger quad that orbits on top. In `churn`, in addition, 1,000 quads change
+position every frame.
 
-- **aratu:** `examples/rects`, em modo `--auto`. Duas camadas, dois draw calls.
-- **appkit-layers:** `bench/macos/appkit-layers`. Um `CALayer` por quad, com `cornerRadius` e
-  borda, todos filhos de uma camada que é movida por `position`. `CADisplayLink` a 120 Hz,
-  animações implícitas desligadas. É como o Core Animation compõe qualquer tela nativa.
+- **aratu:** `examples/rects`, in `--auto` mode. Two layers, two draw calls.
+- **appkit-layers:** `bench/macos/appkit-layers`. One `CALayer` per quad, with `cornerRadius` and a
+  border, all children of a layer that is moved through `position`. `CADisplayLink` at 120 Hz,
+  implicit animations turned off. This is how Core Animation composites any native screen.
 
-## Como é medido
+## How it is measured
 
-- **De fora, igual para os dois:** `/usr/bin/time -l` dá o CPU do processo (user + sys) e o
-  pico de memória; o `cputime` do WindowServer antes e depois dá o trabalho que foi parar no
-  compositor; a abertura vai do `exec` até o processo imprimir `first-frame`.
-- **De dentro:** intervalo entre frames e trabalho na thread principal por frame. No AppKit, o
-  trabalho vai do início do callback até o run loop ficar ocioso, o que inclui o commit do
-  Core Animation.
-- **Frame atrasado:** intervalo maior que 1,5 vez a mediana.
+- **From outside, the same for both:** `/usr/bin/time -l` gives the process CPU (user + sys) and the
+  peak memory; the WindowServer's `cputime` before and after gives the work that ended up in the
+  compositor; startup runs from `exec` until the process prints `first-frame`.
+- **From inside:** frame interval and main-thread work per frame. In AppKit, the work runs from the
+  start of the callback until the run loop goes idle, which includes the Core Animation commit.
+- **Late frame:** an interval greater than 1.5 times the median.
 
-## Resultados
+## Results
 
-### `pan`, 1.000 quads (nenhum em movimento por frame)
+### `pan`, 1,000 quads (none moving per frame)
 
-| Medida | aratu | appkit-layers |
+| Measure | aratu | appkit-layers |
 | --- | ---: | ---: |
-| Abertura até o primeiro frame, ms | 550 | 282 |
-| Frames por segundo | 118.6 | 119.9 |
-| Intervalo entre frames p99, ms | 9.20 | 8.36 |
-| Frames atrasados | 2 | 0 |
-| Trabalho na thread principal p50, µs | 388 | 304 |
-| Trabalho na thread principal p99, µs | 636 | 463 |
-| CPU do processo, s | 0.93 | 0.34 |
-| CPU do WindowServer, s | 2.45 | 2.38 |
-| Pico de memória, MB | 178 | 17 |
+| Time to first frame, ms | 550 | 282 |
+| Frames per second | 118.6 | 119.9 |
+| Frame interval p99, ms | 9.20 | 8.36 |
+| Late frames | 2 | 0 |
+| Main-thread work p50, µs | 388 | 304 |
+| Main-thread work p99, µs | 636 | 463 |
+| Process CPU, s | 0.93 | 0.34 |
+| WindowServer CPU, s | 2.45 | 2.38 |
+| Peak memory, MB | 178 | 17 |
 
-### `pan`, 10.000 quads (nenhum em movimento por frame)
+### `pan`, 10,000 quads (none moving per frame)
 
-| Medida | aratu | appkit-layers |
+| Measure | aratu | appkit-layers |
 | --- | ---: | ---: |
-| Abertura até o primeiro frame, ms | 126 | 152 |
-| Frames por segundo | 119.6 | 119.7 |
-| Intervalo entre frames p99, ms | 9.04 | 8.36 |
-| Frames atrasados | 2 | 2 |
-| Trabalho na thread principal p50, µs | 378 | 1932 |
-| Trabalho na thread principal p99, µs | 614 | 2504 |
-| CPU do processo, s | 0.82 | 1.29 |
-| CPU do WindowServer, s | 2.29 | 3.40 |
-| Pico de memória, MB | 175 | 26 |
+| Time to first frame, ms | 126 | 152 |
+| Frames per second | 119.6 | 119.7 |
+| Frame interval p99, ms | 9.04 | 8.36 |
+| Late frames | 2 | 2 |
+| Main-thread work p50, µs | 378 | 1932 |
+| Main-thread work p99, µs | 614 | 2504 |
+| Process CPU, s | 0.82 | 1.29 |
+| WindowServer CPU, s | 2.29 | 3.40 |
+| Peak memory, MB | 175 | 26 |
 
-### `pan`, 100.000 quads (nenhum em movimento por frame)
+### `pan`, 100,000 quads (none moving per frame)
 
-| Medida | aratu | appkit-layers |
+| Measure | aratu | appkit-layers |
 | --- | ---: | ---: |
-| Abertura até o primeiro frame, ms | 157 | 609 |
-| Frames por segundo | 119.5 | 116.2 |
-| Intervalo entre frames p99, ms | 8.98 | 12.07 |
-| Frames atrasados | 1 | 6 |
-| Trabalho na thread principal p50, µs | 394 | 6701 |
-| Trabalho na thread principal p99, µs | 606 | 8591 |
-| CPU do processo, s | 0.86 | 4.92 |
-| CPU do WindowServer, s | 2.38 | 7.18 |
-| Pico de memória, MB | 184 | 148 |
+| Time to first frame, ms | 157 | 609 |
+| Frames per second | 119.5 | 116.2 |
+| Frame interval p99, ms | 8.98 | 12.07 |
+| Late frames | 1 | 6 |
+| Main-thread work p50, µs | 394 | 6701 |
+| Main-thread work p99, µs | 606 | 8591 |
+| Process CPU, s | 0.86 | 4.92 |
+| WindowServer CPU, s | 2.38 | 7.18 |
+| Peak memory, MB | 184 | 148 |
 
-### `churn`, 1.000 quads (1.000 em movimento por frame)
+### `churn`, 1,000 quads (1,000 moving per frame)
 
-| Medida | aratu | appkit-layers |
+| Measure | aratu | appkit-layers |
 | --- | ---: | ---: |
-| Abertura até o primeiro frame, ms | 136 | 130 |
-| Frames por segundo | 119.7 | 119.9 |
-| Intervalo entre frames p99, ms | 9.02 | 8.36 |
-| Frames atrasados | 1 | 0 |
-| Trabalho na thread principal p50, µs | 432 | 999 |
-| Trabalho na thread principal p99, µs | 694 | 1191 |
-| CPU do processo, s | 0.89 | 0.64 |
-| CPU do WindowServer, s | 2.33 | 2.62 |
-| Pico de memória, MB | 172 | 17 |
+| Time to first frame, ms | 136 | 130 |
+| Frames per second | 119.7 | 119.9 |
+| Frame interval p99, ms | 9.02 | 8.36 |
+| Late frames | 1 | 0 |
+| Main-thread work p50, µs | 432 | 999 |
+| Main-thread work p99, µs | 694 | 1191 |
+| Process CPU, s | 0.89 | 0.64 |
+| WindowServer CPU, s | 2.33 | 2.62 |
+| Peak memory, MB | 172 | 17 |
 
-### `churn`, 10.000 quads (1.000 em movimento por frame)
+### `churn`, 10,000 quads (1,000 moving per frame)
 
-| Medida | aratu | appkit-layers |
+| Measure | aratu | appkit-layers |
 | --- | ---: | ---: |
-| Abertura até o primeiro frame, ms | 145 | 156 |
-| Frames por segundo | 119.5 | 119.0 |
-| Intervalo entre frames p99, ms | 9.02 | 8.50 |
-| Frames atrasados | 2 | 3 |
-| Trabalho na thread principal p50, µs | 468 | 2524 |
-| Trabalho na thread principal p99, µs | 753 | 3110 |
-| CPU do processo, s | 0.90 | 1.60 |
-| CPU do WindowServer, s | 2.35 | 3.97 |
-| Pico de memória, MB | 176 | 27 |
+| Time to first frame, ms | 145 | 156 |
+| Frames per second | 119.5 | 119.0 |
+| Frame interval p99, ms | 9.02 | 8.50 |
+| Late frames | 2 | 3 |
+| Main-thread work p50, µs | 468 | 2524 |
+| Main-thread work p99, µs | 753 | 3110 |
+| Process CPU, s | 0.90 | 1.60 |
+| WindowServer CPU, s | 2.35 | 3.97 |
+| Peak memory, MB | 176 | 27 |
 
-### `churn`, 100.000 quads (1.000 em movimento por frame)
+### `churn`, 100,000 quads (1,000 moving per frame)
 
-| Medida | aratu | appkit-layers |
+| Measure | aratu | appkit-layers |
 | --- | ---: | ---: |
-| Abertura até o primeiro frame, ms | 155 | 605 |
-| Frames por segundo | 119.4 | 107.1 |
-| Intervalo entre frames p99, ms | 8.99 | 20.88 |
-| Frames atrasados | 2 | 67 |
-| Trabalho na thread principal p50, µs | 493 | 7557 |
-| Trabalho na thread principal p99, µs | 786 | 19801 |
-| CPU do processo, s | 0.96 | 6.21 |
-| CPU do WindowServer, s | 2.32 | 9.08 |
-| Pico de memória, MB | 181 | 148 |
+| Time to first frame, ms | 155 | 605 |
+| Frames per second | 119.4 | 107.1 |
+| Frame interval p99, ms | 8.99 | 20.88 |
+| Late frames | 2 | 67 |
+| Main-thread work p50, µs | 493 | 7557 |
+| Main-thread work p99, µs | 786 | 19801 |
+| Process CPU, s | 0.96 | 6.21 |
+| WindowServer CPU, s | 2.32 | 9.08 |
+| Peak memory, MB | 181 | 148 |
 
-## Leitura
+## Reading
 
-**Onde o Aratu ganha: escala.** O trabalho dele por frame não depende do tamanho da cena.
+**Where Aratu wins: scale.** Its work per frame does not depend on the size of the scene.
 
-| 100 mil quads, `churn`              | aratu | appkit-layers |
-| ----------------------------------- | ----: | ------------: |
-| Trabalho na thread principal p50    | 0,49 ms | 7,56 ms     |
-| CPU do processo                     | 0,96 s  | 6,21 s      |
-| CPU do WindowServer                 | 2,32 s  | 9,08 s      |
-| Frames atrasados                    | 2       | 67          |
-| Abertura                            | 155 ms  | 605 ms      |
+| 100,000 quads, `churn` | aratu   | appkit-layers |
+| ---------------------- | ------: | ------------: |
+| Main-thread work p50   | 0.49 ms | 7.56 ms       |
+| Process CPU            | 0.96 s  | 6.21 s        |
+| WindowServer CPU       | 2.32 s  | 9.08 s        |
+| Late frames            | 2       | 67            |
+| Startup                | 155 ms  | 605 ms        |
 
-Com 10 mil quads a vantagem já aparece: 0,38 ms contra 1,93 ms na thread principal.
+With 10,000 quads the advantage already shows: 0.38 ms versus 1.93 ms on the main thread.
 
-**Onde o Aratu perde: tela de tamanho real.** Com 1.000 quads, que é o que uma tela de app
-tem, o nativo ganha em três medidas.
+**Where Aratu loses: a screen of real size.** With 1,000 quads, which is what an app screen has,
+native wins on three measures.
 
-| 1.000 quads, `pan`                  | aratu  | appkit-layers |
-| ----------------------------------- | -----: | ------------: |
-| CPU do processo                     | 0,93 s | 0,34 s        |
-| Pico de memória                     | 178 MB | 17 MB         |
-| Intervalo entre frames p99          | 9,20 ms | 8,36 ms      |
+| 1,000 quads, `pan` | aratu   | appkit-layers |
+| ------------------ | ------: | ------------: |
+| Process CPU        | 0.93 s  | 0.34 s        |
+| Peak memory        | 178 MB  | 17 MB         |
+| Frame interval p99 | 9.20 ms | 8.36 ms       |
 
-**Empate:** abertura em cena pequena (130 a 150 ms nos dois) e CPU do WindowServer com 1.000
-quads.
+**Tie:** startup on a small scene (130 to 150 ms in both) and WindowServer CPU with 1,000 quads.
 
-## Por que perdemos
+## Why we lose
 
-**Memória.** O `footprint` do processo com 1.000 quads soma 162 MB: 89 MB de memória de GPU
-que não depende nem da cena nem da janela, 45 MB dos três drawables de 2400 x 1600, e 12 MB de
-malloc. Os 89 MB aparecem no primeiro `write_buffer` seguido de `submit`, em blocos de 2 MB.
-Num processo Metal puro, o mesmo padrão só aparece quando o destino de uma cópia é um buffer
-com `storageModePrivate`: 40 MB com privado, nada com compartilhado, e o processo inteiro fica
-em 5 MB. O wgpu cria como privado todo buffer que não é mapeável, e a feature
-`MAPPABLE_PRIMARY_BUFFERS` não mudou o resultado.
+**Memory.** The process's `footprint` with 1,000 quads adds up to 162 MB: 89 MB of GPU memory that
+depends on neither the scene nor the window, 45 MB from the three 2400 x 1600 drawables, and 12 MB
+of malloc. The 89 MB appear at the first `write_buffer` followed by `submit`, in 2 MB blocks. In a
+pure Metal process, the same pattern only appears when the destination of a copy is a buffer with
+`storageModePrivate`: 40 MB with private, nothing with shared, and the whole process stays at 5 MB.
+wgpu creates every buffer that is not mappable as private, and the `MAPPABLE_PRIMARY_BUFFERS`
+feature did not change the result.
 
-**CPU.** O frame faz quase nada e custa 0,4 ms na thread principal, mais o trabalho das
-threads auxiliares do wgpu: cerca de 0,9 s de CPU por 600 frames. O AppKit, para mover uma
-camada, quase não trabalha no processo.
+**CPU.** The frame does almost nothing and costs 0.4 ms on the main thread, plus the work of wgpu's
+helper threads: about 0.9 s of CPU per 600 frames. AppKit, to move a layer, does almost no work in
+the process.
 
-**Cadência.** O laço do Aratu pede o próximo frame com `request_redraw` e bloqueia em
-`get_current_texture`. O AppKit é chamado por display link. Nosso p99 fica 0,6 ms acima.
+**Frame pacing.** Aratu's loop requests the next frame with `request_redraw` and blocks in
+`get_current_texture`. AppKit is called by a display link. Our p99 ends up 0.6 ms higher.
 
-## O que fazer
+## What to do
 
-Backend Metal direto no lugar do wgpu nas plataformas Apple, com buffers compartilhados
-escritos sem cópia intermediária, dois drawables em vez de três, e laço dirigido por display
-link. A meta é ganhar do `appkit-layers` também com 1.000 quads, nas três medidas acima.
-Registrado como ADR-0005.
+A direct Metal backend in place of wgpu on Apple platforms, with shared buffers written without an
+intermediate copy, two drawables instead of three, and a loop driven by the display link. The goal
+is to beat `appkit-layers` with 1,000 quads as well, on the three measures above. Recorded as
+ADR-0005.
 
-## Limites desta medição
+## Limits of this measurement
 
-- O CPU do WindowServer inclui tudo o que estava na tela, não só o braço. Serve para comparar
-  os braços entre si, não como valor absoluto.
-- O braço do Core Animation não enxerga frame perdido dentro do servidor de render; o número
-  de frames atrasados dele é um piso.
-- A primeira execução depois de recompilar abriu em 550 ms (aratu) e 282 ms (appkit), contra
-  130 a 150 ms nas seguintes. Com duas repetições, isso puxa a mediana de abertura do
-  `pan` com 1.000 quads para cima.
-- Falta o braço SwiftUI, e falta medir em aparelho.
+- WindowServer CPU includes everything that was on screen, not just the arm. It is useful for
+  comparing the arms with each other, not as an absolute value.
+- The Core Animation arm does not see a frame dropped inside the render server; its number of late
+  frames is a floor.
+- The first run after recompiling started up in 550 ms (aratu) and 282 ms (appkit), versus 130 to
+  150 ms in the following ones. With two repetitions, that pulls the startup median of `pan` with
+  1,000 quads upward.
+- The SwiftUI arm is missing, and so is a measurement on a device.

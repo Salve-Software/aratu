@@ -1,23 +1,24 @@
-# Aratu contra AppKit no macOS: cenário `tiles`
+# Aratu against AppKit on macOS: `tiles` scenario
 
-**Data:** 2026-12-19. **Dados brutos:** `bench/results/2026-12-19-2354-tiles/` (depois das
-correções desta rodada) e `bench/results/2026-12-19-2327-tiles/` (antes delas).
+**Date:** 2026-12-19. **Raw data:** `bench/results/2026-12-19-2354-tiles/` (after this round's
+fixes) and `bench/results/2026-12-19-2327-tiles/` (before them).
 
-Primeira comparação de uma tela feita de elementos, com layout, texto e signals, e não só de
-quads soltos. Continua sendo sinal, não veredito: é um Mac, na bateria, com três repetições.
+First comparison of a screen made of elements, with layout, text and signals, and not just of loose
+quads. It is still a signal, not a verdict: it is a Mac, on battery, with three repetitions.
 
-## O que cada braço faz
+## What each arm does
 
-A mesma tela nos dois: um cabeçalho com título e um contador de texto, uma barra, e uma grade
-de ladrilhos de 44 pontos. A cada frame, 8 ladrilhos trocam de cor e o contador muda.
+The same screen in both: a header with a title and a text counter, a bar, and a grid of 44-point
+tiles. Every frame, 8 tiles change color and the counter changes.
 
-- **aratu** é `examples/tiles` com o backend Metal; **aratu-wgpu** é o mesmo com `--backend wgpu`.
-- **appkit-tiles** é `bench/macos/appkit-tiles`: uma `CALayer` por ladrilho, `CATextLayer` no
-  título e no contador, tudo trocado dentro de uma `CATransaction` sem animação, num
-  `CADisplayLink` a 120 Hz. A contagem de acesos é mantida somando e subtraindo; no Aratu ela
-  é um `memo` que lê todos os ladrilhos.
+- **aratu** is `examples/tiles` with the Metal backend; **aratu-wgpu** is the same with
+  `--backend wgpu`.
+- **appkit-tiles** is `bench/macos/appkit-tiles`: one `CALayer` per tile, `CATextLayer` for the
+  title and the counter, everything changed inside a `CATransaction` without animation, on a
+  `CADisplayLink` at 120 Hz. The count of lit tiles is maintained by adding and subtracting; in
+  Aratu it is a `memo` that reads every tile.
 
-## Condições
+## Conditions
 
 - **date:** 2026-12-19 23:54 -0300
 - **machine:** Apple M4
@@ -27,110 +28,111 @@ de ladrilhos de 44 pontos. A cada frame, 8 ladrilhos trocam de cor e o contador 
 - **commit:** 0cff0d8
 - **rustc:** rustc 1.95.0 (59807616e 2026-04-14)
 - **swiftc:** Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)
-- **frames por execução:** 600
-- **repetições:** 3, em ordem direta e inversa, depois de uma execução de aquecimento por braço; a tabela mostra a mediana
-- **tela:** 120 Hz, janela de 432 x 900 pontos (864 x 1800 pixels)
-- **comando:** `python3 bench/run.py --suite tiles --reps 3`
+- **frames per run:** 600
+- **repetitions:** 3, in forward and reverse order, after one warm-up run per arm; the table shows
+  the median
+- **display:** 120 Hz, window of 432 x 900 points (864 x 1800 pixels)
+- **command:** `python3 bench/run.py --suite tiles --reps 3`
 
-## Resultados
+## Results
 
-### `flip`, 180 elementos (8 mudando por frame)
+### `flip`, 180 elements (8 changing per frame)
 
-| Medida | aratu | aratu-wgpu | appkit-tiles |
+| Measure | aratu | aratu-wgpu | appkit-tiles |
 | --- | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 105 | 151 | 134 |
-| Frames por segundo | 119.3 | 119.4 | 119.8 |
-| Intervalo entre frames p99, ms | 8.98 | 9.05 | 8.36 |
-| Frames atrasados | 2 | 1 | 1 |
-| Trabalho na thread principal p50, µs | 245 | 505 | 400 |
-| Trabalho na thread principal p99, µs | 361 | 819 | 703 |
-| CPU do processo, s | 0.54 | 0.90 | 0.38 |
-| CPU do WindowServer, s | 2.44 | 2.38 | 2.39 |
-| Pico de memória, MB | 90 | 142 | 17 |
+| Time to first frame, ms | 105 | 151 | 134 |
+| Frames per second | 119.3 | 119.4 | 119.8 |
+| Frame interval p99, ms | 8.98 | 9.05 | 8.36 |
+| Late frames | 2 | 1 | 1 |
+| Main-thread work p50, µs | 245 | 505 | 400 |
+| Main-thread work p99, µs | 361 | 819 | 703 |
+| Process CPU, s | 0.54 | 0.90 | 0.38 |
+| WindowServer CPU, s | 2.44 | 2.38 | 2.39 |
+| Peak memory, MB | 90 | 142 | 17 |
 
-### `flip`, 1.800 elementos (8 mudando por frame)
+### `flip`, 1,800 elements (8 changing per frame)
 
-| Medida | aratu | aratu-wgpu | appkit-tiles |
+| Measure | aratu | aratu-wgpu | appkit-tiles |
 | --- | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 121 | 162 | 135 |
-| Frames por segundo | 119.3 | 119.4 | 119.9 |
-| Intervalo entre frames p99, ms | 9.00 | 9.01 | 8.39 |
-| Frames atrasados | 1 | 1 | 1 |
-| Trabalho na thread principal p50, µs | 336 | 652 | 735 |
-| Trabalho na thread principal p99, µs | 527 | 1053 | 1463 |
-| CPU do processo, s | 0.61 | 1.00 | 0.58 |
-| CPU do WindowServer, s | 2.44 | 2.37 | 2.29 |
-| Pico de memória, MB | 94 | 145 | 18 |
+| Time to first frame, ms | 121 | 162 | 135 |
+| Frames per second | 119.3 | 119.4 | 119.9 |
+| Frame interval p99, ms | 9.00 | 9.01 | 8.39 |
+| Late frames | 1 | 1 | 1 |
+| Main-thread work p50, µs | 336 | 652 | 735 |
+| Main-thread work p99, µs | 527 | 1053 | 1463 |
+| Process CPU, s | 0.61 | 1.00 | 0.58 |
+| WindowServer CPU, s | 2.44 | 2.37 | 2.29 |
+| Peak memory, MB | 94 | 145 | 18 |
 
-## Leitura
+## Reading
 
-**Onde o Aratu ganha.** Abertura até o primeiro frame (105 contra 134 ms) e trabalho na thread
-principal: 245 contra 400 µs com 180 ladrilhos, 336 contra 735 µs com 1.800, e a cauda segue a
-mesma proporção (p99 de 361 contra 703 µs, e 527 contra 1.463 µs).
+**Where Aratu wins.** Time to first frame (105 versus 134 ms) and main-thread work: 245 versus
+400 µs with 180 tiles, 336 versus 735 µs with 1,800, and the tail follows the same proportion (p99
+of 361 versus 703 µs, and 527 versus 1,463 µs).
 
-**Onde perde.** CPU do processo com poucos elementos (0,54 contra 0,38 s), memória (90 contra
-17 MB) e cadência (p99 do intervalo de 8,98 contra 8,36 ms). Com 1.800 ladrilhos a CPU do
-processo fica perto do empate (0,61 contra 0,58 s).
+**Where it loses.** Process CPU with few elements (0.54 versus 0.38 s), memory (90 versus 17 MB) and
+frame pacing (interval p99 of 8.98 versus 8.36 ms). With 1,800 tiles, process CPU is close to a tie
+(0.61 versus 0.58 s).
 
-## O que esta rodada corrigiu
+## What this round fixed
 
-A primeira execução deste cenário mostrou o Aratu perdendo feio com 1.800 ladrilhos. Eram três
-custos que cresciam com o tamanho da tela, e não com o tamanho da mudança:
+The first run of this scenario showed Aratu losing badly with 1,800 tiles. There were three costs
+that grew with the size of the screen, and not with the size of the change:
 
-| Trabalho na thread principal p50 | antes | depois |
+| Main-thread work p50 | before | after |
 | --- | ---: | ---: |
-| 180 ladrilhos | 373 µs | 245 µs |
-| 1.800 ladrilhos | 1.801 µs | 336 µs |
+| 180 tiles | 373 µs | 245 µs |
+| 1,800 tiles | 1,801 µs | 336 µs |
 
-- **Signals.** Cada leitura rastreada era uma busca linear na lista de fontes, e cada nova
-  execução desfazia e refazia todas as assinaturas. Com 1.800 ladrilhos, o estágio de
-  atualização, que inclui o `memo` que conta os acesos, custava 1,41 ms por frame; passou a
-  0,25 ms. Agora as dependências são arestas num arena, e uma execução que lê as mesmas coisas
-  não toca em nenhuma.
-- **Posicionamento.** Trocar um texto fazia o layout percorrer todos os nós duas vezes, uma no
-  arredondamento do taffy e outra para posicionar. Agora só o caminho até o nó que mudou é
-  visitado.
-- **Fontes.** Abrir lia todas as fontes instaladas: 8 ms com o cache de arquivos quente e 82 ms
-  frio. Agora só a fonte de interface é lida, em 2,8 ms com o cache quente; as outras entram
-  quando um texto pede.
+- **Signals.** Every tracked read was a linear search in the list of sources, and every new run
+  undid and redid all the subscriptions. With 1,800 tiles, the update stage, which includes the
+  `memo` that counts the lit tiles, cost 1.41 ms per frame; it dropped to 0.25 ms. Now the
+  dependencies are edges in an arena, and a run that reads the same things touches none of them.
+- **Placement.** Changing a text made layout walk all the nodes twice, once in taffy's rounding and
+  once to place them. Now only the path to the node that changed is visited.
+- **Fonts.** Startup read every installed font: 8 ms with the file cache warm and 82 ms cold. Now
+  only the interface font is read, in 2.8 ms with the cache warm; the others come in when a text
+  asks for them.
 
-## De onde vem a CPU que sobra
+## Where the remaining CPU comes from
 
-Com 180 ladrilhos, separando a abertura do resto, cada frame custa 750 µs de CPU ao processo do
-Aratu (450 em modo usuário, 300 no kernel) e 525 µs ao do AppKit (433 e 90). A diferença está
-quase toda no kernel. Um programa Swift mínimo mostra de onde ela vem
-(`python3 bench/floor.py`); cada linha faz só o que diz, a 120 Hz, numa janela do mesmo tamanho:
+With 180 tiles, separating startup from the rest, each frame costs the Aratu process 750 µs of CPU
+(450 in user mode, 300 in the kernel) and the AppKit process 525 µs (433 and 90). The difference is
+almost all in the kernel. A minimal Swift program shows where it comes from
+(`python3 bench/floor.py`); each row does only what it says, at 120 Hz, in a window of the same
+size:
 
-| O que o programa faz por frame | usuário | kernel | total |
+| What the program does per frame | user | kernel | total |
 | --- | ---: | ---: | ---: |
-| nada, só recebe o display link | 83 µs | 50 µs | 133 µs |
-| troca a cor de uma `CALayer` | 200 µs | 83 µs | 283 µs |
-| um render pass Metal numa textura, sem apresentar | 233 µs | 200 µs | 433 µs |
-| o mesmo, e a textura vira `contents` de uma camada | 300 µs | 217 µs | 517 µs |
-| o mesmo, apresentado por `CAMetalLayer` | 383 µs | 317 µs | 700 µs |
+| nothing, only receives the display link | 83 µs | 50 µs | 133 µs |
+| changes the color of one `CALayer` | 200 µs | 83 µs | 283 µs |
+| one Metal render pass into a texture, without presenting | 233 µs | 200 µs | 433 µs |
+| the same, and the texture becomes the `contents` of a layer | 300 µs | 217 µs | 517 µs |
+| the same, presented through `CAMetalLayer` | 383 µs | 317 µs | 700 µs |
 
-O `/usr/bin/time` conta em passos de 10 ms, então cada número tem erro de uns 17 µs por frame;
-numa execução anterior a última linha deu 667 µs.
+`/usr/bin/time` counts in steps of 10 ms, so each number has an error of about 17 µs per frame; in
+an earlier run the last row gave 667 µs.
 
-Dois fatos saem daí:
+Two facts come out of this:
 
-1. Apresentar um frame por `CAMetalLayer` custa de 667 a 700 µs de CPU mesmo sem desenhar nada.
-   O Aratu inteiro, com signals, layout, texto e dois draw calls, soma 750 µs: de 50 a 83 µs
-   acima desse piso.
-2. Um app de `CALayer` não envia comandos à GPU; quem desenha por ele é o WindowServer, que já
-   ia compor a tela de qualquer jeito. Por isso o AppKit fica abaixo do piso de quem usa Metal.
+1. Presenting a frame through `CAMetalLayer` costs 667 to 700 µs of CPU even without drawing
+   anything. The whole of Aratu, with signals, layout, text and two draw calls, adds up to 750 µs:
+   50 to 83 µs above that floor.
+2. A `CALayer` app sends no commands to the GPU; the one that draws for it is the WindowServer,
+   which was going to composite the screen anyway. That is why AppKit sits below the floor of anyone
+   who uses Metal.
 
-Enquanto o Aratu enviar um command buffer por frame, ele não ganha em CPU do processo de um app
-de camadas nativas numa tela em que pouca coisa muda. O caminho para ganhar está no ADR-0009.
+As long as Aratu submits one command buffer per frame, it does not beat a native-layer app on
+process CPU on a screen where little changes. The path to winning is in ADR-0009.
 
-## Ressalvas
+## Caveats
 
-- O display link do AppKit e o laço do winit não são o mesmo mecanismo; a cadência do Aratu
-  ainda depende do bloqueio em `nextDrawable`.
-- O trabalho na thread principal do AppKit é medido até um observador do run loop que roda
-  depois do commit do Core Animation, o que inclui o custo de codificar a transação.
-- **A barra do Aratu estava com altura zero nesta medição.** A grade não cabe na janela, e o
-  flexbox encolhia a barra de 10 pontos até sumir; o AppKit a desenhava. Corrigido depois
-  (`fix(ui): keep sizes on overflow`). É um quad a menos entre 183 ou 1.803; não foi medido de
-  novo.
-- Uma só máquina, na bateria. Falta medir no iPhone.
+- AppKit's display link and winit's loop are not the same mechanism; Aratu's frame pacing still
+  depends on blocking in `nextDrawable`.
+- AppKit's main-thread work is measured up to a run loop observer that runs after the Core Animation
+  commit, which includes the cost of encoding the transaction.
+- **Aratu's bar had zero height in this measurement.** The grid does not fit in the window, and
+  flexbox shrank the 10-point bar until it vanished; AppKit drew it. Fixed afterwards
+  (`fix(ui): keep sizes on overflow`). It is one quad fewer out of 183 or 1,803; it was not measured
+  again.
+- A single machine, on battery. It still has to be measured on the iPhone.

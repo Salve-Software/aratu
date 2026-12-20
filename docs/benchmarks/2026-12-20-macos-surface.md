@@ -1,17 +1,16 @@
-# Apresentar sem `CAMetalLayer` no macOS
+# Presenting without `CAMetalLayer` on macOS
 
-**Data:** 2026-12-20. **Dados brutos:** `bench/results/2026-12-20-0900-tiles/`,
-`2026-12-20-0917-rects/` (`churn`) e `2026-12-20-0922-rects/` (`pan`).
+**Date:** 2026-12-20. **Raw data:** `bench/results/2026-12-20-0900-tiles/`, `2026-12-20-0917-rects/`
+(`churn`) and `2026-12-20-0922-rects/` (`pan`).
 
-O relatório de 2026-12-19 mostrou que o Aratu perdia em CPU do processo, em tela pequena, por
-causa do preço de apresentar por `CAMetalLayer`. Este mede as ideias para sair desse piso
-(ADR-0009), uma de cada vez, e depois as duas suítes com o que ficou.
+The 2026-12-19 report showed that Aratu lost on process CPU, on small screens, because of the price
+of presenting through `CAMetalLayer`. This one measures the ideas for escaping that floor
+(ADR-0009), one at a time, and then the two suites with what was kept.
 
-Continua sendo sinal, não veredito: um Mac, com a máquina em uso durante as medições. O
-notebook agora está na tomada; os números não se comparam diretamente com os de ontem, na
-bateria.
+It is still a signal, not a verdict: one Mac, with the machine in use during the measurements. The
+laptop is now on AC power; the numbers are not directly comparable with the earlier ones, on battery.
 
-## Condições
+## Conditions
 
 - **date:** 2026-12-20 09:00 -0300
 - **machine:** Apple M4
@@ -20,225 +19,225 @@ bateria.
 - **power:** AC Power
 - **rustc:** rustc 1.95.0 (59807616e 2026-04-14)
 - **swiftc:** Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)
-- **tela:** 120 Hz; janela de 432 x 900 pontos no `tiles` e de 1200 x 800 no `rects`
-- **comandos:** `python3 bench/floor.py`, `python3 bench/ab.py ...`,
-  `python3 bench/run.py --suite tiles --reps 3`, `--suite rects --scenarios pan --reps 3` e
+- **display:** 120 Hz; window of 432 x 900 points in `tiles` and of 1200 x 800 in `rects`
+- **commands:** `python3 bench/floor.py`, `python3 bench/ab.py ...`,
+  `python3 bench/run.py --suite tiles --reps 3`, `--suite rects --scenarios pan --reps 3` and
   `--suite rects --scenarios churn`
 
-## O piso de cada jeito de apresentar
+## The floor of each way of presenting
 
-Programa Swift mínimo (`bench/macos/present-floor`), 600 frames, mediana de 3 execuções
-intercaladas, CPU do processo por frame lida do `wait4`:
+Minimal Swift program (`bench/macos/present-floor`), 600 frames, median of 3 interleaved runs,
+process CPU per frame read from `wait4`:
 
-| O que o programa faz por frame | usuário | kernel | total |
+| What the program does per frame | user | kernel | total |
 | --- | ---: | ---: | ---: |
-| nada, só recebe o display link | 77 µs | 29 µs | 106 µs |
-| troca a cor de uma CALayer | 181 µs | 62 µs | 243 µs |
-| troca a cor de nove CALayers | 220 µs | 71 µs | 291 µs |
-| escreve 44 x 44 pixels numa superfície e a põe como contents | 160 µs | 90 µs | 249 µs |
-| um render pass Metal numa superfície, sem apresentar | 217 µs | 253 µs | 470 µs |
-| o mesmo, com command buffer sem retenção | 189 µs | 217 µs | 406 µs |
-| render pass e contents, sem esperar a GPU | 261 µs | 239 µs | 500 µs |
-| render pass, e contents quando a GPU agenda | 267 µs | 239 µs | 506 µs |
-| render pass, espera a GPU agendar, contents | 276 µs | 244 µs | 520 µs |
-| render pass apresentado por CAMetalLayer | 345 µs | 353 µs | 698 µs |
-| o mesmo, dirigido por CAMetalDisplayLink | 313 µs | 351 µs | 664 µs |
+| nothing, only receives the display link | 77 µs | 29 µs | 106 µs |
+| changes the color of one CALayer | 181 µs | 62 µs | 243 µs |
+| changes the color of nine CALayers | 220 µs | 71 µs | 291 µs |
+| writes 44 x 44 pixels into a surface and sets it as contents | 160 µs | 90 µs | 249 µs |
+| one Metal render pass into a surface, without presenting | 217 µs | 253 µs | 470 µs |
+| the same, with an unretained command buffer | 189 µs | 217 µs | 406 µs |
+| render pass and contents, without waiting for the GPU | 261 µs | 239 µs | 500 µs |
+| render pass, and contents when the GPU schedules it | 267 µs | 239 µs | 506 µs |
+| render pass, waits for the GPU to schedule it, contents | 276 µs | 244 µs | 520 µs |
+| render pass presented through CAMetalLayer | 345 µs | 353 µs | 698 µs |
+| the same, driven by CAMetalDisplayLink | 313 µs | 351 µs | 664 µs |
 
-Três coisas saem daí. Trocar o `CAMetalLayer` por uma superfície como `contents` tira uns
-180 µs (698 para 520). Um render pass vazio custa uns 260 µs a mais que escrever os pixels
-pela CPU (506 a 520 contra 249). E pôr pixels na superfície pela CPU, sem GPU nenhuma, custa
-menos que trocar nove camadas nativas (249 contra 291).
+Three things come out of this. Replacing `CAMetalLayer` with a surface as `contents` takes off about
+180 µs (698 to 520). An empty render pass costs about 260 µs more than writing the pixels from the
+CPU (506 to 520 versus 249). And putting pixels into the surface from the CPU, with no GPU at all,
+costs less than changing nine native layers (249 versus 291).
 
-## Cada ideia, medida no Aratu
+## Each idea, measured in Aratu
 
-`tiles` com 180 ladrilhos, 600 frames, mediana de 5 execuções intercaladas (`bench/ab.py`);
-entre parênteses, do menor ao maior valor.
+`tiles` with 180 tiles, 600 frames, median of 5 interleaved runs (`bench/ab.py`); in parentheses,
+from the lowest to the highest value.
 
-**Compasso por display link e apresentação por superfície**
+**Pacing by display link and presentation through a surface**
 
-| Medida | laço antigo | display link | superfície | appkit-tiles |
+| Measure | old loop | display link | surface | appkit-tiles |
 | --- | ---: | ---: | ---: | ---: |
-| Intervalo entre frames p99, ms | 8,80 | 8,75 | 8,42 | 8,36 |
-| Trabalho na thread principal p50, µs | 248 | 241 | 483 | 404 |
-| CPU por frame em modo usuário, µs | 481 | 501 | 412 | 414 |
-| CPU por frame no kernel, µs | 391 | 376 | 252 | 80 |
-| CPU por frame, µs | 870 (830 a 894) | 869 (860 a 891) | 665 (602 a 716) | 498 (415 a 527) |
-| Pico de memória, MB | 89 | 89 | 95 | 17 |
+| Frame interval p99, ms | 8.80 | 8.75 | 8.42 | 8.36 |
+| Main-thread work p50, µs | 248 | 241 | 483 | 404 |
+| CPU per frame, user, µs | 481 | 501 | 412 | 414 |
+| CPU per frame, kernel, µs | 391 | 376 | 252 | 80 |
+| CPU per frame, µs | 870 (830 to 894) | 869 (860 to 891) | 665 (602 to 716) | 498 (415 to 527) |
+| Peak memory, MB | 89 | 89 | 95 | 17 |
 
-O display link sozinho quase não mexe: a cadência ainda dependia do `nextDrawable`. A
-superfície tira 204 µs de CPU por frame e leva a cadência para perto da do AppKit. A CPU em
-modo usuário empata com a do AppKit; o que sobra é kernel. Em troca, a thread principal passa
-a esperar a GPU agendar o frame antes de entregar a superfície.
+The display link alone barely changes anything: frame pacing still depended on `nextDrawable`. The
+surface takes 204 µs of CPU off each frame and brings frame pacing close to AppKit's. User-mode CPU
+ties with AppKit's; what remains is kernel. In exchange, the main thread now waits for the GPU to
+schedule the frame before handing over the surface.
 
-**Entregar a superfície fora da thread principal**
+**Handing over the surface off the main thread**
 
-| Medida | esperando | no handler | CAMetalLayer | appkit-tiles |
+| Measure | waiting | in the handler | CAMetalLayer | appkit-tiles |
 | --- | ---: | ---: | ---: | ---: |
-| Trabalho na thread principal p50, µs | 472 | 226 | 243 | 418 |
-| Trabalho na thread principal p99, µs | 850 | 402 | 348 | 749 |
-| CPU por frame, µs | 638 (598 a 722) | 702 (659 a 740) | 875 (852 a 989) | 517 (471 a 561) |
-| Intervalo entre frames p99, ms | 8,46 | 8,46 | 8,93 | 8,37 |
+| Main-thread work p50, µs | 472 | 226 | 243 | 418 |
+| Main-thread work p99, µs | 850 | 402 | 348 | 749 |
+| CPU per frame, µs | 638 (598 to 722) | 702 (659 to 740) | 875 (852 to 989) | 517 (471 to 561) |
+| Frame interval p99, ms | 8.46 | 8.46 | 8.93 | 8.37 |
 
-Trocar o `contents` no handler que o Metal chama quando agenda o frame devolve a thread
-principal, ao custo de uns 60 µs de CPU, com as faixas se sobrepondo. Ficou.
+Swapping `contents` in the handler that Metal calls when it schedules the frame gives the main
+thread back, at the cost of about 60 µs of CPU, with the ranges overlapping. It was kept.
 
-**Command buffer sem retenção: descartado**
+**Unretained command buffer: discarded**
 
-| CPU por frame, µs | com retenção | sem retenção |
+| CPU per frame, µs | retained | unretained |
 | --- | ---: | ---: |
-| apresentando por superfície | 688 (651 a 731) | 710 (659 a 743) |
-| apresentando por CAMetalLayer | 876 (816 a 959) | 795 (770 a 966) |
+| presenting through a surface | 688 (651 to 731) | 710 (659 to 743) |
+| presenting through CAMetalLayer | 876 (816 to 959) | 795 (770 to 966) |
 
-A sonda prometia 64 µs. No Aratu o efeito some no ruído, num sentido num caminho e no oposto
-no outro, e a técnica exige esperar a GPU antes de trocar qualquer buffer. Não entrou.
+The probe promised 64 µs. In Aratu the effect disappears into the noise, in one direction on one
+path and the opposite on the other, and the technique requires waiting for the GPU before replacing
+any buffer. It did not go in.
 
-**Quantas superfícies.** Três seguram 119 fps no `rects` e no `tiles`. Deixar o conjunto
-crescer guardava uma quarta para sempre, depois da rajada de frames da abertura: 15 MB na
-janela do `rects`. O limite ficou em três; um frame que não acha superfície livre é tentado
-de novo no vsync seguinte.
+**How many surfaces.** Three sustain 119 fps in `rects` and in `tiles`. Letting the set grow kept a
+fourth one forever, after the burst of frames at startup: 15 MB in the `rects` window. The limit
+ended up at three; a frame that finds no free surface is retried on the next vsync.
 
-## As suítes, com a superfície como padrão no macOS
+## The suites, with the surface as the default on macOS
 
-`aratu` apresenta por superfície; `aratu-metal` é o mesmo binário com `--backend metal`
+`aratu` presents through a surface; `aratu-metal` is the same binary with `--backend metal`
 (`CAMetalLayer`).
 
-### `flip`, 180 elementos (8 mudando por frame)
+### `flip`, 180 elements (8 changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-tiles |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-tiles |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 104 | 107 | 146 | 119 |
-| Frames por segundo | 119.5 | 119.1 | 119.3 | 119.9 |
-| Intervalo entre frames p99, ms | 8.42 | 9.15 | 8.43 | 8.37 |
-| Frames atrasados | 1 | 3 | 1 | 0 |
-| Trabalho na thread principal p50, µs | 227 | 230 | 514 | 345 |
-| Trabalho na thread principal p99, µs | 393 | 381 | 846 | 734 |
-| CPU do processo, s | 0.54 | 0.62 | 0.98 | 0.36 |
-| CPU do WindowServer, s | 2.34 | 2.28 | 2.25 | 2.27 |
-| Pico de memória, MB | 96 | 90 | 142 | 17 |
+| Time to first frame, ms | 104 | 107 | 146 | 119 |
+| Frames per second | 119.5 | 119.1 | 119.3 | 119.9 |
+| Frame interval p99, ms | 8.42 | 9.15 | 8.43 | 8.37 |
+| Late frames | 1 | 3 | 1 | 0 |
+| Main-thread work p50, µs | 227 | 230 | 514 | 345 |
+| Main-thread work p99, µs | 393 | 381 | 846 | 734 |
+| Process CPU, s | 0.54 | 0.62 | 0.98 | 0.36 |
+| WindowServer CPU, s | 2.34 | 2.28 | 2.25 | 2.27 |
+| Peak memory, MB | 96 | 90 | 142 | 17 |
 
-### `flip`, 1.800 elementos (8 mudando por frame)
+### `flip`, 1,800 elements (8 changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-tiles |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-tiles |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 113 | 110 | 155 | 116 |
-| Frames por segundo | 119.3 | 118.6 | 119.2 | 119.9 |
-| Intervalo entre frames p99, ms | 8.52 | 9.94 | 8.58 | 8.41 |
-| Frames atrasados | 1 | 4 | 2 | 0 |
-| Trabalho na thread principal p50, µs | 280 | 270 | 634 | 726 |
-| Trabalho na thread principal p99, µs | 515 | 422 | 848 | 1532 |
-| CPU do processo, s | 0.55 | 0.64 | 1.05 | 0.59 |
-| CPU do WindowServer, s | 2.33 | 2.31 | 2.42 | 2.20 |
-| Pico de memória, MB | 99 | 94 | 145 | 18 |
+| Time to first frame, ms | 113 | 110 | 155 | 116 |
+| Frames per second | 119.3 | 118.6 | 119.2 | 119.9 |
+| Frame interval p99, ms | 8.52 | 9.94 | 8.58 | 8.41 |
+| Late frames | 1 | 4 | 2 | 0 |
+| Main-thread work p50, µs | 280 | 270 | 634 | 726 |
+| Main-thread work p99, µs | 515 | 422 | 848 | 1532 |
+| Process CPU, s | 0.55 | 0.64 | 1.05 | 0.59 |
+| WindowServer CPU, s | 2.33 | 2.31 | 2.42 | 2.20 |
+| Peak memory, MB | 99 | 94 | 145 | 18 |
 
-### `pan`, 1.000 elementos (nenhum mudando por frame)
+### `pan`, 1,000 elements (none changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-layers |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-layers |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 117 | 105 | 148 | 116 |
-| Frames por segundo | 118.9 | 119.2 | 119.6 | 119.6 |
-| Intervalo entre frames p99, ms | 8.62 | 8.96 | 8.67 | 8.36 |
-| Frames atrasados | 3 | 3 | 1 | 2 |
-| Trabalho na thread principal p50, µs | 137 | 126 | 420 | 271 |
-| Trabalho na thread principal p99, µs | 223 | 198 | 598 | 505 |
-| CPU do processo, s | 0.49 | 0.55 | 0.94 | 0.32 |
-| CPU do WindowServer, s | 2.34 | 2.40 | 2.44 | 2.26 |
-| Pico de memória, MB | 124 | 109 | 170 | 17 |
+| Time to first frame, ms | 117 | 105 | 148 | 116 |
+| Frames per second | 118.9 | 119.2 | 119.6 | 119.6 |
+| Frame interval p99, ms | 8.62 | 8.96 | 8.67 | 8.36 |
+| Late frames | 3 | 3 | 1 | 2 |
+| Main-thread work p50, µs | 137 | 126 | 420 | 271 |
+| Main-thread work p99, µs | 223 | 198 | 598 | 505 |
+| Process CPU, s | 0.49 | 0.55 | 0.94 | 0.32 |
+| WindowServer CPU, s | 2.34 | 2.40 | 2.44 | 2.26 |
+| Peak memory, MB | 124 | 109 | 170 | 17 |
 
-### `pan`, 10.000 elementos (nenhum mudando por frame)
+### `pan`, 10,000 elements (none changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-layers |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-layers |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 112 | 105 | 163 | 159 |
-| Frames por segundo | 119.1 | 119.2 | 119.2 | 119.1 |
-| Intervalo entre frames p99, ms | 8.49 | 8.99 | 8.94 | 8.38 |
-| Frames atrasados | 2 | 2 | 1 | 3 |
-| Trabalho na thread principal p50, µs | 113 | 125 | 398 | 1872 |
-| Trabalho na thread principal p99, µs | 213 | 192 | 642 | 2296 |
-| CPU do processo, s | 0.46 | 0.55 | 0.89 | 1.24 |
-| CPU do WindowServer, s | 2.30 | 2.31 | 2.32 | 3.25 |
-| Pico de memória, MB | 125 | 110 | 173 | 27 |
+| Time to first frame, ms | 112 | 105 | 163 | 159 |
+| Frames per second | 119.1 | 119.2 | 119.2 | 119.1 |
+| Frame interval p99, ms | 8.49 | 8.99 | 8.94 | 8.38 |
+| Late frames | 2 | 2 | 1 | 3 |
+| Main-thread work p50, µs | 113 | 125 | 398 | 1872 |
+| Main-thread work p99, µs | 213 | 192 | 642 | 2296 |
+| Process CPU, s | 0.46 | 0.55 | 0.89 | 1.24 |
+| WindowServer CPU, s | 2.30 | 2.31 | 2.32 | 3.25 |
+| Peak memory, MB | 125 | 110 | 173 | 27 |
 
-### `pan`, 100.000 elementos (nenhum mudando por frame)
+### `pan`, 100,000 elements (none changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-layers |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-layers |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 140 | 150 | 182 | 640 |
-| Frames por segundo | 119.1 | 118.7 | 119.0 | 113.4 |
-| Intervalo entre frames p99, ms | 8.54 | 9.79 | 9.61 | 13.95 |
-| Frames atrasados | 2 | 3 | 3 | 9 |
-| Trabalho na thread principal p50, µs | 140 | 142 | 431 | 6986 |
-| Trabalho na thread principal p99, µs | 220 | 210 | 655 | 11252 |
-| CPU do processo, s | 0.52 | 0.62 | 1.01 | 5.27 |
-| CPU do WindowServer, s | 2.38 | 2.40 | 2.44 | 7.51 |
-| Pico de memória, MB | 135 | 120 | 183 | 149 |
+| Time to first frame, ms | 140 | 150 | 182 | 640 |
+| Frames per second | 119.1 | 118.7 | 119.0 | 113.4 |
+| Frame interval p99, ms | 8.54 | 9.79 | 9.61 | 13.95 |
+| Late frames | 2 | 3 | 3 | 9 |
+| Main-thread work p50, µs | 140 | 142 | 431 | 6986 |
+| Main-thread work p99, µs | 220 | 210 | 655 | 11252 |
+| Process CPU, s | 0.52 | 0.62 | 1.01 | 5.27 |
+| WindowServer CPU, s | 2.38 | 2.40 | 2.44 | 7.51 |
+| Peak memory, MB | 135 | 120 | 183 | 149 |
 
-### `churn`, 1.000 elementos (1.000 mudando por frame)
+### `churn`, 1,000 elements (1,000 changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-layers |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-layers |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 94 | 105 | 143 | 129 |
-| Frames por segundo | 119.3 | 119.4 | 119.4 | 119.7 |
-| Intervalo entre frames p99, ms | 8.51 | 9.29 | 8.61 | 8.36 |
-| Frames atrasados | 2 | 1 | 2 | 2 |
-| Trabalho na thread principal p50, µs | 134 | 146 | 458 | 708 |
-| Trabalho na thread principal p99, µs | 244 | 212 | 687 | 1162 |
-| CPU do processo, s | 0.46 | 0.58 | 0.98 | 0.63 |
-| CPU do WindowServer, s | 2.37 | 2.43 | 2.44 | 2.63 |
-| Pico de memória, MB | 124 | 109 | 174 | 17 |
+| Time to first frame, ms | 94 | 105 | 143 | 129 |
+| Frames per second | 119.3 | 119.4 | 119.4 | 119.7 |
+| Frame interval p99, ms | 8.51 | 9.29 | 8.61 | 8.36 |
+| Late frames | 2 | 1 | 2 | 2 |
+| Main-thread work p50, µs | 134 | 146 | 458 | 708 |
+| Main-thread work p99, µs | 244 | 212 | 687 | 1162 |
+| Process CPU, s | 0.46 | 0.58 | 0.98 | 0.63 |
+| WindowServer CPU, s | 2.37 | 2.43 | 2.44 | 2.63 |
+| Peak memory, MB | 124 | 109 | 174 | 17 |
 
-### `churn`, 10.000 elementos (1.000 mudando por frame)
+### `churn`, 10,000 elements (1,000 changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-layers |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-layers |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 108 | 117 | 128 | 157 |
-| Frames por segundo | 119.3 | 119.4 | 119.4 | 119.4 |
-| Intervalo entre frames p99, ms | 8.58 | 8.87 | 8.53 | 8.46 |
-| Frames atrasados | 2 | 2 | 1 | 2 |
-| Trabalho na thread principal p50, µs | 142 | 146 | 523 | 2331 |
-| Trabalho na thread principal p99, µs | 261 | 221 | 787 | 3113 |
-| CPU do processo, s | 0.48 | 0.60 | 1.01 | 1.50 |
-| CPU do WindowServer, s | 2.34 | 2.45 | 2.46 | 3.73 |
-| Pico de memória, MB | 126 | 114 | 172 | 27 |
+| Time to first frame, ms | 108 | 117 | 128 | 157 |
+| Frames per second | 119.3 | 119.4 | 119.4 | 119.4 |
+| Frame interval p99, ms | 8.58 | 8.87 | 8.53 | 8.46 |
+| Late frames | 2 | 2 | 1 | 2 |
+| Main-thread work p50, µs | 142 | 146 | 523 | 2331 |
+| Main-thread work p99, µs | 261 | 221 | 787 | 3113 |
+| Process CPU, s | 0.48 | 0.60 | 1.01 | 1.50 |
+| WindowServer CPU, s | 2.34 | 2.45 | 2.46 | 3.73 |
+| Peak memory, MB | 126 | 114 | 172 | 27 |
 
-### `churn`, 100.000 elementos (1.000 mudando por frame)
+### `churn`, 100,000 elements (1,000 changing per frame)
 
-| Medida | aratu | aratu-metal | aratu-wgpu | appkit-layers |
+| Measure | aratu | aratu-metal | aratu-wgpu | appkit-layers |
 | --- | ---: | ---: | ---: | ---: |
-| Abertura até o primeiro frame, ms | 106 | 128 | 185 | 700 |
-| Frames por segundo | 119.5 | 119.1 | 119.4 | 105.4 |
-| Intervalo entre frames p99, ms | 8.48 | 9.07 | 8.85 | 21.84 |
-| Frames atrasados | 1 | 2 | 2 | 46 |
-| Trabalho na thread principal p50, µs | 147 | 153 | 549 | 7232 |
-| Trabalho na thread principal p99, µs | 266 | 242 | 737 | 20930 |
-| CPU do processo, s | 0.50 | 0.61 | 1.09 | 4.97 |
-| CPU do WindowServer, s | 2.40 | 2.40 | 2.48 | 7.58 |
-| Pico de memória, MB | 138 | 120 | 184 | 148 |
+| Time to first frame, ms | 106 | 128 | 185 | 700 |
+| Frames per second | 119.5 | 119.1 | 119.4 | 105.4 |
+| Frame interval p99, ms | 8.48 | 9.07 | 8.85 | 21.84 |
+| Late frames | 1 | 2 | 2 | 46 |
+| Main-thread work p50, µs | 147 | 153 | 549 | 7232 |
+| Main-thread work p99, µs | 266 | 242 | 737 | 20930 |
+| Process CPU, s | 0.50 | 0.61 | 1.09 | 4.97 |
+| WindowServer CPU, s | 2.40 | 2.40 | 2.48 | 7.58 |
+| Peak memory, MB | 138 | 120 | 184 | 148 |
 
-## Leitura
+## Reading
 
-**Contra o `CAMetalLayer`.** A CPU do processo cai nos oito casos, de 0,55-0,64 s para
-0,46-0,55 s em 600 frames, e a cadência melhora de 8,9-9,9 ms para 8,4-8,6 ms de p99. O
-trabalho na thread principal fica igual na mediana e um pouco acima na cauda (no pior caso,
-515 contra 422 µs de p99). A memória sobe o tamanho de uma superfície: 5 a 6 MB na janela do
-`tiles`, 12 a 18 MB na do `rects`.
+**Against `CAMetalLayer`.** Process CPU drops in all eight cases, from 0.55-0.64 s to 0.46-0.55 s
+over 600 frames, and frame pacing improves from 8.9-9.9 ms to 8.4-8.6 ms at p99. Main-thread work
+stays the same at the median and a little higher in the tail (in the worst case, 515 versus 422 µs
+at p99). Memory goes up by the size of one surface: 5 to 6 MB in the `tiles` window, 12 to 18 MB in
+the `rects` one.
 
-**Contra o AppKit.** O Aratu ganha em trabalho na thread principal nos oito casos e na
-abertura em sete (empata no `rects` com 1.000 quads parados, 117 contra 116 ms). Em CPU do
-processo ganha em seis dos oito: perde só nas duas telas
-pequenas em que quase nada muda, `tiles` com 180 ladrilhos (0,54 contra 0,36 s) e `rects` com
-1.000 quads parados (0,49 contra 0,32 s). Com 1.800 ladrilhos passou a ganhar (0,55 contra
-0,59 s). A cadência ficou a menos de 0,3 ms da do AppKit nas cenas pequenas e bem à frente
-nas grandes. Em memória perde até 10 mil elementos.
+**Against AppKit.** Aratu wins on main-thread work in all eight cases and on startup in seven (it
+ties in `rects` with 1,000 static quads, 117 versus 116 ms). On process CPU it wins in six of the
+eight: it loses only on the two small screens where almost nothing changes, `tiles` with 180 tiles
+(0.54 versus 0.36 s) and `rects` with 1,000 static quads (0.49 versus 0.32 s). With 1,800 tiles it
+now wins (0.55 versus 0.59 s). Frame pacing ended up within 0.3 ms of AppKit's on the small scenes
+and well ahead on the large ones. On memory it loses up to 10,000 elements.
 
-**O que ainda falta para as telas pequenas.** A diferença é o envio à GPU, que o AppKit não
-faz. A sonda diz que escrever na superfície pela CPU custa 249 µs por frame, contra 500 de
-um render pass: rasterizar na CPU o dano pequeno é a próxima experiência.
+**What is still missing for the small screens.** The difference is the submission to the GPU, which
+AppKit does not do. The probe says that writing into the surface from the CPU costs 249 µs per
+frame, versus 500 for a render pass: rasterizing small damage on the CPU is the next experiment.
 
-## Ressalvas
+## Caveats
 
-- O Mac estava em uso. O harness repetiu sozinho as execuções em que a taxa
-  de quadros despencou (a tela foi a 60 Hz ao menos uma vez), mas perturbação menor passa.
-- A suíte `rects` teve 3 repetições no `pan` e 2 no `churn`.
-- As cores do caminho de superfície foram conferidas por captura da janela: idênticas às do
-  `CAMetalLayer`, depois de marcar as superfícies como sRGB.
-- Nada disso foi testado no iOS, que continua no `CAMetalLayer`.
+- The machine was in use during the measurements. The harness repeated on its own the runs in which
+  the frame rate collapsed (the display went to 60 Hz at least once), but a smaller disturbance gets
+  through.
+- The `rects` suite had 3 repetitions in `pan` and 2 in `churn`.
+- The colors of the surface path were checked by capturing the window: identical to those of
+  `CAMetalLayer`, after tagging the surfaces as sRGB.
+- None of this was tested on iOS, which stays on `CAMetalLayer`.
