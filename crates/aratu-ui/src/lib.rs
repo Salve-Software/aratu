@@ -1,5 +1,6 @@
 //! Elements, layout and reactive properties on top of the scene.
 
+mod animation;
 mod element;
 mod host;
 #[cfg(test)]
@@ -9,6 +10,7 @@ use std::time::Instant;
 
 use aratu_shell::{App, Config, Cx, Error, Input, Pointer, Report, Tick};
 
+pub use animation::animate;
 pub use aratu_shell::Insets;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
@@ -95,14 +97,18 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             }
             Input::Resize => {}
         }
+        if animation::running() {
+            cx.request_frame();
+        }
         flush(cx);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let animating = (self.on_frame)(tick);
         let coasting = host::coast(tick.delta.as_secs_f32());
+        let moving = animation::advance(tick.delta.as_secs_f32());
         flush(cx);
-        animating || coasting
+        animating || coasting || moving
     }
 }
 
