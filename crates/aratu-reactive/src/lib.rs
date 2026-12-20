@@ -437,6 +437,147 @@ mod tests {
     }
 
     #[test]
+    fn rerunning_with_the_same_reads_keeps_the_same_links() {
+        let inputs: Vec<Signal<u32>> = (0..100).map(signal).collect();
+        let total = memo({
+            let inputs = inputs.clone();
+            move || inputs.iter().map(|input| input.get()).sum::<u32>()
+        });
+        assert_eq!(total.get(), 4950);
+        assert_eq!(runtime::links(), (100, 100));
+
+        for (round, input) in inputs.iter().enumerate().skip(1).take(10) {
+            input.set(1000);
+            let replaced: u32 = (1..=round as u32).sum();
+            assert_eq!(total.get(), 4950 + round as u32 * 1000 - replaced);
+        }
+
+        assert_eq!(runtime::links(), (100, 100), "no link was dropped or added");
+    }
+
+    #[test]
+    fn reading_the_same_signal_again_adds_no_link() {
+        let a = signal(2);
+        let twice = memo(move || a.get() + a.get());
+
+        assert_eq!(twice.get(), 4);
+        assert_eq!(runtime::links(), (1, 1));
+
+        a.set(5);
+        assert_eq!(twice.get(), 10);
+        assert_eq!(runtime::links(), (1, 1));
+    }
+
+    #[test]
+    fn a_dependency_that_is_no_longer_read_gives_its_link_back() {
+        let wide = signal(true);
+        let inputs: Vec<Signal<u32>> = (0..10).map(signal).collect();
+        let total = memo({
+            let inputs = inputs.clone();
+            move || {
+                let take = if wide.get() { 10 } else { 3 };
+                inputs
+                    .iter()
+                    .take(take)
+                    .map(|input| input.get())
+                    .sum::<u32>()
+            }
+        });
+        assert_eq!(total.get(), 45);
+        assert_eq!(runtime::links(), (11, 11));
+
+        wide.set(false);
+        assert_eq!(total.get(), 3);
+        assert_eq!(runtime::links(), (4, 11));
+
+        wide.set(true);
+        assert_eq!(total.get(), 45);
+        assert_eq!(runtime::links(), (11, 11), "the freed links were reused");
+    }
+
+    #[test]
+    fn disposing_one_observer_leaves_its_neighbours_subscribed() {
+        let a = signal(0);
+        let (runs, bump) = counter();
+        let watchers: Vec<Effect> = (0..5)
+            .map(|_| {
+                let bump = bump.clone();
+                effect(move || {
+                    a.get();
+                    bump();
+                })
+            })
+            .collect();
+        assert_eq!(runs.get(), 5);
+
+        watchers[2].dispose();
+        a.set(1);
+        assert_eq!(runs.get(), 9);
+
+        watchers[0].dispose();
+        watchers[4].dispose();
+        a.set(2);
+        assert_eq!(runs.get(), 11);
+        assert_eq!(runtime::links().0, 2);
+    }
+
+    #[test]
+    fn effects_keep_running_in_the_order_they_were_created() {
+        let a = signal(0);
+        let order = Rc::new(RefCell::new(Vec::new()));
+        for name in ["first", "second", "third"] {
+            let order = order.clone();
+            effect(move || {
+                a.get();
+                order.borrow_mut().push(name);
+            });
+        }
+
+        for round in 1..=2 {
+            order.borrow_mut().clear();
+            a.set(round);
+            assert_eq!(*order.borrow(), ["first", "second", "third"]);
+        }
+    }
+
+    #[test]
+    fn values_stay_current_while_dependencies_keep_changing() {
+        let inputs: Vec<Signal<u32>> = (0..8).map(signal).collect();
+        let mask = signal(0b1010_1010_u32);
+        let chosen = move |mask: u32| (0..8).filter(move |bit| mask >> bit & 1 == 1);
+        let total = memo({
+            let inputs = inputs.clone();
+            move || chosen(mask.get()).map(|bit| inputs[bit].get()).sum::<u32>()
+        });
+        let parity = memo(move || total.get() % 2);
+        let seen = Rc::new(Cell::new((0, 0)));
+        effect({
+            let seen = seen.clone();
+            move || seen.set((total.get(), parity.get()))
+        });
+
+        let mut seed = 1_u32;
+        for _ in 0..5000 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let pick = (seed >> 16) as usize;
+            match pick % 4 {
+                0 => mask.set(seed >> 8 & 0xff),
+                1 => batch(|| {
+                    inputs[pick % 8].set(seed >> 20);
+                    inputs[(pick >> 3) % 8].set(seed >> 12 & 0xff);
+                }),
+                _ => inputs[pick % 8].set(seed >> 20),
+            }
+            let expected: u32 = chosen(mask.get_untracked())
+                .map(|bit| inputs[bit].get_untracked())
+                .sum();
+            assert_eq!(seen.get(), (expected, expected % 2));
+        }
+        let live = chosen(mask.get_untracked()).count() + 4;
+        assert_eq!(runtime::links().0, live, "one link per dependency in use");
+    }
+
+    #[test]
     fn a_freed_slot_does_not_resurrect_an_old_handle() {
         let (owner, old) = scope(|| signal(1));
         owner.dispose();

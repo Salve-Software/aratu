@@ -6,6 +6,8 @@ pub(crate) type Value = Rc<dyn Any>;
 pub(crate) type Compute = Box<dyn FnMut(Option<Value>) -> Computed>;
 type Cleanup = Box<dyn FnOnce()>;
 
+const NONE: u32 = u32::MAX;
+
 pub(crate) struct Computed {
     pub value: Option<Value>,
     pub changed: bool,
@@ -32,6 +34,17 @@ pub(crate) enum Kind {
     Scope,
 }
 
+/// `observer` leu `source`; a aresta fica na lista de dependências de um e na de assinantes do outro.
+#[derive(Clone, Copy)]
+struct Link {
+    source: u32,
+    observer: u32,
+    prev_dep: u32,
+    next_dep: u32,
+    prev_sub: u32,
+    next_sub: u32,
+}
+
 struct Node {
     generation: u32,
     alive: bool,
@@ -39,8 +52,13 @@ struct Node {
     state: State,
     value: Option<Value>,
     compute: Option<Compute>,
-    sources: Vec<NodeId>,
-    subscribers: Vec<NodeId>,
+    deps: u32,
+    /// Enquanto o nó roda, a última dependência confirmada; fora disso, o fim da lista.
+    deps_tail: u32,
+    subs: u32,
+    subs_tail: u32,
+    /// Muda toda vez que a lista de dependências muda.
+    revision: u32,
     owned: Vec<NodeId>,
     cleanups: Vec<Cleanup>,
 }
@@ -49,6 +67,9 @@ struct Node {
 struct Runtime {
     nodes: Vec<Node>,
     free: Vec<u32>,
+    links: Vec<Link>,
+    free_links: Vec<u32>,
+    walk: Vec<u32>,
     observer: Option<NodeId>,
     owner: Option<NodeId>,
     pending: Vec<NodeId>,
@@ -98,8 +119,11 @@ impl Runtime {
             state,
             value,
             compute,
-            sources: Vec::new(),
-            subscribers: Vec::new(),
+            deps: NONE,
+            deps_tail: NONE,
+            subs: NONE,
+            subs_tail: NONE,
+            revision: 0,
             owned: Vec::new(),
             cleanups: Vec::new(),
         };
@@ -125,63 +149,177 @@ impl Runtime {
         id
     }
 
+    /// Registra que o nó em execução leu `source`, reaproveitando a aresta da execução anterior.
     fn track(&mut self, source: NodeId) {
         let Some(observer) = self.observer else {
             return;
         };
-        if observer == source {
+        if observer == source || self.node(observer).is_none() || self.node(source).is_none() {
             return;
         }
-        let Some(node) = self.node_mut(observer) else {
-            return;
+        let (observer, source) = (observer.index, source.index);
+        let tail = self.nodes[observer as usize].deps_tail;
+        let next = match tail {
+            NONE => self.nodes[observer as usize].deps,
+            tail => {
+                let tail = self.links[tail as usize];
+                if tail.source == source {
+                    return;
+                }
+                tail.next_dep
+            }
         };
-        if node.sources.contains(&source) {
+        if next != NONE && self.links[next as usize].source == source {
+            self.nodes[observer as usize].deps_tail = next;
             return;
         }
-        node.sources.push(source);
-        if let Some(node) = self.node_mut(source) {
-            node.subscribers.push(observer);
+
+        let prev_sub = self.nodes[source as usize].subs_tail;
+        let link = Link {
+            source,
+            observer,
+            prev_dep: tail,
+            next_dep: next,
+            prev_sub,
+            next_sub: NONE,
+        };
+        let link = match self.free_links.pop() {
+            Some(index) => {
+                self.links[index as usize] = link;
+                index
+            }
+            None => {
+                self.links.push(link);
+                self.links.len() as u32 - 1
+            }
+        };
+        if next != NONE {
+            self.links[next as usize].prev_dep = link;
         }
+        match tail {
+            NONE => self.nodes[observer as usize].deps = link,
+            tail => self.links[tail as usize].next_dep = link,
+        }
+        match prev_sub {
+            NONE => self.nodes[source as usize].subs = link,
+            prev => self.links[prev as usize].next_sub = link,
+        }
+        self.nodes[source as usize].subs_tail = link;
+        let observer = &mut self.nodes[observer as usize];
+        observer.deps_tail = link;
+        observer.revision = observer.revision.wrapping_add(1);
+    }
+
+    fn unlink(&mut self, index: u32) {
+        let Link {
+            source,
+            observer,
+            prev_dep,
+            next_dep,
+            prev_sub,
+            next_sub,
+        } = self.links[index as usize];
+        match prev_dep {
+            NONE => self.nodes[observer as usize].deps = next_dep,
+            prev => self.links[prev as usize].next_dep = next_dep,
+        }
+        if next_dep != NONE {
+            self.links[next_dep as usize].prev_dep = prev_dep;
+        }
+        let node = &mut self.nodes[observer as usize];
+        if node.deps_tail == index {
+            node.deps_tail = prev_dep;
+        }
+        node.revision = node.revision.wrapping_add(1);
+        match prev_sub {
+            NONE => self.nodes[source as usize].subs = next_sub,
+            prev => self.links[prev as usize].next_sub = next_sub,
+        }
+        match next_sub {
+            NONE => self.nodes[source as usize].subs_tail = prev_sub,
+            next => self.links[next as usize].prev_sub = prev_sub,
+        }
+        self.free_links.push(index);
+    }
+
+    /// Solta as dependências que a execução que acabou não voltou a ler.
+    fn purge(&mut self, observer: u32) {
+        let node = &self.nodes[observer as usize];
+        let mut stale = match node.deps_tail {
+            NONE => node.deps,
+            tail => self.links[tail as usize].next_dep,
+        };
+        while stale != NONE {
+            let next = self.links[stale as usize].next_dep;
+            self.unlink(stale);
+            stale = next;
+        }
+    }
+
+    /// A fonte desta dependência e a dependência seguinte.
+    fn dependency(&self, link: u32) -> (NodeId, u32) {
+        let Link {
+            source, next_dep, ..
+        } = self.links[link as usize];
+        let generation = self.nodes[source as usize].generation;
+        let source = NodeId {
+            index: source,
+            generation,
+        };
+        (source, next_dep)
     }
 
     fn notify(&mut self, source: NodeId) {
         let Some(node) = self.node(source) else {
             return;
         };
-        for subscriber in node.subscribers.clone() {
-            self.mark(subscriber, State::Dirty);
+        let mut link = node.subs;
+        while link != NONE {
+            let Link {
+                observer, next_sub, ..
+            } = self.links[link as usize];
+            self.mark(observer, State::Dirty);
+            link = next_sub;
         }
     }
 
-    fn mark(&mut self, id: NodeId, state: State) {
-        let Some(node) = self.node_mut(id) else {
+    fn mark(&mut self, index: u32, state: State) {
+        if !self.stain(index, state) {
             return;
-        };
+        }
+        let mut walk = std::mem::take(&mut self.walk);
+        walk.push(self.nodes[index as usize].subs);
+        while let Some(link) = walk.pop() {
+            if link == NONE {
+                continue;
+            }
+            let Link {
+                observer, next_sub, ..
+            } = self.links[link as usize];
+            walk.push(next_sub);
+            if self.stain(observer, State::Check) {
+                walk.push(self.nodes[observer as usize].subs);
+            }
+        }
+        self.walk = walk;
+    }
+
+    /// Suja o nó e diz se ele estava limpo, caso em que seus assinantes precisam conferir.
+    fn stain(&mut self, index: u32, state: State) -> bool {
+        let node = &mut self.nodes[index as usize];
         let was = node.state;
         if was == State::Dirty || was == state {
-            return;
+            return false;
         }
         node.state = state;
-        if node.kind == Kind::Effect && was == State::Clean {
-            self.pending.push(id);
+        if was != State::Clean {
+            return false;
         }
-        if was == State::Clean {
-            let subscribers = self.node(id).map(|node| node.subscribers.clone());
-            for subscriber in subscribers.unwrap_or_default() {
-                self.mark(subscriber, State::Check);
-            }
+        if node.kind == Kind::Effect {
+            let generation = node.generation;
+            self.pending.push(NodeId { index, generation });
         }
-    }
-
-    fn unlink_sources(&mut self, id: NodeId) {
-        let Some(node) = self.node_mut(id) else {
-            return;
-        };
-        for source in std::mem::take(&mut node.sources) {
-            if let Some(source) = self.node_mut(source) {
-                source.subscribers.retain(|subscriber| *subscriber != id);
-            }
-        }
+        true
     }
 
     fn release(&mut self, id: NodeId, cleanups: &mut Vec<Cleanup>) {
@@ -193,16 +331,17 @@ impl Runtime {
         for child in owned {
             self.release(child, cleanups);
         }
-        self.unlink_sources(id);
-        let Some(node) = self.node_mut(id) else {
+        if self.node(id).is_none() {
             return;
-        };
-        for subscriber in std::mem::take(&mut node.subscribers) {
-            if let Some(subscriber) = self.node_mut(subscriber) {
-                subscriber.sources.retain(|source| *source != id);
-            }
         }
-        let node = &mut self.nodes[id.index as usize];
+        let index = id.index as usize;
+        while self.nodes[index].deps != NONE {
+            self.unlink(self.nodes[index].deps);
+        }
+        while self.nodes[index].subs != NONE {
+            self.unlink(self.nodes[index].subs);
+        }
+        let node = &mut self.nodes[index];
         node.alive = false;
         node.generation = node.generation.wrapping_add(1);
         node.value = None;
@@ -211,23 +350,22 @@ impl Runtime {
     }
 
     fn begin(&mut self, id: NodeId) -> Option<Running> {
-        let mut cleanups = Vec::new();
         let node = self.node_mut(id)?;
+        let compute = node.compute.take()?;
+        let old = node.value.clone();
+        node.deps_tail = NONE;
         let owned = std::mem::take(&mut node.owned);
-        cleanups.append(&mut node.cleanups);
+        let mut cleanups = std::mem::take(&mut node.cleanups);
         for child in owned {
             self.release(child, &mut cleanups);
         }
-        self.unlink_sources(id);
-        let node = self.node_mut(id)?;
-        let running = Running {
-            compute: node.compute.take()?,
-            old: node.value.clone(),
+        Some(Running {
+            compute,
+            old,
             observer: self.observer.replace(id),
             owner: self.owner.replace(id),
             cleanups,
-        };
-        Some(running)
+        })
     }
 
     fn finish(
@@ -246,11 +384,15 @@ impl Runtime {
         if computed.value.is_some() {
             node.value = computed.value;
         }
+        self.purge(id.index);
         if computed.changed {
-            for subscriber in node.subscribers.clone() {
-                if let Some(subscriber) = self.node_mut(subscriber) {
-                    subscriber.state = State::Dirty;
-                }
+            let mut link = self.nodes[id.index as usize].subs;
+            while link != NONE {
+                let Link {
+                    observer, next_sub, ..
+                } = self.links[link as usize];
+                self.nodes[observer as usize].state = State::Dirty;
+                link = next_sub;
             }
         }
     }
@@ -265,11 +407,17 @@ pub(crate) fn is_alive(id: NodeId) -> bool {
 }
 
 pub(crate) fn read(id: NodeId, tracked: bool) -> Option<Value> {
-    if tracked {
-        with(|runtime| runtime.track(id));
-    }
-    refresh(id);
-    with(|runtime| runtime.node(id).and_then(|node| node.value.clone()))
+    let settled = with(|runtime| {
+        if tracked {
+            runtime.track(id);
+        }
+        let node = runtime.node(id)?;
+        (node.state == State::Clean).then(|| node.value.clone())
+    });
+    settled.unwrap_or_else(|| {
+        refresh(id);
+        with(|runtime| runtime.node(id).and_then(|node| node.value.clone()))
+    })
 }
 
 pub(crate) fn take(id: NodeId) -> Option<Value> {
@@ -289,13 +437,23 @@ pub(crate) fn write(id: NodeId, value: Value) {
 fn refresh(id: NodeId) {
     let state = with(|runtime| runtime.node(id).map(|node| node.state));
     if state == Some(State::Check) {
-        let sources = with(|runtime| runtime.node(id).map(|node| node.sources.clone()));
-        for source in sources.unwrap_or_default() {
+        let mut cursor = with(|runtime| runtime.node(id).map(|node| (node.deps, node.revision)));
+        while let Some((link, revision)) = cursor
+            && link != NONE
+        {
+            let (source, next) = with(|runtime| runtime.dependency(link));
             refresh(source);
-            let dirty = with(|runtime| runtime.node(id).map(|node| node.state == State::Dirty));
-            if dirty != Some(false) {
-                break;
-            }
+            cursor = with(|runtime| {
+                let node = runtime.node_mut(id)?;
+                if node.state != State::Check {
+                    return None;
+                }
+                if node.revision != revision {
+                    node.state = State::Dirty;
+                    return None;
+                }
+                Some((next, revision))
+            });
         }
     }
     let state = with(|runtime| runtime.node(id).map(|node| node.state));
@@ -392,4 +550,13 @@ pub(crate) fn dispose(id: NodeId) {
     for cleanup in cleanups {
         cleanup();
     }
+}
+
+/// Quantas arestas estão em uso e quantas já foram alocadas, nesta thread.
+#[cfg(test)]
+pub(crate) fn links() -> (usize, usize) {
+    with(|runtime| {
+        let allocated = runtime.links.len();
+        (allocated - runtime.free_links.len(), allocated)
+    })
 }
