@@ -23,6 +23,7 @@ What works today:
 - fine-grained signals, flexbox layout and elements with reactive properties
 - text: shaping, line breaking and glyphs drawn from an atlas on the GPU
 - scrolling as one layer offset, by wheel or by touch with coasting, and a virtualized list
+  with a fixed or reactive row count
 - content mounted and unmounted after the screen is up: by a condition, or one child per item
 - a subtree moved by its layer offset, and signals animated per frame
 - on iOS, a UIKit host of its own with touch and safe area

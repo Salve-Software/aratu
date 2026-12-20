@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -60,7 +60,7 @@ The 32 bytes are the one layer uniform.
 ### The virtualized list (version 1.1)
 
 `list(count, row_height, row)` is a scroll element that mounts only the rows near its box, two
-beyond each end.
+beyond each end. The count can be fixed or read from signals (ADR-0019).
 
 - **`row` is built from a signal of the index it shows.** A row that scrolls out is given the
   index that scrolled in by writing that signal: its text and colors follow through their own
@@ -134,7 +134,7 @@ offscreen pass, which nothing has asked for yet.
 - **A `scroll` element mounts, lays out and draws every child**, visible or not. Mounting all of
   2,000 rows took 0.56 s of process CPU and 150 MB where the `list` took 0.33 s and 18 MB.
   - **Mitigation:** `list`, for rows of one height.
-- **`list` takes one row height and a fixed count.** Rows of their own height need measuring
+- **`list` takes one row height.** Rows of their own height need measuring
   what is not mounted.
 - **No overscroll bounce, no scroll indicators, vertical only.**
 - **Each pane adds scene layers**: two draw calls per layer on the GPU paths.
@@ -148,6 +148,6 @@ offscreen pass, which nothing has asked for yet.
 
 ## References
 
-- ADR-0002, ADR-0008, ADR-0010, ADR-0011
+- ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019
 - `crates/aratu-ui/src/host.rs` (`Pane`), `crates/aratu-scene/src/layer.rs` (`Layer::clip`)
 - `examples/list`

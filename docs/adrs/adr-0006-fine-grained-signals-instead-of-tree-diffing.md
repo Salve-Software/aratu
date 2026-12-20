@@ -90,4 +90,4 @@ branch of the `if` that actually ran.
 ## References
 
 - `crates/aratu-reactive/`, `crates/aratu-ui/src/host.rs`
-- ADR-0002
+- ADR-0002, ADR-0019
