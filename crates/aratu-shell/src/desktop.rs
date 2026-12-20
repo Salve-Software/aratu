@@ -10,7 +10,7 @@ use winit::window::{Window, WindowId};
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Pointer, View};
+use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View};
 
 const WHEEL_LINE: f32 = 40.0;
 
@@ -135,6 +135,7 @@ impl Gfx {
             width: size.width as f32 / scale,
             height: size.height as f32 / scale,
             scale,
+            safe_area: Insets::default(),
         }
     }
 }

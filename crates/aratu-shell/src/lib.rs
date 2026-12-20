@@ -51,11 +51,46 @@ impl Default for Config {
     }
 }
 
+/// Margins measured inwards from each edge, in points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Insets {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+impl Insets {
+    pub const fn all(value: f32) -> Self {
+        Self {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+}
+
+impl std::ops::Add for Insets {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            top: self.top + other.top,
+            right: self.right + other.right,
+            bottom: self.bottom + other.bottom,
+            left: self.left + other.left,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub width: f32,
     pub height: f32,
     pub scale: f32,
+    /// What system UI covers at each edge: status bar, home indicator, sensor housing.
+    pub safe_area: Insets,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

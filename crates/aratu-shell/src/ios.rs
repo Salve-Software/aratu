@@ -1,14 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_metal::uikit::{Host, TouchPhase};
+use aratu_metal::uikit::{Geometry, Host, TouchPhase};
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Pointer, View};
+use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View};
 
 struct State<A> {
     session: Session<A>,
@@ -62,15 +62,30 @@ fn create_renderer(
     })
 }
 
+fn view_of(geometry: Geometry) -> View {
+    let [top, right, bottom, left] = geometry.safe_area;
+    View {
+        width: geometry.width as f32 / geometry.scale,
+        height: geometry.height as f32 / geometry.scale,
+        scale: geometry.scale,
+        safe_area: Insets {
+            top,
+            right,
+            bottom,
+            left,
+        },
+    }
+}
+
 struct Shared<A>(Rc<RefCell<State<A>>>);
 
 impl<A: App + 'static> Host for Shared<A> {
-    fn attached(&mut self, view: RawWindowHandle, width: u32, height: u32, scale: f32) {
+    fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {
         let state = Rc::clone(&self.0);
         let clock = FrameClock::new(view, move || state.borrow_mut().tick());
         let mut state = self.0.borrow_mut();
         let backend = state.session.config().backend;
-        state.renderer = match create_renderer(backend, view, width, height) {
+        state.renderer = match create_renderer(backend, view, geometry.width, geometry.height) {
             Ok(renderer) => Some(renderer),
             Err(error) => {
                 eprintln!("aratu: {error}");
@@ -78,25 +93,17 @@ impl<A: App + 'static> Host for Shared<A> {
             }
         };
         state.clock = clock;
-        state.view = View {
-            width: width as f32 / scale,
-            height: height as f32 / scale,
-            scale,
-        };
+        state.view = view_of(geometry);
         let view = state.view;
         state.session.start(view);
         state.schedule();
     }
 
-    fn resized(&mut self, width: u32, height: u32, scale: f32) {
+    fn resized(&mut self, geometry: Geometry) {
         let mut state = self.0.borrow_mut();
-        state.view = View {
-            width: width as f32 / scale,
-            height: height as f32 / scale,
-            scale,
-        };
+        state.view = view_of(geometry);
         if let Some(renderer) = state.renderer.as_mut() {
-            renderer.resize(width, height);
+            renderer.resize(geometry.width, geometry.height);
         }
         let view = state.view;
         state.session.input(view, Input::Resize);
@@ -131,6 +138,7 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
             width: 0.0,
             height: 0.0,
             scale: 1.0,
+            safe_area: Insets::default(),
         },
         touching: false,
     };

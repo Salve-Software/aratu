@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::ptr::NonNull;
 
+use objc2::encode::{Encode, Encoding};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
 use objc2::{
@@ -20,13 +21,37 @@ pub enum TouchPhase {
     Cancelled,
 }
 
+/// The view's size in pixels, its display scale and what system UI covers of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+    /// The safe area's top, right, bottom and left margins, in points.
+    pub safe_area: [f32; 4],
+}
+
 /// What the app's one view tells its owner, always on the main thread.
 pub trait Host {
-    /// The view has a size: its handle, its size in pixels and the display scale.
-    fn attached(&mut self, view: RawWindowHandle, width: u32, height: u32, scale: f32);
-    fn resized(&mut self, width: u32, height: u32, scale: f32);
+    /// The view has a size for the first time.
+    fn attached(&mut self, view: RawWindowHandle, geometry: Geometry);
+    fn resized(&mut self, geometry: Geometry);
     /// A touch, in points from the view's top left corner.
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct EdgeInsets {
+    top: CGFloat,
+    left: CGFloat,
+    bottom: CGFloat,
+    right: CGFloat,
+}
+
+// SAFETY: `UIEdgeInsets` is a C struct of four `CGFloat` in this order.
+unsafe impl Encode for EdgeInsets {
+    const ENCODING: Encoding = Encoding::Struct("UIEdgeInsets", &[CGFloat::ENCODING; 4]);
 }
 
 thread_local! {
@@ -78,37 +103,57 @@ define_class!(
     #[unsafe(super(View, Responder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuView"]
-    #[ivars = Cell<bool>]
+    #[ivars = Cell<Option<Geometry>>]
     struct Surface;
 
     impl Surface {
         #[unsafe(method_id(initWithFrame:))]
         fn init_with_frame(this: Allocated<Self>, frame: CGRect) -> Option<Retained<Self>> {
-            let this = this.set_ivars(Cell::new(false));
+            let this = this.set_ivars(Cell::new(None));
             // SAFETY: `initWithFrame:` is the designated initializer of `UIView`.
             unsafe { msg_send![super(this), initWithFrame: frame] }
         }
 
         #[unsafe(method(layoutSubviews))]
         fn layout_subviews(&self) {
-            // SAFETY: `UIView` implements `layoutSubviews`, `bounds` and `traitCollection`
-            // with these signatures, and a `UITraitCollection` has a `displayScale`.
-            let (bounds, scale): (CGRect, CGFloat) = unsafe {
+            // SAFETY: `UIView` implements `layoutSubviews`, `bounds`, `safeAreaInsets` and
+            // `traitCollection` with these signatures, and a `UITraitCollection` has a
+            // `displayScale`.
+            let (bounds, scale, safe): (CGRect, CGFloat, EdgeInsets) = unsafe {
                 let _: () = msg_send![super(self), layoutSubviews];
                 let traits: Retained<AnyObject> = msg_send![self, traitCollection];
-                (msg_send![self, bounds], msg_send![&*traits, displayScale])
+                (
+                    msg_send![self, bounds],
+                    msg_send![&*traits, displayScale],
+                    msg_send![self, safeAreaInsets],
+                )
             };
-            let width = (bounds.size.width * scale).round() as u32;
-            let height = (bounds.size.height * scale).round() as u32;
-            if width == 0 || height == 0 {
+            let geometry = Geometry {
+                width: (bounds.size.width * scale).round() as u32,
+                height: (bounds.size.height * scale).round() as u32,
+                scale: scale as f32,
+                safe_area: [safe.top, safe.right, safe.bottom, safe.left].map(|side| side as f32),
+            };
+            if geometry.width == 0 || geometry.height == 0 {
                 return;
             }
-            if self.ivars().replace(true) {
-                with_host(|host| host.resized(width, height, scale as f32));
-            } else {
-                let view = NonNull::from(self).cast();
-                let handle = RawWindowHandle::UiKit(UiKitWindowHandle::new(view));
-                with_host(|host| host.attached(handle, width, height, scale as f32));
+            match self.ivars().replace(Some(geometry)) {
+                Some(shown) if shown == geometry => {}
+                Some(_) => with_host(|host| host.resized(geometry)),
+                None => {
+                    let view = NonNull::from(self).cast();
+                    let handle = RawWindowHandle::UiKit(UiKitWindowHandle::new(view));
+                    with_host(|host| host.attached(handle, geometry));
+                }
+            }
+        }
+
+        #[unsafe(method(safeAreaInsetsDidChange))]
+        fn safe_area_changed(&self) {
+            // SAFETY: `UIView` implements both with these signatures.
+            unsafe {
+                let _: () = msg_send![super(self), safeAreaInsetsDidChange];
+                let _: () = msg_send![self, setNeedsLayout];
             }
         }
 
