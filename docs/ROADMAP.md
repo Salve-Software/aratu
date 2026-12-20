@@ -59,7 +59,8 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 4 — Lists and scrolling
 
 - [x] Scroll element: a clip per layer, scrolling as one offset, touch with coasting (ADR-0012)
-- [ ] Virtualized list
+- [x] Virtualized list of rows of one height, recycled through their index signal (ADR-0012)
+- [ ] Lists with rows of their own height, a count that changes, sections
 - [ ] Each platform's scroll physics: overscroll bounce, indicators, Android's fling curve
 - [ ] Scrolling that knows the future: prepare rows with a deadline, from the trajectory
 - [ ] Benchmark: feed of 100,000 items against UICollectionView, RecyclerView and LazyColumn
