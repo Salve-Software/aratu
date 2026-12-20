@@ -1250,6 +1250,34 @@ mod tests {
     }
 
     #[test]
+    fn an_element_with_no_background_takes_taps_anywhere_in_its_box() {
+        let taps = Rc::new(Cell::new(0));
+        let mut scene = Scene::new();
+        let button = row()
+            .size(80.0, 30.0)
+            .on_tap({
+                let taps = taps.clone();
+                move || taps.set(taps.get() + 1)
+            })
+            .child(text("Send"))
+            .child(crate::image(
+                aratu_scene::Image::new(1, 1, vec![255; 4]).expect("one texel"),
+            ));
+        host::mount(&mut scene, row().fill().child(button));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        let node = host::tappable_at(&scene, 70.0, 25.0).expect("the empty part of the box");
+        host::tap(node);
+
+        assert_eq!(taps.get(), 1);
+        assert_eq!(
+            host::tappable_at(&scene, 90.0, 25.0),
+            None,
+            "outside the box"
+        );
+    }
+
+    #[test]
     fn a_tap_handler_can_write_the_signal_that_paints_it() {
         let on = signal(false);
         let mut scene = Scene::new();

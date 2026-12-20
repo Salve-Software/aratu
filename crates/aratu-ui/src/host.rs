@@ -500,6 +500,7 @@ impl Host {
         let fill = match &element.background {
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
+            None if element.on_tap.is_some() => Some(Rgba::TRANSPARENT),
             None => None,
         };
         let style = QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT))
