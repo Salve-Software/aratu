@@ -391,7 +391,8 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) -> taffy::NodeId {
         let all = rows.count as f32 * (rows.height + gap) - gap;
-        let spacer = crate::element::column().height(all.max(0.0));
+        let mut spacer = crate::element::column().height(all.max(0.0));
+        spacer.layout.position = taffy::Position::Relative;
         self.add(scene, pane, spacer, Some(parent), bindings)
     }
 

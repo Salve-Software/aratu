@@ -369,6 +369,23 @@ mod tests {
     }
 
     #[test]
+    fn list_rows_stay_inside_the_padding_of_the_list() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, striped(1_000).padding(16.0).gap(4.0));
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        assert_eq!(
+            quad_at(&scene, 50.0, 20.0).0,
+            Rect::new(16.0, 16.0, 68.0, 30.0)
+        );
+        assert_eq!(
+            quad_at(&scene, 50.0, 60.0).0,
+            Rect::new(16.0, 50.0, 68.0, 30.0),
+            "the gap is between the rows"
+        );
+    }
+
+    #[test]
     fn rows_that_scroll_out_come_back_showing_what_scrolled_in() {
         let mut scene = Scene::new();
         host::mount(&mut scene, striped(1_000));
