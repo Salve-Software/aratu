@@ -1,4 +1,5 @@
 mod elastic;
+mod fields;
 #[cfg(any(target_os = "android", test))]
 mod fling;
 mod indicator;
@@ -7,16 +8,18 @@ mod momentum;
 mod pictures;
 
 use elastic::Elastic;
+use fields::{Edited, Field};
 use indicator::Indicator;
 use momentum::Momentum;
 use pictures::Pictures;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Instant;
 
 use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
-use aratu_shell::{Insets, Waker};
+use aratu_shell::{Insets, Key, Modifiers, Waker};
 use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
@@ -74,6 +77,7 @@ enum Binding {
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
+    Field(usize, Signal<String>),
     /// A pane and the signal its position is tied to.
     Position(usize, Signal<f64>),
     /// A region's pane and the condition its content is mounted on.
@@ -283,6 +287,10 @@ struct Host {
     picture_of: Vec<Option<usize>>,
     pictures: Pictures,
     reimaged: Vec<usize>,
+    fields: HashMap<usize, Field>,
+    focused: Option<usize>,
+    blink_from: Instant,
+    fields_stale: bool,
     emitted: Vec<(Rect, GlyphStyle)>,
     taps: HashMap<usize, Tap>,
     by_quad: HashMap<(LayerId, QuadId), usize>,
@@ -337,6 +345,10 @@ impl Default for Host {
             picture_of: Vec::new(),
             pictures: Pictures::default(),
             reimaged: Vec::new(),
+            fields: HashMap::new(),
+            focused: None,
+            blink_from: Instant::now(),
+            fields_stale: false,
             emitted: Vec::new(),
             taps: HashMap::new(),
             by_quad: HashMap::new(),
@@ -500,7 +512,7 @@ impl Host {
         let fill = match &element.background {
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
-            None if element.on_tap.is_some() => Some(Rgba::TRANSPARENT),
+            None if element.on_tap.is_some() || element.field.is_some() => Some(Rgba::TRANSPARENT),
             None => None,
         };
         let style = QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT))
@@ -539,6 +551,15 @@ impl Host {
         }
         if let Some(tap) = element.on_tap {
             self.taps.insert(node, tap);
+        }
+        let editable = element.field.is_some();
+        if let Some(spec) = element.field {
+            let ink = match element.text.as_ref().map(|text| &text.color) {
+                Some(Prop::Fixed(color)) => *color,
+                _ => Rgba::BLACK,
+            };
+            bindings.push(Binding::Field(node, spec.value));
+            self.add_field(scene, pane, node, spec, ink);
         }
         if let Some(spec) = element.picture {
             let source = match spec.source {
@@ -582,7 +603,7 @@ impl Host {
                     italic: spec.italic,
                     align: spec.align,
                     max_lines: spec.max_lines,
-                    editable: false,
+                    editable,
                     ..TextStyle::new(spec.size, color)
                 };
                 let layer = self.layer_in(scene, pane);
@@ -1034,6 +1055,7 @@ impl Host {
                 self.by_quad.remove(&(layer, quad));
             }
             self.remove_picture(scene, node);
+            self.remove_field(scene, node);
             if let Some(label) = self.label_of[node].take() {
                 let label_ref = self.labels[label].as_mut().expect("mounted label");
                 for (glyph, _) in label_ref.glyphs.drain(..) {
@@ -1374,6 +1396,7 @@ impl Host {
         }
         self.reimaged.clear();
         self.take_decoded(scene, scale);
+        self.place_fields(scene, scale);
         placed
     }
 
@@ -1893,6 +1916,10 @@ fn bind(bindings: Vec<Binding>) {
                 let source = source();
                 with(|host| host.set_image(node, source));
             }),
+            Binding::Field(node, value) => effect(move || {
+                let text = value.get();
+                with(|host| host.field_value(node, text));
+            }),
             Binding::Heights(pane, read) => effect(move || {
                 let heights = read();
                 with(|host| host.set_heights(pane, heights));
@@ -1925,6 +1952,55 @@ fn bind(bindings: Vec<Binding>) {
 /// follows the view.
 pub fn safe_area() -> Insets {
     SAFE_AREA.with(|area| area.get())
+}
+
+/// Focuses the field under a point, or takes the focus away when there is none there.
+pub(crate) fn press(scene: &Scene, x: f32, y: f32) -> bool {
+    with(|host| host.press_field(scene, x, y))
+}
+
+pub(crate) fn key(key: Key, modifiers: Modifiers) {
+    if key == Key::Character('v') && modifiers.command {
+        if let Some(pasted) = aratu_shell::clipboard::read() {
+            let line = pasted.replace(['\r', '\n'], " ");
+            type_text(&line);
+        }
+        return;
+    }
+    let edited = with(|host| host.key_field(key, modifiers));
+    finish(edited);
+}
+
+pub(crate) fn type_text(text: &str) {
+    let edited = with(|host| host.type_field(text));
+    finish(edited);
+}
+
+pub(crate) fn compose(text: &str) {
+    let edited = with(|host| host.compose_field(text));
+    finish(edited);
+}
+
+/// Writes what an edit changed and runs the submit it asked for, outside the host: both run
+/// the app's code.
+fn finish(edited: Edited) {
+    if let Some(copied) = edited.copy.filter(|copied| !copied.is_empty()) {
+        aratu_shell::clipboard::write(&copied);
+    }
+    if let Some((value, text)) = edited.write {
+        value.set(text);
+    }
+    if let Some(node) = edited.submit
+        && let Some((mut handler, text)) = with(|host| host.take_submit(node))
+    {
+        handler(&text);
+        with(|host| host.give_back_submit(node, handler));
+    }
+}
+
+/// The caret of the focused field, in the window, and when it next blinks.
+pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
+    with(|host| (host.caret_area(), host.next_blink(Instant::now())))
 }
 
 /// Who decoders wake when an image is ready to be shown.

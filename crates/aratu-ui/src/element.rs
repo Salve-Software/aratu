@@ -157,6 +157,7 @@ pub struct Element {
     pub(crate) border: (f32, Rgba),
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
+    pub(crate) field: Option<FieldSpec>,
     pub(crate) picture: Option<PictureSpec>,
     pub(crate) scrolls: Option<Axis>,
     pub(crate) elastic: bool,
@@ -192,6 +193,16 @@ pub(crate) struct RowSpec {
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
 }
 
+/// What Enter calls in a `text_input`, with its text.
+pub(crate) type Submit = Box<dyn FnMut(&str)>;
+
+/// What a `text_input` edits, what it shows while empty, and what Enter calls.
+pub(crate) struct FieldSpec {
+    pub(crate) value: Signal<String>,
+    pub(crate) placeholder: String,
+    pub(crate) on_submit: Option<Submit>,
+}
+
 pub(crate) struct PictureSpec {
     pub(crate) source: Prop<ImageSource>,
     pub(crate) fit: Fit,
@@ -223,6 +234,7 @@ fn flex(direction: FlexDirection) -> Element {
         border: (0.0, Rgba::TRANSPARENT),
         on_tap: None,
         text: None,
+        field: None,
         picture: None,
         scrolls: None,
         elastic: cfg!(target_os = "ios"),
@@ -348,6 +360,18 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     element
 }
 
+/// A one-line field the user types into, showing and writing `value`. It takes the text
+/// properties of `text`, and the box properties of any element: the text sits in its padding.
+pub fn text_input(value: Signal<String>) -> Element {
+    let mut element = text(String::new());
+    element.field = Some(FieldSpec {
+        value,
+        placeholder: String::new(),
+        on_submit: None,
+    });
+    element
+}
+
 pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
     let mut element = flex(FlexDirection::Row);
     element.text = Some(TextSpec {
@@ -434,6 +458,22 @@ impl Element {
                 bottom: length(insets.bottom),
             };
         })
+    }
+
+    /// What a `text_input` shows, fainter, while it is empty.
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        if let Some(field) = &mut self.field {
+            field.placeholder = text.into();
+        }
+        self
+    }
+
+    /// Called with the text of a `text_input` when Enter is pressed in it.
+    pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
+        if let Some(field) = &mut self.field {
+            field.on_submit = Some(Box::new(handler));
+        }
+        self
     }
 
     pub fn fit(mut self, fit: Fit) -> Self {

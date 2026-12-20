@@ -1,7 +1,10 @@
 //! Elements, layout and reactive properties on top of the scene.
 
 mod animation;
+mod editing;
 mod element;
+#[cfg(test)]
+mod field_tests;
 mod heights;
 mod host;
 #[cfg(test)]
@@ -31,7 +34,7 @@ pub use aratu_scene::Rgba;
 pub use aratu_text::{Align as TextAlign, Weight};
 pub use element::{
     Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
-    measured_list, row, scroll, show, text, variable_list,
+    measured_list, row, scroll, show, text, text_input, variable_list,
 };
 pub use host::safe_area;
 pub use sections::{Section, SectionRow, section_list};
@@ -60,6 +63,7 @@ pub fn run_with(
             on_frame,
             pressed: None,
             started: Instant::now(),
+            caret: None,
         },
     )
 }
@@ -69,11 +73,26 @@ struct Screen<R, F> {
     on_frame: F,
     pressed: Option<usize>,
     started: Instant,
+    caret: Option<[f32; 4]>,
 }
 
 fn flush(cx: &mut Cx) {
     host::set_safe_area(cx.view.safe_area);
     host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
+}
+
+impl<R, F> Screen<R, F> {
+    /// Tells the shell where a focused field's caret is, and asks for the frame it blinks on.
+    fn follow_caret(&mut self, cx: &mut Cx) {
+        let (caret, blink) = host::caret();
+        if caret != self.caret {
+            self.caret = caret;
+            cx.set_text_input(caret);
+        }
+        if let Some(at) = blink {
+            cx.request_frame_at(at);
+        }
+    }
 }
 
 impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
@@ -90,6 +109,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         let now = self.started.elapsed().as_secs_f64();
         match input {
             Input::Down { x, y, pointer } => {
+                host::press(cx.scene, x, y);
                 self.pressed = host::tappable_at(cx.scene, x, y);
                 if pointer == Pointer::Touch && host::drag_begin(x, y, now) {
                     self.pressed = None;
@@ -114,9 +134,13 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Scroll { x, y, dx, dy } => {
                 host::scroll_at(x, y, -dx, -dy);
             }
-            Input::Resize | Input::Key { .. } | Input::Text(_) | Input::Compose(_) => {}
+            Input::Key { key, modifiers } => host::key(key, modifiers),
+            Input::Text(text) => host::type_text(&text),
+            Input::Compose(text) => host::compose(&text),
+            Input::Resize => {}
         }
         flush(cx);
+        self.follow_caret(cx);
         if animation::running() {
             cx.request_frame();
         }
@@ -130,6 +154,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         );
         animation::advance_frame(tick.delta.as_secs_f32());
         flush(cx);
+        self.follow_caret(cx);
         animating || coasting || animation::running()
     }
 }

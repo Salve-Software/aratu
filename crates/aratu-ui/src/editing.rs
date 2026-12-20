@@ -1,0 +1,286 @@
+//! A text being edited: its cursor and the other end of the selection, in bytes, always on the
+//! boundary between two graphemes.
+
+use std::ops::Range;
+
+use unicode_segmentation::UnicodeSegmentation;
+
+/// How far a key moves the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unit {
+    Grapheme,
+    Word,
+    Line,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Editing {
+    pub(crate) text: String,
+    pub(crate) cursor: usize,
+    pub(crate) anchor: usize,
+}
+
+impl Editing {
+    /// The text with the cursor at its end.
+    pub(crate) fn new(text: String) -> Self {
+        let end = text.len();
+        Self {
+            text,
+            cursor: end,
+            anchor: end,
+        }
+    }
+
+    pub(crate) fn selection(&self) -> Range<usize> {
+        self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
+    }
+
+    pub(crate) fn selected(&self) -> &str {
+        &self.text[self.selection()]
+    }
+
+    /// Takes text changed from outside, as a value set by the app, with the cursor at its end.
+    pub(crate) fn replace_text(&mut self, text: String) {
+        *self = Self::new(text);
+    }
+
+    /// Puts `typed` in place of the selection and the cursor after it.
+    pub(crate) fn insert(&mut self, typed: &str) {
+        let selection = self.selection();
+        self.text.replace_range(selection.clone(), typed);
+        self.cursor = selection.start + typed.len();
+        self.anchor = self.cursor;
+    }
+
+    /// Deletes the selection, or as much as `unit` before the cursor when there is none.
+    pub(crate) fn backspace(&mut self, unit: Unit) {
+        if self.cursor == self.anchor {
+            self.cursor = self.before(self.cursor, unit);
+        }
+        self.insert("");
+    }
+
+    /// Deletes the selection, or as much as `unit` after the cursor when there is none.
+    pub(crate) fn delete(&mut self, unit: Unit) {
+        if self.cursor == self.anchor {
+            self.cursor = self.after(self.cursor, unit);
+        }
+        self.insert("");
+    }
+
+    /// Moves the cursor back by `unit`; `extend` keeps the anchor. Without it, a selection
+    /// collapses to its start.
+    pub(crate) fn left(&mut self, unit: Unit, extend: bool) {
+        self.cursor = match (extend, self.cursor == self.anchor) {
+            (false, false) if unit == Unit::Grapheme => self.selection().start,
+            _ => self.before(self.cursor, unit),
+        };
+        if !extend {
+            self.anchor = self.cursor;
+        }
+    }
+
+    /// Moves the cursor on by `unit`; `extend` keeps the anchor. Without it, a selection
+    /// collapses to its end.
+    pub(crate) fn right(&mut self, unit: Unit, extend: bool) {
+        self.cursor = match (extend, self.cursor == self.anchor) {
+            (false, false) if unit == Unit::Grapheme => self.selection().end,
+            _ => self.after(self.cursor, unit),
+        };
+        if !extend {
+            self.anchor = self.cursor;
+        }
+    }
+
+    pub(crate) fn select_all(&mut self) {
+        self.anchor = 0;
+        self.cursor = self.text.len();
+    }
+
+    /// Puts the cursor at `at`, moved back to the boundary of the grapheme it falls in.
+    pub(crate) fn place(&mut self, at: usize, extend: bool) {
+        let at = at.min(self.text.len());
+        self.cursor = self
+            .text
+            .grapheme_indices(true)
+            .map(|(start, _)| start)
+            .take_while(|start| *start <= at)
+            .last()
+            .map_or(0, |start| if at == self.text.len() { at } else { start });
+        if !extend {
+            self.anchor = self.cursor;
+        }
+    }
+
+    fn before(&self, at: usize, unit: Unit) -> usize {
+        let head = &self.text[..at];
+        match unit {
+            Unit::Grapheme => head
+                .grapheme_indices(true)
+                .next_back()
+                .map_or(0, |(start, _)| start),
+            Unit::Word => head
+                .split_word_bound_indices()
+                .rev()
+                .find(|(_, part)| !part.trim().is_empty())
+                .map_or(0, |(start, _)| start),
+            Unit::Line => 0,
+        }
+    }
+
+    fn after(&self, at: usize, unit: Unit) -> usize {
+        let tail = &self.text[at..];
+        match unit {
+            Unit::Grapheme => at + tail.graphemes(true).next().map_or(0, str::len),
+            Unit::Word => tail
+                .split_word_bound_indices()
+                .find(|(_, part)| !part.trim().is_empty())
+                .map_or(self.text.len(), |(start, part)| at + start + part.len()),
+            Unit::Line => self.text.len(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(text: &str, cursor: usize) -> Editing {
+        Editing {
+            text: text.into(),
+            cursor,
+            anchor: cursor,
+        }
+    }
+
+    #[test]
+    fn typing_goes_in_at_the_cursor_and_moves_it_on() {
+        let mut editing = at("helo", 3);
+        editing.insert("l");
+        assert_eq!((editing.text.as_str(), editing.cursor), ("hello", 4));
+    }
+
+    #[test]
+    fn typing_replaces_the_selection() {
+        let mut editing = at("hello world", 11);
+        editing.anchor = 6;
+        editing.insert("crab");
+        assert_eq!(editing.text, "hello crab");
+        assert_eq!(editing.selection(), 10..10);
+    }
+
+    #[test]
+    fn backspace_takes_a_whole_grapheme() {
+        let mut editing = Editing::new("café 👍🏽".into());
+        editing.backspace(Unit::Grapheme);
+        assert_eq!(
+            editing.text, "café ",
+            "the thumb and its skin tone go together"
+        );
+        editing.backspace(Unit::Grapheme);
+        editing.backspace(Unit::Grapheme);
+        assert_eq!(editing.text, "caf");
+    }
+
+    #[test]
+    fn backspace_by_word_takes_the_word_and_the_space_after_it() {
+        let mut editing = Editing::new("one two  ".into());
+        editing.backspace(Unit::Word);
+        assert_eq!(editing.text, "one ");
+        editing.backspace(Unit::Line);
+        assert_eq!(editing.text, "");
+    }
+
+    #[test]
+    fn delete_takes_what_follows_the_cursor() {
+        let mut editing = at("one two three", 3);
+        editing.delete(Unit::Grapheme);
+        assert_eq!(editing.text, "onetwo three");
+        editing.delete(Unit::Word);
+        assert_eq!(editing.text, "one three");
+        editing.delete(Unit::Line);
+        assert_eq!(editing.text, "one");
+    }
+
+    #[test]
+    fn a_selection_is_deleted_whole_by_either_key() {
+        let mut editing = at("abcdef", 1);
+        editing.cursor = 4;
+        editing.backspace(Unit::Word);
+        assert_eq!((editing.text.as_str(), editing.cursor), ("aef", 1));
+    }
+
+    #[test]
+    fn words_skip_the_spaces_and_punctuation_around_them() {
+        let mut editing = at("say: hello, crab", 16);
+        editing.left(Unit::Word, false);
+        assert_eq!(editing.cursor, 12);
+        editing.left(Unit::Word, false);
+        assert_eq!(editing.cursor, 10, "the comma is a word of its own");
+        editing.right(Unit::Word, false);
+        assert_eq!(editing.cursor, 11);
+        editing.right(Unit::Word, false);
+        assert_eq!(editing.cursor, 16);
+    }
+
+    #[test]
+    fn shift_extends_the_selection_from_the_anchor() {
+        let mut editing = at("hello", 5);
+        editing.left(Unit::Grapheme, true);
+        editing.left(Unit::Grapheme, true);
+        assert_eq!((editing.selection(), editing.selected()), (3..5, "lo"));
+        editing.left(Unit::Line, true);
+        assert_eq!(editing.selected(), "hello");
+    }
+
+    #[test]
+    fn an_arrow_without_shift_collapses_the_selection_to_its_side() {
+        let mut editing = at("hello", 1);
+        editing.cursor = 4;
+        editing.left(Unit::Grapheme, false);
+        assert_eq!(editing.selection(), 1..1);
+        editing.anchor = 4;
+        editing.right(Unit::Grapheme, false);
+        assert_eq!(editing.selection(), 4..4);
+    }
+
+    #[test]
+    fn the_cursor_stops_at_both_ends() {
+        let mut editing = at("ab", 0);
+        editing.left(Unit::Grapheme, false);
+        editing.backspace(Unit::Grapheme);
+        assert_eq!((editing.text.as_str(), editing.cursor), ("ab", 0));
+        editing.right(Unit::Line, false);
+        editing.right(Unit::Word, false);
+        editing.delete(Unit::Grapheme);
+        assert_eq!((editing.text.as_str(), editing.cursor), ("ab", 2));
+    }
+
+    #[test]
+    fn a_click_inside_a_grapheme_lands_at_its_start() {
+        let mut editing = Editing::new("e\u{301}x".into());
+        editing.place(2, false);
+        assert_eq!(editing.cursor, 0, "inside the accented e");
+        editing.place(3, true);
+        assert_eq!((editing.cursor, editing.anchor), (3, 0));
+        editing.place(99, false);
+        assert_eq!(editing.cursor, 4);
+    }
+
+    #[test]
+    fn text_replaced_from_outside_puts_the_cursor_at_its_end() {
+        let mut editing = at("crabs", 2);
+        editing.anchor = 4;
+        editing.replace_text("açaí".into());
+        assert_eq!(editing.selection(), 6..6);
+        editing.replace_text(String::new());
+        assert_eq!(editing.selection(), 0..0);
+    }
+
+    #[test]
+    fn select_all_takes_the_whole_text() {
+        let mut editing = at("all of it", 3);
+        editing.select_all();
+        assert_eq!(editing.selected(), "all of it");
+    }
+}
