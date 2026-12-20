@@ -1,4 +1,4 @@
-//! Cena retida em colunas, com o registro do que mudou desde o último frame.
+//! Columnar retained scene, with the record of what changed since the last frame.
 
 mod atlas;
 mod color;
@@ -27,7 +27,7 @@ pub struct Hit {
     pub quad: QuadId,
 }
 
-/// Pilha de camadas; cada camada vira um draw call, na ordem em que foi criada.
+/// Stack of layers; each layer becomes one draw call, in the order it was created.
 #[derive(Default)]
 pub struct Scene {
     layers: Vec<Layer>,
@@ -52,7 +52,7 @@ impl Scene {
         &mut self.layers
     }
 
-    /// As camadas para alterar e o atlas para ler, ao mesmo tempo.
+    /// The layers to change and the atlas to read, at the same time.
     pub fn split(&mut self) -> (&mut [Layer], &Atlas) {
         (&mut self.layers, &self.atlas)
     }

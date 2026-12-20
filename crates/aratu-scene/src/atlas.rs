@@ -1,7 +1,7 @@
-/// Espaço vazio deixado entre vizinhos, para a amostragem linear não misturar um com o outro.
+/// Empty space left between neighbours, so linear sampling does not mix one with the other.
 const GUTTER: u32 = 1;
 
-/// Região do atlas, em texels.
+/// Region of the atlas, in texels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtlasRegion {
     pub x: u32,
@@ -10,7 +10,7 @@ pub struct AtlasRegion {
     pub height: u32,
 }
 
-/// Cobertura dos glifos, um byte por texel, e o retângulo que mudou desde o último envio.
+/// Glyph coverage, one byte per texel, and the rectangle that changed since the last upload.
 #[derive(Default)]
 pub struct Atlas {
     width: u32,
@@ -48,7 +48,7 @@ impl Atlas {
         self.dirty.is_some()
     }
 
-    /// Reserva um retângulo em prateleiras, da esquerda para a direita; `None` se não couber.
+    /// Reserves a rectangle on shelves, from left to right; `None` if it does not fit.
     pub fn allocate(&mut self, width: u32, height: u32) -> Option<[u16; 4]> {
         if width == 0 || height == 0 || width > self.width {
             return None;
@@ -72,7 +72,7 @@ impl Atlas {
         Some(at)
     }
 
-    /// Copia `coverage`, linha a linha, para o retângulo reservado.
+    /// Copies `coverage`, row by row, into the reserved rectangle.
     pub fn write(&mut self, at: [u16; 4], coverage: &[u8]) {
         let [x, y, width, height] = at.map(u32::from);
         assert_eq!(
@@ -98,7 +98,7 @@ impl Atlas {
         });
     }
 
-    /// Quantas linhas, a partir do topo, já têm algum retângulo reservado.
+    /// How many rows, from the top, already have some rectangle reserved.
     pub fn used_height(&self) -> u32 {
         self.shelf_y + self.shelf_height
     }
@@ -107,7 +107,7 @@ impl Atlas {
         self.dirty.take()
     }
 
-    /// Marca para envio tudo o que já foi reservado; o resto do atlas ainda é zero.
+    /// Marks for upload everything already reserved; the rest of the atlas is still zero.
     pub fn invalidate(&mut self) {
         let used = self.used_height();
         if used > 0 {

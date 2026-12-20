@@ -1,9 +1,9 @@
 use std::ops::Range;
 
-/// Slots por página suja: mudar um quad reenvia no máximo uma página (1 KiB de rects).
+/// Slots per dirty page: changing one quad resends at most one page (1 KiB of rects).
 pub const PAGE_SLOTS: usize = 64;
 
-/// Um bit por página de uma coluna que mudou desde o último flush.
+/// One bit per page of a column that changed since the last flush.
 #[derive(Clone, Debug, Default)]
 pub struct DirtyPages {
     words: Vec<u64>,

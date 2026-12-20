@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::{DirtyPages, Rgba};
 
-/// Posição e tamanho em pixels lógicos, relativos à camada.
+/// Position and size in logical pixels, relative to the layer.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Rect {
@@ -60,7 +60,7 @@ impl QuadStyle {
     }
 }
 
-/// De onde um glifo sai no atlas (em texels) e com que cor é pintado.
+/// Where a glyph comes from in the atlas (in texels) and what color it is painted with.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct GlyphStyle {
@@ -79,7 +79,7 @@ impl GlyphStyle {
     }
 }
 
-/// Deixa de resolver quando o item é removido, mesmo que o slot seja reusado.
+/// Stops resolving when the item is removed, even if the slot is reused.
 pub struct SlotId<S> {
     slot: u32,
     generation: u32,
@@ -117,7 +117,7 @@ impl<S> std::fmt::Debug for SlotId<S> {
     }
 }
 
-/// Duas colunas de instâncias, retângulo e estilo, com slots estáveis e páginas sujas.
+/// Two columns of instances, rectangle and style, with stable slots and dirty pages.
 pub struct Store<S> {
     rects: Vec<Rect>,
     styles: Vec<S>,
@@ -229,7 +229,7 @@ impl<S: Copy + PartialEq> Store<S> {
         self.live == 0
     }
 
-    /// Tamanho das colunas contando slots livres: é o número de instâncias do draw call.
+    /// Length of the columns counting free slots: it is the instance count of the draw call.
     pub fn slots(&self) -> usize {
         self.rects.len()
     }
@@ -238,7 +238,7 @@ impl<S: Copy + PartialEq> Store<S> {
         !self.dirty_rects.is_empty() || !self.dirty_styles.is_empty()
     }
 
-    /// Quantas inserções, remoções e trocas de retângulo ou estilo houve desde a última chamada.
+    /// How many insertions, removals and rectangle or style changes happened since the last call.
     pub fn take_changes(&mut self) -> u32 {
         std::mem::take(&mut self.changes)
     }
@@ -279,7 +279,7 @@ impl<S: Copy + PartialEq> Store<S> {
     }
 }
 
-/// O que um draw call desenha junto e um offset move junto; a ordem dos slots é a de pintura.
+/// What one draw call draws together and one offset moves together; slot order is paint order.
 #[derive(Default)]
 pub struct Layer {
     pub quads: Store<QuadStyle>,
