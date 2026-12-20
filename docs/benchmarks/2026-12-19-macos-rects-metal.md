@@ -151,6 +151,14 @@ guarda os pixels dele é o WindowServer.
 
 Esse piso é do macOS neste hardware. No iOS ele precisa ser medido em aparelho.
 
+## Uma ressalva sobre o trabalho na thread principal do AppKit
+
+Nesta rodada, o observador que fecha a medição do braço AppKit tinha ordem 0 no run loop, e o
+Core Animation registra o dele com ordem 2.000.000. Se o commit da transação acontecer nesse
+observador, e não dentro do `CATransaction.commit()` explícito do callback, o número da linha
+"Trabalho na thread principal" do AppKit está subestimado. O CPU do processo, medido de fora,
+não é afetado. O braço já foi corrigido para rodar por último; falta repetir a rodada.
+
 ## O que fazer
 
 - Medir no iOS, em aparelho, antes de qualquer conclusão sobre memória.
