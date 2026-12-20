@@ -1,6 +1,9 @@
 //! A list of rows with text: scrolling moves one layer, and only the rows near the view exist.
 
-use aratu_ui::{Element, Insets, Rgba, Signal, column, list, row, safe_area, scroll, signal, text};
+use aratu_ui::{
+    Element, Insets, Rgba, Signal, column, list, row, safe_area, scroll, signal, text,
+    variable_list,
+};
 
 pub const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
 const PANEL: Rgba = Rgba::hex(0x1e293b);
@@ -55,11 +58,29 @@ fn item(index: Signal<usize>) -> Element {
 
 /// The screen: a header and `count` rows, virtualized unless `all` asks for every one mounted.
 pub fn screen(count: usize, all: bool, position: Signal<f64>) -> Element {
-    let around = |safe: Insets| safe + Insets::all(16.0);
     let rows = match all {
         true => scroll().children((0..count).map(|index| item(signal(index)))),
         false => list(count, ROW_HEIGHT, item),
     };
+    frame(count, position, rows)
+}
+
+/// The same content with an indexed height per row and extra space on odd indices.
+pub fn variable_screen(count: usize, extra: f32, position: Signal<f64>) -> Element {
+    let heights = (0..count)
+        .map(|index| {
+            if index.is_multiple_of(2) {
+                ROW_HEIGHT
+            } else {
+                ROW_HEIGHT + extra
+            }
+        })
+        .collect::<Vec<_>>();
+    frame(count, position, variable_list(heights, item))
+}
+
+fn frame(count: usize, position: Signal<f64>, rows: Element) -> Element {
+    let around = |safe: Insets| safe + Insets::all(16.0);
     column()
         .fill()
         .background(BACKGROUND)

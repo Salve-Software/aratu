@@ -5,13 +5,14 @@ use std::process::ExitCode;
 
 use aratu_shell::{Backend, Config};
 use aratu_ui::signal;
-use list::{BACKGROUND, screen};
+use list::{BACKGROUND, screen, variable_screen};
 
 const USAGE: &str = "\
 usage: list [options]
 
   --count N        rows in the list (default 10000)
   --all            mount every row instead of the ones near the view
+  --variation N    use indexed heights, adding N points to every second row
   --auto           scroll without input, down and back up
   --speed N        with --auto, points scrolled per frame (default 12)
   --frames N       stop after N frames and print a report
@@ -21,6 +22,7 @@ usage: list [options]
 struct Args {
     count: usize,
     all: bool,
+    variation: Option<f32>,
     auto: bool,
     speed: f32,
     frames: Option<u64>,
@@ -33,6 +35,7 @@ impl Args {
         let mut parsed = Self {
             count: 10_000,
             all: false,
+            variation: None,
             auto: false,
             speed: 12.0,
             frames: None,
@@ -46,11 +49,20 @@ impl Args {
                 "--speed" => parsed.speed = number(&flag, &value()?)?,
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--backend" => parsed.backend = backend(&value()?)?,
+                "--variation" => parsed.variation = Some(number(&flag, &value()?)?),
                 "--all" => parsed.all = true,
                 "--auto" => parsed.auto = true,
                 "--json" => parsed.json = true,
                 "--help" | "-h" => return Err(String::new()),
                 _ => return Err(format!("unknown option {flag}")),
+            }
+        }
+        if let Some(extra) = parsed.variation {
+            if !extra.is_finite() || extra < 0.0 {
+                return Err("--variation expects a finite nonnegative height".into());
+            }
+            if parsed.all {
+                return Err("--variation requires a virtualized list".into());
             }
         }
         Ok(parsed)
@@ -118,7 +130,11 @@ fn main() -> ExitCode {
         true
     };
 
-    match aratu_ui::run_with(config, move || screen(count, all, position), scrolling) {
+    let root = move || match args.variation {
+        Some(extra) => variable_screen(count, extra, position),
+        None => screen(count, all, position),
+    };
+    match aratu_ui::run_with(config, root, scrolling) {
         Ok(report) => {
             if args.frames.is_some() {
                 if args.json {
