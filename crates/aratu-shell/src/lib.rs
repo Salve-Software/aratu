@@ -22,6 +22,7 @@ pub struct Config {
     pub size: (f32, f32),
     pub background: Rgba,
     pub max_frames: Option<u64>,
+    pub on_first_frame: Option<fn()>,
 }
 
 impl Default for Config {
@@ -31,6 +32,7 @@ impl Default for Config {
             size: (1200.0, 800.0),
             background: Rgba::WHITE,
             max_frames: None,
+            on_first_frame: None,
         }
     }
 }
@@ -237,6 +239,12 @@ impl<A: App> Runner<A> {
 
         frame.present(&gfx.gpu);
         let presented = Instant::now();
+
+        if self.frames == 0
+            && let Some(announce) = self.config.on_first_frame
+        {
+            announce();
+        }
 
         if self.config.max_frames.is_some() {
             self.samples.push(FrameSample {

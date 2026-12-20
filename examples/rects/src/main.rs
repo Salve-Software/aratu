@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -89,6 +89,11 @@ fn screenshot(args: &Args, path: &Path) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
+fn announce_first_frame() {
+    println!("first-frame");
+    let _ = std::io::stdout().flush();
+}
+
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(args) => args,
@@ -115,6 +120,7 @@ fn main() -> ExitCode {
         title: format!("Aratu: {} quads", args.options.count),
         background: BACKGROUND,
         max_frames: args.frames,
+        on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
         ..Config::default()
     };
     match aratu_shell::run(config, Rects::new(args.options)) {
