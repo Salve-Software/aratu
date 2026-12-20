@@ -72,7 +72,8 @@ fragment float4 fs_main(VertexOut in [[stage_in]]) {
     float4 color = in.fill;
     if (border_width > 0.0) {
         float inside_border = saturate(0.5 - (distance + border_width) * in.per_pixel);
-        color = mix(in.border, in.fill, inside_border);
+        float4 edge = in.border + in.fill * (1.0 - in.border.a);
+        color = mix(edge, in.fill, inside_border);
     }
     return color * coverage;
 }
