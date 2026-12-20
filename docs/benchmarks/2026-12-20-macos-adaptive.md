@@ -233,7 +233,5 @@ CPU stayed at 0.35 against 0.38 s and 0.46 against 0.56 s.
 
 - The policy is two thresholds calibrated on these scenarios on this machine: 4,096 nodes and 256
   changes per frame. A scene near them may be on the wrong side.
-- A border that is not opaque looks different on the two paths: the compositor blends it over the
-  fill, the SDF shader does not.
 - Each text color on the layers path has its own tinted copy of the rows of the atlas in use.
 - Nothing here was tested on iOS, where the layer tree should work the same way.

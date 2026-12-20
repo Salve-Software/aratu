@@ -184,8 +184,6 @@ into each surface. The layer tree covers the same scenes without any of that.
   Mitigation: it remains the only crate with `unsafe`.
 - **Two ways of drawing the same scene on one platform**, which must give the same pixels. The
   conformance suite checks both, but only at the points it samples.
-- **A border that is not opaque differs**: the compositor blends it over the fill, the SDF shader
-  shows the border alone. No mitigation yet.
 - **The thresholds are calibrated, not derived**: 4,096 nodes and 256 changes per frame come from
   these scenarios on one machine.
 - **Switching to Metal for the first time stalls a frame** while the device and pipelines are
