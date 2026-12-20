@@ -36,8 +36,8 @@ interleaved runs. Neither of the first three creates a Metal device.
 | 180 CALayers: nine colors and the crop of three glyphs in an atlas | 305 µs | 71 µs | 376 µs |
 | 180 CALayers: nine colors and a 250 x 40 label rewritten as a surface | 334 µs | 117 µs | 451 µs |
 
-In the same session the AppKit arm of `tiles` cost 488 µs per frame, and a render pass shown as
-layer contents 531 µs. A label as one layer per glyph, cut from a shared atlas, is 75 µs cheaper
+In the same session the AppKit arm of `tiles` cost 488 µs per frame; a render pass shown as layer
+contents had measured 531 µs a few minutes earlier. A label as one layer per glyph, cut from a shared atlas, is 75 µs cheaper
 than a label rewritten as a bitmap, and peak memory is 17 MB either way.
 
 ## Each choice, measured in Aratu
@@ -86,8 +86,8 @@ numbers show between 180 and 1,800 layers. Putting the nodes in groups keeps tha
 Sessions are not comparable with each other; within one, 16 beats 64 and nothing beats 16.
 
 **Switching.** `rects` with 1,000 quads, 150 busy frames and then calm: memory footprint 87 MB
-during the burst on Metal, 34 MB five seconds after it and 18 MB after eight, once the idle Metal
-backend is freed.
+during the burst on Metal, 34 MB at 5 s into the run and 18 MB at 8 s, once the idle Metal backend
+is freed.
 
 ## The suites, with the adaptive backend as the macOS default
 
