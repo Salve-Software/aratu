@@ -56,7 +56,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Z-order that does not depend on mount order
 - [ ] `view!` macro, which resolves at build time what is static
 - [x] Clipping per layer (ADR-0012)
-- [ ] Images and opacity per layer
+- [x] Opacity per layer (ADR-0012)
+- [ ] Images
 
 ## Phase 4 — Lists and scrolling
 
@@ -71,7 +72,7 @@ targets goes back to the drawing board before the next one starts.
 
 - [ ] Render thread separate from the UI thread
 - [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
-- [ ] Springs, and animations of opacity, scale and layout
+- [ ] Springs, and animations of scale and layout
 - [ ] Animation kernel evaluated on the render thread
 - [ ] Layout and shaping on workers
 
