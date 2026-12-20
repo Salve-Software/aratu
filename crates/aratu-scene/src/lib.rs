@@ -52,6 +52,11 @@ impl Scene {
         &mut self.layers
     }
 
+    /// As camadas para alterar e o atlas para ler, ao mesmo tempo.
+    pub fn split(&mut self) -> (&mut [Layer], &Atlas) {
+        (&mut self.layers, &self.atlas)
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.atlas.is_dirty() || self.layers.iter().any(Layer::is_dirty)
     }
