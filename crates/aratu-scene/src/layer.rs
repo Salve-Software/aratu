@@ -126,6 +126,7 @@ pub struct Store<S> {
     live: usize,
     dirty_rects: DirtyPages,
     dirty_styles: DirtyPages,
+    changes: u32,
 }
 
 impl<S> Default for Store<S> {
@@ -138,6 +139,7 @@ impl<S> Default for Store<S> {
             live: 0,
             dirty_rects: DirtyPages::default(),
             dirty_styles: DirtyPages::default(),
+            changes: 0,
         }
     }
 }
@@ -159,6 +161,7 @@ impl<S: Copy + PartialEq> Store<S> {
         };
         self.dirty_rects.mark(slot as usize);
         self.dirty_styles.mark(slot as usize);
+        self.changes = self.changes.saturating_add(1);
         self.live += 1;
         self.id(slot as usize)
     }
@@ -170,6 +173,7 @@ impl<S: Copy + PartialEq> Store<S> {
         self.generations[slot] = self.generations[slot].wrapping_add(1);
         self.free.push(slot as u32);
         self.dirty_rects.mark(slot);
+        self.changes = self.changes.saturating_add(1);
         self.live -= 1;
         Some(removed)
     }
@@ -193,6 +197,7 @@ impl<S: Copy + PartialEq> Store<S> {
         if self.rects[slot] != rect {
             self.rects[slot] = rect;
             self.dirty_rects.mark(slot);
+            self.changes = self.changes.saturating_add(1);
         }
         true
     }
@@ -211,6 +216,7 @@ impl<S: Copy + PartialEq> Store<S> {
         if self.styles[slot] != style {
             self.styles[slot] = style;
             self.dirty_styles.mark(slot);
+            self.changes = self.changes.saturating_add(1);
         }
         true
     }
@@ -230,6 +236,11 @@ impl<S: Copy + PartialEq> Store<S> {
 
     pub fn is_dirty(&self) -> bool {
         !self.dirty_rects.is_empty() || !self.dirty_styles.is_empty()
+    }
+
+    /// Quantas inserções, remoções e trocas de retângulo ou estilo houve desde a última chamada.
+    pub fn take_changes(&mut self) -> u32 {
+        std::mem::take(&mut self.changes)
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<SlotId<S>> {
@@ -334,6 +345,27 @@ mod tests {
         assert!(!store.set_position(a, 9.0, 9.0));
         assert_eq!(store.rect(c), Some(Rect::new(2.0, 0.0, 1.0, 1.0)));
         assert_eq!(store.rect(b), Some(Rect::new(1.0, 0.0, 1.0, 1.0)));
+    }
+
+    #[test]
+    fn changes_are_counted_once_each_and_only_when_something_changed() {
+        let mut store = Store::default();
+        let a = store.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
+        let b = store.insert(Rect::new(2.0, 0.0, 1.0, 1.0), RED);
+        assert_eq!(store.take_changes(), 2);
+
+        store.set_position(a, 5.0, 5.0);
+        store.set_position(a, 5.0, 5.0);
+        store.set_style(b, RED);
+        store.remove(b);
+        assert_eq!(store.take_changes(), 2, "one move and one removal");
+
+        store.invalidate();
+        assert_eq!(
+            store.take_changes(),
+            0,
+            "asking for a resend changes nothing"
+        );
     }
 
     #[test]
