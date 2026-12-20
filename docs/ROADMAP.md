@@ -62,7 +62,7 @@ targets goes back to the drawing board before the next one starts.
 - [ ] `view!` macro, which resolves at build time what is static
 - [x] Clipping per layer (ADR-0012)
 - [x] Opacity per layer (ADR-0012)
-- [ ] Images
+- [x] Images: decoded on worker threads at the size shown, a texture each (ADR-0025)
 
 ## Phase 4 — Lists and scrolling
 
@@ -76,6 +76,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Elastic touch scrolling at the edges on iOS (ADR-0012)
 - [x] Android's in-bounds fling spline (ADR-0012)
 - [ ] Scrolling that knows the future: prepare rows with a deadline, from the trajectory
+- [x] Benchmark: feed of 100,000 posts with avatars against `NSTableView` on macOS
 - [ ] Benchmark: feed of 100,000 items against UICollectionView, RecyclerView and LazyColumn
 
 ## Phase 5 — Threads and animation
