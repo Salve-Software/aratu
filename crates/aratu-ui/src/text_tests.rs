@@ -1,6 +1,6 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::{column, host, signal, text};
+use crate::{Rgba, column, host, row, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
     let mut changed = Vec::new();
@@ -69,4 +69,51 @@ fn a_label_that_only_moves_keeps_its_glyphs_and_rasterizes_nothing() {
     assert_eq!(after[0].x, before[0].x);
     assert_eq!(scene.layers()[0].glyphs.slots(), 2, "the same two slots");
     assert!(!scene.atlas.is_dirty());
+}
+
+#[test]
+fn a_text_change_revisits_only_the_path_down_to_its_label() {
+    let count = signal(1);
+    let mut scene = Scene::new();
+    let tiles = (0..500).map(|_| row().size(10.0, 10.0).background(Rgba::BLACK));
+    host::mount(
+        &mut scene,
+        column()
+            .fill()
+            .child(row().child(text(move || count.get().to_string())))
+            .child(row().wrap().children(tiles)),
+    );
+    let mounted = host::flush(&mut scene, 400.0, 400.0, 1.0);
+    assert_eq!(mounted, 504, "the first pass places every node");
+
+    count.set(2);
+    let placed = host::flush(&mut scene, 400.0, 400.0, 1.0);
+
+    assert_eq!(placed, 3, "the root, the row and the label");
+}
+
+#[test]
+fn a_text_change_rewrites_only_the_glyphs_that_differ() {
+    let last = signal(1);
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column()
+            .fill()
+            .child(text(move || format!("{}{}", "a".repeat(70), last.get()))),
+    );
+    host::flush(&mut scene, 2000.0, 100.0, 1.0);
+    let glyphs = &mut scene.layers_mut()[0].glyphs;
+    assert_eq!(glyphs.len(), 71);
+    glyphs.flush_rects(|_, _| {});
+    glyphs.flush_styles(|_, _| {});
+
+    last.set(2);
+    host::flush(&mut scene, 2000.0, 100.0, 1.0);
+
+    let glyphs = &mut scene.layers_mut()[0].glyphs;
+    let mut rewritten = 0;
+    glyphs.flush_styles(|_, styles| rewritten += styles.len());
+    assert_eq!(rewritten, 7, "only the page that holds the last glyph");
+    assert_eq!(glyphs.slots(), 71, "the same slots");
 }

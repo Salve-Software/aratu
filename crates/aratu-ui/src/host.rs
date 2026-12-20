@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use aratu_reactive::effect;
-use aratu_scene::{Atlas, GlyphId, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Size, TaffyTree};
 
@@ -22,7 +22,8 @@ struct Label {
     content: String,
     paragraph: Paragraph,
     glyphs: Vec<(GlyphId, Rect)>,
-    placed_at: Option<(Rect, f32)>,
+    shaped_for: Option<(f32, f32)>,
+    origin: [f32; 2],
     stale: bool,
 }
 
@@ -31,12 +32,20 @@ struct Host {
     tree: TaffyTree<usize>,
     layout_nodes: Vec<taffy::NodeId>,
     parents: Vec<Option<usize>>,
-    origins: Vec<[f32; 2]>,
+    /// Onde acaba a subárvore de cada nó; em pré-ordem ela é um trecho contínuo.
+    subtree_ends: Vec<usize>,
+    /// A caixa de cada nó na tela, antes de arredondar para o pixel.
+    frames: Vec<Rect>,
+    /// Nós com layout a refazer neles ou em algum descendente.
+    touched: Vec<bool>,
+    resized: Vec<bool>,
     styles: Vec<QuadStyle>,
     quads: Vec<Option<QuadId>>,
+    label_of: Vec<Option<usize>>,
+    labels: Vec<Label>,
+    emitted: Vec<(Rect, GlyphStyle)>,
     taps: HashMap<usize, Tap>,
     by_quad: HashMap<QuadId, usize>,
-    labels: HashMap<usize, Label>,
     text: Option<TextSystem>,
     layer: Option<LayerId>,
     view: (f32, f32, f32),
@@ -46,16 +55,23 @@ struct Host {
 
 impl Default for Host {
     fn default() -> Self {
+        let mut tree = TaffyTree::new();
+        tree.disable_rounding();
         Self {
-            tree: TaffyTree::new(),
+            tree,
             layout_nodes: Vec::new(),
             parents: Vec::new(),
-            origins: Vec::new(),
+            subtree_ends: Vec::new(),
+            frames: Vec::new(),
+            touched: Vec::new(),
+            resized: Vec::new(),
             styles: Vec::new(),
             quads: Vec::new(),
+            label_of: Vec::new(),
+            labels: Vec::new(),
+            emitted: Vec::new(),
             taps: HashMap::new(),
             by_quad: HashMap::new(),
-            labels: HashMap::new(),
             text: None,
             layer: None,
             view: (0.0, 0.0, 0.0),
@@ -95,9 +111,13 @@ impl Host {
 
         self.layout_nodes.push(taffy::NodeId::new(0));
         self.parents.push(parent);
-        self.origins.push([0.0, 0.0]);
+        self.subtree_ends.push(node + 1);
+        self.frames.push(Rect::default());
+        self.touched.push(false);
+        self.resized.push(false);
         self.styles.push(style);
         self.quads.push(quad);
+        self.label_of.push(None);
         if let Some(quad) = quad {
             self.by_quad.insert(quad, node);
         }
@@ -122,16 +142,15 @@ impl Host {
                     .text
                     .get_or_insert_with(TextSystem::new)
                     .paragraph(&content, style);
-                self.labels.insert(
-                    node,
-                    Label {
-                        content,
-                        paragraph,
-                        glyphs: Vec::new(),
-                        placed_at: None,
-                        stale: true,
-                    },
-                );
+                self.label_of[node] = Some(self.labels.len());
+                self.labels.push(Label {
+                    content,
+                    paragraph,
+                    glyphs: Vec::new(),
+                    shaped_for: None,
+                    origin: [0.0, 0.0],
+                    stale: true,
+                });
                 if scene.atlas.is_empty() {
                     scene.atlas = Atlas::new(ATLAS_SIZE, ATLAS_SIZE);
                 }
@@ -148,7 +167,18 @@ impl Host {
         }
         .expect("taffy accepts any style and its own node ids");
         self.layout_nodes[node] = layout_node;
+        self.subtree_ends[node] = self.layout_nodes.len();
         layout_node
+    }
+
+    fn touch(&mut self, mut node: usize) {
+        while !self.touched[node] {
+            self.touched[node] = true;
+            match self.parents[node] {
+                Some(parent) => node = parent,
+                None => break,
+            }
+        }
     }
 
     fn set_fill(&mut self, node: usize, color: Rgba) {
@@ -159,9 +189,10 @@ impl Host {
     }
 
     fn set_text(&mut self, node: usize, content: String) {
-        let Some(label) = self.labels.get_mut(&node) else {
+        let Some(label) = self.label_of[node] else {
             return;
         };
+        let label = &mut self.labels[label];
         if label.content != content {
             if let Some(text) = self.text.as_mut() {
                 text.set_text(&mut label.paragraph, &content);
@@ -172,29 +203,37 @@ impl Host {
             self.tree
                 .mark_dirty(self.layout_nodes[node])
                 .expect("every node was created in this tree");
+            self.touch(node);
         }
     }
 
-    fn flush(&mut self, scene: &mut Scene, width: f32, height: f32, scale: f32) {
+    fn flush(&mut self, scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
         let Some(layer) = self.layer else {
-            return;
+            return 0;
         };
+        let mut placed = 0;
         if self.layout_dirty || self.view != (width, height, scale) {
+            let rescaled = self.view.2 != scale;
             self.view = (width, height, scale);
             self.layout_dirty = false;
             self.lay_out(width, height);
-            self.place(scene, layer, scale);
+            placed = self.place(scene, layer, scale, rescaled);
         }
         for node in self.restyled.drain(..) {
             if let Some(quad) = self.quads[node] {
                 scene[layer].quads.set_style(quad, self.styles[node]);
             }
         }
+        placed
     }
 
     fn lay_out(&mut self, width: f32, height: f32) {
         let Host {
-            tree, labels, text, ..
+            tree,
+            label_of,
+            labels,
+            text,
+            ..
         } = self;
         let space = Size {
             width: AvailableSpace::Definite(width),
@@ -209,9 +248,10 @@ impl Host {
                     let (Some(node), Some(text)) = (node, text.as_mut()) else {
                         return Size::ZERO;
                     };
-                    let Some(label) = labels.get_mut(node) else {
+                    let Some(label) = label_of[*node] else {
                         return Size::ZERO;
                     };
+                    let label = &mut labels[label];
                     let limit = known.width.or(match available.width {
                         AvailableSpace::Definite(limit) => Some(limit),
                         _ => None,
@@ -228,62 +268,88 @@ impl Host {
         .expect("the root is a node of this tree");
     }
 
-    fn place(&mut self, scene: &mut Scene, layer: LayerId, scale: f32) {
-        for node in 0..self.layout_nodes.len() {
-            let layout = self
-                .tree
-                .layout(self.layout_nodes[node])
-                .expect("every node was created in this tree");
-            let [x, y] = match self.parents[node] {
-                Some(parent) => self.origins[parent],
-                None => [0.0, 0.0],
-            };
-            let rect = Rect::new(
-                x + layout.location.x,
-                y + layout.location.y,
+    fn place(&mut self, scene: &mut Scene, layer: LayerId, scale: f32, everything: bool) -> usize {
+        let mut placed = 0;
+        let mut next = 0;
+        while next < self.frames.len() {
+            let node = next;
+            let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
+            let parent = self.parents[node];
+            let origin = parent.map_or(Rect::default(), |parent| self.frames[parent]);
+            let frame = Rect::new(
+                origin.x + layout.location.x,
+                origin.y + layout.location.y,
                 layout.size.width,
                 layout.size.height,
             );
-            self.origins[node] = [rect.x, rect.y];
+            let before = self.frames[node];
+            let inherited = parent.is_some_and(|parent| self.resized[parent]);
+            if !(everything || inherited || self.touched[node] || frame != before) {
+                next = self.subtree_ends[node];
+                continue;
+            }
+            next = node + 1;
+            placed += 1;
+            self.frames[node] = frame;
+            self.touched[node] = false;
+            self.resized[node] = frame.w != before.w || frame.h != before.h;
+
+            let rect = snap(frame, scale);
             if let Some(quad) = self.quads[node] {
                 scene[layer].quads.set_rect(quad, rect);
             }
-            let (Some(label), Some(text)) = (self.labels.get_mut(&node), self.text.as_mut()) else {
-                continue;
-            };
-            let reshape = label.stale
-                || label
-                    .placed_at
-                    .is_none_or(|(at, at_scale)| at.w != rect.w || at_scale != scale);
-            if reshape {
-                for (glyph, _) in label.glyphs.drain(..) {
-                    scene[layer].glyphs.remove(glyph);
-                }
-                let mut placed = Vec::new();
-                text.set_width(&mut label.paragraph, Some(rect.w));
-                text.emit(&label.paragraph, scale, &mut scene.atlas, |glyph, style| {
-                    placed.push((glyph, style))
-                });
-                let glyphs = &mut scene[layer].glyphs;
-                label.glyphs = placed
-                    .into_iter()
-                    .map(|(glyph, style)| {
-                        let at = glyph.at(rect.x + glyph.x, rect.y + glyph.y);
-                        (glyphs.insert(at, style), glyph)
-                    })
-                    .collect();
-                label.stale = false;
-            } else if label.placed_at.is_none_or(|(at, _)| at != rect) {
-                for (glyph, relative) in &label.glyphs {
-                    scene[layer].glyphs.set_position(
-                        *glyph,
-                        rect.x + relative.x,
-                        rect.y + relative.y,
-                    );
+            if let Some(label) = self.label_of[node] {
+                self.place_label(scene, layer, label, frame.w, [rect.x, rect.y], scale);
+            }
+        }
+        placed
+    }
+
+    fn place_label(
+        &mut self,
+        scene: &mut Scene,
+        layer: LayerId,
+        label: usize,
+        width: f32,
+        at: [f32; 2],
+        scale: f32,
+    ) {
+        let Some(text) = self.text.as_mut() else {
+            return;
+        };
+        let label = &mut self.labels[label];
+        let [x, y] = at;
+        if label.stale || label.shaped_for != Some((width, scale)) {
+            let emitted = &mut self.emitted;
+            text.set_width(&mut label.paragraph, Some(width));
+            text.emit(&label.paragraph, scale, &mut scene.atlas, |glyph, style| {
+                emitted.push((glyph, style))
+            });
+            let glyphs = &mut scene[layer].glyphs;
+            let count = emitted.len();
+            for (index, (relative, style)) in emitted.drain(..).enumerate() {
+                let rect = relative.at(x + relative.x, y + relative.y);
+                match label.glyphs.get_mut(index) {
+                    Some((glyph, kept)) => {
+                        glyphs.set_rect(*glyph, rect);
+                        glyphs.set_style(*glyph, style);
+                        *kept = relative;
+                    }
+                    None => label.glyphs.push((glyphs.insert(rect, style), relative)),
                 }
             }
-            label.placed_at = Some((rect, scale));
+            for (glyph, _) in label.glyphs.drain(count..) {
+                glyphs.remove(glyph);
+            }
+            label.stale = false;
+            label.shaped_for = Some((width, scale));
+        } else if label.origin != at {
+            let glyphs = &mut scene[layer].glyphs;
+            for (glyph, relative) in &label.glyphs {
+                glyphs.set_position(*glyph, x + relative.x, y + relative.y);
+            }
         }
+        label.origin = at;
     }
 
     fn tappable(&self, mut node: usize) -> Option<usize> {
@@ -294,6 +360,18 @@ impl Host {
             node = self.parents[node]?;
         }
     }
+}
+
+/// Arredonda as bordas da caixa para o pixel físico mais próximo.
+fn snap(frame: Rect, scale: f32) -> Rect {
+    let edge = |value: f32| (value * scale).round() / scale;
+    let (x, y) = (edge(frame.x), edge(frame.y));
+    Rect::new(
+        x,
+        y,
+        edge(frame.x + frame.w) - x,
+        edge(frame.y + frame.h) - y,
+    )
 }
 
 pub(crate) fn mount(scene: &mut Scene, root: Element) {
@@ -320,8 +398,9 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
     }
 }
 
-pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) {
-    with(|host| host.flush(scene, width, height, scale));
+/// Aplica o que mudou à cena e devolve quantos nós precisaram ser reposicionados.
+pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+    with(|host| host.flush(scene, width, height, scale))
 }
 
 /// O elemento com `on_tap` mais próximo do ponto, subindo pelos pais.

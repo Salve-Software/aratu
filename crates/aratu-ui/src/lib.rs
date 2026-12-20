@@ -159,6 +159,26 @@ mod tests {
     }
 
     #[test]
+    fn edges_land_on_device_pixels() {
+        let mut scene = Scene::new();
+        let root = row()
+            .fill()
+            .padding(0.3)
+            .child(row().size(10.0, 10.0).background(RED));
+        host::mount(&mut scene, root);
+
+        host::flush(&mut scene, 100.0, 100.0, 2.0);
+        assert_eq!(
+            quad_at(&scene, 5.0, 5.0).0,
+            Rect::new(0.5, 0.5, 10.0, 10.0),
+            "half a point is one pixel at 2x"
+        );
+
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 10.0, 10.0));
+    }
+
+    #[test]
     fn a_reactive_background_restyles_its_quad_when_the_signal_changes() {
         let on = signal(false);
         let mut scene = Scene::new();
