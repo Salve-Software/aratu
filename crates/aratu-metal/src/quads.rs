@@ -1,17 +1,23 @@
+use std::ptr::NonNull;
+
 use aratu_render::{SyncStats, Viewport};
-use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Atlas, GlyphStyle, QuadStyle, Rect, Rgba, Scene, Store};
 use bytemuck::{Pod, Zeroable};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
     MTLBlendFactor, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLDevice, MTLLibrary,
-    MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
-    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStoreAction,
-    MTLTexture,
+    MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLSize,
+    MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
 use crate::gpu::{Buffer, Error, Gpu, write};
+
+type Pipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
+type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
+type Encoder = ProtocolObject<dyn MTLRenderCommandEncoder>;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -24,7 +30,6 @@ struct LayerUniform {
 
 const UNIFORM_SIZE: usize = size_of::<LayerUniform>();
 const RECT_SIZE: usize = size_of::<Rect>();
-const STYLE_SIZE: usize = size_of::<QuadStyle>();
 const MIN_SLOTS: usize = 1024;
 const MIN_LAYERS: usize = 8;
 
@@ -32,31 +37,74 @@ const RECTS_INDEX: usize = 0;
 const STYLES_INDEX: usize = 1;
 const LAYER_INDEX: usize = 2;
 
-struct GpuLayer {
+/// As duas colunas de um `Store` na GPU, em memória compartilhada.
+struct GpuStore {
     rects: Buffer,
     styles: Buffer,
     capacity: usize,
     slots: usize,
 }
 
-impl GpuLayer {
-    fn new(gpu: &Gpu, slots: usize) -> Result<Self, Error> {
-        let capacity = slots.next_power_of_two().max(MIN_SLOTS);
-        Ok(Self {
-            rects: gpu.shared_buffer(capacity * RECT_SIZE)?,
-            styles: gpu.shared_buffer(capacity * STYLE_SIZE)?,
-            capacity,
-            slots: 0,
-        })
+impl GpuStore {
+    fn sync<S: Pod + PartialEq>(
+        slot: &mut Option<Self>,
+        gpu: &Gpu,
+        store: &mut Store<S>,
+        stats: &mut SyncStats,
+    ) -> Result<(), Error> {
+        if store.slots() == 0 {
+            return Ok(());
+        }
+        if slot
+            .as_ref()
+            .is_none_or(|target| store.slots() > target.capacity)
+        {
+            let capacity = store.slots().next_power_of_two().max(MIN_SLOTS);
+            *slot = Some(Self {
+                rects: gpu.shared_buffer(capacity * RECT_SIZE)?,
+                styles: gpu.shared_buffer(capacity * size_of::<S>())?,
+                capacity,
+                slots: 0,
+            });
+            store.invalidate();
+        }
+        let Some(target) = slot else {
+            return Ok(());
+        };
+        target.slots = store.slots();
+        store.flush_rects(|first, rects| {
+            let bytes: &[u8] = bytemuck::cast_slice(rects);
+            write(&target.rects, first * RECT_SIZE, bytes);
+            stats.add(bytes.len() as u64);
+        });
+        store.flush_styles(|first, styles| {
+            let bytes: &[u8] = bytemuck::cast_slice(styles);
+            write(&target.styles, first * size_of::<S>(), bytes);
+            stats.add(bytes.len() as u64);
+        });
+        Ok(())
     }
 }
 
-/// Desenha uma cena: um draw call instanciado por camada, a partir de buffers persistentes.
+#[derive(Default)]
+struct GpuLayer {
+    quads: Option<GpuStore>,
+    glyphs: Option<GpuStore>,
+}
+
+struct GpuAtlas {
+    texture: Texture,
+    size: (u32, u32),
+}
+
+/// Desenha uma cena: quads e glifos de cada camada, a partir de buffers persistentes.
 pub struct QuadRenderer {
-    pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    quad_pipeline: Pipeline,
+    glyph_pipeline: Pipeline,
     uniforms: Buffer,
     uniform_capacity: usize,
     layers: Vec<GpuLayer>,
+    atlas: Option<GpuAtlas>,
     viewport: Option<Viewport>,
 }
 
@@ -67,36 +115,37 @@ impl QuadRenderer {
             .device
             .newLibraryWithSource_options_error(&source, None)
             .map_err(|error| Error::Shader(error.localizedDescription().to_string()))?;
-        let function = |name: &str| {
-            library
-                .newFunctionWithName(&NSString::from_str(name))
-                .ok_or_else(|| Error::Shader(format!("missing function {name}")))
+        let pipeline = |vertex: &str, fragment: &str| -> Result<Pipeline, Error> {
+            let function = |name: &str| {
+                library
+                    .newFunctionWithName(&NSString::from_str(name))
+                    .ok_or_else(|| Error::Shader(format!("missing function {name}")))
+            };
+            let vertex = function(vertex)?;
+            let fragment = function(fragment)?;
+            let descriptor = MTLRenderPipelineDescriptor::new();
+            descriptor.setVertexFunction(Some(&vertex));
+            descriptor.setFragmentFunction(Some(&fragment));
+            // SAFETY: index 0 is within the fixed-size attachment array of the descriptor.
+            let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
+            attachment.setPixelFormat(format);
+            attachment.setBlendingEnabled(true);
+            attachment.setSourceRGBBlendFactor(MTLBlendFactor::One);
+            attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+            attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+            attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+            gpu.device
+                .newRenderPipelineStateWithDescriptor_error(&descriptor)
+                .map_err(|error| Error::Pipeline(error.localizedDescription().to_string()))
         };
 
-        let descriptor = MTLRenderPipelineDescriptor::new();
-        let vertex = function("vs_main")?;
-        let fragment = function("fs_main")?;
-        descriptor.setVertexFunction(Some(&vertex));
-        descriptor.setFragmentFunction(Some(&fragment));
-        // SAFETY: index 0 is within the fixed-size attachment array of a pipeline descriptor.
-        let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
-        attachment.setPixelFormat(format);
-        attachment.setBlendingEnabled(true);
-        attachment.setSourceRGBBlendFactor(MTLBlendFactor::One);
-        attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
-        attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
-        attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
-
-        let pipeline = gpu
-            .device
-            .newRenderPipelineStateWithDescriptor_error(&descriptor)
-            .map_err(|error| Error::Pipeline(error.localizedDescription().to_string()))?;
-
         Ok(Self {
-            pipeline,
+            quad_pipeline: pipeline("vs_main", "fs_main")?,
+            glyph_pipeline: pipeline("glyph_vs", "glyph_fs")?,
             uniforms: gpu.shared_buffer(MIN_LAYERS * UNIFORM_SIZE)?,
             uniform_capacity: MIN_LAYERS,
             layers: Vec::new(),
+            atlas: None,
             viewport: None,
         })
     }
@@ -125,25 +174,12 @@ impl QuadRenderer {
 
         for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
             if index == self.layers.len() {
-                self.layers.push(GpuLayer::new(gpu, layer.quads.slots())?);
-                layer.invalidate();
-            } else if layer.quads.slots() > self.layers[index].capacity {
-                self.layers[index] = GpuLayer::new(gpu, layer.quads.slots())?;
+                self.layers.push(GpuLayer::default());
                 layer.invalidate();
             }
             let target = &mut self.layers[index];
-            target.slots = layer.quads.slots();
-
-            layer.quads.flush_rects(|first, rects| {
-                let bytes: &[u8] = bytemuck::cast_slice(rects);
-                write(&target.rects, first * RECT_SIZE, bytes);
-                stats.add(bytes.len() as u64);
-            });
-            layer.quads.flush_styles(|first, styles| {
-                let bytes: &[u8] = bytemuck::cast_slice(styles);
-                write(&target.styles, first * STYLE_SIZE, bytes);
-                stats.add(bytes.len() as u64);
-            });
+            GpuStore::sync::<QuadStyle>(&mut target.quads, gpu, &mut layer.quads, &mut stats)?;
+            GpuStore::sync::<GlyphStyle>(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats)?;
 
             if layer.take_offset_change() || rewrite_uniforms {
                 let uniform = LayerUniform {
@@ -161,7 +197,78 @@ impl QuadRenderer {
             }
         }
 
+        self.sync_atlas(gpu, &mut scene.atlas, &mut stats)?;
         Ok(stats)
+    }
+
+    fn sync_atlas(
+        &mut self,
+        gpu: &Gpu,
+        atlas: &mut Atlas,
+        stats: &mut SyncStats,
+    ) -> Result<(), Error> {
+        if atlas.is_empty() {
+            return Ok(());
+        }
+        let (width, height) = atlas.size();
+        if self
+            .atlas
+            .as_ref()
+            .is_none_or(|current| current.size != (width, height))
+        {
+            // SAFETY: the format is a plain 8-bit format and the size is a valid 2D extent.
+            let descriptor = unsafe {
+                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                    MTLPixelFormat::R8Unorm,
+                    width as usize,
+                    height as usize,
+                    false,
+                )
+            };
+            descriptor.setUsage(MTLTextureUsage::ShaderRead);
+            descriptor.setStorageMode(MTLStorageMode::Shared);
+            let texture = gpu
+                .device
+                .newTextureWithDescriptor(&descriptor)
+                .ok_or(Error::Allocation("the glyph atlas"))?;
+            self.atlas = Some(GpuAtlas {
+                texture,
+                size: (width, height),
+            });
+            atlas.invalidate();
+        }
+        let (Some(region), Some(target)) = (atlas.take_dirty(), &self.atlas) else {
+            return Ok(());
+        };
+        let first = (region.y * width + region.x) as usize;
+        let last = ((region.y + region.height - 1) * width + region.x + region.width) as usize;
+        let texels = &atlas.pixels()[first..last];
+        let destination = MTLRegion {
+            origin: MTLOrigin {
+                x: region.x as usize,
+                y: region.y as usize,
+                z: 0,
+            },
+            size: MTLSize {
+                width: region.width as usize,
+                height: region.height as usize,
+                depth: 1,
+            },
+        };
+        // SAFETY: `texels` starts at the region's first texel and runs to its last, with rows
+        // `width` bytes apart, which is exactly what Metal reads for this region and stride.
+        unsafe {
+            target
+                .texture
+                .replaceRegion_mipmapLevel_withBytes_bytesPerRow(
+                    destination,
+                    0,
+                    NonNull::from(texels).cast(),
+                    width as usize,
+                );
+        }
+        stats.add(u64::from(region.width * region.height));
+        Ok(())
     }
 
     /// Limpa `target` e codifica a cena em `commands`; devolve o número de draw calls.
@@ -182,35 +289,44 @@ impl QuadRenderer {
         let Some(encoder) = commands.renderCommandEncoderWithDescriptor(&pass) else {
             return 0;
         };
-        encoder.setRenderPipelineState(&self.pipeline);
-
         let mut draw_calls = 0;
         for (index, layer) in self.layers.iter().enumerate() {
-            if layer.slots == 0 {
-                continue;
+            if let Some(quads) = &layer.quads {
+                encoder.setRenderPipelineState(&self.quad_pipeline);
+                self.draw(&encoder, quads, index);
+                draw_calls += 1;
             }
-            // SAFETY: the three buffers outlive the command buffer's execution because the
-            // encoder retains them; the uniform offset is within `uniform_capacity` layers; and
-            // `sync` sized both instance buffers for at least `slots` instances.
-            unsafe {
-                encoder.setVertexBuffer_offset_atIndex(Some(&layer.rects), 0, RECTS_INDEX);
-                encoder.setVertexBuffer_offset_atIndex(Some(&layer.styles), 0, STYLES_INDEX);
-                encoder.setVertexBuffer_offset_atIndex(
-                    Some(&self.uniforms),
-                    index * UNIFORM_SIZE,
-                    LAYER_INDEX,
-                );
-                encoder.drawPrimitives_vertexStart_vertexCount_instanceCount(
-                    MTLPrimitiveType::TriangleStrip,
-                    0,
-                    4,
-                    layer.slots,
-                );
+            if let (Some(glyphs), Some(atlas)) = (&layer.glyphs, &self.atlas) {
+                encoder.setRenderPipelineState(&self.glyph_pipeline);
+                // SAFETY: the encoder retains the texture until the command buffer completes.
+                unsafe { encoder.setFragmentTexture_atIndex(Some(&atlas.texture), 0) };
+                self.draw(&encoder, glyphs, index);
+                draw_calls += 1;
             }
-            draw_calls += 1;
         }
         encoder.endEncoding();
         draw_calls
+    }
+
+    fn draw(&self, encoder: &Encoder, store: &GpuStore, layer: usize) {
+        // SAFETY: the encoder retains the three buffers until the command buffer completes; the
+        // uniform offset is within `uniform_capacity` layers; and `sync` sized both instance
+        // buffers for at least `slots` instances.
+        unsafe {
+            encoder.setVertexBuffer_offset_atIndex(Some(&store.rects), 0, RECTS_INDEX);
+            encoder.setVertexBuffer_offset_atIndex(Some(&store.styles), 0, STYLES_INDEX);
+            encoder.setVertexBuffer_offset_atIndex(
+                Some(&self.uniforms),
+                layer * UNIFORM_SIZE,
+                LAYER_INDEX,
+            );
+            encoder.drawPrimitives_vertexStart_vertexCount_instanceCount(
+                MTLPrimitiveType::TriangleStrip,
+                0,
+                4,
+                store.slots,
+            );
+        }
     }
 }
 

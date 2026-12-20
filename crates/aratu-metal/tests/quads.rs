@@ -54,3 +54,4 @@ impl Stage for MetalStage {
 }
 
 conformance_tests!(MetalStage);
+conformance_tests!(glyphs MetalStage);

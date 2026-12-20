@@ -76,3 +76,46 @@ fragment float4 fs_main(VertexOut in [[stage_in]]) {
     }
     return color * coverage;
 }
+
+struct Glyph {
+    ushort4 atlas;
+    uchar4 color;
+    uint page;
+};
+
+struct GlyphOut {
+    float4 position [[position]];
+    float2 texel;
+    float4 color [[flat]];
+};
+
+vertex GlyphOut glyph_vs(
+    uint vertex_id [[vertex_id]],
+    uint instance_id [[instance_id]],
+    const device float4 *rects [[buffer(0)]],
+    const device Glyph *glyphs [[buffer(1)]],
+    constant Layer &layer [[buffer(2)]]
+) {
+    GlyphOut out = {};
+    float4 rect = rects[instance_id];
+    if (rect.z <= 0.0 || rect.w <= 0.0) {
+        out.position = float4(-2.0, -2.0, 0.0, 1.0);
+        return out;
+    }
+
+    Glyph glyph = glyphs[instance_id];
+    float2 corner = float2(float(vertex_id & 1u), float((vertex_id >> 1u) & 1u));
+    float2 position = rect.xy + corner * rect.zw + layer.offset;
+    float4 color = float4(glyph.color) / 255.0;
+
+    out.position = float4(position * layer.scale + float2(-1.0, 1.0), 0.0, 1.0);
+    out.texel = float2(glyph.atlas.xy) + corner * float2(glyph.atlas.zw);
+    out.color = float4(color.rgb * color.a, color.a);
+    return out;
+}
+
+fragment float4 glyph_fs(GlyphOut in [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
+    constexpr sampler linear_sampler(filter::linear, address::clamp_to_edge);
+    float2 uv = in.texel / float2(atlas.get_width(), atlas.get_height());
+    return in.color * atlas.sample(linear_sampler, uv).r;
+}
