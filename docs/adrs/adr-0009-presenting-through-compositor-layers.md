@@ -1,8 +1,8 @@
 # ADR-0009: Presenting through the System Compositor's Layers
 
-**Status:** Accepted for step 1; steps 2 to 4 proposed
+**Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -49,7 +49,8 @@ of the two, because the one that draws on its behalf is the WindowServer.
 
 ## Decision
 
-In four steps, each one measured before the next. The first is done.
+Four steps were proposed, each to be measured before the next. Steps 1 to 3 are done, the last two
+in a different shape than proposed; step 4 was not needed.
 
 1. **Present through an `IOSurface` as the `contents` of a `CALayer`**, in place of the
    `CAMetalLayer`. Aratu draws into a texture created over the surface, waits for the command buffer
@@ -68,8 +69,7 @@ In four steps, each one measured before the next. The first is done.
    against 506 to 520 µs with a render pass. A frame that only repaints a few rectangles would not
    need the GPU.
 
-All of these ideas are to be tried and measured. Steps 2 to 4 remain hypotheses until they have
-numbers.
+All of these ideas are to be tried and measured.
 
 ### Result of step 1
 
@@ -100,6 +100,46 @@ Three details that the implementation had to get right:
   60 µs more CPU.
 - **Surfaces tagged as sRGB.** Without the profile, the compositor shows the values directly in the
   display's space (P3) and the colors come out more saturated than those of the `CAMetalLayer`.
+
+### Result of steps 2 and 3
+
+Both ended up as one mechanism instead of two. `LayerTree` (`crates/aratu-metal/src/layers.rs`)
+shows the whole scene as Core Animation layers, with no surface and no Metal device:
+
+- one node per quad, with fill, corner radius and border as layer properties
+- one node per glyph, whose contents is the atlas tinted with its color and whose `contentsRect`
+  is the glyph's cell, so changing a label changes the crop of a few nodes
+- each scene layer's offset as the position of a container, so panning is one property change
+- nodes in groups of 16, because the compositor's commit grows with the siblings of what changed
+
+It passes the same twelve pixel cases of the conformance suite as the Metal backends, rendered
+offscreen by `CARenderer`.
+
+A layer tree does not scale: with a thousand nodes changing per frame it costs more than one render
+pass. `AdaptiveBackend` picks per scene, and is the macOS default. It stays on layers up to 4,096
+nodes and 256 changes per frame, moves to the surface backend after 4 busy frames, returns after 30
+quiet ones, and frees Metal 600 frames later. Metal is only created when first needed.
+
+Measured in `docs/benchmarks/2026-12-20-macos-adaptive.md`, median of interleaved runs, CPU per
+frame:
+
+| Scenario                              | layers | surface | native |
+| ------------------------------------- | -----: | ------: | -----: |
+| `tiles`, 180 tiles                    | 395 µs | 654 µs  | 468 µs |
+| `tiles`, 1,800 tiles                  | 625 µs | 882 µs  | 765 µs |
+| `rects`, 1,000 quads panning          | 298 µs | 723 µs  | 421 µs |
+| `rects`, 1,000 quads moving per frame | 863 µs | 609 µs  | 808 µs |
+
+In both suites the adaptive backend is ahead of AppKit on process CPU, main-thread work and time
+to first frame in all eight cases. Peak memory on the small scenes went from 96-124 MB to 19-32 MB
+(AppKit: 17-18 MB).
+
+### Step 4 was not built
+
+Rasterizing small damage on the CPU would reach about the same floor as the layer tree (249 µs
+against 300 to 376 µs in the minimal program) but needs a second rasterizer matching the GPU pixel
+for pixel, damage tracking in the scene, and repainting the damage of the last two or three frames
+into each surface. The layer tree covers the same scenes without any of that.
 
 ---
 
@@ -133,17 +173,25 @@ Three details that the implementation had to get right:
 
 **Positive:**
 
-- The CPU of a small frame now depends on how many layers changed, not on there being a frame
-- Scrolling through the compositor, which was already on the roadmap, comes out of the same
-  mechanism
-- A layer that does not change is neither redrawn nor resent
+- The CPU of a small frame now depends on how many nodes changed, not on there being a frame
+- Panning a scene layer is one property change, with no render pass
+- A small app never creates a Metal device: 19 to 32 MB instead of 96 to 124 MB
+- An app that gets busy and calms down gives the Metal memory back
 
 **Negative:**
 
 - **More `unsafe` code and more platform API** (`IOSurface`, `CATransaction`) in `aratu-metal`.
   Mitigation: it remains the only crate with `unsafe`.
-- **The backend contract (ADR-0008) grows**: presenting stops being "one target per window". wgpu
-  would keep presenting the whole screen.
+- **Two ways of drawing the same scene on one platform**, which must give the same pixels. The
+  conformance suite checks both, but only at the points it samples.
+- **A border that is not opaque differs**: the compositor blends it over the fill, the SDF shader
+  shows the border alone. No mitigation yet.
+- **The thresholds are calibrated, not derived**: 4,096 nodes and 256 changes per frame come from
+  these scenarios on one machine.
+- **Switching to Metal for the first time stalls a frame** while the device and pipelines are
+  created.
+- **One tinted copy of the atlas per text color** on the layers path, 4 MB of address space each,
+  touched only where glyphs exist.
 - **Memory.** Measured: 5 to 6 MB more in the `tiles` window (864 x 1800) and 12 to 18 MB in the
   `rects` one (2400 x 1600), the size of one surface. With two, the next frame would find the
   previous one still in use by the compositor. One surface per scene layer (step 2) multiplies that.
@@ -157,8 +205,8 @@ Three details that the implementation had to get right:
 - **Content and transform can arrive in different frames** if they are not committed together, and
   two layers can tear against each other. Mitigation: one `CATransaction` per frame, after the
   `waitUntilScheduled`.
-- **The pixel tests do not see the system's compositing.** What the `CALayer` does with the surface
-  only shows up in a screenshot.
+- **The pixel tests see the compositor only through `CARenderer`**, offscreen. What the window
+  server does with a surface or a layer on a real display only shows up in a screenshot.
 - **Android needs a design of its own** (`SurfaceControl`). There, native also sends to the GPU on
   every frame that changes, so the disadvantage may not even exist; it remains to be measured.
 
@@ -166,7 +214,8 @@ Three details that the implementation had to get right:
 
 ## References
 
-- `docs/benchmarks/2026-12-19-macos-tiles.md`, `docs/benchmarks/2026-12-20-macos-surface.md`
+- `docs/benchmarks/2026-12-19-macos-tiles.md`, `docs/benchmarks/2026-12-20-macos-surface.md`,
+  `docs/benchmarks/2026-12-20-macos-adaptive.md`
 - `bench/floor.py`, `bench/ab.py`, `bench/macos/present-floor/`
 - ADR-0005, ADR-0008
 - Firefox's native layers on macOS (Core Animation with `IOSurface`), which started from the same
