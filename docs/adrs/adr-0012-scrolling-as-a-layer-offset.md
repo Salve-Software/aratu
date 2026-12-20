@@ -100,6 +100,12 @@ keeps drawing while an animation runs.
 With the header of `examples/list` sliding 120 points over a second, the 100 frames of one run
 took 32 µs of main-thread work at the median and uploaded nothing.
 
+`opacity(value)` works the same way: a layer has an opacity next to its offset, in the same
+uniform, and a pane's is multiplied down the panes inside it. On the compositor path it is the
+group's own opacity. On the GPU paths each quad and glyph is faded by itself, so where two of
+them overlap inside a fading element the one below shows through; a group fade there needs an
+offscreen pass, which nothing has asked for yet.
+
 ---
 
 ## Alternatives Considered
