@@ -1,95 +1,95 @@
-# Roteiro
+# Roadmap
 
-Cada fase termina com um número medido contra o nativo. Fase que não ganha no benchmark que
-ela mira volta para a prancheta antes de a próxima começar.
+Every phase ends with a number measured against native. A phase that does not win the benchmark it
+targets goes back to the drawing board before the next one starts.
 
-## Fase 0 — Fundação
+## Phase 0 — Foundation
 
-- [x] Cena em colunas com slots estáveis e páginas sujas (`aratu-scene`)
-- [x] Quads com SDF, um draw call por camada, buffers persistentes (`aratu-render`)
-- [x] Shell com winit, desenho sob demanda, relatório de frames (`aratu-shell`)
-- [x] Exemplo `rects`: 100 mil quads, arrastar, rolar, modo benchmark
-- [x] Testes de pixel na GPU
+- [x] Columnar scene with stable slots and dirty pages (`aratu-scene`)
+- [x] SDF quads, one draw call per layer, persistent buffers (`aratu-render`)
+- [x] Shell with winit, on-demand drawing, frame report (`aratu-shell`)
+- [x] `rects` example: 100,000 quads, drag, scroll, benchmark mode
+- [x] Pixel tests on the GPU
 
-## Fase 1 — Medir contra o nativo
+## Phase 1 — Measure against native
 
-- [x] Protocolo e harness de benchmark (`docs/benchmarks/`, `bench/run.py`)
-- [x] macOS: braço AppKit + CALayer
-- [x] macOS: tela de elementos com texto (`tiles`) contra CALayer e CATextLayer
-- [ ] macOS: braço SwiftUI
-- [ ] iOS: `rects` no simulador e em aparelho; braços UIKit e SwiftUI
-- [ ] Android: `rects` no emulador e em aparelho; braços Views e Compose
-- [x] Custo fixo por frame: backend Metal direto no lugar do wgpu (ADR-0005)
-- [x] Medir o piso de apresentar um frame no macOS (`bench/floor.py`)
-- [x] Apresentar por `IOSurface` no lugar do `CAMetalLayer` (ADR-0009, passo 1)
-- [x] Compasso dos frames por display link
-- [ ] Rasterizar na CPU o dano pequeno, sem enviar à GPU (ADR-0009, passo 4)
-- [ ] Rolagem pelo compositor do sistema, para cena que só se desloca (ADR-0009, passo 2)
+- [x] Benchmark protocol and harness (`docs/benchmarks/`, `bench/run.py`)
+- [x] macOS: AppKit + CALayer arm
+- [x] macOS: element screen with text (`tiles`) against CALayer and CATextLayer
+- [ ] macOS: SwiftUI arm
+- [ ] iOS: `rects` on the simulator and on a device; UIKit and SwiftUI arms
+- [ ] Android: `rects` on the emulator and on a device; Views and Compose arms
+- [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
+- [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
+- [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
+- [x] Frames paced by display link
+- [ ] Rasterize small damage on the CPU, without sending it to the GPU (ADR-0009, step 4)
+- [ ] Scrolling through the system compositor, for a scene that only shifts (ADR-0009, step 2)
 
-## Fase 2 — Texto
+## Phase 2 — Text
 
-- [x] Shaping e quebra de linha (`aratu-text`, sobre o cosmic-text)
-- [x] Atlas de glifos na cena, enviado à GPU só na região que mudou
-- [x] Glifos como instâncias, um draw call por camada (backend Metal)
-- [x] Elemento `text`, com conteúdo fixo ou reativo (`aratu-ui`)
-- [x] Glifos no backend wgpu, com os mesmos testes de conformidade
-- [x] Guardar o texto já formado por rótulo, em vez de formar duas vezes por mudança
-- [x] Ler só a fonte de interface na abertura; as outras, quando um texto pede
-- [ ] Buscar no CoreText só a fonte que cobre o glifo que faltou
-- [ ] Atlas que cresce ou descarta quando enche; emoji e glifos coloridos
-- [ ] Fallback de fontes, direita para esquerda
-- [ ] Benchmark: tela cheia de texto contra UILabel e TextView
+- [x] Shaping and line breaking (`aratu-text`, on top of cosmic-text)
+- [x] Glyph atlas in the scene, uploaded to the GPU only in the region that changed
+- [x] Glyphs as instances, one draw call per layer (Metal backend)
+- [x] `text` element, with fixed or reactive content (`aratu-ui`)
+- [x] Glyphs in the wgpu backend, with the same conformance tests
+- [x] Keep the already shaped text per label, instead of shaping twice per change
+- [x] Read only the interface font at startup; the others, when a text asks for them
+- [ ] Fetch from CoreText only the font that covers the glyph that was missing
+- [ ] Atlas that grows or evicts when it fills up; emoji and color glyphs
+- [ ] Font fallback, right to left
+- [ ] Benchmark: screen full of text against UILabel and TextView
 
-## Fase 3 — Núcleo de UI
+## Phase 3 — UI core
 
-- [x] Signals finos, sem diff de árvore (`aratu-reactive`)
-- [x] Elementos em colunas, com layout flexbox (`aratu-ui`, sobre o taffy)
-- [x] Propriedade reativa: cor de fundo ligada a signal
-- [x] Propriedades reativas de layout: largura, altura, `grow`, `padding` e `gap`
-- [x] Visibilidade reativa (`hidden`): o elemento sai do layout e os glifos dele são removidos
-- [ ] Filhos dinâmicos: inserir e remover elementos depois de montar
-- [ ] Z-order que não dependa da ordem de montagem
-- [ ] Macro `view!`, que resolve no build o que é estático
-- [ ] Imagens, recorte e opacidade por camada
+- [x] Fine-grained signals, no tree diffing (`aratu-reactive`)
+- [x] Columnar elements, with flexbox layout (`aratu-ui`, on top of taffy)
+- [x] Reactive property: background color bound to a signal
+- [x] Reactive layout properties: width, height, `grow`, `padding` and `gap`
+- [x] Reactive visibility (`hidden`): the element leaves the layout and its glyphs are removed
+- [ ] Dynamic children: insert and remove elements after mounting
+- [ ] Z-order that does not depend on mount order
+- [ ] `view!` macro, which resolves at build time what is static
+- [ ] Images, clipping and opacity per layer
 
-## Fase 4 — Listas e scroll
+## Phase 4 — Lists and scrolling
 
-- [ ] Lista virtualizada
-- [ ] Física de scroll de cada plataforma
-- [ ] Scroll que conhece o futuro: preparar linhas com prazo, a partir da trajetória
-- [ ] Benchmark: feed de 100 mil itens contra UICollectionView, RecyclerView e LazyColumn
+- [ ] Virtualized list
+- [ ] Each platform's scroll physics
+- [ ] Scrolling that knows the future: prepare rows with a deadline, from the trajectory
+- [ ] Benchmark: feed of 100,000 items against UICollectionView, RecyclerView and LazyColumn
 
-## Fase 5 — Threads e animação
+## Phase 5 — Threads and animation
 
-- [ ] Thread de render separada da thread de UI
-- [ ] Kernel de animação avaliado na thread de render
-- [ ] Layout e shaping em workers
+- [ ] Render thread separate from the UI thread
+- [ ] Animation kernel evaluated on the render thread
+- [ ] Layout and shaping on workers
 
-## Fase 6 — Abertura a partir do frame pronto
+## Phase 6 — Startup from a ready-made frame
 
-- [ ] Snapshot da cena e do atlas, mapeado em memória na abertura
-- [ ] Shaders e texto estático preparados no build
-- [ ] Benchmark: cold start contra UIKit e Compose
+- [ ] Snapshot of the scene and the atlas, memory-mapped at startup
+- [ ] Shaders and static text prepared at build time
+- [ ] Benchmark: cold start against UIKit and Compose
 
-## Fase 7 — UI dirigida pela GPU
+## Phase 7 — GPU-driven UI
 
-- [ ] Culling e montagem de draw calls na GPU
-- [ ] Caminho alternativo para drivers Vulkan ruins
+- [ ] Culling and draw call assembly on the GPU
+- [ ] Alternative path for bad Vulkan drivers
 
-## Fase 8 — Plataforma
+## Phase 8 — Platform
 
-- [ ] Shell de iOS próprio, com `UIScene`: o winit 0.30 não abre no iOS 27
-- [ ] Shell de Android próprio, com controle do tempo de entrada
-- [ ] Teclado e IME
-- [ ] Acessibilidade: VoiceOver e TalkBack
-- [ ] Views nativas embutidas (mapa, câmera, webview)
-- [ ] Navegação e ciclo de vida
+- [ ] Custom iOS shell, with `UIScene`: winit 0.30 does not open on iOS 27
+- [ ] Custom Android shell, with control over input timing
+- [ ] Keyboard and IME
+- [ ] Accessibility: VoiceOver and TalkBack
+- [ ] Embedded native views (map, camera, webview)
+- [ ] Navigation and lifecycle
 
-## Fase 9 — OTA de templates
+## Phase 9 — Template OTA
 
-- [ ] Template binário gerado pela mesma macro, assinado
-- [ ] Ações registradas por nome, versão mínima do binário, rollback
+- [ ] Binary template generated by the same macro, signed
+- [ ] Actions registered by name, minimum binary version, rollback
 
-## Fase 10 — Ferramentas
+## Phase 10 — Tooling
 
-- [ ] CLI, hot reload, inspetor de tela, profiler
+- [ ] CLI, hot reload, screen inspector, profiler

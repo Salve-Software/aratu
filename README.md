@@ -1,44 +1,43 @@
 # Aratu
 
-Framework de UI mobile em Rust, do motor ao app, feito para ganhar do nativo em benchmark.
+A mobile UI framework in Rust, from engine to app, built to beat native in benchmarks.
 
-O aratu é um caranguejo dos manguezais brasileiros, conhecido pela agilidade. O mascote do
-Rust também é um caranguejo.
+The aratu is a crab of the Brazilian mangroves, known for its agility. Rust's mascot is also a crab.
 
-<img src="docs/assets/tiles.png" width="300" alt="Tela do exemplo tiles: título, contador e uma grade de ladrilhos">
+<img src="docs/assets/tiles.png" width="300" alt="Screen of the tiles example: title, counter and a grid of tiles">
 
-## Estado
+## Status
 
-Protótipo inicial. Já monta telas com layout, texto e toque, e já foi medido contra o AppKit no
-Mac. Ainda não roda no iOS 27, não foi medido em celular, e falta
-quase tudo o que um app de verdade precisa: listas, imagens, teclado, acessibilidade. O
-andamento está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
+Early prototype. It already builds screens with layout, text and touch, and has
+already been measured against AppKit on the Mac. It does not run on iOS 27 yet, has not been
+measured on a phone, and lacks almost everything a real app needs: lists, images, keyboard,
+accessibility. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-O que funciona hoje:
+What works today:
 
-- cena retida em colunas, que sabe o que mudou desde o último frame
-- retângulos com canto arredondado e borda, desenhados na GPU por SDF
-- um draw call por camada, a partir de buffers que persistem entre frames
-- backend Metal direto no macOS e no iOS, e wgpu nas outras plataformas
-- no macOS, apresentação por `IOSurface` no compasso do display link, sem `CAMetalLayer`
-- signals finos, layout flexbox e elementos com propriedades reativas
-- texto: shaping, quebra de linha e glifos desenhados a partir de um atlas na GPU
-- desenho sob demanda: com a tela parada, o processo dorme
+- retained columnar scene, which knows what changed since the last frame
+- rectangles with rounded corners and a border, drawn on the GPU with an SDF
+- one draw call per layer, from buffers that persist across frames
+- direct Metal backend on macOS and iOS, and wgpu on the other platforms
+- on macOS, presentation through `IOSurface` paced by the display link, without `CAMetalLayer`
+- fine-grained signals, flexbox layout and elements with reactive properties
+- text: shaping, line breaking and glyphs drawn from an atlas on the GPU
+- on-demand drawing: with a static screen, the process sleeps
 
-## Rodando
+## Running
 
-Precisa de Rust estável (1.95 ou mais novo).
+Requires stable Rust (1.95 or newer).
 
 ```sh
-cargo run -p tiles --release                              # toque num ladrilho
-cargo run -p rects --release                              # arraste um quad; role para mover tudo
-cargo run -p rects --release -- --auto --frames 600       # benchmark: imprime o relatório
-cargo run -p rects -- --screenshot quads.png              # um frame, sem abrir janela
+cargo run -p tiles --release                              # tap a tile
+cargo run -p rects --release                              # drag a quad; scroll to move everything
+cargo run -p rects --release -- --auto --frames 600       # benchmark: prints the report
+cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
 cargo test --workspace
-python3 bench/run.py                                      # compara com AppKit
+python3 bench/run.py                                      # compares against AppKit
 ```
 
-## Um componente
+## A component
 
 ```rust
 fn tile(on: Signal<bool>) -> Element {
@@ -50,54 +49,54 @@ fn tile(on: Signal<bool>) -> Element {
 }
 
 fn counter(lit: Memo<usize>, total: usize) -> Element {
-    text(move || format!("{} de {total} acesos", lit.get())).font_size(14.0)
+    text(move || format!("{} of {total} lit", lit.get())).font_size(14.0)
 }
 ```
 
-Cada função roda uma vez, ao montar a tela. Quando um signal muda, roda só a closure que o
-leu: a cor daquele ladrilho, o texto daquele contador. O resto da tela não é tocado.
+Each function runs once, when the screen is mounted. When a signal changes, only the closure that
+read it runs: the color of that tile, the text of that counter. The rest of the screen is not
+touched.
 
-## Contra o nativo
+## Against native
 
-Medido num MacBook M4 contra apps AppKit de `CALayer`, 600 frames a 120 Hz. É sinal, não
-veredito: um Mac, sem celular ainda. Método, dados brutos e onde perdemos em
+Measured on a MacBook M4 against AppKit `CALayer` apps, 600 frames at 120 Hz. It is a signal, not a
+verdict: one Mac, no phone yet. Method, raw data and where we lose are in
 [`docs/benchmarks/`](docs/benchmarks).
 
-| Tela de elementos (`tiles`), 8 ladrilhos e um texto mudando por frame | Aratu  | AppKit |
-| ---------------------------------------------------------------------- | -----: | -----: |
-| 180 ladrilhos: abertura até o primeiro frame                           | 104 ms | 119 ms |
-| 180 ladrilhos: trabalho na thread principal por frame, p50             | 227 µs | 345 µs |
-| 180 ladrilhos: CPU do processo                                         | 0,54 s | 0,36 s |
-| 1.800 ladrilhos: trabalho na thread principal por frame, p50           | 280 µs | 726 µs |
-| 1.800 ladrilhos: CPU do processo                                       | 0,55 s | 0,59 s |
-| Pico de memória                                                        | 96 MB  | 17 MB  |
+| Element screen (`tiles`), 8 tiles and one text changing per frame | Aratu  | AppKit |
+| ----------------------------------------------------------------- | -----: | -----: |
+| 180 tiles: time to first frame                                    | 104 ms | 119 ms |
+| 180 tiles: main-thread work per frame, p50                        | 227 µs | 345 µs |
+| 180 tiles: process CPU                                            | 0.54 s | 0.36 s |
+| 1,800 tiles: main-thread work per frame, p50                      | 280 µs | 726 µs |
+| 1,800 tiles: process CPU                                          | 0.55 s | 0.59 s |
+| Peak memory                                                       | 96 MB  | 17 MB  |
 
-| Quads soltos (`rects`): 100 mil na cena, 1.000 se movendo por frame | Aratu  | AppKit  |
-| -------------------------------------------------------------------- | -----: | ------: |
-| Abertura até o primeiro frame                                        | 106 ms | 700 ms  |
-| Trabalho na thread principal por frame, p50                          | 147 µs | 7,2 ms  |
-| CPU do processo                                                      | 0,50 s | 4,97 s  |
-| Frames atrasados                                                     | 1      | 46      |
+| Loose quads (`rects`): 100,000 in the scene, 1,000 moving per frame | Aratu  | AppKit |
+| ------------------------------------------------------------------- | -----: | -----: |
+| Time to first frame                                                 | 106 ms | 700 ms |
+| Main-thread work per frame, p50                                     | 147 µs | 7.2 ms |
+| Process CPU                                                         | 0.50 s | 4.97 s |
+| Late frames                                                         | 1      | 46     |
 
-Onde o Aratu ainda perde: em memória, e em CPU do processo nas telas pequenas em que quase
-nada muda. As duas vêm de desenhar a própria janela na GPU: cada frame envia um render pass,
-coisa que um app de `CALayer` deixa para o WindowServer. O
-[ADR-0009](docs/adrs/adr-0009-apresentar-pelas-camadas-do-compositor.md) registra o que já foi
-feito contra isso e o que falta tentar.
+Where Aratu still loses: on memory, and on process CPU on small screens where almost nothing
+changes. Both come from drawing its own window on the GPU: every frame submits a render pass,
+something a `CALayer` app leaves to the WindowServer.
+[ADR-0009](docs/adrs/adr-0009-presenting-through-compositor-layers.md) records what has already been
+done against it and what is left to try.
 
-## Por dentro
+## Inside
 
-| Crate            | Papel                                                      |
+| Crate            | Role                                                       |
 | ---------------- | ---------------------------------------------------------- |
-| `aratu-scene`    | o que está na tela, em colunas, e o que mudou              |
-| `aratu-reactive` | signals, memos e effects                                   |
-| `aratu-ui`       | elementos, layout e propriedades reativas                  |
-| `aratu-text`     | shaping e rasterização de glifos no atlas da cena          |
-| `aratu-render`   | o contrato de um backend de GPU e os testes de pixel       |
-| `aratu-metal`    | backend Metal: buffers compartilhados escritos no lugar    |
-| `aratu-wgpu`     | backend wgpu, para as demais plataformas                   |
-| `aratu-shell`    | janela, entrada e a decisão de quando desenhar             |
+| `aratu-scene`    | what is on screen, in columns, and what changed            |
+| `aratu-reactive` | signals, memos and effects                                 |
+| `aratu-ui`       | elements, layout and reactive properties                   |
+| `aratu-text`     | shaping and rasterization of glyphs into the scene's atlas |
+| `aratu-render`   | the contract of a GPU backend and the pixel tests          |
+| `aratu-metal`    | Metal backend: shared buffers written in place             |
+| `aratu-wgpu`     | wgpu backend, for the other platforms                      |
+| `aratu-shell`    | window, input and the decision of when to draw             |
 
-As decisões estão em [`docs/adrs/`](docs/adrs), e as convenções do código em
-[`docs/contributing/`](docs/contributing). Quem vem de TypeScript começa por
-[`docs/guia-rust.md`](docs/guia-rust.md).
+The decisions are in [`docs/adrs/`](docs/adrs), and the code conventions in
+[`docs/contributing/`](docs/contributing).
