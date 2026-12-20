@@ -5,12 +5,14 @@ Framework de UI mobile em Rust, do motor ao app, feito para ganhar do nativo em 
 O aratu é um caranguejo dos manguezais brasileiros, conhecido pela agilidade. O mascote do
 Rust também é um caranguejo.
 
-![100 mil quads desenhados em dois draw calls](docs/assets/rects.png)
+<img src="docs/assets/tiles.png" width="300" alt="Tela do exemplo tiles: título, contador e uma grade de ladrilhos">
 
 ## Estado
 
-Protótipo inicial. Desenha, mas ainda não tem texto, layout nem componentes, e ainda não foi
-comparado com o nativo. O andamento está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
+Protótipo inicial. Já monta telas com layout, texto e toque, e já foi medido contra o AppKit no
+Mac. Ainda não roda no iOS 27, não foi medido em celular, e falta
+quase tudo o que um app de verdade precisa: listas, imagens, teclado, acessibilidade. O
+andamento está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 O que funciona hoje:
 
@@ -19,6 +21,7 @@ O que funciona hoje:
 - um draw call por camada, a partir de buffers que persistem entre frames
 - backend Metal direto no macOS e no iOS, e wgpu nas outras plataformas
 - signals finos, layout flexbox e elementos com propriedades reativas
+- texto: shaping, quebra de linha e glifos desenhados a partir de um atlas na GPU
 - desenho sob demanda: com a tela parada, o processo dorme
 
 ## Rodando
@@ -44,10 +47,14 @@ fn tile(on: Signal<bool>) -> Element {
         .background(move || if on.get() { LIT } else { DIM })
         .on_tap(move || on.update(|lit| *lit = !*lit))
 }
+
+fn counter(lit: Memo<usize>, total: usize) -> Element {
+    text(move || format!("{} de {total} acesos", lit.get())).font_size(14.0)
+}
 ```
 
-A função roda uma vez, ao montar a tela. Quando o signal muda, roda só a closure da cor, e só
-aquele quad é reenviado à GPU.
+Cada função roda uma vez, ao montar a tela. Quando um signal muda, roda só a closure que o
+leu: a cor daquele ladrilho, o texto daquele contador. O resto da tela não é tocado.
 
 ## Contra o nativo
 
@@ -73,6 +80,7 @@ celular.
 | `aratu-scene`    | o que está na tela, em colunas, e o que mudou              |
 | `aratu-reactive` | signals, memos e effects                                   |
 | `aratu-ui`       | elementos, layout e propriedades reativas                  |
+| `aratu-text`     | shaping e rasterização de glifos no atlas da cena          |
 | `aratu-render`   | o contrato de um backend de GPU e os testes de pixel       |
 | `aratu-metal`    | backend Metal: buffers compartilhados escritos no lugar    |
 | `aratu-wgpu`     | backend wgpu, para as demais plataformas                   |
