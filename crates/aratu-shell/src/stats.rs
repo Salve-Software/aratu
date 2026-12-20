@@ -1,6 +1,9 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
+/// Um frame conta como atrasado quando o intervalo passa deste múltiplo da mediana.
+const LATE_FACTOR: f64 = 1.5;
+
 /// Tempos de um frame, por etapa, e o que ele mandou para a GPU.
 #[derive(Clone, Copy, Debug)]
 pub struct FrameSample {
@@ -58,6 +61,7 @@ pub struct Report {
     pub first_bytes: u64,
     pub work: Percentiles,
     pub interval: Percentiles,
+    pub late_frames: usize,
     pub mean_update: Duration,
     pub mean_upload: Duration,
     pub mean_encode: Duration,
@@ -77,18 +81,23 @@ impl Report {
         let mean = |stage: fn(&FrameSample) -> Duration| {
             steady.iter().map(stage).sum::<Duration>() / count
         };
+        let intervals: Vec<Duration> = samples
+            .windows(2)
+            .map(|pair| pair[1].at - pair[0].at)
+            .collect();
+        let interval = Percentiles::of(intervals.clone());
+        let late_frames = intervals
+            .iter()
+            .filter(|gap| **gap > interval.p50.mul_f64(LATE_FACTOR))
+            .count();
         Self {
             frames: samples.len(),
             wall: last.at - first.at,
             first_work: first.work(),
             first_bytes: first.bytes_uploaded,
             work: Percentiles::of(steady.iter().map(FrameSample::work).collect()),
-            interval: Percentiles::of(
-                samples
-                    .windows(2)
-                    .map(|pair| pair[1].at - pair[0].at)
-                    .collect(),
-            ),
+            interval,
+            late_frames,
             mean_update: mean(|sample| sample.update),
             mean_upload: mean(|sample| sample.upload),
             mean_encode: mean(|sample| sample.encode),
@@ -126,7 +135,7 @@ impl Report {
                 "{{\"frames\":{},\"wall_ms\":{:.1},\"fps\":{:.2},",
                 "\"first_work_us\":{:.1},\"first_bytes\":{},",
                 "\"work_p50_us\":{:.1},\"work_p95_us\":{:.1},\"work_p99_us\":{:.1},\"work_max_us\":{:.1},",
-                "\"interval_p50_us\":{:.1},\"interval_p95_us\":{:.1},\"interval_p99_us\":{:.1},\"interval_max_us\":{:.1},",
+                "\"interval_p50_us\":{:.1},\"interval_p95_us\":{:.1},\"interval_p99_us\":{:.1},\"interval_max_us\":{:.1},\"late_frames\":{},",
                 "\"update_us\":{:.1},\"upload_us\":{:.1},\"encode_us\":{:.1},\"present_us\":{:.1},",
                 "\"mean_bytes\":{:.1},\"max_bytes\":{},\"draw_calls\":{}}}"
             ),
@@ -143,6 +152,7 @@ impl Report {
             us(self.interval.p95),
             us(self.interval.p99),
             us(self.interval.max),
+            self.late_frames,
             us(self.mean_update),
             us(self.mean_upload),
             us(self.mean_encode),
@@ -187,6 +197,7 @@ impl fmt::Display for Report {
             us(self.mean_encode),
             us(self.mean_present)
         )?;
+        writeln!(f, "late frames   {}", self.late_frames)?;
         writeln!(
             f,
             "interval      p50 {:.2} ms   p95 {:.2} ms   p99 {:.2} ms   max {:.2} ms",
@@ -246,6 +257,7 @@ mod tests {
         assert_eq!(report.work.max, Duration::from_micros(100));
         assert_eq!(report.max_bytes, 1_024);
         assert_eq!(report.interval.p50, Duration::from_millis(10));
+        assert_eq!(report.late_frames, 0);
         assert!((report.fps() - 100.0).abs() < 1e-6);
         assert_eq!(report.draw_calls, 2);
     }
