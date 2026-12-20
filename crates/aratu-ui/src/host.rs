@@ -9,7 +9,7 @@ use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
-use crate::element::{Element, KeyedList, Prop, Restyle};
+use crate::element::{Axis, Element, KeyedList, Prop, Restyle};
 use crate::heights::Heights;
 
 const ATLAS_SIZE: u32 = 1024;
@@ -37,6 +37,23 @@ fn row_gap(style: &Style) -> f32 {
         gap.value().max(0.0)
     } else {
         0.0
+    }
+}
+
+impl Axis {
+    fn dominant(x: f32, y: f32) -> Self {
+        if x.abs() > y.abs() {
+            Self::Horizontal
+        } else {
+            Self::Vertical
+        }
+    }
+
+    fn component(self, x: f32, y: f32) -> f32 {
+        match self {
+            Self::Horizontal => x,
+            Self::Vertical => y,
+        }
     }
 }
 
@@ -153,8 +170,9 @@ struct Pane {
     layers: Vec<LayerId>,
     /// A nested pane came after the last layer: what paints next needs a new one.
     sealed: bool,
+    axis: Axis,
     scrolled: f64,
-    /// How far it can scroll: the content's height beyond the element's.
+    /// Distance the content extends beyond the viewport on the scroll axis.
     extent: f64,
     /// The scroll position its layers' rectangles are relative to; only a list moves it.
     base: f64,
@@ -182,11 +200,11 @@ struct Pane {
 /// A touch that went down on a pane that can scroll.
 struct Drag {
     pane: usize,
-    start: f32,
+    start: [f32; 2],
     last: f32,
     scrolling: bool,
     /// When and where the touch was lately, to tell its speed at release.
-    trail: Vec<(f64, f32)>,
+    trail: Vec<(f64, [f32; 2])>,
 }
 
 impl Pane {
@@ -196,6 +214,7 @@ impl Pane {
             parent,
             layers: Vec::new(),
             sealed: false,
+            axis: Axis::Vertical,
             scrolled: 0.0,
             extent: 0.0,
             base: 0.0,
@@ -512,8 +531,8 @@ impl Host {
             }
             None => {
                 let inside = match (element.scrolls, element.region) {
-                    (false, None) if element.keyed.is_some() => self.open_pane(scene, None, pane),
-                    (false, Some(region)) => {
+                    (None, None) if element.keyed.is_some() => self.open_pane(scene, None, pane),
+                    (None, Some(region)) => {
                         let inside = self.open_pane(scene, None, pane);
                         self.pane_of[node] = Some(inside);
                         self.panes[inside].region = Some(Region {
@@ -525,8 +544,9 @@ impl Host {
                         bindings.push(Binding::Shown(inside, region.when));
                         inside
                     }
-                    (true, _) => {
+                    (Some(axis), _) => {
                         let inside = self.open_pane(scene, Some(node), pane);
+                        self.panes[inside].axis = axis;
                         self.pane_of[node] = Some(inside);
                         if let Some(position) = element.position {
                             self.panes[inside].position = Some(position);
@@ -534,7 +554,7 @@ impl Host {
                         }
                         inside
                     }
-                    (false, None) => pane,
+                    (None, None) => pane,
                 };
                 let mut children = Vec::with_capacity(element.children.len());
                 let mut previous = None;
@@ -1207,17 +1227,21 @@ impl Host {
         placed
     }
 
-    /// How far a scroll element's children reach below its own box.
-    fn extent(&self, node: usize) -> f64 {
+    fn extent(&self, node: usize, axis: Axis) -> f64 {
         let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
-        let mut bottom = 0.0_f32;
+        let mut end = 0.0_f32;
         let mut next = self.first_child[node];
         while let Some(child) = next {
             let inner = self.tree.unrounded_layout(self.layout_nodes[child]);
-            bottom = bottom.max(inner.location.y + inner.size.height);
+            end = end.max(axis.component(
+                inner.location.x + inner.size.width,
+                inner.location.y + inner.size.height,
+            ));
             next = self.next_sibling[child];
         }
-        f64::from((bottom + layout.padding.bottom - layout.size.height).max(0.0))
+        let padding = axis.component(layout.padding.right, layout.padding.bottom);
+        let size = axis.component(layout.size.width, layout.size.height);
+        f64::from((end + padding - size).max(0.0))
     }
 
     /// Gives every pane's layers their place on the screen: the offset its scrolling adds up
@@ -1235,13 +1259,17 @@ impl Host {
             match self.panes[index].node {
                 Some(node) => {
                     if std::mem::take(&mut self.panes[index].stale) {
-                        self.panes[index].extent = self.extent(node);
+                        self.panes[index].extent = self.extent(node, self.panes[index].axis);
                     }
                     let frame = snap(self.frames[node], scale);
                     let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
                     let pane = &mut self.panes[index];
                     pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
-                    pane.shift = [shift[0], shift[1] - edge(pane.scrolled - pane.base)];
+                    let distance = edge(pane.scrolled - pane.base);
+                    pane.shift = match pane.axis {
+                        Axis::Horizontal => [shift[0] - distance, shift[1]],
+                        Axis::Vertical => [shift[0], shift[1] - distance],
+                    };
                     pane.clip = Some(outer_clip.map_or(shown, |outer| intersection(shown, outer)));
                 }
                 None => {
@@ -1267,6 +1295,17 @@ impl Host {
             pane.extent > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y))
         };
         self.pane_order.iter().rev().copied().find(scrolls)
+    }
+
+    fn along(&self, mut pane: usize, axis: Axis) -> Option<usize> {
+        while pane != 0 {
+            let current = &self.panes[pane];
+            if current.axis == axis && current.extent > 0.0 {
+                return Some(pane);
+            }
+            pane = current.parent;
+        }
+        None
     }
 
     fn scroll(&mut self, pane: usize, by: f32) -> bool {
@@ -1306,35 +1345,49 @@ impl Host {
         let Some(pane) = self.pane_at(x, y) else {
             return false;
         };
-        let caught = std::mem::take(&mut self.panes[pane].speed) != 0.0;
+        let mut caught = false;
+        let mut ancestor = pane;
+        while ancestor != 0 {
+            let current = &mut self.panes[ancestor];
+            caught |= std::mem::take(&mut current.speed) != 0.0;
+            ancestor = current.parent;
+        }
         self.drag = Some(Drag {
             pane,
-            start: y,
-            last: y,
-            scrolling: caught,
-            trail: vec![(at, y)],
+            start: [x, y],
+            last: self.panes[pane].axis.component(x, y),
+            scrolling: false,
+            trail: vec![(at, [x, y])],
         });
         caught
     }
 
-    /// The touch moved; `true` once it is scrolling and no longer a tap.
-    fn drag_move(&mut self, y: f32, at: f64) -> bool {
-        let Some(drag) = &mut self.drag else {
+    /// Lock to the dominant axis when the finger travels beyond the tap threshold.
+    fn drag_move(&mut self, x: f32, y: f32, at: f64) -> bool {
+        let Some(mut drag) = self.drag.take() else {
             return false;
         };
         if !drag.scrolling {
-            if (y - drag.start).abs() < SLOP {
+            let dx = x - drag.start[0];
+            let dy = y - drag.start[1];
+            if dx.abs().max(dy.abs()) < SLOP {
+                self.drag = Some(drag);
                 return false;
             }
+            let axis = Axis::dominant(dx, dy);
+            let Some(pane) = self.along(drag.pane, axis) else {
+                return true;
+            };
+            drag.pane = pane;
             drag.scrolling = true;
-            drag.last = y;
+            drag.last = axis.component(x, y);
         }
-        let by = drag.last - y;
-        drag.last = y;
+        let current = self.panes[drag.pane].axis.component(x, y);
+        self.scroll(drag.pane, drag.last - current);
+        drag.last = current;
         drag.trail.retain(|(then, _)| at - then <= TRAIL);
-        drag.trail.push((at, y));
-        let pane = drag.pane;
-        self.scroll(pane, by);
+        drag.trail.push((at, [x, y]));
+        self.drag = Some(drag);
         true
     }
 
@@ -1350,7 +1403,8 @@ impl Host {
         if now <= then {
             return false;
         }
-        let speed = (from - to) / (now - then) as f32;
+        let axis = self.panes[drag.pane].axis;
+        let speed = axis.component(from[0] - to[0], from[1] - to[1]) / (now - then) as f32;
         if speed.abs() < FLING {
             return false;
         }
@@ -1704,11 +1758,13 @@ fn publish() -> bool {
     !moved.is_empty()
 }
 
-/// Scrolls what is under the point by `by` points; `false` when nothing there can move.
-pub(crate) fn scroll_at(x: f32, y: f32, by: f32) -> bool {
-    with(|host| match host.pane_at(x, y) {
-        Some(pane) => host.scroll(pane, by),
-        None => false,
+pub(crate) fn scroll_at(x: f32, y: f32, dx: f32, dy: f32) -> bool {
+    let axis = Axis::dominant(dx, dy);
+    with(|host| {
+        let Some(pane) = host.pane_at(x, y).and_then(|pane| host.along(pane, axis)) else {
+            return false;
+        };
+        host.scroll(pane, axis.component(dx, dy))
     })
 }
 
@@ -1716,8 +1772,8 @@ pub(crate) fn drag_begin(x: f32, y: f32, at: f64) -> bool {
     with(|host| host.drag_begin(x, y, at))
 }
 
-pub(crate) fn drag_move(y: f32, at: f64) -> bool {
-    with(|host| host.drag_move(y, at))
+pub(crate) fn drag_move(x: f32, y: f32, at: f64) -> bool {
+    with(|host| host.drag_move(x, y, at))
 }
 
 pub(crate) fn drag_end(at: f64) -> bool {

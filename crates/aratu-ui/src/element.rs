@@ -12,6 +12,12 @@ use taffy::prelude::{
 
 use crate::heights::Heights;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Axis {
+    Horizontal,
+    Vertical,
+}
+
 pub(crate) enum Prop<T> {
     Fixed(T),
     Reactive(Box<dyn Fn() -> T>),
@@ -62,7 +68,7 @@ pub struct Element {
     pub(crate) border: (f32, Rgba),
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
-    pub(crate) scrolls: bool,
+    pub(crate) scrolls: Option<Axis>,
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
     pub(crate) position: Option<Signal<f64>>,
@@ -113,7 +119,7 @@ fn flex(direction: FlexDirection) -> Element {
         border: (0.0, Rgba::TRANSPARENT),
         on_tap: None,
         text: None,
-        scrolls: false,
+        scrolls: None,
         offset: None,
         opacity: None,
         position: None,
@@ -138,7 +144,16 @@ pub fn scroll() -> Element {
     let mut element = flex(FlexDirection::Column);
     element.layout.overflow.y = Overflow::Scroll;
     element.layout.flex_shrink = 1.0;
-    element.scrolls = true;
+    element.scrolls = Some(Axis::Vertical);
+    element
+}
+
+/// A row that scrolls horizontally while its children keep their widths.
+pub fn horizontal_scroll() -> Element {
+    let mut element = flex(FlexDirection::Row);
+    element.layout.overflow.x = Overflow::Scroll;
+    element.layout.flex_shrink = 1.0;
+    element.scrolls = Some(Axis::Horizontal);
     element
 }
 

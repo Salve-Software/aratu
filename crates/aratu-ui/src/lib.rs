@@ -6,6 +6,8 @@ mod heights;
 mod host;
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod scroll_tests;
 mod sections;
 #[cfg(test)]
 mod text_tests;
@@ -20,7 +22,8 @@ pub use aratu_shell::Insets;
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
 pub use element::{
-    Element, Fixed, IntoProp, Reactive, column, list, row, scroll, show, text, variable_list,
+    Element, Fixed, IntoProp, Reactive, column, horizontal_scroll, list, row, scroll, show, text,
+    variable_list,
 };
 pub use host::safe_area;
 pub use sections::{Section, SectionRow, section_list};
@@ -83,8 +86,8 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
                     self.pressed = None;
                 }
             }
-            Input::Move { y, pointer, .. } => {
-                if pointer == Pointer::Touch && host::drag_move(y, now) {
+            Input::Move { x, y, pointer } => {
+                if pointer == Pointer::Touch && host::drag_move(x, y, now) {
                     self.pressed = None;
                 }
             }
@@ -99,8 +102,8 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
                     host::tap(node);
                 }
             }
-            Input::Scroll { x, y, dy, .. } => {
-                host::scroll_at(x, y, -dy);
+            Input::Scroll { x, y, dx, dy } => {
+                host::scroll_at(x, y, -dx, -dy);
             }
             Input::Resize => {}
         }
@@ -185,7 +188,7 @@ mod tests {
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         settle(&mut scene);
 
-        assert!(host::scroll_at(50.0, 50.0, 45.0));
+        assert!(host::scroll_at(50.0, 50.0, 0.0, 45.0));
         assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
 
         assert_eq!(
@@ -207,8 +210,8 @@ mod tests {
         host::mount(&mut scene, framed_list());
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
-        assert!(host::scroll_at(50.0, 50.0, 1_000.0));
-        assert!(!host::scroll_at(50.0, 50.0, 1.0), "already at the end");
+        assert!(host::scroll_at(50.0, 50.0, 0.0, 1_000.0));
+        assert!(!host::scroll_at(50.0, 50.0, 0.0, 1.0), "already at the end");
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         assert_eq!(
             quad_at(&scene, 50.0, 85.0).0,
@@ -216,10 +219,13 @@ mod tests {
             "the last row ends where the box ends"
         );
 
-        assert!(host::scroll_at(50.0, 50.0, -1_000.0));
-        assert!(!host::scroll_at(50.0, 50.0, -1.0), "already at the start");
+        assert!(host::scroll_at(50.0, 50.0, 0.0, -1_000.0));
         assert!(
-            !host::scroll_at(50.0, 10.0, 10.0),
+            !host::scroll_at(50.0, 50.0, 0.0, -1.0),
+            "already at the start"
+        );
+        assert!(
+            !host::scroll_at(50.0, 10.0, 0.0, 10.0),
             "the header does not scroll"
         );
     }
@@ -235,7 +241,7 @@ mod tests {
     fn fling(from: f32) -> bool {
         host::drag_begin(50.0, from, 0.0);
         for step in 1..=8 {
-            host::drag_move(from - 10.0 * step as f32, 0.01 * f64::from(step));
+            host::drag_move(50.0, from - 10.0 * step as f32, 0.01 * f64::from(step));
         }
         host::drag_end(0.08)
     }
@@ -252,11 +258,14 @@ mod tests {
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         assert!(!host::drag_begin(50.0, 80.0, 0.0));
-        assert!(!host::drag_move(75.0, 0.01), "five points is still a tap");
-        assert!(host::drag_move(60.0, 0.02), "twenty is a scroll");
+        assert!(
+            !host::drag_move(50.0, 75.0, 0.01),
+            "five points is still a tap"
+        );
+        assert!(host::drag_move(50.0, 60.0, 0.02), "twenty is a scroll");
         assert_eq!(scrolled(&mut scene, 1), 0.0, "which starts from here");
 
-        assert!(host::drag_move(40.0, 0.03));
+        assert!(host::drag_move(50.0, 40.0, 0.03));
         assert_eq!(scrolled(&mut scene, 1), 20.0);
     }
 
@@ -329,7 +338,7 @@ mod tests {
         host::mount(&mut scene, root);
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
-        host::scroll_at(50.0, 50.0, 45.0);
+        host::scroll_at(50.0, 50.0, 0.0, 45.0);
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         assert_eq!(position.get(), 45.0, "scrolling wrote the signal");
 
@@ -480,7 +489,7 @@ mod tests {
             quad_at(&scene, 50.0, 45.0).0,
             Rect::new(0.0, 30.0, 100.0, 30.0)
         );
-        assert!(host::scroll_at(50.0, 50.0, 1.0e9));
+        assert!(host::scroll_at(50.0, 50.0, 0.0, 1.0e9));
         assert_eq!(
             scrolled(&mut scene, 1),
             29_900.0,
@@ -511,7 +520,7 @@ mod tests {
         host::mount(&mut scene, striped(1_000));
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
-        host::scroll_at(50.0, 50.0, 300.0);
+        host::scroll_at(50.0, 50.0, 0.0, 300.0);
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         let (rect, style) = quad_at(&scene, 50.0, 15.0);
         assert_eq!(rect, Rect::new(0.0, 300.0, 100.0, 30.0), "the eleventh row");
@@ -520,7 +529,7 @@ mod tests {
         let mounted = scene.layers()[1].quads.len();
         assert_eq!(mounted, 8, "two before the box, four in it, two after");
 
-        host::scroll_at(50.0, 50.0, 20_000.0);
+        host::scroll_at(50.0, 50.0, 0.0, 20_000.0);
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         assert_eq!(quad_at(&scene, 50.0, 5.0).1.fill, RED, "row 676");
         assert_eq!(quad_at(&scene, 50.0, 15.0).1.fill, GREEN, "row 677");
@@ -542,7 +551,7 @@ mod tests {
         };
         host::mount(&mut scene, rows.fill());
         host::flush(&mut scene, 100.0, 100.0, 1.0);
-        host::scroll_at(50.0, 50.0, 300.0);
+        host::scroll_at(50.0, 50.0, 0.0, 300.0);
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         let node = host::tappable_at(&scene, 50.0, 45.0).expect("a row under the point");
@@ -557,7 +566,7 @@ mod tests {
         host::mount(&mut scene, striped(1_000_000));
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
-        host::scroll_at(50.0, 50.0, 20_000_000.0);
+        host::scroll_at(50.0, 50.0, 0.0, 20_000_000.0);
         host::flush(&mut scene, 100.0, 100.0, 1.0);
 
         let hit = scene.hit_test(50.0, 15.0).expect("row 666,667");
