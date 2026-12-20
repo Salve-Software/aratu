@@ -21,7 +21,7 @@ struct LayerUniform {
 
 const UNIFORM_SIZE: u64 = size_of::<LayerUniform>() as u64;
 const RECT_SIZE: u64 = size_of::<Rect>() as u64;
-const MIN_SLOTS: usize = 1024;
+const MIN_SLOTS: usize = 16;
 const MIN_LAYERS: usize = 8;
 
 /// The two columns of a `Store` on the GPU.

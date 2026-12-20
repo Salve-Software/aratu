@@ -34,7 +34,7 @@ struct LayerUniform {
 
 const UNIFORM_SIZE: usize = size_of::<LayerUniform>();
 const RECT_SIZE: usize = size_of::<Rect>();
-const MIN_SLOTS: usize = 1024;
+const MIN_SLOTS: usize = 16;
 const MIN_LAYERS: usize = 8;
 
 const RECTS_INDEX: usize = 0;
