@@ -30,7 +30,7 @@ pub(super) struct Key {
 }
 
 enum State {
-    Decoding,
+    Decoding(u64),
     Ready(ImageId),
     Failed,
 }
@@ -175,7 +175,7 @@ impl Host {
             .and_then(|key| self.pictures.entries.get(key))
             .and_then(|entry| match entry.state {
                 State::Ready(id) => Some(id),
-                State::Decoding | State::Failed => None,
+                State::Decoding(_) | State::Failed => None,
             });
         let placed = ready.and_then(|id| {
             let image = scene.images.get(id)?;
@@ -212,7 +212,7 @@ impl Host {
                 }
             }
             entry.users += 1;
-            if matches!(entry.state, State::Decoding) {
+            if matches!(entry.state, State::Decoding(_)) {
                 entry.waiting.push(node);
             }
             return;
@@ -230,7 +230,7 @@ impl Host {
             ImageSource::File(path) => self.request(key, Source::File(path)),
         };
         let waiting = match state {
-            State::Decoding => vec![node],
+            State::Decoding(_) => vec![node],
             State::Ready(_) | State::Failed => Vec::new(),
         };
         self.pictures.entries.insert(
@@ -253,7 +253,7 @@ impl Host {
             source,
             cover: Some(key.cover),
         });
-        State::Decoding
+        State::Decoding(id)
     }
 
     fn release(&mut self, scene: &mut Scene, key: &Key, node: usize) {
@@ -262,10 +262,18 @@ impl Host {
             return;
         };
         entry.users -= 1;
-        if matches!(entry.state, State::Decoding) {
+        if matches!(entry.state, State::Decoding(_)) {
             entry.waiting.retain(|user| *user != node);
         }
         if entry.users > 0 {
+            return;
+        }
+        if let State::Decoding(request) = entry.state {
+            pictures.entries.remove(key);
+            pictures.requests.remove(&request);
+            if let Some(decoder) = &pictures.decoder {
+                decoder.cancel(request);
+            }
             return;
         }
         if let State::Ready(id) = entry.state {

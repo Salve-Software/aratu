@@ -214,3 +214,26 @@ fn an_image_nobody_shows_waits_among_the_spares_until_they_pass_the_budget() {
         "the evicted image comes back, the spares stay"
     );
 }
+
+#[test]
+fn an_image_no_element_waits_for_any_more_is_not_shown_or_kept() {
+    let mut scene = Scene::new();
+    let shown = signal(true);
+    let bytes = png(512, 512);
+    let root = column()
+        .fill()
+        .child(image(bytes).size(64.0, 64.0).hidden(move || !shown.get()));
+    crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
+
+    shown.set(false);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    std::thread::sleep(Duration::from_millis(100));
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+
+    assert!(pictures(&scene).is_empty());
+    assert_eq!(
+        scene.images.len(),
+        0,
+        "cancelled, or dropped when it came back"
+    );
+}
