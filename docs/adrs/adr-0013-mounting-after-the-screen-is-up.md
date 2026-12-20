@@ -83,8 +83,9 @@ other children.
 | swap 2 of 1,000    | 127 to 132 µs    |
 | remove 1 of 1,000  | 203 to 215 µs    |
 
-Building a row is mostly shaping its two labels. Swapping and removing one still walk the whole
-list once: the list is given as a whole, and its ids are compared as a whole.
+The labels are most of the cost of a row: the same 1,000 rows with two colored boxes in place of
+the two labels are created in 1.6 to 1.7 ms. Swapping and removing one still walk the whole list
+once: the list is given as a whole, and its ids are compared as a whole.
 
 ---
 
