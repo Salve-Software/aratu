@@ -110,7 +110,6 @@ impl Motion {
     }
 }
 
-
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
 /// its signal holds.
 struct Rows {
@@ -210,7 +209,7 @@ struct Pane {
     node: Option<usize>,
     parent: usize,
     /// Its scene layers in paint order; a pane nested in it sits between two of them.
-    layers: Vec<LayerId>,
+    layers: PaneLayers,
     /// A nested pane came after the last layer: what paints next needs a new one.
     sealed: bool,
     axis: Axis,
@@ -221,9 +220,9 @@ struct Pane {
     extent: f64,
     /// The scroll position its layers' rectangles are relative to; only a list moves it.
     base: f64,
-    rows: Option<Rows>,
-    region: Option<Region>,
-    keyed: Option<Keyed>,
+    rows: Option<Box<Rows>>,
+    region: Option<Box<Region>>,
+    keyed: Option<Box<Keyed>>,
     /// How far an `offset` moves the pane from where layout put it.
     offset: [f32; 2],
     /// How much of the pane shows by its own `opacity`, and with the panes it is in.
@@ -253,6 +252,36 @@ struct Turn {
     radians: f32,
 }
 
+/// A pane's scene layers in paint order. Nearly every pane has exactly one, kept inline so that
+/// placing panes reads no other memory.
+#[derive(Default)]
+struct PaneLayers {
+    first: Option<LayerId>,
+    rest: Vec<LayerId>,
+}
+
+impl PaneLayers {
+    fn last(&self) -> Option<LayerId> {
+        self.rest.last().copied().or(self.first)
+    }
+
+    fn push(&mut self, layer: LayerId) {
+        match self.first {
+            None => self.first = Some(layer),
+            Some(_) => self.rest.push(layer),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = LayerId> + '_ {
+        self.first.into_iter().chain(self.rest.iter().copied())
+    }
+
+    /// Takes every layer after the first.
+    fn take_rest(&mut self) -> Vec<LayerId> {
+        std::mem::take(&mut self.rest)
+    }
+}
+
 /// A touch that went down on a pane that can scroll.
 struct Drag {
     pane: usize,
@@ -268,7 +297,7 @@ impl Pane {
         Self {
             node,
             parent,
-            layers: Vec::new(),
+            layers: PaneLayers::default(),
             sealed: false,
             axis: Axis::Vertical,
             indicator: None,
@@ -424,7 +453,7 @@ impl Host {
     /// The layer that what paints next in `pane` goes into.
     fn layer_in(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
         match self.panes[pane].layers.last() {
-            Some(layer) if !self.panes[pane].sealed => *layer,
+            Some(layer) if !self.panes[pane].sealed => layer,
             _ => {
                 let layer = scene.insert_layer(self.top_of(scene, pane));
                 self.pane_of_layer.insert(layer, pane);
@@ -701,12 +730,12 @@ impl Host {
                     (None, Some(region)) => {
                         let inside = self.open_pane(scene, None, pane);
                         self.pane_of[node] = Some(inside);
-                        self.panes[inside].region = Some(Region {
+                        self.panes[inside].region = Some(Box::new(Region {
                             build: region.build,
                             wrapper: node,
                             wanted: false,
                             mounted: None,
-                        });
+                        }));
                         bindings.push(Binding::Shown(inside, region.when));
                         inside
                     }
@@ -753,7 +782,7 @@ impl Host {
                         Some(previous) => self.next_sibling[previous] = Some(index),
                         None => self.first_child[node] = Some(index),
                     }
-                    self.panes[inside].rows = Some(Rows {
+                    self.panes[inside].rows = Some(Box::new(Rows {
                         heights,
                         gap,
                         measured_width: None,
@@ -762,7 +791,7 @@ impl Host {
                         spacer: index,
                         mounted: Vec::new(),
                         window: (0, 0),
-                    });
+                    }));
                 }
                 if element.scrolls.is_some()
                     && let Some(color) = element.indicator
@@ -779,13 +808,13 @@ impl Host {
                         fixed.push(child);
                         next = self.next_sibling[child];
                     }
-                    self.panes[inside].keyed = Some(Keyed {
+                    self.panes[inside].keyed = Some(Box::new(Keyed {
                         container: node,
                         fixed,
                         mounted: HashMap::new(),
                         wanted: None,
                         builders: HashMap::new(),
-                    });
+                    }));
                     bindings.push(Binding::Each(inside, keyed.list));
                 }
                 self.tree.new_with_children(element.layout, &children)
@@ -1022,8 +1051,7 @@ impl Host {
         self.first_child[wrapper] = None;
         self.display(wrapper, Display::None);
         self.touch(wrapper);
-        let kept = self.panes[pane].layers.len().min(1);
-        for layer in self.panes[pane].layers.split_off(kept) {
+        for layer in self.panes[pane].layers.take_rest() {
             self.pane_of_layer.remove(&layer);
             scene.remove_layer(layer);
         }
@@ -1166,7 +1194,8 @@ impl Host {
             self.pane_of_layer.remove(&thumb.layer);
             scene.remove_layer(thumb.layer);
         }
-        for layer in std::mem::take(&mut self.panes[pane].layers) {
+        let layers = std::mem::take(&mut self.panes[pane].layers);
+        for layer in layers.iter() {
             self.pane_of_layer.remove(&layer);
             scene.remove_layer(layer);
         }
@@ -1562,11 +1591,12 @@ impl Host {
                 }
             }
             let pane = &self.panes[index];
-            for layer in &pane.layers {
-                scene[*layer].set_offset(pane.shift);
-                scene[*layer].set_clip(pane.clip);
-                scene[*layer].set_opacity(pane.fade);
-                scene[*layer].set_transform(pane.transform);
+            for layer in pane.layers.iter() {
+                let layer = &mut scene[layer];
+                layer.set_offset(pane.shift);
+                layer.set_clip(pane.clip);
+                layer.set_opacity(pane.fade);
+                layer.set_transform(pane.transform);
             }
         }
     }
