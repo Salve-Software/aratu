@@ -528,7 +528,16 @@ impl Host {
                         Rgba::TRANSPARENT
                     }
                 };
-                let style = TextStyle::new(spec.size, color);
+                let style = TextStyle {
+                    line_height: spec
+                        .line_height
+                        .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height),
+                    weight: spec.weight,
+                    italic: spec.italic,
+                    align: spec.align,
+                    max_lines: spec.max_lines,
+                    ..TextStyle::new(spec.size, color)
+                };
                 let layer = self.layer_in(scene, pane);
                 let text = self.text.get_or_insert_with(TextSystem::new);
                 let index = self.free_labels.pop().unwrap_or_else(|| {

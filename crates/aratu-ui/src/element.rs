@@ -5,6 +5,7 @@ use std::rc::Rc;
 use aratu_reactive::Signal;
 use aratu_scene::Rgba;
 use aratu_shell::Insets;
+use aratu_text::{Align, Weight};
 use taffy::Overflow;
 use taffy::prelude::{
     AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
@@ -104,7 +105,12 @@ pub(crate) struct RowSpec {
 pub(crate) struct TextSpec {
     pub(crate) content: Prop<String>,
     pub(crate) size: f32,
+    pub(crate) line_height: Option<f32>,
     pub(crate) color: Prop<Rgba>,
+    pub(crate) weight: Weight,
+    pub(crate) italic: bool,
+    pub(crate) align: Align,
+    pub(crate) max_lines: Option<u32>,
 }
 
 fn flex(direction: FlexDirection) -> Element {
@@ -237,7 +243,12 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
     element.text = Some(TextSpec {
         content: content.into_prop().0,
         size: 16.0,
+        line_height: None,
         color: Prop::Fixed(Rgba::BLACK),
+        weight: Weight::REGULAR,
+        italic: false,
+        align: Align::Start,
+        max_lines: None,
     });
     element
 }
@@ -357,6 +368,48 @@ impl Element {
     pub fn color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
         if let Some(text) = &mut self.text {
             text.color = color.into_prop().0;
+        }
+        self
+    }
+
+    /// Distance between baselines; a quarter more than the font size, rounded, when not set.
+    pub fn line_height(mut self, pixels: f32) -> Self {
+        if let Some(text) = &mut self.text {
+            text.line_height = Some(pixels);
+        }
+        self
+    }
+
+    pub fn weight(mut self, weight: Weight) -> Self {
+        if let Some(text) = &mut self.text {
+            text.weight = weight;
+        }
+        self
+    }
+
+    pub fn bold(self) -> Self {
+        self.weight(Weight::BOLD)
+    }
+
+    pub fn italic(mut self) -> Self {
+        if let Some(text) = &mut self.text {
+            text.italic = true;
+        }
+        self
+    }
+
+    /// Where each line of the text sits across the element's width.
+    pub fn text_align(mut self, align: Align) -> Self {
+        if let Some(text) = &mut self.text {
+            text.align = align;
+        }
+        self
+    }
+
+    /// Shows at most `lines` lines, the last ending with an ellipsis when text is left out.
+    pub fn max_lines(mut self, lines: u32) -> Self {
+        if let Some(text) = &mut self.text {
+            text.max_lines = Some(lines.max(1));
         }
         self
     }

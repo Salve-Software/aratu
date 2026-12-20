@@ -1,6 +1,6 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::{Rgba, column, host, list, row, scroll, signal, text};
+use crate::{Rgba, TextAlign, column, host, list, row, scroll, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
     let mut changed = Vec::new();
@@ -34,6 +34,71 @@ fn a_label_puts_one_glyph_per_character_inside_its_own_box() {
         );
     }
     assert!(scene.atlas.is_dirty(), "the glyphs were rasterized");
+}
+
+#[test]
+fn a_label_cut_to_one_line_stays_one_line_tall_in_a_narrow_box() {
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column().fill().child(
+            column()
+                .width(60.0)
+                .child(text("a sentence too long for its box").max_lines(1)),
+        ),
+    );
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+
+    let glyphs = changed_glyph_rects(&mut scene);
+
+    assert!(glyphs.len() < 26, "cut short: {} glyphs", glyphs.len());
+    let bottom = glyphs
+        .iter()
+        .map(|glyph| glyph.y + glyph.h)
+        .fold(0.0, f32::max);
+    let right = glyphs
+        .iter()
+        .map(|glyph| glyph.x + glyph.w)
+        .fold(0.0, f32::max);
+    assert!(bottom <= 20.0, "one line of 20 points: {bottom}");
+    assert!(right <= 61.0, "inside the box: {right}");
+}
+
+#[test]
+fn a_bold_label_is_wider_than_a_regular_one() {
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column()
+            .fill()
+            .child(text("Crab"))
+            .child(text("Crab").bold()),
+    );
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+
+    let glyphs = changed_glyph_rects(&mut scene);
+    let (regular, bold) = glyphs.split_at(4);
+    let width = |glyphs: &[Rect]| glyphs[3].x + glyphs[3].w - glyphs[0].x;
+
+    assert!(width(bold) > width(regular), "{bold:?} against {regular:?}");
+}
+
+#[test]
+fn centered_text_sits_in_the_middle_of_a_wider_box() {
+    let mut scene = Scene::new();
+    host::mount(
+        &mut scene,
+        column()
+            .fill()
+            .child(text("Hi").width(100.0).text_align(TextAlign::Center)),
+    );
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+
+    let glyphs = changed_glyph_rects(&mut scene);
+    let left = glyphs[0].x;
+    let right = glyphs[1].x + glyphs[1].w;
+
+    assert!((left - (100.0 - right)).abs() <= 2.0, "{left} and {right}");
 }
 
 #[test]
