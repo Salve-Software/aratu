@@ -131,7 +131,7 @@ pub enum Error {
 /// Runs until the window closes or `max_frames` is reached.
 ///
 /// On iOS it does not return: at `max_frames` it prints the report as one line of JSON and exits.
-pub fn run(config: Config, app: impl App) -> Result<Report, Error> {
+pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     #[cfg(not(target_os = "ios"))]
     return desktop::run(config, app);
     #[cfg(target_os = "ios")]
