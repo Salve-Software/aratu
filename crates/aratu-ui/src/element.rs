@@ -165,6 +165,8 @@ pub struct Element {
     pub(crate) indicator: Option<Rgba>,
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
+    pub(crate) scale: Option<Prop<f32>>,
+    pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) overlay: bool,
     pub(crate) access: Option<AccessSpec>,
     pub(crate) position: Option<Signal<f64>>,
@@ -252,6 +254,8 @@ fn flex(direction: FlexDirection) -> Element {
         indicator: None,
         offset: None,
         opacity: None,
+        scale: None,
+        rotation: None,
         overlay: false,
         access: None,
         position: None,
@@ -650,6 +654,21 @@ impl Element {
     /// quad and glyph fades by itself: where two of them overlap, the one below shows through.
     pub fn opacity<Kind>(mut self, opacity: impl IntoProp<f32, Kind>) -> Self {
         self.opacity = Some(opacity.into_prop().0);
+        self
+    }
+
+    /// Grows the element and everything in it by `by` about its center. Like `offset`, it
+    /// paints in a layer of its own and changing it lays nothing out; text and images keep the
+    /// pixels of their laid out size.
+    pub fn scale<Kind>(mut self, by: impl IntoProp<f32, Kind>) -> Self {
+        self.scale = Some(by.into_prop().0);
+        self
+    }
+
+    /// Turns the element and everything in it by `radians`, clockwise, about its center. Like
+    /// `scale`, it lays nothing out; a scroll element inside cuts to the upright box around it.
+    pub fn rotation<Kind>(mut self, radians: impl IntoProp<f32, Kind>) -> Self {
+        self.rotation = Some(radians.into_prop().0);
         self
     }
 

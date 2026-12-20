@@ -157,17 +157,16 @@ impl Host {
         self.focused = Some(node);
         self.blink_from = Instant::now();
         let field = self.fields.get(&node).expect("a field");
-        let shift = self
+        let [x, y] = self
             .pane_of_layer
             .get(&field.caret.0)
-            .map_or([0.0, 0.0], |pane| self.panes[*pane].shift);
+            .and_then(|pane| self.content_at(*pane, [x, y]))
+            .unwrap_or([x, y]);
         let index = self.label_of[node]
             .and_then(|label| self.labels[label].as_ref())
             .and_then(|label| {
                 let [left, top] = label.origin;
-                label
-                    .paragraph
-                    .index_at(x - shift[0] - left, y - shift[1] - top)
+                label.paragraph.index_at(x - left, y - top)
             })
             .unwrap_or(0);
         let field = self.fields.get_mut(&node).expect("a field");
@@ -306,17 +305,13 @@ impl Host {
         let index = field.editing.cursor + field.composing.len();
         let index = if field.shown().1 { 0 } else { index };
         let [x, top, height] = label.paragraph.caret(index)?;
-        let shift = self
-            .pane_of_layer
-            .get(&field.caret.0)
-            .map_or([0.0, 0.0], |pane| self.panes[*pane].shift);
         let [left, down] = label.origin;
-        Some([
-            left + x + shift[0],
-            down + top + shift[1],
-            CARET_WIDTH,
-            height,
-        ])
+        let caret = Rect::new(left + x, down + top, CARET_WIDTH, height);
+        let caret = match self.pane_of_layer.get(&field.caret.0) {
+            Some(pane) => self.shown_rect(*pane, caret),
+            None => caret,
+        };
+        Some([caret.x, caret.y, caret.w, caret.h])
     }
 
     /// Puts each field's caret and selection where its text is now, or hides them.

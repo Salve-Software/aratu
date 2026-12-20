@@ -1,13 +1,15 @@
-use aratu_scene::Rect;
+use aratu_scene::{Rect, Transform};
 use aratu_shell::{Access, Role};
 
 use super::{Host, intersection};
 
-/// Where a subtree is drawn: the shift of its pane and the part of the window it shows through.
+/// Where a subtree is drawn: the shift and transform of its pane and the part of the window it
+/// shows through.
 #[derive(Clone, Copy)]
 struct Placement {
     shift: [f32; 2],
     clip: Option<Rect>,
+    transform: Transform,
 }
 
 impl Host {
@@ -20,6 +22,7 @@ impl Host {
             let screen = Placement {
                 shift: [0.0, 0.0],
                 clip: None,
+                transform: Transform::IDENTITY,
             };
             self.visit_access(0, screen, &mut tree);
         }
@@ -38,7 +41,10 @@ impl Host {
         if frame.w <= 0.0 || frame.h <= 0.0 {
             return;
         }
-        let shown = frame.at(frame.x + placement.shift[0], frame.y + placement.shift[1]);
+        let [x, y] = placement.shift;
+        let shown = placement
+            .transform
+            .bounds(frame.at(frame.x + x, frame.y + y));
         if placement.clip.is_some_and(|clip| {
             intersection(shown, clip).w <= 0.0 || intersection(shown, clip).h <= 0.0
         }) {
@@ -90,6 +96,7 @@ impl Host {
         Placement {
             shift: pane.shift,
             clip: pane.clip,
+            transform: pane.transform,
         }
     }
 

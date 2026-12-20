@@ -21,6 +21,8 @@ mod sections;
 mod spring;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod transform_tests;
 
 use std::time::Instant;
 

@@ -26,6 +26,7 @@ impl Indicator {
         let edge = |value: f32| (value * scale).round() / scale;
         layer.set_clip(pane.clip);
         layer.set_opacity(pane.fade);
+        layer.set_transform(pane.transform);
         layer.set_offset([edge(rect.x), edge(rect.y)]);
         layer
             .quads

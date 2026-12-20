@@ -19,7 +19,9 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
-use aratu_scene::{Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{
+    Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
+};
 use aratu_shell::{Access, Insets, Key, Modifiers, Waker};
 use aratu_text::{Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
@@ -89,6 +91,8 @@ enum Binding {
     Offset(usize, Box<dyn Fn() -> [f32; 2]>),
     /// A pane and how much of it shows.
     Opacity(usize, Box<dyn Fn() -> f32>),
+    Scale(usize, Box<dyn Fn() -> f32>),
+    Rotation(usize, Box<dyn Fn() -> f32>),
 }
 
 /// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
@@ -221,6 +225,16 @@ struct Pane {
     position: Option<Signal<f64>>,
     published: f64,
     overlay: Option<usize>,
+    turn: Option<Turn>,
+    transform: Transform,
+}
+
+/// The `scale` and `rotation` of the element a pane was opened for, about the element's center.
+#[derive(Clone, Copy)]
+struct Turn {
+    node: usize,
+    scale: f32,
+    radians: f32,
 }
 
 /// A touch that went down on a pane that can scroll.
@@ -261,6 +275,8 @@ impl Pane {
             position: None,
             published: 0.0,
             overlay: None,
+            turn: None,
+            transform: Transform::IDENTITY,
         }
     }
 }
@@ -526,20 +542,40 @@ impl Host {
             true => self.overlay_of(scene, pane),
             false => pane,
         };
-        let pane = match (element.offset, element.opacity) {
-            (None, None) => pane,
-            (offset, opacity) => {
+        let turned = element.scale.is_some() || element.rotation.is_some();
+        let pane = match turned || element.offset.is_some() || element.opacity.is_some() {
+            false => pane,
+            true => {
                 let own = self.open_pane(scene, None, pane);
                 self.moved_of[node] = Some(own);
-                match offset {
+                match element.offset {
                     Some(Prop::Fixed(by)) => self.panes[own].offset = by,
                     Some(Prop::Reactive(by)) => bindings.push(Binding::Offset(own, by)),
                     None => {}
                 }
-                match opacity {
+                match element.opacity {
                     Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
                     Some(Prop::Reactive(opacity)) => {
                         bindings.push(Binding::Opacity(own, opacity));
+                    }
+                    None => {}
+                }
+                if turned {
+                    self.panes[own].turn = Some(Turn {
+                        node,
+                        scale: 1.0,
+                        radians: 0.0,
+                    });
+                }
+                match element.scale {
+                    Some(Prop::Fixed(by)) => self.set_scale(own, by),
+                    Some(Prop::Reactive(by)) => bindings.push(Binding::Scale(own, by)),
+                    None => {}
+                }
+                match element.rotation {
+                    Some(Prop::Fixed(radians)) => self.set_rotation(own, radians),
+                    Some(Prop::Reactive(radians)) => {
+                        bindings.push(Binding::Rotation(own, radians));
                     }
                     None => {}
                 }
@@ -900,6 +936,24 @@ impl Host {
     fn set_opacity(&mut self, pane: usize, opacity: f32) {
         if self.panes[pane].opacity != opacity {
             self.panes[pane].opacity = opacity;
+            self.scroll_dirty = true;
+        }
+    }
+
+    fn set_scale(&mut self, pane: usize, by: f32) {
+        if let Some(turn) = &mut self.panes[pane].turn
+            && turn.scale != by
+        {
+            turn.scale = by;
+            self.scroll_dirty = true;
+        }
+    }
+
+    fn set_rotation(&mut self, pane: usize, radians: f32) {
+        if let Some(turn) = &mut self.panes[pane].turn
+            && turn.radians != radians
+        {
+            turn.radians = radians;
             self.scroll_dirty = true;
         }
     }
@@ -1435,6 +1489,7 @@ impl Host {
             }
             let outer = &self.panes[self.panes[index].parent];
             let (shift, outer_clip, outer_fade) = (outer.shift, outer.clip, outer.fade);
+            let outer_transform = outer.transform;
             self.panes[index].fade = outer_fade * self.panes[index].opacity;
             match self.panes[index].node {
                 Some(node) => {
@@ -1462,16 +1517,32 @@ impl Host {
                         Axis::Horizontal => [shift[0] - distance, shift[1]],
                         Axis::Vertical => [shift[0], shift[1] - distance],
                     };
-                    pane.clip = Some(outer_clip.map_or(shown, |outer| intersection(shown, outer)));
+                    let seen = outer_transform.bounds(shown);
+                    pane.clip = Some(outer_clip.map_or(seen, |outer| intersection(seen, outer)));
+                    pane.transform = outer_transform;
                     if let Some(thumb) = &pane.indicator {
                         thumb.place(scene, pane, shown, scale);
                     }
                 }
                 None => {
+                    let turned = self.panes[index]
+                        .turn
+                        .map(|turn| (turn, self.frames[turn.node]));
                     let pane = &mut self.panes[index];
                     let [across, down] = pane.offset.map(|by| edge(f64::from(by)));
                     pane.shift = [shift[0] + across, shift[1] + down];
                     pane.clip = outer_clip;
+                    pane.transform = match turned {
+                        Some((turn, frame)) => {
+                            let pivot = [
+                                frame.x + frame.w / 2.0 + pane.shift[0],
+                                frame.y + frame.h / 2.0 + pane.shift[1],
+                            ];
+                            Transform::around(pivot, turn.scale, turn.radians)
+                                .then(&outer_transform)
+                        }
+                        None => outer_transform,
+                    };
                 }
             }
             let pane = &self.panes[index];
@@ -1479,8 +1550,29 @@ impl Host {
                 scene[*layer].set_offset(pane.shift);
                 scene[*layer].set_clip(pane.clip);
                 scene[*layer].set_opacity(pane.fade);
+                scene[*layer].set_transform(pane.transform);
             }
         }
+    }
+
+    /// The upright box in the window around a rectangle of a pane's content.
+    fn shown_rect(&self, pane: usize, rect: Rect) -> Rect {
+        let pane = &self.panes[pane];
+        let [x, y] = pane.shift;
+        pane.transform.bounds(rect.at(rect.x + x, rect.y + y))
+    }
+
+    /// The point of a pane's content under a point of the window.
+    fn content_at(&self, pane: usize, point: [f32; 2]) -> Option<[f32; 2]> {
+        let pane = &self.panes[pane];
+        let [x, y] = pane.transform.invert(point)?;
+        Some([x - pane.shift[0], y - pane.shift[1]])
+    }
+
+    /// A point of the window as a pane's content sees it, before it scrolls: distances a finger
+    /// travels compare in it.
+    fn unturned(&self, pane: usize, point: [f32; 2]) -> [f32; 2] {
+        self.panes[pane].transform.invert(point).unwrap_or(point)
     }
 
     /// The innermost pane under the point that has somewhere to scroll to.
@@ -1575,10 +1667,11 @@ impl Host {
             caught |= current.elastic.as_ref().is_some_and(|e| e.offset() != 0.0);
             ancestor = current.parent;
         }
+        let [across, down] = self.unturned(pane, [x, y]);
         self.drag = Some(Drag {
             pane,
             start: [x, y],
-            last: self.panes[pane].axis.component(x, y),
+            last: self.panes[pane].axis.component(across, down),
             scrolling: false,
             trail: vec![(at, [x, y])],
         });
@@ -1597,15 +1690,19 @@ impl Host {
                 self.drag = Some(drag);
                 return false;
             }
-            let axis = Axis::dominant(dx, dy);
+            let from = self.unturned(drag.pane, drag.start);
+            let to = self.unturned(drag.pane, [x, y]);
+            let axis = Axis::dominant(to[0] - from[0], to[1] - from[1]);
             let Some(pane) = self.along(drag.pane, axis) else {
                 return true;
             };
             drag.pane = pane;
             drag.scrolling = true;
-            drag.last = axis.component(x, y);
+            let [across, down] = self.unturned(pane, [x, y]);
+            drag.last = axis.component(across, down);
         }
-        let current = self.panes[drag.pane].axis.component(x, y);
+        let [across, down] = self.unturned(drag.pane, [x, y]);
+        let current = self.panes[drag.pane].axis.component(across, down);
         self.drag_by(drag.pane, drag.last - current);
         drag.last = current;
         drag.trail.retain(|(then, _)| at - then <= TRAIL);
@@ -1623,6 +1720,7 @@ impl Host {
         let recent = drag.trail.iter().find(|(then, _)| at - then <= TRAIL);
         let speed = match (recent, drag.trail.last()) {
             (Some(&(then, from)), Some(&(now, to))) if now > then => {
+                let (from, to) = (self.unturned(drag.pane, from), self.unturned(drag.pane, to));
                 axis.component(from[0] - to[0], from[1] - to[1]) / (now - then) as f32
             }
             _ => 0.0,
@@ -1798,6 +1896,11 @@ impl Host {
             if let Some(pane) = self.pane_of[node] {
                 self.panes[pane].stale = true;
             }
+            if let Some(pane) = self.moved_of[node]
+                && self.panes[pane].turn.is_some()
+            {
+                self.scroll_dirty = true;
+            }
         }
         self.pending = pending;
         placed
@@ -1950,6 +2053,14 @@ fn bind(bindings: Vec<Binding>) {
             Binding::Opacity(pane, opacity) => effect(move || {
                 let opacity = opacity();
                 with(|host| host.set_opacity(pane, opacity));
+            }),
+            Binding::Scale(pane, by) => effect(move || {
+                let by = by();
+                with(|host| host.set_scale(pane, by));
+            }),
+            Binding::Rotation(pane, radians) => effect(move || {
+                let radians = radians();
+                with(|host| host.set_rotation(pane, radians));
             }),
         };
     }
