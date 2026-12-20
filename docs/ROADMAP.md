@@ -55,7 +55,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Keyed children: one child per item of a list, built once per key (`each`, ADR-0013)
 - [ ] Z-order that does not depend on mount order
 - [ ] `view!` macro, which resolves at build time what is static
-- [ ] Images, clipping and opacity per layer
+- [x] Clipping per layer (ADR-0012)
+- [ ] Images and opacity per layer
 
 ## Phase 4 — Lists and scrolling
 
@@ -69,6 +70,8 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 5 — Threads and animation
 
 - [ ] Render thread separate from the UI thread
+- [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
+- [ ] Springs, and animations of opacity, scale and layout
 - [ ] Animation kernel evaluated on the render thread
 - [ ] Layout and shaping on workers
 
