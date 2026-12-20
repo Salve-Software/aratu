@@ -107,6 +107,7 @@ dependencies = [
 name = "aratu-shell"
 version = "0.0.1"
 dependencies = [
+ "aratu-metal",
  "aratu-render",
  "aratu-scene",
  "aratu-wgpu",

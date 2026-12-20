@@ -11,11 +11,21 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::raw_window_handle::HasWindowHandle;
 use winit::window::{Window, WindowId};
 
 pub use stats::{FrameSample, Report};
 
 const WHEEL_LINE: f32 = 40.0;
+
+/// Qual backend de GPU desenha a janela; `Auto` é Metal nas plataformas Apple e wgpu nas demais.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backend {
+    #[default]
+    Auto,
+    Wgpu,
+    Metal,
+}
 
 pub struct Config {
     pub title: String,
@@ -23,6 +33,7 @@ pub struct Config {
     pub background: Rgba,
     pub max_frames: Option<u64>,
     pub on_first_frame: Option<fn()>,
+    pub backend: Backend,
 }
 
 impl Default for Config {
@@ -33,6 +44,7 @@ impl Default for Config {
             background: Rgba::WHITE,
             max_frames: None,
             on_first_frame: None,
+            backend: Backend::Auto,
         }
     }
 }
@@ -100,7 +112,14 @@ pub enum Error {
     #[error("cannot create the window: {0}")]
     Window(#[from] winit::error::OsError),
     #[error(transparent)]
-    Gpu(#[from] aratu_wgpu::Error),
+    Wgpu(#[from] aratu_wgpu::Error),
+    #[cfg(target_vendor = "apple")]
+    #[error(transparent)]
+    Metal(#[from] aratu_metal::Error),
+    #[error("the window has no native handle: {0}")]
+    Handle(#[from] winit::raw_window_handle::HandleError),
+    #[error("the Metal backend only exists on Apple platforms")]
+    MetalUnavailable,
 }
 
 /// Roda até a janela fechar ou `max_frames` ser atingido; no iOS não retorna.
@@ -126,6 +145,45 @@ pub fn run(config: Config, app: impl App) -> Result<Report, Error> {
         Some(error) => Err(error),
         None => Ok(Report::new(&runner.samples)),
     }
+}
+
+fn create_renderer(
+    backend: Backend,
+    window: &Arc<Window>,
+    width: u32,
+    height: u32,
+) -> Result<Box<dyn WindowRenderer>, Error> {
+    let metal = match backend {
+        Backend::Auto => cfg!(target_vendor = "apple"),
+        Backend::Metal => true,
+        Backend::Wgpu => false,
+    };
+    if metal {
+        return create_metal_renderer(window, width, height);
+    }
+    let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
+    Ok(Box::new(renderer))
+}
+
+#[cfg(target_vendor = "apple")]
+fn create_metal_renderer(
+    window: &Arc<Window>,
+    width: u32,
+    height: u32,
+) -> Result<Box<dyn WindowRenderer>, Error> {
+    let handle = window.window_handle()?.as_raw();
+    Ok(Box::new(aratu_metal::WindowBackend::new(
+        handle, width, height,
+    )?))
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn create_metal_renderer(
+    _: &Arc<Window>,
+    _: u32,
+    _: u32,
+) -> Result<Box<dyn WindowRenderer>, Error> {
+    Err(Error::MetalUnavailable)
 }
 
 struct Gfx {
@@ -170,11 +228,8 @@ impl<A: App> Runner<A> {
         let window = Arc::new(event_loop.create_window(attributes)?);
 
         let size = window.inner_size();
-        let renderer = aratu_wgpu::WindowBackend::new(window.clone(), size.width, size.height)?;
-        Ok(Gfx {
-            window,
-            renderer: Box::new(renderer),
-        })
+        let renderer = create_renderer(self.config.backend, &window, size.width, size.height)?;
+        Ok(Gfx { window, renderer })
     }
 
     fn dispatch(&mut self, input: Input) {

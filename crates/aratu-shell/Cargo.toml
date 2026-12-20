@@ -13,5 +13,8 @@ aratu-wgpu.workspace = true
 thiserror.workspace = true
 winit.workspace = true
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+aratu-metal.workspace = true
+
 [lints]
 workspace = true
