@@ -94,6 +94,7 @@ impl GpuStore {
 struct GpuLayer {
     quads: Option<GpuStore>,
     glyphs: Option<GpuStore>,
+    clip: Option<Rect>,
 }
 
 struct GpuAtlas {
@@ -285,6 +286,9 @@ impl QuadRenderer {
             let target = &mut self.layers[index];
             GpuStore::sync(&mut target.quads, gpu, &mut layer.quads, &mut stats);
             GpuStore::sync(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats);
+            if layer.take_clip_change() {
+                target.clip = layer.clip();
+            }
 
             if layer.take_offset_change() || rewrite_uniforms {
                 let uniform = LayerUniform {
@@ -410,8 +414,21 @@ impl QuadRenderer {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
+        let Some(bounds) = self.viewport else {
+            return 0;
+        };
+        let whole = [0, 0, bounds.width, bounds.height];
+        let mut scissor = whole;
         let mut draw_calls = 0;
         for (index, layer) in self.layers.iter().enumerate() {
+            let Some(wanted) = layer.clip.map_or(Some(whole), |clip| bounds.scissor(clip)) else {
+                continue;
+            };
+            if wanted != scissor {
+                scissor = wanted;
+                let [x, y, width, height] = wanted;
+                pass.set_scissor_rect(x, y, width, height);
+            }
             let uniform_offset = (index as u64 * self.uniform_stride) as u32;
             if let Some(quads) = &layer.quads {
                 pass.set_pipeline(&self.quad_pipeline);
