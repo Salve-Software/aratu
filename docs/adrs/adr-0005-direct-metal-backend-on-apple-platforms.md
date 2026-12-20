@@ -78,7 +78,8 @@ with a private buffer as the Context assumed. The display link loop was left for
 The backend compiled `quad.metal` from source every time a process created its pipelines. A build
 script now compiles it into a Metal library for the target's SDK (`xcrun metal`, `xcrun
 metallib`), embedded in the binary and loaded with `newLibraryWithData`. A build with no Metal
-toolchain keeps compiling the source at run time.
+toolchain keeps compiling the source at run time, and so does a system that does not take the
+library.
 
 MacBook M4, `rects --backend metal`, one fresh process per run, 12 interleaved runs:
 
