@@ -31,6 +31,31 @@ pub struct Geometry {
     pub safe_area: [f32; 4],
 }
 
+/// A key the view reports beyond the text it types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyPress {
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    Enter,
+    Escape,
+    Tab,
+    Character(char),
+}
+
+/// Shift, Option and Command, as held with a key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyModifiers {
+    pub shift: bool,
+    pub alt: bool,
+    pub command: bool,
+}
+
 /// What the app's one view tells its owner, always on the main thread.
 pub trait Host {
     /// The view has a size for the first time.
@@ -40,6 +65,13 @@ pub trait Host {
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
     /// Some thread called `wake`.
     fn woken(&mut self) {}
+    /// Text typed while the view takes text.
+    fn text(&mut self, text: String) {
+        let _ = text;
+    }
+    fn key(&mut self, key: KeyPress, modifiers: KeyModifiers) {
+        let _ = (key, modifiers);
+    }
 }
 
 /// Calls the host's `woken` on the main thread, soon; any thread may call it.
@@ -69,6 +101,36 @@ unsafe impl Encode for EdgeInsets {
 
 thread_local! {
     static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
+    static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
+}
+
+/// Shows the keyboard and has the view take the text typed, or stops it; on the main thread.
+pub fn take_text(taking: bool) {
+    VIEW.with_borrow(|view| {
+        let Some(view) = view else { return };
+        // SAFETY: `UIResponder` has both methods, which take nothing and return a `BOOL`.
+        let _: bool = unsafe {
+            match taking {
+                true => msg_send![&**view, becomeFirstResponder],
+                false => msg_send![&**view, resignFirstResponder],
+            }
+        };
+    });
+}
+
+/// The key of a HID keyboard usage, for the keys `UIKeyInput` does not deliver.
+fn key_of_usage(usage: isize) -> Option<KeyPress> {
+    Some(match usage {
+        0x4F => KeyPress::Right,
+        0x50 => KeyPress::Left,
+        0x51 => KeyPress::Down,
+        0x52 => KeyPress::Up,
+        0x4A => KeyPress::Home,
+        0x4D => KeyPress::End,
+        0x29 => KeyPress::Escape,
+        0x4C => KeyPress::Delete,
+        _ => return None,
+    })
 }
 
 fn with_host(f: impl FnOnce(&mut dyn Host)) {
@@ -97,6 +159,18 @@ extern_protocol!(
     #[allow(clippy::missing_safety_doc)]
     // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
     unsafe trait UIApplicationDelegate: NSObjectProtocol + MainThreadOnly {}
+);
+
+extern_protocol!(
+    #[allow(clippy::missing_safety_doc)]
+    // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
+    unsafe trait UITextInputTraits: NSObjectProtocol + MainThreadOnly {}
+);
+
+extern_protocol!(
+    #[allow(clippy::missing_safety_doc)]
+    // SAFETY: UIKit's protocol of this name inherits from `UITextInputTraits`.
+    unsafe trait UIKeyInput: UITextInputTraits {}
 );
 
 extern_protocol!(
@@ -189,10 +263,89 @@ define_class!(
         fn touches_cancelled(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
             self.touch(TouchPhase::Cancelled, touches);
         }
+
+        #[unsafe(method(canBecomeFirstResponder))]
+        fn can_become_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(pressesBegan:withEvent:))]
+        fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
+            if !self.press(presses) {
+                // SAFETY: `UIResponder` implements this method with this signature.
+                let _: () = unsafe { msg_send![super(self), pressesBegan: presses, withEvent: event] };
+            }
+        }
+    }
+
+    unsafe impl NSObjectProtocol for Surface {}
+
+    unsafe impl UITextInputTraits for Surface {}
+
+    unsafe impl UIKeyInput for Surface {
+        #[unsafe(method(hasText))]
+        fn has_text(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(insertText:))]
+        fn insert_text(&self, text: &NSString) {
+            let text = text.to_string();
+            match text.as_str() {
+                "\n" | "\r" => {
+                    with_host(|host| host.key(KeyPress::Enter, KeyModifiers::default()));
+                }
+                "\t" => with_host(|host| host.key(KeyPress::Tab, KeyModifiers::default())),
+                _ => with_host(|host| host.text(text)),
+            }
+        }
+
+        #[unsafe(method(deleteBackward))]
+        fn delete_backward(&self) {
+            with_host(|host| host.key(KeyPress::Backspace, KeyModifiers::default()));
+        }
     }
 );
 
 impl Surface {
+    /// Reports a hardware key `UIKeyInput` does not deliver: arrows and the like, and shortcuts
+    /// with Command. `false` leaves the press to UIKit.
+    fn press(&self, presses: &AnyObject) -> bool {
+        // SAFETY: `presses` is the `NSSet` of `UIPress` UIKit passes to `pressesBegan:withEvent:`;
+        // `anyObject` returns one of them or nil, a press has a `key` that may be nil, and a
+        // `UIKey` has `keyCode`, `modifierFlags` and `charactersIgnoringModifiers`.
+        unsafe {
+            let press: Option<Retained<AnyObject>> = msg_send![presses, anyObject];
+            let Some(press) = press else { return false };
+            let key: Option<Retained<AnyObject>> = msg_send![&*press, key];
+            let Some(key) = key else { return false };
+            let usage: isize = msg_send![&*key, keyCode];
+            let flags: isize = msg_send![&*key, modifierFlags];
+            let modifiers = KeyModifiers {
+                shift: flags & (1 << 17) != 0,
+                alt: flags & (1 << 19) != 0,
+                command: flags & (1 << 20) != 0,
+            };
+            let typed = match modifiers.command {
+                true => {
+                    let characters: Retained<NSString> =
+                        msg_send![&*key, charactersIgnoringModifiers];
+                    characters
+                        .to_string()
+                        .chars()
+                        .next()
+                        .map(KeyPress::Character)
+                }
+                false => None,
+            };
+            let Some(pressed) = key_of_usage(usage).or(typed) else {
+                return false;
+            };
+            with_host(|host| host.key(pressed, modifiers));
+            true
+        }
+    }
+
     fn touch(&self, phase: TouchPhase, touches: &AnyObject) {
         // SAFETY: `touches` is the `NSSet` of `UITouch` that UIKit passes to these methods;
         // `anyObject` returns one of them or nil.
@@ -236,6 +389,7 @@ define_class!(
                 let bounds: CGRect = msg_send![&*window, bounds];
                 let view: Option<Retained<Surface>> =
                     msg_send![Surface::alloc(mtm), initWithFrame: bounds];
+                VIEW.set(view.clone());
                 let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];
                 let _: () = msg_send![&*controller, setView: view.as_deref()];
                 let _: () = msg_send![&*window, setRootViewController: &*controller];

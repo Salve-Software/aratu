@@ -1,14 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_metal::uikit::{Geometry, Host, TouchPhase};
+use aratu_metal::uikit::{Geometry, Host, KeyModifiers, KeyPress, TouchPhase};
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Insets, Pointer, View, Waker};
+use crate::{App, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer, View, Waker};
 
 struct State<A> {
     session: Session<A>,
@@ -31,12 +31,22 @@ impl<A: App> State<A> {
         }
     }
 
-    /// Sets the wake-up the app asked for, and drops its text input wishes: no keyboard yet.
+    /// Sets the wake-up the app asked for, and shows or hides the keyboard as it asked.
     fn settle(&mut self) {
         if let Some(at) = self.session.take_frame_at() {
             aratu_metal::uikit::wake_after(at.saturating_duration_since(std::time::Instant::now()));
         }
-        self.session.take_text_input();
+        if let Some(caret) = self.session.take_text_input() {
+            aratu_metal::uikit::take_text(caret.is_some());
+        }
+    }
+
+    fn deliver(&mut self, input: Input) {
+        let view = self.view;
+        if self.session.input(view, input) {
+            self.schedule();
+        }
+        self.settle();
     }
 
     fn tick(&mut self) {
@@ -141,6 +151,33 @@ impl<A: App + 'static> Host for Shared<A> {
 
     fn woken(&mut self) {
         self.0.borrow().schedule();
+    }
+
+    fn text(&mut self, text: String) {
+        self.0.borrow_mut().deliver(Input::Text(text));
+    }
+
+    fn key(&mut self, key: KeyPress, modifiers: KeyModifiers) {
+        let key = match key {
+            KeyPress::Backspace => Key::Backspace,
+            KeyPress::Delete => Key::Delete,
+            KeyPress::Left => Key::Left,
+            KeyPress::Right => Key::Right,
+            KeyPress::Up => Key::Up,
+            KeyPress::Down => Key::Down,
+            KeyPress::Home => Key::Home,
+            KeyPress::End => Key::End,
+            KeyPress::Enter => Key::Enter,
+            KeyPress::Escape => Key::Escape,
+            KeyPress::Tab => Key::Tab,
+            KeyPress::Character(character) => Key::Character(character),
+        };
+        let modifiers = Modifiers {
+            shift: modifiers.shift,
+            alt: modifiers.alt,
+            command: modifiers.command,
+        };
+        self.0.borrow_mut().deliver(Input::Key { key, modifiers });
     }
 }
 
