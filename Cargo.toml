@@ -21,6 +21,7 @@ aratu-wgpu = { path = "crates/aratu-wgpu" }
 bytemuck = { version = "1.25", features = ["derive"] }
 png = "0.18"
 pollster = "1"
+rustc-hash = "2.1.5"
 thiserror = "2.0.21"
 wgpu = "31"
 winit = "0.30"

@@ -130,6 +130,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-scene",
  "cosmic-text",
+ "rustc-hash 2.1.5",
  "sys-locale",
 ]
 

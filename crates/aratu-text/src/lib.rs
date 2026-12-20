@@ -1,11 +1,10 @@
 //! Text: shapes the lines and rasterizes each glyph once into the scene's atlas.
 
-use std::collections::HashMap;
-
 use aratu_scene::{Atlas, GlyphStyle, Rect, Rgba};
 use cosmic_text::{
     Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent, fontdb,
 };
+use rustc_hash::FxHashMap;
 
 /// Where each system keeps its interface font.
 const INTERFACE_FONTS: &[&str] = &[
@@ -44,7 +43,7 @@ struct Raster {
 pub struct TextSystem {
     fonts: FontSystem,
     rasterizer: SwashCache,
-    rasters: HashMap<CacheKey, Option<Raster>>,
+    rasters: FxHashMap<CacheKey, Option<Raster>>,
     every_font: bool,
 }
 
@@ -70,7 +69,7 @@ impl TextSystem {
         Self {
             fonts: font_system(db),
             rasterizer: SwashCache::new(),
-            rasters: HashMap::new(),
+            rasters: FxHashMap::default(),
             every_font,
         }
     }
