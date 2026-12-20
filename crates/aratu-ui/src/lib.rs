@@ -18,15 +18,15 @@ pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: 
 }
 
 /// Mounts the screen returned by `root` and runs until the window closes.
-pub fn run(config: Config, root: impl FnOnce() -> Element) -> Result<Report, Error> {
+pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<Report, Error> {
     run_with(config, root, |_| false)
 }
 
 /// Like `run`, calling `on_frame` before each frame; returning `true` asks for the next one.
 pub fn run_with(
     config: Config,
-    root: impl FnOnce() -> Element,
-    on_frame: impl FnMut(Tick) -> bool,
+    root: impl FnOnce() -> Element + 'static,
+    on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
     aratu_shell::run(
         config,
