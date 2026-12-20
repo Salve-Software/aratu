@@ -1,0 +1,14 @@
+[package]
+name = "tiles"
+description = "A screen built from elements: tap a tile and only that tile repaints."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-shell.workspace = true
+aratu-ui.workspace = true
+
+[lints]
+workspace = true
