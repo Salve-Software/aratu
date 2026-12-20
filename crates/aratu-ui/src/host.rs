@@ -28,6 +28,8 @@ enum Binding {
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
+    /// A pane and the signal its position is tied to.
+    Position(usize, Signal<f32>),
 }
 
 /// A block of text: the content, and the glyphs it put in the scene, relative to its corner.
@@ -59,6 +61,9 @@ struct Pane {
     stale: bool,
     /// Points per second it is coasting at after a release; zero at rest.
     speed: f32,
+    /// The signal that follows `scrolled`, and the value it was last given.
+    position: Option<Signal<f32>>,
+    published: f32,
 }
 
 /// A touch that went down on a pane that can scroll.
@@ -84,6 +89,8 @@ impl Pane {
             clip: None,
             stale: true,
             speed: 0.0,
+            position: None,
+            published: 0.0,
         }
     }
 }
@@ -263,9 +270,14 @@ impl Host {
                 let inside = match element.scrolls {
                     true => {
                         self.panes[pane].sealed = true;
+                        let inside = self.panes.len();
                         self.panes.push(Pane::new(Some(node), pane));
-                        self.pane_of[node] = Some(self.panes.len() - 1);
-                        self.panes.len() - 1
+                        self.pane_of[node] = Some(inside);
+                        if let Some(position) = element.position {
+                            self.panes[inside].position = Some(position);
+                            bindings.push(Binding::Position(inside, position));
+                        }
+                        inside
                     }
                     false => pane,
                 };
@@ -436,6 +448,31 @@ impl Host {
         pane.scrolled = scrolled;
         self.scroll_dirty |= moved;
         moved
+    }
+
+    /// Puts a pane where the app asked. Before its first layout there is no end to stop at:
+    /// the layout cuts the position to it.
+    fn scroll_to(&mut self, pane: usize, to: f32) {
+        let pane = &mut self.panes[pane];
+        if to == pane.scrolled {
+            return;
+        }
+        pane.speed = 0.0;
+        pane.scrolled = match pane.stale {
+            true => to.max(0.0),
+            false => to.clamp(0.0, pane.extent),
+        };
+        self.scroll_dirty = true;
+    }
+
+    /// The panes whose position moved since their signal was last written.
+    fn moved(&mut self) -> Vec<(Signal<f32>, f32)> {
+        let moved = |pane: &mut Pane| {
+            let position = pane.position.filter(|_| pane.published != pane.scrolled)?;
+            pane.published = pane.scrolled;
+            Some((position, pane.scrolled))
+        };
+        self.panes.iter_mut().filter_map(moved).collect()
     }
 
     /// A touch went down; `true` when it stopped content that was coasting.
@@ -708,6 +745,10 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
                 let content = content();
                 with(|host| host.set_text(node, content));
             }),
+            Binding::Position(pane, position) => effect(move || {
+                let to = position.get();
+                with(|host| host.scroll_to(pane, to));
+            }),
         };
     }
 }
@@ -728,7 +769,22 @@ pub(crate) fn set_safe_area(insets: Insets) {
 
 /// Applies what changed to the scene and returns how many nodes had to be placed again.
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
-    with(|host| host.flush(scene, width, height, scale))
+    publish();
+    let mut placed = with(|host| host.flush(scene, width, height, scale));
+    if publish() {
+        placed += with(|host| host.flush(scene, width, height, scale));
+    }
+    placed
+}
+
+/// Writes the position signals of the panes that scrolled. It runs outside the host: the
+/// effects that read them come back into it.
+fn publish() -> bool {
+    let moved = with(Host::moved);
+    for (position, to) in &moved {
+        position.set(*to);
+    }
+    !moved.is_empty()
 }
 
 /// Scrolls what is under the point by `by` points; `false` when nothing there can move.

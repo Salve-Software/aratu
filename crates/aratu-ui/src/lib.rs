@@ -305,6 +305,33 @@ mod tests {
     }
 
     #[test]
+    fn a_position_signal_follows_the_scrolling_and_leads_it() {
+        let mut scene = Scene::new();
+        let position = signal(0.0_f32);
+        let rows = (0..10).map(|_| row().height(30.0).background(RED));
+        let root = column()
+            .fill()
+            .child(scroll().position(position).children(rows));
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        host::scroll_at(50.0, 50.0, 45.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(position.get(), 45.0, "scrolling wrote the signal");
+
+        position.set(100.0);
+        assert_eq!(
+            scrolled(&mut scene, 0),
+            100.0,
+            "writing the signal scrolled"
+        );
+
+        position.set(10_000.0);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(position.get(), 200.0, "cut to where the content ends");
+    }
+
+    #[test]
     fn what_comes_after_a_scroll_element_paints_above_its_content() {
         let mut scene = Scene::new();
         host::mount(&mut scene, list());

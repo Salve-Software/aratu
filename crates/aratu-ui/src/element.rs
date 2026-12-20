@@ -1,3 +1,4 @@
+use aratu_reactive::Signal;
 use aratu_scene::Rgba;
 use aratu_shell::Insets;
 use taffy::Overflow;
@@ -56,6 +57,7 @@ pub struct Element {
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) scrolls: bool,
+    pub(crate) position: Option<Signal<f32>>,
     pub(crate) children: Vec<Element>,
 }
 
@@ -80,6 +82,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_tap: None,
         text: None,
         scrolls: false,
+        position: None,
         children: Vec::new(),
     }
 }
@@ -229,6 +232,13 @@ impl Element {
         if let Some(text) = &mut self.text {
             text.color = color.into_prop().0;
         }
+        self
+    }
+
+    /// Ties how far a scroll element has scrolled to `position`, in points: scrolling writes
+    /// the signal, and writing the signal scrolls.
+    pub fn position(mut self, position: Signal<f32>) -> Self {
+        self.position = Some(position);
         self
     }
 
