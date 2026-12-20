@@ -174,7 +174,7 @@ impl QuadRenderer {
                 layer.invalidate();
             } else if layer.quads.slots() > self.layers[index].capacity {
                 self.layers[index] = GpuLayer::new(gpu, layer.quads.slots());
-                layer.invalidate();
+                layer.quads.invalidate();
             }
             let target = &mut self.layers[index];
             target.slots = layer.quads.slots() as u32;
