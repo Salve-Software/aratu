@@ -4,7 +4,7 @@ struct Layer {
     scale: vec2<f32>,
     offset: vec2<f32>,
     pixel: f32,
-    pad0: f32,
+    opacity: f32,
     pad1: f32,
     pad2: f32,
 }
@@ -37,7 +37,7 @@ fn vs_main(
 
     out.clip = vec4<f32>(position * layer.scale + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
     out.texel = vec2<f32>(region.xy) + corner * vec2<f32>(region.zw);
-    out.color = vec4<f32>(color.rgb * color.a, color.a);
+    out.color = vec4<f32>(color.rgb * color.a, color.a) * layer.opacity;
     return out;
 }
 

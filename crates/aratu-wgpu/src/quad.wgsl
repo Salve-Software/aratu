@@ -4,7 +4,7 @@ struct Layer {
     scale: vec2<f32>,
     offset: vec2<f32>,
     pixel: f32,
-    pad0: f32,
+    opacity: f32,
     pad1: f32,
     pad2: f32,
 }
@@ -66,5 +66,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let edge = in.border + in.fill * (1.0 - in.border.a);
         color = mix(edge, in.fill, inside_border);
     }
-    return color * coverage;
+    return color * coverage * layer.opacity;
 }
