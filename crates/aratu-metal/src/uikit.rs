@@ -2,6 +2,8 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::ptr::NonNull;
 
+use block2::RcBlock;
+
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
@@ -21,7 +23,8 @@ pub enum TouchPhase {
     Cancelled,
 }
 
-/// The view's size in pixels, its display scale and what system UI covers of it.
+/// The view's size in pixels, its display scale and what system UI covers of it, the
+/// keyboard included.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
     pub width: u32,
@@ -102,6 +105,67 @@ unsafe impl Encode for EdgeInsets {
 thread_local! {
     static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
     static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
+    static OBSERVERS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
+}
+
+#[link(name = "UIKit", kind = "framework")]
+unsafe extern "C" {
+    static UIKeyboardWillChangeFrameNotification: &'static NSString;
+    static UIKeyboardWillHideNotification: &'static NSString;
+    static UIKeyboardFrameEndUserInfoKey: &'static NSString;
+}
+
+/// The keyboard's frame at the end of the change a notification announces, in screen points.
+fn keyboard_frame(notification: &AnyObject) -> Option<CGRect> {
+    // SAFETY: keyboard notifications carry a `userInfo` dictionary whose end-frame key holds
+    // an `NSValue` of a `CGRect`; the key is UIKit's exported constant.
+    unsafe {
+        let info: Option<Retained<AnyObject>> = msg_send![notification, userInfo];
+        let value: Option<Retained<AnyObject>> =
+            msg_send![&*info?, objectForKey: UIKeyboardFrameEndUserInfoKey];
+        Some(msg_send![&*value?, CGRectValue])
+    }
+}
+
+/// Follows the keyboard: how far it covers the view joins the bottom of the safe area.
+fn observe_keyboard() {
+    let changed = RcBlock::new(|notification: NonNull<AnyObject>| {
+        // SAFETY: the center passes a live `NSNotification`.
+        let frame = keyboard_frame(unsafe { notification.as_ref() });
+        VIEW.with_borrow(|view| {
+            if let (Some(view), Some(frame)) = (view, frame) {
+                view.cover_with_keyboard(frame);
+            }
+        });
+    });
+    let hidden = RcBlock::new(|_: NonNull<AnyObject>| {
+        VIEW.with_borrow(|view| {
+            if let Some(view) = view {
+                view.uncover();
+            }
+        });
+    });
+    // SAFETY: `defaultCenter` returns the shared center, and
+    // `addObserverForName:object:queue:usingBlock:` takes a name, an optional sender, an
+    // optional queue and a block taking the notification; the returned token is kept for as
+    // long as the app runs, which keeps the observer registered.
+    unsafe {
+        let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
+        let main: Retained<AnyObject> = msg_send![class!(NSOperationQueue), mainQueue];
+        for (name, block) in [
+            (UIKeyboardWillChangeFrameNotification, &changed),
+            (UIKeyboardWillHideNotification, &hidden),
+        ] {
+            let token: Retained<AnyObject> = msg_send![
+                &*center,
+                addObserverForName: name,
+                object: Option::<&AnyObject>::None,
+                queue: &*main,
+                usingBlock: &**block
+            ];
+            OBSERVERS.with_borrow_mut(|observers| observers.push(token));
+        }
+    }
 }
 
 /// Shows the keyboard and has the view take the text typed, or stops it; on the main thread.
@@ -190,13 +254,13 @@ define_class!(
     #[unsafe(super(View, Responder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuView"]
-    #[ivars = Cell<Option<Geometry>>]
+    #[ivars = SurfaceState]
     struct Surface;
 
     impl Surface {
         #[unsafe(method_id(initWithFrame:))]
         fn init_with_frame(this: Allocated<Self>, frame: CGRect) -> Option<Retained<Self>> {
-            let this = this.set_ivars(Cell::new(None));
+            let this = this.set_ivars(SurfaceState::default());
             // SAFETY: `initWithFrame:` is the designated initializer of `UIView`.
             unsafe { msg_send![super(this), initWithFrame: frame] }
         }
@@ -215,16 +279,17 @@ define_class!(
                     msg_send![self, safeAreaInsets],
                 )
             };
+            let bottom = safe.bottom.max(self.ivars().keyboard.get());
             let geometry = Geometry {
                 width: (bounds.size.width * scale).round() as u32,
                 height: (bounds.size.height * scale).round() as u32,
                 scale: scale as f32,
-                safe_area: [safe.top, safe.right, safe.bottom, safe.left].map(|side| side as f32),
+                safe_area: [safe.top, safe.right, bottom, safe.left].map(|side| side as f32),
             };
             if geometry.width == 0 || geometry.height == 0 {
                 return;
             }
-            match self.ivars().replace(Some(geometry)) {
+            match self.ivars().geometry.replace(Some(geometry)) {
                 Some(shown) if shown == geometry => {}
                 Some(_) => with_host(|host| host.resized(geometry)),
                 None => {
@@ -307,7 +372,39 @@ define_class!(
     }
 );
 
+/// The geometry last reported, and how far the keyboard covers the view from its bottom edge.
+#[derive(Default)]
+struct SurfaceState {
+    geometry: Cell<Option<Geometry>>,
+    keyboard: Cell<CGFloat>,
+}
+
 impl Surface {
+    fn cover_with_keyboard(&self, frame: CGRect) {
+        // SAFETY: `UIView` has `bounds` and `convertRect:fromView:`, which with nil converts
+        // from the window, whose coordinates are the screen's for a full-screen window.
+        let (bounds, frame): (CGRect, CGRect) = unsafe {
+            (
+                msg_send![self, bounds],
+                msg_send![self, convertRect: frame, fromView: Option::<&AnyObject>::None],
+            )
+        };
+        let bottom = bounds.origin.y + bounds.size.height;
+        let covered = (bottom - frame.origin.y).clamp(0.0, bounds.size.height);
+        self.set_keyboard(covered);
+    }
+
+    fn uncover(&self) {
+        self.set_keyboard(0.0);
+    }
+
+    fn set_keyboard(&self, covered: CGFloat) {
+        if self.ivars().keyboard.replace(covered) != covered {
+            // SAFETY: `UIView` has `setNeedsLayout`, which takes nothing.
+            let _: () = unsafe { msg_send![self, setNeedsLayout] };
+        }
+    }
+
     /// Reports a hardware key `UIKeyInput` does not deliver: arrows and the like, and shortcuts
     /// with Command. `false` leaves the press to UIKit.
     fn press(&self, presses: &AnyObject) -> bool {
@@ -390,6 +487,7 @@ define_class!(
                 let view: Option<Retained<Surface>> =
                     msg_send![Surface::alloc(mtm), initWithFrame: bounds];
                 VIEW.set(view.clone());
+                observe_keyboard();
                 let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];
                 let _: () = msg_send![&*controller, setView: view.as_deref()];
                 let _: () = msg_send![&*window, setRootViewController: &*controller];
