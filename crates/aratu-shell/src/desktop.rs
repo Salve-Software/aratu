@@ -263,7 +263,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
                         (delta.x as f32 / scale, delta.y as f32 / scale)
                     }
                 };
-                self.dispatch(Input::Scroll { dx, dy });
+                let (x, y) = self.cursor;
+                self.dispatch(Input::Scroll { x, y, dx, dy });
             }
             WindowEvent::Touch(touch) => {
                 let (x, y) = (

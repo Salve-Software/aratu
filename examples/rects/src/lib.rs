@@ -296,7 +296,7 @@ impl App for Rects {
                 Gesture::Idle => {}
             },
             Input::Up { .. } => self.drop_lifted(cx.scene),
-            Input::Scroll { dx, dy } => self.pan(cx.scene, dx, dy),
+            Input::Scroll { dx, dy, .. } => self.pan(cx.scene, dx, dy),
             Input::Resize => {}
         }
     }

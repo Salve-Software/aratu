@@ -101,10 +101,28 @@ pub enum Pointer {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Input {
-    Down { x: f32, y: f32, pointer: Pointer },
-    Move { x: f32, y: f32, pointer: Pointer },
-    Up { x: f32, y: f32, pointer: Pointer },
-    Scroll { dx: f32, dy: f32 },
+    Down {
+        x: f32,
+        y: f32,
+        pointer: Pointer,
+    },
+    Move {
+        x: f32,
+        y: f32,
+        pointer: Pointer,
+    },
+    Up {
+        x: f32,
+        y: f32,
+        pointer: Pointer,
+    },
+    /// A wheel or trackpad scroll at the pointer: the content should move by `dx` and `dy`.
+    Scroll {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
     Resize,
 }
 
