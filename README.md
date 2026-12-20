@@ -24,7 +24,7 @@ What works today:
 - text: shaping, line breaking and glyphs drawn from an atlas on the GPU
 - horizontal and vertical scrolling by layer offset, nested gestures and coasting, and a virtualized list
   with a fixed or reactive count, supplied or measured row heights and scrolling section headers
-- elastic touch scrolling at the edges on iOS
+- elastic touch scrolling at the edges on iOS and the in-bounds fling spline on Android
 - content mounted and unmounted after the screen is up: by a condition, or one child per item
 - a subtree moved by its layer offset, cubic easing and retargetable damped springs
 - on iOS, a UIKit host of its own with touch and safe area

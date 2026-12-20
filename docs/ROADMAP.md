@@ -71,7 +71,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
 - [x] Elastic touch scrolling at the edges on iOS (ADR-0012)
-- [ ] Android's native fling curve
+- [x] Android's in-bounds fling spline (ADR-0012)
 - [ ] Scrolling that knows the future: prepare rows with a deadline, from the trajectory
 - [ ] Benchmark: feed of 100,000 items against UICollectionView, RecyclerView and LazyColumn
 

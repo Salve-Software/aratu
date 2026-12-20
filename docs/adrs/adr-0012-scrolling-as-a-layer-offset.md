@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.6
+**Version:** 1.7
 
 ---
 
@@ -85,7 +85,20 @@ input and a programmatic jump clear the transient displacement. The returning la
 the existing frame loop and needs no new layout, view or draw call.
 
 This applies to scroll panes with scrollable content. The resistance and spring frequency are
-framework parameters. Scrolling behavior still uses the original decay on Android.
+framework parameters.
+
+### Android fling trajectory (version 1.7)
+
+After a drag release on Android, calculate duration and distance from the AOSP
+`OverScroller` spline at default friction. The velocity and resistance both scale with
+pixel density, so Aratu can work directly in logical points. Sample the trajectory with
+a table generated at compile time and advance by the displacement since the previous frame.
+This lets a measured list correct its anchor without resetting the fling's timing.
+
+Input still goes through Aratu's gesture router and velocity estimator. The spline runs
+inside the existing scroll bounds. The Android glow and stretch effects are outside this
+implementation. On each platform the first frame after release advances by at most the time
+since release, so an idle interval cannot consume the fling or edge return.
 
 ### The virtualized list (version 1.1)
 
@@ -164,8 +177,8 @@ offscreen pass, which nothing has asked for yet.
 - **A `scroll` element mounts, lays out and draws every child**, visible or not. Mounting all of
   2,000 rows took 0.56 s of process CPU and 150 MB where the `list` took 0.33 s and 18 MB.
   - **Mitigation:** `list`, for rows of one height.
-- **`list` takes one row height.** `variable_list` accepts supplied heights (ADR-0020).
-- **No overscroll bounce.** Virtualized lists are vertical.
+- Virtualized lists are vertical. `variable_list` accepts supplied heights (ADR-0020), and
+  `measured_list` learns heights during layout (ADR-0022).
 - **Each pane adds scene layers**: two draw calls per layer on the GPU paths.
 - **One touch at a time**: a second finger is ignored (ADR-0011).
 
@@ -177,6 +190,7 @@ offscreen pass, which nothing has asked for yet.
 
 ## References
 
-- ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020, ADR-0021
+- ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020, ADR-0021, ADR-0022
+- [AOSP OverScroller](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/OverScroller.java)
 - `crates/aratu-ui/src/host.rs` (`Pane`), `crates/aratu-scene/src/layer.rs` (`Layer::clip`)
 - `examples/list`
