@@ -84,6 +84,7 @@ macro_rules! conformance_tests {
             glyph_coverage_scales_the_color
             glyphs_paint_above_the_quads_of_their_layer
             the_atlas_uploads_only_what_changed
+            glyphs_survive_the_atlas_filling_up
         );
     };
     (@cases $stage:ty; $($case:ident)*) => {
@@ -441,4 +442,38 @@ pub fn the_atlas_uploads_only_what_changed<S: Stage>() {
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(11, 11), WHITE, "where it was");
     assert_eq!(shot.at(31, 31), BLUE, "where it is");
+}
+
+pub fn glyphs_survive_the_atlas_filling_up<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(64, 256);
+    let layer = scene.push_layer();
+    let early = solid_glyph(&mut scene, 4, 4, 255, BLUE);
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(2.0, 2.0, 4.0, 4.0), early);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(3, 3), BLUE);
+
+    for _ in 0..3 {
+        solid_glyph(&mut scene, 60, 40, 0, BLUE);
+    }
+    let late = solid_glyph(&mut scene, 4, 4, 255, RED);
+    assert!(late.atlas[1] > 64, "far below the first shelf");
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(20.0, 20.0, 4.0, 4.0), late);
+    stage.sync(&mut scene);
+
+    let shot = stage.shoot(WHITE);
+    assert_eq!(
+        shot.at(3, 3),
+        BLUE,
+        "the glyph from before the atlas filled up"
+    );
+    assert_eq!(shot.at(21, 21), RED, "a glyph from the rows used later");
+    assert_eq!(shot.at(12, 12), WHITE);
 }
