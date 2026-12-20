@@ -21,6 +21,11 @@ ARMS = {
         "--auto", "--json",
         "--count", str(count), "--frames", str(frames), "--churn", str(churn),
     ],
+    "aratu-wgpu": lambda count, frames, churn: [
+        str(ROOT / "target" / "release" / "rects"),
+        "--auto", "--json", "--backend", "wgpu",
+        "--count", str(count), "--frames", str(frames), "--churn", str(churn),
+    ],
     "appkit-layers": lambda count, frames, churn: [
         str(ROOT / "bench" / "build" / "appkit-layers"),
         "--count", str(count), "--frames", str(frames), "--churn", str(churn),
