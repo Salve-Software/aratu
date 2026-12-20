@@ -1,5 +1,6 @@
 use aratu_scene::Rgba;
 use aratu_shell::Insets;
+use taffy::Overflow;
 use taffy::prelude::{
     AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
 };
@@ -54,6 +55,7 @@ pub struct Element {
     pub(crate) border: (f32, Rgba),
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
     pub(crate) text: Option<TextSpec>,
+    pub(crate) scrolls: bool,
     pub(crate) children: Vec<Element>,
 }
 
@@ -77,6 +79,7 @@ fn flex(direction: FlexDirection) -> Element {
         border: (0.0, Rgba::TRANSPARENT),
         on_tap: None,
         text: None,
+        scrolls: false,
         children: Vec::new(),
     }
 }
@@ -87,6 +90,16 @@ pub fn row() -> Element {
 
 pub fn column() -> Element {
     flex(FlexDirection::Column)
+}
+
+/// A column that scrolls: its children keep their own height, show only inside its box and
+/// move together. It shrinks to the room its parent has.
+pub fn scroll() -> Element {
+    let mut element = flex(FlexDirection::Column);
+    element.layout.overflow.y = Overflow::Scroll;
+    element.layout.flex_shrink = 1.0;
+    element.scrolls = true;
+    element
 }
 
 /// A block of text; accepts a literal or a closure that reads signals.

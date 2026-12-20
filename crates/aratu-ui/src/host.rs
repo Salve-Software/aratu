@@ -28,6 +28,41 @@ struct Label {
     shaped_for: Option<(f32, f32)>,
     origin: [f32; 2],
     stale: bool,
+    layer: LayerId,
+}
+
+/// What moves and is cut together: the screen, or the inside of one scroll element.
+struct Pane {
+    /// The scroll element; the screen has none.
+    node: Option<usize>,
+    parent: usize,
+    /// Its scene layers in paint order; a pane nested in it sits between two of them.
+    layers: Vec<LayerId>,
+    /// A nested pane came after the last layer: what paints next needs a new one.
+    sealed: bool,
+    scrolled: f32,
+    /// How far it can scroll: the content's height beyond the element's.
+    extent: f32,
+    /// Where its content sits on the screen, and the part of the screen it shows through.
+    shift: [f32; 2],
+    clip: Option<Rect>,
+    stale: bool,
+}
+
+impl Pane {
+    fn new(node: Option<usize>, parent: usize) -> Self {
+        Self {
+            node,
+            parent,
+            layers: Vec::new(),
+            sealed: false,
+            scrolled: 0.0,
+            extent: 0.0,
+            shift: [0.0, 0.0],
+            clip: None,
+            stale: true,
+        }
+    }
 }
 
 /// The mounted screen: one column per property, indexed by node, in paint order.
@@ -43,14 +78,18 @@ struct Host {
     touched: Vec<bool>,
     resized: Vec<bool>,
     styles: Vec<QuadStyle>,
-    quads: Vec<Option<QuadId>>,
+    quads: Vec<Option<(LayerId, QuadId)>>,
     label_of: Vec<Option<usize>>,
     labels: Vec<Label>,
     emitted: Vec<(Rect, GlyphStyle)>,
     taps: HashMap<usize, Tap>,
-    by_quad: HashMap<QuadId, usize>,
+    by_quad: HashMap<(LayerId, QuadId), usize>,
     text: Option<TextSystem>,
-    layer: Option<LayerId>,
+    /// The screen first, then one per scroll element in pre-order.
+    panes: Vec<Pane>,
+    /// The pane a scroll element opens for its children.
+    pane_of: Vec<Option<usize>>,
+    scroll_dirty: bool,
     view: (f32, f32, f32),
     layout_dirty: bool,
     restyled: Vec<usize>,
@@ -77,7 +116,9 @@ impl Default for Host {
             taps: HashMap::new(),
             by_quad: HashMap::new(),
             text: None,
-            layer: None,
+            panes: Vec::new(),
+            pane_of: Vec::new(),
+            scroll_dirty: false,
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
             restyled: Vec::new(),
@@ -96,10 +137,25 @@ fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {
 }
 
 impl Host {
+    /// The layer that what paints next in `pane` goes into.
+    fn layer_in(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
+        let pane = &mut self.panes[pane];
+        match pane.layers.last() {
+            Some(layer) if !pane.sealed => *layer,
+            _ => {
+                let layer = scene.push_layer();
+                pane.layers.push(layer);
+                pane.sealed = false;
+                pane.stale = true;
+                layer
+            }
+        }
+    }
+
     fn add(
         &mut self,
         scene: &mut Scene,
-        layer: LayerId,
+        pane: usize,
         element: Element,
         parent: Option<usize>,
         bindings: &mut Vec<Binding>,
@@ -113,7 +169,10 @@ impl Host {
         let style = QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT))
             .radius(element.radius)
             .border(element.border.0, element.border.1);
-        let quad = fill.map(|_| scene[layer].quads.insert(Rect::default(), style));
+        let quad = fill.map(|_| {
+            let layer = self.layer_in(scene, pane);
+            (layer, scene[layer].quads.insert(Rect::default(), style))
+        });
 
         self.layout_nodes.push(taffy::NodeId::new(0));
         self.parents.push(parent);
@@ -124,6 +183,7 @@ impl Host {
         self.styles.push(style);
         self.quads.push(quad);
         self.label_of.push(None);
+        self.pane_of.push(None);
         if let Some(quad) = quad {
             self.by_quad.insert(quad, node);
         }
@@ -159,6 +219,7 @@ impl Host {
                     .get_or_insert_with(TextSystem::new)
                     .paragraph(&content, style);
                 self.label_of[node] = Some(self.labels.len());
+                let layer = self.layer_in(scene, pane);
                 self.labels.push(Label {
                     content,
                     paragraph,
@@ -166,6 +227,7 @@ impl Host {
                     shaped_for: None,
                     origin: [0.0, 0.0],
                     stale: true,
+                    layer,
                 });
                 if scene.atlas.is_empty() {
                     scene.atlas = Atlas::new(ATLAS_SIZE, ATLAS_SIZE);
@@ -173,10 +235,19 @@ impl Host {
                 self.tree.new_leaf_with_context(element.layout, node)
             }
             None => {
+                let inside = match element.scrolls {
+                    true => {
+                        self.panes[pane].sealed = true;
+                        self.panes.push(Pane::new(Some(node), pane));
+                        self.pane_of[node] = Some(self.panes.len() - 1);
+                        self.panes.len() - 1
+                    }
+                    false => pane,
+                };
                 let children: Vec<_> = element
                     .children
                     .into_iter()
-                    .map(|child| self.add(scene, layer, child, Some(node), bindings))
+                    .map(|child| self.add(scene, inside, child, Some(node), bindings))
                     .collect();
                 self.tree.new_with_children(element.layout, &children)
             }
@@ -252,20 +323,24 @@ impl Host {
     }
 
     fn flush(&mut self, scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
-        let Some(layer) = self.layer else {
+        if self.panes.is_empty() {
             return 0;
-        };
+        }
         let mut placed = 0;
         if self.layout_dirty || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
             self.view = (width, height, scale);
             self.layout_dirty = false;
             self.lay_out(width, height);
-            placed = self.place(scene, layer, scale, rescaled);
+            placed = self.place(scene, scale, rescaled);
+            self.scroll_dirty = true;
+        }
+        if std::mem::take(&mut self.scroll_dirty) {
+            self.place_panes(scene, scale);
         }
         for label in self.recolored.drain(..) {
             let label = &self.labels[label];
-            let glyphs = &mut scene[layer].glyphs;
+            let glyphs = &mut scene[label.layer].glyphs;
             for (glyph, _) in &label.glyphs {
                 if let Some(mut style) = glyphs.style(*glyph) {
                     style.color = label.paragraph.color();
@@ -274,11 +349,67 @@ impl Host {
             }
         }
         for node in self.restyled.drain(..) {
-            if let Some(quad) = self.quads[node] {
+            if let Some((layer, quad)) = self.quads[node] {
                 scene[layer].quads.set_style(quad, self.styles[node]);
             }
         }
         placed
+    }
+
+    /// How far a scroll element's children reach below its own box.
+    fn extent(&self, node: usize) -> f32 {
+        let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
+        let mut bottom = 0.0_f32;
+        let mut child = node + 1;
+        while child < self.subtree_ends[node] {
+            let inner = self.tree.unrounded_layout(self.layout_nodes[child]);
+            bottom = bottom.max(inner.location.y + inner.size.height);
+            child = self.subtree_ends[child];
+        }
+        (bottom + layout.padding.bottom - layout.size.height).max(0.0)
+    }
+
+    /// Gives every pane's layers their place on the screen: the offset its scrolling adds up
+    /// to and the box it shows through. A pane's parent always comes before it.
+    fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
+        let edge = |value: f32| (value * scale).round() / scale;
+        for index in 0..self.panes.len() {
+            let Some(node) = self.panes[index].node else {
+                continue;
+            };
+            if std::mem::take(&mut self.panes[index].stale) {
+                let extent = self.extent(node);
+                let pane = &mut self.panes[index];
+                pane.extent = extent;
+                pane.scrolled = pane.scrolled.clamp(0.0, extent);
+            }
+            let outer = &self.panes[self.panes[index].parent];
+            let (shift, outer_clip) = (outer.shift, outer.clip);
+            let frame = snap(self.frames[node], scale);
+            let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
+            let pane = &mut self.panes[index];
+            pane.shift = [shift[0], shift[1] - edge(pane.scrolled)];
+            pane.clip = Some(outer_clip.map_or(shown, |outer| intersection(shown, outer)));
+            for layer in &pane.layers {
+                scene[*layer].set_offset(pane.shift);
+                scene[*layer].set_clip(pane.clip);
+            }
+        }
+    }
+
+    /// Scrolls the innermost pane under the point that has somewhere to go.
+    fn scroll_at(&mut self, x: f32, y: f32, by: f32) -> bool {
+        let under = |pane: &&mut Pane| {
+            pane.extent > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y))
+        };
+        let Some(pane) = self.panes.iter_mut().rev().find(under) else {
+            return false;
+        };
+        let scrolled = (pane.scrolled + by).clamp(0.0, pane.extent);
+        let moved = scrolled != pane.scrolled;
+        pane.scrolled = scrolled;
+        self.scroll_dirty |= moved;
+        moved
     }
 
     fn lay_out(&mut self, width: f32, height: f32) {
@@ -322,7 +453,7 @@ impl Host {
         .expect("the root is a node of this tree");
     }
 
-    fn place(&mut self, scene: &mut Scene, layer: LayerId, scale: f32, everything: bool) -> usize {
+    fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
         let mut placed = 0;
         let mut next = 0;
         while next < self.frames.len() {
@@ -349,11 +480,14 @@ impl Host {
             self.resized[node] = frame.w != before.w || frame.h != before.h;
 
             let rect = snap(frame, scale);
-            if let Some(quad) = self.quads[node] {
+            if let Some((layer, quad)) = self.quads[node] {
                 scene[layer].quads.set_rect(quad, rect);
             }
             if let Some(label) = self.label_of[node] {
-                self.place_label(scene, layer, label, frame, [rect.x, rect.y], scale);
+                self.place_label(scene, label, frame, [rect.x, rect.y], scale);
+            }
+            if let Some(pane) = self.pane_of[node] {
+                self.panes[pane].stale = true;
             }
         }
         placed
@@ -362,7 +496,6 @@ impl Host {
     fn place_label(
         &mut self,
         scene: &mut Scene,
-        layer: LayerId,
         label: usize,
         frame: Rect,
         at: [f32; 2],
@@ -372,6 +505,7 @@ impl Host {
             return;
         };
         let label = &mut self.labels[label];
+        let layer = label.layer;
         let ([x, y], width) = (at, frame.w);
         if frame.w <= 0.0 || frame.h <= 0.0 {
             let glyphs = &mut scene[layer].glyphs;
@@ -422,6 +556,13 @@ impl Host {
     }
 }
 
+fn intersection(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+    let right = (a.x + a.w).min(b.x + b.w);
+    let bottom = (a.y + a.h).min(b.y + b.h);
+    Rect::new(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
+}
+
 /// Rounds the edges of the box to the nearest physical pixel.
 fn snap(frame: Rect, scale: f32) -> Rect {
     let edge = |value: f32| (value * scale).round() / scale;
@@ -435,13 +576,12 @@ fn snap(frame: Rect, scale: f32) -> Rect {
 }
 
 pub(crate) fn mount(scene: &mut Scene, root: Element) {
-    let layer = scene.push_layer();
     let bindings = with(|host| {
         let mut bindings = Vec::new();
         *host = Host::default();
-        host.layer = Some(layer);
+        host.panes.push(Pane::new(None, 0));
         host.layout_dirty = true;
-        host.add(scene, layer, root, None, &mut bindings);
+        host.add(scene, 0, root, None, &mut bindings);
         bindings
     });
     for binding in bindings {
@@ -486,11 +626,16 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     with(|host| host.flush(scene, width, height, scale))
 }
 
+/// Scrolls what is under the point by `by` points; `false` when nothing there can move.
+pub(crate) fn scroll_at(x: f32, y: f32, by: f32) -> bool {
+    with(|host| host.scroll_at(x, y, by))
+}
+
 /// The element with `on_tap` nearest to the point, going up through the parents.
 pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<usize> {
     let hit = scene.hit_test(x, y)?;
     with(|host| {
-        let node = *host.by_quad.get(&hit.quad)?;
+        let node = *host.by_quad.get(&(hit.layer, hit.quad))?;
         host.tappable(node)
     })
 }

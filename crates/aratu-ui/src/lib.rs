@@ -11,7 +11,7 @@ pub use aratu_shell::Insets;
 
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Rgba;
-pub use element::{Element, Fixed, IntoProp, Reactive, column, row, text};
+pub use element::{Element, Fixed, IntoProp, Reactive, column, row, scroll, text};
 pub use host::safe_area;
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
@@ -72,7 +72,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
                     host::tap(node);
                 }
             }
-            Input::Move { .. } | Input::Scroll { .. } | Input::Resize => {}
+            Input::Scroll { x, y, dy, .. } => {
+                host::scroll_at(x, y, -dy);
+            }
+            Input::Move { .. } | Input::Resize => {}
         }
         flush(cx);
     }
@@ -111,7 +114,91 @@ mod tests {
             layer.quads.flush_rects(|_, _| {});
             layer.quads.flush_styles(|_, _| {});
             layer.take_offset_change();
+            layer.take_clip_change();
         }
+    }
+
+    /// A 20-point header, ten 30-point rows that scroll, and a 10-point footer.
+    fn list() -> Element {
+        column()
+            .fill()
+            .child(row().height(20.0).background(BLUE))
+            .child(scroll().children((0..10).map(|_| row().height(30.0).background(RED))))
+            .child(row().height(10.0).background(GREEN))
+    }
+
+    #[test]
+    fn a_scroll_element_shows_its_children_only_inside_its_box() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        assert_eq!(
+            quad_at(&scene, 50.0, 25.0).0,
+            Rect::new(0.0, 20.0, 100.0, 30.0)
+        );
+        assert_eq!(quad_at(&scene, 50.0, 85.0).1.fill, RED, "the third row");
+        assert_eq!(
+            quad_at(&scene, 50.0, 95.0).1.fill,
+            GREEN,
+            "the rows that do not fit are cut where the footer starts"
+        );
+    }
+
+    #[test]
+    fn scrolling_moves_a_layer_and_places_no_node() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        settle(&mut scene);
+
+        assert!(host::scroll_at(50.0, 50.0, 45.0));
+        assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+
+        assert_eq!(
+            quad_at(&scene, 50.0, 25.0).0,
+            Rect::new(0.0, 50.0, 100.0, 30.0),
+            "the second row is under the point now"
+        );
+        let content = scene.hit_test(50.0, 25.0).unwrap().layer;
+        assert_eq!(scene[content].offset(), [0.0, -45.0]);
+        assert!(
+            !scene[content].quads.is_dirty(),
+            "no rectangle was rewritten"
+        );
+    }
+
+    #[test]
+    fn scrolling_stops_at_both_ends() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        assert!(host::scroll_at(50.0, 50.0, 1_000.0));
+        assert!(!host::scroll_at(50.0, 50.0, 1.0), "already at the end");
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        assert_eq!(
+            quad_at(&scene, 50.0, 85.0).0,
+            Rect::new(0.0, 290.0, 100.0, 30.0),
+            "the last row ends where the box ends"
+        );
+
+        assert!(host::scroll_at(50.0, 50.0, -1_000.0));
+        assert!(!host::scroll_at(50.0, 50.0, -1.0), "already at the start");
+        assert!(
+            !host::scroll_at(50.0, 10.0, 10.0),
+            "the header does not scroll"
+        );
+    }
+
+    #[test]
+    fn what_comes_after_a_scroll_element_paints_above_its_content() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, list());
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+
+        let layer = |y: f32| scene.hit_test(50.0, y).unwrap().layer.index();
+        assert_eq!([layer(10.0), layer(50.0), layer(95.0)], [0, 1, 2]);
     }
 
     #[test]
