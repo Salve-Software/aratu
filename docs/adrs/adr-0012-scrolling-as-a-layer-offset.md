@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -56,6 +56,16 @@ frame, 600 frames, 3 runs, Metal path):
 | 2,000 | 143 to 165 µs        | 281 to 292 µs | 32 bytes        |
 
 The 32 bytes are the one layer uniform.
+
+### One axis per pane (version 1.4)
+
+`horizontal_scroll()` lays out a row and clips its children to its box. Its position signal,
+wheel motion and touch velocity are in horizontal points. A vertical `scroll()` can contain a
+horizontal strip. Each wheel event uses its dominant component. A touch chooses an axis on
+crossing the tap threshold and keeps it until release. Ties select the vertical axis.
+Start with the innermost scrollable pane and follow its ancestors to find the matching axis.
+A new touch interrupts coasting on that chain. Reaching an edge does not hand the drag to a
+different pane. No second axis or independent physics loop is needed on a pane.
 
 ### The virtualized list (version 1.1)
 
@@ -135,7 +145,7 @@ offscreen pass, which nothing has asked for yet.
   2,000 rows took 0.56 s of process CPU and 150 MB where the `list` took 0.33 s and 18 MB.
   - **Mitigation:** `list`, for rows of one height.
 - **`list` takes one row height.** `variable_list` accepts supplied heights (ADR-0020).
-- **No overscroll bounce, no scroll indicators, vertical only.**
+- **No overscroll bounce or scroll indicators.** Virtualized lists are vertical.
 - **Each pane adds scene layers**: two draw calls per layer on the GPU paths.
 - **One touch at a time**: a second finger is ignored (ADR-0011).
 

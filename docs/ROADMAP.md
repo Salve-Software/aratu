@@ -68,6 +68,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Reactive row counts with scroll clamping and row cleanup (ADR-0019)
 - [x] Virtualized lists with supplied row heights and sections (ADR-0020)
 - [ ] Measure unknown heights and preserve the viewport anchor as estimates change
+- [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [ ] Each platform's scroll physics: overscroll bounce, indicators, Android's fling curve
 - [ ] Scrolling that knows the future: prepare rows with a deadline, from the trajectory
 - [ ] Benchmark: feed of 100,000 items against UICollectionView, RecyclerView and LazyColumn

@@ -22,7 +22,7 @@ What works today:
 - on macOS, presentation through `IOSurface` paced by the display link, without `CAMetalLayer`
 - fine-grained signals, flexbox layout and elements with reactive properties
 - text: shaping, line breaking and glyphs drawn from an atlas on the GPU
-- scrolling as one layer offset, by wheel or by touch with coasting, and a virtualized list
+- horizontal and vertical scrolling by layer offset, nested gestures and coasting, and a virtualized list
   with a fixed or reactive count, supplied row heights and scrolling section headers
 - content mounted and unmounted after the screen is up: by a condition, or one child per item
 - a subtree moved by its layer offset, and signals animated per frame
