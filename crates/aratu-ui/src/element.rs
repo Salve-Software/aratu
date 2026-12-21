@@ -170,6 +170,7 @@ pub struct Element {
     pub(crate) picture: Option<PictureSpec>,
     pub(crate) scrolls: Option<Axis>,
     pub(crate) elastic: bool,
+    pub(crate) paged: bool,
     pub(crate) indicator: Option<Rgba>,
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
@@ -279,6 +280,7 @@ fn flex(direction: FlexDirection) -> Element {
         picture: None,
         scrolls: None,
         elastic: cfg!(target_os = "ios"),
+        paged: false,
         indicator: None,
         offset: None,
         opacity: None,
@@ -815,6 +817,12 @@ impl Element {
     /// Enables the elastic touch response at scroll edges, on by default on iOS.
     pub fn overscroll(mut self, enabled: bool) -> Self {
         self.elastic = enabled;
+        self
+    }
+
+    /// Has a scroll element come to rest a box at a time; a throw goes on to the next one.
+    pub fn paged(mut self) -> Self {
+        self.paged = true;
         self
     }
 

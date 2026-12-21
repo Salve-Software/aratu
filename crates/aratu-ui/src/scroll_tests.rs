@@ -379,3 +379,51 @@ fn a_position_from_before_the_content_was_mounted_is_kept() {
 
     assert_eq!((listed.get(), shown.get()), (90.0, 120.0));
 }
+
+/// Five pages of 400 by 300 in a view as large, and how far they scrolled.
+fn pages() -> (crate::Headless, Signal<f64>) {
+    let position = signal(0.0);
+    let app = crate::Headless::new(400.0, 300.0, 1.0, move || {
+        let page = |_| row().size(400.0, 300.0).shrink(0.0);
+        let pages = horizontal_scroll().paged().position(position).fill();
+        pages.children((0..5).map(page))
+    });
+    (app, position)
+}
+
+#[test]
+fn a_paged_element_rests_a_box_at_a_time() {
+    let (mut app, position) = pages();
+    app.drag([300.0, 150.0], [180.0, 150.0], 2.0);
+    app.settle();
+    assert_eq!(position.get(), 0.0, "back from under half");
+    app.drag([300.0, 150.0], [60.0, 150.0], 2.0);
+    app.settle();
+    assert_eq!(position.get(), 400.0, "on from past half");
+}
+
+#[test]
+fn a_throw_goes_one_box_on_however_short_or_fast() {
+    let (mut app, position) = pages();
+    app.drag([300.0, 150.0], [260.0, 150.0], 0.05);
+    app.settle();
+    assert_eq!(position.get(), 400.0, "a short throw");
+    app.drag([20.0, 150.0], [380.0, 150.0], 0.04);
+    let mut least = f64::MAX;
+    for _ in 0..60 {
+        app.advance(0.016);
+        least = least.min(position.get());
+    }
+    app.settle();
+    assert_eq!(position.get(), 0.0, "back one box, not two");
+    assert!(least >= 0.0, "never past it: {least}");
+    app.drag([380.0, 150.0], [20.0, 150.0], 0.04);
+    let mut most = 0.0_f64;
+    for _ in 0..60 {
+        app.advance(0.016);
+        most = most.max(position.get());
+    }
+    app.settle();
+    assert_eq!(position.get(), 400.0);
+    assert!(most <= 400.0, "never past it: {most}");
+}

@@ -53,6 +53,31 @@ fn told(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
 }
 
 #[test]
+fn a_paged_element_is_told_its_way_to_the_page_and_ends_there() {
+    let position = signal(0.0);
+    let pages = (0..8).map(|_| row().height(VIEW.1).shrink(0.0).background(RED));
+    let mut scene = open(scroll().paged().position(position).fill().children(pages));
+    swipe(&mut scene, -200.0);
+
+    let start = Instant::now();
+    assert!(host::bake(&mut scene));
+    let told = told(&scene);
+    let places = &told[0].1;
+    assert_eq!(*places.last().expect("a way"), -VIEW.1, "one page on");
+    assert!(places.iter().all(|at| *at >= -VIEW.1), "never past it");
+
+    host::thaw_at(start);
+    flush(&mut scene);
+    for (step, place) in places.iter().enumerate().skip(1) {
+        host::coast(1.0 / 120.0);
+        flush(&mut scene);
+        let shown = scene.layers()[told[0].0].offset()[1];
+        assert!((shown - place).abs() <= 1.0, "{step}: {shown} and {place}");
+    }
+    assert_eq!(position.get(), f64::from(VIEW.1));
+}
+
+#[test]
 fn a_coasting_element_is_told_to_go_where_frames_would_take_it() {
     for by in [-200.0, 200.0] {
         let rows = (0..60).map(|_| row().height(100.0).shrink(0.0).background(RED));

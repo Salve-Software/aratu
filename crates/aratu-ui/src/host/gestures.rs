@@ -14,6 +14,8 @@ pub(super) const SLOP: f32 = 10.0;
 pub(super) const TRAIL: f64 = 0.1;
 /// The slowest release that leaves the content coasting, in points per second.
 const FLING: f32 = 50.0;
+/// The slowest release that takes a paged element on to the next box, in points per second.
+const PAGE_THROW: f32 = 300.0;
 /// How long a pointer stays down and still before it is a long press, in seconds.
 const HOLD: f64 = 0.5;
 /// How soon, in seconds, a press comes after another at the same place to count with it.
@@ -407,9 +409,26 @@ impl Host {
                 let [across, down] = self.speed_along(pane, &drag.trail, now);
                 let speed = -self.panes[pane].axis.component(across, down);
                 let returning = self.release_edge(pane, speed);
+                let page = self.viewport_axis(pane);
                 let current = &mut self.panes[pane];
                 let flung = speed.is_finite() && speed.abs() >= FLING;
-                let moving = returning || (flung && current.momentum.start(speed));
+                let moving = match current.paged && page > 0.0 {
+                    true if returning => true,
+                    true => {
+                        let at = current.scrolled / f64::from(page);
+                        let to = match speed.is_finite() && speed.abs() >= PAGE_THROW {
+                            true if speed > 0.0 => at.floor() + 1.0,
+                            true => at.ceil() - 1.0,
+                            false => at.round(),
+                        };
+                        let to = (to * f64::from(page)).clamp(0.0, current.extent);
+                        let speed = if speed.is_finite() { speed } else { 0.0 };
+                        current
+                            .momentum
+                            .toward((to - current.scrolled) as f32, speed)
+                    }
+                    false => returning || (flung && current.momentum.start(speed)),
+                };
                 if moving {
                     current.released_at = Some(now);
                 }

@@ -289,6 +289,7 @@ struct Pane {
     holds: Vec<Thing>,
     grown: f32,
     detail: f32,
+    paged: bool,
 }
 
 /// What an element's pane does by the element's box: grow and turn about it, and slide by it.
@@ -376,6 +377,7 @@ impl Pane {
             holds: Vec::new(),
             grown: 1.0,
             detail: 1.0,
+            paged: false,
         }
     }
 }
@@ -878,6 +880,7 @@ impl Host {
                         self.panes[inside].axis = axis;
                         self.panes[inside].culls &= element.rows.is_none();
                         self.panes[inside].elastic = element.elastic.then(Elastic::default);
+                        self.panes[inside].paged = element.paged;
                         self.pane_of[node] = Some(inside);
                         if let Some(position) = element.position {
                             self.panes[inside].position = Some(position);
