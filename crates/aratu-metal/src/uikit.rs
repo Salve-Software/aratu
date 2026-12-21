@@ -138,7 +138,18 @@ pub trait Host {
     }
     /// The system is short of memory.
     fn short_of_memory(&mut self) {}
+    /// What the system is to keep while the scene is out of sight.
+    fn save(&mut self) -> Vec<u8> {
+        Vec::new()
+    }
+    /// What `save` gave the system, when the scene comes back in a new process.
+    fn restore(&mut self, saved: &[u8]) {
+        let _ = saved;
+    }
 }
+
+/// The type of the activity a scene's state is kept in, and its key in that activity's information.
+const KEPT_IN: &str = "dev.aratu.state";
 
 /// Calls the host's `woken` on the main thread, soon; any thread may call it.
 pub fn wake() {
@@ -768,6 +779,43 @@ impl Surface {
     }
 }
 
+/// An activity that holds `saved` for the system to keep.
+fn state_activity(saved: &[u8]) -> Retained<AnyObject> {
+    let key = NSString::from_str(KEPT_IN);
+    // SAFETY: `NSData`, `NSDictionary` and `NSUserActivity` have these class methods and
+    // initializers; the bytes are copied by `dataWithBytes:length:` before the call returns.
+    unsafe {
+        let data: Retained<AnyObject> =
+            msg_send![class!(NSData), dataWithBytes: saved.as_ptr(), length: saved.len()];
+        let information: Retained<AnyObject> =
+            msg_send![class!(NSDictionary), dictionaryWithObject: &*data, forKey: &*key];
+        let activity: Allocated<AnyObject> = msg_send![class!(NSUserActivity), alloc];
+        let activity: Retained<AnyObject> = msg_send![activity, initWithActivityType: &*key];
+        let _: () = msg_send![&*activity, setUserInfo: &*information];
+        activity
+    }
+}
+
+/// What the system kept for a scene session that comes back, if anything.
+fn kept_state(session: &AnyObject) -> Option<Vec<u8>> {
+    let key = NSString::from_str(KEPT_IN);
+    // SAFETY: a `UISceneSession` has a `stateRestorationActivity`, an `NSUserActivity` has a
+    // `userInfo` dictionary, and the object kept under the key is the `NSData` put there; its
+    // bytes are copied while it is alive.
+    unsafe {
+        let activity: Option<Retained<AnyObject>> = msg_send![session, stateRestorationActivity];
+        let information: Option<Retained<AnyObject>> = msg_send![&*activity?, userInfo];
+        let data: Option<Retained<AnyObject>> = msg_send![&*information?, objectForKey: &*key];
+        let data = data?;
+        let length: usize = msg_send![&*data, length];
+        let bytes: *const u8 = msg_send![&*data, bytes];
+        Some(match bytes.is_null() {
+            true => Vec::new(),
+            false => std::slice::from_raw_parts(bytes, length).to_vec(),
+        })
+    }
+}
+
 /// Calls the host now, or soon when a call of the host itself is what led here.
 fn tell(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
     let busy = HOST.with(|host| host.try_borrow_mut().is_err());
@@ -798,8 +846,11 @@ define_class!(
 
     unsafe impl UISceneDelegate for SceneDelegate {
         #[unsafe(method(scene:willConnectToSession:options:))]
-        fn will_connect(&self, scene: &AnyObject, _session: &AnyObject, _options: &AnyObject) {
+        fn will_connect(&self, scene: &AnyObject, session: &AnyObject, _options: &AnyObject) {
             let mtm = MainThreadMarker::from(self);
+            if let Some(saved) = kept_state(session) {
+                with_host(|host| host.restore(&saved));
+            }
             // SAFETY: UIKit connects a `UIWindowScene` here, which is what
             // `initWithWindowScene:` takes; the other calls are plain UIKit setters and
             // getters with these signatures, on objects created just above.
@@ -845,6 +896,15 @@ define_class!(
         #[unsafe(method(sceneWillEnterForeground:))]
         fn comes_back(&self, _scene: &AnyObject) {
             tell(|host| host.stands(Standing::Inactive));
+        }
+
+        #[unsafe(method_id(stateRestorationActivityForScene:))]
+        fn kept_activity(&self, _scene: &AnyObject) -> Option<Retained<AnyObject>> {
+            let mut saved = Vec::new();
+            if HOST.with(|host| host.try_borrow_mut().is_ok()) {
+                with_host(|host| saved = host.save());
+            }
+            (!saved.is_empty()).then(|| state_activity(&saved))
         }
     }
 );

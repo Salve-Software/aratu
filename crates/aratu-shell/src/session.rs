@@ -69,6 +69,22 @@ impl<A: App> Session<A> {
         self.app.start(&mut cx);
     }
 
+    #[cfg_attr(
+        not(any(target_os = "android", target_os = "ios")),
+        expect(dead_code, reason = "only phones end an app out of sight")
+    )]
+    pub(crate) fn save(&mut self) -> Vec<u8> {
+        self.app.save()
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "android", target_os = "ios")),
+        expect(dead_code, reason = "only phones end an app out of sight")
+    )]
+    pub(crate) fn restore(&mut self, saved: &[u8]) {
+        self.app.restore(saved);
+    }
+
     /// Hands the input to the app and says whether a frame is now wanted.
     pub(crate) fn input(&mut self, view: View, input: Input) -> bool {
         let mut cx = Cx {

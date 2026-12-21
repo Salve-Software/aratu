@@ -283,7 +283,17 @@ impl<A: App> Runner<A> {
             }
             MainEvent::InputAvailable => self.has_input = true,
             MainEvent::Start | MainEvent::Pause => self.dispatch(Input::Life(Life::Inactive)),
-            MainEvent::Resume { .. } => self.dispatch(Input::Life(Life::Active)),
+            MainEvent::Resume { loader, .. } => {
+                if !self.started
+                    && let Some(saved) = loader.load()
+                {
+                    self.session.restore(&saved);
+                }
+                self.dispatch(Input::Life(Life::Active));
+            }
+            MainEvent::SaveState { saver, .. } if self.started => {
+                aratu_android::keep_state(saver, &self.session.save());
+            }
             MainEvent::Stop => self.dispatch(Input::Life(Life::Hidden)),
             MainEvent::LowMemory => self.dispatch(Input::LowMemory),
             MainEvent::Destroy => self.running = false,

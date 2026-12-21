@@ -13,3 +13,12 @@ pub use choreographer::Choreographer;
 pub use commit::after_commit;
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use window::Window;
+
+/// Has the system keep `state` for the activity, to give back if it ends the process.
+pub fn keep_state(saver: &android_activity::StateSaver<'_>, state: &[u8]) {
+    // SAFETY: android-activity 0.6.2 asks for bytes that live as long as the event, yet
+    // `StateSaver::store` copies them into the glue's own buffer before it returns
+    // (`NativeActivityGlue::set_saved_state`), so nothing holds them after this call.
+    let state = unsafe { std::slice::from_raw_parts(state.as_ptr(), state.len()) };
+    saver.store(state);
+}

@@ -35,6 +35,7 @@ mod page_tests;
 mod press_tests;
 #[cfg(test)]
 mod random_tests;
+mod saved;
 #[cfg(test)]
 mod scroll_tests;
 mod sections;
@@ -76,6 +77,7 @@ pub use element::{
 };
 pub use headless::Headless;
 pub use host::{Pan, PanAxis, PanPhase, Pinch, Tapped, fling, life, safe_area};
+pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
 pub use timer::{Timer, after};
@@ -239,6 +241,14 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn access(&mut self) -> Vec<Access> {
         host::access()
+    }
+
+    fn save(&mut self) -> Vec<u8> {
+        saved::save()
+    }
+
+    fn restore(&mut self, saved: &[u8]) {
+        saved::restore(saved);
     }
 
     fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {

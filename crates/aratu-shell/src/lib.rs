@@ -423,6 +423,16 @@ pub trait App {
     fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
         let _ = (cx, id, action);
     }
+
+    /// What the system is to keep while the app is out of sight, to give back if it ends it.
+    fn save(&mut self) -> Vec<u8> {
+        Vec::new()
+    }
+
+    /// What `save` gave the system the last time, before `start`, when the system ended the app.
+    fn restore(&mut self, saved: &[u8]) {
+        let _ = saved;
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

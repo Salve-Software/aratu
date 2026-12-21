@@ -381,6 +381,14 @@ impl<A: App> Host for State<A> {
     fn short_of_memory(&mut self) {
         self.deliver(Input::LowMemory);
     }
+
+    fn save(&mut self) -> Vec<u8> {
+        self.session.save()
+    }
+
+    fn restore(&mut self, saved: &[u8]) {
+        self.session.restore(saved);
+    }
 }
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
