@@ -1,7 +1,7 @@
 //! A form of two text inputs at the bottom, under the list of what was sent.
 
 use aratu_ui::{
-    Element, Insets, Rgba, Signal, column, row, safe_area, scroll, signal, text, text_input,
+    Element, Insets, Rgba, Signal, column, row, safe_area, saved, scroll, signal, text, text_input,
 };
 
 pub const BACKGROUND: Rgba = Rgba::hex(0xf1f5f9);
@@ -37,8 +37,9 @@ fn button(label: &str, send: impl FnMut() + 'static) -> Element {
         .child(text(label).font_size(16.0).bold().color(Rgba::WHITE))
 }
 
+/// The form, with what is written in it kept if the system ends the app while it is out of sight.
 pub fn screen(message: Signal<String>) -> Element {
-    let name = signal(String::new());
+    let name = saved("form.name", "");
     let sent = signal(Vec::<(String, String)>::new());
     let writing = signal(false);
     let send = move || {
@@ -104,7 +105,7 @@ fn android_main(activity: aratu_shell::AndroidApp) {
         background: BACKGROUND,
         ..aratu_shell::Config::default()
     };
-    if let Err(error) = aratu_ui::run(config, || screen(signal(String::new()))) {
+    if let Err(error) = aratu_ui::run(config, || screen(saved("form.message", ""))) {
         eprintln!("form: {error}");
     }
 }
