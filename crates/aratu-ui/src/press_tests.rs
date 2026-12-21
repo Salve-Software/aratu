@@ -28,7 +28,7 @@ fn a_press_goes_down_and_up_around_its_tap() {
     assert_eq!(*seen.borrow(), [true]);
     assert_eq!(taps.get(), 0, "a tap waits for the lift");
 
-    host::pointer_up(&scene, 50.0, 20.0, true, 0.1);
+    host::pointer_up(&scene, 50.0, 20.0, 0.1);
     assert_eq!(*seen.borrow(), [true, false]);
     assert_eq!(taps.get(), 1);
 }
@@ -41,7 +41,7 @@ fn an_element_with_only_on_press_takes_the_press() {
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
 
     host::pointer_down(&mut scene, 50.0, 20.0, false, 0.0);
-    host::pointer_up(&scene, 150.0, 150.0, false, 0.1);
+    host::pointer_up(&scene, 150.0, 150.0, 0.1);
 
     assert_eq!(
         *seen.borrow(),
@@ -68,9 +68,9 @@ fn a_press_that_turns_into_a_scroll_is_released_and_does_not_tap() {
     mount(&mut scene, list, 200.0, 200.0, 1.0);
 
     host::pointer_down(&mut scene, 50.0, 20.0, true, 0.0);
-    host::pointer_move(50.0, 0.0, true, 0.02);
-    host::pointer_move(50.0, -30.0, true, 0.04);
-    host::pointer_up(&scene, 50.0, -30.0, true, 0.06);
+    host::pointer_move(50.0, 0.0, 0.02);
+    host::pointer_move(50.0, -30.0, 0.04);
+    host::pointer_up(&scene, 50.0, -30.0, 0.06);
 
     assert_eq!(*seen.borrow(), [true, false]);
     assert_eq!(taps.get(), 0);
@@ -94,10 +94,10 @@ fn a_touch_that_stops_coasting_content_presses_nothing() {
         1.0,
     );
     host::pointer_down(&mut scene, 50.0, 150.0, true, 0.0);
-    host::pointer_move(50.0, 120.0, true, 0.01);
-    host::pointer_move(50.0, 40.0, true, 0.02);
+    host::pointer_move(50.0, 120.0, 0.01);
+    host::pointer_move(50.0, 40.0, 0.02);
     assert!(
-        host::pointer_up(&scene, 50.0, 40.0, true, 0.03),
+        host::pointer_up(&scene, 50.0, 40.0, 0.03),
         "the list coasts"
     );
     assert!(host::coast(0.01));
@@ -105,7 +105,7 @@ fn a_touch_that_stops_coasting_content_presses_nothing() {
     assert_eq!(*seen.borrow(), [true, false], "the fling's own press");
 
     host::pointer_down(&mut scene, 50.0, 100.0, true, 0.05);
-    host::pointer_up(&scene, 50.0, 100.0, true, 0.1);
+    host::pointer_up(&scene, 50.0, 100.0, 0.1);
 
     assert_eq!(seen.borrow().len(), 2, "the touch only caught the list");
 }
@@ -138,7 +138,7 @@ fn a_tap_reaches_no_element_that_took_the_slot_of_the_pressed_one() {
     host::pointer_down(&mut scene, 50.0, 20.0, false, 0.0);
     first.set(false);
     host::flush(&mut scene, 200.0, 200.0, 1.0);
-    host::pointer_up(&scene, 50.0, 20.0, false, 0.1);
+    host::pointer_up(&scene, 50.0, 20.0, 0.1);
 
     assert_eq!(taps.get(), 0, "the element pressed is gone");
 }

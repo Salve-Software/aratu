@@ -181,9 +181,8 @@ impl<A: App + 'static> Host for Shared<A> {
         let input = match phase {
             TouchPhase::Began if !state.touching => Input::Down { x, y, pointer },
             TouchPhase::Moved if state.touching => Input::Move { x, y, pointer },
-            TouchPhase::Ended | TouchPhase::Cancelled if state.touching => {
-                Input::Up { x, y, pointer }
-            }
+            TouchPhase::Ended if state.touching => Input::Up { x, y, pointer },
+            TouchPhase::Cancelled if state.touching => Input::Cancel,
             _ => return,
         };
         state.touching = matches!(input, Input::Down { .. } | Input::Move { .. });

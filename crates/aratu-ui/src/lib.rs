@@ -7,6 +7,8 @@ mod editing;
 mod element;
 #[cfg(test)]
 mod field_tests;
+#[cfg(test)]
+mod gesture_tests;
 mod heights;
 mod host;
 #[cfg(test)]
@@ -26,7 +28,7 @@ mod text_tests;
 #[cfg(test)]
 mod transform_tests;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use aratu_shell::{Access, App, Config, Cx, Error, Input, Pointer, Report, Tick};
 
@@ -43,7 +45,7 @@ pub use element::{
     Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
     measured_list, row, scroll, show, text, text_input, variable_list,
 };
-pub use host::safe_area;
+pub use host::{Pan, PanAxis, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
@@ -101,7 +103,8 @@ impl<R, F> Screen<R, F> {
             (self.caret, self.revision) = (caret, revision);
             cx.set_text_input(host::text_input());
         }
-        if let Some(at) = blink {
+        let hold = host::hold_due().map(|due| self.started + Duration::from_secs_f64(due));
+        for at in blink.into_iter().chain(hold) {
             cx.request_frame_at(at);
         }
     }
@@ -125,11 +128,14 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
                     cx.show_keyboard();
                 }
             }
-            Input::Move { x, y, pointer } => {
-                host::pointer_move(x, y, pointer == Pointer::Touch, now);
+            Input::Move { x, y, .. } => host::pointer_move(x, y, now),
+            Input::Up { x, y, .. } => {
+                if host::pointer_up(cx.scene, x, y, now) {
+                    cx.request_frame();
+                }
             }
-            Input::Up { x, y, pointer } => {
-                if host::pointer_up(cx.scene, x, y, pointer == Pointer::Touch, now) {
+            Input::Cancel => {
+                if host::pointer_cancel() {
                     cx.request_frame();
                 }
             }
@@ -160,6 +166,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
+        host::hold(self.started.elapsed().as_secs_f64());
         let animating = (self.on_frame)(tick);
         let coasting = host::coast_at(
             tick.delta.as_secs_f32(),

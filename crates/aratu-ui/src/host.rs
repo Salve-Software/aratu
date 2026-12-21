@@ -12,9 +12,13 @@ mod pictures;
 use elastic::Elastic;
 use fields::{Edited, Field};
 use gestures::{Drag, Pointer};
+pub use gestures::{Pan, PanAxis};
+pub(crate) use gestures::{PanHandler, Press, Tap};
 #[cfg(test)]
 pub(crate) use gestures::{drag_begin, drag_end, drag_move, tappable_at};
-pub(crate) use gestures::{pointer_down, pointer_move, pointer_up, tap};
+pub(crate) use gestures::{
+    hold, hold_due, pointer_cancel, pointer_down, pointer_move, pointer_up, tap,
+};
 use indicator::Indicator;
 use momentum::Momentum;
 use pictures::Pictures;
@@ -68,9 +72,6 @@ impl Axis {
         }
     }
 }
-
-type Tap = Box<dyn FnMut()>;
-type Press = Box<dyn FnMut(bool)>;
 
 /// A node and the generation of its slot, which changes when the node is removed: a pointer that
 /// went down on an element reaches nothing else that takes its slot.
@@ -370,6 +371,8 @@ struct Host {
     emitted: Vec<(Rect, Ink)>,
     taps: HashMap<usize, Tap>,
     presses: HashMap<usize, Press>,
+    holds: HashMap<usize, Tap>,
+    pans: HashMap<usize, (PanAxis, PanHandler)>,
     generations: Vec<u32>,
     pointer: Pointer,
     by_quad: HashMap<(LayerId, QuadId), usize>,
@@ -433,6 +436,8 @@ impl Default for Host {
             emitted: Vec::new(),
             taps: HashMap::new(),
             presses: HashMap::new(),
+            holds: HashMap::new(),
+            pans: HashMap::new(),
             generations: Vec::new(),
             pointer: Pointer::default(),
             by_quad: HashMap::new(),
@@ -599,6 +604,8 @@ impl Host {
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
             None if element.on_tap.is_some()
                 || element.on_press.is_some()
+                || element.on_long_press.is_some()
+                || element.on_pan.is_some()
                 || element.field.is_some() =>
             {
                 Some(Rgba::TRANSPARENT)
@@ -664,6 +671,12 @@ impl Host {
         }
         if let Some(press) = element.on_press {
             self.presses.insert(node, press);
+        }
+        if let Some(hold) = element.on_long_press {
+            self.holds.insert(node, hold);
+        }
+        if let Some(pan) = element.on_pan {
+            self.pans.insert(node, pan);
         }
         if let Some(access) = element.access {
             self.access_specs.insert(node, access);
@@ -1206,6 +1219,8 @@ impl Host {
             }
             self.taps.remove(&node);
             self.presses.remove(&node);
+            self.holds.remove(&node);
+            self.pans.remove(&node);
             self.generations[node] = self.generations[node].wrapping_add(1);
             let _ = self.tree.remove(self.layout_nodes[node]);
             self.parents[node] = None;
@@ -1236,7 +1251,7 @@ impl Host {
         self.measured_panes.retain(|listed| *listed != pane);
         self.panes[pane] = Pane::new(None, 0);
         self.free_panes.push(pane);
-        if self.drag.as_ref().is_some_and(|drag| drag.pane == pane) {
+        if self.drag.as_ref().is_some_and(|drag| drag.is_over(pane)) {
             self.drag = None;
         }
     }
@@ -1750,11 +1765,7 @@ impl Host {
     /// Moves what is coasting by `dt` seconds of it; `true` while something still moves.
     fn coast(&mut self, dt: f32, now: Option<f64>) -> bool {
         let mut coasting = false;
-        let dragging = self
-            .drag
-            .as_ref()
-            .filter(|drag| drag.scrolling)
-            .map(|d| d.pane);
+        let dragging = self.drag.as_ref().and_then(Drag::scrolls);
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
             let pane = &mut self.panes[index];

@@ -599,9 +599,13 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                     TouchPhase::Moved if self.touch == Some(touch.id) => {
                         self.dispatch(Input::Move { x, y, pointer });
                     }
-                    TouchPhase::Ended | TouchPhase::Cancelled if self.touch == Some(touch.id) => {
+                    TouchPhase::Ended if self.touch == Some(touch.id) => {
                         self.touch = None;
                         self.dispatch(Input::Up { x, y, pointer });
+                    }
+                    TouchPhase::Cancelled if self.touch == Some(touch.id) => {
+                        self.touch = None;
+                        self.dispatch(Input::Cancel);
                     }
                     _ => {}
                 }

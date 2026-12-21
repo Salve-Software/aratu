@@ -15,6 +15,7 @@ use taffy::prelude::{
 };
 
 use crate::heights::Heights;
+use crate::host::{Pan, PanAxis, PanHandler, Press, Tap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Axis {
@@ -156,8 +157,10 @@ pub struct Element {
     pub(crate) background: Option<Prop<Rgba>>,
     pub(crate) radius: f32,
     pub(crate) border: (f32, Rgba),
-    pub(crate) on_tap: Option<Box<dyn FnMut()>>,
-    pub(crate) on_press: Option<Box<dyn FnMut(bool)>>,
+    pub(crate) on_tap: Option<Tap>,
+    pub(crate) on_press: Option<Press>,
+    pub(crate) on_long_press: Option<Tap>,
+    pub(crate) on_pan: Option<(PanAxis, PanHandler)>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) field: Option<FieldSpec>,
     pub(crate) picture: Option<PictureSpec>,
@@ -250,6 +253,8 @@ fn flex(direction: FlexDirection) -> Element {
         border: (0.0, Rgba::TRANSPARENT),
         on_tap: None,
         on_press: None,
+        on_long_press: None,
+        on_pan: None,
         text: None,
         field: None,
         picture: None,
@@ -723,6 +728,18 @@ impl Element {
     /// `false` when it lifts or turns into a scroll: what a pressed look follows.
     pub fn on_press(mut self, handler: impl FnMut(bool) + 'static) -> Self {
         self.on_press = Some(Box::new(handler));
+        self
+    }
+
+    /// Calls `handler` once a pointer has stayed down and still for half a second; no tap follows.
+    pub fn on_long_press(mut self, handler: impl FnMut() + 'static) -> Self {
+        self.on_long_press = Some(Box::new(handler));
+        self
+    }
+
+    /// Calls `handler` as a pointer drags the element along `axis`, in place of a tap or a scroll.
+    pub fn on_pan(mut self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
+        self.on_pan = Some((axis, Box::new(handler)));
         self
     }
 

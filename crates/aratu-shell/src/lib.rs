@@ -159,6 +159,8 @@ pub enum Input {
         y: f32,
         pointer: Pointer,
     },
+    /// The system took the pointer that is down for itself: it neither lifts nor taps.
+    Cancel,
     /// A wheel or trackpad scroll at the pointer: the content should move by `dx` and `dy`.
     Scroll {
         x: f32,
