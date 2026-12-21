@@ -19,7 +19,7 @@ mod shift;
 
 #[cfg(test)]
 pub(crate) use baking::thaw_at;
-pub(crate) use baking::{BAKE_STEP, bake, catch_up, is_told, thaw};
+pub(crate) use baking::{bake, catch_up, is_told, thaw};
 use elastic::Elastic;
 pub(crate) use fields::CARET_WIDTH;
 use fields::{Edited, Field};

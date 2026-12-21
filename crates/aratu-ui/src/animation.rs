@@ -14,6 +14,7 @@ use aratu_reactive::{Signal, batch};
 
 use crate::Spring;
 use crate::host::{self, Aside};
+use crate::spring::{Response, Responses};
 
 /// The part of its way a spring may have left when it comes to rest: a tenth of a point in 400.
 const SETTLED: f64 = 1.0 / 4096.0;
@@ -42,6 +43,15 @@ pub(crate) struct Moment {
 
 impl Course {
     pub(crate) fn at(&self, elapsed: f64) -> Moment {
+        self.answer(elapsed, |model| model.response(elapsed))
+    }
+
+    /// As `at`, for many courses at the same time.
+    pub(crate) fn at_among(&self, elapsed: f64, responses: &mut Responses) -> Moment {
+        self.answer(elapsed, |model| responses.of(model, elapsed))
+    }
+
+    fn answer(&self, elapsed: f64, respond: impl FnOnce(Spring) -> Response) -> Moment {
         let distance = f64::from(self.from) - f64::from(self.to);
         let (left, velocity, over) = match self.motion {
             Motion::Ease { seconds } if elapsed < f64::from(seconds) => {
@@ -54,7 +64,7 @@ impl Course {
             }
             Motion::Ease { .. } => (0.0, 0.0, true),
             Motion::Spring { model, velocity } => {
-                let (x, v) = model.sample(distance, velocity, elapsed);
+                let (x, v) = respond(model).from(distance, velocity);
                 let unseen = (distance.abs() * SETTLED).max(0.0001);
                 (x, v, x.abs() < unseen && v.abs() < 10.0 * unseen)
             }
@@ -70,6 +80,16 @@ impl Course {
     }
 }
 
+/// How long what waits for the end of a course may wait for others, so that the app wakes once.
+const TOGETHER: Duration = Duration::from_millis(250);
+
+/// When the scene was told of a course, and how long after that the course is over.
+#[derive(Clone, Copy)]
+struct Told {
+    since: Instant,
+    lasts: Duration,
+}
+
 /// A signal on its course, `elapsed` along it `as_of` an instant, or `baked` into the scene.
 struct Animation {
     signal: Signal<f32>,
@@ -77,7 +97,7 @@ struct Animation {
     as_of: Instant,
     elapsed: f64,
     velocity: f64,
-    baked: Option<Instant>,
+    baked: Option<Told>,
     done: Option<Box<dyn FnOnce()>>,
 }
 
@@ -100,9 +120,9 @@ impl Animation {
     }
 
     fn elapsed_at(&self, now: Instant) -> f64 {
-        let baked = self
-            .baked
-            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        let baked = self.baked.map_or(Duration::ZERO, |told| {
+            now.saturating_duration_since(told.since)
+        });
         self.elapsed + baked.as_secs_f64()
     }
 }
@@ -225,11 +245,11 @@ pub(crate) fn courses() -> Vec<(Signal<f32>, Course, f64)> {
     })
 }
 
-/// The scene was told every course from `since` on.
-pub(crate) fn set_baked(since: Instant) {
+/// The scene was told every course from `since` on, in the order of `courses`, for so long each.
+pub(crate) fn set_baked(since: Instant, courses: impl Iterator<Item = Duration>) {
     RUNNING.with_borrow_mut(|running| {
-        for animation in running {
-            animation.baked = Some(since);
+        for (animation, lasts) in running.iter_mut().zip(courses) {
+            animation.baked = Some(Told { since, lasts });
         }
     });
 }
@@ -265,17 +285,23 @@ pub(crate) fn catch_up(now: Instant) {
     });
 }
 
-/// When the first baked course is over.
+/// When the baked courses are all over, or soon after one is whose end something waits for.
 pub(crate) fn baked_until() -> Option<Instant> {
-    let end = |animation: &Animation| {
-        let since = animation.baked?;
-        let steps = (0..).find(|step| {
-            let elapsed = animation.elapsed + f64::from(*step) * host::BAKE_STEP.as_secs_f64();
-            animation.course.at(elapsed).over
-        })?;
-        Some(since + host::BAKE_STEP * steps)
-    };
-    RUNNING.with_borrow(|running| running.iter().filter_map(end).min())
+    RUNNING.with_borrow(|running| {
+        let told = running.iter().filter_map(|animation| {
+            let Told { since, lasts } = animation.baked?;
+            Some((since + lasts, animation.done.is_some()))
+        });
+        let (mut last, mut awaited) = (None, None);
+        for (end, is_awaited) in told {
+            last = last.max(Some(end));
+            if is_awaited {
+                let soon = end + TOGETHER;
+                awaited = Some(awaited.map_or(soon, |before: Instant| before.min(soon)));
+            }
+        }
+        last.map(|last| awaited.map_or(last, |awaited| awaited.min(last)))
+    })
 }
 
 /// Publish one frame after releasing the queue so effects can schedule the next frame.
@@ -353,6 +379,35 @@ mod tests {
         assert!(running());
         assert_eq!(value.get(), 87.5);
         stop_animation(value);
+    }
+
+    #[test]
+    fn courses_that_end_apart_wake_the_app_once() {
+        let start = Instant::now();
+        let after = |millis| start + Duration::from_millis(millis);
+        let told = |awaited: usize| {
+            for at in 0..3 {
+                match at == awaited {
+                    true => spring_then(signal(0.0), 1.0, None, Spring::default(), || {}),
+                    false => spring(signal(0.0), 1.0, Spring::default()),
+                }
+            }
+            set_baked(
+                start,
+                [200, 900, 400].map(Duration::from_millis).into_iter(),
+            );
+            let until = baked_until();
+            reset();
+            until
+        };
+        assert_eq!(baked_until(), None);
+        assert_eq!(told(3), Some(after(900)), "when all are over");
+        assert_eq!(
+            told(0),
+            Some(after(450)),
+            "soon, when somebody waits for one"
+        );
+        assert_eq!(told(1), Some(after(900)), "and not later than the last");
     }
 
     #[test]

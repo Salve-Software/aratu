@@ -8,9 +8,10 @@ use aratu_scene::{LayerId, Placement, Scene, Track};
 
 use super::{Glide, Host, Motion, flush, with};
 use crate::animation::{self, Course};
+use crate::spring::Responses;
 
 /// Time between the placements worked out ahead: a frame at 120 Hz.
-pub(crate) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
+pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
 /// Placements worked out for one layer at most: five seconds of them.
 pub(super) const MOST_STEPS: u32 = 600;
 /// Frames told one by one after the motion turned out to be more than can be told.
@@ -211,9 +212,18 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     };
     let glides = with(|host| std::mem::take(&mut host.glides));
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
+    let mut responses = Responses::default();
+    let mut lasts = vec![last; courses.len()];
+    for path in &mut paths {
+        path.places.reserve_exact(last as usize + 1);
+    }
     for step in 0..=last {
-        for (signal, course, elapsed) in &courses {
-            signal.set_unseen(course.at(elapsed + after(step)).value);
+        for ((signal, course, elapsed), lasts) in courses.iter().zip(&mut lasts) {
+            let moment = course.at_among(elapsed + after(step), &mut responses);
+            signal.set_unseen(moment.value);
+            if moment.over {
+                *lasts = step.min(*lasts);
+            }
         }
         for (position, scrolled) in with(|host| host.put(&glides, step)) {
             position.set_unseen(scrolled);
@@ -229,7 +239,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         host.glides = glides;
         host.light(scene, host.view.2);
     });
-    animation::set_baked(start);
+    animation::set_baked(start, lasts.into_iter().map(|steps| BAKE_STEP * steps));
     with(|host| {
         host.place_handles(scene, host.view.2);
         host.place_mark(scene, host.view.2);

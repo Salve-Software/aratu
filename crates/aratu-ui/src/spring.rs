@@ -34,6 +34,11 @@ impl Spring {
 
     /// Displacement and velocity after `time` seconds from an initial displacement and velocity.
     pub(crate) fn sample(self, x: f64, v: f64, time: f64) -> (f64, f64) {
+        self.response(time).from(x, v)
+    }
+
+    /// What `time` seconds do to any displacement and velocity.
+    pub(crate) fn response(self, time: f64) -> Response {
         let decay = self.ratio * self.omega;
         let (cosine, sine) = if self.ratio < 1.0 {
             let rate = self.omega * (1.0 - self.ratio * self.ratio).sqrt();
@@ -51,10 +56,51 @@ impl Spring {
             let envelope = (-decay * time).exp();
             (envelope, time * envelope)
         };
+        Response {
+            cosine,
+            sine,
+            decay,
+            pull: self.omega * self.omega,
+        }
+    }
+}
+
+/// What some time does to a spring, whatever it sets off from: a spring is linear in that.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Response {
+    cosine: f64,
+    sine: f64,
+    decay: f64,
+    pull: f64,
+}
+
+impl Response {
+    /// Displacement and velocity then, from the ones a spring sets off with.
+    pub(crate) fn from(self, x: f64, v: f64) -> (f64, f64) {
         (
-            x * cosine + (v + decay * x) * sine,
-            v * cosine - (decay * v + self.omega * self.omega * x) * sine,
+            x * self.cosine + (v + self.decay * x) * self.sine,
+            v * self.cosine - (self.decay * v + self.pull * x) * self.sine,
         )
+    }
+}
+
+/// The last responses worked out: elements that set off together share one at each step.
+#[derive(Default)]
+pub(crate) struct Responses {
+    known: [Option<(Spring, f64, Response)>; 4],
+    next: usize,
+}
+
+impl Responses {
+    pub(crate) fn of(&mut self, model: Spring, time: f64) -> Response {
+        let mut known = self.known.iter().flatten();
+        if let Some((.., response)) = known.find(|known| (known.0, known.1) == (model, time)) {
+            return *response;
+        }
+        let response = model.response(time);
+        self.known[self.next] = Some((model, time, response));
+        self.next = (self.next + 1) % self.known.len();
+        response
     }
 }
 

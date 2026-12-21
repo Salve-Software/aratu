@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Placement, Scene, Track};
 
 use crate::{
-    Element, Rgba, Spring, Stack, animate, animation, column, host, mount, row, scroll, show,
-    signal, spring, stack, text,
+    Element, Rgba, Spring, Stack, Transition, animate, animation, column, host, mount, row, scroll,
+    show, signal, spring, stack, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -238,4 +238,40 @@ fn a_screen_that_slid_away_by_itself_is_unmounted_at_the_end() {
 
     assert!(scene.order().len() < mounted, "its layers are gone");
     assert!(!animation::is_baked() && !animation::running());
+}
+
+#[test]
+#[ignore = "prints timings"]
+fn time_sixty_cards_dealt() {
+    let order = signal((0..60_u32).collect::<Vec<_>>());
+    let card = |id: u32| {
+        column()
+            .size(66.0, 66.0)
+            .shrink(0.0)
+            .background(RED)
+            .scale(move || 1.0)
+            .animate_layout(Spring::new(2.5, 0.8))
+            .transition(Transition::fade().scale(0.4))
+            .child(text(id.to_string()))
+    };
+    let grid = row().wrap().each(move || order.get(), |id| *id, card);
+    let mut scene = Scene::new();
+    mount(&mut scene, column().fill().child(grid), 400.0, 800.0, 1.0);
+    flush(&mut scene);
+    let (mut laid, mut baked) = (Vec::new(), Vec::new());
+    for turn in 1..200 {
+        order.update(|order| order.rotate_left(turn % 7 + 1));
+        let start = Instant::now();
+        flush(&mut scene);
+        laid.push(start.elapsed());
+        let start = Instant::now();
+        assert!(host::bake(&mut scene));
+        baked.push(start.elapsed());
+        host::thaw();
+        animation::advance(5.0);
+        flush(&mut scene);
+    }
+    laid.sort_unstable();
+    baked.sort_unstable();
+    println!("laid out in {:?}, baked in {:?}", laid[100], baked[100]);
 }
