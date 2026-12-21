@@ -2,6 +2,7 @@
 
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use aratu_android::input::{
@@ -12,6 +13,7 @@ use aratu_android::{
 };
 use aratu_render::WindowRenderer;
 use aratu_scene::Rgba;
+use aratu_wgpu::{Prepared, WindowBackend};
 
 use crate::mirror::Mirror;
 use crate::session::{Session, Step};
@@ -37,6 +39,7 @@ pub(crate) fn set_activity(activity: AndroidApp) {
 pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let activity = ACTIVITY.read().ok().and_then(|current| current.clone());
     let activity = activity.ok_or(Error::NoActivity)?;
+    let gpu = Standby::prepare();
     let clock = Choreographer::new().ok_or(Error::NoActivity)?;
     let woken = std::sync::Arc::new(AtomicBool::new(false));
     let waker = {
@@ -58,6 +61,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         clock,
         session,
         gfx: None,
+        standby: gpu,
         edges: None,
         mirror: Mirror::default(),
         back: false,
@@ -98,7 +102,37 @@ fn is_light(Rgba([red, green, blue, _]): Rgba) -> bool {
 /// The window's surface while the system keeps one, and what draws in it.
 struct Gfx {
     window: Window,
-    renderer: Box<dyn WindowRenderer>,
+    renderer: WindowBackend,
+}
+
+/// What draws while there is no window: being made on another thread, or kept from the last one.
+enum Standby {
+    Coming(JoinHandle<Result<Prepared, aratu_wgpu::Error>>),
+    Kept(Box<Prepared>),
+    None,
+}
+
+impl Standby {
+    fn prepare() -> Self {
+        let thread = std::thread::Builder::new().name("aratu-gpu".into());
+        thread.spawn(Prepared::new).map_or(Self::None, Self::Coming)
+    }
+
+    /// Shows in `window` with what was prepared, or starts over if that does not work out.
+    fn attach(self, window: &Window) -> Result<WindowBackend, aratu_wgpu::Error> {
+        let [width, height] = window.size();
+        let prepared = match self {
+            Self::Coming(thread) => thread.join().ok().and_then(Result::ok),
+            Self::Kept(prepared) => Some(*prepared),
+            Self::None => None,
+        };
+        let attached =
+            prepared.map(|prepared| WindowBackend::attach(prepared, window.clone(), width, height));
+        match attached {
+            Some(Ok(renderer)) => Ok(renderer),
+            _ => WindowBackend::new(window.clone(), width, height),
+        }
+    }
 }
 
 struct Runner<A> {
@@ -107,6 +141,7 @@ struct Runner<A> {
     clock: Choreographer,
     session: Session<A>,
     gfx: Option<Gfx>,
+    standby: Standby,
     edges: Option<[i32; 4]>,
     mirror: Mirror,
     back: bool,
@@ -174,7 +209,11 @@ impl<A: App> Runner<A> {
     fn follow(&mut self, event: &MainEvent) {
         match event {
             MainEvent::InitWindow { .. } => self.open(),
-            MainEvent::TerminateWindow { .. } => self.gfx = None,
+            MainEvent::TerminateWindow { .. } => {
+                if let Some(gfx) = self.gfx.take() {
+                    self.standby = Standby::Kept(Box::new(gfx.renderer.detach()));
+                }
+            }
             MainEvent::WindowResized { .. }
             | MainEvent::ConfigChanged { .. }
             | MainEvent::ContentRectChanged { .. } => self.resize(),
@@ -196,17 +235,13 @@ impl<A: App> Runner<A> {
         let Some(window) = Window::of(&self.activity) else {
             return;
         };
-        let [width, height] = window.size();
-        match aratu_wgpu::WindowBackend::new(window.clone(), width, height) {
+        let view = self.view(&window);
+        if !std::mem::replace(&mut self.started, true) {
+            self.session.start(view);
+        }
+        match std::mem::replace(&mut self.standby, Standby::None).attach(&window) {
             Ok(renderer) => {
-                let view = self.view(&window);
-                self.gfx = Some(Gfx {
-                    window,
-                    renderer: Box::new(renderer),
-                });
-                if !std::mem::replace(&mut self.started, true) {
-                    self.session.start(view);
-                }
+                self.gfx = Some(Gfx { window, renderer });
                 self.draw();
             }
             Err(error) => {
@@ -237,7 +272,7 @@ impl<A: App> Runner<A> {
             return;
         };
         let view = self.view(&gfx.window);
-        let step = self.session.frame(gfx.renderer.as_mut(), view);
+        let step = self.session.frame(&mut gfx.renderer, view);
         self.gfx = Some(gfx);
         match step {
             Step::Drawn { more: true } | Step::Retry => self.clock.request(),
