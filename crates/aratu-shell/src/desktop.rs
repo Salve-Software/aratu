@@ -1,5 +1,5 @@
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use aratu_render::WindowRenderer;
 use winit::application::ApplicationHandler;
@@ -39,6 +39,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         touch: None,
         modifiers: Modifiers::default(),
         wake_at: None,
+        owed_at: None,
         failure: None,
     };
     event_loop.run_app(&mut runner)?;
@@ -96,6 +97,8 @@ fn create_apple_renderer(
 struct Pacer {
     #[cfg(target_vendor = "apple")]
     clock: Option<aratu_metal::FrameClock>,
+    #[cfg(target_vendor = "apple")]
+    drawn_at: Option<Instant>,
 }
 
 impl Pacer {
@@ -105,7 +108,10 @@ impl Pacer {
             let window = window.clone();
             aratu_metal::FrameClock::new(handle.as_raw(), move || window.request_redraw())
         });
-        Self { clock }
+        Self {
+            clock,
+            drawn_at: None,
+        }
     }
 
     #[cfg(not(target_vendor = "apple"))]
@@ -120,13 +126,39 @@ impl Pacer {
         false
     }
 
-    /// Asks for a frame on the next vsync.
-    fn schedule(&self, window: &Window) {
+    fn note_frame(&mut self) {
         #[cfg(target_vendor = "apple")]
-        if let Some(clock) = &self.clock {
-            return clock.set_running(true);
+        {
+            self.drawn_at = Some(Instant::now());
+        }
+    }
+
+    /// Asks for a frame, on the next vsync or by itself; returns how long to wait before asking.
+    fn schedule(&self, window: &Window) -> Option<Duration> {
+        #[cfg(target_vendor = "apple")]
+        if let (Some(clock), Some(drawn)) = (&self.clock, self.drawn_at) {
+            match clock.wait_after(drawn) {
+                None => {
+                    clock.set_running(true);
+                    return None;
+                }
+                Some(Duration::ZERO) => {}
+                wait => return wait,
+            }
         }
         window.request_redraw();
+        None
+    }
+
+    /// Has the clock tick for frames that follow one another; returns when to ask if it is slow to.
+    fn go_on(&self, window: &Window) -> Option<Duration> {
+        #[cfg(target_vendor = "apple")]
+        if let Some(clock) = &self.clock {
+            clock.set_running(true);
+            return clock.wait_after(Instant::now());
+        }
+        window.request_redraw();
+        None
     }
 
     /// Nobody asked for a frame: the clock stops until the next `schedule`.
@@ -165,6 +197,7 @@ struct Runner<A> {
     touch: Option<u64>,
     modifiers: Modifiers,
     wake_at: Option<Instant>,
+    owed_at: Option<Instant>,
     failure: Option<Error>,
 }
 
@@ -235,16 +268,33 @@ impl<A: App> Runner<A> {
     fn dispatch(&mut self, input: Input) {
         let Some(gfx) = &self.gfx else { return };
         if self.session.input(gfx.view(), input) {
-            gfx.pacer.schedule(&gfx.window);
+            self.schedule();
         }
         self.settle();
+    }
+
+    fn schedule(&mut self) {
+        let Some(gfx) = &self.gfx else { return };
+        let wait = gfx.pacer.schedule(&gfx.window);
+        self.owe(wait);
+    }
+
+    fn owe(&mut self, wait: Option<Duration>) {
+        let at = wait.map(|wait| Instant::now() + wait);
+        self.owed_at = [self.owed_at, at].into_iter().flatten().min();
     }
 
     fn draw(&mut self, event_loop: &ActiveEventLoop) {
         let Some(gfx) = self.gfx.as_mut() else { return };
         let view = gfx.view();
-        match self.session.frame(gfx.renderer.as_mut(), view) {
-            Step::Drawn { more: true } | Step::Retry => gfx.pacer.schedule(&gfx.window),
+        let step = self.session.frame(gfx.renderer.as_mut(), view);
+        gfx.pacer.note_frame();
+        self.owed_at = None;
+        match step {
+            Step::Drawn { more: true } | Step::Retry => {
+                let wait = gfx.pacer.go_on(&gfx.window);
+                self.owe(wait);
+            }
             Step::Drawn { more: false } | Step::Skipped => gfx.pacer.rest(),
             Step::Finished => event_loop.exit(),
         }
@@ -275,22 +325,22 @@ impl<A: App> Runner<A> {
 
 impl<A: App> ApplicationHandler<Wake> for Runner<A> {
     fn user_event(&mut self, _: &ActiveEventLoop, _: Wake) {
-        if let Some(gfx) = &self.gfx {
-            gfx.pacer.schedule(&gfx.window);
-        }
+        self.schedule();
     }
 
     fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
-            self.wake_at = None;
-            if let Some(gfx) = &self.gfx {
-                gfx.pacer.schedule(&gfx.window);
+            let due = |at: &mut Instant| *at <= Instant::now();
+            let (woken, owed) = (self.wake_at.take_if(due), self.owed_at.take_if(due));
+            if woken.or(owed).is_some() {
+                self.schedule();
             }
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(match self.wake_at {
+        let next = [self.wake_at, self.owed_at].into_iter().flatten().min();
+        event_loop.set_control_flow(match next {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         });

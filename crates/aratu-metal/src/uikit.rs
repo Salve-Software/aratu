@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int};
 use std::ptr::NonNull;
+use std::time::Duration;
 
 use block2::RcBlock;
 
@@ -77,8 +78,10 @@ pub trait Host {
     fn resized(&mut self, geometry: Geometry);
     /// A touch, in points from the view's top left corner.
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
-    /// Some thread called `wake`.
+    /// Some thread called `wake`, or a time asked for came.
     fn woken(&mut self) {}
+    /// The time given to `frame_after` came.
+    fn frame_due(&mut self) {}
     /// The input method changed the field being edited: what it holds now.
     fn edited(&mut self, field: FieldText) {
         let _ = field;
@@ -119,9 +122,18 @@ pub fn wake() {
 }
 
 /// Calls the host's `woken` on the main thread once `delay` has passed.
-pub fn wake_after(delay: std::time::Duration) {
+pub fn wake_after(delay: Duration) {
+    after(delay, |host| host.woken());
+}
+
+/// Calls the host's `frame_due` on the main thread once `delay` has passed.
+pub fn frame_after(delay: Duration) {
+    after(delay, |host| host.frame_due());
+}
+
+fn after(delay: Duration, call: fn(&mut dyn Host)) {
     let when = dispatch2::DispatchTime::try_from(delay).unwrap_or(dispatch2::DispatchTime::NOW);
-    let _ = dispatch2::DispatchQueue::main().after(when, || with_host(|host| host.woken()));
+    let _ = dispatch2::DispatchQueue::main().after(when, move || with_host(call));
 }
 
 #[repr(C)]
@@ -223,10 +235,19 @@ fn observe_keyboard() {
     }
 }
 
-/// Moves the safe area to where the keyboard is, before a frame; `true` until it stops.
-pub fn follow_keyboard() -> bool {
-    VIEW.with_borrow(Clone::clone)
-        .is_some_and(|view| view.follow())
+/// Whether the keyboard is on its way, for `follow_keyboard` to follow at each refresh.
+pub fn keyboard_moves() -> bool {
+    VIEW.with_borrow(|view| {
+        let until = view.as_ref().map(|view| view.ivars().until.get());
+        until.is_some_and(|until| until != 0.0)
+    })
+}
+
+/// Moves the safe area to where the keyboard is, before a frame.
+pub fn follow_keyboard() {
+    if let Some(view) = VIEW.with_borrow(Clone::clone) {
+        view.follow();
+    }
 }
 
 fn with_host(f: impl FnOnce(&mut dyn Host)) {
@@ -573,15 +594,15 @@ impl Surface {
             .set(CACurrentMediaTime() + duration + 0.1);
     }
 
-    fn follow(&self) -> bool {
-        if self.ivars().until.get() == 0.0 {
-            return false;
+    fn follow(&self) {
+        let until = self.ivars().until.get();
+        if until == 0.0 {
+            return;
         }
         let Some([now, end]) = self.probe_heights() else {
-            return false;
+            return self.ivars().until.set(0.0);
         };
-        let moving = now != end || CACurrentMediaTime() < self.ivars().until.get();
-        if !moving {
+        if now == end && CACurrentMediaTime() >= until {
             self.ivars().until.set(0.0);
         }
         // SAFETY: `UIView` has `safeAreaInsets`, and `layoutIfNeeded`, which takes nothing.
@@ -590,7 +611,6 @@ impl Surface {
             self.set_keyboard(if now > safe.bottom { now } else { 0.0 });
             let _: () = msg_send![self, layoutIfNeeded];
         }
-        moving
     }
 
     /// How tall the probe is on screen now, and how tall it ends.

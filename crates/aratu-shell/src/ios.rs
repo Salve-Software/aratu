@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use aratu_metal::uikit::{self, AccessItem, FieldKind, FieldText, Geometry, Host, TouchPhase};
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
@@ -48,12 +48,36 @@ struct State<A> {
     mirror: Mirror,
     back: bool,
     news_at: Option<Instant>,
+    drawn_at: Option<Instant>,
+    owed_at: Option<Instant>,
 }
 
 impl<A: App> State<A> {
-    fn schedule(&self) {
-        if let Some(clock) = &self.clock {
-            clock.set_running(true);
+    /// Brings a frame: with the next refresh, or by itself while the clock is at rest.
+    fn schedule(&mut self) {
+        let Some(clock) = &self.clock else { return };
+        let last = self.drawn_at;
+        match last.map_or(Some(Duration::ZERO), |drawn| clock.wait_after(drawn)) {
+            None => clock.set_running(true),
+            Some(Duration::ZERO) => self.tick(),
+            Some(wait) => self.owe(wait),
+        }
+    }
+
+    /// Has the clock tick while frames follow one another, and owes one until it does.
+    fn go_on(&mut self) {
+        let Some(clock) = &self.clock else { return };
+        clock.set_running(true);
+        if let Some(wait) = clock.wait_after(Instant::now()) {
+            self.owe(wait);
+        }
+    }
+
+    fn owe(&mut self, wait: Duration) {
+        let at = Instant::now() + wait;
+        if self.owed_at.is_none_or(|owed| at < owed) {
+            self.owed_at = Some(at);
+            uikit::frame_after(wait);
         }
     }
 
@@ -143,16 +167,17 @@ impl<A: App> State<A> {
         self.settle();
     }
 
-    /// Draws a frame, and keeps the clock running while there is more or the keyboard is `sliding`.
-    fn tick(&mut self, sliding: bool) {
+    /// Draws a frame, and keeps the clock running while there is more or the keyboard moves.
+    fn tick(&mut self) {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
         let step = self.session.frame(renderer.as_mut(), self.view);
+        (self.drawn_at, self.owed_at) = (Some(Instant::now()), None);
         self.settle();
         match step {
-            Step::Drawn { more: true } | Step::Retry => self.schedule(),
-            Step::Drawn { .. } | Step::Skipped if sliding => self.schedule(),
+            Step::Drawn { more: true } | Step::Retry => self.go_on(),
+            Step::Drawn { .. } | Step::Skipped if uikit::keyboard_moves() => self.go_on(),
             Step::Drawn { more: false } | Step::Skipped => self.rest(),
             Step::Finished => {
                 println!("{}", self.session.report().to_json());
@@ -199,8 +224,8 @@ impl<A: App + 'static> Host for Shared<A> {
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {
         let state = Rc::clone(&self.0);
         let clock = FrameClock::new(view, move || {
-            let sliding = uikit::follow_keyboard();
-            state.borrow_mut().tick(sliding);
+            uikit::follow_keyboard();
+            state.borrow_mut().tick();
         });
         let mut state = self.0.borrow_mut();
         let backend = state.session.config().backend;
@@ -248,7 +273,14 @@ impl<A: App + 'static> Host for Shared<A> {
     }
 
     fn woken(&mut self) {
-        self.0.borrow().schedule();
+        self.0.borrow_mut().schedule();
+    }
+
+    fn frame_due(&mut self) {
+        let mut state = self.0.borrow_mut();
+        if state.owed_at.take_if(|at| *at <= Instant::now()).is_some() {
+            state.schedule();
+        }
     }
 
     fn edited(&mut self, field: FieldText) {
@@ -354,6 +386,8 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
         mirror: Mirror::default(),
         back: false,
         news_at: None,
+        drawn_at: None,
+        owed_at: None,
     };
     aratu_metal::uikit::run(Box::new(Shared(Rc::new(RefCell::new(state)))))
 }
