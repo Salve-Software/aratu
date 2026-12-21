@@ -160,3 +160,50 @@ mod layers {
     conformance_tests!(glyphs LayerStage);
     conformance_tests!(images LayerStage);
 }
+
+mod busy_app {
+    use std::time::{Duration, Instant};
+
+    use aratu_metal::{LayerOffscreen, LayerTree};
+    use aratu_scene::{Placement, QuadStyle, Rect, Rgba, Scene, Track};
+
+    /// The first blue pixel of the middle row.
+    fn left_edge(pixels: &[u8], width: usize) -> usize {
+        let row = &pixels[8 * width * 4..][..width * 4];
+        let mut texels = row.chunks_exact(4);
+        texels
+            .position(|texel| texel == [0, 0, 255, 255])
+            .expect("the square is in sight")
+    }
+
+    #[test]
+    fn the_compositor_moves_a_layer_on_while_the_app_does_nothing() {
+        let mut tree = LayerTree::new();
+        let Ok(stage) = LayerOffscreen::new(&tree, 400, 16, 1.0) else {
+            return;
+        };
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let square = Rect::new(0.0, 0.0, 20.0, 16.0);
+        let blue = Rgba::rgb(0, 0, 255);
+        scene[layer].quads.insert(square, QuadStyle::fill(blue));
+        let places = [0.0, 300.0].map(|x| Placement {
+            offset: [x, 0.0],
+            ..Placement::default()
+        });
+        let step = Duration::from_millis(600);
+        let start = Instant::now();
+        scene.play(layer, Track::new(start, step, places));
+        tree.sync(&mut scene);
+
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            seen.push(left_edge(&stage.shoot(&mut tree, Rgba::WHITE), 400));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
+        std::thread::sleep(step);
+        let rested = left_edge(&stage.shoot(&mut tree, Rgba::WHITE), 400);
+        assert_eq!(rested, 300, "and it stays at the end");
+    }
+}
