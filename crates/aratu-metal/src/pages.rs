@@ -24,8 +24,6 @@ const FEWEST_ROWS: u32 = 64;
 const MOST_ROWS: u32 = 8192;
 /// Texels that may lie idle whatever the runs take.
 const SPARE: u64 = 128 * 1024;
-/// Colors whose shades are kept.
-const MOST_SHADES: usize = 8;
 /// Part of the pages that has to be left for asking the compositor whether it saw that to pay.
 const WORTH: u64 = 16;
 /// Syncs after which nobody waits for a compositor that is not looking.
@@ -159,15 +157,14 @@ impl Page {
         self.held -= taken(region);
     }
 
-    /// Part of a row of a locked page, a premultiplied BGRA texel each.
-    fn row(&mut self, [x, y]: [usize; 2], width: usize) -> &mut [u32] {
+    /// Part of a row of a locked page.
+    fn row(&mut self, [x, y]: [usize; 2], width: usize) -> &mut [Texel] {
         let (across, down) = self.size;
         assert!(self.locked && x + width <= across as usize && y < down as usize);
         let stride = self.surface.bytes_per_row();
         let base: NonNull<u8> = self.surface.base_address().cast();
         // SAFETY: while locked, the surface maps `down` rows of `stride` bytes at `base`, each at
-        // least `across` texels of four bytes, and nothing else in the process holds any of them;
-        // the base is at the start of a memory page and the stride a multiple of four.
+        // least `across` texels of four bytes, and nothing else in the process holds any of them.
         unsafe {
             let first = base.as_ptr().add(y * stride + x * 4).cast();
             std::slice::from_raw_parts_mut(first, width)
@@ -178,7 +175,7 @@ impl Page {
     fn wipe(&mut self, region: [u16; 4]) {
         let [x, y, width, height] = region.map(usize::from);
         for row in y - 1..=y + height {
-            self.row([x - 1, row], width + 2).fill(0);
+            self.row([x - 1, row], width + 2).fill([0; 4]);
         }
     }
 
@@ -202,7 +199,7 @@ pub(crate) struct Pages {
     waited: u32,
     fence: Option<Fence>,
     fenced: bool,
-    shades: Vec<(Rgba, Shades)>,
+    opacities: Vec<u8>,
 }
 
 impl Pages {
@@ -218,7 +215,7 @@ impl Pages {
             waited: 0,
             fence: Fence::new(root),
             fenced: false,
-            shades: Vec::new(),
+            opacities: Vec::new(),
         }
     }
 
@@ -452,41 +449,37 @@ impl Pages {
         }
     }
 
-    /// Lays the glyphs of a run in its color over a clear region, one after the other.
+    /// Lays the glyphs of a run one over the other, and puts them in its color in a region.
     fn put_together(&mut self, atlas: &Atlas, run: Spelling, place: Place) {
         let Some(page) = &mut self.pages[place.page] else {
             return;
         };
-        page.wipe(place.region);
-        let known = self
-            .shades
-            .iter()
-            .position(|(color, _)| *color == run.color);
-        let shades = known.unwrap_or_else(|| {
-            if self.shades.len() == MOST_SHADES {
-                self.shades.remove(0);
-            }
-            self.shades.push((run.color, premultiplied(run.color)));
-            self.shades.len() - 1
-        });
-        let shades = &self.shades[shades].1;
         let across = atlas.size().0 as usize;
         let [left, top, wide, tall] = place.region.map(usize::from);
+        let Rgba([.., alpha]) = run.color;
+        let opacities = &mut self.opacities;
+        opacities.clear();
+        opacities.resize(wide * tall, 0);
         for letter in run.letters {
             let [from_x, from_y, width, height] = letter.region.map(usize::from);
             let [x, y] = letter.at.map(usize::from);
             let (width, height) = (width.min(wide - x), height.min(tall - y));
             for row in 0..height {
                 let coverage = &atlas.pixels()[(from_y + row) * across + from_x..][..width];
-                let line = page.row([left + x, top + y + row], width);
-                for (texel, &coverage) in line.iter_mut().zip(coverage) {
-                    let shade = shades[usize::from(coverage)];
-                    *texel = match *texel {
-                        0 => shade,
-                        under => over(shade, under),
-                    };
-                }
+                cover(
+                    &mut opacities[(y + row) * wide + x..][..width],
+                    coverage,
+                    alpha,
+                );
             }
+        }
+        for beyond in [top - 1, top + tall] {
+            page.row([left - 1, beyond], wide + 2).fill([0; 4]);
+        }
+        for (row, opacities) in (top..).zip(opacities.chunks_exact(wide)) {
+            let line = page.row([left - 1, row], wide + 2);
+            (line[0], line[wide + 1]) = ([0; 4], [0; 4]);
+            tint(&mut line[1..=wide], opacities, run.color);
         }
     }
 
@@ -495,27 +488,33 @@ impl Pages {
     }
 }
 
-/// A color at each coverage, premultiplied, as BGRA.
-type Shades = [u32; 256];
+/// Blue, green, red and alpha, premultiplied.
+type Texel = [u8; 4];
 
-fn premultiplied(Rgba([red, green, blue, alpha]): Rgba) -> Shades {
-    let mut shades = [0; 256];
-    for (coverage, shade) in (0_u32..).zip(&mut shades) {
-        *shade = u32::from_le_bytes([blue, green, red, 255].map(|channel| {
-            let value = u32::from(channel) * u32::from(alpha) * coverage;
-            ((value + 32_512) / 65_025) as u8
-        }));
-    }
-    shades
+/// A share of a value, both out of 255.
+fn share(value: u8, of: u8) -> u8 {
+    let product = u16::from(value) * u16::from(of) + 128;
+    ((product + (product >> 8)) >> 8) as u8
 }
 
-/// A premultiplied texel seen over another.
-fn over(shade: u32, under: u32) -> u32 {
-    let through = 255 - (shade >> 24);
-    let (shade, under) = (shade.to_le_bytes(), under.to_le_bytes());
-    u32::from_le_bytes(std::array::from_fn(|at| {
-        shade[at] + ((u32::from(under[at]) * through + 127) / 255) as u8
-    }))
+/// Lays coverage of a color with some alpha over opacities.
+fn cover(opacities: &mut [u8], coverage: &[u8], alpha: u8) {
+    for (under, &coverage) in opacities.iter_mut().zip(coverage) {
+        let over = share(coverage, alpha);
+        *under = over + share(*under, 255 - over);
+    }
+}
+
+/// Puts a color in texels, as opaque in each as it is told.
+fn tint(texels: &mut [Texel], opacities: &[u8], Rgba([red, green, blue, _]): Rgba) {
+    for (texel, &opacity) in texels.iter_mut().zip(opacities) {
+        *texel = [
+            share(blue, opacity),
+            share(green, opacity),
+            share(red, opacity),
+            opacity,
+        ];
+    }
 }
 
 #[cfg(test)]
@@ -634,7 +633,7 @@ mod tests {
         let [x, y, ..] = place.region.map(usize::from);
         let page = pages.pages[place.page].as_mut().expect("open");
         assert!(page.lock());
-        let last = u32::from_le_bytes([9, 1, 143, 255]);
+        let last = [9, 1, 143, 255];
         let row = page.row([x, y], SIDE as usize);
         assert_eq!(row, [last; SIDE as usize], "its texels went along");
         page.unlock();
@@ -651,12 +650,67 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "prints timings: cargo test --release -p aratu-metal time_text -- --ignored --nocapture"]
+    fn time_text_put_on_pages() {
+        let mut atlas = Atlas::new(1024, 1024);
+        let mut letters = Vec::new();
+        for at in 0..50_u16 {
+            let region = atlas.allocate(16, 24).expect("room in the atlas");
+            let coverage = |texel: u16| match (texel + at) % 7 {
+                0..3 => 0,
+                3..5 => 255,
+                part => (part * 40) as u8,
+            };
+            atlas.write(region, &(0..16 * 24).map(coverage).collect::<Vec<_>>());
+            let at = [at * 15, 0];
+            letters.push(Letter { region, at });
+        }
+        let size = [49 * 15 + 16, 24];
+        let mut pages = pages();
+        for round in 0..6 {
+            let started = std::time::Instant::now();
+            for color in 0..400 {
+                let color = Rgba::rgb(round, (color / 256) as u8, (color % 256) as u8);
+                let picture = pages.take(&atlas, run(color, &letters, size), None, 0);
+                pages.leave(picture.expect("a surface"));
+            }
+            let spent = started.elapsed();
+            pages.finish();
+            for _ in 0..=PATIENCE {
+                pages.begin();
+            }
+            let texels = f64::from(400 * size[0] * size[1]);
+            println!("{:.2} ns a texel", spent.as_nanos() as f64 / texels);
+        }
+    }
+
+    #[test]
     fn letters_that_overlap_blend_as_if_drawn_one_after_the_other() {
-        let shades = premultiplied(Rgba::rgb(200, 0, 0));
-        let half = u32::from_le_bytes([0, 0, 100, 128]);
-        assert_eq!(shades[128], half);
-        assert_eq!(over(shades[255], half), shades[255], "opaque over anything");
-        let both = u32::from_le_bytes([0, 0, 150, 192]);
-        assert_eq!(over(shades[128], half), both, "half of what was, and more");
+        let laid = |layers: &[u8], alpha: u8| {
+            let mut opacities = [0; 20];
+            for coverage in layers {
+                cover(&mut opacities, &[*coverage; 20], alpha);
+            }
+            let mut texels = [Texel::default(); 20];
+            tint(&mut texels, &opacities, Rgba([200, 0, 0, alpha]));
+            assert_eq!(texels, [texels[0]; 20]);
+            texels[0]
+        };
+        assert_eq!(laid(&[128], 255), [0, 0, 100, 128]);
+        assert_eq!(laid(&[255], 128), [0, 0, 100, 128]);
+        assert_eq!(laid(&[128, 0], 255), [0, 0, 100, 128]);
+        assert_eq!(laid(&[128, 255], 255), [0, 0, 200, 255]);
+        assert_eq!(laid(&[128, 128], 255), [0, 0, 151, 192], "half of the rest");
+        assert_eq!(laid(&[255, 255], 128), [0, 0, 151, 192]);
+    }
+
+    #[test]
+    fn a_share_is_rounded_to_the_nearest() {
+        for value in 0..=255_u8 {
+            for of in 0..=255_u8 {
+                let exact = f64::from(value) * f64::from(of) / 255.0;
+                assert_eq!(share(value, of), exact.round() as u8, "{value} of {of}");
+            }
+        }
     }
 }
