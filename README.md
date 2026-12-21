@@ -14,10 +14,10 @@ an Android emulator.
 
 Early prototype. It builds multi-screen apps with layout, text, images, touch, long lists, text
 input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
-measured against AppKit on the Mac and against UIKit and SwiftUI on the simulator. It has not been
-measured on a phone, and still lacks much of what a real app needs: text fields of several lines,
-more than one finger, accessibility outside iOS, native views inside a screen. Progress is in
-[`docs/ROADMAP.md`](docs/ROADMAP.md).
+measured against AppKit on the Mac and against UIKit, SwiftUI and Android Views on a simulator and
+an emulator. It has not been measured on a phone, and still lacks much of what a real app needs:
+text fields of several lines, more than one finger, accessibility outside iOS, native views inside a
+screen. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
 
@@ -55,6 +55,15 @@ The inbox of `examples/mail` against the same one in UIKit and in SwiftUI, on th
 | Peak memory, MB | **15** | 22 | 26 |
 | Launch to first frame, ms | **881** | 961 | 1,100 |
 
+And against a `ListView` in Android Views, on the emulator
+([conditions and ranges](docs/benchmarks/2026-12-21-android-inbox.md)):
+
+| | Aratu | Views |
+| --- | ---: | ---: |
+| CPU while the list coasts, ms a second | **155** | 234 |
+| Start, ms | **473** | 704 |
+| Memory, PSS, MB | 32.2 | **15.6** |
+
 The comparisons with AppKit on macOS are in [`docs/benchmarks/`](docs/benchmarks/).
 
 ## Running
@@ -74,6 +83,7 @@ cargo run -p rects -- --screenshot quads.png              # one frame, without o
 cargo test --workspace
 python3 bench/run.py                                      # compares against AppKit
 python3 bench/ios/run.py                                  # against UIKit and SwiftUI, simulated
+python3 bench/android/run.py                              # against Views, on a device or emulator
 sh examples/mail/ios/bundle.sh                            # an .app for the iOS simulator
 sh examples/mail/android/bundle.sh                        # an .apk, with the NDK and SDK tools
 ```

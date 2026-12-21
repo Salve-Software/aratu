@@ -21,7 +21,9 @@ targets goes back to the drawing board before the next one starts.
 - [x] iOS: `rects` and `tiles` on the simulator, on the four Apple backends
 - [ ] iOS: on a device
 - [x] Android: `rects`, `list` and `form` on the emulator (ADR-0014)
-- [ ] Android: on a device; Views and Compose arms
+- [x] Android emulator: an inbox against a `ListView`
+  (`docs/benchmarks/2026-12-21-android-inbox.md`)
+- [ ] Android: on a device; a Compose arm
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
 - [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
