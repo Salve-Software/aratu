@@ -2,9 +2,10 @@
 
 use std::io::Write;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use aratu_shell::{Backend, Config};
-use aratu_ui::signal;
+use aratu_ui::{Signal, after, effect, fling, signal};
 use feed::{BACKGROUND, screen};
 
 const USAGE: &str = "\
@@ -13,6 +14,8 @@ usage: feed [options]
   --count N        posts in the feed (default 10000)
   --auto           scroll without input, down and back up
   --speed N        with --auto, points scrolled per frame (default 12)
+  --fling N        with --auto, throw the feed at N points a second instead, down and back up
+  --watch          with --fling, read the position on every frame, as an app that shows it
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON
   --backend NAME   wgpu, metal, surface, layers or adaptive (the default on macOS)";
@@ -21,6 +24,8 @@ struct Args {
     count: usize,
     auto: bool,
     speed: f32,
+    fling: Option<f32>,
+    watch: bool,
     frames: Option<u64>,
     json: bool,
     backend: Backend,
@@ -32,6 +37,8 @@ impl Args {
             count: 10_000,
             auto: false,
             speed: 12.0,
+            fling: None,
+            watch: false,
             frames: None,
             json: false,
             backend: Backend::Auto,
@@ -41,6 +48,8 @@ impl Args {
             match flag.as_str() {
                 "--count" => parsed.count = number(&flag, &value()?)?,
                 "--speed" => parsed.speed = number(&flag, &value()?)?,
+                "--fling" => parsed.fling = Some(number(&flag, &value()?)?),
+                "--watch" => parsed.watch = true,
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--backend" => parsed.backend = backend(&value()?)?,
                 "--auto" => parsed.auto = true,
@@ -71,6 +80,12 @@ fn backend(name: &str) -> Result<Backend, String> {
     }
 }
 
+/// Throws the feed at a speed, and back once it came to rest, over and over.
+fn throw(position: Signal<f64>, speed: f32) {
+    fling(position, speed);
+    after(Duration::from_secs(4), move || throw(position, -speed));
+}
+
 fn announce_first_frame() {
     println!("first-frame");
     let _ = std::io::stdout().flush();
@@ -98,7 +113,8 @@ fn main() -> ExitCode {
     };
 
     let position = signal(0.0_f64);
-    let (auto, count) = (args.auto, args.count);
+    let (count, thrown, watched) = (args.count, args.fling.filter(|_| args.auto), args.watch);
+    let auto = args.auto && thrown.is_none();
     let mut step = f64::from(args.speed);
     let mut before = f64::NAN;
     let scrolling = move |_| {
@@ -114,7 +130,17 @@ fn main() -> ExitCode {
         true
     };
 
-    let root = move || screen(count, position);
+    let root = move || {
+        if let Some(speed) = thrown {
+            after(Duration::from_millis(500), move || throw(position, speed));
+        }
+        if watched {
+            effect(move || {
+                position.get();
+            });
+        }
+        screen(count, position)
+    };
     match aratu_ui::run_with(config, root, scrolling) {
         Ok(report) => {
             if args.frames.is_some() {
