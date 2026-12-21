@@ -108,6 +108,8 @@ macro_rules! conformance_tests {
             glyphs_keep_their_pixels_when_the_atlas_is_packed
             a_glyph_can_go_where_one_left_before_the_atlas_was_packed
             a_glyph_with_no_room_on_screen_comes_back_as_it_was
+            a_removed_layer_takes_its_glyphs_along
+            text_that_comes_and_goes_never_mixes
         );
     };
     (images $stage:ty) => {
@@ -120,6 +122,7 @@ macro_rules! conformance_tests {
             an_image_is_uploaded_once_and_a_move_is_one_rect
             a_picture_of_a_removed_image_draws_nothing
             a_layer_fades_and_clips_its_pictures
+            a_removed_layer_takes_its_pictures_along
         );
     };
     (@cases $stage:ty; $($case:ident)*) => {
@@ -832,6 +835,90 @@ pub fn a_glyph_with_no_room_on_screen_comes_back_as_it_was<S: Stage>() {
     assert_eq!(shot.at(21, 21), Rgba::rgb(39, 200, 0), "the last one above");
 }
 
+pub fn a_removed_layer_takes_its_glyphs_along<S: Stage>() {
+    let Some(mut stage) = S::open(32, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(64, 64);
+    let [below, above] = [scene.push_layer(), scene.push_layer()];
+    show_solid(&mut scene, below, [2.0, 2.0], [4, 4], BLUE);
+    show_solid(&mut scene, above, [12.0, 12.0], [4, 4], RED);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(13, 13), RED);
+
+    scene.remove_layer(above);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(13, 13), WHITE, "it left with its layer");
+    assert_eq!(shot.at(3, 3), BLUE);
+
+    let again = scene.push_layer();
+    show_solid(&mut scene, again, [20.0, 2.0], [4, 4], GREEN);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(21, 3), GREEN);
+    assert_eq!(shot.at(13, 13), WHITE, "nor back with the next one");
+}
+
+pub fn text_that_comes_and_goes_never_mixes<S: Stage>() {
+    const ROWS: u32 = 6;
+    const ROW: u32 = 16;
+    const ACROSS: u32 = 240;
+    let Some(mut stage) = S::open(ACROSS, ROWS * ROW, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(256, 64);
+    let layer = scene.push_layer();
+    let letters: Vec<GlyphStyle> = (0..9)
+        .map(|at| solid_glyph(&mut scene, 3 + at, 6 + at * 5 % 8, 255, WHITE))
+        .collect();
+    let mut rows: Vec<Vec<(GlyphId, Rgba)>> = vec![Vec::new(); ROWS as usize];
+    let mut seed = 3_u32;
+    let mut next = |below: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) % below
+    };
+
+    for frame in 0..90 {
+        for row in [frame % ROWS, (frame * 5 + 1) % ROWS] {
+            for (id, _) in std::mem::take(&mut rows[row as usize]) {
+                scene[layer].glyphs.remove(id);
+            }
+            let mut x = 1;
+            while x < ACROSS - 12 * 8 {
+                let color = Rgba::rgb(next(200) as u8, next(200) as u8, next(200) as u8);
+                for _ in 0..1 + next(7) {
+                    let letter = letters[next(9) as usize];
+                    let [_, _, width, height] = letter.atlas.map(u32::from);
+                    let [left, top] = [x as f32, (row * ROW + 1) as f32];
+                    let rect = Rect::new(left, top, width as f32, height as f32);
+                    let id = scene[layer]
+                        .glyphs
+                        .insert(rect, GlyphStyle { color, ..letter });
+                    rows[row as usize].push((id, color));
+                    x += width + 1;
+                }
+                x += 9;
+            }
+        }
+        stage.sync(&mut scene);
+
+        let shot = stage.shoot(WHITE);
+        for (id, color) in rows.iter().flatten() {
+            let Rect { x, y, w, h } = scene[layer].glyphs.rect(*id).expect("still there");
+            let [x, y, w, h] = [x, y, w, h].map(|side| side as u32);
+            for [x, y] in [[x, y], [x + w - 1, y + h - 1]] {
+                assert_eq!(shot.at(x, y), *color, "frame {frame}, ({x}, {y})");
+            }
+            for [x, y] in [[x + w, y], [x, y + h], [x, y - 1]] {
+                assert_eq!(shot.at(x, y), WHITE, "frame {frame}, ({x}, {y})");
+            }
+        }
+    }
+}
+
 pub fn a_translucent_border_shows_the_fill_beneath_it<S: Stage>() {
     let Some(mut stage) = S::open(32, 32, 1.0) else {
         return;
@@ -1269,4 +1356,21 @@ pub fn a_layer_placed_again_leaves_its_track<S: Stage>() {
     assert_eq!(shot.at(60, 8), BLUE);
     assert_eq!(shot.at(20, 8), WHITE, "off the track");
     assert!(!scene.is_playing());
+}
+
+pub fn a_removed_layer_takes_its_pictures_along<S: Stage>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let square = Rect::new(8.0, 8.0, 32.0, 32.0);
+    scene[layer].pictures.insert(square, whole(image));
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(12, 12), RED);
+
+    scene.remove_layer(layer);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(12, 12), WHITE);
 }

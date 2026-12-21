@@ -95,7 +95,7 @@ impl Words {
         }
     }
 
-    /// Splits the store again if it changed, or if `all` of it has to be shown anew.
+    /// Splits the store again if it changed or its layer left, or if `all` of it is to show anew.
     pub(crate) fn sync(
         &mut self,
         store: &mut Store<GlyphStyle>,
@@ -105,7 +105,8 @@ impl Words {
         all: bool,
         stats: &mut SyncStats,
     ) {
-        if !all && !store.is_dirty() {
+        let removed = store.slots() < self.node_at.len();
+        if !all && !removed && !store.is_dirty() {
             return;
         }
         store.flush_rects(|_, _| {});
