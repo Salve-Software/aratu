@@ -80,6 +80,8 @@ pub trait Host {
     fn resized(&mut self, geometry: Geometry);
     /// A touch, in points from the view's top left corner.
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
+    /// The display refreshed while the clock runs.
+    fn refreshed(&mut self) {}
     /// Some thread called `wake`, or a time asked for came.
     fn woken(&mut self) {}
     /// The time given to `frame_after` came.
@@ -244,7 +246,7 @@ fn observe_keyboard() {
     }
 }
 
-/// Whether the keyboard is on its way, for `follow_keyboard` to follow at each refresh.
+/// Whether the keyboard is on its way, for `refresh` to follow.
 pub fn keyboard_moves() -> bool {
     VIEW.with_borrow(|view| {
         let until = view.as_ref().map(|view| view.ivars().until.get());
@@ -252,11 +254,12 @@ pub fn keyboard_moves() -> bool {
     })
 }
 
-/// Moves the safe area to where the keyboard is, before a frame.
-pub fn follow_keyboard() {
+/// Moves the safe area to where the keyboard is and calls the host's `refreshed`, for a clock.
+pub fn refresh() {
     if let Some(view) = VIEW.with_borrow(Clone::clone) {
         view.follow();
     }
+    with_host(|host| host.refreshed());
 }
 
 fn with_host(f: impl FnOnce(&mut dyn Host)) {
@@ -271,7 +274,7 @@ fn with_host(f: impl FnOnce(&mut dyn Host)) {
 }
 
 /// Runs `act` once no call of the host is under way: now, or as soon as the one that led here ends.
-fn after_host(act: impl FnOnce() + 'static) {
+pub fn after_host(act: impl FnOnce() + 'static) {
     match HOST.with(|host| host.try_borrow_mut().is_err()) {
         true => AFTER.with_borrow_mut(|after| after.push(Box::new(act))),
         false => act(),

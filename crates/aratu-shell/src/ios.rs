@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_metal::uikit::{self, AccessItem, FieldKind, FieldText, Geometry, Host, TouchPhase};
@@ -12,7 +10,7 @@ use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
     AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers,
-    Pointer, Role, View, Waker, scroll_around,
+    Pointer, Role, TextInput, View, Waker, scroll_around,
 };
 
 /// The `UIKeyboardType` of a kind of field.
@@ -36,6 +34,36 @@ fn page_of(direction: isize) -> (Option<bool>, bool) {
         4 => (Some(false), true),
         5 => (None, true),
         _ => (None, false),
+    }
+}
+
+/// Edits a field, or none any more, and shows what helps with it: UIKit tells the host meanwhile.
+fn show_editing(edit: Option<Option<TextInput>>, aids: Vec<Aid>) {
+    match edit {
+        Some(Some(input)) => {
+            let field = FieldText {
+                text: input.state.text.clone(),
+                selection: input.state.selection_in_utf16(),
+                composing: None,
+            };
+            let kind = FieldKind {
+                keyboard: keyboard_type(input.keyboard),
+                corrects: input.keyboard == Keyboard::Text && !input.secure,
+                secure: input.secure,
+                multiline: input.multiline,
+            };
+            uikit::edit(&field, kind, input.frame, input.size);
+        }
+        Some(None) => uikit::stop_editing(),
+        None => {}
+    }
+    for aid in aids {
+        match aid {
+            Aid::Menu(Some(area)) => uikit::show_menu(area),
+            Aid::Menu(None) => uikit::hide_menu(),
+            Aid::Loupe(Some(caret)) => uikit::show_loupe(caret),
+            Aid::Loupe(None) => uikit::hide_loupe(),
+        }
     }
 }
 
@@ -96,36 +124,16 @@ impl<A: App> State<A> {
         let aids = input.as_ref();
         let aids = aids.map(|input| self.mirror.follow_aids(input.as_ref()).collect());
         let aids: Vec<Aid> = aids.unwrap_or_default();
-        match input {
-            Some(Some(input)) => {
-                if let Some(input) = self.mirror.follow(&input) {
-                    let field = FieldText {
-                        text: input.state.text.clone(),
-                        selection: input.state.selection_in_utf16(),
-                        composing: None,
-                    };
-                    let kind = FieldKind {
-                        keyboard: keyboard_type(input.keyboard),
-                        corrects: input.keyboard == Keyboard::Text && !input.secure,
-                        secure: input.secure,
-                        multiline: input.multiline,
-                    };
-                    uikit::edit(&field, kind, input.frame, input.size);
-                }
-            }
+        let edit = match input {
+            Some(Some(input)) => self.mirror.follow(&input).map(|input| Some(input.clone())),
             Some(None) => {
                 self.mirror.close();
-                uikit::stop_editing();
+                Some(None)
             }
-            None => {}
-        }
-        for aid in aids {
-            match aid {
-                Aid::Menu(Some(area)) => uikit::show_menu(area),
-                Aid::Menu(None) => uikit::hide_menu(),
-                Aid::Loupe(Some(caret)) => uikit::show_loupe(caret),
-                Aid::Loupe(None) => uikit::hide_loupe(),
-            }
+            None => None,
+        };
+        if edit.is_some() || !aids.is_empty() {
+            uikit::after_host(move || show_editing(edit, aids));
         }
         if let Some(inside) = self.session.take_back() {
             self.back = inside;
@@ -218,90 +226,78 @@ fn view_of(geometry: Geometry) -> View {
     }
 }
 
-struct Shared<A>(Rc<RefCell<State<A>>>);
-
-impl<A: App + 'static> Host for Shared<A> {
+impl<A: App> Host for State<A> {
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {
-        let state = Rc::clone(&self.0);
-        let clock = FrameClock::new(view, move || {
-            uikit::follow_keyboard();
-            state.borrow_mut().tick();
-        });
-        let mut state = self.0.borrow_mut();
-        let backend = state.session.config().backend;
-        state.renderer = match create_renderer(backend, view, geometry.width, geometry.height) {
+        let backend = self.session.config().backend;
+        self.renderer = match create_renderer(backend, view, geometry.width, geometry.height) {
             Ok(renderer) => Some(renderer),
             Err(error) => {
                 eprintln!("aratu: {error}");
                 std::process::exit(1);
             }
         };
-        state.clock = clock;
-        state.view = view_of(geometry);
-        let view = state.view;
-        state.session.start(view);
-        state.schedule();
+        self.clock = FrameClock::new(view, uikit::refresh);
+        self.view = view_of(geometry);
+        let view = self.view;
+        self.session.start(view);
+        self.schedule();
     }
 
     fn resized(&mut self, geometry: Geometry) {
-        let mut state = self.0.borrow_mut();
-        state.view = view_of(geometry);
-        if let Some(renderer) = state.renderer.as_mut() {
+        self.view = view_of(geometry);
+        if let Some(renderer) = self.renderer.as_mut() {
             renderer.resize(geometry.width, geometry.height);
         }
-        let view = state.view;
-        state.session.input(view, Input::Resize);
-        state.tick();
+        let view = self.view;
+        self.session.input(view, Input::Resize);
+        self.tick();
     }
 
     fn slides(&self) -> bool {
-        let state = self.0.borrow();
-        state
-            .renderer
-            .as_ref()
-            .is_some_and(|renderer| renderer.slides())
+        let renderer = self.renderer.as_ref();
+        renderer.is_some_and(|renderer| renderer.slides())
     }
 
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32) {
-        let mut state = self.0.borrow_mut();
         let pointer = Pointer::Touch;
         let input = match phase {
-            TouchPhase::Began if !state.touching => Input::Down { x, y, pointer },
-            TouchPhase::Moved if state.touching => Input::Move { x, y, pointer },
-            TouchPhase::Ended if state.touching => Input::Up { x, y, pointer },
-            TouchPhase::Cancelled if state.touching => Input::Cancel,
+            TouchPhase::Began if !self.touching => Input::Down { x, y, pointer },
+            TouchPhase::Moved if self.touching => Input::Move { x, y, pointer },
+            TouchPhase::Ended if self.touching => Input::Up { x, y, pointer },
+            TouchPhase::Cancelled if self.touching => Input::Cancel,
             _ => return,
         };
-        state.touching = matches!(input, Input::Down { .. } | Input::Move { .. });
-        let view = state.view;
-        if state.session.input(view, input) {
-            state.schedule();
+        self.touching = matches!(input, Input::Down { .. } | Input::Move { .. });
+        let view = self.view;
+        if self.session.input(view, input) {
+            self.schedule();
         }
-        state.settle();
+        self.settle();
+    }
+
+    fn refreshed(&mut self) {
+        self.tick();
     }
 
     fn woken(&mut self) {
-        self.0.borrow_mut().schedule();
+        self.schedule();
     }
 
     fn frame_due(&mut self) {
-        let mut state = self.0.borrow_mut();
-        if state.owed_at.take_if(|at| *at <= Instant::now()).is_some() {
-            state.schedule();
+        if self.owed_at.take_if(|at| *at <= Instant::now()).is_some() {
+            self.schedule();
         }
     }
 
     fn edited(&mut self, field: FieldText) {
-        let mut state = self.0.borrow_mut();
         let edit = EditState::from_utf16(field.text, field.selection, field.composing);
-        state.mirror.heard(&edit);
-        state.deliver(Input::Edit(edit));
+        self.mirror.heard(&edit);
+        self.deliver(Input::Edit(edit));
     }
 
     fn menu_closed(&mut self) {
-        let mut state = self.0.borrow_mut();
-        state.mirror.menu_closed();
-        state.deliver(Input::MenuClosed);
+        self.mirror.menu_closed();
+        self.deliver(Input::MenuClosed);
     }
 
     fn finished(&mut self, submitted: bool) {
@@ -313,7 +309,7 @@ impl<A: App + 'static> Host for Shared<A> {
             command: submitted,
             ..Modifiers::default()
         };
-        self.0.borrow_mut().deliver(Input::Key { key, modifiers });
+        self.deliver(Input::Key { key, modifiers });
     }
 
     fn access(&mut self) -> Vec<AccessItem> {
@@ -324,8 +320,7 @@ impl<A: App + 'static> Host for Shared<A> {
             Role::Header => 1 << 16,
             Role::TextField | Role::Scroll => 0,
         };
-        let mut state = self.0.borrow_mut();
-        let mut read = state.session.access();
+        let mut read = self.session.access();
         read.retain(|access| access.scroll.is_none());
         read.into_iter()
             .map(|access| AccessItem {
@@ -340,27 +335,25 @@ impl<A: App + 'static> Host for Shared<A> {
     }
 
     fn back(&mut self) -> bool {
-        let mut state = self.0.borrow_mut();
-        let inside = state.back;
+        let inside = self.back;
         if inside {
-            state.deliver(Input::Back);
+            self.deliver(Input::Back);
         }
         inside
     }
 
     fn activate(&mut self, id: u64) -> bool {
-        self.0.borrow_mut().assist(id, AccessAction::Activate);
+        self.assist(id, AccessAction::Activate);
         true
     }
 
     fn reach(&mut self, id: u64) {
-        self.0.borrow_mut().assist(id, AccessAction::Reveal);
+        self.assist(id, AccessAction::Reveal);
     }
 
     fn turn_page(&mut self, at: usize, direction: isize) -> bool {
-        let mut state = self.0.borrow_mut();
         let (across, on) = page_of(direction);
-        let read = state.session.access();
+        let read = self.session.access();
         let elements = read.iter().enumerate();
         let mut elements = elements.filter(|(_, access)| access.scroll.is_none());
         let around = elements.nth(at);
@@ -368,7 +361,7 @@ impl<A: App + 'static> Host for Shared<A> {
         let Some(id) = scroll.map(|scroll| scroll.id) else {
             return false;
         };
-        state.assist(
+        self.assist(
             id,
             match on {
                 true => AccessAction::PageOn,
@@ -397,5 +390,5 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
         drawn_at: None,
         owed_at: None,
     };
-    aratu_metal::uikit::run(Box::new(Shared(Rc::new(RefCell::new(state)))))
+    aratu_metal::uikit::run(Box::new(state))
 }
