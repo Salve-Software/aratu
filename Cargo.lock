@@ -348,6 +348,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cards"
+version = "0.0.1"
+dependencies = [
+ "aratu-shell",
+ "aratu-ui",
+]
+
+[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
