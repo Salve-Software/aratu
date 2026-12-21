@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -38,25 +38,22 @@ puts the cursor at its end. The field reserves two quads right after its backgro
 selection and then the caret, so they keep their paint order whatever is mounted later. The
 caret blinks every 530 ms, solid while typing, on frames asked for by time.
 
-### iOS (version 1.1)
+### iOS (version 1.3)
 
-The UIKit host view adopts `UIKeyInput` and becomes first responder while a field takes text,
-which shows the keyboard: inserted text comes as `Text`, a return as Enter, delete as Backspace.
-Arrows, Home, End, Escape, forward delete and Command shortcuts from a hardware keyboard come from
-`pressesBegan:withEvent:`. The view follows `UIKeyboardWillChangeFrameNotification` and
-`UIKeyboardWillHideNotification`, and how far the keyboard covers it becomes the bottom of the
-safe area while it is up, so content padded by `safe_area()` rises above it.
+An invisible `UITextField` sits over the text of the focused field, with the same font size and
+every color clear, and holds the keyboard. Touches pass through it to the view. The input method,
+the hardware keyboard, dictation and the edit shortcuts act on it, so autocorrection, suggestions,
+compositions and copy and paste are UIKit's; the field the app draws shows what it holds.
+`textFieldDidChangeSelection:` and the editing-changed event pass its whole state on as
+`Input::Edit`, as on Android, once per change, and what the app changes goes back to it. Return
+submits and Escape takes the focus away. UIKit may answer a call the host makes before returning:
+what it says then is told on the next turn of the main queue.
 
-## Alternatives Considered
+The view follows `UIKeyboardWillChangeFrameNotification` and `UIKeyboardWillHideNotification`, and
+how far the keyboard covers it becomes the bottom of the safe area while it is up, so content
+padded by `safe_area()` rises above it.
 
-- **cosmic-text's `Editor`.** It has motions and selection, but it owns its buffer and its own
-  idea of the text, while the field's value is a signal the app also writes.
-- **Byte ranges in the word cache's glyphs.** Every label would grow from 16 to 20 bytes a glyph
-  to serve the few paragraphs that are edited.
-- **A frame on every tick while a field has the focus**, to blink. Two frames a second do the
-  same.
-- **Leaving the input method always on.** macOS would keep composing into the window when no
-  field takes text.
+Until version 1.3 the view adopted `UIKeyInput`, which has no autocorrection or compositions.
 
 ### Android (version 1.2)
 
@@ -69,16 +66,32 @@ in a paste. A press on a focused field asks for the keyboard again, in case the 
 A line runs under what is being composed on every platform, both under text the input method
 marked in the field and under a composition shown at the cursor.
 
+## Alternatives Considered
+
+- **`UITextInput` on the view.** Full control of the caret, the selection and the magnifier, for
+  about forty methods that must answer for the text's layout. The hidden field answers for its own,
+  and the app's field only mirrors a state it already shares with Android.
+
+- **cosmic-text's `Editor`.** It has motions and selection, but it owns its buffer and its own
+  idea of the text, while the field's value is a signal the app also writes.
+- **Byte ranges in the word cache's glyphs.** Every label would grow from 16 to 20 bytes a glyph
+  to serve the few paragraphs that are edited.
+- **A frame on every tick while a field has the focus**, to blink. Two frames a second do the
+  same.
+- **Leaving the input method always on.** macOS would keep composing into the window when no
+  field takes text.
+
 ## Consequences
 
 `examples/form` with `--auto` writes a field a character a frame: 95.8 µs of UI work and 93 µs of
 compositor updates per frame in the first run (M4, layers backend).
 
 The field is one line: Enter submits and pasted line breaks become spaces. Text wider than the
-field is not scrolled, and drags do not select yet. On iOS there are no compositions,
-autocorrection or marked text until the view adopts `UITextInput`, and the safe area jumps to the
+field is not scrolled, and drags do not select yet. On both phones the safe area jumps to the
 keyboard's height instead of following its animation. Fields have no choice of keyboard yet,
-such as numbers or e-mail. An editable paragraph costs a cosmic-text buffer, as every
+such as numbers or e-mail. The iOS field was checked on the iOS 27.0 simulator: autocorrection
+turned "Teh" into "The", a suggestion was taken, emoji, delete and Return arrived; a composition
+in another language was not tried there. An editable paragraph costs a cosmic-text buffer, as every
 label did before ADR-0023.
 
 ## References

@@ -50,8 +50,8 @@ On the iOS 27.0 simulator the `form` screen reads as two texts, two fields named
 placeholders and a "Send" button, at the frames the elements have; a tap on a field's exposed
 frame focused it.
 
-A field has no text field trait on iOS, so it is not announced as one until the view adopts
-`UITextInput` for it. There is no macOS or Android bridge yet. Scrolling marks the tree changed on
+A field has no text field trait on iOS, so it is announced by its name and what it holds alone.
+There is no macOS or Android bridge yet. Scrolling marks the tree changed on
 every frame it moves, which a running VoiceOver answers by asking again. Element ids are node
 slots, so an activation that arrives after its element was replaced reaches whatever took the
 slot.
