@@ -6,6 +6,19 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+aratu-render.workspace = true
+aratu-scene.workspace = true
+ash = { version = "0.38", default-features = false, features = ["loaded"] }
+bytemuck.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+naga = { version = "31", features = ["spv-out", "wgsl-in"] }
+
+[dev-dependencies]
+aratu-render = { workspace = true, features = ["conformance"] }
+
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
