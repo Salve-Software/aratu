@@ -1,6 +1,6 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::{Element, Rgba, Signal, horizontal_scroll, host, mount, row, scroll, signal};
+use crate::{Element, Rgba, Signal, horizontal_scroll, host, mount, row, scroll, show, signal};
 
 fn strip(position: Signal<f64>) -> Element {
     horizontal_scroll()
@@ -276,4 +276,30 @@ fn an_unmounted_scroll_pane_releases_its_indicator_layer() {
         assert_eq!(scene.order().len(), initial);
         assert!(scene.order().iter().all(|id| scene[*id].hit_testable()));
     }
+}
+
+#[test]
+fn a_position_from_before_the_content_was_mounted_is_kept() {
+    let tall = || row().height(500.0).shrink(0.0).background(Rgba::BLACK);
+    let mut scene = Scene::new();
+    let (listed, shown) = (signal(90.0), signal(120.0));
+    let rows = || vec![0, 1, 2];
+    let page = crate::column()
+        .fill()
+        .child(
+            scroll()
+                .height(50.0)
+                .position(listed)
+                .each(rows, |row| *row, move |_| tall()),
+        )
+        .child(
+            scroll()
+                .height(50.0)
+                .position(shown)
+                .child(show(|| true, tall)),
+        );
+
+    mount(&mut scene, page, 100.0, 100.0, 1.0);
+
+    assert_eq!((listed.get(), shown.get()), (90.0, 120.0));
 }

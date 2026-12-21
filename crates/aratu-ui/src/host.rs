@@ -1303,52 +1303,56 @@ impl Host {
         }
     }
 
-    fn recycle(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
-        if std::mem::take(&mut self.regions_dirty) {
-            let shrinking: Vec<_> = self
-                .pane_order
-                .iter()
-                .copied()
-                .filter(|&pane| self.panes[pane].rows.as_ref().is_some_and(|rows| rows.trim))
-                .collect();
-            for pane in shrinking {
-                self.trim_rows(scene, pane, wanted);
-            }
-            let mut leaving = Vec::new();
-            for &index in &self.pane_order {
-                let Some(region) = &self.panes[index].region else {
-                    continue;
-                };
-                match (region.wanted, region.mounted) {
-                    (true, None) => wanted.push(Wanted::Enter {
-                        pane: index,
-                        build: Rc::clone(&region.build),
-                        owner: self.panes[index].owner,
-                    }),
-                    (false, Some(_)) => leaving.push(index),
-                    _ => {}
-                }
-            }
-            for pane in leaving {
-                if self.pane_order.contains(&pane)
-                    && let Some(scope) = self.leave(scene, pane)
-                {
-                    wanted.push(Wanted::Leave(scope));
-                }
-            }
-            let listed: Vec<usize> = self
-                .pane_order
-                .iter()
-                .copied()
-                .filter(|index| {
-                    let keyed = &self.panes[*index].keyed;
-                    keyed.as_ref().is_some_and(|keyed| keyed.wanted.is_some())
-                })
-                .collect();
-            for pane in listed {
-                self.settle_list(scene, pane, wanted);
+    /// Trims lists that got shorter, and finds what `show` and `each` have to mount and unmount.
+    fn settle_regions(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
+        self.regions_dirty = false;
+        let shrinking: Vec<_> = self
+            .pane_order
+            .iter()
+            .copied()
+            .filter(|&pane| self.panes[pane].rows.as_ref().is_some_and(|rows| rows.trim))
+            .collect();
+        for pane in shrinking {
+            self.trim_rows(scene, pane, wanted);
+        }
+        let mut leaving = Vec::new();
+        for &index in &self.pane_order {
+            let Some(region) = &self.panes[index].region else {
+                continue;
+            };
+            match (region.wanted, region.mounted) {
+                (true, None) => wanted.push(Wanted::Enter {
+                    pane: index,
+                    build: Rc::clone(&region.build),
+                    owner: self.panes[index].owner,
+                }),
+                (false, Some(_)) => leaving.push(index),
+                _ => {}
             }
         }
+        for pane in leaving {
+            if self.pane_order.contains(&pane)
+                && let Some(scope) = self.leave(scene, pane)
+            {
+                wanted.push(Wanted::Leave(scope));
+            }
+        }
+        let listed: Vec<usize> = self
+            .pane_order
+            .iter()
+            .copied()
+            .filter(|index| {
+                let keyed = &self.panes[*index].keyed;
+                keyed.as_ref().is_some_and(|keyed| keyed.wanted.is_some())
+            })
+            .collect();
+        for pane in listed {
+            self.settle_list(scene, pane, wanted);
+        }
+    }
+
+    /// Finds the rows that lists have to show, and gives them the ones that went out of sight.
+    fn settle_rows(&mut self, wanted: &mut Vec<Wanted>) {
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
             let Some(node) = self.panes[index].node else {
@@ -2251,9 +2255,17 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         thaw();
         with(|host| host.restless = RESTLESS);
     }
-    let mut placed = with(|host| host.flush(scene, width, height, scale));
-    while recycle(scene) {
+    let mut placed = 0;
+    loop {
+        while with(|host| host.regions_dirty) {
+            mount_wanted(scene, |host, scene, wanted| {
+                host.settle_regions(scene, wanted)
+            });
+        }
         placed += with(|host| host.flush(scene, width, height, scale));
+        if !recycle(scene) {
+            break;
+        }
     }
     if with(|host| std::mem::take(&mut host.strayed)) {
         thaw();
@@ -2265,17 +2277,22 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     placed
 }
 
-/// Gives the lists the rows their boxes show now; `true` when something changed.
+/// Gives the lists the rows their boxes show now; `true` when something is still to be placed.
 fn recycle(scene: &mut Scene) -> bool {
-    let (mut wanted, reuse) = with(|host| {
-        let reuse = !host.regions_dirty;
-        let mut wanted = if reuse {
-            std::mem::take(&mut host.row_scratch.wanted)
-        } else {
-            Vec::new()
-        };
-        host.recycle(scene, &mut wanted);
-        (wanted, reuse)
+    let changed = mount_wanted(scene, |host, _, wanted| host.settle_rows(wanted));
+    let unsettled = |host: &mut Host| host.lifted || host.layout_dirty || host.regions_dirty;
+    changed || with(unsettled)
+}
+
+/// Does what the host finds wanted, outside of it, as it runs the app's code; `true` for something.
+fn mount_wanted(
+    scene: &mut Scene,
+    find: impl FnOnce(&mut Host, &mut Scene, &mut Vec<Wanted>),
+) -> bool {
+    let mut wanted = with(|host| {
+        let mut wanted = std::mem::take(&mut host.row_scratch.wanted);
+        find(host, scene, &mut wanted);
+        wanted
     });
     let changed = !wanted.is_empty();
     for wanted in wanted.drain(..) {
@@ -2328,11 +2345,11 @@ fn recycle(scene: &mut Scene) -> bool {
         }
     }
     with(|host| {
-        if reuse && wanted.capacity() >= host.row_scratch.wanted.capacity() {
+        if wanted.capacity() > host.row_scratch.wanted.capacity() {
             host.row_scratch.wanted = wanted;
         }
-        changed || host.lifted || host.layout_dirty
-    })
+    });
+    changed
 }
 
 /// Writes the position signals of the panes that scrolled, outside the host.
@@ -2389,6 +2406,12 @@ pub(crate) fn coast_for(dt: f32) -> bool {
 #[cfg(test)]
 pub(crate) fn coast(dt: f32) -> bool {
     coast_for(dt)
+}
+
+/// The size of the view the last flush was for, and its pixels in a point.
+#[cfg(test)]
+pub(crate) fn view() -> (f32, f32, f32) {
+    with(|host| host.view)
 }
 
 #[cfg(test)]
