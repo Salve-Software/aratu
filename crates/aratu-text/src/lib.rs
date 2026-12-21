@@ -18,7 +18,7 @@ use cosmic_text::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use unicode_bidi::BidiClass;
 
-use lines::Lines;
+use lines::{Across, Lines};
 use optical::Optical;
 use words::{Shaper, Words};
 
@@ -690,10 +690,11 @@ impl TextSystem {
         }
     }
 
-    /// Puts in `out` a glyph per visible character, from the corner of the paragraph.
+    /// Puts in `out` a glyph per visible character of some rows, from the corner of the paragraph.
     pub fn emit(
         &mut self,
         paragraph: &Paragraph,
+        rows: Range<usize>,
         scale: f32,
         scene: &mut Scene,
         out: &mut Vec<(Rect, Ink)>,
@@ -701,7 +702,8 @@ impl TextSystem {
         self.rasters.sweep_colors(scene);
         loop {
             out.clear();
-            let Err(AtlasFull(size)) = self.place(paragraph, scale, scene, out) else {
+            let Err(AtlasFull(size)) = self.place(paragraph, rows.clone(), scale, scene, out)
+            else {
                 return;
             };
             let placed = out.iter().filter_map(|(_, ink)| match ink {
@@ -716,10 +718,11 @@ impl TextSystem {
         }
     }
 
-    /// Places the glyphs of a paragraph; past one the atlas has no room for, only known ones.
+    /// Places the glyphs of some rows; past one the atlas has no room for, only known ones.
     fn place(
         &mut self,
         paragraph: &Paragraph,
+        rows: Range<usize>,
         scale: f32,
         scene: &mut Scene,
         out: &mut Vec<(Rect, Ink)>,
@@ -756,8 +759,8 @@ impl TextSystem {
             Layout::Lines(lines) => {
                 let style = &paragraph.style;
                 lines.place(
-                    style.align,
-                    paragraph.width,
+                    rows,
+                    paragraph.across(),
                     style.line_height,
                     scale,
                     words,
@@ -765,7 +768,8 @@ impl TextSystem {
                 );
             }
             Layout::Shaped(shaped) => {
-                for run in shaped.buffer.layout_runs() {
+                let runs = shaped.buffer.layout_runs();
+                for run in runs.skip(rows.start).take(rows.len()) {
                     let baseline = (run.line_y * scale).round() as i32;
                     for glyph in run.glyphs {
                         let x = (glyph.x + glyph.font_size * glyph.x_offset) * scale;
@@ -952,9 +956,29 @@ pub struct Paragraph {
 }
 
 impl Paragraph {
+    fn across(&self) -> Across {
+        Across {
+            align: self.style.align,
+            width: self.width,
+        }
+    }
+
     /// The size of its font, in points.
     pub fn size(&self) -> f32 {
         self.style.size
+    }
+
+    /// How tall each of its rows is, in points.
+    pub fn line_height(&self) -> f32 {
+        self.style.line_height
+    }
+
+    /// How many rows it was broken into.
+    pub fn rows(&self) -> usize {
+        match &self.layout {
+            Layout::Lines(lines) => lines.rows(),
+            Layout::Shaped(shaped) => shaped.buffer.layout_runs().count(),
+        }
     }
 
     pub fn color(&self) -> Rgba {
@@ -971,7 +995,7 @@ impl Paragraph {
         let height = self.style.line_height;
         match &self.layout {
             Layout::Lines(lines) => {
-                let (row, x) = lines.caret(text, at, self.style.align, self.width);
+                let (row, x) = lines.caret(text, at, self.across());
                 [x, row as f32 * height, height]
             }
             Layout::Shaped(shaped) => shaped.caret(text, at).unwrap_or([0.0, 0.0, height]),
@@ -983,7 +1007,7 @@ impl Paragraph {
         match &self.layout {
             Layout::Lines(lines) => {
                 let row = (y / self.style.line_height).max(0.0) as usize;
-                lines.position_at(text, row, x, self.style.align, self.width)
+                lines.position_at(text, row, x, self.across())
             }
             Layout::Shaped(shaped) => shaped.position_at(text, x, y),
         }
@@ -994,8 +1018,7 @@ impl Paragraph {
         match &self.layout {
             Layout::Lines(lines) => {
                 let height = self.style.line_height;
-                let (align, width) = (self.style.align, self.width);
-                lines.highlight(text, range, align, width, |row, from, to| {
+                lines.highlight(text, range, self.across(), |row, from, to| {
                     each(Rect::new(from, row as f32 * height, to - from, height));
                 });
             }
@@ -1022,7 +1045,7 @@ impl Paragraph {
 
     pub fn extent(&self) -> (f32, f32) {
         match &self.layout {
-            Layout::Lines(lines) => (lines.width(), lines.height(self.style.line_height)),
+            Layout::Lines(lines) => (lines.width(), lines.rows() as f32 * self.style.line_height),
             Layout::Shaped(shaped) => shaped
                 .buffer
                 .layout_runs()
@@ -1059,7 +1082,7 @@ mod tests {
 
     fn inks(system: &mut TextSystem, paragraph: &Paragraph, scene: &mut Scene) -> Vec<(Rect, Ink)> {
         let mut out = Vec::new();
-        system.emit(paragraph, 2.0, scene, &mut out);
+        system.emit(paragraph, 0..paragraph.rows(), 2.0, scene, &mut out);
         out
     }
 
@@ -1224,7 +1247,7 @@ mod tests {
         for (size, weight) in styles {
             let paragraph = system.paragraph(&text, sized(size, weight));
             let mut out = Vec::new();
-            system.emit(&paragraph, 3.0, &mut scene, &mut out);
+            system.emit(&paragraph, 0..paragraph.rows(), 3.0, &mut scene, &mut out);
             assert_eq!(out.len(), text.len(), "{size} points, weight {}", weight.0);
             shown(&mut scene, &out);
         }
@@ -1238,7 +1261,13 @@ mod tests {
             let mut system = TextSystem::new();
             let paragraph = system.paragraph(text, STYLE);
             let mut out = Vec::new();
-            system.emit(&paragraph, scale, &mut Scene::new(), &mut out);
+            system.emit(
+                &paragraph,
+                0..paragraph.rows(),
+                scale,
+                &mut Scene::new(),
+                &mut out,
+            );
             assert_eq!(out.len(), text.chars().count());
             system.rasters.known.len()
         };
@@ -1301,7 +1330,7 @@ mod tests {
                     let mut paragraph = system.paragraph(line, sized(size, weight));
                     system.set_width(&mut paragraph, Some(360.0));
                     let start = std::time::Instant::now();
-                    system.emit(&paragraph, scale, &mut scene, &mut out);
+                    system.emit(&paragraph, 0..paragraph.rows(), scale, &mut scene, &mut out);
                     spent += start.elapsed();
                     drawn += out.len();
                     shown(&mut scene, &out);
@@ -1950,11 +1979,11 @@ mod tests {
         let shaped = shaping.elapsed();
         let emitting = Instant::now();
         let mut out = Vec::new();
-        system.emit(&paragraph, 2.0, &mut scene, &mut out);
+        system.emit(&paragraph, 0..paragraph.rows(), 2.0, &mut scene, &mut out);
         let emitted = emitting.elapsed();
         let again = Instant::now();
         system.set_text(&mut paragraph, "Aratu 1 of 180 lit");
-        system.emit(&paragraph, 2.0, &mut scene, &mut out);
+        system.emit(&paragraph, 0..paragraph.rows(), 2.0, &mut scene, &mut out);
         println!(
             "fonts {fonts:?}, first shape {shaped:?}, first emit {emitted:?}, next label {:?}",
             again.elapsed()
@@ -1968,7 +1997,7 @@ mod tests {
         let mut at = |scale: f32| {
             let paragraph = system.paragraph("M", STYLE);
             let mut out = Vec::new();
-            system.emit(&paragraph, scale, &mut scene, &mut out);
+            system.emit(&paragraph, 0..paragraph.rows(), scale, &mut scene, &mut out);
             let (rect, ink) = out[0];
             (rect, mask(ink))
         };
@@ -2054,9 +2083,14 @@ mod tests {
         };
         let mut keys = Vec::new();
         let words = &system.words;
-        lines.place(Align::Start, None, 20.0, 2.0, words, |_, key, _, _| {
-            keys.push(key.key)
-        });
+        lines.place(
+            0..1,
+            paragraph.across(),
+            20.0,
+            2.0,
+            words,
+            |_, key, _, _| keys.push(key.key),
+        );
         let (latin, emoji) = (keys[0], keys[1]);
 
         assert!(system.rasters.colors(&mut system.fonts, latin) == Colors::None);

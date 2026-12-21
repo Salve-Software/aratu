@@ -1961,7 +1961,8 @@ impl Host {
         } else if label.stale || label.shaped_for != Some((width, scale)) {
             let emitted = &mut self.emitted;
             text.set_width(&mut label.paragraph, Some(width));
-            text.emit(&label.paragraph, scale, scene, emitted);
+            let rows = 0..label.paragraph.rows();
+            text.emit(&label.paragraph, rows, scale, scene, emitted);
             let layer = &mut scene[layer];
             let (mut masks, mut colors) = (0, 0);
             for (relative, ink) in emitted.drain(..) {

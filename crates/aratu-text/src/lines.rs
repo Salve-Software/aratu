@@ -11,6 +11,13 @@ use crate::{Align, GlyphKey, Position, snapped};
 /// What ends a line cut short by a limit on lines.
 const ELLIPSIS: &str = "\u{2026}";
 
+/// How rows sit across a width, or across the widest of them without one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Across {
+    pub align: Align,
+    pub width: Option<f32>,
+}
+
 /// Where a word ends, in glyphs and in the text, and whether it is only blank.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Word {
@@ -122,33 +129,27 @@ impl Lines {
             .fold(0.0, |widest, row| widest.max(row.width))
     }
 
-    pub fn height(&self, line_height: f32) -> f32 {
-        let mut top = 0.0;
-        let mut height = 0.0;
-        for _ in &self.rows {
-            height = top + line_height;
-            top += line_height;
-        }
-        height
+    pub fn rows(&self) -> usize {
+        self.rows.len()
     }
 
-    /// Each glyph's raster key and position in pixels, with the lines aligned across `width`.
+    /// The raster key and position in pixels of each glyph of some rows.
     pub fn place(
         &self,
-        align: Align,
-        width: Option<f32>,
+        rows: Range<usize>,
+        across: Across,
         line_height: f32,
         scale: f32,
         words: &Words,
         mut place: impl FnMut(i32, GlyphKey, i32, i32),
     ) {
         let size = self.size;
-        let mut top = 0.0;
-        for row in &self.rows {
+        let first = rows.start;
+        for (at, row) in self.rows[rows].iter().enumerate() {
+            let top = (first + at) as f32 * line_height;
             let centering = (line_height - (row.ascent + row.descent)) / 2.0;
             let baseline = ((top + centering + row.ascent) * scale).round() as i32;
-            top += line_height;
-            let mut x = self.left(row, align, width);
+            let mut x = self.left(row, across);
             let ellipsis = match row.ellipsis {
                 true => self.ellipsis.as_slice(),
                 false => &[],
@@ -173,27 +174,24 @@ impl Lines {
         }
     }
 
-    /// Where a row starts, with the rows aligned across `width`.
-    fn left(&self, row: &Row, align: Align, width: Option<f32>) -> f32 {
-        let across = || width.map_or_else(|| self.width(), |width| width.max(0.0));
+    /// How far across a row starts.
+    fn left(&self, row: &Row, Across { align, width }: Across) -> f32 {
+        let left = || {
+            let width = width.map_or_else(|| self.width(), |width| width.max(0.0));
+            (width - row.width).max(0.0)
+        };
         match align {
             Align::Start => 0.0,
-            Align::Center => (across() - row.width).max(0.0) / 2.0,
-            Align::End => (across() - row.width).max(0.0),
+            Align::Center => left() / 2.0,
+            Align::End => left(),
         }
     }
 
-    /// The row a caret is on, and how far across it with the rows aligned in `width`.
-    pub fn caret(
-        &self,
-        text: &str,
-        at: Position,
-        align: Align,
-        width: Option<f32>,
-    ) -> (usize, f32) {
+    /// The row a caret is on, and how far across it.
+    pub fn caret(&self, text: &str, at: Position, across: Across) -> (usize, f32) {
         let row = self.row_of(at);
         let shown = &self.rows[row];
-        let mut x = self.left(shown, align, width);
+        let mut x = self.left(shown, across);
         let mut byte = shown.start as usize;
         for glyph in &self.glyphs[shown.glyphs.clone()] {
             if at.byte <= byte {
@@ -207,17 +205,10 @@ impl Lines {
     }
 
     /// The place of a caret nearest to a point across a row, the nearest there is.
-    pub fn position_at(
-        &self,
-        text: &str,
-        row: usize,
-        x: f32,
-        align: Align,
-        width: Option<f32>,
-    ) -> Position {
+    pub fn position_at(&self, text: &str, row: usize, x: f32, across: Across) -> Position {
         let row = row.min(self.rows.len() - 1);
         let shown = &self.rows[row];
-        let mut x = x - self.left(shown, align, width);
+        let mut x = x - self.left(shown, across);
         let mut byte = shown.start as usize;
         let mut wide = 0.0;
         for glyph in &self.glyphs[shown.glyphs.clone()] {
@@ -245,8 +236,7 @@ impl Lines {
         &self,
         text: &str,
         range: Range<usize>,
-        align: Align,
-        width: Option<f32>,
+        across: Across,
         mut each: impl FnMut(usize, f32, f32),
     ) {
         if range.is_empty() {
@@ -260,12 +250,12 @@ impl Lines {
             }
             let next = self.rows.get(row + 1).map(|next| next.start as usize);
             let from = match row == first {
-                true => self.caret(text, range.start.into(), align, width).1,
-                false => self.left(shown, align, width),
+                true => self.caret(text, range.start.into(), across).1,
+                false => self.left(shown, across),
             };
             let to = match next.is_some_and(|next| range.end >= next) {
-                true => width.unwrap_or_else(|| self.width()).max(from),
-                false => self.caret(text, range.end.into(), align, width).1,
+                true => across.width.unwrap_or_else(|| self.width()).max(from),
+                false => self.caret(text, range.end.into(), across).1,
             };
             each(row, from, to);
         }
