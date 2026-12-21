@@ -51,6 +51,22 @@ fn an_answer_is_written_over_its_message() {
 }
 
 #[test]
+fn a_message_is_selected_to_be_copied_and_takes_no_writing() {
+    let (_, mut app) = open();
+    app.tap("Dinner on Saturday");
+    app.settle();
+    let paragraph = "the engine stays out of the water";
+    assert_eq!(app.find(paragraph).map(|read| read.role), Some(Role::Text));
+
+    app.hold(paragraph);
+    let word = app.selected().expect("the paragraph has the focus");
+    assert!(!word.is_empty() && !word.contains(' '), "{word:?}");
+    app.type_text("x");
+    assert_eq!(app.selected(), Some(word));
+    assert!(app.find(paragraph).is_some());
+}
+
+#[test]
 fn a_long_press_marks_a_message_without_opening_it() {
     let (nav, mut app) = open();
     app.hold("Tide table");

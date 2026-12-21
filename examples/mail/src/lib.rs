@@ -265,6 +265,8 @@ fn message(nav: Nav, index: usize) -> Element {
             .font_size(17.0)
             .line_height(25.0)
             .color(BODY)
+            .selectable()
+            .tint(ACCENT)
     });
     column()
         .fill()
