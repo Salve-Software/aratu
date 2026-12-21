@@ -187,7 +187,8 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
     let mut scene = Scene::new();
     let grown = signal(1.0_f32);
     let bytes = png(1024, 1024);
-    let picture = image(bytes).size(32.0, 32.0).scale(move || grown.get());
+    let picture = image(bytes).size(32.0, 64.0).fit(Fit::Contain);
+    let picture = picture.scale(move || grown.get());
     crate::mount(
         &mut scene,
         column().fill().child(picture),
@@ -279,6 +280,36 @@ fn an_image_that_is_decoded_wakes_the_app_that_was_started() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(woken.load(Ordering::SeqCst), "nothing else would draw it");
+}
+
+#[test]
+fn a_wide_image_in_a_tall_box_grows_finer_as_far_as_its_own_width_allows() {
+    let mut scene = Scene::new();
+    let grown = signal(1.0_f32);
+    let picture = image(png(2048, 512)).size(64.0, 1_000.0).fit(Fit::Contain);
+    let picture = picture.scale(move || grown.get());
+    crate::mount(
+        &mut scene,
+        column().fill().child(picture),
+        200.0,
+        1_000.0,
+        2.0,
+    );
+    grown.set(8.0);
+    host::flush(&mut scene, 200.0, 1_000.0, 2.0);
+    std::thread::sleep(Duration::from_millis(150));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut width = 0;
+    while width != 1_024 && Instant::now() < deadline {
+        host::flush(&mut scene, 200.0, 1_000.0, 2.0);
+        let shown = pictures(&scene);
+        width = shown
+            .first()
+            .and_then(|(_, style)| scene.images.slot(style.image))
+            .map_or(0, |(_, image)| image.width());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(width, 1_024, "64 points, twice, eight times");
 }
 
 #[test]

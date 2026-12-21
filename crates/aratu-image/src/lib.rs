@@ -26,6 +26,9 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
+/// The most pixels a side of an image is made with: what every GPU takes as a texture.
+pub const LARGEST: u32 = 4096;
+
 /// How large an image is wanted, in pixels: whole, or as small as covers a box or fits in one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Size {
@@ -35,7 +38,7 @@ pub enum Size {
 }
 
 impl Size {
-    /// How large an image that is `width` by `height` is made, in its own shape and never larger.
+    /// How large an image that is `width` by `height` is made: in its shape, never larger or past `LARGEST`.
     pub fn of(self, width: u32, height: u32) -> (u32, u32) {
         let part = |to: u32, of: u32| f64::from(to) / f64::from(of);
         let scale = match self {
@@ -43,6 +46,7 @@ impl Size {
             Self::Covering(across, down) => part(across, width).max(part(down, height)),
             Self::Within(across, down) => part(across, width).min(part(down, height)),
         };
+        let scale = scale.min(part(LARGEST, width.max(height)));
         if scale >= 1.0 {
             return (width, height);
         }
@@ -213,7 +217,17 @@ mod tests {
         assert_eq!(Size::Within(100, 1_000).of(400, 300), (100, 75));
         assert_eq!(Size::Covering(100, 1_000).of(400, 300), (400, 300));
         assert_eq!(Size::Within(16, 16).of(5_000, 2), (16, 1), "never none");
-        assert_eq!(Size::Whole.of(5_000, 2), (5_000, 2));
+        assert_eq!(Size::Whole.of(4_000, 2), (4_000, 2));
+    }
+
+    #[test]
+    fn no_side_is_made_longer_than_any_gpu_takes() {
+        assert_eq!(Size::Whole.of(8_192, 1_000), (4_096, 500));
+        assert_eq!(
+            Size::Covering(4_096, 4_096).of(16_000, 4_000),
+            (4_096, 1_024)
+        );
+        assert_eq!(Size::Within(9_000, 9_000).of(6_000, 6_000), (4_096, 4_096));
     }
 
     #[test]

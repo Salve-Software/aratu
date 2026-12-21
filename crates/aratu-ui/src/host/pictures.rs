@@ -13,8 +13,6 @@ use crate::element::{Fit, ImageSource};
 const SPARE_BYTES: usize = 16 << 20;
 /// Decoded sizes are multiples of this many pixels, so nearly equal boxes share one decode.
 const SIZE_STEP: u32 = 16;
-/// The most pixels a side of an image made finer than its box may have: what any GPU takes.
-const LARGEST: f32 = 4096.0;
 
 /// Where an image came from, by address for what is in memory.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -151,9 +149,8 @@ impl Host {
         let frame = self.frames[node];
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let wanted = (near && frame.w > 0.0 && frame.h > 0.0).then(|| {
-            let finer = (scale * detail).min(LARGEST / frame.w.max(frame.h));
             let pixels = |length: f32| {
-                ((length * finer.max(scale)).ceil() as u32)
+                ((length * scale * detail).ceil() as u32)
                     .next_multiple_of(SIZE_STEP)
                     .max(1)
             };
