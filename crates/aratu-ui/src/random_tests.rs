@@ -8,8 +8,8 @@ use aratu_scene::{Rect, Scene};
 use aratu_shell::{Key, Modifiers};
 
 use crate::{
-    Element, Rgba, Signal, batch, column, fling, host, list, mount, row, scroll, show, signal,
-    text, text_area,
+    Element, Rgba, Signal, Spring, Transition, animation, batch, column, fling, host, list, mount,
+    row, scroll, show, signal, text, text_area,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -114,8 +114,13 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         let now = Rc::clone(now);
         move || get(now())
     }
-    let mark = || row().size(14.0, 9.0).background(COLORS[3]).radius(3.0);
+    let aside = Transition::fade().offset([9.0, 0.0]);
+    let mark = move || {
+        let mark = row().size(14.0, 9.0).background(COLORS[3]).radius(3.0);
+        mark.transition(aside)
+    };
     row()
+        .animate_layout(Spring::default())
         .shrink(0.0)
         .height(of(&now, |item| item.height))
         .background(of(&now, |item| COLORS[item.color]))
@@ -123,6 +128,7 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         .opacity(of(&now, |item| item.faded))
         .offset(of(&now, |item| item.moved))
         .scale(of(&now, |item| item.grown))
+        .transition(Transition::fade().scale(0.7).slide([0.5, 0.0]))
         .child(text(of(&now, |item| say(item.words))).font_size(13.0))
         .child(show(of(&now, |item| item.open), mark))
 }
@@ -140,7 +146,10 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
         .gap(move || page.get().gap)
         .child(show(
             move || page.get().header.is_some(),
-            move || text(move || say(page.get().header.unwrap_or(0))).font_size(20.0),
+            move || {
+                let header = text(move || say(page.get().header.unwrap_or(0))).font_size(20.0);
+                header.transition(Transition::fade())
+            },
         ))
         .child(
             text_area(note)
@@ -177,6 +186,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                     .top(move || badge()[1])
                     .size(30.0, 12.0)
                     .background(COLORS[1])
+                    .animate_layout(Spring::default())
             },
         ))
 }
@@ -362,6 +372,36 @@ fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 2], random: &mut Random) -> 
     "glide"
 }
 
+/// Makes some changes, lets the scene have them, and maybe has it told the way they go.
+fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
+    flush(scene);
+    let moves = animation::running();
+    if random.below(2) == 0 {
+        host::bake(scene);
+    }
+    host::thaw();
+    animation::pass(random.pick(&[0.0, 0.02, 0.1, 0.3, 2.0]));
+    flush(scene);
+    match moves {
+        true => "on the way",
+        false => "nothing moves",
+    }
+}
+
+/// Lets all that moves come to rest, and what leaves be gone.
+fn rest(scene: &mut Scene) {
+    host::thaw();
+    flush(scene);
+    for _ in 0..200 {
+        if !animation::running() {
+            return;
+        }
+        animation::pass(0.25);
+        flush(scene);
+    }
+    panic!("it never rests");
+}
+
 /// Writes in the note as a person would, with keys, and leaves it.
 fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'static str {
     let node = (0..400).find_map(|y| {
@@ -396,13 +436,13 @@ fn flush(scene: &mut Scene) {
     host::flush(scene, width, height, scale);
 }
 
-/// Compares a screen after each of some rounds with one mounted anew; counts glides and writing.
+/// Compares a screen after each of some rounds with one mounted anew; counts what it did.
 fn compare(
     seed: u32,
     rounds: u32,
     pages: &Sender<Page>,
     shows: &Receiver<(Vec<[i64; 11]>, [f64; 2])>,
-) -> [usize; 2] {
+) -> [usize; 3] {
     let mut random = Random(seed);
     let mut ids = 5;
     let mut now = Page {
@@ -431,23 +471,29 @@ fn compare(
         if random.below(4) == 0 {
             story.push(write(&mut scene, live.note, &mut random));
         }
-        now.note = live.note.get();
-        let before = now.scrolled;
-        for _ in 0..random.below(4) {
-            story.push(change(&mut now, &mut random, &mut ids));
-        }
-        batch(|| {
-            page.set(now.clone());
-            live.note.set(now.note.clone());
-            for at in [0, 1] {
-                if now.scrolled[at] != before[at] {
-                    scrolled[at].set(now.scrolled[at]);
-                }
+        for more in (0..=random.below(3)).rev() {
+            now.note = live.note.get();
+            let before = scrolled.map(|position| position.get());
+            now.scrolled = before;
+            for _ in 0..random.below(4) {
+                story.push(change(&mut now, &mut random, &mut ids));
             }
-        });
-        let (width, height, scale) = now.size;
-        host::flush(&mut scene, width, height, scale);
-        host::thaw();
+            batch(|| {
+                page.set(now.clone());
+                live.note.set(now.note.clone());
+                for at in [0, 1] {
+                    if now.scrolled[at] != before[at] {
+                        scrolled[at].set(now.scrolled[at]);
+                    }
+                }
+            });
+            let (width, height, scale) = now.size;
+            host::flush(&mut scene, width, height, scale);
+            if more > 0 {
+                story.push(animate(&mut scene, &mut random));
+            }
+        }
+        rest(&mut scene);
         host::show_thumbs();
         host::rewind_fields();
         flush(&mut scene);
@@ -480,7 +526,8 @@ fn compare(
             );
         }
     }
-    ["glide", "write"].map(|wanted| story.iter().filter(|act| **act == wanted).count())
+    ["glide", "write", "on the way"]
+        .map(|wanted| story.iter().filter(|act| **act == wanted).count())
 }
 
 fn run(seeds: std::ops::Range<u32>, rounds: u32) {
@@ -488,9 +535,13 @@ fn run(seeds: std::ops::Range<u32>, rounds: u32) {
     let other = std::thread::spawn(move || anew(&to_mount, &mounted));
     let count = seeds.len();
     let seen = seeds.map(|seed| compare(seed, rounds, &pages, &shows));
-    let [glides, writes] = seen.fold([0, 0], |[a, b], [c, d]| [a + c, b + d]);
+    let seen = seen.fold([0; 3], |sum, one| {
+        std::array::from_fn(|at| sum[at] + one[at])
+    });
+    let [glides, writes, moves] = seen;
     assert!(glides > count * 5, "{glides} glides");
     assert!(writes > count * 2, "written {writes} times");
+    assert!(moves > count * 5, "changed {moves} times on the way");
     drop(pages);
     other.join().expect("nothing failed there");
 }

@@ -12,6 +12,7 @@ mod light;
 mod mark;
 mod measure;
 mod momentum;
+mod passage;
 mod pictures;
 mod reveal;
 mod shift;
@@ -38,6 +39,7 @@ use indicator::Indicator;
 use light::{Kept, Thing};
 use mark::Mark;
 use momentum::Momentum;
+use passage::Departing;
 use pictures::Pictures;
 pub(crate) use shift::Aside;
 use shift::Shifting;
@@ -56,8 +58,10 @@ use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
+use crate::animation::{spring, spring_back, spring_then};
 use crate::element::{AccessSpec, Axis, Element, ImageSource, KeyedList, Prop, Restyle};
 use crate::heights::Heights;
+use crate::transition::Passage;
 
 /// Maximum combined string and glyph capacity kept by a vacant label slot.
 const VACANT_LABEL_BYTES: usize = 4096;
@@ -182,13 +186,16 @@ enum Wanted {
         pane: usize,
         build: Rc<dyn Fn() -> Element>,
         owner: Option<Scope>,
+        comes: bool,
     },
     Leave(Scope),
+    Depart(Passage, usize),
     Insert {
         pane: usize,
         id: u32,
         build: Box<dyn FnOnce() -> Element>,
         owner: Option<Scope>,
+        comes: bool,
     },
     Arrange(usize),
 }
@@ -207,6 +214,7 @@ struct Keyed {
     fixed: Vec<usize>,
     mounted: HashMap<u32, (usize, Scope)>,
     wanted: Option<Vec<u32>>,
+    settled: bool,
     builders: HashMap<u32, Box<dyn FnOnce() -> Element>>,
 }
 
@@ -215,6 +223,7 @@ struct Region {
     build: Rc<dyn Fn() -> Element>,
     wrapper: usize,
     wanted: bool,
+    settled: bool,
     mounted: Option<(usize, Scope)>,
 }
 
@@ -255,6 +264,7 @@ struct Pane {
     shift: [f32; 2],
     clip: Option<Rect>,
     stale: bool,
+    departing: bool,
     momentum: Momentum,
     released_at: Option<f64>,
     position: Option<Signal<f64>>,
@@ -339,6 +349,7 @@ impl Pane {
             shift: [0.0, 0.0],
             clip: None,
             stale: true,
+            departing: false,
             momentum: Momentum::default(),
             released_at: None,
             position: None,
@@ -379,6 +390,8 @@ struct Host {
     access_specs: HashMap<usize, AccessSpec>,
     focused: Option<usize>,
     mark: Mark,
+    passages: HashMap<usize, Passage>,
+    departing: Vec<Departing>,
     shifts: HashMap<usize, Shifting>,
     shifted: Vec<Aside>,
     renewed: Vec<usize>,
@@ -453,6 +466,8 @@ impl Default for Host {
             access_specs: HashMap::new(),
             focused: None,
             mark: Mark::default(),
+            passages: HashMap::new(),
+            departing: Vec::new(),
             shifts: HashMap::new(),
             shifted: Vec::new(),
             renewed: Vec::new(),
@@ -710,6 +725,9 @@ impl Host {
         if let Some(shift) = shift {
             self.add_shift(node, shift);
         }
+        if let Some(passage) = element.passage {
+            self.passages.insert(node, passage);
+        }
         if fill.is_some() {
             let layer = self.layer_in(scene, pane);
             let quad = (layer, scene[layer].quads.insert(Rect::default(), style));
@@ -817,6 +835,7 @@ impl Host {
                             build: region.build,
                             wrapper: node,
                             wanted: false,
+                            settled: false,
                             mounted: None,
                         }));
                         bindings.push(Binding::Shown(inside, region.when));
@@ -897,6 +916,7 @@ impl Host {
                         fixed,
                         mounted: HashMap::new(),
                         wanted: None,
+                        settled: false,
                         builders: HashMap::new(),
                     }));
                     bindings.push(Binding::Each(inside, keyed.list));
@@ -1092,11 +1112,10 @@ impl Host {
 
     /// A `show` wants its content mounted or not.
     fn want(&mut self, pane: usize, wanted: bool) {
-        if let Some(region) = &mut self.panes[pane].region
-            && region.wanted != wanted
-        {
+        if let Some(region) = &mut self.panes[pane].region {
+            region.settled |= !wanted;
+            self.regions_dirty |= region.wanted != wanted;
             region.wanted = wanted;
-            self.regions_dirty = true;
         }
     }
 
@@ -1138,12 +1157,20 @@ impl Host {
         Some(bindings)
     }
 
-    /// Unmounts a region's content and gives back the scope it was built in.
-    fn leave(&mut self, scene: &mut Scene, pane: usize) -> Option<Scope> {
-        let region = self.panes[pane].region.as_mut()?;
-        let (child, scope) = region.mounted.take()?;
+    /// Lets a region's content go.
+    fn leave(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
+        let Some(region) = &mut self.panes[pane].region else {
+            return;
+        };
+        let Some((child, scope)) = region.mounted.take() else {
+            return;
+        };
         let wrapper = region.wrapper;
-        self.remove(scene, child);
+        let _ = self
+            .tree
+            .remove_child(self.layout_nodes[wrapper], self.layout_nodes[child]);
+        let container = self.parents[wrapper].unwrap_or(wrapper);
+        self.part_with(scene, (child, scope), container, wanted);
         self.first_child[wrapper] = None;
         self.display(wrapper, Display::None);
         self.touch(wrapper);
@@ -1152,7 +1179,6 @@ impl Host {
             scene.remove_layer(layer);
         }
         self.panes[pane].sealed = false;
-        Some(scope)
     }
 
     /// An `each` has its list as it should be now.
@@ -1271,6 +1297,7 @@ impl Host {
             self.holds.remove(&node);
             self.pans.remove(&node);
             self.shifts.remove(&node);
+            self.passages.remove(&node);
             self.generations[node] = self.generations[node].wrapping_add(1);
             let _ = self.tree.remove(self.layout_nodes[node]);
             self.parents[node] = None;
@@ -1319,6 +1346,7 @@ impl Host {
         let Some(list) = &keyed.wanted else {
             return;
         };
+        let comes = std::mem::replace(&mut keyed.settled, true);
         let kept: HashSet<u32> = list.iter().copied().collect();
         let gone: Vec<u32> = keyed
             .mounted
@@ -1341,13 +1369,14 @@ impl Host {
                     id: *id,
                     build,
                     owner,
+                    comes,
                 });
             }
         }
         wanted.push(Wanted::Arrange(pane));
-        for (node, scope) in removed {
-            self.remove(scene, node);
-            wanted.push(Wanted::Leave(scope));
+        let container = keyed.container;
+        for child in removed {
+            self.part_with(scene, child, container, wanted);
         }
     }
 
@@ -1373,16 +1402,20 @@ impl Host {
                     pane: index,
                     build: Rc::clone(&region.build),
                     owner: self.panes[index].owner,
+                    comes: region.settled,
                 }),
                 (false, Some(_)) => leaving.push(index),
                 _ => {}
             }
         }
         for pane in leaving {
-            if self.pane_order.contains(&pane)
-                && let Some(scope) = self.leave(scene, pane)
-            {
-                wanted.push(Wanted::Leave(scope));
+            if self.pane_order.contains(&pane) {
+                self.leave(scene, pane, wanted);
+            }
+        }
+        for pane in &mut self.panes {
+            if let Some(region) = &mut pane.region {
+                region.settled = true;
             }
         }
         let listed: Vec<usize> = self
@@ -1397,6 +1430,7 @@ impl Host {
         for pane in listed {
             self.settle_list(scene, pane, wanted);
         }
+        self.clear_departed(scene, wanted);
     }
 
     /// Finds the rows that lists have to show, and gives them the ones that went out of sight.
@@ -1771,7 +1805,7 @@ impl Host {
         let scrolls = |index: &usize| {
             let pane = &self.panes[*index];
             let seen = pane.fade > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
-            seen && pane.extent > 0.0
+            seen && pane.extent > 0.0 && !pane.departing
         };
         let mut panes = self.pane_order.iter().rev().copied().filter(scrolls);
         let Some(hit) = scene.hit_test(x, y) else {
@@ -1923,20 +1957,23 @@ impl Host {
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
         let mut placed = 0;
         let mut pending = std::mem::take(&mut self.pending);
+        pending.extend(self.departing_nodes());
         pending.push(0);
         while let Some(node) = pending.pop() {
             let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
             let parent = self.parents[node];
             let origin = parent.map_or(Rect::default(), |parent| self.frames[parent]);
+            let [x, y] = self
+                .departing_place(node)
+                .unwrap_or([layout.location.x, layout.location.y]);
             let frame = Rect::new(
-                origin.x + layout.location.x,
-                origin.y + layout.location.y + self.lifts[node],
+                origin.x + x,
+                origin.y + y + self.lifts[node],
                 layout.size.width,
                 layout.size.height,
             );
             if !self.shifts.is_empty() {
-                let place = [layout.location.x, layout.location.y];
-                self.follow_place(node, place, frame);
+                self.follow_place(node, [x, y], frame);
             }
             let before = self.frames[node];
             let inherited = parent.is_some_and(|parent| self.resized[parent]);
@@ -2309,7 +2346,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     }
     let shifted = with(|host| std::mem::take(&mut host.shifted));
     if !shifted.is_empty() {
-        crate::animation::spring_back(&shifted);
+        spring_back(&shifted);
         placed += with(|host| host.flush(scene, width, height, scale));
     }
     if with(|host| std::mem::take(&mut host.strayed)) {
@@ -2363,29 +2400,42 @@ fn mount_wanted(
                 let bindings = with(|host| host.add_row(scene, pane, row, shown, index, scope));
                 scope.run(|| bind(bindings));
             }
-            Wanted::Enter { pane, build, owner } => {
+            Wanted::Enter {
+                pane,
+                build,
+                owner,
+                comes,
+            } => {
                 let (content, element) = match owner {
                     Some(owner) => owner.run(|| scope(|| build())),
                     None => unowned(|| scope(|| build())),
                 };
+                let passage = element.passage.filter(|_| comes);
                 match with(|host| host.enter(scene, pane, element, content)) {
-                    Some(bindings) => content.run(|| bind(bindings)),
+                    Some(bindings) => come(passage, || content.run(|| bind(bindings))),
                     None => content.dispose(),
                 }
             }
             Wanted::Leave(content) => content.dispose(),
+            Wanted::Depart(Passage { away, model }, node) => {
+                spring_then(away, 1.0, None, model, move || {
+                    with(|host| host.depart(node));
+                });
+            }
             Wanted::Insert {
                 pane,
                 id,
                 build,
                 owner,
+                comes,
             } => {
                 let (content, element) = match owner {
                     Some(owner) => owner.run(|| scope(build)),
                     None => unowned(|| scope(build)),
                 };
+                let passage = element.passage.filter(|_| comes);
                 let bindings = with(|host| host.insert(scene, pane, id, element, content));
-                content.run(|| bind(bindings));
+                come(passage, || content.run(|| bind(bindings)));
             }
             Wanted::Arrange(pane) => with(|host| host.arrange(pane)),
         }
@@ -2396,6 +2446,17 @@ fn mount_wanted(
         }
     });
     changed
+}
+
+/// Mounts content away from its place, and sends it there.
+fn come(passage: Option<Passage>, mount: impl FnOnce()) {
+    if let Some(Passage { away, .. }) = passage {
+        away.set(1.0);
+    }
+    mount();
+    if let Some(Passage { away, model }) = passage {
+        spring(away, 0.0, model);
+    }
 }
 
 /// Writes the position signals of the panes that scrolled, outside the host.

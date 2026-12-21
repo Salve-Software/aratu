@@ -17,6 +17,7 @@ use taffy::prelude::{
 use crate::Spring;
 use crate::heights::Heights;
 use crate::host::{CARET_WIDTH, Pan, PanAxis, PanHandler, Press, Tap};
+use crate::transition::Passage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Axis {
@@ -172,6 +173,7 @@ pub struct Element {
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
     pub(crate) shift: Option<Shift>,
+    pub(crate) passage: Option<Passage>,
     pub(crate) overlay: bool,
     pub(crate) access: Option<AccessSpec>,
     pub(crate) position: Option<Signal<f64>>,
@@ -277,6 +279,7 @@ fn flex(direction: FlexDirection) -> Element {
         rotation: None,
         slide: None,
         shift: None,
+        passage: None,
         overlay: false,
         access: None,
         position: None,

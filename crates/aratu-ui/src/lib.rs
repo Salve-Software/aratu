@@ -47,6 +47,9 @@ mod text_tests;
 mod timer;
 #[cfg(test)]
 mod transform_tests;
+mod transition;
+#[cfg(test)]
+mod transition_tests;
 
 use std::time::{Duration, Instant};
 
@@ -75,6 +78,7 @@ pub use host::{Pan, PanAxis, PanPhase, fling, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
 pub use timer::{Timer, after};
+pub use transition::Transition;
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
 pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
