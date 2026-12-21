@@ -59,7 +59,7 @@ impl Host {
                 Role::TextField => {
                     let field = self.fields.get(&node);
                     let placeholder = field.map(|field| field.placeholder().to_owned());
-                    let text = field.map(|field| field.text().to_owned());
+                    let text = field.map(|field| field.readable());
                     (
                         label.or(placeholder).unwrap_or_default(),
                         text.unwrap_or_default(),

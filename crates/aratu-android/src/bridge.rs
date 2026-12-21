@@ -156,20 +156,21 @@ impl Bridge {
         std::mem::take(&mut inbox().events)
     }
 
-    /// Gives the input method the field being edited, or replaces what that field holds. The
-    /// first time it brings the keyboard up.
-    pub fn edit(&self, edit: &Edit) {
+    /// Gives the input method the field being edited, or replaces what that field holds, with its
+    /// `android.text.InputType`. The first time it brings the keyboard up.
+    pub fn edit(&self, edit: &Edit, kind: i32) {
         let [anchor, cursor] = edit.selection;
         self.call(|env, activity| {
             let content = env.new_string(&edit.text)?;
             env.call_method(
                 activity,
                 jni_str!("edit"),
-                jni_sig!("(Ljava/lang/String;II)V"),
+                jni_sig!("(Ljava/lang/String;III)V"),
                 &[
                     JValue::Object(&content),
                     JValue::Int(anchor),
                     JValue::Int(cursor),
+                    JValue::Int(kind),
                 ],
             )?;
             Ok(())

@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::Signal;
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
-use aratu_shell::{EditState, Key, Modifiers, TextInput};
+use aratu_shell::{EditState, Key, Keyboard, Modifiers, TextInput};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Host, snap};
 use crate::editing::{Editing, Unit};
@@ -12,6 +13,8 @@ use crate::element::{FieldSpec, Submit};
 /// How long the caret shows, and then how long it hides, while nothing is typed.
 const BLINK: Duration = Duration::from_millis(530);
 const CARET_WIDTH: f32 = 2.0;
+/// What a secure field shows in place of each character.
+const MASK: &str = "\u{2022}";
 /// The line under what an input method is composing, and how far down the line box it sits.
 const MARK_HEIGHT: f32 = 1.0;
 const MARK_LEVEL: f32 = 0.86;
@@ -26,6 +29,8 @@ pub(super) struct Field {
     marked: Option<Range<usize>>,
     placeholder: String,
     on_submit: Option<Submit>,
+    keyboard: Keyboard,
+    secure: bool,
     ink: Rgba,
     selection: (LayerId, QuadId),
     caret: (LayerId, QuadId),
@@ -37,8 +42,42 @@ impl Field {
         &self.placeholder
     }
 
-    pub(super) fn text(&self) -> &str {
-        &self.editing.text
+    /// What the field holds as others may read it: masked when it is secure.
+    pub(super) fn readable(&self) -> String {
+        self.masked(&self.editing.text)
+    }
+
+    fn masked(&self, text: &str) -> String {
+        match self.secure {
+            true => MASK.repeat(text.graphemes(true).count()),
+            false => text.to_owned(),
+        }
+    }
+
+    /// Where an offset in the text is in what the label shows of it.
+    fn to_shown(&self, at: usize) -> usize {
+        match self.secure {
+            true => self.editing.text[..at].graphemes(true).count() * MASK.len(),
+            false => at,
+        }
+    }
+
+    /// Where an offset in what the label shows is in the text.
+    fn from_shown(&self, at: usize) -> usize {
+        match self.secure {
+            true => self
+                .editing
+                .text
+                .grapheme_indices(true)
+                .nth(at / MASK.len())
+                .map_or(self.editing.text.len(), |(start, _)| start),
+            false => at,
+        }
+    }
+
+    /// Where the caret is in what the label shows, after a composition at the cursor.
+    fn shown_cursor(&self) -> usize {
+        self.to_shown(self.editing.cursor) + self.masked(&self.composing).len()
     }
 
     /// What the label shows: the text with the composition at the cursor, or the placeholder.
@@ -46,37 +85,45 @@ impl Field {
         if self.editing.text.is_empty() && self.composing.is_empty() {
             return (self.placeholder.clone(), true);
         }
-        let mut shown = self.editing.text.clone();
-        shown.insert_str(self.editing.cursor, &self.composing);
+        let mut shown = self.masked(&self.editing.text);
+        let composing = self.masked(&self.composing);
+        shown.insert_str(self.to_shown(self.editing.cursor), &composing);
         (shown, false)
     }
 
     /// The part of what the label shows that is being composed.
     fn composed(&self) -> Option<Range<usize>> {
         match self.composing.is_empty() {
-            true => self.marked.clone(),
+            true => {
+                let marked = self.marked.as_ref()?;
+                Some(self.to_shown(marked.start)..self.to_shown(marked.end))
+            }
             false => {
-                let start = self.editing.cursor;
-                Some(start..start + self.composing.len())
+                let start = self.to_shown(self.editing.cursor);
+                Some(start..self.shown_cursor())
             }
         }
     }
 
+    /// The text itself, with a composition at the cursor in it, for the input method.
     fn state(&self) -> EditState {
-        let composing = self.composed();
-        let (text, cursor) = match self.composing.is_empty() {
-            true => (self.editing.text.clone(), self.editing.cursor),
-            false => (self.shown().0, self.editing.cursor + self.composing.len()),
-        };
-        let anchor = match self.composing.is_empty() {
-            true => self.editing.anchor,
-            false => cursor,
-        };
+        if self.composing.is_empty() {
+            return EditState {
+                text: self.editing.text.clone(),
+                anchor: self.editing.anchor,
+                cursor: self.editing.cursor,
+                composing: self.marked.clone(),
+            };
+        }
+        let start = self.editing.cursor;
+        let cursor = start + self.composing.len();
+        let mut text = self.editing.text.clone();
+        text.insert_str(start, &self.composing);
         EditState {
             text,
-            anchor,
+            anchor: cursor,
             cursor,
-            composing,
+            composing: Some(start..cursor),
         }
     }
 }
@@ -130,6 +177,8 @@ impl Host {
                 marked: None,
                 placeholder: spec.placeholder,
                 on_submit: spec.on_submit,
+                keyboard: spec.keyboard,
+                secure: spec.secure,
                 ink,
                 selection: (layer, selection),
                 caret: (layer, caret),
@@ -221,7 +270,7 @@ impl Host {
         let field = self.fields.get_mut(&node).expect("a field");
         let index = match field.editing.text.is_empty() {
             true => 0,
-            false => index.min(field.editing.text.len()),
+            false => field.from_shown(index),
         };
         field.composing.clear();
         field.marked = None;
@@ -263,6 +312,7 @@ impl Host {
             Key::Up | Key::Home => editing.left(Unit::Line, extend),
             Key::Down | Key::End => editing.right(Unit::Line, extend),
             Key::Character('a') if modifiers.command => editing.select_all(),
+            Key::Character('c' | 'x') if modifiers.command && field.secure => return edited,
             Key::Character('c') if modifiers.command => {
                 edited.copy = Some(editing.selected().to_owned());
             }
@@ -370,6 +420,8 @@ impl Host {
             frame: [text.x, text.y, text.w, text.h],
             size: label.paragraph.size(),
             state: field.state(),
+            keyboard: field.keyboard,
+            secure: field.secure,
         })
     }
 
@@ -404,8 +456,11 @@ impl Host {
         let node = self.focused?;
         let field = self.fields.get(&node)?;
         let label = self.labels[self.label_of[node]?].as_ref()?;
-        let index = field.editing.cursor + field.composing.len();
-        let index = if field.shown().1 { 0 } else { index };
+        let index = if field.shown().1 {
+            0
+        } else {
+            field.shown_cursor()
+        };
         let [x, top, height] = label.paragraph.caret(index)?;
         let [left, down] = label.origin;
         let caret = Rect::new(left + x, down + top, CARET_WIDTH, height);
@@ -443,11 +498,12 @@ impl Host {
             if let Some(label) = label {
                 let [left, top] = label.origin;
                 let placeholder = field.shown().1;
-                let range = field.editing.selection();
+                let selected = field.editing.selection();
+                let range = field.to_shown(selected.start)..field.to_shown(selected.end);
                 if range.is_empty() || !field.composing.is_empty() {
                     let index = match placeholder {
                         true => 0,
-                        false => field.editing.cursor + field.composing.len(),
+                        false => field.shown_cursor(),
                     };
                     if blinking_on && let Some([x, down, height]) = label.paragraph.caret(index) {
                         caret = Rect::new(

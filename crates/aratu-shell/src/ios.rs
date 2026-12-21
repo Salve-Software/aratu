@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_metal::uikit::{self, AccessItem, FieldText, Geometry, Host, TouchPhase};
+use aratu_metal::uikit::{self, AccessItem, FieldKind, FieldText, Geometry, Host, TouchPhase};
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
@@ -10,9 +10,21 @@ use crate::mirror::Mirror;
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
-    App, Backend, Config, EditState, Error, Input, Insets, Key, Modifiers, Pointer, Role, View,
-    Waker,
+    App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers, Pointer, Role,
+    View, Waker,
 };
+
+/// The `UIKeyboardType` of a kind of field.
+fn keyboard_type(keyboard: Keyboard) -> isize {
+    match keyboard {
+        Keyboard::Text => 0,
+        Keyboard::Url => 3,
+        Keyboard::Number => 4,
+        Keyboard::Phone => 5,
+        Keyboard::Email => 7,
+        Keyboard::Decimal => 8,
+    }
+}
 
 struct State<A> {
     session: Session<A>,
@@ -43,13 +55,18 @@ impl<A: App> State<A> {
         }
         match self.session.take_text_input() {
             Some(Some(input)) => {
-                if let Some(state) = self.mirror.follow(&input) {
+                if let Some(input) = self.mirror.follow(&input) {
                     let field = FieldText {
-                        text: state.text.clone(),
-                        selection: state.selection_in_utf16(),
+                        text: input.state.text.clone(),
+                        selection: input.state.selection_in_utf16(),
                         composing: None,
                     };
-                    uikit::edit(&field, input.frame, input.size);
+                    let kind = FieldKind {
+                        keyboard: keyboard_type(input.keyboard),
+                        corrects: input.keyboard == Keyboard::Text && !input.secure,
+                        secure: input.secure,
+                    };
+                    uikit::edit(&field, kind, input.frame, input.size);
                 }
             }
             Some(None) => {

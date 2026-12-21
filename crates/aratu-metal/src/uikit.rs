@@ -43,6 +43,15 @@ pub struct FieldText {
     pub composing: Option<[i32; 2]>,
 }
 
+/// How UIKit edits a field: its `UIKeyboardType`, whether it capitalizes sentences and corrects,
+/// and whether it hides what is typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FieldKind {
+    pub keyboard: isize,
+    pub corrects: bool,
+    pub secure: bool,
+}
+
 /// An element as VoiceOver reads it: its frame in the view in points, its name, its value and
 /// its `UIAccessibilityTraits`.
 #[derive(Clone, Debug, PartialEq)]
@@ -197,7 +206,7 @@ fn observe_keyboard() {
 /// Edits a field in a native one over it, which the user does not see: its text, its font's size
 /// in points and the frame of its text in the view. The first time it brings the keyboard up. On
 /// the main thread.
-pub fn edit(field: &FieldText, frame: [f32; 4], size: f32) {
+pub fn edit(field: &FieldText, kind: FieldKind, frame: [f32; 4], size: f32) {
     let editor = EDITOR.with_borrow(Clone::clone);
     let editor = match editor {
         Some(editor) => editor,
@@ -212,7 +221,7 @@ pub fn edit(field: &FieldText, frame: [f32; 4], size: f32) {
             editor
         }
     };
-    editor.hold(field, frame, size);
+    editor.hold(field, kind, frame, size);
 }
 
 /// Stops editing and puts the keyboard away; on the main thread.
@@ -517,13 +526,13 @@ define_class!(
     #[unsafe(super(TextField, Control, View, Responder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuEditor"]
-    #[ivars = RefCell<FieldText>]
+    #[ivars = EditorState]
     struct Editor;
 
     impl Editor {
         #[unsafe(method_id(initWithFrame:))]
         fn init_with_frame(this: Allocated<Self>, frame: CGRect) -> Option<Retained<Self>> {
-            let this = this.set_ivars(RefCell::default());
+            let this = this.set_ivars(EditorState::default());
             // SAFETY: `initWithFrame:` is the designated initializer of `UITextField`.
             unsafe { msg_send![super(this), initWithFrame: frame] }
         }
@@ -560,6 +569,13 @@ define_class!(
     }
 );
 
+/// What the editor was last told or passed on, and the kind of field it is.
+#[derive(Default)]
+struct EditorState {
+    text: RefCell<FieldText>,
+    kind: Cell<Option<FieldKind>>,
+}
+
 impl Editor {
     /// An editor on top of `view`, which hears its changes: everything in it is clear.
     fn over(view: &Surface) -> Option<Retained<Self>> {
@@ -587,14 +603,15 @@ impl Editor {
     }
 
     /// Puts what the app's field holds in the editor, over it, and takes the keyboard.
-    fn hold(&self, field: &FieldText, frame: [f32; 4], size: f32) {
+    fn hold(&self, field: &FieldText, kind: FieldKind, frame: [f32; 4], size: f32) {
         let [x, y, width, height] = frame.map(CGFloat::from);
         let frame = CGRect {
             origin: CGPoint { x, y },
             size: CGSize { width, height },
         };
         let now = self.state();
-        self.ivars().replace(FieldText {
+        self.become_kind(kind);
+        self.ivars().text.replace(FieldText {
             composing: None,
             ..field.clone()
         });
@@ -617,8 +634,27 @@ impl Editor {
         }
     }
 
+    /// Sets the keyboard and what goes with it, and shows it again if it was up for another kind.
+    fn become_kind(&self, kind: FieldKind) {
+        if self.ivars().kind.replace(Some(kind)) == Some(kind) {
+            return;
+        }
+        // `UITextAutocapitalizationTypeSentences` and None; `UITextAutocorrectionTypeDefault` and
+        // No.
+        let (capitals, correction): (isize, isize) = if kind.corrects { (2, 0) } else { (0, 1) };
+        // SAFETY: setters of `UITextInputTraits` and a method of `UIResponder`, with these
+        // signatures.
+        unsafe {
+            let _: () = msg_send![self, setKeyboardType: kind.keyboard];
+            let _: () = msg_send![self, setAutocapitalizationType: capitals];
+            let _: () = msg_send![self, setAutocorrectionType: correction];
+            let _: () = msg_send![self, setSecureTextEntry: kind.secure];
+            let _: () = msg_send![self, reloadInputViews];
+        }
+    }
+
     fn release(&self) {
-        self.ivars().take();
+        self.ivars().text.take();
         // SAFETY: `UIResponder` and `UITextField` have these with these signatures.
         unsafe {
             let _: bool = msg_send![self, resignFirstResponder];
@@ -682,10 +718,10 @@ fn report_editor() {
     // SAFETY: `UIResponder` has `isFirstResponder`, which takes nothing.
     let editing: bool = unsafe { msg_send![&*editor, isFirstResponder] };
     let now = editor.state();
-    if !editing || *editor.ivars().borrow() == now {
+    if !editing || *editor.ivars().text.borrow() == now {
         return;
     }
-    editor.ivars().replace(now.clone());
+    editor.ivars().text.replace(now.clone());
     tell(move |host| host.edited(now));
 }
 

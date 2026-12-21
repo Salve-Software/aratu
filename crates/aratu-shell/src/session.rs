@@ -205,7 +205,7 @@ impl<A: App> Session<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EditState;
+    use crate::{EditState, Keyboard};
     use aratu_render::SyncStats;
     use aratu_scene::Rgba;
 
@@ -323,6 +323,8 @@ mod tests {
                     frame: [1.0, 2.0, 100.0, 16.0],
                     size: 16.0,
                     state: EditState::default(),
+                    keyboard: Keyboard::Text,
+                    secure: false,
                 }));
                 cx.set_text_input(None);
             }

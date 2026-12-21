@@ -191,14 +191,30 @@ pub struct EditState {
     pub composing: Option<Range<usize>>,
 }
 
+/// The kind of text a field takes: which keys the soft keyboard shows, and whether it
+/// capitalizes and corrects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Keyboard {
+    #[default]
+    Text,
+    Number,
+    Decimal,
+    Phone,
+    Email,
+    Url,
+}
+
 /// A field that takes text: the rectangles of its caret and of its text in the window, in
-/// points, the size of its font, and what it holds.
+/// points, the size of its font, what it holds, the keyboard it wants and whether it hides
+/// what is typed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
     pub caret: [f32; 4],
     pub frame: [f32; 4],
     pub size: f32,
     pub state: EditState,
+    pub keyboard: Keyboard,
+    pub secure: bool,
 }
 
 /// Asks the shell for a frame from any thread, when work done elsewhere has finished.

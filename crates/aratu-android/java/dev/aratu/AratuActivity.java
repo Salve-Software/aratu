@@ -61,8 +61,8 @@ public final class AratuActivity extends NativeActivity {
         });
     }
 
-    void edit(String content, int anchor, int cursor) {
-        runOnUiThread(() -> editor.hold(content, anchor, cursor));
+    void edit(String content, int anchor, int cursor, int kind) {
+        runOnUiThread(() -> editor.hold(content, anchor, cursor, kind));
     }
 
     void stopEditing() {
@@ -100,6 +100,7 @@ public final class AratuActivity extends NativeActivity {
     private final class Editor extends View {
         private final Editable content = Editable.Factory.getInstance().newEditable("");
         private boolean holding;
+        private int kind = InputType.TYPE_CLASS_TEXT;
         private String told = "";
         private int toldAnchor;
         private int toldCursor;
@@ -116,8 +117,9 @@ public final class AratuActivity extends NativeActivity {
             return getContext().getSystemService(InputMethodManager.class);
         }
 
-        void hold(String text, int anchor, int cursor) {
-            boolean rewritten = !text.contentEquals(content);
+        void hold(String text, int anchor, int cursor, int kind) {
+            boolean rewritten = !text.contentEquals(content) || kind != this.kind;
+            this.kind = kind;
             if (rewritten) {
                 content.replace(0, content.length(), text);
             }
@@ -191,9 +193,7 @@ public final class AratuActivity extends NativeActivity {
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
-            info.inputType = InputType.TYPE_CLASS_TEXT
-                    | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                    | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
+            info.inputType = kind;
             info.imeOptions = EditorInfo.IME_ACTION_DONE
                     | EditorInfo.IME_FLAG_NO_FULLSCREEN
                     | EditorInfo.IME_FLAG_NO_EXTRACT_UI;

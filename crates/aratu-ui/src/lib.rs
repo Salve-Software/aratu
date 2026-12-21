@@ -37,6 +37,7 @@ pub use spring::Spring;
 pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
 pub use aratu_scene::Image;
 pub use aratu_scene::Rgba;
+pub use aratu_shell::Keyboard;
 pub use aratu_text::{Align as TextAlign, Weight};
 pub use element::{
     Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,

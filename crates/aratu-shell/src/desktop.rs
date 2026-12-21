@@ -68,13 +68,42 @@ impl Platform {
             self.mirror.close();
             return self.bridge.stop_editing();
         };
-        if let Some(state) = self.mirror.follow(&input) {
-            self.bridge.edit(&aratu_android::Edit {
-                text: state.text.clone(),
-                selection: state.selection_in_utf16(),
+        if let Some(input) = self.mirror.follow(&input) {
+            let edit = aratu_android::Edit {
+                text: input.state.text.clone(),
+                selection: input.state.selection_in_utf16(),
                 composing: None,
-            });
+            };
+            self.bridge
+                .edit(&edit, input_type(input.keyboard, input.secure));
         }
+    }
+}
+
+/// `android.text.InputType` for a field: its class, its variation and its flags.
+#[cfg(target_os = "android")]
+fn input_type(keyboard: crate::Keyboard, secure: bool) -> i32 {
+    use crate::Keyboard;
+
+    const TEXT: i32 = 0x1;
+    const NUMBER: i32 = 0x2;
+    const PHONE: i32 = 0x3;
+    const CAPITALIZE_SENTENCES: i32 = 0x4000;
+    const CORRECT: i32 = 0x8000;
+    const DECIMAL: i32 = 0x2000;
+    const URI: i32 = 0x10;
+    const EMAIL: i32 = 0x20;
+    const PASSWORD: i32 = 0x80;
+    const NUMERIC_PASSWORD: i32 = 0x10;
+    match (keyboard, secure) {
+        (Keyboard::Number, true) => NUMBER | NUMERIC_PASSWORD,
+        (_, true) => TEXT | PASSWORD,
+        (Keyboard::Text, false) => TEXT | CAPITALIZE_SENTENCES | CORRECT,
+        (Keyboard::Number, false) => NUMBER,
+        (Keyboard::Decimal, false) => NUMBER | DECIMAL,
+        (Keyboard::Phone, false) => PHONE,
+        (Keyboard::Email, false) => TEXT | EMAIL,
+        (Keyboard::Url, false) => TEXT | URI,
     }
 }
 

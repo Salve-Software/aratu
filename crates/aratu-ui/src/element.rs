@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use aratu_reactive::Signal;
 use aratu_scene::{Image, Rgba};
-use aratu_shell::Insets;
 use aratu_shell::Role;
+use aratu_shell::{Insets, Keyboard};
 use aratu_text::{Align, Weight};
 use taffy::Overflow;
 use taffy::prelude::{
@@ -215,6 +215,8 @@ pub(crate) struct FieldSpec {
     pub(crate) value: Signal<String>,
     pub(crate) placeholder: String,
     pub(crate) on_submit: Option<Submit>,
+    pub(crate) keyboard: Keyboard,
+    pub(crate) secure: bool,
 }
 
 pub(crate) struct PictureSpec {
@@ -386,6 +388,8 @@ pub fn text_input(value: Signal<String>) -> Element {
         value,
         placeholder: String::new(),
         on_submit: None,
+        keyboard: Keyboard::Text,
+        secure: false,
     });
     element
 }
@@ -490,6 +494,23 @@ impl Element {
     pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
         if let Some(field) = &mut self.field {
             field.on_submit = Some(Box::new(handler));
+        }
+        self
+    }
+
+    /// The kind of text a `text_input` takes, for the soft keyboard of the platform.
+    pub fn keyboard(mut self, keyboard: Keyboard) -> Self {
+        if let Some(field) = &mut self.field {
+            field.keyboard = keyboard;
+        }
+        self
+    }
+
+    /// Makes a `text_input` show a mark in place of each character, as for a password. It is
+    /// neither copied nor read out.
+    pub fn secure(mut self) -> Self {
+        if let Some(field) = &mut self.field {
+            field.secure = true;
         }
         self
     }
