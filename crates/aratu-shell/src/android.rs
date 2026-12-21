@@ -1,5 +1,7 @@
 //! The shell in an Android activity: its window, a frame per vsync, touches, keys and text.
 
+mod painter;
+
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -15,6 +17,7 @@ use aratu_render::WindowRenderer;
 use aratu_scene::Rgba;
 use aratu_wgpu::{Prepared, WindowBackend};
 
+use self::painter::Painter;
 use crate::mirror::Mirror;
 use crate::session::{Session, Step};
 use crate::stats::Report;
@@ -82,12 +85,13 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         runner.take_input();
         runner.hear();
         if woken.swap(false, Ordering::Acquire) || runner.is_due() {
-            runner.clock.request();
+            runner.ask_for_frame();
         }
         if runner.clock.take_tick() {
             runner.draw();
         }
     }
+    runner.close();
     match runner.failure {
         Some(error) => Err(error),
         None => Ok(runner.session.report()),
@@ -102,7 +106,7 @@ fn is_light(Rgba([red, green, blue, _]): Rgba) -> bool {
 /// The window's surface while the system keeps one, and what draws in it.
 struct Gfx {
     window: Window,
-    renderer: WindowBackend,
+    painter: Painter,
 }
 
 /// What draws while there is no window: being made on another thread, or kept from the last one.
@@ -119,7 +123,7 @@ impl Standby {
     }
 
     /// Shows in `window` with what was prepared, or starts over if that does not work out.
-    fn attach(self, window: &Window) -> Result<WindowBackend, aratu_wgpu::Error> {
+    fn attach(self, window: &Window) -> Result<Painter, aratu_wgpu::Error> {
         let [width, height] = window.size();
         let prepared = match self {
             Self::Coming(thread) => thread.join().ok().and_then(Result::ok),
@@ -128,10 +132,10 @@ impl Standby {
         };
         let attached =
             prepared.map(|prepared| WindowBackend::attach(prepared, window.clone(), width, height));
-        match attached {
-            Some(Ok(renderer)) => Ok(renderer),
-            _ => WindowBackend::new(window.clone(), width, height),
-        }
+        Painter::start(match attached {
+            Some(Ok(backend)) => backend,
+            _ => WindowBackend::new(window.clone(), width, height)?,
+        })
     }
 }
 
@@ -208,23 +212,19 @@ impl<A: App> Runner<A> {
     fn follow(&mut self, event: &MainEvent) {
         match event {
             MainEvent::InitWindow { .. } => self.open(),
-            MainEvent::TerminateWindow { .. } => {
-                if let Some(gfx) = self.gfx.take() {
-                    self.standby = Standby::Kept(Box::new(gfx.renderer.detach()));
-                }
-            }
+            MainEvent::TerminateWindow { .. } => self.close(),
             MainEvent::WindowResized { .. }
             | MainEvent::ConfigChanged { .. }
             | MainEvent::ContentRectChanged { .. } => self.resize(),
             MainEvent::RedrawNeeded { .. } => {
                 self.resize();
                 self.draw();
+                if let Some(gfx) = &self.gfx {
+                    gfx.painter.finish();
+                }
             }
             MainEvent::InputAvailable => self.has_input = true,
-            MainEvent::Destroy => {
-                self.gfx = None;
-                self.running = false;
-            }
+            MainEvent::Destroy => self.running = false,
             _ => {}
         }
     }
@@ -239,8 +239,8 @@ impl<A: App> Runner<A> {
             self.session.start(view);
         }
         match std::mem::replace(&mut self.standby, Standby::None).attach(&window) {
-            Ok(renderer) => {
-                self.gfx = Some(Gfx { window, renderer });
+            Ok(painter) => {
+                self.gfx = Some(Gfx { window, painter });
                 self.draw();
             }
             Err(error) => {
@@ -250,18 +250,34 @@ impl<A: App> Runner<A> {
         }
     }
 
+    /// Lets go of the surface before the system takes it, and keeps what draws for the next one.
+    fn close(&mut self) {
+        if let Some(gfx) = self.gfx.take() {
+            let kept = gfx.painter.stop().map(Box::new);
+            self.standby = kept.map_or(Standby::None, Standby::Kept);
+        }
+    }
+
     fn resize(&mut self) {
         let Some(gfx) = &mut self.gfx else { return };
         let [width, height] = gfx.window.size();
-        gfx.renderer.resize(width, height);
+        gfx.painter.resize(width, height);
         self.dispatch(Input::Resize);
+    }
+
+    /// Asks for the next refresh, to bring a frame then.
+    fn ask_for_frame(&self) {
+        self.clock.request();
+        if let Some(gfx) = &self.gfx {
+            gfx.painter.owe();
+        }
     }
 
     fn dispatch(&mut self, input: Input) {
         let Some(gfx) = &self.gfx else { return };
         let view = self.view(&gfx.window);
         if self.session.input(view, input) {
-            self.clock.request();
+            self.ask_for_frame();
         }
         self.settle();
     }
@@ -271,10 +287,14 @@ impl<A: App> Runner<A> {
             return;
         };
         let view = self.view(&gfx.window);
-        let step = self.session.frame(&mut gfx.renderer, view);
+        let step = self.session.frame(&mut gfx.painter, view);
+        if gfx.painter.is_gone() {
+            self.failure = Some(aratu_wgpu::Error::Lost.into());
+            self.running = false;
+        }
         self.gfx = Some(gfx);
         match step {
-            Step::Drawn { more: true } | Step::Retry => self.clock.request(),
+            Step::Drawn { more: true } | Step::Retry => self.ask_for_frame(),
             Step::Drawn { more: false } | Step::Skipped => {}
             Step::Finished => {
                 self.running = false;

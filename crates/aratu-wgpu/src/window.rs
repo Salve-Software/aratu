@@ -17,6 +17,11 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// What `WindowBackend::split` gave, without the surface, whose format this is.
+    pub fn from_parts(gpu: Gpu, quads: QuadRenderer, format: wgpu::TextureFormat) -> Self {
+        Self { gpu, quads, format }
+    }
+
     /// Opens the GPU and makes the pipelines; it is slow, and any thread may do it.
     pub fn new() -> Result<Self, Error> {
         let gpu = Gpu::headless()?;
@@ -77,13 +82,9 @@ impl WindowBackend {
         })
     }
 
-    /// Lets go of the window and keeps the GPU, with the scene on it, for the next one.
-    pub fn detach(self) -> Prepared {
-        Prepared {
-            format: self.surface.format(),
-            quads: self.quads,
-            gpu: self.gpu,
-        }
+    /// The pieces, for a shell that draws on a thread of its own.
+    pub fn split(self) -> (Gpu, QuadRenderer, RenderSurface) {
+        (self.gpu, self.quads, self.surface)
     }
 }
 
