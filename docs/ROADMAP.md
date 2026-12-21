@@ -25,6 +25,7 @@ targets goes back to the drawing board before the next one starts.
   (`docs/benchmarks/2026-12-21-android-inbox.md`)
 - [ ] Android: on a device; a Compose arm
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
+- [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
 - [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
 - [x] Frames paced by display link
@@ -80,6 +81,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Measure unknown heights and preserve the viewport anchor as estimates change (ADR-0022)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
+- [ ] Scroll indicators that fade when the list rests, as on both phones
 - [x] Elastic touch scrolling at the edges on iOS (ADR-0012)
 - [x] Android's in-bounds fling spline (ADR-0012)
 - [x] Scrolling that knows the future: the way told to the scene when the finger lets go, and rows

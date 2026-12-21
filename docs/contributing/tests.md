@@ -17,7 +17,11 @@ backend implements `Stage` and gets every case through `conformance_tests!`; a b
 nothing sets `COUNTS_UPLOADS = false` and runs the pixel checks alone. Use pure colors (0 or 255 per
 channel) so the comparison is exact, and a non-square viewport to catch a flipped axis.
 
-On a machine without a GPU the test **skips** instead of failing: `Stage::open` returns `None`.
+On a machine without a GPU the test **skips** instead of failing: `Stage::open` returns `None`. A
+Mac has no Vulkan, so there `cargo test` skips that backend. `sh crates/aratu-vulkan/test.sh` runs
+it on the drivers that come with the Android emulator, with the validation layer on, and with
+`device` inside a phone or an emulator. Run it after touching the backend: the layer and the
+software drivers find what a GPU lets pass.
 
 ## Changing is compared with starting over
 

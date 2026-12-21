@@ -1,8 +1,8 @@
 # ADR-0014: Android through the Portable Path
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0033 and ADR-0039
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -27,8 +27,9 @@ The first thing needed there is a screen on a device or emulator, built from thi
 
 ## Decision
 
-**Superseded in part by ADR-0033:** since version 1.2 the shell runs its own loop in the activity,
-and winit is no longer built for Android. wgpu stays.
+**Superseded:** the shell runs its own loop in the activity (ADR-0033) and draws with a Vulkan
+backend of our own (ADR-0039). Neither winit nor wgpu is built for Android. The APK without Gradle
+stays.
 
 **Android runs on the portable path**: winit with its `android-native-activity` backend for the
 window and the input, and the wgpu backend for drawing.

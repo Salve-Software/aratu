@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -32,10 +32,11 @@ for every refresh. Otherwise it sleeps, and draws what the app brings when it co
 for the app's frame before drawing without it. If the app's frame comes later still, the thread
 leaves out its own next one, so that frames do not pile up before the display.
 
-**The window comes and goes with the thread.** When the system takes the surface back, the app's
-thread waits for the drawing one to end, and keeps the device, the buffers and the textures for the
-next window (ADR-0033). A frame the system waits for, as in a rotation, is waited for as well. While
-the sizes of the surface and of the last sync differ nothing is drawn.
+**The thread outlives the window.** When the system takes the surface back, the app's thread waits
+for the drawing one to let go of it. The device, the buffers and the textures stay for the next
+window (ADR-0033). Until version 1.1 the thread ended with the window and another started with the
+next (ADR-0039). A frame the system waits for, as in a rotation, is waited for as well. While the
+sizes of the surface and of the last sync differ nothing is drawn.
 
 ## Alternatives Considered
 
@@ -84,4 +85,5 @@ waits for the app: only what is known ahead is free of it.
 - [ADR-0033](adr-0033-an-android-shell-of-our-own.md),
   [ADR-0034](adr-0034-animations-baked-into-the-scene.md),
   [ADR-0036](adr-0036-coasting-told-ahead.md)
-- `crates/aratu-shell/src/android/painter.rs`, `crates/aratu-wgpu/src/quads.rs`
+- [ADR-0039](adr-0039-vulkan-by-hand-on-android.md)
+- `crates/aratu-shell/src/android/painter.rs`, `crates/aratu-vulkan/src/quads.rs`

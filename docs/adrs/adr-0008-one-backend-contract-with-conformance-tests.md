@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -26,8 +26,9 @@ be remembered twice.
 - **The tests are generic over a `Stage`:** open an offscreen target, sync a scene, read the pixels
   back. The `conformance_tests!` macro declares one `#[test]` per case for the backend that invokes
   it.
-- **Each case checks exact pixels and uploaded bytes.** Both backends have to upload the same number
-  of bytes for the same change.
+- **Each case checks exact pixels and uploaded bytes.** Every backend has to upload the same number
+  of bytes for the same change. Where a layer's place goes along with its draws it takes none, and
+  the `Stage` says so (ADR-0039).
 - **The shell picks the backend at run time** (`Backend::Auto`, `Metal`, `Wgpu`), which makes it
   possible to compare the two in the same binary (`--backend`).
 

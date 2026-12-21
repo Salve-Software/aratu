@@ -18,9 +18,11 @@ about line width makes no frame faster. Do not format by hand: write, then run `
 They live in `[workspace.lints]` in the root `Cargo.toml`, and each crate inherits them with
 `[lints] workspace = true`.
 
-**`unsafe_code = "forbid"`.** Only `aratu-metal` has `unsafe`, to call Objective-C (ADR-0005). It
-sets `unsafe_op_in_unsafe_fn = "deny"` and `clippy::undocumented_unsafe_blocks = "deny"` in its own
-`Cargo.toml`, and every block carries a `// SAFETY:` comment. Another crate that needs `unsafe` does
+**`unsafe_code = "forbid"`.** Only the crates that call a system have `unsafe`: `aratu-metal`, for
+Objective-C (ADR-0005), `aratu-android`, for the NDK and JNI (ADR-0030), and `aratu-vulkan`
+(ADR-0039). Each sets `unsafe_op_in_unsafe_fn = "deny"` and
+`clippy::undocumented_unsafe_blocks = "deny"` in its own `Cargo.toml`, and every block carries a
+`// SAFETY:` comment. Another crate that needs `unsafe` does
 the same and records the reason in an ADR. The one exception outside it: an example built for
 Android exports `android_main` for the `NativeActivity` glue, so it sets `unsafe_code = "deny"` and
 allows it on that function alone (ADR-0014).

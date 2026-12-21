@@ -25,7 +25,7 @@ What works today:
   the process sleeps.
 - **Drawing.** Rectangles, images and glyphs, clipped, faded, scaled and turned by layer, one draw
   call per layer. On macOS and iOS a small, calm scene is shown as compositor layers and a busy one
-  through Metal; elsewhere, through wgpu.
+  through Metal; on Android, through Vulkan; elsewhere, through wgpu.
 - **UI.** Fine-grained signals and flexbox. A component runs once, and a change runs only the
   closures that read what changed.
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
@@ -60,11 +60,12 @@ And against a `ListView` in Android Views, on the emulator
 
 | | Aratu | Views |
 | --- | ---: | ---: |
-| CPU while the list coasts, ms a second | **155** | 234 |
-| Start, ms | **473** | 704 |
-| Memory, PSS, MB | 32.2 | **15.6** |
+| CPU for each frame of the list coasting, ms | **4.3** | 17.4 |
+| Start, ms | **544** | 719 |
+| Memory, PSS, MB | 26.6 | **16.2** |
 
-The comparisons with AppKit on macOS are in [`docs/benchmarks/`](docs/benchmarks/).
+Of that memory the emulator's graphics drivers hold about 20 MB in Aratu's process, and Aratu and
+the app 1.3.
 
 ## Running
 
@@ -81,6 +82,7 @@ cargo run -p rects --release                              # drag a quad; scroll 
 cargo run -p rects --release -- --auto --frames 600       # benchmark: prints the report
 cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
 cargo test --workspace
+sh crates/aratu-vulkan/test.sh                            # Vulkan, on the emulator's drivers
 python3 bench/run.py                                      # compares against AppKit
 python3 bench/ios/run.py                                  # against UIKit and SwiftUI, simulated
 python3 bench/android/run.py                              # against Views, on a device or emulator
@@ -108,7 +110,7 @@ Each function runs once, when the screen is mounted. When a signal changes, only
 read it runs: the color of that tile, the text of that counter. The rest of the screen is not
 touched.
 
-## Against native
+## Against AppKit
 
 Measured on a MacBook M4 against AppKit apps made of `CALayer`s, 600 frames at 120 Hz, median of 3
 runs. A signal, not a verdict: one Mac, no phone yet. Method, raw data and where we lose are in
@@ -159,7 +161,9 @@ small scenes and in the list, by 0.03 to 0.44 ms.
 | `aratu-text`     | shaping and rasterization of glyphs into the scene's atlas |
 | `aratu-render`   | the contract of a GPU backend and the pixel tests          |
 | `aratu-metal`    | Apple backends (Metal, compositor layers) and the iOS host |
+| `aratu-vulkan`   | Vulkan backend, for Android                                |
 | `aratu-wgpu`     | wgpu backend, for the other platforms                      |
+| `aratu-android`  | the Android activity, and the bridge to it                 |
 | `aratu-shell`    | window, input and the decision of when to draw             |
 
 The decisions are in [`docs/adrs/`](docs/adrs), and the code conventions in

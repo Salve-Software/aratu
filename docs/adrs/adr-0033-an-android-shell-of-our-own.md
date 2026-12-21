@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -41,7 +41,8 @@ winit used underneath.
   system takes the surface back, the device stays, with the scene's buffers and textures, and the
   next window takes only a new surface. A device the system took back is noticed and made again.
 
-Since version 1.1 the loop's thread no longer draws: it hands the scene to another (ADR-0037).
+Since version 1.1 the loop's thread no longer draws: it hands the scene to another (ADR-0037). Since
+version 1.2 that thread also gets the GPU ready, with a Vulkan backend of our own (ADR-0039).
 
 winit stays on the desktop and is no longer built for Android.
 
@@ -83,5 +84,6 @@ warning that memory is low (`LowMemory`) is not used to give it back yet.
 
 ## References
 
-- [ADR-0014](adr-0014-android-through-the-portable-path.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md)
+- [ADR-0014](adr-0014-android-through-the-portable-path.md),
+  [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md)
 - `crates/aratu-shell/src/android.rs`, `crates/aratu-android/src/choreographer.rs`

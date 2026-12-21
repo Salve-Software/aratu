@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -25,7 +25,9 @@ and three platform shells by hand would delay the first number by weeks.
   `aratu-render` crate.
 - **winit 0.30** for window, input and event loop, confined to the `aratu-shell` crate.
 
-Both are a starting point. Each one goes when a benchmark shows that it is the bottleneck.
+Both are a starting point. Each one goes when a benchmark shows that it is the bottleneck. wgpu has
+gone from Apple platforms (ADR-0005) and from Android (ADR-0039), and winit from both phones
+(ADR-0011, ADR-0033); they remain on Linux and Windows, and winit on macOS.
 
 Measured on 2026-12-19 (MacBook M4, `--release`, `rects --auto --frames 600`, 100,000 quads, 2 draw
 calls, 48 bytes uploaded per frame):
