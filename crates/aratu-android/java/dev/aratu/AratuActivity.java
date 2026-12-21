@@ -15,6 +15,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -41,7 +42,7 @@ public final class AratuActivity extends NativeActivity {
     private boolean connected;
     private boolean goesBack;
 
-    /** Targets below 35 lay the window out inside the system bars unless told not to. */
+    /** Targets below 35 keep the window off the system bars and the cutout unless told not to. */
     @SuppressWarnings("deprecation")
     @Override
     protected void onCreate(Bundle state) {
@@ -49,6 +50,10 @@ public final class AratuActivity extends NativeActivity {
         editor = new Editor(this);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         getWindow().setDecorFitsSystemWindows(false);
+        WindowManager.LayoutParams window = getWindow().getAttributes();
+        window.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        getWindow().setAttributes(window);
         View decor = getWindow().getDecorView();
         decor.setOnApplyWindowInsetsListener((view, insets) -> {
             edges = insets.getInsets(COVERING);
