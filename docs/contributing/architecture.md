@@ -12,7 +12,7 @@ crates/aratu-ui        elements, layout, reactive properties on top of the scene
 crates/aratu-render    the backend contract and its conformance tests; no GPU code
 crates/aratu-metal     Apple backends: Metal, IOSurface, compositor layers; UIKit host; `unsafe`
 crates/aratu-wgpu      wgpu backend for the other platforms
-crates/aratu-android   the Android activity, in Java, and the bridge to it over JNI; `unsafe`
+crates/aratu-android   the Android activity, in Java, the bridge to it over JNI, vsync; `unsafe`
 crates/aratu-shell     platform: window, input, when to draw
 examples/              demo apps, which are also benchmark scenarios
 bench/                 native arms and measurement scripts
@@ -29,7 +29,7 @@ scene.
 - Data the screen shows → column in `aratu-scene`
 - Everything that calls wgpu → `aratu-wgpu`
 - Everything that calls Metal, Core Animation, Core Text or IOSurface → `aratu-metal`
-- Everything that calls Java, or is Java → `aratu-android`
+- Everything that calls Java or the NDK, or is Java → `aratu-android`
 - Everything that calls winit → `aratu-shell`
 - What every backend must do → `aratu-render`, as a trait method or a conformance case
 - Shader → file next to the module that uses it, embedded at build time
@@ -56,7 +56,12 @@ scene.
   so colors match UIKit, Android and browsers (ADR-0003).
 - **Shaders compile in `QuadRenderer::new`.** No pipeline is created during a frame.
 - **wgpu and winit are the starting point.** Each is confined to one crate, so replacing them does
-  not leak (ADR-0004). On Apple platforms wgpu is already replaced (ADR-0005, ADR-0009).
+  not leak (ADR-0004). On Apple platforms wgpu is already replaced (ADR-0005, ADR-0009), and
+  winit runs only the desktop (ADR-0011, ADR-0033).
+- **A frame's buffers belong to the GPU until it is done.** What is written for the next frame goes
+  elsewhere, or waits (ADR-0005). An atlas whose glyphs moved is another texture (ADR-0031).
+- **Transitions are numbers, not layout.** What moves or fades is a pane, placed by its uniform;
+  a screen that is covered is faded out, which backends skip (ADR-0032).
 - **Frames are paced by the display's refresh.** Where a display link exists, the shell asks for a
   frame on its tick and pauses it when nobody wants one.
 - **The shell starts the frame in the backend before calling the app.** That way the state is read

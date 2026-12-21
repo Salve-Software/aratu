@@ -28,7 +28,7 @@ What works today:
 - content mounted and unmounted after the screen is up: by a condition, or one child per item
 - a subtree moved by its layer offset, cubic easing and retargetable damped springs
 - on iOS, a UIKit host of its own with touch and safe area
-- on Android, an activity of its own over winit's `NativeActivity` backend, and wgpu, in an APK built without Gradle
+- on Android, an activity and an event loop of its own, and wgpu, in an APK built without Gradle
 - on-demand drawing: with a static screen, the process sleeps
 
 ## Running

@@ -105,8 +105,10 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 8 — Platform
 
 - [x] Custom iOS shell, with `UIScene`, touch and safe area (ADR-0011)
-- [ ] iOS: more than one touch, rotation, life-cycle events
-- [ ] Custom Android shell, with control over input timing
+- [x] Pans, long presses and cancelled touches, shared with scrolling (ADR-0032)
+- [ ] More than one touch
+- [ ] iOS: life-cycle events
+- [x] Custom Android shell, paced by the display's vsync (ADR-0033)
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
 - [x] Keyboard and input method on iOS and Android (ADR-0026, ADR-0030)
 - [x] Autocorrection and compositions on iOS (ADR-0026)
@@ -114,7 +116,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] An accessibility tree from the elements, read by VoiceOver on iOS (ADR-0027)
 - [ ] Accessibility on macOS and TalkBack on Android
 - [ ] Embedded native views (map, camera, webview)
-- [ ] Navigation and lifecycle
+- [x] A stack of screens, with a finger or the system going back (ADR-0032)
+- [ ] Saving and restoring an app's state when the system ends it
 
 ## Phase 9 — Template OTA
 

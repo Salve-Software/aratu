@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -18,8 +18,8 @@ and from target 35 covers the whole window.
 ## Decision
 
 `crates/aratu-android` holds `AratuActivity`, one Java class that extends `NativeActivity`, and the
-bridge to it. The native library still draws, gets touches and keys through winit and runs
-`android_main` as before.
+bridge to it. The native library still draws, gets touches and keys from the activity's queue and
+runs `android_main` as before; since ADR-0033, with a loop of the shell's own in place of winit's.
 
 **An invisible editor.** The activity adds a one-pixel view that is a text editor and owns an
 `Editable`. The input method edits it through a `BaseInputConnection`, and once per batch of edits
@@ -42,8 +42,11 @@ moves with it. The window lays out under the bars on every target.
 event loop starts: the library is loaded by `NativeActivity`, where the virtual machine does not
 look for exported natives. Java passes nothing before the bridge says it is connected. What it hears
 waits in one inbox; consecutive edges or edits replace each other, and the shell's `Waker` wakes the
-loop. In an activity other than this one the bridge does not connect and the shell keeps what
-winit offers.
+loop. In an activity other than this one the bridge does not connect, and the app has no input
+method and no edges but the rectangle the glue names.
+
+**Going back** (version 1.2). While the app has somewhere to go back to, the activity registers an
+`OnBackInvokedCallback`; when it does not, the system handles the gesture and shows where it leads.
 
 **No Gradle still.** `examples/android.sh` compiles the class with `javac` and `d8` from the SDK
 and adds a 10 KB `classes.dex` to the APK.

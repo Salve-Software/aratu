@@ -1,0 +1,90 @@
+# ADR-0032: Screens in a stack, moved by one position
+
+**Status:** Accepted
+**Date:** 2026-12-20
+**Version:** 1.0
+
+---
+
+## Context
+
+An app is several screens. Opening one slides it over the last, going back slides it away, and on
+iOS a finger drags it. The framework had taps, presses and scrolling, but nothing followed a finger;
+content could be mounted and unmounted (ADR-0013), but not leave with a motion; and Android's back
+gesture was not heard at all.
+
+A transition has to run at the display's rate while the screen that comes in is being built, and it
+must be possible to interrupt it: a finger can grab a screen that is still arriving.
+
+## Decision
+
+**One position moves the whole stack.** `Stack<T>` holds the open screens, values of the app's own
+type, and a number: 0 shows the first screen, 1 the second, and a transition is that number on its
+way. Each screen derives from it how far it has slid in, how far aside the one above pushed it and
+whether it is covered. A push and a pop aim a spring at another number, the finger sets it, and a
+release hands its speed to the spring. Interrupting any of them is setting the number again.
+
+**Screens stay mounted under others**, with their state and layout. A covered one is faded out:
+the backends skip its layers, no pointer reaches it, and assistive technologies do not read it. A
+screen is unmounted when it has finished leaving.
+
+**Moving is not layout.** A screen is a pane (ADR-0012), and `slide` moves a pane by multiples of its
+own size, so a transition writes the uniforms of its layers and places no node.
+
+**A finger goes to the innermost element that follows its way.** `on_pan` names an axis. Past ten
+points of travel, the elements under the pointer are asked from the inside out: a pan takes its
+axis, and a scroll element takes its own unless it is at its end that way and a pan outside wants
+it, as a sheet around a list does. Nothing painted over a scroll element lets a drag or a wheel
+through to it.
+
+**Going back asks what is in sight.** `on_back` registers what to do and when it applies, and the
+last one mounted wins, among those in sight. A stack registers itself, and tells the content of each
+screen whether that screen is on top through a context: `provide` and `context` carry a value from
+a reactive scope to every scope inside it, however late it is made. Android's gesture and
+button, VoiceOver's escape, a mouse's back button and Command-[ all arrive as `Input::Back`. The
+shell tells the system when nothing is left to go back to, so Android shows its own animation
+out of the app.
+
+## Alternatives Considered
+
+- **An animation per screen**, each with its progress. Interrupting a transition means stopping
+  two or three of them together and starting them from where each was; with one number there is
+  nothing to keep in step.
+- **Unmounting covered screens** and building them again on the way back. It saves memory, but loses
+  what the user typed and where they scrolled unless the app saves it, and builds a screen in the
+  same frames as the transition.
+- **`display: none` for covered screens.** It drops their glyphs and lays them out again when they
+  return.
+- **Snapshots of both screens**, moved as images. Cheap to move whatever the screen holds, but the
+  screens are already layers, and a snapshot freezes what is animating in them.
+- **A gesture arena** where recognizers compete, as in Flutter, or gestures composed by hand, as in
+  React Native Gesture Handler. More general. Asking from the inside out settles the cases so far,
+  and two fingers are not delivered yet.
+- **Passing the way back down by hand** from each stack to what is inside it. Content mounted later,
+  such as a row of a list, would have to remember to ask.
+
+## Consequences
+
+`examples/mail` opens and closes messages over an inbox of 1,000. On a MacBook M4 (macOS 26.6.2,
+`--release`, 480 frames, two runs), main-thread work per frame was 61 to 65 µs p50 and 131 to 132
+µs p99 at 120 Hz. The frames that build a message are above the 99th percentile and are not broken
+down.
+
+Checked on the iOS 27.0 simulator (tap, swipe back, keyboard, the answer typed and sent) and on the
+Android 17 emulator (tap, the system's back inside the app and out of it, long press).
+
+Every frame of a transition runs on the main thread. Core Animation and Android's `RenderThread`
+keep native transitions going while the app is busy, and here a long task stalls them. The motion is
+a spring with a closed form (ADR-0021), so handing it to the compositor or to a render thread
+is possible.
+
+Android can preview the screen below while the back gesture is still in progress; the stack
+hears only its end. A pan follows one finger. Opening a screen moves the focus of VoiceOver
+nowhere yet.
+
+## References
+
+- [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md), [ADR-0013](adr-0013-mounting-after-the-screen-is-up.md),
+  [ADR-0021](adr-0021-spring-motion.md), [ADR-0028](adr-0028-scale-and-rotation-as-a-layer-transform.md)
+- `crates/aratu-ui/src/stack.rs`, `crates/aratu-ui/src/back.rs`,
+  `crates/aratu-ui/src/host/gestures.rs`

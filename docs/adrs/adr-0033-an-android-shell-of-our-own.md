@@ -1,0 +1,85 @@
+# ADR-0033: An Android shell of our own
+
+**Status:** Accepted
+**Date:** 2026-12-20
+**Version:** 1.0
+
+---
+
+## Context
+
+On Android the shell ran on winit (ADR-0014), inside an activity of ours (ADR-0030). Going back from
+the first screen and opening the app again showed a blank window. Android keeps the process when it
+destroys an activity, and `NativeActivity` waits, on the thread that draws the system's UI, for the
+native code to return. winit's event loop does not return when the activity goes, so that thread
+stopped for good; and winit makes only one event loop per process, so a second activity would have
+none.
+
+winit also has no vsync on Android: a frame was asked for with `request_redraw` and paced by the
+swapchain blocking.
+
+## Decision
+
+`crates/aratu-shell/src/android.rs` polls the activity itself, through `android-activity`, which
+winit used underneath.
+
+- **The loop ends with the activity.** On `Destroy` it drops the renderer and returns from
+  `android_main`. The next activity in the process starts on a thread of its own, with an app of
+  its own: the UI host lives in thread locals.
+- **A frame per vsync.** `aratu_android::Choreographer` asks `AChoreographer` for one tick when a
+  frame is wanted, and for none while nothing changes. The first frame of a window does not wait
+  for a tick, nor does one the system asks for, as in a rotation.
+- **Input comes from the activity's queue**: one pointer, the wheel, and the keys of a hardware
+  keyboard through its character map, with dead keys. What the shell does not use goes back to the
+  system, such as the volume keys.
+- **The input method, the edges and the way back** come from the Java side as before (ADR-0030).
+- **The window covers the display**, the camera cutout included; the safe area tells where the
+  cutout is.
+- **The GPU opens ahead of the window.** A thread started with the loop makes the device and the
+  pipelines (`aratu_wgpu::Prepared`) while the system makes the window and the app builds its
+  screen. Vulkan alone is asked for; OpenGL is started only when there is no Vulkan. When the
+  system takes the surface back, the device stays, with the scene's buffers and textures, and the
+  next window takes only a new surface. A device the system took back is noticed and made again.
+
+winit stays on the desktop and is no longer built for Android.
+
+## Alternatives Considered
+
+- **Exiting the process when the activity ends.** One line. It takes down whatever else runs in the
+  process, and an app that embeds an Aratu screen would die with it.
+- **A patched winit.** Its loop could return on `Destroy` and start again, but the vsync, the safe
+  area, the keyboard and the way back are already outside it: what was left of it here was the
+  window handle and the translation of touches.
+- **`GameActivity`.** As in ADR-0030: an AAR and Gradle for what the glue already gives.
+- **Touches delivered by Java.** They would carry their history and let a view tree see them first,
+  which TalkBack needs, at the cost of a call through JNI per event. The input queue stays until
+  there is a reason to pay it.
+
+## Consequences
+
+`examples/mail`, on the Android 17 emulator on a MacBook M4, medians and ranges:
+
+| Measure | winit | Own loop | With the GPU ahead |
+| --- | ---: | ---: | ---: |
+| First frame presented, from the system's start of the activity | 1,116 (965 to 1,335) ms | 1,031 (823 to 1,194) ms | 621 (552 to 956) ms |
+| Surface and first frame on coming back, three times each | | 202, 278 and 417 ms | 27, 63 and 80 ms |
+| Process CPU for six flings of the inbox, two rounds | 2,370 and 2,450 ms | 1,940 and 1,950 ms | |
+
+The first two columns ran interleaved (15 starts each), and the third against the second in another
+run, where the second had 975 (806 to 1,144) ms (10 starts each). Builds were `--release`, and
+`ship` for the CPU. The first frame was timed by the device's log. `am start -W` does not compare
+the two: winit told the system the window was drawn before drawing it. An emulator's Vulkan goes
+through the host, so these are not a phone's numbers.
+
+Checked on the Android 17 emulator: leaving by going back and opening again in the same process,
+going to the home screen and returning with the screen that was open, typing with the keyboard
+following, turning to landscape and back.
+
+An activity that is destroyed takes the app's state with it; what the system offers to save
+(`SaveState`) is not passed on yet. A process in the background keeps its GPU memory; the system's
+warning that memory is low (`LowMemory`) is not used to give it back yet.
+
+## References
+
+- [ADR-0014](adr-0014-android-through-the-portable-path.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md)
+- `crates/aratu-shell/src/android.rs`, `crates/aratu-android/src/choreographer.rs`

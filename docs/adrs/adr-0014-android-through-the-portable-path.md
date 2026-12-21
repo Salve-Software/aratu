@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -26,6 +26,9 @@ The first thing needed there is a screen on a device or emulator, built from thi
 ---
 
 ## Decision
+
+**Superseded in part by ADR-0033:** since version 1.2 the shell runs its own loop in the activity,
+and winit is no longer built for Android. wgpu stays.
 
 **Android runs on the portable path**: winit with its `android-native-activity` backend for the
 window and the input, and the wgpu backend for drawing.

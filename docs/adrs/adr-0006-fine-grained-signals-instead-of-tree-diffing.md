@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -39,6 +39,10 @@ not with the size of the change. Aratu needs the opposite, for the same reason a
   changed is linked or unlinked. Reading costs O(1), and so does unlinking an edge.
 - **Owner.** Everything created inside an effect or a `scope` dies when it runs again or is
   disposed.
+- **Contexts** (version 1.2). `provide` leaves a value, by its type, in the scope or effect that is
+  running; `context` finds the nearest one, going out from owner to owner. It is a lookup and not a
+  dependency: a value that changes is a signal that was provided. A node keeps the index of its
+  owner for it, in room its layout had to spare.
 - **`set` compares** and notifies no one if the value is the same; `update` always notifies.
 
 The tests in `crates/aratu-reactive/src/lib.rs` lock in each rule: the diamond runs the effect once,
