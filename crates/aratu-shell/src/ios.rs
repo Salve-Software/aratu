@@ -88,7 +88,9 @@ impl<A: App> State<A> {
         self.settle();
     }
 
-    fn tick(&mut self) {
+    /// Draws a frame, and keeps the clock running while there is more to draw or the keyboard
+    /// is `sliding`.
+    fn tick(&mut self, sliding: bool) {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
@@ -96,6 +98,7 @@ impl<A: App> State<A> {
         self.settle();
         match step {
             Step::Drawn { more: true } | Step::Retry => self.schedule(),
+            Step::Drawn { .. } | Step::Skipped if sliding => self.schedule(),
             Step::Drawn { more: false } | Step::Skipped => self.rest(),
             Step::Finished => {
                 println!("{}", self.session.report().to_json());
@@ -141,7 +144,10 @@ struct Shared<A>(Rc<RefCell<State<A>>>);
 impl<A: App + 'static> Host for Shared<A> {
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {
         let state = Rc::clone(&self.0);
-        let clock = FrameClock::new(view, move || state.borrow_mut().tick());
+        let clock = FrameClock::new(view, move || {
+            let sliding = uikit::follow_keyboard();
+            state.borrow_mut().tick(sliding);
+        });
         let mut state = self.0.borrow_mut();
         let backend = state.session.config().backend;
         state.renderer = match create_renderer(backend, view, geometry.width, geometry.height) {

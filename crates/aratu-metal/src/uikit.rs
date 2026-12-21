@@ -13,6 +13,7 @@ use objc2::{
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
+use objc2_quartz_core::CACurrentMediaTime;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,39 +147,30 @@ pub fn access_changed() {
 #[link(name = "UIKit", kind = "framework")]
 unsafe extern "C" {
     static UIKeyboardWillChangeFrameNotification: &'static NSString;
-    static UIKeyboardWillHideNotification: &'static NSString;
-    static UIKeyboardFrameEndUserInfoKey: &'static NSString;
+    static UIKeyboardAnimationDurationUserInfoKey: &'static NSString;
 }
 
-/// The keyboard's frame at the end of the change a notification announces, in screen points.
-fn keyboard_frame(notification: &AnyObject) -> Option<CGRect> {
-    // SAFETY: keyboard notifications carry a `userInfo` dictionary whose end-frame key holds
-    // an `NSValue` of a `CGRect`; the key is UIKit's exported constant.
+/// How long the change a keyboard notification announces takes, in seconds.
+fn keyboard_duration(notification: &AnyObject) -> Option<f64> {
+    // SAFETY: keyboard notifications carry a `userInfo` dictionary whose duration key holds an
+    // `NSNumber`; the key is UIKit's exported constant.
     unsafe {
         let info: Option<Retained<AnyObject>> = msg_send![notification, userInfo];
         let value: Option<Retained<AnyObject>> =
-            msg_send![&*info?, objectForKey: UIKeyboardFrameEndUserInfoKey];
-        Some(msg_send![&*value?, CGRectValue])
+            msg_send![&*info?, objectForKey: UIKeyboardAnimationDurationUserInfoKey];
+        Some(msg_send![&*value?, doubleValue])
     }
 }
 
-/// Follows the keyboard: how far it covers the view joins the bottom of the safe area.
+/// Follows the keyboard whenever it starts to move, showing, hiding or changing height.
 fn observe_keyboard() {
     let changed = RcBlock::new(|notification: NonNull<AnyObject>| {
         // SAFETY: the center passes a live `NSNotification`.
-        let frame = keyboard_frame(unsafe { notification.as_ref() });
-        VIEW.with_borrow(|view| {
-            if let (Some(view), Some(frame)) = (view, frame) {
-                view.cover_with_keyboard(frame);
-            }
-        });
-    });
-    let hidden = RcBlock::new(|_: NonNull<AnyObject>| {
-        VIEW.with_borrow(|view| {
-            if let Some(view) = view {
-                view.uncover();
-            }
-        });
+        let duration = keyboard_duration(unsafe { notification.as_ref() }).unwrap_or(0.5);
+        if let Some(view) = VIEW.with_borrow(Clone::clone) {
+            view.follow_for(duration);
+        }
+        tell(|host| host.woken());
     });
     // SAFETY: `defaultCenter` returns the shared center, and
     // `addObserverForName:object:queue:usingBlock:` takes a name, an optional sender, an
@@ -187,20 +179,22 @@ fn observe_keyboard() {
     unsafe {
         let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
         let main: Retained<AnyObject> = msg_send![class!(NSOperationQueue), mainQueue];
-        for (name, block) in [
-            (UIKeyboardWillChangeFrameNotification, &changed),
-            (UIKeyboardWillHideNotification, &hidden),
-        ] {
-            let token: Retained<AnyObject> = msg_send![
-                &*center,
-                addObserverForName: name,
-                object: Option::<&AnyObject>::None,
-                queue: &*main,
-                usingBlock: &**block
-            ];
-            OBSERVERS.with_borrow_mut(|observers| observers.push(token));
-        }
+        let token: Retained<AnyObject> = msg_send![
+            &*center,
+            addObserverForName: UIKeyboardWillChangeFrameNotification,
+            object: Option::<&AnyObject>::None,
+            queue: &*main,
+            usingBlock: &*changed
+        ];
+        OBSERVERS.with_borrow_mut(|observers| observers.push(token));
     }
+}
+
+/// Brings the bottom of the safe area to where the keyboard is now, while it moves. Called
+/// before each frame and outside the host, which hears of a change; `true` until it stops.
+pub fn follow_keyboard() -> bool {
+    VIEW.with_borrow(Clone::clone)
+        .is_some_and(|view| view.follow())
 }
 
 /// Edits a field in a native one over it, which the user does not see: its text, its font's size
@@ -442,11 +436,15 @@ define_class!(
     }
 );
 
-/// The geometry last reported, and how far the keyboard covers the view from its bottom edge.
+/// The geometry last reported; how far the keyboard covers the view from its bottom edge; the
+/// view UIKit slides with the keyboard, which tells it; and until when to follow, in the time of
+/// `CACurrentMediaTime`.
 #[derive(Default)]
 struct SurfaceState {
     geometry: Cell<Option<Geometry>>,
     keyboard: Cell<CGFloat>,
+    probe: RefCell<Option<Retained<AnyObject>>>,
+    until: Cell<f64>,
 }
 
 impl Surface {
@@ -463,22 +461,81 @@ impl Surface {
         elements
     }
 
-    fn cover_with_keyboard(&self, frame: CGRect) {
-        // SAFETY: `UIView` has `bounds` and `convertRect:fromView:`, which with nil converts
-        // from the window, whose coordinates are the screen's for a full-screen window.
-        let (bounds, frame): (CGRect, CGRect) = unsafe {
-            (
-                msg_send![self, bounds],
-                msg_send![self, convertRect: frame, fromView: Option::<&AnyObject>::None],
-            )
-        };
-        let bottom = bounds.origin.y + bounds.size.height;
-        let covered = (bottom - frame.origin.y).clamp(0.0, bounds.size.height);
-        self.set_keyboard(covered);
+    /// Adds a view with no width from the top of the keyboard to the bottom of this one. UIKit
+    /// lays it out inside the keyboard's own animation, so its presentation layer moves with the
+    /// keyboard.
+    fn add_probe(&self) {
+        // SAFETY: plain UIKit and Auto Layout calls with these signatures, on objects created
+        // here or getters of this view; the constraints are activated together.
+        unsafe {
+            let probe: Retained<AnyObject> = msg_send![class!(UIView), new];
+            let _: () = msg_send![&*probe, setUserInteractionEnabled: false];
+            let _: () = msg_send![&*probe, setTranslatesAutoresizingMaskIntoConstraints: false];
+            let _: () = msg_send![self, addSubview: &*probe];
+            let guide: Retained<AnyObject> = msg_send![self, keyboardLayoutGuide];
+            let anchor = |of: &AnyObject, side: objc2::runtime::Sel| -> Retained<AnyObject> {
+                msg_send![of, performSelector: side]
+            };
+            let pin = |side, to: &AnyObject| -> Retained<AnyObject> {
+                let from = anchor(&probe, side);
+                let to = anchor(to, side);
+                msg_send![&*from, constraintEqualToAnchor: &*to]
+            };
+            let width: Retained<AnyObject> = msg_send![&*probe, widthAnchor];
+            let none: Retained<AnyObject> =
+                msg_send![&*width, constraintEqualToConstant: CGFloat::from(0.0)];
+            let constraints = NSArray::from_retained_slice(&[
+                pin(sel!(topAnchor), &guide),
+                pin(sel!(bottomAnchor), self),
+                pin(sel!(leadingAnchor), self),
+                none,
+            ]);
+            let _: () = msg_send![class!(NSLayoutConstraint), activateConstraints: &*constraints];
+            self.ivars().probe.replace(Some(probe));
+        }
     }
 
-    fn uncover(&self) {
-        self.set_keyboard(0.0);
+    fn follow_for(&self, duration: f64) {
+        self.ivars()
+            .until
+            .set(CACurrentMediaTime() + duration + 0.1);
+    }
+
+    fn follow(&self) -> bool {
+        if self.ivars().until.get() == 0.0 {
+            return false;
+        }
+        let Some([now, end]) = self.probe_heights() else {
+            return false;
+        };
+        let moving = now != end || CACurrentMediaTime() < self.ivars().until.get();
+        if !moving {
+            self.ivars().until.set(0.0);
+        }
+        // SAFETY: `UIView` has `safeAreaInsets`, and `layoutIfNeeded`, which takes nothing.
+        unsafe {
+            let safe: EdgeInsets = msg_send![self, safeAreaInsets];
+            self.set_keyboard(if now > safe.bottom { now } else { 0.0 });
+            let _: () = msg_send![self, layoutIfNeeded];
+        }
+        moving
+    }
+
+    /// How tall the probe is on screen now, and how tall it ends.
+    fn probe_heights(&self) -> Option<[CGFloat; 2]> {
+        let probe = self.ivars().probe.borrow().clone()?;
+        // SAFETY: a `UIView` has a `layer`, whose `presentationLayer` is nil until it is shown;
+        // a `CALayer` has a `frame`.
+        unsafe {
+            let layer: Retained<AnyObject> = msg_send![&*probe, layer];
+            let shown: Option<Retained<AnyObject>> = msg_send![&*layer, presentationLayer];
+            let end: CGRect = msg_send![&*layer, frame];
+            let now: CGRect = match shown {
+                Some(shown) => msg_send![&*shown, frame],
+                None => end,
+            };
+            Some([now.size.height, end.size.height])
+        }
     }
 
     fn set_keyboard(&self, covered: CGFloat) {
@@ -768,6 +825,9 @@ define_class!(
                 let view: Option<Retained<Surface>> =
                     msg_send![Surface::alloc(mtm), initWithFrame: bounds];
                 VIEW.set(view.clone());
+                if let Some(view) = &view {
+                    view.add_probe();
+                }
                 observe_keyboard();
                 let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];
                 let _: () = msg_send![&*controller, setView: view.as_deref()];
