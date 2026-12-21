@@ -67,7 +67,7 @@ fn screen(message: Signal<String>) -> Element {
         .padding_edges(|| safe_area() + Insets::all(24.0))
         .gap(12.0)
         .background(BACKGROUND)
-        .child(text("Write to the crab").font_size(24.0).bold().color(INK))
+        .child(text("Write to the crab 🦀").font_size(24.0).bold().color(INK))
         .child(
             text(move || format!("{} sent", sent.with(Vec::len)))
                 .font_size(13.0)
