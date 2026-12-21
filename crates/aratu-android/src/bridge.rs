@@ -25,6 +25,8 @@ pub enum Event {
     Edited(Edit),
     /// The input method's action key was pressed.
     Submitted,
+    /// The user went back, inside the app.
+    Back,
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -65,7 +67,7 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 3] = [
+const NATIVES: [NativeMethod; 4] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
@@ -74,6 +76,9 @@ const NATIVES: [NativeMethod; 3] = [
     },
     native_method! {
         static fn submitted(),
+    },
+    native_method! {
+        static fn went_back(),
     },
 ];
 
@@ -108,6 +113,11 @@ fn edited<'local>(
 
 fn submitted<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
     hear(Event::Submitted);
+    Ok(())
+}
+
+fn went_back<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    hear(Event::Back);
     Ok(())
 }
 
@@ -189,6 +199,27 @@ impl Bridge {
     pub fn show_keyboard(&self) {
         self.call(|env, activity| {
             env.call_method(activity, jni_str!("showKeyboard"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    /// Whether going back stays inside the app; when it does not, the system leaves it.
+    pub fn set_goes_back(&self, inside: bool) {
+        self.call(|env, activity| {
+            env.call_method(
+                activity,
+                jni_str!("setGoesBack"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(inside)],
+            )?;
+            Ok(())
+        });
+    }
+
+    /// Leaves the app, as going back from its first screen does.
+    pub fn leave(&self) {
+        self.call(|env, activity| {
+            env.call_method(activity, jni_str!("leave"), jni_sig!("()V"), &[])?;
             Ok(())
         });
     }

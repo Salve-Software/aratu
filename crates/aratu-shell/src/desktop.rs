@@ -43,6 +43,7 @@ struct Platform {
     bridge: aratu_android::Bridge,
     edges: Option<[i32; 4]>,
     mirror: crate::mirror::Mirror,
+    back: bool,
 }
 
 #[cfg(target_os = "android")]
@@ -58,6 +59,7 @@ impl Platform {
             bridge,
             edges: None,
             mirror: crate::mirror::Mirror::default(),
+            back: false,
         })
     }
 
@@ -407,6 +409,14 @@ impl<A: App> Runner<A> {
         if let Some(at) = self.session.take_frame_at() {
             self.wake_at = Some(self.wake_at.map_or(at, |earlier| earlier.min(at)));
         }
+        let back = self.session.take_back();
+        #[cfg(target_os = "android")]
+        if let (Some(inside), Some(platform)) = (back, &mut self.platform) {
+            platform.back = inside;
+            platform.bridge.set_goes_back(inside);
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = back;
         let Some(input) = self.session.take_text_input() else {
             #[cfg(target_os = "android")]
             self.settle_keyboard();
@@ -438,6 +448,15 @@ impl<A: App> Runner<A> {
         }
     }
 
+    /// Goes back in the app, or out of it when nothing in it leads back.
+    fn go_back(&mut self) {
+        #[cfg(target_os = "android")]
+        if let Some(platform) = self.platform.as_ref().filter(|platform| !platform.back) {
+            return platform.bridge.leave();
+        }
+        self.dispatch(Input::Back);
+    }
+
     /// Passes on what the activity heard since the last time.
     #[cfg(target_os = "android")]
     fn hear(&mut self) {
@@ -460,6 +479,7 @@ impl<A: App> Runner<A> {
                     platform.mirror.heard(&state);
                     Input::Edit(state)
                 }
+                aratu_android::Event::Back => Input::Back,
                 aratu_android::Event::Submitted => Input::Key {
                     key: Key::Enter,
                     modifiers: Modifiers::default(),
@@ -562,12 +582,19 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                     },
                 });
             }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Back,
+                ..
+            } => self.go_back(),
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers_of(modifiers.state());
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let modifiers = self.modifiers;
-                if let Some(text) = typed(&event, modifiers) {
+                if event.logical_key == Logical::Named(NamedKey::BrowserBack) {
+                    self.go_back();
+                } else if let Some(text) = typed(&event, modifiers) {
                     self.dispatch(Input::Text(text));
                 } else if let Some(key) = key_of(&event, modifiers) {
                     self.dispatch(Input::Key { key, modifiers });

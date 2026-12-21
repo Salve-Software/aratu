@@ -2203,6 +2203,11 @@ pub(crate) fn press(scene: &Scene, x: f32, y: f32) -> bool {
     with(|host| host.press_field(scene, x, y))
 }
 
+/// Takes the focus away from the field that has it.
+pub(crate) fn leave_field() {
+    with(Host::leave_field);
+}
+
 pub(crate) fn key(key: Key, modifiers: Modifiers) {
     if key == Key::Character('v') && modifiers.command {
         if let Some(pasted) = aratu_shell::clipboard::read() {

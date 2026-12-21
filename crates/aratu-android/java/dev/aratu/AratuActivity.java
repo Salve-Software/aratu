@@ -1,8 +1,10 @@
 package dev.aratu;
 
+import android.app.Activity;
 import android.app.NativeActivity;
 import android.content.Context;
 import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
@@ -17,6 +19,8 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import java.util.List;
 
 /**
@@ -35,6 +39,7 @@ public final class AratuActivity extends NativeActivity {
     private Insets edges = Insets.NONE;
     private int moving;
     private boolean connected;
+    private boolean goesBack;
 
     /** Targets below 35 lay the window out inside the system bars unless told not to. */
     @SuppressWarnings("deprecation")
@@ -131,6 +136,39 @@ public final class AratuActivity extends NativeActivity {
         });
     }
 
+    void setGoesBack(boolean inside) {
+        runOnUiThread(() -> {
+            if (inside != goesBack && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                BackGesture.listen(this, inside);
+            }
+            goesBack = inside;
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    void leave() {
+        runOnUiThread(() -> super.onBackPressed());
+    }
+
+    /**
+     * Hears the back gesture only while it leads somewhere in the app, so that otherwise the
+     * system shows where it leaves to. Apart from the activity for systems before 33, which have
+     * neither class.
+     */
+    private static final class BackGesture {
+        private static final OnBackInvokedCallback HEARD = AratuActivity::wentBack;
+
+        static void listen(Activity activity, boolean on) {
+            OnBackInvokedDispatcher gestures = activity.getOnBackInvokedDispatcher();
+            if (on) {
+                gestures.registerOnBackInvokedCallback(
+                        OnBackInvokedDispatcher.PRIORITY_DEFAULT, HEARD);
+            } else {
+                gestures.unregisterOnBackInvokedCallback(HEARD);
+            }
+        }
+    }
+
     // Registered by native code before it calls `connect`.
 
     private static native void edgesChanged(int left, int top, int right, int bottom);
@@ -139,6 +177,8 @@ public final class AratuActivity extends NativeActivity {
             String content, int anchor, int cursor, int composingFrom, int composingTo);
 
     private static native void submitted();
+
+    private static native void wentBack();
 
     /**
      * An invisible text field the input method writes into. The native field the user sees

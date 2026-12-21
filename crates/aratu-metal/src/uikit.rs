@@ -85,6 +85,10 @@ pub trait Host {
     fn access(&mut self) -> Vec<AccessItem> {
         Vec::new()
     }
+    /// VoiceOver's escape gesture; `true` when it led somewhere.
+    fn back(&mut self) -> bool {
+        false
+    }
     /// VoiceOver activated an element; `true` when something was done.
     fn activate(&mut self, id: u64) -> bool {
         let _ = id;
@@ -412,6 +416,13 @@ define_class!(
                 Some(known) => known,
                 None => self.build_access(),
             }
+        }
+
+        #[unsafe(method(accessibilityPerformEscape))]
+        fn escape(&self) -> bool {
+            let mut done = false;
+            with_host(|host| done = host.back());
+            done
         }
 
         #[unsafe(method(editingChanged))]

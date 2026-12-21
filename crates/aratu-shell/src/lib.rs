@@ -161,6 +161,8 @@ pub enum Input {
     },
     /// The system took the pointer that is down for itself: it neither lifts nor taps.
     Cancel,
+    /// The user goes back, by the system's gesture or button.
+    Back,
     /// A wheel or trackpad scroll at the pointer: the content should move by `dx` and `dy`.
     Scroll {
         x: f32,
@@ -270,6 +272,7 @@ pub(crate) struct Wants {
     pub(crate) text_input: Option<Option<TextInput>>,
     pub(crate) keyboard: bool,
     pub(crate) access_changed: bool,
+    pub(crate) back: Option<bool>,
 }
 
 pub struct Cx<'a> {
@@ -300,6 +303,11 @@ impl Cx<'_> {
     /// Brings the soft keyboard back for the field that takes text, if the user put it away.
     pub fn show_keyboard(&mut self) {
         self.wants.keyboard = true;
+    }
+
+    /// Whether going back leads somewhere `inside` the app; when not, the system leaves it.
+    pub fn set_back(&mut self, inside: bool) {
+        self.wants.back = Some(inside);
     }
 
     pub fn waker(&self) -> Waker {

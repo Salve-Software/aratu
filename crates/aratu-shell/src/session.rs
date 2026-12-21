@@ -84,6 +84,11 @@ impl<A: App> Session<A> {
         self.wants.text_input.take()
     }
 
+    /// The app's last change to whether going back stays inside it, if it made one.
+    pub(crate) fn take_back(&mut self) -> Option<bool> {
+        self.wants.back.take()
+    }
+
     #[cfg_attr(
         not(target_os = "android"),
         expect(dead_code, reason = "only Android lets the user put the keyboard away")

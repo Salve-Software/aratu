@@ -33,6 +33,7 @@ struct State<A> {
     view: View,
     touching: bool,
     mirror: Mirror,
+    back: bool,
 }
 
 impl<A: App> State<A> {
@@ -74,6 +75,9 @@ impl<A: App> State<A> {
                 uikit::stop_editing();
             }
             None => {}
+        }
+        if let Some(inside) = self.session.take_back() {
+            self.back = inside;
         }
         if self.session.take_access_changed() {
             aratu_metal::uikit::access_changed();
@@ -238,6 +242,15 @@ impl<A: App + 'static> Host for Shared<A> {
             .collect()
     }
 
+    fn back(&mut self) -> bool {
+        let mut state = self.0.borrow_mut();
+        let inside = state.back;
+        if inside {
+            state.deliver(Input::Back);
+        }
+        inside
+    }
+
     fn activate(&mut self, id: u64) -> bool {
         let mut state = self.0.borrow_mut();
         let view = state.view;
@@ -262,6 +275,7 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
         },
         touching: false,
         mirror: Mirror::default(),
+        back: false,
     };
     aratu_metal::uikit::run(Box::new(Shared(Rc::new(RefCell::new(state)))))
 }

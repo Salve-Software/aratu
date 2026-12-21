@@ -1,0 +1,312 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use aratu_scene::Scene;
+
+use crate::back::{go_back, leads_somewhere};
+use crate::{
+    Element, Rgba, Signal, Stack, animation, column, host, mount, on_cleanup, row, signal, stack,
+    text,
+};
+
+const WIDTH: f32 = 400.0;
+const COLORS: [Rgba; 4] = [
+    Rgba::rgb(255, 0, 0),
+    Rgba::rgb(0, 255, 0),
+    Rgba::rgb(0, 0, 255),
+    Rgba::rgb(255, 255, 0),
+];
+
+/// Where the left edge of each colored screen shows, for the ones that show at all.
+fn shown(scene: &Scene) -> Vec<(usize, f32)> {
+    let mut found = Vec::new();
+    for id in scene.order() {
+        let layer = &scene[*id];
+        if layer.opacity() == 0.0 {
+            continue;
+        }
+        for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
+            let color = COLORS.iter().position(|color| *color == style.fill);
+            if let Some(color) = color.filter(|_| rect.w > 0.0) {
+                found.push((color, rect.x + layer.offset()[0]));
+            }
+        }
+    }
+    found
+}
+
+fn screen(color: usize) -> Element {
+    column().fill().background(COLORS[color])
+}
+
+fn flush(scene: &mut Scene) -> usize {
+    host::flush(scene, WIDTH, 800.0, 1.0)
+}
+
+fn settle(scene: &mut Scene) {
+    for _ in 0..200 {
+        let moving = animation::advance(1.0 / 60.0);
+        flush(scene);
+        if !moving {
+            return;
+        }
+    }
+    panic!("still moving after three seconds");
+}
+
+fn start(nav: Stack<usize>) -> Scene {
+    let mut scene = Scene::new();
+    mount(&mut scene, stack(nav, screen), WIDTH, 800.0, 1.0);
+    scene
+}
+
+#[test]
+fn a_pushed_screen_slides_in_from_the_right_over_the_one_below() {
+    let nav = Stack::new(0);
+    let mut scene = start(nav);
+    assert_eq!(shown(&scene), [(0, 0.0)]);
+
+    nav.push(1);
+    flush(&mut scene);
+    assert_eq!(
+        shown(&scene),
+        [(0, 0.0), (1, WIDTH)],
+        "mounted out of sight"
+    );
+
+    let mut last = WIDTH;
+    for _ in 0..6 {
+        animation::advance(1.0 / 60.0);
+        flush(&mut scene);
+        let [(0, below), (1, above)] = shown(&scene)[..] else {
+            panic!("{:?}", shown(&scene));
+        };
+        assert!(above < last, "{above} after {last}");
+        let aside = (WIDTH - above) * 0.3;
+        assert!((below + aside).abs() <= 1.0, "{below} against {aside}");
+        last = above;
+    }
+    settle(&mut scene);
+    assert_eq!(shown(&scene), [(1, 0.0)], "the one below is not drawn");
+    assert_eq!(nav.depth(), 2);
+}
+
+#[test]
+fn a_transition_places_no_node() {
+    let nav = Stack::new(0);
+    let mut scene = start(nav);
+    nav.push(1);
+    flush(&mut scene);
+
+    for _ in 0..10 {
+        animation::advance(1.0 / 60.0);
+        assert_eq!(flush(&mut scene), 0);
+    }
+}
+
+#[test]
+fn a_popped_screen_slides_away_and_is_unmounted_at_the_end() {
+    let gone = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&gone);
+    let nav = Stack::new(0);
+    let mut scene = Scene::new();
+    let root = stack(nav, move |color| {
+        let sink = Rc::clone(&sink);
+        on_cleanup(move || sink.borrow_mut().push(color));
+        screen(color)
+    });
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
+    nav.push(1);
+    settle(&mut scene);
+
+    assert!(nav.pop());
+    assert_eq!(nav.depth(), 1);
+    animation::advance(1.0 / 60.0);
+    flush(&mut scene);
+    assert_eq!(shown(&scene).len(), 2, "both show on the way");
+    assert!(gone.borrow().is_empty());
+
+    settle(&mut scene);
+    assert_eq!(shown(&scene), [(0, 0.0)]);
+    assert_eq!(*gone.borrow(), [1]);
+    assert!(!nav.pop(), "the first screen stays");
+}
+
+#[test]
+fn a_covered_screen_keeps_its_state_and_its_layout() {
+    let count: Signal<Option<Signal<u32>>> = signal(None);
+    let nav = Stack::new(0);
+    let mut scene = Scene::new();
+    let root = stack(nav, move |color| match color {
+        0 => {
+            let taps = signal(0_u32);
+            count.set(Some(taps));
+            screen(0).child(text(move || format!("{} taps", taps.get())))
+        }
+        _ => screen(color),
+    });
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
+    let taps = count.get().expect("built");
+    nav.push(1);
+    settle(&mut scene);
+    taps.set(7);
+    flush(&mut scene);
+
+    nav.pop();
+    settle(&mut scene);
+    assert_eq!(count.get().map(Signal::get), Some(7), "the same signal");
+    assert_eq!(shown(&scene), [(0, 0.0)]);
+}
+
+#[test]
+fn a_finger_drags_the_screen_away_and_lets_it_go_on() {
+    let nav = Stack::new(0).swipe_back(true);
+    let mut scene = start(nav);
+    nav.push(1);
+    settle(&mut scene);
+
+    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    host::pointer_move(40.0, 400.0, 0.1);
+    host::pointer_move(140.0, 400.0, 0.2);
+    flush(&mut scene);
+    assert_eq!(shown(&scene), [(0, -90.0), (1, 100.0)], "under the finger");
+
+    host::pointer_up(&scene, 140.0, 400.0, 0.5);
+    assert_eq!(nav.depth(), 2, "a quarter of the way, at rest: it returns");
+    settle(&mut scene);
+    assert_eq!(shown(&scene), [(1, 0.0)]);
+
+    host::pointer_down(&mut scene, 20.0, 400.0, true, 1.0);
+    host::pointer_move(40.0, 400.0, 1.01);
+    host::pointer_move(140.0, 400.0, 1.05);
+    host::pointer_up(&scene, 140.0, 400.0, 1.06);
+    assert_eq!(nav.depth(), 1, "as far, but thrown");
+    settle(&mut scene);
+    assert_eq!(shown(&scene), [(0, 0.0)]);
+}
+
+#[test]
+fn a_drag_the_system_takes_puts_the_screen_back() {
+    let nav = Stack::new(0).swipe_back(true);
+    let mut scene = start(nav);
+    nav.push(1);
+    settle(&mut scene);
+
+    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    host::pointer_move(40.0, 400.0, 0.01);
+    host::pointer_move(340.0, 400.0, 0.05);
+    host::pointer_cancel();
+    settle(&mut scene);
+
+    assert_eq!((nav.depth(), shown(&scene)), (2, vec![(1, 0.0)]));
+}
+
+#[test]
+fn a_drag_does_nothing_where_the_platform_goes_back_otherwise() {
+    let nav = Stack::new(0).swipe_back(false);
+    let mut scene = start(nav);
+    nav.push(1);
+    settle(&mut scene);
+
+    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    host::pointer_move(200.0, 400.0, 0.01);
+    host::pointer_move(300.0, 400.0, 0.02);
+    host::pointer_up(&scene, 300.0, 400.0, 0.03);
+    flush(&mut scene);
+
+    assert_eq!(shown(&scene), [(1, 0.0)]);
+}
+
+#[test]
+fn going_back_to_the_first_screen_skips_the_ones_between() {
+    let nav = Stack::new(0);
+    let mut scene = start(nav);
+    for color in 1..4 {
+        nav.push(color);
+        settle(&mut scene);
+    }
+
+    assert!(nav.pop_to_root());
+    animation::advance(1.0 / 60.0);
+    flush(&mut scene);
+    let colors: Vec<usize> = shown(&scene).iter().map(|(color, _)| *color).collect();
+    assert_eq!(colors, [0, 3], "the last one leaves from over the first");
+    settle(&mut scene);
+    assert_eq!((nav.depth(), shown(&scene)), (1, vec![(0, 0.0)]));
+}
+
+#[test]
+fn a_push_takes_the_place_of_a_screen_on_its_way_out() {
+    let nav = Stack::new(0);
+    let mut scene = start(nav);
+    nav.push(1);
+    settle(&mut scene);
+    nav.pop();
+    animation::advance(1.0 / 60.0);
+    flush(&mut scene);
+
+    nav.push(2);
+    flush(&mut scene);
+    assert_eq!(shown(&scene), [(0, 0.0), (2, WIDTH)]);
+    settle(&mut scene);
+    assert_eq!((nav.depth(), shown(&scene)), (2, vec![(2, 0.0)]));
+}
+
+#[test]
+fn going_back_reaches_the_stack_that_is_in_sight() {
+    let outer = Stack::new(0);
+    let inner = Stack::new(1);
+    let mut scene = Scene::new();
+    let root = stack(outer, move |color| match color {
+        0 => column().fill().child(stack(inner, screen)),
+        _ => screen(color),
+    });
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
+    assert!(!leads_somewhere());
+
+    inner.push(2);
+    settle(&mut scene);
+    outer.push(3);
+    settle(&mut scene);
+    assert!(leads_somewhere());
+
+    assert!(go_back());
+    assert_eq!((outer.depth(), inner.depth()), (1, 2), "the one on top");
+    settle(&mut scene);
+    assert!(go_back());
+    assert_eq!(
+        (outer.depth(), inner.depth()),
+        (1, 1),
+        "then the one inside"
+    );
+    settle(&mut scene);
+    assert!(!go_back(), "nowhere left to go");
+}
+
+#[test]
+fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
+    let nav = Stack::new(0);
+    let taps = signal(0);
+    let mut scene = Scene::new();
+    let root = stack(nav, move |color| match color {
+        0 => screen(0).child(
+            row()
+                .size(WIDTH, 100.0)
+                .on_tap(move || taps.update(|taps| *taps += 1)),
+        ),
+        _ => screen(color),
+    });
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
+    let tap = |scene: &mut Scene, at: f64| {
+        host::pointer_down(scene, 10.0, 50.0, true, at);
+        host::pointer_up(scene, 10.0, 50.0, at + 0.05);
+    };
+    tap(&mut scene, 0.0);
+    assert_eq!(taps.get(), 1);
+
+    nav.push(1);
+    animation::advance(1.0 / 60.0);
+    flush(&mut scene);
+    tap(&mut scene, 1.0);
+    assert_eq!(taps.get(), 1);
+}

@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod access_tests;
 mod animation;
+mod back;
 mod editing;
 mod element;
 #[cfg(test)]
@@ -23,6 +24,9 @@ mod press_tests;
 mod scroll_tests;
 mod sections;
 mod spring;
+mod stack;
+#[cfg(test)]
+mod stack_tests;
 #[cfg(test)]
 mod text_tests;
 #[cfg(test)]
@@ -30,23 +34,27 @@ mod transform_tests;
 
 use std::time::{Duration, Instant};
 
-use aratu_shell::{Access, App, Config, Cx, Error, Input, Pointer, Report, Tick};
+use aratu_shell::{Access, App, Config, Cx, Error, Input, Key, Pointer, Report, Tick};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
 pub use aratu_shell::{Insets, Role};
 pub use spring::Spring;
 
-pub use aratu_reactive::{Memo, Signal, batch, effect, memo, signal, untrack};
+pub use aratu_reactive::{
+    Memo, Signal, batch, context, effect, memo, on_cleanup, provide, signal, untrack,
+};
 pub use aratu_scene::Image;
 pub use aratu_scene::Rgba;
 pub use aratu_shell::Keyboard;
 pub use aratu_text::{Align as TextAlign, Weight};
+pub use back::on_back;
 pub use element::{
     Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
     measured_list, row, scroll, show, text, text_input, variable_list,
 };
 pub use host::{Pan, PanAxis, PanPhase, safe_area};
 pub use sections::{Section, SectionRow, section_list};
+pub use stack::{Stack, stack};
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
 pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
@@ -73,6 +81,7 @@ pub fn run_with(
             started: Instant::now(),
             caret: None,
             revision: 0,
+            back: false,
         },
     )
 }
@@ -83,6 +92,7 @@ struct Screen<R, F> {
     started: Instant,
     caret: Option<[f32; 4]>,
     revision: u64,
+    back: bool,
 }
 
 fn flush(cx: &mut Cx) {
@@ -102,6 +112,11 @@ impl<R, F> Screen<R, F> {
         if caret != self.caret || revision != self.revision {
             (self.caret, self.revision) = (caret, revision);
             cx.set_text_input(host::text_input());
+        }
+        let back = back::leads_somewhere();
+        if back != self.back {
+            self.back = back;
+            cx.set_back(back);
         }
         let hold = host::hold_due().map(|due| self.started + Duration::from_secs_f64(due));
         for at in blink.into_iter().chain(hold) {
@@ -139,6 +154,13 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
                     cx.request_frame();
                 }
             }
+            Input::Back => {
+                back::go_back();
+            }
+            Input::Key {
+                key: Key::Character('['),
+                modifiers,
+            } if modifiers.command && back::go_back() => {}
             Input::Scroll { x, y, dx, dy } => {
                 host::scroll_at(cx.scene, x, y, -dx, -dy);
             }

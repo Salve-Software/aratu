@@ -247,9 +247,7 @@ impl Host {
             node = self.parents[at];
         }
         let Some(node) = node else {
-            if self.focused.take().is_some() {
-                self.touch_fields();
-            }
+            self.leave_field();
             return false;
         };
         self.focused = Some(node);
@@ -277,6 +275,12 @@ impl Host {
         field.editing.place(index, false);
         self.show_field(node);
         true
+    }
+
+    pub(super) fn leave_field(&mut self) {
+        if self.focused.take().is_some() {
+            self.touch_fields();
+        }
     }
 
     /// Focuses a field with its cursor at the end, as an assistive technology activating it.
