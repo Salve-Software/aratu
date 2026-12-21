@@ -132,6 +132,14 @@ impl Headless {
         self.flush();
     }
 
+    /// What is selected in the field or the selectable text that has the focus, if one has it.
+    pub fn selected(&self) -> Option<String> {
+        let state = host::text_input()?.state;
+        let ends = [state.anchor, state.cursor];
+        let [from, to] = [ends[0].min(ends[1]), ends[0].max(ends[1])];
+        Some(state.text.get(from..to)?.to_owned())
+    }
+
     /// Types into the focused field.
     pub fn type_text(&mut self, text: &str) {
         host::type_text(text);
