@@ -41,7 +41,8 @@ What works today:
   content that follows the keyboard as it slides, and the caret as it moves.
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
-  finger's. The ones that only move things are worked out ahead and need no frames from the app.
+  finger's. Elements spring to where layout moves them, and content comes and leaves. What only
+  moves is worked out ahead and needs no frames from the app.
 - **Accessibility.** VoiceOver and TalkBack read what the elements say, in order, turn pages,
   activate and write, and so do tools that test apps. It costs nothing while nobody reads.
 - **Platforms.** A UIKit host on iOS, and an activity and an event loop of its own on Android, in an
@@ -81,6 +82,15 @@ character a frame ([conditions and ranges](docs/benchmarks/2026-12-21-macos-long
 | Main thread per frame, writing, µs | **243** | 1,205 |
 | Peak memory, writing, MB | 30 | **25** |
 
+Sixty cards shuffled, added and taken, on the iOS simulator and the Android emulator
+([conditions and ranges](docs/benchmarks/2026-12-21-phones-cards.md)):
+
+| | Aratu | Native |
+| --- | ---: | ---: |
+| iOS, `UICollectionView`: CPU, ms a second | **8.0** | 15.0 |
+| iOS, SwiftUI: CPU, ms a second | **8.0** | 105.7 |
+| Android, `TransitionManager`: CPU for each frame, ms | **1.6** | 11.6 |
+
 The same text thrown on the iOS simulator and on the Android emulator
 ([conditions and ranges](docs/benchmarks/2026-12-21-phones-long-text.md)):
 
@@ -100,6 +110,7 @@ Requires stable Rust (1.95 or newer).
 cargo run -p mail --release                               # an inbox: open, answer, go back
 cargo run -p article --release                            # read 100 KB of text
 cargo run -p article --release -- --edit                  # write in it
+cargo run -p cards --release                              # shuffle cards, tap one to take it
 cargo run -p tiles --release                              # tap a tile
 cargo run -p list --release                               # scroll 10,000 rows and tap one
 cargo run -p list --release -- --variation 32              # alternate 64 and 96 points
