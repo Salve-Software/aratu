@@ -110,8 +110,20 @@ public final class Reader extends Instrumentation {
 
     private void openAndAnswer() {
         act(rows().get(0), AccessibilityAction.ACTION_CLICK);
+        AccessibilityNodeInfo flag = await("the flag", () -> find("Flag"));
+        check("the flag is a switch that is off",
+                flag.isCheckable() && !flag.isChecked()
+                        && "android.widget.Switch".contentEquals(flag.getClassName()));
+        act(flag, AccessibilityAction.ACTION_CLICK);
+        await("the flag on", () -> {
+            AccessibilityNodeInfo now = find("Flag");
+            return now != null && now.isChecked() ? now : null;
+        });
         act(await("the message", () -> find("Reply")), AccessibilityAction.ACTION_CLICK);
         act(await("a field", this::field), AccessibilityAction.ACTION_CLICK);
+        AccessibilityNodeInfo send = find("Send");
+        check("sending waits for an answer", send != null && !send.isEnabled()
+                && !offers(send, AccessibilityAction.ACTION_CLICK));
         await("the field in use", () -> field().isFocused() ? field() : null);
         AccessibilityNodeInfo writing = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         check("what is written in is found", writing != null && writing.isEditable());
@@ -130,6 +142,10 @@ public final class Reader extends Instrumentation {
         same("what was written adds and takes", "13 and 0",
                 written.getAddedCount() + " and " + written.getRemovedCount());
         awaitText("Chego \u00e0s seis");
+        await("sending is on", () -> {
+            AccessibilityNodeInfo send = find("Send");
+            return send != null && send.isEnabled() ? send : null;
+        });
 
         select(0, 0);
         step(true, WORD, false, 0, 5);

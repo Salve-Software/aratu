@@ -156,8 +156,20 @@ static void use(void) {
 
     check(@"the row again", ^BOOL { return [named(start) accessibilityActivate]; });
     await(@"the message again", ^BOOL { return named(@"Reply") != nil; });
+    check(@"the flag, a switch that is off", ^BOOL {
+        Element *flag = named(@"Flag");
+        return [flag.accessibilityValue isEqualToString:@"0"]
+            && (flag.accessibilityTraits & UIAccessibilityTraitButton);
+    });
+    check(@"the flag is activated", ^BOOL { return [named(@"Flag") accessibilityActivate]; });
+    await(@"the flag on", ^BOOL {
+        return [named(@"Flag").accessibilityValue isEqualToString:@"1"];
+    });
     check(@"the answer", ^BOOL { return [named(@"Reply") accessibilityActivate]; });
     await(@"a field", ^BOOL { return named(@"Your answer") != nil; });
+    check(@"sending waits for an answer", ^BOOL {
+        return (named(@"Send").accessibilityTraits & UIAccessibilityTraitNotEnabled) != 0;
+    });
     check(@"the field is activated", ^BOOL {
         return [named(@"Your answer") accessibilityActivate];
     });
@@ -168,6 +180,9 @@ static void use(void) {
             [(id<UIKeyInput>)editor insertText:@"Chego às seis"];
         }
         return [value isEqualToString:@"Chego às seis"];
+    });
+    await(@"sending on", ^BOOL {
+        return (named(@"Send").accessibilityTraits & UIAccessibilityTraitNotEnabled) == 0;
     });
     printf("ok\n");
     exit(0);

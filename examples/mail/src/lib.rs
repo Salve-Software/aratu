@@ -45,10 +45,11 @@ pub enum Screen {
 
 pub type Nav = Stack<Screen>;
 
-/// The messages opened so far, and how far down the inbox is.
+/// The messages opened and flagged so far, and how far down the inbox is.
 #[derive(Clone, Copy)]
 struct Shared {
     opened: Signal<HashSet<usize>>,
+    flagged: Signal<HashSet<usize>>,
     scrolled: Signal<f64>,
 }
 
@@ -72,16 +73,26 @@ fn bar(leading: Element, trailing: Element) -> Element {
 }
 
 fn link(label: &'static str, go: impl FnMut() + 'static) -> Element {
+    lit_link(label, || true, go)
+}
+
+/// A link in the accent's color while `lit`, muted otherwise.
+fn lit_link(
+    label: &'static str,
+    lit: impl Fn() -> bool + 'static,
+    go: impl FnMut() + 'static,
+) -> Element {
     let held = signal(false);
+    let color = move || match (held.get(), lit()) {
+        (true, _) => PRESSED,
+        (false, true) => ACCENT,
+        (false, false) => MUTED,
+    };
     row()
         .padding(8.0)
         .on_press(move |down| held.set(down))
         .on_tap(go)
-        .child(
-            text(label)
-                .font_size(17.0)
-                .color(move || if held.get() { PRESSED } else { ACCENT }),
-        )
+        .child(text(label).font_size(17.0).color(color))
 }
 
 /// `points` in from the left and right of what the system leaves.
@@ -189,7 +200,9 @@ fn entry(nav: Nav, opened: Signal<HashSet<usize>>, index: Signal<usize>) -> Elem
 }
 
 fn inbox(nav: Nav) -> Element {
-    let Shared { opened, scrolled } = *aratu_ui::context().expect("the app provides it");
+    let Shared {
+        opened, scrolled, ..
+    } = *aratu_ui::context().expect("the app provides it");
     let unread = move || MESSAGES - opened.with(HashSet::len);
     column()
         .fill()
@@ -233,7 +246,20 @@ fn message(nav: Nav, index: usize) -> Element {
     let back = link("‹ Inbox", move || {
         nav.pop();
     });
-    let answer = link("Reply", move || nav.push(Screen::Answer(index)));
+    let Shared { flagged, .. } = *aratu_ui::context().expect("the app provides it");
+    let is_flagged = move || flagged.with(|flagged| flagged.contains(&index));
+    let flag = lit_link("Flag", is_flagged, move || {
+        flagged.update(|flagged| {
+            if !flagged.remove(&index) {
+                flagged.insert(index);
+            }
+        });
+    })
+    .accessibility_checked(is_flagged);
+    let answer = row()
+        .gap(4.0)
+        .child(flag)
+        .child(link("Reply", move || nav.push(Screen::Answer(index))));
     let paragraphs = content::body(index).map(|paragraph| {
         text(paragraph)
             .font_size(17.0)
@@ -291,6 +317,17 @@ fn answer(nav: Nav, index: usize) -> Element {
     let leave = move || {
         nav.pop();
     };
+    let empty = move || written.with(|written| written.trim().is_empty());
+    let send = lit_link(
+        "Send",
+        move || !empty(),
+        move || {
+            if !empty() {
+                leave();
+            }
+        },
+    )
+    .accessibility_off(empty);
     let field = text_area(written)
         .focused(signal(true))
         .placeholder("Your answer")
@@ -307,7 +344,7 @@ fn answer(nav: Nav, index: usize) -> Element {
     column()
         .fill()
         .background(BACKGROUND)
-        .child(bar(link("Cancel", leave), link("Send", leave)))
+        .child(bar(link("Cancel", leave), send))
         .child(
             scroll()
                 .grow(1.0)
@@ -338,8 +375,12 @@ fn answer(nav: Nav, index: usize) -> Element {
 
 /// The app, with its screens in `nav` and how far the inbox has scrolled in `scrolled`.
 pub fn app(nav: Nav, scrolled: Signal<f64>) -> Element {
-    let opened = signal(HashSet::new());
-    provide(Shared { opened, scrolled });
+    let (opened, flagged) = (signal(HashSet::new()), signal(HashSet::new()));
+    provide(Shared {
+        opened,
+        flagged,
+        scrolled,
+    });
     stack(nav, move |screen| match screen {
         Screen::Inbox => inbox(nav),
         Screen::Message(index) => message(nav, index),
