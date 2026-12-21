@@ -177,6 +177,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-vulkan"
+version = "0.0.1"
+
+[[package]]
 name = "aratu-wgpu"
 version = "0.0.1"
 dependencies = [

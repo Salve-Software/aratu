@@ -1,0 +1,13 @@
+[package]
+name = "aratu-vulkan"
+description = "Vulkan backend: the scene in columns that layers share, written in place, drawn with few binds."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
