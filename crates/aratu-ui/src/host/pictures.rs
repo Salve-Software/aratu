@@ -315,10 +315,19 @@ impl Host {
         self.trim_spares(scene);
     }
 
+    /// Removes every image no element shows.
+    pub(super) fn let_go_of_spares(&mut self, scene: &mut Scene) {
+        self.trim_spares_to(scene, 0);
+    }
+
     /// Removes the oldest spare images until the others fit in `SPARE_BYTES`.
     fn trim_spares(&mut self, scene: &mut Scene) {
+        self.trim_spares_to(scene, SPARE_BYTES);
+    }
+
+    fn trim_spares_to(&mut self, scene: &mut Scene, most: usize) {
         let pictures = &mut self.pictures;
-        while pictures.spare_bytes > SPARE_BYTES {
+        while pictures.spare_bytes > most || (most == 0 && !pictures.spare.is_empty()) {
             let Some(oldest) = pictures.spare.pop_front() else {
                 break;
             };

@@ -59,7 +59,7 @@ use std::time::{Duration, Instant};
 use aratu_shell::{Access, AccessAction, App, Config, Cx, Error, Input, Key, Report, Tick};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
-pub use aratu_shell::{Insets, Role};
+pub use aratu_shell::{Insets, Life, Role};
 pub use spring::Spring;
 
 pub use aratu_reactive::{
@@ -75,7 +75,7 @@ pub use element::{
     measured_list, row, scroll, show, text, text_area, text_input, variable_list,
 };
 pub use headless::Headless;
-pub use host::{Pan, PanAxis, PanPhase, Pinch, Tapped, fling, safe_area};
+pub use host::{Pan, PanAxis, PanPhase, Pinch, Tapped, fling, life, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
 pub use timer::{Timer, after};
@@ -224,6 +224,8 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
                 host::spread(cx.scene, [x, y], scale, turn, now);
             }
             Input::PinchEnd => host::spread_ended(now),
+            Input::Life(life) => host::set_life(cx.scene, life),
+            Input::LowMemory => host::let_go(cx.scene),
             Input::Key { key, modifiers } => host::key(key, modifiers),
             Input::Text(text) => host::type_text(&text),
             Input::Compose(text) => host::compose(&text),
@@ -312,6 +314,22 @@ mod tests {
                     .children((0..10).map(|_| row().height(30.0).background(RED))),
             )
             .child(row().height(10.0).background(GREEN))
+    }
+
+    #[test]
+    fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
+        let mut scene = Scene::new();
+        host::mount(&mut scene, column());
+        let heard = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let told = Rc::clone(&heard);
+        let _watch = aratu_reactive::effect(move || told.borrow_mut().push(life()));
+        for now in [Life::Inactive, Life::Inactive, Life::Hidden, Life::Active] {
+            host::set_life(&mut scene, now);
+        }
+        assert_eq!(
+            *heard.borrow(),
+            [Life::Active, Life::Inactive, Life::Hidden, Life::Active]
+        );
     }
 
     #[test]

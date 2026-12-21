@@ -23,8 +23,8 @@ use crate::session::{Session, Step};
 use crate::slide::Slide;
 use crate::stats::Report;
 use crate::{
-    Access, AccessAction, App, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers,
-    Pointer, Role, TextInput, View, Waker,
+    Access, AccessAction, App, Config, EditState, Error, Input, Insets, Key, Keyboard, Life,
+    Modifiers, Pointer, Role, TextInput, View, Waker,
 };
 
 const WHEEL_LINE: f32 = 40.0;
@@ -75,6 +75,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         window: None,
         painter,
         edges: None,
+        seen: None,
         at_once: false,
         begun_at: None,
         slide: None,
@@ -165,6 +166,7 @@ struct Runner<A> {
     window: Option<Window>,
     painter: Painter,
     edges: Option<[i32; 4]>,
+    seen: Option<View>,
     at_once: bool,
     begun_at: Option<Instant>,
     slide: Option<Slide>,
@@ -280,6 +282,10 @@ impl<A: App> Runner<A> {
                 self.painter.finish();
             }
             MainEvent::InputAvailable => self.has_input = true,
+            MainEvent::Start | MainEvent::Pause => self.dispatch(Input::Life(Life::Inactive)),
+            MainEvent::Resume { .. } => self.dispatch(Input::Life(Life::Active)),
+            MainEvent::Stop => self.dispatch(Input::Life(Life::Hidden)),
+            MainEvent::LowMemory => self.dispatch(Input::LowMemory),
             MainEvent::Destroy => self.running = false,
             _ => {}
         }
@@ -292,7 +298,7 @@ impl<A: App> Runner<A> {
         };
         self.painter.show(window.clone());
         let view = self.view(&window);
-        self.window = Some(window);
+        (self.window, self.seen) = (Some(window), Some(view));
         if !std::mem::replace(&mut self.started, true) {
             self.session.start(view);
         }
@@ -331,9 +337,13 @@ impl<A: App> Runner<A> {
         }
     }
 
+    /// Hands the app what it heard, with the window's view, or the last one while there is none.
     fn dispatch(&mut self, input: Input) {
-        let Some(window) = &self.window else { return };
-        let view = self.view(window);
+        let view = self.window.as_ref().map(|window| self.view(window));
+        let Some(view) = view.or(self.seen) else {
+            return;
+        };
+        self.seen = Some(view);
         if self.session.input(view, input) {
             self.ask_for_frame();
         }

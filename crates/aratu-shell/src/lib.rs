@@ -104,6 +104,15 @@ impl std::ops::Add for Insets {
     }
 }
 
+/// Where the app stands: in front and taking input, in sight and not taking it, or out of sight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Life {
+    #[default]
+    Active,
+    Inactive,
+    Hidden,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub width: f32,
@@ -176,6 +185,8 @@ pub enum Input {
         turn: f32,
     },
     PinchEnd,
+    Life(Life),
+    LowMemory,
     Resize,
     Key {
         key: Key,

@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use aratu_metal::uikit::{self, AccessItem, FieldKind, FieldText, Geometry, Host, TouchPhase};
+use aratu_metal::uikit::{
+    self, AccessItem, FieldKind, FieldText, Geometry, Host, Standing, TouchPhase,
+};
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
@@ -9,8 +11,8 @@ use crate::mirror::{Aid, Mirror};
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
-    AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers,
-    Pointer, Role, TextInput, View, Waker, scroll_around,
+    AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Life,
+    Modifiers, Pointer, Role, TextInput, View, Waker, scroll_around,
 };
 
 /// The `UIKeyboardType` of a kind of field.
@@ -366,6 +368,18 @@ impl<A: App> Host for State<A> {
             },
         );
         true
+    }
+
+    fn stands(&mut self, standing: Standing) {
+        self.deliver(Input::Life(match standing {
+            Standing::Active => Life::Active,
+            Standing::Inactive => Life::Inactive,
+            Standing::Hidden => Life::Hidden,
+        }));
+    }
+
+    fn short_of_memory(&mut self) {
+        self.deliver(Input::LowMemory);
     }
 }
 

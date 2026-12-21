@@ -60,7 +60,9 @@ use aratu_reactive::{Effect, Scope, Signal, effect, scope, signal, unowned, untr
 use aratu_scene::{
     GlyphStyle, ImageStyle, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
 };
-use aratu_shell::{Access, AccessAction, EditState, Insets, Key, Modifiers, TextInput, Waker};
+use aratu_shell::{
+    Access, AccessAction, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
+};
 use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
@@ -543,6 +545,7 @@ impl Default for Host {
 
 thread_local! {
     static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
+    static LIFE: Signal<Life> = unowned(|| signal(Life::Active));
     static HOST: RefCell<Host> = RefCell::new(Host::default());
 }
 
@@ -2223,6 +2226,28 @@ fn bind(bindings: Vec<Binding>) {
 /// What system UI covers at each edge of the view; a property that reads it follows the view.
 pub fn safe_area() -> Insets {
     SAFE_AREA.with(|area| area.get())
+}
+
+/// Where the app stands: in front, in sight but not taking input, or out of sight. Reactive.
+pub fn life() -> Life {
+    LIFE.with(|life| life.get())
+}
+
+/// The app came to stand somewhere else; out of sight, it lets go of what it can make again.
+pub(crate) fn set_life(scene: &mut Scene, now: Life) {
+    LIFE.with(|life| {
+        if untrack(|| life.get()) != now {
+            life.set(now);
+        }
+    });
+    if now == Life::Hidden {
+        let_go(scene);
+    }
+}
+
+/// Lets go of what can be made again: the images no element shows.
+pub(crate) fn let_go(scene: &mut Scene) {
+    with(|host| host.let_go_of_spares(scene));
 }
 
 /// A finger that touches a point for a moment.

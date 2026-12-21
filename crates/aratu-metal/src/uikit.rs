@@ -75,6 +75,14 @@ pub struct AccessItem {
     pub traits: u64,
 }
 
+/// Where the scene stands: in front and taking input, in sight and not taking it, or out of sight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    Active,
+    Inactive,
+    Hidden,
+}
+
 /// What the app's one view tells its owner, always on the main thread.
 pub trait Host {
     /// The view has a size for the first time.
@@ -124,6 +132,12 @@ pub trait Host {
         let _ = (at, direction);
         false
     }
+    /// The scene came to the front, went behind something, out of sight, or back.
+    fn stands(&mut self, standing: Standing) {
+        let _ = standing;
+    }
+    /// The system is short of memory.
+    fn short_of_memory(&mut self) {}
 }
 
 /// Calls the host's `woken` on the main thread, soon; any thread may call it.
@@ -811,6 +825,28 @@ define_class!(
     }
 
     unsafe impl UIWindowSceneDelegate for SceneDelegate {}
+
+    impl SceneDelegate {
+        #[unsafe(method(sceneDidBecomeActive:))]
+        fn became_active(&self, _scene: &AnyObject) {
+            tell(|host| host.stands(Standing::Active));
+        }
+
+        #[unsafe(method(sceneWillResignActive:))]
+        fn resigns(&self, _scene: &AnyObject) {
+            tell(|host| host.stands(Standing::Inactive));
+        }
+
+        #[unsafe(method(sceneDidEnterBackground:))]
+        fn went_away(&self, _scene: &AnyObject) {
+            tell(|host| host.stands(Standing::Hidden));
+        }
+
+        #[unsafe(method(sceneWillEnterForeground:))]
+        fn comes_back(&self, _scene: &AnyObject) {
+            tell(|host| host.stands(Standing::Inactive));
+        }
+    }
 );
 
 define_class!(
@@ -826,6 +862,11 @@ define_class!(
         #[unsafe(method(application:didFinishLaunchingWithOptions:))]
         fn did_finish_launching(&self, _app: &AnyObject, _options: Option<&AnyObject>) -> bool {
             true
+        }
+
+        #[unsafe(method(applicationDidReceiveMemoryWarning:))]
+        fn short_of_memory(&self, _app: &AnyObject) {
+            tell(|host| host.short_of_memory());
         }
 
         #[unsafe(method_id(application:configurationForConnectingSceneSession:options:))]

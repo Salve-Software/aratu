@@ -15,7 +15,9 @@ use winit::window::{Window, WindowId};
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
-use crate::{App, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer, View, Waker};
+use crate::{
+    App, Backend, Config, Error, Input, Insets, Key, Life, Modifiers, Pointer, View, Waker,
+};
 
 const WHEEL_LINE: f32 = 40.0;
 
@@ -35,6 +37,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         session: Session::new(config, app, waker),
         gfx: None,
         started: false,
+        focused: true,
+        occluded: false,
         cursor: (0.0, 0.0),
         modifiers: Modifiers::default(),
         wake_at: None,
@@ -192,6 +196,8 @@ struct Runner<A> {
     session: Session<A>,
     gfx: Option<Gfx>,
     started: bool,
+    focused: bool,
+    occluded: bool,
     cursor: (f32, f32),
     modifiers: Modifiers,
     wake_at: Option<Instant>,
@@ -269,6 +275,15 @@ impl<A: App> Runner<A> {
             self.schedule();
         }
         self.settle();
+    }
+
+    /// Tells the app where it stands, from whether its window has the keys and can be seen.
+    fn live(&mut self) {
+        self.dispatch(Input::Life(match (self.occluded, self.focused) {
+            (true, _) => Life::Hidden,
+            (false, true) => Life::Active,
+            (false, false) => Life::Inactive,
+        }));
     }
 
     /// Tells what a trackpad enlarged by `scale` or turned under the cursor since it last did.
@@ -444,6 +459,14 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                 };
                 let (x, y) = self.cursor;
                 self.dispatch(Input::Scroll { x, y, dx, dy });
+            }
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                self.live();
+            }
+            WindowEvent::Occluded(occluded) => {
+                self.occluded = occluded;
+                self.live();
             }
             WindowEvent::PinchGesture { delta, phase, .. } => {
                 let grown = 1.0 + delta as f32;

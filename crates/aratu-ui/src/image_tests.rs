@@ -400,6 +400,32 @@ fn an_image_nobody_shows_waits_among_the_spares_until_they_pass_the_budget() {
 }
 
 #[test]
+fn images_no_element_shows_are_let_go_when_the_app_is_out_of_sight() {
+    let mut scene = Scene::new();
+    let shown = signal(3_usize);
+    let root = column().fill().children((0..3).map(|at| {
+        let picture = solid(64, 64 + at as u32);
+        image(move || ImageSource::Pixels(picture.clone()))
+            .size(10.0, 10.0)
+            .hidden(move || at >= shown.get())
+    }));
+    crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
+    shown.set(1);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(scene.images.len(), 3, "two spares");
+
+    host::set_life(&mut scene, crate::Life::Inactive);
+    assert_eq!(scene.images.len(), 3, "still in sight");
+    host::set_life(&mut scene, crate::Life::Hidden);
+    assert_eq!(scene.images.len(), 1, "only the one shown");
+    assert_eq!(pictures(&scene).len(), 1);
+
+    shown.set(3);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(pictures(&scene).len(), 3, "made again when shown");
+}
+
+#[test]
 fn an_image_no_element_waits_for_any_more_is_not_shown_or_kept() {
     let mut scene = Scene::new();
     let shown = signal(true);
