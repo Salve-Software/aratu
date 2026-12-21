@@ -1,6 +1,6 @@
 //! Unseen native fields that UIKit types and edits in, and that the app's own field mirrors.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use objc2::rc::Retained;
@@ -11,7 +11,7 @@ use objc2::{
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::NSString;
 
-use super::{EdgeInsets, FieldKind, FieldText, Responder, Surface, VIEW, View, tell};
+use super::{EdgeInsets, FieldKind, FieldText, Responder, Surface, VIEW, View, menu, tell};
 
 /// The HID usages of the keys that end an edit.
 const RETURN: isize = 0x28;
@@ -123,9 +123,10 @@ fn ending(presses: &AnyObject) -> Option<bool> {
     }
 }
 
-/// A native field, what it was last told or passed on, and the kind of field it is.
+/// A native field, what it was last told or passed on, the kind of field it is and its menu.
 struct Editor {
     field: Retained<AnyObject>,
+    menu: OnceCell<Option<Retained<AnyObject>>>,
     text: RefCell<FieldText>,
     kind: Cell<Option<FieldKind>>,
 }
@@ -158,6 +159,14 @@ pub fn stop_editing() {
     }
 }
 
+/// The field being edited and the interaction that shows menus over it, telling `view`.
+pub(super) fn menu(view: &Surface) -> Option<(Retained<AnyObject>, Retained<AnyObject>)> {
+    let editor = CURRENT.with_borrow(Clone::clone)?;
+    let field = editor.field.clone();
+    let menu = editor.menu.get_or_init(|| menu::interaction(&field, view));
+    Some((field, menu.clone()?))
+}
+
 /// Passes on what the editor holds, when it changed since it was last told or passed on.
 pub(super) fn report() {
     let Some(editor) = CURRENT.with_borrow(Clone::clone) else {
@@ -174,7 +183,7 @@ pub(super) fn report() {
 }
 
 impl Editor {
-    /// An editor on top of `view`, which hears its changes: everything in it is clear.
+    /// An editor on top of `view`, which hears its changes: nothing of it is seen.
     fn over(view: &Surface, multiline: bool) -> Option<Self> {
         let class = match multiline {
             true => PageField::class(),
@@ -187,13 +196,10 @@ impl Editor {
         unsafe {
             let field: Option<Retained<AnyObject>> = msg_send![class, new];
             let field = field?;
-            let clear: Retained<AnyObject> = msg_send![class!(UIColor), clearColor];
-            let _: () = msg_send![&*field, setTextColor: &*clear];
-            let _: () = msg_send![&*field, setTintColor: &*clear];
+            let _: () = msg_send![&*field, setAlpha: 0.0 as CGFloat];
             let _: () = msg_send![&*field, setDelegate: view];
             if multiline {
                 let none = EdgeInsets::default();
-                let _: () = msg_send![&*field, setBackgroundColor: &*clear];
                 let _: () = msg_send![&*field, setScrollEnabled: false];
                 let _: () = msg_send![&*field, setTextContainerInset: none];
                 let container: Retained<AnyObject> = msg_send![&*field, textContainer];
@@ -209,6 +215,7 @@ impl Editor {
             let _: () = msg_send![view, addSubview: &*field];
             Some(Self {
                 field,
+                menu: OnceCell::new(),
                 text: RefCell::default(),
                 kind: Cell::new(None),
             })
@@ -224,8 +231,11 @@ impl Editor {
         };
         let now = self.state();
         self.become_kind(kind);
+        let [from, to] = field.selection;
+        let selection = [from.min(to), from.max(to)];
         self.text.replace(FieldText {
             composing: None,
+            selection,
             ..field.clone()
         });
         let native = &*self.field;
@@ -240,9 +250,8 @@ impl Editor {
             if now.text != field.text {
                 let _: () = msg_send![native, setText: &*NSString::from_str(&field.text)];
             }
-            if now.text != field.text || now.selection != field.selection {
-                let [from, to] = field.selection;
-                self.select(from.min(to), from.max(to));
+            if now.text != field.text || now.selection != selection {
+                self.select(selection);
             }
             let _: bool = msg_send![native, becomeFirstResponder];
         }
@@ -276,8 +285,8 @@ impl Editor {
         }
     }
 
-    /// Selects from one offset to another, in UTF-16 units.
-    fn select(&self, from: i32, to: i32) {
+    /// Selects from one offset to a later one, in UTF-16 units: UIKit knows no other way.
+    fn select(&self, [from, to]: [i32; 2]) {
         let native = &*self.field;
         // SAFETY: both kinds of field implement `UITextInput`, whose methods these are; each
         // position or range may be nil, and then nothing is selected.

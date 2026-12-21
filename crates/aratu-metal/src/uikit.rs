@@ -1,4 +1,6 @@
 mod editor;
+mod loupe;
+mod menu;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
@@ -19,6 +21,8 @@ use objc2_quartz_core::CACurrentMediaTime;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 pub use editor::{edit, stop_editing};
+pub use loupe::{hide_loupe, show_loupe};
+pub use menu::{hide_menu, show_menu};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchPhase {
@@ -77,6 +81,8 @@ pub trait Host {
     fn edited(&mut self, field: FieldText) {
         let _ = field;
     }
+    /// The user put away the menu over the text being edited.
+    fn menu_closed(&mut self) {}
     /// The field being edited got its return key, or Escape.
     fn finished(&mut self, submitted: bool) {
         let _ = submitted;
@@ -292,6 +298,12 @@ extern_protocol!(
 extern_protocol!(
     #[allow(clippy::missing_safety_doc)]
     // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
+    unsafe trait UIEditMenuInteractionDelegate: NSObjectProtocol + MainThreadOnly {}
+);
+
+extern_protocol!(
+    #[allow(clippy::missing_safety_doc)]
+    // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
     unsafe trait UISceneDelegate: NSObjectProtocol + MainThreadOnly {}
 );
 
@@ -431,6 +443,23 @@ define_class!(
         #[unsafe(method(textViewDidChangeSelection:))]
         fn page_selection_changed(&self, _page: &AnyObject) {
             editor::report();
+        }
+    }
+
+    unsafe impl UIEditMenuInteractionDelegate for Surface {
+        #[unsafe(method(editMenuInteraction:targetRectForConfiguration:))]
+        fn menu_target(&self, interaction: &AnyObject, _configuration: &AnyObject) -> CGRect {
+            menu::target(interaction)
+        }
+
+        #[unsafe(method(editMenuInteraction:willDismissMenuForConfiguration:animator:))]
+        fn menu_dismissed(
+            &self,
+            _interaction: &AnyObject,
+            configuration: &AnyObject,
+            _animator: &AnyObject,
+        ) {
+            menu::dismissed(configuration);
         }
     }
 );

@@ -6,7 +6,7 @@ use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, Win
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
 
-use crate::mirror::Mirror;
+use crate::mirror::{Aid, Mirror};
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
@@ -54,7 +54,11 @@ impl<A: App> State<A> {
         if let Some(at) = self.session.take_frame_at() {
             aratu_metal::uikit::wake_after(at.saturating_duration_since(std::time::Instant::now()));
         }
-        match self.session.take_text_input() {
+        let input = self.session.take_text_input();
+        let aids = input.as_ref();
+        let aids = aids.map(|input| self.mirror.follow_aids(input.as_ref()).collect());
+        let aids: Vec<Aid> = aids.unwrap_or_default();
+        match input {
             Some(Some(input)) => {
                 if let Some(input) = self.mirror.follow(&input) {
                     let field = FieldText {
@@ -76,6 +80,14 @@ impl<A: App> State<A> {
                 uikit::stop_editing();
             }
             None => {}
+        }
+        for aid in aids {
+            match aid {
+                Aid::Menu(Some(area)) => uikit::show_menu(area),
+                Aid::Menu(None) => uikit::hide_menu(),
+                Aid::Loupe(Some(caret)) => uikit::show_loupe(caret),
+                Aid::Loupe(None) => uikit::hide_loupe(),
+            }
         }
         if let Some(inside) = self.session.take_back() {
             self.back = inside;
@@ -206,6 +218,12 @@ impl<A: App + 'static> Host for Shared<A> {
         let edit = EditState::from_utf16(field.text, field.selection, field.composing);
         state.mirror.heard(&edit);
         state.deliver(Input::Edit(edit));
+    }
+
+    fn menu_closed(&mut self) {
+        let mut state = self.0.borrow_mut();
+        state.mirror.menu_closed();
+        state.deliver(Input::MenuClosed);
     }
 
     fn finished(&mut self, submitted: bool) {
