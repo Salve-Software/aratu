@@ -29,6 +29,8 @@ ARMS = {
 }
 ROWS = [
     ("Start, ms", "start", "{:.0f}"),
+    ("Frames shown, a second", "frames", "{:.1f}"),
+    ("Process CPU, ms a frame", "frame_cpu", "{:.1f}"),
     ("Process CPU, ms a second", "cpu", "{:.0f}"),
     ("SurfaceFlinger CPU, ms a second", "flinger", "{:.0f}"),
     ("Memory, PSS, MB", "pss", "{:.1f}"),
@@ -50,6 +52,16 @@ def pss_mb(package):
     return int(total.group(1)) / 1024
 
 
+def timestats(*args):
+    return adb("shell", "dumpsys", "SurfaceFlinger", "--timestats", *args)
+
+
+def frames_shown(package):
+    layers = timestats("-dump", "-maxlayers", "32").split("\n\n")
+    counts = (re.search(r"totalFrames = (\d+)", layer) for layer in layers if package in layer)
+    return max((int(count.group(1)) for count in counts if count), default=0)
+
+
 def sample(arm, seconds):
     package, activity, extras = ARMS[arm]
     adb("shell", "am", "force-stop", package)
@@ -59,10 +71,14 @@ def sample(arm, seconds):
     time.sleep(1.5)
     pid = adb("shell", "pidof", package).strip()
     flinger = adb("shell", "pidof", "surfaceflinger").strip()
+    timestats("-clear", "-enable")
     before, began = (cpu_ms(pid), cpu_ms(flinger)), time.monotonic()
     time.sleep(seconds)
     after, passed = (cpu_ms(pid), cpu_ms(flinger)), time.monotonic() - began
+    shown = frames_shown(package)
+    timestats("-disable")
     row["cpu"], row["flinger"] = ((b - a) / passed for a, b in zip(before, after))
+    row["frames"], row["frame_cpu"] = shown / passed, (after[0] - before[0]) / max(shown, 1)
     row["pss"] = pss_mb(package)
     adb("shell", "am", "force-stop", package)
     return row
