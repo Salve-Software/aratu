@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -40,6 +40,8 @@ winit used underneath.
   screen. Vulkan alone is asked for; OpenGL is started only when there is no Vulkan. When the
   system takes the surface back, the device stays, with the scene's buffers and textures, and the
   next window takes only a new surface. A device the system took back is noticed and made again.
+
+Since version 1.1 the loop's thread no longer draws: it hands the scene to another (ADR-0037).
 
 winit stays on the desktop and is no longer built for Android.
 

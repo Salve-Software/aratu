@@ -84,13 +84,14 @@ targets goes back to the drawing board before the next one starts.
 
 ## Phase 5 — Threads and animation
 
-- [ ] Render thread separate from the UI thread
+- [x] Render thread separate from the UI thread, on Android (ADR-0037)
 - [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
 - [x] Retargetable damped springs and cancellation (ADR-0021)
 - [x] Scale and rotation of a subtree through its layers' transform (ADR-0028)
 - [ ] Animations of layout
 - [x] Animations worked out ahead and played by Core Animation (ADR-0034)
-- [ ] The same tracks played by a render thread, on Android and on the Metal path
+- [x] The same tracks played by a render thread on Android (ADR-0037)
+- [ ] And on the Metal path
 - [ ] Layout and shaping on workers
 
 ## Phase 6 — Startup from a ready-made frame

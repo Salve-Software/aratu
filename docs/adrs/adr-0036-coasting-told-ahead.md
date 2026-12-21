@@ -81,9 +81,9 @@ In 577 frames of six flings recorded on the iOS 27.0 simulator no row was missin
 mounted the rows ahead one frame after the release: one recorded frame showed 455 points of nothing,
 and a test now asks for them from the first moment.
 
-On Android the app still draws every frame of a glide: six flings of the inbox took 2.23 (1.94 to
-2.30) s of process CPU on the emulator against 1.96 (1.87 to 2.21) before. The rows come ahead there
-too, one or two on each frame. A render thread is what would bring the rest.
+On Android a thread of the app draws every frame of a glide (ADR-0037), so the CPU is not saved
+there: six flings of the inbox took 2.23 (1.94 to 2.30) s of process CPU on the emulator against
+1.96 (1.87 to 2.21) before.
 
 While an element glides, assistive technologies are told where things will be at the end.
 

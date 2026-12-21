@@ -87,10 +87,11 @@ emulator.
 
 On the way, positions are not rounded to pixels, so slow ends do not step; at rest they are.
 
-Coasting and elastic edges are told ahead too, with the rows they need (ADR-0036). On the GPU
-backends a busy main thread still stops the motion, which matters for Android and for scenes the
-adaptive backend draws with Metal. A track that is taken back starts again from where the app
-reckons it is, which is a frame or two ahead of what the display shows.
+Coasting and elastic edges are told ahead too, with the rows they need (ADR-0036). On Android a
+thread apart plays the tracks (ADR-0037). In scenes the adaptive backend draws with Metal, and on
+the desktop through wgpu, a busy main thread still stops the motion. A track that is taken back
+starts again from where the app reckons it is, which is a frame or two ahead of what the display
+shows.
 
 ## References
 

@@ -4,7 +4,8 @@ A mobile UI framework in Rust, from engine to app, built to beat native in bench
 
 The aratu is a crab of the Brazilian mangroves, known for its agility. Rust's mascot is also a crab.
 
-<img src="docs/assets/mail.png" width="800" alt="The mail example: the inbox and a message on iOS, and the inbox on Android">
+<img src="docs/assets/mail.png" width="800" alt="The mail example: the inbox and a message on iOS,
+and the inbox on Android">
 
 `examples/mail`, from the same code: the inbox and a message on the iOS simulator, and the inbox on
 an Android emulator.
@@ -29,9 +30,9 @@ What works today:
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
   a glyph atlas that grows and collects.
 - **Lists.** Virtualized, with fixed, supplied or measured row heights and sections; coasting and
-  elastic edges as each platform has them. Once the finger lets go, Core Animation takes the list
-  along: a fling wakes the app about ten times instead of four hundred, and goes on if the app is
-  busy.
+  elastic edges as each platform has them. Once the finger lets go, Core Animation or a drawing
+  thread takes the list along: a fling needs the app about ten times instead of four hundred, and
+  goes on if the app is busy.
 - **Input.** Taps, presses, long presses and pans that share a finger with scrolling; text fields
   with the platform's keyboard, autocorrection, compositions and secure entry; content that follows
   the keyboard as it slides.

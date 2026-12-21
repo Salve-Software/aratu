@@ -66,6 +66,8 @@ scene.
   (ADR-0034, ADR-0036). Whatever changes a pane thaws them first.
 - **Transitions are numbers, not layout.** What moves or fades is a pane, placed by its uniform;
   a screen that is covered is faded out, which backends skip (ADR-0032).
+- **On Android the app does not draw.** Its thread tells the scene, under a short lock, and another
+  one draws and plays the tracks (ADR-0037). A frame needs nothing from the scene.
 - **Frames are paced by the display's refresh.** Where a display link exists, the shell asks for a
   frame on its tick and pauses it when nobody wants one.
 - **The shell starts the frame in the backend before calling the app.** That way the state is read
