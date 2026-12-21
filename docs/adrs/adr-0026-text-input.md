@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.7
+**Version:** 1.8
 
 ---
 
@@ -60,7 +60,11 @@ dragging, a word with two presses and a line with three.
 
 A field is three nodes: its box, a scroll element in it (ADR-0012), and the text in that, on a layer
 of its own. So text wider than a field of one line, or taller than an area may get, scrolls inside.
-The selection is at most three quads, the first row, the last one, and all that is between.
+Since version 1.8 an area with no `max_lines`, which never scrolls, is two nodes, its box and its
+text, on the layer of what it is in: a scroll element has a layer and what follows it another, so
+each area cost two layers of the scene for nothing. What it shows is then its text's box, within
+what it is in. The selection is at most three quads, the first row, the last one, and all that is
+between.
 
 **What scrolls follows the caret.** After an edit, and when the view or what covers it changes, each
 scroll element around the caret, from the inside out, moves as little as brings it into sight, and
