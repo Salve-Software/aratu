@@ -21,6 +21,7 @@ pub enum Event {
     Edited(Edit),
     Submitted,
     Back,
+    MenuClosed,
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -59,7 +60,7 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 4] = [
+const NATIVES: [NativeMethod; 5] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
@@ -71,6 +72,9 @@ const NATIVES: [NativeMethod; 4] = [
     },
     native_method! {
         static fn went_back(),
+    },
+    native_method! {
+        static fn menu_closed(),
     },
 ];
 
@@ -110,6 +114,11 @@ fn submitted<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::err
 
 fn went_back<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
     hear(Event::Back);
+    Ok(())
+}
+
+fn menu_closed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    hear(Event::MenuClosed);
     Ok(())
 }
 
@@ -189,6 +198,50 @@ impl Bridge {
     pub fn show_keyboard(&self) {
         self.call(|env, activity| {
             env.call_method(activity, jni_str!("showKeyboard"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    /// Shows the system's menu for the text being edited, next to an area in pixels.
+    pub fn show_menu(&self, sides: [i32; 4]) {
+        self.call(|env, activity| {
+            env.call_method(
+                activity,
+                jni_str!("showMenu"),
+                jni_sig!("(IIII)V"),
+                &sides.map(JValue::Int),
+            )?;
+            Ok(())
+        });
+    }
+
+    pub fn hide_menu(&self) {
+        self.call(|env, activity| {
+            env.call_method(activity, jni_str!("hideMenu"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    /// Shows what is around a point of the window larger above it, or takes that along.
+    pub fn show_loupe(&self, [x, y]: [f32; 2]) {
+        self.call(|env, activity| {
+            let point = [JValue::Float(x), JValue::Float(y)];
+            env.call_method(activity, jni_str!("showLoupe"), jni_sig!("(FF)V"), &point)?;
+            Ok(())
+        });
+    }
+
+    pub fn hide_loupe(&self) {
+        self.call(|env, activity| {
+            env.call_method(activity, jni_str!("hideLoupe"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    /// Has the user feel that a long press was taken.
+    pub fn buzz(&self) {
+        self.call(|env, activity| {
+            env.call_method(activity, jni_str!("buzz"), jni_sig!("()V"), &[])?;
             Ok(())
         });
     }

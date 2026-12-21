@@ -2,14 +2,23 @@ package dev.aratu;
 
 import android.app.Activity;
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
+import android.view.ActionMode;
+import android.view.Choreographer;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -20,6 +29,7 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Magnifier;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.util.List;
@@ -37,6 +47,7 @@ public final class AratuActivity extends NativeActivity {
             | WindowInsets.Type.ime();
 
     private Editor editor;
+    private Magnifier loupe;
     private Insets edges = Insets.NONE;
     private int moving;
     private boolean connected;
@@ -130,6 +141,46 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> editor.showKeyboard());
     }
 
+    void showMenu(int left, int top, int right, int bottom) {
+        runOnUiThread(() -> editor.menu.show(new Rect(left, top, right, bottom)));
+    }
+
+    void hideMenu() {
+        runOnUiThread(() -> editor.menu.hide());
+    }
+
+    void showLoupe(float x, float y) {
+        runOnUiThread(() -> {
+            if (loupe == null) {
+                loupe = new Magnifier.Builder(getWindow().getDecorView()).build();
+                Choreographer.getInstance().postFrameCallback(this::refreshLoupe);
+            }
+            loupe.show(x, y);
+        });
+    }
+
+    /** The loupe copies what the window shows, which comes a frame or two after it is moved. */
+    private void refreshLoupe(long time) {
+        if (loupe != null) {
+            loupe.update();
+            Choreographer.getInstance().postFrameCallback(this::refreshLoupe);
+        }
+    }
+
+    void hideLoupe() {
+        runOnUiThread(() -> {
+            if (loupe != null) {
+                loupe.dismiss();
+                loupe = null;
+            }
+        });
+    }
+
+    void buzz() {
+        runOnUiThread(() -> getWindow().getDecorView()
+                .performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
+    }
+
     void setDarkIcons(boolean dark) {
         runOnUiThread(() -> {
             WindowInsetsController bars = getWindow().getInsetsController();
@@ -185,12 +236,15 @@ public final class AratuActivity extends NativeActivity {
 
     private static native void wentBack();
 
+    private static native void menuClosed();
+
     /**
      * An invisible text field the input method writes into. The native field the user sees
      * mirrors it: each change is passed on whole, and a change made there replaces it whole.
      */
     private final class Editor extends View {
         private final Editable content = Editable.Factory.getInstance().newEditable("");
+        private final TextMenu menu = new TextMenu(this);
         private boolean holding;
         private int kind = InputType.TYPE_CLASS_TEXT;
         private String told = "";
@@ -213,6 +267,69 @@ public final class AratuActivity extends NativeActivity {
         boolean hasLines() {
             return (kind & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
                     && (kind & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        }
+
+        boolean isSecret() {
+            int variation = kind & (InputType.TYPE_MASK_CLASS | InputType.TYPE_MASK_VARIATION);
+            return variation == (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                    || variation == (InputType.TYPE_CLASS_NUMBER
+                            | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        }
+
+        int start() {
+            return Math.min(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
+        }
+
+        int end() {
+            return Math.max(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
+        }
+
+        private ClipboardManager clips() {
+            return getContext().getSystemService(ClipboardManager.class);
+        }
+
+        /** Whether something can be done now with what is selected, by the id the system gives it. */
+        boolean can(int id) {
+            boolean selects = holding && start() < end();
+            if (id == android.R.id.cut || id == android.R.id.copy) {
+                return selects && !isSecret();
+            } else if (id == android.R.id.paste) {
+                ClipDescription clip = clips().getPrimaryClipDescription();
+                return holding && clip != null && clip.hasMimeType("text/*");
+            }
+            return id == android.R.id.selectAll && holding && end() - start() < content.length();
+        }
+
+        /** Does it, as the menu or the keyboard ask, and passes on what it left. */
+        boolean act(int id) {
+            if (!can(id)) {
+                return false;
+            }
+            int from = start();
+            int to = end();
+            if (id == android.R.id.selectAll) {
+                Selection.selectAll(content);
+            } else if (id == android.R.id.paste) {
+                ClipData clip = clips().getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0) {
+                    return false;
+                }
+                String pasted = clip.getItemAt(0).coerceToText(getContext()).toString();
+                content.replace(from, to, pasted);
+                Selection.setSelection(content, from + pasted.length());
+            } else {
+                String taken = content.subSequence(from, to).toString();
+                clips().setPrimaryClip(ClipData.newPlainText(null, taken));
+                if (id == android.R.id.cut) {
+                    content.delete(from, to);
+                } else {
+                    Selection.setSelection(content, to);
+                }
+            }
+            BaseInputConnection.removeComposingSpans(content);
+            report();
+            methods().restartInput(this);
+            return true;
         }
 
         void hold(String text, int anchor, int cursor, int kind) {
@@ -241,6 +358,7 @@ public final class AratuActivity extends NativeActivity {
                 return;
             }
             holding = false;
+            menu.hide();
             clearFocus();
             content.clear();
             remember();
@@ -299,6 +417,75 @@ public final class AratuActivity extends NativeActivity {
             info.initialSelEnd = Selection.getSelectionEnd(content);
             info.setInitialSurroundingText(content);
             return new Connection(this);
+        }
+    }
+
+    /** The system's floating menu over what is selected in the editor. */
+    private final class TextMenu extends ActionMode.Callback2 {
+        private final Editor field;
+        private final Rect area = new Rect();
+        private ActionMode shown;
+
+        TextMenu(Editor field) {
+            this.field = field;
+        }
+
+        void show(Rect where) {
+            area.set(where);
+            if (shown == null) {
+                shown = getWindow().getDecorView().startActionMode(this, ActionMode.TYPE_FLOATING);
+            } else {
+                shown.invalidate();
+                shown.invalidateContentRect();
+            }
+        }
+
+        void hide() {
+            ActionMode going = shown;
+            shown = null;
+            if (going != null) {
+                going.finish();
+            }
+        }
+
+        @Override
+        public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+            return onPrepareActionMode(mode, menu);
+        }
+
+        @Override
+        public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+            menu.clear();
+            offer(menu, android.R.id.cut, android.R.string.cut);
+            offer(menu, android.R.id.copy, android.R.string.copy);
+            offer(menu, android.R.id.paste, android.R.string.paste);
+            offer(menu, android.R.id.selectAll, android.R.string.selectAll);
+            return menu.size() > 0;
+        }
+
+        private void offer(Menu menu, int id, int title) {
+            if (field.can(id)) {
+                menu.add(Menu.NONE, id, menu.size(), title)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            }
+        }
+
+        @Override
+        public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+            return field.act(item.getItemId());
+        }
+
+        @Override
+        public void onGetContentRect(ActionMode mode, View view, Rect rect) {
+            rect.set(area);
+        }
+
+        @Override
+        public void onDestroyActionMode(ActionMode mode) {
+            if (shown == mode) {
+                shown = null;
+                menuClosed();
+            }
         }
     }
 
@@ -374,6 +561,11 @@ public final class AratuActivity extends NativeActivity {
         }
 
         @Override
+        public boolean performContextMenuAction(int id) {
+            return field.act(id);
+        }
+
+        @Override
         public boolean performEditorAction(int action) {
             submitted();
             return true;
@@ -401,11 +593,10 @@ public final class AratuActivity extends NativeActivity {
         }
 
         private void deleteBack() {
-            Editable content = field.content;
-            int from = Math.min(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
-            int to = Math.max(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
+            int from = field.start();
+            int to = field.end();
             if (from != to) {
-                content.delete(from, to);
+                field.content.delete(from, to);
                 edited(true);
             } else {
                 deleteSurroundingTextInCodePoints(1, 0);

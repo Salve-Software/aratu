@@ -16,7 +16,7 @@ use aratu_render::WindowRenderer;
 use aratu_scene::Rgba;
 
 use self::painter::Painter;
-use crate::mirror::Mirror;
+use crate::mirror::{Aid, Mirror};
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
@@ -262,7 +262,12 @@ impl<A: App> Runner<A> {
         }
         let back = self.session.take_back();
         let input = self.session.take_text_input();
+        let aids = input.as_ref();
+        let aids = aids.map(|input| self.mirror.follow_aids(input.as_ref()).collect());
+        let aids: Vec<Aid> = aids.unwrap_or_default();
         let keyboard = self.session.take_keyboard();
+        let buzzes = self.session.take_long_press();
+        let scale = self.scale();
         self.back = back.unwrap_or(self.back);
         let Some(bridge) = &self.bridge else { return };
         if let Some(inside) = back {
@@ -280,8 +285,25 @@ impl<A: App> Runner<A> {
             }
             None => {}
         }
+        for aid in aids {
+            match aid {
+                Aid::Menu(Some([x, y, width, height])) => {
+                    let sides = [x, y, x + width, y + height];
+                    bridge.show_menu(sides.map(|side| (side * scale).round() as i32));
+                }
+                Aid::Menu(None) => bridge.hide_menu(),
+                Aid::Loupe(Some([x, y, width, height])) => {
+                    let middle = [x + width / 2.0, y + height / 2.0];
+                    bridge.show_loupe(middle.map(|side| side * scale));
+                }
+                Aid::Loupe(None) => bridge.hide_loupe(),
+            }
+        }
         if keyboard {
             bridge.show_keyboard();
+        }
+        if buzzes {
+            bridge.buzz();
         }
     }
 
@@ -318,6 +340,10 @@ impl<A: App> Runner<A> {
                     },
                 },
                 Event::Back => Input::Back,
+                Event::MenuClosed => {
+                    self.mirror.menu_closed();
+                    Input::MenuClosed
+                }
             };
             self.dispatch(input);
         }
