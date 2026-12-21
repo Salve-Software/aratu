@@ -16,7 +16,6 @@ const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 
 const RECT_BYTES: u64 = 16;
 const STYLE_BYTES: u64 = 16;
-const UNIFORM_BYTES: u64 = 48;
 const GLYPH_BYTES: u64 = 16;
 /// How much the system's compositor may vary in a round corner, by what else it draws with it.
 const COMPOSITOR_SLACK: u8 = 24;
@@ -45,11 +44,21 @@ pub trait Stage: Sized {
     /// Whether uploads and draw calls can be counted; a backend with neither is checked by pixels.
     const COUNTS_UPLOADS: bool = true;
 
+    /// Bytes uploaded to place a layer; none where its place goes along with its draws.
+    const LAYER_BYTES: u64 = 48;
+
     fn open(width: u32, height: u32, scale: f32) -> Option<Self>;
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats;
 
     fn shoot(&mut self, clear: Rgba) -> Shot;
+}
+
+fn layer_upload<S: Stage>() -> SyncStats {
+    SyncStats {
+        bytes: S::LAYER_BYTES,
+        writes: u32::from(S::LAYER_BYTES > 0),
+    }
 }
 
 fn expect_upload<S: Stage>(actual: SyncStats, expected: SyncStats, what: &str) {
@@ -182,8 +191,8 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
 
     let first = stage.sync(&mut scene);
     let everything = SyncStats {
-        bytes: 10_000 * (RECT_BYTES + STYLE_BYTES) + UNIFORM_BYTES,
-        writes: 3,
+        bytes: 10_000 * (RECT_BYTES + STYLE_BYTES) + S::LAYER_BYTES,
+        writes: 2 + layer_upload::<S>().writes,
     };
     expect_upload::<S>(
         first,
@@ -222,11 +231,7 @@ pub fn moving_a_layer_uploads_only_its_uniform<S: Stage>() {
 
     scene[layer].set_offset([20.0, 30.0]);
     let moved = stage.sync(&mut scene);
-    let one_uniform = SyncStats {
-        bytes: UNIFORM_BYTES,
-        writes: 1,
-    };
-    expect_upload::<S>(moved, one_uniform, "the layer uniform");
+    expect_upload::<S>(moved, layer_upload::<S>(), "the layer uniform");
 
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(5, 5), WHITE);
@@ -539,7 +544,7 @@ pub fn a_glyph_is_painted_through_the_atlas<S: Stage>() {
     let first = stage.sync(&mut scene);
     expect_bytes::<S>(
         first,
-        RECT_BYTES + GLYPH_BYTES + UNIFORM_BYTES + 16 * 4,
+        RECT_BYTES + GLYPH_BYTES + S::LAYER_BYTES + 16 * 4,
         "one glyph, the layer uniform and the one shelf in use",
     );
     let shot = stage.shoot(WHITE);
@@ -1118,7 +1123,7 @@ pub fn an_image_is_uploaded_once_and_a_move_is_one_rect<S: Stage>() {
     let shown = stage.sync(&mut scene);
     expect_bytes::<S>(
         shown,
-        2 * (RECT_BYTES + STYLE_BYTES) + UNIFORM_BYTES + 8 * 8 * 4,
+        2 * (RECT_BYTES + STYLE_BYTES) + S::LAYER_BYTES + 8 * 8 * 4,
         "two pictures, the uniform and the image once",
     );
 
@@ -1246,14 +1251,7 @@ pub fn a_transform_is_one_uniform_write<S: Stage>() {
     scene[layer].set_transform(Transform::around([32.0, 32.0], 0.5, 0.0));
     let turned = stage.sync(&mut scene);
 
-    expect_upload::<S>(
-        turned,
-        SyncStats {
-            bytes: UNIFORM_BYTES,
-            writes: 1,
-        },
-        "the layer uniform alone",
-    );
+    expect_upload::<S>(turned, layer_upload::<S>(), "the layer uniform alone");
 }
 
 /// A track of two places, `gone` minutes into the hour it takes; steps so long stand still in a test.
