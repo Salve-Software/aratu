@@ -266,7 +266,7 @@ impl WindowRenderer for AdaptiveBackend {
                     self.surface = None;
                     self.warmup = None;
                 }
-                self.tree.sync(scene)
+                self.tree.sync(scene, scale)
             }
         }
     }

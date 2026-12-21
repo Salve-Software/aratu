@@ -18,6 +18,7 @@ mod tracks;
 #[cfg(target_os = "ios")]
 pub mod uikit;
 mod window;
+mod words;
 
 pub use adaptive::AdaptiveBackend;
 pub use clock::FrameClock;

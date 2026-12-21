@@ -123,6 +123,7 @@ mod layers {
         tree: LayerTree,
         target: LayerOffscreen,
         width: u32,
+        scale: f32,
     }
 
     impl Stage for LayerStage {
@@ -135,6 +136,7 @@ mod layers {
                     tree,
                     target,
                     width,
+                    scale,
                 }),
                 Err(error) => {
                     eprintln!("skipping compositor test: {error}");
@@ -144,7 +146,7 @@ mod layers {
         }
 
         fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-            self.tree.sync(scene)
+            self.tree.sync(scene, self.scale)
         }
 
         fn shoot(&mut self, clear: Rgba) -> Shot {
@@ -194,7 +196,7 @@ mod busy_app {
         let step = Duration::from_millis(600);
         let start = Instant::now();
         scene.play(layer, Track::new(start, step, places));
-        tree.sync(&mut scene);
+        tree.sync(&mut scene, 1.0);
 
         let mut seen = Vec::new();
         for _ in 0..4 {

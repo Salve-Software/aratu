@@ -4,8 +4,7 @@ use std::time::Instant;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{
-    Atlas, GlyphStyle, Image, ImageStyle, Images, Placement, QuadStyle, Rect, Rgba, Scene, Track,
-    Transform,
+    Image, ImageStyle, Images, Placement, QuadStyle, Rect, Rgba, Scene, Track, Transform,
 };
 use objc2::rc::Retained;
 use objc2_core_foundation::{CFRetained, CFType, CGAffineTransform, CGPoint, CGRect, CGSize};
@@ -19,10 +18,11 @@ use crate::host::host_layer;
 use crate::surface::bgra_surface;
 use crate::tints::Tints;
 use crate::tracks::{self, Timing};
+use crate::words::Words;
 
 const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 const GROUP: usize = 16;
-/// Sheets tried in one sync, each twice as large, until the glyphs shown fit.
+/// Sheets tried in one sync, each twice as large, until the words shown fit.
 const MOST_SHEETS: usize = 4;
 /// Colors kept made; past it they start over, as an animated color goes through any number.
 const MOST_COLORS: usize = 1024;
@@ -58,7 +58,7 @@ fn place(node: &CALayer, rect: Rect) {
 }
 
 /// A `CALayer` per slot of a `Store`, in groups, so that a change rebuilds a short sibling list.
-struct Nodes<S> {
+pub(crate) struct Nodes<S> {
     parent: Retained<CALayer>,
     pages: Vec<Retained<CALayer>>,
     nodes: Vec<Retained<CALayer>>,
@@ -66,7 +66,7 @@ struct Nodes<S> {
 }
 
 impl<S: Copy + PartialEq> Nodes<S> {
-    fn new(container: &CALayer) -> Self {
+    pub(crate) fn new(container: &CALayer) -> Self {
         Self {
             parent: node(container),
             pages: Vec::new(),
@@ -85,7 +85,31 @@ impl<S: Copy + PartialEq> Nodes<S> {
         }
     }
 
-    fn place(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub(crate) fn node(&self, slot: usize) -> &CALayer {
+        &self.nodes[slot]
+    }
+
+    pub(crate) fn shown(&self, slot: usize) -> Option<S> {
+        self.shown[slot].1
+    }
+
+    pub(crate) fn set_shown(&mut self, slot: usize, shown: Option<S>) {
+        self.shown[slot].1 = shown;
+    }
+
+    /// Lets go of what a node shows, which it would keep in memory even hidden.
+    pub(crate) fn clear(&mut self, slot: usize) {
+        if self.shown[slot].1.take().is_some() {
+            // SAFETY: clearing the contents is always allowed.
+            unsafe { self.nodes[slot].setContents(None) };
+        }
+    }
+
+    pub(crate) fn place(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
         let before = self.shown[slot].0;
         if before == rect {
             return;
@@ -101,7 +125,7 @@ impl<S: Copy + PartialEq> Nodes<S> {
         stats.add(0);
     }
 
-    fn grow(&mut self, slots: usize) {
+    pub(crate) fn grow(&mut self, slots: usize) {
         while self.nodes.len() < slots {
             if self.nodes.len() == self.pages.len() * GROUP {
                 self.pages.push(node(&self.parent));
@@ -114,67 +138,12 @@ impl<S: Copy + PartialEq> Nodes<S> {
     }
 }
 
-impl Nodes<Tinted> {
-    /// Shows a glyph on a node that does not show it yet, once the sheet has room for it.
-    fn tint(
-        &mut self,
-        slot: usize,
-        atlas: &Atlas,
-        style: &GlyphStyle,
-        tints: &mut Tints,
-        stats: &mut SyncStats,
-    ) {
-        let (rect, before) = self.shown[slot];
-        if rect.w <= 0.0 || before.is_some_and(|before| before.style == *style) {
-            return;
-        }
-        let mut sheet = before.map_or(0, |before| before.sheet);
-        if let Some(region) = tints.find(atlas, style) {
-            tints.show(&self.nodes[slot], region, sheet != tints.generation());
-            sheet = tints.generation();
-        }
-        self.shown[slot].1 = Some(Tinted {
-            style: *style,
-            sheet,
-        });
-        stats.add(0);
-    }
-
-    /// The glyphs on the nodes in sight.
-    fn styles(&self) -> impl Iterator<Item = GlyphStyle> {
-        let seen = self.shown.iter().filter(|(rect, _)| rect.w > 0.0);
-        seen.filter_map(|(_, tinted)| Some(tinted.as_ref()?.style))
-    }
-
-    /// Shows every glyph again from a new sheet, and lets go of the old one on hidden nodes.
-    fn tint_again(&mut self, atlas: &Atlas, tints: &mut Tints) {
-        for (node, (rect, shown)) in self.nodes.iter().zip(&mut self.shown) {
-            let Some(tinted) = shown else { continue };
-            if rect.w <= 0.0 {
-                // SAFETY: clearing the contents is always allowed.
-                unsafe { node.setContents(None) };
-                *shown = None;
-            } else if let Some(region) = tints.find(atlas, &tinted.style) {
-                tints.show(node, region, tinted.sheet != tints.generation());
-                tinted.sheet = tints.generation();
-            }
-        }
-    }
-
-    /// Forgets what the nodes show, so that they show it again.
-    fn forget(&mut self) {
-        for (_, shown) in &mut self.shown {
-            *shown = None;
-        }
-    }
-}
-
 struct Group {
     clipper: Option<Retained<CALayer>>,
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
-    glyphs: Nodes<Tinted>,
+    words: Words,
     opacity: f32,
     placed: Placed,
 }
@@ -387,21 +356,13 @@ fn show_picture(
     node.setMasksToBounds(style.radius > 0.0);
 }
 
-/// What a glyph node shows, and the generation of the sheet it shows it from.
-#[derive(Clone, Copy, PartialEq)]
-struct Tinted {
-    style: GlyphStyle,
-    sheet: u32,
-}
-
-/// The scene as `CALayer`s, a node per quad and glyph, drawn by the system compositor.
+/// The scene as `CALayer`s, a node per quad, picture and word, drawn by the system compositor.
 pub struct LayerTree {
     root: Retained<CALayer>,
     groups: Vec<Group>,
     order: Vec<usize>,
     colors: HashMap<Rgba, CFRetained<CGColor>>,
     tints: Tints,
-    returned: Vec<usize>,
     pictures: Vec<Option<Picture>>,
     removals: u64,
     generation: u32,
@@ -425,7 +386,6 @@ impl LayerTree {
             order: Vec::new(),
             colors: HashMap::new(),
             tints: Tints::default(),
-            returned: Vec::new(),
             pictures: Vec::new(),
             removals: 0,
             generation: 0,
@@ -448,8 +408,8 @@ impl LayerTree {
         self.root.setBackgroundColor(Some(color));
     }
 
-    /// Takes to the nodes what changed in the scene since last time and leaves the scene clean.
-    pub fn sync(&mut self, scene: &mut Scene) -> SyncStats {
+    /// Takes to the nodes what changed in the scene and leaves it clean; `scale` is pixels a point.
+    pub fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats {
         let mut stats = SyncStats::default();
         CATransaction::begin();
         CATransaction::setDisableActions(true);
@@ -458,15 +418,10 @@ impl LayerTree {
         }
 
         scene.atlas.take_dirty();
-        if scene.atlas.generation() != self.generation {
+        let packed = scene.atlas.generation() != self.generation;
+        if packed {
             self.generation = scene.atlas.generation();
-            self.tints = Tints::default();
-            for group in &mut self.groups {
-                group.glyphs.forget();
-            }
-            for layer in scene.layers_mut() {
-                layer.glyphs.invalidate();
-            }
+            self.tints = self.tints.cleared();
         }
 
         scene.take_reorder();
@@ -496,7 +451,7 @@ impl LayerTree {
                 self.groups.push(Group {
                     quads: Nodes::new(&container),
                     pictures: Nodes::new(&container),
-                    glyphs: Nodes::new(&container),
+                    words: Words::new(&container),
                     container,
                     clipper: None,
                     opacity: 1.0,
@@ -524,7 +479,7 @@ impl LayerTree {
                 container,
                 quads,
                 pictures,
-                glyphs,
+                words,
                 placed,
                 ..
             } = group;
@@ -549,7 +504,6 @@ impl LayerTree {
 
             quads.trim(layer.quads.slots());
             pictures.trim(layer.pictures.slots());
-            glyphs.trim(layer.glyphs.slots());
             quads.grow(layer.quads.slots());
             layer.quads.flush_rects(|first, rects| {
                 for (slot, rect) in (first..).zip(rects) {
@@ -588,36 +542,26 @@ impl LayerTree {
                 }
             });
 
-            glyphs.grow(layer.glyphs.slots());
-            let mut returned = std::mem::take(&mut self.returned);
-            layer.glyphs.flush_rects(|first, rects| {
-                for (slot, rect) in (first..).zip(rects) {
-                    glyphs.place(slot, *rect, &mut stats);
-                    if rect.w > 0.0 && glyphs.shown[slot].1.is_none() {
-                        returned.push(slot);
-                    }
-                }
-            });
-            let tints = &mut self.tints;
-            layer.glyphs.flush_styles(|first, styles| {
-                for (slot, style) in (first..).zip(styles) {
-                    glyphs.tint(slot, atlas, style, tints, &mut stats);
-                }
-            });
-            for slot in returned.drain(..) {
-                let style = &layer.glyphs.styles()[slot];
-                glyphs.tint(slot, atlas, style, tints, &mut stats);
-            }
-            self.returned = returned;
+            let glyphs = &mut layer.glyphs;
+            words.sync(glyphs, atlas, &mut self.tints, scale, packed, &mut stats);
         }
         for _ in 0..MOST_SHEETS {
             if !self.tints.is_full() {
                 break;
             }
-            let shown = self.groups.iter().flat_map(|group| group.glyphs.styles());
-            self.tints = self.tints.successor(shown);
-            for group in &mut self.groups {
-                group.glyphs.tint_again(atlas, &mut self.tints);
+            let mut shown = HashMap::new();
+            for (group, layer) in self.groups.iter_mut().zip(&*layers) {
+                group.words.areas(&layer.glyphs, scale, |word, size| {
+                    shown.insert(word, size);
+                });
+            }
+            self.tints = self.tints.successor(shown.into_values());
+            for (group, layer) in self.groups.iter_mut().zip(&mut *layers) {
+                let glyphs = &mut layer.glyphs;
+                let tints = &mut self.tints;
+                group
+                    .words
+                    .sync(glyphs, atlas, tints, scale, true, &mut stats);
             }
         }
         if restack {
@@ -689,8 +633,8 @@ impl WindowRenderer for LayerBackend {
         FrameStart::Ready
     }
 
-    fn sync(&mut self, scene: &mut Scene, _scale: f32) -> SyncStats {
-        self.tree.sync(scene)
+    fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats {
+        self.tree.sync(scene, scale)
     }
 
     fn plays_tracks(&self) -> bool {
@@ -713,7 +657,51 @@ impl WindowRenderer for LayerBackend {
 
 #[cfg(test)]
 mod tests {
+    use aratu_scene::{Atlas, GlyphStyle};
+
     use super::*;
+
+    /// Puts `text` in a layer, a 20 by 24 box for each letter and a gap for each space.
+    fn write(scene: &mut Scene, layer: aratu_scene::LayerId, text: &str, at: [f32; 2]) {
+        for (index, letter) in text.char_indices() {
+            if letter == ' ' {
+                continue;
+            }
+            let code = letter as u16;
+            let style = GlyphStyle::new(code * 21 % 1000, 0, 20, 24, Rgba::BLACK);
+            let x = at[0] + index as f32 * 20.0;
+            scene[layer]
+                .glyphs
+                .insert(Rect::new(x, at[1], 20.0, 24.0), style);
+        }
+    }
+
+    #[test]
+    fn text_takes_a_node_per_word_and_keeps_it_while_the_word_stays() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        scene.atlas = Atlas::new(1024, 256);
+        scene.atlas.allocate(1000, 24);
+        write(&mut scene, layer, "the crab goes sideways", [0.0, 0.0]);
+        write(&mut scene, layer, "the crab", [0.0, 60.0]);
+        let mut tree = LayerTree::new();
+
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(tree.groups[0].words.count(), 6);
+        let made = tree.groups[0].words.made();
+
+        let last = scene[layer].glyphs.len() - 1;
+        let id = scene[layer]
+            .glyphs
+            .hit_test(145.0, 65.0)
+            .expect("the last b");
+        scene[layer].glyphs.remove(id);
+        let stats = tree.sync(&mut scene, 1.0);
+        assert_eq!(scene[layer].glyphs.len(), last);
+        assert_eq!(tree.groups[0].words.count(), 6);
+        assert_eq!(tree.groups[0].words.made(), made, "no node more");
+        assert!(stats.writes <= 3, "one word changed: {}", stats.writes);
+    }
 
     #[test]
     fn an_animated_text_color_keeps_the_same_few_surfaces() {
@@ -741,7 +729,7 @@ mod tests {
                     .glyphs
                     .set_style(*id, GlyphStyle { color, ..style });
             }
-            tree.sync(&mut scene);
+            tree.sync(&mut scene, 1.0);
             most = most.max(tree.tints.texels());
         }
 
