@@ -19,7 +19,9 @@ use objc2::{
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
-use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime};
+use objc2_quartz_core::{
+    CABasicAnimation, CACurrentMediaTime, CALayer, CAMediaTiming, CATransaction,
+};
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 use crate::slide;
@@ -623,22 +625,36 @@ impl Surface {
         self.cover(end);
         // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
         let lay_out = || -> () { unsafe { msg_send![self, layoutIfNeeded] } };
-        match self.keyboard_animation() {
-            Some(like) => slide::along(&like, self.covered_below() - before, lay_out),
+        let animation = self.keyboard_animation();
+        match &animation {
+            Some(like) => slide::along(like, self.covered_below() - before, lay_out),
             None => lay_out(),
+        }
+        let vanishes = animation.is_some_and(|animation| animation.beginTime() != 0.0);
+        if vanishes {
+            CATransaction::flush();
         }
         true
     }
 
-    /// What UIKit moves the keyboard by, and with it the probe that is pinned to it.
+    /// The last UIKit moved the keyboard by, and the probe pinned to it; it has no time until shown.
     fn keyboard_animation(&self) -> Option<Retained<CABasicAnimation>> {
         let probe = self.ivars().probe.borrow().clone()?;
-        // SAFETY: a `UIView` has a `layer`, whose animations are objects or nil by key.
-        let animation: Option<Retained<AnyObject>> = unsafe {
-            let layer: Retained<AnyObject> = msg_send![&*probe, layer];
-            msg_send![&*layer, animationForKey: &*NSString::from_str("position")]
+        // SAFETY: a `UIView` has a `layer`.
+        let layer: Retained<CALayer> = unsafe { msg_send![&*probe, layer] };
+        let keys = layer.animationKeys()?;
+        let moves = keys.iter().filter_map(|key| {
+            // SAFETY: the animation is only read and copied, and not changed.
+            let animation = unsafe { layer.animationForKey(&key)? };
+            let animation = animation.downcast::<CABasicAnimation>().ok()?;
+            let path = animation.keyPath()?;
+            (path.to_string() == "position").then_some(animation)
+        });
+        let begins = |animation: &Retained<CABasicAnimation>| match animation.beginTime() {
+            0.0 => f64::INFINITY,
+            at => at,
         };
-        animation?.downcast().ok()
+        moves.max_by(|one, other| begins(one).total_cmp(&begins(other)))
     }
 
     /// How much of the view the keyboard and the system cover at its foot.
