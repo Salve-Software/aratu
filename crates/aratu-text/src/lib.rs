@@ -18,7 +18,7 @@ use cosmic_text::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use unicode_bidi::BidiClass;
 
-use lines::{Across, Lines};
+use lines::{Across, Lines, Row};
 use optical::Optical;
 use words::{Shaper, Words};
 
@@ -445,6 +445,7 @@ pub struct TextSystem {
     optical: Option<Optical>,
     styles: Vec<FontStyle>,
     words: Words,
+    rows: Vec<Row>,
     rasters: Rasters,
     every_font: bool,
     locate: Option<FontLocator>,
@@ -486,6 +487,7 @@ impl TextSystem {
             optical,
             styles: Vec::new(),
             words: Words::default(),
+            rows: Vec::new(),
             rasters: Rasters::new(),
             every_font,
             locate: None,
@@ -523,8 +525,25 @@ impl TextSystem {
         self.shape(paragraph, text);
     }
 
-    pub fn set_text(&mut self, paragraph: &mut Paragraph, text: &str) {
-        self.shape(paragraph, text);
+    /// Gives a paragraph whose text was `old` another; of a long one, lays out only what changed.
+    pub fn set_text(&mut self, paragraph: &mut Paragraph, old: &str, text: &str) {
+        if old.len() < LONG || !self.shape_change(paragraph, old, text) {
+            self.shape(paragraph, text);
+        }
+    }
+
+    /// Lays out the lines of a text that are not as in `old`; `false` when that is not enough.
+    fn shape_change(&mut self, paragraph: &mut Paragraph, old: &str, text: &str) -> bool {
+        let Layout::Lines(lines) = &mut paragraph.layout else {
+            return false;
+        };
+        let number = self.style_of(paragraph.style);
+        let shaper = &mut self.shaper(paragraph.style, number);
+        let refilled = runs_left_to_right(text) && lines.refill(old, text, shaper);
+        if refilled {
+            lines.wrap(paragraph.width);
+        }
+        refilled
     }
 
     /// Lays out without a width limit, then wraps if the lines do not fit the paragraph's.
@@ -560,23 +579,27 @@ impl TextSystem {
         u16::try_from(index).expect("fewer than 65,536 font styles")
     }
 
+    fn shaper(&mut self, style: TextStyle, number: u16) -> Shaper<'_> {
+        let optical = self.optical.as_ref();
+        let tracking = optical.map_or(0.0, |optical| optical.tracking(style.size));
+        Shaper {
+            fonts: &mut self.fonts,
+            optical: self.optical.as_mut(),
+            words: &mut self.words,
+            style: &self.styles[usize::from(number)],
+            number,
+            tracking,
+        }
+    }
+
     fn shape_lines(&mut self, paragraph: &mut Paragraph, text: &str) {
         let style = paragraph.style;
         let number = self.style_of(style);
-        let tracking = self.optical.as_ref();
-        let tracking = tracking.map_or(0.0, |optical| optical.tracking(style.size));
         let lines = paragraph.layout.lines();
         let mut located = false;
         loop {
-            let mut shaper = Shaper {
-                fonts: &mut self.fonts,
-                optical: self.optical.as_mut(),
-                words: &mut self.words,
-                style: &self.styles[usize::from(number)],
-                number,
-                tracking,
-            };
-            lines.fill(text, style.size, style.max_lines, &mut shaper);
+            let shaper = &mut self.shaper(style, number);
+            lines.fill(text, style.size, style.max_lines, shaper);
             if self.every_font || !lines.has_missing_glyph() {
                 break;
             }
@@ -676,7 +699,7 @@ impl TextSystem {
     fn wrap(&mut self, paragraph: &mut Paragraph) {
         let width = paragraph.width;
         match &mut paragraph.layout {
-            Layout::Lines(lines) => lines.wrap(width, &self.words),
+            Layout::Lines(lines) => lines.wrap(width),
             Layout::Shaped(shaped) => {
                 let fits = shaped
                     .unwrapped_width
@@ -688,6 +711,16 @@ impl TextSystem {
                 }
             }
         }
+    }
+
+    /// The width and height the paragraph would have in `width`, without breaking it there.
+    pub fn size_in(&mut self, paragraph: &mut Paragraph, width: Option<f32>) -> (f32, f32) {
+        if let Layout::Lines(lines) = &mut paragraph.layout {
+            let (width, rows) = lines.size_in(width, &mut self.rows);
+            return (width, rows as f32 * paragraph.style.line_height);
+        }
+        self.set_width(paragraph, width);
+        paragraph.extent()
     }
 
     /// Puts in `out` a glyph per visible character of some rows, from the corner of the paragraph.
@@ -794,6 +827,8 @@ impl TextSystem {
     }
 }
 
+/// Bytes of a text from which finding what changed in it costs less than laying out all of it.
+const LONG: usize = 512;
 /// Pixels per point from which glyphs sit on half pixels, not quarters: phones of 400 dpi and up.
 const DENSE: f32 = 2.5;
 
@@ -1707,6 +1742,90 @@ mod tests {
     }
 
     #[test]
+    fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {
+        let words = [
+            "crab", "mangrove", "é", "漢字", "->", " ", "\n", "\n\n", "🦀", "\r\n",
+        ];
+        let mut system = TextSystem::new();
+        let mut seed = 11_u32;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % below
+        };
+        let mut kept = 0;
+        for round in 0..60 {
+            let words = &words[..words.len() - usize::from(round % 10 != 9)];
+            let parts = (0..400).map(|_| words[next(9)]);
+            let mut text = parts.collect::<Vec<_>>().join([" ", ""][round % 2]);
+            let mut edited = system.paragraph(&text, STYLE);
+            system.set_width(&mut edited, Some(60.0 + next(400) as f32));
+            for step in 0..20 {
+                let bounds: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+                let at = bounds[next(bounds.len())];
+                let most = [0, 3, 40, 400][next(4)];
+                let to = at + next(1 + most);
+                let to = text.ceil_char_boundary(to.min(text.len()));
+                let typed = (0..next(4)).map(|_| words[next(words.len())]);
+                let mut new = text.clone();
+                new.replace_range(at..to, &typed.collect::<String>());
+
+                match system.shape_change(&mut edited, &text, &new) {
+                    true => kept += 1,
+                    false => system.set_text(&mut edited, "", &new),
+                }
+                let mut written = system.paragraph(&new, STYLE);
+                system.set_width(&mut written, edited.width);
+                let width = Some(60.0 + next(400) as f32);
+                let sizes = [&mut edited, &mut written].map(|text| system.size_in(text, width));
+                assert_eq!(sizes[0], sizes[1], "round {round}, step {step}");
+                let (Layout::Lines(edited), Layout::Lines(written)) =
+                    (&edited.layout, &written.layout)
+                else {
+                    panic!("left-to-right text is laid out from words");
+                };
+                let same = edited.unmeasured() == written.unmeasured();
+                assert!(same, "round {round}, step {step}");
+                text = new;
+            }
+        }
+        assert!(kept > 1_000, "{kept} of 1,200 were changed in place");
+    }
+
+    #[test]
+    fn a_script_first_typed_in_a_long_text_finds_its_font() {
+        let mut system = TextSystem::new();
+        let text = "crab ".repeat(200);
+        let typed = text.clone() + "漢字";
+        let mut edited = system.paragraph(&text, STYLE);
+        system.set_text(&mut edited, &text, &typed);
+        let written = system.paragraph(&typed, STYLE);
+        assert_eq!(edited.extent(), written.extent());
+        let Layout::Lines(lines) = &edited.layout else {
+            panic!("left-to-right text is laid out from words");
+        };
+        assert!(!lines.has_missing_glyph());
+    }
+
+    #[test]
+    fn a_size_in_a_width_is_told_without_moving_the_rows() {
+        let mut system = TextSystem::new();
+        let text = "one two three four five six seven eight\nnine ten";
+        for max_lines in [None, Some(1), Some(3)] {
+            let style = TextStyle { max_lines, ..STYLE };
+            let mut asked = system.paragraph(text, style);
+            system.set_width(&mut asked, Some(120.0));
+            let rows = asked.rows();
+            for width in [None, Some(60.0), Some(200.0), None, Some(60.0), Some(120.0)] {
+                let mut broken = system.paragraph(text, style);
+                system.set_width(&mut broken, width);
+                let size = system.size_in(&mut asked, width);
+                assert_eq!(size, broken.extent(), "{max_lines:?} rows in {width:?}");
+            }
+            assert_eq!(asked.rows(), rows, "still broken at 120 points");
+        }
+    }
+
+    #[test]
     fn every_caret_is_found_again_where_it_stands() {
         let mut system = TextSystem::new();
         let words = [
@@ -1847,7 +1966,7 @@ mod tests {
         let (pair, height) = paragraph.extent();
         system.set_width(&mut paragraph, Some(pair.ceil()));
 
-        system.set_text(&mut paragraph, "one two one two");
+        system.set_text(&mut paragraph, "", "one two one two");
 
         let (width, wrapped) = paragraph.extent();
         assert!(width <= pair.ceil(), "{width} fits in {pair}");
@@ -1940,7 +2059,7 @@ mod tests {
         let mut paragraph = system.paragraph("12", STYLE);
         let (two_digits, _) = paragraph.extent();
 
-        system.set_text(&mut paragraph, "123");
+        system.set_text(&mut paragraph, "", "123");
         let (three_digits, height) = paragraph.extent();
         let inks = inks(&mut system, &paragraph, &mut scene);
 
@@ -1982,7 +2101,7 @@ mod tests {
         system.emit(&paragraph, 0..paragraph.rows(), 2.0, &mut scene, &mut out);
         let emitted = emitting.elapsed();
         let again = Instant::now();
-        system.set_text(&mut paragraph, "Aratu 1 of 180 lit");
+        system.set_text(&mut paragraph, "", "Aratu 1 of 180 lit");
         system.emit(&paragraph, 0..paragraph.rows(), 2.0, &mut scene, &mut out);
         println!(
             "fonts {fonts:?}, first shape {shaped:?}, first emit {emitted:?}, next label {:?}",

@@ -1531,7 +1531,7 @@ impl Host {
         let label = self.labels[label].as_mut().expect("mounted label");
         if label.content != content {
             if let Some(text) = self.text.as_mut() {
-                text.set_text(&mut label.paragraph, &content);
+                text.set_text(&mut label.paragraph, &label.content, &content);
             }
             label.content = content;
             label.stale = true;
@@ -1890,8 +1890,7 @@ impl Host {
                         AvailableSpace::MinContent => Some(label.paragraph.min_width()),
                         AvailableSpace::MaxContent => None,
                     };
-                    text.set_width(&mut label.paragraph, limit);
-                    let (width, height) = label.paragraph.extent();
+                    let (width, height) = text.size_in(&mut label.paragraph, limit);
                     Size {
                         width: width.ceil(),
                         height,

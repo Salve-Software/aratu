@@ -18,34 +18,43 @@ pub(crate) struct Across {
     pub width: Option<f32>,
 }
 
-/// Where a word ends, in glyphs and in the text, and whether it is only blank.
+/// Where a word ends, in glyphs and in the text, how wide it is, and whether it is only blank.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Word {
     end: u32,
     byte: u32,
+    width: f32,
     blank: bool,
 }
 
-/// One of the lines the text has by itself: the byte it starts at, and where its words end.
+/// A line the text has by itself: its first byte, where its words end, and how wide it and they are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Line {
     start: u32,
     end: u32,
+    width: f32,
+    widest_word: f32,
 }
 
-/// One line on screen: the byte it starts at, its glyphs, its width with any ellipsis, and more.
+/// One line on screen: the byte it starts at, its glyphs, and its width with any ellipsis.
 #[derive(Clone, Debug, PartialEq)]
-struct Row {
+pub(crate) struct Row {
     start: u32,
     glyphs: Range<usize>,
     width: f32,
-    ascent: f32,
-    descent: f32,
     ellipsis: bool,
 }
 
+/// How large a text is when it is broken at a width: across, and in rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Measured {
+    limit: f32,
+    width: f32,
+    rows: usize,
+}
+
 /// The words of a text, where its own lines end, and the rows they were broken into at `limit`.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Lines {
     glyphs: Vec<Glyph>,
     words: Vec<Word>,
@@ -56,21 +65,28 @@ pub(crate) struct Lines {
     max_lines: Option<u32>,
     limit: Option<f32>,
     unwrapped_width: f32,
+    widest_word: f32,
+    plain: bool,
+    measured: [Option<Measured>; 2],
 }
 
 impl Lines {
-    /// Splits `text` at its line endings and into words, then lays it out without a limit.
+    /// Splits `text` at its line endings and into words; there are no rows until `wrap`.
     pub fn fill(&mut self, text: &str, size: f32, max_lines: Option<u32>, shaper: &mut Shaper) {
         self.glyphs.clear();
         self.words.clear();
         self.lines.clear();
         self.ellipsis.clear();
+        self.rows.clear();
+        self.measured = [None; 2];
         self.size = size;
         self.max_lines = max_lines;
+        self.plain = true;
         let mut open = true;
         for (range, ending) in LineIter::new(text) {
             self.add_line(range.start, &text[range], shaper);
             open = ending != LineEnding::None;
+            self.plain &= matches!(ending, LineEnding::None | LineEnding::Lf);
         }
         if open {
             self.end_line(text.len());
@@ -78,8 +94,89 @@ impl Lines {
         if max_lines.is_some() {
             shaper.append(ELLIPSIS, false, &mut self.ellipsis);
         }
-        self.break_rows(None, shaper.words);
-        self.unwrapped_width = self.width();
+        self.measure_lines();
+    }
+
+    fn measure_lines(&mut self) {
+        let widest = |of: fn(&Line) -> f32| self.lines.iter().map(of).fold(0.0, f32::max);
+        let widths = (widest(|line| line.width), widest(|line| line.widest_word));
+        (self.unwrapped_width, self.widest_word) = widths;
+    }
+
+    /// Goes over only the lines in which `text` is not `old`; `false` when it has to go over all.
+    pub fn refill(&mut self, old: &str, text: &str, shaper: &mut Shaper) -> bool {
+        let [before, after] = difference(old.as_bytes(), text.as_bytes());
+        let plain = self.plain && !text.as_bytes()[after].contains(&b'\r');
+        if !plain || self.max_lines.is_some() || self.rows.is_empty() {
+            return false;
+        }
+        let line_of = |byte: usize| {
+            let after = (self.lines).partition_point(|line| line.start as usize <= byte);
+            after - 1
+        };
+        let (first, last) = (line_of(before.start), line_of(before.end));
+        let start = self.lines[first].start as usize;
+        let next = self.lines.get(last + 1);
+        let end = next.map_or(old.len(), |line| line.start as usize - 1);
+        let grown = Shift::between(old.len(), text.len());
+        let mut fresh = Self {
+            size: self.size,
+            ..Self::default()
+        };
+        let mut from = start;
+        for line in text[start..grown.of(end)].split('\n') {
+            fresh.add_line(from, line, shaper);
+            from += line.len() + 1;
+        }
+        if fresh.has_missing_glyph() {
+            return false;
+        }
+        self.put(first..last + 1, start..end, fresh, grown);
+        true
+    }
+
+    /// Replaces some lines, whose bytes were `bytes`, and their rows with the lines of `fresh`.
+    fn put(&mut self, lines: Range<usize>, bytes: Range<usize>, mut fresh: Self, grown: Shift) {
+        let words = self.words_before(lines.start)..self.words_before(lines.end);
+        let glyphs = self.glyph_start(words.start)..self.glyph_start(words.end);
+        let more_glyphs = Shift::between(glyphs.len(), fresh.glyphs.len());
+        let more_words = Shift::between(words.len(), fresh.words.len());
+        for word in &mut fresh.words {
+            word.end += glyphs.start as u32;
+        }
+        for word in &mut self.words[words.end..] {
+            (word.end, word.byte) = (more_glyphs.on(word.end), grown.on(word.byte));
+        }
+        for line in &mut fresh.lines {
+            line.end += words.start as u32;
+        }
+        for line in &mut self.lines[lines.end..] {
+            (line.end, line.start) = (more_words.on(line.end), grown.on(line.start));
+        }
+        let count = fresh.lines.len();
+        self.glyphs.splice(glyphs, fresh.glyphs);
+        self.words.splice(words, fresh.words);
+        self.lines.splice(lines.clone(), fresh.lines);
+        self.measured = [None; 2];
+
+        let first = (self.rows).partition_point(|row| (row.start as usize) < bytes.start);
+        let last = (self.rows).partition_point(|row| row.start as usize <= bytes.end);
+        for row in &mut self.rows[last..] {
+            row.start = grown.on(row.start);
+            row.glyphs = more_glyphs.of(row.glyphs.start)..more_glyphs.of(row.glyphs.end);
+        }
+        let mut rows = Vec::new();
+        self.break_lines(lines.start..lines.start + count, self.limit, &mut rows);
+        self.rows.splice(first..last, rows);
+        self.measure_lines();
+    }
+
+    #[cfg(test)]
+    pub fn unmeasured(&self) -> Self {
+        Self {
+            measured: [None; 2],
+            ..self.clone()
+        }
     }
 
     #[cfg(test)]
@@ -101,32 +198,54 @@ impl Lines {
         self.glyphs.iter().any(|glyph| glyph.id == 0)
     }
 
-    /// Breaks the lines at `width`, keeping the unwrapped ones when they all fit.
-    pub fn wrap(&mut self, width: Option<f32>, words: &Words) {
-        let limit = width
-            .map(|width| width.max(0.0))
-            .filter(|width| self.unwrapped_width > *width);
-        if limit != self.limit {
-            self.break_rows(limit, words);
+    /// The width the lines have to be broken at to fit in `width`, if they do not already.
+    fn limit_in(&self, width: Option<f32>) -> Option<f32> {
+        let width = width.map(|width| width.max(0.0));
+        width.filter(|width| self.unwrapped_width > *width)
+    }
+
+    /// Breaks the lines into rows at `width`, or leaves them whole when they all fit.
+    pub fn wrap(&mut self, width: Option<f32>) {
+        let limit = self.limit_in(width);
+        if self.rows.is_empty() || limit != self.limit {
+            let mut rows = std::mem::take(&mut self.rows);
+            self.break_into(limit, &mut rows);
+            (self.rows, self.limit) = (rows, limit);
         }
+    }
+
+    /// The size it would have at `width`, in points and in rows, leaving its rows as they are.
+    pub fn size_in(&mut self, width: Option<f32>, scratch: &mut Vec<Row>) -> (f32, usize) {
+        let limit = self.limit_in(width);
+        let cut = (self.max_lines).is_some_and(|most| self.lines.len() > most.max(1) as usize);
+        if limit.is_none() && !cut {
+            return (self.unwrapped_width, self.lines.len());
+        }
+        if !self.rows.is_empty() && limit == self.limit {
+            return (self.width(), self.rows.len());
+        }
+        let limit = limit.unwrap_or(f32::INFINITY);
+        let known = self.measured.iter().flatten();
+        if let Some(known) = known.into_iter().find(|known| known.limit == limit) {
+            return (known.width, known.rows);
+        }
+        self.break_into(Some(limit), scratch);
+        let measured = Measured {
+            limit,
+            width: widest(scratch),
+            rows: scratch.len(),
+        };
+        self.measured = [Some(measured), self.measured[0]];
+        (measured.width, measured.rows)
     }
 
     /// The widest word: no line is narrower than it unless the word is broken.
     pub fn widest_word(&self) -> f32 {
-        (0..self.words.len())
-            .filter(|word| !self.words[*word].blank)
-            .map(|word| {
-                self.glyphs[self.word_glyphs(word)]
-                    .iter()
-                    .fold(0.0_f32, |sum, glyph| sum + self.size * glyph.advance)
-            })
-            .fold(0.0, f32::max)
+        self.widest_word
     }
 
     pub fn width(&self) -> f32 {
-        self.rows
-            .iter()
-            .fold(0.0, |widest, row| widest.max(row.width))
+        widest(&self.rows)
     }
 
     pub fn rows(&self) -> usize {
@@ -147,8 +266,9 @@ impl Lines {
         let first = rows.start;
         for (at, row) in self.rows[rows].iter().enumerate() {
             let top = (first + at) as f32 * line_height;
-            let centering = (line_height - (row.ascent + row.descent)) / 2.0;
-            let baseline = ((top + centering + row.ascent) * scale).round() as i32;
+            let (ascent, descent) = self.extremes(row, words);
+            let centering = (line_height - (ascent + descent)) / 2.0;
+            let baseline = ((top + centering + ascent) * scale).round() as i32;
             let mut x = self.left(row, across);
             let ellipsis = match row.ellipsis {
                 true => self.ellipsis.as_slice(),
@@ -296,10 +416,21 @@ impl Lines {
         start + before.map(|glyph| u32::from(glyph.bytes)).sum::<u32>()
     }
 
+    /// The words of the lines before one.
+    fn words_before(&self, line: usize) -> usize {
+        let before = line.checked_sub(1);
+        before.map_or(0, |line| self.lines[line].end as usize)
+    }
+
+    /// Makes a line, whose first byte is `start`, of the words since the line before.
     fn end_line(&mut self, start: usize) {
+        let words = self.words[self.words_before(self.lines.len())..].iter();
+        let solid = words.clone().filter(|word| !word.blank);
         self.lines.push(Line {
             start: start as u32,
             end: self.words.len() as u32,
+            width: words.fold(0.0, |sum, word| sum + word.width),
+            widest_word: solid.fold(0.0, |widest, word| word.width.max(widest)),
         });
     }
 
@@ -330,10 +461,13 @@ impl Lines {
         blank: bool,
         shaper: &mut Shaper,
     ) {
+        let first = self.glyphs.len();
         shaper.append(&line[word.clone()], blank, &mut self.glyphs);
+        let glyphs = self.glyphs[first..].iter();
         self.words.push(Word {
             end: self.glyphs.len() as u32,
             byte: (from + word.end) as u32,
+            width: glyphs.fold(0.0, |sum, glyph| sum + self.size * glyph.advance),
             blank,
         });
     }
@@ -354,43 +488,44 @@ impl Lines {
         self.words.get(word).is_some_and(|word| word.blank)
     }
 
+    fn break_into(&self, limit: Option<f32>, rows: &mut Vec<Row>) {
+        rows.clear();
+        self.break_lines(0..self.lines.len(), limit, rows);
+        self.cut(limit.unwrap_or(f32::INFINITY), rows);
+    }
+
     /// Breaks greedily between words, and between glyphs in a word wider than the limit.
-    fn break_rows(&mut self, limit: Option<f32>, words: &Words) {
-        self.limit = limit;
-        self.rows.clear();
+    fn break_lines(&self, lines: Range<usize>, limit: Option<f32>, rows: &mut Vec<Row>) {
         let max = limit.unwrap_or(f32::INFINITY);
-        let size = self.size;
-        let mut first = 0;
-        for at in 0..self.lines.len() {
-            let line = self.lines[at];
+        let mut first = self.words_before(lines.start);
+        for line in &self.lines[lines] {
             let end = line.end as usize;
-            let before = self.rows.len();
+            let before = rows.len();
             let mut start = self.glyph_start(first);
             let mut taken = 0.0_f32;
             let mut before_blank = 0.0_f32;
             for word in first..end {
-                let glyphs = self.word_glyphs(word);
-                let blank = self.words[word].blank;
-                let width = self.glyphs[glyphs.clone()]
-                    .iter()
-                    .fold(0.0, |sum, glyph| sum + size * glyph.advance);
+                let Word { width, blank, .. } = self.words[word];
                 if taken + width <= max || (blank && taken <= max) {
                     if blank {
                         before_blank = taken;
                     }
                     taken += width;
-                } else if width > max {
+                    continue;
+                }
+                let glyphs = self.word_glyphs(word);
+                if width > max {
                     if taken > 0.0 {
-                        self.push_row(start..glyphs.start, taken, words);
+                        self.push_row(rows, start..glyphs.start, taken);
                         taken = 0.0;
                         start = glyphs.start;
                     }
                     for glyph in glyphs {
-                        let advance = size * self.glyphs[glyph].advance;
+                        let advance = self.size * self.glyphs[glyph].advance;
                         if taken + advance <= max {
                             taken += advance;
                         } else {
-                            self.push_row(start..glyph, taken, words);
+                            self.push_row(rows, start..glyph, taken);
                             taken = advance;
                             start = glyph;
                         }
@@ -399,9 +534,9 @@ impl Lines {
                     if taken > 0.0 {
                         if word > first && self.words[word - 1].blank {
                             let blank = self.glyph_start(word - 1);
-                            self.push_row(start..blank, before_blank, words);
+                            self.push_row(rows, start..blank, before_blank);
                         } else {
-                            self.push_row(start..glyphs.start, taken, words);
+                            self.push_row(rows, start..glyphs.start, taken);
                         }
                     }
                     (taken, start) = match blank {
@@ -410,38 +545,36 @@ impl Lines {
                     };
                 }
             }
-            self.push_row(start..self.glyph_start(end), taken, words);
-            if self.rows.len() == before {
-                self.rows.push(Row {
+            self.push_row(rows, start..self.glyph_start(end), taken);
+            if rows.len() == before {
+                rows.push(Row {
                     start: line.start,
                     glyphs: start..start,
                     width: 0.0,
-                    ascent: 0.0,
-                    descent: 0.0,
                     ellipsis: false,
                 });
             }
-            self.rows[before].start = line.start;
+            rows[before].start = line.start;
             first = end;
         }
-        self.cut(max, words);
     }
 
-    /// Keeps the first `max_lines` lines and ends the last with an ellipsis, making room for it.
-    fn cut(&mut self, max: f32, words: &Words) {
+    /// Keeps the first `max_lines` rows and ends the last with an ellipsis, making room for it.
+    fn cut(&self, max: f32, rows: &mut Vec<Row>) {
         let Some(keep) = self.max_lines.map(|lines| lines.max(1) as usize) else {
             return;
         };
-        if self.rows.len() <= keep {
+        if rows.len() <= keep {
             return;
         }
-        self.rows.truncate(keep);
+        rows.truncate(keep);
         let size = self.size;
-        let ellipsis = self
-            .ellipsis
-            .iter()
-            .fold(0.0_f32, |sum, glyph| sum + size * glyph.advance);
-        let last = self.rows.pop().expect("at least one line is kept");
+        let across = |glyphs: &[Glyph]| {
+            let widths = glyphs.iter().map(|glyph| size * glyph.advance);
+            widths.fold(0.0_f32, |sum, width| sum + width)
+        };
+        let ellipsis = across(&self.ellipsis);
+        let last = rows.last_mut().expect("at least one row is kept");
         let mut kept = last.glyphs.start;
         let mut taken = 0.0_f32;
         for glyph in last.glyphs.clone() {
@@ -454,53 +587,74 @@ impl Lines {
         while kept > last.glyphs.start && self.is_blank(kept - 1) {
             kept -= 1;
         }
-        let glyphs = last.glyphs.start..kept;
-        let width = self.glyphs[glyphs.clone()]
-            .iter()
-            .fold(0.0_f32, |sum, glyph| sum + size * glyph.advance);
-        let (ascent, descent) = self.extremes(glyphs.clone(), words, true);
-        self.rows.push(Row {
-            start: last.start,
-            glyphs,
-            width: width + ellipsis,
-            ascent,
-            descent,
-            ellipsis: true,
-        });
+        last.glyphs.end = kept;
+        last.width = across(&self.glyphs[last.glyphs.clone()]) + ellipsis;
+        last.ellipsis = true;
     }
 
-    fn extremes(&self, glyphs: Range<usize>, words: &Words, ellipsis: bool) -> (f32, f32) {
-        let size = self.size;
-        let ellipsis = match ellipsis {
+    /// How far a row goes above and below its baseline.
+    fn extremes(&self, row: &Row, words: &Words) -> (f32, f32) {
+        let ellipsis = match row.ellipsis {
             true => self.ellipsis.as_slice(),
             false => &[],
         };
-        self.glyphs[glyphs].iter().chain(ellipsis).fold(
-            (0.0_f32, 0.0_f32),
-            |(ascent, descent), glyph| {
-                let face = words.face(glyph.face);
-                (
-                    ascent.max(size * face.ascent),
-                    descent.max(size * face.descent),
-                )
-            },
-        )
+        let glyphs = self.glyphs[row.glyphs.clone()].iter().chain(ellipsis);
+        let size = self.size;
+        glyphs.fold((0.0_f32, 0.0_f32), |(ascent, descent), glyph| {
+            let face = words.face(glyph.face);
+            (
+                ascent.max(size * face.ascent),
+                descent.max(size * face.descent),
+            )
+        })
     }
 
-    fn push_row(&mut self, glyphs: Range<usize>, width: f32, words: &Words) {
-        if glyphs.is_empty() {
-            return;
+    fn push_row(&self, rows: &mut Vec<Row>, glyphs: Range<usize>, width: f32) {
+        if !glyphs.is_empty() {
+            rows.push(Row {
+                start: self.byte_of(glyphs.start),
+                glyphs,
+                width,
+                ellipsis: false,
+            });
         }
-        let (ascent, descent) = self.extremes(glyphs.clone(), words, false);
-        self.rows.push(Row {
-            start: self.byte_of(glyphs.start),
-            glyphs,
-            width,
-            ascent,
-            descent,
-            ellipsis: false,
-        });
     }
+}
+
+/// The bytes one text has where another has others, in the one and in the other.
+fn difference(one: &[u8], other: &[u8]) -> [Range<usize>; 2] {
+    let ahead = alike(one.iter(), other.iter());
+    let behind = alike(one[ahead..].iter().rev(), other[ahead..].iter().rev());
+    [one, other].map(|text| ahead..text.len() - behind)
+}
+
+/// How many items two sequences have in common before the first that is not.
+fn alike<T: PartialEq>(one: impl Iterator<Item = T>, other: impl Iterator<Item = T>) -> usize {
+    one.zip(other)
+        .take_while(|(one, other)| one == other)
+        .count()
+}
+
+/// How much further something is after a change than it was before.
+#[derive(Clone, Copy)]
+struct Shift(isize);
+
+impl Shift {
+    fn between(before: usize, after: usize) -> Self {
+        Self(after as isize - before as isize)
+    }
+
+    fn of(self, at: usize) -> usize {
+        at.wrapping_add_signed(self.0)
+    }
+
+    fn on(self, at: u32) -> u32 {
+        self.of(at as usize) as u32
+    }
+}
+
+fn widest(rows: &[Row]) -> f32 {
+    rows.iter().fold(0.0, |widest, row| widest.max(row.width))
 }
 
 /// Whether a break would split two punctuation marks a font may draw as one glyph, as in `->`.
