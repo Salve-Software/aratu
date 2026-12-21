@@ -85,6 +85,10 @@ impl<A: App> Session<A> {
     }
 
     /// The app's last change to whether going back stays inside it, if it made one.
+    #[cfg_attr(
+        not(any(target_os = "android", target_os = "ios")),
+        expect(dead_code, reason = "only a phone leaves the app by going back")
+    )]
     pub(crate) fn take_back(&mut self) -> Option<bool> {
         self.wants.back.take()
     }

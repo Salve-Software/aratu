@@ -19,128 +19,19 @@ use crate::{App, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer,
 
 const WHEEL_LINE: f32 = 40.0;
 
-/// The activity the shell runs in. The system starts a new one in the same process when the
-/// app is opened again, so the latest replaces the one before.
-#[cfg(target_os = "android")]
-static ACTIVITY: std::sync::RwLock<Option<crate::AndroidApp>> = std::sync::RwLock::new(None);
-
-#[cfg(target_os = "android")]
-pub(crate) fn set_activity(activity: crate::AndroidApp) {
-    if let Ok(mut current) = ACTIVITY.write() {
-        *current = Some(activity);
-    }
-}
-
-#[cfg(target_os = "android")]
-fn activity() -> Option<crate::AndroidApp> {
-    ACTIVITY.read().ok().and_then(|current| current.clone())
-}
-
-/// The Android activity's other half: its edges, what the system covers of the window, in pixels,
-/// and the field its input method edits.
-#[cfg(target_os = "android")]
-struct Platform {
-    bridge: aratu_android::Bridge,
-    edges: Option<[i32; 4]>,
-    mirror: crate::mirror::Mirror,
-    back: bool,
-}
-
-#[cfg(target_os = "android")]
-impl Platform {
-    /// `None` in an activity other than `AratuActivity`, where the window has what winit offers.
-    fn connect(background: aratu_scene::Rgba, waker: Waker) -> Option<Self> {
-        let activity = activity()?;
-        let bridge = aratu_android::Bridge::connect(&activity, move || waker.wake())?;
-        let aratu_scene::Rgba([red, green, blue, _]) = background;
-        let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
-        bridge.set_dark_icons(brightness > 127_500);
-        Some(Self {
-            bridge,
-            edges: None,
-            mirror: crate::mirror::Mirror::default(),
-            back: false,
-        })
-    }
-
-    /// The input method and the field the app shows hold the same: the app's changes go to the
-    /// input method, and nothing it already said goes back to it.
-    fn follow(&mut self, input: Option<crate::TextInput>) {
-        let Some(input) = input else {
-            self.mirror.close();
-            return self.bridge.stop_editing();
-        };
-        if let Some(input) = self.mirror.follow(&input) {
-            let edit = aratu_android::Edit {
-                text: input.state.text.clone(),
-                selection: input.state.selection_in_utf16(),
-                composing: None,
-            };
-            self.bridge
-                .edit(&edit, input_type(input.keyboard, input.secure));
-        }
-    }
-}
-
-/// `android.text.InputType` for a field: its class, its variation and its flags.
-#[cfg(target_os = "android")]
-fn input_type(keyboard: crate::Keyboard, secure: bool) -> i32 {
-    use crate::Keyboard;
-
-    const TEXT: i32 = 0x1;
-    const NUMBER: i32 = 0x2;
-    const PHONE: i32 = 0x3;
-    const CAPITALIZE_SENTENCES: i32 = 0x4000;
-    const CORRECT: i32 = 0x8000;
-    const DECIMAL: i32 = 0x2000;
-    const URI: i32 = 0x10;
-    const EMAIL: i32 = 0x20;
-    const PASSWORD: i32 = 0x80;
-    const NUMERIC_PASSWORD: i32 = 0x10;
-    match (keyboard, secure) {
-        (Keyboard::Number, true) => NUMBER | NUMERIC_PASSWORD,
-        (_, true) => TEXT | PASSWORD,
-        (Keyboard::Text, false) => TEXT | CAPITALIZE_SENTENCES | CORRECT,
-        (Keyboard::Number, false) => NUMBER,
-        (Keyboard::Decimal, false) => NUMBER | DECIMAL,
-        (Keyboard::Phone, false) => PHONE,
-        (Keyboard::Email, false) => TEXT | EMAIL,
-        (Keyboard::Url, false) => TEXT | URI,
-    }
-}
-
 /// What a `Waker` sends the event loop from another thread.
 #[derive(Clone, Copy, Debug)]
 struct Wake;
 
-#[cfg(target_os = "android")]
-fn event_loop() -> Result<EventLoop<Wake>, Error> {
-    use winit::platform::android::EventLoopBuilderExtAndroid;
-
-    let activity = activity().ok_or(Error::NoActivity)?;
-    Ok(EventLoop::with_user_event()
-        .with_android_app(activity)
-        .build()?)
-}
-
-#[cfg(not(target_os = "android"))]
-fn event_loop() -> Result<EventLoop<Wake>, Error> {
-    Ok(EventLoop::with_user_event().build()?)
-}
-
 pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
-    let event_loop = event_loop()?;
+    let event_loop = EventLoop::with_user_event().build()?;
     let proxy = Mutex::new(event_loop.create_proxy());
     let waker = Waker::new(move || {
         if let Ok(proxy) = proxy.lock() {
             let _ = proxy.send_event(Wake);
         }
     });
-    #[cfg(target_os = "android")]
-    let platform = Platform::connect(config.background, waker.clone());
     let mut runner = Runner {
-        #[cfg(target_os = "android")]
-        platform,
         session: Session::new(config, app, waker),
         gfx: None,
         started: false,
@@ -254,52 +145,19 @@ struct Gfx {
 }
 
 impl Gfx {
-    /// The window, with `edges` of it, in pixels at the left, top, right and bottom, covered by
-    /// the system.
-    fn view(&self, edges: Option<[i32; 4]>) -> View {
+    fn view(&self) -> View {
         let size = self.window.inner_size();
         let scale = self.window.scale_factor() as f32;
-        let edges = edges.unwrap_or_else(|| covered(size.width as i32, size.height as i32));
-        let [left, top, right, bottom] = edges.map(|pixels| pixels.max(0) as f32 / scale);
         View {
             width: size.width as f32 / scale,
             height: size.height as f32 / scale,
             scale,
-            safe_area: Insets {
-                top,
-                right,
-                bottom,
-                left,
-            },
+            safe_area: Insets::default(),
         }
     }
 }
 
-/// What the system bars cover in an activity that does not say: the window, less the rectangle
-/// the glue names for content.
-#[cfg(target_os = "android")]
-fn covered(width: i32, height: i32) -> [i32; 4] {
-    activity()
-        .map(|activity| activity.content_rect())
-        .filter(|rect| rect.right > rect.left && rect.bottom > rect.top)
-        .map_or([0; 4], |rect| {
-            [
-                rect.left,
-                rect.top,
-                width - rect.right,
-                height - rect.bottom,
-            ]
-        })
-}
-
-#[cfg(not(target_os = "android"))]
-fn covered(_: i32, _: i32) -> [i32; 4] {
-    [0; 4]
-}
-
 struct Runner<A> {
-    #[cfg(target_os = "android")]
-    platform: Option<Platform>,
     session: Session<A>,
     gfx: Option<Gfx>,
     started: bool,
@@ -375,27 +233,17 @@ impl<A: App> Runner<A> {
         })
     }
 
-    /// The edges of the window the platform says the system covers, when it says.
-    fn edges(&self) -> Option<[i32; 4]> {
-        #[cfg(target_os = "android")]
-        return self.platform.as_ref().and_then(|platform| platform.edges);
-        #[cfg(not(target_os = "android"))]
-        None
-    }
-
     fn dispatch(&mut self, input: Input) {
-        let edges = self.edges();
         let Some(gfx) = &self.gfx else { return };
-        if self.session.input(gfx.view(edges), input) {
+        if self.session.input(gfx.view(), input) {
             gfx.pacer.schedule(&gfx.window);
         }
         self.settle();
     }
 
     fn draw(&mut self, event_loop: &ActiveEventLoop) {
-        let edges = self.edges();
         let Some(gfx) = self.gfx.as_mut() else { return };
-        let view = gfx.view(edges);
+        let view = gfx.view();
         match self.session.frame(gfx.renderer.as_mut(), view) {
             Step::Drawn { more: true } | Step::Retry => gfx.pacer.schedule(&gfx.window),
             Step::Drawn { more: false } | Step::Skipped => gfx.pacer.rest(),
@@ -409,24 +257,9 @@ impl<A: App> Runner<A> {
         if let Some(at) = self.session.take_frame_at() {
             self.wake_at = Some(self.wake_at.map_or(at, |earlier| earlier.min(at)));
         }
-        let back = self.session.take_back();
-        #[cfg(target_os = "android")]
-        if let (Some(inside), Some(platform)) = (back, &mut self.platform) {
-            platform.back = inside;
-            platform.bridge.set_goes_back(inside);
-        }
-        #[cfg(not(target_os = "android"))]
-        let _ = back;
         let Some(input) = self.session.take_text_input() else {
-            #[cfg(target_os = "android")]
-            self.settle_keyboard();
             return;
         };
-        #[cfg(target_os = "android")]
-        if let Some(platform) = &mut self.platform {
-            platform.follow(input);
-            return self.settle_keyboard();
-        }
         let Some(gfx) = &self.gfx else { return };
         match input.map(|input| input.caret) {
             Some([x, y, width, height]) => {
@@ -439,61 +272,10 @@ impl<A: App> Runner<A> {
             None => gfx.window.set_ime_allowed(false),
         }
     }
-
-    #[cfg(target_os = "android")]
-    fn settle_keyboard(&mut self) {
-        let wanted = self.session.take_keyboard();
-        if let Some(platform) = self.platform.as_ref().filter(|_| wanted) {
-            platform.bridge.show_keyboard();
-        }
-    }
-
-    /// Goes back in the app, or out of it when nothing in it leads back.
-    fn go_back(&mut self) {
-        #[cfg(target_os = "android")]
-        if let Some(platform) = self.platform.as_ref().filter(|platform| !platform.back) {
-            return platform.bridge.leave();
-        }
-        self.dispatch(Input::Back);
-    }
-
-    /// Passes on what the activity heard since the last time.
-    #[cfg(target_os = "android")]
-    fn hear(&mut self) {
-        let events = match &self.platform {
-            Some(platform) => platform.bridge.take_events(),
-            None => return,
-        };
-        for event in events {
-            let Some(platform) = &mut self.platform else {
-                return;
-            };
-            let input = match event {
-                aratu_android::Event::Edges(edges) => {
-                    platform.edges = Some(edges);
-                    Input::Resize
-                }
-                aratu_android::Event::Edited(edit) => {
-                    let state =
-                        crate::EditState::from_utf16(edit.text, edit.selection, edit.composing);
-                    platform.mirror.heard(&state);
-                    Input::Edit(state)
-                }
-                aratu_android::Event::Back => Input::Back,
-                aratu_android::Event::Submitted => Input::Key {
-                    key: Key::Enter,
-                    modifiers: Modifiers::default(),
-                },
-            };
-            self.dispatch(input);
-        }
-    }
 }
 
 impl<A: App> ApplicationHandler<Wake> for Runner<A> {
     fn user_event(&mut self, _: &ActiveEventLoop, _: Wake) {
-        #[cfg(target_os = "android")]
-        self.hear();
         if let Some(gfx) = &self.gfx {
             gfx.pacer.schedule(&gfx.window);
         }
@@ -529,14 +311,9 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
         let Some(gfx) = &self.gfx else { return };
         if !self.started {
             self.started = true;
-            self.session.start(gfx.view(self.edges()));
+            self.session.start(gfx.view());
         }
         gfx.window.request_redraw();
-    }
-
-    /// Android takes the window's surface away with the activity; `resumed` opens another.
-    fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.gfx = None;
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -586,14 +363,14 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                 state: ElementState::Pressed,
                 button: MouseButton::Back,
                 ..
-            } => self.go_back(),
+            } => self.dispatch(Input::Back),
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers_of(modifiers.state());
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let modifiers = self.modifiers;
                 if event.logical_key == Logical::Named(NamedKey::BrowserBack) {
-                    self.go_back();
+                    self.dispatch(Input::Back);
                 } else if let Some(text) = typed(&event, modifiers) {
                     self.dispatch(Input::Text(text));
                 } else if let Some(key) = key_of(&event, modifiers) {

@@ -1,6 +1,8 @@
 //! Platform shell: window, input and the decision of when to draw a frame.
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod desktop;
 #[cfg(target_os = "ios")]
 mod ios;
@@ -21,14 +23,14 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{Rgba, Scene};
 
-pub use stats::{FrameSample, Report};
 #[cfg(target_os = "android")]
-pub use winit::platform::android::activity::AndroidApp;
+pub use aratu_android::AndroidApp;
+pub use stats::{FrameSample, Report};
 
 /// Gives the shell the activity it runs in; an Android entry point calls it before `run`.
 #[cfg(target_os = "android")]
 pub fn set_activity(activity: AndroidApp) {
-    desktop::set_activity(activity);
+    android::set_activity(activity);
 }
 
 /// Which backend draws the window. `Auto` is `Adaptive` on macOS and iOS, `Wgpu` elsewhere.
@@ -358,10 +360,10 @@ pub trait App {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[error("the event loop failed: {0}")]
     EventLoop(#[from] winit::error::EventLoopError),
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[error("cannot create the window: {0}")]
     Window(#[from] winit::error::OsError),
     #[cfg(not(target_os = "ios"))]
@@ -370,7 +372,7 @@ pub enum Error {
     #[cfg(target_vendor = "apple")]
     #[error(transparent)]
     Metal(#[from] aratu_metal::Error),
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[error("the window has no native handle: {0}")]
     Handle(#[from] winit::raw_window_handle::HandleError),
     #[error("the Metal backend only exists on Apple platforms")]
@@ -423,8 +425,10 @@ pub fn color_glyph_rasterizer() -> Option<ColorGlyphRasterizer> {
 ///
 /// On iOS it does not return: at `max_frames` it prints the report as one line of JSON and exits.
 pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     return desktop::run(config, app);
+    #[cfg(target_os = "android")]
+    return android::run(config, app);
     #[cfg(target_os = "ios")]
     ios::run(config, app)
 }

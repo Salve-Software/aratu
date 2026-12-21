@@ -1,7 +1,11 @@
-//! The Android host: `java/dev/aratu/AratuActivity.java` hears what only Java can, the edges of
-//! the window and the input method, and this carries it to and from the shell.
+//! The Android host: the activity's window, its vsync, and what only its Java side hears.
 #![cfg(target_os = "android")]
 
 mod bridge;
+mod choreographer;
+mod window;
 
+pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
 pub use bridge::{Bridge, Edit, Event};
+pub use choreographer::Choreographer;
+pub use window::Window;
