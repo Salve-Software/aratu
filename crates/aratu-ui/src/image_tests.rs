@@ -129,6 +129,23 @@ fn an_encoded_image_shows_once_decoded_at_the_size_of_its_box() {
 }
 
 #[test]
+fn an_image_shown_whole_is_made_no_larger_than_it_shows() {
+    let mut scene = Scene::new();
+    let bytes = png(256, 128);
+    let root = column()
+        .fill()
+        .child(image(bytes).size(32.0, 32.0).fit(Fit::Contain));
+
+    crate::mount(&mut scene, root, 200.0, 100.0, 2.0);
+    settle(&mut scene, 200.0, 100.0, 2.0);
+
+    let shown = pictures(&scene);
+    assert_eq!(shown[0].0, Rect::new(0.0, 8.0, 32.0, 16.0));
+    let image = scene.images.slot(shown[0].1.image).expect("the image").1;
+    assert_eq!((image.width(), image.height()), (64, 32), "not 128 by 64");
+}
+
+#[test]
 fn elements_showing_the_same_bytes_at_one_size_share_a_decode() {
     let mut scene = Scene::new();
     let bytes = png(8, 8);

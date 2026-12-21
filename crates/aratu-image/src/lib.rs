@@ -23,8 +23,33 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
-/// Decodes `bytes`, shrunk to the smallest size that covers `cover` pixels when there is one.
-pub fn decode(bytes: &[u8], cover: Option<(u32, u32)>) -> Result<Image, Error> {
+/// How large an image is wanted, in pixels: whole, or as small as covers a box or fits in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Size {
+    Whole,
+    Covering(u32, u32),
+    Within(u32, u32),
+}
+
+impl Size {
+    /// How large an image that is `width` by `height` is made, in its own shape and never larger.
+    pub fn of(self, width: u32, height: u32) -> (u32, u32) {
+        let part = |to: u32, of: u32| f64::from(to) / f64::from(of);
+        let scale = match self {
+            Self::Whole => 1.0,
+            Self::Covering(across, down) => part(across, width).max(part(down, height)),
+            Self::Within(across, down) => part(across, width).min(part(down, height)),
+        };
+        if scale >= 1.0 {
+            return (width, height);
+        }
+        let side = |length: u32| ((f64::from(length) * scale).ceil() as u32).clamp(1, length);
+        (side(width), side(height))
+    }
+}
+
+/// Decodes `bytes` at the size wanted.
+pub fn decode(bytes: &[u8], size: Size) -> Result<Image, Error> {
     let (width, height, mut rgba) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         decode_png(bytes)?
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -33,29 +58,13 @@ pub fn decode(bytes: &[u8], cover: Option<(u32, u32)>) -> Result<Image, Error> {
         return Err(Error::Unknown);
     };
     premultiply(&mut rgba);
-    let (to_width, to_height) = match cover {
-        Some(target) => covering(width, height, target),
-        None => (width, height),
-    };
+    let (to_width, to_height) = size.of(width, height);
     let pixels = if (to_width, to_height) == (width, height) {
         rgba
     } else {
         resize::shrink(&rgba, width, height, to_width, to_height)
     };
     Image::new(to_width, to_height, pixels).ok_or(Error::Empty)
-}
-
-/// The smallest size with the image's aspect that covers `target`, no larger than the image.
-fn covering(width: u32, height: u32, target: (u32, u32)) -> (u32, u32) {
-    let scale = f64::max(
-        f64::from(target.0) / f64::from(width),
-        f64::from(target.1) / f64::from(height),
-    );
-    if scale >= 1.0 {
-        return (width, height);
-    }
-    let side = |length: u32| ((f64::from(length) * scale).ceil() as u32).clamp(1, length);
-    (side(width), side(height))
 }
 
 fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
@@ -154,7 +163,7 @@ mod tests {
             &[255, 0, 0, 128, 0, 0, 255, 255],
         );
 
-        let image = decode(&bytes, None).expect("a PNG");
+        let image = decode(&bytes, Size::Whole).expect("a PNG");
 
         assert_eq!((image.width(), image.height()), (2, 1));
         assert_eq!(texel(&image, 0, 0), [128, 0, 0, 128]);
@@ -167,18 +176,18 @@ mod tests {
         let gray = png(1, 1, png::ColorType::Grayscale, &[77]);
 
         assert_eq!(
-            texel(&decode(&rgb, None).expect("rgb"), 0, 0),
+            texel(&decode(&rgb, Size::Whole).expect("rgb"), 0, 0),
             [10, 20, 30, 255]
         );
         assert_eq!(
-            texel(&decode(&gray, None).expect("gray"), 0, 0),
+            texel(&decode(&gray, Size::Whole).expect("gray"), 0, 0),
             [77, 77, 77, 255]
         );
     }
 
     #[test]
     fn a_jpeg_decodes_to_its_colors() {
-        let image = decode(JPEG, None).expect("a JPEG");
+        let image = decode(JPEG, Size::Whole).expect("a JPEG");
 
         assert_eq!((image.width(), image.height()), (32, 16));
         assert!(
@@ -195,7 +204,7 @@ mod tests {
 
     #[test]
     fn an_image_shrinks_to_the_smallest_size_that_covers_the_target() {
-        let image = decode(JPEG, Some((8, 2))).expect("a JPEG");
+        let image = decode(JPEG, Size::Covering(8, 2)).expect("a JPEG");
 
         assert_eq!(
             (image.width(), image.height()),
@@ -207,16 +216,25 @@ mod tests {
     }
 
     #[test]
+    fn an_image_that_goes_in_a_box_is_no_larger_than_it_takes() {
+        assert_eq!(Size::Within(100, 1_000).of(400, 300), (100, 75));
+        assert_eq!(Size::Covering(100, 1_000).of(400, 300), (400, 300));
+        assert_eq!(Size::Within(16, 16).of(5_000, 2), (16, 1), "never none");
+        assert_eq!(Size::Whole.of(5_000, 2), (5_000, 2));
+    }
+
+    #[test]
     fn an_image_is_never_scaled_up() {
-        let image = decode(JPEG, Some((400, 400))).expect("a JPEG");
+        let image = decode(JPEG, Size::Covering(400, 400)).expect("a JPEG");
 
         assert_eq!((image.width(), image.height()), (32, 16));
     }
 
     #[test]
     fn other_data_is_not_an_image() {
-        assert!(matches!(decode(b"GIF89a", None), Err(Error::Unknown)));
-        assert!(decode(b"\x89PNG\r\n\x1a\nbroken", None).is_err());
+        let whole = |bytes: &[u8]| decode(bytes, Size::Whole);
+        assert!(matches!(whole(b"GIF89a"), Err(Error::Unknown)));
+        assert!(whole(b"\x89PNG\r\n\x1a\nbroken").is_err());
     }
 
     #[test]
@@ -233,13 +251,13 @@ mod tests {
             decoder.submit(Request {
                 id,
                 source: Source::Bytes(Arc::clone(&bytes)),
-                cover: Some((16, 8)),
+                size: Size::Covering(16, 8),
             });
         }
         decoder.submit(Request {
             id: 9,
             source: Source::File("/nonexistent/aratu.png".into()),
-            cover: None,
+            size: Size::Whole,
         });
 
         let mut results = Vec::new();

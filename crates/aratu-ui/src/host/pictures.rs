@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use aratu_image::{Decoder, Request, Source};
+use aratu_image::{Decoder, Request, Size, Source};
 use aratu_scene::{ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
@@ -21,11 +21,11 @@ enum Origin {
     File(PathBuf),
 }
 
-/// A decoded image: its origin and the size in pixels it was decoded to cover.
+/// A decoded image: its origin and the size in pixels it was made for.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Key {
     origin: Origin,
-    cover: (u32, u32),
+    size: Size,
 }
 
 enum State {
@@ -145,7 +145,12 @@ impl Host {
                     .next_multiple_of(SIZE_STEP)
                     .max(1)
             };
-            key_of(&shown.source, (pixels(frame.w), pixels(frame.h)))
+            let (across, down) = (pixels(frame.w), pixels(frame.h));
+            let size = match shown.fit {
+                Fit::Contain => Size::Within(across, down),
+                Fit::Cover | Fit::Fill => Size::Covering(across, down),
+            };
+            key_of(&shown.source, size)
         });
         if shown.key != wanted {
             let old = self.pictures.shown[index]
@@ -253,7 +258,7 @@ impl Host {
         pictures.decoder().submit(Request {
             id,
             source,
-            cover: Some(key.cover),
+            size: key.size,
         });
         State::Decoding(id)
     }
@@ -353,7 +358,7 @@ impl Host {
     }
 }
 
-fn key_of(source: &ImageSource, cover: (u32, u32)) -> Key {
+fn key_of(source: &ImageSource, size: Size) -> Key {
     let memory = |bytes: &[u8]| Origin::Memory(bytes.as_ptr() as usize, bytes.len());
     let origin = match source {
         ImageSource::Pixels(image) => memory(image.pixels()),
@@ -361,11 +366,11 @@ fn key_of(source: &ImageSource, cover: (u32, u32)) -> Key {
         ImageSource::Bytes(bytes) => memory(bytes),
         ImageSource::File(path) => Origin::File(path.clone()),
     };
-    let cover = match source {
-        ImageSource::Pixels(_) => (0, 0),
-        _ => cover,
+    let size = match source {
+        ImageSource::Pixels(_) => Size::Whole,
+        _ => size,
     };
-    Key { origin, cover }
+    Key { origin, size }
 }
 
 /// The rectangle and style of a picture showing an image of `size` texels in `frame`.

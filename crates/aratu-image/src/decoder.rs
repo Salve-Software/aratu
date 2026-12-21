@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 
 use aratu_scene::Image;
 
-use crate::{Error, decode};
+use crate::{Error, Size, decode};
 
 /// Where encoded bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -18,12 +18,12 @@ pub enum Source {
     File(PathBuf),
 }
 
-/// An image to decode, scaled to cover `cover` pixels when given, under the caller's `id`.
+/// An image to decode at a size, under the caller's `id`.
 #[derive(Clone, Debug)]
 pub struct Request {
     pub id: u64,
     pub source: Source,
-    pub cover: Option<(u32, u32)>,
+    pub size: Size,
 }
 
 #[derive(Debug)]
@@ -120,11 +120,11 @@ fn work(
             continue;
         }
         let image = match &request.source {
-            Source::Static(bytes) => decode(bytes, request.cover),
-            Source::Bytes(bytes) => decode(bytes, request.cover),
+            Source::Static(bytes) => decode(bytes, request.size),
+            Source::Bytes(bytes) => decode(bytes, request.size),
             Source::File(path) => std::fs::read(path)
                 .map_err(Error::from)
-                .and_then(|bytes| decode(&bytes, request.cover)),
+                .and_then(|bytes| decode(&bytes, request.size)),
         };
         if report
             .send(Decoded {
@@ -149,7 +149,7 @@ mod tests {
         Request {
             id,
             source: Source::Static(JPEG),
-            cover: None,
+            size: Size::Whole,
         }
     }
 
