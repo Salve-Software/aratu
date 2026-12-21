@@ -27,6 +27,7 @@ raw-window-metal = "1.1"
 
 [dev-dependencies]
 aratu-render = { workspace = true, features = ["conformance"] }
+aratu-text.workspace = true
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

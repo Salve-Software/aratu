@@ -2,6 +2,7 @@
 
 mod color;
 mod lines;
+mod optical;
 mod words;
 
 use aratu_scene::{
@@ -11,13 +12,14 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use cosmic_text::{
-    Attrs, AttrsList, Buffer, CacheKey, Cursor, Ellipsize, EllipsizeHeightLimit, FontSystem,
-    Metrics, Shaping, SubpixelBin, SwashCache, SwashContent, SwashImage, fontdb,
+    Attrs, AttrsList, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize, EllipsizeHeightLimit,
+    FontSystem, Metrics, Shaping, SubpixelBin, SwashCache, SwashContent, SwashImage, fontdb,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use unicode_bidi::BidiClass;
 
 use lines::Lines;
+use optical::Optical;
 use words::{Shaper, Words};
 
 /// Where each system keeps its interface font.
@@ -80,16 +82,24 @@ impl TextStyle {
     }
 }
 
-/// The attributes cosmic-text shapes a weight and slant with.
+/// A weight and slant as cosmic-text takes them, and the cut of the interface font for them.
 struct FontStyle {
     weight: Weight,
     italic: bool,
+    cut: Option<u16>,
     attrs: Attrs<'static>,
     list: AttrsList,
 }
 
+/// What a glyph is known by once drawn: its font, size and place on the pixel, and its cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct GlyphKey {
+    key: CacheKey,
+    cut: Option<u16>,
+}
+
 impl FontStyle {
-    fn new(weight: Weight, italic: bool) -> Self {
+    fn new(weight: Weight, italic: bool, cut: Option<u16>) -> Self {
         let slant = match italic {
             true => fontdb::Style::Italic,
             false => fontdb::Style::Normal,
@@ -98,6 +108,7 @@ impl FontStyle {
         Self {
             weight,
             italic,
+            cut,
             list: AttrsList::new(&attrs),
             attrs,
         }
@@ -254,7 +265,7 @@ const COLOR_BUDGET: usize = 4 << 20;
 /// Glyphs already in the atlas or among the scene's images; `None` for one that draws nothing.
 struct Rasters {
     rasterizer: SwashCache,
-    known: FxHashMap<CacheKey, Option<Raster>>,
+    known: FxHashMap<GlyphKey, Option<Raster>>,
     draw: Option<ColorRasterizer>,
     colors: FxHashMap<fontdb::ID, Colors>,
     color_bytes: usize,
@@ -292,22 +303,39 @@ impl Rasters {
     fn get(
         &mut self,
         fonts: &mut FontSystem,
-        key: CacheKey,
+        optical: Option<&Optical>,
+        glyph: GlyphKey,
         scene: &mut Scene,
     ) -> Result<Option<Raster>, AtlasFull> {
-        if let Some(known) = self.known.get(&key) {
+        if let Some(known) = self.known.get(&glyph) {
             return Ok(*known);
         }
-        let upright = CacheKey {
-            x_bin: SubpixelBin::Zero,
-            y_bin: SubpixelBin::Zero,
-            ..key
+        let key = glyph.key;
+        if let Some((optical, cut)) = optical.zip(glyph.cut) {
+            let size = f32::from_bits(key.font_size_bits);
+            let offset = [key.x_bin, key.y_bin].map(|bin| bin.as_float());
+            let leaning = key.flags.contains(CacheKeyFlags::FAKE_ITALIC);
+            let image = optical.draw(cut, key.glyph_id, size, offset, leaning);
+            let raster = match image {
+                Some(image) => masked(&image, &mut scene.atlas)?,
+                None => None,
+            };
+            self.known.insert(glyph, raster);
+            return Ok(raster);
+        }
+        let upright = GlyphKey {
+            key: CacheKey {
+                x_bin: SubpixelBin::Zero,
+                y_bin: SubpixelBin::Zero,
+                ..key
+            },
+            cut: None,
         };
         if let Some(Some(raster)) = self.known.get(&upright)
             && matches!(raster.pixels, Pixels::Color { .. })
         {
             let raster = *raster;
-            self.known.insert(key, Some(raster));
+            self.known.insert(glyph, Some(raster));
             return Ok(Some(raster));
         }
         let (atlas, images) = (&mut scene.atlas, &mut scene.images);
@@ -331,7 +359,7 @@ impl Rasters {
             (None, Some(image)) => masked(&image, atlas)?,
             (None, None) => None,
         };
-        self.known.insert(key, raster);
+        self.known.insert(glyph, raster);
         Ok(raster)
     }
 
@@ -400,6 +428,7 @@ impl Rasters {
 /// The fonts loaded so far, the words already shaped and the glyphs already drawn.
 pub struct TextSystem {
     fonts: FontSystem,
+    optical: Option<Optical>,
     styles: Vec<FontStyle>,
     words: Words,
     rasters: Rasters,
@@ -433,9 +462,15 @@ impl TextSystem {
         if every_font {
             load_system_fonts(&mut db);
         }
+        let mut fonts = font_system(db);
+        let optical = match every_font {
+            true => None,
+            false => Optical::open(&mut fonts),
+        };
         Self {
-            fonts: font_system(db),
-            styles: vec![FontStyle::new(Weight::REGULAR, false)],
+            fonts,
+            optical,
+            styles: Vec::new(),
             words: Words::default(),
             rasters: Rasters::new(),
             every_font,
@@ -488,12 +523,23 @@ impl TextSystem {
         self.wrap(paragraph);
     }
 
-    fn style_of(&mut self, weight: Weight, italic: bool) -> u16 {
-        let known = |style: &FontStyle| style.weight == weight && style.italic == italic;
+    fn style_of(
+        &mut self,
+        TextStyle {
+            weight,
+            italic,
+            size,
+            ..
+        }: TextStyle,
+    ) -> u16 {
+        let optical = self.optical.as_mut();
+        let cut = optical.and_then(|optical| optical.cut(weight.0, size));
+        let known =
+            |style: &FontStyle| (style.weight, style.italic, style.cut) == (weight, italic, cut);
         let index = match self.styles.iter().position(known) {
             Some(index) => index,
             None => {
-                self.styles.push(FontStyle::new(weight, italic));
+                self.styles.push(FontStyle::new(weight, italic, cut));
                 self.styles.len() - 1
             }
         };
@@ -502,15 +548,19 @@ impl TextSystem {
 
     fn shape_lines(&mut self, paragraph: &mut Paragraph, text: &str) {
         let style = paragraph.style;
-        let index = self.style_of(style.weight, style.italic);
+        let number = self.style_of(style);
+        let tracking = self.optical.as_ref();
+        let tracking = tracking.map_or(0.0, |optical| optical.tracking(style.size));
         let lines = paragraph.layout.lines();
         let mut located = false;
         loop {
             let mut shaper = Shaper {
                 fonts: &mut self.fonts,
+                optical: self.optical.as_mut(),
                 words: &mut self.words,
-                attrs: &self.styles[usize::from(index)].list,
-                style: index,
+                style: &self.styles[usize::from(number)],
+                number,
+                tracking,
             };
             lines.fill(text, style.size, style.max_lines, &mut shaper);
             if self.every_font || !lines.has_missing_glyph() {
@@ -522,7 +572,8 @@ impl TextSystem {
 
     fn shape_buffer(&mut self, paragraph: &mut Paragraph, text: &str) {
         let style = paragraph.style;
-        let index = usize::from(self.style_of(style.weight, style.italic));
+        let index = usize::from(self.style_of(style));
+        let spacing = self.spacing(style.size, index);
         let metrics = Metrics::new(style.size, style.line_height);
         let shaped = paragraph.layout.shaped(&mut self.fonts, metrics);
         let buffer = &mut shaped.buffer;
@@ -536,20 +587,28 @@ impl TextSystem {
             None => Ellipsize::None,
         });
         buffer.set_size(None, None);
-        let attrs = &self.styles[index].attrs;
-        buffer.set_text(text, attrs, Shaping::Advanced, align);
+        let attrs = self.styles[index].attrs.clone().letter_spacing(spacing);
+        buffer.set_text(text, &attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
         let mut located = false;
         while !self.every_font && has_missing_glyph(buffer) {
             self.widen(text, &mut located);
-            let attrs = &self.styles[index].attrs;
-            buffer.set_text(text, attrs, Shaping::Advanced, align);
+            buffer.set_text(text, &attrs, Shaping::Advanced, align);
             buffer.shape_until_scroll(&mut self.fonts, false);
         }
         shaped.unwrapped_width = match style.align {
             Align::Start => unwrapped_width(buffer),
             Align::Center | Align::End => None,
         };
+    }
+
+    /// The space after each glyph, in ems, for cosmic-text to set a text as wide as this crate does.
+    fn spacing(&mut self, size: f32, style: usize) -> f32 {
+        let (optical, cut) = (self.optical.as_mut(), self.styles[style].cut);
+        let cut = optical.zip(cut);
+        cut.map_or(0.0, |(optical, cut)| {
+            optical.widening(cut) + optical.tracking(size)
+        })
     }
 
     /// Loads more fonts for a text: the ones the locator names, once, and then every font.
@@ -654,16 +713,17 @@ impl TextSystem {
         let color = paragraph.style.color;
         let Self {
             fonts,
+            optical,
             words,
             rasters,
             ..
         } = self;
         let mut full = Ok(());
-        let mut place = |baseline: i32, key: CacheKey, left: i32, down: i32| {
+        let mut place = |baseline: i32, key: GlyphKey, left: i32, down: i32| {
             if full.is_err() && !rasters.known.contains_key(&key) {
                 return;
             }
-            match rasters.get(fonts, key, scene) {
+            match rasters.get(fonts, optical.as_ref(), key, scene) {
                 Ok(Some(raster)) => {
                     let [width, height] = raster.size();
                     let rect = Rect::new(
@@ -696,7 +756,11 @@ impl TextSystem {
                     for glyph in run.glyphs {
                         let x = (glyph.x + glyph.font_size * glyph.x_offset) * scale;
                         let physical = glyph.physical((snapped(x, scale) - x, 0.0), scale);
-                        place(baseline, physical.cache_key, physical.x, physical.y);
+                        let key = GlyphKey {
+                            key: physical.cache_key,
+                            cut: None,
+                        };
+                        place(baseline, key, physical.x, physical.y);
                     }
                 }
             }
@@ -969,6 +1033,7 @@ mod tests {
     #[test]
     fn cached_words_lay_out_like_cosmic_text() {
         let mut system = TextSystem::new();
+        system.optical = None;
         let mut scene = Scene::new();
         scene.atlas = Atlas::new(1024, 4096);
         let texts = [
@@ -1489,7 +1554,7 @@ mod tests {
         system.paragraph("crab crab", STYLE);
         let known = system.words.len();
 
-        system.paragraph("crab", TextStyle::new(30.0, Rgba::BLACK));
+        system.paragraph("crab", TextStyle::new(12.0, Rgba::BLACK));
 
         assert_eq!(known, 2, "the word and the space");
         assert_eq!(system.words.len(), known, "no new entry");

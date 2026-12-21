@@ -5,7 +5,7 @@ use std::ops::Range;
 use cosmic_text::{CacheKey, LineEnding, LineIter};
 
 use crate::words::{Glyph, Shaper, Words};
-use crate::{Align, snapped};
+use crate::{Align, GlyphKey, snapped};
 
 /// What ends a line cut short by a limit on lines.
 const ELLIPSIS: &str = "\u{2026}";
@@ -123,7 +123,7 @@ impl Lines {
         line_height: f32,
         scale: f32,
         words: &Words,
-        mut place: impl FnMut(i32, CacheKey, i32, i32),
+        mut place: impl FnMut(i32, GlyphKey, i32, i32),
     ) {
         let size = self.size;
         let across = width.map_or_else(|| self.width(), |width| width.max(0.0));
@@ -154,6 +154,7 @@ impl Lines {
                     face.weight,
                     face.flags,
                 );
+                let key = GlyphKey { key, cut: face.cut };
                 place(baseline, key, left, down);
                 x += size * glyph.advance;
             }

@@ -99,6 +99,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-render",
  "aratu-scene",
+ "aratu-text",
  "block2 0.6.2",
  "bytemuck",
  "dispatch2",
