@@ -57,9 +57,17 @@ def feed(*extra):
     ]
 
 
-def native_list(name):
+def article(*extra):
     return lambda count, frames, speed: [
-        str(ROOT / "bench" / "build" / name),
+        str(ROOT / "target" / "release" / "article"),
+        "--auto", "--json", *extra,
+        "--count", str(count), "--frames", str(frames), "--speed", str(speed),
+    ]
+
+
+def native_list(name, *extra):
+    return lambda count, frames, speed: [
+        str(ROOT / "bench" / "build" / name), *extra,
         "--count", str(count), "--frames", str(frames), "--speed", str(speed),
     ]
 
@@ -117,6 +125,28 @@ SUITES = {
         "scenarios": {"scroll": 12, "fling": 60},
         "counts": "1000,100000",
         "heading": "posts ({moving} points scrolled per frame)",
+    },
+    # The scenario's value is the points scrolled per frame.
+    "article": {
+        "arms": {
+            "aratu": article(),
+            "appkit-labels": native_list("appkit-article", "--labels"),
+            "aratu-whole": article("--whole"),
+            "appkit-text": native_list("appkit-article"),
+        },
+        "scenarios": {"scroll": 12, "fling": 60},
+        "counts": "200,2000",
+        "heading": "paragraphs ({moving} points scrolled per frame)",
+    },
+    # A character written on the first line each frame.
+    "draft": {
+        "arms": {
+            "aratu": article("--edit"),
+            "appkit-text": native_list("appkit-article", "--edit"),
+        },
+        "scenarios": {"write": 0},
+        "counts": "20,200,2000",
+        "heading": "paragraphs, a character a frame",
     },
 }
 
@@ -223,7 +253,7 @@ def run_once(arm, count, frames, churn):
 
 
 def build():
-    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles", "-p", "list", "-p", "feed"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles", "-p", "list", "-p", "feed", "-p", "article"], cwd=ROOT, check=True)
     out = ROOT / "bench" / "build"
     out.mkdir(exist_ok=True)
     for source in sorted((ROOT / "bench" / "macos").glob("*/main.swift")):
