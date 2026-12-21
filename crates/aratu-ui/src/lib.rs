@@ -14,6 +14,8 @@ mod field_tests;
 mod gesture_tests;
 #[cfg(test)]
 mod glide_tests;
+#[cfg(test)]
+mod handle_tests;
 mod headless;
 mod heights;
 mod host;
@@ -92,6 +94,7 @@ pub fn run_with(
             on_frame,
             started: Instant::now(),
             caret: None,
+            menu: None,
             revision: 0,
             back: false,
         },
@@ -103,6 +106,7 @@ struct Screen<R, F> {
     on_frame: F,
     started: Instant,
     caret: Option<[f32; 4]>,
+    menu: Option<[f32; 4]>,
     revision: u64,
     back: bool,
 }
@@ -119,9 +123,9 @@ impl<R, F> Screen<R, F> {
             cx.access_changed();
         }
         let (caret, blink) = host::caret();
-        let revision = host::fields_revision();
-        if caret != self.caret || revision != self.revision {
-            (self.caret, self.revision) = (caret, revision);
+        let (menu, revision) = (host::menu(), host::fields_revision());
+        if (caret, menu, revision) != (self.caret, self.menu, self.revision) {
+            (self.caret, self.menu, self.revision) = (caret, menu, revision);
             cx.set_text_input(host::text_input());
         }
         let back = back::leads_somewhere();
@@ -200,6 +204,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Text(text) => host::type_text(&text),
             Input::Compose(text) => host::compose(&text),
             Input::Edit(state) => host::restore(state),
+            Input::MenuClosed => host::close_menu(),
             Input::Resize => {}
         }
         flush(cx);
@@ -218,7 +223,9 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         host::catch_up(Instant::now());
-        host::hold(self.started.elapsed().as_secs_f64());
+        if host::hold(self.started.elapsed().as_secs_f64()) {
+            cx.long_pressed();
+        }
         timer::run_due(Instant::now());
         let animating = (self.on_frame)(tick);
         host::coast_at(

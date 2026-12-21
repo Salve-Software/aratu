@@ -6,6 +6,7 @@ mod fields;
 mod fling;
 mod gestures;
 mod glide;
+mod handles;
 mod indicator;
 mod light;
 mod measure;
@@ -28,6 +29,9 @@ pub(crate) use gestures::{
     hold, hold_due, pointer_cancel, pointer_down, pointer_move, pointer_up, tap,
 };
 use glide::Glide;
+use handles::Handles;
+#[cfg(test)]
+pub(crate) use handles::Manner;
 use indicator::Indicator;
 use light::{Kept, Thing};
 use momentum::Momentum;
@@ -405,6 +409,7 @@ struct Host {
     scroll_dirty: bool,
     lifted: bool,
     drag: Option<Drag>,
+    handles: Handles,
     view: (f32, f32, f32),
     layout_dirty: bool,
     restyled: Vec<usize>,
@@ -473,6 +478,7 @@ impl Default for Host {
             scroll_dirty: false,
             lifted: false,
             drag: None,
+            handles: Handles::default(),
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
             restyled: Vec::new(),
@@ -2191,6 +2197,30 @@ pub(crate) fn fields_revision() -> u64 {
 
 pub(crate) fn text_input() -> Option<TextInput> {
     with(|host| host.text_input())
+}
+
+/// Where the platform's menu for the text goes, while one is wanted.
+pub(crate) fn menu() -> Option<[f32; 4]> {
+    with(|host| host.menu_area())
+}
+
+pub(crate) fn close_menu() {
+    with(Host::close_menu);
+}
+
+/// Where a caret at a byte of the only field is, in the window.
+#[cfg(test)]
+pub(crate) fn caret_at(byte: usize) -> Rect {
+    with(|host| {
+        let node = *host.fields.keys().next().expect("a field");
+        let (layer, line) = host.line_at(node, byte.into()).expect("its text");
+        host.shown_rect(host.pane_of_layer[&layer], line)
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn set_manner(manner: Manner) {
+    with(|host| host.handles.manner = manner);
 }
 
 /// Who decoders wake when an image is ready to be shown.

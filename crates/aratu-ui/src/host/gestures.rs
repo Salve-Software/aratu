@@ -55,12 +55,13 @@ pub(crate) type Tap = Box<dyn FnMut()>;
 pub(crate) type Press = Box<dyn FnMut(bool)>;
 pub(crate) type PanHandler = Box<dyn FnMut(Pan)>;
 
-/// The elements a pointer that is down will tap and hold, and the one it shows pressed.
+/// The elements a pointer that is down will tap and hold, a field among them, and the pressed one.
 #[derive(Default)]
 pub(super) struct Pointer {
     tap: Option<NodeRef>,
     press: Option<NodeRef>,
     hold: Option<(NodeRef, f64)>,
+    text: Option<(NodeRef, f64)>,
     start: [f32; 2],
     touch: bool,
 }
@@ -398,7 +399,14 @@ pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
 
 /// Shows what it presses, unless it stopped a coast; a mouse focuses a field, `true` for one.
 pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
+    if touch && with(|host| host.grab_handle([x, y])) {
+        with(|host| (host.pointer, host.drag) = (Pointer::default(), None));
+        return false;
+    }
     let field = with(|host| {
+        if !touch {
+            host.put_handles_away();
+        }
         let field = !touch && host.press_text(scene, [x, y], now);
         let once = field && host.presses_in_row.count == 1;
         host.selecting = host.focused.filter(|_| once);
@@ -413,15 +421,20 @@ pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: 
                 touch: touch && !caught,
                 ..Pointer::default()
             },
-            Some(node) => Pointer {
-                tap: host.handling(node, &host.taps),
-                press: host.handling(node, &host.presses),
-                hold: host
-                    .handling(node, &host.holds)
-                    .map(|target| (target, now + HOLD)),
-                start: [x, y],
-                touch,
-            },
+            Some(node) => {
+                let held = host.handling(node, &host.holds);
+                let text = host.field_at(scene, x, y);
+                Pointer {
+                    tap: host.handling(node, &host.taps),
+                    press: host.handling(node, &host.presses),
+                    hold: held.map(|target| (target, now + HOLD)),
+                    text: text
+                        .filter(|_| touch && held.is_none())
+                        .map(|field| (host.node_ref(field), now + HOLD)),
+                    start: [x, y],
+                    touch,
+                }
+            }
         };
         host.pointer.press
     });
@@ -436,9 +449,13 @@ pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
             host.select_to(node, x, y);
             return (Moved::Nothing, None);
         }
+        if host.handles.is_held() {
+            host.pull_handle([x, y]);
+            return (Moved::Nothing, None);
+        }
         let moved = host.drag_move(x, y, now);
         if host.pointer.strays(x, y) {
-            host.pointer.hold = None;
+            (host.pointer.hold, host.pointer.text) = (None, None);
         }
         match moved {
             Moved::Nothing => (moved, None),
@@ -453,12 +470,22 @@ pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
 
 /// Lets go of what was pressed or panned, and taps; a finger that did not drag focuses a field.
 pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> Lifted {
+    if let Some(from_hold) = with(Host::let_go_of_handle) {
+        return Lifted {
+            coasting: false,
+            field: from_hold,
+        };
+    }
     let (coasting, panned, pointer, field) = with(|host| {
         host.selecting = None;
         let (coasting, panned) = host.drag_end(now);
         let pointer = std::mem::take(&mut host.pointer);
         let tapped = pointer.touch && !pointer.strays(x, y);
+        let before = host.selection_now();
         let field = tapped && host.press_text(scene, [x, y], now);
+        if field {
+            host.finger_left_text(before);
+        }
         (coasting, panned, pointer, field)
     });
     set_pressed(pointer.press, false);
@@ -477,6 +504,7 @@ pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> Lifted {
 pub(crate) fn pointer_cancel() -> bool {
     let ((returning, panned), pointer) = with(|host| {
         host.selecting = None;
+        host.let_go_of_handle();
         (host.drag_cancel(), std::mem::take(&mut host.pointer))
     });
     set_pressed(pointer.press, false);
@@ -488,19 +516,36 @@ pub(crate) fn pointer_cancel() -> bool {
 
 /// When the pointer that is down becomes a long press.
 pub(crate) fn hold_due() -> Option<f64> {
-    with(|host| host.pointer.hold.map(|(_, due)| due))
+    with(|host| {
+        let element = host.pointer.hold.map(|(_, due)| due);
+        element.or(host.pointer.text.map(|(_, due)| due))
+    })
 }
 
-/// Tells the element under the pointer that it has been held long enough; no tap follows.
-pub(crate) fn hold(now: f64) {
+/// Tells what is under the pointer that it has been held long enough, and no tap follows; `true` then.
+pub(crate) fn hold(now: f64) -> bool {
+    let is_due = |due: f64| now >= due;
     let held = with(|host| {
-        let (target, _) = host.pointer.hold.filter(|(_, due)| now >= *due)?;
-        Some((target, std::mem::take(&mut host.pointer).press))
+        let element = host.pointer.hold.filter(|(_, due)| is_due(*due));
+        let text = host.pointer.text.filter(|(_, due)| is_due(*due));
+        if element.is_none() && text.is_none() {
+            return None;
+        }
+        let pointer = std::mem::take(&mut host.pointer);
+        if let Some((field, _)) = text.filter(|(field, _)| host.holds(*field)) {
+            host.drag = None;
+            host.hold_text(field.node, pointer.start);
+        }
+        Some((element.map(|(target, _)| target), pointer.press))
     });
-    if let Some((target, pressed)) = held {
-        set_pressed(pressed, false);
+    let Some((target, pressed)) = held else {
+        return false;
+    };
+    set_pressed(pressed, false);
+    if let Some(target) = target {
         call(target, |host| &mut host.holds, |hold| hold());
     }
+    true
 }
 
 #[cfg(test)]

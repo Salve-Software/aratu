@@ -302,7 +302,8 @@ impl App for Rects {
             | Input::Key { .. }
             | Input::Text(_)
             | Input::Compose(_)
-            | Input::Edit(_) => {}
+            | Input::Edit(_)
+            | Input::MenuClosed => {}
         }
     }
 

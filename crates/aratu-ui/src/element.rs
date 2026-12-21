@@ -220,6 +220,7 @@ pub(crate) struct FieldSpec {
     pub(crate) multiline: bool,
     pub(crate) min_lines: u32,
     pub(crate) ink: Rgba,
+    pub(crate) tint: Option<Rgba>,
 }
 
 pub(crate) struct PictureSpec {
@@ -390,6 +391,7 @@ pub fn text_input(value: Signal<String>) -> Element {
         multiline: false,
         min_lines: 1,
         ink: Rgba::BLACK,
+        tint: None,
     });
     element
 }
@@ -555,6 +557,14 @@ impl Element {
     pub fn keyboard(mut self, keyboard: Keyboard) -> Self {
         if let Some(field) = &mut self.field {
             field.keyboard = keyboard;
+        }
+        self
+    }
+
+    /// The color of a field's caret, of what is selected and of its handles; its text's, if not set.
+    pub fn tint(mut self, color: Rgba) -> Self {
+        if let Some(field) = &mut self.field {
+            field.tint = Some(color);
         }
         self
     }

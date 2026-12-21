@@ -152,6 +152,7 @@ pub enum Input {
     Text(String),
     Compose(String),
     Edit(EditState),
+    MenuClosed,
 }
 
 /// What a text field holds: its text, and its selection and composition in bytes.
@@ -175,7 +176,7 @@ pub enum Keyboard {
     Url,
 }
 
-/// A field that takes text, with its caret, its text's frame and its font's size in points.
+/// A field that takes text: its caret, its text's frame and font size, and what a menu and a loupe are wanted over.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
     pub caret: [f32; 4],
@@ -185,6 +186,8 @@ pub struct TextInput {
     pub keyboard: Keyboard,
     pub secure: bool,
     pub multiline: bool,
+    pub menu: Option<[f32; 4]>,
+    pub loupe: Option<[f32; 4]>,
 }
 
 /// Asks the shell for a frame from any thread, when work done elsewhere has finished.
@@ -236,6 +239,7 @@ pub(crate) struct Wants {
     pub(crate) keyboard: bool,
     pub(crate) access_changed: bool,
     pub(crate) back: Option<bool>,
+    pub(crate) long_press: bool,
 }
 
 pub struct Cx<'a> {
@@ -269,6 +273,11 @@ impl Cx<'_> {
     /// Whether going back leads somewhere `inside` the app; when not, the system leaves it.
     pub fn set_back(&mut self, inside: bool) {
         self.wants.back = Some(inside);
+    }
+
+    /// Something took a long press, which the user feels on Android.
+    pub fn long_pressed(&mut self) {
+        self.wants.long_press = true;
     }
 
     pub fn waker(&self) -> Waker {

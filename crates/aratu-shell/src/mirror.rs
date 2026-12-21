@@ -5,6 +5,15 @@ use crate::{EditState, Keyboard, TextInput};
 pub(crate) struct Mirror {
     state: Option<EditState>,
     kind: (Keyboard, bool, bool),
+    menu: Option<[f32; 4]>,
+    loupe: Option<[f32; 4]>,
+}
+
+/// Something the platform shows over the text, and what it is over; `None` when it has to go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Aid {
+    Menu(Option<[f32; 4]>),
+    Loupe(Option<[f32; 4]>),
 }
 
 impl Mirror {
@@ -19,8 +28,23 @@ impl Mirror {
         Some(input)
     }
 
+    /// What to show over the text of a field, or of none, and what to put away, when it changed.
+    pub(crate) fn follow_aids(&mut self, input: Option<&TextInput>) -> impl Iterator<Item = Aid> {
+        let menu = input.and_then(|input| input.menu);
+        let loupe = input.and_then(|input| input.loupe);
+        let menu_changed = std::mem::replace(&mut self.menu, menu) != menu;
+        let loupe_changed = std::mem::replace(&mut self.loupe, loupe) != loupe;
+        let menu = menu_changed.then_some(Aid::Menu(menu));
+        let loupe = loupe_changed.then_some(Aid::Loupe(loupe));
+        loupe.into_iter().chain(menu)
+    }
+
     pub(crate) fn heard(&mut self, state: &EditState) {
         self.state = Some(state.clone());
+    }
+
+    pub(crate) fn menu_closed(&mut self) {
+        self.menu = None;
     }
 
     pub(crate) fn close(&mut self) {
@@ -81,6 +105,8 @@ mod tests {
             keyboard: Keyboard::Text,
             secure: false,
             multiline: false,
+            menu: None,
+            loupe: None,
             state: EditState {
                 text: text.to_owned(),
                 anchor: text.len(),
@@ -105,6 +131,39 @@ mod tests {
         mirror.heard(&input("ab").state);
         assert_eq!(mirror.follow(&input("ab")), None);
         assert!(mirror.follow(&input("")).is_some(), "the app cleared it");
+    }
+
+    #[test]
+    fn a_menu_and_a_loupe_are_told_when_they_come_move_and_go() {
+        let (here, there) = (Some([1.0; 4]), Some([2.0; 4]));
+        let mut mirror = Mirror::default();
+        let mut follow = |menu, loupe| {
+            let input = TextInput {
+                menu,
+                loupe,
+                ..input("a")
+            };
+            mirror.follow_aids(Some(&input)).collect::<Vec<_>>()
+        };
+        assert_eq!(follow(None, None), []);
+        assert_eq!(follow(None, here), [Aid::Loupe(here)]);
+        assert_eq!(follow(None, there), [Aid::Loupe(there)]);
+        assert_eq!(follow(here, None), [Aid::Loupe(None), Aid::Menu(here)]);
+        assert_eq!(follow(here, None), []);
+        assert_eq!(
+            mirror.follow_aids(None).collect::<Vec<_>>(),
+            [Aid::Menu(None)]
+        );
+
+        let shown = TextInput {
+            menu: here,
+            ..input("a")
+        };
+        assert_eq!(mirror.follow_aids(Some(&shown)).count(), 1);
+        mirror.menu_closed();
+        let closed = mirror.follow_aids(Some(&input("a"))).count();
+        assert_eq!(closed, 0, "the platform put it away");
+        assert_eq!(mirror.follow_aids(Some(&shown)).count(), 1);
     }
 
     #[test]

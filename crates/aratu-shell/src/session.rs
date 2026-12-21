@@ -101,6 +101,14 @@ impl<A: App> Session<A> {
         std::mem::take(&mut self.wants.keyboard)
     }
 
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(dead_code, reason = "only Android has a long press felt")
+    )]
+    pub(crate) fn take_long_press(&mut self) -> bool {
+        std::mem::take(&mut self.wants.long_press)
+    }
+
     /// Whether what the app exposes to assistive technologies changed since last asked.
     #[cfg_attr(
         not(target_os = "ios"),
@@ -336,6 +344,8 @@ mod tests {
                     keyboard: Keyboard::Text,
                     secure: false,
                     multiline: false,
+                    menu: None,
+                    loupe: None,
                 }));
                 cx.set_text_input(None);
             }
