@@ -16,7 +16,7 @@ Early prototype. It builds multi-screen apps with layout, text, images, touch, l
 input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
 measured against AppKit on the Mac and against UIKit, SwiftUI and Android Views on a simulator and
 an emulator. It has not been measured on a phone, and still lacks much of what a real app needs:
-more than one finger, accessibility on the desktop, native views inside a screen. Progress is in
+accessibility on the desktop, native views inside a screen, saved state. Progress is in
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
@@ -35,10 +35,13 @@ What works today:
   elastic edges as each platform has them. Once the finger lets go, Core Animation or a drawing
   thread takes the list along: a fling needs the app about ten times instead of four hundred, and
   goes on if the app is busy.
-- **Input.** Taps, presses, long presses and pans that share a finger with scrolling; text fields of
-  one line or many with the platform's keyboard, autocorrection, compositions, secure entry, and
-  handles, loupe and menu to select, copy and paste; a focus the app can give. The screen goes up
-  and down in the same frames as the keyboard, and scrolls after the caret.
+- **Images.** Whatever the system reads, HEIC and WebP among them, upright and in sRGB, made as
+  large as they show and finer when an element grows.
+- **Input.** Each finger by itself, with taps, presses, long presses and pans that share it with
+  scrolling; two that pinch, as a trackpad does, and an element that enlarges as a photo; text
+  fields of one line or many with the platform's keyboard, autocorrection, compositions, secure
+  entry, and handles, loupe and menu to select, copy and paste; a focus the app can give. The screen
+  goes up and down in the same frames as the keyboard, and scrolls after the caret.
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
   finger's. Elements spring to where layout moves them, and content comes and leaves. What only
@@ -111,6 +114,7 @@ cargo run -p mail --release                               # an inbox: open, answ
 cargo run -p article --release                            # read 100 KB of text
 cargo run -p article --release -- --edit                  # write in it
 cargo run -p cards --release                              # shuffle cards, tap one to take it
+cargo run -p photo --release -- --file photo.jpg          # pinch or tap twice to enlarge
 cargo run -p tiles --release                              # tap a tile
 cargo run -p list --release                               # scroll 10,000 rows and tap one
 cargo run -p list --release -- --variation 32              # alternate 64 and 96 points

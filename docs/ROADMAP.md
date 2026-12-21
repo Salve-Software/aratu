@@ -77,6 +77,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Clipping per layer (ADR-0012)
 - [x] Opacity per layer (ADR-0012)
 - [x] Images: decoded on worker threads at the size shown, a texture each (ADR-0025)
+- [x] Images read by the system: HEIC, WebP, the camera's orientation and wide color (ADR-0046)
+- [ ] Images past 4,096 pixels a side, in tiles
 
 ## Phase 4 — Lists and scrolling
 
@@ -123,7 +125,9 @@ targets goes back to the drawing board before the next one starts.
 
 - [x] Custom iOS shell, with `UIScene`, touch and safe area (ADR-0011)
 - [x] Pans, long presses and cancelled touches, shared with scrolling (ADR-0032)
-- [ ] More than one touch
+- [x] Each finger by itself, two that pinch, a trackpad's pinch, and an element that enlarges as a
+  photo (ADR-0045)
+- [ ] Text drawn again at the size an element grows to
 - [ ] iOS: life-cycle events
 - [x] Custom Android shell, paced by the display's vsync (ADR-0033)
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
