@@ -213,7 +213,9 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
             let [a, b, c, d] = style.map(round);
             let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
             let cut = [clip.x, clip.y, clip.w, clip.h].map(round);
-            let cut = cut.iter().fold(0_i64, |sum, side| sum * 1_000_003 + side);
+            let cut = cut.iter().fold(0_i64, |sum, side| {
+                sum.wrapping_mul(1_000_003).wrapping_add(*side)
+            });
             marks.push([kind, x, y, w, h, a, b, c, d, round(place.opacity), cut]);
         };
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
