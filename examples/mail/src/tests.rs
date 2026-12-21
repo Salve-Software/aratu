@@ -67,6 +67,22 @@ fn a_message_is_selected_to_be_copied_and_takes_no_writing() {
 }
 
 #[test]
+fn the_message_answered_is_quoted_to_be_copied_from() {
+    let (_, mut app) = open();
+    app.tap("Dinner on Saturday");
+    app.settle();
+    app.tap("Reply");
+    app.settle();
+    assert!(app.find(" wrote:").is_some());
+
+    app.hold("the engine stays out of the water");
+    assert!(app.selected().is_some_and(|word| !word.is_empty()));
+    app.type_text("x");
+    let answer = app.find("Your answer").map(|field| field.value);
+    assert_eq!(answer, Some(String::new()), "the answer lost the focus");
+}
+
+#[test]
 fn a_long_press_marks_a_message_without_opening_it() {
     let (nav, mut app) = open();
     app.hold("Tide table");

@@ -371,8 +371,33 @@ fn answer(nav: Nav, index: usize) -> Element {
                         .color(INK)
                         .accessibility_role(Role::Header),
                 )
-                .child(field),
+                .child(field)
+                .child(quote(index)),
         )
+}
+
+/// The message an answer is to, which can be copied from.
+fn quote(index: usize) -> Element {
+    let paragraphs = content::body(index).map(|paragraph| {
+        text(paragraph)
+            .font_size(15.0)
+            .line_height(22.0)
+            .color(MUTED)
+            .selectable()
+            .tint(ACCENT)
+    });
+    column()
+        .gap(10.0)
+        .padding_edges(|| Insets {
+            top: 8.0,
+            ..Insets::default()
+        })
+        .child(
+            text(format!("{} wrote:", content::sender(index)))
+                .font_size(15.0)
+                .color(MUTED),
+        )
+        .children(paragraphs)
 }
 
 /// The app, with its screens in `nav` and how far the inbox has scrolled in `scrolled`.
