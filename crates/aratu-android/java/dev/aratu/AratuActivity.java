@@ -10,6 +10,8 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
@@ -24,6 +26,8 @@ import android.view.ViewGroup;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsAnimationControlListener;
+import android.view.WindowInsetsAnimationController;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -32,6 +36,9 @@ import android.view.accessibility.AccessibilityManager.AccessibilityStateChangeL
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 import android.view.accessibility.AccessibilityNodeProvider;
+import android.view.animation.AnimationUtils;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -40,6 +47,7 @@ import android.widget.Magnifier;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.text.BreakIterator;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,13 +64,25 @@ public final class AratuActivity extends NativeActivity {
             | WindowInsets.Type.displayCutout()
             | WindowInsets.Type.ime();
 
+    /** How long a keyboard the app leads takes, in milliseconds, and how: as one of the system. */
+    private static final long GOES = 285;
+    private static final Interpolator GOING = new PathInterpolator(0.2f, 0, 0, 1);
+    /** How long all stands still at most until there is a keyboard again, on a way to nowhere. */
+    private static final long PATIENCE = 3000;
+    private static final int NOWHERE = -1;
+
+    /** What is posted here does not wait for the views to be laid out. */
+    private final Handler ahead = Handler.createAsync(Looper.getMainLooper());
     private Editor editor;
     private Reader reader;
     private Magnifier loupe;
     private Insets edges = Insets.NONE;
-    private int moving;
+    private Hand hand;
+    private final List<WindowInsetsAnimation> moving = new ArrayList<>();
     private boolean connected;
-    private boolean goesBack;
+    private boolean hasKeyboard;
+    private BackGesture inside;
+    private BackGesture ofKeyboard;
 
     /** Targets below 35 keep the window off the system bars and the cutout unless told not to. */
     @SuppressWarnings("deprecation")
@@ -74,6 +94,12 @@ public final class AratuActivity extends NativeActivity {
         reader = new Reader(this, editor);
         addContentView(reader, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            int over = OnBackInvokedDispatcher.PRIORITY_OVERLAY;
+            ofKeyboard = new BackGesture(this, over, () -> lead(false));
+            int plain = OnBackInvokedDispatcher.PRIORITY_DEFAULT;
+            inside = new BackGesture(this, plain, AratuActivity::wentBack);
+        }
         getWindow().setDecorFitsSystemWindows(false);
         WindowManager.LayoutParams window = getWindow().getAttributes();
         window.layoutInDisplayCutoutMode =
@@ -82,19 +108,33 @@ public final class AratuActivity extends NativeActivity {
         View decor = getWindow().getDecorView();
         decor.setOnApplyWindowInsetsListener((view, insets) -> {
             edges = insets.getInsets(COVERING);
-            if (moving == 0) {
-                tellEdges();
+            hasKeyboard = insets.isVisible(WindowInsets.Type.ime());
+            if (ofKeyboard != null) {
+                ofKeyboard.hear(hasKeyboard);
             }
+            tellEdgesAtRest();
             return view.onApplyWindowInsets(insets);
         });
         decor.setWindowInsetsAnimationCallback(new Following());
+        getWindow().getInsetsController().addOnControllableInsetsChangedListener((bars, types) -> {
+            if (hand != null) {
+                hand.hearControls();
+            }
+        });
     }
 
     /**
      * Follows the keyboard and the bars as they slide: the final edges come before the
-     * animation, so while one runs only its frames are told, and the final ones at its end.
+     * animation, so while one runs only its frames are told, and the final ones at its end. The
+     * whole way of the keyboard is told as it sets off, for a frame to be drawn before the
+     * keyboard is where the frame makes room for it, and shown as it gets there.
      */
     private final class Following extends WindowInsetsAnimation.Callback {
+        private WindowInsetsAnimation keyboard;
+        private boolean timed;
+        private int from;
+        private int to;
+
         Following() {
             super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
         }
@@ -102,34 +142,227 @@ public final class AratuActivity extends NativeActivity {
         @Override
         public void onPrepare(WindowInsetsAnimation animation) {
             if ((animation.getTypeMask() & COVERING) != 0) {
-                moving++;
+                moving.removeIf(other -> (other.getTypeMask() & animation.getTypeMask()) != 0);
+                moving.add(animation);
             }
         }
 
         @Override
+        public WindowInsetsAnimation.Bounds onStart(
+                WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
+            boolean goes = (animation.getTypeMask() & WindowInsets.Type.ime()) != 0;
+            if (connected && goes && animation.getDurationMillis() > 0) {
+                boolean comes = edges.bottom > barsBelow();
+                int least = bounds.getLowerBound().bottom;
+                int most = bounds.getUpperBound().bottom;
+                keyboard = animation;
+                timed = false;
+                from = comes ? least : most;
+                to = comes ? most : least;
+                tell(AnimationUtils.currentAnimationTimeMillis() + period() / 1_000_000);
+            }
+            return bounds;
+        }
+
+        /** The first frame of an animation sets its clock, so when it began is known after it. */
+        private void tell(long began) {
+            tellWay(from, to, began, keyboard.getDurationMillis(), keyboard.getInterpolator());
+        }
+
+        @Override
         public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-            if (moving > 0) {
-                Insets now = insets.getInsets(COVERING);
-                if (connected) {
-                    edgesChanged(now.left, now.top, now.right, now.bottom);
+            if (keyboard != null) {
+                long now = AnimationUtils.currentAnimationTimeMillis();
+                float gone = keyboard.getFraction();
+                if (!timed && gone > 0) {
+                    timed = true;
+                    tell(now - Math.round((double) gone * keyboard.getDurationMillis()));
                 }
+                showFrame(now * 1_000_000);
+            } else if (connected && hand == null && !moving.isEmpty()) {
+                Insets now = insets.getInsets(COVERING);
+                edgesChanged(now.left, now.top, now.right, now.bottom);
             }
             return insets;
         }
 
         @Override
         public void onEnd(WindowInsetsAnimation animation) {
-            if ((animation.getTypeMask() & COVERING) != 0) {
-                moving--;
-                if (moving == 0) {
-                    tellEdges();
-                }
+            if (animation == keyboard) {
+                keyboard = null;
+            }
+            if (moving.remove(animation)) {
+                ahead.post(AratuActivity.this::tellEdgesAtRest);
             }
         }
     }
 
-    private void tellEdges() {
-        if (connected) {
+    /** What the bar under the keyboard covers. */
+    private int barsBelow() {
+        WindowInsets now = getWindow().getDecorView().getRootWindowInsets();
+        int others = COVERING & ~WindowInsets.Type.ime();
+        return now == null ? 0 : now.getInsets(others).bottom;
+    }
+
+    /** Nanoseconds from one refresh of the display to the next. */
+    private long period() {
+        return (long) (1e9 / (getDisplay() == null ? 60 : getDisplay().getRefreshRate()));
+    }
+
+    /** Tells the way of the keyboard: from when, in milliseconds, or as the app leads it if 0. */
+    private void tellWay(int from, int to, long began, long lasts, Interpolator interpolator) {
+        float[] curve = new float[129];
+        for (int step = 0; step < curve.length; step++) {
+            float part = (float) step / (curve.length - 1);
+            curve[step] = interpolator == null ? part : interpolator.getInterpolation(part);
+        }
+        long[] times = {began * 1_000_000, lasts * 1_000_000, period()};
+        edgesSlide(new int[] {from, to, barsBelow()}, times, curve);
+    }
+
+    /**
+     * The keyboard in the hands of the app, which takes it on as the frames that make room for it
+     * are ready: however long one takes, neither goes without the other.
+     */
+    private final class Hand implements WindowInsetsAnimationControlListener {
+        private final boolean up;
+        private boolean shows;
+        private boolean goes;
+        private int at;
+        private WindowInsetsAnimationController controller;
+
+        Hand(boolean shows) {
+            this.up = !shows;
+            this.shows = shows;
+        }
+
+        void take() {
+            controller = null;
+            getWindow().getInsetsController().controlWindowInsetsAnimation(
+                    WindowInsets.Type.ime(), -1, null, null, this);
+        }
+
+        @Override
+        public void onReady(WindowInsetsAnimationController controller, int types) {
+            this.controller = controller;
+            at = goes ? at : covered(up);
+            if (goes || (connected && at != covered(shows))) {
+                go();
+            } else {
+                finish();
+            }
+        }
+
+        /** What the keyboard covers when it is up or not. */
+        private int covered(boolean up) {
+            WindowInsetsAnimationController held = controller;
+            return (up ? held.getShownStateInsets() : held.getHiddenStateInsets()).bottom;
+        }
+
+        /** The frames may be ahead of the keyboard, so it is for them to end even where it is. */
+        private void go() {
+            goes = true;
+            tellWay(at, covered(shows), 0, GOES, GOING);
+        }
+
+        /** The edges heard before are those of what was asked at first, and it may have turned. */
+        private void finish() {
+            int below = Math.max(covered(shows), barsBelow());
+            edges = Insets.of(edges.left, edges.top, edges.right, below);
+            controller.finish(shows);
+        }
+
+        /** Takes the keyboard back from where it is, or has it come after all. */
+        void turn(boolean shows) {
+            if (this.shows != shows) {
+                this.shows = shows;
+                if (controller != null) {
+                    go();
+                }
+            }
+        }
+
+        /**
+         * The system lets go of a keyboard half a second after it was hidden, even of one that is
+         * coming again by then: all stands still until there is another to take.
+         */
+        void hearControls() {
+            if (controller != null && shows && !hasKeyboard) {
+                tellWay(at, NOWHERE, 0, PATIENCE, GOING);
+                take();
+            }
+        }
+
+        /**
+         * Shows the frame with the keyboard where it makes room for it. The end of a way that was
+         * turned meanwhile is not the end.
+         */
+        void move(int covered, float done, boolean over) {
+            showFrame(0);
+            if (controller == null || !controller.isReady()) {
+                return;
+            }
+            at = covered;
+            controller.setInsetsAndAlpha(Insets.of(0, 0, 0, covered), 1, done);
+            if (over && covered == covered(shows)) {
+                finish();
+            }
+        }
+
+        @Override
+        public void onFinished(WindowInsetsAnimationController controller) {
+            letGo(controller);
+        }
+
+        /** The system took the keyboard back, or never gave it: then it is for it to move. */
+        @Override
+        public void onCancelled(WindowInsetsAnimationController controller) {
+            if (letGo(controller) && controller == null) {
+                ask(shows);
+            }
+        }
+
+        /** What ends may be a hold that the app has given up for another. */
+        private boolean letGo(WindowInsetsAnimationController ended) {
+            boolean held = hand == this && ended == controller;
+            if (held) {
+                hand = null;
+                ahead.post(AratuActivity.this::tellEdgesAtRest);
+            }
+            return held;
+        }
+    }
+
+    /** Has the keyboard come or go, led by the app if the system lets it. */
+    private void lead(boolean shows) {
+        WindowInsets now = getWindow().getDecorView().getRootWindowInsets();
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (hand != null) {
+            hand.turn(shows);
+        } else if (bars == null || now == null
+                || now.isVisible(WindowInsets.Type.ime()) == shows) {
+            ask(shows);
+        } else {
+            hand = new Hand(shows);
+            hand.take();
+        }
+    }
+
+    private void ask(boolean shows) {
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars != null && shows) {
+            bars.show(WindowInsets.Type.ime());
+        } else if (bars != null) {
+            bars.hide(WindowInsets.Type.ime());
+        }
+    }
+
+    /**
+     * Not while something moves or the app has the keyboard: what is heard then is where they end,
+     * and an animation that takes over only begins as the one before ends.
+     */
+    private void tellEdgesAtRest() {
+        if (connected && hand == null && moving.isEmpty()) {
             edgesChanged(edges.left, edges.top, edges.right, edges.bottom);
         }
     }
@@ -139,7 +372,7 @@ public final class AratuActivity extends NativeActivity {
     void connect() {
         runOnUiThread(() -> {
             connected = true;
-            tellEdges();
+            tellEdgesAtRest();
             reader.listen();
         });
     }
@@ -166,6 +399,16 @@ public final class AratuActivity extends NativeActivity {
 
     void showItems(int[] facts, String[] words) {
         runOnUiThread(() -> reader.show(facts, words));
+    }
+
+    void moveKeyboard(int covered, float done, boolean over) {
+        ahead.post(() -> {
+            if (hand != null) {
+                hand.move(covered, done, over);
+            } else {
+                showFrame(0);
+            }
+        });
     }
 
     void showLoupe(float x, float y) {
@@ -211,12 +454,11 @@ public final class AratuActivity extends NativeActivity {
         });
     }
 
-    void setGoesBack(boolean inside) {
+    void setGoesBack(boolean goes) {
         runOnUiThread(() -> {
-            if (inside != goesBack && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                BackGesture.listen(this, inside);
+            if (inside != null) {
+                inside.hear(goes);
             }
-            goesBack = inside;
         });
     }
 
@@ -227,24 +469,37 @@ public final class AratuActivity extends NativeActivity {
 
     /**
      * Hears the back gesture only while it leads somewhere in the app, so that otherwise the
-     * system shows where it leaves to. Apart from the activity for systems before 33, which have
+     * system shows where it leaves to; and ahead of the input method while there is a keyboard,
+     * for the app to lead it away. Apart from the activity for systems before 33, which have
      * neither class.
      */
     private static final class BackGesture {
-        private static final OnBackInvokedCallback HEARD = AratuActivity::wentBack;
+        private final OnBackInvokedDispatcher gestures;
+        private final OnBackInvokedCallback heard;
+        private final int priority;
+        private boolean hears;
 
-        static void listen(Activity activity, boolean on) {
-            OnBackInvokedDispatcher gestures = activity.getOnBackInvokedDispatcher();
-            if (on) {
-                gestures.registerOnBackInvokedCallback(
-                        OnBackInvokedDispatcher.PRIORITY_DEFAULT, HEARD);
-            } else {
-                gestures.unregisterOnBackInvokedCallback(HEARD);
+        BackGesture(Activity activity, int priority, Runnable heard) {
+            this.gestures = activity.getOnBackInvokedDispatcher();
+            this.heard = heard::run;
+            this.priority = priority;
+        }
+
+        void hear(boolean on) {
+            if (on && !hears) {
+                gestures.registerOnBackInvokedCallback(priority, heard);
+            } else if (!on && hears) {
+                gestures.unregisterOnBackInvokedCallback(heard);
             }
+            hears = on;
         }
     }
 
     // Registered by native code before it calls `connect`.
+
+    private static native void edgesSlide(int[] ends, long[] times, float[] curve);
+
+    private static native void showFrame(long refresh);
 
     private static native void edgesChanged(int left, int top, int right, int bottom);
 
@@ -422,17 +677,25 @@ public final class AratuActivity extends NativeActivity {
             clearFocus();
             content.clear();
             remember();
-            WindowInsetsController bars = getWindowInsetsController();
-            if (bars != null) {
-                bars.hide(WindowInsets.Type.ime());
-            }
+            lead(false);
         }
 
         void showKeyboard() {
-            WindowInsetsController bars = getWindowInsetsController();
-            if (holding && bars != null) {
-                bars.show(WindowInsets.Type.ime());
+            if (holding) {
+                lead(true);
             }
+        }
+
+        /** Before 33 this is where going back is heard ahead of the input method. */
+        @Override
+        public boolean onKeyPreIme(int code, KeyEvent event) {
+            if (code != KeyEvent.KEYCODE_BACK || !hasKeyboard) {
+                return super.onKeyPreIme(code, event);
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                lead(false);
+            }
+            return true;
         }
 
         private int within(int offset) {

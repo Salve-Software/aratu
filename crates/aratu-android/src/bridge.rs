@@ -1,10 +1,15 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use android_activity::AndroidApp;
-use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
+use jni::objects::{
+    JClass, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JString, JValue,
+};
 use jni::refs::Global;
-use jni::sys::{jboolean, jint, jobject};
+use jni::sys::{jboolean, jint, jlong, jobject};
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
+
+use crate::choreographer::instant;
 
 /// What a text field holds: its text, and its selection and composition in UTF-16 units.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -18,6 +23,7 @@ pub struct Edit {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Edges([i32; 4]),
+    Slides(Way),
     Edited(Edit),
     Submitted,
     Back,
@@ -25,6 +31,18 @@ pub enum Event {
     Reading(bool),
     Asked(i32, i32, String),
     Marked(i32, i32, i32),
+}
+
+/// The way of the keyboard, in pixels it covers: to nowhere if it halts, and led if it did not begin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    pub from: i32,
+    pub to: Option<i32>,
+    pub least: i32,
+    pub began: Option<Instant>,
+    pub lasts: Duration,
+    pub refresh: Duration,
+    pub curve: Vec<f32>,
 }
 
 /// Something on screen as a service reads it, in pixels: `AratuActivity.Item` in its numbers.
@@ -41,16 +59,19 @@ pub struct Item {
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
+type Show = Arc<dyn Fn(Option<Instant>) + Send + Sync>;
 
 /// What the activity heard and the shell has not taken: one, as natives are static.
 struct Inbox {
     events: Vec<Event>,
     wake: Option<Wake>,
+    show: Option<Show>,
 }
 
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     events: Vec::new(),
     wake: None,
+    show: None,
 });
 
 fn inbox() -> MutexGuard<'static, Inbox> {
@@ -76,9 +97,15 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 8] = [
+const NATIVES: [NativeMethod; 10] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
+    },
+    native_method! {
+        static fn edges_slide(ends: jint[], times: jlong[], curve: jfloat[]),
+    },
+    native_method! {
+        static fn show_frame(refresh: jlong),
     },
     native_method! {
         static fn edited(content: JString, anchor: jint, cursor: jint, from: jint, to: jint),
@@ -112,6 +139,44 @@ fn edges_changed<'local>(
     bottom: jint,
 ) -> jni::errors::Result<()> {
     hear(Event::Edges([left, top, right, bottom]));
+    Ok(())
+}
+
+fn edges_slide<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ends: JIntArray<'local>,
+    times: JLongArray<'local>,
+    curve: JFloatArray<'local>,
+) -> jni::errors::Result<()> {
+    let (mut covered, mut told) = ([0; 3], [0; 3]);
+    ends.get_region(env, 0, &mut covered)?;
+    times.get_region(env, 0, &mut told)?;
+    let mut steps = vec![0.0; curve.len(env)?];
+    curve.get_region(env, 0, &mut steps)?;
+    let ([from, to, least], [began, lasts, refresh]) = (covered, told);
+    let nanos = |nanos: i64| Duration::from_nanos(nanos.max(0).unsigned_abs());
+    hear(Event::Slides(Way {
+        from,
+        to: (to >= 0).then_some(to),
+        least,
+        began: (began != 0).then(|| instant(began)),
+        lasts: nanos(lasts),
+        refresh: nanos(refresh),
+        curve: steps,
+    }));
+    Ok(())
+}
+
+fn show_frame<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    refresh: jlong,
+) -> jni::errors::Result<()> {
+    let show = inbox().show.clone();
+    if let Some(show) = show {
+        show((refresh != 0).then(|| instant(refresh)));
+    }
     Ok(())
 }
 
@@ -185,8 +250,12 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Hears the activity, with `wake` called from its thread; `None` in some other activity.
-    pub fn connect(app: &AndroidApp, wake: impl Fn() + Send + Sync + 'static) -> Option<Self> {
+    /// Hears the activity, `None` in some other: `wake` is for events, `show` for keyboard frames.
+    pub fn connect(
+        app: &AndroidApp,
+        wake: impl Fn() + Send + Sync + 'static,
+        show: impl Fn(Option<Instant>) + Send + Sync + 'static,
+    ) -> Option<Self> {
         // SAFETY: the activity's glue got this pointer from the running virtual machine, which
         // lives as long as the process.
         let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
@@ -209,6 +278,7 @@ impl Bridge {
             let mut inbox = inbox();
             inbox.events.clear();
             inbox.wake = Some(Arc::new(wake));
+            inbox.show = Some(Arc::new(show));
         }
         bridge.call(|env, activity| {
             env.call_method(activity, jni_str!("connect"), jni_sig!("()V"), &[])?;
@@ -317,6 +387,23 @@ impl Bridge {
                 jni_str!("showItems"),
                 jni_sig!("([I[Ljava/lang/String;)V"),
                 &[JValue::Object(&told_facts), JValue::Object(&words)],
+            )?;
+            Ok(())
+        });
+    }
+
+    /// Puts the keyboard where it covers so many pixels, if the app leads it, `over` at the end.
+    pub fn move_keyboard(&self, covered: i32, done: f32, over: bool) {
+        self.call(|env, activity| {
+            env.call_method(
+                activity,
+                jni_str!("moveKeyboard"),
+                jni_sig!("(IFZ)V"),
+                &[
+                    JValue::Int(covered),
+                    JValue::Float(done),
+                    JValue::Bool(over),
+                ],
             )?;
             Ok(())
         });

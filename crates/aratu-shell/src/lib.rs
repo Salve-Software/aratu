@@ -17,6 +17,8 @@ mod mirror;
 #[cfg(any(target_os = "android", test))]
 mod numbers;
 mod session;
+#[cfg(any(target_os = "android", test))]
+mod slide;
 mod stats;
 
 use std::ops::Range;

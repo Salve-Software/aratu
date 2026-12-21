@@ -2,23 +2,25 @@
 
 mod painter;
 
-use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use aratu_android::input::{
     Axis, InputEvent, KeyAction, KeyEvent, KeyMapChar, Keycode, MotionAction, MotionEvent, Source,
 };
 use aratu_android::{
-    AndroidApp, Bridge, Choreographer, Edit, Event, InputStatus, Item, MainEvent, PollEvent, Window,
+    AndroidApp, Bridge, Choreographer, Edit, Event, InputStatus, Item, MainEvent, PollEvent, Way,
+    Window,
 };
 use aratu_render::WindowRenderer;
 use aratu_scene::Rgba;
 
-use self::painter::Painter;
+use self::painter::{Painter, With};
 use crate::mirror::{Aid, Mirror};
 use crate::numbers::Numbers;
 use crate::session::{Session, Step};
+use crate::slide::Slide;
 use crate::stats::Report;
 use crate::{
     Access, AccessAction, App, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers,
@@ -26,6 +28,10 @@ use crate::{
 };
 
 const WHEEL_LINE: f32 = 40.0;
+/// How many refreshes a keyboard the app leads goes on by at most, for a frame that took longer.
+const STRIDE: u32 = 3;
+/// How many refreshes more than the next a frame is drawn ahead of a keyboard the system moves.
+const AHEAD: u32 = 3;
 /// Pixels per point at the density the system calls medium.
 const MEDIUM_DPI: f32 = 160.0;
 
@@ -43,7 +49,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let activity = activity.ok_or(Error::NoActivity)?;
     let painter = Painter::start()?;
     let clock = Choreographer::new().ok_or(Error::NoActivity)?;
-    let woken = std::sync::Arc::new(AtomicBool::new(false));
+    let woken = Arc::new(AtomicBool::new(false));
     let waker = {
         let (woken, looper) = (woken.clone(), activity.create_waker());
         Waker::new(move || {
@@ -52,8 +58,10 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         })
     };
     let session = Session::new(config, app, waker);
-    let looper = activity.create_waker();
-    let bridge = Bridge::connect(&activity, move || looper.wake());
+    let (looper, cue) = (activity.create_waker(), painter.cue());
+    let show = move |refresh| cue.give(refresh);
+    let bridge = Bridge::connect(&activity, move || looper.wake(), show);
+    let bridge = bridge.map(Arc::new);
     if let Some(bridge) = &bridge {
         bridge.set_dark_icons(is_light(session.config().background));
     }
@@ -65,6 +73,9 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         window: None,
         painter,
         edges: None,
+        slide: None,
+        drawn_for: Instant::now(),
+        refresh: Duration::ZERO,
         mirror: Mirror::default(),
         back: false,
         started: false,
@@ -88,8 +99,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         if woken.swap(false, Ordering::Acquire) || runner.is_due() {
             runner.ask_for_frame();
         }
-        if runner.clock.take_tick().is_some() {
-            runner.draw();
+        if let Some(refresh) = runner.clock.take_tick() {
+            runner.tick(refresh);
         }
         runner.read_out();
     }
@@ -143,12 +154,15 @@ fn is_light(Rgba([red, green, blue, _]): Rgba) -> bool {
 
 struct Runner<A> {
     activity: AndroidApp,
-    bridge: Option<Bridge>,
+    bridge: Option<Arc<Bridge>>,
     clock: Choreographer,
     session: Session<A>,
     window: Option<Window>,
     painter: Painter,
     edges: Option<[i32; 4]>,
+    slide: Option<Slide>,
+    drawn_for: Instant,
+    refresh: Duration,
     mirror: Mirror,
     back: bool,
     started: bool,
@@ -226,7 +240,10 @@ impl<A: App> Runner<A> {
         let size = window.size();
         let scale = self.scale();
         let [width, height] = size.map(|side| side as f32 / scale);
-        let covered = self.covered(size.map(|side| side as i32));
+        let mut covered = self.covered(size.map(|side| side as i32));
+        if let Some(slide) = &self.slide {
+            covered[3] = slide.at(self.drawn_for);
+        }
         let [left, top, right, bottom] = covered.map(|pixels| pixels.max(0) as f32 / scale);
         View {
             width,
@@ -275,6 +292,11 @@ impl<A: App> Runner<A> {
 
     /// Lets go of the surface before the system takes it.
     fn close(&mut self) {
+        if let Some(slide) = self.slide.take_if(|slide| slide.led)
+            && let Some(bridge) = &self.bridge
+        {
+            bridge.move_keyboard(slide.to, 1.0, true);
+        }
         if self.window.take().is_some() {
             self.painter.hide();
         }
@@ -377,6 +399,88 @@ impl<A: App> Runner<A> {
         }
     }
 
+    /// Draws for a refresh; while the keyboard is on its way, a frame of where it will be.
+    fn tick(&mut self, refresh: Instant) {
+        let Some(mut slide) = self.slide.take() else {
+            self.drawn_for = refresh;
+            self.painter.begin_at(refresh, With::Nothing);
+            return self.draw();
+        };
+        if self.painter.is_behind() {
+            self.slide = Some(slide);
+            return self.ask_for_frame();
+        }
+        let with = match slide.led {
+            true => {
+                let most = self.refresh * STRIDE;
+                let since = refresh.saturating_duration_since(self.drawn_for);
+                slide.hold(since.saturating_sub(most));
+                self.drawn_for = refresh;
+                self.lead(&slide)
+            }
+            false => {
+                let whole = self.painter.takes().as_nanos() / self.refresh.as_nanos().max(1);
+                let ahead = 1 + u32::try_from(whole).unwrap_or(AHEAD).min(AHEAD);
+                self.drawn_for = refresh + self.refresh * ahead;
+                With::Followed(self.drawn_for - self.refresh / 2)
+            }
+        };
+        let over = slide.is_over(self.drawn_for);
+        self.slide = Some(slide);
+        self.painter.begin_at(refresh, with);
+        self.draw();
+        self.painter.end();
+        match over {
+            true => self.slide = None,
+            false => self.ask_for_frame(),
+        }
+    }
+
+    /// Has the keyboard go where the frame that is begun makes room for it.
+    fn lead(&self, slide: &Slide) -> With {
+        let Some(bridge) = self.bridge.clone() else {
+            return With::Nothing;
+        };
+        let when = self.drawn_for;
+        let (covered, part, over) = (
+            slide.keyboard_at(when),
+            slide.part(when),
+            slide.is_over(when),
+        );
+        With::Led {
+            refresh: self.refresh,
+            moves: Box::new(move || bridge.move_keyboard(covered, part, over)),
+        }
+    }
+
+    /// Has frames go with the keyboard from now on, on from where they have it if they lead it.
+    fn set_off(&mut self, way: Way) {
+        let led = way.began.is_none();
+        let from = match &self.slide {
+            Some(slide) if slide.led && led => slide.keyboard_at(self.drawn_for),
+            _ => way.from,
+        };
+        let to = way.to.unwrap_or(from);
+        if led {
+            self.drawn_for = Instant::now();
+        }
+        self.refresh = way.refresh;
+        self.edges = self.edges.map(|[left, top, right, _]| {
+            let covered = to.max(way.least);
+            [left, top, right, covered]
+        });
+        self.slide = Some(Slide {
+            from,
+            to,
+            least: way.least,
+            began: way.began.unwrap_or(self.drawn_for),
+            lasts: way.lasts,
+            curve: way.curve,
+            led,
+        });
+        self.ask_for_frame();
+    }
+
     /// Goes back in the app, or out of it when nothing in it leads back.
     fn go_back(&mut self) {
         match (&self.bridge, self.back) {
@@ -394,8 +498,12 @@ impl<A: App> Runner<A> {
         for event in events {
             let input = match event {
                 Event::Edges(edges) => {
-                    self.edges = Some(edges);
+                    (self.edges, self.slide) = (Some(edges), None);
                     Input::Resize
+                }
+                Event::Slides(way) => {
+                    self.set_off(way);
+                    continue;
                 }
                 Event::Edited(edit) => {
                     let state = EditState::from_utf16(edit.text, edit.selection, edit.composing);

@@ -2,12 +2,12 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, Window};
+use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, Window, after_commit};
 use aratu_render::{FrameStart, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
-use aratu_vulkan::{Acquired, Gpu, QuadRenderer, RenderSurface};
+use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
 use crate::Error;
 
@@ -15,14 +15,35 @@ use crate::Error;
 const GRACE: Duration = Duration::from_millis(4);
 /// How long the system may be kept waiting for a frame of a window that changed.
 const URGENT: Duration = Duration::from_millis(250);
+/// How long a drawn frame waits for the system to take the one before, or to move the keyboard.
+const PATIENCE: Duration = Duration::from_millis(100);
+/// How long before the system collects what to show nothing is sent that has to go together.
+const CLEAR: Duration = Duration::from_millis(3);
+/// How long after the one before a frame has to come to tell what one takes, apart from others.
+const APART: Duration = Duration::from_millis(100);
+/// What a frame is taken to take at most: one that was held up tells nothing of the next.
+const LONGEST: Duration = Duration::from_millis(50);
 /// Times a surface is asked for a frame before the next refresh is waited for.
 const TRIES: usize = 3;
 
-/// The scene as it was last told, and what to paint behind it.
+/// What a frame is shown with: the keyboard as the app moves it, or as it is from an instant on.
+#[derive(Default)]
+pub(super) enum With {
+    #[default]
+    Nothing,
+    Led {
+        refresh: Duration,
+        moves: Box<dyn FnOnce() + Send>,
+    },
+    Followed(Instant),
+}
+
+/// The scene as it was last told, what to paint behind it and what to show it with.
 #[derive(Default)]
 struct Canvas {
     quads: Option<QuadRenderer>,
     clear: Rgba,
+    with: With,
     draw_calls: u32,
 }
 
@@ -40,34 +61,109 @@ enum Showing {
 #[derive(Default)]
 struct Orders {
     asked: u64,
+    taken: u64,
     drawn: u64,
+    begun: Option<Instant>,
+    takes: Duration,
+    settles: Duration,
+    held: Option<Held>,
+    sent: u64,
+    collected: u64,
+    collected_at: Option<Instant>,
     owed: bool,
+    hurried: bool,
     showing: Showing,
     size: (u32, u32),
     quit: bool,
     failure: Option<Error>,
 }
 
+/// A frame that waits for the keyboard: to be moved for it, or to be there from an instant on.
+enum Held {
+    Led,
+    Followed(Instant),
+}
+
+/// What the threads share; who holds more than one of these takes the surface first.
 #[derive(Default)]
 struct Shared {
+    surface: Mutex<Option<RenderSurface>>,
     canvas: Mutex<Canvas>,
     orders: Mutex<Orders>,
     done: Condvar,
+}
+
+impl Shared {
+    /// Shows the frame that waits, if nobody did, and learns how long that takes.
+    fn show_held(&self) {
+        let mut surface = lock(&self.surface);
+        if lock(&self.orders).held.take().is_none() {
+            return;
+        }
+        let began = Instant::now();
+        let surface = surface.as_mut();
+        let shown = surface.map_or(Ok(()), RenderSurface::present_awaited);
+        let mut orders = lock(&self.orders);
+        orders.settles = lately(orders.settles, began.elapsed());
+        orders.failure = shown.err().map(Error::from).or(orders.failure.take());
+        drop(orders);
+        self.done.notify_all();
+    }
+}
+
+/// How long something takes of late; one time that was held up tells little of the next.
+fn lately(before: Duration, took: Duration) -> Duration {
+    let took = took.min(LONGEST);
+    match before {
+        Duration::ZERO => took,
+        before => (before * 3 + took) / 4,
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Shows the frame that waits on the thread that moves the keyboard: nothing comes between the two.
+pub(super) struct Cue(Arc<Shared>);
+
+impl Cue {
+    /// The app is about to move the keyboard, or the system did for a refresh.
+    pub(super) fn give(&self, refresh: Option<Instant>) {
+        let due = match (&lock(&self.0.orders).held, refresh) {
+            (Some(Held::Led), None) => true,
+            (Some(Held::Followed(from)), Some(refresh)) => refresh >= *from,
+            _ => false,
+        };
+        if due {
+            self.0.show_held();
+        }
+    }
+}
+
+/// Notes that the system took what was `sent`, once it has collected so many times.
+fn collect(shared: Arc<Shared>, sent: u64, times: usize) {
+    after_commit(move || {
+        if times > 1 {
+            return collect(shared, sent, times - 1);
+        }
+        let mut orders = lock(&shared.orders);
+        orders.collected = orders.collected.max(sent);
+        orders.collected_at = Some(Instant::now());
+        drop(orders);
+        shared.done.notify_all();
+    });
+}
+
 /// The app's side: it tells the scene, and that there is a frame in it.
 pub(super) struct Painter {
     shared: Arc<Shared>,
+    with: With,
     looper: ForeignLooper,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Painter {
-    /// Starts the thread, which gets the GPU ready while there is no window yet.
     pub(super) fn start() -> Result<Self, Error> {
         let shared = Arc::<Shared>::default();
         let (ready, started) = mpsc::channel();
@@ -82,11 +178,13 @@ impl Painter {
             lock(&drawing.canvas).quads = made.ok();
             let hand = Hand {
                 shared: drawing,
-                surface: None,
                 clock,
                 playing: false,
                 drew: false,
                 ahead: false,
+                drawn_at: None,
+                queued: 0,
+                trust: PATIENCE,
             };
             hand.paint(&looper);
         };
@@ -94,9 +192,14 @@ impl Painter {
         let thread = thread.spawn(paint).map_err(|_| Error::Painter)?;
         Ok(Self {
             shared,
+            with: With::Nothing,
             looper: started.recv().map_err(|_| Error::Painter)?,
             thread: Some(thread),
         })
+    }
+
+    pub(super) fn cue(&self) -> Cue {
+        Cue(Arc::clone(&self.shared))
     }
 
     fn is_gone(&self) -> bool {
@@ -136,6 +239,32 @@ impl Painter {
         }
     }
 
+    /// The refresh the next frame is begun at, and what it is shown with.
+    pub(super) fn begin_at(&mut self, refresh: Instant, with: With) {
+        lock(&self.shared.orders).begun = Some(refresh);
+        self.with = with;
+    }
+
+    /// Has the keyboard moved even if there was nothing to draw for it.
+    pub(super) fn end(&mut self) {
+        if let with @ With::Led { .. } = std::mem::take(&mut self.with) {
+            lock(&self.shared.canvas).with = with;
+            self.present();
+        }
+    }
+
+    /// Whether the thread has yet to begin the last frame the app brought.
+    pub(super) fn is_behind(&self) -> bool {
+        let orders = lock(&self.shared.orders);
+        orders.taken < orders.asked
+    }
+
+    /// How long after its refresh a frame is ready to be shown, of late.
+    pub(super) fn takes(&self) -> Duration {
+        let orders = lock(&self.shared.orders);
+        orders.takes + orders.settles
+    }
+
     /// Says that the app will bring a frame on the next refresh, worth waiting a little for.
     pub(super) fn owe(&self) {
         lock(&self.shared.orders).owed = true;
@@ -143,9 +272,12 @@ impl Painter {
 
     /// Waits for the last frame the app brought to be drawn.
     pub(super) fn finish(&self) {
-        let orders = lock(&self.shared.orders);
         let done = &self.shared.done;
-        let _ = done.wait_timeout_while(orders, URGENT, |orders| orders.drawn < orders.asked);
+        let mut orders = lock(&self.shared.orders);
+        orders.hurried = true;
+        done.notify_all();
+        let waited = done.wait_timeout_while(orders, URGENT, |orders| orders.drawn < orders.asked);
+        waited.unwrap_or_else(PoisonError::into_inner).0.hurried = false;
     }
 }
 
@@ -189,9 +321,15 @@ impl WindowRenderer for Painter {
             height,
             scale,
         };
-        let synced = match &mut lock(&self.shared.canvas).quads {
-            Some(quads) => quads.sync(scene, viewport),
-            None => Ok(SyncStats::default()),
+        let synced = {
+            let mut canvas = lock(&self.shared.canvas);
+            if !matches!(self.with, With::Nothing) {
+                canvas.with = std::mem::take(&mut self.with);
+            }
+            let quads = canvas.quads.as_mut();
+            quads.map_or(Ok(SyncStats::default()), |quads| {
+                quads.sync(scene, viewport)
+            })
         };
         synced.unwrap_or_else(|error| {
             lock(&self.shared.orders).failure = Some(error.into());
@@ -222,11 +360,13 @@ impl WindowRenderer for Painter {
 /// The thread's side: the window's surface, and when to draw in it.
 struct Hand {
     shared: Arc<Shared>,
-    surface: Option<RenderSurface>,
     clock: Choreographer,
     playing: bool,
     drew: bool,
     ahead: bool,
+    drawn_at: Option<Instant>,
+    queued: usize,
+    trust: Duration,
 }
 
 impl Hand {
@@ -274,13 +414,16 @@ impl Hand {
             };
             let size = orders.size;
             drop(orders);
-            self.surface = None;
+            *lock(&self.shared.surface) = None;
             self.playing = false;
-            let attached = coming.map(|window| self.attach(&window, size));
+            let attached = coming.map(|window| {
+                let surface = self.attach(&window, size)?;
+                *lock(&self.shared.surface) = Some(surface);
+                Ok::<_, aratu_vulkan::Error>(())
+            });
             orders = lock(&self.shared.orders);
             match attached {
-                Some(Ok(surface)) => {
-                    self.surface = Some(surface);
+                Some(Ok(())) => {
                     if matches!(orders.showing, Showing::Coming(_)) {
                         orders.showing = Showing::Window;
                     }
@@ -293,10 +436,13 @@ impl Hand {
             }
             self.shared.done.notify_all();
         }
-        if let Some(surface) = &mut self.surface {
-            surface.resize(orders.size.0, orders.size.1);
+        let (width, height) = orders.size;
+        let told = (!orders.quit).then_some((orders.drawn < orders.asked, orders.owed));
+        drop(orders);
+        if let Some(surface) = &mut *lock(&self.shared.surface) {
+            surface.resize(width, height);
         }
-        (!orders.quit).then_some((orders.drawn < orders.asked, orders.owed))
+        told
     }
 
     /// Draws in `window` with what there is, or starts over with the GPU if that does not work.
@@ -318,13 +464,17 @@ impl Hand {
     }
 
     fn draw(&mut self) {
-        let asked = lock(&self.shared.orders).asked;
-        let drawn = self.draw_scene();
+        let asked = {
+            let mut orders = lock(&self.shared.orders);
+            orders.taken = orders.asked;
+            orders.asked
+        };
+        let shown = self.draw_scene().and_then(|with| self.show(with));
         self.drew = true;
         {
             let mut orders = lock(&self.shared.orders);
             orders.drawn = asked;
-            orders.failure = drawn.err().map(Error::from).or(orders.failure.take());
+            orders.failure = shown.err().map(Error::from).or(orders.failure.take());
         }
         self.shared.done.notify_all();
         if self.playing {
@@ -332,10 +482,126 @@ impl Hand {
         }
     }
 
-    /// Draws the scene and shows it, unless it was told for a window of another size.
-    fn draw_scene(&mut self) -> Result<(), aratu_vulkan::Error> {
-        let Some(surface) = &mut self.surface else {
-            return Ok(());
+    /// Shows the frame that was drawn, with the keyboard if it is one that makes room for it.
+    fn show(&mut self, with: With) -> Result<(), aratu_vulkan::Error> {
+        let apart = self.drawn_at.replace(Instant::now());
+        let apart = apart.is_none_or(|before| before.elapsed() > APART) && !self.playing;
+        let queued = std::mem::take(&mut self.queued);
+        if matches!(with, With::Nothing) {
+            self.queued = queued + 1;
+            let mut surface = lock(&self.shared.surface);
+            surface.as_mut().map_or(Ok(()), RenderSurface::present)?;
+            drop(surface);
+            return match apart {
+                true => self.await_frame(),
+                false => Ok(()),
+            };
+        }
+        let surface = &self.shared.surface;
+        let most = lock(surface).as_ref().map_or(0, RenderSurface::queue);
+        if queued.min(most) > 0 && !apart {
+            self.mark(queued.min(most));
+        }
+        self.await_frame()?;
+        self.await_collected();
+        let patience = match with {
+            With::Nothing => Duration::ZERO,
+            With::Led { refresh, moves } => {
+                self.keep_clear(refresh);
+                lock(&self.shared.orders).held = Some(Held::Led);
+                moves();
+                PATIENCE
+            }
+            With::Followed(from) => {
+                let mut orders = lock(&self.shared.orders);
+                let from = from - orders.settles;
+                orders.held = Some(Held::Followed(from));
+                from.saturating_duration_since(Instant::now()) + PATIENCE
+            }
+        };
+        self.hold(patience, |orders| orders.held.is_some());
+        self.shared.show_held();
+        self.mark(1);
+        Ok(())
+    }
+
+    /// Has the system tell when it has taken so many of the frames it was sent, one at a time.
+    fn mark(&self, times: usize) {
+        let sent = {
+            let mut orders = lock(&self.shared.orders);
+            orders.sent += 1;
+            orders.sent
+        };
+        collect(Arc::clone(&self.shared), sent, times);
+    }
+
+    /// Waits out the moment the system collects what to show, or it could take one of two things.
+    fn keep_clear(&self, refresh: Duration) {
+        let Some(collected) = lock(&self.shared.orders).collected_at else {
+            return;
+        };
+        let since = collected.elapsed().as_nanos() % refresh.as_nanos().max(1);
+        let left = refresh.saturating_sub(Duration::from_nanos(since as u64));
+        if left < CLEAR {
+            std::thread::sleep(left + CLEAR / 4);
+        }
+    }
+
+    /// Waits until the system took the frame before, for less each time it does not tell.
+    fn await_collected(&mut self) {
+        let told = self.hold(self.trust, |orders| orders.collected < orders.sent);
+        self.trust = match told {
+            true => PATIENCE,
+            false => self.trust / 2,
+        };
+    }
+
+    /// Waits as `waits` says unless the app waits for the thread, and tells if it was in time.
+    fn hold(&self, patience: Duration, waits: impl Fn(&Orders) -> bool) -> bool {
+        let orders = lock(&self.shared.orders);
+        let held = |orders: &mut Orders| {
+            let calm = matches!(orders.showing, Showing::Window) && !orders.quit;
+            calm && !orders.hurried && waits(orders)
+        };
+        let waited = self.shared.done.wait_timeout_while(orders, patience, held);
+        !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()
+    }
+
+    /// Waits until the GPU is through with the last frame, and learns how long one takes.
+    fn await_frame(&self) -> Result<(), aratu_vulkan::Error> {
+        let last = lock(&self.shared.canvas)
+            .quads
+            .as_ref()
+            .map(QuadRenderer::last_frame);
+        last.map_or(Ok(()), |last| last.wait())?;
+        let mut orders = lock(&self.shared.orders);
+        if let Some(begun) = orders.begun.take() {
+            orders.takes = lately(orders.takes, begun.elapsed());
+        }
+        Ok(())
+    }
+
+    /// Draws the scene, if there is something to draw it in, and tells what to show it with.
+    fn draw_scene(&mut self) -> Result<With, aratu_vulkan::Error> {
+        let frame = self.next_frame()?;
+        let canvas = &mut *lock(&self.shared.canvas);
+        let with = std::mem::take(&mut canvas.with);
+        if let (Some(frame), Some(quads)) = (frame, &mut canvas.quads) {
+            let frame = match with {
+                With::Nothing => frame,
+                _ => frame.awaited(),
+            };
+            canvas.draw_calls = quads.render(&frame, canvas.clear)?;
+            self.playing = quads.is_playing();
+        }
+        Ok(with)
+    }
+
+    /// An image of the window, unless the scene was told for a window of another size.
+    fn next_frame(&mut self) -> Result<Option<Frame>, aratu_vulkan::Error> {
+        let mut surface = lock(&self.shared.surface);
+        let Some(surface) = surface.as_mut() else {
+            return Ok(None);
         };
         let backlog = {
             let canvas = lock(&self.shared.canvas);
@@ -346,23 +612,16 @@ impl Hand {
             told.map(QuadRenderer::backlog)
         };
         let Some(backlog) = backlog else {
-            return Ok(());
+            return Ok(None);
         };
         backlog.wait()?;
         for _ in 0..TRIES {
-            let frame = match surface.acquire()? {
-                Acquired::Frame(frame) => frame,
-                Acquired::Retry => continue,
+            match surface.acquire()? {
+                Acquired::Frame(frame) => return Ok(Some(frame)),
+                Acquired::Retry => {}
                 Acquired::Skip => break,
-            };
-            if let canvas = &mut *lock(&self.shared.canvas)
-                && let Some(quads) = &mut canvas.quads
-            {
-                canvas.draw_calls = quads.render(&frame, canvas.clear)?;
-                self.playing = quads.is_playing();
             }
-            return surface.present();
         }
-        Ok(())
+        Ok(None)
     }
 }
