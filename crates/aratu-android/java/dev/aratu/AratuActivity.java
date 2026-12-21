@@ -850,12 +850,38 @@ public final class AratuActivity extends NativeActivity {
             return (marks & 8) != 0;
         }
 
+        boolean isCheckable() {
+            return (marks & 16) != 0;
+        }
+
+        boolean isChecked() {
+            return (marks & 32) != 0;
+        }
+
+        boolean isOff() {
+            return (marks & 64) != 0;
+        }
+
+        boolean isPicked() {
+            return (marks & 128) != 0;
+        }
+
+        boolean steps() {
+            return (marks & 256) != 0;
+        }
+
         /** What a service steps through; a field's name is not in it. */
         String text() {
             return role == FIELD ? value : label;
         }
 
         String type() {
+            if (steps()) {
+                return "android.widget.SeekBar";
+            }
+            if (isCheckable()) {
+                return "android.widget.Switch";
+            }
             switch (role) {
                 case BUTTON:
                     return "android.widget.Button";
@@ -884,6 +910,8 @@ public final class AratuActivity extends NativeActivity {
         private static final int PAGE_ON = 2;
         private static final int REVEAL = 3;
         private static final int WRITE = 4;
+        private static final int STEP_UP = 5;
+        private static final int STEP_DOWN = 6;
         private static final int UNITS = AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER
                 | AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD
                 | AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH;
@@ -1154,7 +1182,16 @@ public final class AratuActivity extends NativeActivity {
         }
 
         private void describe(AccessibilityNodeInfo node, Item item) {
-            boolean acts = item.role == Item.BUTTON || item.role == Item.FIELD;
+            boolean acts = (item.role == Item.BUTTON && !item.steps() || item.role == Item.FIELD)
+                    && !item.isOff();
+            node.setEnabled(!item.isOff());
+            node.setSelected(item.isPicked());
+            node.setCheckable(item.isCheckable());
+            node.setChecked(item.isChecked());
+            if (item.steps() && !item.isOff()) {
+                node.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD);
+                node.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            }
             node.setScreenReaderFocusable(true);
             node.setHeading(item.role == Item.HEADER);
             node.setFocusable(acts);
@@ -1176,6 +1213,9 @@ public final class AratuActivity extends NativeActivity {
                 node.setContentDescription(item.label);
             } else {
                 node.setText(item.label);
+            }
+            if (item.role != Item.FIELD && !item.value.isEmpty()) {
+                node.setStateDescription(item.value);
             }
             if (!item.text().isEmpty()) {
                 node.setMovementGranularities(UNITS);
@@ -1227,12 +1267,12 @@ public final class AratuActivity extends NativeActivity {
                 case AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD:
                 case android.R.id.accessibilityActionScrollUp:
                 case android.R.id.accessibilityActionScrollLeft:
-                    asked(item.number, PAGE_BACK, "");
+                    asked(item.number, item.steps() ? STEP_DOWN : PAGE_BACK, "");
                     return true;
                 case AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:
                 case android.R.id.accessibilityActionScrollDown:
                 case android.R.id.accessibilityActionScrollRight:
-                    asked(item.number, PAGE_ON, "");
+                    asked(item.number, item.steps() ? STEP_UP : PAGE_ON, "");
                     return true;
                 case android.R.id.accessibilityActionShowOnScreen:
                     asked(item.number, REVEAL, "");

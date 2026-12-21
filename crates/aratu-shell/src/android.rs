@@ -125,11 +125,17 @@ fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
         let scroll = access.scroll.as_ref();
         let field = access.field.as_ref();
         let selection = field.and_then(|field| field.selection);
+        let state = access.state;
         let marks = [
             scroll.is_some_and(|scroll| scroll.across),
             selection.is_some(),
             field.is_some_and(|field| field.secure),
             field.is_some_and(|field| field.multiline),
+            state.checked.is_some(),
+            state.checked == Some(true),
+            state.off,
+            state.picked,
+            state.steps,
         ];
         let marks = marks.map(i32::from);
         Item {
@@ -143,7 +149,7 @@ fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
                 Role::TextField => 4,
                 Role::Scroll => 5,
             },
-            marks: marks[0] + 2 * marks[1] + 4 * marks[2] + 8 * marks[3],
+            marks: (marks.iter().enumerate()).fold(0, |all, (at, mark)| all | mark << at),
             inside: access.inside.map_or(-1, |at| at as i32),
             scrolled: scroll.map_or([0, 0], |to| [to.scrolled, to.extent].map(pixels)),
             selected: selection.map_or([0, 0], |ends| ends.map(|at| at as i32)),
@@ -574,6 +580,8 @@ impl<A: App> Runner<A> {
                         1 => AccessAction::PageBack,
                         2 => AccessAction::PageOn,
                         3 => AccessAction::Reveal,
+                        5 => AccessAction::Step(true),
+                        6 => AccessAction::Step(false),
                         _ => AccessAction::Write(text),
                     };
                     self.assist(number, action);
