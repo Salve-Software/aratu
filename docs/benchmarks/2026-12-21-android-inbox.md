@@ -28,24 +28,27 @@ call to the Mac.
 
 | Measure | aratu | views |
 | --- | ---: | ---: |
-| Start, ms | 544 (479 to 738) | 719 (687 to 906) |
-| Frames shown, a second | 9.4 (9.0 to 9.8) | 13.6 (12.5 to 13.9) |
-| Process CPU, ms a frame | 4.3 (3.5 to 4.8) | 17.4 (17.1 to 18.7) |
-| Process CPU, ms a second | 41 (35 to 44) | 237 (233 to 239) |
-| SurfaceFlinger CPU, ms a second | 74 (71 to 96) | 101 (92 to 107) |
-| Memory, PSS, MB | 26.6 (26.5 to 26.6) | 16.2 (16.2 to 16.3) |
-| APK, MB | 3.36 (3.36 to 3.36) | 0.02 (0.02 to 0.02) |
+| Start, ms, 24 of each | 530 (222 to 2,523) | 698 (294 to 1,726) |
+| Frames shown, a second | 15.0 (12.2 to 15.8) | 17.6 (15.0 to 18.3) |
+| Process CPU, ms a frame | 1.9 (1.7 to 4.5) | 13.2 (12.1 to 16.4) |
+| Process CPU, ms a second | 29 (25 to 55) | 231 (222 to 245) |
+| SurfaceFlinger CPU, ms a second | 83 (62 to 113) | 62 (58 to 99) |
+| Memory, PSS, MB | 26.7 (26.7 to 26.8) | 16.3 (16.2 to 16.3) |
+| APK, MB | 3.44 (3.44 to 3.44) | 0.02 (0.02 to 0.02) |
+
+The Mac was in use during these runs. The start varied too much in five, so it was measured apart,
+in turns: the quartiles are 356 and 767 ms for Aratu, 538 and 900 for Views.
 
 ## Reading them
 
-**CPU.** A frame of Aratu's takes a quarter of the CPU. A thread that needs nothing from the app
+**CPU.** A frame of Aratu's takes a seventh of the CPU. A thread that needs nothing from the app
 draws it (ADR-0037), and the app wakes only to mount rows (ADR-0036). Most of what is left is the
 emulator's driver waiting for the host. Sampled apart, 2.4% was in the app's own library.
 
-**Frames.** Both show one every 26 to 27 ms while they move, in the median, since the host's GPU
-sets the pace. A throw takes 1.2 to 1.3 s in both. `ListView` shows more frames because its scroll
-bar fades after each throw, 12 of them in 0.3 s, where Aratu's stays. A second of the run is
-therefore not the same work for both, and a frame is the unit to compare.
+**Frames.** The host's GPU sets the pace, and a throw takes 1.2 to 1.3 s in both. They do not show
+the same number of frames, so a frame is the unit to compare and not a second. The scroll bar of
+both fades after each throw. In an earlier run of the day Aratu's stayed, and it showed 9.4 frames a
+second against 13.6, at 4.3 ms each against 17.4.
 
 **Memory.** Aratu takes 10 MB more. The heap of the process, traced from the start with `heapprofd`,
 held 21.6 MB: 1.26 of Aratu and the app together, 10.8 of the emulator's Vulkan driver and 8.9 of

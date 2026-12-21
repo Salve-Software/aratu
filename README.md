@@ -62,9 +62,9 @@ And against a `ListView` in Android Views, on the emulator
 
 | | Aratu | Views |
 | --- | ---: | ---: |
-| CPU for each frame of the list coasting, ms | **4.3** | 17.4 |
-| Start, ms | **544** | 719 |
-| Memory, PSS, MB | 26.6 | **16.2** |
+| CPU for each frame of the list coasting, ms | **1.9** | 13.2 |
+| Start, ms | **530** | 698 |
+| Memory, PSS, MB | 26.7 | **16.3** |
 
 Of that memory the emulator's graphics drivers hold about 20 MB in Aratu's process, and Aratu and
 the app 1.3.
