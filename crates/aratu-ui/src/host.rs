@@ -20,8 +20,7 @@ use std::time::Instant;
 
 use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{
-    Atlas, GlyphId, LayerId, PictureId, QuadId, QuadStyle, Rect, Rgba, Scene, SlotId, Store,
-    Transform,
+    GlyphId, LayerId, PictureId, QuadId, QuadStyle, Rect, Rgba, Scene, SlotId, Store, Transform,
 };
 use aratu_shell::{Access, EditState, Insets, Key, Modifiers, TextInput, Waker};
 use aratu_text::{Ink, Paragraph, TextStyle, TextSystem};
@@ -31,7 +30,6 @@ use taffy::style::CompactLength;
 use crate::element::{AccessSpec, Axis, Element, ImageSource, KeyedList, Prop, Restyle};
 use crate::heights::Heights;
 
-const ATLAS_SIZE: u32 = 1024;
 /// Maximum combined string and glyph capacity kept by a vacant label slot.
 const VACANT_LABEL_BYTES: usize = 4096;
 /// How far a touch travels before it scrolls instead of tapping, in points.
@@ -769,9 +767,6 @@ impl Host {
                     });
                 }
                 self.label_of[node] = Some(index);
-                if scene.atlas.is_empty() {
-                    scene.atlas = Atlas::new(ATLAS_SIZE, ATLAS_SIZE);
-                }
                 self.tree.new_leaf_with_context(element.layout, node)
             }
             None => {
@@ -2034,13 +2029,7 @@ impl Host {
         } else if label.stale || label.shaped_for != Some((width, scale)) {
             let emitted = &mut self.emitted;
             text.set_width(&mut label.paragraph, Some(width));
-            text.emit(
-                &label.paragraph,
-                scale,
-                &mut scene.atlas,
-                &mut scene.images,
-                |glyph, ink| emitted.push((glyph, ink)),
-            );
+            text.emit(&label.paragraph, scale, scene, emitted);
             let layer = &mut scene[layer];
             let (mut masks, mut colors) = (0, 0);
             for (relative, ink) in emitted.drain(..) {

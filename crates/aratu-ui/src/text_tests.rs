@@ -204,6 +204,29 @@ fn a_label_that_only_moves_keeps_its_glyphs_and_rasterizes_nothing() {
 }
 
 #[test]
+fn a_screen_of_many_sizes_draws_every_letter_on_a_dense_display() {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let size = signal(0_u8);
+    let mut scene = Scene::new();
+    let mut screen = column().fill();
+    for at in 0..12_u8 {
+        let label = text(letters).font_size(12.0 + 2.0 * f32::from(at));
+        screen = screen.child(label.max_lines(1));
+    }
+    let counted = move || format!("{letters}{}", size.get());
+    host::mount(&mut scene, screen.child(text(counted).font_size(40.0)));
+    host::flush(&mut scene, 4000.0, 2000.0, 3.0);
+
+    assert_eq!(scene.layers()[0].glyphs.len(), 13 * letters.len() + 1);
+    let (width, height) = scene.atlas.size();
+    assert!(width * height > 1024 * 1024, "{width} by {height}");
+
+    size.set(7);
+    host::flush(&mut scene, 4000.0, 2000.0, 3.0);
+    assert_eq!(scene.layers()[0].glyphs.len(), 13 * letters.len() + 1);
+}
+
+#[test]
 fn a_reactive_text_color_repaints_the_glyphs_without_layout() {
     const WARM: Rgba = Rgba::rgb(255, 0, 0);
     let warm = signal(false);
