@@ -143,8 +143,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Selecting in a `text` that is no field
 - [x] An accessibility tree from the elements, read and used by VoiceOver on iOS and by TalkBack on
   Android (ADR-0027)
-- [ ] Accessibility: the name of a screen that opens, how many a list has, elements that are
-  checked, off or adjusted
+- [x] Accessibility: elements that are checked, off, picked or adjusted (ADR-0027)
+- [ ] Accessibility: the name of a screen that opens, and how many a list has
 - [ ] Accessibility on macOS
 - [ ] Embedded native views (map, camera, webview)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)

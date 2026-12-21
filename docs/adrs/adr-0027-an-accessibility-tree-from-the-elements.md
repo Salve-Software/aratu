@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -61,6 +61,15 @@ field the user sees.
 surface the app took. The host draws it, in the color and width the service set: one quad in a layer
 above everything, placed like the element's pane and on its track while that glides (ADR-0036).
 
+**States** (version 1.2). An element says whether it is checked, off, picked among others, or a
+value to step, from closures read when a service asks, like its name: `accessibility_checked`,
+`_off`, `_picked`, `_value` and `on_step`. On Android a checked or unchecked element is a `Switch`,
+one that steps a `SeekBar` that scrolls forward and back, one that is off is not enabled and has no
+click, a picked one is selected, and a value is the state's description. On iOS a checked one is a
+toggle button, from iOS 17, with a value of 1 or 0; one that steps is adjustable, without the trait
+of a button, and VoiceOver's swipes up and down step it; one that is off is not enabled. What is off
+is not activated by a service, and an app keeps its own taps from it.
+
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
@@ -71,8 +80,8 @@ above everything, placed like the element's pane and on its track while that gli
   glyphs means; the elements do.
 - **A real `View` for each element read, on Android.** Focus and events would come for free, at the
   cost of laying out a second screen on the main thread for as long as a service is on.
-- **Answering each node from native code.** Every question of a service would go through JNI into the
-  thread of the app, and wait for the frame it is on.
+- **Answering each node from native code.** Every question of a service would go through JNI into
+  the thread of the app, and wait for the frame it is on.
 
 ## Consequences
 
@@ -87,8 +96,10 @@ back, the last row brought whole, a message opened and answered, and on Android 
 and stepping by words. TalkBack 17 itself, turned on in the emulator, put its cursor on the title of
 the inbox and had the line drawn there. Nobody has listened to either on a phone.
 
-Not there: what a new screen is called when it opens, "in list, 3 of 20", elements that are checked,
-off or adjusted, steps by line and by page, and a reading order other than that of the tree. A field
+Since version 1.2 the readers also find `mail`'s flag read as a switch that is off, then on once
+activated, and its answer's send off until something is written. Not there: what a new screen is
+called when it opens, "in list, 3 of 20", steps by line and by page, and a reading order other than
+that of the tree. A field
 has no text field trait on iOS, so it is announced by its name and what it holds alone. There is no
 macOS bridge yet.
 

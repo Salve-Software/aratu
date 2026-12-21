@@ -48,8 +48,9 @@ What works today:
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
   finger's. Elements spring to where layout moves them, and content comes and leaves. What only
   moves is worked out ahead and needs no frames from the app.
-- **Accessibility.** VoiceOver and TalkBack read what the elements say, in order, turn pages,
-  activate and write, and so do tools that test apps. It costs nothing while nobody reads.
+- **Accessibility.** VoiceOver and TalkBack read what the elements say, in order, and whether they
+  are checked, off, picked or a value to adjust; they turn pages, activate, step and write, and so
+  do tools that test apps. It costs nothing while nobody reads.
 - **Platforms.** A UIKit host on iOS, and an activity and an event loop of its own on Android, in an
   APK built without Gradle.
 
