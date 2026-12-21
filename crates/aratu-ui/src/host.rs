@@ -675,7 +675,6 @@ impl Host {
         if let Some(access) = element.access {
             self.access_specs.insert(node, access);
         }
-        let editable = element.field.is_some();
         if let Some(spec) = element.field {
             let ink = match element.text.as_ref().map(|text| &text.color) {
                 Some(Prop::Fixed(color)) => *color,
@@ -726,7 +725,6 @@ impl Host {
                     italic: spec.italic,
                     align: spec.align,
                     max_lines: spec.max_lines,
-                    editable,
                     ..TextStyle::new(spec.size, color)
                 };
                 let layer = self.layer_in(scene, pane);

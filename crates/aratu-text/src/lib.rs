@@ -54,7 +54,23 @@ pub enum Align {
     End,
 }
 
-/// How a text looks; an `editable` paragraph also keeps where each glyph came from in it.
+/// A place for a caret: before a byte, or after what is before it when a row broke right there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Position {
+    pub byte: usize,
+    pub upstream: bool,
+}
+
+impl From<usize> for Position {
+    fn from(byte: usize) -> Self {
+        Self {
+            byte,
+            upstream: false,
+        }
+    }
+}
+
+/// How a text looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
@@ -64,7 +80,6 @@ pub struct TextStyle {
     pub italic: bool,
     pub align: Align,
     pub max_lines: Option<u32>,
-    pub editable: bool,
 }
 
 impl TextStyle {
@@ -77,7 +92,6 @@ impl TextStyle {
             italic: false,
             align: Align::Start,
             max_lines: None,
-            editable: false,
         }
     }
 }
@@ -515,7 +529,7 @@ impl TextSystem {
 
     /// Lays out without a width limit, then wraps if the lines do not fit the paragraph's.
     fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
-        if !paragraph.style.editable && runs_left_to_right(text) {
+        if runs_left_to_right(text) {
             self.shape_lines(paragraph, text);
         } else {
             self.shape_buffer(paragraph, text);
@@ -845,6 +859,57 @@ struct Shaped {
     unwrapped_width: Option<f32>,
 }
 
+impl Shaped {
+    /// The line of the text a byte is in and where in it, as cosmic-text counts them.
+    fn cursor(text: &str, byte: usize) -> Cursor {
+        let starts = line_starts(text).enumerate();
+        let line = starts.take_while(|(_, start)| *start <= byte).last();
+        let (line, start) = line.unwrap_or((0, 0));
+        Cursor::new(line, byte - start)
+    }
+
+    fn caret(&self, text: &str, at: Position) -> Option<[f32; 3]> {
+        let Cursor { line, index, .. } = Self::cursor(text, at.byte);
+        let mut end = None;
+        for run in self.buffer.layout_runs().filter(|run| run.line_i == line) {
+            for glyph in run.glyphs {
+                let rtl = glyph.level.is_rtl();
+                if glyph.start >= index {
+                    let x = if rtl { glyph.x + glyph.w } else { glyph.x };
+                    return Some([x, run.line_top, run.line_height]);
+                }
+                let x = if rtl { glyph.x } else { glyph.x + glyph.w };
+                end = Some([x, run.line_top, run.line_height]);
+            }
+            if run.glyphs.is_empty() {
+                end = Some([0.0, run.line_top, run.line_height]);
+            }
+        }
+        end
+    }
+
+    fn position_at(&self, text: &str, x: f32, y: f32) -> Position {
+        let hit = self.buffer.hit(x, y).unwrap_or_default();
+        let start = line_starts(text).nth(hit.line).unwrap_or(0);
+        (start + hit.index).into()
+    }
+
+    fn highlight(&self, text: &str, range: Range<usize>, mut each: impl FnMut(Rect)) {
+        let [start, end] = [range.start, range.end].map(|byte| Self::cursor(text, byte));
+        for run in self.buffer.layout_runs() {
+            for (x, width) in run.highlight(start, end) {
+                each(Rect::new(x, run.line_top, width, run.line_height));
+            }
+        }
+    }
+}
+
+/// The byte each line of a text starts at.
+fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let after = text.match_indices('\n').map(|(at, _)| at + 1);
+    std::iter::once(0).chain(after)
+}
+
 /// Left-to-right text is laid out from cached words, and any other by cosmic-text.
 enum Layout {
     Lines(Lines),
@@ -901,48 +966,40 @@ impl Paragraph {
         self.style.color = color;
     }
 
-    /// The x, top and height of a caret before byte `index`; `None` unless the text is editable.
-    pub fn caret(&self, index: usize) -> Option<[f32; 3]> {
-        let Layout::Shaped(shaped) = &self.layout else {
-            return None;
-        };
-        let mut end = None;
-        for run in shaped.buffer.layout_runs() {
-            for glyph in run.glyphs {
-                let rtl = glyph.level.is_rtl();
-                if glyph.start >= index {
-                    let x = if rtl { glyph.x + glyph.w } else { glyph.x };
-                    return Some([x, run.line_top, run.line_height]);
-                }
-                let x = if rtl { glyph.x } else { glyph.x + glyph.w };
-                end = Some([x, run.line_top, run.line_height]);
+    /// The x, top and height of a caret at a place in the paragraph's `text`.
+    pub fn caret(&self, text: &str, at: Position) -> [f32; 3] {
+        let height = self.style.line_height;
+        match &self.layout {
+            Layout::Lines(lines) => {
+                let (row, x) = lines.caret(text, at, self.style.align, self.width);
+                [x, row as f32 * height, height]
             }
-            if run.glyphs.is_empty() {
-                end = Some([0.0, run.line_top, run.line_height]);
-            }
+            Layout::Shaped(shaped) => shaped.caret(text, at).unwrap_or([0.0, 0.0, height]),
         }
-        end
     }
 
-    /// The byte nearest to a point, for a caret put there; `None` unless the text is editable.
-    pub fn index_at(&self, x: f32, y: f32) -> Option<usize> {
-        let Layout::Shaped(shaped) = &self.layout else {
-            return None;
-        };
-        shaped.buffer.hit(x, y).map(|cursor| cursor.index)
-    }
-
-    /// Calls `each` with a rectangle per line between two bytes, if the paragraph is editable.
-    pub fn highlight(&self, range: Range<usize>, mut each: impl FnMut(Rect)) {
-        let Layout::Shaped(shaped) = &self.layout else {
-            return;
-        };
-        for run in shaped.buffer.layout_runs() {
-            let start = Cursor::new(run.line_i, range.start);
-            let end = Cursor::new(run.line_i, range.end);
-            for (x, width) in run.highlight(start, end) {
-                each(Rect::new(x, run.line_top, width, run.line_height));
+    /// The place in the paragraph's `text` nearest to a point, for a caret put there.
+    pub fn position_at(&self, text: &str, x: f32, y: f32) -> Position {
+        match &self.layout {
+            Layout::Lines(lines) => {
+                let row = (y / self.style.line_height).max(0.0) as usize;
+                lines.position_at(text, row, x, self.style.align, self.width)
             }
+            Layout::Shaped(shaped) => shaped.position_at(text, x, y),
+        }
+    }
+
+    /// Calls `each` with a rectangle for each row that has some of a range of the `text`.
+    pub fn highlight(&self, text: &str, range: Range<usize>, mut each: impl FnMut(Rect)) {
+        match &self.layout {
+            Layout::Lines(lines) => {
+                let height = self.style.line_height;
+                let (align, width) = (self.style.align, self.width);
+                lines.highlight(text, range, align, width, |row, from, to| {
+                    each(Rect::new(from, row as f32 * height, to - from, height));
+                });
+            }
+            Layout::Shaped(shaped) => shaped.highlight(text, range, each),
         }
     }
 
@@ -978,6 +1035,8 @@ impl Paragraph {
 
 #[cfg(test)]
 mod tests {
+    use unicode_segmentation::UnicodeSegmentation;
+
     use super::*;
     use aratu_scene::LayerId;
 
@@ -996,7 +1055,6 @@ mod tests {
         italic: false,
         align: Align::Start,
         max_lines: None,
-        editable: false,
     };
 
     fn inks(system: &mut TextSystem, paragraph: &Paragraph, scene: &mut Scene) -> Vec<(Rect, Ink)> {
@@ -1176,21 +1234,19 @@ mod tests {
 
     #[test]
     fn a_dense_display_takes_two_offsets_of_a_glyph_and_others_four() {
-        let text = "iiiiiiiiiiiiiiiiiiiiiiii";
-        let offsets = |scale: f32, editable: bool| {
+        let offsets = |scale: f32, text: &str| {
             let mut system = TextSystem::new();
-            let style = TextStyle { editable, ..STYLE };
-            let paragraph = system.paragraph(text, style);
+            let paragraph = system.paragraph(text, STYLE);
             let mut out = Vec::new();
             system.emit(&paragraph, scale, &mut Scene::new(), &mut out);
-            assert_eq!(out.len(), text.len());
+            assert_eq!(out.len(), text.chars().count());
             system.rasters.known.len()
         };
 
-        for editable in [false, true] {
-            assert_eq!(offsets(2.0, editable), 4, "editable: {editable}");
-            assert_eq!(offsets(2.625, editable), 2, "editable: {editable}");
-            assert_eq!(offsets(3.0, editable), 2, "editable: {editable}");
+        for text in ["i", "ו"].map(|letter| letter.repeat(24)) {
+            assert_eq!(offsets(2.0, &text), 4, "{text}");
+            assert_eq!(offsets(2.625, &text), 2, "{text}");
+            assert_eq!(offsets(3.0, &text), 2, "{text}");
         }
     }
 
@@ -1470,69 +1526,200 @@ mod tests {
         );
     }
 
-    const EDITABLE: TextStyle = TextStyle {
-        editable: true,
-        ..STYLE
-    };
-
     #[test]
     fn a_caret_stands_between_the_glyphs_around_its_byte() {
         let mut system = TextSystem::new();
-        let paragraph = system.paragraph("crab", EDITABLE);
+        let paragraph = system.paragraph("crab", STYLE);
         let (width, _) = paragraph.extent();
         let (cr, _) = system.measure("cr", STYLE, None);
+        let caret = |byte: usize| paragraph.caret("crab", byte.into());
 
-        let start = paragraph.caret(0).expect("an editable paragraph");
-        let middle = paragraph.caret(2).expect("an editable paragraph");
-        let end = paragraph.caret(4).expect("an editable paragraph");
+        let middle = caret(2);
 
-        assert_eq!(start, [0.0, 0.0, 20.0]);
+        assert_eq!(caret(0), [0.0, 0.0, 20.0]);
         assert!(
             (middle[0] - cr).abs() < 0.5,
             "{middle:?} against {cr}, give or take the kerning of r and a"
         );
-        assert!((end[0] - width).abs() < 0.01, "{end:?} against {width}");
+        assert!((caret(4)[0] - width).abs() < 0.01, "at the end");
     }
 
     #[test]
-    fn an_empty_editable_paragraph_has_a_caret_at_its_start() {
+    fn an_empty_paragraph_has_a_caret_at_its_start() {
         let mut system = TextSystem::new();
-        let paragraph = system.paragraph("", EDITABLE);
-        assert_eq!(paragraph.caret(0), Some([0.0, 0.0, 20.0]));
+        let paragraph = system.paragraph("", STYLE);
+        assert_eq!(paragraph.caret("", 0.into()), [0.0, 0.0, 20.0]);
+        assert_eq!(paragraph.position_at("", 50.0, 50.0), 0.into());
     }
 
     #[test]
     fn a_point_maps_to_the_nearest_byte_and_back() {
         let mut system = TextSystem::new();
-        let paragraph = system.paragraph("crab", EDITABLE);
-        let [x, _, _] = paragraph.caret(2).expect("an editable paragraph");
+        let paragraph = system.paragraph("crab", STYLE);
+        let [x, _, _] = paragraph.caret("crab", 2.into());
+        let at = |x: f32| paragraph.position_at("crab", x, 10.0).byte;
 
-        assert_eq!(paragraph.index_at(x + 0.5, 10.0), Some(2));
-        assert_eq!(paragraph.index_at(-5.0, 10.0), Some(0));
-        assert_eq!(paragraph.index_at(500.0, 10.0), Some(4));
+        assert_eq!((at(x + 0.5), at(x - 0.5)), (2, 2));
+        assert_eq!((at(-5.0), at(500.0)), (0, 4));
+    }
+
+    #[test]
+    fn carets_follow_the_rows_a_text_wraps_into() {
+        let mut system = TextSystem::new();
+        let text = "one two three";
+        let mut paragraph = system.paragraph(text, STYLE);
+        let (wide, _) = system.measure("one two", STYLE, None);
+        system.set_width(&mut paragraph, Some(wide + 1.0));
+        let caret = |byte: usize| paragraph.caret(text, byte.into());
+
+        assert_eq!(caret(7)[1], 0.0, "after the last letter of the first row");
+        assert!((caret(7)[0] - wide).abs() < 0.5);
+        assert_eq!(caret(8), [0.0, 20.0, 20.0], "past the blank it broke at");
+        let end = paragraph.position_at(text, f32::MAX, 5.0);
+        assert_eq!(end, 7.into(), "the blank is after the end of the row");
+        assert_eq!(paragraph.position_at(text, -1.0, 25.0), 8.into());
+        assert_eq!(
+            paragraph.position_at(text, 0.0, 900.0).byte,
+            8,
+            "the last row"
+        );
+    }
+
+    #[test]
+    fn a_word_broken_in_two_has_a_caret_on_either_row_at_the_break() {
+        let mut system = TextSystem::new();
+        let text = "wwwwwwww";
+        let mut paragraph = system.paragraph(text, STYLE);
+        let (half, _) = system.measure("wwww", STYLE, None);
+        system.set_width(&mut paragraph, Some(half + 1.0));
+
+        let end = paragraph.position_at(text, f32::MAX, 5.0);
+        assert_eq!((end.byte, end.upstream), (4, true));
+        let [x, top, _] = paragraph.caret(text, end);
+        assert!(
+            (x - half).abs() < 0.01 && top == 0.0,
+            "{x} on the first row"
+        );
+        assert_eq!(paragraph.caret(text, 4.into()), [0.0, 20.0, 20.0]);
+    }
+
+    #[test]
+    fn lines_of_the_text_have_carets_even_when_empty() {
+        let mut system = TextSystem::new();
+        for text in ["ab\n\ncd\n", "ab\r\n\r\ncd\r\n", "אב\n\nגד\n"] {
+            let paragraph = system.paragraph(text, STYLE);
+            let starts: Vec<usize> = line_starts(text).collect();
+            assert_eq!(starts.len(), 4, "{text:?}");
+            for (row, start) in starts.into_iter().enumerate() {
+                let [_, top, height] = paragraph.caret(text, start.into());
+                assert_eq!((top, height), (20.0 * row as f32, 20.0), "{text:?}, {row}");
+                let found = paragraph.position_at(text, 0.0, top + 10.0);
+                let [_, back, _] = paragraph.caret(text, found);
+                assert_eq!(back, top, "{text:?}: {found:?} is on the row");
+            }
+        }
     }
 
     #[test]
     fn a_highlight_covers_the_bytes_between_two_carets() {
         let mut system = TextSystem::new();
-        let paragraph = system.paragraph("hello crab", EDITABLE);
-        let [from, _, _] = paragraph.caret(6).expect("an editable paragraph");
-        let [to, _, _] = paragraph.caret(10).expect("an editable paragraph");
+        let text = "hello crab";
+        let paragraph = system.paragraph(text, STYLE);
+        let [from, to] = [6, 10].map(|byte: usize| paragraph.caret(text, byte.into())[0]);
         let mut rects = Vec::new();
 
-        paragraph.highlight(6..10, |rect| rects.push(rect));
+        paragraph.highlight(text, 6..10, |rect| rects.push(rect));
+        paragraph.highlight(text, 3..3, |_| panic!("nothing is in it"));
 
-        assert_eq!(rects.len(), 1);
-        assert!((rects[0].x - from).abs() < 0.01 && (rects[0].x + rects[0].w - to).abs() < 0.01);
-        assert_eq!((rects[0].y, rects[0].h), (0.0, 20.0));
+        assert_eq!(rects, [Rect::new(from, 0.0, to - from, 20.0)]);
     }
 
     #[test]
-    fn a_label_has_no_caret() {
+    fn a_highlight_goes_to_the_edge_on_rows_it_goes_past() {
         let mut system = TextSystem::new();
-        let label = system.paragraph("crab", STYLE);
-        assert_eq!(label.caret(0), None);
-        assert_eq!(label.index_at(1.0, 1.0), None);
+        let text = "one two three\n\nfour";
+        let mut paragraph = system.paragraph(text, STYLE);
+        let (wide, _) = system.measure("one two", STYLE, None);
+        system.set_width(&mut paragraph, Some(wide + 1.0));
+        let mut rects = Vec::new();
+
+        paragraph.highlight(text, 4..17, |rect| rects.push(rect));
+
+        let [from, _, _] = paragraph.caret(text, 4.into());
+        let [to, _, _] = paragraph.caret(text, 17.into());
+        let edge = wide + 1.0;
+        let rows = [
+            Rect::new(from, 0.0, edge - from, 20.0),
+            Rect::new(0.0, 20.0, edge, 20.0),
+            Rect::new(0.0, 40.0, edge, 20.0),
+            Rect::new(0.0, 60.0, to, 20.0),
+        ];
+        assert_eq!(rects, rows);
+    }
+
+    #[test]
+    fn a_letter_of_several_bytes_has_no_caret_inside() {
+        let mut system = TextSystem::new();
+        let text = "ae\u{301}👨‍👩‍👧b";
+        let paragraph = system.paragraph(text, STYLE);
+        let bounds: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).collect();
+        let carets: Vec<f32> = bounds
+            .iter()
+            .map(|at| paragraph.caret(text, (*at).into())[0])
+            .collect();
+        assert!(
+            carets.windows(2).all(|pair| pair[0] < pair[1]),
+            "{carets:?}"
+        );
+        for x in 0..80 {
+            let found = paragraph.position_at(text, x as f32, 5.0).byte;
+            assert!(bounds.contains(&found) || found == text.len(), "{found}");
+        }
+    }
+
+    #[test]
+    fn every_caret_is_found_again_where_it_stands() {
+        let mut system = TextSystem::new();
+        let words = [
+            "crab",
+            "a",
+            "mangrove",
+            "é",
+            "漢字かな",
+            "->",
+            " ",
+            "\n",
+            "wwwwwwwwwwww",
+        ];
+        let mut seed = 7_u32;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % below
+        };
+        for round in 0..300 {
+            let parts = (0..1 + next(14)).map(|_| words[next(words.len())]);
+            let text = parts.collect::<Vec<_>>().join([" ", ""][next(2)]);
+            let align = [Align::Start, Align::Center, Align::End][next(3)];
+            let mut paragraph = system.paragraph(&text, TextStyle { align, ..STYLE });
+            system.set_width(&mut paragraph, Some(30.0 + next(140) as f32));
+
+            let bounds = text.grapheme_indices(true).map(|(at, _)| at);
+            let mut last = [-1.0_f32; 2];
+            for byte in bounds.chain([text.len()]) {
+                let [x, top, height] = paragraph.caret(&text, byte.into());
+                assert!(
+                    [top, x] >= last,
+                    "round {round}: {text:?} goes back at {byte}"
+                );
+                last = [top, x];
+                let found = paragraph.position_at(&text, x, top + height / 2.0);
+                let again = paragraph.caret(&text, found);
+                assert!(
+                    again[1] == top && (again[0] - x).abs() < 0.01,
+                    "round {round}: {text:?}, {byte} is found at {found:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1860,24 +2047,16 @@ mod tests {
             assert_ne!(glyph, 0);
             Some((Image::new(4, 2, vec![255; 32])?, [-1, 3]))
         }
-        fn keys(paragraph: &Paragraph) -> Vec<CacheKey> {
-            let Layout::Shaped(shaped) = &paragraph.layout else {
-                panic!("shaped by cosmic-text")
-            };
-            shaped
-                .buffer
-                .layout_runs()
-                .flat_map(|run| run.glyphs.iter())
-                .map(|glyph| glyph.physical((0.0, 0.0), 2.0).cache_key)
-                .collect()
-        }
         let mut system = TextSystem::new();
-        let style = TextStyle {
-            editable: true,
-            ..STYLE
+        let paragraph = system.paragraph("a🎉", STYLE);
+        let Layout::Lines(lines) = &paragraph.layout else {
+            panic!("left-to-right text is laid out from words")
         };
-        let paragraph = system.paragraph("a🎉", style);
-        let keys = keys(&paragraph);
+        let mut keys = Vec::new();
+        let words = &system.words;
+        lines.place(Align::Start, None, 20.0, 2.0, words, |_, key, _, _| {
+            keys.push(key.key)
+        });
         let (latin, emoji) = (keys[0], keys[1]);
 
         assert!(system.rasters.colors(&mut system.fonts, latin) == Colors::None);

@@ -256,11 +256,13 @@ impl Host {
             .unwrap_or([x, y]);
         let index = self.label_of[node]
             .and_then(|label| self.labels[label].as_ref())
-            .and_then(|label| {
+            .map_or(0, |label| {
                 let [left, top] = label.origin;
-                label.paragraph.index_at(x - left, y - top)
-            })
-            .unwrap_or(0);
+                let paragraph = &label.paragraph;
+                paragraph
+                    .position_at(&label.content, x - left, y - top)
+                    .byte
+            });
         let field = self.fields.get_mut(&node).expect("a field");
         let index = match field.editing.text.is_empty() {
             true => 0,
@@ -461,7 +463,7 @@ impl Host {
         } else {
             field.shown_cursor()
         };
-        let [x, top, height] = label.paragraph.caret(index)?;
+        let [x, top, height] = label.paragraph.caret(&label.content, index.into());
         let [left, down] = label.origin;
         let caret = Rect::new(left + x, down + top, CARET_WIDTH, height);
         let caret = match self.pane_of_layer.get(&field.caret.0) {
@@ -488,7 +490,7 @@ impl Host {
             let mut mark = Rect::default();
             if let (Some(label), Some(range)) = (label, field.composed()) {
                 let [left, top] = label.origin;
-                label.paragraph.highlight(range, |rect| {
+                label.paragraph.highlight(&label.content, range, |rect| {
                     if mark.w <= 0.0 {
                         let down = rect.y + rect.h * MARK_LEVEL;
                         mark = Rect::new(left + rect.x, top + down, rect.w, MARK_HEIGHT);
@@ -505,7 +507,9 @@ impl Host {
                         true => 0,
                         false => field.shown_cursor(),
                     };
-                    if blinking_on && let Some([x, down, height]) = label.paragraph.caret(index) {
+                    if blinking_on {
+                        let at = index.into();
+                        let [x, down, height] = label.paragraph.caret(&label.content, at);
                         caret = Rect::new(
                             left + x - CARET_WIDTH / 2.0,
                             top + down,
@@ -514,7 +518,7 @@ impl Host {
                         );
                     }
                 } else if !placeholder {
-                    label.paragraph.highlight(range, |rect| {
+                    label.paragraph.highlight(&label.content, range, |rect| {
                         if selection.w <= 0.0 {
                             selection = rect.at(left + rect.x, top + rect.y);
                         }

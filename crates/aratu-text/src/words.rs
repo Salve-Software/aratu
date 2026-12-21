@@ -12,13 +12,44 @@ const GENERATION: usize = 2048;
 /// The character a cache key starts with for the first font style: one per style after it.
 const STYLE_KEYS: u32 = 0xF_0000;
 
-/// A glyph of a shaped word, with advance and offsets in ems: one entry serves every size.
+/// Parts of an em that a glyph's offset is told in.
+const FINE: f32 = 4096.0;
+
+/// A glyph of a shaped word, in ems so that one entry serves every size, and the bytes it is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Glyph {
     pub id: u16,
     pub face: u16,
     pub advance: f32,
-    pub offset: [f32; 2],
+    shift: [i16; 2],
+    pub bytes: u16,
+}
+
+impl Glyph {
+    /// How far from the pen it is drawn, in ems.
+    pub fn offset(&self) -> [f32; 2] {
+        self.shift.map(|shift| f32::from(shift) / FINE)
+    }
+}
+
+/// The bytes each glyph is for, from where in the word it starts: the last of a cluster has them.
+fn bytes_from(starts: impl Iterator<Item = usize> + Clone, length: usize) -> Vec<u16> {
+    let mut bytes = Vec::new();
+    let mut from = 0;
+    let after = starts.clone().skip(1).chain([length]);
+    for (start, next) in starts.zip(after) {
+        let is_last = next != start;
+        let held = if is_last { next - from } else { 0 };
+        bytes.push(u16::try_from(held).unwrap_or(u16::MAX));
+        if is_last {
+            from = next;
+        }
+    }
+    bytes
+}
+
+fn shift([x, y]: [f32; 2]) -> [i16; 2] {
+    [x, y].map(|by| (by * FINE).round() as i16)
 }
 
 /// The font a glyph comes from, and its cut if that has any, with ascent and descent in ems.
@@ -94,11 +125,13 @@ impl Shaper<'_> {
             ascent: metrics.ascent / em,
             descent: -metrics.descent / em,
         });
-        let glyphs = shaped.into_iter().map(|glyph| Glyph {
+        let bytes = bytes_from(shaped.iter().map(|glyph| glyph.start), word.len());
+        let glyphs = shaped.into_iter().zip(bytes).map(|(glyph, bytes)| Glyph {
             id: glyph.id,
             face,
             advance: glyph.advance,
-            offset: glyph.offset,
+            shift: shift(glyph.offset),
+            bytes,
         });
         Some(glyphs.collect())
     }
@@ -113,7 +146,8 @@ impl Shaper<'_> {
             blank,
             Shaping::Advanced,
         );
-        let glyph = |glyph: &cosmic_text::ShapeGlyph| Glyph {
+        let bytes = bytes_from(shaped.glyphs.iter().map(|glyph| glyph.start), word.len());
+        let glyph = |(glyph, bytes): (&cosmic_text::ShapeGlyph, u16)| Glyph {
             id: glyph.glyph_id,
             face: self.words.face_of(Face {
                 id: glyph.font_id,
@@ -124,9 +158,10 @@ impl Shaper<'_> {
                 descent: glyph.descent,
             }),
             advance: glyph.x_advance,
-            offset: [glyph.x_offset, glyph.y_offset],
+            shift: shift([glyph.x_offset, glyph.y_offset]),
+            bytes,
         };
-        shaped.glyphs.iter().map(glyph).collect()
+        shaped.glyphs.iter().zip(bytes).map(glyph).collect()
     }
 }
 

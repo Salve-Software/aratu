@@ -3,16 +3,33 @@
 use std::ops::Range;
 
 use cosmic_text::{CacheKey, LineEnding, LineIter};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::words::{Glyph, Shaper, Words};
-use crate::{Align, GlyphKey, snapped};
+use crate::{Align, GlyphKey, Position, snapped};
 
 /// What ends a line cut short by a limit on lines.
 const ELLIPSIS: &str = "\u{2026}";
 
-/// One line on screen: its glyphs, its width with any ellipsis, and its ascent and descent.
+/// Where a word ends, in glyphs and in the text, and whether it is only blank.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Word {
+    end: u32,
+    byte: u32,
+    blank: bool,
+}
+
+/// One of the lines the text has by itself: the byte it starts at, and where its words end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Line {
+    start: u32,
+    end: u32,
+}
+
+/// One line on screen: the byte it starts at, its glyphs, its width with any ellipsis, and more.
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
+    start: u32,
     glyphs: Range<usize>,
     width: f32,
     ascent: f32,
@@ -24,8 +41,8 @@ struct Row {
 #[derive(Debug, Default)]
 pub(crate) struct Lines {
     glyphs: Vec<Glyph>,
-    words: Vec<(usize, bool)>,
-    ends: Vec<usize>,
+    words: Vec<Word>,
+    lines: Vec<Line>,
     rows: Vec<Row>,
     ellipsis: Vec<Glyph>,
     size: f32,
@@ -39,17 +56,17 @@ impl Lines {
     pub fn fill(&mut self, text: &str, size: f32, max_lines: Option<u32>, shaper: &mut Shaper) {
         self.glyphs.clear();
         self.words.clear();
-        self.ends.clear();
+        self.lines.clear();
         self.ellipsis.clear();
         self.size = size;
         self.max_lines = max_lines;
         let mut open = true;
         for (range, ending) in LineIter::new(text) {
-            self.add_line(&text[range], shaper);
+            self.add_line(range.start, &text[range], shaper);
             open = ending != LineEnding::None;
         }
         if open {
-            self.ends.push(self.words.len());
+            self.end_line(text.len());
         }
         if max_lines.is_some() {
             shaper.append(ELLIPSIS, false, &mut self.ellipsis);
@@ -90,7 +107,7 @@ impl Lines {
     /// The widest word: no line is narrower than it unless the word is broken.
     pub fn widest_word(&self) -> f32 {
         (0..self.words.len())
-            .filter(|word| !self.words[*word].1)
+            .filter(|word| !self.words[*word].blank)
             .map(|word| {
                 self.glyphs[self.word_glyphs(word)]
                     .iter()
@@ -126,17 +143,12 @@ impl Lines {
         mut place: impl FnMut(i32, GlyphKey, i32, i32),
     ) {
         let size = self.size;
-        let across = width.map_or_else(|| self.width(), |width| width.max(0.0));
         let mut top = 0.0;
         for row in &self.rows {
             let centering = (line_height - (row.ascent + row.descent)) / 2.0;
             let baseline = ((top + centering + row.ascent) * scale).round() as i32;
             top += line_height;
-            let mut x = match align {
-                Align::Start => 0.0_f32,
-                Align::Center => (across - row.width).max(0.0) / 2.0,
-                Align::End => (across - row.width).max(0.0),
-            };
+            let mut x = self.left(row, align, width);
             let ellipsis = match row.ellipsis {
                 true => self.ellipsis.as_slice(),
                 false => &[],
@@ -148,8 +160,8 @@ impl Lines {
                     glyph.id,
                     size * scale,
                     (
-                        snapped((x + size * glyph.offset[0]) * scale, scale),
-                        ((0.0 - size * glyph.offset[1]) * scale).trunc(),
+                        snapped((x + size * glyph.offset()[0]) * scale, scale),
+                        ((0.0 - size * glyph.offset()[1]) * scale).trunc(),
                     ),
                     face.weight,
                     face.flags,
@@ -161,7 +173,147 @@ impl Lines {
         }
     }
 
-    fn add_line(&mut self, line: &str, shaper: &mut Shaper) {
+    /// Where a row starts, with the rows aligned across `width`.
+    fn left(&self, row: &Row, align: Align, width: Option<f32>) -> f32 {
+        let across = || width.map_or_else(|| self.width(), |width| width.max(0.0));
+        match align {
+            Align::Start => 0.0,
+            Align::Center => (across() - row.width).max(0.0) / 2.0,
+            Align::End => (across() - row.width).max(0.0),
+        }
+    }
+
+    /// The row a caret is on, and how far across it with the rows aligned in `width`.
+    pub fn caret(
+        &self,
+        text: &str,
+        at: Position,
+        align: Align,
+        width: Option<f32>,
+    ) -> (usize, f32) {
+        let row = self.row_of(at);
+        let shown = &self.rows[row];
+        let mut x = self.left(shown, align, width);
+        let mut byte = shown.start as usize;
+        for glyph in &self.glyphs[shown.glyphs.clone()] {
+            if at.byte <= byte {
+                break;
+            }
+            let next = byte + usize::from(glyph.bytes);
+            x += self.size * glyph.advance * share(&text[byte..next], at.byte - byte);
+            byte = next;
+        }
+        (row, x)
+    }
+
+    /// The place of a caret nearest to a point across a row, the nearest there is.
+    pub fn position_at(
+        &self,
+        text: &str,
+        row: usize,
+        x: f32,
+        align: Align,
+        width: Option<f32>,
+    ) -> Position {
+        let row = row.min(self.rows.len() - 1);
+        let shown = &self.rows[row];
+        let mut x = x - self.left(shown, align, width);
+        let mut byte = shown.start as usize;
+        let mut wide = 0.0;
+        for glyph in &self.glyphs[shown.glyphs.clone()] {
+            wide += self.size * glyph.advance;
+            if glyph.bytes == 0 {
+                continue;
+            }
+            let next = byte + usize::from(glyph.bytes);
+            if x < wide {
+                byte += letters_before(&text[byte..next], x / wide);
+                break;
+            }
+            x -= wide;
+            (wide, byte) = (0.0, next);
+        }
+        let next = self.rows.get(row + 1).map(|next| next.start as usize);
+        Position {
+            byte,
+            upstream: next == Some(byte),
+        }
+    }
+
+    /// Calls `each` with every row that has some of a range, and from where to where across it.
+    pub fn highlight(
+        &self,
+        text: &str,
+        range: Range<usize>,
+        align: Align,
+        width: Option<f32>,
+        mut each: impl FnMut(usize, f32, f32),
+    ) {
+        if range.is_empty() {
+            return;
+        }
+        let first = self.row_of(range.start.into());
+        for row in first..self.rows.len() {
+            let shown = &self.rows[row];
+            if shown.start as usize >= range.end && row > first {
+                break;
+            }
+            let next = self.rows.get(row + 1).map(|next| next.start as usize);
+            let from = match row == first {
+                true => self.caret(text, range.start.into(), align, width).1,
+                false => self.left(shown, align, width),
+            };
+            let to = match next.is_some_and(|next| range.end >= next) {
+                true => width.unwrap_or_else(|| self.width()).max(from),
+                false => self.caret(text, range.end.into(), align, width).1,
+            };
+            each(row, from, to);
+        }
+    }
+
+    fn row_of(&self, at: Position) -> usize {
+        let after = self
+            .rows
+            .partition_point(|row| row.start as usize <= at.byte);
+        let row = after.saturating_sub(1);
+        let broke_here = || {
+            let before = &self.rows[row - 1];
+            let bytes = self.glyphs[before.glyphs.clone()].iter();
+            let length: usize = bytes.map(|glyph| usize::from(glyph.bytes)).sum();
+            before.start as usize + length == at.byte
+        };
+        let starts_here = self.rows[row].start as usize == at.byte;
+        match at.upstream && row > 0 && starts_here && broke_here() {
+            true => row - 1,
+            false => row,
+        }
+    }
+
+    /// The byte of the text a glyph's word is at, and the ones before the glyph in it.
+    fn byte_of(&self, glyph: usize) -> u32 {
+        let word = self
+            .words
+            .partition_point(|word| word.end as usize <= glyph);
+        let line = self.lines.partition_point(|line| line.end as usize <= word);
+        let first = line
+            .checked_sub(1)
+            .map_or(0, |line| self.lines[line].end as usize);
+        let start = match word > first {
+            true => self.words[word - 1].byte,
+            false => self.lines[line].start,
+        };
+        let before = self.glyphs[self.glyph_start(word)..glyph].iter();
+        start + before.map(|glyph| u32::from(glyph.bytes)).sum::<u32>()
+    }
+
+    fn end_line(&mut self, start: usize) {
+        self.lines.push(Line {
+            start: start as u32,
+            end: self.words.len() as u32,
+        });
+    }
+
+    fn add_line(&mut self, from: usize, line: &str, shaper: &mut Shaper) {
         let mut start = 0;
         for (end, _) in unicode_linebreak::linebreaks(line) {
             if joins_punctuation(line, end) {
@@ -169,33 +321,47 @@ impl Lines {
             }
             let trimmed = start + line[start..end].trim_end_matches(char::is_whitespace).len();
             if start < trimmed {
-                self.add_word(&line[start..trimmed], false, shaper);
+                self.add_word(from, line, start..trimmed, false, shaper);
             }
             for (offset, blank) in line[trimmed..end].char_indices() {
                 let at = trimmed + offset;
-                self.add_word(&line[at..at + blank.len_utf8()], true, shaper);
+                self.add_word(from, line, at..at + blank.len_utf8(), true, shaper);
             }
             start = end;
         }
-        self.ends.push(self.words.len());
+        self.end_line(from);
     }
 
-    fn add_word(&mut self, word: &str, blank: bool, shaper: &mut Shaper) {
-        shaper.append(word, blank, &mut self.glyphs);
-        self.words.push((self.glyphs.len(), blank));
+    fn add_word(
+        &mut self,
+        from: usize,
+        line: &str,
+        word: Range<usize>,
+        blank: bool,
+        shaper: &mut Shaper,
+    ) {
+        shaper.append(&line[word.clone()], blank, &mut self.glyphs);
+        self.words.push(Word {
+            end: self.glyphs.len() as u32,
+            byte: (from + word.end) as u32,
+            blank,
+        });
     }
 
     fn glyph_start(&self, word: usize) -> usize {
-        word.checked_sub(1).map_or(0, |before| self.words[before].0)
+        let before = word.checked_sub(1);
+        before.map_or(0, |before| self.words[before].end as usize)
     }
 
     fn word_glyphs(&self, word: usize) -> Range<usize> {
-        self.glyph_start(word)..self.words[word].0
+        self.glyph_start(word)..self.words[word].end as usize
     }
 
     fn is_blank(&self, glyph: usize) -> bool {
-        let word = self.words.partition_point(|(end, _)| *end <= glyph);
-        self.words.get(word).is_some_and(|(_, blank)| *blank)
+        let word = self
+            .words
+            .partition_point(|word| word.end as usize <= glyph);
+        self.words.get(word).is_some_and(|word| word.blank)
     }
 
     /// Breaks greedily between words, and between glyphs in a word wider than the limit.
@@ -205,15 +371,16 @@ impl Lines {
         let max = limit.unwrap_or(f32::INFINITY);
         let size = self.size;
         let mut first = 0;
-        for at in 0..self.ends.len() {
-            let end = self.ends[at];
+        for at in 0..self.lines.len() {
+            let line = self.lines[at];
+            let end = line.end as usize;
             let before = self.rows.len();
             let mut start = self.glyph_start(first);
             let mut taken = 0.0_f32;
             let mut before_blank = 0.0_f32;
             for word in first..end {
                 let glyphs = self.word_glyphs(word);
-                let blank = self.words[word].1;
+                let blank = self.words[word].blank;
                 let width = self.glyphs[glyphs.clone()]
                     .iter()
                     .fold(0.0, |sum, glyph| sum + size * glyph.advance);
@@ -240,7 +407,7 @@ impl Lines {
                     }
                 } else {
                     if taken > 0.0 {
-                        if word > first && self.words[word - 1].1 {
+                        if word > first && self.words[word - 1].blank {
                             let blank = self.glyph_start(word - 1);
                             self.push_row(start..blank, before_blank, words);
                         } else {
@@ -256,6 +423,7 @@ impl Lines {
             self.push_row(start..self.glyph_start(end), taken, words);
             if self.rows.len() == before {
                 self.rows.push(Row {
+                    start: line.start,
                     glyphs: start..start,
                     width: 0.0,
                     ascent: 0.0,
@@ -263,6 +431,7 @@ impl Lines {
                     ellipsis: false,
                 });
             }
+            self.rows[before].start = line.start;
             first = end;
         }
         self.cut(max, words);
@@ -301,6 +470,7 @@ impl Lines {
             .fold(0.0_f32, |sum, glyph| sum + size * glyph.advance);
         let (ascent, descent) = self.extremes(glyphs.clone(), words, true);
         self.rows.push(Row {
+            start: last.start,
             glyphs,
             width: width + ellipsis,
             ascent,
@@ -333,6 +503,7 @@ impl Lines {
         }
         let (ascent, descent) = self.extremes(glyphs.clone(), words, false);
         self.rows.push(Row {
+            start: self.byte_of(glyphs.start),
             glyphs,
             width,
             ascent,
@@ -350,4 +521,24 @@ fn joins_punctuation(line: &str, at: usize) -> bool {
     let before = line[..at].chars().next_back();
     let after = line[at..].chars().next();
     matches!((before, after), (Some(a), Some(b)) if a.is_ascii_punctuation() && b.is_ascii_punctuation())
+}
+
+/// How much of a cluster's width comes before a byte of it: its letters share it alike.
+fn share(cluster: &str, byte: usize) -> f32 {
+    let whole = byte >= cluster.len();
+    let letters = || cluster.grapheme_indices(true);
+    match whole {
+        true => 1.0,
+        false => {
+            let before = letters().filter(|(at, letter)| at + letter.len() <= byte);
+            before.count() as f32 / letters().count() as f32
+        }
+    }
+}
+
+/// The bytes of the letters of a cluster that are before a part of its width, to the nearest.
+fn letters_before(cluster: &str, part: f32) -> usize {
+    let letters = cluster.graphemes(true).count();
+    let before = (part.max(0.0) * letters as f32).round() as usize;
+    cluster.graphemes(true).take(before).map(str::len).sum()
 }

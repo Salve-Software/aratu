@@ -37,9 +37,10 @@ pub(crate) struct Optical {
     buffer: Option<harfrust::UnicodeBuffer>,
 }
 
-/// A glyph as shaped, with advance and offsets in ems.
+/// A glyph as shaped, with advance and offsets in ems, and the byte its cluster starts at.
 pub(crate) struct Shaped {
     pub id: u16,
+    pub start: usize,
     pub advance: f32,
     pub offset: [f32; 2],
 }
@@ -147,6 +148,7 @@ impl Optical {
             let glyph = |(info, at): (&harfrust::GlyphInfo, &harfrust::GlyphPosition)| {
                 Some(Shaped {
                     id: u16::try_from(info.glyph_id).ok()?,
+                    start: info.cluster as usize,
                     advance: ems(at.x_advance),
                     offset: [ems(at.x_offset), ems(at.y_offset)],
                 })
