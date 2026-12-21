@@ -66,6 +66,7 @@ impl<A: App> State<A> {
                         keyboard: keyboard_type(input.keyboard),
                         corrects: input.keyboard == Keyboard::Text && !input.secure,
                         secure: input.secure,
+                        multiline: input.multiline,
                     };
                     uikit::edit(&field, kind, input.frame, input.size);
                 }
@@ -212,10 +213,11 @@ impl<A: App + 'static> Host for Shared<A> {
             true => Key::Enter,
             false => Key::Escape,
         };
-        self.0.borrow_mut().deliver(Input::Key {
-            key,
-            modifiers: Modifiers::default(),
-        });
+        let modifiers = Modifiers {
+            command: submitted,
+            ..Modifiers::default()
+        };
+        self.0.borrow_mut().deliver(Input::Key { key, modifiers });
     }
 
     fn access(&mut self) -> Vec<AccessItem> {
