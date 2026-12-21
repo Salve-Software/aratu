@@ -77,7 +77,7 @@ struct GpuStore {
 }
 
 impl GpuStore {
-    fn sync<S: Pod + PartialEq>(
+    fn sync<S: Pod + Default + PartialEq>(
         slot: &mut Option<Self>,
         gpu: &Gpu,
         store: &mut Store<S>,

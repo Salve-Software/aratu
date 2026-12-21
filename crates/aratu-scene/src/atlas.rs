@@ -1,6 +1,11 @@
+use std::cmp::Reverse;
+
 /// Empty space left between neighbours, so linear sampling does not mix one with the other.
 const GUTTER: u32 = 1;
-
+/// Sides of the first atlas with something in it.
+const SMALLEST: [u32; 2] = [1024, 256];
+/// Texels under which the atlas only grows: a few screens of small text on a dense display.
+const FLOOR: u64 = 1024 * 2048;
 /// Region of the atlas, in texels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtlasRegion {
@@ -10,30 +15,131 @@ pub struct AtlasRegion {
     pub height: u32,
 }
 
-/// Glyph coverage, one byte per texel, and the rectangle that changed since the last upload.
-#[derive(Default)]
-pub struct Atlas {
-    width: u32,
+/// Regions side by side, from the left, under a height the first of them set.
+#[derive(Clone, Copy, Debug)]
+struct Shelf {
+    y: u32,
     height: u32,
-    pixels: Vec<u8>,
-    dirty: Option<AtlasRegion>,
-    shelf_x: u32,
-    shelf_y: u32,
-    shelf_height: u32,
+    end: u32,
 }
 
-impl Atlas {
+/// Places rectangles in a box on shelves, one below the other.
+#[derive(Debug, Default)]
+pub struct Shelves {
+    width: u32,
+    height: u32,
+    shelves: Vec<Shelf>,
+}
+
+impl Shelves {
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             width,
             height,
+            shelves: Vec::new(),
+        }
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// How many rows, from the top, belong to some shelf.
+    pub fn used_height(&self) -> u32 {
+        self.shelves.last().map_or(0, |last| last.y + last.height)
+    }
+
+    /// Reserves a rectangle on the shelf that wastes the least; `None` if it does not fit.
+    pub fn allocate(&mut self, width: u32, height: u32) -> Option<[u16; 4]> {
+        let at = self.shelf_for(width, height)?;
+        if at == self.shelves.len() {
+            self.shelves.push(Shelf {
+                y: self.next_y(),
+                height,
+                end: 0,
+            });
+        }
+        let shelf = &mut self.shelves[at];
+        let x = shelf.end;
+        shelf.end += width + GUTTER;
+        Some([x, shelf.y, width, height].map(|side| side as u16))
+    }
+
+    fn fits(&self, [width, height]: [u32; 2]) -> bool {
+        self.shelf_for(width, height).is_some()
+    }
+
+    fn next_y(&self) -> u32 {
+        match self.shelves.is_empty() {
+            true => 0,
+            false => self.used_height() + GUTTER,
+        }
+    }
+
+    /// The lowest shelf tall enough, unless it is far too tall and a new one, past the last, fits.
+    fn shelf_for(&self, width: u32, height: u32) -> Option<usize> {
+        if width == 0 || height == 0 || width > self.width {
+            return None;
+        }
+        let another = self.next_y() + height <= self.height;
+        self.shelves
+            .iter()
+            .enumerate()
+            .filter(|(_, shelf)| shelf.height >= height && shelf.end + width <= self.width)
+            .min_by_key(|(_, shelf)| shelf.height)
+            .filter(|(_, shelf)| !another || shelf.height <= height * 3 / 2 + 1)
+            .map(|(at, _)| at)
+            .or(another.then_some(self.shelves.len()))
+    }
+}
+
+/// Where each region still in use went when the atlas was packed, by where it was.
+#[derive(Debug)]
+pub struct Moves(Vec<[[u16; 4]; 2]>);
+
+impl Moves {
+    /// The new place of a region; `None` for one that was not in use, which is gone.
+    pub fn get(&self, region: [u16; 4]) -> Option<[u16; 4]> {
+        let at = self.0.binary_search_by_key(&region, |[from, _]| *from);
+        at.ok().map(|at| self.0[at][1])
+    }
+}
+
+/// How the atlas made room: larger with every region in its place, or packed anew.
+#[derive(Debug)]
+pub enum Room {
+    Grown,
+    Packed(Moves),
+}
+
+/// Glyph coverage, one byte per texel, and the rectangle that changed since the last upload.
+#[derive(Default)]
+pub struct Atlas {
+    shelves: Shelves,
+    pixels: Vec<u8>,
+    dirty: Option<AtlasRegion>,
+    generation: u32,
+}
+
+impl Atlas {
+    /// The most either side grows to: every GPU takes a texture this large.
+    pub const LARGEST: u32 = 4096;
+
+    pub fn new(width: u32, height: u32) -> Self {
+        Self {
+            shelves: Shelves::new(width, height),
             pixels: vec![0; (width * height) as usize],
             ..Self::default()
         }
     }
 
     pub fn size(&self) -> (u32, u32) {
-        (self.width, self.height)
+        self.shelves.size()
+    }
+
+    /// Changes when the regions move: a copy made under another generation is of no use.
+    pub fn generation(&self) -> u32 {
+        self.generation
     }
 
     pub fn is_empty(&self) -> bool {
@@ -48,28 +154,9 @@ impl Atlas {
         self.dirty.is_some()
     }
 
-    /// Reserves a rectangle on shelves, from left to right; `None` if it does not fit.
+    /// Reserves a rectangle; `None` if it does not fit until something makes room.
     pub fn allocate(&mut self, width: u32, height: u32) -> Option<[u16; 4]> {
-        if width == 0 || height == 0 || width > self.width {
-            return None;
-        }
-        if self.shelf_x + width > self.width {
-            self.shelf_y += self.shelf_height + GUTTER;
-            self.shelf_x = 0;
-            self.shelf_height = 0;
-        }
-        if self.shelf_y + height > self.height {
-            return None;
-        }
-        let at = [
-            self.shelf_x as u16,
-            self.shelf_y as u16,
-            width as u16,
-            height as u16,
-        ];
-        self.shelf_x += width + GUTTER;
-        self.shelf_height = self.shelf_height.max(height);
-        Some(at)
+        self.shelves.allocate(width, height)
     }
 
     /// Copies `coverage`, row by row, into the reserved rectangle.
@@ -80,13 +167,14 @@ impl Atlas {
             (width * height) as usize,
             "coverage does not match the region"
         );
+        let (across, down) = self.size();
         assert!(
-            x + width <= self.width && y + height <= self.height,
+            x + width <= across && y + height <= down,
             "region outside the atlas"
         );
         for row in 0..height {
             let from = (row * width) as usize;
-            let to = ((y + row) * self.width + x) as usize;
+            let to = ((y + row) * across + x) as usize;
             self.pixels[to..to + width as usize]
                 .copy_from_slice(&coverage[from..from + width as usize]);
         }
@@ -100,7 +188,7 @@ impl Atlas {
 
     /// How many rows, from the top, already have some rectangle reserved.
     pub fn used_height(&self) -> u32 {
-        self.shelf_y + self.shelf_height
+        self.shelves.used_height()
     }
 
     pub fn take_dirty(&mut self) -> Option<AtlasRegion> {
@@ -114,10 +202,86 @@ impl Atlas {
             self.dirty = Some(AtlasRegion {
                 x: 0,
                 y: 0,
-                width: self.width,
+                width: self.size().0,
                 height: used,
             });
         }
+    }
+
+    /// Makes room for a region of `need`: past `FLOOR`, by dropping what is not in `used` first.
+    pub(crate) fn make_room(&mut self, need: [u32; 2], used: &[[u16; 4]]) -> Option<Room> {
+        if need.iter().any(|side| *side > Self::LARGEST) {
+            return None;
+        }
+        let (across, down) = self.size();
+        let capacity = u64::from(across) * u64::from(down);
+        let regions = used.iter().map(|[_, _, width, height]| [*width, *height]);
+        let held: u64 = regions.map(|size| texels(size.map(u32::from))).sum();
+        let held = held + texels(need);
+        let wanted = match capacity < FLOOR {
+            true => (2 * capacity).max(2 * held),
+            false => FLOOR.max(4 * held),
+        };
+        let mut sides = [0, 1].map(|at| SMALLEST[at].max(need[at].next_power_of_two()));
+        while u64::from(sides[0]) * u64::from(sides[1]) < wanted {
+            let Some(next) = larger(sides) else { break };
+            sides = next;
+        }
+        loop {
+            let [width, height] = sides;
+            let below = self.shelves.next_y() + need[1];
+            if width == across && height > down && below <= height {
+                self.grow(height);
+                return Some(Room::Grown);
+            }
+            if let Some(moves) = self.pack(sides, need, used) {
+                return Some(Room::Packed(moves));
+            }
+            sides = larger(sides)?;
+        }
+    }
+
+    fn grow(&mut self, height: u32) {
+        let (width, _) = self.size();
+        let used = (width * self.used_height()) as usize;
+        let mut pixels = vec![0; (width * height) as usize];
+        pixels[..used].copy_from_slice(&self.pixels[..used]);
+        self.pixels = pixels;
+        self.shelves.height = height;
+    }
+
+    /// Moves `used` into an atlas of these sides, tallest first; `None` if `need` has no room left.
+    fn pack(&mut self, sides: [u32; 2], need: [u32; 2], used: &[[u16; 4]]) -> Option<Moves> {
+        let [width, height] = sides;
+        let mut shelves = Shelves::new(width, height);
+        let mut tallest_first = used.to_vec();
+        tallest_first.sort_unstable_by_key(|[_, _, width, height]| Reverse((*height, *width)));
+        let mut moves = Vec::with_capacity(used.len());
+        for from in tallest_first {
+            let to = shelves.allocate(u32::from(from[2]), u32::from(from[3]))?;
+            moves.push([from, to]);
+        }
+        if !shelves.fits(need) {
+            return None;
+        }
+        let (across, _) = self.size();
+        let mut pixels = vec![0; (width * height) as usize];
+        for [from, to] in &moves {
+            let [x, y, wide, tall] = from.map(usize::from);
+            let [to_x, to_y, ..] = to.map(usize::from);
+            for row in 0..tall {
+                let from = (y + row) * across as usize + x;
+                let to = (to_y + row) * width as usize + to_x;
+                pixels[to..to + wide].copy_from_slice(&self.pixels[from..from + wide]);
+            }
+        }
+        moves.sort_unstable();
+        self.shelves = shelves;
+        self.pixels = pixels;
+        self.generation = self.generation.wrapping_add(1);
+        self.dirty = None;
+        self.invalidate();
+        Some(Moves(moves))
     }
 
     fn mark(&mut self, region: AtlasRegion) {
@@ -139,6 +303,20 @@ impl Atlas {
     }
 }
 
+/// What a region takes up with the space around it.
+fn texels([width, height]: [u32; 2]) -> u64 {
+    u64::from(width + GUTTER) * u64::from(height + GUTTER)
+}
+
+/// Twice as tall, or twice as wide once it is as tall as it gets.
+fn larger([width, height]: [u32; 2]) -> Option<[u32; 2]> {
+    match (width < Atlas::LARGEST, height < Atlas::LARGEST) {
+        (_, true) => Some([width, height * 2]),
+        (true, false) => Some([width * 2, height]),
+        (false, false) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,11 +325,183 @@ mod tests {
     fn regions_fill_a_shelf_then_start_the_next_one() {
         let mut atlas = Atlas::new(16, 16);
 
-        assert_eq!(atlas.allocate(6, 4), Some([0, 0, 6, 4]));
-        assert_eq!(atlas.allocate(6, 7), Some([7, 0, 6, 7]));
-        assert_eq!(atlas.allocate(6, 3), Some([0, 8, 6, 3]), "a new shelf");
-        assert_eq!(atlas.allocate(6, 9), None, "no room below");
+        assert_eq!(atlas.allocate(6, 5), Some([0, 0, 6, 5]));
+        assert_eq!(atlas.allocate(6, 4), Some([7, 0, 6, 4]));
+        assert_eq!(atlas.allocate(6, 5), Some([0, 6, 6, 5]), "a new shelf");
+        assert_eq!(atlas.allocate(6, 6), None, "no room below");
         assert_eq!(atlas.allocate(17, 1), None, "wider than the atlas");
+    }
+
+    #[test]
+    fn a_region_goes_on_the_shelf_that_wastes_the_least() {
+        let mut shelves = Shelves::new(64, 64);
+        shelves.allocate(8, 20);
+        shelves.allocate(8, 12);
+
+        assert_eq!(shelves.allocate(8, 11), Some([9, 21, 8, 11]));
+        assert_eq!(shelves.allocate(8, 15), Some([9, 0, 8, 15]));
+        assert_eq!(
+            shelves.allocate(8, 4),
+            Some([0, 34, 8, 4]),
+            "a shelf of its own"
+        );
+        assert_eq!(shelves.used_height(), 38);
+    }
+
+    #[test]
+    fn a_short_region_takes_a_tall_shelf_when_nothing_fits_below() {
+        let mut shelves = Shelves::new(64, 22);
+        shelves.allocate(8, 20);
+
+        assert_eq!(shelves.allocate(8, 3), Some([9, 0, 8, 3]));
+    }
+
+    fn filled(atlas: &mut Atlas, width: u32, height: u32, value: u8) -> [u16; 4] {
+        let at = atlas.allocate(width, height).expect("room for the region");
+        atlas.write(at, &vec![value; (width * height) as usize]);
+        at
+    }
+
+    fn holds(atlas: &Atlas, at: [u16; 4], value: u8) -> bool {
+        let [x, y, width, height] = at.map(usize::from);
+        let across = atlas.size().0 as usize;
+        (y..y + height).all(|row| {
+            atlas.pixels()[row * across + x..][..width]
+                .iter()
+                .all(|texel| *texel == value)
+        })
+    }
+
+    #[test]
+    fn an_atlas_grows_in_place_while_most_of_it_is_in_use() {
+        let mut atlas = Atlas::new(1024, 256);
+        let used: Vec<[u16; 4]> = (0..4)
+            .map(|at| filled(&mut atlas, 255, 200, at + 1))
+            .collect();
+        let generation = atlas.generation();
+
+        let room = atlas.make_room([255, 200], &used);
+
+        assert!(matches!(room, Some(Room::Grown)), "{room:?}");
+        assert_eq!(atlas.size(), (1024, 512));
+        assert_eq!(atlas.generation(), generation, "no region moved");
+        for (at, value) in used.iter().zip(1..) {
+            assert!(holds(&atlas, *at, value));
+        }
+        assert!(atlas.allocate(255, 200).is_some());
+    }
+
+    #[test]
+    fn a_small_atlas_grows_before_it_drops_anything() {
+        let mut atlas = Atlas::new(1024, 256);
+        let early = filled(&mut atlas, 1000, 250, 9);
+
+        for height in [512, 1024, 2048] {
+            let room = atlas.make_room([1000, 200], &[]);
+            assert!(matches!(room, Some(Room::Grown)), "{room:?}");
+            assert_eq!(atlas.size(), (1024, height));
+        }
+
+        assert!(holds(&atlas, early, 9));
+        let room = atlas.make_room([1000, 200], &[]);
+        assert!(matches!(room, Some(Room::Packed(_))), "{room:?}");
+        assert_eq!(atlas.used_height(), 0, "nothing was in use");
+    }
+
+    #[test]
+    fn packing_keeps_the_regions_in_use_and_drops_the_others() {
+        let mut atlas = Atlas::new(1024, 2048);
+        let regions: Vec<[u16; 4]> = (0..20)
+            .map(|at| filled(&mut atlas, 200, 60 - at, at as u8 + 1))
+            .collect();
+        let used = [regions[3], regions[17]];
+        let generation = atlas.generation();
+
+        let Some(Room::Packed(moves)) = atlas.make_room([100, 100], &used) else {
+            panic!("two regions in twenty were in use");
+        };
+
+        assert_eq!(atlas.size(), (1024, 2048));
+        assert_ne!(atlas.generation(), generation);
+        assert_eq!(moves.get(regions[4]), None);
+        for (from, value) in used.iter().zip([4, 18]) {
+            let to = moves.get(*from).expect("a region in use");
+            assert_eq!(to[2..], from[2..]);
+            assert!(holds(&atlas, to, value));
+        }
+        assert_eq!(atlas.used_height(), 57, "one shelf as tall as the taller");
+        assert!(atlas.allocate(100, 100).is_some());
+        assert!(atlas.is_dirty(), "every copy needs the new places");
+    }
+
+    #[test]
+    fn an_empty_atlas_starts_small_and_as_wide_as_the_first_region_needs() {
+        let mut atlas = Atlas::default();
+        atlas.make_room([10, 10], &[]);
+        assert_eq!(atlas.size(), (1024, 256));
+
+        let mut atlas = Atlas::default();
+        atlas.make_room([1500, 900], &[]);
+        assert_eq!(atlas.size(), (2048, 2048), "half of it stays free");
+        assert!(atlas.allocate(1500, 900).is_some());
+    }
+
+    #[test]
+    fn a_region_larger_than_any_atlas_finds_no_room() {
+        let mut atlas = Atlas::default();
+        assert!(atlas.make_room([4097, 10], &[]).is_none());
+        assert!(atlas.is_empty());
+    }
+
+    #[test]
+    fn a_full_atlas_of_the_largest_size_finds_no_room() {
+        let mut atlas = Atlas::new(4096, 4096);
+        let used: Vec<[u16; 4]> = (0..16)
+            .map(|_| atlas.allocate(1023, 1023).expect("sixteen fit"))
+            .collect();
+
+        assert!(atlas.make_room([1023, 1023], &used).is_none());
+        assert!(matches!(
+            atlas.make_room([1023, 1023], &used[1..]),
+            Some(Room::Packed(_))
+        ));
+    }
+
+    #[test]
+    fn regions_in_use_keep_their_texels_through_any_number_of_rounds() {
+        let mut atlas = Atlas::default();
+        let mut used: Vec<([u16; 4], u8)> = Vec::new();
+        let mut seed = 7_u32;
+        let mut next = |below: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % below
+        };
+        let mut packed = 0;
+        for round in 0..20_000_u32 {
+            let size = [4 + next(60), 4 + next(60)];
+            let value = (round % 255) as u8 + 1;
+            while !atlas.shelves.fits(size) {
+                let regions: Vec<[u16; 4]> = used.iter().map(|(at, _)| *at).collect();
+                let room = atlas.make_room(size, &regions).expect("room for a glyph");
+                if let Room::Packed(moves) = room {
+                    packed += 1;
+                    for (at, _) in &mut used {
+                        *at = moves.get(*at).expect("a region in use");
+                    }
+                }
+            }
+            used.push((filled(&mut atlas, size[0], size[1], value), value));
+            if used.len() > 400 {
+                used.swap_remove(next(400) as usize);
+            }
+        }
+
+        assert!(packed > 10, "packed {packed} times");
+        let (width, height) = atlas.size();
+        assert_eq!((width, height), (1024, 2048));
+        for (at, value) in &used {
+            assert!(holds(&atlas, *at, *value), "{at:?}");
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::atlas::Moves;
 use crate::{DirtyPages, Rgba, Transform};
 
 /// Position and size in logical pixels, relative to the layer.
@@ -158,7 +159,7 @@ impl<S> Default for Store<S> {
     }
 }
 
-impl<S: Copy + PartialEq> Store<S> {
+impl<S: Copy + Default + PartialEq> Store<S> {
     pub fn insert(&mut self, rect: Rect, style: S) -> SlotId<S> {
         let slot = match self.free.pop() {
             Some(Reverse(slot)) => {
@@ -184,6 +185,7 @@ impl<S: Copy + PartialEq> Store<S> {
         let slot = self.slot(id)?;
         let removed = (self.rects[slot], self.styles[slot]);
         self.rects[slot] = Rect::default();
+        self.styles[slot] = S::default();
         self.generations[slot] = self.generations[slot].wrapping_add(1);
         self.free.push(Reverse(slot as u32));
         self.dirty_rects.mark(slot);
@@ -308,6 +310,27 @@ pub struct PictureRun {
     pub first: usize,
     pub count: usize,
     pub image: u32,
+}
+
+impl Store<GlyphStyle> {
+    /// The atlas region of every glyph, as many times as it is drawn.
+    pub(crate) fn regions(&self) -> impl Iterator<Item = [u16; 4]> {
+        let regions = self.styles.iter().map(|style| style.atlas);
+        regions.filter(|[_, _, width, _]| *width > 0)
+    }
+
+    /// Takes the glyphs to where the atlas moved their regions.
+    pub(crate) fn follow(&mut self, moves: &Moves) {
+        for (slot, style) in self.styles.iter_mut().enumerate() {
+            if let Some(moved) = moves.get(style.atlas)
+                && moved != style.atlas
+            {
+                style.atlas = moved;
+                self.dirty_styles.mark(slot);
+                self.changes = self.changes.saturating_add(1);
+            }
+        }
+    }
 }
 
 impl Store<ImageStyle> {

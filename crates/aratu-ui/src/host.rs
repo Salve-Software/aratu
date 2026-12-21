@@ -2130,7 +2130,7 @@ fn text_system() -> TextSystem {
 }
 
 /// Puts the label's `index`th instance of one kind at `rect`, reusing the slot it had.
-fn keep<S: Copy + PartialEq>(
+fn keep<S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
     kept: &mut Vec<(SlotId<S>, Rect)>,
     index: usize,

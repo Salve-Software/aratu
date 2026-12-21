@@ -9,7 +9,7 @@ mod transform;
 
 use std::ops::{Index, IndexMut};
 
-pub use atlas::{Atlas, AtlasRegion};
+pub use atlas::{Atlas, AtlasRegion, Moves, Room, Shelves};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS};
 pub use images::{Image, ImageId, Images};
@@ -116,6 +116,27 @@ impl Scene {
         (&mut self.layers, &self.atlas, &self.images)
     }
 
+    /// Makes room in the atlas for a glyph of `need`, keeping the ones drawn and the `pinned`.
+    pub fn make_room(
+        &mut self,
+        need: [u32; 2],
+        pinned: impl IntoIterator<Item = [u16; 4]>,
+    ) -> Option<Room> {
+        let mut used: Vec<[u16; 4]> = pinned.into_iter().collect();
+        for layer in &self.layers {
+            used.extend(layer.glyphs.regions());
+        }
+        used.sort_unstable();
+        used.dedup();
+        let room = self.atlas.make_room(need, &used)?;
+        if let Room::Packed(moves) = &room {
+            for layer in &mut self.layers {
+                layer.glyphs.follow(moves);
+            }
+        }
+        Some(room)
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.reordered || self.atlas.is_dirty() || self.layers.iter().any(Layer::is_dirty)
     }
@@ -195,6 +216,38 @@ mod tests {
             })
         );
         assert_eq!(scene.hit_test(15.0, 5.0), None);
+    }
+
+    #[test]
+    fn glyphs_follow_the_atlas_when_it_is_packed() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        scene.atlas = Atlas::new(1024, 2048);
+        let mut glyph = |value: u8, height: u32| {
+            let at = scene.atlas.allocate(100, height).expect("room");
+            scene.atlas.write(at, &vec![value; 100 * height as usize]);
+            let [x, y, w, h] = at;
+            let rect = Rect::new(f32::from(value), 0.0, 100.0, height as f32);
+            let style = GlyphStyle::new(x, y, w, h, Rgba::BLACK);
+            scene[layer].glyphs.insert(rect, style)
+        };
+        let ids: Vec<GlyphId> = (0..9).map(|at| glyph(at + 1, 20 + u32::from(at))).collect();
+        for id in &ids[..7] {
+            scene[layer].glyphs.remove(*id);
+        }
+        scene[layer].glyphs.flush_styles(|_, _| {});
+
+        let room = scene.make_room([100, 20], []);
+
+        assert!(matches!(room, Some(Room::Packed(_))));
+        assert_eq!(scene.atlas.used_height(), 28, "the two left share a shelf");
+        for (at, id) in ids.iter().enumerate().skip(7) {
+            let [x, y, w, h] = scene[layer].glyphs.style(*id).unwrap().atlas;
+            assert_eq!([w, h], [100, 20 + at as u16]);
+            let first = usize::from(y) * 1024 + usize::from(x);
+            assert_eq!(scene.atlas.pixels()[first], at as u8 + 1);
+        }
+        assert!(scene[layer].glyphs.is_dirty());
     }
 
     #[test]
