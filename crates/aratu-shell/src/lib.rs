@@ -350,6 +350,7 @@ pub(crate) struct Wants {
     pub(crate) text_input: Option<Option<TextInput>>,
     pub(crate) keyboard: bool,
     pub(crate) access_changed: bool,
+    pub(crate) screen: bool,
     pub(crate) back: Option<bool>,
     pub(crate) long_press: bool,
 }
@@ -398,6 +399,12 @@ impl Cx<'_> {
 
     /// What `App::access` returns changed: an assistive technology reads it again.
     pub fn access_changed(&mut self) {
+        self.wants.access_changed = true;
+    }
+
+    /// Another screen came in: an assistive technology goes to the first element it reads.
+    pub fn screen_changed(&mut self) {
+        self.wants.screen = true;
         self.wants.access_changed = true;
     }
 }

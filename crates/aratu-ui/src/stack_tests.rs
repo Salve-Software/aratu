@@ -310,3 +310,27 @@ fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
     tap(&mut scene, 1.0);
     assert_eq!(taps.get(), 1);
 }
+
+#[test]
+fn another_screen_is_said_once_it_is_there_and_not_for_one_that_stays() {
+    let nav = Stack::new(0).swipe_back(true);
+    let mut scene = start(nav);
+    assert!(!host::take_screen(), "the first one is no news");
+    nav.push(1);
+    flush(&mut scene);
+    assert!(!host::take_screen(), "not on its way");
+    settle(&mut scene);
+    assert!(host::take_screen(), "once it is there");
+    assert!(!host::take_screen(), "and once");
+
+    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    host::pointer_move(40.0, 400.0, 0.1);
+    host::pointer_move(140.0, 400.0, 0.2);
+    host::pointer_up(&scene, 140.0, 400.0, 0.5);
+    settle(&mut scene);
+    assert!(!host::take_screen(), "the same screen came back");
+
+    nav.pop();
+    settle(&mut scene);
+    assert!(host::take_screen(), "the one below");
+}

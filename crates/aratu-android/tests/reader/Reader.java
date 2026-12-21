@@ -109,7 +109,13 @@ public final class Reader extends Instrumentation {
     }
 
     private void openAndAnswer() {
-        act(rows().get(0), AccessibilityAction.ACTION_CLICK);
+        AccessibilityNodeInfo row = rows().get(0);
+        act(row, AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS);
+        act(row, AccessibilityAction.ACTION_CLICK);
+        await("the reader at the start of the message", () -> {
+            AccessibilityNodeInfo read = ui.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
+            return read != null && "\u2039 Inbox".contentEquals(read.getText()) ? read : null;
+        });
         AccessibilityNodeInfo flag = await("the flag", () -> find("Flag"));
         check("the flag is a switch that is off",
                 flag.isCheckable() && !flag.isChecked()

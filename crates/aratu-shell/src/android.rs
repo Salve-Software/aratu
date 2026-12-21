@@ -209,7 +209,8 @@ impl<A: App> Runner<A> {
         };
         if let Some(read) = self.session.news(Instant::now()) {
             let numbers = self.numbers.follow(read);
-            bridge.show_items(&items(read, &numbers, scale));
+            let items = items(read, &numbers, scale);
+            bridge.show_items(&items, self.session.take_screen());
         }
     }
 

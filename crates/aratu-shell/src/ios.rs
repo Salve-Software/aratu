@@ -153,7 +153,10 @@ impl<A: App> State<A> {
         }
         let now = Instant::now();
         if self.session.news(now).is_some() {
-            uikit::read_again();
+            match self.session.take_screen() {
+                true => uikit::screen_changed(),
+                false => uikit::read_again(),
+            }
         } else if at > now && self.news_at != Some(at) {
             self.news_at = Some(at);
             uikit::wake_after(at - now);

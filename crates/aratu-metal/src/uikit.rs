@@ -231,6 +231,7 @@ unsafe extern "C" {
     fn UIAccessibilityIsVoiceOverRunning() -> bool;
     fn UIAccessibilityPostNotification(notification: u32, argument: Option<&AnyObject>);
     static UIAccessibilityLayoutChangedNotification: u32;
+    static UIAccessibilityScreenChangedNotification: u32;
 }
 
 /// What is read changed: who asks for the elements next gets them as they are then.
@@ -242,6 +243,13 @@ pub fn access_changed() {
 pub fn is_read_aloud() -> bool {
     // SAFETY: a plain UIKit function callable on the main thread.
     unsafe { UIAccessibilityIsVoiceOverRunning() }
+}
+
+/// Tells VoiceOver that another screen came in, which it reads from its first element.
+pub fn screen_changed() {
+    // SAFETY: a plain UIKit function callable on the main thread; the notification is UIKit's
+    // exported constant, and with no argument VoiceOver goes to the first element.
+    unsafe { UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, None) }
 }
 
 /// Tells VoiceOver to ask for the elements again.

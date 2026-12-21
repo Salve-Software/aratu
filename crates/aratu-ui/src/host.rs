@@ -408,6 +408,7 @@ struct Host {
     focus_told: Option<Option<usize>>,
     abandoned: Option<Signal<bool>>,
     summons: bool,
+    came: bool,
     mark: Mark,
     passages: HashMap<usize, Passage>,
     departing: Vec<Departing>,
@@ -491,6 +492,7 @@ impl Default for Host {
             focus_told: Some(None),
             abandoned: None,
             summons: false,
+            came: false,
             mark: Mark::default(),
             passages: HashMap::new(),
             departing: Vec::new(),
@@ -2352,6 +2354,16 @@ pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
 /// Whether a field was focused by other than a touch, which wants the keyboard then.
 pub(crate) fn take_summons() -> bool {
     with(|host| std::mem::take(&mut host.summons))
+}
+
+/// Says that another screen came in, for assistive technologies to go to.
+pub(crate) fn screen_came() {
+    with(|host| host.came = true);
+}
+
+/// Whether another screen came in since the last time this was asked.
+pub(crate) fn take_screen() -> bool {
+    with(|host| std::mem::take(&mut host.came))
 }
 
 /// Moves on whenever a field, or which one has the focus, may have changed.

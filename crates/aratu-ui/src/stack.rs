@@ -31,6 +31,7 @@ struct Screens<T> {
 pub struct Stack<T: 'static> {
     screens: Signal<Screens<T>>,
     depth: Signal<usize>,
+    shown: Signal<usize>,
     position: Signal<f32>,
     grabbed: Signal<Option<f32>>,
     swipes: Signal<bool>,
@@ -53,6 +54,7 @@ impl<T: 'static> Stack<T> {
         Self {
             screens: signal(Screens { entries, next: 1 }),
             depth: signal(1),
+            shown: signal(1),
             position: signal(0.0),
             grabbed: signal(None),
             swipes: signal(cfg!(target_os = "ios")),
@@ -137,6 +139,11 @@ impl<T: 'static> Stack<T> {
     fn head_for(self, position: f32, speed: Option<f32>) {
         spring_then(self.position, position, speed, motion(), move || {
             self.drop_gone();
+            let depth = self.depth.get_untracked();
+            if self.shown.get_untracked() != depth {
+                self.shown.set(depth);
+                host::screen_came();
+            }
         });
     }
 

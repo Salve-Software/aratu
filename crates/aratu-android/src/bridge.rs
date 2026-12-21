@@ -365,7 +365,7 @@ impl Bridge {
     }
 
     /// Tells what is on screen to the services that read it.
-    pub fn show_items(&self, items: &[Item]) {
+    pub fn show_items(&self, items: &[Item], screen: bool) {
         self.call(|env, activity| {
             let facts = items.iter().flat_map(|item| {
                 let place = [item.number, item.role, item.marks, item.inside];
@@ -385,8 +385,12 @@ impl Bridge {
             env.call_method(
                 activity,
                 jni_str!("showItems"),
-                jni_sig!("([I[Ljava/lang/String;)V"),
-                &[JValue::Object(&told_facts), JValue::Object(&words)],
+                jni_sig!("([I[Ljava/lang/String;Z)V"),
+                &[
+                    JValue::Object(&told_facts),
+                    JValue::Object(&words),
+                    JValue::Bool(screen),
+                ],
             )?;
             Ok(())
         });

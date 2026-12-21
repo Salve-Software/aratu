@@ -144,6 +144,9 @@ impl<R, F> Screen<R, F> {
         if host::take_summons() {
             cx.show_keyboard();
         }
+        if host::take_screen() {
+            cx.screen_changed();
+        }
         let back = back::leads_somewhere();
         if back != self.back {
             self.back = back;

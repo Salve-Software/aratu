@@ -144,9 +144,18 @@ impl<A: App> Session<A> {
         self.wants.access_changed = false;
         self.told_at = Some(now);
         let read = self.app.access();
-        let new = self.told.as_ref() != Some(&read);
+        let new = self.told.as_ref() != Some(&read) || self.wants.screen;
         self.told = Some(read);
         self.told.as_deref().filter(|_| new)
+    }
+
+    /// Whether the news are of another screen, which a reader goes to the start of; once.
+    #[cfg_attr(
+        not(any(target_os = "ios", target_os = "android", test)),
+        expect(dead_code, reason = "only phones read the accessibility tree yet")
+    )]
+    pub(crate) fn take_screen(&mut self) -> bool {
+        std::mem::take(&mut self.wants.screen)
     }
 
     /// When there may be news for assistive technologies; never, when nothing changed.
@@ -355,6 +364,40 @@ mod tests {
             scrolled,
             extent: 100.0,
         })
+    }
+
+    #[test]
+    fn another_screen_is_told_once_with_the_news_it_brings() {
+        struct Screens(u64);
+
+        impl App for Screens {
+            fn start(&mut self, _: &mut Cx) {}
+
+            fn input(&mut self, cx: &mut Cx, _: Input) {
+                self.0 += 1;
+                cx.screen_changed();
+            }
+
+            fn access(&mut self) -> Vec<Access> {
+                vec![told(self.0, None, None)]
+            }
+        }
+
+        let mut session = Session::new(Config::default(), Screens(0), Waker::new(|| {}));
+        assert!(!session.take_screen());
+        session.input(VIEW, Input::Back);
+        let soon = Instant::now() + Duration::from_millis(1);
+        assert!(session.news(soon).is_some(), "news, as a screen came");
+        assert!(session.take_screen());
+        assert!(!session.take_screen(), "once");
+        session.app.0 -= 1;
+        session.input(VIEW, Input::Back);
+        let later = soon + Duration::from_millis(200);
+        assert!(
+            session.news(later).is_some(),
+            "though what is read is as it was told"
+        );
+        assert!(session.take_screen());
     }
 
     #[test]

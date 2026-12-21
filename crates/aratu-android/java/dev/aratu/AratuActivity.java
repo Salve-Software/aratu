@@ -433,8 +433,8 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> editor.menu.hide());
     }
 
-    void showItems(int[] facts, String[] words) {
-        runOnUiThread(() -> reader.show(facts, words));
+    void showItems(int[] facts, String[] words, boolean screen) {
+        runOnUiThread(() -> reader.show(facts, words, screen));
     }
 
     void moveKeyboard(int covered, float done, boolean over) {
@@ -922,6 +922,8 @@ public final class AratuActivity extends NativeActivity {
         private final Nodes nodes = new Nodes();
         private Item[] items = {};
         private int read = NOTHING;
+        /** Whether what was read went away with the screen it was on, for the next one to be read. */
+        private boolean lost;
         private int hovered = NOTHING;
         private int stepped = NOTHING;
         private int step;
@@ -945,7 +947,7 @@ public final class AratuActivity extends NativeActivity {
             super.onDetachedFromWindow();
         }
 
-        void show(int[] facts, String[] words) {
+        void show(int[] facts, String[] words, boolean screen) {
             Map<Integer, Item> before = new HashMap<>();
             for (Item item : items) {
                 before.put(item.number, item);
@@ -956,6 +958,7 @@ public final class AratuActivity extends NativeActivity {
             }
             items = now;
             if (read != NOTHING && item(read) == null) {
+                lost = true;
                 read = NOTHING;
                 marked(NOTHING, 0, 0);
             }
@@ -966,6 +969,15 @@ public final class AratuActivity extends NativeActivity {
             send(changed);
             for (Item item : now) {
                 follow(before.get(item.number), item);
+            }
+            if (screen && now.length > 0 && (read != NOTHING || lost)) {
+                lost = false;
+                AccessibilityEvent came =
+                        new AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+                came.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED);
+                came.setSource(this);
+                send(came);
+                act(now[0], AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
             }
         }
 
@@ -1249,6 +1261,7 @@ public final class AratuActivity extends NativeActivity {
                 case AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS:
                     Item before = item(read);
                     read = item.number;
+                    lost = false;
                     mark(item);
                     tell(before, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
                     tell(item, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
