@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -113,6 +113,13 @@ called when it opens beyond its first element, a list's count on iOS, steps by l
 a reading order other than that of the tree. Since version 1.3 the Android reader finds its focus at
 the start of the message it opens. A field has no text field trait on iOS, so it is announced by its
 name and what it holds alone. There is no macOS bridge yet.
+
+Since version 1.5 a text that is selected but not written is read as a text: TalkBack gets an
+`android.widget.TextView` that is not editable, VoiceOver static text whose activation focuses
+nothing, and both readers check it on a message. The Android shell tells services nothing before the
+app has begun. An activity started again, as the reader does after `mail` is replaced while in
+front, said its screen was empty in the meantime, and the reader, which had found the title in the
+window that was going, read that empty one; `test.sh` now stops `mail` before it replaces it.
 
 ## References
 

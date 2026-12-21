@@ -40,8 +40,9 @@ What works today:
 - **Input.** Each finger by itself, with taps, presses, long presses and pans that share it with
   scrolling; two that pinch, as a trackpad does, and an element that enlarges as a photo; text
   fields of one line or many with the platform's keyboard, autocorrection, compositions, secure
-  entry, and handles, loupe and menu to select, copy and paste; a focus the app can give. The screen
-  goes up and down in the same frames as the keyboard, and scrolls after the caret.
+  entry, and handles, loupe and menu to select, copy and paste; texts that are selected and copied
+  but not written; a focus the app can give. The screen goes up and down in the same frames as the
+  keyboard, and scrolls after the caret.
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
 - **Life.** Whether the app is in front, behind or out of sight, as a signal; out of sight it gives
   memory back, and texts it keeps come back if the system ends it there.
