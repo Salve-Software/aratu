@@ -28,7 +28,7 @@ call to the Mac.
 
 | Measure | aratu | views |
 | --- | ---: | ---: |
-| Start, ms, 24 of each | 530 (222 to 2,523) | 698 (294 to 1,726) |
+| Start, ms, 24 of each, in turns | 254 (229 to 282) | 252 (218 to 280) |
 | Frames shown, a second | 15.0 (12.2 to 15.8) | 17.6 (15.0 to 18.3) |
 | Process CPU, ms a frame | 1.9 (1.7 to 4.5) | 13.2 (12.1 to 16.4) |
 | Process CPU, ms a second | 29 (25 to 55) | 231 (222 to 245) |
@@ -37,7 +37,10 @@ call to the Mac.
 | APK, MB | 3.44 (3.44 to 3.44) | 0.02 (0.02 to 0.02) |
 
 The Mac was in use during these runs. The start varied too much in five, so it was measured apart,
-in turns: the quartiles are 356 and 767 ms for Aratu, 538 and 900 for Views.
+in turns; the quartiles are in parentheses. The first figures, 530 against 698 ms, stopped short of
+Aratu's first frame: its window told the system it was drawn before it (ADR-0033, version 1.3). The
+start measured again once it waited for its frame is the one above, 24 of each, later the same day,
+with the Mac less busy. The figures against wgpu below stop short of it the same way.
 
 ## Reading them
 

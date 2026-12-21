@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -57,6 +57,10 @@ winit stays on the desktop and is no longer built for Android.
 - **Touches delivered by Java.** They would carry their history and let a view tree see them first,
   which TalkBack needs, at the cost of a call through JNI per event. The input queue stays until
   there is a reason to pay it.
+- **Mounting while the window is made** (version 1.3), with the size and edges `WindowMetrics` has
+  before there is a surface. Mounting left the way to the first frame, and making the swapchain,
+  30 to 50 ms on the emulator, took its place: 30 cold starts of each in turns gave 226 ms with it
+  and 218 without. A phone, whose swapchain comes sooner and whose mount takes longer, is untried.
 
 ## Consequences
 
@@ -78,9 +82,11 @@ Checked on the Android 17 emulator: leaving by going back and opening again in t
 going to the home screen and returning with the screen that was open, typing with the keyboard
 following, turning to landscape and back.
 
-An activity that is destroyed takes the app's state with it; what the system offers to save
-(`SaveState`) is not passed on yet. A process in the background keeps its GPU memory; the system's
-warning that memory is low (`LowMemory`) is not used to give it back yet.
+Since version 1.3 the window tells the system it was drawn once the compositor took its first frame
+(`surfaceRedrawNeededAsync`), or after 2 s: it told so as soon as Java had drawn its empty views,
+40 to 135 ms before Aratu's frame, so what the system shows while an app starts went away early, and
+`am start -W` stopped short of the frame. What the system offers to save and its warning that memory
+is low reach the app (ADR-0047); a process in the background keeps its GPU memory.
 
 ## References
 

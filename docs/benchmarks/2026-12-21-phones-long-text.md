@@ -60,7 +60,7 @@ of 10 s, medians with the range, and the Mac was in use.
 
 | Measure | aratu | `TextView` |
 | --- | ---: | ---: |
-| Start, ms | 1,350 (954 to 2,191) | 1,925 (1,410 to 3,189) |
+| Start, ms, 24 of each, in turns | 350 (296 to 427) | 549 (454 to 682) |
 | Frames shown, a second | 11.0 (10.1 to 12.4) | 8.7 (7.2 to 11.0) |
 | Process CPU, ms a frame | 5.8 (4.0 to 7.5) | 25.5 (22.1 to 28.9) |
 | Process CPU, ms a second | 59 (50 to 77) | 215 (208 to 256) |
@@ -71,7 +71,7 @@ of 10 s, medians with the range, and the Mac was in use.
 
 | Measure | aratu | `TextView`s |
 | --- | ---: | ---: |
-| Start, ms | 979 (928 to 1,433) | 1,410 (977 to 2,281) |
+| Start, ms, 24 of each, in turns | 316 (280 to 372) | 364 (284 to 542) |
 | Frames shown, a second | 12.0 (9.9 to 12.4) | 11.7 (10.3 to 13.0) |
 | Process CPU, ms a frame | 5.2 (4.1 to 6.0) | 20.8 (17.7 to 23.7) |
 | Process CPU, ms a second | 60 (50 to 64) | 243 (228 to 247) |
@@ -82,12 +82,17 @@ of 10 s, medians with the range, and the Mac was in use.
 
 | Measure | aratu | `EditText` |
 | --- | ---: | ---: |
-| Start, ms | 1,342 (1,054 to 2,338) | 1,852 (876 to 3,136) |
+| Start, ms, 24 of each, in turns | 256 (241 to 300) | 268 (250 to 337) |
 | Frames shown, a second | 25.9 (22.4 to 33.1) | 24.2 (14.6 to 33.3) |
 | Process CPU, ms a frame | 15.3 (10.6 to 18.0) | 37.8 (25.7 to 58.0) |
 | Process CPU, ms a second | 395 (349 to 426) | 856 (747 to 916) |
 | SurfaceFlinger CPU, ms a second | 395 (300 to 414) | 421 (285 to 466) |
 | Memory, PSS, MB | 27.8 (27.8 to 27.9) | 19.5 (18.7 to 19.9) |
+
+The starts were first 1,350, 979 and 1,342 ms against 1,925, 1,410 and 1,852, with the Mac busier,
+and Aratu's stopped short of its first frame: its window told the system it was drawn before it
+(ADR-0033, version 1.3). The rows above were measured again once it waited for its frame, later the
+same day, 24 starts of each in turns.
 
 ## Reading them
 

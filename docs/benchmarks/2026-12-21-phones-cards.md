@@ -43,13 +43,17 @@ most.
 
 | Measure | aratu | Views |
 | --- | ---: | ---: |
-| Start, ms | 180 (152 to 224) | 263 (252 to 616) |
+| Start, ms, 24 of each, in turns | 293 (237 to 363) | 288 (201 to 464) |
 | Frames shown, a second | 42.3 (41.2 to 44.2) | 28.9 (26.8 to 29.5) |
 | Process CPU, ms a frame | 1.6 (1.4 to 1.8) | 11.6 (11.0 to 12.5) |
 | Process CPU, ms a second | 65 (59 to 76) | 334 (319 to 344) |
 | SurfaceFlinger CPU, ms a second | 166 (156 to 185) | 119 (115 to 120) |
 | Memory, PSS, MB | 24.6 (24.5 to 24.7) | 17.2 (17.1 to 17.3) |
 | APK, MB | 3.47 | 0.02 |
+
+The start was first 180 against 263 ms, which stopped short of Aratu's first frame: its window told
+the system it was drawn before it (ADR-0033, version 1.3). The row above was measured again once it
+waited for its frame, later the same day, 24 starts of each in turns.
 
 ## Reading them
 
