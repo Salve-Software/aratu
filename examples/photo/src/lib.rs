@@ -1,9 +1,11 @@
-//! A chart of a mangrove, drawn by the app, that two fingers enlarge and one moves about.
+//! A chart of a mangrove drawn by the app, or a photo, that two fingers enlarge and one moves about.
 
 #[cfg(test)]
 mod tests;
 
-use aratu_ui::{Element, Fit, Image, Insets, Rgba, Signal, column, image, safe_area, text};
+use aratu_ui::{
+    Element, Fit, Image, ImageSource, Insets, Rgba, Signal, column, image, safe_area, text,
+};
 
 pub const BACKGROUND: Rgba = Rgba::hex(0x0b1620);
 const INK: Rgba = Rgba::hex(0xcfe3ea);
@@ -57,21 +59,25 @@ pub fn chart() -> Image {
     Image::new(WIDTH, HEIGHT, pixels).expect("four bytes for each pixel")
 }
 
-/// The chart as large as the screen lets it, enlarged by hand, or by `larger` where there is one.
-pub fn screen(chart: Image, larger: Option<Signal<f32>>) -> Element {
-    let chart = image(chart)
+/// The picture as large as the screen lets it, enlarged by hand, or by `larger` where there is one.
+pub fn screen(picture: ImageSource, larger: Option<Signal<f32>>) -> Element {
+    let named = match &picture {
+        ImageSource::Pixels(_) => "A chart of the mangrove",
+        _ => "A photo",
+    };
+    let picture = image(picture)
         .fit(Fit::Contain)
         .grow(1.0)
         .shrink(1.0)
-        .accessibility_label("A chart of the mangrove");
-    let chart = match larger {
-        Some(larger) => chart.scale(move || larger.get()),
-        None => chart.zoomable(MOST),
+        .accessibility_label(named);
+    let picture = match larger {
+        Some(larger) => picture.scale(move || larger.get()),
+        None => picture.zoomable(MOST),
     };
     column()
         .fill()
         .background(BACKGROUND)
-        .child(chart)
+        .child(picture)
         .child(
             text("Pinch, drag or tap twice")
                 .font_size(14.0)
@@ -95,12 +101,19 @@ pub fn screen(chart: Image, larger: Option<Signal<f32>>) -> Element {
 )]
 #[unsafe(no_mangle)]
 fn android_main(activity: aratu_shell::AndroidApp) {
+    let photo = activity
+        .external_data_path()
+        .map(|files| files.join("photo"));
     aratu_shell::set_activity(activity);
     let config = aratu_shell::Config {
         background: BACKGROUND,
         ..aratu_shell::Config::default()
     };
-    if let Err(error) = aratu_ui::run(config, || screen(chart(), None)) {
+    let picture = match photo.filter(|photo| photo.exists()) {
+        Some(photo) => ImageSource::File(photo),
+        None => chart().into(),
+    };
+    if let Err(error) = aratu_ui::run(config, || screen(picture, None)) {
         eprintln!("photo: {error}");
     }
 }

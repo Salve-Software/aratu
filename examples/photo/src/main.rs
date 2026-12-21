@@ -1,21 +1,24 @@
-//! Shows the chart in a window, to enlarge by hand or by itself for a number of frames.
+//! Shows the chart, or a photo, in a window, to enlarge by hand or by itself for a number of frames.
 
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use aratu_shell::{Config, Tick};
-use aratu_ui::signal;
+use aratu_ui::{ImageSource, signal};
 use photo::{BACKGROUND, chart, screen};
 
 const USAGE: &str = "\
 usage: photo [options]
 
-  --auto           enlarge the chart and back without input, on every frame
+  --file PATH      show the photo at PATH in place of the chart
+  --auto           enlarge it and back without input, on every frame
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON";
 
 #[derive(Default)]
 struct Args {
+    file: Option<PathBuf>,
     auto: bool,
     frames: Option<u64>,
     json: bool,
@@ -26,6 +29,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--auto" => parsed.auto = true,
+            "--file" => parsed.file = Some(args.next().ok_or("--file needs a path")?.into()),
             "--json" => parsed.json = true,
             "--frames" => {
                 let value = args.next().ok_or("--frames needs a value")?;
@@ -71,7 +75,11 @@ fn main() -> ExitCode {
         }
         larger.is_some()
     };
-    match aratu_ui::run_with(config, move || screen(chart(), larger), enlarging) {
+    let picture = match args.file {
+        Some(file) => ImageSource::File(file),
+        None => chart().into(),
+    };
+    match aratu_ui::run_with(config, move || screen(picture, larger), enlarging) {
         Ok(report) => {
             if args.frames.is_some() {
                 match args.json {

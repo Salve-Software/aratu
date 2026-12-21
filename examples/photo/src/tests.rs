@@ -11,7 +11,7 @@ fn larger(app: &Headless) -> f32 {
 
 #[test]
 fn the_chart_is_enlarged_moved_and_comes_back() {
-    let mut app = Headless::new(402.0, 874.0, 3.0, || screen(chart(), None));
+    let mut app = Headless::new(402.0, 874.0, 3.0, || screen(chart().into(), None));
     app.pinch([200.0, 420.0], [60.0, 180.0], 0.0, 0.3);
     app.settle();
     let enlarged = larger(&app);
