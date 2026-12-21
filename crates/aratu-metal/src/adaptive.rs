@@ -1,4 +1,5 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{Layer, Rgba, Scene};
@@ -22,6 +23,8 @@ const GLYPHS_A_NODE: usize = 8;
 const BUSY: u32 = 256;
 const QUIET: u32 = 96;
 const BUSY_FRAMES: u32 = 4;
+/// Time between two frames past which many changes are a moment's work and not a trend.
+const APART: Duration = Duration::from_millis(40);
 /// Busy frames in a row after which Metal starts being prepared, ahead of the switch.
 const WARM_FRAMES: u32 = 2;
 const QUIET_FRAMES: u32 = 30;
@@ -42,12 +45,13 @@ struct Policy {
 }
 
 impl Policy {
-    fn choose(&mut self, nodes: usize, changes: u32) -> Path {
+    /// `apart` says that the frame comes some time after the one before.
+    fn choose(&mut self, nodes: usize, changes: u32, apart: bool) -> Path {
         let next = match self.path {
             None if nodes > MOST_NODES => Path::Surface,
             None => Path::Layers,
             Some(Path::Layers) if nodes > MOST_NODES => Path::Surface,
-            Some(Path::Layers) if changes > BUSY => {
+            Some(Path::Layers) if changes > BUSY && !apart => {
                 self.streak += 1;
                 match self.streak >= BUSY_FRAMES {
                     true => Path::Surface,
@@ -110,6 +114,7 @@ pub struct AdaptiveBackend {
     policy: Policy,
     active: Path,
     idle_frames: u32,
+    synced: Option<Instant>,
     size: (u32, u32),
     background: Option<Rgba>,
 }
@@ -130,6 +135,7 @@ impl AdaptiveBackend {
             policy: Policy::default(),
             active: Path::Layers,
             idle_frames: 0,
+            synced: None,
             size: (0, 0),
             background: None,
         };
@@ -246,7 +252,10 @@ impl WindowRenderer for AdaptiveBackend {
                 .saturating_add(layer.glyphs.take_changes());
         }
 
-        let wanted = self.policy.choose(nodes, changes);
+        let now = Instant::now();
+        let before = self.synced.replace(now);
+        let apart = before.is_none_or(|before| now - before > APART);
+        let wanted = self.policy.choose(nodes, changes, apart);
         if self.surface.is_none() && self.warmup.is_none() && self.policy.warming() {
             self.warmup = warm_up();
             self.idle_frames = 0;
@@ -317,105 +326,122 @@ mod tests {
             glyphs.insert(Rect::new(0.0, 0.0, 8.0, 8.0), glyph);
         }
         let mut policy = Policy::default();
-        assert_eq!(policy.choose(nodes_of(&scene[layer]), 0), Path::Layers);
+        assert_eq!(
+            policy.choose(nodes_of(&scene[layer]), 0, false),
+            Path::Layers
+        );
 
         for _ in 0..=MOST_NODES {
             let quads = &mut scene[layer].quads;
             quads.insert(Rect::default(), QuadStyle::fill(Rgba::BLACK));
         }
-        assert_eq!(policy.choose(nodes_of(&scene[layer]), 0), Path::Surface);
+        assert_eq!(
+            policy.choose(nodes_of(&scene[layer]), 0, false),
+            Path::Surface
+        );
     }
 
     #[test]
     fn a_small_scene_starts_on_layers_whatever_it_took_to_build() {
         let mut policy = Policy::default();
 
-        assert_eq!(policy.choose(1_000, 1_000), Path::Layers);
-        assert_eq!(policy.choose(1_000, 8), Path::Layers);
+        assert_eq!(policy.choose(1_000, 1_000, false), Path::Layers);
+        assert_eq!(policy.choose(1_000, 8, false), Path::Layers);
     }
 
     #[test]
     fn a_large_scene_never_becomes_layers() {
         let mut policy = Policy::default();
 
-        assert_eq!(policy.choose(MOST_NODES + 1, 0), Path::Surface);
+        assert_eq!(policy.choose(MOST_NODES + 1, 0, false), Path::Surface);
         for _ in 0..QUIET_FRAMES * 2 {
-            assert_eq!(policy.choose(MOST_NODES + 1, 0), Path::Surface);
+            assert_eq!(policy.choose(MOST_NODES + 1, 0, false), Path::Surface);
         }
     }
 
     #[test]
     fn a_busy_streak_warms_metal_before_the_switch() {
         let mut policy = Policy::default();
-        policy.choose(500, 500);
+        policy.choose(500, 500, false);
         assert!(!policy.warming());
 
-        policy.choose(500, BUSY + 1);
+        policy.choose(500, BUSY + 1, false);
         assert!(!policy.warming(), "one busy frame is not a trend");
 
-        assert_eq!(policy.choose(500, BUSY + 1), Path::Layers);
+        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Layers);
         assert!(policy.warming(), "still on layers, and Metal is on its way");
 
-        policy.choose(500, 0);
+        policy.choose(500, 0, false);
         assert!(!policy.warming(), "calm again");
     }
 
     #[test]
     fn one_busy_frame_is_not_enough_to_leave_layers() {
         let mut policy = Policy::default();
-        policy.choose(500, 500);
+        policy.choose(500, 500, false);
 
-        assert_eq!(policy.choose(500, BUSY + 1), Path::Layers);
-        assert_eq!(policy.choose(500, 0), Path::Layers);
+        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Layers);
+        assert_eq!(policy.choose(500, 0, false), Path::Layers);
         for _ in 1..BUSY_FRAMES {
-            assert_eq!(policy.choose(500, BUSY + 1), Path::Layers);
+            assert_eq!(policy.choose(500, BUSY + 1, false), Path::Layers);
         }
-        assert_eq!(policy.choose(500, BUSY + 1), Path::Surface);
+        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Surface);
+    }
+
+    #[test]
+    fn work_done_now_and_then_is_no_reason_to_leave_layers() {
+        let mut policy = Policy::default();
+        policy.choose(500, 500, true);
+
+        for _ in 0..BUSY_FRAMES * 3 {
+            assert_eq!(policy.choose(500, BUSY * 4, true), Path::Layers);
+        }
+        assert!(!policy.warming());
     }
 
     #[test]
     fn it_returns_to_layers_only_after_staying_quiet() {
         let mut policy = Policy::default();
-        policy.choose(500, 500);
+        policy.choose(500, 500, false);
         for _ in 0..BUSY_FRAMES {
-            policy.choose(500, BUSY + 1);
+            policy.choose(500, BUSY + 1, false);
         }
-        assert_eq!(policy.choose(500, BUSY + 1), Path::Surface);
+        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Surface);
 
         for _ in 1..QUIET_FRAMES {
-            assert_eq!(policy.choose(500, 0), Path::Surface);
+            assert_eq!(policy.choose(500, 0, false), Path::Surface);
         }
         assert_eq!(
-            policy.choose(500, BUSY),
+            policy.choose(500, BUSY, false),
             Path::Surface,
             "the count starts over"
         );
         for _ in 1..QUIET_FRAMES {
-            assert_eq!(policy.choose(500, 0), Path::Surface);
+            assert_eq!(policy.choose(500, 0, false), Path::Surface);
         }
-        assert_eq!(policy.choose(500, 0), Path::Layers);
+        assert_eq!(policy.choose(500, 0, false), Path::Layers);
     }
 
     #[test]
     fn a_scene_that_shrinks_a_little_stays_on_metal() {
         let mut policy = Policy::default();
-        policy.choose(MOST_NODES + 1, 0);
+        policy.choose(MOST_NODES + 1, 0, false);
 
         for _ in 0..QUIET_FRAMES * 2 {
-            assert_eq!(policy.choose(FEW_NODES + 1, 0), Path::Surface);
+            assert_eq!(policy.choose(FEW_NODES + 1, 0, false), Path::Surface);
         }
     }
 
     #[test]
     fn a_switch_that_could_not_start_is_tried_again_next_frame() {
         let mut policy = Policy::default();
-        policy.choose(500, 500);
+        policy.choose(500, 500, false);
         for _ in 0..BUSY_FRAMES {
-            policy.choose(500, BUSY + 1);
+            policy.choose(500, BUSY + 1, false);
         }
 
         policy.stay(Path::Layers);
 
-        assert_eq!(policy.choose(500, BUSY + 1), Path::Surface);
+        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Surface);
     }
 }
