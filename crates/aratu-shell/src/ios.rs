@@ -38,8 +38,8 @@ impl<A: App> State<A> {
         if let Some(at) = self.session.take_frame_at() {
             aratu_metal::uikit::wake_after(at.saturating_duration_since(std::time::Instant::now()));
         }
-        if let Some(caret) = self.session.take_text_input() {
-            aratu_metal::uikit::take_text(caret.is_some());
+        if let Some(input) = self.session.take_text_input() {
+            aratu_metal::uikit::take_text(input.is_some());
         }
         if self.session.take_access_changed() {
             aratu_metal::uikit::access_changed();

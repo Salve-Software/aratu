@@ -1,8 +1,9 @@
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use aratu_reactive::Signal;
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
-use aratu_shell::{Key, Modifiers};
+use aratu_shell::{EditState, Key, Modifiers, TextInput};
 
 use super::{Host, snap};
 use crate::editing::{Editing, Unit};
@@ -11,18 +12,24 @@ use crate::element::{FieldSpec, Submit};
 /// How long the caret shows, and then how long it hides, while nothing is typed.
 const BLINK: Duration = Duration::from_millis(530);
 const CARET_WIDTH: f32 = 2.0;
+/// The line under what an input method is composing, and how far down the line box it sits.
+const MARK_HEIGHT: f32 = 1.0;
+const MARK_LEVEL: f32 = 0.86;
 
-/// A text field: the signal it edits, the edit in progress, what an input method is composing,
-/// and the two quads it draws its selection and caret with, right above its background.
+/// A text field: the signal it edits, the edit in progress, what an input method is composing at
+/// the cursor or has marked in the text, and the quads it draws its selection, its caret and the
+/// line under a composition with, right above its background.
 pub(super) struct Field {
     value: Signal<String>,
     editing: Editing,
     composing: String,
+    marked: Option<Range<usize>>,
     placeholder: String,
     on_submit: Option<Submit>,
     ink: Rgba,
     selection: (LayerId, QuadId),
     caret: (LayerId, QuadId),
+    mark: (LayerId, QuadId),
 }
 
 impl Field {
@@ -42,6 +49,35 @@ impl Field {
         let mut shown = self.editing.text.clone();
         shown.insert_str(self.editing.cursor, &self.composing);
         (shown, false)
+    }
+
+    /// The part of what the label shows that is being composed.
+    fn composed(&self) -> Option<Range<usize>> {
+        match self.composing.is_empty() {
+            true => self.marked.clone(),
+            false => {
+                let start = self.editing.cursor;
+                Some(start..start + self.composing.len())
+            }
+        }
+    }
+
+    fn state(&self) -> EditState {
+        let composing = self.composed();
+        let (text, cursor) = match self.composing.is_empty() {
+            true => (self.editing.text.clone(), self.editing.cursor),
+            false => (self.shown().0, self.editing.cursor + self.composing.len()),
+        };
+        let anchor = match self.composing.is_empty() {
+            true => self.editing.anchor,
+            false => cursor,
+        };
+        EditState {
+            text,
+            anchor,
+            cursor,
+            composing,
+        }
     }
 }
 
@@ -84,17 +120,20 @@ impl Host {
             QuadStyle::fill(Rgba::new(red, green, blue, 64)),
         );
         let caret = quads.insert(Rect::default(), QuadStyle::fill(ink));
+        let mark = quads.insert(Rect::default(), QuadStyle::fill(ink));
         self.fields.insert(
             node,
             Field {
                 value: spec.value,
                 editing: Editing::default(),
                 composing: String::new(),
+                marked: None,
                 placeholder: spec.placeholder,
                 on_submit: spec.on_submit,
                 ink,
                 selection: (layer, selection),
                 caret: (layer, caret),
+                mark: (layer, mark),
             },
         );
     }
@@ -103,11 +142,12 @@ impl Host {
         let Some(field) = self.fields.remove(&node) else {
             return;
         };
-        for (layer, quad) in [field.selection, field.caret] {
+        for (layer, quad) in [field.selection, field.caret, field.mark] {
             scene[layer].quads.remove(quad);
         }
         if self.focused == Some(node) {
             self.focused = None;
+            self.touch_fields();
         }
     }
 
@@ -119,6 +159,7 @@ impl Host {
         if field.editing.text != text {
             field.editing.replace_text(text);
             field.composing.clear();
+            field.marked = None;
         }
         self.show_field(node);
     }
@@ -135,7 +176,13 @@ impl Host {
         };
         self.set_text(node, shown);
         self.set_ink(node, ink);
+        self.touch_fields();
+    }
+
+    /// Something about the fields or their focus changed.
+    fn touch_fields(&mut self) {
         self.fields_stale = true;
+        self.fields_revision = self.fields_revision.wrapping_add(1);
     }
 
     /// Focuses the field under a point and puts its cursor there; anywhere else, the focus
@@ -151,7 +198,9 @@ impl Host {
             node = self.parents[at];
         }
         let Some(node) = node else {
-            self.fields_stale |= self.focused.take().is_some();
+            if self.focused.take().is_some() {
+                self.touch_fields();
+            }
             return false;
         };
         self.focused = Some(node);
@@ -175,6 +224,7 @@ impl Host {
             false => index.min(field.editing.text.len()),
         };
         field.composing.clear();
+        field.marked = None;
         field.editing.place(index, false);
         self.show_field(node);
         true
@@ -186,6 +236,7 @@ impl Host {
             return;
         };
         field.composing.clear();
+        field.marked = None;
         let end = field.editing.text.len();
         field.editing.place(end, false);
         self.focused = Some(node);
@@ -200,6 +251,7 @@ impl Host {
             return edited;
         };
         let field = self.fields.get_mut(&node).expect("the focused field");
+        field.marked = None;
         let before = field.editing.text.clone();
         let (by, extend) = (unit(modifiers), modifiers.shift);
         let editing = &mut field.editing;
@@ -221,7 +273,7 @@ impl Host {
             Key::Enter => edited.submit = Some(node),
             Key::Escape => {
                 self.focused = None;
-                self.fields_stale = true;
+                self.touch_fields();
                 return edited;
             }
             Key::Tab | Key::Character(_) => return edited,
@@ -241,6 +293,7 @@ impl Host {
         };
         let field = self.fields.get_mut(&node).expect("the focused field");
         field.composing.clear();
+        field.marked = None;
         field.editing.insert(text);
         let write = Some((field.value, field.editing.text.clone()));
         self.blink_from = Instant::now();
@@ -269,6 +322,36 @@ impl Host {
             write,
             ..Edited::default()
         }
+    }
+
+    /// Takes what an input method that keeps the text itself says the focused field holds now.
+    pub(super) fn restore_field(&mut self, state: EditState) -> Edited {
+        let Some(node) = self.focused else {
+            return Edited::default();
+        };
+        let field = self.fields.get_mut(&node).expect("the focused field");
+        let text = state.text.replace(['\r', '\n'], " ");
+        let write = (field.editing.text != text).then(|| (field.value, text.clone()));
+        field.composing.clear();
+        field.editing.restore(text, state.anchor, state.cursor);
+        let text = &field.editing.text;
+        field.marked = state
+            .composing
+            .filter(|range| text.get(range.clone()).is_some_and(|part| !part.is_empty()));
+        self.blink_from = Instant::now();
+        self.show_field(node);
+        Edited {
+            write,
+            ..Edited::default()
+        }
+    }
+
+    /// The focused field for the platform's input method: where its caret is and what it holds.
+    pub(super) fn text_input(&self) -> Option<TextInput> {
+        Some(TextInput {
+            caret: self.caret_area()?,
+            state: self.fields.get(&self.focused?)?.state(),
+        })
     }
 
     pub(super) fn take_submit(&mut self, node: usize) -> Option<(Submit, String)> {
@@ -328,6 +411,16 @@ impl Host {
                 .filter(|_| focused);
             let mut caret = Rect::default();
             let mut selection = Rect::default();
+            let mut mark = Rect::default();
+            if let (Some(label), Some(range)) = (label, field.composed()) {
+                let [left, top] = label.origin;
+                label.paragraph.highlight(range, |rect| {
+                    if mark.w <= 0.0 {
+                        let down = rect.y + rect.h * MARK_LEVEL;
+                        mark = Rect::new(left + rect.x, top + down, rect.w, MARK_HEIGHT);
+                    }
+                });
+            }
             if let Some(label) = label {
                 let [left, top] = label.origin;
                 let placeholder = field.shown().1;
@@ -357,6 +450,8 @@ impl Host {
             scene[layer].quads.set_rect(quad, snap(caret, scale));
             let (layer, quad) = field.selection;
             scene[layer].quads.set_rect(quad, snap(selection, scale));
+            let (layer, quad) = field.mark;
+            scene[layer].quads.set_rect(quad, snap(mark, scale));
         }
     }
 }

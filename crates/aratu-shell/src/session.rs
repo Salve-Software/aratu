@@ -4,7 +4,7 @@ use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::Scene;
 
 use crate::stats::{FrameSample, Report};
-use crate::{Access, App, Config, Cx, Input, Tick, View, Waker, Wants};
+use crate::{Access, App, Config, Cx, Input, TextInput, Tick, View, Waker, Wants};
 
 /// How a call to `Session::frame` ended.
 pub(crate) enum Step {
@@ -80,8 +80,16 @@ impl<A: App> Session<A> {
     }
 
     /// The app's last change to whether it takes text, if it made one.
-    pub(crate) fn take_text_input(&mut self) -> Option<Option<[f32; 4]>> {
+    pub(crate) fn take_text_input(&mut self) -> Option<Option<TextInput>> {
         self.wants.text_input.take()
+    }
+
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(dead_code, reason = "only Android lets the user put the keyboard away")
+    )]
+    pub(crate) fn take_keyboard(&mut self) -> bool {
+        std::mem::take(&mut self.wants.keyboard)
     }
 
     /// Whether what the app exposes to assistive technologies changed since last asked.
@@ -197,6 +205,7 @@ impl<A: App> Session<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EditState;
     use aratu_render::SyncStats;
     use aratu_scene::Rgba;
 
@@ -309,7 +318,10 @@ mod tests {
             fn input(&mut self, cx: &mut Cx, _: Input) {
                 cx.request_frame_at(self.0 + Duration::from_millis(500));
                 cx.request_frame_at(self.0 + Duration::from_millis(200));
-                cx.set_text_input(Some([1.0, 2.0, 1.0, 16.0]));
+                cx.set_text_input(Some(TextInput {
+                    caret: [1.0, 2.0, 1.0, 16.0],
+                    state: EditState::default(),
+                }));
                 cx.set_text_input(None);
             }
         }

@@ -23,7 +23,7 @@ use aratu_scene::{
     Atlas, GlyphId, LayerId, PictureId, QuadId, QuadStyle, Rect, Rgba, Scene, SlotId, Store,
     Transform,
 };
-use aratu_shell::{Access, Insets, Key, Modifiers, Waker};
+use aratu_shell::{Access, EditState, Insets, Key, Modifiers, TextInput, Waker};
 use aratu_text::{Ink, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
@@ -386,6 +386,7 @@ struct Host {
     focused: Option<usize>,
     blink_from: Instant,
     fields_stale: bool,
+    fields_revision: u64,
     emitted: Vec<(Rect, Ink)>,
     taps: HashMap<usize, Tap>,
     presses: HashMap<usize, Press>,
@@ -448,6 +449,7 @@ impl Default for Host {
             focused: None,
             blink_from: Instant::now(),
             fields_stale: false,
+            fields_revision: 0,
             emitted: Vec::new(),
             taps: HashMap::new(),
             presses: HashMap::new(),
@@ -2280,6 +2282,12 @@ pub(crate) fn compose(text: &str) {
     finish(edited);
 }
 
+/// Takes the whole state of the focused field from an input method that keeps it itself.
+pub(crate) fn restore(state: EditState) {
+    let edited = with(|host| host.restore_field(state));
+    finish(edited);
+}
+
 /// Writes what an edit changed and runs the submit it asked for, outside the host: both run
 /// the app's code.
 fn finish(edited: Edited) {
@@ -2313,6 +2321,15 @@ pub(crate) fn activate(id: u64) {
 /// The caret of the focused field, in the window, and when it next blinks.
 pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
     with(|host| (host.caret_area(), host.next_blink(Instant::now())))
+}
+
+/// Moves on whenever a field, or which one has the focus, may have changed.
+pub(crate) fn fields_revision() -> u64 {
+    with(|host| host.fields_revision)
+}
+
+pub(crate) fn text_input() -> Option<TextInput> {
+    with(|host| host.text_input())
 }
 
 /// Who decoders wake when an image is ready to be shown.
@@ -2506,9 +2523,10 @@ fn set_pressed(target: NodeRef, down: bool) {
 }
 
 /// A touch or click went down: focuses a field under it, shows the element under it pressed
-/// and keeps where its tap would go. A touch that stops coasting content does neither.
-pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) {
-    press(scene, x, y);
+/// and keeps where its tap would go. A touch that stops coasting content does neither. `true`
+/// when a field took it.
+pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
+    let field = press(scene, x, y);
     let mut pointer = Pointer {
         tap: tappable_at(scene, x, y),
         press: pressable_at(scene, x, y),
@@ -2521,6 +2539,7 @@ pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: 
     if let Some(target) = pressed {
         set_pressed(target, true);
     }
+    field
 }
 
 /// A touch moved; once it scrolls, it neither taps nor shows anything pressed.

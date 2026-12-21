@@ -69,6 +69,7 @@ pub fn run_with(
             on_frame,
             started: Instant::now(),
             caret: None,
+            revision: 0,
         },
     )
 }
@@ -78,6 +79,7 @@ struct Screen<R, F> {
     on_frame: F,
     started: Instant,
     caret: Option<[f32; 4]>,
+    revision: u64,
 }
 
 fn flush(cx: &mut Cx) {
@@ -93,9 +95,10 @@ impl<R, F> Screen<R, F> {
             cx.access_changed();
         }
         let (caret, blink) = host::caret();
-        if caret != self.caret {
-            self.caret = caret;
-            cx.set_text_input(caret);
+        let revision = host::fields_revision();
+        if caret != self.caret || revision != self.revision {
+            (self.caret, self.revision) = (caret, revision);
+            cx.set_text_input(host::text_input());
         }
         if let Some(at) = blink {
             cx.request_frame_at(at);
@@ -117,7 +120,9 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         let now = self.started.elapsed().as_secs_f64();
         match input {
             Input::Down { x, y, pointer } => {
-                host::pointer_down(cx.scene, x, y, pointer == Pointer::Touch, now);
+                if host::pointer_down(cx.scene, x, y, pointer == Pointer::Touch, now) {
+                    cx.show_keyboard();
+                }
             }
             Input::Move { x, y, pointer } => {
                 host::pointer_move(x, y, pointer == Pointer::Touch, now);
@@ -133,6 +138,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Key { key, modifiers } => host::key(key, modifiers),
             Input::Text(text) => host::type_text(&text),
             Input::Compose(text) => host::compose(&text),
+            Input::Edit(state) => host::restore(state),
             Input::Resize => {}
         }
         flush(cx);

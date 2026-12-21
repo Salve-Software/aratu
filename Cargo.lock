@@ -133,6 +133,7 @@ dependencies = [
 name = "aratu-shell"
 version = "0.0.1"
 dependencies = [
+ "aratu-android",
  "aratu-metal",
  "aratu-render",
  "aratu-scene",

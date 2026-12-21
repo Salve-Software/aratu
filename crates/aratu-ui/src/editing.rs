@@ -1,5 +1,5 @@
-//! A text being edited: its cursor and the other end of the selection, in bytes, always on the
-//! boundary between two graphemes.
+//! A text being edited: its cursor and the other end of the selection, in bytes, on the boundary
+//! between two graphemes, or between two characters while an input method composes.
 
 use std::ops::Range;
 
@@ -42,6 +42,22 @@ impl Editing {
     /// Takes text changed from outside, as a value set by the app, with the cursor at its end.
     pub(crate) fn replace_text(&mut self, text: String) {
         *self = Self::new(text);
+    }
+
+    /// Takes the text, the anchor and the cursor an input method keeps, at character boundaries:
+    /// a composition may leave the cursor inside a grapheme until it ends.
+    pub(crate) fn restore(&mut self, text: String, anchor: usize, cursor: usize) {
+        let [anchor, cursor] = [anchor, cursor].map(|at| {
+            (0..=at.min(text.len()))
+                .rev()
+                .find(|at| text.is_char_boundary(*at))
+                .unwrap_or(0)
+        });
+        *self = Self {
+            text,
+            cursor,
+            anchor,
+        };
     }
 
     /// Puts `typed` in place of the selection and the cursor after it.
@@ -144,6 +160,14 @@ impl Editing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restored_state_falls_back_to_character_boundaries() {
+        let mut editing = Editing::new("before".to_owned());
+        editing.restore("a\u{1f980}b".to_owned(), 3, 99);
+        assert_eq!((editing.anchor, editing.cursor), (1, 6));
+        assert_eq!(editing.text, "a\u{1f980}b");
+    }
 
     fn at(text: &str, cursor: usize) -> Editing {
         Editing {

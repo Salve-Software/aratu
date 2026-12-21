@@ -16,6 +16,7 @@ aratu-wgpu.workspace = true
 winit.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]

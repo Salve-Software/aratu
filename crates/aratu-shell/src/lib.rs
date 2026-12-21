@@ -7,6 +7,7 @@ mod ios;
 mod session;
 mod stats;
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -168,6 +169,26 @@ pub enum Input {
     /// What an input method is composing, shown at the cursor until it commits; empty when it
     /// stops.
     Compose(String),
+    /// What the field holds now, from an input method that keeps the text itself, as on Android.
+    Edit(EditState),
+}
+
+/// What a text field holds while it is edited: its text, its selection from `anchor` to
+/// `cursor`, and the part an input method is still composing, in bytes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditState {
+    pub text: String,
+    pub anchor: usize,
+    pub cursor: usize,
+    pub composing: Option<Range<usize>>,
+}
+
+/// A field that takes text: the rectangle of its caret in the window, in points, and what it
+/// holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextInput {
+    pub caret: [f32; 4],
+    pub state: EditState,
 }
 
 /// Asks the shell for a frame from any thread, when work done elsewhere has finished.
@@ -211,14 +232,15 @@ pub struct Access {
     pub value: String,
 }
 
-/// What the app asked of the shell during one call: a frame now, a frame later, whether it
-/// takes text and where its caret is, in points, and whether what it exposes to assistive
+/// What the app asked of the shell during one call: a frame now, a frame later, the field that
+/// takes text, if any, the keyboard for it, and whether what it exposes to assistive
 /// technologies changed.
 #[derive(Debug, Default)]
 pub(crate) struct Wants {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
-    pub(crate) text_input: Option<Option<[f32; 4]>>,
+    pub(crate) text_input: Option<Option<TextInput>>,
+    pub(crate) keyboard: bool,
     pub(crate) access_changed: bool,
 }
 
@@ -241,10 +263,15 @@ impl Cx<'_> {
         wants.frame_at = Some(wants.frame_at.map_or(at, |earlier| earlier.min(at)));
     }
 
-    /// `Some` while the app takes text, with the caret's rectangle for the input method's
-    /// window; `None` when it stops.
-    pub fn set_text_input(&mut self, caret: Option<[f32; 4]>) {
-        self.wants.text_input = Some(caret);
+    /// `Some` while a field of the app takes text, again whenever its caret or what it holds
+    /// changes; `None` when it stops.
+    pub fn set_text_input(&mut self, input: Option<TextInput>) {
+        self.wants.text_input = Some(input);
+    }
+
+    /// Brings the soft keyboard back for the field that takes text, if the user put it away.
+    pub fn show_keyboard(&mut self) {
+        self.wants.keyboard = true;
     }
 
     pub fn waker(&self) -> Waker {

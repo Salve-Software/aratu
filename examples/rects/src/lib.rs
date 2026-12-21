@@ -297,7 +297,11 @@ impl App for Rects {
             },
             Input::Up { .. } => self.drop_lifted(cx.scene),
             Input::Scroll { dx, dy, .. } => self.pan(cx.scene, dx, dy),
-            Input::Resize | Input::Key { .. } | Input::Text(_) | Input::Compose(_) => {}
+            Input::Resize
+            | Input::Key { .. }
+            | Input::Text(_)
+            | Input::Compose(_)
+            | Input::Edit(_) => {}
         }
     }
 
