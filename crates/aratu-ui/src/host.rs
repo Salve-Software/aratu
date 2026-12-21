@@ -24,9 +24,9 @@ pub(crate) use baking::{bake, catch_up, is_told, thaw};
 use elastic::Elastic;
 pub(crate) use fields::CARET_WIDTH;
 use fields::{Edited, Field};
+pub(crate) use gestures::{DoubleTap, PanSpec, Press, Tap};
 use gestures::{Finger, Presses};
-pub use gestures::{Pan, PanAxis, PanPhase};
-pub(crate) use gestures::{PanHandler, Press, Tap};
+pub use gestures::{Pan, PanAxis, PanPhase, Tapped};
 #[cfg(test)]
 pub(crate) use gestures::{
     drag_begin, drag_end, drag_move, pointer_down, pointer_move, pointer_up, tappable_at,
@@ -417,7 +417,8 @@ struct Host {
     taps: HashMap<usize, Tap>,
     presses: HashMap<usize, Press>,
     holds: HashMap<usize, Tap>,
-    pans: HashMap<usize, (PanAxis, PanHandler)>,
+    doubles: HashMap<usize, DoubleTap>,
+    pans: HashMap<usize, PanSpec>,
     pinches: HashMap<usize, PinchHandler>,
     generations: Vec<u32>,
     fingers: Vec<Finger>,
@@ -497,6 +498,7 @@ impl Default for Host {
             taps: HashMap::new(),
             presses: HashMap::new(),
             holds: HashMap::new(),
+            doubles: HashMap::new(),
             pans: HashMap::new(),
             pinches: HashMap::new(),
             generations: Vec::new(),
@@ -757,6 +759,9 @@ impl Host {
         }
         if let Some(hold) = element.on_long_press {
             self.holds.insert(node, hold);
+        }
+        if let Some(double) = element.on_double_tap {
+            self.doubles.insert(node, double);
         }
         if let Some(pan) = element.on_pan {
             self.pans.insert(node, pan);
@@ -1315,6 +1320,7 @@ impl Host {
             self.taps.remove(&node);
             self.presses.remove(&node);
             self.holds.remove(&node);
+            self.doubles.remove(&node);
             self.pans.remove(&node);
             self.pinches.remove(&node);
             self.shifts.remove(&node);

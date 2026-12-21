@@ -16,7 +16,9 @@ use taffy::prelude::{
 
 use crate::Spring;
 use crate::heights::Heights;
-use crate::host::{CARET_WIDTH, Pan, PanAxis, PanHandler, Pinch, PinchHandler, Press, Tap};
+use crate::host::{
+    CARET_WIDTH, DoubleTap, Pan, PanAxis, PanSpec, Pinch, PinchHandler, Press, Tap, Tapped,
+};
 use crate::transition::Passage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,7 +162,8 @@ pub struct Element {
     pub(crate) on_tap: Option<Tap>,
     pub(crate) on_press: Option<Press>,
     pub(crate) on_long_press: Option<Tap>,
-    pub(crate) on_pan: Option<(PanAxis, PanHandler)>,
+    pub(crate) on_double_tap: Option<DoubleTap>,
+    pub(crate) on_pan: Option<PanSpec>,
     pub(crate) on_pinch: Option<PinchHandler>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) field: Option<FieldSpec>,
@@ -268,6 +271,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_tap: None,
         on_press: None,
         on_long_press: None,
+        on_double_tap: None,
         on_pan: None,
         on_pinch: None,
         text: None,
@@ -825,6 +829,12 @@ impl Element {
         self
     }
 
+    /// Calls `handler` at the second of two taps in the same place; `on_tap` hears both.
+    pub fn on_double_tap(mut self, handler: impl FnMut(Tapped) + 'static) -> Self {
+        self.on_double_tap = Some(Box::new(handler));
+        self
+    }
+
     /// Calls `handler` when a pointer goes down on the element, and when it lifts or drags away.
     pub fn on_press(mut self, handler: impl FnMut(bool) + 'static) -> Self {
         self.on_press = Some(Box::new(handler));
@@ -838,8 +848,22 @@ impl Element {
     }
 
     /// Calls `handler` as a pointer drags the element along `axis`, in place of a tap or a scroll.
-    pub fn on_pan(mut self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
-        self.on_pan = Some((axis, Box::new(handler)));
+    pub fn on_pan(self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
+        self.on_pan_while(axis, || true, handler)
+    }
+
+    /// As `on_pan`, for a pointer that sets off while `when`, which only reads signals.
+    pub(crate) fn on_pan_while(
+        mut self,
+        axis: PanAxis,
+        when: impl Fn() -> bool + 'static,
+        handler: impl FnMut(Pan) + 'static,
+    ) -> Self {
+        self.on_pan = Some(PanSpec {
+            axis,
+            when: Box::new(when),
+            handler: Box::new(handler),
+        });
         self
     }
 

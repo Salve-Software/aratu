@@ -52,6 +52,7 @@ mod transform_tests;
 mod transition;
 #[cfg(test)]
 mod transition_tests;
+mod zoom;
 
 use std::time::{Duration, Instant};
 
@@ -74,7 +75,7 @@ pub use element::{
     measured_list, row, scroll, show, text, text_area, text_input, variable_list,
 };
 pub use headless::Headless;
-pub use host::{Pan, PanAxis, PanPhase, Pinch, fling, safe_area};
+pub use host::{Pan, PanAxis, PanPhase, Pinch, Tapped, fling, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
 pub use timer::{Timer, after};

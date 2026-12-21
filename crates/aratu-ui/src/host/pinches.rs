@@ -8,9 +8,10 @@ use super::{Host, NodeRef};
 
 /// The least apart two fingers are taken to be, in points: any closer, one point enlarges too much.
 const CLOSE: f32 = 24.0;
+/// How soon after one finger's move the other's is told, when both moved at once, in seconds.
+const TOGETHER: f64 = 0.002;
 
-/// What two fingers did with an element of `size` since they took it: how far their middle went from
-/// where it was `about` the element's, how much further apart they are and how far round, clockwise.
+/// How two fingers moved, enlarged and turned an element of `size`, `about` its middle, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pinch {
     pub phase: PanPhase,
@@ -31,7 +32,7 @@ pub(super) struct Pinching {
     from: [[f32; 2]; 2],
     at: [[f32; 2]; 2],
     turn: f32,
-    began: bool,
+    began: Option<f64>,
     trail: Vec<(f64, [f32; 2])>,
 }
 
@@ -67,7 +68,9 @@ impl Pinching {
 
 impl Host {
     pub(super) fn is_pinching(&self) -> bool {
-        self.pinch.as_ref().is_some_and(|pinch| pinch.began)
+        self.pinch
+            .as_ref()
+            .is_some_and(|pinch| pinch.began.is_some())
     }
 
     /// Gives the last two fingers the innermost element under both that takes them, if any.
@@ -93,7 +96,7 @@ impl Host {
             from: at,
             at,
             turn: 0.0,
-            began: false,
+            began: None,
             trail: Vec::new(),
         });
     }
@@ -119,12 +122,12 @@ impl Host {
         pinch.at[usize::from(pinch.fingers[1] == finger.pointer)] = finger.at;
         pinch.turn += turned(before, between(pinch.at));
         let mut told = Told::default();
-        if !pinch.began {
+        if pinch.began.is_none() {
             if !pinch.strays() {
                 self.pinch = Some(pinch);
                 return None;
             }
-            (pinch.began, pinch.from, pinch.turn) = (true, pinch.at, 0.0);
+            pinch.began = Some(now);
             self.let_go_alone(finger, &mut told, now);
             let mut fingers = self.fingers.iter();
             let other = fingers.position(|other| pinch.fingers.contains(&other.pointer));
@@ -134,7 +137,10 @@ impl Host {
                 self.fingers.insert(index, other);
             }
         }
-        pinch.trail.retain(|(then, _)| now - then <= TRAIL);
+        if pinch.began.is_some_and(|began| now - began < TOGETHER) {
+            (pinch.from, pinch.turn) = (pinch.at, 0.0);
+        }
+        (pinch.trail).retain(|(then, _)| (TOGETHER..=TRAIL).contains(&(now - then)));
         pinch.trail.push((now, middle(pinch.at)));
         told.pinched = self.pinched(&pinch, PanPhase::Moved, now);
         self.pinch = Some(pinch);
@@ -161,9 +167,7 @@ impl Host {
     ) -> Option<Told> {
         let is_in = |pinch: &mut Pinching| pinch.fingers.contains(&pointer);
         let pinch = self.pinch.take_if(is_in)?;
-        if !pinch.began {
-            return None;
-        }
+        pinch.began?;
         let [one, other] = pinch.fingers;
         self.go_on_alone(scene, if one == pointer { other } else { one }, now);
         let mut told = Told::default();
@@ -172,7 +176,7 @@ impl Host {
     }
 
     pub(super) fn pinch_cancelled(&mut self) -> Option<(NodeRef, Pinch)> {
-        let pinch = self.pinch.take().filter(|pinch| pinch.began)?;
+        let pinch = self.pinch.take().filter(|pinch| pinch.began.is_some())?;
         self.pinched(&pinch, PanPhase::Cancelled, 0.0)
     }
 

@@ -53,14 +53,36 @@ pub struct Pan {
     pub size: [f32; 2],
 }
 
+/// Where two taps in a row were from the middle of an element of `size`, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tapped {
+    pub about: [f32; 2],
+    pub size: [f32; 2],
+}
+
 pub(crate) type Tap = Box<dyn FnMut()>;
+pub(crate) type DoubleTap = Box<dyn FnMut(Tapped)>;
 pub(crate) type Press = Box<dyn FnMut(bool)>;
 pub(crate) type PanHandler = Box<dyn FnMut(Pan)>;
+
+/// The way an element is panned, whether it is now, which only reads signals, and what hears it.
+pub(crate) struct PanSpec {
+    pub(crate) axis: PanAxis,
+    pub(crate) when: Box<dyn Fn() -> bool>,
+    pub(crate) handler: PanHandler,
+}
+
+impl PanSpec {
+    fn takes(&self, axis: Axis) -> bool {
+        self.axis.takes(axis) && (self.when)()
+    }
+}
 
 /// The elements a pointer that is down will tap and hold, a field among them, and the pressed one.
 #[derive(Default)]
 struct Aim {
     tap: Option<NodeRef>,
+    twice: Option<NodeRef>,
     press: Option<NodeRef>,
     hold: Option<(NodeRef, f64)>,
     text: Option<(NodeRef, f64)>,
@@ -258,7 +280,7 @@ impl Host {
         let axis = Axis::dominant(travel[0], travel[1]);
         let mut at_its_end = None;
         for node in self.ancestors(drag.hit) {
-            if self.pans.get(&node).is_some_and(|(way, _)| way.takes(axis)) {
+            if self.pans.get(&node).is_some_and(|pan| pan.takes(axis)) {
                 return Some(Follower::Pan(self.node_ref(node)));
             }
             let Some(pane) = self.pane_of[node].filter(|_| drag.pane.is_some()) else {
@@ -424,6 +446,7 @@ impl Host {
         let free = |target: &NodeRef| !self.is_aimed_at(*target);
         Aim {
             tap: self.handling(hit, &self.taps).filter(free),
+            twice: self.handling(hit, &self.doubles),
             press: self.handling(hit, &self.presses).filter(free),
             hold: held.map(|target| (target, now + HOLD)),
             text: text
@@ -432,6 +455,17 @@ impl Host {
             start: at,
             touch,
         }
+    }
+
+    /// Where a point of the window is from the middle of an element, as that was laid out.
+    fn tapped(&self, target: NodeRef, at: [f32; 2]) -> Option<Tapped> {
+        let node = target.node;
+        let [x, y] = self.content_at(self.space_of(node), at)?;
+        let frame = self.frames[node];
+        Some(Tapped {
+            about: [x - frame.x - frame.w / 2.0, y - frame.y - frame.h / 2.0],
+            size: [frame.w, frame.h],
+        })
     }
 
     /// Goes on with what a pointer does from where it is now.
@@ -526,7 +560,7 @@ fn tell(told: Told) {
         set_pressed(released, false);
     }
     for (target, pan) in told.panned.into_iter().flatten() {
-        call(target, |host| &mut host.pans, |(_, handler)| handler(pan));
+        call(target, |host| &mut host.pans, |spec| (spec.handler)(pan));
     }
     if let Some((target, pinch)) = told.pinched {
         call(target, |host| &mut host.pinches, |handler| handler(pinch));
@@ -622,7 +656,7 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
         tell(told);
         return STILL;
     }
-    let (coasting, panned, aim, field) = with(|host| {
+    let (coasting, panned, aim, field, twice) = with(|host| {
         if finger.selects {
             host.stop_selecting();
         }
@@ -634,7 +668,10 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
         if field {
             host.finger_left_text(before);
         }
-        (coasting, panned, aim, field)
+        let still = !aim.strays(at) && host.presses_in_row.count == 2;
+        let twice = aim.twice.filter(|_| still);
+        let twice = twice.and_then(|target| Some((target, host.tapped(target, at)?)));
+        (coasting, panned, aim, field, twice)
     });
     tell(Told {
         released: [aim.press, None],
@@ -645,6 +682,9 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
         && tappable_at(scene, at[0], at[1]) == Some(target)
     {
         tap(target);
+    }
+    if let Some((target, tapped)) = twice {
+        call(target, |host| &mut host.doubles, |tap| tap(tapped));
     }
     Lifted { coasting, field }
 }
