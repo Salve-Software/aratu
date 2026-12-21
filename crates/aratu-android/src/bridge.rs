@@ -305,20 +305,21 @@ impl Bridge {
         std::mem::take(&mut inbox().events)
     }
 
-    /// Gives the input method a field with its `InputType`, bringing the keyboard the first time.
-    pub fn edit(&self, edit: &Edit, kind: i32) {
+    /// Gives the input method a field with its `InputType`; one that `writes` brings the keyboard.
+    pub fn edit(&self, edit: &Edit, kind: i32, writes: bool) {
         let [anchor, cursor] = edit.selection;
         self.call(|env, activity| {
             let content = env.new_string(&edit.text)?;
             env.call_method(
                 activity,
                 jni_str!("edit"),
-                jni_sig!("(Ljava/lang/String;III)V"),
+                jni_sig!("(Ljava/lang/String;IIIZ)V"),
                 &[
                     JValue::Object(&content),
                     JValue::Int(anchor),
                     JValue::Int(cursor),
                     JValue::Int(kind),
+                    JValue::Bool(writes),
                 ],
             )?;
             Ok(())

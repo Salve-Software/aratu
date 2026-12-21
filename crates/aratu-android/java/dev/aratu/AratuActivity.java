@@ -424,8 +424,8 @@ public final class AratuActivity extends NativeActivity {
         });
     }
 
-    void edit(String content, int anchor, int cursor, int kind) {
-        runOnUiThread(() -> editor.hold(content, anchor, cursor, kind));
+    void edit(String content, int anchor, int cursor, int kind, boolean writes) {
+        runOnUiThread(() -> editor.hold(content, anchor, cursor, kind, writes));
     }
 
     void stopEditing() {
@@ -583,6 +583,7 @@ public final class AratuActivity extends NativeActivity {
         private final TextMenu menu = new TextMenu(this);
         private boolean holding;
         private int kind = InputType.TYPE_CLASS_TEXT;
+        private boolean writes = true;
         private String told = "";
         private int toldAnchor;
         private int toldCursor;
@@ -625,6 +626,11 @@ public final class AratuActivity extends NativeActivity {
                     && (kind & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         }
 
+        /** Whether the field takes writing; one that does not is only selected and copied. */
+        boolean writes() {
+            return writes;
+        }
+
         boolean isSecret() {
             int variation = kind & (InputType.TYPE_MASK_CLASS | InputType.TYPE_MASK_VARIATION);
             return variation == (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
@@ -662,11 +668,13 @@ public final class AratuActivity extends NativeActivity {
         /** Whether something can be done now with what is selected, by the id the system gives it. */
         boolean can(int id) {
             boolean selects = holding && start() < end();
-            if (id == android.R.id.cut || id == android.R.id.copy) {
+            if (id == android.R.id.copy) {
                 return selects && !isSecret();
+            } else if (id == android.R.id.cut) {
+                return selects && !isSecret() && writes();
             } else if (id == android.R.id.paste) {
                 ClipDescription clip = clips().getPrimaryClipDescription();
-                return holding && clip != null && clip.hasMimeType("text/*");
+                return holding && writes() && clip != null && clip.hasMimeType("text/*");
             }
             return id == android.R.id.selectAll && holding && end() - start() < content.length();
         }
@@ -703,9 +711,11 @@ public final class AratuActivity extends NativeActivity {
             return true;
         }
 
-        void hold(String text, int anchor, int cursor, int kind) {
-            boolean rewritten = !text.contentEquals(content) || kind != this.kind;
+        void hold(String text, int anchor, int cursor, int kind, boolean writes) {
+            boolean rewritten =
+                    !text.contentEquals(content) || kind != this.kind || writes != this.writes;
             this.kind = kind;
+            this.writes = writes;
             if (rewritten) {
                 content.replace(0, content.length(), text);
             }
@@ -716,9 +726,12 @@ public final class AratuActivity extends NativeActivity {
                 holding = true;
                 requestFocus();
                 methods().restartInput(this);
-                showKeyboard();
+                lead(writes());
             } else if (rewritten) {
                 methods().restartInput(this);
+                if (!writes()) {
+                    lead(false);
+                }
             } else {
                 methods().updateSelection(this, toldAnchor, toldCursor, -1, -1);
             }
@@ -737,7 +750,7 @@ public final class AratuActivity extends NativeActivity {
         }
 
         void showKeyboard() {
-            if (holding) {
+            if (holding && writes()) {
                 lead(true);
             }
         }
@@ -783,11 +796,14 @@ public final class AratuActivity extends NativeActivity {
 
         @Override
         public boolean onCheckIsTextEditor() {
-            return true;
+            return writes();
         }
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
+            if (!writes()) {
+                return null;
+            }
             info.inputType = kind;
             info.imeOptions = (hasLines() ? EditorInfo.IME_FLAG_NO_ENTER_ACTION : EditorInfo.IME_ACTION_DONE)
                     | EditorInfo.IME_FLAG_NO_FULLSCREEN

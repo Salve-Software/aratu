@@ -420,7 +420,7 @@ impl<A: App> Runner<A> {
         match input {
             Some(Some(input)) => {
                 if let Some(input) = self.mirror.follow(&input) {
-                    bridge.edit(&edit(input), input_type(input));
+                    bridge.edit(&edit(input), input_type(input), !input.read_only);
                 }
             }
             Some(None) => {
