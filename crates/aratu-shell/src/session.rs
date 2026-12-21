@@ -6,6 +6,9 @@ use aratu_scene::Scene;
 use crate::stats::{FrameSample, Report};
 use crate::{Access, AccessAction, App, Config, Cx, Input, TextInput, Tick, View, Waker, Wants};
 
+/// How often assistive technologies are told what changed on the screen, at most.
+const READING: Duration = Duration::from_millis(100);
+
 /// How a call to `Session::frame` ended.
 pub(crate) enum Step {
     Drawn { more: bool },
@@ -26,6 +29,8 @@ pub(crate) struct Session<A> {
     last_work: Duration,
     frames: u64,
     samples: Vec<FrameSample>,
+    told: Option<Vec<Access>>,
+    told_at: Option<Instant>,
 }
 
 impl<A: App> Session<A> {
@@ -41,6 +46,8 @@ impl<A: App> Session<A> {
             last_work: Duration::ZERO,
             frames: 0,
             samples: Vec::new(),
+            told: None,
+            told_at: None,
         }
     }
 
@@ -109,13 +116,27 @@ impl<A: App> Session<A> {
         std::mem::take(&mut self.wants.long_press)
     }
 
-    /// Whether what the app exposes to assistive technologies changed since last asked.
+    /// What assistive technologies read, when it is not what they were last told and it is time.
     #[cfg_attr(
-        not(target_os = "ios"),
+        not(any(target_os = "ios", test)),
         expect(dead_code, reason = "only UIKit reads the elements yet")
     )]
-    pub(crate) fn take_access_changed(&mut self) -> bool {
-        std::mem::take(&mut self.wants.access_changed)
+    pub(crate) fn news(&mut self, now: Instant) -> Option<&[Access]> {
+        if self.news_at().is_none_or(|at| now < at) {
+            return None;
+        }
+        self.wants.access_changed = false;
+        self.told_at = Some(now);
+        let read = self.app.access();
+        let new = self.told.as_ref() != Some(&read);
+        self.told = Some(read);
+        self.told.as_deref().filter(|_| new)
+    }
+
+    /// When there may be news for assistive technologies; never, when nothing changed.
+    pub(crate) fn news_at(&self) -> Option<Instant> {
+        let changed = self.wants.access_changed;
+        changed.then(|| self.told_at.map_or_else(Instant::now, |at| at + READING))
     }
 
     #[cfg_attr(
@@ -307,6 +328,44 @@ mod tests {
             scrolled,
             extent: 100.0,
         })
+    }
+
+    #[test]
+    fn who_reads_the_screen_is_told_what_changed_and_not_too_often() {
+        #[derive(Default)]
+        struct Page(Vec<Access>);
+
+        impl App for Page {
+            fn start(&mut self, _: &mut Cx) {}
+
+            fn input(&mut self, cx: &mut Cx, _: Input) {
+                cx.access_changed();
+            }
+
+            fn access(&mut self) -> Vec<Access> {
+                self.0.clone()
+            }
+        }
+
+        let mut session = Session::new(Config::default(), Page::default(), Waker::new(|| {}));
+        let start = Instant::now();
+        let after = |millis| start + Duration::from_millis(millis);
+        assert_eq!(session.news(start), None, "nothing changed");
+
+        session.input(VIEW, Input::Resize);
+        let at = after(1).max(Instant::now());
+        assert_eq!(session.news(at), Some(&[][..]));
+        let after = |millis| at + Duration::from_millis(millis);
+        session.app.0.push(told(7, None, goes(false, 10.0)));
+        session.input(VIEW, Input::Resize);
+        assert_eq!(session.news(after(50)), None, "it was told a moment ago");
+        assert_eq!(session.news_at(), Some(after(100)));
+        let told_now = session.news(after(100)).expect("it is time");
+        assert_eq!(told_now, [told(7, None, goes(false, 10.0))]);
+
+        session.input(VIEW, Input::Resize);
+        assert_eq!(session.news(after(300)), None, "the same as it was told");
+        assert_eq!(session.news_at(), None);
     }
 
     #[test]

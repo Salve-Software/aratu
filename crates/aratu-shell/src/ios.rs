@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use aratu_metal::uikit::{self, AccessItem, FieldKind, FieldText, Geometry, Host, TouchPhase};
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
@@ -11,7 +12,7 @@ use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
     AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers,
-    Pointer, Role, View, Waker,
+    Pointer, Role, View, Waker, scroll_around,
 };
 
 /// The `UIKeyboardType` of a kind of field.
@@ -26,6 +27,18 @@ fn keyboard_type(keyboard: Keyboard) -> isize {
     }
 }
 
+/// Whether a `UIAccessibilityScrollDirection` is across, if it says, and has the content go on.
+fn page_of(direction: isize) -> (Option<bool>, bool) {
+    match direction {
+        1 => (Some(true), false),
+        2 => (Some(true), true),
+        3 => (Some(false), false),
+        4 => (Some(false), true),
+        5 => (None, true),
+        _ => (None, false),
+    }
+}
+
 struct State<A> {
     session: Session<A>,
     renderer: Option<Box<dyn WindowRenderer>>,
@@ -34,6 +47,7 @@ struct State<A> {
     touching: bool,
     mirror: Mirror,
     back: bool,
+    news_at: Option<Instant>,
 }
 
 impl<A: App> State<A> {
@@ -52,7 +66,7 @@ impl<A: App> State<A> {
     /// Sets the wake-up the app asked for, and shows or hides the keyboard as it asked.
     fn settle(&mut self) {
         if let Some(at) = self.session.take_frame_at() {
-            aratu_metal::uikit::wake_after(at.saturating_duration_since(std::time::Instant::now()));
+            uikit::wake_after(at.saturating_duration_since(Instant::now()));
         }
         let input = self.session.take_text_input();
         let aids = input.as_ref();
@@ -92,9 +106,33 @@ impl<A: App> State<A> {
         if let Some(inside) = self.session.take_back() {
             self.back = inside;
         }
-        if self.session.take_access_changed() {
-            aratu_metal::uikit::access_changed();
+        self.read_out();
+    }
+
+    /// Has who asks what is read get it anew when it changed, and tells VoiceOver in good time.
+    fn read_out(&mut self) {
+        let Some(at) = self.session.news_at() else {
+            return;
+        };
+        uikit::access_changed();
+        if !uikit::is_read_aloud() {
+            return;
         }
+        let now = Instant::now();
+        if self.session.news(now).is_some() {
+            uikit::read_again();
+        } else if at > now && self.news_at != Some(at) {
+            self.news_at = Some(at);
+            uikit::wake_after(at - now);
+        }
+    }
+
+    fn assist(&mut self, id: u64, action: AccessAction) {
+        let view = self.view;
+        if self.session.assist(view, id, action) {
+            self.schedule();
+        }
+        self.settle();
     }
 
     fn deliver(&mut self, input: Input) {
@@ -252,6 +290,7 @@ impl<A: App + 'static> Host for Shared<A> {
         read.into_iter()
             .map(|access| AccessItem {
                 id: access.id,
+                row: access.row,
                 frame: access.frame,
                 label: access.label,
                 value: access.value,
@@ -270,12 +309,32 @@ impl<A: App + 'static> Host for Shared<A> {
     }
 
     fn activate(&mut self, id: u64) -> bool {
+        self.0.borrow_mut().assist(id, AccessAction::Activate);
+        true
+    }
+
+    fn reach(&mut self, id: u64) {
+        self.0.borrow_mut().assist(id, AccessAction::Reveal);
+    }
+
+    fn turn_page(&mut self, at: usize, direction: isize) -> bool {
         let mut state = self.0.borrow_mut();
-        let view = state.view;
-        if state.session.assist(view, id, AccessAction::Activate) {
-            state.schedule();
-        }
-        state.settle();
+        let (across, on) = page_of(direction);
+        let read = state.session.access();
+        let elements = read.iter().enumerate();
+        let mut elements = elements.filter(|(_, access)| access.scroll.is_none());
+        let around = elements.nth(at);
+        let scroll = around.and_then(|(at, _)| scroll_around(&read, at, across, on));
+        let Some(id) = scroll.map(|scroll| scroll.id) else {
+            return false;
+        };
+        state.assist(
+            id,
+            match on {
+                true => AccessAction::PageOn,
+                false => AccessAction::PageBack,
+            },
+        );
         true
     }
 }
@@ -294,6 +353,7 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
         touching: false,
         mirror: Mirror::default(),
         back: false,
+        news_at: None,
     };
     aratu_metal::uikit::run(Box::new(Shared(Rc::new(RefCell::new(state)))))
 }

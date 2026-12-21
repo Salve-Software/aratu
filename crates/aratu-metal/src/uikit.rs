@@ -3,6 +3,7 @@ mod loupe;
 mod menu;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_int};
 use std::ptr::NonNull;
 
@@ -62,6 +63,7 @@ pub struct FieldKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessItem {
     pub id: u64,
+    pub row: u64,
     pub frame: [f32; 4],
     pub label: String,
     pub value: String,
@@ -100,6 +102,15 @@ pub trait Host {
         let _ = id;
         false
     }
+    /// VoiceOver came to an element, which may be half out of sight.
+    fn reach(&mut self, id: u64) {
+        let _ = id;
+    }
+    /// VoiceOver asked for a page from the element `at` a place in what it reads.
+    fn turn_page(&mut self, at: usize, direction: isize) -> bool {
+        let _ = (at, direction);
+        false
+    }
 }
 
 /// Calls the host's `woken` on the main thread, soon; any thread may call it.
@@ -131,7 +142,14 @@ thread_local! {
     static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
     static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
     static OBSERVERS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
-    static ACCESS: RefCell<Option<Retained<NSArray<AccessElement>>>> = const { RefCell::new(None) };
+    static ACCESS: RefCell<Known> = RefCell::default();
+}
+
+/// The elements VoiceOver was given, kept by what they stand for, and in order until that changes.
+#[derive(Default)]
+struct Known {
+    elements: HashMap<(u64, u64), Retained<AccessElement>>,
+    order: Option<Retained<NSArray<AccessElement>>>,
 }
 
 #[link(name = "UIKit", kind = "framework")]
@@ -141,16 +159,22 @@ unsafe extern "C" {
     static UIAccessibilityLayoutChangedNotification: u32;
 }
 
-/// Drops the elements VoiceOver was given and, when it runs, tells it to ask again.
+/// What is read changed: who asks for the elements next gets them as they are then.
 pub fn access_changed() {
-    ACCESS.set(None);
-    // SAFETY: both are plain UIKit functions callable on the main thread; the notification is
-    // UIKit's exported constant and takes no argument.
-    unsafe {
-        if UIAccessibilityIsVoiceOverRunning() {
-            UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, None);
-        }
-    }
+    ACCESS.with_borrow_mut(|known| known.order = None);
+}
+
+/// Whether VoiceOver runs.
+pub fn is_read_aloud() -> bool {
+    // SAFETY: a plain UIKit function callable on the main thread.
+    unsafe { UIAccessibilityIsVoiceOverRunning() }
+}
+
+/// Tells VoiceOver to ask for the elements again.
+pub fn read_again() {
+    // SAFETY: a plain UIKit function callable on the main thread; the notification is UIKit's
+    // exported constant and takes no argument.
+    unsafe { UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, None) }
 }
 
 #[link(name = "UIKit", kind = "framework")]
@@ -245,40 +269,55 @@ define_class!(
     #[unsafe(super(AccessibilityElement, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuAccessElement"]
-    #[ivars = Cell<u64>]
+    #[ivars = (u64, Cell<usize>)]
     struct AccessElement;
 
     impl AccessElement {
         #[unsafe(method(accessibilityActivate))]
         fn activate(&self) -> bool {
-            let id = self.ivars().get();
             let mut done = false;
-            with_host(|host| done = host.activate(id));
+            with_host(|host| done = host.activate(self.ivars().0));
             done
+        }
+
+        #[unsafe(method(accessibilityScroll:))]
+        fn scroll(&self, direction: isize) -> bool {
+            let mut done = false;
+            with_host(|host| done = host.turn_page(self.ivars().1.get(), direction));
+            done
+        }
+
+        #[unsafe(method(accessibilityElementDidBecomeFocused))]
+        fn became_focused(&self) {
+            let id = self.ivars().0;
+            tell(move |host| host.reach(id));
         }
     }
 );
 
 impl AccessElement {
-    fn new(container: &Surface, item: &AccessItem) -> Option<Retained<Self>> {
-        let this = Self::alloc(MainThreadMarker::from(container)).set_ivars(Cell::new(item.id));
+    fn new(container: &Surface, id: u64) -> Option<Retained<Self>> {
+        let this = Self::alloc(MainThreadMarker::from(container)).set_ivars((id, Cell::default()));
         // SAFETY: `initWithAccessibilityContainer:` is the designated initializer of
-        // `UIAccessibilityElement`, and the setters take a string, a string, the traits bitmask
-        // and a rectangle in the container's coordinates.
+        // `UIAccessibilityElement`.
+        unsafe { msg_send![super(this), initWithAccessibilityContainer: container] }
+    }
+
+    /// Has the element say what `item` does, at its place in what is read.
+    fn stand_for(&self, item: &AccessItem, at: usize) {
+        self.ivars().1.set(at);
+        let [x, y, width, height] = item.frame.map(CGFloat::from);
+        let frame = CGRect {
+            origin: CGPoint { x, y },
+            size: CGSize { width, height },
+        };
+        // SAFETY: the setters of `UIAccessibilityElement` take a string, a string, the traits
+        // bitmask and a rectangle in the container's coordinates.
         unsafe {
-            let this: Option<Retained<Self>> =
-                msg_send![super(this), initWithAccessibilityContainer: container];
-            let this = this?;
-            let [x, y, width, height] = item.frame.map(CGFloat::from);
-            let frame = CGRect {
-                origin: CGPoint { x, y },
-                size: CGSize { width, height },
-            };
-            let _: () = msg_send![&*this, setAccessibilityLabel: &*NSString::from_str(&item.label)];
-            let _: () = msg_send![&*this, setAccessibilityValue: &*NSString::from_str(&item.value)];
-            let _: () = msg_send![&*this, setAccessibilityTraits: item.traits];
-            let _: () = msg_send![&*this, setAccessibilityFrameInContainerSpace: frame];
-            Some(this)
+            let _: () = msg_send![self, setAccessibilityLabel: &*NSString::from_str(&item.label)];
+            let _: () = msg_send![self, setAccessibilityValue: &*NSString::from_str(&item.value)];
+            let _: () = msg_send![self, setAccessibilityTraits: item.traits];
+            let _: () = msg_send![self, setAccessibilityFrameInContainerSpace: frame];
         }
     }
 }
@@ -400,7 +439,7 @@ define_class!(
 
         #[unsafe(method_id(accessibilityElements))]
         fn accessibility_elements(&self) -> Retained<NSArray<AccessElement>> {
-            match ACCESS.with_borrow(Clone::clone) {
+            match ACCESS.with_borrow(|known| known.order.clone()) {
                 Some(known) => known,
                 None => self.build_access(),
             }
@@ -478,13 +517,22 @@ impl Surface {
     fn build_access(&self) -> Retained<NSArray<AccessElement>> {
         let mut items = Vec::new();
         with_host(|host| items = host.access());
-        let elements: Vec<Retained<AccessElement>> = items
-            .iter()
-            .filter_map(|item| AccessElement::new(self, item))
-            .collect();
-        let elements = NSArray::from_retained_slice(&elements);
-        ACCESS.set(Some(elements.clone()));
-        elements
+        let mut before = ACCESS.take().elements;
+        let mut known = Known::default();
+        let mut order = Vec::with_capacity(items.len());
+        for (at, item) in items.iter().enumerate() {
+            let what = (item.id, item.row);
+            let element = before.remove(&what);
+            if let Some(element) = element.or_else(|| AccessElement::new(self, item.id)) {
+                element.stand_for(item, at);
+                known.elements.insert(what, element.clone());
+                order.push(element);
+            }
+        }
+        let order = NSArray::from_retained_slice(&order);
+        known.order = Some(order.clone());
+        ACCESS.set(known);
+        order
     }
 
     /// Adds a view that UIKit keeps under the keyboard's top, sliding with the keyboard.
