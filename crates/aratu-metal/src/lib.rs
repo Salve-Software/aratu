@@ -13,6 +13,7 @@ mod offscreen;
 pub mod pasteboard;
 mod quads;
 mod surface;
+mod tints;
 #[cfg(target_os = "ios")]
 pub mod uikit;
 mod window;

@@ -3,11 +3,9 @@ use std::ptr::NonNull;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{
-    Atlas, AtlasRegion, GlyphStyle, Image, ImageStyle, Images, Layer, QuadStyle, Rect, Rgba, Scene,
-    Transform,
+    Atlas, GlyphStyle, Image, ImageStyle, Images, Layer, QuadStyle, Rect, Rgba, Scene, Transform,
 };
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2_core_foundation::{CFRetained, CFType, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGColor;
 use objc2_io_surface::{IOSurfaceLockOptions, IOSurfaceRef};
@@ -17,10 +15,14 @@ use raw_window_handle::RawWindowHandle;
 use crate::gpu::Error;
 use crate::host::host_layer;
 use crate::surface::bgra_surface;
+use crate::tints::Tints;
 
 const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 const GROUP: usize = 16;
-const TINT_ROWS: u32 = 64;
+/// Sheets tried in one sync, each twice as large, until the glyphs shown fit.
+const MOST_SHEETS: usize = 4;
+/// Colors kept made; past it they start over, as an animated color goes through any number.
+const MOST_COLORS: usize = 1024;
 
 fn node(parent: &CALayer) -> Retained<CALayer> {
     let node = CALayer::new();
@@ -108,6 +110,61 @@ impl<S: Copy + PartialEq> Nodes<S> {
     }
 }
 
+impl Nodes<Tinted> {
+    /// Shows a glyph on a node that does not show it yet, once the sheet has room for it.
+    fn tint(
+        &mut self,
+        slot: usize,
+        atlas: &Atlas,
+        style: &GlyphStyle,
+        tints: &mut Tints,
+        stats: &mut SyncStats,
+    ) {
+        let (rect, before) = self.shown[slot];
+        if rect.w <= 0.0 || before.is_some_and(|before| before.style == *style) {
+            return;
+        }
+        let mut sheet = before.map_or(0, |before| before.sheet);
+        if let Some(region) = tints.find(atlas, style) {
+            tints.show(&self.nodes[slot], region, sheet != tints.generation());
+            sheet = tints.generation();
+        }
+        self.shown[slot].1 = Some(Tinted {
+            style: *style,
+            sheet,
+        });
+        stats.add(0);
+    }
+
+    /// The glyphs on the nodes in sight.
+    fn styles(&self) -> impl Iterator<Item = GlyphStyle> {
+        let seen = self.shown.iter().filter(|(rect, _)| rect.w > 0.0);
+        seen.filter_map(|(_, tinted)| Some(tinted.as_ref()?.style))
+    }
+
+    /// Shows every glyph again from a new sheet, and lets go of the old one on hidden nodes.
+    fn tint_again(&mut self, atlas: &Atlas, tints: &mut Tints) {
+        for (node, (rect, shown)) in self.nodes.iter().zip(&mut self.shown) {
+            let Some(tinted) = shown else { continue };
+            if rect.w <= 0.0 {
+                // SAFETY: clearing the contents is always allowed.
+                unsafe { node.setContents(None) };
+                *shown = None;
+            } else if let Some(region) = tints.find(atlas, &tinted.style) {
+                tints.show(node, region, tinted.sheet != tints.generation());
+                tinted.sheet = tints.generation();
+            }
+        }
+    }
+
+    /// Forgets what the nodes show, so that they show it again.
+    fn forget(&mut self) {
+        for (_, shown) in &mut self.shown {
+            *shown = None;
+        }
+    }
+}
+
 struct Group {
     /// Cuts `container` to the scene layer's clip; made when the layer first has one, so a
     /// layer that never clips is one node shallower for the compositor.
@@ -115,7 +172,7 @@ struct Group {
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
-    glyphs: Nodes<GlyphStyle>,
+    glyphs: Nodes<Tinted>,
     opacity: f32,
     placed: Placed,
 }
@@ -274,104 +331,11 @@ fn show_picture(
     node.setMasksToBounds(style.radius > 0.0);
 }
 
-/// The glyph atlas already multiplied by a color, ready to be the `contents` of a node.
-struct Tint {
-    surface: CFRetained<IOSurfaceRef>,
-    color: Rgba,
-    height: u32,
-}
-
-impl Tint {
-    /// As tall as the rows the atlas has in use, not as the atlas: the surface is all resident.
-    fn new(atlas: &Atlas, color: Rgba) -> Option<Self> {
-        let (width, full) = atlas.size();
-        let height = atlas
-            .used_height()
-            .max(TINT_ROWS)
-            .next_power_of_two()
-            .min(full);
-        let tint = Self {
-            surface: bgra_surface(width, height)?,
-            color,
-            height,
-        };
-        let used = AtlasRegion {
-            x: 0,
-            y: 0,
-            width,
-            height: atlas.used_height(),
-        };
-        tint.write(atlas, used);
-        Some(tint)
-    }
-
-    fn write(&self, atlas: &Atlas, region: AtlasRegion) -> u64 {
-        if region.width == 0 || region.height == 0 {
-            return 0;
-        }
-        let options = IOSurfaceLockOptions::empty();
-        // SAFETY: a null seed is allowed.
-        if unsafe { self.surface.lock(options, std::ptr::null_mut()) } != 0 {
-            return 0;
-        }
-        let stride = self.surface.bytes_per_row();
-        let base: NonNull<u8> = self.surface.base_address().cast();
-        let (atlas_width, _) = atlas.size();
-        let Rgba([red, green, blue, alpha]) = self.color;
-        let tinted = |channel: u8, coverage: u8| -> u8 {
-            let value = u32::from(channel) * u32::from(alpha) * u32::from(coverage);
-            ((value + 32_512) / 65_025) as u8
-        };
-        for row in region.y..region.y + region.height {
-            let from = (row * atlas_width + region.x) as usize;
-            let coverage = &atlas.pixels()[from..from + region.width as usize];
-            let offset = row as usize * stride + region.x as usize * 4;
-            // SAFETY: while locked, the surface maps one `stride`-byte row per atlas row at
-            // `base`, and the region lies inside the atlas, whose size the surface has.
-            let line = unsafe {
-                std::slice::from_raw_parts_mut(base.as_ptr().add(offset), coverage.len() * 4)
-            };
-            for (texel, &coverage) in line.chunks_exact_mut(4).zip(coverage) {
-                texel.copy_from_slice(&[
-                    tinted(blue, coverage),
-                    tinted(green, coverage),
-                    tinted(red, coverage),
-                    tinted(255, coverage),
-                ]);
-            }
-        }
-        // SAFETY: the surface was locked above with these same options.
-        unsafe { self.surface.unlock(options, std::ptr::null_mut()) };
-        u64::from(region.width * region.height) * 4
-    }
-
-    fn as_contents(&self) -> &AnyObject {
-        let object: &CFType = &self.surface;
-        object.as_ref()
-    }
-
-    fn holds(&self, atlas: &Atlas) -> bool {
-        atlas.used_height() <= self.height
-    }
-
-    fn show(&self, node: &CALayer, style: &GlyphStyle, atlas_width: u32, replace: bool) {
-        if replace {
-            // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
-            unsafe { node.setContents(Some(self.as_contents())) };
-        }
-        let [x, y, width, height] = style.atlas.map(f64::from);
-        let (across, down) = (f64::from(atlas_width), f64::from(self.height));
-        node.setContentsRect(CGRect {
-            origin: CGPoint {
-                x: x / across,
-                y: y / down,
-            },
-            size: CGSize {
-                width: width / across,
-                height: height / down,
-            },
-        });
-    }
+/// What a glyph node shows, and the generation of the sheet it shows it from.
+#[derive(Clone, Copy, PartialEq)]
+struct Tinted {
+    style: GlyphStyle,
+    sheet: u32,
 }
 
 /// The scene as a `CALayer` tree: one node per quad and per glyph, drawn by the system
@@ -382,10 +346,11 @@ pub struct LayerTree {
     /// The scene layers back to front, as the groups are stacked now.
     order: Vec<usize>,
     colors: HashMap<Rgba, CFRetained<CGColor>>,
-    tints: HashMap<Rgba, Tint>,
+    tints: Tints,
+    returned: Vec<usize>,
     pictures: Vec<Option<Picture>>,
     removals: u64,
-    atlas_size: (u32, u32),
+    generation: u32,
     reveal: bool,
 }
 
@@ -405,10 +370,11 @@ impl LayerTree {
             groups: Vec::new(),
             order: Vec::new(),
             colors: HashMap::new(),
-            tints: HashMap::new(),
+            tints: Tints::default(),
+            returned: Vec::new(),
             pictures: Vec::new(),
             removals: 0,
-            atlas_size: (0, 0),
+            generation: 0,
             reveal: false,
         }
     }
@@ -437,41 +403,15 @@ impl LayerTree {
             self.root.setHidden(false);
         }
 
-        if !scene.atlas.is_empty() && scene.atlas.size() != self.atlas_size {
-            self.atlas_size = scene.atlas.size();
-            self.tints.clear();
+        scene.atlas.take_dirty();
+        if scene.atlas.generation() != self.generation {
+            self.generation = scene.atlas.generation();
+            self.tints = Tints::default();
+            for group in &mut self.groups {
+                group.glyphs.forget();
+            }
             for layer in scene.layers_mut() {
                 layer.glyphs.invalidate();
-            }
-        }
-        let (atlas_width, _) = self.atlas_size;
-        let outgrown: Vec<Rgba> = self
-            .tints
-            .values()
-            .filter(|tint| !tint.holds(&scene.atlas))
-            .map(|tint| tint.color)
-            .collect();
-        for color in &outgrown {
-            if let Some(tint) = Tint::new(&scene.atlas, *color) {
-                self.tints.insert(*color, tint);
-            }
-        }
-        if let Some(region) = scene.atlas.take_dirty() {
-            for tint in self.tints.values() {
-                if !outgrown.contains(&tint.color) {
-                    stats.add(tint.write(&scene.atlas, region));
-                }
-            }
-        }
-        for group in &self.groups {
-            let glyphs = &group.glyphs;
-            for (node, shown) in glyphs.nodes.iter().zip(&glyphs.shown) {
-                if let Some(style) = &shown.1
-                    && outgrown.contains(&style.color)
-                    && let Some(tint) = self.tints.get(&style.color)
-                {
-                    tint.show(node, style, atlas_width, true);
-                }
             }
         }
 
@@ -594,34 +534,36 @@ impl LayerTree {
             });
 
             glyphs.grow(layer.glyphs.slots());
+            let mut returned = std::mem::take(&mut self.returned);
             layer.glyphs.flush_rects(|first, rects| {
                 for (slot, rect) in (first..).zip(rects) {
                     glyphs.place(slot, *rect, &mut stats);
+                    if rect.w > 0.0 && glyphs.shown[slot].1.is_none() {
+                        returned.push(slot);
+                    }
                 }
             });
             let tints = &mut self.tints;
             layer.glyphs.flush_styles(|first, styles| {
                 for (slot, style) in (first..).zip(styles) {
-                    if glyphs.shown[slot].1 == Some(*style) {
-                        continue;
-                    }
-                    let tint = match tints.get(&style.color) {
-                        Some(tint) => tint,
-                        None => {
-                            let Some(tint) = Tint::new(atlas, style.color) else {
-                                continue;
-                            };
-                            tints.entry(style.color).or_insert(tint)
-                        }
-                    };
-                    let recolored = glyphs.shown[slot]
-                        .1
-                        .is_none_or(|shown| shown.color != style.color);
-                    glyphs.shown[slot].1 = Some(*style);
-                    tint.show(&glyphs.nodes[slot], style, atlas_width, recolored);
-                    stats.add(0);
+                    glyphs.tint(slot, atlas, style, tints, &mut stats);
                 }
             });
+            for slot in returned.drain(..) {
+                let style = &layer.glyphs.styles()[slot];
+                glyphs.tint(slot, atlas, style, tints, &mut stats);
+            }
+            self.returned = returned;
+        }
+        for _ in 0..MOST_SHEETS {
+            if !self.tints.is_full() {
+                break;
+            }
+            let shown = self.groups.iter().flat_map(|group| group.glyphs.styles());
+            self.tints = self.tints.successor(shown);
+            for group in &mut self.groups {
+                group.glyphs.tint_again(atlas, &mut self.tints);
+            }
         }
         if restack {
             for (depth, &index) in self.order.iter().enumerate() {
@@ -629,12 +571,16 @@ impl LayerTree {
             }
         }
 
+        self.tints.unlock();
         CATransaction::commit();
         stats
     }
 }
 
 fn cached(colors: &mut HashMap<Rgba, CFRetained<CGColor>>, color: Rgba) -> &CGColor {
+    if colors.len() >= MOST_COLORS && !colors.contains_key(&color) {
+        colors.clear();
+    }
     colors.entry(color).or_insert_with(|| {
         let [red, green, blue, alpha] = color.0.map(|channel| f64::from(channel) / 255.0);
         CGColor::new_srgb(red, green, blue, alpha)
@@ -704,4 +650,43 @@ impl WindowRenderer for LayerBackend {
     }
 
     fn present(&mut self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_animated_text_color_keeps_the_same_few_surfaces() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        scene.atlas = Atlas::new(1024, 256);
+        let ids: Vec<_> = (0..12_u16)
+            .map(|at| {
+                let [x, y, w, h] = scene.atlas.allocate(20, 24).expect("room");
+                scene.atlas.write([x, y, w, h], &[255; 20 * 24]);
+                let rect = Rect::new(f32::from(at) * 20.0, 0.0, 20.0, 24.0);
+                let style = GlyphStyle::new(x, y, w, h, Rgba::BLACK);
+                scene[layer].glyphs.insert(rect, style)
+            })
+            .collect();
+        let mut tree = LayerTree::new();
+        let mut most = 0;
+
+        for step in 0..2_000_u32 {
+            let [red, green, ..] = step.to_le_bytes();
+            for id in &ids {
+                let style = scene[layer].glyphs.style(*id).expect("still there");
+                let color = Rgba::rgb(red, green, 90);
+                scene[layer]
+                    .glyphs
+                    .set_style(*id, GlyphStyle { color, ..style });
+            }
+            tree.sync(&mut scene);
+            most = most.max(tree.tints.texels());
+        }
+
+        assert!(most <= 8 * 2 * 12 * 21 * 25, "{most} texels at most");
+        assert!(tree.colors.len() <= MOST_COLORS);
+    }
 }
