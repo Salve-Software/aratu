@@ -4,38 +4,47 @@ A mobile UI framework in Rust, from engine to app, built to beat native in bench
 
 The aratu is a crab of the Brazilian mangroves, known for its agility. Rust's mascot is also a crab.
 
-<img src="docs/assets/tiles.png" width="300" alt="Screen of the tiles example: title, counter and a grid of tiles">
+<img src="docs/assets/mail.png" width="800" alt="The mail example: the inbox and a message on iOS, and the inbox on Android">
+
+`examples/mail`, from the same code: the inbox and a message on the iOS simulator, and the inbox on
+an Android emulator.
 
 ## Status
 
-Early prototype. It already builds screens with layout, text, touch and scrolling lists, runs on
-macOS, on the iOS simulator and on an Android emulator, and has been measured against AppKit on
-the Mac. It has not been measured on a phone, and lacks much of what a real app needs: images,
-keyboard, accessibility. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+Early prototype. It builds multi-screen apps with layout, text, images, touch, long lists, text
+input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
+measured against AppKit on the Mac. It has not been measured on a phone, and still lacks much of
+what a real app needs: text fields of several lines, more than one finger, accessibility outside
+iOS, native views inside a screen. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
 
-- retained columnar scene, which knows what changed since the last frame
-- rectangles with rounded corners and a border, drawn on the GPU with an SDF
-- one draw call per layer, from buffers that persist across frames
-- direct Metal backend on macOS and iOS, and wgpu on the other platforms
-- on macOS, presentation through `IOSurface` paced by the display link, without `CAMetalLayer`
-- fine-grained signals, flexbox layout and elements with reactive properties
-- text: shaping, line breaking and glyphs drawn from an atlas on the GPU
-- horizontal and vertical scrolling by layer offset, nested gestures and coasting, and a virtualized list
-  with a fixed or reactive count, supplied or measured row heights and scrolling section headers
-- elastic touch scrolling at the edges on iOS and the in-bounds fling spline on Android
-- content mounted and unmounted after the screen is up: by a condition, or one child per item
-- a subtree moved by its layer offset, cubic easing and retargetable damped springs
-- on iOS, a UIKit host of its own with touch and safe area
-- on Android, an activity and an event loop of its own, and wgpu, in an APK built without Gradle
-- on-demand drawing: with a static screen, the process sleeps
+- **Scene.** Retained and columnar, it knows what changed since the last frame. With a static screen
+  the process sleeps.
+- **Drawing.** Rectangles, images and glyphs, clipped, faded, scaled and turned by layer, one draw
+  call per layer. On macOS and iOS a small, calm scene is shown as compositor layers and a busy one
+  through Metal; elsewhere, through wgpu.
+- **UI.** Fine-grained signals and flexbox. A component runs once, and a change runs only the
+  closures that read what changed.
+- **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
+  a glyph atlas that grows and collects.
+- **Lists.** Virtualized, with fixed, supplied or measured row heights and sections; coasting and
+  elastic edges as each platform has them.
+- **Input.** Taps, presses, long presses and pans that share a finger with scrolling; text fields
+  with the platform's keyboard, autocorrection, compositions and secure entry; content that follows
+  the keyboard as it slides.
+- **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
+- **Animation.** Easing and springs that keep their speed when they change course, or take a
+  finger's.
+- **Platforms.** A UIKit host on iOS, with VoiceOver, and an activity and an event loop of its own
+  on Android, in an APK built without Gradle.
 
 ## Running
 
 Requires stable Rust (1.95 or newer).
 
 ```sh
+cargo run -p mail --release                               # an inbox: open, answer, go back
 cargo run -p tiles --release                              # tap a tile
 cargo run -p list --release                               # scroll 10,000 rows and tap one
 cargo run -p list --release -- --variation 32              # alternate 64 and 96 points
@@ -46,8 +55,8 @@ cargo run -p rects --release -- --auto --frames 600       # benchmark: prints th
 cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
 cargo test --workspace
 python3 bench/run.py                                      # compares against AppKit
-sh examples/list/ios/bundle.sh                            # an .app for the iOS simulator
-sh examples/list/android/bundle.sh                        # an .apk, with the NDK and SDK tools
+sh examples/mail/ios/bundle.sh                            # an .app for the iOS simulator
+sh examples/mail/android/bundle.sh                        # an .apk, with the NDK and SDK tools
 ```
 
 ## A component
