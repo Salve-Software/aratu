@@ -1,9 +1,9 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use android_activity::AndroidApp;
-use jni::objects::{JClass, JObject, JString, JValue};
+use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
 use jni::refs::Global;
-use jni::sys::{jint, jobject};
+use jni::sys::{jboolean, jint, jobject};
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
 /// What a text field holds: its text, and its selection and composition in UTF-16 units.
@@ -14,7 +14,7 @@ pub struct Edit {
     pub composing: Option<[i32; 2]>,
 }
 
-/// Something the activity heard.
+/// Something the activity heard, `Reading` when a service begins to read the screen or none does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Edges([i32; 4]),
@@ -22,6 +22,22 @@ pub enum Event {
     Submitted,
     Back,
     MenuClosed,
+    Reading(bool),
+    Asked(i32, i32, String),
+    Marked(i32, i32, i32),
+}
+
+/// Something on screen as a service reads it, in pixels: `AratuActivity.Item` in its numbers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub number: i32,
+    pub frame: [i32; 4],
+    pub role: i32,
+    pub marks: i32,
+    pub inside: i32,
+    pub scrolled: [i32; 2],
+    pub selected: [i32; 2],
+    pub words: [String; 2],
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -60,7 +76,7 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 5] = [
+const NATIVES: [NativeMethod; 8] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
@@ -75,6 +91,15 @@ const NATIVES: [NativeMethod; 5] = [
     },
     native_method! {
         static fn menu_closed(),
+    },
+    native_method! {
+        static fn reading(on: jboolean),
+    },
+    native_method! {
+        static fn asked(number: jint, action: jint, text: JString),
+    },
+    native_method! {
+        static fn marked(number: jint, color: jint, width: jint),
     },
 ];
 
@@ -119,6 +144,37 @@ fn went_back<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::err
 
 fn menu_closed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
     hear(Event::MenuClosed);
+    Ok(())
+}
+
+fn reading<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    on: jboolean,
+) -> jni::errors::Result<()> {
+    hear(Event::Reading(on));
+    Ok(())
+}
+
+fn asked<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    number: jint,
+    action: jint,
+    text: JString<'local>,
+) -> jni::errors::Result<()> {
+    hear(Event::Asked(number, action, text.try_to_string(env)?));
+    Ok(())
+}
+
+fn marked<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    number: jint,
+    color: jint,
+    width: jint,
+) -> jni::errors::Result<()> {
+    hear(Event::Marked(number, color, width));
     Ok(())
 }
 
@@ -234,6 +290,34 @@ impl Bridge {
     pub fn hide_loupe(&self) {
         self.call(|env, activity| {
             env.call_method(activity, jni_str!("hideLoupe"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    /// Tells what is on screen to the services that read it.
+    pub fn show_items(&self, items: &[Item]) {
+        self.call(|env, activity| {
+            let facts = items.iter().flat_map(|item| {
+                let place = [item.number, item.role, item.marks, item.inside];
+                let spans = item.scrolled.into_iter().chain(item.selected);
+                place.into_iter().chain(item.frame).chain(spans)
+            });
+            let facts: Vec<jint> = facts.collect();
+            let told_facts = env.new_int_array(facts.len())?;
+            told_facts.set_region(env, 0, &facts)?;
+            let words = JObjectArray::<JString>::new(env, 2 * items.len(), JString::null())?;
+            let texts = items.iter().flat_map(|item| &item.words);
+            for (at, text) in texts.enumerate() {
+                let text = env.new_string(text)?;
+                words.set_element(env, at, &text)?;
+                env.delete_local_ref(text);
+            }
+            env.call_method(
+                activity,
+                jni_str!("showItems"),
+                jni_sig!("([I[Ljava/lang/String;)V"),
+                &[JValue::Object(&told_facts), JValue::Object(&words)],
+            )?;
             Ok(())
         });
     }

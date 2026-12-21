@@ -10,18 +10,19 @@ use aratu_android::input::{
     Axis, InputEvent, KeyAction, KeyEvent, KeyMapChar, Keycode, MotionAction, MotionEvent, Source,
 };
 use aratu_android::{
-    AndroidApp, Bridge, Choreographer, Edit, Event, InputStatus, MainEvent, PollEvent, Window,
+    AndroidApp, Bridge, Choreographer, Edit, Event, InputStatus, Item, MainEvent, PollEvent, Window,
 };
 use aratu_render::WindowRenderer;
 use aratu_scene::Rgba;
 
 use self::painter::Painter;
 use crate::mirror::{Aid, Mirror};
+use crate::numbers::Numbers;
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
-    App, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers, Pointer, TextInput,
-    View, Waker,
+    Access, AccessAction, App, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers,
+    Pointer, Role, TextInput, View, Waker,
 };
 
 const WHEEL_LINE: f32 = 40.0;
@@ -72,6 +73,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         touch: None,
         accent: None,
         wake_at: None,
+        reading: false,
+        numbers: Numbers::default(),
         failure: None,
     };
     while runner.running {
@@ -88,12 +91,49 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         if runner.clock.take_tick() {
             runner.draw();
         }
+        runner.read_out();
     }
     runner.close();
     match runner.failure {
         Some(error) => Err(error),
         None => Ok(runner.session.report()),
     }
+}
+
+/// What is read as the activity takes it, each under its number.
+fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
+    let pixels = |points: f64| (points * f64::from(scale)).round() as i32;
+    let item = |(access, number): (&Access, &i32)| {
+        let [x, y, width, height] = access.frame.map(f64::from);
+        let scroll = access.scroll.as_ref();
+        let field = access.field.as_ref();
+        let selection = field.and_then(|field| field.selection);
+        let marks = [
+            scroll.is_some_and(|scroll| scroll.across),
+            selection.is_some(),
+            field.is_some_and(|field| field.secure),
+            field.is_some_and(|field| field.multiline),
+        ];
+        let marks = marks.map(i32::from);
+        Item {
+            number: *number,
+            frame: [x, y, x + width, y + height].map(pixels),
+            role: match access.role {
+                Role::Text => 0,
+                Role::Header => 1,
+                Role::Button => 2,
+                Role::Image => 3,
+                Role::TextField => 4,
+                Role::Scroll => 5,
+            },
+            marks: marks[0] + 2 * marks[1] + 4 * marks[2] + 8 * marks[3],
+            inside: access.inside.map_or(-1, |at| at as i32),
+            scrolled: scroll.map_or([0, 0], |to| [to.scrolled, to.extent].map(pixels)),
+            selected: selection.map_or([0, 0], |ends| ends.map(|at| at as i32)),
+            words: [access.label.clone(), access.value.clone()],
+        }
+    };
+    read.iter().zip(numbers).map(item).collect()
 }
 
 fn is_light(Rgba([red, green, blue, _]): Rgba) -> bool {
@@ -117,14 +157,44 @@ struct Runner<A> {
     touch: Option<i32>,
     accent: Option<char>,
     wake_at: Option<Instant>,
+    reading: bool,
+    numbers: Numbers,
     failure: Option<Error>,
 }
 
 impl<A: App> Runner<A> {
     /// How long to wait for something to happen; for ever, when nothing is due.
     fn patience(&self) -> Option<Duration> {
-        let left = self.wake_at?.saturating_duration_since(Instant::now());
-        Some(left + Duration::from_millis(1))
+        let news_at = self.session.news_at().filter(|_| self.reading);
+        let next = [self.wake_at, news_at].into_iter().flatten().min()?;
+        Some(next.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
+    }
+
+    /// Tells the services that read the screen what is on it, when that changed.
+    fn read_out(&mut self) {
+        let scale = self.scale();
+        let Some(bridge) = self.bridge.as_ref().filter(|_| self.reading) else {
+            return;
+        };
+        if let Some(read) = self.session.news(Instant::now()) {
+            let numbers = self.numbers.follow(read);
+            bridge.show_items(&items(read, &numbers, scale));
+        }
+    }
+
+    /// Does for a service what it asks of what goes by a number.
+    fn assist(&mut self, number: i32, action: AccessAction) {
+        let id = match self.numbers.id(number) {
+            Some(id) => id,
+            None if matches!(action, AccessAction::Mark { .. }) => 0,
+            None => return,
+        };
+        let Some(window) = &self.window else { return };
+        let view = self.view(window);
+        if self.session.assist(view, id, action) {
+            self.ask_for_frame();
+        }
+        self.settle();
     }
 
     fn is_due(&mut self) -> bool {
@@ -343,6 +413,30 @@ impl<A: App> Runner<A> {
                 Event::MenuClosed => {
                     self.mirror.menu_closed();
                     Input::MenuClosed
+                }
+                Event::Reading(on) => {
+                    self.reading = on;
+                    self.numbers = Numbers::default();
+                    self.session.tell_again();
+                    continue;
+                }
+                Event::Asked(number, action, text) => {
+                    let action = match action {
+                        0 => AccessAction::Activate,
+                        1 => AccessAction::PageBack,
+                        2 => AccessAction::PageOn,
+                        3 => AccessAction::Reveal,
+                        _ => AccessAction::Write(text),
+                    };
+                    self.assist(number, action);
+                    continue;
+                }
+                Event::Marked(number, color, width) => {
+                    let [alpha, red, green, blue] = color.to_be_bytes();
+                    let color = Rgba([red, green, blue, alpha]);
+                    let width = width as f32 / self.scale();
+                    self.assist(number, AccessAction::Mark { color, width });
+                    continue;
                 }
             };
             self.dispatch(input);

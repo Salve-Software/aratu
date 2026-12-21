@@ -118,8 +118,8 @@ impl<A: App> Session<A> {
 
     /// What assistive technologies read, when it is not what they were last told and it is time.
     #[cfg_attr(
-        not(any(target_os = "ios", test)),
-        expect(dead_code, reason = "only UIKit reads the elements yet")
+        not(any(target_os = "ios", target_os = "android", test)),
+        expect(dead_code, reason = "only phones read the accessibility tree yet")
     )]
     pub(crate) fn news(&mut self, now: Instant) -> Option<&[Access]> {
         if self.news_at().is_none_or(|at| now < at) {
@@ -139,9 +139,19 @@ impl<A: App> Session<A> {
         changed.then(|| self.told_at.map_or_else(Instant::now, |at| at + READING))
     }
 
+    /// Has the next news be all there is, for an assistive technology that just came.
+    #[cfg_attr(
+        not(any(target_os = "android", test)),
+        expect(dead_code, reason = "only Android says when one comes")
+    )]
+    pub(crate) fn tell_again(&mut self) {
+        self.wants.access_changed = true;
+        (self.told, self.told_at) = (None, None);
+    }
+
     #[cfg_attr(
         not(target_os = "ios"),
-        expect(dead_code, reason = "only UIKit reads the elements yet")
+        expect(dead_code, reason = "only UIKit asks when it wants")
     )]
     pub(crate) fn access(&mut self) -> Vec<Access> {
         self.app.access()
@@ -149,8 +159,8 @@ impl<A: App> Session<A> {
 
     /// Hands the app what an assistive technology asks and says whether a frame is wanted.
     #[cfg_attr(
-        not(target_os = "ios"),
-        expect(dead_code, reason = "only UIKit reads the elements yet")
+        not(any(target_os = "ios", target_os = "android")),
+        expect(dead_code, reason = "only phones read the accessibility tree yet")
     )]
     pub(crate) fn assist(&mut self, view: View, id: u64, action: AccessAction) -> bool {
         let mut cx = Cx {
@@ -366,6 +376,9 @@ mod tests {
         session.input(VIEW, Input::Resize);
         assert_eq!(session.news(after(300)), None, "the same as it was told");
         assert_eq!(session.news_at(), None);
+        session.tell_again();
+        let at = after(300).max(Instant::now());
+        assert!(session.news(at).is_some(), "for one that just came");
     }
 
     #[test]
