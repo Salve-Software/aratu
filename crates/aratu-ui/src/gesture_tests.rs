@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
-use crate::{Element, Pan, PanAxis, Rgba, column, host, mount, row, scroll, signal};
+use crate::{Element, Pan, PanAxis, PanPhase, Rgba, column, host, mount, row, scroll, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 
@@ -13,6 +13,13 @@ fn recorder<T: 'static>() -> (Seen<T>, impl FnMut(T) + 'static) {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let sink = seen.clone();
     (seen, move |event| sink.borrow_mut().push(event))
+}
+
+fn moves(seen: &Seen<Pan>) -> Vec<(PanPhase, [f32; 2])> {
+    seen.borrow()
+        .iter()
+        .map(|pan| (pan.phase, pan.by))
+        .collect()
 }
 
 fn screen(content: Element) -> Scene {
@@ -44,14 +51,14 @@ fn a_pan_reports_its_travel_from_where_it_was_recognized() {
     host::pointer_move(85.0, 34.0, 0.04);
     host::pointer_up(&scene, 85.0, 34.0, 0.05);
 
-    let Pan::Released { by, speed } = seen.borrow()[2] else {
-        panic!("{:?}", seen.borrow());
-    };
-    assert_eq!(
-        seen.borrow()[..2],
-        [Pan::Moved([0.0, 0.0]), Pan::Moved([20.0, 4.0])]
-    );
-    assert_eq!(by, [20.0, 4.0]);
+    let expected = [
+        (PanPhase::Moved, [0.0, 0.0]),
+        (PanPhase::Moved, [20.0, 4.0]),
+        (PanPhase::Released, [20.0, 4.0]),
+    ];
+    assert_eq!(moves(&seen), expected);
+    let Pan { speed, size, .. } = seen.borrow()[2];
+    assert_eq!(size, [200.0, 60.0]);
     assert!(
         (speed[0] - 875.0).abs() < 1.0,
         "35 points in 0.04 s: {speed:?}"
@@ -100,7 +107,7 @@ fn a_sideways_pan_and_a_scroll_share_a_finger_by_direction() {
         scrolled,
         "the pan keeps the finger"
     );
-    assert_eq!(seen.borrow()[1], Pan::Moved([20.0, -28.0]));
+    assert_eq!(moves(&seen)[1], (PanPhase::Moved, [20.0, -28.0]));
 }
 
 #[test]
@@ -116,7 +123,11 @@ fn a_scroll_at_its_top_gives_the_finger_to_the_sheet_around_it() {
     host::pointer_move(50.0, 80.0, 0.01);
     host::pointer_move(50.0, 95.0, 0.02);
     host::pointer_up(&scene, 50.0, 95.0, 0.5);
-    assert_eq!(seen.borrow()[1], Pan::Moved([0.0, 15.0]), "pulled down");
+    assert_eq!(
+        moves(&seen)[1],
+        (PanPhase::Moved, [0.0, 15.0]),
+        "pulled down"
+    );
 
     seen.borrow_mut().clear();
     host::pointer_down(&mut scene, 50.0, 95.0, true, 1.0);
@@ -155,9 +166,7 @@ fn a_pan_measures_in_the_space_the_element_sits_in() {
     host::pointer_move(122.0, 60.0, 0.02);
     host::pointer_up(&scene, 122.0, 60.0, 0.03);
 
-    let Pan::Moved([x, y]) = seen.borrow()[1] else {
-        panic!("{:?}", seen.borrow());
-    };
+    let [x, y] = seen.borrow()[1].by;
     assert!((x - 20.0).abs() < 0.01 && y.abs() < 0.01, "{x}, {y}");
 }
 
@@ -183,7 +192,10 @@ fn a_cancelled_pointer_neither_taps_nor_throws() {
     host::pointer_move(90.0, 30.0, 1.02);
     host::pointer_cancel();
     host::pointer_up(&scene, 90.0, 30.0, 1.03);
-    assert_eq!(seen.borrow().last(), Some(&Pan::Cancelled([10.0, 0.0])));
+    assert_eq!(
+        moves(&seen).last(),
+        Some(&(PanPhase::Cancelled, [10.0, 0.0]))
+    );
     assert_eq!(taps.get(), 0);
 }
 
@@ -253,5 +265,5 @@ fn a_panned_element_that_leaves_lets_go_of_the_finger() {
     host::pointer_move(90.0, 30.0, 0.02);
     host::pointer_up(&scene, 90.0, 30.0, 0.03);
 
-    assert_eq!(*seen.borrow(), [Pan::Moved([0.0, 0.0])]);
+    assert_eq!(moves(&seen), [(PanPhase::Moved, [0.0, 0.0])]);
 }

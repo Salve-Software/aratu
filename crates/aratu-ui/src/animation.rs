@@ -24,6 +24,9 @@ struct Animation {
     motion: Motion,
 }
 
+/// The part of its way a spring may have left when it comes to rest: a tenth of a point in 400.
+const SETTLED: f64 = 1.0 / 4096.0;
+
 thread_local! {
     static RUNNING: RefCell<Vec<Animation>> = const { RefCell::new(Vec::new()) };
 }
@@ -37,6 +40,14 @@ pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
 /// Retarget a signal without losing the velocity of its current animation.
 pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
     start(signal, to, |velocity| Motion::Spring { model, velocity });
+}
+
+/// As `spring`, setting off at `speed` a second in place of the speed the signal had.
+pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
+    start(signal, to, |_| Motion::Spring {
+        model,
+        velocity: f64::from(speed),
+    });
 }
 
 /// Leave the signal at its current value and return whether it was moving.
@@ -86,7 +97,8 @@ impl Animation {
             Motion::Ease { .. } => (0.0, 0.0, true),
             Motion::Spring { model, velocity } => {
                 let (x, v) = model.sample(distance, velocity, self.elapsed);
-                (x, v, x.abs() < 0.0001 && v.abs() < 0.001)
+                let unseen = (distance.abs() * SETTLED).max(0.0001);
+                (x, v, x.abs() < unseen && v.abs() < 10.0 * unseen)
             }
         };
         self.velocity = velocity;
@@ -127,16 +139,18 @@ fn advance_at(dt: f32, now: Option<Instant>) {
     });
 }
 
+/// Moves every animation by `dt` seconds, however long ago it started.
+#[cfg(test)]
+pub(crate) fn advance(dt: f32) -> bool {
+    advance_at(dt, None);
+    running()
+}
+
 #[cfg(test)]
 mod tests {
     use aratu_reactive::signal;
 
     use super::*;
-
-    fn advance(dt: f32) -> bool {
-        advance_at(dt, None);
-        running()
-    }
 
     #[test]
     fn an_animation_started_after_idle_does_not_consume_the_idle_interval() {

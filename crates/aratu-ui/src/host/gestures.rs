@@ -33,12 +33,20 @@ impl PanAxis {
     }
 }
 
-/// How far a pointer has taken an element, in points, and how fast it left it, in points a second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanPhase {
+    Moved,
+    Released,
+    Cancelled,
+}
+
+/// How far a pointer took an element of `size`, in points, and how fast it let go, in points a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Pan {
-    Moved([f32; 2]),
-    Released { by: [f32; 2], speed: [f32; 2] },
-    Cancelled([f32; 2]),
+pub struct Pan {
+    pub phase: PanPhase,
+    pub by: [f32; 2],
+    pub speed: [f32; 2],
+    pub size: [f32; 2],
 }
 
 pub(crate) type Tap = Box<dyn FnMut()>;
@@ -91,7 +99,7 @@ impl Drag {
 enum Moved {
     Nothing,
     Dragged,
-    Panned(NodeRef, [f32; 2]),
+    Panned(NodeRef, Pan),
 }
 
 impl Host {
@@ -186,12 +194,21 @@ impl Host {
         }
     }
 
-    /// How far the pointer took an element since it began to follow it.
-    fn travel(&self, target: NodeRef, drag: &Drag) -> [f32; 2] {
+    /// Where the pointer has taken an element since it began to follow it.
+    fn pan(&self, phase: PanPhase, target: NodeRef, drag: &Drag, now: f64) -> Pan {
         let space = self.space_of(target.node);
         let from = self.unturned(space, drag.origin);
         let to = self.unturned(space, drag.last);
-        [to[0] - from[0], to[1] - from[1]]
+        let frame = self.frames[target.node];
+        Pan {
+            phase,
+            by: [to[0] - from[0], to[1] - from[1]],
+            speed: match phase {
+                PanPhase::Cancelled => [0.0, 0.0],
+                _ => self.speed(space, drag, now),
+            },
+            size: [frame.w, frame.h],
+        }
     }
 
     fn drag_move(&mut self, x: f32, y: f32, at: f64) -> Moved {
@@ -224,7 +241,7 @@ impl Host {
                 Moved::Dragged
             }
             Some(Follower::Pan(target)) if self.holds(target) => {
-                Moved::Panned(target, self.travel(target, &drag))
+                Moved::Panned(target, self.pan(PanPhase::Moved, target, &drag, at))
             }
             _ => return Moved::Dragged,
         };
@@ -254,10 +271,7 @@ impl Host {
         match drag.follower {
             None => (false, None),
             Some(Follower::Pan(target)) if self.holds(target) => {
-                let released = Pan::Released {
-                    by: self.travel(target, &drag),
-                    speed: self.speed(self.space_of(target.node), &drag, now),
-                };
+                let released = self.pan(PanPhase::Released, target, &drag, now);
                 (false, Some((target, released)))
             }
             Some(Follower::Pan(_)) => (false, None),
@@ -283,8 +297,8 @@ impl Host {
         };
         match drag.follower {
             Some(Follower::Pan(target)) if self.holds(target) => {
-                let by = self.travel(target, &drag);
-                (false, Some((target, Pan::Cancelled(by))))
+                let cancelled = self.pan(PanPhase::Cancelled, target, &drag, 0.0);
+                (false, Some((target, cancelled)))
             }
             Some(Follower::Pane(pane)) => (self.release_edge(pane, 0.0), None),
             _ => (false, None),
@@ -368,8 +382,8 @@ pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
         }
     });
     set_pressed(released, false);
-    if let Moved::Panned(target, by) = moved {
-        pan(target, Pan::Moved(by));
+    if let Moved::Panned(target, moved) = moved {
+        pan(target, moved);
     }
 }
 

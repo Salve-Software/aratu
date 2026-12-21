@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use aratu_shell::{Access, App, Config, Cx, Error, Input, Pointer, Report, Tick};
 
-pub use animation::{animate, spring, stop_animation};
+pub use animation::{animate, spring, spring_from, stop_animation};
 pub use aratu_shell::{Insets, Role};
 pub use spring::Spring;
 
@@ -45,7 +45,7 @@ pub use element::{
     Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
     measured_list, row, scroll, show, text, text_input, variable_list,
 };
-pub use host::{Pan, PanAxis, safe_area};
+pub use host::{Pan, PanAxis, PanPhase, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.

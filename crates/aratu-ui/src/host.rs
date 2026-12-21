@@ -12,7 +12,7 @@ mod pictures;
 use elastic::Elastic;
 use fields::{Edited, Field};
 use gestures::{Drag, Pointer};
-pub use gestures::{Pan, PanAxis};
+pub use gestures::{Pan, PanAxis, PanPhase};
 pub(crate) use gestures::{PanHandler, Press, Tap};
 #[cfg(test)]
 pub(crate) use gestures::{drag_begin, drag_end, drag_move, tappable_at};
