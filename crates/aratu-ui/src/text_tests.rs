@@ -132,6 +132,26 @@ fn a_label_with_padding_draws_inside_it() {
 }
 
 #[test]
+fn a_label_with_padding_is_as_tall_as_one_in_a_box_with_it() {
+    let words = "the tide comes in and the crabs climb the roots";
+    let marks = |width: f32, padded: crate::Element| {
+        let mut scene = Scene::new();
+        let mark = row().size(10.0, 10.0).background(Rgba::BLACK);
+        let page = column().width(width).child(padded).child(mark);
+        host::mount(&mut scene, column().fill().child(page));
+        host::flush(&mut scene, 400.0, 800.0, 1.0);
+        let glyphs = changed_glyph_rects(&mut scene);
+        (glyphs, scene.layers()[0].quads.rects().to_vec())
+    };
+    for width in 120..300 {
+        let width = width as f32;
+        let padded = marks(width, text(words).padding(30.0));
+        let boxed = marks(width, column().padding(30.0).child(text(words)));
+        assert_eq!(padded, boxed, "{width} points wide");
+    }
+}
+
+#[test]
 fn a_bold_label_is_wider_than_a_regular_one() {
     let mut scene = Scene::new();
     host::mount(
