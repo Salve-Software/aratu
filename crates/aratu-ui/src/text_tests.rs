@@ -516,3 +516,38 @@ fn measure_unique_row_text() {
     let median = create_and_clear_rows(|item| format!("w{item} q{item} z{item}"));
     println!("\n{{\"create_clear_ms\":{median:.3}}}");
 }
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn an_emoji_in_a_label_is_a_picture_beside_its_glyphs() {
+    let mut scene = Scene::new();
+    let content = signal(String::from("Hi 🎉"));
+    let root = column()
+        .fill()
+        .padding(10.0)
+        .child(text(move || content.get()).font_size(16.0));
+    crate::mount(&mut scene, root, 300.0, 100.0, 2.0);
+    let layer = scene.order()[0];
+    assert_eq!(scene[layer].glyphs.len(), 2);
+    assert_eq!(scene[layer].pictures.len(), 1);
+    assert_eq!(scene.images.len(), 1);
+    let party = scene[layer].pictures.rects()[0];
+    assert!(
+        party.x > 10.0 && party.y >= 10.0,
+        "after the text, inside the padding"
+    );
+    assert_eq!([party.w, party.h], [16.0, 16.0]);
+
+    content.set(String::from("🎉🎉 and 🌊"));
+    host::flush(&mut scene, 300.0, 100.0, 2.0);
+    assert_eq!(scene[layer].pictures.len(), 3);
+    assert_eq!(
+        scene.images.len(),
+        2,
+        "one image per emoji, kept for the next label"
+    );
+
+    content.set(String::from("plain"));
+    host::flush(&mut scene, 300.0, 100.0, 2.0);
+    assert_eq!(scene[layer].pictures.len(), 0);
+}

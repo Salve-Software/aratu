@@ -3,12 +3,12 @@
 mod lines;
 mod words;
 
-use aratu_scene::{Atlas, GlyphStyle, Rect, Rgba};
+use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, Images, Rect, Rgba};
 use std::ops::Range;
 
 use cosmic_text::{
     Attrs, AttrsList, Buffer, CacheKey, Cursor, Ellipsize, EllipsizeHeightLimit, FontSystem,
-    Metrics, Shaping, SwashCache, SwashContent, fontdb,
+    Metrics, Shaping, SubpixelBin, SwashCache, SwashContent, fontdb,
 };
 use rustc_hash::FxHashMap;
 use unicode_bidi::BidiClass;
@@ -102,14 +102,67 @@ impl FontStyle {
     }
 }
 
+/// What a glyph is drawn with: a coverage mask in the atlas, tinted by the text's color, or a
+/// picture in its own colors, as emoji are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ink {
+    Mask(GlyphStyle),
+    Color(ImageStyle),
+}
+
 #[derive(Clone, Copy)]
 struct Raster {
-    atlas: [u16; 4],
+    pixels: Pixels,
     left: i32,
     top: i32,
 }
 
-/// Glyph images already in the atlas, by what was drawn; `None` for one that draws nothing.
+#[derive(Clone, Copy)]
+enum Pixels {
+    Mask([u16; 4]),
+    Color { image: u32, size: [u16; 2] },
+}
+
+impl Raster {
+    fn size(&self) -> [u16; 2] {
+        match self.pixels {
+            Pixels::Mask([_, _, width, height]) => [width, height],
+            Pixels::Color { size, .. } => size,
+        }
+    }
+
+    fn ink(&self, color: Rgba) -> Ink {
+        match self.pixels {
+            Pixels::Mask([x, y, width, height]) => {
+                Ink::Mask(GlyphStyle::new(x, y, width, height, color))
+            }
+            Pixels::Color {
+                image,
+                size: [width, height],
+            } => Ink::Color(ImageStyle {
+                source: [0, 0, width, height],
+                image,
+                radius: 0.0,
+            }),
+        }
+    }
+}
+
+/// Straight-alpha RGBA, as color glyphs come, multiplied through by its alpha.
+fn premultiplied(straight: &[u8]) -> Vec<u8> {
+    let mut texels = straight.to_vec();
+    for texel in texels.chunks_exact_mut(4) {
+        let alpha = u16::from(texel[3]);
+        for channel in &mut texel[..3] {
+            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+        }
+    }
+    texels
+}
+
+/// Glyph images already in the atlas or among the scene's images, by what was drawn; `None` for
+/// one that draws nothing. A color glyph's image stays for as long as the text system, and serves
+/// every subpixel offset of it: a picture is placed on whole pixels.
 struct Rasters {
     rasterizer: SwashCache,
     known: FxHashMap<CacheKey, Option<Raster>>,
@@ -123,23 +176,57 @@ impl Rasters {
         }
     }
 
-    fn get(&mut self, fonts: &mut FontSystem, key: CacheKey, atlas: &mut Atlas) -> Option<Raster> {
+    fn get(
+        &mut self,
+        fonts: &mut FontSystem,
+        key: CacheKey,
+        atlas: &mut Atlas,
+        images: &mut Images,
+    ) -> Option<Raster> {
         if let Some(known) = self.known.get(&key) {
             return *known;
+        }
+        let upright = CacheKey {
+            x_bin: SubpixelBin::Zero,
+            y_bin: SubpixelBin::Zero,
+            ..key
+        };
+        if let Some(Some(raster)) = self.known.get(&upright)
+            && matches!(raster.pixels, Pixels::Color { .. })
+        {
+            let raster = *raster;
+            self.known.insert(key, Some(raster));
+            return Some(raster);
         }
         let raster = self
             .rasterizer
             .get_image_uncached(fonts, key)
-            .filter(|image| image.content == SwashContent::Mask)
             .and_then(|image| {
-                let region = atlas.allocate(image.placement.width, image.placement.height)?;
-                atlas.write(region, &image.data);
+                let (width, height) = (image.placement.width, image.placement.height);
+                let pixels = match image.content {
+                    SwashContent::Mask => {
+                        let region = atlas.allocate(width, height)?;
+                        atlas.write(region, &image.data);
+                        Pixels::Mask(region)
+                    }
+                    SwashContent::Color => {
+                        let picture = Image::new(width, height, premultiplied(&image.data))?;
+                        Pixels::Color {
+                            image: images.insert(picture).slot(),
+                            size: [u16::try_from(width).ok()?, u16::try_from(height).ok()?],
+                        }
+                    }
+                    SwashContent::SubpixelMask => return None,
+                };
                 Some(Raster {
-                    atlas: region,
+                    pixels,
                     left: image.placement.left,
                     top: image.placement.top,
                 })
             });
+        if let Some(color) = raster.filter(|raster| matches!(raster.pixels, Pixels::Color { .. })) {
+            self.known.insert(upright, Some(color));
+        }
         self.known.insert(key, raster);
         raster
     }
@@ -312,13 +399,15 @@ impl TextSystem {
         }
     }
 
-    /// Emits one glyph per visible character, relative to the corner of the paragraph.
+    /// Emits one glyph per visible character, relative to the corner of the paragraph. Masks go
+    /// into `atlas` and color glyphs into `images`, each once.
     pub fn emit(
         &mut self,
         paragraph: &Paragraph,
         scale: f32,
         atlas: &mut Atlas,
-        mut emit: impl FnMut(Rect, GlyphStyle),
+        images: &mut Images,
+        mut emit: impl FnMut(Rect, Ink),
     ) {
         let color = paragraph.style.color;
         let Self {
@@ -328,15 +417,15 @@ impl TextSystem {
             ..
         } = self;
         let mut place = |baseline: i32, key: CacheKey, left: i32, down: i32| {
-            if let Some(raster) = rasters.get(fonts, key, atlas) {
-                let [x, y, width, height] = raster.atlas;
+            if let Some(raster) = rasters.get(fonts, key, atlas, images) {
+                let [width, height] = raster.size();
                 let rect = Rect::new(
                     (left + raster.left) as f32 / scale,
                     (baseline + down - raster.top) as f32 / scale,
                     f32::from(width) / scale,
                     f32::from(height) / scale,
                 );
-                emit(rect, GlyphStyle::new(x, y, width, height, color));
+                emit(rect, raster.ink(color));
             }
         };
         match &paragraph.layout {
@@ -378,11 +467,12 @@ impl TextSystem {
         max_width: Option<f32>,
         scale: f32,
         atlas: &mut Atlas,
-        emit: impl FnMut(Rect, GlyphStyle),
+        images: &mut Images,
+        emit: impl FnMut(Rect, Ink),
     ) -> (f32, f32) {
         let mut paragraph = self.paragraph(text, style);
         self.set_width(&mut paragraph, max_width);
-        self.emit(&paragraph, scale, atlas, emit);
+        self.emit(&paragraph, scale, atlas, images, emit);
         paragraph.extent()
     }
 }
@@ -581,6 +671,13 @@ impl Paragraph {
 mod tests {
     use super::*;
 
+    fn mask(ink: Ink) -> GlyphStyle {
+        match ink {
+            Ink::Mask(glyph) => glyph,
+            Ink::Color(_) => panic!("a color glyph"),
+        }
+    }
+
     const STYLE: TextStyle = TextStyle {
         size: 16.0,
         line_height: 20.0,
@@ -594,9 +691,15 @@ mod tests {
 
     fn glyphs(system: &mut TextSystem, atlas: &mut Atlas, text: &str) -> Vec<(Rect, GlyphStyle)> {
         let mut out = Vec::new();
-        system.lay_out(text, STYLE, None, 1.0, atlas, |rect, glyph| {
-            out.push((rect, glyph))
-        });
+        system.lay_out(
+            text,
+            STYLE,
+            None,
+            1.0,
+            atlas,
+            &mut Images::default(),
+            |rect, ink| out.push((rect, mask(ink))),
+        );
         out
     }
 
@@ -606,7 +709,25 @@ mod tests {
         atlas: &mut Atlas,
     ) -> Vec<(Rect, GlyphStyle)> {
         let mut out = Vec::new();
-        system.emit(paragraph, 2.0, atlas, |rect, glyph| out.push((rect, glyph)));
+        system.emit(
+            paragraph,
+            2.0,
+            atlas,
+            &mut Images::default(),
+            |rect, ink| out.push((rect, mask(ink))),
+        );
+        out
+    }
+
+    fn inks(system: &mut TextSystem, paragraph: &Paragraph, atlas: &mut Atlas) -> Vec<(Rect, Ink)> {
+        let mut out = Vec::new();
+        system.emit(
+            paragraph,
+            2.0,
+            atlas,
+            &mut Images::default(),
+            |rect, ink| out.push((rect, ink)),
+        );
         out
     }
 
@@ -685,8 +806,8 @@ mod tests {
                     assert!(matches!(words.layout, Layout::Lines(_)), "{text:?}");
                     assert_eq!(words.extent(), cosmic.extent(), "{text:?} at {width:?}");
                     assert_eq!(
-                        emitted(&mut system, &words, &mut atlas),
-                        emitted(&mut system, &cosmic, &mut atlas),
+                        inks(&mut system, &words, &mut atlas),
+                        inks(&mut system, &cosmic, &mut atlas),
                         "{text:?} at {width:?}"
                     );
                 }
@@ -1066,7 +1187,13 @@ mod tests {
         let mut paragraph = system.paragraph("old", STYLE);
         system.reset(&mut paragraph, "", STYLE);
         let mut atlas = Atlas::new(64, 64);
-        system.emit(&paragraph, 1.0, &mut atlas, |_, _| panic!("stale glyph"));
+        system.emit(
+            &paragraph,
+            1.0,
+            &mut atlas,
+            &mut Images::default(),
+            |_, _| panic!("stale glyph"),
+        );
         assert_eq!(paragraph.extent(), system.paragraph("", STYLE).extent());
     }
 
@@ -1135,7 +1262,13 @@ mod tests {
         system.set_text(&mut paragraph, "123");
         let (three_digits, height) = paragraph.extent();
         let mut emitted = 0;
-        system.emit(&paragraph, 1.0, &mut atlas, |_, _| emitted += 1);
+        system.emit(
+            &paragraph,
+            1.0,
+            &mut atlas,
+            &mut Images::default(),
+            |_, _| emitted += 1,
+        );
 
         assert!(three_digits > two_digits);
         assert_eq!(height, 20.0);
@@ -1171,11 +1304,12 @@ mod tests {
         let mut paragraph = system.paragraph("Aratu 0 of 180 lit", STYLE);
         let shaped = shaping.elapsed();
         let emitting = Instant::now();
-        system.emit(&paragraph, 2.0, &mut atlas, |_, _| {});
+        let mut images = Images::default();
+        system.emit(&paragraph, 2.0, &mut atlas, &mut images, |_, _| {});
         let emitted = emitting.elapsed();
         let again = Instant::now();
         system.set_text(&mut paragraph, "Aratu 1 of 180 lit");
-        system.emit(&paragraph, 2.0, &mut atlas, |_, _| {});
+        system.emit(&paragraph, 2.0, &mut atlas, &mut images, |_, _| {});
         println!(
             "fonts {fonts:?}, first shape {shaped:?}, first emit {emitted:?}, next label {:?}",
             again.elapsed()
@@ -1188,9 +1322,17 @@ mod tests {
         let mut atlas = Atlas::new(256, 256);
         let mut at = |scale: f32, atlas: &mut Atlas| {
             let mut first = None;
-            system.lay_out("M", STYLE, None, scale, atlas, |rect, glyph| {
-                first.get_or_insert((rect, glyph));
-            });
+            system.lay_out(
+                "M",
+                STYLE,
+                None,
+                scale,
+                atlas,
+                &mut Images::default(),
+                |rect, ink| {
+                    first.get_or_insert((rect, mask(ink)));
+                },
+            );
             first.expect("one glyph")
         };
 
@@ -1199,5 +1341,37 @@ mod tests {
 
         assert!(glyph_2x.atlas[2] > glyph_1x.atlas[2], "more texels across");
         assert!((rect_2x.w - rect_1x.w).abs() <= 1.0, "about the same width");
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn an_emoji_is_a_picture_in_its_own_colors() {
+        let mut system = TextSystem::new();
+        let mut atlas = Atlas::new(256, 256);
+        let mut images = Images::default();
+        let paragraph = system.paragraph("a🎉🎉", STYLE);
+        let mut inks = Vec::new();
+        system.emit(&paragraph, 2.0, &mut atlas, &mut images, |rect, ink| {
+            inks.push((rect, ink))
+        });
+
+        assert_eq!(inks.len(), 3);
+        assert!(matches!(inks[0].1, Ink::Mask(_)));
+        let (rect, Ink::Color(party)) = inks[1] else {
+            panic!("a color glyph")
+        };
+        assert_eq!(inks[2].1, inks[1].1, "one image for both");
+        assert_eq!(images.len(), 1);
+        let (_, image) = images.slot(party.image).expect("the emoji's image");
+        assert_eq!([image.width(), image.height()], [32, 32], "16 points at 2x");
+        assert_eq!([rect.w, rect.h], [16.0, 16.0]);
+        assert!(
+            image
+                .pixels()
+                .chunks_exact(4)
+                .all(|texel| texel[..3].iter().all(|channel| *channel <= texel[3])),
+            "premultiplied"
+        );
+        assert!(image.pixels().chunks_exact(4).any(|texel| texel[3] == 255));
     }
 }

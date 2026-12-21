@@ -20,10 +20,11 @@ use std::time::Instant;
 
 use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{
-    Atlas, GlyphId, GlyphStyle, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
+    Atlas, GlyphId, LayerId, PictureId, QuadId, QuadStyle, Rect, Rgba, Scene, SlotId, Store,
+    Transform,
 };
 use aratu_shell::{Access, Insets, Key, Modifiers, Waker};
-use aratu_text::{Paragraph, TextStyle, TextSystem};
+use aratu_text::{Ink, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
@@ -227,6 +228,7 @@ struct Label {
     content: String,
     paragraph: Paragraph,
     glyphs: Vec<(GlyphId, Rect)>,
+    pictures: Vec<(PictureId, Rect)>,
     shaped_for: Option<(f32, f32)>,
     origin: [f32; 2],
     stale: bool,
@@ -384,7 +386,7 @@ struct Host {
     focused: Option<usize>,
     blink_from: Instant,
     fields_stale: bool,
-    emitted: Vec<(Rect, GlyphStyle)>,
+    emitted: Vec<(Rect, Ink)>,
     taps: HashMap<usize, Tap>,
     presses: HashMap<usize, Press>,
     generations: Vec<u32>,
@@ -745,7 +747,7 @@ impl Host {
                     self.labels.len() - 1
                 });
                 if let Some(label) = &mut self.labels[index] {
-                    debug_assert!(label.glyphs.is_empty());
+                    debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
                     text.reset(&mut label.paragraph, &content, style);
                     label.content = content;
                     label.shaped_for = None;
@@ -757,6 +759,7 @@ impl Host {
                         paragraph: text.paragraph(&content, style),
                         content,
                         glyphs: Vec::new(),
+                        pictures: Vec::new(),
                         shaped_for: None,
                         origin: [0.0, 0.0],
                         stale: true,
@@ -1211,8 +1214,12 @@ impl Host {
                 for (glyph, _) in label_ref.glyphs.drain(..) {
                     scene[label_ref.layer].glyphs.remove(glyph);
                 }
+                for (picture, _) in label_ref.pictures.drain(..) {
+                    scene[label_ref.layer].pictures.remove(picture);
+                }
                 let bytes = label_ref.content.capacity()
-                    + label_ref.glyphs.capacity() * size_of::<(GlyphId, Rect)>();
+                    + label_ref.glyphs.capacity() * size_of::<(GlyphId, Rect)>()
+                    + label_ref.pictures.capacity() * size_of::<(PictureId, Rect)>();
                 if bytes > VACANT_LABEL_BYTES {
                     self.labels[label] = None;
                 }
@@ -2014,39 +2021,72 @@ impl Host {
         let layer = label.layer;
         let ([x, y], width) = (at, frame.w);
         if frame.w <= 0.0 || frame.h <= 0.0 {
-            let glyphs = &mut scene[layer].glyphs;
+            let layer = &mut scene[layer];
             for (glyph, _) in label.glyphs.drain(..) {
-                glyphs.remove(glyph);
+                layer.glyphs.remove(glyph);
+            }
+            for (picture, _) in label.pictures.drain(..) {
+                layer.pictures.remove(picture);
             }
             label.shaped_for = None;
         } else if label.stale || label.shaped_for != Some((width, scale)) {
             let emitted = &mut self.emitted;
             text.set_width(&mut label.paragraph, Some(width));
-            text.emit(&label.paragraph, scale, &mut scene.atlas, |glyph, style| {
-                emitted.push((glyph, style))
-            });
-            let glyphs = &mut scene[layer].glyphs;
-            let count = emitted.len();
-            for (index, (relative, style)) in emitted.drain(..).enumerate() {
+            text.emit(
+                &label.paragraph,
+                scale,
+                &mut scene.atlas,
+                &mut scene.images,
+                |glyph, ink| emitted.push((glyph, ink)),
+            );
+            let layer = &mut scene[layer];
+            let (mut masks, mut colors) = (0, 0);
+            for (relative, ink) in emitted.drain(..) {
                 let rect = relative.at(x + relative.x, y + relative.y);
-                match label.glyphs.get_mut(index) {
-                    Some((glyph, kept)) => {
-                        glyphs.set_rect(*glyph, rect);
-                        glyphs.set_style(*glyph, style);
-                        *kept = relative;
+                match ink {
+                    Ink::Mask(style) => {
+                        keep(
+                            &mut layer.glyphs,
+                            &mut label.glyphs,
+                            masks,
+                            rect,
+                            style,
+                            relative,
+                        );
+                        masks += 1;
                     }
-                    None => label.glyphs.push((glyphs.insert(rect, style), relative)),
+                    Ink::Color(style) => {
+                        keep(
+                            &mut layer.pictures,
+                            &mut label.pictures,
+                            colors,
+                            rect,
+                            style,
+                            relative,
+                        );
+                        colors += 1;
+                    }
                 }
             }
-            for (glyph, _) in label.glyphs.drain(count..) {
-                glyphs.remove(glyph);
+            for (glyph, _) in label.glyphs.drain(masks..) {
+                layer.glyphs.remove(glyph);
+            }
+            for (picture, _) in label.pictures.drain(colors..) {
+                layer.pictures.remove(picture);
             }
             label.stale = false;
             label.shaped_for = Some((width, scale));
         } else if label.origin != at {
-            let glyphs = &mut scene[layer].glyphs;
+            let layer = &mut scene[layer];
             for (glyph, relative) in &label.glyphs {
-                glyphs.set_position(*glyph, x + relative.x, y + relative.y);
+                layer
+                    .glyphs
+                    .set_position(*glyph, x + relative.x, y + relative.y);
+            }
+            for (picture, relative) in &label.pictures {
+                layer
+                    .pictures
+                    .set_position(*picture, x + relative.x, y + relative.y);
             }
         }
         label.origin = at;
@@ -2071,6 +2111,25 @@ impl Host {
 
     fn holds(&self, target: NodeRef) -> bool {
         self.generations.get(target.node) == Some(&target.generation)
+    }
+}
+
+/// Puts the label's `index`th instance of one kind at `rect`, reusing the slot it had.
+fn keep<S: Copy + PartialEq>(
+    store: &mut Store<S>,
+    kept: &mut Vec<(SlotId<S>, Rect)>,
+    index: usize,
+    rect: Rect,
+    style: S,
+    relative: Rect,
+) {
+    match kept.get_mut(index) {
+        Some((slot, place)) => {
+            store.set_rect(*slot, rect);
+            store.set_style(*slot, style);
+            *place = relative;
+        }
+        None => kept.push((store.insert(rect, style), relative)),
     }
 }
 

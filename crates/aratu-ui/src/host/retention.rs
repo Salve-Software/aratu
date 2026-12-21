@@ -8,7 +8,9 @@ fn capacity() -> usize {
             .iter()
             .flatten()
             .map(|label| {
-                label.glyphs.capacity() * size_of::<(GlyphId, Rect)>() + label.content.capacity()
+                label.glyphs.capacity() * size_of::<(GlyphId, Rect)>()
+                    + label.pictures.capacity() * size_of::<(aratu_scene::PictureId, Rect)>()
+                    + label.content.capacity()
             })
             .sum()
     })
