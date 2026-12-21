@@ -4,6 +4,8 @@
 mod access_tests;
 mod animation;
 mod back;
+#[cfg(test)]
+mod baking_tests;
 mod editing;
 mod element;
 #[cfg(test)]
@@ -120,7 +122,8 @@ impl<R, F> Screen<R, F> {
             cx.set_back(back);
         }
         let hold = host::hold_due().map(|due| self.started + Duration::from_secs_f64(due));
-        let wakes = [blink, hold, timer::next()];
+        let rest = animation::baked_until();
+        let wakes = [blink, hold, rest, timer::next()];
         for at in wakes.into_iter().flatten() {
             cx.request_frame_at(at);
         }
@@ -139,6 +142,11 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
         let now = self.started.elapsed().as_secs_f64();
+        animation::catch_up(Instant::now());
+        if animation::is_baked() && matches!(input, Input::Down { .. } | Input::Scroll { .. }) {
+            host::thaw();
+            flush(cx);
+        }
         match input {
             Input::Down { x, y, pointer } => {
                 if host::pointer_down(cx.scene, x, y, pointer == Pointer::Touch, now) {
@@ -190,6 +198,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
+        animation::catch_up(Instant::now());
         host::hold(self.started.elapsed().as_secs_f64());
         timer::run_due(Instant::now());
         let animating = (self.on_frame)(tick);
@@ -199,6 +208,9 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         );
         animation::advance_frame(tick.delta.as_secs_f32());
         flush(cx);
+        if !animating && !coasting {
+            host::bake(cx.scene);
+        }
         self.follow_caret(cx);
         animating || coasting || animation::running()
     }

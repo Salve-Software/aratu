@@ -1,4 +1,5 @@
 mod access;
+mod baking;
 mod elastic;
 mod fields;
 #[cfg(any(target_os = "android", test))]
@@ -9,6 +10,7 @@ mod measure;
 mod momentum;
 mod pictures;
 
+pub(crate) use baking::{BAKE_STEP, bake, thaw};
 use elastic::Elastic;
 use fields::{Edited, Field};
 use gestures::{Drag, Pointer};
@@ -27,9 +29,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Instant;
 
-use aratu_reactive::{Scope, Signal, effect, scope, signal, unowned, untrack};
+use aratu_reactive::{Effect, Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{
-    GlyphId, LayerId, PictureId, QuadId, QuadStyle, Rect, Rgba, Scene, SlotId, Store, Transform,
+    GlyphId, LayerId, PictureId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, SlotId, Store,
+    Transform,
 };
 use aratu_shell::{Access, EditState, Insets, Key, Modifiers, TextInput, Waker};
 use aratu_text::{Ink, Paragraph, TextStyle, TextSystem};
@@ -278,6 +281,15 @@ impl PaneLayers {
 }
 
 impl Pane {
+    fn placement(&self) -> Placement {
+        Placement {
+            offset: self.shift,
+            transform: self.transform,
+            opacity: self.fade,
+            clip: self.clip,
+        }
+    }
+
     fn new(node: Option<usize>, parent: usize) -> Self {
         Self {
             node,
@@ -346,6 +358,8 @@ struct Host {
     by_quad: HashMap<(LayerId, QuadId), usize>,
     text: Option<TextSystem>,
     panes: Vec<Pane>,
+    motions: Vec<Option<(Effect, Rc<Motion>)>>,
+    baked: Vec<(usize, Rc<Motion>)>,
     pane_order: Vec<usize>,
     measured_panes: Vec<usize>,
     row_scratch: RowScratch,
@@ -404,6 +418,8 @@ impl Default for Host {
             by_quad: HashMap::new(),
             text: None,
             panes: Vec::new(),
+            motions: Vec::new(),
+            baked: Vec::new(),
             pane_order: Vec::new(),
             measured_panes: Vec::new(),
             row_scratch: RowScratch::default(),
@@ -1224,6 +1240,9 @@ impl Host {
         self.pane_order.retain(|listed| *listed != pane);
         self.measured_panes.retain(|listed| *listed != pane);
         self.panes[pane] = Pane::new(None, 0);
+        if let Some(motion) = self.motions.get_mut(pane) {
+            *motion = None;
+        }
         self.free_panes.push(pane);
         if self.drag.as_ref().is_some_and(|drag| drag.is_over(pane)) {
             self.drag = None;
@@ -1526,6 +1545,12 @@ impl Host {
         placed
     }
 
+    /// Whether the next flush has panes to place or may find some to.
+    fn moves_panes(&self, width: f32, height: f32, scale: f32) -> bool {
+        let resized = self.view != (width, height, scale);
+        resized || self.layout_dirty || self.lifted || self.scroll_dirty || self.regions_dirty
+    }
+
     fn extent(&self, node: usize, axis: Axis) -> f64 {
         let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
         let mut end = 0.0_f32;
@@ -1545,83 +1570,86 @@ impl Host {
 
     /// Gives every pane's layers their offset, their clip, their fade and their transform.
     fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
-        let edge = |value: f64| ((value * f64::from(scale)).round() / f64::from(scale)) as f32;
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
             if index == 0 {
                 continue;
             }
-            let outer = &self.panes[self.panes[index].parent];
-            let (shift, outer_clip, outer_fade) = (outer.shift, outer.clip, outer.fade);
-            let outer_transform = outer.transform;
-            self.panes[index].fade = outer_fade * self.panes[index].opacity;
-            match self.panes[index].node {
-                Some(node) => {
-                    if std::mem::take(&mut self.panes[index].stale) {
-                        self.panes[index].extent = self
-                            .measured_extent(index, node)
-                            .unwrap_or_else(|| self.extent(node, self.panes[index].axis));
-                    }
-                    let frame = snap(self.frames[node], scale);
-                    let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
-                    let pane = &mut self.panes[index];
-                    pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
-                    if let Some(elastic) = &mut pane.elastic {
-                        let by = elastic.offset();
-                        if (by < 0.0 && pane.scrolled > 0.0)
-                            || (by > 0.0 && pane.scrolled < pane.extent)
-                            || (by != 0.0 && pane.extent == 0.0)
-                        {
-                            elastic.reset();
-                        }
-                    }
-                    let by = pane.elastic.as_ref().map_or(0.0, Elastic::offset);
-                    let distance = edge(pane.scrolled - pane.base + by);
-                    pane.shift = match pane.axis {
-                        Axis::Horizontal => [shift[0] - distance, shift[1]],
-                        Axis::Vertical => [shift[0], shift[1] - distance],
-                    };
-                    let seen = outer_transform.bounds(shown);
-                    pane.clip = Some(outer_clip.map_or(seen, |outer| intersection(seen, outer)));
-                    pane.transform = outer_transform;
-                    if let Some(thumb) = &pane.indicator {
-                        thumb.place(scene, pane, shown, scale);
-                    }
-                }
-                None => {
-                    let turned = self.panes[index]
-                        .turn
-                        .map(|turn| (turn, self.frames[turn.node]));
-                    let pane = &mut self.panes[index];
-                    let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
-                        [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
-                    });
-                    let by = [pane.offset[0] + wide, pane.offset[1] + tall];
-                    let [across, down] = by.map(|by| edge(f64::from(by)));
-                    pane.shift = [shift[0] + across, shift[1] + down];
-                    pane.clip = outer_clip;
-                    pane.transform = match turned {
-                        Some((turn, frame)) => {
-                            let pivot = [
-                                frame.x + frame.w / 2.0 + pane.shift[0],
-                                frame.y + frame.h / 2.0 + pane.shift[1],
-                            ];
-                            Transform::around(pivot, turn.scale, turn.radians)
-                                .then(&outer_transform)
-                        }
-                        None => outer_transform,
-                    };
-                }
-            }
+            let viewport = self.settle_pane(index, scale, true);
             let pane = &self.panes[index];
+            let place = pane.placement();
             for layer in pane.layers.iter() {
-                let layer = &mut scene[layer];
-                layer.set_offset(pane.shift);
-                layer.set_clip(pane.clip);
-                layer.set_opacity(pane.fade);
-                layer.set_transform(pane.transform);
+                scene[layer].place(place);
+            }
+            if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
+                thumb.place(scene, pane, viewport, scale);
             }
         }
+    }
+
+    /// Works out where a pane is from the one it is in, on whole pixels when `at_rest`; for a
+    /// scroll element, returns the box it shows.
+    fn settle_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
+        let edge = |value: f64| match at_rest {
+            true => ((value * f64::from(scale)).round() / f64::from(scale)) as f32,
+            false => value as f32,
+        };
+        let outer = &self.panes[self.panes[index].parent];
+        let (shift, outer_clip, outer_fade) = (outer.shift, outer.clip, outer.fade);
+        let outer_transform = outer.transform;
+        self.panes[index].fade = outer_fade * self.panes[index].opacity;
+        let Some(node) = self.panes[index].node else {
+            let turned = self.panes[index]
+                .turn
+                .map(|turn| (turn, self.frames[turn.node]));
+            let pane = &mut self.panes[index];
+            let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
+                [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
+            });
+            let by = [pane.offset[0] + wide, pane.offset[1] + tall];
+            let [across, down] = by.map(|by| edge(f64::from(by)));
+            pane.shift = [shift[0] + across, shift[1] + down];
+            pane.clip = outer_clip;
+            pane.transform = match turned {
+                Some((turn, frame)) => {
+                    let pivot = [
+                        frame.x + frame.w / 2.0 + pane.shift[0],
+                        frame.y + frame.h / 2.0 + pane.shift[1],
+                    ];
+                    Transform::around(pivot, turn.scale, turn.radians).then(&outer_transform)
+                }
+                None => outer_transform,
+            };
+            return None;
+        };
+        if std::mem::take(&mut self.panes[index].stale) {
+            self.panes[index].extent = self
+                .measured_extent(index, node)
+                .unwrap_or_else(|| self.extent(node, self.panes[index].axis));
+        }
+        let frame = snap(self.frames[node], scale);
+        let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
+        let pane = &mut self.panes[index];
+        pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
+        if let Some(elastic) = &mut pane.elastic {
+            let by = elastic.offset();
+            if (by < 0.0 && pane.scrolled > 0.0)
+                || (by > 0.0 && pane.scrolled < pane.extent)
+                || (by != 0.0 && pane.extent == 0.0)
+            {
+                elastic.reset();
+            }
+        }
+        let by = pane.elastic.as_ref().map_or(0.0, Elastic::offset);
+        let distance = edge(pane.scrolled - pane.base + by);
+        pane.shift = match pane.axis {
+            Axis::Horizontal => [shift[0] - distance, shift[1]],
+            Axis::Vertical => [shift[0], shift[1] - distance],
+        };
+        let seen = outer_transform.bounds(shown);
+        pane.clip = Some(outer_clip.map_or(seen, |outer| intersection(seen, outer)));
+        pane.transform = outer_transform;
+        Some(shown)
     }
 
     /// The upright box in the window around a rectangle of a pane's content.
@@ -2112,30 +2140,16 @@ fn bind(bindings: Vec<Binding>) {
                 let list = list();
                 with(|host| host.want_list(pane, list));
             }),
-            Binding::Motion(pane, motion) => effect(move || {
-                let offset = motion.offset.as_ref().map(|by| by());
-                let opacity = motion.opacity.as_ref().map(|opacity| opacity());
-                let scale = motion.scale.as_ref().map(|by| by());
-                let rotation = motion.rotation.as_ref().map(|radians| radians());
-                let slide = motion.slide.as_ref().map(|by| by());
-                with(|host| {
-                    if let Some(by) = offset {
-                        host.set_offset(pane, by);
-                    }
-                    if let Some(opacity) = opacity {
-                        host.set_opacity(pane, opacity);
-                    }
-                    if let Some(by) = scale {
-                        host.set_scale(pane, by);
-                    }
-                    if let Some(radians) = rotation {
-                        host.set_rotation(pane, radians);
-                    }
-                    if let Some(by) = slide {
-                        host.set_slide(pane, by);
-                    }
+            Binding::Motion(pane, motion) => {
+                let motion = Rc::new(motion);
+                let moving = Rc::clone(&motion);
+                let effect = effect(move || {
+                    let pose = moving.read();
+                    with(|host| host.pose(pane, &pose));
                 });
-            }),
+                with(|host| host.keep_motion(pane, effect, motion));
+                effect
+            }
         };
     }
 }
@@ -2242,6 +2256,9 @@ pub(crate) fn set_safe_area(insets: Insets) {
 /// Applies what changed to the scene and returns how many nodes had to be placed again.
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     publish();
+    if with(|host| host.moves_panes(width, height, scale)) {
+        thaw();
+    }
     let mut placed = with(|host| host.flush(scene, width, height, scale));
     while recycle(scene) {
         placed += with(|host| host.flush(scene, width, height, scale));

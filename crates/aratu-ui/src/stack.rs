@@ -1,12 +1,10 @@
 //! Screens one above the other, all moved by one position.
 
-use aratu_reactive::{Signal, batch, context, effect, memo, provide, signal};
+use aratu_reactive::{Signal, batch, context, memo, provide, signal};
 
+use crate::animation::spring_then;
 use crate::back::{InSight, on_back};
-use crate::{
-    Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, host, row, spring, spring_from,
-    stop_animation,
-};
+use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, host, row, stop_animation};
 
 /// How far a covered screen moves aside, in widths of its own.
 const ASIDE: f32 = 0.3;
@@ -88,7 +86,7 @@ impl<T: 'static> Stack<T> {
                 self.position.set(below);
             }
             self.depth.set(depth + 1);
-            spring(self.position, depth as f32, motion());
+            self.head_for(depth as f32, None);
         });
     }
 
@@ -100,7 +98,7 @@ impl<T: 'static> Stack<T> {
         }
         host::leave_field();
         self.depth.set(depth - 1);
-        spring(self.position, (depth - 2) as f32, motion());
+        self.head_for((depth - 2) as f32, None);
         true
     }
 
@@ -120,28 +118,26 @@ impl<T: 'static> Stack<T> {
             let position = (self.position.get_untracked() - skipped).max(0.0);
             self.position.set(position);
             self.depth.set(1);
-            spring(self.position, 0.0, motion());
+            self.head_for(0.0, None);
         });
         true
     }
 
-    /// Unmounts the screens that finished sliding away.
+    /// Unmounts the screens on their way out, which have got there or are in the way.
     fn drop_gone(self) {
-        let last = self.depth.get() - 1;
-        if self.position.get() > last as f32 {
-            return;
+        let depth = self.depth.get_untracked();
+        let mounted = |screens: &Screens<T>| screens.entries.len();
+        if self.screens.with_untracked(mounted) > depth {
+            self.screens
+                .update(|screens| screens.entries.truncate(depth));
         }
-        let gone = self
-            .screens
-            .with_untracked(|screens| screens.entries.len() > last + 1);
-        if gone {
-            stop_animation(self.position);
-            batch(|| {
-                self.position.set(last as f32);
-                self.screens
-                    .update(|screens| screens.entries.truncate(last + 1));
-            });
-        }
+    }
+
+    /// Lets the screens go on to `position`, at a finger's speed if one threw them.
+    fn head_for(self, position: f32, speed: Option<f32>) {
+        spring_then(self.position, position, speed, motion(), move || {
+            self.drop_gone();
+        });
     }
 
     /// Follows the finger that drags the screen on top, and goes on where it was going.
@@ -155,6 +151,7 @@ impl<T: 'static> Stack<T> {
             None => {
                 host::leave_field();
                 stop_animation(self.position);
+                self.drop_gone();
                 let from = self.position.get_untracked();
                 self.grabbed.set(Some(from));
                 from
@@ -174,8 +171,7 @@ impl<T: 'static> Stack<T> {
         if leaves {
             self.depth.set(top);
         }
-        let to = if leaves { below } else { above };
-        spring_from(self.position, to, -speed, motion());
+        self.head_for(if leaves { below } else { above }, Some(-speed));
     }
 }
 
@@ -184,7 +180,6 @@ pub fn stack<T: Clone + 'static>(
     stack: Stack<T>,
     screen: impl Fn(T) -> Element + 'static,
 ) -> Element {
-    effect(move || stack.drop_gone());
     on_back(
         move || stack.depth.get_untracked() > 1,
         move || {

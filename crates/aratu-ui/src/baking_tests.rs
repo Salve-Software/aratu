@@ -1,0 +1,240 @@
+use std::time::{Duration, Instant};
+
+use aratu_scene::{Placement, Scene, Track};
+
+use crate::{
+    Element, Rgba, Spring, Stack, animate, animation, column, host, mount, row, scroll, show,
+    signal, spring, stack, text,
+};
+
+const RED: Rgba = Rgba::rgb(255, 0, 0);
+
+fn flush(scene: &mut Scene) {
+    host::flush(scene, 400.0, 800.0, 1.0);
+}
+
+fn tracks(scene: &Scene) -> Vec<(usize, Track)> {
+    let layers = scene.layers().iter().enumerate();
+    layers
+        .filter_map(|(at, layer)| Some((at, layer.track()?.clone())))
+        .collect()
+}
+
+/// Within a fifth of the longest step, as the frames start a moment after the track.
+fn near(a: &Placement, b: &Placement) -> bool {
+    let close = |a: f32, b: f32| (a - b).abs() <= 4.0;
+    close(a.offset[0], b.offset[0])
+        && close(a.offset[1], b.offset[1])
+        && close(a.transform.matrix[0] * 100.0, b.transform.matrix[0] * 100.0)
+        && (a.opacity - b.opacity).abs() < 0.01
+        && a.clip.is_some() == b.clip.is_some()
+        && a.clip
+            .zip(b.clip)
+            .is_none_or(|(a, b)| close(a.x, b.x) && close(a.w, b.w))
+}
+
+fn page(color: Rgba) -> Element {
+    let rows = (0..40).map(|_| row().size(400.0, 50.0).background(RED));
+    column()
+        .fill()
+        .background(color)
+        .child(scroll().fill().scroll_indicator(RED).children(rows))
+}
+
+#[test]
+fn a_baked_transition_goes_where_frames_would_take_it() {
+    let nav = Stack::new(Rgba::WHITE);
+    let mut scene = Scene::new();
+    mount(&mut scene, stack(nav, page), 400.0, 800.0, 1.0);
+    nav.push(Rgba::BLACK);
+    flush(&mut scene);
+
+    assert!(host::bake(&mut scene));
+    assert!(!animation::running(), "no frame is needed");
+    let tracks = tracks(&scene);
+    assert!(
+        tracks.len() >= 6,
+        "both screens, their lists and thumbs, the shade"
+    );
+    host::thaw();
+    flush(&mut scene);
+    assert!(animation::running(), "told by frames again");
+    assert!(!scene.is_playing());
+
+    let steps = tracks[0].1.places().len();
+    assert!((30..120).contains(&steps), "{steps} steps");
+    for step in 1..steps {
+        animation::advance(1.0 / 120.0);
+        flush(&mut scene);
+        for (layer, track) in &tracks {
+            let told = scene.layers()[*layer].placement();
+            let baked = track.places()[step];
+            assert!(near(&told, &baked), "{step}: {told:?} and {baked:?}");
+        }
+    }
+}
+
+#[test]
+fn a_baked_animation_is_over_when_its_track_is() {
+    let away = signal(0.0_f32);
+    let mut scene = Scene::new();
+    let card = row()
+        .size(100.0, 40.0)
+        .background(RED)
+        .offset(move || [away.get(), 0.0]);
+    mount(&mut scene, column().fill().child(card), 400.0, 800.0, 1.0);
+    animate(away, 200.0, 0.5);
+    let before = Instant::now();
+
+    assert!(host::bake(&mut scene));
+
+    let until = animation::baked_until().expect("something is baked");
+    let length = until.duration_since(before);
+    assert!(
+        (Duration::from_millis(495)..Duration::from_millis(530)).contains(&length),
+        "{length:?}"
+    );
+    let [(layer, track)] = &tracks(&scene)[..] else {
+        panic!("one layer moves");
+    };
+    assert_eq!(track.end(), until);
+    assert_eq!(
+        scene.layers()[*layer].offset(),
+        [200.0, 0.0],
+        "where it ends"
+    );
+    assert!(away.get() < 5.0, "where it is: {}", away.get());
+}
+
+#[test]
+fn an_animation_that_does_more_than_move_stays_on_frames() {
+    let progress = signal(0.0_f32);
+    let mut scene = Scene::new();
+    let page = column()
+        .fill()
+        .child(
+            row()
+                .size(10.0, 10.0)
+                .background(RED)
+                .opacity(move || progress.get()),
+        )
+        .child(text(move || format!("{:.0}%", progress.get() * 100.0)));
+    mount(&mut scene, page, 400.0, 800.0, 1.0);
+    animate(progress, 1.0, 0.5);
+
+    assert!(!host::bake(&mut scene));
+    assert!(animation::running());
+    assert!(tracks(&scene).is_empty());
+}
+
+#[test]
+fn a_change_of_layout_takes_the_animation_back_from_where_it_is() {
+    let away = signal(0.0_f32);
+    let tall = signal(40.0_f32);
+    let mut scene = Scene::new();
+    let card = row()
+        .size(100.0, 40.0)
+        .height(move || tall.get())
+        .background(RED)
+        .offset(move || [away.get(), 0.0]);
+    mount(&mut scene, column().fill().child(card), 400.0, 800.0, 1.0);
+    animate(away, 200.0, 4.0);
+    assert!(host::bake(&mut scene));
+
+    tall.set(60.0);
+    flush(&mut scene);
+
+    assert!(animation::running());
+    let moved = |scene: &Scene| {
+        scene
+            .layers()
+            .iter()
+            .map(|l| l.offset()[0])
+            .fold(0.0, f32::max)
+    };
+    assert!(moved(&scene) < 20.0, "not at its end: {}", moved(&scene));
+    assert!(host::bake(&mut scene), "and it can go on by itself again");
+    assert_eq!(moved(&scene), 200.0);
+}
+
+#[test]
+fn a_spring_aimed_elsewhere_sets_off_from_where_the_track_was() {
+    let away = signal(0.0_f32);
+    let mut scene = Scene::new();
+    let card = row()
+        .size(100.0, 40.0)
+        .background(RED)
+        .offset(move || [away.get(), 0.0]);
+    mount(&mut scene, column().fill().child(card), 400.0, 800.0, 1.0);
+    spring(away, 200.0, Spring::new(3.0, 1.0));
+    assert!(host::bake(&mut scene));
+
+    std::thread::sleep(Duration::from_millis(40));
+    spring(away, 0.0, Spring::new(3.0, 1.0));
+    let turned = away.get();
+    assert!((2.0..150.0).contains(&turned), "on its way: {turned}");
+    flush(&mut scene);
+    let shown = scene
+        .layers()
+        .iter()
+        .map(|l| l.offset()[0])
+        .fold(0.0, f32::max);
+    assert!((shown - turned).abs() <= 1.0, "{shown} for {turned}");
+}
+
+#[test]
+fn a_mover_that_left_is_not_moved_again() {
+    let shown = signal(true);
+    let away = signal(0.0_f32);
+    let mut scene = Scene::new();
+    let page = column().fill().child(show(
+        move || shown.get(),
+        move || {
+            row()
+                .size(100.0, 40.0)
+                .background(RED)
+                .offset(move || [away.get(), 0.0])
+        },
+    ));
+    mount(&mut scene, page, 400.0, 800.0, 1.0);
+    animate(away, 200.0, 0.2);
+    assert!(host::bake(&mut scene));
+
+    shown.set(false);
+    flush(&mut scene);
+    shown.set(true);
+    flush(&mut scene);
+    host::thaw();
+    flush(&mut scene);
+
+    while animation::advance(1.0 / 60.0) {}
+    flush(&mut scene);
+    let x = scene
+        .layers()
+        .iter()
+        .map(|l| l.offset()[0])
+        .fold(0.0, f32::max);
+    assert_eq!(x, 200.0, "the one mounted since follows");
+}
+
+#[test]
+fn a_screen_that_slid_away_by_itself_is_unmounted_at_the_end() {
+    let nav = Stack::new(Rgba::WHITE);
+    let mut scene = Scene::new();
+    mount(&mut scene, stack(nav, page), 400.0, 800.0, 1.0);
+    nav.push(Rgba::BLACK);
+    flush(&mut scene);
+    assert!(host::bake(&mut scene));
+    let mounted = scene.order().len();
+    nav.pop();
+    flush(&mut scene);
+    assert!(host::bake(&mut scene));
+    let end = animation::baked_until().expect("on its way out");
+
+    std::thread::sleep(end.saturating_duration_since(Instant::now()));
+    animation::advance_frame(1.0);
+    flush(&mut scene);
+
+    assert!(scene.order().len() < mounted, "its layers are gone");
+    assert!(!animation::is_baked() && !animation::running());
+}

@@ -7,90 +7,43 @@
 )]
 
 use std::cell::RefCell;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use aratu_reactive::{Signal, batch, untrack};
 
-use crate::Spring;
+use crate::{Spring, host};
 
+/// The part of its way a spring may have left when it comes to rest: a tenth of a point in 400.
+const SETTLED: f64 = 1.0 / 4096.0;
+
+#[derive(Clone, Copy)]
 enum Motion {
     Ease { seconds: f32 },
     Spring { model: Spring, velocity: f64 },
 }
 
-struct Animation {
-    signal: Signal<f32>,
+/// A way from one value to another, told by the time since it began.
+#[derive(Clone, Copy)]
+pub(crate) struct Course {
     from: f32,
     to: f32,
-    started: Instant,
-    elapsed: f64,
-    velocity: f64,
     motion: Motion,
 }
 
-/// The part of its way a spring may have left when it comes to rest: a tenth of a point in 400.
-const SETTLED: f64 = 1.0 / 4096.0;
-
-thread_local! {
-    static RUNNING: RefCell<Vec<Animation>> = const { RefCell::new(Vec::new()) };
+/// Where a course is at some time, in a second its value goes `velocity` further.
+#[derive(Clone, Copy)]
+pub(crate) struct Moment {
+    pub(crate) value: f32,
+    velocity: f64,
+    pub(crate) over: bool,
 }
 
-/// Takes `signal` to `to` in `seconds`, slowing to a stop, in place of what was moving it.
-pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
-    start(signal, to, |_| Motion::Ease { seconds });
-}
-
-/// Retarget a signal without losing the velocity of its current animation.
-pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
-    start(signal, to, |velocity| Motion::Spring { model, velocity });
-}
-
-/// As `spring`, setting off at `speed` a second in place of the speed the signal had.
-pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
-    start(signal, to, |_| Motion::Spring {
-        model,
-        velocity: f64::from(speed),
-    });
-}
-
-/// Leave the signal at its current value and return whether it was moving.
-pub fn stop_animation(signal: Signal<f32>) -> bool {
-    RUNNING.with_borrow_mut(|running| {
-        let before = running.len();
-        running.retain(|animation| animation.signal != signal);
-        before != running.len()
-    })
-}
-
-fn start(signal: Signal<f32>, to: f32, motion: impl FnOnce(f64) -> Motion) {
-    let from = untrack(|| signal.get());
-    RUNNING.with_borrow_mut(|running| {
-        let previous = running
-            .iter()
-            .position(|animation| animation.signal == signal);
-        let velocity = previous.map_or(0.0, |index| running.swap_remove(index).velocity);
-        running.push(Animation {
-            signal,
-            from,
-            to,
-            started: Instant::now(),
-            elapsed: 0.0,
-            velocity,
-            motion: motion(velocity),
-        });
-    });
-}
-
-impl Animation {
-    fn step(&mut self, dt: f32) -> bool {
-        if !self.signal.is_alive() {
-            return false;
-        }
-        self.elapsed += f64::from(dt);
+impl Course {
+    pub(crate) fn at(&self, elapsed: f64) -> Moment {
         let distance = f64::from(self.from) - f64::from(self.to);
-        let (remaining, velocity, done) = match self.motion {
-            Motion::Ease { seconds } if self.elapsed < f64::from(seconds) => {
-                let left = 1.0 - self.elapsed / f64::from(seconds);
+        let (left, velocity, over) = match self.motion {
+            Motion::Ease { seconds } if elapsed < f64::from(seconds) => {
+                let left = 1.0 - elapsed / f64::from(seconds);
                 (
                     distance * left.powi(3),
                     -3.0 * distance * left.powi(2) / f64::from(seconds),
@@ -99,47 +52,234 @@ impl Animation {
             }
             Motion::Ease { .. } => (0.0, 0.0, true),
             Motion::Spring { model, velocity } => {
-                let (x, v) = model.sample(distance, velocity, self.elapsed);
+                let (x, v) = model.sample(distance, velocity, elapsed);
                 let unseen = (distance.abs() * SETTLED).max(0.0001);
                 (x, v, x.abs() < unseen && v.abs() < 10.0 * unseen)
             }
         };
-        self.velocity = velocity;
-        self.signal.set(if done {
-            self.to
-        } else {
-            (f64::from(self.to) + remaining) as f32
-        });
-        !done
+        Moment {
+            value: match over {
+                true => self.to,
+                false => (f64::from(self.to) + left) as f32,
+            },
+            velocity,
+            over,
+        }
     }
 }
 
+/// A signal on its course, `elapsed` along it `as_of` an instant, or `baked` into the scene.
+struct Animation {
+    signal: Signal<f32>,
+    course: Course,
+    as_of: Instant,
+    elapsed: f64,
+    velocity: f64,
+    baked: Option<Instant>,
+    done: Option<Box<dyn FnOnce()>>,
+}
+
+impl Animation {
+    fn elapsed_at(&self, now: Instant) -> f64 {
+        let baked = self
+            .baked
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        self.elapsed + baked.as_secs_f64()
+    }
+}
+
+thread_local! {
+    static RUNNING: RefCell<Vec<Animation>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Takes `signal` to `to` in `seconds`, slowing to a stop, in place of what was moving it.
+pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
+    start(signal, to, |_| Motion::Ease { seconds }, None);
+}
+
+/// Retarget a signal without losing the velocity of its current animation.
+pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
+    start(
+        signal,
+        to,
+        |velocity| Motion::Spring { model, velocity },
+        None,
+    );
+}
+
+/// As `spring`, setting off at `speed` a second in place of the speed the signal had.
+pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
+    let velocity = f64::from(speed);
+    start(signal, to, |_| Motion::Spring { model, velocity }, None);
+}
+
+/// As `spring`, calling `done` once the signal rests, unless something else moves it before.
+pub(crate) fn spring_then(
+    signal: Signal<f32>,
+    to: f32,
+    speed: Option<f32>,
+    model: Spring,
+    done: impl FnOnce() + 'static,
+) {
+    let motion = |velocity| Motion::Spring {
+        model,
+        velocity: speed.map_or(velocity, f64::from),
+    };
+    start(signal, to, motion, Some(Box::new(done)));
+}
+
+/// Leave the signal at its current value and return whether it was moving.
+pub fn stop_animation(signal: Signal<f32>) -> bool {
+    host::thaw();
+    RUNNING.with_borrow_mut(|running| {
+        let before = running.len();
+        running.retain(|animation| animation.signal != signal);
+        before != running.len()
+    })
+}
+
+fn start(
+    signal: Signal<f32>,
+    to: f32,
+    motion: impl FnOnce(f64) -> Motion,
+    done: Option<Box<dyn FnOnce()>>,
+) {
+    host::thaw();
+    let from = untrack(|| signal.get());
+    RUNNING.with_borrow_mut(|running| {
+        let previous = running
+            .iter()
+            .position(|animation| animation.signal == signal);
+        let velocity = previous.map_or(0.0, |index| running.swap_remove(index).velocity);
+        let motion = motion(velocity);
+        running.push(Animation {
+            signal,
+            course: Course { from, to, motion },
+            as_of: Instant::now(),
+            elapsed: 0.0,
+            velocity: match motion {
+                Motion::Spring { velocity, .. } => velocity,
+                Motion::Ease { .. } => velocity,
+            },
+            baked: None,
+            done,
+        });
+    });
+}
+
+/// Whether some animation needs a frame each time the display takes one.
 pub(crate) fn running() -> bool {
-    RUNNING.with_borrow(|running| !running.is_empty())
+    RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_none()))
+}
+
+pub(crate) fn is_baked() -> bool {
+    RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_some()))
+}
+
+/// The courses still told frame by frame, with how far along each is.
+pub(crate) fn courses() -> Vec<(Signal<f32>, Course, f64)> {
+    RUNNING.with_borrow(|running| {
+        let told = running.iter().filter(|animation| animation.baked.is_none());
+        told.map(|animation| (animation.signal, animation.course, animation.elapsed))
+            .collect()
+    })
+}
+
+/// The scene was told every course from `since` on.
+pub(crate) fn set_baked(since: Instant) {
+    RUNNING.with_borrow_mut(|running| {
+        for animation in running {
+            animation.baked = Some(since);
+        }
+    });
+}
+
+/// Takes the courses back from the scene, with each signal where it is at `now`.
+pub(crate) fn take_back(now: Instant) {
+    RUNNING.with_borrow_mut(|running| {
+        for animation in running
+            .iter_mut()
+            .filter(|animation| animation.baked.is_some())
+        {
+            animation.elapsed = animation.elapsed_at(now);
+            animation.as_of = now;
+            animation.baked = None;
+            let moment = animation.course.at(animation.elapsed);
+            animation.velocity = moment.velocity;
+            if animation.signal.is_alive() {
+                animation.signal.set_unseen(moment.value);
+            }
+        }
+    });
+}
+
+/// Puts each baked signal where it is now, for whoever reads it next.
+pub(crate) fn catch_up(now: Instant) {
+    RUNNING.with_borrow(|running| {
+        for animation in running.iter().filter(|animation| animation.baked.is_some()) {
+            if animation.signal.is_alive() {
+                let moment = animation.course.at(animation.elapsed_at(now));
+                animation.signal.set_unseen(moment.value);
+            }
+        }
+    });
+}
+
+/// When the first baked course is over.
+pub(crate) fn baked_until() -> Option<Instant> {
+    let end = |animation: &Animation| {
+        let since = animation.baked?;
+        let steps = (0..).find(|step| {
+            let elapsed = animation.elapsed + f64::from(*step) * host::BAKE_STEP.as_secs_f64();
+            animation.course.at(elapsed).over
+        })?;
+        Some(since + host::BAKE_STEP * steps)
+    };
+    RUNNING.with_borrow(|running| running.iter().filter_map(end).min())
 }
 
 /// Publish one frame after releasing the queue so effects can schedule the next frame.
 pub(crate) fn advance_frame(dt: f32) {
-    if running() {
+    if RUNNING.with_borrow(|running| !running.is_empty()) {
         advance_at(dt, Some(Instant::now()));
     }
 }
 
 fn advance_at(dt: f32, now: Option<Instant>) {
+    let mut done = Vec::new();
     batch(|| {
         RUNNING.with_borrow_mut(|running| {
             running.retain_mut(|animation| {
-                let step = match now {
-                    Some(now) if animation.elapsed == 0.0 => dt.min(
-                        now.saturating_duration_since(animation.started)
-                            .as_secs_f32(),
-                    ),
-                    _ => dt,
+                if !animation.signal.is_alive() {
+                    return false;
+                }
+                let elapsed = match (now, animation.baked) {
+                    (Some(now), Some(_)) => animation.elapsed_at(now),
+                    (Some(now), None) => {
+                        let waited = now.saturating_duration_since(animation.as_of);
+                        animation.elapsed + f64::from(dt).min(waited.as_secs_f64())
+                    }
+                    _ => animation.elapsed + f64::from(dt),
                 };
-                animation.step(step)
+                let moment = animation.course.at(elapsed);
+                if animation.baked.is_none() {
+                    animation.elapsed = elapsed;
+                    animation.as_of = now.unwrap_or(animation.as_of);
+                    animation.velocity = moment.velocity;
+                    animation.signal.set(moment.value);
+                } else if moment.over {
+                    animation.signal.update(|value| *value = moment.value);
+                }
+                if moment.over {
+                    done.extend(animation.done.take());
+                }
+                !moment.over
             });
-        })
+        });
     });
+    for done in done {
+        done();
+    }
 }
 
 /// Moves every animation by `dt` seconds, however long ago it started.
@@ -159,7 +299,7 @@ mod tests {
     fn an_animation_started_after_idle_does_not_consume_the_idle_interval() {
         let value = signal(0.0);
         animate(value, 100.0, 1.0);
-        let start = RUNNING.with_borrow(|queue| queue[0].started);
+        let start = RUNNING.with_borrow(|queue| queue[0].as_of);
         advance_at(30.0, Some(start + std::time::Duration::from_millis(500)));
         assert!(running());
         assert_eq!(value.get(), 87.5);

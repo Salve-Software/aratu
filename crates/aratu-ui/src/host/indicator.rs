@@ -1,7 +1,7 @@
 //! A noninteractive thumb in a layer above the scrolling content.
 
 use super::{Axis, Pane, snap};
-use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene};
 
 const INSET: f32 = 2.0;
 const WIDTH: f32 = 3.0;
@@ -22,15 +22,21 @@ impl Indicator {
 
     pub(super) fn place(&self, scene: &mut Scene, pane: &Pane, viewport: Rect, scale: f32) {
         let layer = &mut scene[self.layer];
+        layer.place(self.placement(pane, viewport, scale));
         let rect = thumb(pane.axis, viewport, pane.scrolled, pane.extent);
-        let edge = |value: f32| (value * scale).round() / scale;
-        layer.set_clip(pane.clip);
-        layer.set_opacity(pane.fade);
-        layer.set_transform(pane.transform);
-        layer.set_offset([edge(rect.x), edge(rect.y)]);
         layer
             .quads
             .set_rect(self.quad, snap(rect.at(0.0, 0.0), scale));
+    }
+
+    /// Where the thumb goes beside a viewport, in its pane's fade, transform and clip.
+    pub(super) fn placement(&self, pane: &Pane, viewport: Rect, scale: f32) -> Placement {
+        let rect = thumb(pane.axis, viewport, pane.scrolled, pane.extent);
+        let edge = |value: f32| (value * scale).round() / scale;
+        Placement {
+            offset: [edge(rect.x), edge(rect.y)],
+            ..pane.placement()
+        }
     }
 }
 
