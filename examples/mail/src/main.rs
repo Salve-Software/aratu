@@ -5,13 +5,14 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use aratu_shell::Config;
-use aratu_ui::{Stack, after};
+use aratu_ui::{Signal, Stack, after, fling, signal};
 use mail::{BACKGROUND, MESSAGES, Nav, Screen, app};
 
 const USAGE: &str = "\
 usage: mail [options]
 
   --auto           open a message and go back, over and over, without input
+  --fling N        with --auto, throw the inbox at N points a second instead, down and back up
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON";
 
@@ -28,8 +29,15 @@ fn page(nav: Nav, turn: usize) {
     });
 }
 
+/// Throws the inbox at a speed, and back four seconds later, over and over.
+fn throw(scrolled: Signal<f64>, speed: f32) {
+    fling(scrolled, speed);
+    after(Duration::from_secs(4), move || throw(scrolled, -speed));
+}
+
 struct Args {
     auto: bool,
+    fling: Option<f32>,
     frames: Option<u64>,
     json: bool,
 }
@@ -37,6 +45,7 @@ struct Args {
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut parsed = Args {
         auto: false,
+        fling: None,
         frames: None,
         json: false,
     };
@@ -44,18 +53,19 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         match flag.as_str() {
             "--auto" => parsed.auto = true,
             "--json" => parsed.json = true,
-            "--frames" => {
-                let value = args.next().ok_or("--frames needs a value")?;
-                let frames = value
-                    .parse()
-                    .map_err(|_| format!("--frames expects a number, got {value:?}"))?;
-                parsed.frames = Some(frames);
-            }
+            "--frames" => parsed.frames = Some(number(&flag, args.next())?),
+            "--fling" => parsed.fling = Some(number(&flag, args.next())?),
             "--help" | "-h" => return Err(String::new()),
             _ => return Err(format!("unknown option {flag}")),
         }
     }
     Ok(parsed)
+}
+
+fn number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T, String> {
+    let value = value.ok_or_else(|| format!("{flag} needs a value"))?;
+    let number = value.parse();
+    number.map_err(|_| format!("{flag} expects a number, got {value:?}"))
 }
 
 fn announce_first_frame() {
@@ -79,14 +89,19 @@ fn main() -> ExitCode {
         size: (420.0, 800.0),
         background: BACKGROUND,
         max_frames: args.frames,
-        on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
+        on_first_frame: args.auto.then_some(announce_first_frame as fn()),
         ..Config::default()
     };
     let nav = Stack::new(Screen::Inbox);
-    if args.auto {
-        page(nav, 0);
+    let scrolled = signal(0.0);
+    match args.fling {
+        Some(speed) if args.auto => {
+            after(Duration::from_millis(500), move || throw(scrolled, speed));
+        }
+        _ if args.auto => page(nav, 0),
+        _ => {}
     }
-    match aratu_ui::run(config, move || app(nav)) {
+    match aratu_ui::run(config, move || app(nav, scrolled)) {
         Ok(report) => {
             if args.frames.is_some() {
                 if args.json {

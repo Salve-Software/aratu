@@ -42,9 +42,12 @@ pub enum Screen {
 
 pub type Nav = Stack<Screen>;
 
-/// The messages opened so far.
+/// The messages opened so far, and how far down the inbox is.
 #[derive(Clone, Copy)]
-struct Opened(Signal<HashSet<usize>>);
+struct Shared {
+    opened: Signal<HashSet<usize>>,
+    scrolled: Signal<f64>,
+}
 
 fn bar(leading: Element, trailing: Element) -> Element {
     column()
@@ -101,16 +104,16 @@ fn face(index: impl Fn() -> usize + Copy + 'static) -> Element {
         )
 }
 
-fn entry(nav: Nav, opened: Opened, index: Signal<usize>) -> Element {
+fn entry(nav: Nav, opened: Signal<HashSet<usize>>, index: Signal<usize>) -> Element {
     let held = signal(false);
-    let unread = move || !opened.0.with(|opened| opened.contains(&index.get()));
+    let unread = move || !opened.with(|opened| opened.contains(&index.get()));
     column()
         .height(ROW)
         .background(move || if held.get() { HELD } else { BACKGROUND })
         .on_press(move |down| held.set(down))
         .on_long_press(move || {
             let index = index.get_untracked();
-            opened.0.update(|opened| {
+            opened.update(|opened| {
                 if !opened.remove(&index) {
                     opened.insert(index);
                 }
@@ -118,7 +121,7 @@ fn entry(nav: Nav, opened: Opened, index: Signal<usize>) -> Element {
         })
         .on_tap(move || {
             let index = index.get_untracked();
-            opened.0.update(|opened| {
+            opened.update(|opened| {
                 opened.insert(index);
             });
             nav.push(Screen::Message(index));
@@ -183,7 +186,7 @@ fn entry(nav: Nav, opened: Opened, index: Signal<usize>) -> Element {
 }
 
 fn inbox(nav: Nav) -> Element {
-    let Opened(opened) = *aratu_ui::context::<Opened>().expect("the app provides it");
+    let Shared { opened, scrolled } = *aratu_ui::context().expect("the app provides it");
     let unread = move || MESSAGES - opened.with(HashSet::len);
     column()
         .fill()
@@ -209,12 +212,11 @@ fn inbox(nav: Nav) -> Element {
         )
         .child(row().height(1.0).background(LINE))
         .child(
-            list(MESSAGES, ROW, move |index| {
-                entry(nav, Opened(opened), index)
-            })
-            .grow(1.0)
-            .shrink(1.0)
-            .scroll_indicator(MUTED),
+            list(MESSAGES, ROW, move |index| entry(nav, opened, index))
+                .grow(1.0)
+                .shrink(1.0)
+                .position(scrolled)
+                .scroll_indicator(MUTED),
         )
 }
 
@@ -317,8 +319,10 @@ fn answer(nav: Nav, index: usize) -> Element {
         )
 }
 
-pub fn app(nav: Nav) -> Element {
-    provide(Opened(signal(HashSet::new())));
+/// The app, with its screens in `nav` and how far the inbox has scrolled in `scrolled`.
+pub fn app(nav: Nav, scrolled: Signal<f64>) -> Element {
+    let opened = signal(HashSet::new());
+    provide(Shared { opened, scrolled });
     stack(nav, move |screen| match screen {
         Screen::Inbox => inbox(nav),
         Screen::Message(index) => message(nav, index),
@@ -339,7 +343,8 @@ fn android_main(activity: aratu_shell::AndroidApp) {
         background: BACKGROUND,
         ..aratu_shell::Config::default()
     };
-    if let Err(error) = aratu_ui::run(config, || app(Stack::new(Screen::Inbox))) {
+    let root = || app(Stack::new(Screen::Inbox), signal(0.0));
+    if let Err(error) = aratu_ui::run(config, root) {
         eprintln!("mail: {error}");
     }
 }

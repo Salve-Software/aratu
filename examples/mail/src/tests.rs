@@ -6,7 +6,10 @@ use super::*;
 
 fn open() -> (Nav, Headless) {
     let nav = Stack::new(Screen::Inbox);
-    (nav, Headless::new(400.0, 860.0, 3.0, move || app(nav)))
+    (
+        nav,
+        Headless::new(400.0, 860.0, 3.0, move || app(nav, signal(0.0))),
+    )
 }
 
 #[test]
