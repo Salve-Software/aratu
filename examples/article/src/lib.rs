@@ -1,6 +1,6 @@
 //! A long article: titles and paragraphs, each a text of its own or all of them in one.
 
-use aratu_ui::{Element, Insets, Rgba, Signal, safe_area, scroll, text};
+use aratu_ui::{Element, Insets, Rgba, Signal, safe_area, scroll, text, text_area};
 
 pub const BACKGROUND: Rgba = Rgba::WHITE;
 const INK: Rgba = Rgba::hex(0x0f172a);
@@ -45,18 +45,33 @@ fn body(content: String) -> Element {
     text(content).font_size(17.0).line_height(26.0).color(BODY)
 }
 
-/// The article, in `paragraphs` elements, or all in one when it is `whole`.
-pub fn article(paragraphs: usize, whole: bool, position: Signal<f64>) -> Element {
-    let page = scroll()
+/// All of the paragraphs in one string.
+pub fn all(paragraphs: usize) -> String {
+    let all: Vec<_> = (0..paragraphs).map(paragraph).collect();
+    all.join("\n\n")
+}
+
+fn page(position: Signal<f64>) -> Element {
+    scroll()
         .fill()
         .background(BACKGROUND)
         .scroll_indicator(THUMB)
         .position(position)
         .padding_edges(|| Insets::all(20.0) + safe_area())
-        .gap(16.0);
+        .gap(16.0)
+}
+
+/// A page to write in, which holds what `content` does.
+pub fn draft(content: Signal<String>, position: Signal<f64>) -> Element {
+    let area = text_area(content).font_size(17.0).line_height(26.0);
+    page(position).child(area.color(BODY))
+}
+
+/// The article, in `paragraphs` elements, or all in one when it is `whole`.
+pub fn article(paragraphs: usize, whole: bool, position: Signal<f64>) -> Element {
+    let page = page(position);
     if whole {
-        let all = (0..paragraphs).map(paragraph);
-        return page.child(body(all.collect::<Vec<_>>().join("\n\n")));
+        return page.child(body(all(paragraphs)));
     }
     let parts = (0..paragraphs).flat_map(|index| {
         let title = (index % SECTION == 0).then(|| title(index / SECTION));

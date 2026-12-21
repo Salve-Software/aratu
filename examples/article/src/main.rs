@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use aratu_shell::{Backend, Config};
 use aratu_ui::{Signal, after, fling, signal};
-use article::{BACKGROUND, article};
+use article::{BACKGROUND, all, article, draft};
 
 const USAGE: &str = "\
 usage: article [options]
 
   --count N        paragraphs in the article (default 200, some 100 KB)
   --whole          all of them in one text
+  --edit           all of them in a text to write in, and with --auto a character a frame
   --auto           scroll without input, down and back up
   --speed N        with --auto, points scrolled per frame (default 12)
   --fling N        with --auto, throw it at N points a second instead, down and back up
@@ -20,9 +21,13 @@ usage: article [options]
   --json           print the report as one line of JSON
   --backend NAME   wgpu, metal, surface, layers or adaptive (the default on macOS)";
 
+/// What is written with `--edit`, over and over, before the rest of the text.
+const WRITTEN: &str = "At noon the mud is warm and nothing moves. ";
+
 struct Args {
     count: usize,
     whole: bool,
+    edit: bool,
     auto: bool,
     speed: f32,
     fling: Option<f32>,
@@ -36,6 +41,7 @@ impl Args {
         let mut parsed = Self {
             count: 200,
             whole: false,
+            edit: false,
             auto: false,
             speed: 12.0,
             fling: None,
@@ -50,6 +56,7 @@ impl Args {
                 "--speed" => parsed.speed = number(&flag, &value()?)?,
                 "--fling" => parsed.fling = Some(number(&flag, &value()?)?),
                 "--whole" => parsed.whole = true,
+                "--edit" => parsed.edit = true,
                 "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
                 "--backend" => parsed.backend = backend(&value()?)?,
                 "--auto" => parsed.auto = true,
@@ -114,12 +121,20 @@ fn main() -> ExitCode {
 
     let position = signal(0.0_f64);
     let (count, whole, thrown) = (args.count, args.whole, args.fling.filter(|_| args.auto));
+    let content = args.edit.then(|| signal(all(count)));
     let auto = args.auto && thrown.is_none();
     let mut step = f64::from(args.speed);
     let mut before = f64::NAN;
+    let mut written = 0;
     let scrolling = move |_| {
         if !auto {
             return false;
+        }
+        if let Some(content) = content {
+            let next = written % WRITTEN.len();
+            content.update(|text| text.insert_str(written, &WRITTEN[next..=next]));
+            written += 1;
+            return true;
         }
         let now = position.get();
         if now == before {
@@ -134,7 +149,10 @@ fn main() -> ExitCode {
         if let Some(speed) = thrown {
             after(Duration::from_millis(500), move || throw(position, speed));
         }
-        article(count, whole, position)
+        match content {
+            Some(content) => draft(content, position),
+            None => article(count, whole, position),
+        }
     };
     match aratu_ui::run_with(config, root, scrolling) {
         Ok(report) => {
