@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.7
+**Version:** 1.8
 
 ---
 
@@ -42,9 +42,10 @@ layers' offset. The nodes keep the rectangles layout gave them.
 - **The content's height** is read from the direct children's boxes, only for a pane whose element
   layout visited. taffy's `content_size` feature would compute it for every node.
 - **Input**: a wheel or trackpad scroll moves the innermost pane under the pointer that has
-  somewhere to go. A touch scrolls once it has travelled 10 points, and stops being a tap.
-  Released moving, the content coasts: its speed, measured over the last 100 ms, decays at
-  UIKit's rate (0.998 per millisecond). A touch stops it; so does the end of the content.
+  somewhere to go. A touch scrolls once it has travelled 10 points, and stops being a tap. Released
+  moving, the content coasts: its speed, measured over the last 100 ms, decays at UIKit's rate
+  (0.998 per millisecond). A touch stops it; so does the end of the content. The way is told to the
+  scene when the finger lets go (ADR-0036).
 - **`position(signal)`** ties a pane's position to a signal in both directions.
 
 Measured on `examples/list` (MacBook M4, `--release`, 120 Hz, `--auto` scrolling 12 points per
@@ -191,6 +192,7 @@ offscreen pass, which nothing has asked for yet.
 ## References
 
 - ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020, ADR-0021, ADR-0022
-- [AOSP OverScroller](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/OverScroller.java)
+- [AOSP
+  OverScroller](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/OverScroller.java)
 - `crates/aratu-ui/src/host.rs` (`Pane`), `crates/aratu-scene/src/layer.rs` (`Layer::clip`)
 - `examples/list`

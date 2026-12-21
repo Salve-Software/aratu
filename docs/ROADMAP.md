@@ -77,7 +77,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Optional scroll indicators on both axes (ADR-0012)
 - [x] Elastic touch scrolling at the edges on iOS (ADR-0012)
 - [x] Android's in-bounds fling spline (ADR-0012)
-- [ ] Scrolling that knows the future: prepare rows with a deadline, from the trajectory
+- [x] Scrolling that knows the future: the way told to the scene when the finger lets go, and rows
+  mounted a while before they show (ADR-0036)
 - [x] Benchmark: feed of 100,000 posts with avatars against `NSTableView` on macOS
 - [ ] Benchmark: feed of 100,000 items against UICollectionView, RecyclerView and LazyColumn
 

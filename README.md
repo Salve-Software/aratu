@@ -29,13 +29,15 @@ What works today:
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
   a glyph atlas that grows and collects.
 - **Lists.** Virtualized, with fixed, supplied or measured row heights and sections; coasting and
-  elastic edges as each platform has them.
+  elastic edges as each platform has them. Once the finger lets go, Core Animation takes the list
+  along: a fling wakes the app about ten times instead of four hundred, and goes on if the app is
+  busy.
 - **Input.** Taps, presses, long presses and pans that share a finger with scrolling; text fields
   with the platform's keyboard, autocorrection, compositions and secure entry; content that follows
   the keyboard as it slides.
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
-  finger's.
+  finger's. The ones that only move things are worked out ahead and need no frames from the app.
 - **Platforms.** A UIKit host on iOS, with VoiceOver, and an activity and an event loop of its own
   on Android, in an APK built without Gradle.
 
