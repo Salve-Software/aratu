@@ -3,17 +3,7 @@ use crate::{scroll, text};
 use std::time::Instant;
 
 fn capacity() -> usize {
-    with(|host| {
-        host.labels
-            .iter()
-            .flatten()
-            .map(|label| {
-                label.glyphs.capacity() * size_of::<(GlyphId, Rect)>()
-                    + label.pictures.capacity() * size_of::<(aratu_scene::PictureId, Rect)>()
-                    + label.content.capacity()
-            })
-            .sum()
-    })
+    with(|host| host.labels.iter().flatten().map(Label::bytes).sum())
 }
 
 fn mount_labels(scene: &mut Scene, count: usize) -> Signal<Vec<usize>> {

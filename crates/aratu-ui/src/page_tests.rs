@@ -93,6 +93,66 @@ fn a_long_text_has_only_the_rows_near_sight_in_the_scene() {
     }
 }
 
+/// Every glyph and picture there is, in hundredths of a point of the window.
+fn marks(scene: &Scene) -> Vec<[i64; 4]> {
+    let mut marks = Vec::new();
+    for layer in scene.layers() {
+        let [x, y] = layer.placement().offset;
+        let rects = layer.glyphs.rects().iter().chain(layer.pictures.rects());
+        let rects = rects.filter(|rect| rect.w > 0.0);
+        marks.extend(rects.map(|rect| {
+            [rect.x + x, rect.y + y, rect.w, rect.h].map(|side| (side * 100.0).round() as i64)
+        }));
+    }
+    marks.sort_unstable();
+    marks
+}
+
+#[test]
+fn rows_come_and_go_as_a_long_text_moves_back_and_forth() {
+    let (position, above) = (signal(0.0), signal(0.0_f32));
+    let page = move || {
+        let line = |row: usize| format!("{row} 🦀 down the mangrove");
+        let rows = (0..600).map(line).collect::<Vec<_>>().join("\n");
+        let space = row().height(move || above.get()).shrink(0.0);
+        let page = scroll().fill().position(position).child(space);
+        page.child(body(rows).shrink(0.0))
+    };
+    host::set_culling(false);
+    let all = marks(&open(page()));
+    host::reset();
+    host::set_culling(true);
+    let mut scene = open(page());
+    let shown = |marks: Vec<[i64; 4]>, by: i64| {
+        let moved = marks.into_iter().map(move |[x, y, w, h]| [x, y + by, w, h]);
+        let seen = moved.filter(|[_, y, _, h]| *y < 80_000 && y + h > 0);
+        seen.collect::<Vec<_>>()
+    };
+
+    let mut seed = 3_u32;
+    let mut random = |below: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        f64::from((seed >> 16) % below)
+    };
+    let mut at = 6_000.0;
+    for step in 0..400 {
+        at += match step % 20 {
+            0 => random(4_000) - 2_000.0,
+            _ => random(300) - 150.0,
+        };
+        at = at.clamp(0.0, 13_000.0);
+        position.set(at);
+        if step % 7 == 0 {
+            above.set(random(90) as f32);
+        }
+        flush(&mut scene);
+        let by = (f64::from(above.get()) - at) as i64 * 100;
+        let (here, whole) = (marks(&scene), shown(all.clone(), by));
+        assert!(here.len() < 3 * whole.len(), "{} marks", here.len());
+        assert_eq!(shown(here, 0), whole, "step {step}, at {at}");
+    }
+}
+
 #[test]
 fn short_texts_come_and_go_whole() {
     let position = signal(0.0);

@@ -330,12 +330,12 @@ impl Lines {
         line_height: f32,
         scale: f32,
         words: &Words,
-        mut place: impl FnMut(i32, GlyphKey, i32, i32),
+        mut place: impl FnMut(usize, i32, GlyphKey, i32, i32),
     ) {
         let size = self.size;
         let first = rows.start;
-        for (at, row) in self.rows[rows].iter().enumerate() {
-            let top = (first + at) as f32 * line_height;
+        for (at, row) in (first..).zip(&self.rows[rows]) {
+            let top = at as f32 * line_height;
             let (ascent, descent) = self.extremes(row, words);
             let centering = (line_height - (ascent + descent)) / 2.0;
             let baseline = ((top + centering + ascent) * scale).round() as i32;
@@ -358,7 +358,7 @@ impl Lines {
                     face.flags,
                 );
                 let key = GlyphKey { key, cut: face.cut };
-                place(baseline, key, left, down);
+                place(at, baseline, key, left, down);
                 x += size * glyph.advance;
             }
         }

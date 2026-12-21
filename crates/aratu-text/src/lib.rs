@@ -136,6 +136,14 @@ pub enum Ink {
     Color(ImageStyle),
 }
 
+/// A glyph of a text to draw: its row, and its rectangle from the text's corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Emitted {
+    pub row: u32,
+    pub rect: Rect,
+    pub ink: Ink,
+}
+
 #[derive(Clone, Copy)]
 struct Raster {
     pixels: Pixels,
@@ -730,7 +738,7 @@ impl TextSystem {
         rows: Range<usize>,
         scale: f32,
         scene: &mut Scene,
-        out: &mut Vec<(Rect, Ink)>,
+        out: &mut Vec<Emitted>,
     ) {
         self.rasters.sweep_colors(scene);
         loop {
@@ -739,7 +747,7 @@ impl TextSystem {
             else {
                 return;
             };
-            let placed = out.iter().filter_map(|(_, ink)| match ink {
+            let placed = out.iter().filter_map(|glyph| match glyph.ink {
                 Ink::Mask(style) => Some(style.atlas),
                 Ink::Color(_) => None,
             });
@@ -758,7 +766,7 @@ impl TextSystem {
         rows: Range<usize>,
         scale: f32,
         scene: &mut Scene,
-        out: &mut Vec<(Rect, Ink)>,
+        out: &mut Vec<Emitted>,
     ) -> Result<(), AtlasFull> {
         let color = paragraph.style.color;
         let Self {
@@ -769,7 +777,7 @@ impl TextSystem {
             ..
         } = self;
         let mut full = Ok(());
-        let mut place = |baseline: i32, key: GlyphKey, left: i32, down: i32| {
+        let mut place = |row: usize, baseline: i32, key: GlyphKey, left: i32, down: i32| {
             if full.is_err() && !rasters.known.contains_key(&key) {
                 return;
             }
@@ -782,7 +790,11 @@ impl TextSystem {
                         f32::from(width) / scale,
                         f32::from(height) / scale,
                     );
-                    out.push((rect, raster.ink(color)));
+                    out.push(Emitted {
+                        row: row as u32,
+                        rect,
+                        ink: raster.ink(color),
+                    });
                 }
                 Ok(None) => {}
                 Err(no_room) => full = Err(no_room),
@@ -801,8 +813,8 @@ impl TextSystem {
                 );
             }
             Layout::Shaped(shaped) => {
-                let runs = shaped.buffer.layout_runs();
-                for run in runs.skip(rows.start).take(rows.len()) {
+                let runs = shaped.buffer.layout_runs().enumerate();
+                for (row, run) in runs.skip(rows.start).take(rows.len()) {
                     let baseline = (run.line_y * scale).round() as i32;
                     for glyph in run.glyphs {
                         let x = (glyph.x + glyph.font_size * glyph.x_offset) * scale;
@@ -811,7 +823,7 @@ impl TextSystem {
                             key: physical.cache_key,
                             cut: None,
                         };
-                        place(baseline, key, physical.x, physical.y);
+                        place(row, baseline, key, physical.x, physical.y);
                     }
                 }
             }
@@ -1116,9 +1128,18 @@ mod tests {
     };
 
     fn inks(system: &mut TextSystem, paragraph: &Paragraph, scene: &mut Scene) -> Vec<(Rect, Ink)> {
+        inks_at(2.0, system, paragraph, scene)
+    }
+
+    fn inks_at(
+        scale: f32,
+        system: &mut TextSystem,
+        paragraph: &Paragraph,
+        scene: &mut Scene,
+    ) -> Vec<(Rect, Ink)> {
         let mut out = Vec::new();
-        system.emit(paragraph, 0..paragraph.rows(), 2.0, scene, &mut out);
-        out
+        system.emit(paragraph, 0..paragraph.rows(), scale, scene, &mut out);
+        out.iter().map(|glyph| (glyph.rect, glyph.ink)).collect()
     }
 
     fn emitted(
@@ -1281,8 +1302,7 @@ mod tests {
 
         for (size, weight) in styles {
             let paragraph = system.paragraph(&text, sized(size, weight));
-            let mut out = Vec::new();
-            system.emit(&paragraph, 0..paragraph.rows(), 3.0, &mut scene, &mut out);
+            let out = inks_at(3.0, &mut system, &paragraph, &mut scene);
             assert_eq!(out.len(), text.len(), "{size} points, weight {}", weight.0);
             shown(&mut scene, &out);
         }
@@ -1295,14 +1315,7 @@ mod tests {
         let offsets = |scale: f32, text: &str| {
             let mut system = TextSystem::new();
             let paragraph = system.paragraph(text, STYLE);
-            let mut out = Vec::new();
-            system.emit(
-                &paragraph,
-                0..paragraph.rows(),
-                scale,
-                &mut Scene::new(),
-                &mut out,
-            );
+            let out = inks_at(scale, &mut system, &paragraph, &mut Scene::new());
             assert_eq!(out.len(), text.chars().count());
             system.rasters.known.len()
         };
@@ -1368,6 +1381,7 @@ mod tests {
                     system.emit(&paragraph, 0..paragraph.rows(), scale, &mut scene, &mut out);
                     spent += start.elapsed();
                     drawn += out.len();
+                    let out: Vec<_> = out.iter().map(|glyph| (glyph.rect, glyph.ink)).collect();
                     shown(&mut scene, &out);
                 }
             }
@@ -2186,9 +2200,7 @@ mod tests {
         let mut scene = Scene::new();
         let mut at = |scale: f32| {
             let paragraph = system.paragraph("M", STYLE);
-            let mut out = Vec::new();
-            system.emit(&paragraph, 0..paragraph.rows(), scale, &mut scene, &mut out);
-            let (rect, ink) = out[0];
+            let (rect, ink) = inks_at(scale, &mut system, &paragraph, &mut scene)[0];
             (rect, mask(ink))
         };
 
@@ -2279,7 +2291,7 @@ mod tests {
             20.0,
             2.0,
             words,
-            |_, key, _, _| keys.push(key.key),
+            |_, _, key, _, _| keys.push(key.key),
         );
         let (latin, emoji) = (keys[0], keys[1]);
 

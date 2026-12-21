@@ -27,7 +27,7 @@ pub(crate) use gestures::{
 };
 use glide::Glide;
 use indicator::Indicator;
-use light::Thing;
+use light::{Kept, Thing};
 use momentum::Momentum;
 use pictures::Pictures;
 use std::cell::RefCell;
@@ -38,11 +38,10 @@ use std::time::Instant;
 
 use aratu_reactive::{Effect, Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{
-    GlyphId, LayerId, PictureId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, SlotId, Store,
-    Transform,
+    GlyphStyle, ImageStyle, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
 };
 use aratu_shell::{Access, EditState, Insets, Key, Modifiers, TextInput, Waker};
-use aratu_text::{Ink, Paragraph, TextStyle, TextSystem};
+use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
@@ -212,8 +211,8 @@ struct Region {
 struct Label {
     content: String,
     paragraph: Paragraph,
-    glyphs: Vec<(GlyphId, Rect)>,
-    pictures: Vec<(PictureId, Rect)>,
+    glyphs: Vec<Kept<GlyphStyle>>,
+    pictures: Vec<Kept<ImageStyle>>,
     rows: Range<usize>,
     shaped_for: Option<(f32, f32)>,
     drawn_at: [f32; 2],
@@ -376,7 +375,7 @@ struct Host {
     presses_in_row: Presses,
     revealing: bool,
     covered: f32,
-    emitted: Vec<(Rect, Ink)>,
+    emitted: Vec<Emitted>,
     taps: HashMap<usize, Tap>,
     presses: HashMap<usize, Press>,
     holds: HashMap<usize, Tap>,
@@ -1236,17 +1235,9 @@ impl Host {
             self.access_specs.remove(&node);
             if let Some(label) = self.label_of[node].take() {
                 let label_ref = self.labels[label].as_mut().expect("mounted label");
-                for (glyph, _) in label_ref.glyphs.drain(..) {
-                    scene[label_ref.layer].glyphs.remove(glyph);
-                }
-                for (picture, _) in label_ref.pictures.drain(..) {
-                    scene[label_ref.layer].pictures.remove(picture);
-                }
+                label_ref.leave(&mut scene[label_ref.layer]);
                 label_ref.pane = None;
-                let bytes = label_ref.content.capacity()
-                    + label_ref.glyphs.capacity() * size_of::<(GlyphId, Rect)>()
-                    + label_ref.pictures.capacity() * size_of::<(PictureId, Rect)>();
-                if bytes > VACANT_LABEL_BYTES {
+                if label_ref.bytes() > VACANT_LABEL_BYTES {
                     self.labels[label] = None;
                 }
                 self.free_labels.push(label);
@@ -1581,10 +1572,10 @@ impl Host {
                 continue;
             };
             let glyphs = &mut scene[label.layer].glyphs;
-            for (glyph, _) in &label.glyphs {
-                if let Some(mut style) = glyphs.style(*glyph) {
+            for glyph in &label.glyphs {
+                if let Some(mut style) = glyphs.style(glyph.slot) {
                     style.color = label.paragraph.color();
-                    glyphs.set_style(*glyph, style);
+                    glyphs.set_style(glyph.slot, style);
                 }
             }
         }
@@ -2018,25 +2009,6 @@ fn text_system() -> TextSystem {
         text = text.with_color_rasterizer(draw);
     }
     text
-}
-
-/// Puts the label's `index`th instance of one kind at `rect`, reusing the slot it had.
-fn keep<S: Copy + Default + PartialEq>(
-    store: &mut Store<S>,
-    kept: &mut Vec<(SlotId<S>, Rect)>,
-    index: usize,
-    rect: Rect,
-    style: S,
-    relative: Rect,
-) {
-    match kept.get_mut(index) {
-        Some((slot, place)) => {
-            store.set_rect(*slot, rect);
-            store.set_style(*slot, style);
-            *place = relative;
-        }
-        None => kept.push((store.insert(rect, style), relative)),
-    }
 }
 
 fn intersection(a: Rect, b: Rect) -> Rect {
