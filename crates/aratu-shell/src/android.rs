@@ -187,6 +187,9 @@ struct Runner<A> {
 impl<A: App> Runner<A> {
     /// How long to wait for something to happen; for ever, when nothing is due.
     fn patience(&self) -> Option<Duration> {
+        if self.at_once {
+            return Some(Duration::ZERO);
+        }
         let news_at = self.session.news_at().filter(|_| self.reading);
         let next = [self.wake_at, news_at].into_iter().flatten().min()?;
         Some(next.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
@@ -320,7 +323,8 @@ impl<A: App> Runner<A> {
     /// Asks for a frame, with the next refresh or, after a rest, once what is heard was dealt with.
     fn ask_for_frame(&mut self) {
         let rested = |begun: Instant| begun.elapsed() > REST;
-        self.at_once = self.window.is_some() && self.begun_at.is_none_or(rested);
+        let still = self.window.is_some() && self.slide.is_none();
+        self.at_once = still && self.begun_at.is_none_or(rested);
         if !self.at_once {
             self.clock.request();
         }
