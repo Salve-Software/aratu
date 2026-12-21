@@ -1,8 +1,8 @@
 # ADR-0023: Lay out left-to-right text from cached words
 
 **Status:** Accepted
-**Date:** 2026-12-20
-**Version:** 1.1
+**Date:** 2026-12-21
+**Version:** 1.2
 
 ---
 
@@ -47,12 +47,32 @@ paragraph's width, or across its widest line when it has none. `max_lines` keeps
 of the whole paragraph, line endings included; the last one keeps the glyphs that fit before an
 ellipsis, without trailing white space. The ellipsis is shaped as a word of the same style.
 
+### Texts that change (version 1.2)
+
+A text of 512 bytes or more that is given another is compared with it, and only its own lines with
+the difference are cut into words again, taken from the cache and broken into rows. The words, lines
+and rows after them are shifted. What comes back names the rows that are not as they were, and only
+those are drawn again (ADR-0040). A text whose number of rows changed is drawn again whole, as
+everything below has moved.
+
+Breaking a line is a series of questions, whether a width fits in the limit, and for every limit
+between the widest that fit and the narrowest that did not the answers are the same. Each line keeps
+that range. The layout asks for the size of a text in the room there is and then gives it the width
+it takes up, which is another limit with the same rows, and nothing is broken again. A size asked
+at a width that gives other rows is worked out aside and kept, for the last two of them.
+
+A text with a limit on its rows, with line endings other than `\n` or with anything that
+cosmic-text lays out goes the whole way.
+
 Any other text goes through a cosmic-text `Buffer` as before. Its paragraphs are also laid out
 once without a limit and keep that layout at any width that fits their left-to-right lines.
 
 A test lays out 17 texts, with line endings, CJK, emoji, accents and words wider than the line,
 at nine widths and two sizes both ways, and requires the same extent, glyph rectangles and atlas
 regions.
+
+Random edits of random texts are compared with laying the result out from nothing, and random widths
+with breaking the lines there: words, lines, rows, sizes and the ranges themselves.
 
 ## Alternatives Considered
 
@@ -71,11 +91,29 @@ regions.
   at every break between two ASCII punctuation marks to find ligatures such as `->`. Aratu never
   breaks between them, with no probe.
 
+- **A text laid out in blocks of a few kilobytes**, with only the ones near sight kept. An edit
+  would cost the same in any text, and a megabyte would not take 20 to hold. It is a second kind of
+  layout with every question about carets and rows asked across its blocks, for texts that few
+  screens have. To be done when one does.
+
 ## Consequences
 
 Creating and clearing 1,000 rows of two labels went from 10.07 to 3.49 ms when the second label
 repeats and from 11.00 to 6.54 ms when every word is unique, and the peak footprint of that
 process went from 28.4 to 15.3 and from 32.9 to 16.4 MB (ship build, M4).
+
+A character written near the start of a text area, on a MacBook M4 (`--release`,
+`time_typing_in_a_long_text`), layout and scene:
+
+| Text | Before version 1.2 | Now |
+| --- | ---: | ---: |
+| 1 KB | 43 µs | 20 µs |
+| 10 KB | 384 µs | 26 µs |
+| 100 KB | 3,660 µs | 67 µs |
+| 1 MB | 48 ms | 0.6 ms |
+
+What is left grows with the text: comparing the two, and moving the glyphs and words that come after
+the edit, 16 bytes each.
 
 There are two layout paths. Text gains or loses a right-to-left character and changes path,
 and a feature has to be built in both or the fast path has to send such text to cosmic-text.

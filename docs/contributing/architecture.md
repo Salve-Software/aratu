@@ -43,9 +43,8 @@ nothing above the scene.
 
 - **The scene does not depend on any backend.** It is the part that will become a snapshot on disk,
   cross threads and run in tests without a GPU (ADR-0002).
-- **Slots are stable, and slot order is paint order within the layer.** A quad never changes slots;
-  the slot freed last is reused first. Fine-grained z-order between elements will need another
-  technique when the node tree arrives (ADR-0002).
+- **Slots are stable, and slot order is paint order within the layer.** A quad never changes slots,
+  and the free one nearest the start is taken first (ADR-0002, ADR-0013).
 - **A free slot is an empty rect.** The vertex shader collapses any quad with zero width or height.
   Do not use an empty rect to hide a live element and expect it to still respond to touch.
 - **A backend follows the size of the change.** It reads dirty pages and touches only what they
@@ -67,6 +66,11 @@ nothing above the scene.
   (ADR-0039). An atlas whose glyphs moved is another texture (ADR-0031). Texels the compositor may
   be reading are written past a `Fence` (ADR-0035).
 - **Vulkan gives memory as it was found.** What a shader can sample is written or cleared first.
+- **Only what is near sight is in the scene.** Inside a scroll element, texts come and go by rows
+  and images whole, as its lit region moves (ADR-0040). What places a text or an image says so with
+  `place_thing`; it does not put it in the scene itself.
+- **An edit costs what it changed.** A paragraph names the rows that are others, and the rest keeps
+  its slots (ADR-0023).
 - **What moves ahead of time moves by itself.** An animation whose signals only motion reads, or a
   list that coasts, goes to the scene as tracks, and the app sleeps until it ends or needs rows
   (ADR-0034, ADR-0036). Whatever changes a pane thaws them first.

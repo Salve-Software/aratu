@@ -125,9 +125,9 @@ marked in the field and under a composition shown at the cursor.
 `examples/form` with `--auto` writes a field a character a frame: 95.8 µs of UI work and 93 µs of
 compositor updates per frame in the first run (M4, layers backend).
 
-A key in a text area takes 43 µs of layout with 1 KB of text, 0.38 ms with 10 KB and 3.7 ms with
-100 KB (M4, `--release`, `time_typing_in_a_long_text`): all of the text is laid out and shown again.
-Shaping and layout of labels cost what they did.
+A key in a text area takes 20 µs with 1 KB of text, 26 µs with 10 KB and 67 µs with 100 KB (M4,
+`--release`, `time_typing_in_a_long_text`): only what changed is laid out and shown again (ADR-0023,
+ADR-0040).
 
 On phones there are no handles to select with, nor a menu to copy and paste. The safe area follows
 the keyboard on both phones, a layout per frame for as long as it slides: 22 frames in a row, 17 ms

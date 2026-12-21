@@ -53,7 +53,12 @@ targets goes back to the drawing board before the next one starts.
   them on Apple systems (ADR-0029)
 - [x] Atlas that grows, and drops what no layer draws when it fills up (ADR-0031)
 - [ ] Android's fallback order from `fonts.xml`; right to left in the word cache
-- [ ] Benchmark: screen full of text against UILabel and TextView
+- [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
+- [x] Only the text and the images near sight in the scene (ADR-0040)
+- [x] Benchmark: a long text, read and written in, against `NSTextView` and labels
+  (`docs/benchmarks/2026-12-21-macos-long-text.md`)
+- [ ] Benchmark: the same against `UITextView` and `TextView`
+- [ ] Texts of a megabyte laid out in blocks, with only the ones near sight kept
 
 ## Phase 3 — UI core
 

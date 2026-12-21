@@ -29,7 +29,8 @@ What works today:
 - **UI.** Fine-grained signals and flexbox. A component runs once, and a change runs only the
   closures that read what changed.
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
-  a glyph atlas that grows and collects. The system's font looks and measures as in UIKit.
+  a glyph atlas that grows and collects. The system's font looks and measures as in UIKit. Of a long
+  page only what is near sight is drawn, and an edit lays out only the line it changed.
 - **Lists.** Virtualized, with fixed, supplied or measured row heights and sections; coasting and
   elastic edges as each platform has them. Once the finger lets go, Core Animation or a drawing
   thread takes the list along: a fling needs the app about ten times instead of four hundred, and
@@ -67,12 +68,24 @@ And against a `ListView` in Android Views, on the emulator
 Of that memory the emulator's graphics drivers hold about 20 MB in Aratu's process, and Aratu and
 the app 1.3.
 
+A text of 100 KB scrolled on macOS, against the same one in an `NSTextView`, and written in, a
+character a frame ([conditions and ranges](docs/benchmarks/2026-12-21-macos-long-text.md)):
+
+| | Aratu | `NSTextView` |
+| --- | ---: | ---: |
+| Main thread per frame, scrolling, µs | **105** | 1,983 |
+| Process CPU for 600 frames of it, ms | **290** | 1,500 |
+| Main thread per frame, writing, µs | **243** | 1,205 |
+| Peak memory, writing, MB | 30 | **25** |
+
 ## Running
 
 Requires stable Rust (1.95 or newer).
 
 ```sh
 cargo run -p mail --release                               # an inbox: open, answer, go back
+cargo run -p article --release                            # read 100 KB of text
+cargo run -p article --release -- --edit                  # write in it
 cargo run -p tiles --release                              # tap a tile
 cargo run -p list --release                               # scroll 10,000 rows and tap one
 cargo run -p list --release -- --variation 32              # alternate 64 and 96 points
