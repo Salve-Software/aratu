@@ -1382,7 +1382,7 @@ impl Host {
                 continue;
             };
             let frame = self.frames[node];
-            let (least, most) = self.reach_of(index);
+            let (least, most) = self.reach_of(index, glide::REACH);
             let pane = &mut self.panes[index];
             let Some(rows) = &mut pane.rows else {
                 continue;

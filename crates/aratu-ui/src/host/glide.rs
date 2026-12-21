@@ -12,7 +12,7 @@ use super::{Drag, Heights, Host};
 /// How long a row is mounted before it comes into sight, at least.
 const LEAD: Duration = Duration::from_millis(50);
 /// How far ahead rows are mounted each time.
-const REACH: Duration = Duration::from_millis(100);
+pub(super) const REACH: Duration = Duration::from_millis(100);
 
 /// What takes a scroll element on after the finger lets go.
 #[derive(Clone)]
@@ -55,9 +55,9 @@ impl Glide {
         self.at_step(self.spots.len() - 1)
     }
 
-    /// The least and the most the element is scrolled by, from an instant until `REACH` later.
-    fn span(&self, now: Instant) -> (f64, f64) {
-        let steps = self.step_at(now)..=self.step_at(now + REACH);
+    /// The least and the most the element is scrolled by, from an instant until some time later.
+    fn span(&self, now: Instant, reach: Duration) -> (f64, f64) {
+        let steps = self.step_at(now)..=self.step_at(now + reach);
         let spots = self.spots[steps].iter();
         spots.fold((f64::MAX, f64::MIN), |(least, most), spot| {
             let shown = spot.scrolled + spot.pull;
@@ -250,11 +250,11 @@ impl Host {
     }
 
     /// The least and the most a pane is scrolled by, now or soon.
-    pub(super) fn reach_of(&self, pane: usize) -> (f64, f64) {
+    pub(super) fn reach_of(&self, pane: usize, reach: Duration) -> (f64, f64) {
         let glide = self.glides.iter().find(|glide| glide.pane == pane);
         glide.map_or_else(
             || (self.panes[pane].scrolled, self.panes[pane].scrolled),
-            |glide| glide.span(Instant::now()),
+            |glide| glide.span(Instant::now(), reach),
         )
     }
 

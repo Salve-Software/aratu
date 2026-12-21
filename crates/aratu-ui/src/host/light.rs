@@ -1,6 +1,7 @@
 //! What is in the scene of the text and images inside scroll elements: only what is near sight.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use aratu_scene::{GlyphStyle, ImageStyle, Layer, Rect, Scene, SlotId, Store};
 use aratu_text::{Emitted, Ink};
@@ -8,11 +9,15 @@ use aratu_text::{Emitted, Ink};
 use super::{Axis, Host, Label, Pane, intersection};
 
 /// Rows of a text up to which it goes in the scene whole when any of it is near sight.
-const SHORT: usize = 32;
+const SHORT: usize = 4;
 /// The least a pane is taken to move by, in points; each time it goes further, twice as much.
 const STRIDE: f32 = 64.0;
 /// How much further than what shows the content of a scroll element is lit, in lengths of its box.
-const MARGIN: f32 = 0.5;
+const MARGIN: f32 = 0.125;
+/// How much further than text images are made, which takes a while, in lengths of what is lit.
+const SOONER: f32 = 0.3;
+/// How long before it shows the way of a gliding element is lit, at most.
+const AHEAD: Duration = Duration::from_millis(200);
 /// Things a pane lists before it looks for ones that are gone among them.
 const CROWD: usize = 64;
 
@@ -194,7 +199,7 @@ impl Host {
             };
             return (pane.lit != Some(wanted)).then_some(wanted);
         }
-        let (least, most) = self.reach_of(index);
+        let (least, most) = self.reach_of(index, AHEAD);
         let (from, to) = (self.seen_at(index, least), self.seen_at(index, most));
         let ahead = pane.axis.component(to.x - from.x, to.y - from.y);
         let seen = stretched(from, pane.axis, 0.0, ahead);
@@ -235,23 +240,28 @@ impl Host {
     fn relight(&mut self, scene: &mut Scene, index: usize, scale: f32) {
         self.forget_the_gone(index);
         let holds = std::mem::take(&mut self.panes[index].holds);
-        let lit = self.panes[index].lit.unwrap_or_default();
-        let (near, far): (Vec<Thing>, Vec<Thing>) = holds
-            .iter()
-            .partition(|thing| overlap(self.reach_of_thing(**thing), lit));
+        let pane = &self.panes[index];
+        let (near, far): (Vec<Thing>, Vec<Thing>) =
+            holds.iter().partition(|thing| self.is_near(pane, **thing));
         for thing in far.into_iter().chain(near) {
             self.light_thing(scene, thing, scale);
         }
         self.panes[index].holds = holds;
     }
 
-    fn reach_of_thing(&self, thing: Thing) -> Rect {
+    /// Whether something in a pane is lit, or an image is about to be.
+    fn is_near(&self, pane: &Pane, thing: Thing) -> bool {
+        let lit = pane.lit.unwrap_or_default();
         match thing {
             Thing::Text(label) => {
                 let label = self.labels[label].as_ref();
-                label.map_or(Rect::default(), Label::reach)
+                label.is_some_and(|label| overlap(label.reach(), lit))
             }
-            Thing::Image(node) => self.frames[node],
+            Thing::Image(node) => {
+                let sooner = SOONER * pane.axis.component(lit.w, lit.h);
+                let lit = stretched(lit, pane.axis, sooner, sooner);
+                overlap(self.frames[node], lit)
+            }
         }
     }
 
@@ -260,11 +270,13 @@ impl Host {
             return;
         };
         let pane = &self.panes[pane];
-        let lit = pane.culls.then(|| pane.lit.unwrap_or_default());
         match thing {
-            Thing::Text(label) => self.light_text(scene, label, lit, scale),
+            Thing::Text(label) => {
+                let lit = pane.culls.then(|| pane.lit.unwrap_or_default());
+                self.light_text(scene, label, lit, scale);
+            }
             Thing::Image(node) => {
-                let near = lit.is_none_or(|lit| overlap(self.frames[node], lit));
+                let near = !pane.culls || self.is_near(pane, thing);
                 self.place_picture(scene, node, near, scale);
             }
         }

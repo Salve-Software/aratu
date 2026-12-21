@@ -148,7 +148,7 @@ fn rows_come_and_go_as_a_long_text_moves_back_and_forth() {
         flush(&mut scene);
         let by = (f64::from(above.get()) - at) as i64 * 100;
         let (here, whole) = (marks(&scene), shown(all.clone(), by));
-        assert!(here.len() < 3 * whole.len(), "{} marks", here.len());
+        assert!(here.len() < 2 * whole.len(), "{} marks", here.len());
         assert_eq!(shown(here, 0), whole, "step {step}, at {at}");
     }
 }
@@ -304,6 +304,33 @@ fn an_image_is_made_when_it_comes_near_sight_and_let_go_when_it_leaves() {
     assert!(
         scene.images.bytes() <= spare + 5 * 400 * 400 * 4,
         "the rest was let go"
+    );
+}
+
+#[test]
+fn images_are_made_from_further_away_than_text() {
+    let position = signal(0.0);
+    let card = |at: usize| {
+        let texels = vec![at as u8; 100 * 100 * 4];
+        let pixels = aratu_scene::Image::new(100, 100, texels).expect("four bytes a texel");
+        let picture = image(pixels).size(100.0, 100.0);
+        row().shrink(0.0).child(picture).child(body("x".into()))
+    };
+    let cards = (0..60).map(card);
+    let mut scene = open(scroll().fill().position(position).children(cards));
+    position.set(3_000.0);
+    flush(&mut scene);
+
+    let layer = |scene: &Scene| {
+        let layers = scene.layers().iter();
+        layers.fold([0, 0], |[glyphs, pictures], layer| {
+            [glyphs + layer.glyphs.len(), pictures + layer.pictures.len()]
+        })
+    };
+    assert_eq!(
+        layer(&scene),
+        [10, 16],
+        "eight in sight, and one or four past each end"
     );
 }
 
