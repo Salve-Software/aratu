@@ -168,6 +168,7 @@ pub struct Element {
     pub(crate) on_step: Option<Step>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) field: Option<FieldSpec>,
+    pub(crate) tint: Option<Rgba>,
     pub(crate) picture: Option<PictureSpec>,
     pub(crate) scrolls: Option<Axis>,
     pub(crate) elastic: bool,
@@ -231,9 +232,10 @@ pub(crate) struct AccessSpec {
 /// What Enter calls in a `text_input`, with its text.
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
-/// What a field edits, what it shows while empty, what Enter calls, and the lines it has at least.
+/// What a field shows and writes to, if anywhere, what it shows while empty, and what Enter calls.
 pub(crate) struct FieldSpec {
-    pub(crate) value: Signal<String>,
+    pub(crate) shows: Prop<String>,
+    pub(crate) writes: Option<Signal<String>>,
     pub(crate) focused: Option<Signal<bool>>,
     pub(crate) placeholder: String,
     pub(crate) on_submit: Option<Submit>,
@@ -243,6 +245,24 @@ pub(crate) struct FieldSpec {
     pub(crate) min_lines: u32,
     pub(crate) ink: Rgba,
     pub(crate) tint: Option<Rgba>,
+}
+
+impl FieldSpec {
+    fn new(shows: Prop<String>, writes: Option<Signal<String>>) -> Self {
+        Self {
+            shows,
+            writes,
+            focused: None,
+            placeholder: String::new(),
+            on_submit: None,
+            keyboard: Keyboard::Text,
+            secure: false,
+            multiline: false,
+            min_lines: 1,
+            ink: Rgba::BLACK,
+            tint: None,
+        }
+    }
 }
 
 pub(crate) struct PictureSpec {
@@ -283,6 +303,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_step: None,
         text: None,
         field: None,
+        tint: None,
         picture: None,
         scrolls: None,
         elastic: cfg!(target_os = "ios"),
@@ -410,18 +431,8 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
 /// A one-line field that shows and writes `value`, with the text properties of `text`.
 pub fn text_input(value: Signal<String>) -> Element {
     let mut element = text(String::new());
-    element.field = Some(FieldSpec {
-        value,
-        focused: None,
-        placeholder: String::new(),
-        on_submit: None,
-        keyboard: Keyboard::Text,
-        secure: false,
-        multiline: false,
-        min_lines: 1,
-        ink: Rgba::BLACK,
-        tint: None,
-    });
+    let shows = Prop::Reactive(Box::new(move || value.get()));
+    element.field = Some(FieldSpec::new(shows, Some(value)));
     element
 }
 
@@ -473,13 +484,16 @@ impl Element {
         if let Prop::Fixed(ink) = text.color {
             field.ink = ink;
         }
+        field.tint = self.tint.take();
         let natural = || TextStyle::new(text.size, field.ink).line_height;
         let line = text.line_height.unwrap_or_else(natural);
         let most = text.max_lines.take();
         let mut words = flex(FlexDirection::Row);
         words.text = Some(text);
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
-        words.layout.padding.right = length(CARET_WIDTH);
+        if field.writes.is_some() {
+            words.layout.padding.right = length(CARET_WIDTH);
+        }
         let mut inside = match field.multiline {
             true => scroll(),
             false => horizontal_scroll(),
@@ -616,9 +630,7 @@ impl Element {
 
     /// The color of a field's caret, of what is selected and of its handles; its text's, if not set.
     pub fn tint(mut self, color: Rgba) -> Self {
-        if let Some(field) = &mut self.field {
-            field.tint = Some(color);
-        }
+        self.tint = Some(color);
         self
     }
 
@@ -627,6 +639,27 @@ impl Element {
         if let Some(field) = &mut self.field {
             field.secure = true;
         }
+        self
+    }
+
+    /// Has a field take no writing: it is selected and copied, and brings no keyboard nor caret.
+    pub fn read_only(mut self) -> Self {
+        if let Some(field) = &mut self.field {
+            field.writes = None;
+        }
+        self
+    }
+
+    /// Lets a `text` be selected and copied, as a `text_area` that is `read_only`.
+    pub fn selectable(mut self) -> Self {
+        let Some(text) = self.text.as_mut().filter(|_| self.field.is_none()) else {
+            return self;
+        };
+        let shows = std::mem::replace(&mut text.content, Prop::Fixed(String::new()));
+        self.field = Some(FieldSpec {
+            multiline: true,
+            ..FieldSpec::new(shows, None)
+        });
         self
     }
 

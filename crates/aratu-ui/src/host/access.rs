@@ -2,7 +2,7 @@ use aratu_reactive::untrack;
 use aratu_scene::{Rect, Transform};
 use aratu_shell::{Access, AccessField, AccessScroll, AccessState, Role};
 
-use super::{Axis, Host, NodeRef, intersection};
+use super::{Axis, Field, Host, NodeRef, intersection};
 use crate::element::AccessSpec;
 
 /// Where a subtree is drawn, what it shows through, its row in a list and where, what scrolls it.
@@ -80,7 +80,7 @@ impl Host {
             .or_else(|| self.natural_role(node));
         if let Some(role) = role {
             let label = spec.and_then(|spec| spec.label.clone());
-            let field = self.fields.get(&node);
+            let field = self.fields.get(&node).filter(|field| field.writes());
             let (label, value) = match field.filter(|_| role == Role::TextField) {
                 Some(field) => {
                     let label = label.unwrap_or_else(|| field.placeholder().to_owned());
@@ -228,11 +228,12 @@ impl Host {
     }
 
     fn natural_role(&self, node: usize) -> Option<Role> {
-        if self.fields.contains_key(&node) {
+        let field = self.fields.get(&node);
+        if field.is_some_and(Field::writes) {
             Some(Role::TextField)
         } else if self.taps.contains_key(&node) || self.steps.contains_key(&node) {
             Some(Role::Button)
-        } else if self.label_of[node].is_some() {
+        } else if field.is_some() || self.label_of[node].is_some() {
             Some(Role::Text)
         } else {
             None
@@ -266,8 +267,10 @@ impl Host {
         if !self.holds(target) || self.parents_free(node) {
             return false;
         }
-        if self.fields.contains_key(&node) {
-            self.focus_field(node);
+        if let Some(field) = self.fields.get(&node) {
+            if field.writes() {
+                self.focus_field(node);
+            }
             return false;
         }
         self.taps.contains_key(&node) && !self.is_off(node)

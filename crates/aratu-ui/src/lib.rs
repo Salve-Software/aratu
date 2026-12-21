@@ -40,6 +40,8 @@ mod saved;
 mod scroll_tests;
 mod sections;
 #[cfg(test)]
+mod selectable_tests;
+#[cfg(test)]
 mod shift_tests;
 mod spring;
 mod stack;

@@ -1,0 +1,251 @@
+//! Text that is selected and copied but takes no writing: `selectable` texts, `read_only` fields.
+
+use aratu_scene::{Rect, Rgba, Scene};
+use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
+
+use crate::host::Manner;
+use crate::{Element, column, host, mount, signal, text, text_area};
+
+const TEXT: &str = "The crabs climb the roots when the tide comes in, and come down to eat \
+                    when it leaves the mud to the sun and to them.";
+const TINT: Rgba = Rgba::rgb(0, 90, 200);
+const VIEW: (f32, f32) = (300.0, 400.0);
+const COMMAND: Modifiers = Modifiers {
+    shift: false,
+    alt: false,
+    command: true,
+};
+const SHIFT: Modifiers = Modifiers {
+    shift: true,
+    alt: false,
+    command: false,
+};
+
+fn flush(scene: &mut Scene) {
+    host::flush(scene, VIEW.0, VIEW.1, 1.0);
+}
+
+fn open(root: Element, manner: Manner) -> Scene {
+    let mut scene = Scene::new();
+    mount(&mut scene, root, VIEW.0, VIEW.1, 1.0);
+    host::set_manner(manner);
+    flush(&mut scene);
+    scene
+}
+
+fn page(child: Element) -> Element {
+    column().fill().padding(20.0).child(child)
+}
+
+fn words() -> Element {
+    text(TEXT)
+        .font_size(16.0)
+        .line_height(20.0)
+        .selectable()
+        .tint(TINT)
+}
+
+/// The middle of the row a caret at a byte is on.
+fn point(byte: usize) -> [f32; 2] {
+    let caret = host::caret_at(byte);
+    [caret.x, caret.y + caret.h / 2.0]
+}
+
+fn word(of: &str) -> (usize, usize) {
+    let start = TEXT.find(of).expect("a word of the text");
+    (start, start + of.len())
+}
+
+fn selected() -> (usize, usize) {
+    let state = host::text_input().expect("the text has the focus").state;
+    (state.anchor, state.cursor)
+}
+
+fn tap(scene: &mut Scene, [x, y]: [f32; 2], now: f64) -> bool {
+    host::pointer_down(scene, x, y, true, now);
+    let lifted = host::pointer_up(scene, x, y, now + 0.1);
+    flush(scene);
+    lifted.field
+}
+
+/// A finger that goes down and stays for as long as a long press takes, and lifts.
+fn stay(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
+    host::pointer_down(scene, x, y, true, 0.0);
+    host::hold(0.5);
+    flush(scene);
+    let lifted = host::pointer_up(scene, x, y, 0.9);
+    flush(scene);
+    lifted.field
+}
+
+/// The quads in the tint over the text: a caret, which is all of it that is opaque.
+fn carets(scene: &Scene) -> Vec<Rect> {
+    let layers = scene.order().iter().map(|layer| &scene[*layer]);
+    let text = layers.filter(|layer| !layer.glyphs.is_empty());
+    let quads = text.flat_map(|layer| layer.quads.rects().iter().zip(layer.quads.styles()));
+    let tinted = quads.filter(|(rect, style)| rect.w > 0.0 && style.fill == TINT);
+    tinted.map(|(rect, _)| *rect).collect()
+}
+
+#[test]
+fn a_finger_that_stays_selects_a_word_and_brings_no_keyboard() {
+    for manner in [Manner::Drops, Manner::Pins] {
+        let mut scene = open(page(words()), manner);
+        let (start, end) = word("crabs");
+        assert!(
+            !stay(&mut scene, point(start + 2)),
+            "no keyboard for {manner:?}"
+        );
+
+        assert_eq!(selected(), (start, end), "{manner:?}");
+        assert!(host::menu().is_some(), "copy, for {manner:?}");
+        assert!(host::text_input().is_some_and(|input| input.read_only));
+        assert!(!host::take_summons());
+        assert_eq!(host::caret().1, None, "nothing blinks");
+    }
+}
+
+#[test]
+fn two_taps_select_a_word_and_another_takes_it_away() {
+    let mut scene = open(page(words()), Manner::Drops);
+    let (start, end) = word("roots");
+    assert!(!tap(&mut scene, point(start + 1), 0.0));
+    assert_eq!(host::text_input(), None, "a tap selects nothing");
+    assert!(!tap(&mut scene, point(start + 1), 0.2));
+    assert_eq!(selected(), (start, end));
+    assert!(host::menu().is_some());
+
+    assert!(!tap(&mut scene, point(start + 1), 5.0));
+    assert_eq!(host::text_input(), None);
+    assert_eq!(host::menu(), None);
+}
+
+#[test]
+fn a_tap_on_it_goes_to_what_it_is_in() {
+    let tapped = signal(0);
+    let card = column()
+        .child(words())
+        .on_tap(move || tapped.set(tapped.get() + 1));
+    let mut scene = open(page(card), Manner::Drops);
+    tap(&mut scene, point(6), 0.0);
+    assert_eq!(tapped.get(), 1);
+    assert_eq!(host::text_input(), None);
+}
+
+#[test]
+fn a_mouse_drags_a_selection_and_no_caret_shows() {
+    let mut scene = open(page(words()), Manner::Drops);
+    let [x, y] = point(4);
+    assert!(
+        !host::pointer_down(&mut scene, x, y, false, 0.0),
+        "no input method"
+    );
+    flush(&mut scene);
+    assert_eq!(selected(), (4, 4));
+    assert_eq!(carets(&scene), []);
+
+    let [x, y] = point(15);
+    host::pointer_move(x, y, 0.1);
+    host::pointer_up(&scene, x, y, 0.2);
+    flush(&mut scene);
+    assert_eq!(selected(), (4, 15));
+}
+
+#[test]
+fn keys_move_and_select_but_write_nothing() {
+    let (value, submitted) = (signal(TEXT.to_owned()), signal(false));
+    let area = text_area(value)
+        .read_only()
+        .font_size(16.0)
+        .line_height(20.0)
+        .tint(TINT)
+        .on_submit(move |_| submitted.set(true));
+    let mut scene = open(page(area), Manner::Drops);
+    let [x, y] = point(4);
+    host::pointer_down(&mut scene, x, y, false, 0.0);
+    host::pointer_up(&scene, x, y, 0.1);
+
+    host::type_text("x");
+    host::compose("á");
+    for key in [Key::Backspace, Key::Delete, Key::Enter] {
+        host::key(key, Modifiers::default());
+    }
+    host::key(Key::Enter, COMMAND);
+    host::key(Key::Character('x'), COMMAND);
+    host::assist(host::access()[0].id, AccessAction::Write("x".into()));
+    flush(&mut scene);
+    assert_eq!(value.get(), TEXT);
+    assert!(!submitted.get());
+    assert_eq!(selected(), (4, 4));
+    assert_eq!(carets(&scene), []);
+
+    host::key(Key::Right, SHIFT);
+    assert_eq!(selected(), (4, 5));
+    host::key(Key::Character('a'), COMMAND);
+    assert_eq!(selected(), (0, TEXT.len()));
+    host::key(Key::Escape, Modifiers::default());
+    assert_eq!(host::text_input(), None);
+}
+
+#[test]
+fn what_the_system_selects_is_taken_and_what_it_writes_is_not() {
+    let mut scene = open(page(words()), Manner::Drops);
+    let (start, end) = word("tide");
+    tap(&mut scene, point(start), 0.0);
+    tap(&mut scene, point(start), 0.2);
+    assert_eq!(selected(), (start, end));
+
+    let state = |text: &str, cursor| EditState {
+        text: text.to_owned(),
+        anchor: 0,
+        cursor,
+        composing: None,
+    };
+    host::restore(state(TEXT, TEXT.len()));
+    assert_eq!(selected(), (0, TEXT.len()), "all of it, as a menu selects");
+    host::restore(state("cut", 0));
+    flush(&mut scene);
+    assert_eq!(selected(), (0, TEXT.len()));
+    assert_eq!(
+        host::text_input().map(|input| input.state.text),
+        Some(TEXT.into())
+    );
+}
+
+#[test]
+fn readers_read_it_as_text_that_nothing_focuses() {
+    let mut scene = open(page(words()), Manner::Drops);
+    let read = host::access();
+    assert_eq!(read.len(), 1);
+    assert_eq!((read[0].role, read[0].label.as_str()), (Role::Text, TEXT));
+    assert_eq!(read[0].field, None);
+    host::assist(read[0].id, AccessAction::Activate);
+    flush(&mut scene);
+    assert_eq!(host::text_input(), None);
+}
+
+#[test]
+fn it_shows_what_its_content_says() {
+    let crabs = signal(1);
+    let words = text(move || format!("{} crabs", crabs.get())).selectable();
+    let mut scene = open(page(words), Manner::Drops);
+    assert_eq!(host::access()[0].label, "1 crabs");
+    crabs.set(2);
+    flush(&mut scene);
+    assert_eq!(host::access()[0].label, "2 crabs");
+}
+
+#[test]
+fn it_takes_the_room_the_text_would() {
+    let plain = text(TEXT).font_size(16.0).line_height(20.0);
+    let root = column().width(VIEW.0).child(plain).child(words());
+    let _scene = open(root, Manner::Drops);
+    let read = host::access();
+    assert_eq!(read.len(), 2);
+    assert_eq!(
+        read[0].frame[2..],
+        read[1].frame[2..],
+        "as wide and as tall"
+    );
+    assert_eq!(read[1].frame[1], read[0].frame[1] + read[0].frame[3]);
+}

@@ -196,7 +196,7 @@ impl Host {
     }
 
     /// Gives a field what a press at a point means to it, or takes the focus away; `true` for one.
-    fn press_text(&mut self, scene: &Scene, [x, y]: [f32; 2], now: f64) -> bool {
+    fn press_text(&mut self, scene: &Scene, [x, y]: [f32; 2], touch: bool, now: f64) -> bool {
         let last = self.presses_in_row;
         let near = Aim {
             start: last.place,
@@ -208,7 +208,7 @@ impl Host {
             place: [x, y],
             count: if again { last.count + 1 } else { 1 },
         };
-        if self.press_field(scene, x, y, self.presses_in_row.count) {
+        if self.press_field(scene, [x, y], self.presses_in_row.count, touch) {
             return true;
         }
         let tapped = self.node_at(scene, x, y);
@@ -596,7 +596,7 @@ pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
     with(|host| host.handling(host.node_at(scene, x, y)?, &host.taps))
 }
 
-/// Shows what it presses, unless it stopped a coast; a mouse focuses a field, `true` for one.
+/// Shows what it presses, unless it stopped a coast; a mouse focuses a field, `true` if it writes.
 pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now: f64) -> bool {
     let touch = pointer != Pointer::Mouse;
     let (field, pressed) = with(|host| {
@@ -616,7 +616,7 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
         if !touch {
             host.put_handles_away();
         }
-        let field = !touch && host.press_text(scene, at, now);
+        let field = !touch && host.press_text(scene, at, false, now);
         finger.selects = field && host.presses_in_row.count == 1;
         if !touch {
             host.selecting = host.focused.filter(|_| finger.selects);
@@ -635,7 +635,7 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
         let pressed = finger.aim.press;
         host.fingers.push(finger);
         host.meet();
-        (field, pressed)
+        (field && host.writing().is_some(), pressed)
     });
     set_pressed(pressed, true);
     field
@@ -671,7 +671,7 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
         && let Some(from_hold) = with(Host::let_go_of_handle)
     {
         return Lifted {
-            field: from_hold,
+            field: from_hold && with(|host| host.writing().is_some()),
             ..STILL
         };
     }
@@ -688,10 +688,11 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
         let aim = finger.aim;
         let tapped = aim.touch && !aim.strays(at);
         let before = host.selection_now();
-        let field = tapped && host.press_text(scene, at, now);
+        let field = tapped && host.press_text(scene, at, true, now);
         if field {
             host.finger_left_text(before);
         }
+        let field = field && host.writing().is_some();
         let still = !aim.strays(at) && host.presses_in_row.count == 2;
         let twice = aim.twice.filter(|_| still);
         let twice = twice.and_then(|target| Some((target, host.tapped(target, at)?)));

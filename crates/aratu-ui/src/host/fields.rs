@@ -70,9 +70,9 @@ impl Marks {
     }
 }
 
-/// A text field: its signal, the edit in progress, the node of its text and the marks over it.
+/// A text field: its signal, if it writes, the edit in progress, its text's node and marks over it.
 pub(super) struct Field {
-    value: Signal<String>,
+    value: Option<Signal<String>>,
     focused: Option<Signal<bool>>,
     editing: Editing,
     upstream: bool,
@@ -95,6 +95,16 @@ pub(super) struct Field {
 }
 
 impl Field {
+    /// Whether the field takes writing; one that does not is only selected and copied.
+    pub(super) fn writes(&self) -> bool {
+        self.value.is_some()
+    }
+
+    /// Where an edit of the field goes, with the text it leaves.
+    fn written(&self) -> Option<(Signal<String>, String)> {
+        Some((self.value?, self.editing.text.clone()))
+    }
+
     pub(super) fn placeholder(&self) -> &str {
         &self.placeholder
     }
@@ -361,7 +371,7 @@ impl Host {
         self.fields.insert(
             node,
             Field {
-                value: spec.value,
+                value: spec.writes,
                 focused: spec.focused,
                 editing: Editing::default(),
                 upstream: false,
@@ -470,14 +480,27 @@ impl Host {
         }
     }
 
-    /// Puts the caret of the field under a point there; two presses in a row select a word, three a line.
-    pub(super) fn press_field(&mut self, scene: &Scene, x: f32, y: f32, presses: u32) -> bool {
-        let Some(node) = self.field_at(scene, x, y) else {
+    /// Places a caret, or selects a word or a line; a finger's tap on a read-only field is a tap.
+    pub(super) fn press_field(
+        &mut self,
+        scene: &Scene,
+        at: [f32; 2],
+        presses: u32,
+        touch: bool,
+    ) -> bool {
+        let Some(node) = self.field_at(scene, at[0], at[1]) else {
             return false;
         };
-        let at = self.position_under(node, [x, y]);
+        let at = self.position_under(node, at);
         let field = self.fields.get_mut(&node).expect("a field");
         field.settle();
+        if touch && presses == 1 && !field.writes() {
+            field.editing.place(at.byte, false);
+            if self.focused == Some(node) {
+                self.leave_field();
+            }
+            return false;
+        }
         match presses {
             2 => {
                 let word = field.editing.word_at(at.byte);
@@ -549,7 +572,7 @@ impl Host {
         let end = field.editing.text.len();
         field.editing.place(end, false);
         self.focused = Some(node);
-        self.summons = true;
+        self.summons = field.writes();
         self.show_edited(node);
     }
 
@@ -562,12 +585,17 @@ impl Host {
         Some((Position { byte, ..to }, goal))
     }
 
-    /// Applies a key to the focused field.
+    /// Applies a key to the focused field; one that takes no writing only moves and copies.
     pub(super) fn key_field(&mut self, key: Key, modifiers: Modifiers) -> Edited {
         let mut edited = Edited::default();
         let Some(node) = self.focused else {
             return edited;
         };
+        let writes = matches!(key, Key::Backspace | Key::Delete | Key::Enter)
+            || (modifiers.command && key == Key::Character('x'));
+        if writes && !self.fields[&node].writes() {
+            return edited;
+        }
         self.put_handles_away();
         let field = self.fields.get_mut(&node).expect("the focused field");
         let goal = field.goal;
@@ -631,15 +659,20 @@ impl Host {
             Key::Tab | Key::Character(_) => return edited,
         }
         if field.editing.text != before {
-            edited.write = Some((field.value, field.editing.text.clone()));
+            edited.write = field.written();
         }
         self.show_edited(node);
         edited
     }
 
+    /// The focused field, if it takes writing.
+    pub(super) fn writing(&self) -> Option<usize> {
+        self.focused.filter(|node| self.fields[node].writes())
+    }
+
     /// Puts typed or committed text in the focused field.
     pub(super) fn type_field(&mut self, text: &str) -> Edited {
-        let Some(node) = self.focused else {
+        let Some(node) = self.writing() else {
             return Edited::default();
         };
         self.put_handles_away();
@@ -647,7 +680,7 @@ impl Host {
         field.settle();
         let text = field.accepted(text);
         field.editing.insert(&text);
-        let write = Some((field.value, field.editing.text.clone()));
+        let write = field.written();
         self.show_edited(node);
         Edited {
             write,
@@ -658,14 +691,18 @@ impl Host {
     /// Replaces all a field holds, focused or not, as an assistive technology writes in it.
     pub(super) fn write_field(&mut self, target: NodeRef, text: &str) -> Edited {
         let (node, holds) = (target.node, self.holds(target));
-        let Some(field) = self.fields.get_mut(&node).filter(|_| holds) else {
+        let field = self
+            .fields
+            .get_mut(&node)
+            .filter(|field| holds && field.writes());
+        let Some(field) = field else {
             return Edited::default();
         };
         field.settle();
         let text = field.accepted(text);
         field.editing.select(0..field.editing.text.len());
         field.editing.insert(&text);
-        let write = Some((field.value, field.editing.text.clone()));
+        let write = field.written();
         match self.focused == Some(node) {
             true => {
                 self.put_handles_away();
@@ -681,7 +718,7 @@ impl Host {
 
     /// Shows what an input method composes at the cursor, in place of the selection.
     pub(super) fn compose_field(&mut self, text: &str) -> Edited {
-        let Some(node) = self.focused else {
+        let Some(node) = self.writing() else {
             return Edited::default();
         };
         self.put_handles_away();
@@ -689,7 +726,7 @@ impl Host {
         let mut write = None;
         if !text.is_empty() && !field.editing.selection().is_empty() {
             field.editing.insert("");
-            write = Some((field.value, field.editing.text.clone()));
+            write = field.written();
         }
         field.composing = text.to_owned();
         self.show_edited(node);
@@ -699,18 +736,22 @@ impl Host {
         }
     }
 
-    /// Takes what an input method that keeps the text itself says the focused field holds now.
+    /// Takes what an input method says the focused field holds; of a read-only one, the selection.
     pub(super) fn restore_field(&mut self, state: EditState) -> Edited {
         let Some(node) = self.focused else {
             return Edited::default();
         };
         let field = self.fields.get_mut(&node).expect("the focused field");
-        field.settle();
         let text = match field.multiline {
             true => state.text,
             false => state.text.replace(['\r', '\n'], " "),
         };
-        let write = (field.editing.text != text).then(|| (field.value, text.clone()));
+        if !field.writes() && field.editing.text != text {
+            return Edited::default();
+        }
+        field.settle();
+        let changed = field.value.filter(|_| field.editing.text != text);
+        let write = changed.map(|value| (value, text.clone()));
         let before = field.editing.selection();
         field.editing.restore(text, state.anchor, state.cursor);
         let moved = field.editing.selection() != before;
@@ -754,7 +795,7 @@ impl Host {
             keyboard: field.keyboard,
             secure: field.secure,
             multiline: field.multiline,
-            read_only: false,
+            read_only: !field.writes(),
             menu: self.menu_area(),
             loupe: self.loupe_area(),
         })
@@ -777,9 +818,9 @@ impl Host {
         phase.is_multiple_of(2)
     }
 
-    /// When the caret next shows or hides, while a field has the focus.
+    /// When the caret next shows or hides, while a field that takes writing has the focus.
     pub(super) fn next_blink(&self, now: Instant) -> Option<Instant> {
-        self.focused?;
+        self.writing()?;
         let since = now.saturating_duration_since(self.blink_from).as_millis();
         let phases = since / BLINK.as_millis() + 1;
         let next = BLINK.as_millis() * phases;
@@ -825,7 +866,8 @@ impl Host {
         }
         self.fields_stale = false;
         let blinking_on = self.caret_shows(Instant::now());
-        let caret = self.caret_rect().map(|(_, caret)| caret);
+        let caret = self.writing().and_then(|_| self.caret_rect());
+        let caret = caret.map(|(_, caret)| caret);
         let mut selection = Vec::new();
         let mut mark = Vec::new();
         if let Some((field, label)) = self.focused.and_then(|node| self.field_and_label(node)) {

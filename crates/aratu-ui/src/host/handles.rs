@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
 use aratu_text::Position;
 
-use super::{Host, intersection, snap};
+use super::{Field, Host, intersection, snap};
 
 /// How far from the middle of a handle a finger takes hold of it; less for one that just appears.
 const REACH: f32 = 26.0;
@@ -215,14 +215,15 @@ impl Host {
         seen.then_some(End { row, kind })
     }
 
-    /// The caret, or both ends of the selection, wherever they can be seen.
+    /// The caret of a field that takes writing, or both ends of the selection, wherever seen.
     fn ends(&self) -> [Option<End>; 2] {
         let Some((node, selection)) = self.selection_now() else {
             return [None, None];
         };
         if selection.is_empty() {
-            let caret = self.end_at(node, selection.end.into(), Kind::Caret);
-            return [caret, None];
+            let writes = self.fields.get(&node).is_some_and(Field::writes);
+            let caret = writes.then(|| self.end_at(node, selection.end.into(), Kind::Caret));
+            return [caret.flatten(), None];
         }
         let end = Position {
             byte: selection.end,
@@ -381,9 +382,9 @@ impl Host {
             return;
         };
         field.settle();
-        let word = match manner {
-            Manner::Drops => Some(field.word_at(to.byte)).filter(|word| !word.is_empty()),
-            Manner::Pins => None,
+        let word = match manner == Manner::Drops || !field.writes() {
+            true => Some(field.word_at(to.byte)).filter(|word| !word.is_empty()),
+            false => None,
         };
         match &word {
             Some(word) => field.select(word.start, word.end),

@@ -135,7 +135,7 @@ enum Binding {
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
-    Field(usize, Signal<String>),
+    Field(usize, Box<dyn Fn() -> String>),
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
     Shown(usize, Box<dyn Fn() -> bool>),
@@ -968,11 +968,15 @@ impl Host {
         }
         .expect("taffy accepts any style and its own node ids");
         self.layout_nodes[node] = layout_node;
-        if let Some(spec) = field {
-            bindings.push(Binding::Field(node, spec.value));
+        if let Some(mut spec) = field {
+            let shows = std::mem::replace(&mut spec.shows, Prop::Fixed(String::new()));
             let focus = spec.focused.map(|focused| Binding::Focus(node, focused));
-            bindings.extend(focus);
             self.add_field(node, spec);
+            match shows {
+                Prop::Fixed(text) => self.field_value(node, text),
+                Prop::Reactive(read) => bindings.push(Binding::Field(node, read)),
+            }
+            bindings.extend(focus);
         }
         node
     }
@@ -2189,8 +2193,8 @@ fn bind(bindings: Vec<Binding>) {
                 let source = source();
                 with(|host| host.set_image(node, source));
             }),
-            Binding::Field(node, value) => effect(move || {
-                let text = value.get();
+            Binding::Field(node, read) => effect(move || {
+                let text = read();
                 with(|host| host.field_value(node, text));
             }),
             Binding::Focus(node, focused) => effect(move || {
