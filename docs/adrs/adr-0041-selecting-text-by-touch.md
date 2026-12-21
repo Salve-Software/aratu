@@ -99,8 +99,9 @@ On iOS the touches were not checked by hand, as the device tool could not reach 
 
 A selectable text that only grows has no scroll element inside, as no area that only grows has
 (ADR-0026, version 1.8). With one, three paragraphs of a page made seven layers of the scene against
-two, since a scroll element has a layer and what follows it another. Without it, mounting 300 paragraphs took 1.74 ms selectable against 1.42 ms plain (median
-of 15 on the Mac), where it had taken 3.25 against 1.95 ms.
+two, since a scroll element has a layer and what follows it another. Without it, mounting 300
+paragraphs took 1.74 ms selectable against 1.42 ms plain (median of 15 on the Mac), where it had
+taken 3.25 against 1.95 ms.
 
 ## References
 
