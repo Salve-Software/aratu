@@ -78,6 +78,7 @@ version = "0.0.1"
 dependencies = [
  "android-activity",
  "jni",
+ "libc",
  "ndk",
  "ndk-sys",
  "raw-window-handle",

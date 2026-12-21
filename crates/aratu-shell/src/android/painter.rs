@@ -239,7 +239,7 @@ impl Hand {
                 false => looper.poll_once(),
             };
             let late = waiting && matches!(polled, Ok(Poll::Timeout) | Err(_));
-            let ticked = self.clock.take_tick();
+            let ticked = self.clock.take_tick().is_some();
             let Some((brought, owed)) = self.follow_orders() else {
                 return;
             };

@@ -88,7 +88,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         if woken.swap(false, Ordering::Acquire) || runner.is_due() {
             runner.ask_for_frame();
         }
-        if runner.clock.take_tick() {
+        if runner.clock.take_tick().is_some() {
             runner.draw();
         }
         runner.read_out();
