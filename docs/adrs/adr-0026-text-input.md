@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.6
+**Version:** 1.7
 
 ---
 
@@ -47,6 +47,10 @@ every 530 ms, solid while typing, on frames asked for by time.
 e-mail, URL), and `secure()` shows a dot per grapheme, keeps the value out of the accessibility
 tree and the clipboard, and tells the input method not to learn it.
 
+A field may have its focus in a signal, `focused(signal)` (version 1.7). Set by the app, it puts the
+caret at the end of the field, or takes it away, and brings the keyboard or puts it away. It follows
+what the user does, and says so once the field is unmounted, which leaves the focus with no field.
+
 ### Several lines (version 1.5)
 
 `text_area(value)` wraps its text and is as tall as it, from `min_lines` up to `max_lines`. Enter
@@ -76,9 +80,8 @@ what it says then is told on the next turn of the main queue.
 How far the keyboard covers the view becomes the bottom of the safe area while it is up, so content
 padded by `safe_area()` rises above it. UIKit says where the keyboard ends and in how long, on a
 curve it does not name, so the height is not computed: a view with no width is pinned between the
-top of `keyboardLayoutGuide` and the bottom of the window, UIKit slides it inside the keyboard's
-own animation, and before each frame the host reads the height its presentation layer has. A
-`UIKeyboardWillChangeFrameNotification` wakes the clock, which rests again once the view stops.
+top of `keyboardLayoutGuide` and the bottom of the window, and UIKit slides it inside the keyboard's
+own animation, which is what the content goes by (ADR-0044).
 
 Until version 1.3 the view adopted `UIKeyInput`, which has no autocorrection or compositions.
 
@@ -129,9 +132,8 @@ A key in a text area takes 20 µs with 1 KB of text, 26 µs with 10 KB and 67 µ
 `--release`, `time_typing_in_a_long_text`): only what changed is laid out and shown again (ADR-0023,
 ADR-0040).
 
-Handles, the menu to copy and paste and the loupe are in ADR-0041. The safe area follows
-the keyboard on both phones, a layout per frame for as long as it slides: 22 frames in a row, 17 ms
-apart, on the iOS 27.0 simulator, which draws at 60 Hz. The iOS field was checked there:
+Handles, the menu to copy and paste and the loupe are in ADR-0041, and how the screen goes with the
+keyboard on both phones in ADR-0044. The iOS field was checked on the iOS 27.0 simulator:
 autocorrection turned "Teh" into "The", a suggestion was taken, emoji, delete and Return arrived; a
 composition in another language was not tried there. On both phones an area took lines from the
 keyboard's own Return, and the screen went up with the caret when they reached it.

@@ -37,8 +37,8 @@ What works today:
   goes on if the app is busy.
 - **Input.** Taps, presses, long presses and pans that share a finger with scrolling; text fields of
   one line or many with the platform's keyboard, autocorrection, compositions, secure entry, and
-  handles, loupe and menu to select, copy and paste;
-  content that follows the keyboard as it slides, and the caret as it moves.
+  handles, loupe and menu to select, copy and paste; a focus the app can give. The screen goes up
+  and down in the same frames as the keyboard, and scrolls after the caret.
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
   finger's. Elements spring to where layout moves them, and content comes and leaves. What only

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -32,9 +32,10 @@ apply each other's operations drift apart.
 
 **The edges of the window.** The activity reports the insets of the system bars, the cutout and
 the keyboard, whichever covers more on each side. They are the safe area, so what follows
-`safe_area()` rises above the keyboard. While the keyboard slides, a
-`WindowInsetsAnimation.Callback` reports the edges of every frame of its animation, so the content
-moves with it. The window lays out under the bars on every target.
+`safe_area()` rises above the keyboard. How the two go together as it slides, which the activity
+does by moving the keyboard itself, is in ADR-0044. While the bars slide, a
+`WindowInsetsAnimation.Callback` reports the edges of every frame of their animation. The window
+lays out under the bars on every target.
 
 **The bar icons** are dark over a light `Config::background` and light over a dark one.
 
@@ -47,6 +48,7 @@ method and no edges but the rectangle the glue names.
 
 **Going back** (version 1.2). While the app has somewhere to go back to, the activity registers an
 `OnBackInvokedCallback`; when it does not, the system handles the gesture and shows where it leads.
+While there is a keyboard another one, ahead of the input method's, takes that away (ADR-0044).
 
 **No Gradle still.** `examples/android.sh` compiles the class with `javac` and `d8` from the SDK
 and adds a 10 KB `classes.dex` to the APK.
@@ -72,11 +74,11 @@ on the empty text. Gboard committed each key in this field without a composition
 composed, and the line drawn under it, are covered by tests.
 
 The inbox and the natives are one per process: a second window of the same app would need them per
-activity. Showing the keyboard took the bottom edge from 63 to 883 pixels over 20 frames on the
-emulator. This activity is also where TalkBack finds the scene's elements (ADR-0027).
+activity. This activity is also where TalkBack finds the scene's elements (ADR-0027).
 
 ## References
 
 - [ADR-0014](adr-0014-android-through-the-portable-path.md)
-- [ADR-0026](adr-0026-text-input.md)
+- [ADR-0026](adr-0026-text-input.md),
+  [ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md)
 - `crates/aratu-android/`

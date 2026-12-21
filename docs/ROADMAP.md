@@ -129,6 +129,9 @@ targets goes back to the drawing board before the next one starts.
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
 - [x] Keyboard and input method on iOS and Android (ADR-0026, ADR-0030)
 - [x] Autocorrection and compositions on iOS (ADR-0026)
+- [x] The screen and the keyboard in the same frames, on both phones (ADR-0044)
+- [ ] A keyboard that is dragged away with the content, and that the back gesture moves
+- [x] A focus the app gives and follows (ADR-0026)
 - [x] Multi-line text input, and scrolling that follows the caret (ADR-0026)
 - [x] Selecting text by touch: handles, a loupe, and the platform's menu to copy and paste
   (ADR-0041)
@@ -150,3 +153,4 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 10 — Tooling
 
 - [ ] CLI, hot reload, screen inspector, profiler
+- [ ] What each frame did in the systems' own traces, Perfetto and Instruments
