@@ -128,7 +128,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Each finger by itself, two that pinch, a trackpad's pinch, and an element that enlarges as a
   photo (ADR-0045)
 - [ ] Text drawn again at the size an element grows to
-- [ ] iOS: life-cycle events
+- [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
 - [x] Custom Android shell, paced by the display's vsync (ADR-0033)
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
 - [x] Keyboard and input method on iOS and Android (ADR-0026, ADR-0030)
@@ -147,7 +147,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Accessibility on macOS
 - [ ] Embedded native views (map, camera, webview)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
-- [ ] Saving and restoring an app's state when the system ends it
+- [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
+- [ ] Android's `onTrimMemory`, and the backend's textures given back out of sight
 
 ## Phase 9 — Template OTA
 

@@ -16,7 +16,7 @@ Early prototype. It builds multi-screen apps with layout, text, images, touch, l
 input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
 measured against AppKit on the Mac and against UIKit, SwiftUI and Android Views on a simulator and
 an emulator. It has not been measured on a phone, and still lacks much of what a real app needs:
-accessibility on the desktop, native views inside a screen, saved state. Progress is in
+accessibility on the desktop, native views inside a screen. Progress is in
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
@@ -43,6 +43,8 @@ What works today:
   entry, and handles, loupe and menu to select, copy and paste; a focus the app can give. The screen
   goes up and down in the same frames as the keyboard, and scrolls after the caret.
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
+- **Life.** Whether the app is in front, behind or out of sight, as a signal; out of sight it gives
+  memory back, and texts it keeps come back if the system ends it there.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
   finger's. Elements spring to where layout moves them, and content comes and leaves. What only
   moves is worked out ahead and needs no frames from the app.
