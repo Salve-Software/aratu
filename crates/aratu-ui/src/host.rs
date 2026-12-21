@@ -698,7 +698,6 @@ impl Host {
             true => {
                 let own = self.open_pane(scene, None, pane);
                 self.moved_of[node] = Some(own);
-                self.panes[own].culls &= !turned;
                 if turned {
                     self.panes[own].turn = Some(Turn {
                         node,

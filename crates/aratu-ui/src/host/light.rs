@@ -6,7 +6,7 @@ use std::time::Duration;
 use aratu_scene::{GlyphStyle, ImageStyle, Layer, Rect, Scene, SlotId, Store};
 use aratu_text::{Change, Emitted, Ink};
 
-use super::{Axis, Host, Label, Pane, intersection};
+use super::{Axis, Host, Label, Pane, Turn, intersection};
 
 /// Rows of a text up to which it goes in the scene whole when any of it is near sight.
 const SHORT: usize = 4;
@@ -20,6 +20,8 @@ const SOONER: f32 = 0.3;
 const AHEAD: Duration = Duration::from_millis(200);
 /// Things a pane lists before it looks for ones that are gone among them.
 const CROWD: usize = 64;
+/// What an element that turns, grows or slides lights when its box is near sight: all it holds.
+const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 2e9, 2e9);
 
 #[cfg(test)]
 thread_local! {
@@ -216,6 +218,10 @@ impl Host {
                     stretched(wide, Axis::Vertical, down, down)
                 }
             };
+            let wanted = match pane.turn {
+                Some(turn) if !is_empty(wanted) => self.whole_or_none(turn, wanted),
+                _ => wanted,
+            };
             return (pane.lit != Some(wanted)).then_some(wanted);
         }
         let (least, most) = self.reach_of(index, AHEAD);
@@ -233,6 +239,16 @@ impl Host {
             false => 0.0,
         };
         Some(stretched(seen, pane.axis, margin, margin))
+    }
+
+    /// All that an element that turns, grows or slides holds while a box thrice its own is near.
+    fn whole_or_none(&self, turn: Turn, near: Rect) -> Rect {
+        let Rect { x, y, w, h } = self.frames[turn.node];
+        let around = Rect::new(x - w, y - h, 3.0 * w, 3.0 * h);
+        match overlap(around, near) {
+            true => EVERYWHERE,
+            false => Rect::default(),
+        }
     }
 
     /// Puts in the scene what came near sight and what was placed there, and takes out the rest.

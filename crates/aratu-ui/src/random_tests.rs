@@ -87,7 +87,7 @@ impl Random {
             open: self.below(3) == 0,
             faded: self.pick(&[1.0, 1.0, 0.5, 0.0]),
             moved: self.pick(&[[0.0, 0.0], [0.0, 0.0], [12.0, -3.0]]),
-            grown: self.pick(&[1.0, 1.0, 1.0, 0.8]),
+            grown: self.pick(&[1.0, 1.0, 1.0, 0.8, 2.5]),
         }
     }
 }

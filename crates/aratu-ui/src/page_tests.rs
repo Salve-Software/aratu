@@ -308,6 +308,35 @@ fn an_image_is_made_when_it_comes_near_sight_and_let_go_when_it_leaves() {
 }
 
 #[test]
+fn a_gallery_of_photos_that_grow_has_only_those_near_sight_in_the_scene() {
+    let position = signal(0.0);
+    let photo = |at: usize| {
+        let texels = vec![at as u8; 64 * 64 * 4];
+        let pixels = aratu_scene::Image::new(64, 64, texels).expect("four bytes a texel");
+        let photo = image(pixels).size(VIEW.0, VIEW.1).shrink(0.0);
+        photo.scale(move || if at == 7 { 2.0 } else { 1.0 })
+    };
+    let photos = (0..200).map(photo);
+    let gallery = horizontal_scroll()
+        .fill()
+        .position(position)
+        .children(photos);
+    let mut scene = open(gallery);
+    let pictures = |scene: &Scene| -> usize {
+        let layers = scene.layers().iter();
+        layers.map(|layer| layer.pictures.len()).sum()
+    };
+    assert!((1..=3).contains(&pictures(&scene)), "{}", pictures(&scene));
+
+    for step in 1..=60 {
+        position.set(f64::from(step) * f64::from(VIEW.0) / 2.0);
+        flush(&mut scene);
+        let there = pictures(&scene);
+        assert!((2..=5).contains(&there), "{there} at step {step}");
+    }
+}
+
+#[test]
 fn images_are_made_from_further_away_than_text() {
     let position = signal(0.0);
     let card = |at: usize| {
