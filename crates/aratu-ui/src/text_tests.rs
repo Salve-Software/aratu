@@ -188,6 +188,48 @@ fn centered_text_sits_in_the_middle_of_a_wider_box() {
     assert!((left - (100.0 - right)).abs() <= 2.0, "{left} and {right}");
 }
 
+/// The glyphs of a label in a box, after its text or the box's width changed to what they are now.
+fn glyphs_after(from: (&str, f32), to: (&str, f32), align: TextAlign) -> Vec<Rect> {
+    let (content, width) = (signal(from.0.to_owned()), signal(from.1));
+    let label = text(move || content.get()).text_align(align);
+    let label = label.width(move || width.get());
+    let mut scene = Scene::new();
+    host::mount(&mut scene, column().fill().child(label));
+    host::flush(&mut scene, 400.0, 100.0, 1.0);
+    content.set(to.0.to_owned());
+    width.set(to.1);
+    host::flush(&mut scene, 400.0, 100.0, 1.0);
+    let rects = scene.layers()[0].glyphs.rects().iter();
+    rects.copied().filter(|rect| rect.w > 0.0).collect()
+}
+
+#[test]
+fn a_label_that_changed_looks_as_if_it_had_always_been_so() {
+    let labels = [
+        ("crab", 200.0),
+        ("a crab", 200.0),
+        ("crab", 260.0),
+        ("שלום", 200.0),
+    ];
+    let others = [
+        ("mud", 200.0),
+        ("crab", 320.0),
+        ("עולם שם", 200.0),
+        ("שלום", 260.0),
+    ];
+    for align in [TextAlign::Start, TextAlign::Center, TextAlign::End] {
+        for (from, to) in labels.into_iter().zip(others) {
+            let changed = glyphs_after(from, to, align);
+            let anew = glyphs_after(to, to, align);
+            assert_eq!(changed, anew, "{from:?} to {to:?}, {align:?}");
+            for (from, to) in [(from, (to.0, from.1)), (from, (from.0, to.1))] {
+                let changed = glyphs_after(from, to, align);
+                assert_eq!(changed, glyphs_after(to, to, align), "{from:?} to {to:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn reactive_text_is_reshaped_when_its_signal_changes() {
     let count = signal(7);

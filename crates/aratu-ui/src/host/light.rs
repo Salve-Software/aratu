@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use aratu_scene::{GlyphStyle, ImageStyle, Layer, Rect, Scene, SlotId, Store};
-use aratu_text::{Emitted, Ink};
+use aratu_text::{Change, Emitted, Ink};
 
 use super::{Axis, Host, Label, Pane, intersection};
 
@@ -79,6 +79,25 @@ impl Label {
     pub(super) fn leave(&mut self, layer: &mut Layer) {
         keep(&mut layer.glyphs, &mut self.glyphs, &(0..0));
         keep(&mut layer.pictures, &mut self.pictures, &(0..0));
+    }
+
+    /// Puts what was emitted in the place of all the label had, or had of some rows.
+    fn show(&mut self, layer: &mut Layer, rows: Option<&Range<usize>>, emitted: &[Emitted]) {
+        let every = [self.glyphs.len(), self.pictures.len()].map(|count| 0..count);
+        let [glyphs, pictures] = match rows {
+            Some(rows) => [places(&self.glyphs, rows), places(&self.pictures, rows)],
+            None => every,
+        };
+        let at = self.origin;
+        let (masks, colors) = (masks(emitted), colors(emitted));
+        replace(&mut layer.glyphs, &mut self.glyphs, glyphs, masks, at);
+        replace(
+            &mut layer.pictures,
+            &mut self.pictures,
+            pictures,
+            colors,
+            at,
+        );
     }
 
     /// What the label holds on to for its text and what it has in the scene.
@@ -292,8 +311,9 @@ impl Host {
             true => 0..0,
             false => label.rows_in(lit),
         };
-        let shape = (label.frame.w, scale);
-        let as_shown = !label.stale && label.shaped_for == Some(shape);
+        let change = label.paragraph.take_change();
+        let shape = (label.paragraph.placed_across(), scale);
+        let as_shown = change != Change::All && label.shown_for == Some(shape);
         let stay = match as_shown {
             true => rows.start.max(label.rows.start)..rows.end.min(label.rows.end),
             false => 0..0,
@@ -304,14 +324,7 @@ impl Host {
             label.leave(&mut scene[label.layer]);
         } else if stay.is_empty() {
             text.emit(&label.paragraph, rows.clone(), scale, scene, emitted);
-            let layer = &mut scene[label.layer];
-            replace(&mut layer.glyphs, &mut label.glyphs, masks(emitted), at);
-            replace(
-                &mut layer.pictures,
-                &mut label.pictures,
-                colors(emitted),
-                at,
-            );
+            label.show(&mut scene[label.layer], None, emitted);
         } else {
             let layer = &mut scene[label.layer];
             if label.rows != rows {
@@ -322,32 +335,18 @@ impl Host {
                 shift(&mut layer.glyphs, &label.glyphs, at);
                 shift(&mut layer.pictures, &label.pictures, at);
             }
-            for come in [rows.start..stay.start, stay.end..rows.end] {
-                if come.is_empty() {
-                    continue;
+            let changed = match change {
+                Change::Rows(rows) => rows.start.max(stay.start)..rows.end.min(stay.end),
+                Change::None | Change::All => 0..0,
+            };
+            for part in [changed, rows.start..stay.start, stay.end..rows.end] {
+                if !part.is_empty() {
+                    text.emit(&label.paragraph, part.clone(), scale, scene, emitted);
+                    label.show(&mut scene[label.layer], Some(&part), emitted);
                 }
-                let first = come.start < stay.start;
-                text.emit(&label.paragraph, come, scale, scene, emitted);
-                let layer = &mut scene[label.layer];
-                add(
-                    &mut layer.glyphs,
-                    &mut label.glyphs,
-                    masks(emitted),
-                    at,
-                    first,
-                );
-                let pictures = colors(emitted);
-                add(
-                    &mut layer.pictures,
-                    &mut label.pictures,
-                    pictures,
-                    at,
-                    first,
-                );
             }
         }
-        label.stale = false;
-        label.shaped_for = (!rows.is_empty()).then_some(shape);
+        label.shown_for = (!rows.is_empty()).then_some(shape);
         label.rows = rows;
         label.drawn_at = label.origin;
     }
@@ -375,55 +374,43 @@ fn colors(emitted: &[Emitted]) -> impl Iterator<Item = (&Emitted, ImageStyle)> {
     })
 }
 
-/// Puts what was emitted in the place of all a label had, in the same slots.
+/// Where a label has what it has of some rows, or would have it.
+fn places<S>(kept: &[Kept<S>], rows: &Range<usize>) -> Range<usize> {
+    let before = |end: usize| kept.partition_point(|one| (one.row as usize) < end);
+    before(rows.start)..before(rows.end)
+}
+
+/// Puts what was emitted in some places of what a label has, in the slots it had there.
 fn replace<'a, S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
     kept: &mut Vec<Kept<S>>,
-    emitted: impl Iterator<Item = (&'a Emitted, S)>,
+    places: Range<usize>,
+    mut emitted: impl Iterator<Item = (&'a Emitted, S)>,
     [x, y]: [f32; 2],
 ) {
-    let mut count = 0;
-    for (Emitted { rect, row, .. }, style) in emitted {
-        let place = rect.at(x + rect.x, y + rect.y);
-        let slot = match kept.get(count) {
-            Some(old) => {
-                store.set_rect(old.slot, place);
-                store.set_style(old.slot, style);
-                old.slot
-            }
-            None => store.insert(place, style),
+    let mut next = places.start;
+    let place = |rect: Rect| rect.at(x + rect.x, y + rect.y);
+    for old in &mut kept[places.clone()] {
+        let Some((Emitted { rect, row, .. }, style)) = emitted.next() else {
+            break;
         };
-        let now = Kept {
-            slot,
-            at: [rect.x, rect.y],
-            row: *row,
-        };
-        match kept.get_mut(count) {
-            Some(old) => *old = now,
-            None => kept.push(now),
+        store.set_rect(old.slot, place(*rect));
+        store.set_style(old.slot, style);
+        (old.at, old.row) = ([rect.x, rect.y], *row);
+        next += 1;
+    }
+    if next < places.end {
+        for gone in kept.drain(next..places.end) {
+            store.remove(gone.slot);
         }
-        count += 1;
+        return;
     }
-    for gone in kept.drain(count..) {
-        store.remove(gone.slot);
-    }
-}
-
-/// Puts rows that were emitted before all that a label has, or after.
-fn add<'a, S: Copy + Default + PartialEq>(
-    store: &mut Store<S>,
-    kept: &mut Vec<Kept<S>>,
-    emitted: impl Iterator<Item = (&'a Emitted, S)>,
-    [x, y]: [f32; 2],
-    before: bool,
-) {
-    let end = if before { 0 } else { kept.len() };
-    let new = emitted.map(|(Emitted { rect, row, .. }, style)| Kept {
-        slot: store.insert(rect.at(x + rect.x, y + rect.y), style),
+    let more = emitted.map(|(Emitted { rect, row, .. }, style)| Kept {
+        slot: store.insert(place(*rect), style),
         at: [rect.x, rect.y],
         row: *row,
     });
-    kept.splice(end..end, new);
+    kept.splice(next..next, more);
 }
 
 /// Takes out all that a label has in other rows.
@@ -432,12 +419,11 @@ fn keep<S: Copy + Default + PartialEq>(
     kept: &mut Vec<Kept<S>>,
     rows: &Range<usize>,
 ) {
-    let [first, last] =
-        [rows.start, rows.end].map(|end| kept.partition_point(|one| (one.row as usize) < end));
-    for gone in kept.drain(last..) {
+    let Range { start, end } = places(kept, rows);
+    for gone in kept.drain(end..) {
         store.remove(gone.slot);
     }
-    for gone in kept.drain(..first) {
+    for gone in kept.drain(..start) {
         store.remove(gone.slot);
     }
 }

@@ -214,11 +214,10 @@ struct Label {
     glyphs: Vec<Kept<GlyphStyle>>,
     pictures: Vec<Kept<ImageStyle>>,
     rows: Range<usize>,
-    shaped_for: Option<(f32, f32)>,
+    shown_for: Option<(Option<f32>, f32)>,
     drawn_at: [f32; 2],
     origin: [f32; 2],
     frame: Rect,
-    stale: bool,
     layer: LayerId,
     pane: Option<usize>,
 }
@@ -759,8 +758,7 @@ impl Host {
                     debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
                     text.reset(&mut label.paragraph, &content, style);
                     label.content = content;
-                    label.shaped_for = None;
-                    label.stale = true;
+                    label.shown_for = None;
                     label.layer = layer;
                     label.pane = Some(pane);
                 } else {
@@ -770,11 +768,10 @@ impl Host {
                         glyphs: Vec::new(),
                         pictures: Vec::new(),
                         rows: 0..0,
-                        shaped_for: None,
+                        shown_for: None,
                         drawn_at: [0.0, 0.0],
                         origin: [0.0, 0.0],
                         frame: Rect::default(),
-                        stale: true,
                         layer,
                         pane: Some(pane),
                     });
@@ -1525,7 +1522,6 @@ impl Host {
                 text.set_text(&mut label.paragraph, &label.content, &content);
             }
             label.content = content;
-            label.stale = true;
             self.layout_dirty = true;
             self.tree
                 .mark_dirty(self.layout_nodes[node])
@@ -2357,6 +2353,12 @@ pub(crate) fn thumb_due() -> Option<Instant> {
 #[cfg(test)]
 pub(crate) fn set_culling(on: bool) {
     light::CULLING.set(on);
+}
+
+/// Scrolls what is in each field back to its start, as it is in one just mounted.
+#[cfg(test)]
+pub(crate) fn rewind_fields() {
+    with(Host::rewind_fields);
 }
 
 #[cfg(test)]

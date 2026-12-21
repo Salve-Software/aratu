@@ -521,6 +521,7 @@ impl TextSystem {
             style,
             width: None,
             layout: Layout::Lines(Lines::default()),
+            change: Change::All,
         };
         self.shape(&mut paragraph, text);
         paragraph
@@ -547,11 +548,12 @@ impl TextSystem {
         };
         let number = self.style_of(paragraph.style);
         let shaper = &mut self.shaper(paragraph.style, number);
-        let refilled = lines.refill(old, text, shaper);
-        if refilled {
-            lines.wrap(paragraph.width);
-        }
-        refilled
+        let Some(change) = lines.refill(old, text, shaper) else {
+            return false;
+        };
+        paragraph.change.join(change);
+        self.wrap(paragraph);
+        true
     }
 
     /// Lays out without a width limit, then wraps if the lines do not fit the paragraph's.
@@ -561,6 +563,7 @@ impl TextSystem {
         } else {
             self.shape_buffer(paragraph, text);
         }
+        paragraph.change = Change::All;
         self.wrap(paragraph);
     }
 
@@ -707,7 +710,11 @@ impl TextSystem {
     fn wrap(&mut self, paragraph: &mut Paragraph) {
         let width = paragraph.width;
         match &mut paragraph.layout {
-            Layout::Lines(lines) => lines.wrap(width),
+            Layout::Lines(lines) => {
+                if lines.wrap(width) {
+                    paragraph.change = Change::All;
+                }
+            }
             Layout::Shaped(shaped) => {
                 let fits = shaped
                     .unwrapped_width
@@ -1000,9 +1007,44 @@ pub struct Paragraph {
     style: TextStyle,
     width: Option<f32>,
     layout: Layout,
+    change: Change,
+}
+
+/// What in a paragraph is not where it was, or not as it was: some of its rows, or all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Change {
+    #[default]
+    None,
+    Rows(Range<usize>),
+    All,
+}
+
+impl Change {
+    /// Has this change also be another that came after it.
+    fn join(&mut self, next: Self) {
+        *self = match (std::mem::take(self), next) {
+            (Self::None, change) | (change, Self::None) => change,
+            (Self::Rows(rows), Self::Rows(more)) => {
+                Self::Rows(rows.start.min(more.start)..rows.end.max(more.end))
+            }
+            _ => Self::All,
+        };
+    }
 }
 
 impl Paragraph {
+    /// What changed in its rows since this was last asked, but for a new width to place them in.
+    pub fn take_change(&mut self) -> Change {
+        std::mem::take(&mut self.change)
+    }
+
+    /// The width its rows are placed across, when that is not just from its start.
+    pub fn placed_across(&self) -> Option<f32> {
+        let from_start =
+            matches!(self.layout, Layout::Lines(_)) && self.style.align == Align::Start;
+        self.width.filter(|_| !from_start)
+    }
+
     fn across(&self) -> Across {
         Across {
             align: self.style.align,
@@ -1161,6 +1203,7 @@ mod tests {
             style,
             width: None,
             layout: Layout::Lines(Lines::default()),
+            change: Change::All,
         };
         system.shape_buffer(&mut paragraph, text);
         system.wrap(&mut paragraph);
@@ -1803,6 +1846,73 @@ mod tests {
             }
         }
         assert!(kept > 1_000, "{kept} of 1,200 were changed in place");
+    }
+
+    #[test]
+    fn an_edit_tells_which_rows_are_others() {
+        let mut system = TextSystem::new();
+        let mut scene = Scene::new();
+        let lines = [
+            "The crabs climb the roots when the tide comes in.",
+            "",
+            "Mud.",
+        ];
+        let mut text = lines.repeat(20).join("\n");
+        let mut paragraph = system.paragraph(&text, STYLE);
+        system.set_width(&mut paragraph, Some(150.0));
+        let mut rows_of = |system: &mut TextSystem, paragraph: &Paragraph| {
+            let mut out = Vec::new();
+            system.emit(paragraph, 0..paragraph.rows(), 2.0, &mut scene, &mut out);
+            let row = |row: usize| {
+                let of_row = out.iter().filter(move |glyph| glyph.row as usize == row);
+                of_row.copied().collect::<Vec<_>>()
+            };
+            (0..paragraph.rows()).map(row).collect::<Vec<_>>()
+        };
+        assert_eq!(paragraph.take_change(), Change::All);
+        let mut before = rows_of(&mut system, &paragraph);
+
+        let mut seed = 9_u32;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % below
+        };
+        let mut told = [0, 0, 0];
+        for step in 0..600 {
+            let edits = 1 + step % 3 / 2;
+            for _ in 0..edits {
+                let at = next(text.len());
+                let to = (at + next(3)).min(text.len());
+                let mut new = text.clone();
+                new.replace_range(at..to, ["", "i", "l", "w", "crab", " "][next(6)]);
+                system.set_text(&mut paragraph, &text, &new);
+                text = new;
+            }
+            let now = rows_of(&mut system, &paragraph);
+            match paragraph.take_change() {
+                Change::None => {
+                    assert_eq!(before, now, "step {step}");
+                    told[0] += 1;
+                }
+                Change::Rows(rows) => {
+                    let others = |(at, pair): (usize, (_, _))| (pair.0 != pair.1).then_some(at);
+                    let others = before.iter().zip(&now).enumerate().filter_map(others);
+                    let others: Vec<usize> = others.collect();
+                    let span = match (others.first(), others.last()) {
+                        (Some(first), Some(last)) => last + 1 - first,
+                        _ => 0,
+                    };
+                    let within = others.iter().all(|row| rows.contains(row));
+                    let near = rows.len() <= span + 1 || edits > 1;
+                    assert_eq!(before.len(), now.len());
+                    assert!(within && near, "step {step}: {rows:?}, {others:?}");
+                    told[1] += 1;
+                }
+                Change::All => told[2] += 1,
+            }
+            before = now;
+        }
+        assert!(told.iter().all(|times| *times > 20), "{told:?}");
     }
 
     #[test]

@@ -145,6 +145,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
         .child(
             text_area(note)
                 .placeholder("a note")
+                .max_lines(12)
                 .font_size(13.0)
                 .padding(4.0)
                 .background(COLORS[3]),
@@ -211,11 +212,22 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
         }
         for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
             let color = u32::from_le_bytes(style.color.0) as f32;
-            mark(*rect, 1, [color, 0.0, 0.0, 0.0]);
+            let ink = ink(&scene.atlas, style.atlas) as f32;
+            mark(*rect, 1, [color, ink, 0.0, 0.0]);
         }
     }
     marks.sort_unstable();
     marks
+}
+
+/// Tells one glyph from another, wherever in the atlas it is.
+fn ink(atlas: &aratu_scene::Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
+    let across = atlas.size().0 as usize;
+    let row = |row: u16| &atlas.pixels()[usize::from(row) * across + usize::from(x)..];
+    let texels = (y..y + height).flat_map(|at| &row(at)[..usize::from(width)]);
+    texels.fold(0, |sum: u16, texel| {
+        sum.rotate_left(3).wrapping_add(u16::from(*texel))
+    })
 }
 
 /// Mounts pages from nothing, on a thread that has no other screen, and tells what each shows.
@@ -248,7 +260,8 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "story"
         }
         20 => {
-            let lines = (0..random.below(4)).map(|_| say(random.below(12) as usize));
+            let (lines, words) = random.pick(&[(4, 12), (30, 40)]);
+            let lines = (0..random.below(lines)).map(|_| say(random.below(words) as usize));
             page.note = lines.collect::<Vec<_>>().join("\n");
             "note"
         }
@@ -436,6 +449,7 @@ fn compare(
         host::flush(&mut scene, width, height, scale);
         host::thaw();
         host::show_thumbs();
+        host::rewind_fields();
         flush(&mut scene);
         now.scrolled = scrolled.map(|position| position.get());
 
@@ -483,5 +497,5 @@ fn run(seeds: std::ops::Range<u32>, rounds: u32) {
 
 #[test]
 fn a_screen_changed_at_random_looks_as_if_mounted_anew() {
-    run(0..12, 30);
+    run(0..30, 30);
 }

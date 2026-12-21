@@ -6,7 +6,7 @@ use cosmic_text::{CacheKey, LineEnding, LineIter};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::words::{Glyph, Shaper, Words};
-use crate::{Align, GlyphKey, Position, runs_left_to_right, snapped};
+use crate::{Align, Change, GlyphKey, Position, runs_left_to_right, snapped};
 
 /// What ends a line cut short by a limit on lines.
 const ELLIPSIS: &str = "\u{2026}";
@@ -151,12 +151,12 @@ impl Lines {
         (self.unwrapped_width, self.widest_word) = widths;
     }
 
-    /// Goes over only the lines in which `text` is not `old`; `false` when it has to go over all.
-    pub fn refill(&mut self, old: &str, text: &str, shaper: &mut Shaper) -> bool {
+    /// Goes over only the lines in which `text` is not `old`; `None` when it has to go over all.
+    pub fn refill(&mut self, old: &str, text: &str, shaper: &mut Shaper) -> Option<Change> {
         let [before, after] = difference(old.as_bytes(), text.as_bytes());
         let plain = self.plain && !text.as_bytes()[after].contains(&b'\r');
         if !plain || self.max_lines.is_some() || self.rows.is_empty() {
-            return false;
+            return None;
         }
         let line_of = |byte: usize| {
             let after = (self.lines).partition_point(|line| line.start as usize <= byte);
@@ -173,7 +173,7 @@ impl Lines {
         };
         let changed = &text[start..grown.of(end)];
         if !runs_left_to_right(changed) {
-            return false;
+            return None;
         }
         let mut from = start;
         for line in changed.split('\n') {
@@ -181,14 +181,19 @@ impl Lines {
             from += line.len() + 1;
         }
         if fresh.has_missing_glyph() {
-            return false;
+            return None;
         }
-        self.put(first..last + 1, start..end, fresh, grown);
-        true
+        Some(self.put(first..last + 1, start..end, fresh, grown))
     }
 
     /// Replaces some lines, whose bytes were `bytes`, and their rows with the lines of `fresh`.
-    fn put(&mut self, lines: Range<usize>, bytes: Range<usize>, mut fresh: Self, grown: Shift) {
+    fn put(
+        &mut self,
+        lines: Range<usize>,
+        bytes: Range<usize>,
+        mut fresh: Self,
+        grown: Shift,
+    ) -> Change {
         let words = self.words_before(lines.start)..self.words_before(lines.end);
         let glyphs = self.glyph_start(words.start)..self.glyph_start(words.end);
         let more_glyphs = Shift::between(glyphs.len(), fresh.glyphs.len());
@@ -206,11 +211,13 @@ impl Lines {
             (line.end, line.start) = (more_words.on(line.end), grown.on(line.start));
         }
         let count = fresh.lines.len();
-        self.glyphs.splice(glyphs, fresh.glyphs);
+        let from = glyphs.start;
+        let old_glyphs: Vec<Glyph> = self.glyphs.splice(glyphs, fresh.glyphs).collect();
         self.words.splice(words, fresh.words);
         self.lines.splice(lines.clone(), fresh.lines);
         self.measured = [None; 2];
 
+        let before = self.rows.len();
         let first = (self.rows).partition_point(|row| (row.start as usize) < bytes.start);
         let last = (self.rows).partition_point(|row| row.start as usize <= bytes.end);
         for row in &mut self.rows[last..] {
@@ -219,8 +226,26 @@ impl Lines {
         }
         let mut rows = Vec::new();
         self.break_own(lines.start..lines.start + count, &mut rows);
-        self.rows.splice(first..last, rows);
+        let old_rows: Vec<Row> = self.rows.splice(first..last, rows).collect();
         self.measure_lines();
+
+        let rows = &self.rows[first..][..self.rows.len() + old_rows.len() - before];
+        if rows.len() != old_rows.len() {
+            return Change::All;
+        }
+        let same = |(old, new): (&Row, &Row)| {
+            let glyphs = &old_glyphs[old.glyphs.start - from..old.glyphs.end - from];
+            old.width == new.width && *glyphs == self.glyphs[new.glyphs.clone()]
+        };
+        let ahead = old_rows.iter().zip(rows).take_while(|pair| same(*pair));
+        let ahead = ahead.count();
+        let behind = old_rows.iter().zip(rows).skip(ahead).rev();
+        let behind = behind.take_while(|pair| same(*pair)).count();
+        let others = first + ahead..last - behind;
+        match others.is_empty() {
+            true => Change::None,
+            false => Change::Rows(others),
+        }
     }
 
     #[cfg(test)]
@@ -255,10 +280,11 @@ impl Lines {
         self.glyphs.iter().any(|glyph| glyph.id == 0)
     }
 
-    /// Breaks the lines into rows at `width`, unless they are broken into the same ones already.
-    pub fn wrap(&mut self, width: Option<f32>) {
+    /// Breaks the lines into rows at `width`; `false` when they are broken into the same already.
+    pub fn wrap(&mut self, width: Option<f32>) -> bool {
         self.limit = limit_in(width);
-        if self.rows.is_empty() || !self.holds.at(self.limit) {
+        let broken = !self.rows.is_empty() && self.holds.at(self.limit);
+        if !broken {
             let mut rows = std::mem::take(&mut self.rows);
             rows.clear();
             self.break_own(0..self.lines.len(), &mut rows);
@@ -267,6 +293,7 @@ impl Lines {
             }
             self.rows = rows;
         }
+        !broken
     }
 
     /// Breaks some lines at the limit, and keeps where the rows of each and of all of them hold.

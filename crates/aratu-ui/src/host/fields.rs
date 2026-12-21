@@ -599,6 +599,16 @@ impl Host {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn rewind_fields(&mut self) {
+        let fields = self.fields.values().map(|field| field.inside);
+        for inside in fields.collect::<Vec<_>>() {
+            if let Some(pane) = self.pane_of[inside] {
+                self.scroll_to(pane, 0.0);
+            }
+        }
+    }
+
     /// The focused field for the platform's input method: where its caret is and what it holds.
     pub(super) fn text_input(&self) -> Option<TextInput> {
         let node = self.focused?;
