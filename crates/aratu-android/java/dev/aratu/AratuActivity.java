@@ -11,11 +11,13 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import java.util.List;
 
 /**
  * The activity an app runs in. The native library draws and takes touches and keys; this hears
@@ -25,8 +27,13 @@ import android.view.inputmethod.InputMethodManager;
  * passed before that.
  */
 public final class AratuActivity extends NativeActivity {
+    private static final int COVERING = WindowInsets.Type.systemBars()
+            | WindowInsets.Type.displayCutout()
+            | WindowInsets.Type.ime();
+
     private Editor editor;
     private Insets edges = Insets.NONE;
+    private int moving;
     private boolean connected;
 
     /** Targets below 35 lay the window out inside the system bars unless told not to. */
@@ -37,13 +44,53 @@ public final class AratuActivity extends NativeActivity {
         editor = new Editor(this);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         getWindow().setDecorFitsSystemWindows(false);
-        getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
-            edges = insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout()
-                    | WindowInsets.Type.ime());
-            tellEdges();
+        View decor = getWindow().getDecorView();
+        decor.setOnApplyWindowInsetsListener((view, insets) -> {
+            edges = insets.getInsets(COVERING);
+            if (moving == 0) {
+                tellEdges();
+            }
             return view.onApplyWindowInsets(insets);
         });
+        decor.setWindowInsetsAnimationCallback(new Following());
+    }
+
+    /**
+     * Follows the keyboard and the bars as they slide: the final edges come before the
+     * animation, so while one runs only its frames are told, and the final ones at its end.
+     */
+    private final class Following extends WindowInsetsAnimation.Callback {
+        Following() {
+            super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+        }
+
+        @Override
+        public void onPrepare(WindowInsetsAnimation animation) {
+            if ((animation.getTypeMask() & COVERING) != 0) {
+                moving++;
+            }
+        }
+
+        @Override
+        public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+            if (moving > 0) {
+                Insets now = insets.getInsets(COVERING);
+                if (connected) {
+                    edgesChanged(now.left, now.top, now.right, now.bottom);
+                }
+            }
+            return insets;
+        }
+
+        @Override
+        public void onEnd(WindowInsetsAnimation animation) {
+            if ((animation.getTypeMask() & COVERING) != 0) {
+                moving--;
+                if (moving == 0) {
+                    tellEdges();
+                }
+            }
+        }
     }
 
     private void tellEdges() {
