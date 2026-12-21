@@ -114,12 +114,16 @@ impl Editing {
         (self.anchor, self.cursor) = (range.start, range.end);
     }
 
-    /// The word, or the run of anything else, that a byte is in.
+    /// The word, or the run of anything else, that a byte is in; at the end of a line, its last.
     pub(crate) fn word_at(&self, at: usize) -> Range<usize> {
-        let words = self.text.split_word_bound_indices();
-        let mut words = words.map(|(start, word)| start..start + word.len());
-        let end = self.text.len();
-        words.find(|word| at < word.end).unwrap_or(end..end)
+        let at = self.text.floor_char_boundary(at);
+        let line = self.line_at(at);
+        let words = self.text[line.clone()].split_word_bound_indices();
+        let words = words.map(|(start, word)| line.start + start..line.start + start + word.len());
+        words
+            .take_while(|word| word.start <= at)
+            .last()
+            .unwrap_or(line)
     }
 
     /// The line of the text a byte is in, without what ends it.
@@ -133,14 +137,14 @@ impl Editing {
 
     /// Puts the cursor at `at`, moved back to the boundary of the grapheme it falls in.
     pub(crate) fn place(&mut self, at: usize, extend: bool) {
-        let at = at.min(self.text.len());
-        self.cursor = self
-            .text
-            .grapheme_indices(true)
-            .map(|(start, _)| start)
-            .take_while(|start| *start <= at)
-            .last()
-            .map_or(0, |start| if at == self.text.len() { at } else { start });
+        let at = self.text.floor_char_boundary(at);
+        let line = self.line_at(at);
+        let starts = self.text[line.start..].grapheme_indices(true);
+        let starts = starts.map(|(start, _)| line.start + start);
+        self.cursor = match at == line.end {
+            true => at,
+            false => starts.take_while(|start| *start <= at).last().unwrap_or(at),
+        };
         if !extend {
             self.anchor = self.cursor;
         }
@@ -310,6 +314,26 @@ mod tests {
     }
 
     #[test]
+    fn a_place_inside_a_grapheme_goes_back_to_its_start_in_any_line() {
+        let text = "one\n\ncafe\u{301} 👍🏽 two\n";
+        for before in ["", "a crab\n"] {
+            let text = format!("{before}{text}");
+            let bounds: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).collect();
+            let mut editing = Editing::new(text.clone());
+            for at in 0..=text.len() + 1 {
+                editing.place(at, false);
+                let start = bounds.iter().copied().rfind(|start| *start <= at);
+                let wanted = if at >= text.len() {
+                    text.len()
+                } else {
+                    start.unwrap_or(0)
+                };
+                assert_eq!(editing.cursor, wanted, "{at} in {text:?}");
+            }
+        }
+    }
+
+    #[test]
     fn text_replaced_from_outside_puts_the_cursor_at_its_end() {
         let mut editing = at("crabs", 2);
         editing.anchor = 4;
@@ -335,6 +359,7 @@ mod tests {
         assert_eq!(editing.word_at(5), 4..7);
         assert_eq!(editing.word_at(3), 3..4, "the blank between two");
         assert_eq!(editing.word_at(99), 14..14);
+        assert_eq!(editing.word_at(13), 8..13, "the last of a line, at its end");
         assert_eq!(editing.line_at(9), 8..13);
         assert_eq!(editing.line_at(14), 14..14, "the empty one at the end");
     }
