@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -70,6 +70,13 @@ toggle button, from iOS 17, with a value of 1 or 0; one that steps is adjustable
 of a button, and VoiceOver's swipes up and down step it; one that is off is not enabled. What is off
 is not activated by a service, and an app keeps its own taps from it.
 
+**Another screen** (version 1.3). Once a stack has slid another screen in, or back, the news the app
+gives assistive technologies say so, and count as news even when what is read did not change since,
+as it changes when the screen below goes out of sight, before the motion ends. VoiceOver gets
+`UIAccessibilityScreenChangedNotification` and reads from the first element; on Android, a reader
+that had its focus on the screen that left, or still has it, goes to the first element, after a
+window state change.
+
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
@@ -98,8 +105,9 @@ the inbox and had the line drawn there. Nobody has listened to either on a phone
 
 Since version 1.2 the readers also find `mail`'s flag read as a switch that is off, then on once
 activated, and its answer's send off until something is written. Not there: what a new screen is
-called when it opens, "in list, 3 of 20", steps by line and by page, and a reading order other than
-that of the tree. A field
+called when it opens beyond its first element, "in list, 3 of 20", steps by line and by page, and a
+reading order other than that of the tree. Since version 1.3 the Android reader finds its focus at
+the start of the message it opens. A field
 has no text field trait on iOS, so it is announced by its name and what it holds alone. There is no
 macOS bridge yet.
 

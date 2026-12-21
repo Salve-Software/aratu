@@ -144,7 +144,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] An accessibility tree from the elements, read and used by VoiceOver on iOS and by TalkBack on
   Android (ADR-0027)
 - [x] Accessibility: elements that are checked, off, picked or adjusted (ADR-0027)
-- [ ] Accessibility: the name of a screen that opens, and how many a list has
+- [x] Accessibility: a reader goes to the start of a screen that comes in (ADR-0027)
+- [ ] Accessibility: how many a list has, and where a row is in it
 - [ ] Accessibility on macOS
 - [ ] Embedded native views (map, camera, webview)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
