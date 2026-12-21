@@ -5,11 +5,11 @@ mod words;
 
 use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, Images, Rect, Rgba};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cosmic_text::{
     Attrs, AttrsList, Buffer, CacheKey, Cursor, Ellipsize, EllipsizeHeightLimit, FontSystem,
-    Metrics, Shaping, SubpixelBin, SwashCache, SwashContent, fontdb,
+    Metrics, Shaping, SubpixelBin, SwashCache, SwashContent, SwashImage, fontdb,
 };
 use rustc_hash::FxHashMap;
 use unicode_bidi::BidiClass;
@@ -149,6 +149,59 @@ impl Raster {
     }
 }
 
+/// Puts an image the text system rasterized into the atlas or among the scene's images.
+fn stored(image: &SwashImage, atlas: &mut Atlas, images: &mut Images) -> Option<Raster> {
+    let (width, height) = (image.placement.width, image.placement.height);
+    let pixels = match image.content {
+        SwashContent::Mask => {
+            let region = atlas.allocate(width, height)?;
+            atlas.write(region, &image.data);
+            Pixels::Mask(region)
+        }
+        SwashContent::Color => colored(
+            Image::new(width, height, premultiplied(&image.data))?,
+            images,
+        )?,
+        SwashContent::SubpixelMask => return None,
+    };
+    Some(Raster {
+        pixels,
+        left: image.placement.left,
+        top: image.placement.top,
+    })
+}
+
+/// Draws a color glyph with the platform's rasterizer, from the file its font was loaded from.
+fn drawn(
+    draw: ColorRasterizer,
+    fonts: &FontSystem,
+    key: CacheKey,
+    images: &mut Images,
+) -> Option<Raster> {
+    let face = fonts.db().face(key.font_id)?;
+    let (fontdb::Source::File(file) | fontdb::Source::SharedFile(file, _)) = &face.source else {
+        return None;
+    };
+    let size = f32::from_bits(key.font_size_bits);
+    let (image, [left, top]) = draw(file, face.index, key.glyph_id, size)?;
+    Some(Raster {
+        pixels: colored(image, images)?,
+        left,
+        top,
+    })
+}
+
+fn colored(image: Image, images: &mut Images) -> Option<Pixels> {
+    let size = [
+        u16::try_from(image.width()).ok()?,
+        u16::try_from(image.height()).ok()?,
+    ];
+    Some(Pixels::Color {
+        image: images.insert(image).slot(),
+        size,
+    })
+}
+
 /// Straight-alpha RGBA, as color glyphs come, multiplied through by its alpha.
 fn premultiplied(straight: &[u8]) -> Vec<u8> {
     let mut texels = straight.to_vec();
@@ -167,13 +220,25 @@ fn premultiplied(straight: &[u8]) -> Vec<u8> {
 struct Rasters {
     rasterizer: SwashCache,
     known: FxHashMap<CacheKey, Option<Raster>>,
+    draw: Option<ColorRasterizer>,
+    colored: FxHashMap<fontdb::ID, bool>,
 }
+
+/// The tables of a font that keeps color glyphs: bitmaps, painted layers or drawings.
+const COLOR_TABLES: [u32; 4] = [
+    u32::from_be_bytes(*b"sbix"),
+    u32::from_be_bytes(*b"CBDT"),
+    u32::from_be_bytes(*b"COLR"),
+    u32::from_be_bytes(*b"SVG "),
+];
 
 impl Rasters {
     fn new() -> Self {
         Self {
             rasterizer: SwashCache::new(),
             known: FxHashMap::default(),
+            draw: None,
+            colored: FxHashMap::default(),
         }
     }
 
@@ -199,37 +264,33 @@ impl Rasters {
             self.known.insert(key, Some(raster));
             return Some(raster);
         }
-        let raster = self
-            .rasterizer
-            .get_image_uncached(fonts, key)
-            .and_then(|image| {
-                let (width, height) = (image.placement.width, image.placement.height);
-                let pixels = match image.content {
-                    SwashContent::Mask => {
-                        let region = atlas.allocate(width, height)?;
-                        atlas.write(region, &image.data);
-                        Pixels::Mask(region)
-                    }
-                    SwashContent::Color => {
-                        let picture = Image::new(width, height, premultiplied(&image.data))?;
-                        Pixels::Color {
-                            image: images.insert(picture).slot(),
-                            size: [u16::try_from(width).ok()?, u16::try_from(height).ok()?],
-                        }
-                    }
-                    SwashContent::SubpixelMask => return None,
-                };
-                Some(Raster {
-                    pixels,
-                    left: image.placement.left,
-                    top: image.placement.top,
-                })
-            });
+        let image = self.rasterizer.get_image_uncached(fonts, key);
+        let read = image
+            .as_ref()
+            .is_some_and(|image| image.content == SwashContent::Color);
+        let platform = self.draw.filter(|_| !read);
+        let drawn = match platform {
+            Some(draw) if self.keeps_colors(fonts, key) => drawn(draw, fonts, key, images),
+            _ => None,
+        };
+        let raster = drawn.or_else(|| stored(&image?, atlas, images));
         if let Some(color) = raster.filter(|raster| matches!(raster.pixels, Pixels::Color { .. })) {
             self.known.insert(upright, Some(color));
         }
         self.known.insert(key, raster);
         raster
+    }
+
+    /// Whether the font of a glyph has color tables, looked up once per font.
+    fn keeps_colors(&mut self, fonts: &mut FontSystem, key: CacheKey) -> bool {
+        *self.colored.entry(key.font_id).or_insert_with(|| {
+            fonts
+                .get_font(key.font_id, key.font_weight)
+                .is_some_and(|font| {
+                    let font = font.as_swash();
+                    COLOR_TABLES.iter().any(|tag| font.table(*tag).is_some())
+                })
+        })
     }
 }
 
@@ -248,6 +309,11 @@ pub struct TextSystem {
 /// Names the files of installed fonts that draw a text the system font does not, as the
 /// platform's own fallback would.
 pub type FontLocator = fn(&str) -> Vec<PathBuf>;
+
+/// Draws a color glyph in a format the text system does not read, from its font's file, its
+/// face there, its glyph and its size in pixels: a premultiplied image, and its left edge from
+/// the pen and top edge from the baseline.
+pub type ColorRasterizer = fn(&Path, u32, u16, f32) -> Option<(Image, [i32; 2])>;
 
 impl Default for TextSystem {
     fn default() -> Self {
@@ -277,6 +343,13 @@ impl TextSystem {
             locate: None,
             located: Vec::new(),
         }
+    }
+
+    /// Draws with `draw` the color glyphs whose bitmaps the text system does not read, as the
+    /// emoji of iOS.
+    pub fn with_color_rasterizer(mut self, draw: ColorRasterizer) -> Self {
+        self.rasters.draw = Some(draw);
+        self
     }
 
     /// For text the loaded fonts miss, loads the files `locate` names before every font.
@@ -1458,5 +1531,43 @@ mod tests {
 
         assert!(system.every_font);
         assert_eq!(kanji.len(), 2);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_platform_draws_a_color_glyph_of_a_font_that_keeps_colors() {
+        fn draw(file: &Path, face: u32, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
+            assert!(file.ends_with("Apple Color Emoji.ttc"), "{file:?}");
+            assert_eq!((face, size), (0, 32.0));
+            assert_ne!(glyph, 0);
+            Some((Image::new(4, 2, vec![255; 32])?, [-1, 3]))
+        }
+        fn keys(paragraph: &Paragraph) -> Vec<CacheKey> {
+            let Layout::Shaped(shaped) = &paragraph.layout else {
+                panic!("shaped by cosmic-text")
+            };
+            shaped
+                .buffer
+                .layout_runs()
+                .flat_map(|run| run.glyphs.iter())
+                .map(|glyph| glyph.physical((0.0, 0.0), 2.0).cache_key)
+                .collect()
+        }
+        let mut system = TextSystem::new();
+        let style = TextStyle {
+            editable: true,
+            ..STYLE
+        };
+        let paragraph = system.paragraph("a🎉", style);
+        let keys = keys(&paragraph);
+        let (latin, emoji) = (keys[0], keys[1]);
+
+        assert!(!system.rasters.keeps_colors(&mut system.fonts, latin));
+        assert!(system.rasters.keeps_colors(&mut system.fonts, emoji));
+
+        let mut images = Images::default();
+        let raster = drawn(draw, &system.fonts, emoji, &mut images).expect("a picture");
+        assert_eq!((raster.size(), raster.left, raster.top), ([4, 2], -1, 3));
+        assert_eq!(images.len(), 1);
     }
 }
