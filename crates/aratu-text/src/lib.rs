@@ -539,7 +539,7 @@ impl TextSystem {
         };
         let number = self.style_of(paragraph.style);
         let shaper = &mut self.shaper(paragraph.style, number);
-        let refilled = runs_left_to_right(text) && lines.refill(old, text, shaper);
+        let refilled = lines.refill(old, text, shaper);
         if refilled {
             lines.wrap(paragraph.width);
         }
@@ -1792,6 +1792,65 @@ mod tests {
     }
 
     #[test]
+    fn rows_are_told_to_hold_at_the_widths_that_give_the_same_ones() {
+        let words = [
+            "crab",
+            "mangroves",
+            "é",
+            "漢字",
+            "->",
+            "well-known",
+            " ",
+            "\n",
+            "🦀",
+        ];
+        let mut system = TextSystem::new();
+        let mut seed = 5_u32;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % below
+        };
+        let mut seen = [0, 0];
+        for round in 0..400 {
+            let parts = (0..1 + next(24)).map(|_| words[next(words.len())]);
+            let text = parts.collect::<Vec<_>>().join([" ", ""][round % 2]);
+            let max_lines = [None, None, Some(2)][round % 3];
+            let style = TextStyle { max_lines, ..STYLE };
+            let mut broken = |width: f32| {
+                let mut paragraph = system.paragraph(&text, style);
+                system.set_width(&mut paragraph, Some(width));
+                match paragraph.layout {
+                    Layout::Lines(lines) => lines,
+                    Layout::Shaped(_) => panic!("left-to-right text is laid out from words"),
+                }
+            };
+            let width = next(2_400) as f32 / 8.0;
+            let lines = broken(width);
+            let taken = lines.width().ceil();
+            if max_lines.is_none() && taken <= width {
+                assert!(
+                    lines.holds_in(taken),
+                    "{text:?} in {width}, as wide as {taken}"
+                );
+            }
+            for _ in 0..12 {
+                let other = next(2_400) as f32 / 8.0;
+                let holds = lines.holds_in(other);
+                let same = broken(other).same_rows(&lines);
+                seen[usize::from(holds)] += 1;
+                let every_glyph_fits = width.min(other) > 30.0;
+                let exact = every_glyph_fits && max_lines.is_none();
+                let told = if exact { holds == same } else { same || !holds };
+                assert!(
+                    told,
+                    "{text:?} in {width} and in {other}, {max_lines:?}: {same}"
+                );
+            }
+        }
+        assert!(seen.iter().all(|times| *times > 500), "{seen:?}");
+    }
+
+    #[test]
     fn a_script_first_typed_in_a_long_text_finds_its_font() {
         let mut system = TextSystem::new();
         let text = "crab ".repeat(200);
@@ -1804,6 +1863,18 @@ mod tests {
             panic!("left-to-right text is laid out from words");
         };
         assert!(!lines.has_missing_glyph());
+    }
+
+    #[test]
+    fn a_long_text_is_laid_out_whole_while_some_of_it_runs_right_to_left() {
+        let mut system = TextSystem::new();
+        let text = "crab ".repeat(200);
+        let mixed = text.clone() + "שלום";
+        let mut paragraph = system.paragraph(&text, STYLE);
+        system.set_text(&mut paragraph, &text, &mixed);
+        assert!(matches!(paragraph.layout, Layout::Shaped(_)));
+        system.set_text(&mut paragraph, &mixed, &text);
+        assert!(matches!(paragraph.layout, Layout::Lines(_)));
     }
 
     #[test]
@@ -1941,7 +2012,7 @@ mod tests {
         let Layout::Lines(lines) = &paragraph.layout else {
             panic!("left-to-right text is laid out from words");
         };
-        assert_eq!(lines.limit(), None, "not broken again");
+        assert!(lines.holds_in(unwrapped.ceil()), "not broken again");
         assert_eq!(paragraph.extent(), (unwrapped, height));
         assert_eq!(emitted(&mut system, &paragraph, &mut scene), before);
     }
