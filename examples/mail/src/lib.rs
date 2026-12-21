@@ -1,6 +1,7 @@
 //! An inbox of three screens in a stack: the list, a message and the answer to it.
 
 mod content;
+mod script;
 #[cfg(test)]
 mod tests;
 
@@ -10,6 +11,8 @@ use aratu_ui::{
     Element, Insets, Rgba, Signal, Stack, column, list, provide, row, safe_area, scroll, signal,
     stack, text, text_input,
 };
+
+pub use script::Script;
 
 pub const BACKGROUND: Rgba = Rgba::WHITE;
 const BAR: Rgba = Rgba::hex(0xf8fafc);
@@ -343,7 +346,14 @@ fn android_main(activity: aratu_shell::AndroidApp) {
         background: BACKGROUND,
         ..aratu_shell::Config::default()
     };
-    let root = || app(Stack::new(Screen::Inbox), signal(0.0));
+    let script = option_env!("ARATU_SCRIPT").map(str::parse::<Script>);
+    let root = move || {
+        let (nav, scrolled) = (Stack::new(Screen::Inbox), signal(0.0));
+        if let Some(Ok(script)) = script {
+            script.start(nav, scrolled);
+        }
+        app(nav, scrolled)
+    };
     if let Err(error) = aratu_ui::run(config, root) {
         eprintln!("mail: {error}");
     }

@@ -2,11 +2,10 @@
 
 use std::io::Write;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use aratu_shell::Config;
-use aratu_ui::{Signal, Stack, after, fling, signal};
-use mail::{BACKGROUND, MESSAGES, Nav, Screen, app};
+use aratu_ui::{Stack, signal};
+use mail::{BACKGROUND, Screen, Script, app};
 
 const USAGE: &str = "\
 usage: mail [options]
@@ -15,25 +14,6 @@ usage: mail [options]
   --fling N        with --auto, throw the inbox at N points a second instead, down and back up
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON";
-
-/// How long `--auto` stays before it opens a message or goes back.
-const PACE: Duration = Duration::from_millis(700);
-
-/// Opens a message or goes back from one, again and again.
-fn page(nav: Nav, turn: usize) {
-    after(PACE, move || {
-        if !nav.pop() {
-            nav.push(Screen::Message(turn % MESSAGES));
-        }
-        page(nav, turn + 1);
-    });
-}
-
-/// Throws the inbox at a speed, and back four seconds later, over and over.
-fn throw(scrolled: Signal<f64>, speed: f32) {
-    fling(scrolled, speed);
-    after(Duration::from_secs(4), move || throw(scrolled, -speed));
-}
 
 struct Args {
     auto: bool,
@@ -94,12 +74,9 @@ fn main() -> ExitCode {
     };
     let nav = Stack::new(Screen::Inbox);
     let scrolled = signal(0.0);
-    match args.fling {
-        Some(speed) if args.auto => {
-            after(Duration::from_millis(500), move || throw(scrolled, speed));
-        }
-        _ if args.auto => page(nav, 0),
-        _ => {}
+    if args.auto {
+        let script = args.fling.map_or(Script::Pages, Script::Fling);
+        script.start(nav, scrolled);
     }
     match aratu_ui::run(config, move || app(nav, scrolled)) {
         Ok(report) => {
