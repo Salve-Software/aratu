@@ -189,23 +189,26 @@ mod busy_app {
         let square = Rect::new(0.0, 0.0, 20.0, 16.0);
         let blue = Rgba::rgb(0, 0, 255);
         scene[layer].quads.insert(square, QuadStyle::fill(blue));
-        let places = [0.0, 300.0].map(|x| Placement {
-            offset: [x, 0.0],
-            ..Placement::default()
-        });
-        let step = Duration::from_millis(600);
-        let start = Instant::now();
-        scene.play(layer, Track::new(start, step, places));
-        tree.sync(&mut scene, 1.0);
+        let mut go = |tree: &mut LayerTree, to: f32, step: Duration| {
+            let places = [to - 300.0, to].map(|x| Placement {
+                offset: [x, 0.0],
+                ..Placement::default()
+            });
+            scene.play(layer, Track::new(Instant::now(), step, places));
+            tree.sync(&mut scene, 1.0);
+        };
 
+        go(&mut tree, 300.0, Duration::from_secs(8));
         let mut seen = Vec::new();
         for _ in 0..4 {
             seen.push(left_edge(&stage.shoot(&mut tree, Rgba::WHITE), 400));
             std::thread::sleep(Duration::from_millis(100));
         }
         assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
-        std::thread::sleep(step);
+
+        go(&mut tree, 350.0, Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(400));
         let rested = left_edge(&stage.shoot(&mut tree, Rgba::WHITE), 400);
-        assert_eq!(rested, 300, "and it stays at the end");
+        assert_eq!(rested, 350, "and it stays at the end");
     }
 }
