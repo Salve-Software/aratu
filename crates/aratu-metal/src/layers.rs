@@ -201,7 +201,7 @@ impl Placed {
 }
 
 /// Has the compositor take a group along a track by itself, or leaves it where it is.
-fn follow(container: &CALayer, clipper: Option<&CALayer>, track: Option<&Track>) {
+fn follow(container: &CALayer, clipper: Option<&CALayer>, track: Option<&Track>, scale: f32) {
     let track = track.filter(|track| Instant::now() < track.end());
     let Some(track) = track else {
         tracks::stop(container);
@@ -210,7 +210,7 @@ fn follow(container: &CALayer, clipper: Option<&CALayer>, track: Option<&Track>)
         }
         return;
     };
-    let timing = Timing::of(track);
+    let timing = Timing::of(track, scale);
     let places = track.places();
     let placed: Vec<Placed> = places.iter().map(Placed::of).collect();
     let point = |[x, y]: [f32; 2]| CGPoint {
@@ -500,7 +500,7 @@ impl LayerTree {
                 stats.add(0);
             }
             if layer.take_track_change() {
-                follow(container, group.clipper.as_deref(), layer.track());
+                follow(container, group.clipper.as_deref(), layer.track(), scale);
                 stats.add(0);
             }
 
