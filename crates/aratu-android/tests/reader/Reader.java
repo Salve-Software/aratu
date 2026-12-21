@@ -50,6 +50,7 @@ public final class Reader extends Instrumentation {
                     .setClassName(APP, "dev.aratu.AratuActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             readTheList();
+            counts();
             turnPages();
             openAndAnswer();
             write();
@@ -106,6 +107,13 @@ public final class Reader extends Instrumentation {
             hear("the scrolling back", AccessibilityEvent.TYPE_VIEW_SCROLLED, event -> true);
         }
         same("back at the start is", first, text(rows().get(0)));
+    }
+
+    private void counts() {
+        AccessibilityNodeInfo.CollectionInfo all = list().getCollectionInfo();
+        check("the list says how many it has", all != null && all.getRowCount() == 1000);
+        AccessibilityNodeInfo.CollectionItemInfo first = rows().get(0).getCollectionItemInfo();
+        check("and where its first row is", first != null && first.getRowIndex() == 0);
     }
 
     private void openAndAnswer() {

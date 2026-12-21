@@ -518,3 +518,26 @@ fn a_switch_a_tab_and_a_slider_say_what_they_are_now() {
     assert!(!sending.get(), "what is off does nothing");
     assert!(!find("Wi-Fi").state.off);
 }
+
+#[test]
+fn a_list_says_how_many_it_has_and_where_each_row_is() {
+    let mut scene = Scene::new();
+    let rows = list(500, 30.0, |index| {
+        row().child(text(move || format!("Row {}", index.get())).font_size(12.0))
+    });
+    mount(
+        &mut scene,
+        column().fill().child(rows.fill()),
+        300.0,
+        400.0,
+        1.0,
+    );
+    let read = host::access();
+    let scroll = read
+        .iter()
+        .find_map(|access| access.scroll)
+        .expect("the list");
+    assert_eq!(scroll.rows, Some(500));
+    assert_eq!(find("Row 0").index, Some(0));
+    assert_eq!(find("Row 7").index, Some(7));
+}

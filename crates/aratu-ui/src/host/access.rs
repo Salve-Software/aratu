@@ -5,13 +5,14 @@ use aratu_shell::{Access, AccessField, AccessScroll, AccessState, Role};
 use super::{Axis, Host, NodeRef, intersection};
 use crate::element::AccessSpec;
 
-/// Where a subtree is drawn, what it shows through, its row in a list and what scrolls it.
+/// Where a subtree is drawn, what it shows through, its row in a list and where, what scrolls it.
 #[derive(Clone, Copy)]
 struct Placement {
     shift: [f32; 2],
     clip: Option<Rect>,
     transform: Transform,
     row: u64,
+    index: Option<u32>,
     inside: Option<usize>,
 }
 
@@ -28,6 +29,7 @@ impl Host {
                 clip: None,
                 transform: Transform::IDENTITY,
                 row: 0,
+                index: None,
                 inside: None,
             };
             self.visit_access(0, screen, &mut read);
@@ -71,6 +73,7 @@ impl Host {
             scroll: None,
             inside: placement.inside,
             state: AccessState::default(),
+            index: placement.index,
         };
         let role = spec
             .and_then(|spec| spec.role)
@@ -114,6 +117,10 @@ impl Host {
                         across: pane.axis == Axis::Horizontal,
                         scrolled: pane.scrolled.clamp(0.0, pane.extent),
                         extent: pane.extent,
+                        rows: pane
+                            .rows
+                            .as_ref()
+                            .map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
                     }),
                     ..access(Role::Scroll)
                 });
@@ -129,7 +136,13 @@ impl Host {
                 let outer = placement.row.wrapping_mul(1_000_003);
                 for (index, node) in rows {
                     let row = outer.wrapping_add(index as u64 + 1);
-                    self.visit_access(node, Placement { row, ..placement }, read);
+                    let index = u32::try_from(index).ok();
+                    let placed = Placement {
+                        row,
+                        index,
+                        ..placement
+                    };
+                    self.visit_access(node, placed, read);
                 }
                 return;
             }

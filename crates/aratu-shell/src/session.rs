@@ -355,6 +355,7 @@ mod tests {
             scroll,
             inside,
             state: AccessState::default(),
+            index: None,
         }
     }
 
@@ -363,6 +364,7 @@ mod tests {
             across,
             scrolled,
             extent: 100.0,
+            rows: None,
         })
     }
 

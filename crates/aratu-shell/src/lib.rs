@@ -277,6 +277,7 @@ pub struct Access {
     pub scroll: Option<AccessScroll>,
     pub inside: Option<usize>,
     pub state: AccessState,
+    pub index: Option<u32>,
 }
 
 /// What else an element is: checked or not, off, picked among others, or a value to step.
@@ -302,6 +303,7 @@ pub struct AccessScroll {
     pub across: bool,
     pub scrolled: f64,
     pub extent: f64,
+    pub rows: Option<u32>,
 }
 
 impl AccessScroll {

@@ -51,6 +51,7 @@ mod tests {
             scroll: None,
             inside: None,
             state: AccessState::default(),
+            index: None,
         }
     }
 

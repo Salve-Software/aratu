@@ -55,6 +55,7 @@ pub struct Item {
     pub inside: i32,
     pub scrolled: [i32; 2],
     pub selected: [i32; 2],
+    pub listed: [i32; 2],
     pub words: [String; 2],
 }
 
@@ -370,6 +371,7 @@ impl Bridge {
             let facts = items.iter().flat_map(|item| {
                 let place = [item.number, item.role, item.marks, item.inside];
                 let spans = item.scrolled.into_iter().chain(item.selected);
+                let spans = spans.chain(item.listed);
                 place.into_iter().chain(item.frame).chain(spans)
             });
             let facts: Vec<jint> = facts.collect();

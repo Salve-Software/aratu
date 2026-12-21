@@ -36,6 +36,8 @@ import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityManager.AccessibilityStateChangeListener;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
+import android.view.accessibility.AccessibilityNodeInfo.CollectionInfo;
+import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.animation.AnimationUtils;
 import android.view.animation.Interpolator;
@@ -788,7 +790,7 @@ public final class AratuActivity extends NativeActivity {
 
     /** Something on screen as a service reads it. The numbers are those of the shell. */
     private static final class Item {
-        static final int FACTS = 12;
+        static final int FACTS = 14;
         static final int HEADER = 1;
         static final int BUTTON = 2;
         static final int IMAGE = 3;
@@ -806,6 +808,8 @@ public final class AratuActivity extends NativeActivity {
         final int extent;
         final int anchor;
         final int cursor;
+        final int rows;
+        final int index;
         final String label;
         final String value;
 
@@ -822,6 +826,8 @@ public final class AratuActivity extends NativeActivity {
             extent = facts[first + 9];
             anchor = facts[first + 10];
             cursor = facts[first + 11];
+            rows = facts[first + 12];
+            index = facts[first + 13];
             label = cut(words[at * 2]);
             value = cut(words[at * 2 + 1]);
         }
@@ -1174,6 +1180,9 @@ public final class AratuActivity extends NativeActivity {
 
         private void describeScroll(AccessibilityNodeInfo node, Item item) {
             node.setScrollable(true);
+            if (item.rows >= 0) {
+                node.setCollectionInfo(CollectionInfo.obtain(item.rows, 1, false));
+            }
             if (item.scrolled > 0) {
                 node.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD);
                 node.addAction(item.isAcross()
@@ -1198,6 +1207,10 @@ public final class AratuActivity extends NativeActivity {
                     && !item.isOff();
             node.setEnabled(!item.isOff());
             node.setSelected(item.isPicked());
+            if (item.index >= 0) {
+                node.setCollectionItemInfo(
+                        CollectionItemInfo.obtain(item.index, 1, 0, 1, false));
+            }
             node.setCheckable(item.isCheckable());
             node.setChecked(item.isChecked());
             if (item.steps() && !item.isOff()) {
