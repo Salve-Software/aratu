@@ -2363,9 +2363,19 @@ pub(crate) fn coast_at(dt: f32, now: f64) -> bool {
     with(|host| host.coast(dt, Some(now)))
 }
 
+/// Moves what is coasting by `dt` seconds, whatever the time is.
+pub(crate) fn coast_for(dt: f32) -> bool {
+    with(|host| host.coast(dt, None))
+}
+
 #[cfg(test)]
 pub(crate) fn coast(dt: f32) -> bool {
-    with(|host| host.coast(dt, None))
+    coast_for(dt)
+}
+
+/// Forgets everything that was mounted.
+pub(crate) fn reset() {
+    with(|host| *host = Host::default());
 }
 
 #[cfg(test)]

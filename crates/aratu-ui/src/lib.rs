@@ -12,6 +12,7 @@ mod element;
 mod field_tests;
 #[cfg(test)]
 mod gesture_tests;
+mod headless;
 mod heights;
 mod host;
 #[cfg(test)]
@@ -55,6 +56,7 @@ pub use element::{
     Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
     measured_list, row, scroll, show, text, text_input, variable_list,
 };
+pub use headless::Headless;
 pub use host::{Pan, PanAxis, PanPhase, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};

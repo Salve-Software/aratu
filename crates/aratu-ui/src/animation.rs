@@ -282,10 +282,19 @@ fn advance_at(dt: f32, now: Option<Instant>) {
     }
 }
 
-/// Moves every animation by `dt` seconds, however long ago it started.
+/// Moves every animation by `dt` seconds, whatever the time is.
+pub(crate) fn pass(dt: f32) {
+    advance_at(dt, None);
+}
+
+/// Forgets every animation.
+pub(crate) fn reset() {
+    RUNNING.take();
+}
+
 #[cfg(test)]
 pub(crate) fn advance(dt: f32) -> bool {
-    advance_at(dt, None);
+    pass(dt);
     running()
 }
 

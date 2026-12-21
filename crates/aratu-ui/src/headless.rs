@@ -1,0 +1,246 @@
+//! An app with no window, touched, typed into and read as a person would, for tests.
+
+use std::time::{Duration, Instant};
+
+use aratu_scene::Scene;
+use aratu_shell::{Access, Key, Modifiers};
+
+use crate::{Element, animation, back, host, timer};
+
+const FRAME: f64 = 1.0 / 120.0;
+/// How long `settle` lets things move before it takes them for never resting, in seconds.
+const PATIENCE: f64 = 20.0;
+
+/// A mounted app and a clock of its own, which only its methods move; one per thread.
+pub struct Headless {
+    scene: Scene,
+    size: (f32, f32, f32),
+    clock: f64,
+    epoch: Instant,
+}
+
+impl Headless {
+    /// Mounts what `root` builds in a view of this size, in place of what the thread had mounted.
+    pub fn new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element) -> Self {
+        host::reset();
+        animation::reset();
+        let mut app = Self {
+            scene: Scene::new(),
+            size: (width, height, scale),
+            clock: 0.0,
+            epoch: Instant::now(),
+        };
+        host::mount(&mut app.scene, root());
+        app.flush();
+        app
+    }
+
+    pub fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
+    /// What is on the screen, in reading order, as an assistive technology is told it.
+    pub fn elements(&self) -> Vec<Access> {
+        host::access_tree()
+    }
+
+    /// The texts and names on the screen, in reading order.
+    pub fn read(&self) -> Vec<String> {
+        let elements = self.elements().into_iter();
+        elements.map(|element| element.label).collect()
+    }
+
+    /// The first element on the screen whose text or name contains `label`.
+    pub fn find(&self, label: &str) -> Option<Access> {
+        let mut elements = self.elements().into_iter();
+        elements.find(|element| element.label.contains(label))
+    }
+
+    /// The middle of the element `find` gives, or a panic with what is there instead.
+    fn middle_of(&self, label: &str) -> [f32; 2] {
+        let Some(found) = self.find(label) else {
+            panic!("no {label:?} among {:?}", self.read());
+        };
+        let [x, y, width, height] = found.frame;
+        [x + width / 2.0, y + height / 2.0]
+    }
+
+    /// Taps the element that says `label`.
+    pub fn tap(&mut self, label: &str) {
+        let [x, y] = self.middle_of(label);
+        self.tap_at(x, y);
+    }
+
+    pub fn tap_at(&mut self, x: f32, y: f32) {
+        host::pointer_down(&mut self.scene, x, y, true, self.clock);
+        self.flush();
+        self.advance(0.05);
+        host::pointer_up(&self.scene, x, y, self.clock);
+        self.flush();
+    }
+
+    /// Keeps a finger on the element that says `label` for as long as a long press takes.
+    pub fn hold(&mut self, label: &str) {
+        let [x, y] = self.middle_of(label);
+        host::pointer_down(&mut self.scene, x, y, true, self.clock);
+        self.advance(0.6);
+        host::pointer_up(&self.scene, x, y, self.clock);
+        self.flush();
+    }
+
+    /// Drags a finger from one point to another in `seconds`, and lifts it there.
+    pub fn drag(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
+        let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
+        host::pointer_down(&mut self.scene, from[0], from[1], true, self.clock);
+        for step in 1..=steps {
+            self.advance(FRAME);
+            let part = step as f32 / steps as f32;
+            let [x, y] = [0, 1].map(|at| from[at] + (to[at] - from[at]) * part);
+            host::pointer_move(x, y, self.clock);
+            self.flush();
+        }
+        host::pointer_up(&self.scene, to[0], to[1], self.clock);
+        self.flush();
+    }
+
+    /// Types into the focused field.
+    pub fn type_text(&mut self, text: &str) {
+        host::type_text(text);
+        self.flush();
+    }
+
+    pub fn press_key(&mut self, key: Key, modifiers: Modifiers) {
+        host::key(key, modifiers);
+        self.flush();
+    }
+
+    /// Goes back as the system would; `false` when it would leave the app.
+    pub fn go_back(&mut self) -> bool {
+        let inside = back::go_back();
+        self.flush();
+        inside
+    }
+
+    /// Lets time pass: animations, coasting, long presses and timers go on by as much.
+    pub fn advance(&mut self, seconds: f64) {
+        let end = self.clock + seconds;
+        while self.clock < end {
+            let dt = FRAME.min(end - self.clock);
+            self.step(dt);
+        }
+    }
+
+    /// Lets time pass until nothing moves; timers still waiting are left to wait.
+    pub fn settle(&mut self) {
+        let end = self.clock + PATIENCE;
+        while self.step(FRAME) {
+            assert!(self.clock < end, "still moving after {PATIENCE} seconds");
+        }
+    }
+
+    /// One frame of the clock; `true` while something moves.
+    fn step(&mut self, dt: f64) -> bool {
+        self.clock += dt;
+        host::hold(self.clock);
+        timer::run_due(self.epoch + Duration::from_secs_f64(self.clock));
+        let coasting = host::coast_for(dt as f32);
+        animation::pass(dt as f32);
+        self.flush();
+        coasting || animation::running()
+    }
+
+    fn flush(&mut self) {
+        let (width, height, scale) = self.size;
+        host::flush(&mut self.scene, width, height, scale);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::{Role, Signal, after, animate, column, list, row, signal, text, text_input};
+
+    #[test]
+    fn a_label_is_found_tapped_and_read_again() {
+        let taps = signal(0);
+        let mut app = Headless::new(400.0, 800.0, 2.0, move || {
+            column()
+                .fill()
+                .child(text(move || format!("{} taps", taps.get())))
+                .child(
+                    row()
+                        .padding(10.0)
+                        .on_tap(move || taps.update(|taps| *taps += 1))
+                        .child(text("Tap me")),
+                )
+        });
+        assert_eq!(app.read(), ["0 taps", "Tap me"]);
+
+        app.tap("Tap");
+        app.tap("Tap");
+
+        assert_eq!(app.read(), ["2 taps", "Tap me"]);
+        assert_eq!(
+            app.find("Tap me").map(|found| found.role),
+            Some(Role::Button)
+        );
+        assert!(app.find("Nothing").is_none());
+    }
+
+    #[test]
+    fn time_passes_only_when_it_is_told_to() {
+        let shown = signal(0.0_f32);
+        let said = signal(String::from("waiting"));
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            after(Duration::from_secs(5), move || said.set("done".into()));
+            column()
+                .fill()
+                .child(text(move || said.get()))
+                .child(row().size(10.0, 10.0).opacity(move || shown.get()))
+        });
+        animate(shown, 1.0, 1.0);
+
+        app.advance(0.5);
+        assert!((0.5..1.0).contains(&shown.get()), "{}", shown.get());
+        app.settle();
+        assert_eq!(shown.get(), 1.0);
+        assert_eq!(app.read(), ["waiting"], "it is not motion");
+        app.advance(4.5);
+        assert_eq!(app.read(), ["done"]);
+    }
+
+    #[test]
+    fn a_finger_scrolls_a_list_and_the_list_coasts() {
+        let mut app = Headless::new(400.0, 800.0, 1.0, || {
+            let row = |index: Signal<usize>| text(move || format!("Row {}", index.get()));
+            list(1_000, 50.0, row).fill()
+        });
+        assert_eq!(app.read()[0], "Row 0");
+
+        app.drag([200.0, 700.0], [200.0, 200.0], 0.1);
+        app.settle();
+
+        let first = &app.read()[0];
+        let row: usize = first["Row ".len()..].parse().expect("a number");
+        assert!(
+            row > 15,
+            "ten rows under the finger and more after it: {first}"
+        );
+    }
+
+    #[test]
+    fn a_field_takes_what_is_typed() {
+        let name = signal(String::new());
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            column()
+                .fill()
+                .child(text_input(name).placeholder("Your name").padding(8.0))
+        });
+        app.tap("Your name");
+        app.type_text("Aratu");
+        app.press_key(Key::Backspace, Modifiers::default());
+        assert_eq!(name.get(), "Arat");
+    }
+}
