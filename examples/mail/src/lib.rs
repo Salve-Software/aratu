@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use aratu_ui::{
     Element, Insets, Rgba, Signal, Stack, column, list, provide, row, safe_area, scroll, signal,
-    stack, text, text_input,
+    stack, text, text_area,
 };
 
 pub use script::Script;
@@ -284,10 +284,12 @@ fn answer(nav: Nav, index: usize) -> Element {
     let leave = move || {
         nav.pop();
     };
-    let field = text_input(written)
+    let field = text_area(written)
         .placeholder("Your answer")
         .font_size(17.0)
+        .line_height(24.0)
         .color(INK)
+        .min_lines(4)
         .padding(12.0)
         .radius(10.0)
         .border(1.0, LINE)
@@ -298,11 +300,13 @@ fn answer(nav: Nav, index: usize) -> Element {
         .background(BACKGROUND)
         .child(bar(link("Cancel", leave), link("Send", leave)))
         .child(
-            column()
+            scroll()
+                .grow(1.0)
                 .padding_edges(|| {
                     sides(20.0)
                         + Insets {
                             top: 20.0,
+                            bottom: 20.0 + safe_area().bottom,
                             ..Insets::default()
                         }
                 })
