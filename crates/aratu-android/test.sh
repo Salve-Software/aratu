@@ -12,6 +12,8 @@ mkdir -p "$out"
 app="$(sh "$root/examples/mail/android/bundle.sh" | tail -1)"
 reader="$(sh "$root/examples/apk.sh" "$out/Reader.apk" "$here/tests/reader/AndroidManifest.xml" \
     "$here/tests/reader")"
+# An app in front when it is replaced starts again by itself, and then again for the reader.
+"$adb" shell am force-stop dev.aratu.mail
 for apk in "$app" "$reader"; do
     "$adb" install -r "$apk" >/dev/null
 done
