@@ -202,22 +202,20 @@ impl<A: App> Runner<A> {
         if self.at_once {
             return Some(Duration::ZERO);
         }
-        let news_at = self
-            .session
-            .news_at()
-            .filter(|_| self.reading && self.started);
+        let news_at = self.session.news_at().filter(|_| self.tells());
         let next = [self.wake_at, news_at].into_iter().flatten().min()?;
         Some(next.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
     }
 
-    /// Tells the services that read the screen what is on it, once the app began, when it changed.
+    /// Whether a service reads the screen and the app began, so that there is something to tell.
+    fn tells(&self) -> bool {
+        self.reading && self.started
+    }
+
+    /// Tells the services that read the screen what is on it, when that changed.
     fn read_out(&mut self) {
         let scale = self.scale();
-        let Some(bridge) = self
-            .bridge
-            .as_ref()
-            .filter(|_| self.reading && self.started)
-        else {
+        let Some(bridge) = self.bridge.as_ref().filter(|_| self.tells()) else {
             return;
         };
         if let Some(read) = self.session.news(Instant::now()) {
