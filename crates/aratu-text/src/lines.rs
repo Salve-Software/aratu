@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use cosmic_text::{CacheKey, LineEnding, LineIter};
 
-use crate::Align;
 use crate::words::{Glyph, Shaper, Words};
+use crate::{Align, snapped};
 
 /// What ends a line cut short by a limit on lines.
 const ELLIPSIS: &str = "\u{2026}";
@@ -152,7 +152,7 @@ impl Lines {
                     glyph.id,
                     size * scale,
                     (
-                        (x + size * glyph.offset[0]) * scale,
+                        snapped((x + size * glyph.offset[0]) * scale, scale),
                         ((0.0 - size * glyph.offset[1]) * scale).trunc(),
                     ),
                     face.weight,

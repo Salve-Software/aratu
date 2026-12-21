@@ -705,7 +705,8 @@ impl TextSystem {
                 for run in shaped.buffer.layout_runs() {
                     let baseline = (run.line_y * scale).round() as i32;
                     for glyph in run.glyphs {
-                        let physical = glyph.physical((0.0, 0.0), scale);
+                        let x = (glyph.x + glyph.font_size * glyph.x_offset) * scale;
+                        let physical = glyph.physical((snapped(x, scale) - x, 0.0), scale);
                         place(baseline, physical.cache_key, physical.x, physical.y);
                     }
                 }
@@ -719,6 +720,17 @@ impl TextSystem {
         let mut paragraph = self.paragraph(text, style);
         self.set_width(&mut paragraph, max_width);
         paragraph.extent()
+    }
+}
+
+/// Pixels per point from which glyphs sit on half pixels, not quarters: phones of 400 dpi and up.
+const DENSE: f32 = 2.5;
+
+/// Where across the display a glyph is drawn: a dense one takes fewer offsets of each.
+fn snapped(x: f32, scale: f32) -> f32 {
+    match scale >= DENSE {
+        true => (x * 2.0).round() / 2.0,
+        false => x,
     }
 }
 
@@ -1115,6 +1127,26 @@ mod tests {
     }
 
     #[test]
+    fn a_dense_display_takes_two_offsets_of_a_glyph_and_others_four() {
+        let text = "iiiiiiiiiiiiiiiiiiiiiiii";
+        let offsets = |scale: f32, editable: bool| {
+            let mut system = TextSystem::new();
+            let style = TextStyle { editable, ..STYLE };
+            let paragraph = system.paragraph(text, style);
+            let mut out = Vec::new();
+            system.emit(&paragraph, scale, &mut Scene::new(), &mut out);
+            assert_eq!(out.len(), text.len());
+            system.rasters.known.len()
+        };
+
+        for editable in [false, true] {
+            assert_eq!(offsets(2.0, editable), 4, "editable: {editable}");
+            assert_eq!(offsets(2.625, editable), 2, "editable: {editable}");
+            assert_eq!(offsets(3.0, editable), 2, "editable: {editable}");
+        }
+    }
+
+    #[test]
     fn glyphs_no_layer_draws_leave_when_the_atlas_fills_up() {
         let mut system = TextSystem::new();
         let mut scene = Scene::new();
@@ -1142,6 +1174,40 @@ mod tests {
         let styles = scene[kept].glyphs.styles();
         for ((_, style), kept) in again.iter().zip(styles) {
             assert_eq!(style.atlas, kept.atlas, "known where it is now");
+        }
+    }
+
+    #[test]
+    #[ignore = "prints counts and timings, as time_the_first_label"]
+    fn time_a_screen_of_latin_text() {
+        let text = include_str!("../../../README.md");
+        for scale in [2.0, 3.0] {
+            let mut system = TextSystem::new();
+            let mut scene = Scene::new();
+            let mut out = Vec::new();
+            let mut spent = std::time::Duration::ZERO;
+            let mut drawn = 0;
+            for (size, weight) in [
+                (28.0, Weight::BOLD),
+                (17.0, Weight::SEMIBOLD),
+                (16.0, Weight::REGULAR),
+                (13.0, Weight::REGULAR),
+            ] {
+                for line in text.lines().take(60) {
+                    let mut paragraph = system.paragraph(line, sized(size, weight));
+                    system.set_width(&mut paragraph, Some(360.0));
+                    let start = std::time::Instant::now();
+                    system.emit(&paragraph, scale, &mut scene, &mut out);
+                    spent += start.elapsed();
+                    drawn += out.len();
+                    shown(&mut scene, &out);
+                }
+            }
+            println!(
+                "{scale}x: {drawn} glyphs from {} rasters, {} rows, {spent:?}",
+                system.rasters.known.len(),
+                scene.atlas.used_height()
+            );
         }
     }
 
