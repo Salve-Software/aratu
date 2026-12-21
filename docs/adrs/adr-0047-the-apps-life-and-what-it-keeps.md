@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -61,8 +61,9 @@ simulator.
 
 Android's `StateSaver::store` asks for bytes that live as long as the event, though it copies them;
 `aratu-android` hands them over under a `SAFETY` that cites the copy, in android-activity 0.6.2.
-Only texts are kept, and a key asked for twice keeps the last signal. Android's `onTrimMemory` is
-not heard: only `onLowMemory` and the stop.
+Only texts are kept, and a key asked for twice keeps the last signal. Since version 1.1 Android's
+`onTrimMemory` is heard as well, from the level of running low on; sent by `am send-trim-memory`,
+the app let go of its spare images.
 
 ## References
 

@@ -151,7 +151,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Embedded native views (map, camera, webview)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
-- [ ] Android's `onTrimMemory`, and the backend's textures given back out of sight
+- [x] Android's `onTrimMemory` (ADR-0047)
+- [ ] The backend's textures given back out of sight
 
 ## Phase 9 — Template OTA
 
