@@ -3,27 +3,87 @@ use aratu_scene::{Rgba, Scene};
 
 use crate::{Acquired, Error, Frame, Gpu, QuadRenderer, RenderSurface};
 
-pub struct WindowBackend {
+/// The format of nearly every window, for pipelines made before there is one.
+const LIKELY: wgpu::TextureFormat = match cfg!(target_os = "android") {
+    true => wgpu::TextureFormat::Rgba8Unorm,
+    false => wgpu::TextureFormat::Bgra8Unorm,
+};
+
+/// All that drawing in a window takes but the window: made ahead of it, or kept from the last.
+pub struct Prepared {
     gpu: Gpu,
+    quads: QuadRenderer,
+    format: wgpu::TextureFormat,
+}
+
+impl Prepared {
+    /// Opens the GPU and makes the pipelines; it is slow, and any thread may do it.
+    pub fn new() -> Result<Self, Error> {
+        let gpu = Gpu::headless()?;
+        Ok(Self {
+            quads: QuadRenderer::new(&gpu, LIKELY),
+            gpu,
+            format: LIKELY,
+        })
+    }
+}
+
+pub struct WindowBackend {
+    frame: Option<Frame>,
     surface: RenderSurface,
     quads: QuadRenderer,
-    frame: Option<Frame>,
+    gpu: Gpu,
 }
 
 impl WindowBackend {
     pub fn new(
+        target: impl Into<wgpu::SurfaceTarget<'static>> + Clone,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, Error> {
+        let attached = Self::attach(Prepared::new()?, target.clone(), width, height);
+        attached.or_else(|_| {
+            let (gpu, surface) = Gpu::with_surface(target, width, height)?;
+            Ok(Self {
+                quads: QuadRenderer::new(&gpu, surface.format()),
+                frame: None,
+                surface,
+                gpu,
+            })
+        })
+    }
+
+    /// Shows in a window with what was prepared; an error when that GPU cannot, or is gone.
+    pub fn attach(
+        prepared: Prepared,
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
     ) -> Result<Self, Error> {
-        let (gpu, surface) = Gpu::with_surface(target, width, height)?;
-        let quads = QuadRenderer::new(&gpu, surface.format());
+        let Prepared { gpu, quads, format } = prepared;
+        if gpu.is_lost() {
+            return Err(Error::Lost);
+        }
+        let surface = RenderSurface::create(&gpu, target, width, height)?;
+        let quads = match surface.format() == format {
+            true => quads,
+            false => QuadRenderer::new(&gpu, surface.format()),
+        };
         Ok(Self {
-            gpu,
+            frame: None,
             surface,
             quads,
-            frame: None,
+            gpu,
         })
+    }
+
+    /// Lets go of the window and keeps the GPU, with the scene on it, for the next one.
+    pub fn detach(self) -> Prepared {
+        Prepared {
+            format: self.surface.format(),
+            quads: self.quads,
+            gpu: self.gpu,
+        }
     }
 }
 

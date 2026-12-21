@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::RenderSurface;
 
 #[derive(Debug, thiserror::Error)]
@@ -10,6 +13,8 @@ pub enum Error {
     Adapter(#[from] wgpu::RequestAdapterError),
     #[error("cannot open the graphics device: {0}")]
     Device(#[from] wgpu::RequestDeviceError),
+    #[error("the system took the graphics device back")]
+    Lost,
 }
 
 /// Connection to the GPU; one per process.
@@ -18,19 +23,23 @@ pub struct Gpu {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    lost: Arc<AtomicBool>,
 }
 
 impl Gpu {
+    /// Opens the GPU with no window to show in yet.
     pub fn headless() -> Result<Self, Error> {
-        Self::open(new_instance(), None)
+        let opened = Self::open(new_instance(wgpu::Backends::PRIMARY), None);
+        opened.or_else(|_| Self::open(new_instance(wgpu::Backends::GL), None))
     }
 
-    pub fn with_surface(
+    /// Opens the GPU that can show in a window, for when the one `headless` picks cannot.
+    pub(crate) fn with_surface(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
     ) -> Result<(Self, RenderSurface), Error> {
-        let instance = new_instance();
+        let instance = new_instance(wgpu::Backends::all());
         let surface = instance.create_surface(target)?;
         let gpu = Self::open(instance, Some(&surface))?;
         let surface = RenderSurface::configure_new(&gpu, surface, width, height)?;
@@ -54,15 +63,27 @@ impl Gpu {
                 ..Default::default()
             }))?;
 
+        let lost = Arc::new(AtomicBool::new(false));
+        let losing = Arc::clone(&lost);
+        device.set_device_lost_callback(move |_, _| losing.store(true, Ordering::Release));
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
+            lost,
         })
+    }
+
+    /// Whether the system took the device back, and everything on it.
+    pub(crate) fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
     }
 }
 
-fn new_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+fn new_instance(backends: wgpu::Backends) -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    })
 }

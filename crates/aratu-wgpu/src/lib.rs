@@ -10,4 +10,4 @@ pub use gpu::{Error, Gpu};
 pub use offscreen::{OFFSCREEN_FORMAT, Offscreen};
 pub use quads::QuadRenderer;
 pub use surface::{Acquired, Frame, RenderSurface};
-pub use window::WindowBackend;
+pub use window::{Prepared, WindowBackend};
