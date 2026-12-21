@@ -264,7 +264,7 @@ impl Host {
             let steps = glide.step_at(now)..glide.spots.len();
             let bare = steps.into_iter().find(|step| {
                 let Spot { scrolled, pull } = glide.spots[*step];
-                !self.has_rows_at(glide.pane, scrolled + pull)
+                !self.is_ready_at(glide.pane, scrolled + pull)
             });
             match bare {
                 Some(step) => (glide.at_step(step) - LEAD).max(now),
@@ -282,7 +282,7 @@ impl Host {
         }
     }
 
-    /// The steps, until some time from now, at which a gliding list shows a row it has not mounted.
+    /// The steps, until some time from now, at which something gliding shows what is not there.
     #[cfg(test)]
     pub(super) fn bare_for(&self, wait: Duration) -> usize {
         let now = Instant::now();
@@ -292,10 +292,15 @@ impl Host {
                 .iter()
                 .map(|spot| spot.scrolled + spot.pull);
             shown
-                .filter(|shown| !self.has_rows_at(glide.pane, *shown))
+                .filter(|shown| !self.is_ready_at(glide.pane, *shown))
                 .count()
         };
         self.glides.iter().map(bare).sum()
+    }
+
+    /// Whether all that an element shows when it is scrolled this far is in the scene.
+    fn is_ready_at(&self, index: usize, scrolled: f64) -> bool {
+        self.has_rows_at(index, scrolled) && self.is_lit_at(index, scrolled)
     }
 
     /// Whether every row a list shows when it is scrolled this far is mounted.

@@ -227,6 +227,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         host.play(scene, paths, start);
         host.baked = movers;
         host.glides = glides;
+        host.light(scene, host.view.2);
     });
     animation::set_baked(start);
     catch_up(start);

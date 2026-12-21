@@ -24,6 +24,8 @@ mod list_tests;
 #[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
+mod page_tests;
+#[cfg(test)]
 mod press_tests;
 #[cfg(test)]
 mod random_tests;

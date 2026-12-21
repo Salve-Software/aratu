@@ -44,6 +44,7 @@ struct Page {
     badge: Option<[f32; 2]>,
     items: Vec<Item>,
     rows: usize,
+    story: usize,
     note: String,
     scrolled: [f64; 2],
 }
@@ -153,6 +154,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                 .grow(1.0)
                 .scroll_indicator(COLORS[3])
                 .position(scrolled[0])
+                .child(text(move || say(page.get().story)).font_size(15.0))
                 .each(
                     move || page.get().items,
                     |item| item.id,
@@ -193,7 +195,7 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
             let clip = place.clip.unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
             let across = there.x < clip.x + clip.w && clip.x < there.x + there.w;
             let down = there.y < clip.y + clip.h && clip.y < there.y + there.h;
-            if !(across && down) {
+            if !(across && down && clip.w > 0.0 && clip.h > 0.0) {
                 return;
             }
             let round = |value: f32| (f64::from(value) * 32.0).round() as i64;
@@ -218,6 +220,7 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
 
 /// Mounts pages from nothing, on a thread that has no other screen, and tells what each shows.
 fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 2])>) {
+    host::set_culling(false);
     for page in pages {
         host::reset();
         let live = Live::of(&page);
@@ -239,7 +242,11 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(22) {
+    match random.below(23) {
+        21 => {
+            page.story = random.pick(&[0, 3, 40, 900, 4_000]);
+            "story"
+        }
         20 => {
             let lines = (0..random.below(4)).map(|_| say(random.below(12) as usize));
             page.note = lines.collect::<Vec<_>>().join("\n");
@@ -296,7 +303,8 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "scale"
         }
         12 | 13 => {
-            page.scrolled[0] += f64::from(random.below(300)) - 120.0;
+            let far = random.pick(&[300, 300, 9_000]);
+            page.scrolled[0] += f64::from(random.below(far)) - f64::from(far) * 0.4;
             "scroll"
         }
         14 | 15 => {
@@ -392,6 +400,7 @@ fn compare(
         badge: None,
         items: (1..=ids).map(|id| random.item(id)).collect(),
         rows: 40,
+        story: 0,
         note: String::new(),
         scrolled: [0.0; 2],
     };

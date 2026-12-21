@@ -6,7 +6,7 @@ use aratu_scene::{ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
-use super::{Host, snap};
+use super::{Host, Thing, snap};
 use crate::element::{Fit, ImageSource};
 
 /// Pixels of decoded images that no element shows are kept up to this many bytes.
@@ -47,6 +47,7 @@ pub(super) struct Shown {
     fit: Fit,
     radius: f32,
     layer: LayerId,
+    pane: usize,
     key: Option<Key>,
     picture: Option<PictureId>,
 }
@@ -96,6 +97,7 @@ impl Host {
             fit,
             radius,
             layer,
+            pane,
             key: None,
             picture: None,
         };
@@ -111,6 +113,12 @@ impl Host {
             }
         };
         self.picture_of[node] = Some(index);
+        self.hold(pane, Thing::Image(node));
+    }
+
+    pub(super) fn pane_of_image(&self, node: usize) -> Option<usize> {
+        let shown = self.pictures.shown[self.picture_of[node]?].as_ref()?;
+        Some(shown.pane)
     }
 
     pub(super) fn set_image(&mut self, node: usize, source: ImageSource) {
@@ -124,14 +132,14 @@ impl Host {
         }
     }
 
-    /// Gives the element's picture the image for its box now, asking for a decode if there is none.
-    pub(super) fn place_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
+    /// Gives an element `near` sight the image for its box, asking for a decode if there is none.
+    pub(super) fn place_picture(&mut self, scene: &mut Scene, node: usize, near: bool, scale: f32) {
         let Some(index) = self.picture_of[node] else {
             return;
         };
         let frame = self.frames[node];
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
-        let wanted = (frame.w > 0.0 && frame.h > 0.0).then(|| {
+        let wanted = (near && frame.w > 0.0 && frame.h > 0.0).then(|| {
             let pixels = |length: f32| {
                 ((length * scale).ceil() as u32)
                     .next_multiple_of(SIZE_STEP)

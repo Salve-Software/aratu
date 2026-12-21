@@ -7,6 +7,7 @@ mod fling;
 mod gestures;
 mod glide;
 mod indicator;
+mod light;
 mod measure;
 mod momentum;
 mod pictures;
@@ -26,10 +27,12 @@ pub(crate) use gestures::{
 };
 use glide::Glide;
 use indicator::Indicator;
+use light::Thing;
 use momentum::Momentum;
 use pictures::Pictures;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -205,16 +208,20 @@ struct Region {
     mounted: Option<(usize, Scope)>,
 }
 
-/// A block of text: the content, and the glyphs it put in the scene, relative to its corner.
+/// A block of text: its content and box, and the glyphs some rows of it have in the scene.
 struct Label {
     content: String,
     paragraph: Paragraph,
     glyphs: Vec<(GlyphId, Rect)>,
     pictures: Vec<(PictureId, Rect)>,
+    rows: Range<usize>,
     shaped_for: Option<(f32, f32)>,
+    drawn_at: [f32; 2],
     origin: [f32; 2],
+    frame: Rect,
     stale: bool,
     layer: LayerId,
+    pane: Option<usize>,
 }
 
 /// What moves and is cut together: the screen, or the inside of one scroll element.
@@ -247,6 +254,10 @@ struct Pane {
     overlay: Option<usize>,
     turn: Option<Turn>,
     transform: Transform,
+    culls: bool,
+    lit: Option<Rect>,
+    strays: [f32; 2],
+    holds: Vec<Thing>,
 }
 
 /// What an element's pane does by the element's box: grow and turn about it, and slide by it.
@@ -327,6 +338,10 @@ impl Pane {
             overlay: None,
             turn: None,
             transform: Transform::IDENTITY,
+            culls: false,
+            lit: None,
+            strays: [0.0, 0.0],
+            holds: Vec::new(),
         }
     }
 }
@@ -349,6 +364,7 @@ struct Host {
     labels: Vec<Option<Label>>,
     picture_of: Vec<Option<usize>>,
     pictures: Pictures,
+    unlit: Vec<Thing>,
     reimaged: Vec<usize>,
     fields: HashMap<usize, Field>,
     access_specs: HashMap<usize, AccessSpec>,
@@ -416,6 +432,7 @@ impl Default for Host {
             labels: Vec::new(),
             picture_of: Vec::new(),
             pictures: Pictures::default(),
+            unlit: Vec::new(),
             reimaged: Vec::new(),
             fields: HashMap::new(),
             access_specs: HashMap::new(),
@@ -537,6 +554,8 @@ impl Host {
             false => self.top_of(scene, parent),
         };
         let mut pane = Pane::new(node, parent);
+        let within = self.panes.get(parent).is_some_and(|outer| outer.culls);
+        pane.culls = light::may_cull() && (node.is_some() || within);
         pane.owner = match self.panes.is_empty() {
             true => None,
             false => self.mounting.or(self.panes[parent].owner),
@@ -625,6 +644,7 @@ impl Host {
             true => {
                 let own = self.open_pane(scene, None, pane);
                 self.moved_of[node] = Some(own);
+                self.panes[own].culls &= !turned;
                 if turned {
                     self.panes[own].turn = Some(Turn {
                         node,
@@ -741,21 +761,26 @@ impl Host {
                     text.reset(&mut label.paragraph, &content, style);
                     label.content = content;
                     label.shaped_for = None;
-                    label.origin = [0.0, 0.0];
                     label.stale = true;
                     label.layer = layer;
+                    label.pane = Some(pane);
                 } else {
                     self.labels[index] = Some(Label {
                         paragraph: text.paragraph(&content, style),
                         content,
                         glyphs: Vec::new(),
                         pictures: Vec::new(),
+                        rows: 0..0,
                         shaped_for: None,
+                        drawn_at: [0.0, 0.0],
                         origin: [0.0, 0.0],
+                        frame: Rect::default(),
                         stale: true,
                         layer,
+                        pane: Some(pane),
                     });
                 }
+                self.hold(pane, Thing::Text(index));
                 self.label_of[node] = Some(index);
                 self.tree.new_leaf_with_context(element.layout, node)
             }
@@ -777,6 +802,7 @@ impl Host {
                     (Some(axis), _) => {
                         let inside = self.open_pane(scene, Some(node), pane);
                         self.panes[inside].axis = axis;
+                        self.panes[inside].culls &= element.rows.is_none();
                         self.panes[inside].elastic = element.elastic.then(Elastic::default);
                         self.pane_of[node] = Some(inside);
                         if let Some(position) = element.position {
@@ -1216,6 +1242,7 @@ impl Host {
                 for (picture, _) in label_ref.pictures.drain(..) {
                     scene[label_ref.layer].pictures.remove(picture);
                 }
+                label_ref.pane = None;
                 let bytes = label_ref.content.capacity()
                     + label_ref.glyphs.capacity() * size_of::<(GlyphId, Rect)>()
                     + label_ref.pictures.capacity() * size_of::<(PictureId, Rect)>();
@@ -1542,8 +1569,12 @@ impl Host {
         if std::mem::take(&mut self.revealing) && self.focused.is_some() {
             self.reveal_caret();
         }
-        if std::mem::take(&mut self.scroll_dirty) {
+        let moved = std::mem::take(&mut self.scroll_dirty);
+        if moved {
             self.place_panes(scene, scale);
+        }
+        if moved || !self.unlit.is_empty() || !self.glides.is_empty() {
+            self.light(scene, scale);
         }
         for label in self.recolored.drain(..) {
             let Some(label) = &self.labels[label] else {
@@ -1563,8 +1594,7 @@ impl Host {
             }
         }
         for at in 0..self.reimaged.len() {
-            let node = self.reimaged[at];
-            self.place_picture(scene, node, scale);
+            self.light_thing(scene, Thing::Image(self.reimaged[at]), scale);
         }
         self.reimaged.clear();
         self.take_decoded(scene, scale);
@@ -1645,6 +1675,7 @@ impl Host {
                 [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
             });
             let by = [pane.offset[0] + wide, pane.offset[1] + tall];
+            pane.stray(by);
             let [across, down] = by.map(|by| edge(f64::from(by)));
             pane.shift = [shift[0] + across, shift[1] + down];
             pane.clip = outer_clip;
@@ -1916,11 +1947,11 @@ impl Host {
                     (frame.w - left - inset.right - outset.right).max(0.0),
                     (frame.h - top - inset.bottom - outset.bottom).max(0.0),
                 );
-                let at = snap(content, scale);
-                self.place_label(scene, label, content, [at.x, at.y], scale);
+                self.place_label(label, content, scale);
+                self.place_thing(scene, Thing::Text(label), scale);
             }
             if self.picture_of[node].is_some() {
-                self.place_picture(scene, node, scale);
+                self.place_thing(scene, Thing::Image(node), scale);
             }
             if let Some(pane) = self.pane_of[node] {
                 self.panes[pane].stale = true;
@@ -1935,85 +1966,26 @@ impl Host {
         placed
     }
 
-    fn place_label(
-        &mut self,
-        scene: &mut Scene,
-        label: usize,
-        frame: Rect,
-        at: [f32; 2],
-        scale: f32,
-    ) {
-        let Some(text) = self.text.as_mut() else {
-            return;
-        };
+    /// Gives a text its box, on whole pixels, and breaks it into rows there.
+    fn place_label(&mut self, label: usize, frame: Rect, scale: f32) {
         let label = self.labels[label].as_mut().expect("mounted label");
-        let layer = label.layer;
-        let ([x, y], width) = (at, frame.w);
-        if frame.w <= 0.0 || frame.h <= 0.0 {
-            let layer = &mut scene[layer];
-            for (glyph, _) in label.glyphs.drain(..) {
-                layer.glyphs.remove(glyph);
-            }
-            for (picture, _) in label.pictures.drain(..) {
-                layer.pictures.remove(picture);
-            }
-            label.shaped_for = None;
-        } else if label.stale || label.shaped_for != Some((width, scale)) {
-            let emitted = &mut self.emitted;
-            text.set_width(&mut label.paragraph, Some(width));
-            let rows = 0..label.paragraph.rows();
-            text.emit(&label.paragraph, rows, scale, scene, emitted);
-            let layer = &mut scene[layer];
-            let (mut masks, mut colors) = (0, 0);
-            for (relative, ink) in emitted.drain(..) {
-                let rect = relative.at(x + relative.x, y + relative.y);
-                match ink {
-                    Ink::Mask(style) => {
-                        keep(
-                            &mut layer.glyphs,
-                            &mut label.glyphs,
-                            masks,
-                            rect,
-                            style,
-                            relative,
-                        );
-                        masks += 1;
-                    }
-                    Ink::Color(style) => {
-                        keep(
-                            &mut layer.pictures,
-                            &mut label.pictures,
-                            colors,
-                            rect,
-                            style,
-                            relative,
-                        );
-                        colors += 1;
-                    }
-                }
-            }
-            for (glyph, _) in label.glyphs.drain(masks..) {
-                layer.glyphs.remove(glyph);
-            }
-            for (picture, _) in label.pictures.drain(colors..) {
-                layer.pictures.remove(picture);
-            }
-            label.stale = false;
-            label.shaped_for = Some((width, scale));
-        } else if label.origin != at {
-            let layer = &mut scene[layer];
-            for (glyph, relative) in &label.glyphs {
-                layer
-                    .glyphs
-                    .set_position(*glyph, x + relative.x, y + relative.y);
-            }
-            for (picture, relative) in &label.pictures {
-                layer
-                    .pictures
-                    .set_position(*picture, x + relative.x, y + relative.y);
-            }
+        let at = snap(frame, scale);
+        label.origin = [at.x, at.y];
+        label.frame = frame;
+        if let Some(text) = &mut self.text
+            && frame.w > 0.0
+            && frame.h > 0.0
+        {
+            text.set_width(&mut label.paragraph, Some(frame.w));
         }
-        label.origin = at;
+    }
+
+    /// Puts something that got its place in the scene, now or once it is known what is in sight.
+    fn place_thing(&mut self, scene: &mut Scene, thing: Thing, scale: f32) {
+        match self.shows_all(self.pane_with(thing)) {
+            true => self.light_thing(scene, thing, scale),
+            false => self.unlit.push(thing),
+        }
     }
 
     /// The nearest of `node` and its ancestors that has a handler in `handlers`.
@@ -2409,6 +2381,12 @@ pub(crate) fn glide_due() -> Option<Instant> {
 /// When a scroll indicator has been in sight for long enough.
 pub(crate) fn thumb_due() -> Option<Instant> {
     with(|host| host.thumb_due())
+}
+
+/// Whether elements mounted from now on, on this thread, leave what is out of sight out of the scene.
+#[cfg(test)]
+pub(crate) fn set_culling(on: bool) {
+    light::CULLING.set(on);
 }
 
 #[cfg(test)]
