@@ -4,7 +4,7 @@ use crate::{EditState, Keyboard, TextInput};
 #[derive(Debug, Default)]
 pub(crate) struct Mirror {
     state: Option<EditState>,
-    kind: (Keyboard, bool, bool),
+    kind: (Keyboard, [bool; 3]),
     menu: Option<[f32; 4]>,
     loupe: Option<[f32; 4]>,
 }
@@ -19,7 +19,10 @@ pub(crate) enum Aid {
 impl Mirror {
     /// The field to give the platform's editor, unless it holds it already.
     pub(crate) fn follow<'a>(&mut self, input: &'a TextInput) -> Option<&'a TextInput> {
-        let kind = (input.keyboard, input.secure, input.multiline);
+        let kind = (
+            input.keyboard,
+            [input.secure, input.multiline, input.read_only],
+        );
         if self.state.as_ref() == Some(&input.state) && self.kind == kind {
             return None;
         }
@@ -105,6 +108,7 @@ mod tests {
             keyboard: Keyboard::Text,
             secure: false,
             multiline: false,
+            read_only: false,
             menu: None,
             loupe: None,
             state: EditState {
@@ -126,6 +130,15 @@ mod tests {
             ..input("a")
         };
         assert!(mirror.follow(&secure).is_some(), "another kind of field");
+        assert!(mirror.follow(&input("a")).is_some());
+        let read_only = TextInput {
+            read_only: true,
+            ..input("a")
+        };
+        assert!(
+            mirror.follow(&read_only).is_some(),
+            "one that takes no writing"
+        );
         assert!(mirror.follow(&input("a")).is_some());
 
         mirror.heard(&input("ab").state);

@@ -509,6 +509,7 @@ mod tests {
                     keyboard: Keyboard::Text,
                     secure: false,
                     multiline: false,
+                    read_only: false,
                     menu: None,
                     loupe: None,
                 }));

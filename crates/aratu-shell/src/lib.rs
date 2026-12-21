@@ -219,7 +219,7 @@ pub enum Keyboard {
     Url,
 }
 
-/// A field that takes text: its caret, its text's frame and font size, and what a menu and a loupe are wanted over.
+/// A field that takes text, or is only selected: its caret, frame, font size, menu and loupe.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
     pub caret: [f32; 4],
@@ -229,6 +229,7 @@ pub struct TextInput {
     pub keyboard: Keyboard,
     pub secure: bool,
     pub multiline: bool,
+    pub read_only: bool,
     pub menu: Option<[f32; 4]>,
     pub loupe: Option<[f32; 4]>,
 }

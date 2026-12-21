@@ -332,7 +332,8 @@ impl<A: App> Runner<A> {
             return;
         };
         let Some(gfx) = &self.gfx else { return };
-        match input.map(|input| input.caret) {
+        let writes = input.filter(|input| !input.read_only);
+        match writes.map(|input| input.caret) {
             Some([x, y, width, height]) => {
                 gfx.window.set_ime_allowed(true);
                 gfx.window.set_ime_cursor_area(

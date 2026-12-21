@@ -754,6 +754,7 @@ impl Host {
             keyboard: field.keyboard,
             secure: field.secure,
             multiline: field.multiline,
+            read_only: false,
             menu: self.menu_area(),
             loupe: self.loupe_area(),
         })
