@@ -5,7 +5,7 @@ mod desktop;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg_attr(
-    not(any(target_os = "android", test)),
+    not(any(target_os = "android", target_os = "ios", test)),
     expect(
         dead_code,
         reason = "only the mobile platforms edit in a field of their own"

@@ -9,7 +9,7 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, extern_class,
-    extern_protocol, msg_send,
+    extern_protocol, msg_send, sel,
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
@@ -34,21 +34,13 @@ pub struct Geometry {
     pub safe_area: [f32; 4],
 }
 
-/// A key the view reports beyond the text it types.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyPress {
-    Backspace,
-    Delete,
-    Left,
-    Right,
-    Up,
-    Down,
-    Home,
-    End,
-    Enter,
-    Escape,
-    Tab,
-    Character(char),
+/// What a text field holds, with UIKit's offsets, in UTF-16 units: the ends of its selection,
+/// and the range an input method is still composing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldText {
+    pub text: String,
+    pub selection: [i32; 2],
+    pub composing: Option<[i32; 2]>,
 }
 
 /// An element as VoiceOver reads it: its frame in the view in points, its name, its value and
@@ -62,14 +54,6 @@ pub struct AccessItem {
     pub traits: u64,
 }
 
-/// Shift, Option and Command, as held with a key.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct KeyModifiers {
-    pub shift: bool,
-    pub alt: bool,
-    pub command: bool,
-}
-
 /// What the app's one view tells its owner, always on the main thread.
 pub trait Host {
     /// The view has a size for the first time.
@@ -79,12 +63,13 @@ pub trait Host {
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
     /// Some thread called `wake`.
     fn woken(&mut self) {}
-    /// Text typed while the view takes text.
-    fn text(&mut self, text: String) {
-        let _ = text;
+    /// The input method changed the field being edited: what it holds now.
+    fn edited(&mut self, field: FieldText) {
+        let _ = field;
     }
-    fn key(&mut self, key: KeyPress, modifiers: KeyModifiers) {
-        let _ = (key, modifiers);
+    /// The field being edited got its return key, or Escape.
+    fn finished(&mut self, submitted: bool) {
+        let _ = submitted;
     }
     /// What VoiceOver may read, in reading order.
     fn access(&mut self) -> Vec<AccessItem> {
@@ -127,6 +112,7 @@ thread_local! {
     static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
     static OBSERVERS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
     static ACCESS: RefCell<Option<Retained<NSArray<AccessElement>>>> = const { RefCell::new(None) };
+    static EDITOR: RefCell<Option<Retained<Editor>>> = const { RefCell::new(None) };
 }
 
 #[link(name = "UIKit", kind = "framework")]
@@ -208,33 +194,32 @@ fn observe_keyboard() {
     }
 }
 
-/// Shows the keyboard and has the view take the text typed, or stops it; on the main thread.
-pub fn take_text(taking: bool) {
-    VIEW.with_borrow(|view| {
-        let Some(view) = view else { return };
-        // SAFETY: `UIResponder` has both methods, which take nothing and return a `BOOL`.
-        let _: bool = unsafe {
-            match taking {
-                true => msg_send![&**view, becomeFirstResponder],
-                false => msg_send![&**view, resignFirstResponder],
-            }
-        };
-    });
+/// Edits a field in a native one over it, which the user does not see: its text, its font's size
+/// in points and the frame of its text in the view. The first time it brings the keyboard up. On
+/// the main thread.
+pub fn edit(field: &FieldText, frame: [f32; 4], size: f32) {
+    let editor = EDITOR.with_borrow(Clone::clone);
+    let editor = match editor {
+        Some(editor) => editor,
+        None => {
+            let Some(view) = VIEW.with_borrow(Clone::clone) else {
+                return;
+            };
+            let Some(editor) = Editor::over(&view) else {
+                return;
+            };
+            EDITOR.set(Some(editor.clone()));
+            editor
+        }
+    };
+    editor.hold(field, frame, size);
 }
 
-/// The key of a HID keyboard usage, for the keys `UIKeyInput` does not deliver.
-fn key_of_usage(usage: isize) -> Option<KeyPress> {
-    Some(match usage {
-        0x4F => KeyPress::Right,
-        0x50 => KeyPress::Left,
-        0x51 => KeyPress::Down,
-        0x52 => KeyPress::Up,
-        0x4A => KeyPress::Home,
-        0x4D => KeyPress::End,
-        0x29 => KeyPress::Escape,
-        0x4C => KeyPress::Delete,
-        _ => return None,
-    })
+/// Stops editing and puts the keyboard away; on the main thread.
+pub fn stop_editing() {
+    if let Some(editor) = EDITOR.with_borrow(Clone::clone) {
+        editor.release();
+    }
 }
 
 fn with_host(f: impl FnOnce(&mut dyn Host)) {
@@ -318,13 +303,7 @@ impl AccessElement {
 extern_protocol!(
     #[allow(clippy::missing_safety_doc)]
     // SAFETY: UIKit's protocol of this name inherits from `NSObject`.
-    unsafe trait UITextInputTraits: NSObjectProtocol + MainThreadOnly {}
-);
-
-extern_protocol!(
-    #[allow(clippy::missing_safety_doc)]
-    // SAFETY: UIKit's protocol of this name inherits from `UITextInputTraits`.
-    unsafe trait UIKeyInput: UITextInputTraits {}
+    unsafe trait UITextFieldDelegate: NSObjectProtocol + MainThreadOnly {}
 );
 
 extern_protocol!(
@@ -419,11 +398,6 @@ define_class!(
             self.touch(TouchPhase::Cancelled, touches);
         }
 
-        #[unsafe(method(canBecomeFirstResponder))]
-        fn can_become_first_responder(&self) -> bool {
-            true
-        }
-
         #[unsafe(method(isAccessibilityElement))]
         fn is_accessibility_element(&self) -> bool {
             false
@@ -437,40 +411,24 @@ define_class!(
             }
         }
 
-        #[unsafe(method(pressesBegan:withEvent:))]
-        fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
-            if !self.press(presses) {
-                // SAFETY: `UIResponder` implements this method with this signature.
-                let _: () = unsafe { msg_send![super(self), pressesBegan: presses, withEvent: event] };
-            }
+        #[unsafe(method(editingChanged))]
+        fn editing_changed(&self) {
+            report_editor();
         }
     }
 
     unsafe impl NSObjectProtocol for Surface {}
 
-    unsafe impl UITextInputTraits for Surface {}
-
-    unsafe impl UIKeyInput for Surface {
-        #[unsafe(method(hasText))]
-        fn has_text(&self) -> bool {
-            true
+    unsafe impl UITextFieldDelegate for Surface {
+        #[unsafe(method(textFieldDidChangeSelection:))]
+        fn selection_changed(&self, _field: &AnyObject) {
+            report_editor();
         }
 
-        #[unsafe(method(insertText:))]
-        fn insert_text(&self, text: &NSString) {
-            let text = text.to_string();
-            match text.as_str() {
-                "\n" | "\r" => {
-                    with_host(|host| host.key(KeyPress::Enter, KeyModifiers::default()));
-                }
-                "\t" => with_host(|host| host.key(KeyPress::Tab, KeyModifiers::default())),
-                _ => with_host(|host| host.text(text)),
-            }
-        }
-
-        #[unsafe(method(deleteBackward))]
-        fn delete_backward(&self) {
-            with_host(|host| host.key(KeyPress::Backspace, KeyModifiers::default()));
+        #[unsafe(method(textFieldShouldReturn:))]
+        fn should_return(&self, _field: &AnyObject) -> bool {
+            tell(|host| host.finished(true));
+            false
         }
     }
 );
@@ -521,44 +479,6 @@ impl Surface {
         }
     }
 
-    /// Reports a hardware key `UIKeyInput` does not deliver: arrows and the like, and shortcuts
-    /// with Command. `false` leaves the press to UIKit.
-    fn press(&self, presses: &AnyObject) -> bool {
-        // SAFETY: `presses` is the `NSSet` of `UIPress` UIKit passes to `pressesBegan:withEvent:`;
-        // `anyObject` returns one of them or nil, a press has a `key` that may be nil, and a
-        // `UIKey` has `keyCode`, `modifierFlags` and `charactersIgnoringModifiers`.
-        unsafe {
-            let press: Option<Retained<AnyObject>> = msg_send![presses, anyObject];
-            let Some(press) = press else { return false };
-            let key: Option<Retained<AnyObject>> = msg_send![&*press, key];
-            let Some(key) = key else { return false };
-            let usage: isize = msg_send![&*key, keyCode];
-            let flags: isize = msg_send![&*key, modifierFlags];
-            let modifiers = KeyModifiers {
-                shift: flags & (1 << 17) != 0,
-                alt: flags & (1 << 19) != 0,
-                command: flags & (1 << 20) != 0,
-            };
-            let typed = match modifiers.command {
-                true => {
-                    let characters: Retained<NSString> =
-                        msg_send![&*key, charactersIgnoringModifiers];
-                    characters
-                        .to_string()
-                        .chars()
-                        .next()
-                        .map(KeyPress::Character)
-                }
-                false => None,
-            };
-            let Some(pressed) = key_of_usage(usage).or(typed) else {
-                return false;
-            };
-            with_host(|host| host.key(pressed, modifiers));
-            true
-        }
-    }
-
     fn touch(&self, phase: TouchPhase, touches: &AnyObject) {
         // SAFETY: `touches` is the `NSSet` of `UITouch` that UIKit passes to these methods;
         // `anyObject` returns one of them or nil.
@@ -567,6 +487,215 @@ impl Surface {
         // SAFETY: `UITouch` has `locationInView:`, which takes a view and returns a point.
         let point: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
         with_host(|host| host.touch(phase, point.x as f32, point.y as f32));
+    }
+}
+
+extern_class!(
+    #[unsafe(super(View, Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "UIControl"]
+    struct Control;
+);
+
+extern_class!(
+    #[unsafe(super(Control, View, Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "UITextField"]
+    struct TextField;
+);
+
+/// The HID usage of the Escape key.
+const ESCAPE: isize = 0x29;
+/// `UIControlEventEditingChanged`.
+const EDITING_CHANGED: usize = 1 << 17;
+
+define_class!(
+    /// A field the user does not see: the input method, the hardware keyboard, dictation and the
+    /// edit shortcuts act on it, and the field the app draws shows what it holds. Keeps what it
+    /// was last told or passed on.
+    // SAFETY: `UITextField` may be subclassed, and `Editor` has no `Drop`.
+    #[unsafe(super(TextField, Control, View, Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AratuEditor"]
+    #[ivars = RefCell<FieldText>]
+    struct Editor;
+
+    impl Editor {
+        #[unsafe(method_id(initWithFrame:))]
+        fn init_with_frame(this: Allocated<Self>, frame: CGRect) -> Option<Retained<Self>> {
+            let this = this.set_ivars(RefCell::default());
+            // SAFETY: `initWithFrame:` is the designated initializer of `UITextField`.
+            unsafe { msg_send![super(this), initWithFrame: frame] }
+        }
+
+        #[unsafe(method(pointInside:withEvent:))]
+        fn point_inside(&self, _point: CGPoint, _event: Option<&AnyObject>) -> bool {
+            false
+        }
+
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_accessibility_element(&self) -> bool {
+            false
+        }
+
+        #[unsafe(method(pressesBegan:withEvent:))]
+        fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
+            // SAFETY: `presses` is the `NSSet` of `UIPress` UIKit passes here; `anyObject` returns
+            // one of them or nil, a press has a `key` that may be nil, and a `UIKey` has a
+            // `keyCode`.
+            let escaped = unsafe {
+                let press: Option<Retained<AnyObject>> = msg_send![presses, anyObject];
+                let key: Option<Retained<AnyObject>> = press.and_then(|press| msg_send![&*press, key]);
+                key.is_some_and(|key| {
+                    let usage: isize = msg_send![&*key, keyCode];
+                    usage == ESCAPE
+                })
+            };
+            if escaped {
+                return tell(|host| host.finished(false));
+            }
+            // SAFETY: `UIResponder` implements this method with this signature.
+            let _: () = unsafe { msg_send![super(self), pressesBegan: presses, withEvent: event] };
+        }
+    }
+);
+
+impl Editor {
+    /// An editor on top of `view`, which hears its changes: everything in it is clear.
+    fn over(view: &Surface) -> Option<Retained<Self>> {
+        let editor = Self::alloc(MainThreadMarker::from(view));
+        // SAFETY: each call is a UIKit method with this signature: the initializer above, setters
+        // of `UITextField` and `UIControl`, `addSubview:` and the target's `editingChanged`,
+        // which takes no argument as its selector says.
+        unsafe {
+            let editor: Option<Retained<Self>> =
+                msg_send![editor, initWithFrame: CGRect::default()];
+            let editor = editor?;
+            let clear: Retained<AnyObject> = msg_send![class!(UIColor), clearColor];
+            let _: () = msg_send![&*editor, setTextColor: &*clear];
+            let _: () = msg_send![&*editor, setTintColor: &*clear];
+            let _: () = msg_send![&*editor, setDelegate: view];
+            let _: () = msg_send![
+                &*editor,
+                addTarget: view,
+                action: sel!(editingChanged),
+                forControlEvents: EDITING_CHANGED
+            ];
+            let _: () = msg_send![view, addSubview: &*editor];
+            Some(editor)
+        }
+    }
+
+    /// Puts what the app's field holds in the editor, over it, and takes the keyboard.
+    fn hold(&self, field: &FieldText, frame: [f32; 4], size: f32) {
+        let [x, y, width, height] = frame.map(CGFloat::from);
+        let frame = CGRect {
+            origin: CGPoint { x, y },
+            size: CGSize { width, height },
+        };
+        let now = self.state();
+        self.ivars().replace(FieldText {
+            composing: None,
+            ..field.clone()
+        });
+        // SAFETY: setters and getters of `UITextField`, `UIFont`, `UIResponder` and the
+        // `UITextInput` protocol `UITextField` implements, with these signatures; a position
+        // from an offset outside the text is nil and skipped.
+        unsafe {
+            let _: () = msg_send![self, setFrame: frame];
+            let font: Retained<AnyObject> =
+                msg_send![class!(UIFont), systemFontOfSize: CGFloat::from(size)];
+            let _: () = msg_send![self, setFont: &*font];
+            if now.text != field.text {
+                let _: () = msg_send![self, setText: &*NSString::from_str(&field.text)];
+            }
+            if now.text != field.text || now.selection != field.selection {
+                let [from, to] = field.selection;
+                self.select(from.min(to), from.max(to));
+            }
+            let _: bool = msg_send![self, becomeFirstResponder];
+        }
+    }
+
+    fn release(&self) {
+        self.ivars().take();
+        // SAFETY: `UIResponder` and `UITextField` have these with these signatures.
+        unsafe {
+            let _: bool = msg_send![self, resignFirstResponder];
+            let _: () = msg_send![self, setText: Option::<&NSString>::None];
+        }
+    }
+
+    /// Selects from one offset to another, in UTF-16 units.
+    fn select(&self, from: i32, to: i32) {
+        // SAFETY: `UITextField` implements `UITextInput`, whose methods these are; each position
+        // or range may be nil, and then nothing is selected.
+        unsafe {
+            let start: Retained<AnyObject> = msg_send![self, beginningOfDocument];
+            let position = |offset: i32| -> Option<Retained<AnyObject>> {
+                msg_send![self, positionFromPosition: &*start, offset: offset as isize]
+            };
+            let (Some(from), Some(to)) = (position(from), position(to)) else {
+                return;
+            };
+            let range: Option<Retained<AnyObject>> =
+                msg_send![self, textRangeFromPosition: &*from, toPosition: &*to];
+            if let Some(range) = range {
+                let _: () = msg_send![self, setSelectedTextRange: &*range];
+            }
+        }
+    }
+
+    fn state(&self) -> FieldText {
+        // SAFETY: getters of `UITextField` and of `UITextInput`, which it implements: the text and
+        // the ranges may be nil, a range has a start and an end, and offsets are in UTF-16 units.
+        unsafe {
+            let text: Option<Retained<NSString>> = msg_send![self, text];
+            let text = text.map(|text| text.to_string()).unwrap_or_default();
+            let start: Retained<AnyObject> = msg_send![self, beginningOfDocument];
+            let ends = |range: Option<Retained<AnyObject>>| {
+                range.map(|range| {
+                    let from: Retained<AnyObject> = msg_send![&*range, start];
+                    let to: Retained<AnyObject> = msg_send![&*range, end];
+                    [&from, &to].map(|position| {
+                        let offset: isize =
+                            msg_send![self, offsetFromPosition: &*start, toPosition: &**position];
+                        offset as i32
+                    })
+                })
+            };
+            let end = text.encode_utf16().count() as i32;
+            FieldText {
+                selection: ends(msg_send![self, selectedTextRange]).unwrap_or([end, end]),
+                composing: ends(msg_send![self, markedTextRange]),
+                text,
+            }
+        }
+    }
+}
+
+/// Passes on what the editor holds, when it changed since it was last told or passed on.
+fn report_editor() {
+    let Some(editor) = EDITOR.with_borrow(Clone::clone) else {
+        return;
+    };
+    // SAFETY: `UIResponder` has `isFirstResponder`, which takes nothing.
+    let editing: bool = unsafe { msg_send![&*editor, isFirstResponder] };
+    let now = editor.state();
+    if !editing || *editor.ivars().borrow() == now {
+        return;
+    }
+    editor.ivars().replace(now.clone());
+    tell(move |host| host.edited(now));
+}
+
+/// Calls the host now, or soon when the host itself is what caused this: UIKit may answer a call
+/// made from inside the host before returning.
+fn tell(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
+    let busy = HOST.with(|host| host.try_borrow_mut().is_err());
+    match busy {
+        true => dispatch2::DispatchQueue::main().exec_async(move || with_host(f)),
+        false => with_host(f),
     }
 }
 
