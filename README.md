@@ -16,7 +16,7 @@ Early prototype. It builds multi-screen apps with layout, text, images, touch, l
 input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
 measured against AppKit on the Mac and against UIKit, SwiftUI and Android Views on a simulator and
 an emulator. It has not been measured on a phone, and still lacks much of what a real app needs:
-more than one finger, accessibility outside iOS, native views inside a screen. Progress is in
+more than one finger, accessibility on the desktop, native views inside a screen. Progress is in
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
@@ -42,8 +42,10 @@ What works today:
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
   finger's. The ones that only move things are worked out ahead and need no frames from the app.
-- **Platforms.** A UIKit host on iOS, with VoiceOver, and an activity and an event loop of its own
-  on Android, in an APK built without Gradle.
+- **Accessibility.** VoiceOver and TalkBack read what the elements say, in order, turn pages,
+  activate and write, and so do tools that test apps. It costs nothing while nobody reads.
+- **Platforms.** A UIKit host on iOS, and an activity and an event loop of its own on Android, in an
+  APK built without Gradle.
 
 ## Against native
 
@@ -108,6 +110,8 @@ cargo run -p rects --release -- --auto --frames 600       # benchmark: prints th
 cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
 cargo test --workspace
 sh crates/aratu-vulkan/test.sh                            # Vulkan, on the emulator's drivers
+sh crates/aratu-metal/test.sh                             # an app used as VoiceOver does, simulated
+sh crates/aratu-android/test.sh                           # as TalkBack does, on a device or emulator
 python3 bench/run.py                                      # compares against AppKit
 python3 bench/ios/run.py                                  # against UIKit and SwiftUI, simulated
 python3 bench/android/run.py                              # against Views, on a device or emulator

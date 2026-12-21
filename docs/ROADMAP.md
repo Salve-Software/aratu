@@ -132,8 +132,11 @@ targets goes back to the drawing board before the next one starts.
 - [x] Selecting text by touch: handles, a loupe, and the platform's menu to copy and paste
   (ADR-0041)
 - [ ] Selecting in a `text` that is no field
-- [x] An accessibility tree from the elements, read by VoiceOver on iOS (ADR-0027)
-- [ ] Accessibility on macOS and TalkBack on Android
+- [x] An accessibility tree from the elements, read and used by VoiceOver on iOS and by TalkBack on
+  Android (ADR-0027)
+- [ ] Accessibility: the name of a screen that opens, how many a list has, elements that are
+  checked, off or adjusted
+- [ ] Accessibility on macOS
 - [ ] Embedded native views (map, camera, webview)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [ ] Saving and restoring an app's state when the system ends it

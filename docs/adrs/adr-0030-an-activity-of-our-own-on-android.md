@@ -73,8 +73,7 @@ composed, and the line drawn under it, are covered by tests.
 
 The inbox and the natives are one per process: a second window of the same app would need them per
 activity. Showing the keyboard took the bottom edge from 63 to 883 pixels over 20 frames on the
-emulator. TalkBack does not reach the scene yet: this activity is where its virtual views would
-come from.
+emulator. This activity is also where TalkBack finds the scene's elements (ADR-0027).
 
 ## References
 

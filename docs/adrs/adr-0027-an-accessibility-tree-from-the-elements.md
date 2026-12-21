@@ -2,62 +2,101 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
 ## Context
 
-Aratu draws everything itself, so a screen reader sees one view with nothing in it. VoiceOver
-and TalkBack need each element that means something: where it is, what it is, its name, its
-value, and a way to activate it. Most of that is already known from the elements: a label's text,
-a tap handler, a field's placeholder and text. Building and sending the whole description on
-every frame would cost as much as the layout, and nobody uses it unless a screen reader runs.
+Aratu draws everything itself, so a screen reader sees one view with nothing in it. VoiceOver and
+TalkBack need each element that means something: where it is, what it is, its name, its value, and a
+way to use it. Most of that is already known from the elements: a label's text, a tap handler, a
+field's placeholder and text. Building and sending the whole description on every frame would cost
+as much as the layout, and nobody uses it unless a screen reader runs. Tools that test apps and
+voice control find what is on the screen the same way.
 
 ## Decision
 
-**Shell.** `Access` is an element as an assistive technology reads it: an id, its frame in the
-window in points, a `Role` (text, header, button, image, text field), a name and a value.
-`App::access` returns them in reading order and `App::activate` receives an activation by id.
-`Cx::access_changed` says the tree changed.
+**Shell.** `App::access` returns what is read, in reading order. An `Access` has an id, the part of
+its frame in sight, in the window in points, a `Role`, a name and a value. A field also has its
+selection, while it has the focus, and whether it hides what it holds. A scroll element is in the
+sequence too, with its axis, how far it is scrolled and how far it can be, and what it scrolls
+points at it by position. `App::assist` takes what an assistive technology asks of an element: to
+activate it, to turn a page, to show all of it, to hold a text, to be marked.
+
+**When.** `Cx::access_changed` says something may have changed, and costs a flag. While nobody
+reads, that is all. While somebody does, the shell builds the sequence at most every 100 ms and
+tells of it only when it differs from the last: a caret that blinks says nothing, and a tool that
+waits for the screen to rest sees it rest.
 
 **UI.** The host walks the element tree in order. A text is read by its content. An element with
-`on_tap` is a button named by the texts inside it, joined with commas, which are not read again.
-A field is named by its placeholder and valued by its text. `accessibility_label`,
-`accessibility_role` and `accessibility_hidden` change or drop what an element exposes; an image
-is read only when named. Frames add the shift of each pane on the way down, and an element with
-no size, or cut away by its scroll element, is left out. Activating a button runs its tap;
-activating a field focuses it. The screen calls `access_changed` after any change to the scene.
+`on_tap` is a button named by the texts inside it, joined with commas, which are not read again. A
+field is named by its placeholder and valued by its text. `accessibility_label`,
+`accessibility_role` and `accessibility_hidden` change or drop what an element exposes; an image is
+read only when named. Frames add the shift of each pane on the way down and are cut by it, and an
+element with no size, or out of sight, is left out. Activating a button runs its tap; activating a
+field focuses it; a page is 85% of what shows.
 
-**iOS.** The host view is an accessibility container. When UIKit asks for its elements it builds
-one `UIAccessibilityElement` per exposed element, with the traits of its role and its frame in the
-container, and keeps the array until the app reports a change. Then it drops them, and posts
-`UIAccessibilityLayoutChangedNotification` only if VoiceOver runs. An element's activation goes
-to the app through the host.
+**Lists.** The elements of a list show one row after another. They are read in the order of the rows
+and not of the tree, and an `Access` carries a number of the row besides the id, so that a reader's
+cursor does not go with an element to another message.
+
+**iOS.** The host view is an accessibility container. When UIKit asks for its elements it gets one
+`UIAccessibilityElement` per element read, with the traits of its role and its frame in the
+container. The same object stands for the same element for as long as it is read, as VoiceOver holds
+on to the one it is on. `accessibilityScroll:` turns the page of the innermost scroll element around
+it that goes that way: `Down`, `Left` and `Next` have the content go on, which is what UIKit's own
+`UIScrollView` does with them. An element that takes VoiceOver's cursor is scrolled whole into
+sight. `UIAccessibilityLayoutChangedNotification` tells of a change.
+
+**Android.** A view over the window that draws nothing is the host of virtual nodes. The shell hands
+it the whole sequence in one call, numbers in an `int[]` and names in a `String[]`, and it answers
+the services from there without going back to native code. It takes clicks, both ways of scrolling,
+`ACTION_SHOW_ON_SCREEN`, `ACTION_SET_TEXT`, selection, the clipboard, and steps over characters,
+words and paragraphs; and it tells of focus, scrolling, what was written and what is selected. The
+hidden view of the input method (ADR-0030) has the input focus, so asked for it, it points at the
+field the user sees.
+
+**The mark.** On Android the system draws the line around what is read, but not in a window whose
+surface the app took. The host draws it, in the color and width the service set: one quad in a layer
+above everything, placed like the element's pane and on its track while that glides (ADR-0036).
 
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
   objc2 0.5 on macOS, and there is no adapter for iOS among them.
-- **A tree kept in step on every change.** It would cost a walk per frame with no reader; asking
-  for it when the platform does keeps it free.
+- **A tree kept in step on every change.** It would cost a walk per frame with no reader; asking for
+  it when the platform does keeps it free.
 - **One accessibility element per glyph or per quad.** The scene has no notion of what a group of
   glyphs means; the elements do.
+- **A real `View` for each element read, on Android.** Focus and events would come for free, at the
+  cost of laying out a second screen on the main thread for as long as a service is on.
+- **Answering each node from native code.** Every question of a service would go through JNI into the
+  thread of the app, and wait for the frame it is on.
 
 ## Consequences
 
-On the iOS 27.0 simulator the `form` screen reads as two texts, two fields named by their
-placeholders and a "Send" button, at the frames the elements have; a tap on a field's exposed
-frame focused it.
+An app gets the same reading order, paging and names on both phones, and says nothing twice. With no
+service on, the cost is one view on Android and a flag.
 
-A field has no text field trait on iOS, so it is announced by its name and what it holds alone.
-There is no macOS or Android bridge yet. Scrolling marks the tree changed on
-every frame it moves, which a running VoiceOver answers by asking again. Element ids are node
-slots, so an activation that arrives after its element was replaced reaches whatever took the
-slot.
+Two readers check it from outside the app's code. `crates/aratu-android/test.sh` is an
+instrumentation that uses `mail` by its nodes and events alone. `crates/aratu-metal/test.sh` loads a
+library in the app's process on the iOS simulator that uses what VoiceOver gets. On 2026-12-21 both
+passed on Android 17 and iOS 27.0: the title first and as a heading, rows in order, a page on and
+back, the last row brought whole, a message opened and answered, and on Android writing, selecting
+and stepping by words. TalkBack 17 itself, turned on in the emulator, put its cursor on the title of
+the inbox and had the line drawn there. Nobody has listened to either on a phone.
+
+Not there: what a new screen is called when it opens, "in list, 3 of 20", elements that are checked,
+off or adjusted, steps by line and by page, and a reading order other than that of the tree. A field
+has no text field trait on iOS, so it is announced by its name and what it holds alone. There is no
+macOS bridge yet.
 
 ## References
 
-- [ADR-0026](adr-0026-text-input.md)
-- `crates/aratu-ui/src/host/access.rs`, `crates/aratu-ui/src/access_tests.rs`,
-  `crates/aratu-metal/src/uikit.rs`
+- [ADR-0026](adr-0026-text-input.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
+  [ADR-0036](adr-0036-coasting-told-ahead.md)
+- `crates/aratu-ui/src/host/access.rs`, `crates/aratu-ui/src/host/mark.rs`,
+  `crates/aratu-metal/src/uikit.rs`,
+  `crates/aratu-android/java/dev/aratu/AratuActivity.java`
+- `crates/aratu-android/tests/reader`, `crates/aratu-metal/tests/reader`
