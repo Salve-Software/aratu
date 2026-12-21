@@ -129,7 +129,7 @@ fn a_finger_scrolls_a_scaled_scroll_element_by_what_it_covers() {
     );
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
 
-    assert!(!host::drag_begin(100.0, 140.0, 0.0));
+    assert!(!host::drag_begin(&scene, 100.0, 140.0, 0.0));
     assert!(host::drag_move(100.0, 120.0, 0.02));
     assert!(host::drag_move(100.0, 80.0, 0.04));
     host::flush(&mut scene, 200.0, 200.0, 1.0);

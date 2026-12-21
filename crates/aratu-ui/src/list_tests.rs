@@ -41,7 +41,7 @@ fn unequal_rows_leave_the_gap_out_of_hit_testing() {
     assert_eq!(at(&scene, 10.0), (Rect::new(0.0, 0.0, 100.0, 20.0), EVEN));
     assert!(scene.hit_test(50.0, 22.0).is_none());
     assert_eq!(at(&scene, 60.0), (Rect::new(0.0, 25.0, 100.0, 45.0), ODD));
-    assert!(host::scroll_at(50.0, 50.0, 0.0, 500.0));
+    assert!(host::scroll_at(&scene, 50.0, 50.0, 0.0, 500.0));
     host::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(at(&scene, 99.0), (Rect::new(0.0, 70.0, 100.0, 30.0), EVEN));
 }

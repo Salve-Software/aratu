@@ -95,7 +95,7 @@ enum Moved {
 }
 
 impl Host {
-    fn ancestors(&self, node: Option<usize>) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn ancestors(&self, node: Option<usize>) -> impl Iterator<Item = usize> + '_ {
         std::iter::successors(node, |node| self.parents[*node])
     }
 
@@ -117,9 +117,10 @@ impl Host {
     }
 
     /// Gets ready to follow a pointer that went down; `true` when it stopped coasting content.
-    fn drag_begin(&mut self, hit: Option<usize>, at: [f32; 2], touch: bool, now: f64) -> bool {
+    fn drag_begin(&mut self, scene: &Scene, at: [f32; 2], touch: bool, now: f64) -> bool {
+        let hit = self.node_at(scene, at[0], at[1]);
         let pane = match touch {
-            true => self.pane_at(at[0], at[1]),
+            true => self.pane_at(scene, at[0], at[1]),
             false => None,
         };
         let pans = self
@@ -335,7 +336,7 @@ pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: 
     let field = press(scene, x, y);
     let pressed = with(|host| {
         let hit = host.node_at(scene, x, y);
-        let caught = host.drag_begin(hit, [x, y], touch, now);
+        let caught = host.drag_begin(scene, [x, y], touch, now);
         host.pointer = match hit.filter(|_| !caught) {
             None => Pointer::default(),
             Some(node) => Pointer {
@@ -420,8 +421,8 @@ pub(crate) fn hold(now: f64) {
 }
 
 #[cfg(test)]
-pub(crate) fn drag_begin(x: f32, y: f32, at: f64) -> bool {
-    with(|host| host.drag_begin(None, [x, y], true, at))
+pub(crate) fn drag_begin(scene: &Scene, x: f32, y: f32, at: f64) -> bool {
+    with(|host| host.drag_begin(scene, [x, y], true, at))
 }
 
 #[cfg(test)]

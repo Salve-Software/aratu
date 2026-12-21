@@ -121,6 +121,7 @@ struct Motion {
     opacity: Option<Box<dyn Fn() -> f32>>,
     scale: Option<Box<dyn Fn() -> f32>>,
     rotation: Option<Box<dyn Fn() -> f32>>,
+    slide: Option<Box<dyn Fn() -> [f32; 2]>>,
 }
 
 impl Motion {
@@ -129,6 +130,7 @@ impl Motion {
             && self.opacity.is_none()
             && self.scale.is_none()
             && self.rotation.is_none()
+            && self.slide.is_none()
     }
 }
 
@@ -267,12 +269,14 @@ struct Pane {
     transform: Transform,
 }
 
-/// The `scale` and `rotation` of the element a pane was opened for, about the element's center.
+/// What an element's own pane does by the element's box: grow and turn about its center, and slide
+/// by multiples of its size.
 #[derive(Clone, Copy)]
 struct Turn {
     node: usize,
     scale: f32,
     radians: f32,
+    slide: [f32; 2],
 }
 
 /// A pane's scene layers in paint order. Nearly every pane has exactly one, kept inline so that
@@ -620,7 +624,8 @@ impl Host {
             true => self.overlay_of(scene, pane),
             false => pane,
         };
-        let turned = element.scale.is_some() || element.rotation.is_some();
+        let turned =
+            element.scale.is_some() || element.rotation.is_some() || element.slide.is_some();
         let pane = match turned || element.offset.is_some() || element.opacity.is_some() {
             false => pane,
             true => {
@@ -631,6 +636,7 @@ impl Host {
                         node,
                         scale: 1.0,
                         radians: 0.0,
+                        slide: [0.0, 0.0],
                     });
                 }
                 let mut motion = Motion::default();
@@ -652,6 +658,11 @@ impl Host {
                 match element.rotation {
                     Some(Prop::Fixed(radians)) => self.set_rotation(own, radians),
                     Some(Prop::Reactive(radians)) => motion.rotation = Some(radians),
+                    None => {}
+                }
+                match element.slide {
+                    Some(Prop::Fixed(by)) => self.set_slide(own, by),
+                    Some(Prop::Reactive(by)) => motion.slide = Some(by),
                     None => {}
                 }
                 if !motion.is_empty() {
@@ -1050,6 +1061,15 @@ impl Host {
         {
             region.wanted = wanted;
             self.regions_dirty = true;
+        }
+    }
+
+    fn set_slide(&mut self, pane: usize, by: [f32; 2]) {
+        if let Some(turn) = &mut self.panes[pane].turn
+            && turn.slide != by
+        {
+            turn.slide = by;
+            self.scroll_dirty = true;
         }
     }
 
@@ -1622,7 +1642,11 @@ impl Host {
                         .turn
                         .map(|turn| (turn, self.frames[turn.node]));
                     let pane = &mut self.panes[index];
-                    let [across, down] = pane.offset.map(|by| edge(f64::from(by)));
+                    let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
+                        [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
+                    });
+                    let by = [pane.offset[0] + wide, pane.offset[1] + tall];
+                    let [across, down] = by.map(|by| edge(f64::from(by)));
                     pane.shift = [shift[0] + across, shift[1] + down];
                     pane.clip = outer_clip;
                     pane.transform = match turned {
@@ -1669,13 +1693,28 @@ impl Host {
         self.panes[pane].transform.invert(point).unwrap_or(point)
     }
 
-    /// The innermost pane under the point that has somewhere to scroll to.
-    fn pane_at(&self, x: f32, y: f32) -> Option<usize> {
+    /// The innermost pane under the point with somewhere to scroll to and nothing painted over it.
+    fn pane_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
         let scrolls = |index: &usize| {
             let pane = &self.panes[*index];
-            pane.extent > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y))
+            let seen = pane.fade > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
+            seen && pane.extent > 0.0
         };
-        self.pane_order.iter().rev().copied().find(scrolls)
+        let mut panes = self.pane_order.iter().rev().copied().filter(scrolls);
+        let Some(hit) = scene.hit_test(x, y) else {
+            return panes.next();
+        };
+        let node = self.by_quad.get(&(hit.layer, hit.quad)).copied();
+        let inside = |node: usize| self.pane_of[node].filter(scrolls);
+        if let Some(pane) = self.ancestors(node).find_map(inside) {
+            return Some(pane);
+        }
+        let height = |layer: LayerId| scene.order().iter().position(|id| *id == layer);
+        let hit = height(hit.layer);
+        panes.find(|pane| {
+            let top = self.panes[*pane].layers.last();
+            top.is_none_or(|top| height(top) > hit)
+        })
     }
 
     fn along(&self, mut pane: usize, axis: Axis) -> Option<usize> {
@@ -2130,6 +2169,7 @@ fn bind(bindings: Vec<Binding>) {
                 let opacity = motion.opacity.as_ref().map(|opacity| opacity());
                 let scale = motion.scale.as_ref().map(|by| by());
                 let rotation = motion.rotation.as_ref().map(|radians| radians());
+                let slide = motion.slide.as_ref().map(|by| by());
                 with(|host| {
                     if let Some(by) = offset {
                         host.set_offset(pane, by);
@@ -2142,6 +2182,9 @@ fn bind(bindings: Vec<Binding>) {
                     }
                     if let Some(radians) = rotation {
                         host.set_rotation(pane, radians);
+                    }
+                    if let Some(by) = slide {
+                        host.set_slide(pane, by);
                     }
                 });
             }),
@@ -2338,10 +2381,11 @@ fn publish() -> bool {
     !moved.is_empty()
 }
 
-pub(crate) fn scroll_at(x: f32, y: f32, dx: f32, dy: f32) -> bool {
+pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {
     let axis = Axis::dominant(dx, dy);
     with(|host| {
-        let Some(pane) = host.pane_at(x, y).and_then(|pane| host.along(pane, axis)) else {
+        let pane = host.pane_at(scene, x, y);
+        let Some(pane) = pane.and_then(|pane| host.along(pane, axis)) else {
             return false;
         };
         host.scroll(pane, axis.component(dx, dy))

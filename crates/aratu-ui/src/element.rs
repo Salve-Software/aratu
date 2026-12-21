@@ -171,6 +171,7 @@ pub struct Element {
     pub(crate) opacity: Option<Prop<f32>>,
     pub(crate) scale: Option<Prop<f32>>,
     pub(crate) rotation: Option<Prop<f32>>,
+    pub(crate) slide: Option<Prop<[f32; 2]>>,
     pub(crate) overlay: bool,
     pub(crate) access: Option<AccessSpec>,
     pub(crate) position: Option<Signal<f64>>,
@@ -265,6 +266,7 @@ fn flex(direction: FlexDirection) -> Element {
         opacity: None,
         scale: None,
         rotation: None,
+        slide: None,
         overlay: false,
         access: None,
         position: None,
@@ -701,6 +703,12 @@ impl Element {
     }
 
     /// Show a noninteractive thumb at the trailing edge while content exceeds the viewport.
+    /// Moves the element and what is in it by multiples of its own size, as `offset` does by points.
+    pub fn slide<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
+        self.slide = Some(by.into_prop().0);
+        self
+    }
+
     pub fn scroll_indicator(mut self, color: Rgba) -> Self {
         self.indicator = Some(color);
         self

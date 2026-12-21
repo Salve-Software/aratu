@@ -26,7 +26,7 @@ fn horizontal_scrolling_only_changes_the_layer_offset() {
     let layer = scene.hit_test(5.0, 4.0).unwrap().layer;
     scene[layer].quads.flush_rects(|_, _| {});
     scene[layer].quads.flush_styles(|_, _| {});
-    assert!(host::scroll_at(25.0, 25.0, 65.0, 2.0));
+    assert!(host::scroll_at(&scene, 25.0, 25.0, 65.0, 2.0));
     assert_eq!(host::flush(&mut scene, 100.0, 80.0, 1.0), 0);
     assert_eq!(position.get(), 65.0);
     assert_eq!(scene[layer].offset(), [-65.0, 0.0]);
@@ -37,7 +37,7 @@ fn horizontal_scrolling_only_changes_the_layer_offset() {
         Rgba::WHITE
     );
     assert!(scene.hit_test(110.0, 4.0).is_none());
-    assert!(!host::scroll_at(110.0, 4.0, 10.0, 0.0));
+    assert!(!host::scroll_at(&scene, 110.0, 4.0, 10.0, 0.0));
 }
 
 #[test]
@@ -64,14 +64,14 @@ fn wheel_input_uses_the_matching_ancestor_and_intersects_clips() {
     let mut scene = Scene::new();
     let (x, y) = (signal(0.0), signal(0.0));
     mount(&mut scene, nested(x, y), 100.0, 100.0, 1.0);
-    assert!(host::scroll_at(20.0, 20.0, 30.0, 1.0));
-    assert!(host::scroll_at(20.0, 20.0, 1.0, 25.0));
+    assert!(host::scroll_at(&scene, 20.0, 20.0, 30.0, 1.0));
+    assert!(host::scroll_at(&scene, 20.0, 20.0, 1.0, 25.0));
     host::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!((x.get(), y.get()), (30.0, 25.0));
     let layer = scene.hit_test(10.0, 10.0).unwrap().layer;
     assert_eq!(scene[layer].offset(), [-30.0, -25.0]);
     assert_eq!(scene[layer].clip(), Some(Rect::new(0.0, 0.0, 100.0, 45.0)));
-    assert!(!host::scroll_at(10.0, 50.0, 50.0, 0.0));
+    assert!(!host::scroll_at(&scene, 10.0, 50.0, 50.0, 0.0));
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn a_drag_keeps_its_axis_when_the_finger_changes_direction() {
     let mut scene = Scene::new();
     let (x, y) = (signal(0.0), signal(0.0));
     mount(&mut scene, nested(x, y), 100.0, 100.0, 1.0);
-    assert!(!host::drag_begin(90.0, 60.0, 0.0));
+    assert!(!host::drag_begin(&scene, 90.0, 60.0, 0.0));
     assert!(!host::drag_move(89.0, 58.0, 0.01));
     assert!(host::drag_move(70.0, 59.0, 0.02));
     assert!(host::drag_move(50.0, 5.0, 0.04));
@@ -90,7 +90,7 @@ fn a_drag_keeps_its_axis_when_the_finger_changes_direction() {
     host::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(x.get() > 20.0);
     assert_eq!(y.get(), 0.0);
-    assert!(host::drag_begin(90.0, 60.0, 1.0));
+    assert!(host::drag_begin(&scene, 90.0, 60.0, 1.0));
     assert!(!host::coast(0.01));
     assert!(host::drag_move(89.0, 40.0, 1.02));
     assert!(host::drag_move(89.0, 20.0, 1.04));
@@ -110,7 +110,7 @@ fn pulling_past_the_start_moves_the_layer_without_changing_the_position() {
     let layer = scene.hit_test(5.0, 5.0).expect("first row").layer;
     scene[layer].quads.flush_rects(|_, _| {});
     scene[layer].quads.flush_styles(|_, _| {});
-    assert!(!host::drag_begin(50.0, 20.0, 0.0));
+    assert!(!host::drag_begin(&scene, 50.0, 20.0, 0.0));
     assert!(host::drag_move(50.0, 40.0, 0.02));
     assert!(host::drag_move(50.0, 80.0, 0.06));
     assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
@@ -148,7 +148,7 @@ fn a_horizontal_fling_bounces_at_the_end_without_exporting_overscroll() {
         1.0,
     );
     let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
-    assert!(!host::drag_begin(90.0, 40.0, 0.0));
+    assert!(!host::drag_begin(&scene, 90.0, 40.0, 0.0));
     assert!(host::drag_move(70.0, 40.0, 0.02));
     assert!(host::drag_move(60.0, 40.0, 0.03));
     assert!(host::drag_end(0.04));
@@ -181,7 +181,7 @@ fn a_programmatic_jump_cancels_the_edge_return() {
         1.0,
     );
     let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
-    host::drag_begin(15.0, 40.0, 0.0);
+    host::drag_begin(&scene, 15.0, 40.0, 0.0);
     assert!(host::drag_move(35.0, 40.0, 0.02));
     assert!(host::drag_move(85.0, 40.0, 0.06));
     assert!(host::drag_end(0.3));

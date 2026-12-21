@@ -441,7 +441,7 @@ fn time_list_scrolling() {
         let mut spent = Duration::ZERO;
         for _ in 0..rounds {
             let start = Instant::now();
-            host::scroll_at(200.0, 400.0, 0.0, by);
+            host::scroll_at(&scene, 200.0, 400.0, 0.0, by);
             host::flush(&mut scene, 432.0, 900.0, 2.0);
             spent += start.elapsed();
         }

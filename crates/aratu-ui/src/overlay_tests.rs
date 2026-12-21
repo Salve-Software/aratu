@@ -133,3 +133,93 @@ fn a_tap_on_an_absolute_element_reaches_it_and_not_what_is_below() {
 
     assert_eq!((above.get(), below.get()), (1, 0));
 }
+
+fn list_of_rows() -> crate::Element {
+    let rows = (0..20).map(|_| row().size(200.0, 40.0).background(RED));
+    scroll().fill().gap(10.0).children(rows)
+}
+
+fn scrolled_by(scene: &mut Scene, x: f32, y: f32) -> f32 {
+    let before: Vec<f32> = scene.layers().iter().map(|l| l.offset()[1]).collect();
+    host::pointer_down(scene, x, y, true, 0.0);
+    host::pointer_move(x, y - 20.0, 0.01);
+    host::pointer_move(x, y - 30.0, 0.02);
+    host::pointer_up(scene, x, y - 30.0, 0.5);
+    host::flush(scene, 200.0, 200.0, 1.0);
+    let after = scene.layers().iter().map(|l| l.offset()[1]);
+    before.iter().zip(after).map(|(b, a)| b - a).sum()
+}
+
+#[test]
+fn what_covers_a_scroll_element_keeps_its_content_still() {
+    let mut scene = Scene::new();
+    let modal = column()
+        .absolute()
+        .top(100.0)
+        .left(0.0)
+        .size(200.0, 100.0)
+        .background(BLUE);
+    let page = column().fill().child(list_of_rows()).child(modal);
+    mount(&mut scene, page, 200.0, 200.0, 1.0);
+
+    assert_eq!(scrolled_by(&mut scene, 50.0, 150.0), 0.0, "on the modal");
+    assert!(!host::scroll_at(&scene, 50.0, 150.0, 0.0, 30.0), "a wheel");
+    assert_eq!(scrolled_by(&mut scene, 50.0, 80.0), 10.0, "above it");
+}
+
+#[test]
+fn a_gap_between_rows_scrolls_like_the_rows() {
+    let mut scene = Scene::new();
+    let page = column().fill().background(GREEN).child(list_of_rows());
+    mount(&mut scene, page, 200.0, 200.0, 1.0);
+    assert_eq!(fill_at(&scene, 50.0, 45.0), Some(GREEN));
+
+    assert_eq!(scrolled_by(&mut scene, 50.0, 45.0), 10.0);
+}
+
+#[test]
+fn what_faded_out_is_neither_touched_nor_read() {
+    let opacity = signal(1.0_f32);
+    let taps = signal(0);
+    let mut scene = Scene::new();
+    let page = column().fill().opacity(move || opacity.get()).child(
+        row()
+            .size(100.0, 40.0)
+            .on_tap(move || taps.update(|taps| *taps += 1))
+            .child(crate::text("Send")),
+    );
+    mount(&mut scene, column().fill().child(page), 200.0, 200.0, 1.0);
+    assert_eq!(host::access_tree().len(), 1);
+
+    opacity.set(0.0);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    host::pointer_down(&mut scene, 50.0, 20.0, true, 0.0);
+    host::pointer_up(&scene, 50.0, 20.0, 0.1);
+
+    assert_eq!(taps.get(), 0);
+    assert!(host::access_tree().is_empty());
+}
+
+#[test]
+fn a_slide_moves_an_element_by_its_own_size() {
+    let away = signal(0.0_f32);
+    let width = signal(100.0_f32);
+    let mut scene = Scene::new();
+    let page = row()
+        .size(100.0, 40.0)
+        .width(move || width.get())
+        .background(BLUE)
+        .slide(move || [away.get(), 0.0]);
+    mount(&mut scene, column().fill().child(page), 200.0, 200.0, 1.0);
+    let at = |scene: &Scene| scene.layers()[1].offset()[0];
+    assert_eq!(at(&scene), 0.0);
+
+    away.set(0.5);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(at(&scene), 50.0);
+    assert!(scene.layers()[1].transform().is_identity());
+
+    width.set(60.0);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(at(&scene), 30.0, "half of the new width");
+}

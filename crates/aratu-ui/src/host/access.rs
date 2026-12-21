@@ -35,6 +35,9 @@ impl Host {
             return;
         }
         if let Some(pane) = self.moved_of[node] {
+            if self.panes[pane].fade <= 0.0 {
+                return;
+            }
             placement = self.placement(pane);
         }
         let frame = self.frames[node];
