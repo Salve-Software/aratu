@@ -62,6 +62,16 @@ pub struct Frame {
     pub(crate) drawn: Option<vk::Semaphore>,
 }
 
+impl Frame {
+    /// The same for who waits until the GPU is done with it, and only then has it shown.
+    pub fn awaited(self) -> Self {
+        Self {
+            drawn: None,
+            ..self
+        }
+    }
+}
+
 /// Result of asking for the next frame: draw, ask again or wait for the next event.
 pub enum Acquired {
     Frame(Frame),
@@ -238,6 +248,12 @@ impl RenderSurface {
         self.size.into()
     }
 
+    /// How many frames may be on their way to the screen while one is drawn and one is shown.
+    pub fn queue(&self) -> usize {
+        let images = self.chain.as_ref().map_or(0, |chain| chain.images.len());
+        images.saturating_sub(2)
+    }
+
     pub fn resize(&mut self, width: u32, height: u32) {
         if width > 0 && height > 0 && self.size != [width, height] {
             self.size = [width, height];
@@ -366,6 +382,18 @@ impl RenderSurface {
 
     /// Shows the frame from the last `acquire`, once the GPU is done drawing it.
     pub fn present(&mut self) -> Result<(), Error> {
+        self.show(false)
+    }
+
+    /// Shows a frame the GPU is done with, and returns when nothing holds it up on its way.
+    pub fn present_awaited(&mut self) -> Result<(), Error> {
+        self.show(true)?;
+        // SAFETY: only this thread uses the queue.
+        unsafe { self.device.handle.queue_wait_idle(self.device.queue)? };
+        Ok(())
+    }
+
+    fn show(&mut self, awaited: bool) -> Result<(), Error> {
         let Some(chain) = &mut self.chain else {
             return Ok(());
         };
@@ -375,11 +403,11 @@ impl RenderSurface {
         let (chains, images) = ([chain.handle], [at as u32]);
         let drawn = [chain.images[at].drawn.handle];
         let info = vk::PresentInfoKHR::default()
-            .wait_semaphores(&drawn)
+            .wait_semaphores(&drawn[usize::from(awaited)..])
             .swapchains(&chains)
             .image_indices(&images);
-        // SAFETY: the image was acquired, and a frame that signals the semaphore was submitted by
-        // the only thread that uses the queue.
+        // SAFETY: the image was acquired, and a frame that is done or signals the semaphore was
+        // submitted by the only thread that uses the queue.
         match unsafe { chain.functions.queue_present(self.device.queue, &info) } {
             Ok(suboptimal) => self.doubted |= suboptimal,
             Err(vk::Result::ERROR_OUT_OF_DATE_KHR | vk::Result::ERROR_SURFACE_LOST_KHR) => {

@@ -115,6 +115,11 @@ impl Frames {
         (first > self.done).then(|| self.slot(first).done)
     }
 
+    /// The fence of the last frame given to the GPU, unless that is done.
+    pub(crate) fn last(&self) -> Option<vk::Fence> {
+        (self.submitted > self.done).then(|| self.slot(self.submitted).done)
+    }
+
     /// Starts recording the next frame, after waiting for a place for it.
     pub(crate) fn begin(&mut self) -> Result<vk::CommandBuffer, Error> {
         if let Some(fence) = self.in_the_way() {

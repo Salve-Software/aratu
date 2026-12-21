@@ -161,6 +161,14 @@ impl QuadRenderer {
         }
     }
 
+    /// The last frame drawn, to wait until the GPU is done with it.
+    pub fn last_frame(&self) -> Backlog {
+        Backlog {
+            gpu: self.gpu.clone(),
+            fence: self.frames.last(),
+        }
+    }
+
     /// Takes the layers that follow tracks to where they are at an instant.
     fn advance(&mut self, now: Instant) {
         for layer in &mut self.layers {
@@ -288,7 +296,7 @@ impl QuadRenderer {
     }
 }
 
-/// The frame that the next one has to wait for, if any.
+/// A frame to wait for, if any.
 pub struct Backlog {
     gpu: Gpu,
     fence: Option<vk::Fence>,
