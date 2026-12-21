@@ -14,9 +14,10 @@ an Android emulator.
 
 Early prototype. It builds multi-screen apps with layout, text, images, touch, long lists, text
 input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
-measured against AppKit on the Mac. It has not been measured on a phone, and still lacks much of
-what a real app needs: text fields of several lines, more than one finger, accessibility outside
-iOS, native views inside a screen. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+measured against AppKit on the Mac and against UIKit and SwiftUI on the simulator. It has not been
+measured on a phone, and still lacks much of what a real app needs: text fields of several lines,
+more than one finger, accessibility outside iOS, native views inside a screen. Progress is in
+[`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
 
@@ -42,6 +43,20 @@ What works today:
 - **Platforms.** A UIKit host on iOS, with VoiceOver, and an activity and an event loop of its own
   on Android, in an APK built without Gradle.
 
+## Against native
+
+The inbox of `examples/mail` against the same one in UIKit and in SwiftUI, on the iOS simulator
+(M4, medians of five runs; [conditions and ranges](docs/benchmarks/2026-12-21-ios-inbox.md)):
+
+| | Aratu | UIKit | SwiftUI |
+| --- | ---: | ---: | ---: |
+| CPU while the list coasts, ms a second | **3.0** | 33.9 | 46.9 |
+| CPU opening and closing messages, ms a second | **3.0** | 36.9 | 57.9 |
+| Peak memory, MB | **15** | 22 | 26 |
+| Launch to first frame, ms | **881** | 961 | 1,100 |
+
+The comparisons with AppKit on macOS are in [`docs/benchmarks/`](docs/benchmarks/).
+
 ## Running
 
 Requires stable Rust (1.95 or newer).
@@ -58,6 +73,7 @@ cargo run -p rects --release -- --auto --frames 600       # benchmark: prints th
 cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
 cargo test --workspace
 python3 bench/run.py                                      # compares against AppKit
+python3 bench/ios/run.py                                  # against UIKit and SwiftUI, simulated
 sh examples/mail/ios/bundle.sh                            # an .app for the iOS simulator
 sh examples/mail/android/bundle.sh                        # an .apk, with the NDK and SDK tools
 ```

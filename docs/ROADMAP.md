@@ -16,9 +16,10 @@ targets goes back to the drawing board before the next one starts.
 - [x] Benchmark protocol and harness (`docs/benchmarks/`, `bench/run.py`)
 - [x] macOS: AppKit + CALayer arm
 - [x] macOS: element screen with text (`tiles`) against CALayer and CATextLayer
-- [ ] macOS: SwiftUI arm
+- [x] iOS simulator: an inbox against `UITableView` and SwiftUI
+  (`docs/benchmarks/2026-12-21-ios-inbox.md`)
 - [x] iOS: `rects` and `tiles` on the simulator, on the four Apple backends
-- [ ] iOS: on a device; UIKit and SwiftUI arms
+- [ ] iOS: on a device
 - [x] Android: `rects`, `list` and `form` on the emulator (ADR-0014)
 - [ ] Android: on a device; Views and Compose arms
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
