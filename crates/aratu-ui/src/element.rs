@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use aratu_reactive::Signal;
+use aratu_reactive::{Signal, signal};
 use aratu_scene::{Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
@@ -14,6 +14,7 @@ use taffy::prelude::{
     AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
 };
 
+use crate::Spring;
 use crate::heights::Heights;
 use crate::host::{CARET_WIDTH, Pan, PanAxis, PanHandler, Press, Tap};
 
@@ -170,6 +171,7 @@ pub struct Element {
     pub(crate) scale: Option<Prop<f32>>,
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
+    pub(crate) shift: Option<Shift>,
     pub(crate) overlay: bool,
     pub(crate) access: Option<AccessSpec>,
     pub(crate) position: Option<Signal<f64>>,
@@ -177,6 +179,13 @@ pub struct Element {
     pub(crate) region: Option<RegionSpec>,
     pub(crate) keyed: Option<KeyedSpec>,
     pub(crate) children: Vec<Element>,
+}
+
+/// How far across and down an element is from the place layout gave it, and how it springs there.
+#[derive(Clone, Copy)]
+pub(crate) struct Shift {
+    pub(crate) aside: [Signal<f32>; 2],
+    pub(crate) model: Spring,
 }
 
 /// A keyed list as it should be now: each child's id, and how to build the ones that are new.
@@ -267,6 +276,7 @@ fn flex(direction: FlexDirection) -> Element {
         scale: None,
         rotation: None,
         slide: None,
+        shift: None,
         overlay: false,
         access: None,
         position: None,
@@ -421,6 +431,22 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
 }
 
 impl Element {
+    /// Takes how the element springs to its place, and leaves what that moves it by in its offset.
+    pub(crate) fn take_shift(&mut self) -> Option<Shift> {
+        let shift = self.shift.take()?;
+        let offset = self.offset.take();
+        let [across, down] = shift.aside;
+        self.offset = Some(Prop::Reactive(Box::new(move || {
+            let [x, y] = match &offset {
+                Some(Prop::Fixed(by)) => *by,
+                Some(Prop::Reactive(by)) => by(),
+                None => [0.0, 0.0],
+            };
+            [x + across.get(), y + down.get()]
+        })));
+        Some(shift)
+    }
+
     /// Takes a field out of its element, and leaves its text in a scroll element inside that.
     pub(crate) fn take_field(&mut self) -> Option<FieldSpec> {
         let mut field = self.field.take()?;
@@ -751,6 +777,13 @@ impl Element {
     /// Moves the element and what is in it by multiples of its own size, with no layout.
     pub fn slide<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.slide = Some(by.into_prop().0);
+        self
+    }
+
+    /// Has the element spring to its place whenever layout gives it another in what it is in.
+    pub fn animate_layout(mut self, model: Spring) -> Self {
+        let aside = [signal(0.0), signal(0.0)];
+        self.shift = Some(Shift { aside, model });
         self
     }
 

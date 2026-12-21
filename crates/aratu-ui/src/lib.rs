@@ -36,6 +36,8 @@ mod random_tests;
 #[cfg(test)]
 mod scroll_tests;
 mod sections;
+#[cfg(test)]
+mod shift_tests;
 mod spring;
 mod stack;
 #[cfg(test)]

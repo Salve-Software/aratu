@@ -14,6 +14,7 @@ mod measure;
 mod momentum;
 mod pictures;
 mod reveal;
+mod shift;
 
 #[cfg(test)]
 pub(crate) use baking::thaw_at;
@@ -38,6 +39,8 @@ use light::{Kept, Thing};
 use mark::Mark;
 use momentum::Momentum;
 use pictures::Pictures;
+pub(crate) use shift::Aside;
+use shift::Shifting;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -376,6 +379,10 @@ struct Host {
     access_specs: HashMap<usize, AccessSpec>,
     focused: Option<usize>,
     mark: Mark,
+    shifts: HashMap<usize, Shifting>,
+    shifted: Vec<Aside>,
+    renewed: Vec<usize>,
+    still: bool,
     blink_from: Instant,
     fields_stale: bool,
     fields_revision: u64,
@@ -446,6 +453,10 @@ impl Default for Host {
             access_specs: HashMap::new(),
             focused: None,
             mark: Mark::default(),
+            shifts: HashMap::new(),
+            shifted: Vec::new(),
+            renewed: Vec::new(),
+            still: false,
             blink_from: Instant::now(),
             fields_stale: false,
             fields_revision: 0,
@@ -626,6 +637,7 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) -> usize {
         let field = element.take_field();
+        let shift = element.take_shift();
         let fill = match &element.background {
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
@@ -695,6 +707,9 @@ impl Host {
                 own
             }
         };
+        if let Some(shift) = shift {
+            self.add_shift(node, shift);
+        }
         if fill.is_some() {
             let layer = self.layer_in(scene, pane);
             let quad = (layer, scene[layer].quads.insert(Rect::default(), style));
@@ -1255,6 +1270,7 @@ impl Host {
             self.presses.remove(&node);
             self.holds.remove(&node);
             self.pans.remove(&node);
+            self.shifts.remove(&node);
             self.generations[node] = self.generations[node].wrapping_add(1);
             let _ = self.tree.remove(self.layout_nodes[node]);
             self.parents[node] = None;
@@ -1430,6 +1446,7 @@ impl Host {
                 match scratch.free.pop() {
                     Some(slot) => {
                         rows.mounted[slot].shows = shows;
+                        self.renewed.push(rows.mounted[slot].node);
                         wanted.push(Wanted::Index(rows.mounted[slot].index, shows));
                         self.layout_dirty |= measured;
                     }
@@ -1549,7 +1566,8 @@ impl Host {
         let mut placed = 0;
         if self.layout_dirty || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
-            self.revealing |= self.view != (width, height, scale);
+            self.still = self.view != (width, height, scale);
+            self.revealing |= self.still;
             self.view = (width, height, scale);
             self.lifted = false;
             loop {
@@ -1561,6 +1579,7 @@ impl Host {
                 }
             }
             placed = self.place(scene, scale, rescaled);
+            self.still = false;
             self.scroll_dirty = true;
         } else if std::mem::take(&mut self.lifted) {
             placed = self.place(scene, scale, false);
@@ -1915,6 +1934,10 @@ impl Host {
                 layout.size.width,
                 layout.size.height,
             );
+            if !self.shifts.is_empty() {
+                let place = [layout.location.x, layout.location.y];
+                self.follow_place(node, place, frame);
+            }
             let before = self.frames[node];
             let inherited = parent.is_some_and(|parent| self.resized[parent]);
             if !(everything || inherited || self.touched[node] || frame != before) {
@@ -1937,6 +1960,7 @@ impl Host {
                 scene[layer].quads.set_rect(quad, rect);
             }
             if let Some(label) = self.label_of[node] {
+                let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
                 let (inset, outset) = (layout.padding, layout.border);
                 let (left, top) = (inset.left + outset.left, inset.top + outset.top);
                 let content = Rect::new(
@@ -1961,6 +1985,7 @@ impl Host {
             }
         }
         self.pending = pending;
+        self.renewed.clear();
         placed
     }
 
@@ -2281,6 +2306,11 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         if !recycle(scene) {
             break;
         }
+    }
+    let shifted = with(|host| std::mem::take(&mut host.shifted));
+    if !shifted.is_empty() {
+        crate::animation::spring_back(&shifted);
+        placed += with(|host| host.flush(scene, width, height, scale));
     }
     if with(|host| std::mem::take(&mut host.strayed)) {
         thaw();

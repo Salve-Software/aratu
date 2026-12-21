@@ -2,6 +2,7 @@
 
 mod runtime;
 
+use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::rc::Rc;
 
@@ -29,6 +30,12 @@ impl<T> PartialEq for Signal<T> {
 }
 
 impl<T> Eq for Signal<T> {}
+
+impl<T> Hash for Signal<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
 
 pub fn signal<T: 'static>(value: T) -> Signal<T> {
     Signal {

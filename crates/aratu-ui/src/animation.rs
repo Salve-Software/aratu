@@ -7,11 +7,13 @@
 )]
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use aratu_reactive::{Signal, batch, untrack};
+use aratu_reactive::{Signal, batch};
 
-use crate::{Spring, host};
+use crate::Spring;
+use crate::host::{self, Aside};
 
 /// The part of its way a spring may have left when it comes to rest: a tenth of a point in 400.
 const SETTLED: f64 = 1.0 / 4096.0;
@@ -80,6 +82,23 @@ struct Animation {
 }
 
 impl Animation {
+    /// A signal about to go where its course takes it from where it is, `velocity` as it sets off.
+    fn new(signal: Signal<f32>, to: f32, motion: Motion, velocity: f64) -> Self {
+        let from = signal.get_untracked();
+        Self {
+            signal,
+            course: Course { from, to, motion },
+            as_of: Instant::now(),
+            elapsed: 0.0,
+            velocity: match motion {
+                Motion::Spring { velocity, .. } => velocity,
+                Motion::Ease { .. } => velocity,
+            },
+            baked: None,
+            done: None,
+        }
+    }
+
     fn elapsed_at(&self, now: Instant) -> f64 {
         let baked = self
             .baked
@@ -138,6 +157,36 @@ pub fn stop_animation(signal: Signal<f32>) -> bool {
     })
 }
 
+/// Puts signals aside by some distance, and has each spring to zero, on from the speed it had.
+pub(crate) fn spring_back(aside: &[Aside]) {
+    host::thaw();
+    let mut speeds: HashMap<Signal<f32>, f64> =
+        aside.iter().map(|(signal, ..)| (*signal, 0.0)).collect();
+    RUNNING.with_borrow_mut(|running| {
+        running.retain(|animation| match speeds.get_mut(&animation.signal) {
+            Some(speed) => {
+                *speed = animation.velocity;
+                false
+            }
+            None => true,
+        });
+    });
+    batch(|| {
+        for (signal, by, _) in aside {
+            signal.update(|value| *value += by);
+        }
+    });
+    let back = aside.iter().map(|(signal, _, model)| {
+        let velocity = speeds[signal];
+        let motion = Motion::Spring {
+            model: *model,
+            velocity,
+        };
+        Animation::new(*signal, 0.0, motion, velocity)
+    });
+    RUNNING.with_borrow_mut(|running| running.extend(back));
+}
+
 fn start(
     signal: Signal<f32>,
     to: f32,
@@ -145,7 +194,6 @@ fn start(
     done: Option<Box<dyn FnOnce()>>,
 ) {
     host::thaw();
-    let from = untrack(|| signal.get());
     RUNNING.with_borrow_mut(|running| {
         let previous = running
             .iter()
@@ -153,16 +201,8 @@ fn start(
         let velocity = previous.map_or(0.0, |index| running.swap_remove(index).velocity);
         let motion = motion(velocity);
         running.push(Animation {
-            signal,
-            course: Course { from, to, motion },
-            as_of: Instant::now(),
-            elapsed: 0.0,
-            velocity: match motion {
-                Motion::Spring { velocity, .. } => velocity,
-                Motion::Ease { .. } => velocity,
-            },
-            baked: None,
             done,
+            ..Animation::new(signal, to, motion, velocity)
         });
     });
 }
