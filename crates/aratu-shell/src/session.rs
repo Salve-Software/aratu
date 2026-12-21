@@ -320,6 +320,8 @@ mod tests {
                 cx.request_frame_at(self.0 + Duration::from_millis(200));
                 cx.set_text_input(Some(TextInput {
                     caret: [1.0, 2.0, 1.0, 16.0],
+                    frame: [1.0, 2.0, 100.0, 16.0],
+                    size: 16.0,
                     state: EditState::default(),
                 }));
                 cx.set_text_input(None);

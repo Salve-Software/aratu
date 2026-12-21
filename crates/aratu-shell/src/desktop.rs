@@ -37,12 +37,12 @@ fn activity() -> Option<crate::AndroidApp> {
 }
 
 /// The Android activity's other half: its edges, what the system covers of the window, in pixels,
-/// and the field the input method edits. `told` is what that field holds on the Java side.
+/// and the field its input method edits.
 #[cfg(target_os = "android")]
 struct Platform {
     bridge: aratu_android::Bridge,
     edges: Option<[i32; 4]>,
-    told: Option<crate::EditState>,
+    mirror: crate::mirror::Mirror,
 }
 
 #[cfg(target_os = "android")]
@@ -57,29 +57,23 @@ impl Platform {
         Some(Self {
             bridge,
             edges: None,
-            told: None,
+            mirror: crate::mirror::Mirror::default(),
         })
     }
 
     /// The input method and the field the app shows hold the same: the app's changes go to the
     /// input method, and nothing it already said goes back to it.
     fn follow(&mut self, input: Option<crate::TextInput>) {
-        match input {
-            Some(input) if self.told.as_ref() != Some(&input.state) => {
-                let state = &input.state;
-                self.bridge.edit(&aratu_android::Edit {
-                    text: state.text.clone(),
-                    anchor: state.anchor,
-                    cursor: state.cursor,
-                    composing: state.composing.clone(),
-                });
-                self.told = Some(input.state);
-            }
-            Some(_) => {}
-            None => {
-                self.told = None;
-                self.bridge.stop_editing();
-            }
+        let Some(input) = input else {
+            self.mirror.close();
+            return self.bridge.stop_editing();
+        };
+        if let Some(state) = self.mirror.follow(&input) {
+            self.bridge.edit(&aratu_android::Edit {
+                text: state.text.clone(),
+                selection: state.selection_in_utf16(),
+                composing: None,
+            });
         }
     }
 }
@@ -432,13 +426,9 @@ impl<A: App> Runner<A> {
                     Input::Resize
                 }
                 aratu_android::Event::Edited(edit) => {
-                    let state = crate::EditState {
-                        text: edit.text,
-                        anchor: edit.anchor,
-                        cursor: edit.cursor,
-                        composing: edit.composing,
-                    };
-                    platform.told = Some(state.clone());
+                    let state =
+                        crate::EditState::from_utf16(edit.text, edit.selection, edit.composing);
+                    platform.mirror.heard(&state);
                     Input::Edit(state)
                 }
                 aratu_android::Event::Submitted => Input::Key {

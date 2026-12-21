@@ -6,7 +6,14 @@ use jni::refs::Global;
 use jni::sys::{jint, jobject};
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
-use crate::Edit;
+/// What a text field holds, with Java's offsets, in UTF-16 units: the selection from its anchor
+/// to its cursor, and the range an input method is still composing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Edit {
+    pub text: String,
+    pub selection: [i32; 2],
+    pub composing: Option<[i32; 2]>,
+}
 
 /// Something the activity heard.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,12 +98,11 @@ fn edited<'local>(
     from: jint,
     to: jint,
 ) -> jni::errors::Result<()> {
-    let text = content.try_to_string(env)?;
-    hear(Event::Edited(Edit::from_utf16(
-        text,
-        [anchor, cursor],
-        (from >= 0 && to >= 0).then_some([from, to]),
-    )));
+    hear(Event::Edited(Edit {
+        text: content.try_to_string(env)?,
+        selection: [anchor, cursor],
+        composing: (from >= 0 && to >= 0).then_some([from, to]),
+    }));
     Ok(())
 }
 
@@ -153,7 +159,7 @@ impl Bridge {
     /// Gives the input method the field being edited, or replaces what that field holds. The
     /// first time it brings the keyboard up.
     pub fn edit(&self, edit: &Edit) {
-        let [anchor, cursor] = edit.selection_in_utf16();
+        let [anchor, cursor] = edit.selection;
         self.call(|env, activity| {
             let content = env.new_string(&edit.text)?;
             env.call_method(

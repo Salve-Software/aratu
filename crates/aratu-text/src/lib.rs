@@ -739,6 +739,11 @@ pub struct Paragraph {
 }
 
 impl Paragraph {
+    /// The size of its font, in points.
+    pub fn size(&self) -> f32 {
+        self.style.size
+    }
+
     pub fn color(&self) -> Rgba {
         self.style.color
     }

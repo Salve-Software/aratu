@@ -348,9 +348,28 @@ impl Host {
 
     /// The focused field for the platform's input method: where its caret is and what it holds.
     pub(super) fn text_input(&self) -> Option<TextInput> {
+        let node = self.focused?;
+        let field = self.fields.get(&node)?;
+        let label = self.labels[self.label_of[node]?].as_ref()?;
+        let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
+        let (outset, inset) = (layout.border, layout.padding);
+        let frame = self.frames[node];
+        let [left, top] = [outset.left + inset.left, outset.top + inset.top];
+        let text = Rect::new(
+            frame.x + left,
+            frame.y + top,
+            (frame.w - left - outset.right - inset.right).max(0.0),
+            (frame.h - top - outset.bottom - inset.bottom).max(0.0),
+        );
+        let text = match self.pane_of_layer.get(&field.caret.0) {
+            Some(pane) => self.shown_rect(*pane, text),
+            None => text,
+        };
         Some(TextInput {
             caret: self.caret_area()?,
-            state: self.fields.get(&self.focused?)?.state(),
+            frame: [text.x, text.y, text.w, text.h],
+            size: label.paragraph.size(),
+            state: field.state(),
         })
     }
 

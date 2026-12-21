@@ -4,6 +4,14 @@
 mod desktop;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg_attr(
+    not(any(target_os = "android", test)),
+    expect(
+        dead_code,
+        reason = "only the mobile platforms edit in a field of their own"
+    )
+)]
+mod mirror;
 mod session;
 mod stats;
 
@@ -183,11 +191,13 @@ pub struct EditState {
     pub composing: Option<Range<usize>>,
 }
 
-/// A field that takes text: the rectangle of its caret in the window, in points, and what it
-/// holds.
+/// A field that takes text: the rectangles of its caret and of its text in the window, in
+/// points, the size of its font, and what it holds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
     pub caret: [f32; 4],
+    pub frame: [f32; 4],
+    pub size: f32,
     pub state: EditState,
 }
 
