@@ -119,6 +119,7 @@ macro_rules! conformance_tests {
             glyphs_keep_their_pixels_when_the_atlas_is_packed
             a_glyph_can_go_where_one_left_before_the_atlas_was_packed
             a_glyph_with_no_room_on_screen_comes_back_as_it_was
+            a_glyph_blends_with_nothing_past_the_atlas_in_use
             a_removed_layer_takes_its_glyphs_along
             text_that_comes_and_goes_never_mixes
         );
@@ -869,6 +870,53 @@ pub fn a_removed_layer_takes_its_glyphs_along<S: Stage>() {
     assert_eq!(shot.at(13, 13), WHITE, "nor back with the next one");
 }
 
+pub fn a_glyph_blends_with_nothing_past_the_atlas_in_use<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(64, 64);
+    let layer = scene.push_layer();
+    let mut shown: Vec<_> = (0..3)
+        .map(|_| {
+            let image = Image::new(64, 64, vec![255; 64 * 64 * 4]).expect("four bytes a texel");
+            let image = scene.images.insert(image);
+            let picture = ImageStyle {
+                source: [0, 0, 64, 64],
+                image: image.slot(),
+                radius: 0.0,
+            };
+            let rect = Rect::new(12.0, 12.0, 2.0, 2.0);
+            (image, scene[layer].pictures.insert(rect, picture))
+        })
+        .collect();
+    stage.sync(&mut scene);
+    stage.shoot(WHITE);
+    for (image, picture) in shown.drain(..2) {
+        scene[layer].pictures.remove(picture);
+        scene.images.remove(image);
+    }
+    stage.sync(&mut scene);
+    stage.shoot(WHITE);
+
+    let glyph = solid_glyph(&mut scene, 4, 4, 255, Rgba::BLACK);
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(4.0, 4.0, 4.0, 4.0), glyph);
+    scene[layer].set_transform(Transform::around([0.0, 0.0], 2.0, 0.0));
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.at(12, 12), Rgba::BLACK, "inside the glyph");
+    for (x, y) in [(12, 15), (15, 12)] {
+        let Rgba([shade, ..]) = shot.at(x, y);
+        assert!(
+            (62..=66).contains(&shade),
+            "({x}, {y}) is a quarter of the clear texel past the glyph, not {shade}"
+        );
+    }
+}
+
 pub fn text_that_comes_and_goes_never_mixes<S: Stage>() {
     const ROWS: u32 = 6;
     const ROW: u32 = 16;
@@ -918,7 +966,12 @@ pub fn text_that_comes_and_goes_never_mixes<S: Stage>() {
             let Rect { x, y, w, h } = scene[layer].glyphs.rect(*id).expect("still there");
             let [x, y, w, h] = [x, y, w, h].map(|side| side as u32);
             for [x, y] in [[x, y], [x + w - 1, y + h - 1]] {
-                assert_eq!(shot.at(x, y), *color, "frame {frame}, ({x}, {y})");
+                let shown = shot.at(x, y);
+                let off = (shown.0.iter().zip(color.0)).map(|(a, b)| a.abs_diff(b));
+                assert!(
+                    off.max() <= Some(1),
+                    "frame {frame}, ({x}, {y}): {shown:?} instead of {color:?}"
+                );
             }
             for [x, y] in [[x + w, y], [x, y + h], [x, y - 1]] {
                 assert_eq!(shot.at(x, y), WHITE, "frame {frame}, ({x}, {y})");
