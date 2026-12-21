@@ -60,6 +60,7 @@ scene.
   winit runs only the desktop (ADR-0011, ADR-0033).
 - **A frame's buffers belong to the GPU until it is done.** What is written for the next frame goes
   elsewhere, or waits (ADR-0005). An atlas whose glyphs moved is another texture (ADR-0031).
+  Texels the compositor may be reading are written past a `Fence` (ADR-0035).
 - **What moves ahead of time moves by itself.** An animation whose signals only motion reads goes
   to the scene as tracks, and the app sleeps until it ends (ADR-0034). Whatever changes a pane
   thaws them first.

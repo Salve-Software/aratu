@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -40,10 +40,9 @@ reading.
 **Shelves take the region that wastes the least**: the lowest shelf tall enough and at most half as
 tall again as the glyph, or a new one.
 
-**One sheet of tinted glyphs on the compositor path.** It holds each glyph once in each color it is
-shown in. A new text or a new color moves a node's `contentsRect` and leaves its `contents`. When the
-sheet fills up, another one takes the glyphs shown now, with between two and eight times their
-area.
+**The compositor path keeps its own texels.** It was one sheet with each glyph once in each color it
+was shown in, replaced when it filled up, until runs of text went to pages that take their texels
+back (ADR-0035).
 
 **Color glyphs leave too.** Past 4 MB of them, the ones no layer shows are removed, and the next
 round comes at twice what was left.
@@ -92,17 +91,17 @@ The `tiles` and `feed` ranges overlap; peak memory did not change in either.
 | Packing 300 rasters used by 1,000, 10,000 and 100,000 glyphs | 0.10, 0.39 and 3.1 ms |
 | 60 lines in four styles at 3x, rasters with four and with two offsets | 877 and 513 |
 
-Packing and changing sheets happen inside a frame. On the compositor path a new sheet points every
-glyph node at it, about 3 µs each for a thousand nodes: a frame of 3 ms, a few times as the first
-screens fill the sheet. Spreading it over frames is possible, since the old sheet stays valid while
-some node shows it.
+Packing happens inside a frame. The table was measured with the sheet of tinted glyphs.
 
 A glyph larger than 4096 pixels on a side is still not drawn. The CPU keeps a copy of the atlas
 beside the texture, as before.
 
 ## References
 
-- [ADR-0007](adr-0007-text-through-a-glyph-atlas.md), [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
-  [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md)
-- `crates/aratu-scene/src/atlas.rs`, `crates/aratu-text/src/lib.rs`, `crates/aratu-metal/src/tints.rs`
+- [ADR-0007](adr-0007-text-through-a-glyph-atlas.md),
+  [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
+  [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
+  [ADR-0035](adr-0035-text-on-pages-the-compositor-reads.md)
+- `crates/aratu-scene/src/atlas.rs`, `crates/aratu-scene/src/shelves.rs`,
+  `crates/aratu-text/src/lib.rs`
 - `time_making_room_in_the_atlas` and `time_a_screen_of_latin_text` print the timings and counts

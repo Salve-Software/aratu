@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -107,9 +107,8 @@ Both ended up as one mechanism instead of two. `LayerTree` (`crates/aratu-metal/
 shows the whole scene as Core Animation layers, with no surface and no Metal device:
 
 - one node per quad, with fill, corner radius and border as layer properties
-- one node per glyph, whose contents is a sheet with the glyphs in use, each tinted with its
-  color, and whose `contentsRect` is the glyph's cell, so changing a label changes the crop of a few
-  nodes (one sheet for every color since version 1.4, ADR-0031)
+- one node per run of text on a line, which shows its part of a page with `contentsRect` (until
+  version 1.4 one per glyph; ADR-0035)
 - each scene layer's offset as the position of a container, so panning is one property change
 - nodes in groups of 16, because the compositor's commit grows with the siblings of what changed
 
@@ -118,8 +117,9 @@ offscreen by `CARenderer`.
 
 A layer tree does not scale: with a thousand nodes changing per frame it costs more than one render
 pass. `AdaptiveBackend` picks per scene, and is the macOS default. It stays on layers up to 4,096
-nodes and 256 changes per frame, moves to the surface backend after 4 busy frames, returns after 30
-quiet ones, and frees Metal 600 frames later. Metal is only created when first needed.
+nodes, with eight glyphs to a node, and 256 changes per frame, moves to the surface backend after 4
+busy frames, returns after 30 quiet ones, and frees Metal 600 frames later. Metal is only created
+when first needed.
 
 Measured in `docs/benchmarks/2026-12-20-macos-adaptive.md`, median of interleaved runs, CPU per
 frame:

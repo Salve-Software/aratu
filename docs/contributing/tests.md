@@ -19,6 +19,12 @@ channel) so the comparison is exact, and a non-square viewport to catch a flippe
 
 On a machine without a GPU the test **skips** instead of failing: `Stage::open` returns `None`.
 
+## An app is tested without a window
+
+`aratu_ui::Headless` runs a root element at a size and drives it as a person would: `tap` and `find`
+go by the text on the screen, `drag`, `type_text` and `go_back` by the same input the shell sends,
+and `settle` runs animations to their end. `examples/mail/src/tests.rs` shows it.
+
 ## Performance is tested with counts, not with a clock
 
 Time varies with the machine; bytes and draw calls do not. The rule "the cost follows the size of

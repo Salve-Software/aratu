@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -30,7 +30,9 @@ keep the placements. That is baking.
 placement is already the last. Pointers find a layer where its track has it at that instant.
 
 - Core Animation takes a track whole, as a keyframe animation per property that changes, and asks
-  for 120 frames a second where the display can give them.
+  for 120 frames a second where the display can give them. It is told in stretches, each a cubic in
+  time fitted by least squares and at most a quarter of a pixel from the placements: a timing
+  function with its handles at one and two thirds of the time is exactly that. A spring takes six.
 - The GPU backends place the layer at each frame they draw. They ask for frames until the track
   ends, and no app code runs in them.
 
@@ -57,8 +59,11 @@ run what was waiting, such as unmounting the screen that left.
 - **An animation API apart from signals**, with its own values and drivers, as React Native's
   `Animated` or the shared values of Reanimated. The app has to choose between two worlds, and what
   can be animated in the good one is limited. Here the same code gets the compositor when it can.
-- **Handing Core Animation its own springs.** Exact and small, for a value that maps to one property.
-  A closure that clamps or combines signals does not.
+- **Handing Core Animation its own springs.** Exact and small, for a value that maps to one
+  property. A closure that clamps or combines signals does not.
+- **Every placement as a keyframe**, until version 1.0: about a hundred objects for each property
+  of each layer, 0.4 to 1.6 ms in the frame that starts a transition of seven layers. With
+  straight lines in place of cubics a spring still needs 43 of its 97 placements.
 - **Compiling the closures** to expressions the compositor could evaluate. More than sampling them
   gives, for a language of its own.
 
@@ -71,6 +76,9 @@ Opening and closing messages in `examples/mail` every 0.7 s, for 8.4 s (MacBook 
 | --- | ---: | ---: |
 | Process CPU | 355 (290 to 420) ms | 70 (70 to 70) ms |
 | Per transition | 29.6 ms | 5.8 ms |
+
+Fitting a spring of 97 placements takes 4 µs. In the frame that starts a transition of seven layers,
+0.1 to 0.5 ms go to its tracks, with the caches cold.
 
 Most of what is left is building and laying out the screen that comes in. A test holds the app still
 after one sync and finds the layer further on each time the compositor draws. The transitions
@@ -86,7 +94,8 @@ is a frame or two ahead of what the display shows.
 
 ## References
 
-- [ADR-0009](adr-0009-presenting-through-compositor-layers.md), [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),
-  [ADR-0021](adr-0021-spring-motion.md), [ADR-0032](adr-0032-screens-stacked-by-one-position.md)
+- [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
+  [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md), [ADR-0021](adr-0021-spring-motion.md),
+  [ADR-0032](adr-0032-screens-stacked-by-one-position.md)
 - `crates/aratu-scene/src/track.rs`, `crates/aratu-ui/src/host/baking.rs`,
   `crates/aratu-metal/src/tracks.rs`
