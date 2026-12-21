@@ -3,6 +3,7 @@
 
 mod adaptive;
 mod clock;
+pub mod fonts;
 mod gpu;
 mod host;
 #[cfg(target_os = "macos")]
