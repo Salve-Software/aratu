@@ -1587,8 +1587,7 @@ impl Host {
         }
     }
 
-    /// Works out where a pane is from the one it is in, on whole pixels when `at_rest`; for a
-    /// scroll element, returns the box it shows.
+    /// Works out where a pane is, on whole pixels when `at_rest`; for a scroll element, returns its box.
     fn settle_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
         let edge = |value: f64| match at_rest {
             true => ((value * f64::from(scale)).round() / f64::from(scale)) as f32,

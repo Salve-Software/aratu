@@ -139,8 +139,7 @@ impl Host {
     }
 }
 
-/// Works out the running animations to their end and tells the scene, if every one of them only
-/// moves what is mounted; until they end, or something changes, they need no frame.
+/// Gives the scene the tracks of the running animations, if all they do is move what is mounted.
 pub(crate) fn bake(scene: &mut Scene) -> bool {
     let courses = animation::courses();
     if courses.is_empty() || animation::is_baked() {
