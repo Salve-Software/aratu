@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -65,18 +65,16 @@ out of the app.
 
 ## Consequences
 
-`examples/mail` opens and closes messages over an inbox of 1,000. On a MacBook M4 (macOS 26.6.2,
-`--release`, 480 frames, two runs), main-thread work per frame was 61 to 65 µs p50 and 131 to 132
-µs p99 at 120 Hz. The frames that build a message are above the 99th percentile and are not broken
-down.
+`examples/mail` opens and closes messages over an inbox of 1,000. Told frame by frame, on a MacBook
+M4 (macOS 26.6.2, `--release`, 480 frames, two runs), main-thread work per frame was 61 to 65 µs p50
+and 131 to 132 µs p99 at 120 Hz. The frames that build a message are above the 99th percentile and
+are not broken down.
 
 Checked on the iOS 27.0 simulator (tap, swipe back, keyboard, the answer typed and sent) and on the
 Android 17 emulator (tap, the system's back inside the app and out of it, long press).
 
-Every frame of a transition runs on the main thread. Core Animation and Android's `RenderThread`
-keep native transitions going while the app is busy, and here a long task stalls them. The motion is
-a spring with a closed form (ADR-0021), so handing it to the compositor or to a render thread
-is possible.
+Since version 1.1 a transition is worked out when it starts and handed to the compositor on Apple
+systems, where it goes on while the app is busy (ADR-0034). On Android a long task still stalls it.
 
 Android can preview the screen below while the back gesture is still in progress; the stack
 hears only its end. A pan follows one finger. Opening a screen moves the focus of VoiceOver

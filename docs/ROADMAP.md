@@ -88,7 +88,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Retargetable damped springs and cancellation (ADR-0021)
 - [x] Scale and rotation of a subtree through its layers' transform (ADR-0028)
 - [ ] Animations of layout
-- [ ] Animation kernel evaluated on the render thread
+- [x] Animations worked out ahead and played by Core Animation (ADR-0034)
+- [ ] The same tracks played by a render thread, on Android and on the Metal path
 - [ ] Layout and shaping on workers
 
 ## Phase 6 — Startup from a ready-made frame

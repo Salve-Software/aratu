@@ -1,0 +1,92 @@
+# ADR-0034: Animations baked into the scene
+
+**Status:** Accepted
+**Date:** 2026-12-21
+**Version:** 1.0
+
+---
+
+## Context
+
+An animation moved a signal on every frame: the effects that read it ran, the panes were placed and
+the backend was told (ADR-0012, ADR-0021). A transition between two screens cost 30 ms of CPU, and
+anything long on the main thread, such as building a screen or parsing an answer, stopped the
+motion where it was. Core Animation and Android's `RenderThread` do not stop: the app says where a
+layer is going, and something else takes it there.
+
+Aratu cannot say it that way directly. What an app writes is a closure over signals:
+`slide(move || [1.0 - shown() - 0.3 * covered(), 0.0])`. It is any function, and says nothing of
+where it will be later.
+
+## Decision
+
+**The closure is a function of the animated signals, and where they will be is known.** Easing and
+springs are closed-form functions of time. So the whole way can be worked out when the animation
+starts: put the signals where they will be at each step, read the closures, place the panes, and
+keep the placements. That is baking.
+
+**The scene plays tracks.** `Track` is a list of placements (offset, transform, opacity and clip) a
+120th of a second apart, from an instant on. `Scene::play` sends a layer along one; the layer's own
+placement is already the last. Pointers find a layer where its track has it at that instant.
+
+- Core Animation takes a track whole, as a keyframe animation per property that changes, and asks
+  for 120 frames a second where the display can give them.
+- The GPU backends place the layer at each frame they draw. They ask for frames until the track
+  ends, and no app code runs in them.
+
+**Only motion is baked.** After a frame in which nothing else asks for the next one, the host looks
+at what reads each animated signal (`Signal::readers`). If all of it is the `offset`, `opacity`,
+`scale`, `rotation` or `slide` of mounted elements, the animations are baked together. If a text, a
+color, a layout property, a memo or an effect of the app reads one of them, everything stays on
+frames, as before. So do animations over five seconds or of more than 64 panes.
+
+**Anything that changes takes it back.** A change of layout, a finger that goes down or a wheel that
+turns, or a signal aimed elsewhere thaws the animation: signals and panes go to where they show at
+that instant, and the change goes on from there. If nothing else is asking for frames, the rest is
+baked again at the end of the same frame. Whoever reads an animated signal in between finds it
+where it shows.
+
+**The app sleeps until the end**, when it is woken once to notify what reads the signals and to
+run what was waiting, such as unmounting the screen that left.
+
+## Alternatives Considered
+
+- **A render thread that evaluates the animations.** It would serve every backend, but Core
+  Animation is one already on Apple systems, in another process. Tracks are what such a thread
+  would need to be given, so it remains the way to go on Android.
+- **An animation API apart from signals**, with its own values and drivers, as React Native's
+  `Animated` or the shared values of Reanimated. The app has to choose between two worlds, and what
+  can be animated in the good one is limited. Here the same code gets the compositor when it can.
+- **Handing Core Animation its own springs.** Exact and small, for a value that maps to one property.
+  A closure that clamps or combines signals does not.
+- **Compiling the closures** to expressions the compositor could evaluate. More than sampling them
+  gives, for a language of its own.
+
+## Consequences
+
+Opening and closing messages in `examples/mail` every 0.7 s, for 8.4 s (MacBook M4, macOS 26.6.2,
+`--release`, two interleaved runs):
+
+| | Every frame | Baked |
+| --- | ---: | ---: |
+| Process CPU | 355 (290 to 420) ms | 70 (70 to 70) ms |
+| Per transition | 29.6 ms | 5.8 ms |
+
+Most of what is left is building and laying out the screen that comes in. A test holds the app still
+after one sync and finds the layer further on each time the compositor draws. The transitions
+were looked at frame by frame in recordings of the iOS 27.0 simulator and the Android 17
+emulator.
+
+On the way, positions are not rounded to pixels, so slow ends do not step; at rest they are.
+
+Coasting and elastic edges are not baked: a list mounts rows as it goes. On the GPU backends a busy
+main thread still stops the motion, which matters for Android and for scenes the adaptive backend
+draws with Metal. A track that is taken back starts again from where the app reckons it is, which
+is a frame or two ahead of what the display shows.
+
+## References
+
+- [ADR-0009](adr-0009-presenting-through-compositor-layers.md), [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),
+  [ADR-0021](adr-0021-spring-motion.md), [ADR-0032](adr-0032-screens-stacked-by-one-position.md)
+- `crates/aratu-scene/src/track.rs`, `crates/aratu-ui/src/host/baking.rs`,
+  `crates/aratu-metal/src/tracks.rs`
