@@ -76,6 +76,15 @@ fn link(label: &'static str, go: impl FnMut() + 'static) -> Element {
         )
 }
 
+/// `points` in from the left and right of what the system leaves.
+fn sides(points: f32) -> Insets {
+    Insets {
+        left: safe_area().left + points,
+        right: safe_area().right + points,
+        ..Insets::default()
+    }
+}
+
 fn face(index: impl Fn() -> usize + Copy + 'static) -> Element {
     row()
         .size(FACE, FACE)
@@ -116,7 +125,14 @@ fn entry(nav: Nav, opened: Opened, index: Signal<usize>) -> Element {
             row()
                 .grow(1.0)
                 .gap(12.0)
-                .padding(12.0)
+                .padding_edges(|| {
+                    sides(12.0)
+                        + Insets {
+                            top: 12.0,
+                            bottom: 12.0,
+                            ..Insets::default()
+                        }
+                })
                 .child(face(move || index.get()))
                 .child(
                     column()
@@ -173,11 +189,13 @@ fn inbox(nav: Nav) -> Element {
         .child(
             column()
                 .background(BAR)
-                .padding_edges(|| Insets {
-                    left: 16.0,
-                    right: 16.0,
-                    top: safe_area().top + 16.0,
-                    bottom: 12.0,
+                .padding_edges(|| {
+                    sides(16.0)
+                        + Insets {
+                            top: safe_area().top + 16.0,
+                            bottom: 12.0,
+                            ..Insets::default()
+                        }
                 })
                 .gap(2.0)
                 .child(text("Inbox").font_size(32.0).bold().color(INK))
@@ -274,7 +292,13 @@ fn answer(nav: Nav, index: usize) -> Element {
         .child(bar(link("Cancel", leave), link("Send", leave)))
         .child(
             column()
-                .padding(20.0)
+                .padding_edges(|| {
+                    sides(20.0)
+                        + Insets {
+                            top: 20.0,
+                            ..Insets::default()
+                        }
+                })
                 .gap(12.0)
                 .child(
                     text(format!("To {}", content::sender(index)))

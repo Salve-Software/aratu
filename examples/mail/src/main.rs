@@ -74,7 +74,7 @@ fn main() -> ExitCode {
     let nav = Stack::new(Screen::Inbox);
     let auto = args.auto;
     let paging = move |tick: Tick| {
-        if auto && tick.frame % PACE == 0 && !nav.pop() {
+        if auto && tick.frame.is_multiple_of(PACE) && !nav.pop() {
             nav.push(Screen::Message(
                 tick.frame as usize / PACE as usize % MESSAGES,
             ));
