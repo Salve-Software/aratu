@@ -76,6 +76,8 @@ nothing above the scene.
   (ADR-0034, ADR-0036). Whatever changes a pane thaws them first.
 - **Transitions are numbers, not layout.** What moves or fades is a pane, placed by its uniform;
   a screen that is covered is faded out, which backends skip (ADR-0032).
+- **What the platform has over text is asked of it.** A field says where a menu and a loupe go, and
+  the shell passes it on; the actions are done in the native field that mirrors it (ADR-0041).
 - **On Android the app does not draw.** Its thread tells the scene, under a short lock, and another
   one, which outlives the window, draws and plays the tracks (ADR-0037). A frame needs nothing from
   the scene.

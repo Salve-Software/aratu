@@ -15,9 +15,9 @@ an Android emulator.
 Early prototype. It builds multi-screen apps with layout, text, images, touch, long lists, text
 input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
 measured against AppKit on the Mac and against UIKit, SwiftUI and Android Views on a simulator and
-an emulator. It has not been measured on a phone, and still lacks much of what a real app needs: a
-way to select text by touch, more than one finger, accessibility outside iOS, native views inside a
-screen. Progress is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+an emulator. It has not been measured on a phone, and still lacks much of what a real app needs:
+more than one finger, accessibility outside iOS, native views inside a screen. Progress is in
+[`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
 
@@ -36,7 +36,8 @@ What works today:
   thread takes the list along: a fling needs the app about ten times instead of four hundred, and
   goes on if the app is busy.
 - **Input.** Taps, presses, long presses and pans that share a finger with scrolling; text fields of
-  one line or many with the platform's keyboard, autocorrection, compositions and secure entry;
+  one line or many with the platform's keyboard, autocorrection, compositions, secure entry, and
+  handles, loupe and menu to select, copy and paste;
   content that follows the keyboard as it slides, and the caret as it moves.
 - **Navigation.** A stack of screens moved by one number, with a finger or the system going back.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a

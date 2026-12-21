@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -64,8 +64,8 @@ above the keyboard (`reveal.rs`). Someone who scrolls away from it is left alone
 
 ### iOS (version 1.3)
 
-An invisible `UITextField` sits over the text of the focused field, with the same font size and
-every color clear, and holds the keyboard. Touches pass through it to the view. The input method,
+A transparent `UITextField` sits over the text of the focused field, with the same font size, and
+holds the keyboard. Touches pass through it to the view. The input method,
 the hardware keyboard, dictation and the edit shortcuts act on it, so autocorrection, suggestions,
 compositions and copy and paste are UIKit's; the field the app draws shows what it holds.
 `textFieldDidChangeSelection:` and the editing-changed event pass its whole state on as
@@ -129,7 +129,7 @@ A key in a text area takes 20 µs with 1 KB of text, 26 µs with 10 KB and 67 µ
 `--release`, `time_typing_in_a_long_text`): only what changed is laid out and shown again (ADR-0023,
 ADR-0040).
 
-On phones there are no handles to select with, nor a menu to copy and paste. The safe area follows
+Handles, the menu to copy and paste and the loupe are in ADR-0041. The safe area follows
 the keyboard on both phones, a layout per frame for as long as it slides: 22 frames in a row, 17 ms
 apart, on the iOS 27.0 simulator, which draws at 60 Hz. The iOS field was checked there:
 autocorrection turned "Teh" into "The", a suggestion was taken, emoji, delete and Return arrived; a
@@ -141,6 +141,7 @@ keyboard's own Return, and the screen went up with the caret when they reached i
 - [ADR-0023](adr-0023-text-from-cached-words.md)
 - [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md)
 - [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md)
+- [ADR-0041](adr-0041-selecting-text-by-touch.md)
 - `crates/aratu-ui/src/editing.rs`, `crates/aratu-ui/src/host/fields.rs`,
   `crates/aratu-ui/src/host/reveal.rs`, `crates/aratu-ui/src/field_tests.rs`,
   `crates/aratu-metal/src/uikit/editor.rs`
