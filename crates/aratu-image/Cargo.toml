@@ -1,6 +1,6 @@
 [package]
 name = "aratu-image"
-description = "Decodes PNG and JPEG into premultiplied RGBA at the size they are shown, off the main thread."
+description = "Decodes images into premultiplied RGBA at the size they are shown, off the main thread."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,11 @@ publish.workspace = true
 aratu-scene.workspace = true
 png.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(not(any(target_vendor = "apple", target_os = "android")))'.dependencies]
+zune-jpeg.workspace = true
+
+[dev-dependencies]
 zune-jpeg.workspace = true
 
 [lints]

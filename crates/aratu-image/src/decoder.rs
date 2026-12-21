@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 
 use aratu_scene::Image;
 
-use crate::{Error, Size, decode};
+use crate::{Error, Size, System, decode};
 
 /// Where encoded bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -41,7 +41,11 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    pub fn new(threads: usize, done: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(
+        threads: usize,
+        system: Option<System>,
+        done: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let (requests, queue) = channel::<Request>();
         let (report, results) = channel();
         let queue = Arc::new(Mutex::new(queue));
@@ -55,7 +59,7 @@ impl Decoder {
                 let done = Arc::clone(&done);
                 std::thread::Builder::new()
                     .name(format!("aratu-decode-{index}"))
-                    .spawn(move || work(&queue, &cancelled, &report, &*done))
+                    .spawn(move || work(&queue, &cancelled, system, &report, &*done))
                     .ok()
             })
             .collect();
@@ -102,6 +106,7 @@ impl Drop for Decoder {
 fn work(
     queue: &Mutex<Receiver<Request>>,
     cancelled: &Mutex<HashSet<u64>>,
+    system: Option<System>,
     report: &Sender<Decoded>,
     done: &dyn Fn(),
 ) {
@@ -119,12 +124,13 @@ fn work(
         {
             continue;
         }
+        let made = |bytes: &[u8]| decode(bytes, request.size, system);
         let image = match &request.source {
-            Source::Static(bytes) => decode(bytes, request.size),
-            Source::Bytes(bytes) => decode(bytes, request.size),
+            Source::Static(bytes) => made(bytes),
+            Source::Bytes(bytes) => made(bytes),
             Source::File(path) => std::fs::read(path)
                 .map_err(Error::from)
-                .and_then(|bytes| decode(&bytes, request.size)),
+                .and_then(|bytes| made(&bytes)),
         };
         if report
             .send(Decoded {
@@ -163,7 +169,7 @@ mod tests {
         }
         drop(requests);
 
-        work(&Mutex::new(queue), &cancelled, &report, &|| {});
+        work(&Mutex::new(queue), &cancelled, None, &report, &|| {});
 
         let ids: Vec<u64> = results.try_iter().map(|decoded| decoded.id).collect();
         assert_eq!(ids, [1, 3]);
@@ -175,7 +181,7 @@ mod tests {
 
     #[test]
     fn a_result_that_came_back_after_its_cancel_is_left_out() {
-        let decoder = Decoder::new(1, || {});
+        let decoder = Decoder::new(1, None, || {});
         decoder.submit(request(7));
         let mut waited = 0;
         while decoder.results.try_recv().is_err() && waited < 5_000 {

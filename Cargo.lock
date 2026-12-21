@@ -77,6 +77,7 @@ name = "aratu-android"
 version = "0.0.1"
 dependencies = [
  "android-activity",
+ "aratu-scene",
  "jni",
  "libc",
  "ndk",

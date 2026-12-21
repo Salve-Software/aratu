@@ -72,7 +72,7 @@ impl Pictures {
         self.decoder.get_or_insert_with(|| {
             let threads = std::thread::available_parallelism()
                 .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
-            Decoder::new(threads, move || {
+            Decoder::new(threads, aratu_shell::image_decoder(), move || {
                 if let Some(waker) = &waker {
                     waker.wake();
                 }

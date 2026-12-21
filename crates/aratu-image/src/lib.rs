@@ -1,6 +1,7 @@
-//! Decodes PNG and JPEG into premultiplied RGBA, scaled down to the size it is shown at.
+//! Decodes images into premultiplied RGBA at the size they are shown, off the main thread.
 
 mod decoder;
+mod jpeg;
 mod resize;
 
 use std::io::Cursor;
@@ -9,9 +10,11 @@ use aratu_scene::Image;
 
 pub use decoder::{Decoded, Decoder, Request, Source};
 
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("the data is neither a PNG nor a JPEG")]
+    #[error("the data is no image that can be read here")]
     Unknown,
     #[error("the PNG does not decode: {0}")]
     Png(#[from] png::DecodingError),
@@ -48,14 +51,18 @@ impl Size {
     }
 }
 
-/// Decodes `bytes` at the size wanted.
-pub fn decode(bytes: &[u8], size: Size) -> Result<Image, Error> {
-    let (width, height, mut rgba) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        decode_png(bytes)?
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        decode_jpeg(bytes)?
-    } else {
-        return Err(Error::Unknown);
+/// A system's own decoder: takes how large to make an image by how large it is; `None` if it cannot.
+pub type System = fn(&[u8], &dyn Fn(u32, u32) -> (u32, u32)) -> Option<Image>;
+
+/// Decodes a PNG here, and anything else with the system's decoder where there is one.
+pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
+    let (width, height, mut rgba) = match system {
+        _ if bytes.starts_with(PNG) => decode_png(bytes)?,
+        Some(system) => {
+            let made = system(bytes, &|width, height| size.of(width, height));
+            return made.ok_or(Error::Unknown);
+        }
+        None => jpeg::decode(bytes)?,
     };
     premultiply(&mut rgba);
     let (to_width, to_height) = size.of(width, height);
@@ -87,20 +94,6 @@ fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
         png::ColorType::Indexed => return Err(Error::Empty),
     };
     Ok((frame.width, frame.height, rgba))
-}
-
-fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
-    use zune_jpeg::JpegDecoder;
-    use zune_jpeg::zune_core::colorspace::ColorSpace;
-    use zune_jpeg::zune_core::options::DecoderOptions;
-
-    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
-    let mut decoder = JpegDecoder::new_with_options(Cursor::new(bytes), options);
-    let pixels = decoder
-        .decode()
-        .map_err(|error| Error::Jpeg(format!("{error:?}")))?;
-    let info = decoder.info().ok_or(Error::Empty)?;
-    Ok((u32::from(info.width), u32::from(info.height), pixels))
 }
 
 fn expand(texels: &[u8], channels: usize, to_rgba: impl Fn(&[u8]) -> [u8; 4]) -> Vec<u8> {
@@ -163,7 +156,7 @@ mod tests {
             &[255, 0, 0, 128, 0, 0, 255, 255],
         );
 
-        let image = decode(&bytes, Size::Whole).expect("a PNG");
+        let image = decode(&bytes, Size::Whole, None).expect("a PNG");
 
         assert_eq!((image.width(), image.height()), (2, 1));
         assert_eq!(texel(&image, 0, 0), [128, 0, 0, 128]);
@@ -176,18 +169,18 @@ mod tests {
         let gray = png(1, 1, png::ColorType::Grayscale, &[77]);
 
         assert_eq!(
-            texel(&decode(&rgb, Size::Whole).expect("rgb"), 0, 0),
+            texel(&decode(&rgb, Size::Whole, None).expect("rgb"), 0, 0),
             [10, 20, 30, 255]
         );
         assert_eq!(
-            texel(&decode(&gray, Size::Whole).expect("gray"), 0, 0),
+            texel(&decode(&gray, Size::Whole, None).expect("gray"), 0, 0),
             [77, 77, 77, 255]
         );
     }
 
     #[test]
     fn a_jpeg_decodes_to_its_colors() {
-        let image = decode(JPEG, Size::Whole).expect("a JPEG");
+        let image = decode(JPEG, Size::Whole, None).expect("a JPEG");
 
         assert_eq!((image.width(), image.height()), (32, 16));
         assert!(
@@ -204,7 +197,7 @@ mod tests {
 
     #[test]
     fn an_image_shrinks_to_the_smallest_size_that_covers_the_target() {
-        let image = decode(JPEG, Size::Covering(8, 2)).expect("a JPEG");
+        let image = decode(JPEG, Size::Covering(8, 2), None).expect("a JPEG");
 
         assert_eq!(
             (image.width(), image.height()),
@@ -224,15 +217,34 @@ mod tests {
     }
 
     #[test]
+    fn the_system_reads_what_is_no_png_at_the_size_wanted() {
+        let system: System = |bytes, size| {
+            let (width, height) = size(80, 40);
+            let texel = [bytes[0], 0, 0, 255];
+            Image::new(width, height, texel.repeat((width * height) as usize))
+        };
+        let image = decode(b"raw", Size::Within(8, 8), Some(system)).expect("the system's");
+        assert_eq!((image.width(), image.height()), (8, 4));
+        assert_eq!(texel(&image, 7, 3), [b'r', 0, 0, 255]);
+
+        let ours = png(1, 1, png::ColorType::Rgb, &[10, 20, 30]);
+        let image = decode(&ours, Size::Whole, Some(system)).expect("a PNG");
+        assert_eq!(texel(&image, 0, 0), [10, 20, 30, 255]);
+        let blind: System = |_, _| None;
+        let refused = decode(JPEG, Size::Whole, Some(blind));
+        assert!(matches!(refused, Err(Error::Unknown)));
+    }
+
+    #[test]
     fn an_image_is_never_scaled_up() {
-        let image = decode(JPEG, Size::Covering(400, 400)).expect("a JPEG");
+        let image = decode(JPEG, Size::Covering(400, 400), None).expect("a JPEG");
 
         assert_eq!((image.width(), image.height()), (32, 16));
     }
 
     #[test]
     fn other_data_is_not_an_image() {
-        let whole = |bytes: &[u8]| decode(bytes, Size::Whole);
+        let whole = |bytes: &[u8]| decode(bytes, Size::Whole, None);
         assert!(matches!(whole(b"GIF89a"), Err(Error::Unknown)));
         assert!(whole(b"\x89PNG\r\n\x1a\nbroken").is_err());
     }
@@ -243,7 +255,7 @@ mod tests {
 
         let woken = Arc::new(AtomicU32::new(0));
         let counter = Arc::clone(&woken);
-        let decoder = Decoder::new(2, move || {
+        let decoder = Decoder::new(2, None, move || {
             counter.fetch_add(1, Ordering::SeqCst);
         });
         let bytes: Arc<[u8]> = Arc::from(JPEG);

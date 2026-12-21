@@ -7,6 +7,7 @@ mod fence;
 pub mod fonts;
 mod gpu;
 mod host;
+pub mod images;
 #[cfg(target_os = "macos")]
 mod layer_shot;
 mod layers;

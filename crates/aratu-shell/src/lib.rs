@@ -481,6 +481,19 @@ pub fn color_glyph_rasterizer() -> Option<ColorGlyphRasterizer> {
     None
 }
 
+/// Decodes an image, made as large as it answers to how large the image is; `None` if it cannot.
+pub type ImageDecoder = fn(&[u8], &dyn Fn(u32, u32) -> (u32, u32)) -> Option<aratu_scene::Image>;
+
+/// The platform's own image decoder, for every format but PNG.
+pub fn image_decoder() -> Option<ImageDecoder> {
+    #[cfg(target_vendor = "apple")]
+    return Some(aratu_metal::images::decode);
+    #[cfg(target_os = "android")]
+    return Some(aratu_android::images::decode);
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    None
+}
+
 /// Runs until the window closes or `max_frames` is reached; iOS prints the report and exits.
 pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
