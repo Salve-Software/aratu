@@ -28,6 +28,8 @@ use crate::{
 };
 
 const WHEEL_LINE: f32 = 40.0;
+/// How long after a frame the next begins as it is asked for, and not with a refresh.
+const REST: Duration = Duration::from_millis(40);
 /// How many refreshes a keyboard the app leads goes on by at most, for a frame that took longer.
 const STRIDE: u32 = 3;
 /// How many refreshes more than the next a frame is drawn ahead of a keyboard the system moves.
@@ -73,6 +75,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         window: None,
         painter,
         edges: None,
+        at_once: false,
+        begun_at: None,
         slide: None,
         drawn_for: Instant::now(),
         refresh: Duration::ZERO,
@@ -99,7 +103,9 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         if woken.swap(false, Ordering::Acquire) || runner.is_due() {
             runner.ask_for_frame();
         }
-        if let Some(refresh) = runner.clock.take_tick() {
+        if std::mem::take(&mut runner.at_once) {
+            runner.tick(Instant::now());
+        } else if let Some(refresh) = runner.clock.take_tick() {
             runner.tick(refresh);
         }
         runner.read_out();
@@ -160,6 +166,8 @@ struct Runner<A> {
     window: Option<Window>,
     painter: Painter,
     edges: Option<[i32; 4]>,
+    at_once: bool,
+    begun_at: Option<Instant>,
     slide: Option<Slide>,
     drawn_for: Instant,
     refresh: Duration,
@@ -309,9 +317,13 @@ impl<A: App> Runner<A> {
         self.dispatch(Input::Resize);
     }
 
-    /// Asks for the next refresh, to bring a frame then.
-    fn ask_for_frame(&self) {
-        self.clock.request();
+    /// Asks for a frame, with the next refresh or, after a rest, once what is heard was dealt with.
+    fn ask_for_frame(&mut self) {
+        let rested = |begun: Instant| begun.elapsed() > REST;
+        self.at_once = self.window.is_some() && self.begun_at.is_none_or(rested);
+        if !self.at_once {
+            self.clock.request();
+        }
         if self.window.is_some() {
             self.painter.owe();
         }
@@ -328,6 +340,7 @@ impl<A: App> Runner<A> {
 
     fn draw(&mut self) {
         let Some(window) = &self.window else { return };
+        self.begun_at = Some(Instant::now());
         let view = self.view(window);
         let step = self.session.frame(&mut self.painter, view);
         if let Some(error) = self.painter.failure() {
