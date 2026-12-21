@@ -223,10 +223,15 @@ public final class Reader extends Instrumentation {
         return node.performAction(action.getId());
     }
 
-    /** What is on screen in reading order: every node, or those `wanted`. */
+    /** What is on screen in reading order, once a window is: every node, or those `wanted`. */
     private List<AccessibilityNodeInfo> all(Predicate<AccessibilityNodeInfo> wanted) {
         List<AccessibilityNodeInfo> found = new ArrayList<>();
         AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        long until = SystemClock.uptimeMillis() + PATIENCE;
+        while (root == null && SystemClock.uptimeMillis() < until) {
+            SystemClock.sleep(50);
+            root = ui.getRootInActiveWindow();
+        }
         if (root != null && APP.contentEquals(root.getPackageName())) {
             collect(root, wanted, found);
         }
