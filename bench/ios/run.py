@@ -22,6 +22,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 MAIL = ("dev.aratu.mail", "Mail.app/mail")
 ARTICLE = ("dev.aratu.article", "Article.app/article")
+CARDS = ("dev.aratu.cards", "Cards.app/cards")
 
 
 def native(name):
@@ -62,6 +63,18 @@ SUITES = {
             "written": {
                 "aratu": (ARTICLE, ["--auto", "--edit"]),
                 "text view": (native("uikit-article"), ["--edit"]),
+            },
+        },
+    },
+    # Sixty cards shuffled, four taken, four brought and all sorted, one of these every 0.8 s.
+    "cards": {
+        "example": "cards",
+        "native": ["uikit-cards", "swiftui-cards"],
+        "scenarios": {
+            "dealt": {
+                "aratu": (CARDS, ["--auto"]),
+                "uikit": (native("uikit-cards"), []),
+                "swiftui": (native("swiftui-cards"), []),
             },
         },
     },

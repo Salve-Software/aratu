@@ -40,6 +40,11 @@ SUITES = {
             "written": ("--auto --edit", ".ArticleActivity", ["--ez", "edit", "true"]),
         },
     },
+    # Sixty cards shuffled, four taken, four brought and all sorted, one of these every 0.8 s.
+    "cards": {
+        "example": "cards",
+        "scenarios": {"dealt": ("--auto", ".CardsActivity", [])},
+    },
 }
 VIEWS = "dev.aratu.bench.views"
 ROWS = [
