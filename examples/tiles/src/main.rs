@@ -170,7 +170,7 @@ fn screenshot(path: &std::path::Path, root: Element) -> Result<(), Box<dyn std::
     let mut renderer = QuadRenderer::new(&gpu, Offscreen::FORMAT)?;
     let target = Offscreen::new(&gpu, viewport.width, viewport.height)?;
     renderer.sync(&gpu, &mut scene, viewport)?;
-    let (pixels, _) = target.shoot(&gpu, &renderer, BACKGROUND);
+    let (pixels, _) = target.shoot(&gpu, &mut renderer, BACKGROUND);
 
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut encoder = png::Encoder::new(file, viewport.width, viewport.height);

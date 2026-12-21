@@ -5,20 +5,23 @@ use aratu_scene::{
     Atlas, GlyphStyle, ImageStyle, Images, PictureRun, QuadStyle, Rect, Rgba, Scene, Store,
 };
 use bytemuck::{Pod, Zeroable};
+use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBlendFactor, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLDevice, MTLLibrary,
-    MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder,
-    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
-    MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLBlendFactor, MTLClearColor, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
+    MTLDevice, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion,
+    MTLRenderCommandEncoder, MTLRenderPassDescriptor, MTLRenderPipelineDescriptor,
+    MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture,
+    MTLTextureDescriptor, MTLTextureUsage,
 };
 
 use crate::gpu::{Buffer, Error, Gpu, write};
 
 type Pipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
 type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
+type Commands = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
 type Encoder = ProtocolObject<dyn MTLRenderCommandEncoder>;
 
 #[repr(C)]
@@ -127,27 +130,61 @@ struct GpuLayer {
     clip: Option<Rect>,
 }
 
+/// The buffers a frame is drawn from, and the commands that read them.
+struct Frame {
+    layers: Vec<GpuLayer>,
+    uniforms: Buffer,
+    uniform_capacity: usize,
+    viewport: Option<Viewport>,
+    commands: Option<Commands>,
+}
+
+impl Frame {
+    fn new(gpu: &Gpu) -> Result<Self, Error> {
+        Ok(Self {
+            layers: Vec::new(),
+            uniforms: gpu.shared_buffer(MIN_LAYERS * UNIFORM_SIZE)?,
+            uniform_capacity: MIN_LAYERS,
+            viewport: None,
+            commands: None,
+        })
+    }
+
+    /// Whether the GPU still reads the buffers, or will.
+    fn is_busy(&self) -> bool {
+        self.commands.as_ref().is_some_and(|commands| {
+            let status = commands.status();
+            status == MTLCommandBufferStatus::Committed
+                || status == MTLCommandBufferStatus::Scheduled
+        })
+    }
+
+    fn wait(&self) {
+        if let Some(commands) = self.commands.as_ref().filter(|_| self.is_busy()) {
+            commands.waitUntilCompleted();
+        }
+    }
+}
+
 struct GpuAtlas {
     texture: Texture,
     size: (u32, u32),
     generation: u32,
 }
 
-/// Draws a scene: the quads, pictures and glyphs of each layer, from persistent buffers, with
-/// a texture per image the pictures show.
+/// Draws a scene from persistent buffers, with a texture per image the pictures show.
 pub struct QuadRenderer {
     quad_pipeline: Pipeline,
     picture_pipeline: Pipeline,
     glyph_pipeline: Pipeline,
     textures: Vec<Option<(u32, Texture)>>,
     removals: u64,
-    uniforms: Buffer,
-    uniform_capacity: usize,
-    layers: Vec<GpuLayer>,
+    frame: Frame,
+    /// Written in place of `frame` while the GPU reads it.
+    spare: Option<Frame>,
     /// The layers to draw, back to front.
     order: Vec<usize>,
     atlas: Option<GpuAtlas>,
-    viewport: Option<Viewport>,
 }
 
 /// The shaders as the build compiled them (`build.rs`); `None` when this system does not take
@@ -226,13 +263,30 @@ impl QuadRenderer {
             glyph_pipeline: pipelines.glyph,
             textures: Vec::new(),
             removals: 0,
-            uniforms: gpu.shared_buffer(MIN_LAYERS * UNIFORM_SIZE)?,
-            uniform_capacity: MIN_LAYERS,
-            layers: Vec::new(),
+            frame: Frame::new(gpu)?,
+            spare: None,
             order: Vec::new(),
             atlas: None,
-            viewport: None,
         })
+    }
+
+    /// Leaves the buffers the GPU still reads for another set, which gets the whole scene.
+    fn leave_busy_frame(&mut self, gpu: &Gpu, scene: &mut Scene) -> Result<(), Error> {
+        if !self.frame.is_busy() {
+            return Ok(());
+        }
+        let spare = match self.spare.take() {
+            Some(spare) => {
+                spare.wait();
+                spare
+            }
+            None => Frame::new(gpu)?,
+        };
+        self.spare = Some(std::mem::replace(&mut self.frame, spare));
+        for layer in scene.layers_mut() {
+            layer.invalidate();
+        }
+        Ok(())
     }
 
     /// Writes to the buffers only the pages that changed and leaves the scene clean.
@@ -243,14 +297,18 @@ impl QuadRenderer {
         viewport: Viewport,
     ) -> Result<SyncStats, Error> {
         let mut stats = SyncStats::default();
+        if scene.is_dirty() || self.frame.viewport != Some(viewport) {
+            self.leave_busy_frame(gpu, scene)?;
+        }
+        let frame = &mut self.frame;
 
-        let mut rewrite_uniforms = self.viewport != Some(viewport);
-        self.viewport = Some(viewport);
+        let mut rewrite_uniforms = frame.viewport != Some(viewport);
+        frame.viewport = Some(viewport);
 
         let layer_count = scene.layers().len();
-        if layer_count > self.uniform_capacity {
-            self.uniform_capacity = layer_count.next_power_of_two();
-            self.uniforms = gpu.shared_buffer(self.uniform_capacity * UNIFORM_SIZE)?;
+        if layer_count > frame.uniform_capacity {
+            frame.uniform_capacity = layer_count.next_power_of_two();
+            frame.uniforms = gpu.shared_buffer(frame.uniform_capacity * UNIFORM_SIZE)?;
             rewrite_uniforms = true;
         }
 
@@ -262,11 +320,11 @@ impl QuadRenderer {
         self.order.extend(scene.order().iter().map(|id| id.index()));
         let mut pictures_changed = scene.images.removals() != self.removals;
         for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
-            if index == self.layers.len() {
-                self.layers.push(GpuLayer::default());
+            if index == frame.layers.len() {
+                frame.layers.push(GpuLayer::default());
                 layer.invalidate();
             }
-            let target = &mut self.layers[index];
+            let target = &mut frame.layers[index];
             GpuStore::sync::<QuadStyle>(&mut target.quads, gpu, &mut layer.quads, &mut stats)?;
             if layer.pictures.is_dirty() {
                 layer.pictures.runs(&mut target.runs);
@@ -294,7 +352,7 @@ impl QuadRenderer {
                     matrix: transform.matrix,
                 };
                 write(
-                    &self.uniforms,
+                    &frame.uniforms,
                     index * UNIFORM_SIZE,
                     bytemuck::bytes_of(&uniform),
                 );
@@ -325,7 +383,7 @@ impl QuadRenderer {
                 }
             }
         }
-        for layer in &self.layers {
+        for layer in &self.frame.layers {
             for run in &layer.runs {
                 let slot = run.image as usize;
                 let Some((generation, image)) = images.slot(run.image) else {
@@ -421,7 +479,7 @@ impl QuadRenderer {
 
     /// Clears `target` and encodes the scene into `commands`; returns the number of draw calls.
     pub fn encode(
-        &self,
+        &mut self,
         commands: &ProtocolObject<dyn MTLCommandBuffer>,
         target: &ProtocolObject<dyn MTLTexture>,
         clear: Rgba,
@@ -440,14 +498,14 @@ impl QuadRenderer {
         let bounds = Viewport {
             width: target.width() as u32,
             height: target.height() as u32,
-            scale: self.viewport.map_or(1.0, |viewport| viewport.scale),
+            scale: self.frame.viewport.map_or(1.0, |viewport| viewport.scale),
         };
         let whole = [0, 0, bounds.width, bounds.height];
         let mut scissor = whole;
         let mut bound = Bound::default();
         let mut draw_calls = 0;
         for &index in &self.order {
-            let layer = &self.layers[index];
+            let layer = &self.frame.layers[index];
             let Some(wanted) = layer.clip.map_or(Some(whole), |clip| bounds.scissor(clip)) else {
                 continue;
             };
@@ -485,6 +543,7 @@ impl QuadRenderer {
             }
         }
         encoder.endEncoding();
+        self.frame.commands = Some(commands.retain());
         draw_calls
     }
 
@@ -499,7 +558,7 @@ impl QuadRenderer {
                 encoder.setVertexBufferOffset_atIndex(layer * UNIFORM_SIZE, LAYER_INDEX);
             } else {
                 encoder.setVertexBuffer_offset_atIndex(
-                    Some(&self.uniforms),
+                    Some(&self.frame.uniforms),
                     layer * UNIFORM_SIZE,
                     LAYER_INDEX,
                 );
@@ -615,5 +674,67 @@ mod tests {
             let found = library.newFunctionWithName(&NSString::from_str(name));
             assert!(found.is_some(), "{name} is missing");
         }
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use objc2_metal::{MTLCommandQueue, MTLSharedEvent};
+
+    use super::*;
+    use crate::offscreen::Offscreen;
+
+    const VIEWPORT: Viewport = Viewport {
+        width: 32,
+        height: 16,
+        scale: 1.0,
+    };
+    const COLORS: [Rgba; 5] = [
+        Rgba::rgb(255, 0, 0),
+        Rgba::rgb(0, 0, 255),
+        Rgba::rgb(0, 255, 0),
+        Rgba::rgb(0, 255, 255),
+        Rgba::BLACK,
+    ];
+
+    #[test]
+    fn a_frame_on_the_gpu_keeps_the_scene_it_was_drawn_from() {
+        let Ok(gpu) = Gpu::new() else {
+            return;
+        };
+        let mut renderer = QuadRenderer::new(&gpu, Offscreen::FORMAT).expect("the pipelines");
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let rect = Rect::new(0.0, 0.0, 4.0, 4.0);
+        let quad = scene[layer].quads.insert(rect, QuadStyle::default());
+        let gate = gpu.device.newSharedEvent().expect("a shared event");
+        let mut before: Option<(_, Offscreen)> = None;
+
+        for (step, color) in (0..).zip(COLORS) {
+            let across = 4.0 * step as f32;
+            scene[layer].quads.set_position(quad, 0.0, across.min(12.0));
+            scene[layer].quads.set_style(quad, QuadStyle::fill(color));
+            scene[layer].set_offset([across, 0.0]);
+            renderer.sync(&gpu, &mut scene, VIEWPORT).expect("buffers");
+
+            if let Some((commands, target)) = before.take() {
+                gate.setSignaledValue(step);
+                let commands: Retained<ProtocolObject<dyn MTLCommandBuffer>> = commands;
+                commands.waitUntilCompleted();
+                let pixels = target.read();
+                let (x, y) = (4 * (step as usize - 1) + 1, 4 * (step as usize - 1) + 1);
+                let start = (y * 32 + x) * 4;
+                let shown = Rgba([0, 1, 2, 3].map(|channel| pixels[start + channel]));
+                assert_eq!(shown, COLORS[step as usize - 1], "frame {}", step - 1);
+            }
+
+            let target = Offscreen::new(&gpu, 32, 16).expect("a texture");
+            let commands = gpu.queue.commandBuffer().expect("a command buffer");
+            commands.encodeWaitForEvent_value(ProtocolObject::from_ref(&*gate), step + 1);
+            renderer.encode(&commands, &target.texture, Rgba::WHITE);
+            commands.commit();
+            before = Some((commands, target));
+        }
+        gate.setSignaledValue(COLORS.len() as u64);
     }
 }

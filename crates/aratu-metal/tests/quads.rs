@@ -44,7 +44,7 @@ impl Stage for MetalStage {
     }
 
     fn shoot(&mut self, clear: Rgba) -> Shot {
-        let (pixels, draw_calls) = self.target.shoot(&self.gpu, &self.renderer, clear);
+        let (pixels, draw_calls) = self.target.shoot(&self.gpu, &mut self.renderer, clear);
         Shot {
             pixels,
             width: self.viewport.width,
@@ -99,7 +99,7 @@ mod surface {
         }
 
         fn shoot(&mut self, clear: Rgba) -> Shot {
-            let (pixels, draw_calls) = self.target.shoot(&self.gpu, &self.renderer, clear);
+            let (pixels, draw_calls) = self.target.shoot(&self.gpu, &mut self.renderer, clear);
             Shot {
                 pixels,
                 width: self.viewport.width,

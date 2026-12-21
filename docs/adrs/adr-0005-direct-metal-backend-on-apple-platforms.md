@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -96,6 +96,20 @@ On the iOS simulator the first launch after an install took 1.13 s of first-fram
 source and 0.96 s with the library, and later launches 117 to 140 ms either way: there the setup
 is slow for other reasons, and the simulator is not a device.
 
+### Buffers in flight (version 1.2)
+
+The CPU writes in the same shared buffers the GPU reads, and nothing kept it from writing the next
+frame while the last one was still being drawn. That frame then showed the next one's data, whole or
+in part. A test that holds the GPU back with an event reproduced it every time; running normally,
+the GPU was still busy in 1 of 200 frames of `tiles --spin` with 1,800 tiles, and in none of
+`rects`.
+
+The renderer now keeps the last command buffer of each set of buffers. When the scene changed and
+the GPU has not finished with the set in use, it moves to a second one, made the first time that
+happens, and writes the whole scene there. When both are busy it waits for the older. The common
+case reads one status: main-thread work in `rects` with 10,000 quads stayed within the noise of
+three comparisons (107 to 120, 126 to 113 and 117 to 113 µs p50).
+
 ---
 
 ## Alternatives Considered
@@ -105,6 +119,10 @@ is slow for other reasons, and the simulator is not a device.
   through an intermediate buffer and a blit.
 - **wgpu-hal.** It removes the validation, but keeps the choice of a private buffer and wgpu's
   command model. Unstable API between versions.
+- **Waiting for the GPU before each write.** One set of buffers and no copy, but a scene whose GPU
+  time comes near the frame would run the CPU and the GPU one after the other.
+- **Three sets written in turn.** What an engine that changes everything does. Here most frames
+  change a few pages, and each would be written three times.
 - **Accepting the floor.** Flutter and other frameworks that draw on the GPU also pay for their own
   drawables. Rejected: the project's goal is to beat native, and today we lose on the real scene.
 

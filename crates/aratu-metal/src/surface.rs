@@ -88,7 +88,7 @@ impl SurfaceTarget {
     }
 
     /// Draws the already synced scene and returns the RGBA rows, top to bottom, and the draw calls.
-    pub fn shoot(&self, gpu: &Gpu, quads: &QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
+    pub fn shoot(&self, gpu: &Gpu, quads: &mut QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
         autoreleasepool(|_| {
             let Some(commands) = gpu.queue.commandBuffer() else {
                 return (Vec::new(), 0);
