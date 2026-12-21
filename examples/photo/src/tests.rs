@@ -33,12 +33,8 @@ fn the_hint_stays_over_a_photo_enlarged_in_a_gallery() {
     let order = |app: &Headless| {
         let scene = app.scene();
         let layers = || scene.order().iter().map(|id| &scene[*id]).enumerate();
-        let hint = layers()
-            .filter(|(_, layer)| !layer.glyphs.is_empty())
-            .last();
-        let photo = layers()
-            .filter(|(_, layer)| !layer.pictures.is_empty())
-            .last();
+        let hint = layers().rfind(|(_, layer)| !layer.glyphs.is_empty());
+        let photo = layers().rfind(|(_, layer)| !layer.pictures.is_empty());
         (hint.expect("the hint").0, photo.expect("a photo").0)
     };
     let (hint, photo) = order(&app);
