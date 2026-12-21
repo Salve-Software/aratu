@@ -55,7 +55,7 @@ impl Field {
     }
 
     /// Where an offset in the text is in what the label shows of it.
-    fn to_shown(&self, at: usize) -> usize {
+    fn shown_index(&self, at: usize) -> usize {
         match self.secure {
             true => self.editing.text[..at].graphemes(true).count() * MASK.len(),
             false => at,
@@ -63,7 +63,7 @@ impl Field {
     }
 
     /// Where an offset in what the label shows is in the text.
-    fn from_shown(&self, at: usize) -> usize {
+    fn typed_index(&self, at: usize) -> usize {
         match self.secure {
             true => self
                 .editing
@@ -77,7 +77,7 @@ impl Field {
 
     /// Where the caret is in what the label shows, after a composition at the cursor.
     fn shown_cursor(&self) -> usize {
-        self.to_shown(self.editing.cursor) + self.masked(&self.composing).len()
+        self.shown_index(self.editing.cursor) + self.masked(&self.composing).len()
     }
 
     /// What the label shows: the text with the composition at the cursor, or the placeholder.
@@ -87,7 +87,7 @@ impl Field {
         }
         let mut shown = self.masked(&self.editing.text);
         let composing = self.masked(&self.composing);
-        shown.insert_str(self.to_shown(self.editing.cursor), &composing);
+        shown.insert_str(self.shown_index(self.editing.cursor), &composing);
         (shown, false)
     }
 
@@ -96,10 +96,10 @@ impl Field {
         match self.composing.is_empty() {
             true => {
                 let marked = self.marked.as_ref()?;
-                Some(self.to_shown(marked.start)..self.to_shown(marked.end))
+                Some(self.shown_index(marked.start)..self.shown_index(marked.end))
             }
             false => {
-                let start = self.to_shown(self.editing.cursor);
+                let start = self.shown_index(self.editing.cursor);
                 Some(start..self.shown_cursor())
             }
         }
@@ -270,7 +270,7 @@ impl Host {
         let field = self.fields.get_mut(&node).expect("a field");
         let index = match field.editing.text.is_empty() {
             true => 0,
-            false => field.from_shown(index),
+            false => field.typed_index(index),
         };
         field.composing.clear();
         field.marked = None;
@@ -499,7 +499,7 @@ impl Host {
                 let [left, top] = label.origin;
                 let placeholder = field.shown().1;
                 let selected = field.editing.selection();
-                let range = field.to_shown(selected.start)..field.to_shown(selected.end);
+                let range = field.shown_index(selected.start)..field.shown_index(selected.end);
                 if range.is_empty() || !field.composing.is_empty() {
                     let index = match placeholder {
                         true => 0,
