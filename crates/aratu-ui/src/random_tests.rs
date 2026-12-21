@@ -1,0 +1,407 @@
+//! Random changes to a mounted screen, which must look like the same screen mounted anew.
+
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use aratu_scene::{Rect, Scene};
+
+use crate::{
+    Element, Rgba, Signal, batch, column, fling, host, list, mount, row, scroll, show, signal, text,
+};
+
+const COLORS: [Rgba; 4] = [
+    Rgba::rgb(255, 0, 0),
+    Rgba::rgb(0, 160, 0),
+    Rgba::rgb(0, 0, 255),
+    Rgba::rgb(40, 40, 40),
+];
+const WORDS: [&str; 6] = ["the", "crab", "goes", "sideways", "again", "á"];
+
+/// An item as plain data, which any thread can mount.
+#[derive(Clone, Debug, PartialEq)]
+struct Item {
+    id: u32,
+    words: usize,
+    color: usize,
+    height: f32,
+    hidden: bool,
+    open: bool,
+    faded: f32,
+    moved: [f32; 2],
+    grown: f32,
+}
+
+/// All that a screen depends on.
+#[derive(Clone, Debug, PartialEq)]
+struct Page {
+    size: (f32, f32, f32),
+    padding: f32,
+    gap: f32,
+    header: Option<usize>,
+    badge: Option<[f32; 2]>,
+    items: Vec<Item>,
+    rows: usize,
+    scrolled: [f64; 2],
+}
+
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, limit: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 16) % limit
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len() as u32) as usize]
+    }
+
+    fn item(&mut self, id: u32) -> Item {
+        Item {
+            id,
+            words: self.below(6) as usize,
+            color: self.below(4) as usize,
+            height: self.pick(&[20.0, 33.5, 48.0]),
+            hidden: self.below(6) == 0,
+            open: self.below(3) == 0,
+            faded: self.pick(&[1.0, 1.0, 0.5, 0.0]),
+            moved: self.pick(&[[0.0, 0.0], [0.0, 0.0], [12.0, -3.0]]),
+            grown: self.pick(&[1.0, 1.0, 1.0, 0.8]),
+        }
+    }
+}
+
+fn say(words: usize) -> String {
+    let words = (0..words).map(|at| WORDS[at % WORDS.len()]);
+    words.collect::<Vec<_>>().join(" ")
+}
+
+fn item(first: Item, page: Signal<Page>) -> Element {
+    let now = Rc::new(move || {
+        let found = page
+            .get()
+            .items
+            .into_iter()
+            .find(|item| item.id == first.id);
+        found.unwrap_or_else(|| first.clone())
+    });
+    /// A property of the item as it is now.
+    fn of<T: 'static>(
+        now: &Rc<impl Fn() -> Item + 'static>,
+        get: fn(Item) -> T,
+    ) -> impl Fn() -> T + 'static {
+        let now = Rc::clone(now);
+        move || get(now())
+    }
+    let mark = || row().size(14.0, 9.0).background(COLORS[3]).radius(3.0);
+    row()
+        .shrink(0.0)
+        .height(of(&now, |item| item.height))
+        .background(of(&now, |item| COLORS[item.color]))
+        .hidden(of(&now, |item| item.hidden))
+        .opacity(of(&now, |item| item.faded))
+        .offset(of(&now, |item| item.moved))
+        .scale(of(&now, |item| item.grown))
+        .child(text(of(&now, |item| say(item.words))).font_size(13.0))
+        .child(show(of(&now, |item| item.open), mark))
+}
+
+fn screen(page: Signal<Page>, scrolled: [Signal<f64>; 2]) -> Element {
+    let rows = move |index: Signal<usize>| {
+        row()
+            .background(move || COLORS[index.get() % 4])
+            .child(text(move || format!("row {}", index.get())).font_size(12.0))
+    };
+    let badge = move || page.get().badge.unwrap_or_default();
+    column()
+        .fill()
+        .padding(move || page.get().padding)
+        .gap(move || page.get().gap)
+        .child(show(
+            move || page.get().header.is_some(),
+            move || text(move || say(page.get().header.unwrap_or(0))).font_size(20.0),
+        ))
+        .child(
+            scroll()
+                .grow(1.0)
+                .scroll_indicator(COLORS[3])
+                .position(scrolled[0])
+                .each(
+                    move || page.get().items,
+                    |item| item.id,
+                    move |spec| item(spec, page),
+                ),
+        )
+        .child(
+            list(move || page.get().rows, 24.0, rows)
+                .height(100.0)
+                .shrink(0.0)
+                .position(scrolled[1]),
+        )
+        .child(show(
+            move || page.get().badge.is_some(),
+            move || {
+                row()
+                    .absolute()
+                    .left(move || badge()[0])
+                    .top(move || badge()[1])
+                    .size(30.0, 12.0)
+                    .background(COLORS[1])
+            },
+        ))
+}
+
+/// What a scene shows: every box, glyph and thumb in sight, wherever its slot and layer are.
+fn shown(scene: &Scene) -> Vec<[i64; 11]> {
+    let mut marks = Vec::new();
+    for id in scene.order() {
+        let layer = &scene[*id];
+        let place = layer.placement();
+        let mut mark = |rect: Rect, kind: i64, style: [f32; 4]| {
+            if rect.w <= 0.0 || rect.h <= 0.0 || place.opacity <= 0.0 {
+                return;
+            }
+            let [x, y] = place.offset;
+            let there = place.transform.bounds(rect.at(rect.x + x, rect.y + y));
+            let clip = place.clip.unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
+            let across = there.x < clip.x + clip.w && clip.x < there.x + there.w;
+            let down = there.y < clip.y + clip.h && clip.y < there.y + there.h;
+            if !(across && down) {
+                return;
+            }
+            let round = |value: f32| (f64::from(value) * 32.0).round() as i64;
+            let [a, b, c, d] = style.map(round);
+            let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
+            let cut = [clip.x, clip.y, clip.w, clip.h].map(round);
+            let cut = cut.iter().fold(0_i64, |sum, side| sum * 1_000_003 + side);
+            marks.push([kind, x, y, w, h, a, b, c, d, round(place.opacity), cut]);
+        };
+        for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
+            let color = u32::from_le_bytes(style.fill.0) as f32;
+            mark(*rect, 0, [color, style.radius, style.border_width, 0.0]);
+        }
+        for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
+            let color = u32::from_le_bytes(style.color.0) as f32;
+            mark(*rect, 1, [color, 0.0, 0.0, 0.0]);
+        }
+    }
+    marks.sort_unstable();
+    marks
+}
+
+/// Mounts pages from nothing, on a thread that has no other screen, and tells what each shows.
+fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 2])>) {
+    for page in pages {
+        host::reset();
+        let scrolled = page.scrolled.map(signal);
+        let (width, height, scale) = page.size;
+        let page = signal(page);
+        let mut scene = Scene::new();
+        mount(&mut scene, screen(page, scrolled), width, height, scale);
+        let at = scrolled.map(|position| position.get());
+        if shows.send((shown(&scene), at)).is_err() {
+            break;
+        }
+    }
+}
+
+/// Makes one change, and returns a name for it.
+fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
+    let at =
+        |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
+    let some = !page.items.is_empty();
+    match random.below(20) {
+        0 | 1 => {
+            *ids += 1;
+            let (new, place) = (random.item(*ids), at(random, page));
+            page.items.insert(place.min(page.items.len()), new);
+            "insert"
+        }
+        2 if some => {
+            let gone = at(random, page);
+            page.items.remove(gone);
+            "remove"
+        }
+        3 if some => {
+            let (a, b) = (at(random, page), at(random, page));
+            page.items.swap(a, b);
+            "swap"
+        }
+        4 if random.below(4) == 0 => {
+            page.items.clear();
+            "clear"
+        }
+        5 if some => {
+            page.items.reverse();
+            "reverse"
+        }
+        6 => {
+            page.header = (random.below(2) == 0).then(|| 1 + random.below(9) as usize);
+            "header"
+        }
+        7 => {
+            page.padding = random.pick(&[0.0, 6.0, 11.0]);
+            page.gap = random.pick(&[0.0, 4.0]);
+            "spacing"
+        }
+        8 => {
+            page.badge = (random.below(3) > 0).then(|| random.pick(&[[3.0, 5.0], [80.0, 60.0]]));
+            "badge"
+        }
+        9 => {
+            page.rows = random.pick(&[0, 1, 5, 40, 1_000]);
+            "rows"
+        }
+        10 => {
+            page.size.0 = random.pick(&[200.0, 260.0, 320.0]);
+            page.size.1 = random.pick(&[300.0, 420.0]);
+            "resize"
+        }
+        11 => {
+            page.size.2 = random.pick(&[1.0, 2.0, 3.0]);
+            "scale"
+        }
+        12 | 13 => {
+            page.scrolled[0] += f64::from(random.below(300)) - 120.0;
+            "scroll"
+        }
+        14 | 15 => {
+            page.scrolled[1] += f64::from(random.below(4_000)) - 1_200.0;
+            "scroll rows"
+        }
+        _ if some => {
+            let index = at(random, page);
+            let new = random.item(page.items[index].id);
+            let old = &mut page.items[index];
+            match random.below(8) {
+                0 => old.words = new.words,
+                1 => old.color = new.color,
+                2 => old.height = new.height,
+                3 => old.hidden = !old.hidden,
+                4 => old.open = !old.open,
+                5 => old.faded = new.faded,
+                6 => old.moved = new.moved,
+                _ => old.grown = new.grown,
+            }
+            "item"
+        }
+        _ => "nothing",
+    }
+}
+
+/// Throws one of the lists, tells the scene, and lets some time go by in glides that go on.
+fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 2], random: &mut Random) -> &'static str {
+    if random.below(2) == 0 {
+        let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
+        fling(random.pick(&scrolled), speed);
+        host::coast(0.0);
+    }
+    if !(0..3).any(|_| host::bake(scene)) {
+        return "still";
+    }
+    for _ in 0..random.below(4) {
+        host::pass(Duration::from_millis(u64::from(random.below(400))));
+        host::catch_up(Instant::now());
+        flush(scene);
+    }
+    "glide"
+}
+
+fn flush(scene: &mut Scene) {
+    let (width, height, scale) = host::view();
+    host::flush(scene, width, height, scale);
+}
+
+/// Compares a screen after each of some rounds with one mounted anew; returns the glides it saw.
+fn compare(
+    seed: u32,
+    rounds: u32,
+    pages: &Sender<Page>,
+    shows: &Receiver<(Vec<[i64; 11]>, [f64; 2])>,
+) -> usize {
+    let mut random = Random(seed);
+    let mut ids = 5;
+    let mut now = Page {
+        size: (260.0, 420.0, 2.0),
+        padding: 6.0,
+        gap: 4.0,
+        header: Some(3),
+        badge: None,
+        items: (1..=ids).map(|id| random.item(id)).collect(),
+        rows: 40,
+        scrolled: [0.0; 2],
+    };
+    host::reset();
+    let page = signal(now.clone());
+    let scrolled = [signal(0.0), signal(0.0)];
+    let mut scene = Scene::new();
+    let (width, height, scale) = now.size;
+    mount(&mut scene, screen(page, scrolled), width, height, scale);
+    let mut story = Vec::new();
+
+    for round in 0..rounds {
+        story.push(glide(&mut scene, scrolled, &mut random));
+        let before = now.scrolled;
+        for _ in 0..random.below(4) {
+            story.push(change(&mut now, &mut random, &mut ids));
+        }
+        batch(|| {
+            page.set(now.clone());
+            for at in [0, 1] {
+                if now.scrolled[at] != before[at] {
+                    scrolled[at].set(now.scrolled[at]);
+                }
+            }
+        });
+        let (width, height, scale) = now.size;
+        host::flush(&mut scene, width, height, scale);
+        host::thaw();
+        flush(&mut scene);
+        now.scrolled = scrolled.map(|position| position.get());
+
+        pages.send(now.clone()).expect("the other thread is there");
+        let (anew, at) = shows.recv().expect("it mounted the page");
+        let here = shown(&scene);
+        let last = &story[story.len().saturating_sub(6)..];
+        assert_eq!(
+            at, now.scrolled,
+            "seed {seed}, round {round}, after {last:?}"
+        );
+        if here != anew {
+            let extra: Vec<_> = here
+                .iter()
+                .filter(|mark| !anew.contains(mark))
+                .take(4)
+                .collect();
+            let missing: Vec<_> = anew
+                .iter()
+                .filter(|mark| !here.contains(mark))
+                .take(4)
+                .collect();
+            panic!(
+                "seed {seed}, round {round}, after {last:?}: {} marks and {} anew\n\
+                 only here: {extra:?}\nonly anew: {missing:?}\n{now:#?}",
+                here.len(),
+                anew.len()
+            );
+        }
+    }
+    story.iter().filter(|act| **act == "glide").count()
+}
+
+fn run(seeds: std::ops::Range<u32>, rounds: u32) {
+    let ((pages, to_mount), (mounted, shows)) = (channel(), channel());
+    let other = std::thread::spawn(move || anew(&to_mount, &mounted));
+    let count = seeds.len();
+    let glides = seeds.map(|seed| compare(seed, rounds, &pages, &shows));
+    let glides: usize = glides.sum();
+    assert!(glides > count * 5, "{glides} glides");
+    drop(pages);
+    other.join().expect("nothing failed there");
+}
+
+#[test]
+fn a_screen_changed_at_random_looks_as_if_mounted_anew() {
+    run(0..12, 30);
+}

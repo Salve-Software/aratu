@@ -26,6 +26,8 @@ mod overlay_tests;
 #[cfg(test)]
 mod press_tests;
 #[cfg(test)]
+mod random_tests;
+#[cfg(test)]
 mod scroll_tests;
 mod sections;
 mod spring;
