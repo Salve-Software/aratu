@@ -129,7 +129,14 @@ impl<R, F> Screen<R, F> {
         }
         let hold = host::hold_due().map(|due| self.started + Duration::from_secs_f64(due));
         let rest = animation::baked_until();
-        let wakes = [blink, hold, rest, host::glide_due(), timer::next()];
+        let wakes = [
+            blink,
+            hold,
+            rest,
+            host::glide_due(),
+            host::thumb_due(),
+            timer::next(),
+        ];
         for at in wakes.into_iter().flatten() {
             cx.request_frame_at(at);
         }

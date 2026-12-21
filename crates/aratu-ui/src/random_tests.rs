@@ -199,6 +199,8 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 2])>) {
         let page = signal(page);
         let mut scene = Scene::new();
         mount(&mut scene, screen(page, scrolled), width, height, scale);
+        host::show_thumbs();
+        flush(&mut scene);
         let at = scrolled.map(|position| position.get());
         if shows.send((shown(&scene), at)).is_err() {
             break;
@@ -357,6 +359,7 @@ fn compare(
         let (width, height, scale) = now.size;
         host::flush(&mut scene, width, height, scale);
         host::thaw();
+        host::show_thumbs();
         flush(&mut scene);
         now.scrolled = scrolled.map(|position| position.get());
 

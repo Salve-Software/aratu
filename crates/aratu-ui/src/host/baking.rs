@@ -103,7 +103,14 @@ impl Host {
     }
 
     /// Adds to each path where its pane is with these poses, off the pixel grid on the way.
-    fn trace(&mut self, movers: &[Mover], poses: &[Pose], paths: &mut [Path], at_rest: bool) {
+    fn trace(
+        &mut self,
+        movers: &[Mover],
+        poses: &[Pose],
+        paths: &mut [Path],
+        now: Instant,
+        at_rest: bool,
+    ) {
         let scale = self.view.2;
         for ((pane, _), pose) in movers.iter().zip(poses) {
             self.pose(*pane, pose);
@@ -113,6 +120,7 @@ impl Host {
             let pane = &self.panes[path.pane];
             path.places.push(pane.placement());
             if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
+                thumb.follow(pane, now);
                 path.thumb.push(thumb.placement(pane, viewport, scale));
             }
         }
@@ -212,7 +220,8 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         }
         let read = |(_, motion): &Mover| untrack(|| motion.read());
         let poses: Vec<Pose> = movers.iter().map(read).collect();
-        with(|host| host.trace(&movers, &poses, &mut paths, step == last));
+        let now = start + BAKE_STEP * step;
+        with(|host| host.trace(&movers, &poses, &mut paths, now, step == last));
     }
     with(|host| {
         host.play(scene, paths, start);

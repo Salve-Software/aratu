@@ -1,15 +1,26 @@
-//! A noninteractive thumb in a layer above the scrolling content.
+//! A noninteractive thumb in a layer above the scrolling content, there while that moves.
 
-use super::{Axis, Pane, snap};
-use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+use super::elastic::Elastic;
+use super::{Axis, Host, Pane, snap};
+use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Track};
 
 const INSET: f32 = 2.0;
 const WIDTH: f32 = 3.0;
 const MIN_LENGTH: f32 = 18.0;
+/// How long a thumb is in sight after the content stopped, and when there is something to scroll.
+const STAY: Duration = Duration::from_millis(300);
+const FIRST_STAY: Duration = Duration::from_millis(1_200);
+const FADE: Duration = Duration::from_millis(250);
 
+/// The thumb, how far the content was scrolled when it was last placed, and until when it stays.
 pub(super) struct Indicator {
     pub(super) layer: LayerId,
     quad: QuadId,
+    scrolled: Cell<Option<f64>>,
+    until: Cell<Option<Instant>>,
 }
 
 impl Indicator {
@@ -17,12 +28,46 @@ impl Indicator {
         scene[layer].set_hit_testable(false);
         let style = QuadStyle::fill(color).radius(WIDTH / 2.0);
         let quad = scene[layer].quads.insert(Rect::default(), style);
-        Self { layer, quad }
+        Self {
+            layer,
+            quad,
+            scrolled: Cell::new(None),
+            until: Cell::new(None),
+        }
+    }
+
+    /// Comes into sight, for a while from `now` on, if the content is not where it was.
+    pub(super) fn follow(&self, pane: &Pane, now: Instant) {
+        let pull = pane.elastic.as_ref().map_or(0.0, Elastic::offset);
+        let scrolled = Some(pane.scrolled + pull);
+        if pane.extent > 0.0 && self.scrolled.get() != scrolled {
+            let first = self.scrolled.replace(scrolled).is_none();
+            let stay = if first { FIRST_STAY } else { STAY };
+            self.until.set(Some(now + stay));
+        }
+    }
+
+    /// Goes out of sight little by little if it has been there for long enough.
+    fn fade(&self, scene: &mut Scene, now: Instant) {
+        if self.until.get().is_none_or(|until| until > now) {
+            return;
+        }
+        self.until.set(None);
+        let place = scene[self.layer].placement();
+        let gone = Placement {
+            opacity: 0.0,
+            ..place
+        };
+        scene.play(self.layer, Track::new(now, FADE, [place, gone]));
     }
 
     pub(super) fn place(&self, scene: &mut Scene, pane: &Pane, viewport: Rect, scale: f32) {
+        self.follow(pane, Instant::now());
+        let place = self.placement(pane, viewport, scale);
         let layer = &mut scene[self.layer];
-        layer.place(self.placement(pane, viewport, scale));
+        if layer.track().is_none() || layer.placement() != place {
+            layer.place(place);
+        }
         let rect = thumb(pane.axis, viewport, pane.scrolled, pane.extent);
         layer
             .quads
@@ -33,10 +78,35 @@ impl Indicator {
     pub(super) fn placement(&self, pane: &Pane, viewport: Rect, scale: f32) -> Placement {
         let rect = thumb(pane.axis, viewport, pane.scrolled, pane.extent);
         let edge = |value: f32| (value * scale).round() / scale;
+        let place = pane.placement();
         Placement {
             offset: [edge(rect.x), edge(rect.y)],
-            ..pane.placement()
+            opacity: self.until.get().map_or(0.0, |_| place.opacity),
+            ..place
         }
+    }
+}
+
+impl Host {
+    fn thumbs(&self) -> impl Iterator<Item = &Indicator> {
+        let panes = self.pane_order.iter();
+        panes.filter_map(|pane| self.panes[*pane].indicator.as_ref())
+    }
+
+    /// When some thumb has been in sight for long enough.
+    pub(super) fn thumb_due(&self) -> Option<Instant> {
+        self.thumbs().filter_map(|thumb| thumb.until.get()).min()
+    }
+
+    pub(super) fn fade_thumbs(&self, scene: &mut Scene, now: Instant) {
+        self.thumbs().for_each(|thumb| thumb.fade(scene, now));
+    }
+
+    /// Brings every thumb back into sight with the next flush, as if its content had moved.
+    #[cfg(test)]
+    pub(super) fn show_thumbs(&mut self) {
+        self.thumbs().for_each(|thumb| thumb.scrolled.set(None));
+        self.scroll_dirty = true;
     }
 }
 

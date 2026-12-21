@@ -83,6 +83,31 @@ fn a_coasting_element_is_told_to_go_where_frames_would_take_it() {
 }
 
 #[test]
+fn a_thumb_is_in_sight_all_along_a_glide() {
+    let position = signal(0.0);
+    let rows = (0..60).map(|_| row().height(100.0).shrink(0.0).background(RED));
+    let list = scroll().fill().scroll_indicator(RED).position(position);
+    let mut scene = open(list.children(rows));
+    let thumb = *scene.order().last().expect("the thumb's layer");
+    host::fade_thumbs_after(&mut scene, Duration::from_secs(2));
+    assert_eq!(scene[thumb].opacity(), 0.0);
+
+    fling(position, 2_000.0);
+    host::coast(0.0);
+    assert!(host::bake(&mut scene));
+
+    let rest = host::glide_due().expect("something is on its way");
+    let track = scene[thumb].track().expect("it goes along");
+    let shown = track.places().iter().skip(1);
+    assert!(shown.clone().count() > 100 && shown.clone().all(|place| place.opacity == 1.0));
+    let stays = host::thumb_due().expect("it fades later") - rest;
+    assert!(
+        (280..=300).contains(&stays.as_millis()),
+        "{stays:?} at rest"
+    );
+}
+
+#[test]
 fn rows_are_mounted_before_they_show_and_seldom() {
     let position = signal(0.0);
     let mut scene = open(list(10_000, 100.0, stripe).fill().position(position));

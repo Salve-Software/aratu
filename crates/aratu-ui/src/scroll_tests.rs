@@ -1,4 +1,6 @@
-use aratu_scene::{Rect, Scene};
+use std::time::{Duration, Instant};
+
+use aratu_scene::{LayerId, Rect, Scene};
 
 use crate::{Element, Rgba, Signal, horizontal_scroll, host, mount, row, scroll, show, signal};
 
@@ -227,6 +229,80 @@ fn an_indicator_moves_without_rewriting_its_quad_or_intercepting_taps() {
     scene[overlay]
         .quads
         .flush_rects(|_, rects| assert_eq!(rects, [Rect::default()]));
+}
+
+/// A scroll element of 100 points around content of some height, and the layer of its thumb.
+fn with_thumb(position: Signal<f64>, height: f32) -> (Scene, LayerId) {
+    let mut scene = Scene::new();
+    let content = row().height(height).shrink(0.0).background(Rgba::BLACK);
+    let root = scroll()
+        .fill()
+        .scroll_indicator(Rgba::WHITE)
+        .position(position)
+        .child(content);
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    let thumb = *scene.order().last().expect("the thumb's layer");
+    (scene, thumb)
+}
+
+#[test]
+fn a_thumb_fades_a_while_after_its_content_rests() {
+    let position = signal(0.0);
+    let (mut scene, thumb) = with_thumb(position, 1_000.0);
+    assert_eq!(scene[thumb].opacity(), 1.0, "there is more to see");
+    let stay = |after: Instant| host::thumb_due().expect("it will fade") - after;
+    let first = stay(Instant::now()).as_millis();
+    assert!((500..=1_200).contains(&first), "{first} ms at first");
+
+    let moved = Instant::now();
+    position.set(300.0);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    let later = stay(moved).as_millis();
+    assert!((300..1_000).contains(&later), "{later} ms from then on");
+    host::fade_thumbs_after(&mut scene, Duration::ZERO);
+    assert!(scene[thumb].track().is_none(), "too soon");
+
+    host::fade_thumbs_after(&mut scene, Duration::from_millis(400));
+    let track = scene[thumb].track().expect("on its way out");
+    let shown: Vec<f32> = track.places().iter().map(|place| place.opacity).collect();
+    assert_eq!(shown, [1.0, 0.0]);
+    assert_eq!(host::thumb_due(), None, "nothing else to wake for");
+
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert!(scene[thumb].track().is_some(), "a flush lets it go on");
+    position.set(310.0);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(
+        (scene[thumb].opacity(), scene[thumb].track().is_none()),
+        (1.0, true)
+    );
+}
+
+#[test]
+fn a_thumb_that_went_stays_away_while_its_screen_moves() {
+    let across = signal(0.0);
+    let mut scene = Scene::new();
+    let content = row().height(1_000.0).shrink(0.0).background(Rgba::BLACK);
+    let screen = scroll().fill().scroll_indicator(Rgba::WHITE).child(content);
+    let screen = crate::column().fill().child(screen);
+    let root = row()
+        .fill()
+        .child(screen.offset(move || [across.get(), 0.0]));
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    let thumb = *scene.order().last().expect("the thumb's layer");
+    host::fade_thumbs_after(&mut scene, Duration::from_secs(2));
+
+    across.set(40.0);
+    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    let place = scene[thumb].placement();
+    assert_eq!((place.offset, place.opacity), ([135.0, 2.0], 0.0));
+    assert!(scene[thumb].track().is_none());
+}
+
+#[test]
+fn a_thumb_with_nothing_to_scroll_asks_for_nothing() {
+    let (_scene, _) = with_thumb(signal(0.0), 60.0);
+    assert_eq!(host::thumb_due(), None);
 }
 
 #[test]

@@ -2274,6 +2274,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     if publish() {
         placed += with(|host| host.flush(scene, width, height, scale));
     }
+    with(|host| host.fade_thumbs(scene, Instant::now()));
     placed
 }
 
@@ -2384,6 +2385,22 @@ pub(crate) fn is_coasting() -> bool {
 /// When a scroll element the scene takes along needs rows mounted, or comes to rest.
 pub(crate) fn glide_due() -> Option<Instant> {
     with(|host| host.glide_due(Instant::now()))
+}
+
+/// When a scroll indicator has been in sight for long enough.
+pub(crate) fn thumb_due() -> Option<Instant> {
+    with(|host| host.thumb_due())
+}
+
+#[cfg(test)]
+pub(crate) fn show_thumbs() {
+    with(Host::show_thumbs);
+}
+
+/// Fades the scroll indicators as if some time had passed since the last flush.
+#[cfg(test)]
+pub(crate) fn fade_thumbs_after(scene: &mut Scene, wait: std::time::Duration) {
+    with(|host| host.fade_thumbs(scene, Instant::now() + wait));
 }
 
 /// Throws the scroll element tied to `position`, at points a second, as a finger would.

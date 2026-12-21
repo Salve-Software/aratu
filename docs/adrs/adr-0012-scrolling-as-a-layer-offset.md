@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.8
+**Version:** 1.9
 
 ---
 
@@ -64,7 +64,12 @@ The 32 bytes are the one layer uniform.
 below it. The thumb uses the visible fraction of the track, with an 18-point minimum limited
 by available space. Its layer moves along the trailing edge with the same clip and opacity as
 the pane. Hit testing skips that layer. A pane with no overflow gives the thumb an empty rect.
-The extra layer and quad exist only on request. There is no fade timer or thumb dragging.
+The extra layer and quad exist only on request. The thumb cannot be dragged.
+
+Since version 1.9 it is there while the content moves, as on both phones: it goes 300 ms after that
+rests, in 250 ms, and shows for 1.2 s when there first is something to scroll. The app wakes once,
+to send the thumb's layer along a track of two places (ADR-0034). A glide told ahead (ADR-0036)
+takes the thumb along in sight. One that went stays away while its screen slides.
 
 ### One axis per pane (version 1.4)
 
