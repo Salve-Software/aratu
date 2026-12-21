@@ -19,7 +19,7 @@ targets goes back to the drawing board before the next one starts.
 - [ ] macOS: SwiftUI arm
 - [x] iOS: `rects` and `tiles` on the simulator, on the four Apple backends
 - [ ] iOS: on a device; UIKit and SwiftUI arms
-- [x] Android: `rects` and `list` on the emulator (ADR-0014)
+- [x] Android: `rects`, `list` and `form` on the emulator (ADR-0014)
 - [ ] Android: on a device; Views and Compose arms
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
@@ -43,8 +43,10 @@ targets goes back to the drawing board before the next one starts.
 - [x] Left-to-right text from a bounded cache of shaped words (ADR-0023)
 - [x] Weights, italic, alignment and a line limit with an ellipsis (ADR-0023)
 - [ ] Fetch from CoreText only the font that covers the glyph that was missing
-- [ ] Atlas that grows or evicts when it fills up; emoji and color glyphs
-- [ ] Font fallback, right to left
+- [x] Emoji and color glyphs on macOS, iOS and Android; fallback fonts as the platform picks
+  them on Apple systems (ADR-0029)
+- [ ] Atlas that grows or evicts when it fills up
+- [ ] Android's fallback order from `fonts.xml`; right to left in the word cache
 - [ ] Benchmark: screen full of text against UILabel and TextView
 
 ## Phase 3 — UI core
