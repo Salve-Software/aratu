@@ -100,8 +100,12 @@ impl<T: 'static> Signal<T> {
 
     /// Changes the value without telling what reads it.
     pub fn set_unseen(self, value: T) {
-        if runtime::take(self.id).is_some() {
-            runtime::put(self.id, Rc::new(value));
+        if let Some(mut held) = runtime::take(self.id) {
+            match Rc::get_mut(&mut held).and_then(|held| held.downcast_mut()) {
+                Some(place) => *place = value,
+                None => held = Rc::new(value),
+            }
+            runtime::put(self.id, held);
         }
     }
 
