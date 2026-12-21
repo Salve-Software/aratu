@@ -322,9 +322,12 @@ pub enum Error {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[error("cannot create the window: {0}")]
     Window(#[from] winit::error::OsError),
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[error(transparent)]
     Wgpu(#[from] aratu_wgpu::Error),
+    #[cfg(target_os = "android")]
+    #[error(transparent)]
+    Vulkan(#[from] aratu_vulkan::Error),
     #[cfg(target_vendor = "apple")]
     #[error(transparent)]
     Metal(#[from] aratu_metal::Error),
@@ -336,6 +339,9 @@ pub enum Error {
     #[cfg(target_os = "android")]
     #[error("no activity to run in: call `set_activity` before `run`")]
     NoActivity,
+    #[cfg(target_os = "android")]
+    #[error("the thread that draws stopped")]
+    Painter,
 }
 
 /// The system clipboard, for plain text; empty where the platform has none yet.

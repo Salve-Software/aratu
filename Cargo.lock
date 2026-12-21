@@ -141,6 +141,7 @@ dependencies = [
  "aratu-metal",
  "aratu-render",
  "aratu-scene",
+ "aratu-vulkan",
  "aratu-wgpu",
  "raw-window-handle",
  "thiserror 2.0.21",

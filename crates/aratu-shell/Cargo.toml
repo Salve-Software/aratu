@@ -11,14 +11,13 @@ aratu-render.workspace = true
 aratu-scene.workspace = true
 thiserror.workspace = true
 
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-aratu-wgpu.workspace = true
-
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+aratu-wgpu.workspace = true
 winit.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 aratu-android.workspace = true
+aratu-vulkan.workspace = true
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 aratu-metal.workspace = true

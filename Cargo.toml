@@ -18,6 +18,7 @@ aratu-render = { path = "crates/aratu-render" }
 aratu-shell = { path = "crates/aratu-shell" }
 aratu-text = { path = "crates/aratu-text" }
 aratu-ui = { path = "crates/aratu-ui" }
+aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
