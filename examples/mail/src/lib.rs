@@ -289,6 +289,7 @@ fn answer(nav: Nav, index: usize) -> Element {
         .font_size(17.0)
         .line_height(24.0)
         .color(INK)
+        .tint(ACCENT)
         .min_lines(4)
         .padding(12.0)
         .radius(10.0)

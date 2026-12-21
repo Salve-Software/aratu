@@ -6,6 +6,7 @@ pub const BACKGROUND: Rgba = Rgba::WHITE;
 const INK: Rgba = Rgba::hex(0x0f172a);
 const BODY: Rgba = Rgba::hex(0x1e293b);
 const THUMB: Rgba = Rgba::hex(0x94a3b8);
+const ACCENT: Rgba = Rgba::hex(0x2563eb);
 
 /// Paragraphs from one title to the next.
 const SECTION: usize = 8;
@@ -64,7 +65,7 @@ fn page(position: Signal<f64>) -> Element {
 /// A page to write in, which holds what `content` does.
 pub fn draft(content: Signal<String>, position: Signal<f64>) -> Element {
     let area = text_area(content).font_size(17.0).line_height(26.0);
-    page(position).child(area.color(BODY))
+    page(position).child(area.color(BODY).tint(ACCENT))
 }
 
 /// The article, in `paragraphs` elements, or all in one when it is `whole`.

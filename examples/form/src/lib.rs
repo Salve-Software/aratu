@@ -17,6 +17,7 @@ fn field(value: Signal<String>, placeholder: &str, send: impl Fn() + 'static) ->
         .placeholder(placeholder)
         .font_size(16.0)
         .color(INK)
+        .tint(ACCENT)
         .padding(12.0)
         .radius(10.0)
         .border(1.0, BORDER)
