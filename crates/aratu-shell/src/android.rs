@@ -412,7 +412,8 @@ impl<A: App> Runner<A> {
         }
         let with = match slide.led {
             true => {
-                let most = self.refresh * STRIDE;
+                let sets_off = self.drawn_for == slide.began;
+                let most = self.refresh * if sets_off { 1 } else { STRIDE };
                 let since = refresh.saturating_duration_since(self.drawn_for);
                 slide.hold(since.saturating_sub(most));
                 self.drawn_for = refresh;
