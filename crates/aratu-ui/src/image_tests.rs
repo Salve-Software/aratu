@@ -1,7 +1,9 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use aratu_scene::{Image, ImageStyle, Rect, Scene};
+use aratu_shell::Waker;
 
 use crate::{Fit, ImageSource, column, host, image, signal};
 
@@ -242,6 +244,41 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
     grown.set(1.0);
     host::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(made(&mut scene), 32);
+}
+
+#[test]
+fn a_photo_from_a_file_is_read_by_the_system_where_there_is_one() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../aratu-image/tests/fixtures/turned.jpg"
+    );
+    let mut scene = Scene::new();
+    let root = column()
+        .fill()
+        .child(image(std::path::PathBuf::from(file)).size(16.0, 32.0));
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+    settle(&mut scene, 200.0, 100.0, 1.0);
+
+    let shown = pictures(&scene);
+    assert_eq!(shown.len(), 1, "shown");
+    let image = scene.images.slot(shown[0].1.image).expect("the image").1;
+    assert_eq!((image.width(), image.height()), (16, 32), "upright");
+}
+
+#[test]
+fn an_image_that_is_decoded_wakes_the_app_that_was_started() {
+    let woken = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&woken);
+    host::set_waker(Waker::new(move || told.store(true, Ordering::SeqCst)));
+    let mut scene = Scene::new();
+    let root = column().fill().child(image(png(64, 64)).size(16.0, 16.0));
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !woken.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(woken.load(Ordering::SeqCst), "nothing else would draw it");
 }
 
 #[test]

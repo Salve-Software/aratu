@@ -2139,7 +2139,9 @@ fn snap(frame: Rect, scale: f32) -> Rect {
 pub(crate) fn mount(scene: &mut Scene, root: Element) {
     let bindings = with(|host| {
         let mut bindings = Vec::new();
+        let waker = host.pictures.waker.take();
         *host = Host::default();
+        host.pictures.waker = waker;
         host.open_pane(scene, None, 0);
         host.layout_dirty = true;
         host.add(scene, 0, root, None, &mut bindings);

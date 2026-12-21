@@ -227,7 +227,7 @@ pub struct TextInput {
 pub struct Waker(Arc<dyn Fn() + Send + Sync>);
 
 impl Waker {
-    pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self(Arc::new(wake))
     }
 
