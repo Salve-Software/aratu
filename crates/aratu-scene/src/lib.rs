@@ -5,13 +5,14 @@ mod color;
 mod dirty;
 mod images;
 mod layer;
+mod shelves;
 mod track;
 mod transform;
 
 use std::ops::{Index, IndexMut};
 use std::time::Instant;
 
-pub use atlas::{Atlas, AtlasRegion, Moves, Room, Shelves};
+pub use atlas::{Atlas, AtlasRegion, Moves, Room};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS};
 pub use images::{Image, ImageId, Images};
@@ -19,6 +20,7 @@ pub use layer::{
     GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, QuadStyle, Rect, SlotId,
     Store,
 };
+pub use shelves::Shelves;
 pub use track::{Placement, Track};
 pub use transform::Transform;
 
