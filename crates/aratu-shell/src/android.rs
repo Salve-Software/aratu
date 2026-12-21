@@ -202,15 +202,22 @@ impl<A: App> Runner<A> {
         if self.at_once {
             return Some(Duration::ZERO);
         }
-        let news_at = self.session.news_at().filter(|_| self.reading);
+        let news_at = self
+            .session
+            .news_at()
+            .filter(|_| self.reading && self.started);
         let next = [self.wake_at, news_at].into_iter().flatten().min()?;
         Some(next.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
     }
 
-    /// Tells the services that read the screen what is on it, when that changed.
+    /// Tells the services that read the screen what is on it, once the app began, when it changed.
     fn read_out(&mut self) {
         let scale = self.scale();
-        let Some(bridge) = self.bridge.as_ref().filter(|_| self.reading) else {
+        let Some(bridge) = self
+            .bridge
+            .as_ref()
+            .filter(|_| self.reading && self.started)
+        else {
             return;
         };
         if let Some(read) = self.session.news(Instant::now()) {
