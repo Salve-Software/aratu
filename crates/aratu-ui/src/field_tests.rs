@@ -5,7 +5,8 @@ use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{EditState, Key, Modifiers};
 
 use crate::{
-    Element, Signal, batch, column, host, mount, row, scroll, show, signal, text_area, text_input,
+    Element, Signal, batch, column, host, mount, row, scroll, show, signal, text, text_area,
+    text_input,
 };
 
 const INK: Rgba = Rgba::rgb(20, 20, 20);
@@ -36,13 +37,14 @@ fn glyphs(scene: &Scene) -> Vec<(Rect, Rgba)> {
     shown
 }
 
-/// The quads of a color, or of its faint shade, over the text of the field.
+/// The quads in the ink, or in its faint shade, over the text of the field.
 fn drawn(scene: &Scene, alpha: u8) -> Vec<Rect> {
     let layers = scene.order().iter().map(|layer| &scene[*layer]);
     let text = layers.filter(|layer| !layer.glyphs.is_empty());
     let quads = text.flat_map(|layer| layer.quads.rects().iter().zip(layer.quads.styles()));
+    let Rgba([red, green, blue, _]) = INK;
     let mut drawn: Vec<Rect> = quads
-        .filter(|(rect, style)| rect.w > 0.0 && style.fill.0[3] == alpha)
+        .filter(|(rect, style)| rect.w > 0.0 && style.fill == Rgba::new(red, green, blue, alpha))
         .map(|(rect, _)| *rect)
         .collect();
     drawn.sort_by(|a, b| a.y.total_cmp(&b.y));
@@ -839,4 +841,15 @@ fn a_field_that_goes_tells_that_it_had_the_focus() {
     open.set(false);
     host::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), None, "a signal of its own goes with it");
+}
+
+#[test]
+fn a_text_area_that_only_grows_has_no_scroll_element_of_its_own() {
+    let layers = |area: Element| {
+        let page = scroll().fill().child(area).child(text("Below"));
+        open(page).order().len()
+    };
+    let grows = layers(area(signal(String::new())));
+    assert_eq!(grows, layers(text("Above")), "no layer more than a text");
+    assert!(layers(area(signal(String::new())).max_lines(3)) > grows);
 }

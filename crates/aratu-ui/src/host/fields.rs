@@ -8,7 +8,7 @@ use aratu_shell::{EditState, Key, Keyboard, Modifiers, TextInput};
 use aratu_text::{Paragraph, Position};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{Host, Label, NodeRef, snap};
+use super::{Host, Label, NodeRef, intersection, snap};
 use crate::editing::{Editing, Unit};
 use crate::element::{FieldSpec, Submit};
 
@@ -839,6 +839,18 @@ impl Host {
         let (_, at) = self.line_shown_at(node, field.shown_cursor())?;
         let x = (at.x - CARET_WIDTH / 2.0).max(label.origin[0]);
         Some((field.layer, Rect::new(x, at.y, CARET_WIDTH, at.h)))
+    }
+
+    /// Where a field shows its text in the window: its scroll element, or its text within its pane.
+    pub(super) fn field_shown(&self, node: usize) -> Option<Rect> {
+        let field = self.fields.get(&node)?;
+        let pane = *self.pane_of_layer.get(&field.layer)?;
+        let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
+        let clip = self.panes[pane].clip.unwrap_or(window);
+        Some(match field.inside {
+            Some(_) => clip,
+            None => intersection(clip, self.shown_rect(pane, self.frames[field.words])),
+        })
     }
 
     /// The line, with no width, a caret at a place in the text of a field stands on.

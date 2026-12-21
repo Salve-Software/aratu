@@ -494,7 +494,7 @@ impl Element {
         if field.writes.is_some() {
             words.layout.padding.right = length(CARET_WIDTH);
         }
-        if field.multiline && field.writes.is_none() && most.is_none() {
+        if field.multiline && most.is_none() {
             let layout = &mut words.layout;
             (layout.flex_grow, layout.flex_shrink) = (1.0, 1.0);
             layout.min_size.width = length(0.0);

@@ -201,9 +201,7 @@ impl Host {
     fn row_at(&self, node: usize, at: Position) -> Option<(Rect, Rect)> {
         let (layer, line) = self.line_at(node, at)?;
         let pane = *self.pane_of_layer.get(&layer)?;
-        let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
-        let shown = self.panes[pane].clip.unwrap_or(window);
-        Some((self.shown_rect(pane, line), shown))
+        Some((self.shown_rect(pane, line), self.field_shown(node)?))
     }
 
     /// An end of what is selected, if the field shows it.
