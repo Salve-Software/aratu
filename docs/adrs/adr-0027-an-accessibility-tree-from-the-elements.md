@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -77,6 +77,10 @@ as it changes when the screen below goes out of sight, before the motion ends. V
 that had its focus on the screen that left, or still has it, goes to the first element, after a
 window state change.
 
+**Lists** (version 1.4). What is read of a list says how many rows it has, and each element in a row
+which row it is; TalkBack gets them as a collection and its items. VoiceOver is told nothing of them
+yet: its elements are not in a container of their own for each list.
+
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
@@ -105,11 +109,10 @@ the inbox and had the line drawn there. Nobody has listened to either on a phone
 
 Since version 1.2 the readers also find `mail`'s flag read as a switch that is off, then on once
 activated, and its answer's send off until something is written. Not there: what a new screen is
-called when it opens beyond its first element, "in list, 3 of 20", steps by line and by page, and a
-reading order other than that of the tree. Since version 1.3 the Android reader finds its focus at
-the start of the message it opens. A field
-has no text field trait on iOS, so it is announced by its name and what it holds alone. There is no
-macOS bridge yet.
+called when it opens beyond its first element, a list's count on iOS, steps by line and by page, and
+a reading order other than that of the tree. Since version 1.3 the Android reader finds its focus at
+the start of the message it opens. A field has no text field trait on iOS, so it is announced by its
+name and what it holds alone. There is no macOS bridge yet.
 
 ## References
 
