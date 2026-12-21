@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -107,8 +107,9 @@ Both ended up as one mechanism instead of two. `LayerTree` (`crates/aratu-metal/
 shows the whole scene as Core Animation layers, with no surface and no Metal device:
 
 - one node per quad, with fill, corner radius and border as layer properties
-- one node per glyph, whose contents is the atlas tinted with its color and whose `contentsRect`
-  is the glyph's cell, so changing a label changes the crop of a few nodes
+- one node per glyph, whose contents is a sheet with the glyphs in use, each tinted with its
+  color, and whose `contentsRect` is the glyph's cell, so changing a label changes the crop of a few
+  nodes (one sheet for every color since version 1.4, ADR-0031)
 - each scene layer's offset as the position of a container, so panning is one property change
 - nodes in groups of 16, because the compositor's commit grows with the siblings of what changed
 
@@ -211,8 +212,6 @@ into each surface. The layer tree covers the same scenes without any of that.
   these scenarios on one machine.
 - **Switching to Metal for the first time stalls a frame** while the device and pipelines are
   created.
-- **One tinted copy of the atlas per text color** on the layers path, 4 MB of address space each,
-  touched only where glyphs exist.
 - **Memory.** Measured: 5 to 6 MB more in the `tiles` window (864 x 1800) and 12 to 18 MB in the
   `rects` one (2400 x 1600), the size of one surface. With two, the next frame would find the
   previous one still in use by the compositor. One surface per scene layer (step 2) multiplies that.

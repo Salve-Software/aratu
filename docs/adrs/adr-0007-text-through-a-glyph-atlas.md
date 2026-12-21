@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -25,9 +25,9 @@ glyph, one draw call per layer, uploading only what changed.
 
 - **Shaping and line breaking: cosmic-text 0.19** (`aratu-text`). Rasterization by swash, which
   comes along with it.
-- **Coverage atlas in the scene:** a texture of one byte per texel (`Atlas`, 1024 x 1024), with
-  shelf allocation and one texel of gutter between neighbors. The GPU receives only the rectangle
-  that changed.
+- **Coverage atlas in the scene:** a texture of one byte per texel (`Atlas`), with shelf allocation
+  and one texel of gutter between neighbors. The GPU receives only the rectangle that changed. It
+  grows, and drops what no layer draws (version 1.2, ADR-0031).
 - **A glyph is an instance:** the second `Store` of each layer holds the destination rectangle and
   the source rectangle in the atlas. One more draw call per layer that has text.
 - **Rasterization at device size:** the glyph is generated at `size x scale` pixels and drawn
@@ -82,8 +82,7 @@ it went to 38,176.
 - **The path of the interface font is fixed per system** (`/System/Library/Fonts/SFNS.ttf` on
   macOS). The iOS ones were not checked on a device. If none exists, all the fonts are read at
   startup, as before.
-- **No emoji and no color glyph.** The atlas has one channel; a color image is discarded.
-- **The atlas neither grows nor evicts.** When it fills up, a new glyph does not appear.
+- **The atlas has one channel.** Color glyphs are images of the scene (ADR-0029).
 - **All the text of a layer paints on top of all of its quads.** A panel that should cover a text
   has to be in another layer.
 - **Changing a label costs 15 µs in a hot loop** (`time_a_label_change`: 13 shaping the text, 2 in
@@ -98,4 +97,4 @@ it went to 38,176.
 
 - `crates/aratu-text/`, `crates/aratu-scene/src/atlas.rs`
 - `crates/aratu-render/src/conformance.rs` (glyph cases)
-- ADR-0002, ADR-0003, ADR-0017, ADR-0023
+- ADR-0002, ADR-0003, ADR-0017, ADR-0023, ADR-0029, ADR-0031

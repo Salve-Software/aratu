@@ -45,7 +45,7 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Fetch from CoreText only the font that covers the glyph that was missing
 - [x] Emoji and color glyphs on macOS, iOS and Android; fallback fonts as the platform picks
   them on Apple systems (ADR-0029)
-- [ ] Atlas that grows or evicts when it fills up
+- [x] Atlas that grows, and drops what no layer draws when it fills up (ADR-0031)
 - [ ] Android's fallback order from `fonts.xml`; right to left in the word cache
 - [ ] Benchmark: screen full of text against UILabel and TextView
 

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -27,7 +27,7 @@ through the image path (ADR-0025) with no new shader, atlas or conformance case.
   pixel apart would otherwise rasterize the same emoji up to four times.
 - In a layer, pictures paint under glyphs. Text does not overlap itself, so an emoji looks the
   same as if it were a glyph.
-- Images of color glyphs stay for the life of the text system.
+- Images of color glyphs no layer shows leave once there are 4 MB of them (version 1.1, ADR-0031).
 
 **Vector layers are painted here.** `aratu-text/src/color.rs` implements skrifa's `ColorPainter`:
 skrifa walks the paint graph, zeno rasterizes each clipped outline, and the painter fills solids
@@ -89,8 +89,8 @@ the color of the text is painted black.
 On Android the first text beyond the interface font still loads every font in `/system/fonts`:
 choosing by `fonts.xml`, as the system does, would load one.
 
-Each distinct emoji and size keeps an image and, on Metal, a texture for the life of the app; an
-app that shows many emoji at many sizes grows with them.
+Each distinct emoji and size keeps an image and, on Metal, a texture while it is shown, and up to
+4 MB of the others.
 
 ## References
 
