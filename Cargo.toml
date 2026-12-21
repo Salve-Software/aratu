@@ -9,6 +9,7 @@ rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
+aratu-android = { path = "crates/aratu-android" }
 aratu-scene = { path = "crates/aratu-scene" }
 aratu-image = { path = "crates/aratu-image" }
 aratu-metal = { path = "crates/aratu-metal" }

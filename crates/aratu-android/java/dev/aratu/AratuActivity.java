@@ -1,0 +1,315 @@
+package dev.aratu;
+
+import android.app.NativeActivity;
+import android.content.Context;
+import android.graphics.Insets;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.Selection;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+
+/**
+ * The activity an app runs in. The native library draws and takes touches and keys; this hears
+ * what only Java can, the edges of the window and the input method, and passes it on.
+ *
+ * <p>Native code calls {@link #connect} once its side of the natives is registered; nothing is
+ * passed before that.
+ */
+public final class AratuActivity extends NativeActivity {
+    private Editor editor;
+    private Insets edges = Insets.NONE;
+    private boolean connected;
+
+    /** Targets below 35 lay the window out inside the system bars unless told not to. */
+    @SuppressWarnings("deprecation")
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        editor = new Editor(this);
+        addContentView(editor, new ViewGroup.LayoutParams(1, 1));
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
+            edges = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.ime());
+            tellEdges();
+            return view.onApplyWindowInsets(insets);
+        });
+    }
+
+    private void tellEdges() {
+        if (connected) {
+            edgesChanged(edges.left, edges.top, edges.right, edges.bottom);
+        }
+    }
+
+    // Called by native code, from its own thread.
+
+    void connect() {
+        runOnUiThread(() -> {
+            connected = true;
+            tellEdges();
+        });
+    }
+
+    void edit(String content, int anchor, int cursor) {
+        runOnUiThread(() -> editor.hold(content, anchor, cursor));
+    }
+
+    void stopEditing() {
+        runOnUiThread(() -> editor.release());
+    }
+
+    void showKeyboard() {
+        runOnUiThread(() -> editor.showKeyboard());
+    }
+
+    void setDarkIcons(boolean dark) {
+        runOnUiThread(() -> {
+            WindowInsetsController bars = getWindow().getInsetsController();
+            int icons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (bars != null) {
+                bars.setSystemBarsAppearance(dark ? icons : 0, icons);
+            }
+        });
+    }
+
+    // Registered by native code before it calls `connect`.
+
+    private static native void edgesChanged(int left, int top, int right, int bottom);
+
+    private static native void edited(
+            String content, int anchor, int cursor, int composingFrom, int composingTo);
+
+    private static native void submitted();
+
+    /**
+     * An invisible text field the input method writes into. The native field the user sees
+     * mirrors it: each change is passed on whole, and a change made there replaces it whole.
+     */
+    private final class Editor extends View {
+        private final Editable content = Editable.Factory.getInstance().newEditable("");
+        private boolean holding;
+        private String told = "";
+        private int toldAnchor;
+        private int toldCursor;
+        private int toldFrom = -1;
+        private int toldTo = -1;
+
+        Editor(Context context) {
+            super(context);
+            setFocusable(true);
+            setFocusableInTouchMode(true);
+        }
+
+        private InputMethodManager methods() {
+            return getContext().getSystemService(InputMethodManager.class);
+        }
+
+        void hold(String text, int anchor, int cursor) {
+            boolean rewritten = !text.contentEquals(content);
+            if (rewritten) {
+                content.replace(0, content.length(), text);
+            }
+            BaseInputConnection.removeComposingSpans(content);
+            Selection.setSelection(content, within(anchor), within(cursor));
+            remember();
+            if (!holding) {
+                holding = true;
+                requestFocus();
+                methods().restartInput(this);
+                showKeyboard();
+            } else if (rewritten) {
+                methods().restartInput(this);
+            } else {
+                methods().updateSelection(this, toldAnchor, toldCursor, -1, -1);
+            }
+        }
+
+        void release() {
+            if (!holding) {
+                return;
+            }
+            holding = false;
+            clearFocus();
+            content.clear();
+            remember();
+            WindowInsetsController bars = getWindowInsetsController();
+            if (bars != null) {
+                bars.hide(WindowInsets.Type.ime());
+            }
+        }
+
+        void showKeyboard() {
+            WindowInsetsController bars = getWindowInsetsController();
+            if (holding && bars != null) {
+                bars.show(WindowInsets.Type.ime());
+            }
+        }
+
+        private int within(int offset) {
+            return Math.max(0, Math.min(offset, content.length()));
+        }
+
+        private void remember() {
+            told = content.toString();
+            toldAnchor = Selection.getSelectionStart(content);
+            toldCursor = Selection.getSelectionEnd(content);
+            toldFrom = BaseInputConnection.getComposingSpanStart(content);
+            toldTo = BaseInputConnection.getComposingSpanEnd(content);
+        }
+
+        /** Passes on what the input method changed since the last time, once. */
+        void report() {
+            if (!holding
+                    || (content.toString().equals(told)
+                            && Selection.getSelectionStart(content) == toldAnchor
+                            && Selection.getSelectionEnd(content) == toldCursor
+                            && BaseInputConnection.getComposingSpanStart(content) == toldFrom
+                            && BaseInputConnection.getComposingSpanEnd(content) == toldTo)) {
+                return;
+            }
+            remember();
+            methods().updateSelection(this, toldAnchor, toldCursor, toldFrom, toldTo);
+            edited(told, toldAnchor, toldCursor, toldFrom, toldTo);
+        }
+
+        @Override
+        public boolean onCheckIsTextEditor() {
+            return true;
+        }
+
+        @Override
+        public InputConnection onCreateInputConnection(EditorInfo info) {
+            info.inputType = InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                    | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
+            info.imeOptions = EditorInfo.IME_ACTION_DONE
+                    | EditorInfo.IME_FLAG_NO_FULLSCREEN
+                    | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+            info.initialSelStart = Selection.getSelectionStart(content);
+            info.initialSelEnd = Selection.getSelectionEnd(content);
+            info.setInitialSurroundingText(content);
+            return new Connection(this);
+        }
+    }
+
+    /** The input method's end of the editor; it reports once per batch of edits. */
+    private final class Connection extends BaseInputConnection {
+        private final Editor field;
+        private int batches;
+
+        Connection(Editor field) {
+            super(field, true);
+            this.field = field;
+        }
+
+        @Override
+        public Editable getEditable() {
+            return field.content;
+        }
+
+        @Override
+        public boolean beginBatchEdit() {
+            batches++;
+            return true;
+        }
+
+        @Override
+        public boolean endBatchEdit() {
+            if (batches > 0) {
+                batches--;
+            }
+            return edited(batches > 0);
+        }
+
+        private boolean edited(boolean result) {
+            if (batches == 0) {
+                field.report();
+            }
+            return result;
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int cursor) {
+            return edited(super.commitText(text, cursor));
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence text, int cursor) {
+            return edited(super.setComposingText(text, cursor));
+        }
+
+        @Override
+        public boolean setComposingRegion(int from, int to) {
+            return edited(super.setComposingRegion(from, to));
+        }
+
+        @Override
+        public boolean finishComposingText() {
+            return edited(super.finishComposingText());
+        }
+
+        @Override
+        public boolean deleteSurroundingText(int before, int after) {
+            return edited(super.deleteSurroundingText(before, after));
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int before, int after) {
+            return edited(super.deleteSurroundingTextInCodePoints(before, after));
+        }
+
+        @Override
+        public boolean setSelection(int from, int to) {
+            return edited(super.setSelection(from, to));
+        }
+
+        @Override
+        public boolean performEditorAction(int action) {
+            submitted();
+            return true;
+        }
+
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_DEL:
+                    if (down) {
+                        deleteBack();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_ENTER:
+                    if (down) {
+                        submitted();
+                    }
+                    return true;
+                default:
+                    return super.sendKeyEvent(event);
+            }
+        }
+
+        private void deleteBack() {
+            Editable content = field.content;
+            int from = Math.min(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
+            int to = Math.max(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
+            if (from != to) {
+                content.delete(from, to);
+                edited(true);
+            } else {
+                deleteSurroundingTextInCodePoints(1, 0);
+            }
+        }
+    }
+}

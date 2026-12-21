@@ -1,0 +1,209 @@
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use android_activity::AndroidApp;
+use jni::objects::{JClass, JObject, JString, JValue};
+use jni::refs::Global;
+use jni::sys::{jint, jobject};
+use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
+
+use crate::Edit;
+
+/// Something the activity heard.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// The pixels the system bars, a display cutout or the keyboard cover at the left, top,
+    /// right and bottom.
+    Edges([i32; 4]),
+    /// The input method changed the field being edited: what it holds now.
+    Edited(Edit),
+    /// The input method's action key was pressed.
+    Submitted,
+}
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// What the activity heard and the shell has not taken, and how to tell the shell. The natives are
+/// static and the system may start the activity again in the same process, so there is one.
+struct Inbox {
+    events: Vec<Event>,
+    wake: Option<Wake>,
+}
+
+static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
+    events: Vec::new(),
+    wake: None,
+});
+
+fn inbox() -> MutexGuard<'static, Inbox> {
+    INBOX.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Keeps an event for the shell and wakes it. Of consecutive changes to the edges or to the
+/// field only the last is kept: each one replaces the one before.
+fn hear(event: Event) {
+    let wake = {
+        let mut inbox = inbox();
+        let replaces = matches!(
+            (&event, inbox.events.last()),
+            (Event::Edges(_), Some(Event::Edges(_))) | (Event::Edited(_), Some(Event::Edited(_)))
+        );
+        if replaces {
+            inbox.events.pop();
+        }
+        inbox.events.push(event);
+        inbox.wake.clone()
+    };
+    if let Some(wake) = wake {
+        wake();
+    }
+}
+
+const NATIVES: [NativeMethod; 3] = [
+    native_method! {
+        static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
+    },
+    native_method! {
+        static fn edited(content: JString, anchor: jint, cursor: jint, from: jint, to: jint),
+    },
+    native_method! {
+        static fn submitted(),
+    },
+];
+
+fn edges_changed<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+) -> jni::errors::Result<()> {
+    hear(Event::Edges([left, top, right, bottom]));
+    Ok(())
+}
+
+fn edited<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    content: JString<'local>,
+    anchor: jint,
+    cursor: jint,
+    from: jint,
+    to: jint,
+) -> jni::errors::Result<()> {
+    let text = content.try_to_string(env)?;
+    hear(Event::Edited(Edit::from_utf16(
+        text,
+        [anchor, cursor],
+        (from >= 0 && to >= 0).then_some([from, to]),
+    )));
+    Ok(())
+}
+
+fn submitted<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    hear(Event::Submitted);
+    Ok(())
+}
+
+/// A connected `AratuActivity`.
+pub struct Bridge {
+    vm: JavaVM,
+    activity: Global<JObject<'static>>,
+}
+
+impl Bridge {
+    /// Starts hearing what the activity hears; `wake` is called from its thread when there are
+    /// events to take. `None` when the app runs in some other activity.
+    pub fn connect(app: &AndroidApp, wake: impl Fn() + Send + Sync + 'static) -> Option<Self> {
+        // SAFETY: the activity's glue got this pointer from the running virtual machine, which
+        // lives as long as the process.
+        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+        let raw = app.activity_as_ptr() as jobject;
+        let activity = vm.attach_current_thread(|env| -> jni::errors::Result<_> {
+            // SAFETY: `raw` is a global reference to the activity, valid while `app` is.
+            let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+            let activity = env.new_global_ref(activity.as_ref())?;
+            let class = env.get_object_class(&activity)?;
+            // SAFETY: `native_method!` builds each function from the signature it names, and the
+            // class declares natives with those names and signatures.
+            unsafe { env.register_native_methods(class, &NATIVES)? };
+            Ok(activity)
+        });
+        let bridge = Self {
+            vm,
+            activity: activity.ok()?,
+        };
+        {
+            let mut inbox = inbox();
+            inbox.events.clear();
+            inbox.wake = Some(Arc::new(wake));
+        }
+        bridge.call(|env, activity| {
+            env.call_method(activity, jni_str!("connect"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+        Some(bridge)
+    }
+
+    /// What the activity heard since the last time.
+    pub fn take_events(&self) -> Vec<Event> {
+        std::mem::take(&mut inbox().events)
+    }
+
+    /// Gives the input method the field being edited, or replaces what that field holds. The
+    /// first time it brings the keyboard up.
+    pub fn edit(&self, edit: &Edit) {
+        let [anchor, cursor] = edit.selection_in_utf16();
+        self.call(|env, activity| {
+            let content = env.new_string(&edit.text)?;
+            env.call_method(
+                activity,
+                jni_str!("edit"),
+                jni_sig!("(Ljava/lang/String;II)V"),
+                &[
+                    JValue::Object(&content),
+                    JValue::Int(anchor),
+                    JValue::Int(cursor),
+                ],
+            )?;
+            Ok(())
+        });
+    }
+
+    /// Takes the field from the input method and puts the keyboard away.
+    pub fn stop_editing(&self) {
+        self.call(|env, activity| {
+            env.call_method(activity, jni_str!("stopEditing"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    /// Brings the keyboard back for the field being edited, if the user put it away.
+    pub fn show_keyboard(&self) {
+        self.call(|env, activity| {
+            env.call_method(activity, jni_str!("showKeyboard"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    /// Whether the icons of the system bars are dark, for an app with a light background.
+    pub fn set_dark_icons(&self, dark: bool) {
+        self.call(|env, activity| {
+            env.call_method(
+                activity,
+                jni_str!("setDarkIcons"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(dark)],
+            )?;
+            Ok(())
+        });
+    }
+
+    /// Calls into the activity, which runs what it is asked on its own thread. It can only fail
+    /// once the activity is gone, when nothing is left to do.
+    fn call(&self, run: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
+        let _ = self
+            .vm
+            .attach_current_thread(|env| run(env, self.activity.as_ref()));
+    }
+}

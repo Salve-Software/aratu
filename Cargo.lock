@@ -73,6 +73,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-android"
+version = "0.0.1"
+dependencies = [
+ "android-activity",
+ "jni",
+]
+
+[[package]]
 name = "aratu-image"
 version = "0.0.1"
 dependencies = [
