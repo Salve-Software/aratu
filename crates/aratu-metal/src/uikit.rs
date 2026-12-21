@@ -56,13 +56,21 @@ pub struct FieldText {
     pub composing: Option<[i32; 2]>,
 }
 
-/// How UIKit edits a field: its `UIKeyboardType`, and whether it corrects, hides or wraps the text.
+/// How UIKit edits a field: its `UIKeyboardType`, whether it corrects, hides, wraps or keeps text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldKind {
     pub keyboard: isize,
     pub corrects: bool,
     pub secure: bool,
     pub multiline: bool,
+    pub read_only: bool,
+}
+
+impl FieldKind {
+    /// Whether a text view edits it: one with lines, or one that only selects, as text views do.
+    pub(crate) fn pages(self) -> bool {
+        self.multiline || self.read_only
+    }
 }
 
 /// An element as VoiceOver reads it, with its frame in points and its `UIAccessibilityTraits`.

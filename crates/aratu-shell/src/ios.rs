@@ -53,6 +53,7 @@ fn show_editing(edit: Option<Option<TextInput>>, aids: Vec<Aid>) {
                 corrects: input.keyboard == Keyboard::Text && !input.secure,
                 secure: input.secure,
                 multiline: input.multiline,
+                read_only: input.read_only,
             };
             uikit::edit(&field, kind, input.frame, input.size);
         }

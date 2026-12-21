@@ -137,12 +137,12 @@ thread_local! {
     static CURRENT: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
 }
 
-/// Edits a field in an unseen native one over it, which brings the keyboard; on the main thread.
+/// Edits a field in an unseen native one over it, with a keyboard if it writes; on the main thread.
 pub fn edit(field: &FieldText, kind: FieldKind, frame: [f32; 4], size: f32) {
-    let kept = if kind.multiline { &PAGE } else { &LINE };
+    let kept = if kind.pages() { &PAGE } else { &LINE };
     let editor = kept.with_borrow(Clone::clone).or_else(|| {
         let view = VIEW.with_borrow(Clone::clone)?;
-        let editor = Rc::new(Editor::over(&view, kind.multiline)?);
+        let editor = Rc::new(Editor::over(&view, kind.pages())?);
         kept.set(Some(Rc::clone(&editor)));
         Some(editor)
     });
@@ -264,10 +264,14 @@ impl Editor {
         }
         let native = &*self.field;
         let (capitals, correction): (isize, isize) = if kind.corrects { (2, 0) } else { (0, 1) };
-        // SAFETY: setters of `UITextInputTraits` and a method of `UIResponder`, with these
-        // signatures. The numbers are `UITextAutocapitalizationTypeSentences` and None, and
-        // `UITextAutocorrectionTypeDefault` and No.
+        // SAFETY: setters of `UITextInputTraits`, of `UITextView` on a text view only, and a
+        // method of `UIResponder`, with these signatures. The numbers are
+        // `UITextAutocapitalizationTypeSentences` and None, and `UITextAutocorrectionTypeDefault`
+        // and No.
         unsafe {
+            if kind.pages() {
+                let _: () = msg_send![native, setEditable: !kind.read_only];
+            }
             let _: () = msg_send![native, setKeyboardType: kind.keyboard];
             let _: () = msg_send![native, setAutocapitalizationType: capitals];
             let _: () = msg_send![native, setAutocorrectionType: correction];
