@@ -106,6 +106,7 @@ struct GpuLayer {
     runs: Vec<PictureRun>,
     glyphs: Option<GpuStore>,
     clip: Option<Rect>,
+    faded_out: bool,
 }
 
 /// An image's texture, for the generation of its slot, and what binds it to the picture pipeline.
@@ -349,6 +350,7 @@ impl QuadRenderer {
             }
 
             if layer.take_offset_change() || rewrite_uniforms {
+                target.faded_out = layer.opacity() <= 0.0;
                 let transform = layer.transform();
                 let uniform = LayerUniform {
                     scale: [2.0 / logical_width, -2.0 / logical_height],
@@ -574,6 +576,9 @@ impl QuadRenderer {
         let mut draw_calls = 0;
         for &index in &self.order {
             let layer = &self.layers[index];
+            if layer.faded_out {
+                continue;
+            }
             let Some(wanted) = layer.clip.map_or(Some(whole), |clip| bounds.scissor(clip)) else {
                 continue;
             };

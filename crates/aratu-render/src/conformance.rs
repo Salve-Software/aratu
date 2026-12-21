@@ -85,6 +85,7 @@ macro_rules! conformance_tests {
             the_clip_stays_put_when_its_layer_moves
             layers_paint_in_the_scene_order_and_leave_when_removed
             a_layer_fades_everything_in_it
+            a_layer_faded_out_costs_no_draw_call
             a_scaled_layer_grows_around_its_pivot
             a_turned_layer_turns_its_quads
             a_transform_is_one_uniform_write
@@ -344,6 +345,30 @@ pub fn a_layer_fades_everything_in_it<S: Stage>() {
     scene[layer].set_opacity(1.0);
     stage.sync(&mut scene);
     assert_eq!(stage.shoot(WHITE).at(16, 16), RED);
+}
+
+pub fn a_layer_faded_out_costs_no_draw_call<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let below = scene.push_layer();
+    let above = scene.push_layer();
+    let whole = Rect::new(0.0, 0.0, 32.0, 32.0);
+    scene[below].quads.insert(whole, QuadStyle::fill(RED));
+    scene[above].quads.insert(whole, QuadStyle::fill(BLUE));
+    scene[above].set_opacity(0.0);
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    expect_draw_calls::<S>(&shot, 1);
+    assert_eq!(shot.at(16, 16), RED);
+
+    scene[above].set_opacity(1.0);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    expect_draw_calls::<S>(&shot, 2);
+    assert_eq!(shot.at(16, 16), BLUE, "back as it was");
 }
 
 pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {

@@ -147,7 +147,10 @@ impl Scene {
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
         self.order.iter().rev().find_map(|id| {
             let layer = &self.layers[id.index()];
-            if !layer.hit_testable() || layer.clip().is_some_and(|clip| !clip.contains(x, y)) {
+            if !layer.hit_testable()
+                || layer.opacity() <= 0.0
+                || layer.clip().is_some_and(|clip| !clip.contains(x, y))
+            {
                 return None;
             }
             let [x, y] = layer.transform().invert([x, y])?;
