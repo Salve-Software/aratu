@@ -257,7 +257,9 @@ def build():
     out = ROOT / "bench" / "build"
     out.mkdir(exist_ok=True)
     for source in sorted((ROOT / "bench" / "macos").glob("*/main.swift")):
-        subprocess.run(["swiftc", "-O", "-o", str(out / source.parent.name), str(source)], check=True)
+        name = source.parent.name
+        shared = [str(ROOT / "bench" / "article.swift")] if name.endswith("article") else []
+        subprocess.run(["swiftc", "-O", "-o", str(out / name), str(source), *shared], check=True)
 
 
 def conditions():

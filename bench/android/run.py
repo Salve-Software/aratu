@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Runs the same inbox in Aratu and in Android Views on a device and compares the processes.
+"""Runs the same screens in Aratu and in Android Views on a device and compares the processes.
 
-Each app throws its own list every four seconds, so nothing has to touch the screen. The one of Aratu
-is built with its script inside; the native one gets it from the intent.
+Each app throws its own page every four seconds, or writes in it, so nothing has to touch the screen.
+The one of Aratu is built with its script inside; the native one gets it from the intent.
 
     python3 bench/android/run.py --reps 5 --seconds 10
+    python3 bench/android/run.py --suite article
 """
 
 import argparse
@@ -19,14 +20,28 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 SDK = pathlib.Path(os.environ.get("ANDROID_HOME", pathlib.Path.home() / "Library/Android/sdk"))
 ADB = str(SDK / "platform-tools" / "adb")
 SPEED = 3000
-ARMS = {
-    "aratu": ("dev.aratu.mail", "dev.aratu.mail/dev.aratu.AratuActivity", []),
-    "views": (
-        "dev.aratu.bench.views",
-        "dev.aratu.bench.views/.InboxActivity",
-        ["--ef", "fling", str(SPEED)],
-    ),
+FLING = ["--ef", "fling", str(SPEED)]
+# For each scenario, the script Aratu's app is built with, and the native activity and its extras.
+SUITES = {
+    "mail": {
+        "example": "mail",
+        "scenarios": {"fling": (f"fling {SPEED}", ".InboxActivity", FLING)},
+    },
+    # 100 KB of text: all in one, a label for each paragraph, and written in on every frame.
+    "article": {
+        "example": "article",
+        "scenarios": {
+            "whole": (f"--auto --whole --fling {SPEED}", ".ArticleActivity", FLING),
+            "labels": (
+                f"--auto --fling {SPEED}",
+                ".ArticleActivity",
+                [*FLING, "--ez", "labels", "true"],
+            ),
+            "written": ("--auto --edit", ".ArticleActivity", ["--ez", "edit", "true"]),
+        },
+    },
 }
+VIEWS = "dev.aratu.bench.views"
 ROWS = [
     ("Start, ms", "start", "{:.0f}"),
     ("Frames shown, a second", "frames", "{:.1f}"),
@@ -63,7 +78,7 @@ def frames_shown(package):
 
 
 def sample(arm, seconds):
-    package, activity, extras = ARMS[arm]
+    package, activity, extras = arm
     adb("shell", "am", "force-stop", package)
     time.sleep(1.0)
     out = adb("shell", "am", "start", "-W", "-n", activity, *extras)
@@ -84,43 +99,50 @@ def sample(arm, seconds):
     return row
 
 
-def install():
-    environment = {**os.environ, "ARATU_SCRIPT": f"fling {SPEED}"}
-    builds = {
-        "aratu": ["sh", "examples/mail/android/bundle.sh"],
-        "views": ["sh", "bench/android/bundle.sh"],
-    }
-    sizes = {}
-    for arm, command in builds.items():
-        out = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
-        apk = out.stdout.strip().split("\n")[-1]
-        adb("install", "-r", apk)
-        sizes[arm] = pathlib.Path(apk).stat().st_size / 2**20
-    return sizes
+def install(command, script=""):
+    """Builds an app and puts it on the device; returns the size of its APK, in MB."""
+    environment = {**os.environ, "ARATU_SCRIPT": script}
+    out = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
+    apk = out.stdout.strip().split("\n")[-1]
+    adb("install", "-r", apk)
+    return pathlib.Path(apk).stat().st_size / 2**20
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reps", type=int, default=5)
     parser.add_argument("--seconds", type=float, default=10)
+    parser.add_argument("--suite", choices=SUITES, default="mail")
     args = parser.parse_args()
-    sizes = install()
-    for arm in ARMS:
-        sample(arm, 1)
-    samples = {arm: [] for arm in ARMS}
-    for rep in range(args.reps):
-        for arm in list(ARMS) if rep % 2 == 0 else list(reversed(ARMS)):
-            samples[arm].append({**sample(arm, args.seconds), "apk": sizes[arm]})
-    print(f"{args.seconds:.0f} s, {args.reps} interleaved repetitions; median (minimum to maximum)\n")
-    print("| Measure | " + " | ".join(samples) + " |")
-    print("| --- |" + " ---: |" * len(samples))
-    for title, key, form in ROWS:
-        cells = []
-        for rows in samples.values():
-            values = [row[key] for row in rows]
-            ends = [form.format(edge(values)) for edge in (statistics.median, min, max)]
-            cells.append(f"{ends[0]} ({ends[1]} to {ends[2]})")
-        print(f"| {title} | " + " | ".join(cells) + " |")
+    suite = SUITES[args.suite]
+    example = suite["example"]
+    views_size = install(["sh", "bench/android/bundle.sh"])
+    for scenario, (script, activity, extras) in suite["scenarios"].items():
+        package = f"dev.aratu.{example}"
+        sizes = {
+            "aratu": install(["sh", f"examples/{example}/android/bundle.sh"], script),
+            "views": views_size,
+        }
+        arms = {
+            "aratu": (package, f"{package}/dev.aratu.AratuActivity", []),
+            "views": (VIEWS, f"{VIEWS}/{activity}", extras),
+        }
+        for arm in arms.values():
+            sample(arm, 1)
+        samples = {name: [] for name in arms}
+        for rep in range(args.reps):
+            for name in list(arms) if rep % 2 == 0 else list(reversed(arms)):
+                samples[name].append({**sample(arms[name], args.seconds), "apk": sizes[name]})
+        print(f"\n### `{scenario}`, {args.seconds:.0f} s, {args.reps} interleaved repetitions\n")
+        print("| Measure | " + " | ".join(samples) + " |")
+        print("| --- |" + " ---: |" * len(samples))
+        for title, key, form in ROWS:
+            cells = []
+            for rows in samples.values():
+                values = [row[key] for row in rows]
+                ends = [form.format(edge(values)) for edge in (statistics.median, min, max)]
+                cells.append(f"{ends[0]} ({ends[1]} to {ends[2]})")
+            print(f"| {title} | " + " | ".join(cells) + " |", flush=True)
 
 
 if __name__ == "__main__":
