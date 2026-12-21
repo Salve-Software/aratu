@@ -43,7 +43,9 @@ targets goes back to the drawing board before the next one starts.
 - [x] Read only the interface font at startup; the others, when a text asks for them
 - [x] Left-to-right text from a bounded cache of shaped words (ADR-0023)
 - [x] Weights, italic, alignment and a line limit with an ellipsis (ADR-0023)
-- [ ] Fetch from CoreText only the font that covers the glyph that was missing
+- [x] The interface font of Apple systems at its optical size, as wide as Core Text sets it
+  (ADR-0038)
+- [x] Fetch from Core Text only the font that covers the glyph that was missing (ADR-0029)
 - [x] Emoji and color glyphs on macOS, iOS and Android; fallback fonts as the platform picks
   them on Apple systems (ADR-0029)
 - [x] Atlas that grows, and drops what no layer draws when it fills up (ADR-0031)

@@ -29,7 +29,7 @@ What works today:
 - **UI.** Fine-grained signals and flexbox. A component runs once, and a change runs only the
   closures that read what changed.
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
-  a glyph atlas that grows and collects.
+  a glyph atlas that grows and collects. The system's font looks and measures as in UIKit.
 - **Lists.** Virtualized, with fixed, supplied or measured row heights and sections; coasting and
   elastic edges as each platform has them. Once the finger lets go, Core Animation or a drawing
   thread takes the list along: a fling needs the app about ten times instead of four hundred, and
