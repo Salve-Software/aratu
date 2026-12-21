@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use ash::{khr, vk};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -8,6 +8,8 @@ pub enum Error {
     NoDriver(#[from] ash::LoadingError),
     #[error("no device here draws with Vulkan")]
     NoDevice,
+    #[error("the device cannot show in this window")]
+    UnsupportedWindow,
     #[error("the device has no memory for {0}")]
     Memory(&'static str),
     #[error("the Vulkan driver failed: {0}")]
@@ -16,20 +18,29 @@ pub enum Error {
 
 struct Instance {
     handle: ash::Instance,
-    _entry: ash::Entry,
+    entry: ash::Entry,
+    shows: bool,
 }
 
 impl Instance {
     fn new() -> Result<Self, Error> {
         // SAFETY: it runs the initializers of the system's Vulkan library, which are sound.
         let entry = unsafe { ash::Entry::load()? };
+        // SAFETY: the entry points were just loaded.
+        let offered = unsafe { entry.enumerate_instance_extension_properties(None)? };
+        let extensions = [khr::surface::NAME, khr::android_surface::NAME];
+        let shows = (extensions.iter()).all(|name| has_extension(&offered, name));
+        let extensions = extensions.map(|name| name.as_ptr());
         let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_0);
-        let info = vk::InstanceCreateInfo::default().application_info(&app);
-        // SAFETY: what `info` points at outlives the call.
+        let info = vk::InstanceCreateInfo::default()
+            .application_info(&app)
+            .enabled_extension_names(if shows { &extensions } else { &[] });
+        // SAFETY: what `info` points at outlives the call, and the extensions are offered.
         let handle = unsafe { entry.create_instance(&info, None)? };
         Ok(Self {
             handle,
-            _entry: entry,
+            entry,
+            shows,
         })
     }
 }
@@ -41,24 +52,36 @@ impl Drop for Instance {
     }
 }
 
+fn has_extension(offered: &[vk::ExtensionProperties], name: &std::ffi::CStr) -> bool {
+    (offered.iter()).any(|extension| extension.extension_name_as_c_str() == Ok(name))
+}
+
 /// What everything on the GPU is made on; whatever is made holds it, so it goes last.
 pub(crate) struct Device {
     pub(crate) handle: ash::Device,
     pub(crate) queue: vk::Queue,
     pub(crate) family: u32,
+    pub(crate) physical: vk::PhysicalDevice,
     memory: vk::PhysicalDeviceMemoryProperties,
-    _instance: Instance,
+    shows: bool,
+    instance: Instance,
 }
 
 impl Device {
     fn new() -> Result<Self, Error> {
         let instance = Instance::new()?;
         let (physical, family) = drawing_device(&instance.handle)?;
+        // SAFETY: the physical device comes from this instance.
+        let offered = unsafe { (instance.handle).enumerate_device_extension_properties(physical)? };
+        let shows = instance.shows && has_extension(&offered, khr::swapchain::NAME);
+        let swapchain = [khr::swapchain::NAME.as_ptr()];
         let queues = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(family)
             .queue_priorities(&[1.0])];
-        let info = vk::DeviceCreateInfo::default().queue_create_infos(&queues);
-        // SAFETY: the family is one of the physical device's.
+        let info = vk::DeviceCreateInfo::default()
+            .queue_create_infos(&queues)
+            .enabled_extension_names(if shows { &swapchain } else { &[] });
+        // SAFETY: the family and the extension are among what the physical device offers.
         let handle = unsafe { instance.handle.create_device(physical, &info, None)? };
         // SAFETY: the device was made with one queue of this family.
         let queue = unsafe { handle.get_device_queue(family, 0) };
@@ -68,9 +91,24 @@ impl Device {
             handle,
             queue,
             family,
+            physical,
             memory,
-            _instance: instance,
+            shows,
+            instance,
         })
+    }
+
+    /// Whether frames can go to a window.
+    pub(crate) fn shows(&self) -> bool {
+        self.shows
+    }
+
+    pub(crate) fn entry(&self) -> &ash::Entry {
+        &self.instance.entry
+    }
+
+    pub(crate) fn instance(&self) -> &ash::Instance {
+        &self.instance.handle
     }
 
     /// The first kind of memory among `allowed` with everything `needed`, best with `wished` too.

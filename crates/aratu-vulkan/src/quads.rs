@@ -86,6 +86,16 @@ impl QuadRenderer {
         })
     }
 
+    pub(crate) fn gpu(&self) -> &Gpu {
+        &self.gpu
+    }
+
+    /// Makes the pipelines again if the ones there are do not draw in images of `format`.
+    pub(crate) fn draw_in(&mut self, format: vk::Format) -> Result<(), Error> {
+        self.frames.finish();
+        self.pipelines.draw_in(format)
+    }
+
     /// Writes only the pages that changed where the GPU reads them, and leaves the scene clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> Result<SyncStats, Error> {
         let now = Instant::now();

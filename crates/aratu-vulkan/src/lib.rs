@@ -15,5 +15,5 @@ mod turn;
 pub use gpu::{Error, Gpu};
 pub use offscreen::Offscreen;
 pub use quads::{Backlog, QuadRenderer};
-pub use surface::Frame;
+pub use surface::{Acquired, Frame, RenderSurface};
 pub use turn::Turn;

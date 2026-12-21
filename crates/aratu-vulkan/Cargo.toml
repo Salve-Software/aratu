@@ -11,6 +11,7 @@ aratu-render.workspace = true
 aratu-scene.workspace = true
 ash = { version = "0.38", default-features = false, features = ["loaded"] }
 bytemuck.workspace = true
+raw-window-handle = "0.6"
 thiserror.workspace = true
 
 [build-dependencies]

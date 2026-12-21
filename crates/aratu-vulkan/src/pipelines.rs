@@ -66,6 +66,7 @@ impl Drop for Pass {
 /// The three ways to draw a slot, on one layout, so that what is bound for one stays for the rest.
 pub(crate) struct Pipelines {
     device: Arc<Device>,
+    format: vk::Format,
     pub(crate) sampler: vk::Sampler,
     pub(crate) image: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
@@ -96,6 +97,7 @@ impl Pipelines {
     pub(crate) fn new(device: &Arc<Device>, format: vk::Format) -> Result<Self, Error> {
         let mut pipelines = Self {
             device: Arc::clone(device),
+            format: vk::Format::UNDEFINED,
             sampler: vk::Sampler::null(),
             image: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
@@ -141,28 +143,49 @@ impl Pipelines {
             .push_constant_ranges(&constants);
         // SAFETY: the set's layout was just made on this device.
         pipelines.layout = unsafe { handle.create_pipeline_layout(&info, None)? };
+        pipelines.draw_in(format)?;
+        Ok(pipelines)
+    }
+
+    /// Makes the pipelines for passes that draw in images of `format`, if they are for others.
+    pub(crate) fn draw_in(&mut self, format: vk::Format) -> Result<(), Error> {
+        if self.format == format {
+            return Ok(());
+        }
+        self.drop_pipelines();
         let layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
-        let pass = Pass::new(device, format, layout)?;
+        let pass = Pass::new(&self.device, format, layout)?;
         let spirv = |bytes: &[u8]| -> Vec<u32> {
             let words = bytes.chunks_exact(size_of::<u32>());
             words.map(bytemuck::pod_read_unaligned).collect()
         };
-        pipelines.quad = pipelines.pipeline(
+        self.quad = self.pipeline(
             &pass,
             &spirv(include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv"))),
             QUAD,
         )?;
-        pipelines.picture = pipelines.pipeline(
+        self.picture = self.pipeline(
             &pass,
             &spirv(include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv"))),
             PICTURE,
         )?;
-        pipelines.glyph = pipelines.pipeline(
+        self.glyph = self.pipeline(
             &pass,
             &spirv(include_bytes!(concat!(env!("OUT_DIR"), "/glyph.spv"))),
             GLYPH,
         )?;
-        Ok(pipelines)
+        self.format = format;
+        Ok(())
+    }
+
+    fn drop_pipelines(&mut self) {
+        self.format = vk::Format::UNDEFINED;
+        for pipeline in [&mut self.quad, &mut self.picture, &mut self.glyph] {
+            let gone = std::mem::replace(pipeline, vk::Pipeline::null());
+            // SAFETY: the renderer waits for its frames before letting go of its pipelines, and
+            // a null handle is ignored.
+            unsafe { self.device.handle.destroy_pipeline(gone, None) };
+        }
     }
 
     /// One instance of a strip of four vertices per slot, blended over what is below it.
@@ -255,13 +278,10 @@ impl Pipelines {
 
 impl Drop for Pipelines {
     fn drop(&mut self) {
+        self.drop_pipelines();
         let handle = &self.device.handle;
-        // SAFETY: the renderer waits for its frames before letting go of its pipelines, and a
-        // null handle is ignored.
+        // SAFETY: the pipelines and the sets made with these are gone, and null ones are ignored.
         unsafe {
-            for pipeline in [self.quad, self.picture, self.glyph] {
-                handle.destroy_pipeline(pipeline, None);
-            }
             handle.destroy_pipeline_layout(self.layout, None);
             handle.destroy_descriptor_set_layout(self.image, None);
             handle.destroy_sampler(self.sampler, None);
