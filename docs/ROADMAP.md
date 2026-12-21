@@ -130,8 +130,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Multi-line text input, and scrolling that follows the caret (ADR-0026)
 - [x] Selecting text by touch: handles, a loupe, and the platform's menu to copy and paste
   (ADR-0041)
-- [ ] Text that goes on scrolling while a finger that selects rests at an edge; selecting in a
-  `text`
+- [ ] Selecting in a `text` that is no field
 - [x] An accessibility tree from the elements, read by VoiceOver on iOS (ADR-0027)
 - [ ] Accessibility on macOS and TalkBack on Android
 - [ ] Embedded native views (map, camera, webview)
