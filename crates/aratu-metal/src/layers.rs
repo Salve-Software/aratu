@@ -15,15 +15,13 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
 use crate::host::host_layer;
+use crate::pages::Pages;
+use crate::runs::Runs;
 use crate::surface::bgra_surface;
-use crate::tints::Tints;
 use crate::tracks::{self, Timing};
-use crate::words::Words;
 
 const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 const GROUP: usize = 16;
-/// Sheets tried in one sync, each twice as large, until the words shown fit.
-const MOST_SHEETS: usize = 4;
 /// Colors kept made; past it they start over, as an animated color goes through any number.
 const MOST_COLORS: usize = 1024;
 
@@ -101,12 +99,14 @@ impl<S: Copy + PartialEq> Nodes<S> {
         self.shown[slot].1 = shown;
     }
 
-    /// Lets go of what a node shows, which it would keep in memory even hidden.
+    pub(crate) fn is_hidden(&self, slot: usize) -> bool {
+        self.shown[slot].0 == Rect::default()
+    }
+
+    /// Lets go of what a node holds, which it would keep in memory even hidden.
     pub(crate) fn clear(&mut self, slot: usize) {
-        if self.shown[slot].1.take().is_some() {
-            // SAFETY: clearing the contents is always allowed.
-            unsafe { self.nodes[slot].setContents(None) };
-        }
+        // SAFETY: clearing the contents is always allowed.
+        unsafe { self.nodes[slot].setContents(None) };
     }
 
     pub(crate) fn place(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
@@ -143,7 +143,7 @@ struct Group {
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
-    words: Words,
+    runs: Runs,
     opacity: f32,
     placed: Placed,
 }
@@ -356,13 +356,13 @@ fn show_picture(
     node.setMasksToBounds(style.radius > 0.0);
 }
 
-/// The scene as `CALayer`s, a node per quad, picture and word, drawn by the system compositor.
+/// The scene as `CALayer`s, a node per quad, picture and run, drawn by the system compositor.
 pub struct LayerTree {
     root: Retained<CALayer>,
     groups: Vec<Group>,
     order: Vec<usize>,
     colors: HashMap<Rgba, CFRetained<CGColor>>,
-    tints: Tints,
+    pages: Pages,
     pictures: Vec<Option<Picture>>,
     removals: u64,
     generation: u32,
@@ -380,12 +380,13 @@ impl LayerTree {
         let root = CALayer::new();
         root.setAnchorPoint(ORIGIN);
         root.setMasksToBounds(true);
+        let pages = Pages::new(&root);
         Self {
             root,
             groups: Vec::new(),
             order: Vec::new(),
             colors: HashMap::new(),
-            tints: Tints::default(),
+            pages,
             pictures: Vec::new(),
             removals: 0,
             generation: 0,
@@ -418,10 +419,10 @@ impl LayerTree {
         }
 
         scene.atlas.take_dirty();
-        let packed = scene.atlas.generation() != self.generation;
-        if packed {
+        self.pages.begin();
+        if scene.atlas.generation() != self.generation {
             self.generation = scene.atlas.generation();
-            self.tints = self.tints.cleared();
+            self.pages.forget_letters();
         }
 
         scene.take_reorder();
@@ -445,13 +446,14 @@ impl LayerTree {
                 }
             }
         }
+        let mut ahead = 0;
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.groups.len() {
                 let container = node(&self.root);
                 self.groups.push(Group {
                     quads: Nodes::new(&container),
                     pictures: Nodes::new(&container),
-                    words: Words::new(&container),
+                    runs: Runs::new(&container),
                     container,
                     clipper: None,
                     opacity: 1.0,
@@ -479,7 +481,7 @@ impl LayerTree {
                 container,
                 quads,
                 pictures,
-                words,
+                runs,
                 placed,
                 ..
             } = group;
@@ -542,26 +544,16 @@ impl LayerTree {
                 }
             });
 
-            let glyphs = &mut layer.glyphs;
-            words.sync(glyphs, atlas, &mut self.tints, scale, packed, &mut stats);
+            ahead += runs.plan(&mut layer.glyphs, &mut self.pages, scale);
         }
-        for _ in 0..MOST_SHEETS {
-            if !self.tints.is_full() {
-                break;
-            }
-            let mut shown = HashMap::new();
-            for (group, layer) in self.groups.iter_mut().zip(&*layers) {
-                group.words.areas(&layer.glyphs, scale, |word, size| {
-                    shown.insert(word, size);
-                });
-            }
-            self.tints = self.tints.successor(shown.into_values());
-            for (group, layer) in self.groups.iter_mut().zip(&mut *layers) {
-                let glyphs = &mut layer.glyphs;
-                let tints = &mut self.tints;
-                group
-                    .words
-                    .sync(glyphs, atlas, tints, scale, true, &mut stats);
+        let pages = &mut self.pages;
+        for (group, layer) in self.groups.iter_mut().zip(&*layers) {
+            let runs = &mut group.runs;
+            runs.show(&layer.glyphs, atlas, pages, scale, &mut ahead, &mut stats);
+        }
+        if let Some(page) = self.pages.finish() {
+            for group in &mut self.groups {
+                group.runs.leave_page(page, &self.pages);
             }
         }
         if restack {
@@ -570,7 +562,6 @@ impl LayerTree {
             }
         }
 
-        self.tints.unlock();
         CATransaction::commit();
         stats
     }
@@ -677,30 +668,32 @@ mod tests {
     }
 
     #[test]
-    fn text_takes_a_node_per_word_and_keeps_it_while_the_word_stays() {
+    fn text_takes_a_node_per_run_and_keeps_it_while_the_run_stays() {
         let mut scene = Scene::new();
         let layer = scene.push_layer();
         scene.atlas = Atlas::new(1024, 256);
         scene.atlas.allocate(1000, 24);
-        write(&mut scene, layer, "the crab goes sideways", [0.0, 0.0]);
-        write(&mut scene, layer, "the crab", [0.0, 60.0]);
+        for (line, y) in ["the crab goes", "sideways   and back", "the crab"]
+            .iter()
+            .zip([0.0, 60.0, 120.0])
+        {
+            write(&mut scene, layer, line, [0.0, y]);
+        }
         let mut tree = LayerTree::new();
 
         tree.sync(&mut scene, 1.0);
-        assert_eq!(tree.groups[0].words.count(), 6);
-        let made = tree.groups[0].words.made();
+        assert_eq!(tree.groups[0].runs.count(), 4, "a wide gap in the second");
+        let made = tree.groups[0].runs.made();
 
         let last = scene[layer].glyphs.len() - 1;
-        let id = scene[layer]
-            .glyphs
-            .hit_test(145.0, 65.0)
-            .expect("the last b");
-        scene[layer].glyphs.remove(id);
+        let glyphs = &mut scene[layer].glyphs;
+        let id = glyphs.hit_test(145.0, 125.0).expect("the last b");
+        glyphs.remove(id);
         let stats = tree.sync(&mut scene, 1.0);
         assert_eq!(scene[layer].glyphs.len(), last);
-        assert_eq!(tree.groups[0].words.count(), 6);
-        assert_eq!(tree.groups[0].words.made(), made, "no node more");
-        assert!(stats.writes <= 3, "one word changed: {}", stats.writes);
+        assert_eq!(tree.groups[0].runs.count(), 4);
+        assert_eq!(tree.groups[0].runs.made(), made, "no node more");
+        assert!(stats.writes <= 3, "one run changed: {}", stats.writes);
     }
 
     #[test]
@@ -730,10 +723,10 @@ mod tests {
                     .set_style(*id, GlyphStyle { color, ..style });
             }
             tree.sync(&mut scene, 1.0);
-            most = most.max(tree.tints.texels());
+            most = most.max(tree.pages.open_texels());
         }
 
-        assert!(most <= 8 * 2 * 12 * 21 * 25, "{most} texels at most");
+        assert!(most <= 1024 * 256, "{most} texels at most");
         assert!(tree.colors.len() <= MOST_COLORS);
     }
 }

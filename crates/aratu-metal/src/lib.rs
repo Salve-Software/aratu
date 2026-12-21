@@ -3,6 +3,7 @@
 
 mod adaptive;
 mod clock;
+mod fence;
 pub mod fonts;
 mod gpu;
 mod host;
@@ -10,15 +11,15 @@ mod host;
 mod layer_shot;
 mod layers;
 mod offscreen;
+mod pages;
 pub mod pasteboard;
 mod quads;
+mod runs;
 mod surface;
-mod tints;
 mod tracks;
 #[cfg(target_os = "ios")]
 pub mod uikit;
 mod window;
-mod words;
 
 pub use adaptive::AdaptiveBackend;
 pub use clock::FrameClock;
