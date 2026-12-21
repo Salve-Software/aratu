@@ -110,7 +110,8 @@ shows the whole scene as Core Animation layers, with no surface and no Metal dev
 - one node per run of text on a line, which shows its part of a page with `contentsRect` (until
   version 1.4 one per glyph; ADR-0035)
 - each scene layer's offset as the position of a container, so panning is one property change
-- nodes in groups of 16, because the compositor's commit grows with the siblings of what changed
+- nodes of quads and pictures in groups of 16, because the compositor's commit grows with the
+  siblings of what changed
 
 It passes the same twelve pixel cases of the conformance suite as the Metal backends, rendered
 offscreen by `CARenderer`.

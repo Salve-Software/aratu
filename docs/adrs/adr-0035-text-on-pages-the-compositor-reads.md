@@ -30,7 +30,8 @@ written: 16 MB for 4,096 rows of 1,024 texels with 64 written.
 
 **A run of text takes one layer.** Glyphs in consecutive slots, in one color, side by side on a line
 and no farther apart than a space are put together as one picture, up to 1,280 texels wide. A run
-keeps its layer while it starts at the same slot. Runs that read the same share a picture.
+keeps its layer while it starts at the same slot, which is also its depth: later text paints over
+earlier text, whichever layer each got. Runs that read the same share a picture.
 
 **Pictures come and go on pages.** A page is an `IOSurface` with a shelf allocator that takes
 regions back: holes beside each other join, and empty shelves are cut again to other heights. The
@@ -94,8 +95,13 @@ together. A label that changes on every frame costs a new picture each time, whe
 be another crop.
 
 `IOSurfaceIsInUse` is documented for surfaces, not for commits. A test cannot see the compositor of
-the display, so the fence was checked by looking: `text_that_comes_and_goes_never_mixes` covers the
-allocator, and recordings of flings on the iOS 27.0 simulator showed no text out of place.
+the display, so the fence was checked by looking: recordings of flings on the iOS 27.0 simulator
+showed no text out of place.
+
+A conformance case changes a scene at random and compares its pixels with those of the same scene
+drawn anew. It found text painted out of order, when a layer that was free took a run under one it
+overlaps, and the edges of scaled text filtered in two ways, by whether its picture touched the edge
+of a page. Pages now have a clear margin of one texel.
 
 ## References
 

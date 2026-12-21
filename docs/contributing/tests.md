@@ -19,6 +19,13 @@ channel) so the comparison is exact, and a non-square viewport to catch a flippe
 
 On a machine without a GPU the test **skips** instead of failing: `Stage::open` returns `None`.
 
+## Changing is compared with starting over
+
+What is kept up to date by small changes must end up as if made at once. Two tests make random
+changes and compare: `random_tests.rs` in `aratu-ui`, a screen with the same one mounted anew, and
+`random_changes_look_as_if_drawn_anew`, the pixels of each backend with those of a new one. A
+failure prints its seed. When adding a feature to the host or to a backend, add its changes there.
+
 ## An app is tested without a window
 
 `aratu_ui::Headless` runs a root element at a size and drives it as a person would: `tap` and `find`
