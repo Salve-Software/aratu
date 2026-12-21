@@ -146,6 +146,41 @@ fn an_image_shown_whole_is_made_no_larger_than_it_shows() {
 }
 
 #[test]
+fn an_image_whose_box_grows_shows_at_its_last_size_until_the_next_is_made() {
+    let mut scene = Scene::new();
+    let side = signal(16.0_f32);
+    let bytes = png(512, 512);
+    let picture = image(bytes)
+        .width(move || side.get())
+        .height(move || side.get());
+    crate::mount(
+        &mut scene,
+        column().fill().child(picture),
+        200.0,
+        200.0,
+        1.0,
+    );
+    settle(&mut scene, 200.0, 200.0, 1.0);
+    let made = |scene: &Scene| {
+        let shown = pictures(scene);
+        let image = scene.images.slot(shown[0].1.image).expect("the image").1;
+        (shown[0].0.w, image.width())
+    };
+    assert_eq!(made(&scene), (16.0, 16));
+
+    side.set(128.0);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(made(&scene), (128.0, 16), "the small one, stretched");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while made(&scene).1 != 128 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+        host::flush(&mut scene, 200.0, 200.0, 1.0);
+    }
+    assert_eq!(made(&scene), (128.0, 128));
+    assert_eq!(scene.images.len(), 2, "the small one among the spares");
+}
+
+#[test]
 fn elements_showing_the_same_bytes_at_one_size_share_a_decode() {
     let mut scene = Scene::new();
     let bytes = png(8, 8);

@@ -41,7 +41,7 @@ struct Entry {
     waiting: Vec<usize>,
 }
 
-/// The image an element shows, how it fills the element, and its picture once it is ready.
+/// The image an element shows, how it fills it, the same at its last size until ready, its picture.
 pub(super) struct Shown {
     source: ImageSource,
     fit: Fit,
@@ -49,6 +49,7 @@ pub(super) struct Shown {
     layer: LayerId,
     pane: usize,
     key: Option<Key>,
+    last: Option<Key>,
     picture: Option<PictureId>,
 }
 
@@ -99,6 +100,7 @@ impl Host {
             layer,
             pane,
             key: None,
+            last: None,
             picture: None,
         };
         let pictures = &mut self.pictures;
@@ -153,17 +155,23 @@ impl Host {
             key_of(&shown.source, size)
         });
         if shown.key != wanted {
-            let old = self.pictures.shown[index]
-                .as_mut()
-                .and_then(|shown| shown.key.take());
-            if let Some(old) = old {
-                self.release(scene, &old, node);
+            let shown = self.pictures.shown[index].as_mut().expect("a shown image");
+            let (now, last) = (shown.key.take(), shown.last.take());
+            let mut stays = None;
+            for key in [now, last].into_iter().flatten() {
+                let same = wanted
+                    .as_ref()
+                    .is_some_and(|wanted| wanted.origin == key.origin);
+                match stays.is_none() && same && self.is_ready(&key) {
+                    true => stays = Some(key),
+                    false => self.release(scene, &key, node),
+                }
             }
             if let Some(key) = &wanted {
                 self.acquire(scene, key, node);
             }
             if let Some(shown) = self.pictures.shown[index].as_mut() {
-                shown.key = wanted;
+                (shown.key, shown.last) = (wanted, stays);
             }
         }
         self.show_picture(scene, node, scale);
@@ -176,14 +184,13 @@ impl Host {
         };
         let frame = self.frames[node];
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
-        let ready = shown
-            .key
-            .as_ref()
-            .and_then(|key| self.pictures.entries.get(key))
-            .and_then(|entry| match entry.state {
-                State::Ready(id) => Some(id),
-                State::Decoding(_) | State::Failed => None,
-            });
+        let made = shown.key.as_ref().and_then(|key| self.ready(key));
+        let shown = self.pictures.shown[index].as_mut().expect("a shown image");
+        if let Some(last) = shown.last.take_if(|_| made.is_some()) {
+            self.release(scene, &last, node);
+        }
+        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let ready = made.or_else(|| self.ready(shown.last.as_ref()?));
         let placed = ready.and_then(|id| {
             let image = scene.images.get(id)?;
             let size = (image.width(), image.height());
@@ -204,6 +211,17 @@ impl Host {
             }
             (None, None) => {}
         }
+    }
+
+    fn ready(&self, key: &Key) -> Option<ImageId> {
+        match self.pictures.entries.get(key)?.state {
+            State::Ready(id) => Some(id),
+            State::Decoding(_) | State::Failed => None,
+        }
+    }
+
+    fn is_ready(&self, key: &Key) -> bool {
+        self.ready(key).is_some()
     }
 
     fn acquire(&mut self, scene: &mut Scene, key: &Key, node: usize) {
@@ -351,7 +369,7 @@ impl Host {
         if let Some(picture) = shown.picture {
             scene[shown.layer].pictures.remove(picture);
         }
-        if let Some(key) = &shown.key {
+        for key in [&shown.key, &shown.last].into_iter().flatten() {
             self.release(scene, key, node);
         }
         self.pictures.free.push(index);
