@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.9
+**Version:** 1.10
 
 ---
 
@@ -70,6 +70,15 @@ Since version 1.9 it is there while the content moves, as on both phones: it goe
 rests, in 250 ms, and shows for 1.2 s when there first is something to scroll. The app wakes once,
 to send the thumb's layer along a track of two places (ADR-0034). A glide told ahead (ADR-0036)
 takes the thumb along in sight. One that went stays away while its screen slides.
+
+### Pages (version 1.10)
+
+`paged()` has a scroll element rest a box at a time, as `isPagingEnabled` and Android's
+`PagerSnapHelper` do. The finger lets go where it is; a throw of 300 points a second or more goes
+on to the next box in its way, a slower release to the nearest, never two boxes. The way there is
+critically damped at 25 radians a second, some 0.35 s, and no faster than it gets there without
+passing it. It is a way of the coasting, so it is told to the scene as a throw is (ADR-0036): a
+test finds frames on the way that was told, never past the page, and the last one on it.
 
 ### One axis per pane (version 1.4)
 
@@ -197,6 +206,7 @@ offscreen pass, which nothing has asked for yet.
 ## References
 
 - ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020, ADR-0021, ADR-0022
-- [AOSP OverScroller](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/OverScroller.java)
+- [AOSP
+  OverScroller](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/OverScroller.java)
 - `crates/aratu-ui/src/host.rs` (`Pane`), `crates/aratu-scene/src/layer.rs` (`Layer::clip`)
 - `examples/list`

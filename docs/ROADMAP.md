@@ -89,6 +89,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Measure unknown heights and preserve the viewport anchor as estimates change (ADR-0022)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
+- [x] Scroll elements that rest on pages, as a gallery does (ADR-0012)
 - [x] Scroll indicators that fade when the list rests, as on both phones (ADR-0012)
 - [x] Elastic touch scrolling at the edges on iOS (ADR-0012)
 - [x] Android's in-bounds fling spline (ADR-0012)

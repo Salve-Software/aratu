@@ -32,9 +32,9 @@ What works today:
   a glyph atlas that grows and collects. The system's font looks and measures as in UIKit. Of a long
   page only what is near sight is drawn, and an edit lays out only the line it changed.
 - **Lists.** Virtualized, with fixed, supplied or measured row heights and sections; coasting and
-  elastic edges as each platform has them. Once the finger lets go, Core Animation or a drawing
-  thread takes the list along: a fling needs the app about ten times instead of four hundred, and
-  goes on if the app is busy.
+  elastic edges as each platform has them; pages to swipe through. Once the finger lets go, Core
+  Animation or a drawing thread takes the list along: a fling needs the app about ten times instead
+  of four hundred, and goes on if the app is busy.
 - **Images.** Whatever the system reads, HEIC and WebP among them, upright and in sRGB, made as
   large as they show and finer when an element grows.
 - **Input.** Each finger by itself, with taps, presses, long presses and pans that share it with
