@@ -1,0 +1,319 @@
+//! An inbox of three screens in a stack: the list, a message and the answer to it.
+
+mod content;
+
+use std::collections::HashSet;
+
+use aratu_ui::{
+    Element, Insets, Rgba, Signal, Stack, column, list, provide, row, safe_area, scroll, signal,
+    stack, text, text_input,
+};
+
+pub const BACKGROUND: Rgba = Rgba::WHITE;
+const BAR: Rgba = Rgba::hex(0xf8fafc);
+const LINE: Rgba = Rgba::hex(0xe2e8f0);
+const HELD: Rgba = Rgba::hex(0xe2e8f0);
+const INK: Rgba = Rgba::hex(0x0f172a);
+const BODY: Rgba = Rgba::hex(0x334155);
+const MUTED: Rgba = Rgba::hex(0x64748b);
+const ACCENT: Rgba = Rgba::hex(0x2563eb);
+const PRESSED: Rgba = Rgba::hex(0x1d4ed8);
+const FACES: [Rgba; 6] = [
+    Rgba::hex(0xdc2626),
+    Rgba::hex(0xd97706),
+    Rgba::hex(0x059669),
+    Rgba::hex(0x0891b2),
+    Rgba::hex(0x7c3aed),
+    Rgba::hex(0xdb2777),
+];
+
+pub const MESSAGES: usize = 1_000;
+const ROW: f32 = 88.0;
+const FACE: f32 = 44.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Inbox,
+    Message(usize),
+    Answer(usize),
+}
+
+pub type Nav = Stack<Screen>;
+
+/// The messages opened so far.
+#[derive(Clone, Copy)]
+struct Opened(Signal<HashSet<usize>>);
+
+fn bar(leading: Element, trailing: Element) -> Element {
+    column()
+        .background(BAR)
+        .padding_edges(|| Insets {
+            bottom: 0.0,
+            ..safe_area()
+        })
+        .child(
+            row()
+                .height(48.0)
+                .padding(8.0)
+                .center()
+                .child(leading)
+                .child(row().grow(1.0))
+                .child(trailing),
+        )
+        .child(row().height(1.0).background(LINE))
+}
+
+fn link(label: &'static str, go: impl FnMut() + 'static) -> Element {
+    let held = signal(false);
+    row()
+        .padding(8.0)
+        .on_press(move |down| held.set(down))
+        .on_tap(go)
+        .child(
+            text(label)
+                .font_size(17.0)
+                .color(move || if held.get() { PRESSED } else { ACCENT }),
+        )
+}
+
+fn face(index: impl Fn() -> usize + Copy + 'static) -> Element {
+    row()
+        .size(FACE, FACE)
+        .radius(FACE / 2.0)
+        .background(move || FACES[index() % FACES.len()])
+        .center()
+        .child(
+            text(move || content::initials(index()))
+                .font_size(16.0)
+                .bold()
+                .color(Rgba::WHITE),
+        )
+}
+
+fn entry(nav: Nav, opened: Opened, index: Signal<usize>) -> Element {
+    let held = signal(false);
+    let unread = move || !opened.0.with(|opened| opened.contains(&index.get()));
+    column()
+        .height(ROW)
+        .background(move || if held.get() { HELD } else { BACKGROUND })
+        .on_press(move |down| held.set(down))
+        .on_long_press(move || {
+            let index = index.get_untracked();
+            opened.0.update(|opened| {
+                if !opened.remove(&index) {
+                    opened.insert(index);
+                }
+            });
+        })
+        .on_tap(move || {
+            let index = index.get_untracked();
+            opened.0.update(|opened| {
+                opened.insert(index);
+            });
+            nav.push(Screen::Message(index));
+        })
+        .child(
+            row()
+                .grow(1.0)
+                .gap(12.0)
+                .padding(12.0)
+                .child(face(move || index.get()))
+                .child(
+                    column()
+                        .grow(1.0)
+                        .shrink(1.0)
+                        .gap(2.0)
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .center()
+                                .child(
+                                    row()
+                                        .size(8.0, 8.0)
+                                        .radius(4.0)
+                                        .background(ACCENT)
+                                        .hidden(move || !unread()),
+                                )
+                                .child(
+                                    text(move || content::sender(index.get()).to_owned())
+                                        .font_size(16.0)
+                                        .bold()
+                                        .color(INK),
+                                )
+                                .child(row().grow(1.0))
+                                .child(
+                                    text(move || content::time(index.get()).to_owned())
+                                        .font_size(13.0)
+                                        .color(MUTED),
+                                ),
+                        )
+                        .child(
+                            text(move || content::subject(index.get()).to_owned())
+                                .font_size(14.0)
+                                .max_lines(1)
+                                .color(INK),
+                        )
+                        .child(
+                            text(move || content::preview(index.get()).to_owned())
+                                .font_size(14.0)
+                                .max_lines(1)
+                                .color(MUTED),
+                        ),
+                ),
+        )
+        .child(row().height(1.0).background(LINE))
+}
+
+fn inbox(nav: Nav) -> Element {
+    let Opened(opened) = *aratu_ui::context::<Opened>().expect("the app provides it");
+    let unread = move || MESSAGES - opened.with(HashSet::len);
+    column()
+        .fill()
+        .background(BACKGROUND)
+        .child(
+            column()
+                .background(BAR)
+                .padding_edges(|| Insets {
+                    left: 16.0,
+                    right: 16.0,
+                    top: safe_area().top + 16.0,
+                    bottom: 12.0,
+                })
+                .gap(2.0)
+                .child(text("Inbox").font_size(32.0).bold().color(INK))
+                .child(
+                    text(move || format!("{} unread", unread()))
+                        .font_size(14.0)
+                        .color(MUTED),
+                ),
+        )
+        .child(row().height(1.0).background(LINE))
+        .child(
+            list(MESSAGES, ROW, move |index| {
+                entry(nav, Opened(opened), index)
+            })
+            .grow(1.0)
+            .shrink(1.0)
+            .scroll_indicator(MUTED),
+        )
+}
+
+fn message(nav: Nav, index: usize) -> Element {
+    let back = link("‹ Inbox", move || {
+        nav.pop();
+    });
+    let answer = link("Reply", move || nav.push(Screen::Answer(index)));
+    let paragraphs = content::body(index).map(|paragraph| {
+        text(paragraph)
+            .font_size(17.0)
+            .line_height(25.0)
+            .color(BODY)
+    });
+    column()
+        .fill()
+        .background(BACKGROUND)
+        .child(bar(back, answer))
+        .child(
+            scroll()
+                .grow(1.0)
+                .shrink(1.0)
+                .scroll_indicator(MUTED)
+                .padding_edges(|| {
+                    Insets::all(20.0)
+                        + Insets {
+                            top: 0.0,
+                            ..safe_area()
+                        }
+                })
+                .gap(16.0)
+                .child(
+                    text(content::subject(index))
+                        .font_size(26.0)
+                        .bold()
+                        .color(INK),
+                )
+                .child(
+                    row()
+                        .gap(12.0)
+                        .center()
+                        .child(face(move || index))
+                        .child(
+                            column()
+                                .grow(1.0)
+                                .child(
+                                    text(content::sender(index))
+                                        .font_size(16.0)
+                                        .bold()
+                                        .color(INK),
+                                )
+                                .child(text("to me").font_size(14.0).color(MUTED)),
+                        )
+                        .child(text(content::time(index)).font_size(13.0).color(MUTED)),
+                )
+                .children(paragraphs),
+        )
+}
+
+fn answer(nav: Nav, index: usize) -> Element {
+    let written = signal(String::new());
+    let leave = move || {
+        nav.pop();
+    };
+    let field = text_input(written)
+        .placeholder("Your answer")
+        .font_size(17.0)
+        .color(INK)
+        .padding(12.0)
+        .radius(10.0)
+        .border(1.0, LINE)
+        .background(BAR)
+        .on_submit(move |_| leave());
+    column()
+        .fill()
+        .background(BACKGROUND)
+        .child(bar(link("Cancel", leave), link("Send", leave)))
+        .child(
+            column()
+                .padding(20.0)
+                .gap(12.0)
+                .child(
+                    text(format!("To {}", content::sender(index)))
+                        .font_size(15.0)
+                        .color(MUTED),
+                )
+                .child(
+                    text(format!("Re: {}", content::subject(index)))
+                        .font_size(20.0)
+                        .bold()
+                        .color(INK),
+                )
+                .child(field),
+        )
+}
+
+pub fn app(nav: Nav) -> Element {
+    provide(Opened(signal(HashSet::new())));
+    stack(nav, move |screen| match screen {
+        Screen::Inbox => inbox(nav),
+        Screen::Message(index) => message(nav, index),
+        Screen::Answer(index) => answer(nav, index),
+    })
+}
+
+/// The entry point the `NativeActivity` glue calls, on a thread of its own.
+#[cfg(target_os = "android")]
+#[expect(
+    unsafe_code,
+    reason = "the glue finds the entry point by its exported name"
+)]
+#[unsafe(no_mangle)]
+fn android_main(activity: aratu_shell::AndroidApp) {
+    aratu_shell::set_activity(activity);
+    let config = aratu_shell::Config {
+        background: BACKGROUND,
+        ..aratu_shell::Config::default()
+    };
+    if let Err(error) = aratu_ui::run(config, || app(Stack::new(Screen::Inbox))) {
+        eprintln!("mail: {error}");
+    }
+}
