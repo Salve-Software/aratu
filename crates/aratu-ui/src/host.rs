@@ -72,6 +72,36 @@ impl Axis {
 }
 
 type Tap = Box<dyn FnMut()>;
+type Press = Box<dyn FnMut(bool)>;
+
+/// A node and the generation of its slot, which changes when the node is removed: a pointer that
+/// went down on an element reaches nothing else that takes its slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NodeRef {
+    node: usize,
+    generation: u32,
+}
+
+impl NodeRef {
+    /// The node's slot and generation in one number, as assistive technologies identify it.
+    pub(crate) fn id(self) -> u64 {
+        u64::from(self.generation) << 32 | self.node as u64
+    }
+
+    pub(crate) fn from_id(id: u64) -> Self {
+        Self {
+            node: (id & u64::from(u32::MAX)) as usize,
+            generation: (id >> 32) as u32,
+        }
+    }
+}
+
+/// The elements a pointer that is down will tap and shows pressed.
+#[derive(Default)]
+struct Pointer {
+    tap: Option<NodeRef>,
+    press: Option<NodeRef>,
+}
 
 enum Binding {
     Heights(usize, Box<dyn Fn() -> Heights>),
@@ -356,6 +386,9 @@ struct Host {
     fields_stale: bool,
     emitted: Vec<(Rect, GlyphStyle)>,
     taps: HashMap<usize, Tap>,
+    presses: HashMap<usize, Press>,
+    generations: Vec<u32>,
+    pointer: Pointer,
     by_quad: HashMap<(LayerId, QuadId), usize>,
     text: Option<TextSystem>,
     /// The screen first; a slot whose pane was removed is given out again.
@@ -415,6 +448,9 @@ impl Default for Host {
             fields_stale: false,
             emitted: Vec::new(),
             taps: HashMap::new(),
+            presses: HashMap::new(),
+            generations: Vec::new(),
+            pointer: Pointer::default(),
             by_quad: HashMap::new(),
             text: None,
             panes: Vec::new(),
@@ -562,6 +598,7 @@ impl Host {
         self.picture_of.push(None);
         self.pane_of.push(None);
         self.moved_of.push(None);
+        self.generations.push(0);
         self.layout_nodes.len() - 1
     }
 
@@ -576,7 +613,12 @@ impl Host {
         let fill = match &element.background {
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
-            None if element.on_tap.is_some() || element.field.is_some() => Some(Rgba::TRANSPARENT),
+            None if element.on_tap.is_some()
+                || element.on_press.is_some()
+                || element.field.is_some() =>
+            {
+                Some(Rgba::TRANSPARENT)
+            }
             None => None,
         };
         let style = QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT))
@@ -635,6 +677,9 @@ impl Host {
         }
         if let Some(tap) = element.on_tap {
             self.taps.insert(node, tap);
+        }
+        if let Some(press) = element.on_press {
+            self.presses.insert(node, press);
         }
         if let Some(access) = element.access {
             self.access_specs.insert(node, access);
@@ -1174,6 +1219,8 @@ impl Host {
                 self.free_labels.push(label);
             }
             self.taps.remove(&node);
+            self.presses.remove(&node);
+            self.generations[node] = self.generations[node].wrapping_add(1);
             let _ = self.tree.remove(self.layout_nodes[node]);
             self.parents[node] = None;
             self.next_sibling[node] = None;
@@ -2005,13 +2052,25 @@ impl Host {
         label.origin = at;
     }
 
-    fn tappable(&self, mut node: usize) -> Option<usize> {
+    /// The nearest of `node` and its ancestors that has a handler in `handlers`.
+    fn handling<H>(&self, mut node: usize, handlers: &HashMap<usize, H>) -> Option<NodeRef> {
         loop {
-            if self.taps.contains_key(&node) {
-                return Some(node);
+            if handlers.contains_key(&node) {
+                return Some(self.node_ref(node));
             }
             node = self.parents[node]?;
         }
+    }
+
+    fn node_ref(&self, node: usize) -> NodeRef {
+        NodeRef {
+            node,
+            generation: self.generations[node],
+        }
+    }
+
+    fn holds(&self, target: NodeRef) -> bool {
+        self.generations.get(target.node) == Some(&target.generation)
     }
 }
 
@@ -2173,9 +2232,9 @@ pub(crate) fn access_tree() -> Vec<Access> {
 
 /// Does for an assistive technology what a tap on the element would do.
 pub(crate) fn activate(id: u64) {
-    let node = id as usize;
-    if with(|host| host.activate(node)) {
-        tap(node);
+    let target = NodeRef::from_id(id);
+    if with(|host| host.activate(target)) {
+        tap(target);
     }
 }
 
@@ -2322,20 +2381,104 @@ pub(crate) fn coast(dt: f32) -> bool {
 }
 
 /// The element with `on_tap` nearest to the point, going up through the parents.
-pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<usize> {
+/// The element a tap at the point goes to: the innermost one under it with `on_tap`.
+pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
     let hit = scene.hit_test(x, y)?;
     with(|host| {
         let node = *host.by_quad.get(&(hit.layer, hit.quad))?;
-        host.tappable(node)
+        host.handling(node, &host.taps)
     })
 }
 
-pub(crate) fn tap(node: usize) {
-    let Some(mut handler) = with(|host| host.taps.remove(&node)) else {
+/// The element a press at the point shows pressed: the innermost one under it with `on_press`.
+pub(crate) fn pressable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
+    let hit = scene.hit_test(x, y)?;
+    with(|host| {
+        let node = *host.by_quad.get(&(hit.layer, hit.quad))?;
+        host.handling(node, &host.presses)
+    })
+}
+
+pub(crate) fn tap(target: NodeRef) {
+    let handler = with(|host| {
+        host.holds(target)
+            .then(|| host.taps.remove(&target.node))
+            .flatten()
+    });
+    let Some(mut handler) = handler else {
         return;
     };
     handler();
-    with(|host| host.taps.insert(node, handler));
+    with(|host| {
+        if host.holds(target) {
+            host.taps.insert(target.node, handler);
+        }
+    });
+}
+
+fn set_pressed(target: NodeRef, down: bool) {
+    let handler = with(|host| {
+        host.holds(target)
+            .then(|| host.presses.remove(&target.node))
+            .flatten()
+    });
+    let Some(mut handler) = handler else {
+        return;
+    };
+    handler(down);
+    with(|host| {
+        if host.holds(target) {
+            host.presses.insert(target.node, handler);
+        }
+    });
+}
+
+/// A touch or click went down: focuses a field under it, shows the element under it pressed
+/// and keeps where its tap would go. A touch that stops coasting content does neither.
+pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) {
+    press(scene, x, y);
+    let mut pointer = Pointer {
+        tap: tappable_at(scene, x, y),
+        press: pressable_at(scene, x, y),
+    };
+    if touch && drag_begin(x, y, now) {
+        pointer = Pointer::default();
+    }
+    let pressed = pointer.press;
+    with(|host| host.pointer = pointer);
+    if let Some(target) = pressed {
+        set_pressed(target, true);
+    }
+}
+
+/// A touch moved; once it scrolls, it neither taps nor shows anything pressed.
+pub(crate) fn pointer_move(x: f32, y: f32, touch: bool, now: f64) {
+    if !(touch && drag_move(x, y, now)) {
+        return;
+    }
+    let released = with(|host| {
+        host.pointer.tap = None;
+        host.pointer.press.take()
+    });
+    if let Some(target) = released {
+        set_pressed(target, false);
+    }
+}
+
+/// The pointer lifted: what it pressed is released, and it taps the element it went down on if
+/// it lifts over it. `true` when a touch left content coasting.
+pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
+    let coasting = touch && drag_end(now);
+    let Pointer { tap: target, press } = with(|host| std::mem::take(&mut host.pointer));
+    if let Some(pressed) = press {
+        set_pressed(pressed, false);
+    }
+    if let Some(target) = target
+        && tappable_at(scene, x, y) == Some(target)
+    {
+        tap(target);
+    }
+    coasting
 }
 
 #[cfg(test)]

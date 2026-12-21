@@ -1,7 +1,7 @@
 use aratu_scene::{Rect, Transform};
 use aratu_shell::{Access, Role};
 
-use super::{Host, intersection};
+use super::{Host, NodeRef, intersection};
 
 /// Where a subtree is drawn: the shift and transform of its pane and the part of the window it
 /// shows through.
@@ -72,7 +72,7 @@ impl Host {
             };
             if !label.is_empty() || role == Role::TextField {
                 tree.push(Access {
-                    id: node as u64,
+                    id: self.node_ref(node).id(),
                     frame: [shown.x, shown.y, shown.w, shown.h],
                     role,
                     label,
@@ -140,8 +140,9 @@ impl Host {
 
     /// Does what a tap on the element would, or focuses it when it is a field. `true` when a
     /// tap handler is left to run outside the host.
-    pub(super) fn activate(&mut self, node: usize) -> bool {
-        if node >= self.parents.len() || self.parents_free(node) {
+    pub(super) fn activate(&mut self, target: NodeRef) -> bool {
+        let node = target.node;
+        if !self.holds(target) || self.parents_free(node) {
             return false;
         }
         if self.fields.contains_key(&node) {

@@ -16,6 +16,8 @@ mod list_tests;
 #[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
+mod press_tests;
+#[cfg(test)]
 mod scroll_tests;
 mod sections;
 mod spring;
@@ -65,7 +67,6 @@ pub fn run_with(
         Screen {
             root: Some(root),
             on_frame,
-            pressed: None,
             started: Instant::now(),
             caret: None,
         },
@@ -75,7 +76,6 @@ pub fn run_with(
 struct Screen<R, F> {
     root: Option<R>,
     on_frame: F,
-    pressed: Option<usize>,
     started: Instant,
     caret: Option<[f32; 4]>,
 }
@@ -117,26 +117,14 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         let now = self.started.elapsed().as_secs_f64();
         match input {
             Input::Down { x, y, pointer } => {
-                host::press(cx.scene, x, y);
-                self.pressed = host::tappable_at(cx.scene, x, y);
-                if pointer == Pointer::Touch && host::drag_begin(x, y, now) {
-                    self.pressed = None;
-                }
+                host::pointer_down(cx.scene, x, y, pointer == Pointer::Touch, now);
             }
             Input::Move { x, y, pointer } => {
-                if pointer == Pointer::Touch && host::drag_move(x, y, now) {
-                    self.pressed = None;
-                }
+                host::pointer_move(x, y, pointer == Pointer::Touch, now);
             }
             Input::Up { x, y, pointer } => {
-                if pointer == Pointer::Touch && host::drag_end(now) {
+                if host::pointer_up(cx.scene, x, y, pointer == Pointer::Touch, now) {
                     cx.request_frame();
-                }
-                let released = host::tappable_at(cx.scene, x, y);
-                if let Some(node) = self.pressed.take()
-                    && released == Some(node)
-                {
-                    host::tap(node);
                 }
             }
             Input::Scroll { x, y, dx, dy } => {

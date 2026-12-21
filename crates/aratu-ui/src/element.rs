@@ -157,6 +157,7 @@ pub struct Element {
     pub(crate) radius: f32,
     pub(crate) border: (f32, Rgba),
     pub(crate) on_tap: Option<Box<dyn FnMut()>>,
+    pub(crate) on_press: Option<Box<dyn FnMut(bool)>>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) field: Option<FieldSpec>,
     pub(crate) picture: Option<PictureSpec>,
@@ -246,6 +247,7 @@ fn flex(direction: FlexDirection) -> Element {
         radius: 0.0,
         border: (0.0, Rgba::TRANSPARENT),
         on_tap: None,
+        on_press: None,
         text: None,
         field: None,
         picture: None,
@@ -693,6 +695,13 @@ impl Element {
 
     pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
         self.on_tap = Some(Box::new(handler));
+        self
+    }
+
+    /// Calls `handler` with `true` when a touch or click goes down on the element, and with
+    /// `false` when it lifts or turns into a scroll: what a pressed look follows.
+    pub fn on_press(mut self, handler: impl FnMut(bool) + 'static) -> Self {
+        self.on_press = Some(Box::new(handler));
         self
     }
 
