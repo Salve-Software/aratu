@@ -1,8 +1,8 @@
 //! Pixel tests every backend passes: they draw small scenes and check pixels and bytes.
 
 use aratu_scene::{
-    Atlas, GlyphStyle, Image, ImageId, ImageStyle, PAGE_SLOTS, QuadStyle, Rect, Rgba, Scene,
-    Transform,
+    Atlas, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS, QuadStyle, Rect,
+    Rgba, Room, Scene, Transform,
 };
 
 use crate::SyncStats;
@@ -98,6 +98,10 @@ macro_rules! conformance_tests {
             glyphs_paint_above_the_quads_of_their_layer
             the_atlas_uploads_only_what_changed
             glyphs_survive_the_atlas_filling_up
+            glyphs_keep_their_pixels_when_the_atlas_grows
+            glyphs_keep_their_pixels_when_the_atlas_is_packed
+            a_glyph_can_go_where_one_left_before_the_atlas_was_packed
+            a_glyph_with_no_room_on_screen_comes_back_as_it_was
         );
     };
     (images $stage:ty) => {
@@ -647,7 +651,7 @@ pub fn glyphs_survive_the_atlas_filling_up<S: Stage>() {
     for _ in 0..3 {
         solid_glyph(&mut scene, 60, 40, 0, BLUE);
     }
-    let late = solid_glyph(&mut scene, 4, 4, 255, RED);
+    let late = solid_glyph(&mut scene, 10, 30, 255, RED);
     assert!(late.atlas[1] > 64, "far below the first shelf");
     scene[layer]
         .glyphs
@@ -662,6 +666,140 @@ pub fn glyphs_survive_the_atlas_filling_up<S: Stage>() {
     );
     assert_eq!(shot.at(21, 21), RED, "a glyph from the rows used later");
     assert_eq!(shot.at(12, 12), WHITE);
+}
+
+/// Rasterizes a solid glyph and draws it with its corner at `x`, `y`.
+fn show_solid(
+    scene: &mut Scene,
+    layer: LayerId,
+    [x, y]: [f32; 2],
+    [width, height]: [u32; 2],
+    color: Rgba,
+) -> GlyphId {
+    let style = solid_glyph(scene, width, height, 255, color);
+    let rect = Rect::new(x, y, width as f32, height as f32);
+    scene[layer].glyphs.insert(rect, style)
+}
+
+pub fn glyphs_keep_their_pixels_when_the_atlas_grows<S: Stage>() {
+    let Some(mut stage) = S::open(32, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene.make_room([4, 4], []).expect("room in a new atlas");
+    show_solid(&mut scene, layer, [2.0, 2.0], [4, 4], BLUE);
+    show_solid(&mut scene, layer, [100.0, 0.0], [1000, 200], RED);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(3, 3), BLUE);
+
+    let room = scene.make_room([1000, 200], []);
+    assert!(matches!(room, Some(Room::Grown)), "{room:?}");
+    let late = solid_glyph(&mut scene, 1000, 200, 255, RED);
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(20.0, 20.0, 4.0, 4.0), late);
+    stage.sync(&mut scene);
+
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(3, 3), BLUE, "drawn before the atlas grew");
+    assert_eq!(shot.at(21, 21), RED, "from the rows it gained");
+    assert_eq!(shot.at(12, 12), WHITE);
+}
+
+pub fn glyphs_keep_their_pixels_when_the_atlas_is_packed<S: Stage>() {
+    let Some(mut stage) = S::open(32, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene.atlas = Atlas::new(1024, 2048);
+    let gone = [
+        show_solid(&mut scene, layer, [100.0, 0.0], [1000, 90], RED),
+        show_solid(&mut scene, layer, [24.0, 2.0], [4, 4], RED),
+    ];
+    show_solid(&mut scene, layer, [2.0, 2.0], [4, 4], BLUE);
+    let last = show_solid(&mut scene, layer, [2.0, 20.0], [20, 6], BLUE);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(21, 25), BLUE);
+    let before = scene[layer].glyphs.style(last).expect("still there").atlas;
+
+    for id in gone {
+        scene[layer].glyphs.remove(id);
+    }
+    let room = scene.make_room([1000, 100], []);
+    assert!(matches!(room, Some(Room::Packed(_))), "{room:?}");
+    let after = scene[layer].glyphs.style(last).expect("still there").atlas;
+    assert_ne!(after, before, "the glyph moved in the atlas");
+    show_solid(&mut scene, layer, [12.0, 10.0], [4, 4], GREEN);
+    stage.sync(&mut scene);
+
+    let shot = stage.shoot(WHITE);
+    for (x, y) in [(2, 2), (5, 5), (2, 20), (21, 25)] {
+        assert_eq!(shot.at(x, y), BLUE, "({x}, {y})");
+    }
+    for (x, y) in [(12, 10), (15, 13)] {
+        assert_eq!(shot.at(x, y), GREEN, "({x}, {y})");
+    }
+    for (x, y) in [(24, 2), (6, 6), (22, 25), (2, 26), (16, 14)] {
+        assert_eq!(shot.at(x, y), WHITE, "({x}, {y})");
+    }
+}
+
+pub fn a_glyph_can_go_where_one_left_before_the_atlas_was_packed<S: Stage>() {
+    let Some(mut stage) = S::open(32, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene.atlas = Atlas::new(1024, 4096);
+    let tall = show_solid(&mut scene, layer, [100.0, 0.0], [1000, 4000], RED);
+    let low = show_solid(&mut scene, layer, [2.0, 2.0], [1020, 60], RED);
+    show_solid(&mut scene, layer, [2.0, 2.0], [4, 4], BLUE);
+    stage.sync(&mut scene);
+
+    scene[layer].glyphs.remove(tall);
+    scene[layer].glyphs.remove(low);
+    let room = scene.make_room([1000, 100], []);
+    assert!(matches!(room, Some(Room::Packed(_))), "{room:?}");
+    assert_eq!(scene.atlas.size(), (1024, 2048), "it shrank");
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(3, 3), BLUE);
+    assert_eq!(shot.at(20, 20), WHITE);
+
+    show_solid(&mut scene, layer, [20.0, 20.0], [4, 4], GREEN);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(3, 3), BLUE);
+    assert_eq!(shot.at(21, 21), GREEN);
+}
+
+pub fn a_glyph_with_no_room_on_screen_comes_back_as_it_was<S: Stage>() {
+    let Some(mut stage) = S::open(32, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    scene.atlas = Atlas::new(1024, 2048);
+    let shown = Rect::new(2.0, 2.0, 4.0, 4.0);
+    let id = show_solid(&mut scene, layer, [2.0, 2.0], [4, 4], BLUE);
+    stage.sync(&mut scene);
+
+    scene[layer].glyphs.set_rect(id, Rect::default());
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(3, 3), WHITE);
+    for shade in 0..40 {
+        let color = Rgba::rgb(shade, 200, 0);
+        show_solid(&mut scene, layer, [20.0, 20.0], [100, 30], color);
+        stage.sync(&mut scene);
+    }
+
+    scene[layer].glyphs.set_rect(id, shown);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(3, 3), BLUE);
+    assert_eq!(shot.at(21, 21), Rgba::rgb(39, 200, 0), "the last one above");
 }
 
 pub fn a_translucent_border_shows_the_fill_beneath_it<S: Stage>() {

@@ -118,6 +118,7 @@ struct GpuAtlas {
     texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     size: (u32, u32),
+    generation: u32,
 }
 
 /// Draws a scene: the quads, pictures and glyphs of each layer, from persistent buffers, with
@@ -461,11 +462,12 @@ impl QuadRenderer {
         if atlas.is_empty() {
             return;
         }
-        let (width, height) = atlas.size();
+        let (size, generation) = (atlas.size(), atlas.generation());
+        let (width, height) = size;
         if self
             .atlas
             .as_ref()
-            .is_none_or(|current| current.size != (width, height))
+            .is_none_or(|current| (current.size, current.generation) != (size, generation))
         {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("aratu atlas"),
@@ -500,7 +502,8 @@ impl QuadRenderer {
             self.atlas = Some(GpuAtlas {
                 texture,
                 bind_group,
-                size: (width, height),
+                size,
+                generation,
             });
             atlas.invalidate();
         }

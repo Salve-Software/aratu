@@ -130,6 +130,7 @@ struct GpuLayer {
 struct GpuAtlas {
     texture: Texture,
     size: (u32, u32),
+    generation: u32,
 }
 
 /// Draws a scene: the quads, pictures and glyphs of each layer, from persistent buffers, with
@@ -355,11 +356,12 @@ impl QuadRenderer {
         if atlas.is_empty() {
             return Ok(());
         }
-        let (width, height) = atlas.size();
+        let (size, generation) = (atlas.size(), atlas.generation());
+        let (width, height) = size;
         if self
             .atlas
             .as_ref()
-            .is_none_or(|current| current.size != (width, height))
+            .is_none_or(|current| (current.size, current.generation) != (size, generation))
         {
             // SAFETY: the format is a plain 8-bit format and the size is a valid 2D extent.
             let descriptor = unsafe {
@@ -378,7 +380,8 @@ impl QuadRenderer {
                 .ok_or(Error::Allocation("the glyph atlas"))?;
             self.atlas = Some(GpuAtlas {
                 texture,
-                size: (width, height),
+                size,
+                generation,
             });
             atlas.invalidate();
         }
