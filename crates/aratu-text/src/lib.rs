@@ -617,23 +617,6 @@ impl TextSystem {
         self.set_width(&mut paragraph, max_width);
         paragraph.extent()
     }
-
-    /// Shapes, wraps and emits in one go, for text that will not change.
-    pub fn lay_out(
-        &mut self,
-        text: &str,
-        style: TextStyle,
-        max_width: Option<f32>,
-        scale: f32,
-        atlas: &mut Atlas,
-        images: &mut Images,
-        emit: impl FnMut(Rect, Ink),
-    ) -> (f32, f32) {
-        let mut paragraph = self.paragraph(text, style);
-        self.set_width(&mut paragraph, max_width);
-        self.emit(&paragraph, scale, atlas, images, emit);
-        paragraph.extent()
-    }
 }
 
 fn font_system(mut db: fontdb::Database) -> FontSystem {
@@ -854,11 +837,10 @@ mod tests {
     };
 
     fn glyphs(system: &mut TextSystem, atlas: &mut Atlas, text: &str) -> Vec<(Rect, GlyphStyle)> {
+        let paragraph = system.paragraph(text, STYLE);
         let mut out = Vec::new();
-        system.lay_out(
-            text,
-            STYLE,
-            None,
+        system.emit(
+            &paragraph,
             1.0,
             atlas,
             &mut Images::default(),
@@ -1485,11 +1467,10 @@ mod tests {
         let mut system = TextSystem::new();
         let mut atlas = Atlas::new(256, 256);
         let mut at = |scale: f32, atlas: &mut Atlas| {
+            let paragraph = system.paragraph("M", STYLE);
             let mut first = None;
-            system.lay_out(
-                "M",
-                STYLE,
-                None,
+            system.emit(
+                &paragraph,
                 scale,
                 atlas,
                 &mut Images::default(),
