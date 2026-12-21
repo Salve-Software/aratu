@@ -1,5 +1,6 @@
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 pub(crate) type Value = Rc<dyn Any>;
@@ -59,6 +60,7 @@ struct Node {
     subs_tail: u32,
     /// Changes every time the dependency list changes.
     revision: u32,
+    owner: u32,
     owned: Vec<NodeId>,
     cleanups: Vec<Cleanup>,
 }
@@ -73,6 +75,8 @@ struct Runtime {
     observer: Option<NodeId>,
     owner: Option<NodeId>,
     pending: Vec<NodeId>,
+    /// What each node provides to what it owns, by type; under `NONE`, what no node does.
+    contexts: HashMap<u32, Vec<(TypeId, Value)>>,
     batch_depth: u32,
     flushing: bool,
 }
@@ -112,6 +116,7 @@ impl Runtime {
         } else {
             State::Clean
         };
+        let owner = self.owner.map_or(NONE, |owner| owner.index);
         let fresh = |generation| Node {
             generation,
             alive: true,
@@ -124,6 +129,7 @@ impl Runtime {
             subs: NONE,
             subs_tail: NONE,
             revision: 0,
+            owner,
             owned: Vec::new(),
             cleanups: Vec::new(),
         };
@@ -363,7 +369,33 @@ impl Runtime {
         node.generation = node.generation.wrapping_add(1);
         node.value = None;
         node.compute = None;
+        self.contexts.remove(&id.index);
         self.free.push(id.index);
+    }
+
+    fn provide(&mut self, kind: TypeId, value: Value) {
+        let owner = self.owner.map_or(NONE, |owner| owner.index);
+        let provided = self.contexts.entry(owner).or_default();
+        provided.retain(|(known, _)| *known != kind);
+        provided.push((kind, value));
+    }
+
+    /// The value of a type that the running node, or the nearest of its owners, provides.
+    fn context(&self, kind: TypeId) -> Option<Value> {
+        if self.contexts.is_empty() {
+            return None;
+        }
+        let mut at = self.owner.map_or(NONE, |owner| owner.index);
+        loop {
+            let provided = self.contexts.get(&at).into_iter().flatten();
+            if let Some((_, value)) = provided.into_iter().find(|(known, _)| *known == kind) {
+                return Some(Rc::clone(value));
+            }
+            if at == NONE {
+                return None;
+            }
+            at = self.nodes[at as usize].owner;
+        }
     }
 
     fn begin(&mut self, id: NodeId) -> Option<Running> {
@@ -376,6 +408,7 @@ impl Runtime {
         for child in owned {
             self.release(child, &mut cleanups);
         }
+        self.contexts.remove(&id.index);
         Some(Running {
             compute,
             old,
@@ -575,6 +608,16 @@ pub(crate) fn on_cleanup(cleanup: impl FnOnce() + 'static) {
             owner.cleanups.push(Box::new(cleanup));
         }
     });
+}
+
+pub(crate) fn provide<T: 'static>(value: T) {
+    with(|runtime| runtime.provide(TypeId::of::<T>(), Rc::new(value)));
+}
+
+pub(crate) fn context<T: 'static>() -> Option<Rc<T>> {
+    with(|runtime| runtime.context(TypeId::of::<T>()))?
+        .downcast()
+        .ok()
 }
 
 pub(crate) fn dispose(id: NodeId) {

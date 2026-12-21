@@ -193,6 +193,16 @@ pub fn on_cleanup(f: impl FnOnce() + 'static) {
     runtime::on_cleanup(f);
 }
 
+/// Makes `value` what `context` finds here and in every scope and effect inside this one.
+pub fn provide<T: 'static>(value: T) {
+    runtime::provide(value);
+}
+
+/// The value of this type provided nearest to here, going out from scope to scope.
+pub fn context<T: 'static>() -> Option<Rc<T>> {
+    runtime::context()
+}
+
 /// Groups several writes: the effects run once, at the end.
 pub fn batch<R>(f: impl FnOnce() -> R) -> R {
     runtime::batch(f)
@@ -661,5 +671,69 @@ mod tests {
 
         assert!(!old.is_alive());
         assert_eq!(new.get(), 2);
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Theme(&'static str);
+
+    #[test]
+    fn a_context_is_found_from_every_scope_inside() {
+        let (outer, ()) = scope(|| provide(Theme("dark")));
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let trigger = signal(0);
+        let sink = Rc::clone(&seen);
+
+        outer.run(|| {
+            let (_, ()) = scope(|| {
+                effect(move || {
+                    trigger.get();
+                    sink.borrow_mut().push(context::<Theme>());
+                });
+            });
+        });
+        trigger.set(1);
+
+        let dark = Some(Rc::new(Theme("dark")));
+        assert_eq!(*seen.borrow(), [dark.clone(), dark], "also when it reruns");
+        assert_eq!(context::<Theme>(), None, "not outside");
+        assert_eq!(outer.run(context::<String>), None, "nor of another type");
+    }
+
+    #[test]
+    fn an_inner_context_hides_the_outer_one_until_its_scope_ends() {
+        let (outer, inner) = scope(|| {
+            provide(Theme("light"));
+            scope(|| {
+                provide(Theme("dark"));
+                provide(Theme("darker"));
+            })
+            .0
+        });
+        let name = |scope: Scope| scope.run(context::<Theme>).map(|theme| theme.0);
+        assert_eq!(name(outer), Some("light"));
+        assert_eq!(name(inner), Some("darker"), "the last one provided");
+
+        inner.dispose();
+        let next = outer.run(|| scope(|| {}).0);
+        assert_eq!(name(next), Some("light"), "whatever slot it took");
+    }
+
+    #[test]
+    fn an_effect_provides_again_each_time_it_runs() {
+        let which = signal(1_u32);
+        let found = Rc::new(Cell::new(None));
+        let sink = Rc::clone(&found);
+        effect(move || {
+            let which = which.get();
+            if which < 3 {
+                provide(which);
+            }
+            sink.set(context::<u32>().map(|found| *found));
+        });
+        assert_eq!(found.get(), Some(1));
+        which.set(2);
+        assert_eq!(found.get(), Some(2));
+        which.set(3);
+        assert_eq!(found.get(), None, "nothing kept from the last run");
     }
 }
