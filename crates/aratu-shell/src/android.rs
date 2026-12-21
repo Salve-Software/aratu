@@ -154,7 +154,9 @@ fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
             scrolled: scroll.map_or([0, 0], |to| [to.scrolled, to.extent].map(pixels)),
             selected: selection.map_or([0, 0], |ends| ends.map(|at| at as i32)),
             listed: [
-                scroll.and_then(|scroll| scroll.rows).map_or(-1, |rows| rows as i32),
+                scroll
+                    .and_then(|scroll| scroll.rows)
+                    .map_or(-1, |rows| rows as i32),
                 access.index.map_or(-1, |at| at as i32),
             ],
             words: [access.label.clone(), access.value.clone()],
@@ -569,6 +571,7 @@ impl<A: App> Runner<A> {
                     },
                 },
                 Event::Back => Input::Back,
+                Event::ShortOfMemory => Input::LowMemory,
                 Event::MenuClosed => {
                     self.mirror.menu_closed();
                     Input::MenuClosed

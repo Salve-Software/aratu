@@ -29,6 +29,7 @@ pub enum Event {
     Back,
     MenuClosed,
     Reading(bool),
+    ShortOfMemory,
     Asked(i32, i32, String),
     Marked(i32, i32, i32),
 }
@@ -98,7 +99,7 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 10] = [
+const NATIVES: [NativeMethod; 11] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
@@ -116,6 +117,9 @@ const NATIVES: [NativeMethod; 10] = [
     },
     native_method! {
         static fn went_back(),
+    },
+    native_method! {
+        static fn short_of_memory(),
     },
     native_method! {
         static fn menu_closed(),
@@ -205,6 +209,14 @@ fn submitted<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::err
 
 fn went_back<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
     hear(Event::Back);
+    Ok(())
+}
+
+fn short_of_memory<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+) -> jni::errors::Result<()> {
+    hear(Event::ShortOfMemory);
     Ok(())
 }
 

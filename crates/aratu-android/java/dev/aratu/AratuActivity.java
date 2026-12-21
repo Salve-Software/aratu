@@ -131,6 +131,15 @@ public final class AratuActivity extends NativeActivity {
         });
     }
 
+    /** The system wants memory back, from an app out of sight or from all as it runs short. */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (connected && level >= TRIM_MEMORY_RUNNING_LOW) {
+            shortOfMemory();
+        }
+    }
+
     /** A new surface has nothing on it until native code shows a frame. */
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
@@ -554,6 +563,8 @@ public final class AratuActivity extends NativeActivity {
     private static native void submitted();
 
     private static native void wentBack();
+
+    private static native void shortOfMemory();
 
     private static native void menuClosed();
 
