@@ -39,9 +39,9 @@ select all, copy, cut and paste. A press focuses the field under it and places t
 elsewhere takes the focus away, unless something there takes taps, so that writing goes on after a
 button. A finger presses when it lifts without having dragged. A composition shows at the cursor
 until it commits and is not written to the value. Enter calls `on_submit`. A value set from outside
-replaces the edit and puts the cursor at its end. The field reserves two quads right after its
-background, for the selection and then the caret, so they keep their paint order whatever is mounted
-later. The caret blinks every 530 ms, solid while typing, on frames asked for by time.
+replaces the edit and puts the cursor at its end. The selection, the caret and the line under a
+composition are quads of the text's own layer, made the first time each is needed. The caret blinks
+every 530 ms, solid while typing, on frames asked for by time.
 
 `keyboard(kind)` asks for the keys that suit what the field takes (text, number, decimal, phone,
 e-mail, URL), and `secure()` shows a dot per grapheme, keeps the value out of the accessibility
