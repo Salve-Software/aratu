@@ -292,6 +292,7 @@ fn answer(nav: Nav, index: usize) -> Element {
         nav.pop();
     };
     let field = text_area(written)
+        .focused(signal(true))
         .placeholder("Your answer")
         .font_size(17.0)
         .line_height(24.0)
