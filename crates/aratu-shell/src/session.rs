@@ -335,6 +335,7 @@ mod tests {
                     state: EditState::default(),
                     keyboard: Keyboard::Text,
                     secure: false,
+                    multiline: false,
                 }));
                 cx.set_text_input(None);
             }

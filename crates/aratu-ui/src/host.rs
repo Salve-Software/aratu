@@ -10,11 +10,13 @@ mod indicator;
 mod measure;
 mod momentum;
 mod pictures;
+mod reveal;
 
 pub(crate) use baking::{BAKE_STEP, bake, catch_up, is_told, thaw};
 use elastic::Elastic;
+pub(crate) use fields::CARET_WIDTH;
 use fields::{Edited, Field};
-use gestures::{Drag, Pointer};
+use gestures::{Drag, Pointer, Presses};
 pub use gestures::{Pan, PanAxis, PanPhase};
 pub(crate) use gestures::{PanHandler, Press, Tap};
 #[cfg(test)]
@@ -354,6 +356,10 @@ struct Host {
     blink_from: Instant,
     fields_stale: bool,
     fields_revision: u64,
+    selecting: Option<usize>,
+    presses_in_row: Presses,
+    revealing: bool,
+    covered: f32,
     emitted: Vec<(Rect, Ink)>,
     taps: HashMap<usize, Tap>,
     presses: HashMap<usize, Press>,
@@ -417,6 +423,10 @@ impl Default for Host {
             blink_from: Instant::now(),
             fields_stale: false,
             fields_revision: 0,
+            selecting: None,
+            presses_in_row: Presses::default(),
+            revealing: false,
+            covered: 0.0,
             emitted: Vec::new(),
             taps: HashMap::new(),
             presses: HashMap::new(),
@@ -582,10 +592,11 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         pane: usize,
-        element: Element,
+        mut element: Element,
         parent: Option<usize>,
         bindings: &mut Vec<Binding>,
     ) -> usize {
+        let field = element.take_field();
         let fill = match &element.background {
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
@@ -593,7 +604,7 @@ impl Host {
                 || element.on_press.is_some()
                 || element.on_long_press.is_some()
                 || element.on_pan.is_some()
-                || element.field.is_some() =>
+                || field.is_some() =>
             {
                 Some(Rgba::TRANSPARENT)
             }
@@ -674,14 +685,6 @@ impl Host {
         }
         if let Some(access) = element.access {
             self.access_specs.insert(node, access);
-        }
-        if let Some(spec) = element.field {
-            let ink = match element.text.as_ref().map(|text| &text.color) {
-                Some(Prop::Fixed(color)) => *color,
-                _ => Rgba::BLACK,
-            };
-            bindings.push(Binding::Field(node, spec.value));
-            self.add_field(scene, pane, node, spec, ink);
         }
         if let Some(spec) = element.picture {
             let source = match spec.source {
@@ -854,6 +857,10 @@ impl Host {
         }
         .expect("taffy accepts any style and its own node ids");
         self.layout_nodes[node] = layout_node;
+        if let Some(spec) = field {
+            bindings.push(Binding::Field(node, spec.value));
+            self.add_field(node, spec);
+        }
         node
     }
 
@@ -1516,6 +1523,7 @@ impl Host {
         let mut placed = 0;
         if self.layout_dirty || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
+            self.revealing |= self.view != (width, height, scale);
             self.view = (width, height, scale);
             self.lifted = false;
             loop {
@@ -1530,6 +1538,9 @@ impl Host {
             self.scroll_dirty = true;
         } else if std::mem::take(&mut self.lifted) {
             placed = self.place(scene, scale, false);
+        }
+        if std::mem::take(&mut self.revealing) && self.focused.is_some() {
+            self.reveal_caret();
         }
         if std::mem::take(&mut self.scroll_dirty) {
             self.place_panes(scene, scale);
@@ -1649,11 +1660,7 @@ impl Host {
             };
             return None;
         };
-        if std::mem::take(&mut self.panes[index].stale) {
-            self.panes[index].extent = self
-                .measured_extent(index, node)
-                .unwrap_or_else(|| self.extent(node, self.panes[index].axis));
-        }
+        self.refresh_extent(index);
         let frame = snap(self.frames[node], scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
         let pane = &mut self.panes[index];
@@ -1677,6 +1684,17 @@ impl Host {
         pane.clip = Some(outer_clip.map_or(seen, |outer| intersection(seen, outer)));
         pane.transform = outer_transform;
         Some(shown)
+    }
+
+    /// Works out how far a scroll element goes again, if its content was laid out since.
+    fn refresh_extent(&mut self, index: usize) {
+        if let Some(node) = self.panes[index].node
+            && std::mem::take(&mut self.panes[index].stale)
+        {
+            self.panes[index].extent = self
+                .measured_extent(index, node)
+                .unwrap_or_else(|| self.extent(node, self.panes[index].axis));
+        }
     }
 
     /// The upright box in the window around a rectangle of a pane's content.
@@ -2152,9 +2170,11 @@ pub fn safe_area() -> Insets {
     SAFE_AREA.with(|area| area.get())
 }
 
-/// Focuses the field under a point, or takes the focus away when there is none there.
-pub(crate) fn press(scene: &Scene, x: f32, y: f32) -> bool {
-    with(|host| host.press_field(scene, x, y))
+/// A finger that touches a point for a moment.
+#[cfg(test)]
+pub(crate) fn press(scene: &mut Scene, x: f32, y: f32) -> bool {
+    pointer_down(scene, x, y, true, 0.0);
+    pointer_up(scene, x, y, 0.1).field
 }
 
 /// Takes the focus away from the field that has it.
@@ -2165,8 +2185,7 @@ pub(crate) fn leave_field() {
 pub(crate) fn key(key: Key, modifiers: Modifiers) {
     if key == Key::Character('v') && modifiers.command {
         if let Some(pasted) = aratu_shell::clipboard::read() {
-            let line = pasted.replace(['\r', '\n'], " ");
-            type_text(&line);
+            type_text(&pasted);
         }
         return;
     }
@@ -2242,6 +2261,7 @@ pub(crate) fn set_safe_area(insets: Insets) {
     SAFE_AREA.with(|area| {
         if untrack(|| area.get()) != insets {
             area.set(insets);
+            with(|host| (host.covered, host.revealing) = (insets.bottom, true));
         }
     });
 }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use aratu_scene::Scene;
 
-use super::{Axis, Host, NodeRef, press, with};
+use super::{Axis, Host, NodeRef, with};
 
 /// How far a pointer travels before it drags instead of tapping, in points.
 const SLOP: f32 = 10.0;
@@ -14,6 +14,8 @@ const TRAIL: f64 = 0.1;
 const FLING: f32 = 50.0;
 /// How long a pointer stays down and still before it is a long press, in seconds.
 const HOLD: f64 = 0.5;
+/// How soon, in seconds, a press comes after another at the same place to count with it.
+const AGAIN: f64 = 0.4;
 
 /// The way a pointer has to go for an element to follow it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +62,29 @@ pub(super) struct Pointer {
     press: Option<NodeRef>,
     hold: Option<(NodeRef, f64)>,
     start: [f32; 2],
+    touch: bool,
+}
+
+impl Pointer {
+    fn strays(&self, x: f32, y: f32) -> bool {
+        let [from_x, from_y] = self.start;
+        (x - from_x).abs().max((y - from_y).abs()) >= SLOP
+    }
+}
+
+/// The last press: when it was, where, and how many there were at once before and with it.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Presses {
+    at: f64,
+    place: [f32; 2],
+    count: u32,
+}
+
+/// What a pointer left when it lifted: content that coasts, and a field that takes text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Lifted {
+    pub(crate) coasting: bool,
+    pub(crate) field: bool,
 }
 
 /// What follows a pointer that dragged past the slop.
@@ -108,6 +133,29 @@ enum Moved {
 }
 
 impl Host {
+    /// Gives a field what a press at a point means to it, or takes the focus away; `true` for one.
+    fn press_text(&mut self, scene: &Scene, [x, y]: [f32; 2], now: f64) -> bool {
+        let last = self.presses_in_row;
+        let near = Pointer {
+            start: last.place,
+            ..Pointer::default()
+        };
+        let again = last.count > 0 && now - last.at <= AGAIN && !near.strays(x, y);
+        self.presses_in_row = Presses {
+            at: now,
+            place: [x, y],
+            count: if again { last.count + 1 } else { 1 },
+        };
+        if self.press_field(scene, x, y, self.presses_in_row.count) {
+            return true;
+        }
+        let tapped = self.node_at(scene, x, y);
+        if tapped.is_none_or(|node| self.handling(node, &self.taps).is_none()) {
+            self.leave_field();
+        }
+        false
+    }
+
     pub(super) fn ancestors(&self, node: Option<usize>) -> impl Iterator<Item = usize> + '_ {
         std::iter::successors(node, |node| self.parents[*node])
     }
@@ -348,14 +396,23 @@ pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
     with(|host| host.handling(host.node_at(scene, x, y)?, &host.taps))
 }
 
-/// Focuses a field, `true` for one, and unless it stopped a coast, shows what it presses.
+/// Shows what it presses, unless it stopped a coast; a mouse focuses a field, `true` for one.
 pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
-    let field = press(scene, x, y);
+    let field = with(|host| {
+        let field = !touch && host.press_text(scene, [x, y], now);
+        let once = field && host.presses_in_row.count == 1;
+        host.selecting = host.focused.filter(|_| once);
+        field
+    });
     let pressed = with(|host| {
         let hit = host.node_at(scene, x, y);
         let caught = host.drag_begin(scene, [x, y], touch, now);
         host.pointer = match hit.filter(|_| !caught) {
-            None => Pointer::default(),
+            None => Pointer {
+                start: [x, y],
+                touch: touch && !caught,
+                ..Pointer::default()
+            },
             Some(node) => Pointer {
                 tap: host.handling(node, &host.taps),
                 press: host.handling(node, &host.presses),
@@ -363,6 +420,7 @@ pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: 
                     .handling(node, &host.holds)
                     .map(|target| (target, now + HOLD)),
                 start: [x, y],
+                touch,
             },
         };
         host.pointer.press
@@ -374,9 +432,12 @@ pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: 
 /// The pointer moved; once something follows it, it neither taps nor shows anything pressed.
 pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
     let (moved, released) = with(|host| {
+        if let Some(node) = host.selecting {
+            host.select_to(node, x, y);
+            return (Moved::Nothing, None);
+        }
         let moved = host.drag_move(x, y, now);
-        let [from_x, from_y] = host.pointer.start;
-        if (x - from_x).abs().max((y - from_y).abs()) >= SLOP {
+        if host.pointer.strays(x, y) {
             host.pointer.hold = None;
         }
         match moved {
@@ -390,11 +451,15 @@ pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
     }
 }
 
-/// Lets go of what was pressed or panned, and taps; `true` when content was left coasting.
-pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> bool {
-    let (coasting, panned, pointer) = with(|host| {
+/// Lets go of what was pressed or panned, and taps; a finger that did not drag focuses a field.
+pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> Lifted {
+    let (coasting, panned, pointer, field) = with(|host| {
+        host.selecting = None;
         let (coasting, panned) = host.drag_end(now);
-        (coasting, panned, std::mem::take(&mut host.pointer))
+        let pointer = std::mem::take(&mut host.pointer);
+        let tapped = pointer.touch && !pointer.strays(x, y);
+        let field = tapped && host.press_text(scene, [x, y], now);
+        (coasting, panned, pointer, field)
     });
     set_pressed(pointer.press, false);
     if let Some((target, released)) = panned {
@@ -405,13 +470,15 @@ pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> bool {
     {
         tap(target);
     }
-    coasting
+    Lifted { coasting, field }
 }
 
 /// The system took the pointer away: nothing is tapped or thrown. `true` when content springs back.
 pub(crate) fn pointer_cancel() -> bool {
-    let ((returning, panned), pointer) =
-        with(|host| (host.drag_cancel(), std::mem::take(&mut host.pointer)));
+    let ((returning, panned), pointer) = with(|host| {
+        host.selecting = None;
+        (host.drag_cancel(), std::mem::take(&mut host.pointer))
+    });
     set_pressed(pointer.press, false);
     if let Some((target, cancelled)) = panned {
         pan(target, cancelled);

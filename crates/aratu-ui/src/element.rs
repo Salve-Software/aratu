@@ -8,14 +8,14 @@ use aratu_reactive::Signal;
 use aratu_scene::{Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
-use aratu_text::{Align, Weight};
+use aratu_text::{Align, TextStyle, Weight};
 use taffy::Overflow;
 use taffy::prelude::{
     AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
 };
 
 use crate::heights::Heights;
-use crate::host::{Pan, PanAxis, PanHandler, Press, Tap};
+use crate::host::{CARET_WIDTH, Pan, PanAxis, PanHandler, Press, Tap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Axis {
@@ -210,13 +210,16 @@ pub(crate) struct AccessSpec {
 /// What Enter calls in a `text_input`, with its text.
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
-/// What a `text_input` edits, what it shows while empty, and what Enter calls.
+/// What a field edits, what it shows while empty, what Enter calls, and the lines it has at least.
 pub(crate) struct FieldSpec {
     pub(crate) value: Signal<String>,
     pub(crate) placeholder: String,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
     pub(crate) secure: bool,
+    pub(crate) multiline: bool,
+    pub(crate) min_lines: u32,
+    pub(crate) ink: Rgba,
 }
 
 pub(crate) struct PictureSpec {
@@ -384,7 +387,19 @@ pub fn text_input(value: Signal<String>) -> Element {
         on_submit: None,
         keyboard: Keyboard::Text,
         secure: false,
+        multiline: false,
+        min_lines: 1,
+        ink: Rgba::BLACK,
     });
+    element
+}
+
+/// A field that wraps `value` and grows with it, up to `max_lines`, where Enter breaks the line.
+pub fn text_area(value: Signal<String>) -> Element {
+    let mut element = text_input(value);
+    if let Some(field) = &mut element.field {
+        field.multiline = true;
+    }
     element
 }
 
@@ -404,6 +419,42 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
 }
 
 impl Element {
+    /// Takes a field out of its element, and leaves its text in a scroll element inside that.
+    pub(crate) fn take_field(&mut self) -> Option<FieldSpec> {
+        let mut field = self.field.take()?;
+        let mut text = self.text.take()?;
+        if let Prop::Fixed(ink) = text.color {
+            field.ink = ink;
+        }
+        let natural = || TextStyle::new(text.size, field.ink).line_height;
+        let line = text.line_height.unwrap_or_else(natural);
+        let most = text.max_lines.take();
+        let mut words = flex(FlexDirection::Row);
+        words.text = Some(text);
+        words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
+        words.layout.padding.right = length(CARET_WIDTH);
+        let mut inside = match field.multiline {
+            true => scroll(),
+            false => horizontal_scroll(),
+        };
+        let layout = &mut inside.layout;
+        layout.flex_grow = 1.0;
+        if field.multiline {
+            layout.min_size.width = length(0.0);
+            layout.min_size.height = length(line * field.min_lines as f32);
+            if let Some(most) = most {
+                layout.max_size.height = length(line * most.max(field.min_lines) as f32);
+            }
+        } else {
+            layout.align_items = AlignItems::CENTER;
+            words.layout.min_size.width = percent(1.0);
+            inside.elastic = false;
+        }
+        inside.children.push(words);
+        self.children.push(inside);
+        Some(field)
+    }
+
     fn layout_prop<T: 'static, Kind>(
         mut self,
         value: impl IntoProp<T, Kind>,
@@ -476,7 +527,15 @@ impl Element {
         })
     }
 
-    /// What a `text_input` shows, fainter, while it is empty.
+    /// The lines a `text_area` has room for even when its text has fewer.
+    pub fn min_lines(mut self, lines: u32) -> Self {
+        if let Some(field) = &mut self.field {
+            field.min_lines = lines.max(1);
+        }
+        self
+    }
+
+    /// What a field shows, fainter, while it is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         if let Some(field) = &mut self.field {
             field.placeholder = text.into();
@@ -484,7 +543,7 @@ impl Element {
         self
     }
 
-    /// Called with the text of a `text_input` when Enter is pressed in it.
+    /// Called with the text of a field on Enter, which takes command as well in a `text_area`.
     pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
         if let Some(field) = &mut self.field {
             field.on_submit = Some(Box::new(handler));
@@ -492,7 +551,7 @@ impl Element {
         self
     }
 
-    /// The kind of text a `text_input` takes, for the soft keyboard of the platform.
+    /// The kind of text a field takes, for the soft keyboard of the platform.
     pub fn keyboard(mut self, keyboard: Keyboard) -> Self {
         if let Some(field) = &mut self.field {
             field.keyboard = keyboard;
@@ -647,7 +706,7 @@ impl Element {
         self
     }
 
-    /// Shows at most `lines` lines, the last ending with an ellipsis when text is left out.
+    /// Shows at most `lines` lines, the last with an ellipsis for what is left out; a field scrolls.
     pub fn max_lines(mut self, lines: u32) -> Self {
         if let Some(text) = &mut self.text {
             text.max_lines = Some(lines.max(1));

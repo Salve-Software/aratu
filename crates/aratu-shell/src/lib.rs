@@ -184,6 +184,7 @@ pub struct TextInput {
     pub state: EditState,
     pub keyboard: Keyboard,
     pub secure: bool,
+    pub multiline: bool,
 }
 
 /// Asks the shell for a frame from any thread, when work done elsewhere has finished.

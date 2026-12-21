@@ -5,9 +5,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use aratu_scene::{Rect, Scene};
+use aratu_shell::{Key, Modifiers};
 
 use crate::{
-    Element, Rgba, Signal, batch, column, fling, host, list, mount, row, scroll, show, signal, text,
+    Element, Rgba, Signal, batch, column, fling, host, list, mount, row, scroll, show, signal,
+    text, text_area,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -42,7 +44,24 @@ struct Page {
     badge: Option<[f32; 2]>,
     items: Vec<Item>,
     rows: usize,
+    note: String,
     scrolled: [f64; 2],
+}
+
+/// The parts of a page that change on their own too: how far its lists went, and what is written.
+#[derive(Clone, Copy)]
+struct Live {
+    scrolled: [Signal<f64>; 2],
+    note: Signal<String>,
+}
+
+impl Live {
+    fn of(page: &Page) -> Self {
+        Self {
+            scrolled: page.scrolled.map(signal),
+            note: signal(page.note.clone()),
+        }
+    }
 }
 
 struct Random(u32);
@@ -107,7 +126,7 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         .child(show(of(&now, |item| item.open), mark))
 }
 
-fn screen(page: Signal<Page>, scrolled: [Signal<f64>; 2]) -> Element {
+fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
     let rows = move |index: Signal<usize>| {
         row()
             .background(move || COLORS[index.get() % 4])
@@ -122,6 +141,13 @@ fn screen(page: Signal<Page>, scrolled: [Signal<f64>; 2]) -> Element {
             move || page.get().header.is_some(),
             move || text(move || say(page.get().header.unwrap_or(0))).font_size(20.0),
         ))
+        .child(
+            text_area(note)
+                .placeholder("a note")
+                .font_size(13.0)
+                .padding(4.0)
+                .background(COLORS[3]),
+        )
         .child(
             scroll()
                 .grow(1.0)
@@ -194,14 +220,14 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
 fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 2])>) {
     for page in pages {
         host::reset();
-        let scrolled = page.scrolled.map(signal);
+        let live = Live::of(&page);
         let (width, height, scale) = page.size;
         let page = signal(page);
         let mut scene = Scene::new();
-        mount(&mut scene, screen(page, scrolled), width, height, scale);
+        mount(&mut scene, screen(page, live), width, height, scale);
         host::show_thumbs();
         flush(&mut scene);
-        let at = scrolled.map(|position| position.get());
+        let at = live.scrolled.map(|position| position.get());
         if shows.send((shown(&scene), at)).is_err() {
             break;
         }
@@ -213,7 +239,12 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(20) {
+    match random.below(22) {
+        20 => {
+            let lines = (0..random.below(4)).map(|_| say(random.below(12) as usize));
+            page.note = lines.collect::<Vec<_>>().join("\n");
+            "note"
+        }
         0 | 1 => {
             *ids += 1;
             let (new, place) = (random.item(*ids), at(random, page));
@@ -310,18 +341,47 @@ fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 2], random: &mut Random) -> 
     "glide"
 }
 
+/// Writes in the note as a person would, with keys, and leaves it.
+fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'static str {
+    let node = (0..400).find_map(|y| {
+        host::press(scene, 40.0, y as f32);
+        host::text_input()
+    });
+    if node.is_none() {
+        return "nowhere to write";
+    }
+    for _ in 0..random.below(6) {
+        let key = random.pick(&[Key::Up, Key::Down, Key::Home, Key::End, Key::Backspace]);
+        let shift = random.below(3) == 0;
+        host::key(
+            key,
+            Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+        );
+        host::type_text(random.pick(&["a", "crab ", "\n", ""]));
+        if random.below(2) == 0 {
+            flush(scene);
+        }
+    }
+    assert!(note.get().len() < 10_000);
+    host::leave_field();
+    "write"
+}
+
 fn flush(scene: &mut Scene) {
     let (width, height, scale) = host::view();
     host::flush(scene, width, height, scale);
 }
 
-/// Compares a screen after each of some rounds with one mounted anew; returns the glides it saw.
+/// Compares a screen after each of some rounds with one mounted anew; counts glides and writing.
 fn compare(
     seed: u32,
     rounds: u32,
     pages: &Sender<Page>,
     shows: &Receiver<(Vec<[i64; 11]>, [f64; 2])>,
-) -> usize {
+) -> [usize; 2] {
     let mut random = Random(seed);
     let mut ids = 5;
     let mut now = Page {
@@ -332,24 +392,31 @@ fn compare(
         badge: None,
         items: (1..=ids).map(|id| random.item(id)).collect(),
         rows: 40,
+        note: String::new(),
         scrolled: [0.0; 2],
     };
     host::reset();
     let page = signal(now.clone());
-    let scrolled = [signal(0.0), signal(0.0)];
+    let live = Live::of(&now);
+    let scrolled = live.scrolled;
     let mut scene = Scene::new();
     let (width, height, scale) = now.size;
-    mount(&mut scene, screen(page, scrolled), width, height, scale);
+    mount(&mut scene, screen(page, live), width, height, scale);
     let mut story = Vec::new();
 
     for round in 0..rounds {
         story.push(glide(&mut scene, scrolled, &mut random));
+        if random.below(4) == 0 {
+            story.push(write(&mut scene, live.note, &mut random));
+        }
+        now.note = live.note.get();
         let before = now.scrolled;
         for _ in 0..random.below(4) {
             story.push(change(&mut now, &mut random, &mut ids));
         }
         batch(|| {
             page.set(now.clone());
+            live.note.set(now.note.clone());
             for at in [0, 1] {
                 if now.scrolled[at] != before[at] {
                     scrolled[at].set(now.scrolled[at]);
@@ -390,16 +457,17 @@ fn compare(
             );
         }
     }
-    story.iter().filter(|act| **act == "glide").count()
+    ["glide", "write"].map(|wanted| story.iter().filter(|act| **act == wanted).count())
 }
 
 fn run(seeds: std::ops::Range<u32>, rounds: u32) {
     let ((pages, to_mount), (mounted, shows)) = (channel(), channel());
     let other = std::thread::spawn(move || anew(&to_mount, &mounted));
     let count = seeds.len();
-    let glides = seeds.map(|seed| compare(seed, rounds, &pages, &shows));
-    let glides: usize = glides.sum();
+    let seen = seeds.map(|seed| compare(seed, rounds, &pages, &shows));
+    let [glides, writes] = seen.fold([0, 0], |[a, b], [c, d]| [a + c, b + d]);
     assert!(glides > count * 5, "{glides} glides");
+    assert!(writes > count * 2, "written {writes} times");
     drop(pages);
     other.join().expect("nothing failed there");
 }

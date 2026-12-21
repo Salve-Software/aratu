@@ -1,38 +1,95 @@
+use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use aratu_reactive::Signal;
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::{EditState, Key, Keyboard, Modifiers, TextInput};
+use aratu_text::{Paragraph, Position};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{Host, snap};
+use super::{Host, Label, snap};
 use crate::editing::{Editing, Unit};
 use crate::element::{FieldSpec, Submit};
 
 /// How long the caret shows, and then how long it hides, while nothing is typed.
 const BLINK: Duration = Duration::from_millis(530);
-const CARET_WIDTH: f32 = 2.0;
+pub(crate) const CARET_WIDTH: f32 = 2.0;
 /// What a secure field shows in place of each character.
 const MASK: &str = "\u{2022}";
 /// The line under what an input method is composing, and how far down the line box it sits.
 const MARK_HEIGHT: f32 = 1.0;
 const MARK_LEVEL: f32 = 0.86;
 
-/// A text field: its signal, the edit in progress, and the quads of its selection and caret.
+/// The quads of one kind of mark over a field's text, as many as it ever needed at once.
+struct Marks {
+    quads: Vec<QuadId>,
+    style: QuadStyle,
+}
+
+impl Marks {
+    fn new(color: Rgba) -> Self {
+        Self {
+            quads: Vec::new(),
+            style: QuadStyle::fill(color),
+        }
+    }
+
+    /// Puts a quad on each rectangle; a press on one is a press on the text, `words`.
+    fn place(
+        &mut self,
+        scene: &mut Scene,
+        nodes: &mut HashMap<(LayerId, QuadId), usize>,
+        (layer, words): (LayerId, usize),
+        rects: &[Rect],
+        scale: f32,
+    ) {
+        let quads = &mut scene[layer].quads;
+        while self.quads.len() < rects.len() {
+            let quad = quads.insert(Rect::default(), self.style);
+            nodes.insert((layer, quad), words);
+            self.quads.push(quad);
+        }
+        let rects = rects.iter().map(|rect| snap(*rect, scale));
+        let rects = rects.chain(std::iter::repeat(Rect::default()));
+        for (quad, rect) in self.quads.iter().zip(rects) {
+            quads.set_rect(*quad, rect);
+        }
+    }
+
+    fn remove(
+        self,
+        scene: &mut Scene,
+        nodes: &mut HashMap<(LayerId, QuadId), usize>,
+        layer: LayerId,
+    ) {
+        for quad in self.quads {
+            scene[layer].quads.remove(quad);
+            nodes.remove(&(layer, quad));
+        }
+    }
+}
+
+/// A text field: its signal, the edit in progress, the node of its text and the marks over it.
 pub(super) struct Field {
     value: Signal<String>,
     editing: Editing,
+    upstream: bool,
+    goal: Option<f32>,
     composing: String,
     marked: Option<Range<usize>>,
     placeholder: String,
     on_submit: Option<Submit>,
     keyboard: Keyboard,
     secure: bool,
+    multiline: bool,
     ink: Rgba,
-    selection: (LayerId, QuadId),
-    caret: (LayerId, QuadId),
-    mark: (LayerId, QuadId),
+    inside: usize,
+    words: usize,
+    layer: LayerId,
+    selection: Marks,
+    caret: Marks,
+    mark: Marks,
 }
 
 impl Field {
@@ -62,6 +119,9 @@ impl Field {
 
     /// Where an offset in what the label shows is in the text.
     fn typed_index(&self, at: usize) -> usize {
+        if self.editing.text.is_empty() {
+            return 0;
+        }
         match self.secure {
             true => self
                 .editing
@@ -74,32 +134,47 @@ impl Field {
     }
 
     /// Where the caret is in what the label shows, after a composition at the cursor.
-    fn shown_cursor(&self) -> usize {
-        self.shown_index(self.editing.cursor) + self.masked(&self.composing).len()
+    fn shown_cursor(&self) -> Position {
+        if self.shows_placeholder() {
+            return Position::default();
+        }
+        let composing = self.masked(&self.composing).len();
+        Position {
+            byte: self.shown_index(self.editing.cursor) + composing,
+            upstream: self.upstream,
+        }
+    }
+
+    fn shows_placeholder(&self) -> bool {
+        self.editing.text.is_empty() && self.composing.is_empty()
     }
 
     /// What the label shows: the text with the composition at the cursor, or the placeholder.
-    fn shown(&self) -> (String, bool) {
-        if self.editing.text.is_empty() && self.composing.is_empty() {
-            return (self.placeholder.clone(), true);
+    fn shown(&self) -> String {
+        if self.shows_placeholder() {
+            return self.placeholder.clone();
         }
         let mut shown = self.masked(&self.editing.text);
         let composing = self.masked(&self.composing);
         shown.insert_str(self.shown_index(self.editing.cursor), &composing);
-        (shown, false)
+        shown
+    }
+
+    /// The part of what the label shows that is selected.
+    fn selected(&self) -> Range<usize> {
+        let selection = self.editing.selection();
+        match self.composing.is_empty() {
+            true => self.shown_index(selection.start)..self.shown_index(selection.end),
+            false => 0..0,
+        }
     }
 
     /// The part of what the label shows that is being composed.
-    fn composed(&self) -> Option<Range<usize>> {
-        match self.composing.is_empty() {
-            true => {
-                let marked = self.marked.as_ref()?;
-                Some(self.shown_index(marked.start)..self.shown_index(marked.end))
-            }
-            false => {
-                let start = self.shown_index(self.editing.cursor);
-                Some(start..self.shown_cursor())
-            }
+    fn composed(&self) -> Range<usize> {
+        match (&self.marked, self.composing.is_empty()) {
+            (None, true) => 0..0,
+            (Some(marked), true) => self.shown_index(marked.start)..self.shown_index(marked.end),
+            (_, false) => self.shown_index(self.editing.cursor)..self.shown_cursor().byte,
         }
     }
 
@@ -124,6 +199,20 @@ impl Field {
             composing: Some(start..cursor),
         }
     }
+
+    /// Text as the field takes it: its own line breaks, or blanks when it has a single line.
+    fn accepted(&self, text: &str) -> String {
+        let text = text.replace("\r\n", "\n");
+        text.replace(['\r', '\n'], if self.multiline { "\n" } else { " " })
+    }
+
+    /// Ends what an input method was composing, and with it the way up or down of the caret.
+    fn settle(&mut self) {
+        self.composing.clear();
+        self.marked = None;
+        self.upstream = false;
+        self.goal = None;
+    }
 }
 
 /// What an edit leaves for after the host is released.
@@ -139,47 +228,86 @@ fn faint(ink: Rgba) -> Rgba {
     Rgba::new(red, green, blue, (u16::from(alpha) * 2 / 5) as u8)
 }
 
-fn unit(modifiers: Modifiers) -> Unit {
-    match (modifiers.command, modifiers.alt) {
-        (true, _) => Unit::Line,
-        (false, true) => Unit::Word,
-        (false, false) => Unit::Grapheme,
+/// Adds a rectangle to others, or to the last when it goes on right under it.
+fn stack(rects: &mut Vec<Rect>, rect: Rect) {
+    match rects.last_mut() {
+        Some(above)
+            if (above.x, above.w) == (rect.x, rect.w)
+                && (above.y + above.h - rect.y).abs() < 0.01 =>
+        {
+            above.h += rect.h;
+        }
+        _ => rects.push(rect),
+    }
+}
+
+/// Where a key takes the caret of a text laid out in rows.
+#[derive(Clone, Copy)]
+enum Way {
+    RowStart,
+    RowEnd,
+    Up,
+    Down,
+}
+
+/// The place `way` of a caret, and how far across to stay when it goes up or down again.
+fn follow(
+    way: Way,
+    paragraph: &Paragraph,
+    text: &str,
+    from: Position,
+    goal: Option<f32>,
+) -> (Position, Option<f32>) {
+    let [x, top, height] = paragraph.caret(text, from);
+    let middle = top + height / 2.0;
+    match way {
+        Way::RowStart => (paragraph.position_at(text, f32::MIN, middle), None),
+        Way::RowEnd => (paragraph.position_at(text, f32::MAX, middle), None),
+        Way::Up | Way::Down => {
+            let goal = goal.unwrap_or(x);
+            let (_, bottom) = paragraph.extent();
+            let y = match way {
+                Way::Up => middle - height,
+                _ => middle + height,
+            };
+            let to = match () {
+                () if y < 0.0 => 0.into(),
+                () if y >= bottom => text.len().into(),
+                () => paragraph.position_at(text, goal, y),
+            };
+            (to, Some(goal))
+        }
     }
 }
 
 impl Host {
-    pub(super) fn add_field(
-        &mut self,
-        scene: &mut Scene,
-        pane: usize,
-        node: usize,
-        spec: FieldSpec,
-        ink: Rgba,
-    ) {
-        let layer = self.layer_in(scene, pane);
-        let Rgba([red, green, blue, _]) = ink;
-        let quads = &mut scene[layer].quads;
-        let selection = quads.insert(
-            Rect::default(),
-            QuadStyle::fill(Rgba::new(red, green, blue, 64)),
-        );
-        let caret = quads.insert(Rect::default(), QuadStyle::fill(ink));
-        let mark = quads.insert(Rect::default(), QuadStyle::fill(ink));
+    /// Makes a field of a node that has the scroll element with its text as the only child.
+    pub(super) fn add_field(&mut self, node: usize, spec: FieldSpec) {
+        let inside = self.first_child[node].expect("a field scrolls its text");
+        let words = self.first_child[inside].expect("a field has text");
+        let label = self.label_of[words].and_then(|label| self.labels[label].as_ref());
+        let Rgba([red, green, blue, _]) = spec.ink;
         self.fields.insert(
             node,
             Field {
                 value: spec.value,
                 editing: Editing::default(),
+                upstream: false,
+                goal: None,
                 composing: String::new(),
                 marked: None,
                 placeholder: spec.placeholder,
                 on_submit: spec.on_submit,
                 keyboard: spec.keyboard,
                 secure: spec.secure,
-                ink,
-                selection: (layer, selection),
-                caret: (layer, caret),
-                mark: (layer, mark),
+                multiline: spec.multiline,
+                ink: spec.ink,
+                inside,
+                words,
+                layer: label.expect("mounted label").layer,
+                selection: Marks::new(Rgba::new(red, green, blue, 64)),
+                caret: Marks::new(spec.ink),
+                mark: Marks::new(spec.ink),
             },
         );
     }
@@ -188,13 +316,21 @@ impl Host {
         let Some(field) = self.fields.remove(&node) else {
             return;
         };
-        for (layer, quad) in [field.selection, field.caret, field.mark] {
-            scene[layer].quads.remove(quad);
+        for marks in [field.selection, field.caret, field.mark] {
+            marks.remove(scene, &mut self.by_quad, field.layer);
         }
+        self.selecting.take_if(|selecting| *selecting == node);
         if self.focused == Some(node) {
             self.focused = None;
             self.touch_fields();
         }
+    }
+
+    /// A field and its text as it is laid out.
+    fn field_and_label(&self, node: usize) -> Option<(&Field, &Label)> {
+        let field = self.fields.get(&node)?;
+        let label = self.label_of[field.words]?;
+        Some((field, self.labels[label].as_ref()?))
     }
 
     /// The value the field edits changed; from outside it replaces the edit in progress.
@@ -204,8 +340,7 @@ impl Host {
         };
         if field.editing.text != text {
             field.editing.replace_text(text);
-            field.composing.clear();
-            field.marked = None;
+            field.settle();
         }
         self.show_field(node);
     }
@@ -214,15 +349,21 @@ impl Host {
         let Some(field) = self.fields.get(&node) else {
             return;
         };
-        let (shown, placeholder) = field.shown();
-        let ink = if placeholder {
-            faint(field.ink)
-        } else {
-            field.ink
+        let (shown, words) = (field.shown(), field.words);
+        let ink = match field.shows_placeholder() {
+            true => faint(field.ink),
+            false => field.ink,
         };
-        self.set_text(node, shown);
-        self.set_ink(node, ink);
+        self.set_text(words, shown);
+        self.set_ink(words, ink);
         self.touch_fields();
+    }
+
+    /// Shows the focused field as it was just edited, with its caret on and in sight.
+    fn show_edited(&mut self, node: usize) {
+        self.blink_from = Instant::now();
+        self.revealing = true;
+        self.show_field(node);
     }
 
     /// Something about the fields or their focus changed.
@@ -231,48 +372,69 @@ impl Host {
         self.fields_revision = self.fields_revision.wrapping_add(1);
     }
 
-    /// Puts the cursor of the field under a point there, or drops the focus; `true` for a field.
-    pub(super) fn press_field(&mut self, scene: &Scene, x: f32, y: f32) -> bool {
-        let hit = scene
-            .hit_test(x, y)
-            .and_then(|hit| self.by_quad.get(&(hit.layer, hit.quad)).copied());
-        let mut node = hit;
-        while let Some(at) = node
-            && !self.fields.contains_key(&at)
-        {
-            node = self.parents[at];
+    /// The field under a point, if any.
+    pub(super) fn field_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
+        let hit = scene.hit_test(x, y)?;
+        let node = self.by_quad.get(&(hit.layer, hit.quad)).copied();
+        let mut nodes = self.ancestors(node);
+        nodes.find(|node| self.fields.contains_key(node))
+    }
+
+    /// The place in a field's text nearest to a point of the window.
+    fn position_under(&self, node: usize, [x, y]: [f32; 2]) -> Position {
+        let Some((field, label)) = self.field_and_label(node) else {
+            return Position::default();
+        };
+        let pane = self.pane_of_layer.get(&field.layer);
+        let point = pane.and_then(|pane| self.content_at(*pane, [x, y]));
+        let [x, y] = point.unwrap_or([x, y]);
+        let [left, top] = label.origin;
+        let paragraph = &label.paragraph;
+        let shown = paragraph.position_at(&label.content, x - left, y - top);
+        Position {
+            byte: field.typed_index(shown.byte),
+            ..shown
         }
-        let Some(node) = node else {
-            self.leave_field();
+    }
+
+    /// Puts the caret of the field under a point there; two presses in a row select a word, three a line.
+    pub(super) fn press_field(&mut self, scene: &Scene, x: f32, y: f32, presses: u32) -> bool {
+        let Some(node) = self.field_at(scene, x, y) else {
             return false;
         };
-        self.focused = Some(node);
-        self.blink_from = Instant::now();
-        let field = self.fields.get(&node).expect("a field");
-        let [x, y] = self
-            .pane_of_layer
-            .get(&field.caret.0)
-            .and_then(|pane| self.content_at(*pane, [x, y]))
-            .unwrap_or([x, y]);
-        let index = self.label_of[node]
-            .and_then(|label| self.labels[label].as_ref())
-            .map_or(0, |label| {
-                let [left, top] = label.origin;
-                let paragraph = &label.paragraph;
-                paragraph
-                    .position_at(&label.content, x - left, y - top)
-                    .byte
-            });
+        let at = self.position_under(node, [x, y]);
         let field = self.fields.get_mut(&node).expect("a field");
-        let index = match field.editing.text.is_empty() {
-            true => 0,
-            false => field.typed_index(index),
-        };
-        field.composing.clear();
-        field.marked = None;
-        field.editing.place(index, false);
-        self.show_field(node);
+        field.settle();
+        match presses {
+            2 => {
+                let word = field.editing.word_at(at.byte);
+                field.editing.select(word);
+            }
+            3.. => {
+                let line = field.editing.line_at(at.byte);
+                field.editing.select(line);
+            }
+            _ => {
+                field.editing.place(at.byte, false);
+                field.upstream = at.upstream;
+            }
+        }
+        self.focused = Some(node);
+        self.show_edited(node);
         true
+    }
+
+    /// Takes the end of a selection to a point, as the pointer that began it moves.
+    pub(super) fn select_to(&mut self, node: usize, x: f32, y: f32) {
+        let at = self.position_under(node, [x, y]);
+        let Some(field) = self.fields.get_mut(&node) else {
+            return;
+        };
+        if field.editing.cursor != at.byte {
+            field.editing.place(at.byte, true);
+            field.upstream = at.upstream;
+            self.show_edited(node);
+        }
     }
 
     pub(super) fn leave_field(&mut self) {
@@ -286,13 +448,20 @@ impl Host {
         let Some(field) = self.fields.get_mut(&node) else {
             return;
         };
-        field.composing.clear();
-        field.marked = None;
+        field.settle();
         let end = field.editing.text.len();
         field.editing.place(end, false);
         self.focused = Some(node);
-        self.blink_from = Instant::now();
-        self.show_field(node);
+        self.show_edited(node);
+    }
+
+    /// Where a key takes the caret of a field, in its text, and how far across it aims.
+    fn way_from(&self, node: usize, way: Way) -> Option<(Position, Option<f32>)> {
+        let (field, label) = self.field_and_label(node)?;
+        let (paragraph, text) = (&label.paragraph, label.content.as_str());
+        let (to, goal) = follow(way, paragraph, text, field.shown_cursor(), field.goal);
+        let byte = field.typed_index(to.byte);
+        Some((Position { byte, ..to }, goal))
     }
 
     /// Applies a key to the focused field.
@@ -302,18 +471,50 @@ impl Host {
             return edited;
         };
         let field = self.fields.get_mut(&node).expect("the focused field");
-        field.marked = None;
+        let goal = field.goal;
+        if !field.composing.is_empty() || field.marked.is_some() {
+            field.settle();
+            self.show_field(node);
+        }
+        let [start, end] = [Way::RowStart, Way::RowEnd].map(|way| self.way_from(node, way));
+        let line = match (start, end) {
+            (Some((start, _)), Some((end, _))) => start.byte..end.byte,
+            _ => 0..0,
+        };
+        let (many, extend) = (self.fields[&node].multiline, modifiers.shift);
+        let rows = match (many && !modifiers.command, key) {
+            (true, Key::Up) => Some(Way::Up),
+            (true, Key::Down) => Some(Way::Down),
+            _ => None,
+        };
+        let way = rows.and_then(|way| self.way_from(node, way));
+        let field = self.fields.get_mut(&node).expect("the focused field");
         let before = field.editing.text.clone();
-        let (by, extend) = (unit(modifiers), modifiers.shift);
+        let whole = Unit::Line(0..before.len());
+        let row_end = end.is_some_and(|(end, _)| end.upstream);
+        let by = match (modifiers.command, modifiers.alt) {
+            (true, _) => Unit::Line(line.clone()),
+            (false, true) => Unit::Word,
+            (false, false) => Unit::Grapheme,
+        };
+        let goes_to_end = key == Key::End || (key == Key::Right && modifiers.command);
+        (field.goal, field.upstream) = (None, goes_to_end && row_end);
         let editing = &mut field.editing;
         match key {
+            Key::Up | Key::Down if way.is_some() => {
+                let (to, across) = way.expect("just looked");
+                editing.place(to.byte, extend);
+                (field.goal, field.upstream) = (goal.or(across), to.upstream);
+            }
             Key::Backspace => editing.backspace(by),
             Key::Delete => editing.delete(by),
             Key::Left => editing.left(by, extend),
             Key::Right => editing.right(by, extend),
-            Key::Up | Key::Home => editing.left(Unit::Line, extend),
-            Key::Down | Key::End => editing.right(Unit::Line, extend),
-            Key::Character('a') if modifiers.command => editing.select_all(),
+            Key::Up => editing.left(whole, extend),
+            Key::Down => editing.right(whole, extend),
+            Key::Home => editing.left(Unit::Line(line), extend),
+            Key::End => editing.right(Unit::Line(line), extend),
+            Key::Character('a') if modifiers.command => editing.select(0..before.len()),
             Key::Character('c' | 'x') if modifiers.command && field.secure => return edited,
             Key::Character('c') if modifiers.command => {
                 edited.copy = Some(editing.selected().to_owned());
@@ -322,6 +523,7 @@ impl Host {
                 edited.copy = Some(editing.selected().to_owned());
                 editing.insert("");
             }
+            Key::Enter if many && !modifiers.command => editing.insert("\n"),
             Key::Enter => edited.submit = Some(node),
             Key::Escape => {
                 self.focused = None;
@@ -333,8 +535,7 @@ impl Host {
         if field.editing.text != before {
             edited.write = Some((field.value, field.editing.text.clone()));
         }
-        self.blink_from = Instant::now();
-        self.show_field(node);
+        self.show_edited(node);
         edited
     }
 
@@ -344,12 +545,11 @@ impl Host {
             return Edited::default();
         };
         let field = self.fields.get_mut(&node).expect("the focused field");
-        field.composing.clear();
-        field.marked = None;
-        field.editing.insert(text);
+        field.settle();
+        let text = field.accepted(text);
+        field.editing.insert(&text);
         let write = Some((field.value, field.editing.text.clone()));
-        self.blink_from = Instant::now();
-        self.show_field(node);
+        self.show_edited(node);
         Edited {
             write,
             ..Edited::default()
@@ -368,8 +568,7 @@ impl Host {
             write = Some((field.value, field.editing.text.clone()));
         }
         field.composing = text.to_owned();
-        self.blink_from = Instant::now();
-        self.show_field(node);
+        self.show_edited(node);
         Edited {
             write,
             ..Edited::default()
@@ -382,16 +581,18 @@ impl Host {
             return Edited::default();
         };
         let field = self.fields.get_mut(&node).expect("the focused field");
-        let text = state.text.replace(['\r', '\n'], " ");
+        field.settle();
+        let text = match field.multiline {
+            true => state.text,
+            false => state.text.replace(['\r', '\n'], " "),
+        };
         let write = (field.editing.text != text).then(|| (field.value, text.clone()));
-        field.composing.clear();
         field.editing.restore(text, state.anchor, state.cursor);
         let text = &field.editing.text;
         field.marked = state
             .composing
             .filter(|range| text.get(range.clone()).is_some_and(|part| !part.is_empty()));
-        self.blink_from = Instant::now();
-        self.show_field(node);
+        self.show_edited(node);
         Edited {
             write,
             ..Edited::default()
@@ -401,22 +602,9 @@ impl Host {
     /// The focused field for the platform's input method: where its caret is and what it holds.
     pub(super) fn text_input(&self) -> Option<TextInput> {
         let node = self.focused?;
-        let field = self.fields.get(&node)?;
-        let label = self.labels[self.label_of[node]?].as_ref()?;
-        let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
-        let (outset, inset) = (layout.border, layout.padding);
-        let frame = self.frames[node];
-        let [left, top] = [outset.left + inset.left, outset.top + inset.top];
-        let text = Rect::new(
-            frame.x + left,
-            frame.y + top,
-            (frame.w - left - outset.right - inset.right).max(0.0),
-            (frame.h - top - outset.bottom - inset.bottom).max(0.0),
-        );
-        let text = match self.pane_of_layer.get(&field.caret.0) {
-            Some(pane) => self.shown_rect(*pane, text),
-            None => text,
-        };
+        let (field, label) = self.field_and_label(node)?;
+        let outer = self.panes[self.pane_of[field.inside]?].parent;
+        let text = self.shown_rect(outer, self.frames[field.inside]);
         Some(TextInput {
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],
@@ -424,6 +612,7 @@ impl Host {
             state: field.state(),
             keyboard: field.keyboard,
             secure: field.secure,
+            multiline: field.multiline,
         })
     }
 
@@ -453,20 +642,20 @@ impl Host {
         Some(self.blink_from + Duration::from_millis(next as u64))
     }
 
+    /// The caret of the focused field, where its text is laid out, and the layer of that.
+    pub(super) fn caret_rect(&self) -> Option<(LayerId, Rect)> {
+        let (field, label) = self.field_and_label(self.focused?)?;
+        let [left, down] = label.origin;
+        let [x, top, height] = label.paragraph.caret(&label.content, field.shown_cursor());
+        let across = (x - CARET_WIDTH / 2.0).max(0.0);
+        let caret = Rect::new(left + across, down + top, CARET_WIDTH, height);
+        Some((field.layer, caret))
+    }
+
     /// The caret of the focused field in the window, for the input method's window.
     pub(super) fn caret_area(&self) -> Option<[f32; 4]> {
-        let node = self.focused?;
-        let field = self.fields.get(&node)?;
-        let label = self.labels[self.label_of[node]?].as_ref()?;
-        let index = if field.shown().1 {
-            0
-        } else {
-            field.shown_cursor()
-        };
-        let [x, top, height] = label.paragraph.caret(&label.content, index.into());
-        let [left, down] = label.origin;
-        let caret = Rect::new(left + x, down + top, CARET_WIDTH, height);
-        let caret = match self.pane_of_layer.get(&field.caret.0) {
+        let (layer, caret) = self.caret_rect()?;
+        let caret = match self.pane_of_layer.get(&layer) {
             Some(pane) => self.shown_rect(*pane, caret),
             None => caret,
         };
@@ -480,57 +669,31 @@ impl Host {
         }
         self.fields_stale = false;
         let blinking_on = self.caret_shows(Instant::now());
-        for (node, field) in &self.fields {
-            let focused = self.focused == Some(*node);
-            let label = self.label_of[*node]
-                .and_then(|label| self.labels[label].as_ref())
-                .filter(|_| focused);
-            let mut caret = Rect::default();
-            let mut selection = Rect::default();
-            let mut mark = Rect::default();
-            if let (Some(label), Some(range)) = (label, field.composed()) {
-                let [left, top] = label.origin;
-                label.paragraph.highlight(&label.content, range, |rect| {
-                    if mark.w <= 0.0 {
-                        let down = rect.y + rect.h * MARK_LEVEL;
-                        mark = Rect::new(left + rect.x, top + down, rect.w, MARK_HEIGHT);
-                    }
-                });
-            }
-            if let Some(label) = label {
-                let [left, top] = label.origin;
-                let placeholder = field.shown().1;
-                let selected = field.editing.selection();
-                let range = field.shown_index(selected.start)..field.shown_index(selected.end);
-                if range.is_empty() || !field.composing.is_empty() {
-                    let index = match placeholder {
-                        true => 0,
-                        false => field.shown_cursor(),
-                    };
-                    if blinking_on {
-                        let at = index.into();
-                        let [x, down, height] = label.paragraph.caret(&label.content, at);
-                        caret = Rect::new(
-                            left + x - CARET_WIDTH / 2.0,
-                            top + down,
-                            CARET_WIDTH,
-                            height,
-                        );
-                    }
-                } else if !placeholder {
-                    label.paragraph.highlight(&label.content, range, |rect| {
-                        if selection.w <= 0.0 {
-                            selection = rect.at(left + rect.x, top + rect.y);
-                        }
-                    });
-                }
-            }
-            let (layer, quad) = field.caret;
-            scene[layer].quads.set_rect(quad, snap(caret, scale));
-            let (layer, quad) = field.selection;
-            scene[layer].quads.set_rect(quad, snap(selection, scale));
-            let (layer, quad) = field.mark;
-            scene[layer].quads.set_rect(quad, snap(mark, scale));
+        let caret = self.caret_rect().map(|(_, caret)| caret);
+        let mut selection = Vec::new();
+        let mut mark = Vec::new();
+        if let Some((field, label)) = self.focused.and_then(|node| self.field_and_label(node)) {
+            let [left, top] = label.origin;
+            let text = label.content.as_str();
+            label.paragraph.highlight(text, field.selected(), |rect| {
+                stack(&mut selection, rect.at(left + rect.x, top + rect.y));
+            });
+            label.paragraph.highlight(text, field.composed(), |rect| {
+                let down = top + rect.y + rect.h * MARK_LEVEL;
+                mark.push(Rect::new(left + rect.x, down, rect.w, MARK_HEIGHT));
+            });
+        }
+        let caret = caret.filter(|_| blinking_on && selection.is_empty());
+        for (node, field) in &mut self.fields {
+            let (text, focused) = ((field.layer, field.words), self.focused == Some(*node));
+            let [selection, mark, caret] = match focused {
+                true => [&selection[..], &mark[..], caret.as_slice()],
+                false => [&[][..]; 3],
+            };
+            let nodes = &mut self.by_quad;
+            field.selection.place(scene, nodes, text, selection, scale);
+            field.mark.place(scene, nodes, text, mark, scale);
+            field.caret.place(scene, nodes, text, caret, scale);
         }
     }
 }

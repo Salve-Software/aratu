@@ -4,12 +4,12 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-/// How far a key moves the cursor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How far a key moves the cursor: a line is the bytes from its start to its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unit {
     Grapheme,
     Word,
-    Line,
+    Line(Range<usize>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -69,7 +69,10 @@ impl Editing {
     /// Deletes the selection, or as much as `unit` before the cursor when there is none.
     pub(crate) fn backspace(&mut self, unit: Unit) {
         if self.cursor == self.anchor {
-            self.cursor = self.before(self.cursor, unit);
+            self.cursor = match self.before(self.cursor, unit) {
+                stuck if stuck == self.cursor => self.before(stuck, Unit::Grapheme),
+                before => before,
+            };
         }
         self.insert("");
     }
@@ -77,7 +80,10 @@ impl Editing {
     /// Deletes the selection, or as much as `unit` after the cursor when there is none.
     pub(crate) fn delete(&mut self, unit: Unit) {
         if self.cursor == self.anchor {
-            self.cursor = self.after(self.cursor, unit);
+            self.cursor = match self.after(self.cursor, unit) {
+                stuck if stuck == self.cursor => self.after(stuck, Unit::Grapheme),
+                after => after,
+            };
         }
         self.insert("");
     }
@@ -104,9 +110,25 @@ impl Editing {
         }
     }
 
-    pub(crate) fn select_all(&mut self) {
-        self.anchor = 0;
-        self.cursor = self.text.len();
+    pub(crate) fn select(&mut self, range: Range<usize>) {
+        (self.anchor, self.cursor) = (range.start, range.end);
+    }
+
+    /// The word, or the run of anything else, that a byte is in.
+    pub(crate) fn word_at(&self, at: usize) -> Range<usize> {
+        let words = self.text.split_word_bound_indices();
+        let mut words = words.map(|(start, word)| start..start + word.len());
+        let end = self.text.len();
+        words.find(|word| at < word.end).unwrap_or(end..end)
+    }
+
+    /// The line of the text a byte is in, without what ends it.
+    pub(crate) fn line_at(&self, at: usize) -> Range<usize> {
+        let start = self.text[..at].rfind('\n').map_or(0, |end| end + 1);
+        let end = self.text[at..]
+            .find('\n')
+            .map_or(self.text.len(), |end| at + end);
+        start..end
     }
 
     /// Puts the cursor at `at`, moved back to the boundary of the grapheme it falls in.
@@ -136,7 +158,7 @@ impl Editing {
                 .rev()
                 .find(|(_, part)| !part.trim().is_empty())
                 .map_or(0, |(start, _)| start),
-            Unit::Line => 0,
+            Unit::Line(line) => line.start.min(at),
         }
     }
 
@@ -148,7 +170,7 @@ impl Editing {
                 .split_word_bound_indices()
                 .find(|(_, part)| !part.trim().is_empty())
                 .map_or(self.text.len(), |(start, part)| at + start + part.len()),
-            Unit::Line => self.text.len(),
+            Unit::Line(line) => line.end.max(at),
         }
     }
 }
@@ -207,7 +229,7 @@ mod tests {
         let mut editing = Editing::new("one two  ".into());
         editing.backspace(Unit::Word);
         assert_eq!(editing.text, "one ");
-        editing.backspace(Unit::Line);
+        editing.backspace(Unit::Line(0..4));
         assert_eq!(editing.text, "");
     }
 
@@ -218,7 +240,7 @@ mod tests {
         assert_eq!(editing.text, "onetwo three");
         editing.delete(Unit::Word);
         assert_eq!(editing.text, "one three");
-        editing.delete(Unit::Line);
+        editing.delete(Unit::Line(0..9));
         assert_eq!(editing.text, "one");
     }
 
@@ -249,7 +271,7 @@ mod tests {
         editing.left(Unit::Grapheme, true);
         editing.left(Unit::Grapheme, true);
         assert_eq!((editing.selection(), editing.selected()), (3..5, "lo"));
-        editing.left(Unit::Line, true);
+        editing.left(Unit::Line(0..5), true);
         assert_eq!(editing.selected(), "hello");
     }
 
@@ -270,7 +292,7 @@ mod tests {
         editing.left(Unit::Grapheme, false);
         editing.backspace(Unit::Grapheme);
         assert_eq!((editing.text.as_str(), editing.cursor), ("ab", 0));
-        editing.right(Unit::Line, false);
+        editing.right(Unit::Line(0..2), false);
         editing.right(Unit::Word, false);
         editing.delete(Unit::Grapheme);
         assert_eq!((editing.text.as_str(), editing.cursor), ("ab", 2));
@@ -298,9 +320,22 @@ mod tests {
     }
 
     #[test]
-    fn select_all_takes_the_whole_text() {
-        let mut editing = at("all of it", 3);
-        editing.select_all();
-        assert_eq!(editing.selected(), "all of it");
+    fn deleting_a_line_at_its_edge_takes_what_ends_it() {
+        let mut editing = at("ab\ncd\nef", 3);
+        editing.backspace(Unit::Line(3..5));
+        assert_eq!((editing.text.as_str(), editing.cursor), ("abcd\nef", 2));
+        editing.right(Unit::Line(0..4), false);
+        editing.delete(Unit::Line(0..4));
+        assert_eq!(editing.text, "abcdef");
+    }
+
+    #[test]
+    fn a_byte_is_in_a_word_and_in_a_line() {
+        let editing = Editing::new("one two\nthree\n".into());
+        assert_eq!(editing.word_at(5), 4..7);
+        assert_eq!(editing.word_at(3), 3..4, "the blank between two");
+        assert_eq!(editing.word_at(99), 14..14);
+        assert_eq!(editing.line_at(9), 8..13);
+        assert_eq!(editing.line_at(14), 14..14, "the empty one at the end");
     }
 }

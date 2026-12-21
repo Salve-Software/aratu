@@ -58,7 +58,7 @@ pub use aratu_text::{Align as TextAlign, Weight};
 pub use back::on_back;
 pub use element::{
     Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
-    measured_list, row, scroll, show, text, text_input, variable_list,
+    measured_list, row, scroll, show, text, text_area, text_input, variable_list,
 };
 pub use headless::Headless;
 pub use host::{Pan, PanAxis, PanPhase, fling, safe_area};
@@ -171,8 +171,12 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             }
             Input::Move { x, y, .. } => host::pointer_move(x, y, now),
             Input::Up { x, y, .. } => {
-                if host::pointer_up(cx.scene, x, y, now) {
+                let lifted = host::pointer_up(cx.scene, x, y, now);
+                if lifted.coasting {
                     cx.request_frame();
+                }
+                if lifted.field {
+                    cx.show_keyboard();
                 }
             }
             Input::Cancel => {

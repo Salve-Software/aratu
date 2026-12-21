@@ -4,13 +4,13 @@ use crate::{EditState, Keyboard, TextInput};
 #[derive(Debug, Default)]
 pub(crate) struct Mirror {
     state: Option<EditState>,
-    kind: (Keyboard, bool),
+    kind: (Keyboard, bool, bool),
 }
 
 impl Mirror {
     /// The field to give the platform's editor, unless it holds it already.
     pub(crate) fn follow<'a>(&mut self, input: &'a TextInput) -> Option<&'a TextInput> {
-        let kind = (input.keyboard, input.secure);
+        let kind = (input.keyboard, input.secure, input.multiline);
         if self.state.as_ref() == Some(&input.state) && self.kind == kind {
             return None;
         }
@@ -80,6 +80,7 @@ mod tests {
             size: 16.0,
             keyboard: Keyboard::Text,
             secure: false,
+            multiline: false,
             state: EditState {
                 text: text.to_owned(),
                 anchor: text.len(),

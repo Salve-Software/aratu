@@ -97,7 +97,7 @@ fn a_touch_that_stops_coasting_content_presses_nothing() {
     host::pointer_move(50.0, 120.0, 0.01);
     host::pointer_move(50.0, 40.0, 0.02);
     assert!(
-        host::pointer_up(&scene, 50.0, 40.0, 0.03),
+        host::pointer_up(&scene, 50.0, 40.0, 0.03).coasting,
         "the list coasts"
     );
     assert!(host::coast(0.01));
