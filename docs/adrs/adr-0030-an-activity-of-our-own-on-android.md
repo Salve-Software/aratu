@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -49,6 +49,12 @@ method and no edges but the rectangle the glue names.
 **Going back** (version 1.2). While the app has somewhere to go back to, the activity registers an
 `OnBackInvokedCallback`; when it does not, the system handles the gesture and shows where it leads.
 While there is a keyboard another one, ahead of the input method's, takes that away (ADR-0044).
+
+**No renderer for views** (version 1.4). The activity is not hardware accelerated: its views draw
+nothing, as its window is a Vulkan surface, and Android loads the renderer of views, with an OpenGL
+context, for activities that are. The menu over text and the loupe are windows of the system's, each
+with a renderer of its own while it shows. The inbox of `examples/mail` takes 20.2 MB of PSS on the
+emulator where it took 24.9, against 15.4 for Views.
 
 **No Gradle still.** `examples/android.sh` compiles the class with `javac` and `d8` from the SDK
 and adds a 10 KB `classes.dex` to the APK.

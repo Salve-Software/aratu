@@ -42,6 +42,26 @@ Aratu's first frame: its window told the system it was drawn before it (ADR-0033
 start measured again once it waited for its frame is the one above, 24 of each, later the same day,
 with the Mac less busy. The figures against wgpu below stop short of it the same way.
 
+## Again, without a renderer for views
+
+Later the same day the activity stopped being hardware accelerated (ADR-0030, version 1.4), and its
+window said it was drawn only once its first frame was on the screen (ADR-0033, version 1.3). The
+same command, five runs of each:
+
+| Measure | aratu | views |
+| --- | ---: | ---: |
+| Start, ms | 274 (236 to 317) | 311 (262 to 589) |
+| Frames shown, a second | 15.0 (14.8 to 15.7) | 16.9 (16.7 to 17.3) |
+| Process CPU, ms a frame | 1.8 (1.6 to 2.2) | 14.3 (12.8 to 14.4) |
+| Process CPU, ms a second | 28 (25 to 33) | 238 (219 to 249) |
+| SurfaceFlinger CPU, ms a second | 90 (85 to 95) | 70 (59 to 77) |
+| Memory, PSS, MB | 20.2 (20.2 to 20.3) | 15.4 (15.4 to 15.5) |
+| APK, MB | 3.09 | 0.02 |
+
+The memory is 6.5 MB less, of which 4.6 the renderer of views and its OpenGL context. The APK lost
+the JPEG decoder (ADR-0046). Started apart, 24 of each in turns: 234 ms (215 to 269) against 244
+(227 to 335).
+
 ## Reading them
 
 **CPU.** A frame of Aratu's takes a seventh of the CPU. A thread that needs nothing from the app

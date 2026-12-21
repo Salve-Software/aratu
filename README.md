@@ -70,12 +70,12 @@ And against a `ListView` in Android Views, on the emulator
 
 | | Aratu | Views |
 | --- | ---: | ---: |
-| CPU for each frame of the list coasting, ms | **1.9** | 13.2 |
-| Start, ms | 254 | **252** |
-| Memory, PSS, MB | 26.7 | **16.3** |
+| CPU for each frame of the list coasting, ms | **1.8** | 14.3 |
+| Start, ms | **234** | 244 |
+| Memory, PSS, MB | 20.2 | **15.4** |
 
-Of that memory the emulator's graphics drivers hold about 20 MB in Aratu's process, and Aratu and
-the app 1.3.
+Of that memory the emulator's Vulkan driver holds about 11 MB in Aratu's process, and Aratu and the
+app 1.3.
 
 A text of 100 KB scrolled on macOS, against the same one in an `NSTextView`, and written in, a
 character a frame ([conditions and ranges](docs/benchmarks/2026-12-21-macos-long-text.md)):
