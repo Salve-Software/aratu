@@ -141,9 +141,11 @@ dependencies = [
  "aratu-scene",
  "cosmic-text",
  "rustc-hash 2.1.5",
+ "skrifa 0.50.0",
  "sys-locale",
  "unicode-bidi",
  "unicode-linebreak",
+ "zeno",
 ]
 
 [[package]]

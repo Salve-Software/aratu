@@ -1,5 +1,6 @@
 //! Text: shapes the lines and rasterizes each glyph once into the scene's atlas.
 
+mod color;
 mod lines;
 mod words;
 
@@ -149,6 +150,14 @@ impl Raster {
     }
 }
 
+/// Loads every font of the system; Android keeps its own in a folder fontdb does not look in.
+fn load_system_fonts(db: &mut fontdb::Database) {
+    db.load_system_fonts();
+    if cfg!(target_os = "android") {
+        db.load_fonts_dir("/system/fonts");
+    }
+}
+
 /// Puts an image the text system rasterized into the atlas or among the scene's images.
 fn stored(image: &SwashImage, atlas: &mut Atlas, images: &mut Images) -> Option<Raster> {
     let (width, height) = (image.placement.width, image.placement.height);
@@ -168,6 +177,20 @@ fn stored(image: &SwashImage, atlas: &mut Atlas, images: &mut Images) -> Option<
         pixels,
         left: image.placement.left,
         top: image.placement.top,
+    })
+}
+
+/// Paints a color glyph from the layers its font keeps.
+fn painted(fonts: &mut FontSystem, key: CacheKey, images: &mut Images) -> Option<Raster> {
+    let face = fonts.db().face(key.font_id)?.index;
+    let font = fonts.get_font(key.font_id, key.font_weight)?;
+    let size = f32::from_bits(key.font_size_bits);
+    let glyph = color::paint(font.data(), face, key.glyph_id, size)?;
+    let image = Image::new(glyph.width, glyph.height, glyph.texels)?;
+    Some(Raster {
+        pixels: colored(image, images)?,
+        left: glyph.left,
+        top: glyph.top,
     })
 }
 
@@ -221,14 +244,22 @@ struct Rasters {
     rasterizer: SwashCache,
     known: FxHashMap<CacheKey, Option<Raster>>,
     draw: Option<ColorRasterizer>,
-    colored: FxHashMap<fontdb::ID, bool>,
+    colors: FxHashMap<fontdb::ID, Colors>,
 }
 
-/// The tables of a font that keeps color glyphs: bitmaps, painted layers or drawings.
-const COLOR_TABLES: [u32; 4] = [
+/// How a font keeps color glyphs whose bitmaps the rasterizer cannot read.
+#[derive(Clone, Copy, PartialEq)]
+enum Colors {
+    None,
+    Layers,
+    Drawings,
+}
+
+const LAYERS_TABLE: u32 = u32::from_be_bytes(*b"COLR");
+/// Tables of color bitmaps or vector drawings, which the platform draws if it can.
+const DRAWING_TABLES: [u32; 3] = [
     u32::from_be_bytes(*b"sbix"),
     u32::from_be_bytes(*b"CBDT"),
-    u32::from_be_bytes(*b"COLR"),
     u32::from_be_bytes(*b"SVG "),
 ];
 
@@ -238,7 +269,7 @@ impl Rasters {
             rasterizer: SwashCache::new(),
             known: FxHashMap::default(),
             draw: None,
-            colored: FxHashMap::default(),
+            colors: FxHashMap::default(),
         }
     }
 
@@ -268,12 +299,13 @@ impl Rasters {
         let read = image
             .as_ref()
             .is_some_and(|image| image.content == SwashContent::Color);
-        let platform = self.draw.filter(|_| !read);
-        let drawn = match platform {
-            Some(draw) if self.keeps_colors(fonts, key) => drawn(draw, fonts, key, images),
-            _ => None,
+        let colored = match self.colors(fonts, key) {
+            _ if read => None,
+            Colors::None => None,
+            Colors::Layers => painted(fonts, key, images),
+            Colors::Drawings => self.draw.and_then(|draw| drawn(draw, fonts, key, images)),
         };
-        let raster = drawn.or_else(|| stored(&image?, atlas, images));
+        let raster = colored.or_else(|| stored(&image?, atlas, images));
         if let Some(color) = raster.filter(|raster| matches!(raster.pixels, Pixels::Color { .. })) {
             self.known.insert(upright, Some(color));
         }
@@ -281,15 +313,19 @@ impl Rasters {
         raster
     }
 
-    /// Whether the font of a glyph has color tables, looked up once per font.
-    fn keeps_colors(&mut self, fonts: &mut FontSystem, key: CacheKey) -> bool {
-        *self.colored.entry(key.font_id).or_insert_with(|| {
-            fonts
-                .get_font(key.font_id, key.font_weight)
-                .is_some_and(|font| {
-                    let font = font.as_swash();
-                    COLOR_TABLES.iter().any(|tag| font.table(*tag).is_some())
-                })
+    /// How the font of a glyph keeps colors, looked up once per font.
+    fn colors(&mut self, fonts: &mut FontSystem, key: CacheKey) -> Colors {
+        *self.colors.entry(key.font_id).or_insert_with(|| {
+            let Some(font) = fonts.get_font(key.font_id, key.font_weight) else {
+                return Colors::None;
+            };
+            let font = font.as_swash();
+            let has = |tag: &u32| font.table(*tag).is_some();
+            match has(&LAYERS_TABLE) {
+                true => Colors::Layers,
+                false if DRAWING_TABLES.iter().any(has) => Colors::Drawings,
+                false => Colors::None,
+            }
         })
     }
 }
@@ -332,7 +368,7 @@ impl TextSystem {
         }
         let every_font = db.is_empty();
         if every_font {
-            db.load_system_fonts();
+            load_system_fonts(&mut db);
         }
         Self {
             fonts: font_system(db),
@@ -491,7 +527,7 @@ impl TextSystem {
     fn load_every_font(&mut self) {
         let lean = std::mem::replace(&mut self.fonts, font_system(fontdb::Database::new()));
         let (_, mut db) = lean.into_locale_and_db();
-        db.load_system_fonts();
+        load_system_fonts(&mut db);
         self.fonts = font_system(db);
         self.words.clear();
         self.every_font = true;
@@ -1562,8 +1598,8 @@ mod tests {
         let keys = keys(&paragraph);
         let (latin, emoji) = (keys[0], keys[1]);
 
-        assert!(!system.rasters.keeps_colors(&mut system.fonts, latin));
-        assert!(system.rasters.keeps_colors(&mut system.fonts, emoji));
+        assert!(system.rasters.colors(&mut system.fonts, latin) == Colors::None);
+        assert!(system.rasters.colors(&mut system.fonts, emoji) == Colors::Drawings);
 
         let mut images = Images::default();
         let raster = drawn(draw, &system.fonts, emoji, &mut images).expect("a picture");
