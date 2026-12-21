@@ -8,8 +8,8 @@ mod tests;
 use std::collections::HashSet;
 
 use aratu_ui::{
-    Element, Insets, Rgba, Signal, Stack, column, list, provide, row, safe_area, scroll, signal,
-    stack, text, text_area,
+    Element, Insets, Rgba, Role, Signal, Stack, column, list, provide, row, safe_area, scroll,
+    signal, stack, text, text_area,
 };
 
 pub use script::Script;
@@ -206,7 +206,13 @@ fn inbox(nav: Nav) -> Element {
                         }
                 })
                 .gap(2.0)
-                .child(text("Inbox").font_size(32.0).bold().color(INK))
+                .child(
+                    text("Inbox")
+                        .font_size(32.0)
+                        .bold()
+                        .color(INK)
+                        .accessibility_role(Role::Header),
+                )
                 .child(
                     text(move || format!("{} unread", unread()))
                         .font_size(14.0)
@@ -255,7 +261,8 @@ fn message(nav: Nav, index: usize) -> Element {
                     text(content::subject(index))
                         .font_size(26.0)
                         .bold()
-                        .color(INK),
+                        .color(INK)
+                        .accessibility_role(Role::Header),
                 )
                 .child(
                     row()
@@ -321,7 +328,8 @@ fn answer(nav: Nav, index: usize) -> Element {
                     text(format!("Re: {}", content::subject(index)))
                         .font_size(20.0)
                         .bold()
-                        .color(INK),
+                        .color(INK)
+                        .accessibility_role(Role::Header),
                 )
                 .child(field),
         )
