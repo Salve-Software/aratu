@@ -127,6 +127,7 @@ enum Binding {
     Text(usize, Box<dyn Fn() -> String>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     Field(usize, Signal<String>),
+    Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
@@ -389,6 +390,9 @@ struct Host {
     fields: HashMap<usize, Field>,
     access_specs: HashMap<usize, AccessSpec>,
     focused: Option<usize>,
+    focus_told: Option<Option<usize>>,
+    abandoned: Option<Signal<bool>>,
+    summons: bool,
     mark: Mark,
     passages: HashMap<usize, Passage>,
     departing: Vec<Departing>,
@@ -465,6 +469,9 @@ impl Default for Host {
             fields: HashMap::new(),
             access_specs: HashMap::new(),
             focused: None,
+            focus_told: Some(None),
+            abandoned: None,
+            summons: false,
             mark: Mark::default(),
             passages: HashMap::new(),
             departing: Vec::new(),
@@ -928,6 +935,8 @@ impl Host {
         self.layout_nodes[node] = layout_node;
         if let Some(spec) = field {
             bindings.push(Binding::Field(node, spec.value));
+            let focus = spec.focused.map(|focused| Binding::Focus(node, focused));
+            bindings.extend(focus);
             self.add_field(node, spec);
         }
         node
@@ -2142,6 +2151,10 @@ fn bind(bindings: Vec<Binding>) {
                 let text = value.get();
                 with(|host| host.field_value(node, text));
             }),
+            Binding::Focus(node, focused) => effect(move || {
+                let wanted = focused.get();
+                with(|host| host.want_focus(node, wanted));
+            }),
             Binding::Heights(pane, read) => effect(move || {
                 let heights = read();
                 with(|host| host.set_heights(pane, heights));
@@ -2267,6 +2280,11 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
 /// The caret of the focused field, in the window, and when it next blinks.
 pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
     with(|host| (host.caret_area(), host.next_blink(Instant::now())))
+}
+
+/// Whether a field was focused by other than a touch, which wants the keyboard then.
+pub(crate) fn take_summons() -> bool {
+    with(|host| std::mem::take(&mut host.summons))
 }
 
 /// Moves on whenever a field, or which one has the focus, may have changed.
@@ -2462,13 +2480,17 @@ fn come(passage: Option<Passage>, mount: impl FnOnce()) {
     }
 }
 
-/// Writes the position signals of the panes that scrolled, outside the host.
+/// Writes the signals of the panes that scrolled and of the focus, outside the host.
 fn publish() -> bool {
-    let moved = with(Host::moved);
+    let (moved, mut refocused) = with(|host| (host.moved(), host.refocused()));
     for (position, to) in &moved {
         position.set(*to);
     }
-    !moved.is_empty()
+    refocused.retain(|(focused, is)| focused.is_alive() && focused.get_untracked() != *is);
+    for (focused, is) in &refocused {
+        focused.set(*is);
+    }
+    !(moved.is_empty() && refocused.is_empty())
 }
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {

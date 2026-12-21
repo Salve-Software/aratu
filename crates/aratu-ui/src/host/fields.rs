@@ -73,6 +73,7 @@ impl Marks {
 /// A text field: its signal, the edit in progress, the node of its text and the marks over it.
 pub(super) struct Field {
     value: Signal<String>,
+    focused: Option<Signal<bool>>,
     editing: Editing,
     upstream: bool,
     goal: Option<f32>,
@@ -361,6 +362,7 @@ impl Host {
             node,
             Field {
                 value: spec.value,
+                focused: spec.focused,
                 editing: Editing::default(),
                 upstream: false,
                 goal: None,
@@ -393,6 +395,7 @@ impl Host {
         self.selecting.take_if(|selecting| *selecting == node);
         if self.focused == Some(node) {
             self.leave_field();
+            self.abandoned = field.focused;
         }
     }
 
@@ -511,7 +514,31 @@ impl Host {
         }
     }
 
-    /// Focuses a field with its cursor at the end, as an assistive technology activating it.
+    /// Has a field focused or not, as its signal says.
+    pub(super) fn want_focus(&mut self, node: usize, wanted: bool) {
+        match (wanted, self.focused == Some(node)) {
+            (true, false) => self.focus_field(node),
+            (false, true) => self.leave_field(),
+            _ => {}
+        }
+        self.focus_told = None;
+    }
+
+    /// The signals of the fields with what to say, if another has the focus than was told.
+    pub(super) fn refocused(&mut self) -> Vec<(Signal<bool>, bool)> {
+        if self.focus_told.replace(self.focused) == Some(self.focused) {
+            return Vec::new();
+        }
+        let left = self.abandoned.take().map(|signal| (signal, false));
+        let fields = self.fields.iter();
+        let told = fields.filter_map(|(node, field)| {
+            let signal = field.focused?;
+            Some((signal, self.focused == Some(*node)))
+        });
+        told.chain(left).collect()
+    }
+
+    /// Focuses a field with its cursor at the end, as its signal or an assistive technology asks.
     pub(super) fn focus_field(&mut self, node: usize) {
         let Some(field) = self.fields.get_mut(&node) else {
             return;
@@ -522,6 +549,7 @@ impl Host {
         let end = field.editing.text.len();
         field.editing.place(end, false);
         self.focused = Some(node);
+        self.summons = true;
         self.show_edited(node);
     }
 

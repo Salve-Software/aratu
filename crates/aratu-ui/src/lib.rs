@@ -138,6 +138,9 @@ impl<R, F> Screen<R, F> {
             (self.caret, self.menu, self.revision) = (caret, menu, revision);
             cx.set_text_input(host::text_input());
         }
+        if host::take_summons() {
+            cx.show_keyboard();
+        }
         let back = back::leads_somewhere();
         if back != self.back {
             self.back = back;

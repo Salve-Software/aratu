@@ -224,6 +224,7 @@ pub(crate) type Submit = Box<dyn FnMut(&str)>;
 /// What a field edits, what it shows while empty, what Enter calls, and the lines it has at least.
 pub(crate) struct FieldSpec {
     pub(crate) value: Signal<String>,
+    pub(crate) focused: Option<Signal<bool>>,
     pub(crate) placeholder: String,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
@@ -397,6 +398,7 @@ pub fn text_input(value: Signal<String>) -> Element {
     let mut element = text(String::new());
     element.field = Some(FieldSpec {
         value,
+        focused: None,
         placeholder: String::new(),
         on_submit: None,
         keyboard: Keyboard::Text,
@@ -578,6 +580,14 @@ impl Element {
     pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
         if let Some(field) = &mut self.field {
             field.on_submit = Some(Box::new(handler));
+        }
+        self
+    }
+
+    /// Gives a field the focus, or takes it, as `focused` is set; it follows as the user moves it.
+    pub fn focused(mut self, focused: Signal<bool>) -> Self {
+        if let Some(field) = &mut self.field {
+            field.focused = Some(focused);
         }
         self
     }
