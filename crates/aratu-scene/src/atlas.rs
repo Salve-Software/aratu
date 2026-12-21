@@ -208,28 +208,48 @@ impl Atlas {
         }
     }
 
-    /// Makes room for a region of `need`: past `FLOOR`, by dropping what is not in `used` first.
+    /// Makes room for a region of `need` with no region moved, as long as the atlas is small.
+    pub(crate) fn grow_for(&mut self, need: [u32; 2]) -> bool {
+        let [wide, tall] = need;
+        if wide.max(tall) > Self::LARGEST {
+            return false;
+        }
+        if self.is_empty() {
+            let [width, height] = [0, 1].map(|at| SMALLEST[at].max(need[at].next_power_of_two()));
+            *self = Self {
+                generation: self.generation,
+                ..Self::new(width, height)
+            };
+            return true;
+        }
+        let (width, height) = self.size();
+        let below = self.shelves.next_y() + tall;
+        let taller = (2 * height).max(below.next_power_of_two());
+        let small = u64::from(width) * u64::from(height) < FLOOR;
+        let grows = small && wide <= width && taller <= Self::LARGEST;
+        if grows {
+            self.grow(taller);
+        }
+        grows
+    }
+
+    /// Makes room for a region of `need`, dropping what is not in `used` unless a quarter is.
     pub(crate) fn make_room(&mut self, need: [u32; 2], used: &[[u16; 4]]) -> Option<Room> {
         if need.iter().any(|side| *side > Self::LARGEST) {
             return None;
         }
-        let (across, down) = self.size();
-        let capacity = u64::from(across) * u64::from(down);
         let regions = used.iter().map(|[_, _, width, height]| [*width, *height]);
         let held: u64 = regions.map(|size| texels(size.map(u32::from))).sum();
-        let held = held + texels(need);
-        let wanted = match capacity < FLOOR {
-            true => (2 * capacity).max(2 * held),
-            false => FLOOR.max(4 * held),
-        };
+        let wanted = FLOOR.max(4 * (held + texels(need)));
         let mut sides = [0, 1].map(|at| SMALLEST[at].max(need[at].next_power_of_two()));
         while u64::from(sides[0]) * u64::from(sides[1]) < wanted {
             let Some(next) = larger(sides) else { break };
             sides = next;
         }
+        let (across, down) = self.size();
+        let below = self.shelves.next_y() + need[1];
         loop {
             let [width, height] = sides;
-            let below = self.shelves.next_y() + need[1];
             if width == across && height > down && below <= height {
                 self.grow(height);
                 return Some(Room::Grown);
@@ -373,36 +393,36 @@ mod tests {
     }
 
     #[test]
-    fn an_atlas_grows_in_place_while_most_of_it_is_in_use() {
-        let mut atlas = Atlas::new(1024, 256);
-        let used: Vec<[u16; 4]> = (0..4)
-            .map(|at| filled(&mut atlas, 255, 200, at + 1))
+    fn a_large_atlas_grows_in_place_with_a_quarter_of_it_in_use() {
+        let mut atlas = Atlas::new(1024, 2048);
+        let used: Vec<[u16; 4]> = (0..5)
+            .map(|at| filled(&mut atlas, 255, 500, at + 1))
             .collect();
         let generation = atlas.generation();
 
-        let room = atlas.make_room([255, 200], &used);
+        let room = atlas.make_room([255, 500], &used);
 
         assert!(matches!(room, Some(Room::Grown)), "{room:?}");
-        assert_eq!(atlas.size(), (1024, 512));
+        assert_eq!(atlas.size(), (1024, 4096));
         assert_eq!(atlas.generation(), generation, "no region moved");
         for (at, value) in used.iter().zip(1..) {
             assert!(holds(&atlas, *at, value));
         }
-        assert!(atlas.allocate(255, 200).is_some());
+        assert!(atlas.allocate(255, 500).is_some());
     }
 
     #[test]
-    fn a_small_atlas_grows_before_it_drops_anything() {
+    fn a_small_atlas_grows_without_asking_what_is_in_use() {
         let mut atlas = Atlas::new(1024, 256);
         let early = filled(&mut atlas, 1000, 250, 9);
 
-        for height in [512, 1024, 2048] {
-            let room = atlas.make_room([1000, 200], &[]);
-            assert!(matches!(room, Some(Room::Grown)), "{room:?}");
-            assert_eq!(atlas.size(), (1024, height));
-        }
+        assert!(atlas.grow_for([1000, 200]));
+        assert_eq!(atlas.size(), (1024, 512));
+        assert!(atlas.grow_for([1000, 1100]), "as tall as the region needs");
+        assert_eq!(atlas.size(), (1024, 2048));
 
         assert!(holds(&atlas, early, 9));
+        assert!(!atlas.grow_for([1000, 200]), "no longer small");
         let room = atlas.make_room([1000, 200], &[]);
         assert!(matches!(room, Some(Room::Packed(_))), "{room:?}");
         assert_eq!(atlas.used_height(), 0, "nothing was in use");
@@ -435,20 +455,36 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_atlas_starts_small_and_as_wide_as_the_first_region_needs() {
+    fn an_empty_atlas_starts_small_and_as_large_as_the_first_region_needs() {
         let mut atlas = Atlas::default();
-        atlas.make_room([10, 10], &[]);
+        assert!(atlas.grow_for([10, 10]));
         assert_eq!(atlas.size(), (1024, 256));
 
         let mut atlas = Atlas::default();
-        atlas.make_room([1500, 900], &[]);
-        assert_eq!(atlas.size(), (2048, 2048), "half of it stays free");
+        assert!(atlas.grow_for([1500, 900]));
+        assert_eq!(atlas.size(), (2048, 1024));
         assert!(atlas.allocate(1500, 900).is_some());
+    }
+
+    #[test]
+    fn a_region_wider_than_a_small_atlas_packs_it_wider() {
+        let mut atlas = Atlas::new(1024, 256);
+        let used = filled(&mut atlas, 40, 40, 7);
+        assert!(!atlas.grow_for([1500, 40]));
+
+        let Some(Room::Packed(moves)) = atlas.make_room([1500, 40], &[used]) else {
+            panic!("the width cannot grow in place");
+        };
+
+        assert!(atlas.allocate(1500, 40).is_some());
+        let at = moves.get(used).expect("still in use");
+        assert!(holds(&atlas, at, 7));
     }
 
     #[test]
     fn a_region_larger_than_any_atlas_finds_no_room() {
         let mut atlas = Atlas::default();
+        assert!(!atlas.grow_for([4097, 10]));
         assert!(atlas.make_room([4097, 10], &[]).is_none());
         assert!(atlas.is_empty());
     }
@@ -481,6 +517,9 @@ mod tests {
             let size = [4 + next(60), 4 + next(60)];
             let value = (round % 255) as u8 + 1;
             while !atlas.shelves.fits(size) {
+                if atlas.grow_for(size) {
+                    continue;
+                }
                 let regions: Vec<[u16; 4]> = used.iter().map(|(at, _)| *at).collect();
                 let room = atlas.make_room(size, &regions).expect("room for a glyph");
                 if let Room::Packed(moves) = room {

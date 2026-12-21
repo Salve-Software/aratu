@@ -122,6 +122,9 @@ impl Scene {
         need: [u32; 2],
         pinned: impl IntoIterator<Item = [u16; 4]>,
     ) -> Option<Room> {
+        if self.atlas.grow_for(need) {
+            return Some(Room::Grown);
+        }
         let mut used: Vec<[u16; 4]> = pinned.into_iter().collect();
         for layer in &self.layers {
             used.extend(layer.glyphs.regions());
@@ -216,6 +219,38 @@ mod tests {
             })
         );
         assert_eq!(scene.hit_test(15.0, 5.0), None);
+    }
+
+    #[test]
+    #[ignore = "prints timings: cargo test --release -p aratu-scene time_ -- --ignored --nocapture"]
+    fn time_making_room_in_the_atlas() {
+        for shown in [1_000, 10_000, 100_000_usize] {
+            let mut scene = Scene::new();
+            let layer = scene.push_layer();
+            scene.atlas = Atlas::new(1024, 1024);
+            let mut regions = Vec::new();
+            while let Some(at) = scene.atlas.allocate(24, 36) {
+                scene.atlas.write(at, &[200; 24 * 36]);
+                regions.push(at);
+            }
+            for at in 0..shown {
+                let [x, y, w, h] = regions[at % 300];
+                let style = GlyphStyle::new(x, y, w, h, Rgba::BLACK);
+                scene[layer]
+                    .glyphs
+                    .insert(Rect::new(0.0, 0.0, 24.0, 36.0), style);
+            }
+            let start = std::time::Instant::now();
+            let grown = scene.make_room([24, 36], []);
+            let growing = start.elapsed();
+            while scene.atlas.allocate(24, 36).is_some() {}
+            let start = std::time::Instant::now();
+            let packed = scene.make_room([24, 36], []);
+            let packing = start.elapsed();
+            assert!(matches!(grown, Some(Room::Grown)));
+            assert!(matches!(packed, Some(Room::Packed(_))));
+            println!("{shown} glyphs of 300 rasters: grown in {growing:?}, packed in {packing:?}");
+        }
     }
 
     #[test]
