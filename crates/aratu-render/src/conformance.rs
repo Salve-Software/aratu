@@ -1,8 +1,10 @@
 //! Pixel tests every backend passes: they draw small scenes and check pixels and bytes.
 
+use std::time::{Duration, Instant};
+
 use aratu_scene::{
-    Atlas, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS, QuadStyle, Rect,
-    Rgba, Room, Scene, Transform,
+    Atlas, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS, Placement,
+    QuadStyle, Rect, Rgba, Room, Scene, Track, Transform,
 };
 
 use crate::SyncStats;
@@ -88,6 +90,10 @@ macro_rules! conformance_tests {
             a_scaled_layer_grows_around_its_pivot
             a_turned_layer_turns_its_quads
             a_transform_is_one_uniform_write
+            a_layer_on_a_track_is_drawn_on_its_way
+            a_clip_goes_along_the_track_of_its_layer
+            a_track_that_ended_leaves_its_layer_at_the_last_place
+            a_layer_placed_again_leaves_its_track
         );
     };
     (glyphs $stage:ty) => {
@@ -1158,4 +1164,109 @@ pub fn a_transform_is_one_uniform_write<S: Stage>() {
         },
         "the layer uniform alone",
     );
+}
+
+/// A track of two places, `gone` minutes into the hour it takes; steps so long stand still in a test.
+fn halfway(gone: u64, from: Placement, to: Placement) -> Option<Track> {
+    let start = Instant::now().checked_sub(Duration::from_secs(60 * gone))?;
+    Some(Track::new(start, Duration::from_secs(3600), vec![from, to]))
+}
+
+fn at(x: f32) -> Placement {
+    Placement {
+        offset: [x, 0.0],
+        ..Placement::default()
+    }
+}
+
+pub fn a_layer_on_a_track_is_drawn_on_its_way<S: Stage>() {
+    let (Some(mut stage), Some(track)) = (S::open(80, 16, 1.0), halfway(6, at(0.0), at(100.0)))
+    else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let square = Rect::new(0.0, 0.0, 20.0, 16.0);
+    scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(2, 8), BLUE);
+
+    scene.play(layer, track);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.at(20, 8), BLUE, "a tenth of the way, from 10 to 30");
+    assert_eq!(shot.at(7, 8), WHITE, "where it was");
+    assert_eq!(shot.at(33, 8), WHITE);
+    let hit = scene.hit_test(20.0, 8.0);
+    assert_eq!(hit.map(|hit| hit.layer), Some(layer), "touched where it is");
+    assert!(scene.hit_test(2.0, 8.0).is_none());
+}
+
+pub fn a_clip_goes_along_the_track_of_its_layer<S: Stage>() {
+    let clipped = |x: f32| Placement {
+        clip: Some(Rect::new(x, 0.0, 10.0, 16.0)),
+        ..at(x)
+    };
+    let (Some(mut stage), Some(track)) = (
+        S::open(80, 16, 1.0),
+        halfway(6, clipped(0.0), clipped(100.0)),
+    ) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let square = Rect::new(0.0, 0.0, 40.0, 16.0);
+    scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
+    scene[layer].place(clipped(0.0));
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(12, 8), WHITE, "cut at ten");
+
+    scene.play(layer, track);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.at(15, 8), BLUE, "ten wide, from 10 to 20");
+    assert_eq!(shot.at(7, 8), WHITE);
+    assert_eq!(shot.at(24, 8), WHITE, "still cut");
+}
+
+pub fn a_track_that_ended_leaves_its_layer_at_the_last_place<S: Stage>() {
+    let (Some(mut stage), Some(track)) = (S::open(80, 16, 1.0), halfway(61, at(0.0), at(40.0)))
+    else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let square = Rect::new(0.0, 0.0, 20.0, 16.0);
+    scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
+    scene.play(layer, track);
+
+    for _ in 0..2 {
+        stage.sync(&mut scene);
+        let shot = stage.shoot(WHITE);
+        assert_eq!(shot.at(50, 8), BLUE);
+        assert_eq!(shot.at(10, 8), WHITE);
+    }
+}
+
+pub fn a_layer_placed_again_leaves_its_track<S: Stage>() {
+    let (Some(mut stage), Some(track)) = (S::open(80, 16, 1.0), halfway(6, at(0.0), at(100.0)))
+    else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let square = Rect::new(0.0, 0.0, 20.0, 16.0);
+    scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
+    scene.play(layer, track);
+    stage.sync(&mut scene);
+
+    scene[layer].place(at(50.0));
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.at(60, 8), BLUE);
+    assert_eq!(shot.at(20, 8), WHITE, "off the track");
+    assert!(!scene.is_playing());
 }

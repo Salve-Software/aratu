@@ -1,4 +1,5 @@
 use std::ptr::NonNull;
+use std::time::Instant;
 
 use aratu_render::{SyncStats, Viewport};
 use aratu_scene::{
@@ -293,8 +294,9 @@ impl QuadRenderer {
         scene: &mut Scene,
         viewport: Viewport,
     ) -> Result<SyncStats, Error> {
+        let now = Instant::now();
         let mut stats = SyncStats::default();
-        if scene.is_dirty() || self.frame.viewport != Some(viewport) {
+        if scene.is_dirty() || scene.is_playing() || self.frame.viewport != Some(viewport) {
             self.leave_busy_frame(gpu, scene)?;
         }
         let frame = &mut self.frame;
@@ -334,18 +336,20 @@ impl QuadRenderer {
                 &mut stats,
             )?;
             GpuStore::sync::<GlyphStyle>(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats)?;
-            if layer.take_clip_change() {
-                target.clip = layer.clip();
+            let on_track = layer.advance(now);
+            let place = on_track.unwrap_or(layer.placement());
+            if layer.take_clip_change() || on_track.is_some() {
+                target.clip = place.clip;
             }
 
-            if layer.take_offset_change() || rewrite_uniforms {
-                target.faded_out = layer.opacity() <= 0.0;
-                let transform = layer.transform();
+            if layer.take_offset_change() || rewrite_uniforms || on_track.is_some() {
+                target.faded_out = place.opacity <= 0.0;
+                let transform = place.transform;
                 let uniform = LayerUniform {
                     scale: [2.0 / logical_width, -2.0 / logical_height],
-                    offset: layer.offset(),
+                    offset: place.offset,
                     pixel: 1.0 / (viewport.scale * transform.scale()).max(f32::MIN_POSITIVE),
-                    opacity: layer.opacity(),
+                    opacity: place.opacity,
                     translate: transform.translate,
                     matrix: transform.matrix,
                 };

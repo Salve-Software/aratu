@@ -205,8 +205,9 @@ impl<A: App> Session<A> {
         if self.config.max_frames.is_some_and(|max| self.frames >= max) {
             return Step::Finished;
         }
+        let playing = self.scene.is_playing() && !renderer.plays_tracks();
         Step::Drawn {
-            more: animating || self.wants.frame || self.scene.is_dirty(),
+            more: animating || playing || self.wants.frame || self.scene.is_dirty(),
         }
     }
 }

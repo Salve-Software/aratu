@@ -61,6 +61,11 @@ pub trait WindowRenderer {
     /// Sends to the GPU only what changed in the scene and leaves it clean.
     fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats;
 
+    /// Whether layers on a track go on by themselves between frames, once synced.
+    fn plays_tracks(&self) -> bool {
+        false
+    }
+
     /// Draws into the drawable from `begin` and returns the number of draw calls.
     fn render(&mut self, clear: Rgba) -> u32;
 

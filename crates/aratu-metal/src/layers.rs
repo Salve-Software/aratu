@@ -1,21 +1,24 @@
 use std::collections::HashMap;
 use std::ptr::NonNull;
+use std::time::Instant;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{
-    Atlas, GlyphStyle, Image, ImageStyle, Images, Layer, QuadStyle, Rect, Rgba, Scene, Transform,
+    Atlas, GlyphStyle, Image, ImageStyle, Images, Placement, QuadStyle, Rect, Rgba, Scene, Track,
+    Transform,
 };
 use objc2::rc::Retained;
 use objc2_core_foundation::{CFRetained, CFType, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGColor;
 use objc2_io_surface::{IOSurfaceLockOptions, IOSurfaceRef};
-use objc2_quartz_core::{CALayer, CATransaction};
+use objc2_quartz_core::{CALayer, CATransaction, CATransform3D};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
 use crate::host::host_layer;
 use crate::surface::bgra_surface;
 use crate::tints::Tints;
+use crate::tracks::{self, Timing};
 
 const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 const GROUP: usize = 16;
@@ -38,16 +41,20 @@ fn position(node: &CALayer, rect: Rect) {
     });
 }
 
-fn place(node: &CALayer, rect: Rect) {
-    node.setHidden(rect.w <= 0.0 || rect.h <= 0.0);
-    position(node, rect);
-    node.setBounds(CGRect {
+fn sized(rect: Rect) -> CGRect {
+    CGRect {
         origin: ORIGIN,
         size: CGSize {
             width: f64::from(rect.w),
             height: f64::from(rect.h),
         },
-    });
+    }
+}
+
+fn place(node: &CALayer, rect: Rect) {
+    node.setHidden(rect.w <= 0.0 || rect.h <= 0.0);
+    position(node, rect);
+    node.setBounds(sized(rect));
 }
 
 /// A `CALayer` per slot of a `Store`, in groups, so that a change rebuilds a short sibling list.
@@ -203,10 +210,10 @@ impl Placed {
         transform: Transform::IDENTITY,
     };
 
-    fn of(layer: &Layer) -> Self {
-        let clip = layer.clip().unwrap_or_default();
-        let transform = layer.transform();
-        let [x, y] = transform.apply(layer.offset());
+    fn of(place: &Placement) -> Self {
+        let clip = place.clip.unwrap_or_default();
+        let transform = place.transform;
+        let [x, y] = transform.apply(place.offset);
         let corner = [x - clip.x, y - clip.y];
         match transform.is_identity() {
             true => Self {
@@ -221,6 +228,64 @@ impl Placed {
                 },
             },
         }
+    }
+}
+
+/// Has the compositor take a group along a track by itself, or leaves it where it is.
+fn follow(container: &CALayer, clipper: Option<&CALayer>, track: Option<&Track>) {
+    let track = track.filter(|track| Instant::now() < track.end());
+    let Some(track) = track else {
+        tracks::stop(container);
+        if let Some(clipper) = clipper {
+            tracks::stop(clipper);
+        }
+        return;
+    };
+    let timing = Timing::of(track);
+    let places = track.places();
+    let placed: Vec<Placed> = places.iter().map(Placed::of).collect();
+    let point = |[x, y]: [f32; 2]| CGPoint {
+        x: f64::from(x),
+        y: f64::from(y),
+    };
+    let positions: Vec<CGPoint> = placed.iter().map(|at| point(at.position)).collect();
+    let transforms: Vec<CATransform3D> = placed.iter().map(|at| flat(at.transform)).collect();
+    let opacities: Vec<f32> = places.iter().map(|place| place.opacity).collect();
+    tracks::play_positions(container, &positions, timing);
+    tracks::play_transforms(container, &transforms, timing);
+    tracks::play_opacities(clipper.unwrap_or(container), &opacities, timing);
+    if let Some(clipper) = clipper {
+        let clips: Vec<Rect> = places
+            .iter()
+            .map(|place| place.clip.unwrap_or_default())
+            .collect();
+        let corners: Vec<CGPoint> = clips.iter().map(|clip| point([clip.x, clip.y])).collect();
+        let bounds: Vec<CGRect> = clips.iter().map(|clip| sized(*clip)).collect();
+        tracks::play_positions(clipper, &corners, timing);
+        tracks::play_bounds(clipper, &bounds, timing);
+    }
+}
+
+/// `transform` as the compositor animates it.
+fn flat(transform: Transform) -> CATransform3D {
+    let CGAffineTransform { a, b, c, d, tx, ty } = turn(transform);
+    CATransform3D {
+        m11: a,
+        m12: b,
+        m13: 0.0,
+        m14: 0.0,
+        m21: c,
+        m22: d,
+        m23: 0.0,
+        m24: 0.0,
+        m31: 0.0,
+        m32: 0.0,
+        m33: 1.0,
+        m34: 0.0,
+        m41: tx,
+        m42: ty,
+        m43: 0.0,
+        m44: 1.0,
     }
 }
 
@@ -448,11 +513,8 @@ impl LayerTree {
                     .get_or_insert_with(|| enclose(&self.root, &group.container));
                 clipper.setMasksToBounds(layer.clip().is_some());
                 place(clipper, layer.clip().unwrap_or_default());
-                clipper.setHidden(
-                    layer
-                        .clip()
-                        .is_some_and(|clip| clip.w <= 0.0 || clip.h <= 0.0),
-                );
+                let cut = |clip: Rect| clip.w <= 0.0 || clip.h <= 0.0;
+                clipper.setHidden(layer.track().is_none() && layer.clip().is_some_and(cut));
             }
             if moved && group.opacity != layer.opacity() {
                 group.opacity = layer.opacity();
@@ -467,7 +529,7 @@ impl LayerTree {
                 ..
             } = group;
             if moved || clipped {
-                let now = Placed::of(layer);
+                let now = Placed::of(&layer.placement());
                 if now.position != placed.position {
                     let [x, y] = now.position.map(f64::from);
                     container.setPosition(CGPoint { x, y });
@@ -478,6 +540,10 @@ impl LayerTree {
                 *placed = now;
             }
             if moved {
+                stats.add(0);
+            }
+            if layer.take_track_change() {
+                follow(container, group.clipper.as_deref(), layer.track());
                 stats.add(0);
             }
 
@@ -625,6 +691,10 @@ impl WindowRenderer for LayerBackend {
 
     fn sync(&mut self, scene: &mut Scene, _scale: f32) -> SyncStats {
         self.tree.sync(scene)
+    }
+
+    fn plays_tracks(&self) -> bool {
+        true
     }
 
     fn render(&mut self, clear: Rgba) -> u32 {

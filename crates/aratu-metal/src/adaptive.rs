@@ -223,6 +223,10 @@ impl WindowRenderer for AdaptiveBackend {
         }
     }
 
+    fn plays_tracks(&self) -> bool {
+        self.active == Path::Layers
+    }
+
     fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats {
         let mut nodes = 0;
         let mut changes = 0_u32;

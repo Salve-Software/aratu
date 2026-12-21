@@ -14,6 +14,7 @@ pub mod pasteboard;
 mod quads;
 mod surface;
 mod tints;
+mod tracks;
 #[cfg(target_os = "ios")]
 pub mod uikit;
 mod window;

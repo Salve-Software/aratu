@@ -1,11 +1,12 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::marker::PhantomData;
+use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
 
 use crate::atlas::Moves;
-use crate::{DirtyPages, Rgba, Transform};
+use crate::{DirtyPages, Placement, Rgba, Track, Transform};
 
 /// Position and size in logical pixels, relative to the layer.
 #[repr(C)]
@@ -356,12 +357,11 @@ pub struct Layer {
     pub quads: Store<QuadStyle>,
     pub pictures: Store<ImageStyle>,
     pub glyphs: Store<GlyphStyle>,
-    offset: [f32; 2],
-    transform: Transform,
-    opacity: f32,
-    clip: Option<Rect>,
+    placement: Placement,
+    track: Option<Track>,
     dirty_offset: bool,
     dirty_clip: bool,
+    dirty_track: bool,
     hit_testable: bool,
 }
 
@@ -371,12 +371,11 @@ impl Default for Layer {
             quads: Store::default(),
             pictures: Store::default(),
             glyphs: Store::default(),
-            offset: [0.0, 0.0],
-            transform: Transform::IDENTITY,
-            opacity: 1.0,
-            clip: None,
+            placement: Placement::default(),
+            track: None,
             dirty_offset: false,
             dirty_clip: false,
+            dirty_track: false,
             hit_testable: true,
         }
     }
@@ -392,49 +391,82 @@ impl Layer {
         self.hit_testable
     }
 
+    /// Where the layer is, or where it ends up when it follows a track.
+    pub fn placement(&self) -> Placement {
+        self.placement
+    }
+
+    /// Puts the layer somewhere, off any track it followed.
+    pub fn place(&mut self, placement: Placement) {
+        self.set_offset(placement.offset);
+        self.set_transform(placement.transform);
+        self.set_opacity(placement.opacity);
+        self.set_clip(placement.clip);
+        self.dirty_track |= self.track.take().is_some();
+    }
+
+    /// Where the layer is drawn at an instant.
+    pub fn placement_at(&self, now: Instant) -> Placement {
+        match &self.track {
+            Some(track) if now < track.end() => track.at(now),
+            _ => self.placement,
+        }
+    }
+
+    pub fn track(&self) -> Option<&Track> {
+        self.track.as_ref()
+    }
+
+    /// Sends the layer along a track, to stay at its end.
+    pub(crate) fn follow(&mut self, track: Track) {
+        self.place(track.last());
+        self.track = Some(track);
+        self.dirty_track = true;
+    }
+
     pub fn offset(&self) -> [f32; 2] {
-        self.offset
+        self.placement.offset
     }
 
     pub fn set_offset(&mut self, offset: [f32; 2]) {
-        if self.offset != offset {
-            self.offset = offset;
+        if self.placement.offset != offset {
+            self.placement.offset = offset;
             self.dirty_offset = true;
         }
     }
 
     pub fn transform(&self) -> Transform {
-        self.transform
+        self.placement.transform
     }
 
     /// Scales and turns the layer after its offset; it travels with the offset to a backend.
     pub fn set_transform(&mut self, transform: Transform) {
-        if self.transform != transform {
-            self.transform = transform;
+        if self.placement.transform != transform {
+            self.placement.transform = transform;
             self.dirty_offset = true;
         }
     }
 
     pub fn opacity(&self) -> f32 {
-        self.opacity
+        self.placement.opacity
     }
 
     /// How much of the layer shows, from 0 to 1; it travels to a backend with the offset.
     pub fn set_opacity(&mut self, opacity: f32) {
-        if self.opacity != opacity {
-            self.opacity = opacity;
+        if self.placement.opacity != opacity {
+            self.placement.opacity = opacity;
             self.dirty_offset = true;
         }
     }
 
     /// The part of the view the layer may paint, which its offset does not move.
     pub fn clip(&self) -> Option<Rect> {
-        self.clip
+        self.placement.clip
     }
 
     pub fn set_clip(&mut self, clip: Option<Rect>) {
-        if self.clip != clip {
-            self.clip = clip;
+        if self.placement.clip != clip {
+            self.placement.clip = clip;
             self.dirty_clip = true;
         }
     }
@@ -442,6 +474,7 @@ impl Layer {
     pub fn is_dirty(&self) -> bool {
         self.dirty_offset
             || self.dirty_clip
+            || self.dirty_track
             || self.quads.is_dirty()
             || self.pictures.is_dirty()
             || self.glyphs.is_dirty()
@@ -453,6 +486,7 @@ impl Layer {
         self.glyphs.invalidate();
         self.dirty_offset = true;
         self.dirty_clip = true;
+        self.dirty_track = true;
     }
 
     /// The offset, opacity or transform changed since a backend last took the change.
@@ -466,6 +500,22 @@ impl Layer {
 
     pub fn take_clip_change(&mut self) -> bool {
         std::mem::take(&mut self.dirty_clip)
+    }
+
+    /// Whether the layer was put on a track, or off one, since the last call.
+    pub fn take_track_change(&mut self) -> bool {
+        std::mem::take(&mut self.dirty_track)
+    }
+
+    /// Where a layer on a track is now, for a backend that draws each frame; at its end, for good.
+    pub fn advance(&mut self, now: Instant) -> Option<Placement> {
+        self.dirty_track = false;
+        let track = self.track.as_ref()?;
+        if now < track.end() {
+            return Some(track.at(now));
+        }
+        self.track = None;
+        Some(self.placement)
     }
 }
 

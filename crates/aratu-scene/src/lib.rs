@@ -5,9 +5,11 @@ mod color;
 mod dirty;
 mod images;
 mod layer;
+mod track;
 mod transform;
 
 use std::ops::{Index, IndexMut};
+use std::time::Instant;
 
 pub use atlas::{Atlas, AtlasRegion, Moves, Room, Shelves};
 pub use color::Rgba;
@@ -17,6 +19,7 @@ pub use layer::{
     GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, QuadStyle, Rect, SlotId,
     Store,
 };
+pub use track::{Placement, Track};
 pub use transform::Transform;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,6 +44,7 @@ pub struct Scene {
     order: Vec<LayerId>,
     free: Vec<u32>,
     reordered: bool,
+    moving_until: Option<Instant>,
     pub atlas: Atlas,
     pub images: Images,
 }
@@ -143,17 +147,35 @@ impl Scene {
         self.reordered || self.atlas.is_dirty() || self.layers.iter().any(Layer::is_dirty)
     }
 
+    /// Sends a layer along a track.
+    pub fn play(&mut self, id: LayerId, track: Track) {
+        let end = track.end();
+        self.moving_until = Some(self.moving_until.map_or(end, |until| until.max(end)));
+        self[id].follow(track);
+    }
+
+    /// Whether some layer is on a track that no backend has taken to its end.
+    pub fn is_playing(&self) -> bool {
+        let playing = |layer: &Layer| layer.track().is_some();
+        self.moving_until.is_some() && self.layers.iter().any(playing)
+    }
+
+    /// Until when some layer may be on its way along a track.
+    pub fn moving_until(&self) -> Option<Instant> {
+        self.moving_until
+    }
+
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
+        let now = Instant::now();
         self.order.iter().rev().find_map(|id| {
             let layer = &self.layers[id.index()];
-            if !layer.hit_testable()
-                || layer.opacity() <= 0.0
-                || layer.clip().is_some_and(|clip| !clip.contains(x, y))
-            {
+            let place = layer.placement_at(now);
+            let cut = place.clip.is_some_and(|clip| !clip.contains(x, y));
+            if !layer.hit_testable() || place.opacity <= 0.0 || cut {
                 return None;
             }
-            let [x, y] = layer.transform().invert([x, y])?;
-            let [dx, dy] = layer.offset();
+            let [x, y] = place.transform.invert([x, y])?;
+            let [dx, dy] = place.offset;
             let quad = layer.quads.hit_test(x - dx, y - dy)?;
             Some(Hit { layer: *id, quad })
         })
