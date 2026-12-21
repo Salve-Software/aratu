@@ -181,6 +181,70 @@ fn an_image_whose_box_grows_shows_at_its_last_size_until_the_next_is_made() {
 }
 
 #[test]
+fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
+    let mut scene = Scene::new();
+    let grown = signal(1.0_f32);
+    let bytes = png(1024, 1024);
+    let picture = image(bytes).size(32.0, 32.0).scale(move || grown.get());
+    crate::mount(
+        &mut scene,
+        column().fill().child(picture),
+        200.0,
+        200.0,
+        1.0,
+    );
+    settle(&mut scene, 200.0, 200.0, 1.0);
+    let made = |scene: &mut Scene| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut width = 0;
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            host::flush(scene, 200.0, 200.0, 1.0);
+            let shown = pictures(scene);
+            width = scene
+                .images
+                .slot(shown[0].1.image)
+                .expect("the image")
+                .1
+                .width();
+            if host::sharpen_due().is_none() && width != 0 {
+                std::thread::sleep(Duration::from_millis(40));
+                host::flush(scene, 200.0, 200.0, 1.0);
+                let shown = pictures(scene);
+                return scene
+                    .images
+                    .slot(shown[0].1.image)
+                    .expect("the image")
+                    .1
+                    .width();
+            }
+        }
+        width
+    };
+    assert_eq!(made(&mut scene), 32);
+
+    grown.set(2.5);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert!(
+        host::sharpen_due().is_some(),
+        "it waits to see that it stays"
+    );
+    assert_eq!(
+        made(&mut scene),
+        96,
+        "√2 cubed times as fine, to a multiple of 16"
+    );
+
+    grown.set(200.0);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(made(&mut scene), 1024, "no larger than the image");
+
+    grown.set(1.0);
+    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert_eq!(made(&mut scene), 32);
+}
+
+#[test]
 fn elements_showing_the_same_bytes_at_one_size_share_a_decode() {
     let mut scene = Scene::new();
     let bytes = png(8, 8);

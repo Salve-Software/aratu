@@ -155,6 +155,7 @@ impl<R, F> Screen<R, F> {
             rest,
             host::glide_due(),
             host::thumb_due(),
+            host::sharpen_due(),
             host::pull_due(),
             timer::next(),
         ];

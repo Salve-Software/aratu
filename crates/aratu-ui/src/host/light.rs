@@ -312,7 +312,8 @@ impl Host {
             }
             Thing::Image(node) => {
                 let near = !pane.culls || self.is_near(pane, thing);
-                self.place_picture(scene, node, near, scale);
+                let detail = pane.detail;
+                self.place_picture(scene, node, near, scale, detail);
             }
         }
     }

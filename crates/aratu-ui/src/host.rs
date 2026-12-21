@@ -1,5 +1,6 @@
 mod access;
 mod baking;
+mod detail;
 mod elastic;
 mod fields;
 #[cfg(any(target_os = "android", test))]
@@ -64,7 +65,7 @@ use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
 
-use crate::animation::{spring, spring_back, spring_then};
+use crate::animation::{self, spring, spring_back, spring_then};
 use crate::element::{AccessSpec, Axis, Element, ImageSource, KeyedList, Prop, Restyle};
 use crate::heights::Heights;
 use crate::transition::Passage;
@@ -284,6 +285,8 @@ struct Pane {
     lit: Option<Rect>,
     strays: [f32; 2],
     holds: Vec<Thing>,
+    grown: f32,
+    detail: f32,
 }
 
 /// What an element's pane does by the element's box: grow and turn about it, and slide by it.
@@ -369,6 +372,8 @@ impl Pane {
             lit: None,
             strays: [0.0, 0.0],
             holds: Vec::new(),
+            grown: 1.0,
+            detail: 1.0,
         }
     }
 }
@@ -431,6 +436,7 @@ struct Host {
     glides: Vec<Glide>,
     strayed: bool,
     restless: u8,
+    sharpen_at: Option<Instant>,
     pane_order: Vec<usize>,
     measured_panes: Vec<usize>,
     row_scratch: RowScratch,
@@ -512,6 +518,7 @@ impl Default for Host {
             glides: Vec::new(),
             strayed: false,
             restless: 0,
+            sharpen_at: None,
             pane_order: Vec::new(),
             measured_panes: Vec::new(),
             row_scratch: RowScratch::default(),
@@ -1673,6 +1680,9 @@ impl Host {
             self.light_thing(scene, Thing::Image(self.reimaged[at]), scale);
         }
         self.reimaged.clear();
+        if self.is_due_to_sharpen(Instant::now()) {
+            self.sharpen(scene, scale);
+        }
         self.take_decoded(scene, scale);
         self.place_fields(scene, scale);
         self.place_mark(scene, scale);
@@ -1711,6 +1721,7 @@ impl Host {
                 continue;
             }
             let viewport = self.settle_pane(index, scale, true);
+            self.note_growth(index);
             let pane = &self.panes[index];
             let place = pane.placement();
             let on_track = |layer: LayerId| scene[layer].track().is_some();
@@ -2536,6 +2547,12 @@ pub(crate) fn glide_due() -> Option<Instant> {
 /// When a scroll indicator has been in sight for long enough.
 pub(crate) fn thumb_due() -> Option<Instant> {
     with(|host| host.thumb_due())
+}
+
+/// When the images of an element that came to rest grown, or back, are made for its size.
+pub(crate) fn sharpen_due() -> Option<Instant> {
+    let at = with(|host| host.sharpen_at)?;
+    Some(animation::baked_until().map_or(at, |until| at.max(until)))
 }
 
 /// Whether elements mounted from now on, on this thread, leave what is out of sight out of the scene.
