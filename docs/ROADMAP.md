@@ -57,7 +57,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Only the text and the images near sight in the scene (ADR-0040)
 - [x] Benchmark: a long text, read and written in, against `NSTextView` and labels
   (`docs/benchmarks/2026-12-21-macos-long-text.md`)
-- [ ] Benchmark: the same against `UITextView` and `TextView`
+- [x] Benchmark: the same against `UITextView`, `TextView` and labels, on the simulator and the
+  emulator (`docs/benchmarks/2026-12-21-phones-long-text.md`)
 - [ ] Texts of a megabyte laid out in blocks, with only the ones near sight kept
 
 ## Phase 3 — UI core

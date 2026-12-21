@@ -79,6 +79,17 @@ character a frame ([conditions and ranges](docs/benchmarks/2026-12-21-macos-long
 | Main thread per frame, writing, µs | **243** | 1,205 |
 | Peak memory, writing, MB | 30 | **25** |
 
+The same text thrown on the iOS simulator and on the Android emulator
+([conditions and ranges](docs/benchmarks/2026-12-21-phones-long-text.md)):
+
+| | Aratu | Native |
+| --- | ---: | ---: |
+| iOS, `UITextView`: CPU, ms a second | **4.0** | 148.6 |
+| iOS, a `UILabel` for each paragraph: CPU, ms a second | **4.0** | 34.9 |
+| the same: peak memory, MB | **18** | 161 |
+| Android, `TextView`: CPU for each frame, ms | **5.8** | 25.5 |
+| the same: memory, PSS, MB | 30.0 | **18.0** |
+
 ## Running
 
 Requires stable Rust (1.95 or newer).
