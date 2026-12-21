@@ -156,6 +156,19 @@ static void use(void) {
 
     check(@"the row again", ^BOOL { return [named(start) accessibilityActivate]; });
     await(@"the message again", ^BOOL { return named(@"Reply") != nil; });
+    __block Element *words;
+    check(@"what it says, read as text", ^BOOL {
+        for (Element *element in read_now()) {
+            if ([element.accessibilityLabel containsString:@"the engine stays out of the water"]) {
+                words = element;
+            }
+        }
+        return (words.accessibilityTraits & UIAccessibilityTraitStaticText) != 0;
+    });
+    check(@"which is activated", ^BOOL { return [words accessibilityActivate]; });
+    await(@"no editor for it", ^BOOL {
+        return !find(surface(), ^BOOL(UIView *view) { return view.isFirstResponder; });
+    });
     check(@"the flag, a switch that is off", ^BOOL {
         Element *flag = named(@"Flag");
         return [flag.accessibilityValue isEqualToString:@"0"]

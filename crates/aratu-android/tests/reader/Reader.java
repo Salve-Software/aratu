@@ -124,6 +124,10 @@ public final class Reader extends Instrumentation {
             AccessibilityNodeInfo read = ui.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
             return read != null && "\u2039 Inbox".contentEquals(read.getText()) ? read : null;
         });
+        AccessibilityNodeInfo words =
+                first(node -> text(node).contains("the engine stays out of the water"));
+        check("what it says is a text, not a field", words != null && !words.isEditable()
+                && "android.widget.TextView".contentEquals(words.getClassName()));
         AccessibilityNodeInfo flag = await("the flag", () -> find("Flag"));
         check("the flag is a switch that is off",
                 flag.isCheckable() && !flag.isChecked()
