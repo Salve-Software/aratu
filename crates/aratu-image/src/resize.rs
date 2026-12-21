@@ -22,7 +22,19 @@ fn taps(from: u32, to: u32) -> Vec<Vec<(usize, f32)>> {
         .collect()
 }
 
-/// Shrinks premultiplied RGBA from `width` x `height` to `to_width` x `to_height`.
+/// Adds up what each texel of a smaller row covers of a source row.
+fn squeeze(source: &[[u8; 4]], across: &[Vec<(usize, f32)>], row: &mut [[f32; 4]]) {
+    for (out, taps) in row.iter_mut().zip(across) {
+        *out = [0.0; 4];
+        for &(texel, share) in taps {
+            for (sum, value) in out.iter_mut().zip(source[texel]) {
+                *sum += f32::from(value) * share;
+            }
+        }
+    }
+}
+
+/// Shrinks premultiplied RGBA from `width` x `height` to `to_width` x `to_height`, a row at a time.
 pub(crate) fn shrink(
     rgba: &[u8],
     width: u32,
@@ -30,34 +42,26 @@ pub(crate) fn shrink(
     to_width: u32,
     to_height: u32,
 ) -> Vec<u8> {
-    let across = taps(width, to_width);
-    let down = taps(height, to_height);
-    let row_texels = to_width as usize * 4;
-    let mut rows = vec![0.0_f32; height as usize * row_texels];
-    for (source, row) in rgba
-        .chunks_exact(width as usize * 4)
-        .zip(rows.chunks_exact_mut(row_texels))
-    {
-        for (out, taps) in row.chunks_exact_mut(4).zip(&across) {
-            for &(texel, share) in taps {
-                for channel in 0..4 {
-                    out[channel] += f32::from(source[texel * 4 + channel]) * share;
+    let (across, down) = (taps(width, to_width), taps(height, to_height));
+    let (texels, _) = rgba.as_chunks::<4>();
+    let (width, to_width) = (width as usize, to_width as usize);
+    let mut squeezed = (usize::MAX, vec![[0.0; 4]; to_width]);
+    let mut sums = vec![[0.0; 4]; to_width];
+    let mut shrunk = Vec::with_capacity(to_width * to_height as usize * 4);
+    for taps in &down {
+        sums.fill([0.0; 4]);
+        for &(at, share) in taps {
+            if squeezed.0 != at {
+                squeeze(&texels[at * width..][..width], &across, &mut squeezed.1);
+                squeezed.0 = at;
+            }
+            for (sum, row) in sums.iter_mut().zip(&squeezed.1) {
+                for (sum, value) in sum.iter_mut().zip(row) {
+                    *sum += value * share;
                 }
             }
         }
-    }
-    let mut shrunk = vec![0_u8; to_height as usize * row_texels];
-    for (out_row, taps) in shrunk.chunks_exact_mut(row_texels).zip(&down) {
-        let mut sums = vec![0.0_f32; row_texels];
-        for &(texel, share) in taps {
-            let row = &rows[texel * row_texels..(texel + 1) * row_texels];
-            for (sum, value) in sums.iter_mut().zip(row) {
-                *sum += value * share;
-            }
-        }
-        for (out, sum) in out_row.iter_mut().zip(&sums) {
-            *out = (sum + 0.5).clamp(0.0, 255.0) as u8;
-        }
+        shrunk.extend(sums.iter().flatten().map(|sum| (sum + 0.5) as u8));
     }
     shrunk
 }
@@ -93,6 +97,15 @@ mod tests {
             "the first texel and half the second"
         );
         assert_eq!(shrunk[4], 170, "half a black texel and a red one");
+    }
+
+    #[test]
+    fn a_row_that_two_rows_share_counts_in_both() {
+        let column: Vec<u8> = [[0, 0, 0, 255], [90, 0, 0, 255], [240, 0, 0, 255]].concat();
+
+        let shrunk = shrink(&column, 1, 3, 1, 2);
+
+        assert_eq!([shrunk[0], shrunk[4]], [30, 190]);
     }
 
     #[test]
