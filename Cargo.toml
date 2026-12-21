@@ -55,3 +55,18 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[profile.ship.package.zeno]
+opt-level = "s"
+
+[profile.ship.package.skrifa]
+opt-level = "s"
+
+[profile.ship.package.swash]
+opt-level = "s"
+
+[profile.ship.package.jni]
+opt-level = "s"
+
+[profile.ship.package.android-activity]
+opt-level = "s"

@@ -15,7 +15,8 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android30-c
 export CC_aarch64_linux_android="$bin/aarch64-linux-android30-clang"
 export AR_aarch64_linux_android="$bin/llvm-ar"
 cargo rustc --profile "$profile" -p "$package" --lib --crate-type cdylib --target "$target" \
-    --manifest-path "$root/Cargo.toml"
+    --manifest-path "$root/Cargo.toml" -- \
+    -C link-arg=-Wl,--pack-dyn-relocs=relr -C link-arg=-Wl,--icf=all
 
 built="$root/target/$target/$profile"
 out="$built/$package-apk"
