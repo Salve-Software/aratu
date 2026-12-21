@@ -10,8 +10,9 @@ crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene'
 crates/aratu-image     PNG and JPEG decoded to premultiplied RGBA on worker threads
 crates/aratu-ui        elements, layout, reactive properties on top of the scene
 crates/aratu-render    the backend contract and its conformance tests; no GPU code
-crates/aratu-metal     Apple backends: Metal, IOSurface, compositor layers; the only `unsafe`
+crates/aratu-metal     Apple backends: Metal, IOSurface, compositor layers; UIKit host; `unsafe`
 crates/aratu-wgpu      wgpu backend for the other platforms
+crates/aratu-android   the Android activity, in Java, and the bridge to it over JNI; `unsafe`
 crates/aratu-shell     platform: window, input, when to draw
 examples/              demo apps, which are also benchmark scenarios
 bench/                 native arms and measurement scripts
@@ -19,15 +20,16 @@ docs/adrs/             decisions
 docs/benchmarks/       measured numbers
 ```
 
-Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← backends ← `aratu-shell` ←
-`aratu-ui` ← app. `aratu-reactive`, `aratu-text` and `aratu-image` depend on nothing above the
+Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← backends and
+`aratu-android` ← `aratu-shell` ← `aratu-ui` ← app. `aratu-reactive`, `aratu-text` and `aratu-image` depend on nothing above the
 scene.
 
 ## Where each thing lives
 
 - Data the screen shows → column in `aratu-scene`
 - Everything that calls wgpu → `aratu-wgpu`
-- Everything that calls Metal, Core Animation or IOSurface → `aratu-metal`
+- Everything that calls Metal, Core Animation, Core Text or IOSurface → `aratu-metal`
+- Everything that calls Java, or is Java → `aratu-android`
 - Everything that calls winit → `aratu-shell`
 - What every backend must do → `aratu-render`, as a trait method or a conformance case
 - Shader → file next to the module that uses it, embedded at build time
@@ -48,8 +50,8 @@ scene.
   name, whether that means uploading 64 rects or updating one compositor layer (ADR-0002, ADR-0009).
 - **One column, one GPU buffer.** Position changes often and style rarely; together, every move
   would re-upload the style (ADR-0002).
-- **Moving the layer is a uniform, not a rect.** Scroll and pan go through `Layer::set_offset`: 32
-  bytes, whatever the number of quads.
+- **Moving the layer is a uniform, not a rect.** Scroll, pan, fade, scale and rotation go through
+  the layer's uniform: 48 bytes, whatever the number of quads.
 - **Gamma-space blending.** The render target has no sRGB suffix, in the window and offscreen alike,
   so colors match UIKit, Android and browsers (ADR-0003).
 - **Shaders compile in `QuadRenderer::new`.** No pipeline is created during a frame.

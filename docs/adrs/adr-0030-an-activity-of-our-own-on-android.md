@@ -1,0 +1,78 @@
+# ADR-0030: An activity of our own on Android
+
+**Status:** Accepted
+**Date:** 2026-12-20
+**Version:** 1.0
+
+---
+
+## Context
+
+Android ran in the system's `NativeActivity` (ADR-0014), which gives native code a surface, a
+queue of touches and keys, and one rectangle. It has no `InputConnection`: an input method can only
+send it key events, so there is no autocorrection, no suggestion, no composition and no emoji from
+the keyboard. winit asks for the keyboard on the window's root view, which is not a text editor.
+The rectangle is measured below an action bar the app never shows, says nothing of the keyboard,
+and from target 35 covers the whole window.
+
+## Decision
+
+`crates/aratu-android` holds `AratuActivity`, one Java class that extends `NativeActivity`, and the
+bridge to it. The native library still draws, gets touches and keys through winit and runs
+`android_main` as before.
+
+**An invisible editor.** The activity adds a one-pixel view that is a text editor and owns an
+`Editable`. The input method edits it through a `BaseInputConnection`, and once per batch of edits
+the activity passes the whole state on: the text, the selection and the range being composed. The
+shell delivers it as `Input::Edit`, and the focused field replaces what it holds. When the app
+changes the field, or the user moves the caret by touch, the whole state goes the other way and
+the input method restarts on it. The shell remembers what the Java side last held, so a change is
+never echoed. Flutter and GameActivity exchange whole states for the same reason: two editors that
+apply each other's operations drift apart.
+
+**The edges of the window.** The activity reports the insets of the system bars, the cutout and
+the keyboard, whichever covers more on each side. They are the safe area, so what follows
+`safe_area()` rises above the keyboard. The window lays out under the bars on every target.
+
+**The bar icons** are dark over a light `Config::background` and light over a dark one.
+
+**The bridge.** Natives are registered from Rust, on the class of the running activity, when the
+event loop starts: the library is loaded by `NativeActivity`, where the virtual machine does not
+look for exported natives. Java passes nothing before the bridge says it is connected. What it hears
+waits in one inbox; consecutive edges or edits replace each other, and the shell's `Waker` wakes the
+loop. In an activity other than this one the bridge does not connect and the shell keeps what
+winit offers.
+
+**No Gradle still.** `examples/android.sh` compiles the class with `javac` and `d8` from the SDK
+and adds a 10 KB `classes.dex` to the APK.
+
+`aratu-android` joins `aratu-metal` as a crate with `unsafe`, for JNI.
+
+## Alternatives Considered
+
+- **`GameActivity`.** Its input connection exchanges whole states as this one does, and it reports
+  insets, but it comes as an AAR with a C++ library and asks for Gradle; this is one class.
+- **Text from key events alone.** What `NativeActivity` gives: enough for a hardware keyboard,
+  not for a phone.
+- **Passing each edit as an operation.** Less data, but both sides must apply the same rules to
+  selections, surrogate pairs and batches, and an app that rewrites the text while the user types
+  breaks the order. A field's text is short.
+
+## Consequences
+
+Checked on the Android 17 emulator with Gboard: the keyboard shows and hides with the focus, the
+form rises above it, words start in capitals, suggestions appear, letters, backspace, accents and
+emoji arrive, and the action key submits; after the app clears the field, the keyboard starts over
+on the empty text. Gboard committed each key in this field without a composition; the range being
+composed, and the line drawn under it, are covered by tests.
+
+The inbox and the natives are one per process: a second window of the same app would need them per
+activity. The keyboard slides in while the safe area jumps to its final height, as on iOS; the
+insets animation callback would let it follow. TalkBack does not reach the scene yet: this
+activity is where its virtual views would come from. Fields always ask for a text keyboard.
+
+## References
+
+- [ADR-0014](adr-0014-android-through-the-portable-path.md)
+- [ADR-0026](adr-0026-text-input.md)
+- `crates/aratu-android/`

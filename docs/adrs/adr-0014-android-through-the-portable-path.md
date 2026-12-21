@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -47,6 +47,12 @@ and `list` its 10,000 rows, with text, and scrolls and coasts by touch. Sent to 
 and opened again, `list` comes back in the same process with its screen where it was: the scene
 is retained and only the renderer is made again. An emulator is not a device: no number from it
 is recorded.
+
+---
+
+**Since version 1.1** the examples run in `AratuActivity`, which extends `NativeActivity` with an
+input connection and the window's insets (ADR-0030), and share `examples/android.sh` and one
+manifest. The rest of this record stands.
 
 ---
 

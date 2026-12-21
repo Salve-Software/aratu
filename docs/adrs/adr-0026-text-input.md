@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -58,6 +58,17 @@ safe area while it is up, so content padded by `safe_area()` rises above it.
 - **Leaving the input method always on.** macOS would keep composing into the window when no
   field takes text.
 
+### Android (version 1.2)
+
+The input method keeps the text itself there, in the editor of `AratuActivity` (ADR-0030). It
+sends the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the
+range being composed, and `Cx::set_text_input` gives the shell a `TextInput` with the caret and the
+same state whenever the field, its selection or the focus changes. Line breaks become spaces, as
+in a paste. A press on a focused field asks for the keyboard again, in case the user put it away.
+
+A line runs under what is being composed on every platform, both under text the input method
+marked in the field and under a composition shown at the cursor.
+
 ## Consequences
 
 `examples/form` with `--auto` writes a field a character a frame: 95.8 µs of UI work and 93 µs of
@@ -66,13 +77,14 @@ compositor updates per frame in the first run (M4, layers backend).
 The field is one line: Enter submits and pasted line breaks become spaces. Text wider than the
 field is not scrolled, and drags do not select yet. On iOS there are no compositions,
 autocorrection or marked text until the view adopts `UITextInput`, and the safe area jumps to the
-keyboard's height instead of following its animation. Android's soft keyboard is not shown. There
-is no accessibility for fields yet. An editable paragraph costs a cosmic-text buffer, as every
+keyboard's height instead of following its animation. Fields have no choice of keyboard yet,
+such as numbers or e-mail. An editable paragraph costs a cosmic-text buffer, as every
 label did before ADR-0023.
 
 ## References
 
 - [ADR-0023](adr-0023-text-from-cached-words.md)
 - [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md)
+- [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md)
 - `crates/aratu-ui/src/editing.rs`, `crates/aratu-ui/src/host/fields.rs`,
   `crates/aratu-ui/src/field_tests.rs`
