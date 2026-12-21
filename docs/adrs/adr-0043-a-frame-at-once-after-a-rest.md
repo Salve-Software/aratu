@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -32,6 +32,11 @@ events.
 
 Nothing begins by itself while nobody can see the window, by its occlusion on macOS and the
 application's state on iOS. The link does not tick then either.
+
+**Android (version 1.1).** A frame asked for 40 ms or more after the last one began is drawn as soon
+as the loop is through with what it heard, and the ones that follow with the display's vsync. The
+compositor collects at a fixed point of each refresh, so a frame begun with a vsync has to wait for
+the one after it, and one begun as the touch arrives is often in time for the next.
 
 ## Alternatives Considered
 
@@ -67,12 +72,22 @@ Process CPU on macOS (MacBook M4, `--release`, three interleaved runs of 14 s, m
 
 Scenarios that draw every frame did not change (`list`, `feed` and `tiles` with `--auto`).
 
+On the Android 17 emulator, `form`'s button held for 90 ms and let go sixteen times with a rest
+between, medians of three interleaved runs each, from when the system says the touch was:
+
+| | With the vsync | At once |
+| --- | ---: | ---: |
+| To the frame handed over, ms | 36.7, 35.3, 34.3 | 21.4, 22.6, 22.5 |
+| To the frame on the screen, ms | 73, 73, 84 | 52, 51, 46 |
+
+Some 18 ms of each are the way of a simulated touch to the app. Views wait for the vsync.
+
 A frame may now begin at any time and not only after a vsync, so what a frame does must not count on
-it. Android still waits for the next vsync, as Views do.
+it.
 
 ## References
 
 - [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
   [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md)
 - `crates/aratu-metal/src/clock.rs`, `crates/aratu-shell/src/ios.rs`,
-  `crates/aratu-shell/src/desktop.rs`
+  `crates/aratu-shell/src/desktop.rs`, `crates/aratu-shell/src/android.rs`
