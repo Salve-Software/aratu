@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -32,7 +32,9 @@ apply each other's operations drift apart.
 
 **The edges of the window.** The activity reports the insets of the system bars, the cutout and
 the keyboard, whichever covers more on each side. They are the safe area, so what follows
-`safe_area()` rises above the keyboard. The window lays out under the bars on every target.
+`safe_area()` rises above the keyboard. While the keyboard slides, a
+`WindowInsetsAnimation.Callback` reports the edges of every frame of its animation, so the content
+moves with it. The window lays out under the bars on every target.
 
 **The bar icons** are dark over a light `Config::background` and light over a dark one.
 
@@ -67,9 +69,9 @@ on the empty text. Gboard committed each key in this field without a composition
 composed, and the line drawn under it, are covered by tests.
 
 The inbox and the natives are one per process: a second window of the same app would need them per
-activity. The keyboard slides in while the safe area jumps to its final height, as on iOS; the
-insets animation callback would let it follow. TalkBack does not reach the scene yet: this
-activity is where its virtual views would come from. Fields always ask for a text keyboard.
+activity. Showing the keyboard took the bottom edge from 63 to 883 pixels over 20 frames on the
+emulator. TalkBack does not reach the scene yet: this activity is where its virtual views would
+come from.
 
 ## References
 

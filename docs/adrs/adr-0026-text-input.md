@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -38,6 +38,10 @@ puts the cursor at its end. The field reserves two quads right after its backgro
 selection and then the caret, so they keep their paint order whatever is mounted later. The
 caret blinks every 530 ms, solid while typing, on frames asked for by time.
 
+`keyboard(kind)` asks for the keys that suit what the field takes (text, number, decimal, phone,
+e-mail, URL), and `secure()` shows a dot per grapheme, keeps the value out of the accessibility
+tree and the clipboard, and tells the input method not to learn it.
+
 ### iOS (version 1.3)
 
 An invisible `UITextField` sits over the text of the focused field, with the same font size and
@@ -49,9 +53,12 @@ compositions and copy and paste are UIKit's; the field the app draws shows what 
 submits and Escape takes the focus away. UIKit may answer a call the host makes before returning:
 what it says then is told on the next turn of the main queue.
 
-The view follows `UIKeyboardWillChangeFrameNotification` and `UIKeyboardWillHideNotification`, and
-how far the keyboard covers it becomes the bottom of the safe area while it is up, so content
-padded by `safe_area()` rises above it.
+How far the keyboard covers the view becomes the bottom of the safe area while it is up, so content
+padded by `safe_area()` rises above it. UIKit says where the keyboard ends and in how long, on a
+curve it does not name, so the height is not computed: a view with no width is pinned between the
+top of `keyboardLayoutGuide` and the bottom of the window, UIKit slides it inside the keyboard's
+own animation, and before each frame the host reads the height its presentation layer has. A
+`UIKeyboardWillChangeFrameNotification` wakes the clock, which rests again once the view stops.
 
 Until version 1.3 the view adopted `UIKeyInput`, which has no autocorrection or compositions.
 
@@ -68,6 +75,9 @@ marked in the field and under a composition shown at the cursor.
 
 ## Alternatives Considered
 
+- **The keyboard's height computed from the notification.** It carries the end frame, the duration
+  and curve 7, a spring whose parameters UIKit does not publish; a guess drifts from the keyboard
+  by a few points in the middle and breaks when the system changes it.
 - **`UITextInput` on the view.** Full control of the caret, the selection and the magnifier, for
   about forty methods that must answer for the text's layout. The hidden field answers for its own,
   and the app's field only mirrors a state it already shares with Android.
@@ -87,9 +97,9 @@ marked in the field and under a composition shown at the cursor.
 compositor updates per frame in the first run (M4, layers backend).
 
 The field is one line: Enter submits and pasted line breaks become spaces. Text wider than the
-field is not scrolled, and drags do not select yet. On both phones the safe area jumps to the
-keyboard's height instead of following its animation. Fields have no choice of keyboard yet,
-such as numbers or e-mail. The iOS field was checked on the iOS 27.0 simulator: autocorrection
+field is not scrolled, and drags do not select yet. The safe area follows the keyboard on both
+phones, a layout per frame for as long as it slides: 22 frames in a row, 17 ms apart, on the iOS
+27.0 simulator, which draws at 60 Hz. The iOS field was checked there: autocorrection
 turned "Teh" into "The", a suggestion was taken, emoji, delete and Return arrived; a composition
 in another language was not tried there. An editable paragraph costs a cosmic-text buffer, as every
 label did before ADR-0023.
