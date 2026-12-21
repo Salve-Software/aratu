@@ -219,7 +219,7 @@ impl Host {
         std::iter::successors(node, |node| self.parents[*node])
     }
 
-    fn node_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
+    pub(super) fn node_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
         let hit = scene.hit_test(x, y)?;
         self.by_quad.get(&(hit.layer, hit.quad)).copied()
     }
@@ -555,7 +555,7 @@ fn set_pressed(target: Option<NodeRef>, down: bool) {
 }
 
 /// Tells the elements a pointer moved, once the host is free.
-fn tell(told: Told) {
+pub(super) fn tell(told: Told) {
     for released in told.released {
         set_pressed(released, false);
     }

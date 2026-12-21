@@ -146,14 +146,41 @@ pub struct Modifiers {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
-    Down { x: f32, y: f32, pointer: Pointer },
-    Move { x: f32, y: f32, pointer: Pointer },
-    Up { x: f32, y: f32, pointer: Pointer },
+    Down {
+        x: f32,
+        y: f32,
+        pointer: Pointer,
+    },
+    Move {
+        x: f32,
+        y: f32,
+        pointer: Pointer,
+    },
+    Up {
+        x: f32,
+        y: f32,
+        pointer: Pointer,
+    },
     Cancel,
     Back,
-    Scroll { x: f32, y: f32, dx: f32, dy: f32 },
+    Scroll {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    Pinch {
+        x: f32,
+        y: f32,
+        scale: f32,
+        turn: f32,
+    },
+    PinchEnd,
     Resize,
-    Key { key: Key, modifiers: Modifiers },
+    Key {
+        key: Key,
+        modifiers: Modifiers,
+    },
     Text(String),
     Compose(String),
     Edit(EditState),

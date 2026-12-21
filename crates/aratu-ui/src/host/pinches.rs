@@ -1,15 +1,17 @@
 //! Two fingers that move, enlarge and turn an element.
 
-use aratu_scene::Scene;
+use aratu_scene::{Scene, Transform};
 use aratu_shell::Pointer;
 
-use super::gestures::{Finger, Follower, PanPhase, SLOP, TRAIL, Told};
-use super::{Host, NodeRef};
+use super::gestures::{Finger, Follower, PanPhase, SLOP, TRAIL, Told, tell};
+use super::{Host, NodeRef, with};
 
 /// The least apart two fingers are taken to be, in points: any closer, one point enlarges too much.
 const CLOSE: f32 = 24.0;
 /// How soon after one finger's move the other's is told, when both moved at once, in seconds.
 const TOGETHER: f64 = 0.002;
+/// How far apart the two fingers of a trackpad are taken to be as they begin, in points.
+const SPREAD: f32 = 100.0;
 
 /// How two fingers moved, enlarged and turned an element of `size`, `about` its middle, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,10 +27,10 @@ pub struct Pinch {
 
 pub(crate) type PinchHandler = Box<dyn FnMut(Pinch)>;
 
-/// Two fingers over an element that takes them: where they were when they did, and where they are.
+/// Two fingers over an element that takes them, or a trackpad's: where they were, and where they are.
 pub(super) struct Pinching {
     target: NodeRef,
-    fingers: [Pointer; 2],
+    fingers: Option<[Pointer; 2]>,
     from: [[f32; 2]; 2],
     at: [[f32; 2]; 2],
     turn: f32,
@@ -56,6 +58,11 @@ fn turned(from: [f32; 2], to: [f32; 2]) -> f32 {
 }
 
 impl Pinching {
+    fn has(&self, pointer: Pointer) -> bool {
+        let mut fingers = self.fingers.iter().flatten();
+        fingers.any(|finger| *finger == pointer)
+    }
+
     /// Whether the fingers went apart, together or round, or somewhere both with nothing to follow.
     fn strays(&self) -> bool {
         let (from, at) = (apart(self.from), apart(self.at));
@@ -92,7 +99,7 @@ impl Host {
         let at = [other.at, last.at];
         self.pinch = Some(Pinching {
             target: self.node_ref(target),
-            fingers: [other.pointer, last.pointer],
+            fingers: Some([other.pointer, last.pointer]),
             from: at,
             at,
             turn: 0.0,
@@ -116,10 +123,10 @@ impl Host {
 
     /// Goes on with a pinch, and begins it when it is meant; `None` if the finger is not in one yet.
     pub(super) fn pinch_moved(&mut self, finger: &mut Finger, now: f64) -> Option<Told> {
-        let is_in = |pinch: &mut Pinching| pinch.fingers.contains(&finger.pointer);
-        let mut pinch = self.pinch.take_if(is_in)?;
+        let mut pinch = self.pinch.take_if(|pinch| pinch.has(finger.pointer))?;
         let before = between(pinch.at);
-        pinch.at[usize::from(pinch.fingers[1] == finger.pointer)] = finger.at;
+        let second = pinch.fingers.is_some_and(|[_, it]| it == finger.pointer);
+        pinch.at[usize::from(second)] = finger.at;
         pinch.turn += turned(before, between(pinch.at));
         let mut told = Told::default();
         if pinch.began.is_none() {
@@ -130,7 +137,7 @@ impl Host {
             pinch.began = Some(now);
             self.let_go_alone(finger, &mut told, now);
             let mut fingers = self.fingers.iter();
-            let other = fingers.position(|other| pinch.fingers.contains(&other.pointer));
+            let other = fingers.position(|other| pinch.has(other.pointer));
             if let Some(index) = other {
                 let mut other = self.fingers.remove(index);
                 self.let_go_alone(&mut other, &mut told, now);
@@ -150,8 +157,7 @@ impl Host {
     /// A finger went off with something around the element that two of them could have taken.
     pub(super) fn pinch_lost(&mut self, finger: &Finger) {
         let went = |pinch: &Pinching| {
-            let is_in = pinch.fingers.contains(&finger.pointer);
-            is_in && !self.moves_within(finger, pinch.target.node)
+            pinch.has(finger.pointer) && !self.moves_within(finger, pinch.target.node)
         };
         if self.pinch.as_ref().is_some_and(went) {
             self.pinch = None;
@@ -165,14 +171,51 @@ impl Host {
         pointer: Pointer,
         now: f64,
     ) -> Option<Told> {
-        let is_in = |pinch: &mut Pinching| pinch.fingers.contains(&pointer);
-        let pinch = self.pinch.take_if(is_in)?;
+        let pinch = self.pinch.take_if(|pinch| pinch.has(pointer))?;
         pinch.began?;
-        let [one, other] = pinch.fingers;
-        self.go_on_alone(scene, if one == pointer { other } else { one }, now);
+        let mut fingers = pinch.fingers.into_iter().flatten();
+        if let Some(left) = fingers.find(|finger| *finger != pointer) {
+            self.go_on_alone(scene, left, now);
+        }
         let mut told = Told::default();
         told.pinched = self.pinched(&pinch, PanPhase::Released, now);
         Some(told)
+    }
+
+    /// Goes on with what a trackpad enlarges and turns: the innermost under a point that takes it.
+    fn spread(&mut self, scene: &Scene, at: [f32; 2], by: f32, turn: f32, now: f64) -> Told {
+        if self.pinch.is_none() {
+            let hit = self.node_at(scene, at[0], at[1]);
+            let takes = |node: &usize| self.pinches.contains_key(node);
+            let target = self.ancestors(hit).find(takes);
+            let aside = [-SPREAD / 2.0, SPREAD / 2.0].map(|aside| [at[0] + aside, at[1]]);
+            self.pinch = target.map(|target| Pinching {
+                target: self.node_ref(target),
+                fingers: None,
+                from: aside,
+                at: aside,
+                turn: 0.0,
+                began: Some(now),
+                trail: Vec::new(),
+            });
+        }
+        let mut told = Told::default();
+        if let Some(mut pinch) = self.pinch.take_if(|pinch| pinch.fingers.is_none()) {
+            let spread = Transform::around(middle(pinch.at), by, turn);
+            pinch.at = pinch.at.map(|point| spread.apply(point));
+            pinch.turn += turn;
+            told.pinched = self.pinched(&pinch, PanPhase::Moved, now);
+            self.pinch = Some(pinch);
+        }
+        told
+    }
+
+    /// The trackpad's fingers lifted.
+    fn spread_ended(&mut self, now: f64) -> Told {
+        let pinch = self.pinch.take_if(|pinch| pinch.fingers.is_none());
+        let mut told = Told::default();
+        told.pinched = pinch.and_then(|pinch| self.pinched(&pinch, PanPhase::Released, now));
+        told
     }
 
     pub(super) fn pinch_cancelled(&mut self) -> Option<(NodeRef, Pinch)> {
@@ -209,4 +252,13 @@ impl Host {
         };
         Some((pinch.target, pinched))
     }
+}
+
+/// A trackpad enlarged and turned what is under a point, by so many times and so far clockwise.
+pub(crate) fn spread(scene: &Scene, at: [f32; 2], by: f32, turn: f32, now: f64) {
+    tell(with(|host| host.spread(scene, at, by, turn, now)));
+}
+
+pub(crate) fn spread_ended(now: f64) {
+    tell(with(|host| host.spread_ended(now)));
 }

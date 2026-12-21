@@ -180,7 +180,11 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     fn input(&mut self, cx: &mut Cx, input: Input) {
         let now = self.started.elapsed().as_secs_f64();
         host::catch_up(Instant::now());
-        if host::is_told() && matches!(input, Input::Down { .. } | Input::Scroll { .. }) {
+        let moves = matches!(
+            input,
+            Input::Down { .. } | Input::Scroll { .. } | Input::Pinch { .. }
+        );
+        if moves && host::is_told() {
             host::thaw();
             flush(cx);
         }
@@ -215,6 +219,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Scroll { x, y, dx, dy } => {
                 host::scroll_at(cx.scene, x, y, -dx, -dy);
             }
+            Input::Pinch { x, y, scale, turn } => {
+                host::spread(cx.scene, [x, y], scale, turn, now);
+            }
+            Input::PinchEnd => host::spread_ended(now),
             Input::Key { key, modifiers } => host::key(key, modifiers),
             Input::Text(text) => host::type_text(&text),
             Input::Compose(text) => host::compose(&text),

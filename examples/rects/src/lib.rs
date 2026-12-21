@@ -307,6 +307,8 @@ impl App for Rects {
             Input::Down { .. } | Input::Move { .. } | Input::Up { .. } => {}
             Input::Scroll { dx, dy, .. } => self.pan(cx.scene, dx, dy),
             Input::Resize
+            | Input::Pinch { .. }
+            | Input::PinchEnd
             | Input::Back
             | Input::Key { .. }
             | Input::Text(_)

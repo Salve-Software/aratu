@@ -261,3 +261,32 @@ fn the_finger_that_is_left_goes_on_by_itself() {
     let over = *pinches.borrow().last().expect("a pinch");
     assert_eq!((over.phase, over.speed), (PanPhase::Cancelled, [0.0, 0.0]));
 }
+
+#[test]
+fn a_trackpad_enlarges_and_turns_what_is_under_the_cursor() {
+    let (pinches, tapped) = (Rc::default(), Log::default());
+    let screen = column().child(picture(&pinches).child(button("send", &tapped)));
+    let mut hand = Hand::over(screen);
+    for _ in 0..3 {
+        host::spread(&hand.scene, [50.0, 25.0], 1.1, 0.0, hand.now);
+        host::spread(&hand.scene, [50.0, 25.0], 1.0, 0.1, hand.now);
+        hand.settle();
+    }
+    host::spread_ended(hand.now);
+    let told = std::mem::take(&mut *pinches.borrow_mut());
+    let phases: Vec<_> = told.iter().map(|pinch| pinch.phase).collect();
+    assert_eq!(phases[..6], [PanPhase::Moved; 6]);
+    assert_eq!(phases[6..], [PanPhase::Released]);
+    let last = told[6];
+    assert!(
+        (last.scale - 1.1_f32.powi(3)).abs() < 1e-3,
+        "{}",
+        last.scale
+    );
+    assert!((last.turn - 0.3).abs() < 1e-3, "{}", last.turn);
+    assert!(last.by.iter().all(|by| by.abs() < 1e-3));
+    assert!(taken(&tapped).is_empty(), "nothing is pressed");
+
+    host::spread(&hand.scene, [350.0, 390.0], 2.0, 0.0, hand.now);
+    assert!(pinches.borrow().is_empty(), "nothing there takes it");
+}

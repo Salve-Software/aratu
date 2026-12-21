@@ -271,6 +271,15 @@ impl<A: App> Runner<A> {
         self.settle();
     }
 
+    /// Tells what a trackpad enlarged by `scale` or turned under the cursor since it last did.
+    fn spread(&mut self, phase: TouchPhase, scale: f32, turn: f32) {
+        let (x, y) = self.cursor;
+        self.dispatch(match phase {
+            TouchPhase::Started | TouchPhase::Moved => Input::Pinch { x, y, scale, turn },
+            TouchPhase::Ended | TouchPhase::Cancelled => Input::PinchEnd,
+        });
+    }
+
     fn schedule(&mut self) {
         let Some(gfx) = &self.gfx else { return };
         let wait = gfx.pacer.schedule(&gfx.window);
@@ -435,6 +444,13 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                 };
                 let (x, y) = self.cursor;
                 self.dispatch(Input::Scroll { x, y, dx, dy });
+            }
+            WindowEvent::PinchGesture { delta, phase, .. } => {
+                let grown = 1.0 + delta as f32;
+                self.spread(phase, if grown > 0.0 { grown } else { 1.0 }, 0.0);
+            }
+            WindowEvent::RotationGesture { delta, phase, .. } => {
+                self.spread(phase, 1.0, -delta.to_radians());
             }
             WindowEvent::Touch(touch) => {
                 let (x, y) = (
