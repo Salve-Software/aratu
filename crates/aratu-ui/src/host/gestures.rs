@@ -67,16 +67,16 @@ pub(crate) type DoubleTap = Box<dyn FnMut(Tapped)>;
 pub(crate) type Press = Box<dyn FnMut(bool)>;
 pub(crate) type PanHandler = Box<dyn FnMut(Pan)>;
 
-/// The way an element is panned, whether it is now, which only reads signals, and what hears it.
+/// The way an element is panned, whether it is for a pointer that went so far, and what hears it.
 pub(crate) struct PanSpec {
     pub(crate) axis: PanAxis,
-    pub(crate) when: Box<dyn Fn() -> bool>,
+    pub(crate) when: Box<dyn Fn([f32; 2]) -> bool>,
     pub(crate) handler: PanHandler,
 }
 
 impl PanSpec {
-    fn takes(&self, axis: Axis) -> bool {
-        self.axis.takes(axis) && (self.when)()
+    fn takes(&self, axis: Axis, travel: [f32; 2]) -> bool {
+        self.axis.takes(axis) && (self.when)(travel)
     }
 }
 
@@ -282,7 +282,11 @@ impl Host {
         let axis = Axis::dominant(travel[0], travel[1]);
         let mut at_its_end = None;
         for node in self.ancestors(drag.hit) {
-            if self.pans.get(&node).is_some_and(|pan| pan.takes(axis)) {
+            if self
+                .pans
+                .get(&node)
+                .is_some_and(|pan| pan.takes(axis, travel))
+            {
                 return Some(Follower::Pan(self.node_ref(node)));
             }
             let Some(pane) = self.pane_of[node].filter(|_| drag.pane.is_some()) else {

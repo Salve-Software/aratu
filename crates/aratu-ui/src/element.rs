@@ -857,14 +857,14 @@ impl Element {
 
     /// Calls `handler` as a pointer drags the element along `axis`, in place of a tap or a scroll.
     pub fn on_pan(self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
-        self.on_pan_while(axis, || true, handler)
+        self.on_pan_while(axis, |_| true, handler)
     }
 
-    /// As `on_pan`, for a pointer that sets off while `when`, which only reads signals.
+    /// As `on_pan`, for a pointer that sets off as far as `when` takes, which only reads signals.
     pub(crate) fn on_pan_while(
         mut self,
         axis: PanAxis,
-        when: impl Fn() -> bool + 'static,
+        when: impl Fn([f32; 2]) -> bool + 'static,
         handler: impl FnMut(Pan) + 'static,
     ) -> Self {
         self.on_pan = Some(PanSpec {

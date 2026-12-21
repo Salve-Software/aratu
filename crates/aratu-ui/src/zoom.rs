@@ -12,6 +12,8 @@ const GIVE: f32 = 0.55;
 const RESISTS: f32 = 0.35;
 /// How far on something let go of moves, in seconds at the speed it had.
 const THROWN: f32 = 0.2;
+/// How near its edge, in points, an enlarged element is at it, and leaves a finger to what is around.
+const EDGE: f32 = 0.5;
 
 fn motion() -> Spring {
     Spring::new(2.5, 1.0)
@@ -50,6 +52,16 @@ impl Pose {
         place.map(|side| (side * (self.size - 1.0) / 2.0).max(0.0))
     }
 
+    /// Whether it has room to go the way of `travel`, along the way that is most of it.
+    fn goes(self, travel: [f32; 2], place: [f32; 2]) -> bool {
+        let axis = usize::from(travel[1].abs() > travel[0].abs());
+        let room = self.room(place)[axis];
+        match travel[axis] > 0.0 {
+            true => self.offset[axis] < room - EDGE,
+            false => self.offset[axis] > -room + EDGE,
+        }
+    }
+
     fn within(self, place: [f32; 2]) -> Self {
         let room = self.room(place);
         let offset = [0, 1].map(|axis| self.offset[axis].clamp(-room[axis], room[axis]));
@@ -78,6 +90,7 @@ struct Zoom {
     offset: [Signal<f32>; 2],
     size: Signal<f32>,
     held: Signal<Option<Pose>>,
+    place: Signal<[f32; 2]>,
     most: f32,
 }
 
@@ -122,7 +135,14 @@ impl Zoom {
         spring(self.size, rest.size, motion());
     }
 
+    /// Whether a finger that went so far moves it: enlarged, with room to go that way.
+    fn takes(self, travel: [f32; 2]) -> bool {
+        let pose = self.pose();
+        pose.size > 1.01 && pose.goes(travel, self.place.get_untracked())
+    }
+
     fn pinched(self, pinch: Pinch) {
+        self.place.set(pinch.size);
         let from = self.hold();
         let size = resisted(from.size * pinch.scale, self.most);
         let now = from.enlarged(pinch.about, size).moved(pinch.by);
@@ -138,6 +158,7 @@ impl Zoom {
     }
 
     fn panned(self, pan: Pan) {
+        self.place.set(pan.size);
         let from = self.hold();
         let now = from.moved(pan.by);
         match pan.phase {
@@ -148,6 +169,7 @@ impl Zoom {
     }
 
     fn tapped_twice(self, tap: Tapped) {
+        self.place.set(tap.size);
         let now = self.pose();
         let to = match now.size > 1.01 {
             true => Pose::AT_REST,
@@ -164,6 +186,7 @@ impl Element {
             offset: [signal(0.0), signal(0.0)],
             size: signal(1.0),
             held: signal(None),
+            place: signal([0.0, 0.0]),
             most: most.max(1.0),
         };
         self.offset(move || zoom.offset.map(Signal::get))
@@ -172,7 +195,7 @@ impl Element {
             .on_double_tap(move |tap| zoom.tapped_twice(tap))
             .on_pan_while(
                 PanAxis::Any,
-                move || zoom.size.get_untracked() > 1.01,
+                move |travel| zoom.takes(travel),
                 move |pan| zoom.panned(pan),
             )
     }
@@ -278,6 +301,33 @@ mod tests {
         }
         app.settle();
         assert!(near(frame(&app), [100.0, 150.0, 200.0, 100.0]));
+    }
+
+    #[test]
+    fn an_enlarged_photo_at_its_edge_leaves_the_finger_to_the_pages() {
+        let position = crate::signal(0.0);
+        let mut app = Headless::new(400.0, 400.0, 1.0, move || {
+            let page = |_| {
+                column()
+                    .fill()
+                    .shrink(0.0)
+                    .child(photo().size(400.0, 400.0))
+            };
+            let pages = crate::horizontal_scroll().paged().position(position).fill();
+            pages.children((0..3).map(page))
+        });
+        app.pinch([200.0, 200.0], [40.0, 120.0], 0.0, 0.3);
+        app.settle();
+        app.drag([200.0, 200.0], [150.0, 200.0], 0.5);
+        app.settle();
+        assert_eq!(position.get(), 0.0, "the photo moves");
+        app.drag([380.0, 200.0], [20.0, 200.0], 0.5);
+        app.settle();
+        assert_eq!(position.get(), 0.0, "to its edge");
+        app.advance(1.0);
+        app.drag([300.0, 200.0], [100.0, 200.0], 0.5);
+        app.settle();
+        assert_eq!(position.get(), 400.0, "and the pages then");
     }
 
     #[test]
