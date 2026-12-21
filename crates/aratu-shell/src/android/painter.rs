@@ -76,6 +76,7 @@ struct Orders {
     size: (u32, u32),
     quit: bool,
     failure: Option<Error>,
+    on_screen: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// A frame that waits for the keyboard: to be moved for it, or to be there from an instant on.
@@ -150,8 +151,12 @@ fn collect(shared: Arc<Shared>, sent: u64, times: usize) {
         let mut orders = lock(&shared.orders);
         orders.collected = orders.collected.max(sent);
         orders.collected_at = Some(Instant::now());
+        let first = orders.on_screen.take();
         drop(orders);
         shared.done.notify_all();
+        if let Some(first) = first {
+            first();
+        }
     });
 }
 
@@ -210,6 +215,11 @@ impl Painter {
     pub(super) fn failure(&self) -> Option<Error> {
         let failure = lock(&self.shared.orders).failure.take();
         failure.or_else(|| self.is_gone().then_some(Error::Painter))
+    }
+
+    /// Calls `then` once the system has taken the next frame drawn, from a thread of its own.
+    pub(super) fn once_on_screen(&self, then: impl FnOnce() + Send + 'static) {
+        lock(&self.shared.orders).on_screen = Some(Box::new(then));
     }
 
     /// Hands a window over to be drawn in, without waiting for it to be ready.
@@ -492,6 +502,9 @@ impl Hand {
             let mut surface = lock(&self.shared.surface);
             surface.as_mut().map_or(Ok(()), RenderSurface::present)?;
             drop(surface);
+            if lock(&self.shared.orders).on_screen.is_some() {
+                self.mark(1);
+            }
             return match apart {
                 true => self.await_frame(),
                 false => Ok(()),

@@ -306,6 +306,10 @@ impl<A: App> Runner<A> {
         let Some(window) = Window::of(&self.activity) else {
             return;
         };
+        if let Some(bridge) = self.bridge.clone() {
+            self.painter
+                .once_on_screen(move || bridge.shown_first_frame());
+        }
         self.painter.show(window.clone());
         let view = self.view(&window);
         (self.window, self.seen) = (Some(window), Some(view));

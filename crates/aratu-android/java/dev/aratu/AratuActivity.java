@@ -24,6 +24,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.MotionEvent;
+import android.view.SurfaceHolder;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsAnimationControlListener;
@@ -69,6 +70,8 @@ public final class AratuActivity extends NativeActivity {
     private static final Interpolator GOING = new PathInterpolator(0.2f, 0, 0, 1);
     /** How long all stands still at most until there is a keyboard again, on a way to nowhere. */
     private static final long PATIENCE = 3000;
+    /** How long a window waits at most for its first frame before it says it was drawn anyway. */
+    private static final long FIRST_FRAME = 2000;
     private static final int NOWHERE = -1;
 
     /** What is posted here does not wait for the views to be laid out. */
@@ -83,6 +86,9 @@ public final class AratuActivity extends NativeActivity {
     private boolean hasKeyboard;
     private BackGesture inside;
     private BackGesture ofKeyboard;
+    /** What tells the system the window was drawn, held until its first frame is on the screen. */
+    private Runnable drawn;
+    private boolean shown;
 
     /** Targets below 35 keep the window off the system bars and the cutout unless told not to. */
     @SuppressWarnings("deprecation")
@@ -121,6 +127,36 @@ public final class AratuActivity extends NativeActivity {
                 hand.hearControls();
             }
         });
+    }
+
+    /** A new surface has nothing on it until native code shows a frame. */
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+        shown = false;
+        super.surfaceCreated(holder);
+    }
+
+    /**
+     * The window counts as drawn once its first frame is on the screen, so that what the system
+     * shows while an app starts or comes back stays until then, and not an empty window.
+     */
+    @Override
+    public void surfaceRedrawNeededAsync(SurfaceHolder holder, Runnable finished) {
+        surfaceRedrawNeeded(holder);
+        if (shown) {
+            finished.run();
+            return;
+        }
+        drawn = finished;
+        ahead.postDelayed(this::sayDrawn, FIRST_FRAME);
+    }
+
+    private void sayDrawn() {
+        Runnable told = drawn;
+        drawn = null;
+        if (told != null) {
+            told.run();
+        }
     }
 
     /**
@@ -465,6 +501,13 @@ public final class AratuActivity extends NativeActivity {
     @SuppressWarnings("deprecation")
     void leave() {
         runOnUiThread(() -> super.onBackPressed());
+    }
+
+    void shownFirstFrame() {
+        ahead.post(() -> {
+            shown = true;
+            sayDrawn();
+        });
     }
 
     /**

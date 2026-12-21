@@ -430,6 +430,14 @@ impl Bridge {
         });
     }
 
+    /// Tells the window its first frame is on the screen, which it counts as drawn from then on.
+    pub fn shown_first_frame(&self) {
+        self.call(|env, activity| {
+            env.call_method(activity, jni_str!("shownFirstFrame"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
     /// Leaves the app, as going back from its first screen does.
     pub fn leave(&self) {
         self.call(|env, activity| {
