@@ -2,10 +2,11 @@
 
 use std::io::Write;
 use std::process::ExitCode;
+use std::time::Duration;
 
-use aratu_shell::{Config, Tick};
-use aratu_ui::Stack;
-use mail::{BACKGROUND, MESSAGES, Screen, app};
+use aratu_shell::Config;
+use aratu_ui::{Stack, after};
+use mail::{BACKGROUND, MESSAGES, Nav, Screen, app};
 
 const USAGE: &str = "\
 usage: mail [options]
@@ -14,8 +15,18 @@ usage: mail [options]
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON";
 
-/// Frames `--auto` leaves between opening a message and going back.
-const PACE: u64 = 60;
+/// How long `--auto` stays before it opens a message or goes back.
+const PACE: Duration = Duration::from_millis(700);
+
+/// Opens a message or goes back from one, again and again.
+fn page(nav: Nav, turn: usize) {
+    after(PACE, move || {
+        if !nav.pop() {
+            nav.push(Screen::Message(turn % MESSAGES));
+        }
+        page(nav, turn + 1);
+    });
+}
 
 struct Args {
     auto: bool,
@@ -72,16 +83,10 @@ fn main() -> ExitCode {
         ..Config::default()
     };
     let nav = Stack::new(Screen::Inbox);
-    let auto = args.auto;
-    let paging = move |tick: Tick| {
-        if auto && tick.frame.is_multiple_of(PACE) && !nav.pop() {
-            nav.push(Screen::Message(
-                tick.frame as usize / PACE as usize % MESSAGES,
-            ));
-        }
-        auto
-    };
-    match aratu_ui::run_with(config, move || app(nav), paging) {
+    if args.auto {
+        page(nav, 0);
+    }
+    match aratu_ui::run(config, move || app(nav)) {
         Ok(report) => {
             if args.frames.is_some() {
                 if args.json {
