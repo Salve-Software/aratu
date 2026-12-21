@@ -102,8 +102,20 @@ impl Field {
         self.tint
     }
 
+    pub(super) fn is_multiline(&self) -> bool {
+        self.multiline
+    }
+
     pub(super) fn selection(&self) -> Range<usize> {
         self.editing.selection()
+    }
+
+    /// Where the caret is in the text.
+    pub(super) fn cursor(&self) -> Position {
+        Position {
+            byte: self.editing.cursor,
+            upstream: self.upstream,
+        }
     }
 
     pub(super) fn word_at(&self, at: usize) -> Range<usize> {
@@ -471,15 +483,12 @@ impl Host {
         true
     }
 
-    /// Takes the end of a selection to a point, as the pointer that began it moves.
-    pub(super) fn select_to(&mut self, node: usize, x: f32, y: f32) {
-        let at = self.position_under(node, [x, y]);
+    /// Takes the end of a selection to a place, as the pointer that began it moves.
+    pub(super) fn select_to(&mut self, node: usize, to: Position) {
         let Some(field) = self.fields.get_mut(&node) else {
             return;
         };
-        if field.editing.cursor != at.byte {
-            field.editing.place(at.byte, true);
-            field.upstream = at.upstream;
+        if field.extend(field.editing.anchor, to) {
             self.show_edited(node);
         }
     }

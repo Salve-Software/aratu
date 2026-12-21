@@ -11,6 +11,9 @@ use super::{Drag, Host, intersection, snap};
 /// How far from the middle of a handle a finger takes hold of it; less for one that just appears.
 const REACH: f32 = 26.0;
 const CARET_REACH: f32 = 16.0;
+/// How near an edge of what a field shows a pointer that selects has it scroll on, a row at a time.
+const EDGE: f32 = 24.0;
+const PACE: Duration = Duration::from_millis(60);
 /// How long the handle of a caret stays when nobody touches it.
 const STAY: Duration = Duration::from_secs(4);
 /// The size of a drop, and of the bar and the ball of a pin.
@@ -114,13 +117,14 @@ impl Drawn {
     }
 }
 
-/// How a finger last left the text of the focused field, and what it has hold of now.
+/// How a finger last left the text of the focused field, what it has hold of now, and where it is.
 pub(super) struct Handles {
     pub(super) manner: Manner,
     shown: bool,
     menu: bool,
     touched: Instant,
     grip: Option<Grip>,
+    pulled: Option<([f32; 2], Instant)>,
     drawn: Option<Drawn>,
 }
 
@@ -135,6 +139,7 @@ impl Default for Handles {
             menu: false,
             touched: Instant::now(),
             grip: None,
+            pulled: None,
             drawn: None,
         }
     }
@@ -277,17 +282,73 @@ impl Host {
         true
     }
 
-    /// Takes what the finger has hold of to where it is now.
-    pub(super) fn pull_handle(&mut self, [x, y]: [f32; 2]) {
+    /// Takes what a pointer selects with to where it is now; `false` when it selects with nothing.
+    pub(super) fn select_along(&mut self, [x, y]: [f32; 2]) -> bool {
+        let [across, down] = match (&mut self.handles.grip, self.selecting) {
+            (Some(grip), _) => {
+                grip.moved = true;
+                grip.by
+            }
+            (None, Some(_)) => [0.0, 0.0],
+            (None, None) => return false,
+        };
+        let at = [x + across, y + down];
+        self.handles.pulled = Some((at, Instant::now() + PACE));
+        self.select_up_to(at);
+        true
+    }
+
+    /// The pointer that was selecting lifted, or was taken away.
+    pub(super) fn stop_selecting(&mut self) {
+        self.selecting = None;
+        self.handles.pulled = None;
+    }
+
+    /// The point just past the edge a pointer that selects rests at, in what the field shows.
+    fn past_the_edge(&self) -> Option<[f32; 2]> {
+        let ([x, y], _) = self.handles.pulled?;
+        let node = self.focused?;
+        let (field, _) = self.field_and_label(node)?;
+        let (row, shown) = self.row_at(node, field.cursor())?;
+        let bottom = (shown.y + shown.h).min(self.view.1 - self.covered);
+        let right = shown.x + shown.w;
+        let (step, half) = (row.h / 2.0, EDGE.min(shown.w / 4.0));
+        let edge = EDGE.min((bottom - shown.y) / 4.0);
+        match field.is_multiline() {
+            true if y > bottom - edge => Some([x, bottom + step]),
+            true if y < shown.y + edge => Some([x, shown.y - step]),
+            false if x > right - half => Some([right + step, y]),
+            false if x < shown.x + half => Some([shown.x - step, y]),
+            _ => None,
+        }
+    }
+
+    /// When a pointer resting at an edge next selects a row further on.
+    pub(super) fn pull_due(&self) -> Option<Instant> {
+        self.past_the_edge()?;
+        self.handles.pulled.map(|(_, next)| next)
+    }
+
+    /// Selects a row further on, if a pointer rests at an edge and it is time to.
+    pub(super) fn pull_on(&mut self, now: Instant) {
+        if let Some(to) = self.past_the_edge()
+            && let Some((_, next)) = &mut self.handles.pulled
+            && now >= *next
+        {
+            *next = now + PACE;
+            self.select_up_to(to);
+        }
+    }
+
+    fn select_up_to(&mut self, at: [f32; 2]) {
         let Some((node, selection)) = self.selection_now() else {
             return;
         };
-        let Some(grip) = &mut self.handles.grip else {
-            return;
+        let to = self.position_under(node, at);
+        let Some(grip) = &self.handles.grip else {
+            return self.select_to(node, to);
         };
-        grip.moved = true;
-        let ([across, down], word) = (grip.by, grip.word.clone());
-        let to = self.position_under(node, [x + across, y + down]);
+        let word = grip.word.clone();
         let field = self.fields.get_mut(&node).expect("the focused field");
         let pulled = match word {
             Some(word) if to.byte > word.end => field.extend(word.start, to),
@@ -303,6 +364,7 @@ impl Host {
 
     /// The finger lifted: `None` when it had hold of nothing, else whether it was a long press.
     pub(super) fn let_go_of_handle(&mut self) -> Option<bool> {
+        self.handles.pulled = None;
         let grip = self.handles.grip.take()?;
         let tapped = !grip.moved && !self.handles.menu;
         self.handles.menu = self.selects() || grip.from_hold || tapped;

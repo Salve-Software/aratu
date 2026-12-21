@@ -393,6 +393,72 @@ fn a_page_that_glides_by_itself_shows_no_handles_until_it_rests() {
     assert!(host::menu().is_some());
 }
 
+/// Lets time pass with the pointer at rest, long enough for some rows more to be selected.
+fn rest(scene: &mut Scene, times: u32) {
+    let now = Instant::now();
+    for time in 1..=times {
+        host::pull_on(now + Duration::from_millis(100) * time);
+        flush(scene);
+    }
+}
+
+#[test]
+fn a_selection_goes_on_while_the_finger_rests_at_an_edge() {
+    let lines = (0..60).map(|line| format!("{line:02} crabs"));
+    let value = signal(lines.collect::<Vec<_>>().join("\n"));
+    let field = text_area(value).font_size(16.0).line_height(20.0);
+    let area = column().fill().padding(20.0).child(field.max_lines(6));
+    let mut scene = open(area, Manner::Drops);
+    let row = |byte: usize| byte / "00 crabs\n".len();
+    stay(&mut scene, point(9 + 4));
+    assert_eq!(selected(), (12, 17));
+
+    moved(&mut scene, [60.0, 70.0]);
+    assert_eq!(
+        (row(selected().1), host::pull_due()),
+        (2, None),
+        "well inside"
+    );
+    moved(&mut scene, [60.0, 135.0]);
+    assert_eq!(row(selected().1), 5, "the last row that shows");
+    assert!(host::pull_due().is_some());
+    rest(&mut scene, 10);
+    assert_eq!((selected().0, row(selected().1)), (12, 15));
+    let caret = host::caret().0.expect("a caret");
+    assert!(
+        caret[1] > 100.0 && caret[1] < 140.0,
+        "it stays in sight: {caret:?}"
+    );
+
+    moved(&mut scene, [60.0, 24.0]);
+    rest(&mut scene, 30);
+    assert_eq!(row(selected().1), 0, "and back, past where it began");
+    moved(&mut scene, [60.0, 80.0]);
+    assert_eq!(host::pull_due(), None);
+    moved(&mut scene, [60.0, 135.0]);
+    up(&mut scene, [60.0, 135.0]);
+    assert_eq!(host::pull_due(), None, "the finger is up");
+}
+
+#[test]
+fn a_mouse_that_selects_past_the_end_of_a_field_scrolls_it() {
+    let value = signal("many crabs in a line ".repeat(8));
+    let field = text_input(value).font_size(16.0).width(200.0);
+    let mut scene = open(column().fill().padding(20.0).child(field), Manner::Drops);
+    host::pointer_down(&mut scene, 40.0, 30.0, false, 0.0);
+    flush(&mut scene);
+    moved(&mut scene, [260.0, 30.0]);
+    let (start, before) = selected();
+    rest(&mut scene, 20);
+    let (anchor, after) = selected();
+    assert_eq!(anchor, start);
+    assert!(after >= before + 20, "{before} to {after}");
+    let caret = host::caret().0.expect("a caret");
+    assert!((200.0..222.0).contains(&caret[0]), "at its end: {caret:?}");
+    host::pointer_up(&scene, 260.0, 30.0, 1.0);
+    assert_eq!(host::pull_due(), None);
+}
+
 #[test]
 fn a_long_press_of_the_app_comes_before_the_text() {
     let value = signal(TEXT.to_owned());

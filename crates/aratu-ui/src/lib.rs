@@ -141,6 +141,7 @@ impl<R, F> Screen<R, F> {
             rest,
             host::glide_due(),
             host::thumb_due(),
+            host::pull_due(),
             timer::next(),
         ];
         for at in wakes.into_iter().flatten() {
@@ -226,6 +227,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         if host::hold(self.started.elapsed().as_secs_f64()) {
             cx.long_pressed();
         }
+        host::pull_on(Instant::now());
         timer::run_due(Instant::now());
         let animating = (self.on_frame)(tick);
         host::coast_at(

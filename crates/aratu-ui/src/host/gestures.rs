@@ -445,12 +445,7 @@ pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: 
 /// The pointer moved; once something follows it, it neither taps nor shows anything pressed.
 pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
     let (moved, released) = with(|host| {
-        if let Some(node) = host.selecting {
-            host.select_to(node, x, y);
-            return (Moved::Nothing, None);
-        }
-        if host.handles.is_held() {
-            host.pull_handle([x, y]);
+        if host.select_along([x, y]) {
             return (Moved::Nothing, None);
         }
         let moved = host.drag_move(x, y, now);
@@ -477,7 +472,7 @@ pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> Lifted {
         };
     }
     let (coasting, panned, pointer, field) = with(|host| {
-        host.selecting = None;
+        host.stop_selecting();
         let (coasting, panned) = host.drag_end(now);
         let pointer = std::mem::take(&mut host.pointer);
         let tapped = pointer.touch && !pointer.strays(x, y);
@@ -503,7 +498,7 @@ pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> Lifted {
 /// The system took the pointer away: nothing is tapped or thrown. `true` when content springs back.
 pub(crate) fn pointer_cancel() -> bool {
     let ((returning, panned), pointer) = with(|host| {
-        host.selecting = None;
+        host.stop_selecting();
         host.let_go_of_handle();
         (host.drag_cancel(), std::mem::take(&mut host.pointer))
     });

@@ -36,6 +36,10 @@ on:
   `Magnifier`, which copies from the window's surface and does so again on every refresh, as a frame
   comes one or two after the finger moves.
 
+**A pointer that rests at an edge goes on.** Within 24 points of the edge of what a field shows, a
+finger with a handle or a mouse that is selecting takes in one row more every 60 ms, or as much of a
+line in a field of one, and what scrolls follows the caret as it does when typing.
+
 **The menu is there while nothing moves.** It goes while a finger has a handle, or scrolls the page,
 or the page coasts, and comes back over what is still in sight. Typing, a key, a mouse or losing the
 focus put it away with the handles. If the user dismisses it, the platform tells the field.
@@ -63,8 +67,6 @@ and loupe cost what the platform's do.
 
 What native fields do and this does not:
 
-- the text does not go on scrolling while a finger rests at the edge of an area; it goes a row each
-  time the finger moves;
 - only fields can be selected in, not a `text`;
 - Android does not guess more than a word, as its text classifier does for addresses and dates;
 - what is selected cannot be dragged away;

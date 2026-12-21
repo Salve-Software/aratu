@@ -2208,6 +2208,15 @@ pub(crate) fn close_menu() {
     with(Host::close_menu);
 }
 
+/// When what a pointer selects goes on by itself, as it rests at an edge.
+pub(crate) fn pull_due() -> Option<Instant> {
+    with(|host| host.pull_due())
+}
+
+pub(crate) fn pull_on(now: Instant) {
+    with(|host| host.pull_on(now));
+}
+
 /// Where a caret at a byte of the only field is, in the window.
 #[cfg(test)]
 pub(crate) fn caret_at(byte: usize) -> Rect {
