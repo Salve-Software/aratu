@@ -218,16 +218,73 @@ pub enum Role {
     Button,
     Image,
     TextField,
+    Scroll,
 }
 
-/// An element as an assistive technology reads it, and the `id` that activates it.
+/// An element as it is read: `row` tells apart what it shows in turns, `inside` is what scrolls it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
+    pub row: u64,
     pub frame: [f32; 4],
     pub role: Role,
     pub label: String,
     pub value: String,
+    pub field: Option<AccessField>,
+    pub scroll: Option<AccessScroll>,
+    pub inside: Option<usize>,
+}
+
+/// A text field as it is written in; `selection` is there with the focus, in UTF-16 units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccessField {
+    pub selection: Option<[usize; 2]>,
+    pub secure: bool,
+    pub multiline: bool,
+}
+
+/// How far a scroll element is scrolled, and can be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccessScroll {
+    pub across: bool,
+    pub scrolled: f64,
+    pub extent: f64,
+}
+
+impl AccessScroll {
+    /// Whether there is more to see `on`, or back.
+    pub fn goes(&self, on: bool) -> bool {
+        match on {
+            true => self.scrolled < self.extent,
+            false => self.scrolled > 0.0,
+        }
+    }
+}
+
+/// The innermost scroll element around the one `at` a place that goes `on` or back, `across` or not.
+pub fn scroll_around(
+    read: &[Access],
+    at: usize,
+    across: Option<bool>,
+    on: bool,
+) -> Option<&Access> {
+    let outward = |around: &&Access| around.inside.map(|at| &read[at]);
+    std::iter::successors(outward(&read.get(at)?), outward).find(|around| {
+        let goes = |scroll: AccessScroll| {
+            across.is_none_or(|across| across == scroll.across) && scroll.goes(on)
+        };
+        around.scroll.is_some_and(goes)
+    })
+}
+
+/// What an assistive technology asks of an element.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccessAction {
+    Activate,
+    PageBack,
+    PageOn,
+    Reveal,
+    Write(String),
 }
 
 /// What the app asked of the shell during one call.
@@ -313,14 +370,14 @@ pub trait App {
         false
     }
 
-    /// The elements an assistive technology may read, in reading order.
+    /// What an assistive technology may read, in reading order.
     fn access(&mut self) -> Vec<Access> {
         Vec::new()
     }
 
-    /// An assistive technology activated the element `id`, as a tap would.
-    fn activate(&mut self, cx: &mut Cx, id: u64) {
-        let _ = (cx, id);
+    /// An assistive technology asks something of the element `id`.
+    fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
+        let _ = (cx, id, action);
     }
 }
 

@@ -1,19 +1,23 @@
-//! Scrolls what the caret is in, so that it stays in sight as it moves.
+//! Scrolls what something is in, so that it is in sight: the caret as it moves, and elements.
 
 use aratu_scene::Rect;
 
 use super::{Axis, Host};
 
-/// How far from the edges of a scroll element the caret is kept, along and across the text.
+/// How far from the edges of a scroll element what is shown is kept, along and across the text.
 const MARGIN: [f32; 2] = [0.0, 8.0];
 
 impl Host {
-    /// Moves the scroll elements around the caret, from the inside out, as little as shows it.
     pub(super) fn reveal_caret(&mut self) {
-        let Some((layer, mut caret)) = self.caret_rect() else {
-            return;
-        };
-        let mut index = self.pane_of_layer.get(&layer).copied().unwrap_or(0);
+        if let Some((layer, caret)) = self.caret_rect() {
+            let pane = self.pane_of_layer.get(&layer).copied().unwrap_or(0);
+            self.reveal_in(pane, caret);
+        }
+    }
+
+    /// Moves the scroll elements around a part of a pane, from the inside out, as little as shows it.
+    pub(super) fn reveal_in(&mut self, pane: usize, mut part_shown: Rect) {
+        let mut index = pane;
         while index != 0 {
             self.refresh_extent(index);
             let outer = self.panes[index].parent;
@@ -26,7 +30,7 @@ impl Host {
                     Axis::Horizontal => (rect.x, rect.w),
                     Axis::Vertical => (rect.y, rect.h),
                 };
-                let ((from, length), (start, room)) = (part(caret), part(view));
+                let ((from, length), (start, room)) = (part(part_shown), part(view));
                 let end = match axis {
                     Axis::Horizontal => start + room,
                     Axis::Vertical => (start + room).min(covered).max(start + length),
@@ -45,12 +49,12 @@ impl Host {
                 }
                 let gone = (scrolled - pane.base) as f32;
                 match axis {
-                    Axis::Horizontal => caret.x -= gone,
-                    Axis::Vertical => caret.y -= gone,
+                    Axis::Horizontal => part_shown.x -= gone,
+                    Axis::Vertical => part_shown.y -= gone,
                 }
             } else {
-                caret.x += pane.offset[0];
-                caret.y += pane.offset[1];
+                part_shown.x += pane.offset[0];
+                part_shown.y += pane.offset[1];
             }
             index = outer;
         }

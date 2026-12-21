@@ -4,7 +4,7 @@ use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::Scene;
 
 use crate::stats::{FrameSample, Report};
-use crate::{Access, App, Config, Cx, Input, TextInput, Tick, View, Waker, Wants};
+use crate::{Access, AccessAction, App, Config, Cx, Input, TextInput, Tick, View, Waker, Wants};
 
 /// How a call to `Session::frame` ended.
 pub(crate) enum Step {
@@ -112,10 +112,7 @@ impl<A: App> Session<A> {
     /// Whether what the app exposes to assistive technologies changed since last asked.
     #[cfg_attr(
         not(target_os = "ios"),
-        expect(
-            dead_code,
-            reason = "only the iOS host reads the accessibility tree yet"
-        )
+        expect(dead_code, reason = "only UIKit reads the elements yet")
     )]
     pub(crate) fn take_access_changed(&mut self) -> bool {
         std::mem::take(&mut self.wants.access_changed)
@@ -123,31 +120,25 @@ impl<A: App> Session<A> {
 
     #[cfg_attr(
         not(target_os = "ios"),
-        expect(
-            dead_code,
-            reason = "only the iOS host reads the accessibility tree yet"
-        )
+        expect(dead_code, reason = "only UIKit reads the elements yet")
     )]
     pub(crate) fn access(&mut self) -> Vec<Access> {
         self.app.access()
     }
 
-    /// Activates an element for an assistive technology and says whether a frame is wanted.
+    /// Hands the app what an assistive technology asks and says whether a frame is wanted.
     #[cfg_attr(
         not(target_os = "ios"),
-        expect(
-            dead_code,
-            reason = "only the iOS host reads the accessibility tree yet"
-        )
+        expect(dead_code, reason = "only UIKit reads the elements yet")
     )]
-    pub(crate) fn activate(&mut self, view: View, id: u64) -> bool {
+    pub(crate) fn assist(&mut self, view: View, id: u64, action: AccessAction) -> bool {
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
             wants: &mut self.wants,
             waker: &self.waker,
         };
-        self.app.activate(&mut cx, id);
+        self.app.assist(&mut cx, id, action);
         self.wants.frame || self.scene.is_dirty()
     }
 
@@ -223,7 +214,7 @@ impl<A: App> Session<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EditState, Keyboard};
+    use crate::{AccessScroll, EditState, Keyboard, Role, scroll_around};
     use aratu_render::SyncStats;
     use aratu_scene::Rgba;
 
@@ -294,6 +285,46 @@ mod tests {
         assert_eq!(sample.work(), tick.work);
         assert_eq!(sample.bytes_uploaded, 32);
         assert_eq!(sample.draw_calls, 3);
+    }
+
+    fn told(id: u64, inside: Option<usize>, scroll: Option<AccessScroll>) -> Access {
+        Access {
+            id,
+            row: 0,
+            frame: [0.0, 0.0, 8.0, 8.0],
+            role: scroll.map_or(Role::Text, |_| Role::Scroll),
+            label: String::new(),
+            value: String::new(),
+            field: None,
+            scroll,
+            inside,
+        }
+    }
+
+    fn goes(across: bool, scrolled: f64) -> Option<AccessScroll> {
+        Some(AccessScroll {
+            across,
+            scrolled,
+            extent: 100.0,
+        })
+    }
+
+    #[test]
+    fn a_page_is_turned_by_the_innermost_scroll_that_goes_that_way() {
+        let read = [
+            told(1, None, goes(false, 50.0)),
+            told(2, Some(0), goes(true, 0.0)),
+            told(3, Some(1), None),
+            told(4, None, None),
+        ];
+        let turned = |at, across, on| scroll_around(&read, at, across, on).map(|one| one.id);
+
+        assert_eq!(turned(2, None, true), Some(2));
+        assert_eq!(turned(2, None, false), Some(1), "the shelf is at its start");
+        assert_eq!(turned(2, Some(false), true), Some(1));
+        assert_eq!(turned(2, Some(true), false), None);
+        assert_eq!(turned(3, None, true), None);
+        assert_eq!(turned(9, None, true), None);
     }
 
     #[test]

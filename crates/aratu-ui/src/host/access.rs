@@ -1,32 +1,39 @@
 use aratu_scene::{Rect, Transform};
-use aratu_shell::{Access, Role};
+use aratu_shell::{Access, AccessField, AccessScroll, Role};
 
-use super::{Host, NodeRef, intersection};
+use super::{Axis, Host, NodeRef, intersection};
 
-/// Where a subtree is drawn, and the part of the window it shows through.
+/// Where a subtree is drawn, what it shows through, its row in a list and what scrolls it.
 #[derive(Clone, Copy)]
 struct Placement {
     shift: [f32; 2],
     clip: Option<Rect>,
     transform: Transform,
+    row: u64,
+    inside: Option<usize>,
 }
+
+/// How much of what shows a turned page leaves behind.
+const PAGE: f32 = 0.85;
 
 impl Host {
     /// What assistive technologies may read, in the order of the tree.
-    pub(super) fn access_tree(&self) -> Vec<Access> {
-        let mut tree = Vec::new();
+    pub(super) fn access(&self) -> Vec<Access> {
+        let mut read = Vec::new();
         if !self.panes.is_empty() && !self.layout_nodes.is_empty() {
             let screen = Placement {
                 shift: [0.0, 0.0],
                 clip: None,
                 transform: Transform::IDENTITY,
+                row: 0,
+                inside: None,
             };
-            self.visit_access(0, screen, &mut tree);
+            self.visit_access(0, screen, &mut read);
         }
-        tree
+        read
     }
 
-    fn visit_access(&self, node: usize, mut placement: Placement, tree: &mut Vec<Access>) {
+    fn visit_access(&self, node: usize, mut placement: Placement, read: &mut Vec<Access>) {
         let spec = self.access_specs.get(&node);
         if spec.is_some_and(|spec| spec.hidden) || self.parents_free(node) {
             return;
@@ -35,73 +42,151 @@ impl Host {
             if self.panes[pane].fade <= 0.0 {
                 return;
             }
-            placement = self.placement(pane);
+            placement = self.placement(pane, placement);
         }
         let frame = self.frames[node];
         if frame.w <= 0.0 || frame.h <= 0.0 {
             return;
         }
         let [x, y] = placement.shift;
-        let shown = placement
+        let whole = placement
             .transform
             .bounds(frame.at(frame.x + x, frame.y + y));
-        if placement.clip.is_some_and(|clip| {
-            intersection(shown, clip).w <= 0.0 || intersection(shown, clip).h <= 0.0
-        }) {
+        let seen = placement
+            .clip
+            .map_or(whole, |clip| intersection(whole, clip));
+        if seen.w <= 0.0 || seen.h <= 0.0 {
             return;
         }
+        let access = |role| Access {
+            id: self.node_ref(node).id(),
+            row: placement.row,
+            frame: [seen.x, seen.y, seen.w, seen.h],
+            role,
+            label: String::new(),
+            value: String::new(),
+            field: None,
+            scroll: None,
+            inside: placement.inside,
+        };
         let role = spec
             .and_then(|spec| spec.role)
             .or_else(|| self.natural_role(node));
-        let label = spec.and_then(|spec| spec.label.clone());
         if let Some(role) = role {
-            let (label, value) = match role {
-                Role::TextField => {
-                    let field = self.fields.get(&node);
-                    let placeholder = field.map(|field| field.placeholder().to_owned());
-                    let text = field.map(|field| field.readable());
-                    (
-                        label.or(placeholder).unwrap_or_default(),
-                        text.unwrap_or_default(),
-                    )
+            let label = spec.and_then(|spec| spec.label.clone());
+            let field = self.fields.get(&node);
+            let (label, value) = match field.filter(|_| role == Role::TextField) {
+                Some(field) => {
+                    let label = label.unwrap_or_else(|| field.placeholder().to_owned());
+                    (label, field.readable())
                 }
-                _ => (
+                None => (
                     label.unwrap_or_else(|| self.texts_inside(node)),
                     String::new(),
                 ),
             };
             if !label.is_empty() || role == Role::TextField {
-                tree.push(Access {
-                    id: self.node_ref(node).id(),
-                    frame: [shown.x, shown.y, shown.w, shown.h],
-                    role,
+                read.push(Access {
                     label,
                     value,
+                    field: field.map(|field| AccessField {
+                        selection: (self.focused == Some(node)).then(|| field.selected_in_utf16()),
+                        secure: field.is_secure(),
+                        multiline: field.is_multiline(),
+                    }),
+                    ..access(role)
                 });
             }
             return;
         }
-        if let Some(pane) = self.pane_of[node] {
-            placement = self.placement(pane);
+        if let Some(index) = self.pane_of[node] {
+            let pane = &self.panes[index];
+            let mut within = self.placement(index, placement);
+            if pane.node.is_some() && pane.extent > 0.0 {
+                within.inside = Some(read.len());
+                read.push(Access {
+                    scroll: Some(AccessScroll {
+                        across: pane.axis == Axis::Horizontal,
+                        scrolled: pane.scrolled.clamp(0.0, pane.extent),
+                        extent: pane.extent,
+                    }),
+                    ..access(Role::Scroll)
+                });
+            }
+            placement = within;
+            if let Some(rows) = &pane.rows {
+                let mut rows: Vec<_> = rows
+                    .mounted
+                    .iter()
+                    .map(|row| (row.shows, row.node))
+                    .collect();
+                rows.sort_unstable();
+                let outer = placement.row.wrapping_mul(1_000_003);
+                for (index, node) in rows {
+                    let row = outer.wrapping_add(index as u64 + 1);
+                    self.visit_access(node, Placement { row, ..placement }, read);
+                }
+                return;
+            }
         }
         let mut next = self.first_child[node];
         while let Some(child) = next {
-            self.visit_access(child, placement, tree);
+            self.visit_access(child, placement, read);
             next = self.next_sibling[child];
         }
     }
 
-    fn placement(&self, pane: usize) -> Placement {
+    /// Takes a scroll element most of what it shows on or back.
+    pub(super) fn turn_page(&mut self, target: NodeRef, on: bool) {
+        let pane = match self.holds(target) && !self.parents_free(target.node) {
+            true => self.pane_of[target.node],
+            false => None,
+        };
+        let Some(index) = pane.filter(|pane| self.panes[*pane].node.is_some()) else {
+            return;
+        };
+        let frame = self.frames[target.node];
+        let pane = &self.panes[index];
+        let page = f64::from(pane.axis.component(frame.w, frame.h) * PAGE);
+        let to = if on {
+            pane.scrolled + page
+        } else {
+            pane.scrolled - page
+        };
+        let to = to.clamp(0.0, pane.extent);
+        self.panes[index].momentum.stop();
+        self.panes[index].scrolled = to;
+        self.scroll_dirty = true;
+    }
+
+    /// Scrolls what an element is in, as little as shows it whole, or its start when it is larger.
+    pub(super) fn reveal(&mut self, target: NodeRef) {
+        if !self.holds(target) || self.parents_free(target.node) {
+            return;
+        }
+        self.reveal_in(self.pane_around(target.node), self.frames[target.node]);
+    }
+
+    /// The pane an element is drawn in, which is its own when it moves by itself.
+    pub(super) fn pane_around(&self, node: usize) -> usize {
+        let outward = |node: &usize| self.parents[*node];
+        let around = std::iter::successors(outward(&node), outward)
+            .find_map(|node| self.pane_of[node].or(self.moved_of[node]));
+        self.moved_of[node].or(around).unwrap_or(0)
+    }
+
+    fn placement(&self, pane: usize, around: Placement) -> Placement {
         let pane = &self.panes[pane];
         Placement {
             shift: pane.shift,
             clip: pane.clip,
             transform: pane.transform,
+            ..around
         }
     }
 
     /// A node whose slot was freed: removed nodes have no parent and are not the root.
-    fn parents_free(&self, node: usize) -> bool {
+    pub(super) fn parents_free(&self, node: usize) -> bool {
         node != 0 && self.parents[node].is_none()
     }
 

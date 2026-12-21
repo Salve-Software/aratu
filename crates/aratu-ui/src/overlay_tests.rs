@@ -189,7 +189,7 @@ fn what_faded_out_is_neither_touched_nor_read() {
             .child(crate::text("Send")),
     );
     mount(&mut scene, column().fill().child(page), 200.0, 200.0, 1.0);
-    assert_eq!(host::access_tree().len(), 1);
+    assert_eq!(host::access().len(), 1);
 
     opacity.set(0.0);
     host::flush(&mut scene, 200.0, 200.0, 1.0);
@@ -197,7 +197,7 @@ fn what_faded_out_is_neither_touched_nor_read() {
     host::pointer_up(&scene, 50.0, 20.0, 0.1);
 
     assert_eq!(taps.get(), 0);
-    assert!(host::access_tree().is_empty());
+    assert!(host::access().is_empty());
 }
 
 #[test]

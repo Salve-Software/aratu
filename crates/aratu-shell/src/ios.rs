@@ -10,8 +10,8 @@ use crate::mirror::{Aid, Mirror};
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
-    App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers, Pointer, Role,
-    View, Waker,
+    AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Modifiers,
+    Pointer, Role, View, Waker,
 };
 
 /// The `UIKeyboardType` of a kind of field.
@@ -244,13 +244,12 @@ impl<A: App + 'static> Host for Shared<A> {
             Role::Image => 1 << 2,
             Role::Text => 1 << 6,
             Role::Header => 1 << 16,
-            Role::TextField => 0,
+            Role::TextField | Role::Scroll => 0,
         };
         let mut state = self.0.borrow_mut();
-        state
-            .session
-            .access()
-            .into_iter()
+        let mut read = state.session.access();
+        read.retain(|access| access.scroll.is_none());
+        read.into_iter()
             .map(|access| AccessItem {
                 id: access.id,
                 frame: access.frame,
@@ -273,7 +272,7 @@ impl<A: App + 'static> Host for Shared<A> {
     fn activate(&mut self, id: u64) -> bool {
         let mut state = self.0.borrow_mut();
         let view = state.view;
-        if state.session.activate(view, id) {
+        if state.session.assist(view, id, AccessAction::Activate) {
             state.schedule();
         }
         state.settle();

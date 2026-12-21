@@ -41,7 +41,9 @@ impl Headless {
 
     /// What is on the screen, in reading order, as an assistive technology is told it.
     pub fn elements(&self) -> Vec<Access> {
-        host::access_tree()
+        let mut elements = host::access();
+        elements.retain(|element| element.scroll.is_none());
+        elements
     }
 
     /// The texts and names on the screen, in reading order.

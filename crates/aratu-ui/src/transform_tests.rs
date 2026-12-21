@@ -172,7 +172,7 @@ fn assistive_technologies_see_the_scaled_box() {
     );
     host::flush(&mut scene, 300.0, 300.0, 1.0);
 
-    let access = host::access_tree();
+    let access = host::access();
     let go = access
         .iter()
         .find(|access| access.label == "Go")

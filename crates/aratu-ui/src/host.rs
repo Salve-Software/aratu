@@ -46,7 +46,7 @@ use aratu_reactive::{Effect, Scope, Signal, effect, scope, signal, unowned, untr
 use aratu_scene::{
     GlyphStyle, ImageStyle, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
 };
-use aratu_shell::{Access, EditState, Insets, Key, Modifiers, TextInput, Waker};
+use aratu_shell::{Access, AccessAction, EditState, Insets, Key, Modifiers, TextInput, Waker};
 use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
@@ -2172,16 +2172,27 @@ fn finish(edited: Edited) {
     }
 }
 
-/// What assistive technologies may read now, in reading order.
-pub(crate) fn access_tree() -> Vec<Access> {
-    with(|host| host.access_tree())
+/// What assistive technologies may read now.
+pub(crate) fn access() -> Vec<Access> {
+    with(|host| host.access())
 }
 
-/// Does for an assistive technology what a tap on the element would do.
-pub(crate) fn activate(id: u64) {
+/// Does what an assistive technology asks of an element; a tap runs the app's code.
+pub(crate) fn assist(id: u64, action: AccessAction) {
     let target = NodeRef::from_id(id);
-    if with(|host| host.activate(target)) {
-        tap(target);
+    match action {
+        AccessAction::Activate => {
+            if with(|host| host.activate(target)) {
+                tap(target);
+            }
+        }
+        AccessAction::PageBack => with(|host| host.turn_page(target, false)),
+        AccessAction::PageOn => with(|host| host.turn_page(target, true)),
+        AccessAction::Reveal => with(|host| host.reveal(target)),
+        AccessAction::Write(text) => {
+            let edited = with(|host| host.write_field(target, &text));
+            finish(edited);
+        }
     }
 }
 

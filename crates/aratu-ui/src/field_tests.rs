@@ -412,7 +412,7 @@ fn a_secure_field_is_neither_copied_nor_read_out() {
     host::key(Key::Character('x'), command);
 
     assert_eq!(value.get(), "abc", "cutting takes nothing");
-    let read = host::access_tree();
+    let read = host::access();
     assert_eq!(read[0].value, "\u{2022}\u{2022}\u{2022}");
     let input = host::text_input().expect("a focused field");
     assert!(input.secure);

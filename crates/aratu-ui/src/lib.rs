@@ -46,7 +46,9 @@ mod transform_tests;
 
 use std::time::{Duration, Instant};
 
-use aratu_shell::{Access, App, Config, Cx, Error, Input, Key, Pointer, Report, Tick};
+use aratu_shell::{
+    Access, AccessAction, App, Config, Cx, Error, Input, Key, Pointer, Report, Tick,
+};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
 pub use aratu_shell::{Insets, Role};
@@ -213,11 +215,13 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn access(&mut self) -> Vec<Access> {
-        host::access_tree()
+        host::access()
     }
 
-    fn activate(&mut self, cx: &mut Cx, id: u64) {
-        host::activate(id);
+    fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
+        host::catch_up(Instant::now());
+        host::thaw();
+        host::assist(id, action);
         flush(cx);
         self.follow_caret(cx);
     }

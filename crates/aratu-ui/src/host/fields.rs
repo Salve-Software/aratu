@@ -8,7 +8,7 @@ use aratu_shell::{EditState, Key, Keyboard, Modifiers, TextInput};
 use aratu_text::{Paragraph, Position};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{Host, Label, snap};
+use super::{Host, Label, NodeRef, snap};
 use crate::editing::{Editing, Unit};
 use crate::element::{FieldSpec, Submit};
 
@@ -102,6 +102,10 @@ impl Field {
         self.tint
     }
 
+    pub(super) fn is_secure(&self) -> bool {
+        self.secure
+    }
+
     pub(super) fn is_multiline(&self) -> bool {
         self.multiline
     }
@@ -158,6 +162,13 @@ impl Field {
     /// What the field holds as others may read it: masked when it is secure.
     pub(super) fn readable(&self) -> String {
         self.masked(&self.editing.text)
+    }
+
+    /// Where the selection starts and where the cursor is, in UTF-16 units of `readable`.
+    pub(super) fn selected_in_utf16(&self) -> [usize; 2] {
+        let shown = self.readable();
+        let place = |at| shown[..self.shown_index(at)].encode_utf16().count();
+        [self.editing.anchor, self.editing.cursor].map(place)
     }
 
     fn masked(&self, text: &str) -> String {
@@ -610,6 +621,30 @@ impl Host {
         field.editing.insert(&text);
         let write = Some((field.value, field.editing.text.clone()));
         self.show_edited(node);
+        Edited {
+            write,
+            ..Edited::default()
+        }
+    }
+
+    /// Replaces all a field holds, focused or not, as an assistive technology writes in it.
+    pub(super) fn write_field(&mut self, target: NodeRef, text: &str) -> Edited {
+        let (node, holds) = (target.node, self.holds(target));
+        let Some(field) = self.fields.get_mut(&node).filter(|_| holds) else {
+            return Edited::default();
+        };
+        field.settle();
+        let text = field.accepted(text);
+        field.editing.select(0..field.editing.text.len());
+        field.editing.insert(&text);
+        let write = Some((field.value, field.editing.text.clone()));
+        match self.focused == Some(node) {
+            true => {
+                self.put_handles_away();
+                self.show_edited(node);
+            }
+            false => self.show_field(node),
+        }
         Edited {
             write,
             ..Edited::default()
