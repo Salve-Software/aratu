@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use aratu_render::{SyncStats, Viewport};
 use aratu_scene::{
-    Atlas, GlyphStyle, Image, ImageStyle, Images, PictureRun, QuadStyle, Rect, Rgba, Scene, Store,
+    Atlas, GlyphStyle, Image, ImageStyle, Images, PictureRun, Placement, QuadStyle, Rect, Rgba,
+    Scene, Store, Track,
 };
 use bytemuck::{Pod, Zeroable};
 
@@ -106,8 +107,8 @@ struct GpuLayer {
     pictures: Option<GpuStore>,
     runs: Vec<PictureRun>,
     glyphs: Option<GpuStore>,
-    clip: Option<Rect>,
-    faded_out: bool,
+    place: Placement,
+    track: Option<Track>,
 }
 
 /// An image's texture, for the generation of its slot, and what binds it to the picture pipeline.
@@ -325,9 +326,6 @@ impl QuadRenderer {
             rewrite_uniforms = true;
         }
 
-        let logical_width = viewport.width as f32 / viewport.scale;
-        let logical_height = viewport.height as f32 / viewport.scale;
-
         scene.take_reorder();
         self.order.clear();
         self.order.extend(scene.order().iter().map(|id| id.index()));
@@ -345,27 +343,20 @@ impl QuadRenderer {
             }
             GpuStore::sync(&mut target.pictures, gpu, &mut layer.pictures, &mut stats);
             GpuStore::sync(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats);
-            let on_track = layer.advance(now);
-            let place = on_track.unwrap_or(layer.placement());
-            if layer.take_clip_change() || on_track.is_some() {
-                target.clip = place.clip;
+            let left_track = layer.take_track_change();
+            if left_track {
+                target.track = layer.track().cloned();
             }
-
-            if layer.take_offset_change() || rewrite_uniforms || on_track.is_some() {
-                target.faded_out = place.opacity <= 0.0;
-                let transform = place.transform;
-                let uniform = LayerUniform {
-                    scale: [2.0 / logical_width, -2.0 / logical_height],
-                    offset: place.offset,
-                    pixel: 1.0 / (viewport.scale * transform.scale()).max(f32::MIN_POSITIVE),
-                    opacity: place.opacity,
-                    translate: transform.translate,
-                    matrix: transform.matrix,
-                };
-                let offset = index as u64 * self.uniform_stride;
-                gpu.queue
-                    .write_buffer(&self.uniforms, offset, bytemuck::bytes_of(&uniform));
-                stats.add(UNIFORM_SIZE);
+            layer.advance(now);
+            target.place.clip = layer.clip();
+            layer.take_clip_change();
+            if layer.take_offset_change() || rewrite_uniforms || left_track {
+                target.place = layer.placement();
+                if target.track.is_none() {
+                    let offset = index as u64 * self.uniform_stride;
+                    write_uniform(gpu, &self.uniforms, offset, viewport, &target.place);
+                    stats.add(UNIFORM_SIZE);
+                }
             }
         }
 
@@ -542,8 +533,35 @@ impl QuadRenderer {
         stats.add(u64::from(region.width * region.height));
     }
 
+    /// The drawing area of the last `sync`.
+    pub fn viewport(&self) -> Option<Viewport> {
+        self.viewport
+    }
+
+    /// Whether some layer was still on its way along a track in the last frame drawn.
+    pub fn is_playing(&self) -> bool {
+        self.layers.iter().any(|layer| layer.track.is_some())
+    }
+
+    /// Takes the layers that follow tracks to where they are at an instant.
+    fn advance(&mut self, gpu: &Gpu, now: Instant) {
+        let Some(viewport) = self.viewport else {
+            return;
+        };
+        for (index, layer) in self.layers.iter_mut().enumerate() {
+            let Some(track) = &layer.track else { continue };
+            layer.place = track.at(now);
+            if now >= track.end() {
+                layer.track = None;
+            }
+            let offset = index as u64 * self.uniform_stride;
+            write_uniform(gpu, &self.uniforms, offset, viewport, &layer.place);
+        }
+    }
+
     /// Clears `target` and draws the scene from the last `sync`; returns the number of draw calls.
-    pub fn render(&self, gpu: &Gpu, target: &wgpu::TextureView, clear: Rgba) -> u32 {
+    pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, clear: Rgba) -> u32 {
+        self.advance(gpu, Instant::now());
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -569,7 +587,7 @@ impl QuadRenderer {
         draw_calls
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
         let Some(bounds) = self.viewport else {
             return 0;
         };
@@ -578,10 +596,11 @@ impl QuadRenderer {
         let mut draw_calls = 0;
         for &index in &self.order {
             let layer = &self.layers[index];
-            if layer.faded_out {
+            let Placement { opacity, clip, .. } = layer.place;
+            if opacity <= 0.0 {
                 continue;
             }
-            let Some(wanted) = layer.clip.map_or(Some(whole), |clip| bounds.scissor(clip)) else {
+            let Some(wanted) = clip.map_or(Some(whole), |clip| bounds.scissor(clip)) else {
                 continue;
             };
             if wanted != scissor {
@@ -622,6 +641,27 @@ impl QuadRenderer {
         }
         draw_calls
     }
+}
+
+fn write_uniform(
+    gpu: &Gpu,
+    uniforms: &wgpu::Buffer,
+    offset: u64,
+    viewport: Viewport,
+    place: &Placement,
+) {
+    let [width, height] = [viewport.width, viewport.height].map(|side| side as f32);
+    let transform = place.transform;
+    let uniform = LayerUniform {
+        scale: [2.0 * viewport.scale / width, -2.0 * viewport.scale / height],
+        offset: place.offset,
+        pixel: 1.0 / (viewport.scale * transform.scale()).max(f32::MIN_POSITIVE),
+        opacity: place.opacity,
+        translate: transform.translate,
+        matrix: transform.matrix,
+    };
+    let bytes = bytemuck::bytes_of(&uniform);
+    gpu.queue.write_buffer(uniforms, offset, bytes);
 }
 
 fn create_uniforms(
