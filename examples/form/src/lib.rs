@@ -40,6 +40,7 @@ fn button(label: &str, send: impl FnMut() + 'static) -> Element {
 pub fn screen(message: Signal<String>) -> Element {
     let name = signal(String::new());
     let sent = signal(Vec::<(String, String)>::new());
+    let writing = signal(false);
     let send = move || {
         let (who, what) = (name.get(), message.get());
         if who.trim().is_empty() && what.trim().is_empty() {
@@ -76,11 +77,16 @@ pub fn screen(message: Signal<String>) -> Element {
                     .child(text(what).font_size(14.0).color(INK))
             },
         ))
-        .child(field(name, "Your name", send))
+        .child(field(name, "Your name", move || writing.set(true)))
         .child(
             row()
                 .gap(8.0)
-                .child(field(message, "A message", send).grow(1.0).shrink(1.0))
+                .child(
+                    field(message, "A message", send)
+                        .focused(writing)
+                        .grow(1.0)
+                        .shrink(1.0),
+                )
                 .child(button("Send", send)),
         )
 }
