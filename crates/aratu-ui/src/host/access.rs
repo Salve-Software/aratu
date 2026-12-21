@@ -1,7 +1,9 @@
+use aratu_reactive::untrack;
 use aratu_scene::{Rect, Transform};
-use aratu_shell::{Access, AccessField, AccessScroll, Role};
+use aratu_shell::{Access, AccessField, AccessScroll, AccessState, Role};
 
 use super::{Axis, Host, NodeRef, intersection};
+use crate::element::AccessSpec;
 
 /// Where a subtree is drawn, what it shows through, its row in a list and what scrolls it.
 #[derive(Clone, Copy)]
@@ -68,6 +70,7 @@ impl Host {
             field: None,
             scroll: None,
             inside: placement.inside,
+            state: AccessState::default(),
         };
         let role = spec
             .and_then(|spec| spec.role)
@@ -82,7 +85,8 @@ impl Host {
                 }
                 None => (
                     label.unwrap_or_else(|| self.texts_inside(node)),
-                    String::new(),
+                    spec.and_then(|spec| spec.value.as_ref())
+                        .map_or_else(String::new, untrack),
                 ),
             };
             if !label.is_empty() || role == Role::TextField {
@@ -94,6 +98,7 @@ impl Host {
                         secure: field.is_secure(),
                         multiline: field.is_multiline(),
                     }),
+                    state: self.state_of(node),
                     ..access(role)
                 });
             }
@@ -190,10 +195,29 @@ impl Host {
         node != 0 && self.parents[node].is_none()
     }
 
+    /// Whether an element is checked, off, picked or stepped, as its spec and its handlers say.
+    fn state_of(&self, node: usize) -> AccessState {
+        let spec = self.access_specs.get(&node);
+        let read =
+            |of: fn(&AccessSpec) -> Option<&dyn Fn() -> bool>| spec.and_then(of).map(untrack);
+        AccessState {
+            checked: read(|spec| spec.checked.as_deref()),
+            off: read(|spec| spec.off.as_deref()).unwrap_or(false),
+            picked: read(|spec| spec.picked.as_deref()).unwrap_or(false),
+            steps: self.steps.contains_key(&node),
+        }
+    }
+
+    /// Whether an element does nothing for now, as assistive technologies are told.
+    pub(super) fn is_off(&self, node: usize) -> bool {
+        let spec = self.access_specs.get(&node);
+        spec.and_then(|spec| spec.off.as_ref()).is_some_and(untrack)
+    }
+
     fn natural_role(&self, node: usize) -> Option<Role> {
         if self.fields.contains_key(&node) {
             Some(Role::TextField)
-        } else if self.taps.contains_key(&node) {
+        } else if self.taps.contains_key(&node) || self.steps.contains_key(&node) {
             Some(Role::Button)
         } else if self.label_of[node].is_some() {
             Some(Role::Text)
@@ -233,6 +257,6 @@ impl Host {
             self.focus_field(node);
             return false;
         }
-        self.taps.contains_key(&node)
+        self.taps.contains_key(&node) && !self.is_off(node)
     }
 }

@@ -261,7 +261,7 @@ impl<A: App> Session<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccessScroll, EditState, Keyboard, Role, scroll_around};
+    use crate::{AccessScroll, AccessState, EditState, Keyboard, Role, scroll_around};
     use aratu_render::SyncStats;
     use aratu_scene::Rgba;
 
@@ -345,6 +345,7 @@ mod tests {
             field: None,
             scroll,
             inside,
+            state: AccessState::default(),
         }
     }
 

@@ -25,7 +25,7 @@ pub(crate) use baking::{bake, catch_up, is_told, thaw};
 use elastic::Elastic;
 pub(crate) use fields::CARET_WIDTH;
 use fields::{Edited, Field};
-pub(crate) use gestures::{DoubleTap, PanSpec, Press, Tap};
+pub(crate) use gestures::{DoubleTap, PanSpec, Press, Step, Tap};
 use gestures::{Finger, Presses};
 pub use gestures::{Pan, PanAxis, PanPhase, Tapped};
 #[cfg(test)]
@@ -427,6 +427,7 @@ struct Host {
     presses: HashMap<usize, Press>,
     holds: HashMap<usize, Tap>,
     doubles: HashMap<usize, DoubleTap>,
+    steps: HashMap<usize, Step>,
     pans: HashMap<usize, PanSpec>,
     pinches: HashMap<usize, PinchHandler>,
     generations: Vec<u32>,
@@ -509,6 +510,7 @@ impl Default for Host {
             presses: HashMap::new(),
             holds: HashMap::new(),
             doubles: HashMap::new(),
+            steps: HashMap::new(),
             pans: HashMap::new(),
             pinches: HashMap::new(),
             generations: Vec::new(),
@@ -773,6 +775,9 @@ impl Host {
         }
         if let Some(double) = element.on_double_tap {
             self.doubles.insert(node, double);
+        }
+        if let Some(step) = element.on_step {
+            self.steps.insert(node, step);
         }
         if let Some(pan) = element.on_pan {
             self.pans.insert(node, pan);
@@ -1333,6 +1338,7 @@ impl Host {
             self.presses.remove(&node);
             self.holds.remove(&node);
             self.doubles.remove(&node);
+            self.steps.remove(&node);
             self.pans.remove(&node);
             self.pinches.remove(&node);
             self.shifts.remove(&node);
@@ -2325,6 +2331,11 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
         AccessAction::PageBack => with(|host| host.turn_page(target, false)),
         AccessAction::PageOn => with(|host| host.turn_page(target, true)),
         AccessAction::Reveal => with(|host| host.reveal(target)),
+        AccessAction::Step(up) => {
+            if with(|host| host.holds(target) && !host.is_off(target.node)) {
+                gestures::call(target, |host| &mut host.steps, |step| step(up));
+            }
+        }
         AccessAction::Mark { color, width } => with(|host| host.mark(target, color, width)),
         AccessAction::Write(text) => {
             let edited = with(|host| host.write_field(target, &text));

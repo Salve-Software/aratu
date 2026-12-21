@@ -17,7 +17,7 @@ use taffy::prelude::{
 use crate::Spring;
 use crate::heights::Heights;
 use crate::host::{
-    CARET_WIDTH, DoubleTap, Pan, PanAxis, PanSpec, Pinch, PinchHandler, Press, Tap, Tapped,
+    CARET_WIDTH, DoubleTap, Pan, PanAxis, PanSpec, Pinch, PinchHandler, Press, Step, Tap, Tapped,
 };
 use crate::transition::Passage;
 
@@ -165,6 +165,7 @@ pub struct Element {
     pub(crate) on_double_tap: Option<DoubleTap>,
     pub(crate) on_pan: Option<PanSpec>,
     pub(crate) on_pinch: Option<PinchHandler>,
+    pub(crate) on_step: Option<Step>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) field: Option<FieldSpec>,
     pub(crate) picture: Option<PictureSpec>,
@@ -216,11 +217,15 @@ pub(crate) struct RowSpec {
 }
 
 /// What an element tells assistive technologies beyond what it is, or that it is left out.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Default)]
 pub(crate) struct AccessSpec {
     pub(crate) label: Option<String>,
     pub(crate) role: Option<Role>,
     pub(crate) hidden: bool,
+    pub(crate) checked: Option<Box<dyn Fn() -> bool>>,
+    pub(crate) off: Option<Box<dyn Fn() -> bool>>,
+    pub(crate) picked: Option<Box<dyn Fn() -> bool>>,
+    pub(crate) value: Option<Box<dyn Fn() -> String>>,
 }
 
 /// What Enter calls in a `text_input`, with its text.
@@ -275,6 +280,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_double_tap: None,
         on_pan: None,
         on_pinch: None,
+        on_step: None,
         text: None,
         field: None,
         picture: None,
@@ -646,6 +652,36 @@ impl Element {
     /// What assistive technologies take the element for, when it is not what it looks like.
     pub fn accessibility_role(mut self, role: Role) -> Self {
         self.access.get_or_insert_default().role = Some(role);
+        self
+    }
+
+    /// Has assistive technologies read the element as a switch, on while `checked` reads true.
+    pub fn accessibility_checked(mut self, checked: impl Fn() -> bool + 'static) -> Self {
+        self.access.get_or_insert_default().checked = Some(Box::new(checked));
+        self
+    }
+
+    /// Has assistive technologies read the element as off, and not activate it, while `off` is true.
+    pub fn accessibility_off(mut self, off: impl Fn() -> bool + 'static) -> Self {
+        self.access.get_or_insert_default().off = Some(Box::new(off));
+        self
+    }
+
+    /// Has assistive technologies read the element as the one picked, as a tab, while `picked` is.
+    pub fn accessibility_picked(mut self, picked: impl Fn() -> bool + 'static) -> Self {
+        self.access.get_or_insert_default().picked = Some(Box::new(picked));
+        self
+    }
+
+    /// What assistive technologies read as the element's value, as a slider's.
+    pub fn accessibility_value(mut self, value: impl Fn() -> String + 'static) -> Self {
+        self.access.get_or_insert_default().value = Some(Box::new(value));
+        self
+    }
+
+    /// Has assistive technologies step the element's value up, `true`, or down, as a slider's.
+    pub fn on_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
+        self.on_step = Some(Box::new(step));
         self
     }
 

@@ -276,6 +276,16 @@ pub struct Access {
     pub field: Option<AccessField>,
     pub scroll: Option<AccessScroll>,
     pub inside: Option<usize>,
+    pub state: AccessState,
+}
+
+/// What else an element is: checked or not, off, picked among others, or a value to step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccessState {
+    pub checked: Option<bool>,
+    pub off: bool,
+    pub picked: bool,
+    pub steps: bool,
 }
 
 /// A text field as it is written in; `selection` is there with the focus, in UTF-16 units.
@@ -327,6 +337,7 @@ pub enum AccessAction {
     PageBack,
     PageOn,
     Reveal,
+    Step(bool),
     Write(String),
     Mark { color: Rgba, width: f32 },
 }

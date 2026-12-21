@@ -64,6 +64,7 @@ pub struct Tapped {
 
 pub(crate) type Tap = Box<dyn FnMut()>;
 pub(crate) type DoubleTap = Box<dyn FnMut(Tapped)>;
+pub(crate) type Step = Box<dyn FnMut(bool)>;
 pub(crate) type Press = Box<dyn FnMut(bool)>;
 pub(crate) type PanHandler = Box<dyn FnMut(Pan)>;
 

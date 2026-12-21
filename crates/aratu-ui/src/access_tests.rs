@@ -454,3 +454,67 @@ fn an_element_that_shows_another_row_is_told_apart_from_what_it_was() {
         "elements show rows in turns"
     );
 }
+
+#[test]
+fn a_switch_a_tab_and_a_slider_say_what_they_are_now() {
+    let mut scene = Scene::new();
+    let (on, picked, level, sending) = (signal(false), signal(0_u32), signal(5_i32), signal(false));
+    let tab = move |at: u32| {
+        let name = ["Inbox", "Sent"][at as usize];
+        row()
+            .size(80.0, 30.0)
+            .on_tap(move || picked.set(at))
+            .accessibility_label(name)
+            .accessibility_picked(move || picked.get() == at)
+    };
+    let root = column()
+        .fill()
+        .child(
+            row()
+                .size(100.0, 30.0)
+                .on_tap(move || on.update(|on| *on = !*on))
+                .accessibility_label("Wi-Fi")
+                .accessibility_checked(move || on.get()),
+        )
+        .child(tab(0))
+        .child(tab(1))
+        .child(
+            row()
+                .size(200.0, 30.0)
+                .accessibility_label("Volume")
+                .accessibility_value(move || format!("{}0%", level.get()))
+                .on_step(move |up| level.update(|level| *level += if up { 1 } else { -1 })),
+        )
+        .child(
+            row()
+                .size(100.0, 30.0)
+                .on_tap(move || sending.set(true))
+                .accessibility_label("Send")
+                .accessibility_off(|| true),
+        );
+    mount(&mut scene, root, 300.0, 400.0, 1.0);
+
+    let switch = find("Wi-Fi");
+    assert_eq!(switch.state.checked, Some(false));
+    host::assist(switch.id, AccessAction::Activate);
+    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    assert_eq!(find("Wi-Fi").state.checked, Some(true), "read anew");
+
+    assert!(find("Inbox").state.picked && !find("Sent").state.picked);
+    host::assist(find("Sent").id, AccessAction::Activate);
+    assert!(!find("Inbox").state.picked && find("Sent").state.picked);
+
+    let slider = find("Volume");
+    assert!(slider.state.steps && slider.role == Role::Button);
+    assert_eq!(slider.value, "50%");
+    host::assist(slider.id, AccessAction::Step(true));
+    host::assist(slider.id, AccessAction::Step(true));
+    host::assist(slider.id, AccessAction::Step(false));
+    assert_eq!(find("Volume").value, "60%");
+
+    let send = find("Send");
+    assert!(send.state.off && send.state.checked.is_none());
+    host::assist(send.id, AccessAction::Activate);
+    assert!(!sending.get(), "what is off does nothing");
+    assert!(!find("Wi-Fi").state.off);
+}

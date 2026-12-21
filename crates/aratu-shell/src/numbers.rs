@@ -37,7 +37,7 @@ impl Numbers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Role;
+    use crate::{AccessState, Role};
 
     fn told(id: u64, row: u64) -> Access {
         Access {
@@ -50,6 +50,7 @@ mod tests {
             field: None,
             scroll: None,
             inside: None,
+            state: AccessState::default(),
         }
     }
 
