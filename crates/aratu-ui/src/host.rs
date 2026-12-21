@@ -3,6 +3,7 @@ mod elastic;
 mod fields;
 #[cfg(any(target_os = "android", test))]
 mod fling;
+mod gestures;
 mod indicator;
 mod measure;
 mod momentum;
@@ -10,6 +11,10 @@ mod pictures;
 
 use elastic::Elastic;
 use fields::{Edited, Field};
+use gestures::{Drag, Pointer};
+#[cfg(test)]
+pub(crate) use gestures::{drag_begin, drag_end, drag_move, tappable_at};
+pub(crate) use gestures::{pointer_down, pointer_move, pointer_up, tap};
 use indicator::Indicator;
 use momentum::Momentum;
 use pictures::Pictures;
@@ -32,12 +37,6 @@ use crate::heights::Heights;
 
 /// Maximum combined string and glyph capacity kept by a vacant label slot.
 const VACANT_LABEL_BYTES: usize = 4096;
-/// How far a touch travels before it scrolls instead of tapping, in points.
-const SLOP: f32 = 10.0;
-/// How far back the speed of a release is measured, in seconds.
-const TRAIL: f64 = 0.1;
-/// The slowest release that leaves the content coasting, in points per second.
-const FLING: f32 = 50.0;
 /// Rows a list keeps mounted beyond the ones in its box, at each end.
 const OVERSCAN: usize = 2;
 /// How far a list scrolls from the origin of its rows before they are given a nearer one:
@@ -93,13 +92,6 @@ impl NodeRef {
             generation: (id >> 32) as u32,
         }
     }
-}
-
-/// The elements a pointer that is down will tap and shows pressed.
-#[derive(Default)]
-struct Pointer {
-    tap: Option<NodeRef>,
-    press: Option<NodeRef>,
 }
 
 enum Binding {
@@ -310,16 +302,6 @@ impl PaneLayers {
     fn take_rest(&mut self) -> Vec<LayerId> {
         std::mem::take(&mut self.rest)
     }
-}
-
-/// A touch that went down on a pane that can scroll.
-struct Drag {
-    pane: usize,
-    start: [f32; 2],
-    last: f32,
-    scrolling: bool,
-    /// When and where the touch was lately, to tell its speed at release.
-    trail: Vec<(f64, [f32; 2])>,
 }
 
 impl Pane {
@@ -1750,88 +1732,6 @@ impl Host {
         self.panes.iter_mut().filter_map(moved).collect()
     }
 
-    /// A touch went down; `true` when it stopped content that was coasting.
-    fn drag_begin(&mut self, x: f32, y: f32, at: f64) -> bool {
-        self.drag = None;
-        let Some(pane) = self.pane_at(x, y) else {
-            return false;
-        };
-        let mut caught = false;
-        let mut ancestor = pane;
-        while ancestor != 0 {
-            let current = &mut self.panes[ancestor];
-            caught |= current.momentum.stop();
-            caught |= current.elastic.as_ref().is_some_and(|e| e.offset() != 0.0);
-            ancestor = current.parent;
-        }
-        let [across, down] = self.unturned(pane, [x, y]);
-        self.drag = Some(Drag {
-            pane,
-            start: [x, y],
-            last: self.panes[pane].axis.component(across, down),
-            scrolling: false,
-            trail: vec![(at, [x, y])],
-        });
-        caught
-    }
-
-    /// Lock to the dominant axis when the finger travels beyond the tap threshold.
-    fn drag_move(&mut self, x: f32, y: f32, at: f64) -> bool {
-        let Some(mut drag) = self.drag.take() else {
-            return false;
-        };
-        if !drag.scrolling {
-            let dx = x - drag.start[0];
-            let dy = y - drag.start[1];
-            if dx.abs().max(dy.abs()) < SLOP {
-                self.drag = Some(drag);
-                return false;
-            }
-            let from = self.unturned(drag.pane, drag.start);
-            let to = self.unturned(drag.pane, [x, y]);
-            let axis = Axis::dominant(to[0] - from[0], to[1] - from[1]);
-            let Some(pane) = self.along(drag.pane, axis) else {
-                return true;
-            };
-            drag.pane = pane;
-            drag.scrolling = true;
-            let [across, down] = self.unturned(pane, [x, y]);
-            drag.last = axis.component(across, down);
-        }
-        let [across, down] = self.unturned(drag.pane, [x, y]);
-        let current = self.panes[drag.pane].axis.component(across, down);
-        self.drag_by(drag.pane, drag.last - current);
-        drag.last = current;
-        drag.trail.retain(|(then, _)| at - then <= TRAIL);
-        drag.trail.push((at, [x, y]));
-        self.drag = Some(drag);
-        true
-    }
-
-    /// The touch lifted; `true` when it left the content coasting.
-    fn drag_end(&mut self, at: f64) -> bool {
-        let Some(drag) = self.drag.take().filter(|drag| drag.scrolling) else {
-            return false;
-        };
-        let axis = self.panes[drag.pane].axis;
-        let recent = drag.trail.iter().find(|(then, _)| at - then <= TRAIL);
-        let speed = match (recent, drag.trail.last()) {
-            (Some(&(then, from)), Some(&(now, to))) if now > then => {
-                let (from, to) = (self.unturned(drag.pane, from), self.unturned(drag.pane, to));
-                axis.component(from[0] - to[0], from[1] - to[1]) / (now - then) as f32
-            }
-            _ => 0.0,
-        };
-        let returning = self.release_edge(drag.pane, speed);
-        let pane = &mut self.panes[drag.pane];
-        let moving =
-            returning || (speed.is_finite() && speed.abs() >= FLING && pane.momentum.start(speed));
-        if moving {
-            pane.released_at = Some(at);
-        }
-        moving
-    }
-
     fn release_edge(&mut self, index: usize, speed: f32) -> bool {
         if self.panes[index]
             .elastic
@@ -2437,18 +2337,6 @@ pub(crate) fn scroll_at(x: f32, y: f32, dx: f32, dy: f32) -> bool {
     })
 }
 
-pub(crate) fn drag_begin(x: f32, y: f32, at: f64) -> bool {
-    with(|host| host.drag_begin(x, y, at))
-}
-
-pub(crate) fn drag_move(x: f32, y: f32, at: f64) -> bool {
-    with(|host| host.drag_move(x, y, at))
-}
-
-pub(crate) fn drag_end(at: f64) -> bool {
-    with(|host| host.drag_end(at))
-}
-
 pub(crate) fn coast_at(dt: f32, now: f64) -> bool {
     with(|host| host.coast(dt, Some(now)))
 }
@@ -2456,109 +2344,6 @@ pub(crate) fn coast_at(dt: f32, now: f64) -> bool {
 #[cfg(test)]
 pub(crate) fn coast(dt: f32) -> bool {
     with(|host| host.coast(dt, None))
-}
-
-/// The element with `on_tap` nearest to the point, going up through the parents.
-/// The element a tap at the point goes to: the innermost one under it with `on_tap`.
-pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
-    let hit = scene.hit_test(x, y)?;
-    with(|host| {
-        let node = *host.by_quad.get(&(hit.layer, hit.quad))?;
-        host.handling(node, &host.taps)
-    })
-}
-
-/// The element a press at the point shows pressed: the innermost one under it with `on_press`.
-pub(crate) fn pressable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
-    let hit = scene.hit_test(x, y)?;
-    with(|host| {
-        let node = *host.by_quad.get(&(hit.layer, hit.quad))?;
-        host.handling(node, &host.presses)
-    })
-}
-
-pub(crate) fn tap(target: NodeRef) {
-    let handler = with(|host| {
-        host.holds(target)
-            .then(|| host.taps.remove(&target.node))
-            .flatten()
-    });
-    let Some(mut handler) = handler else {
-        return;
-    };
-    handler();
-    with(|host| {
-        if host.holds(target) {
-            host.taps.insert(target.node, handler);
-        }
-    });
-}
-
-fn set_pressed(target: NodeRef, down: bool) {
-    let handler = with(|host| {
-        host.holds(target)
-            .then(|| host.presses.remove(&target.node))
-            .flatten()
-    });
-    let Some(mut handler) = handler else {
-        return;
-    };
-    handler(down);
-    with(|host| {
-        if host.holds(target) {
-            host.presses.insert(target.node, handler);
-        }
-    });
-}
-
-/// A touch or click went down: focuses a field under it, shows the element under it pressed
-/// and keeps where its tap would go. A touch that stops coasting content does neither. `true`
-/// when a field took it.
-pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
-    let field = press(scene, x, y);
-    let mut pointer = Pointer {
-        tap: tappable_at(scene, x, y),
-        press: pressable_at(scene, x, y),
-    };
-    if touch && drag_begin(x, y, now) {
-        pointer = Pointer::default();
-    }
-    let pressed = pointer.press;
-    with(|host| host.pointer = pointer);
-    if let Some(target) = pressed {
-        set_pressed(target, true);
-    }
-    field
-}
-
-/// A touch moved; once it scrolls, it neither taps nor shows anything pressed.
-pub(crate) fn pointer_move(x: f32, y: f32, touch: bool, now: f64) {
-    if !(touch && drag_move(x, y, now)) {
-        return;
-    }
-    let released = with(|host| {
-        host.pointer.tap = None;
-        host.pointer.press.take()
-    });
-    if let Some(target) = released {
-        set_pressed(target, false);
-    }
-}
-
-/// The pointer lifted: what it pressed is released, and it taps the element it went down on if
-/// it lifts over it. `true` when a touch left content coasting.
-pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
-    let coasting = touch && drag_end(now);
-    let Pointer { tap: target, press } = with(|host| std::mem::take(&mut host.pointer));
-    if let Some(pressed) = press {
-        set_pressed(pressed, false);
-    }
-    if let Some(target) = target
-        && tappable_at(scene, x, y) == Some(target)
-    {
-        tap(target);
-    }
-    coasting
 }
 
 #[cfg(test)]
