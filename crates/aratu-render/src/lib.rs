@@ -14,8 +14,7 @@ pub struct Viewport {
 }
 
 impl Viewport {
-    /// `clip` in whole physical pixels and cut to the viewport, as x, y, width and height;
-    /// `None` when none of it is inside.
+    /// `clip` in whole pixels and cut to the viewport; `None` when none of it is inside.
     pub fn scissor(&self, clip: Rect) -> Option<[u32; 4]> {
         let edge =
             |value: f32, limit: u32| ((value * self.scale).round().max(0.0) as u32).min(limit);

@@ -43,8 +43,7 @@ impl Shaper<'_> {
     }
 }
 
-/// Shaped words by their style and text: a hit in the older generation moves the word to the
-/// younger. A key is one character for the style followed by the word.
+/// Shaped words by style and text, in two generations: a hit in the older moves to the younger.
 #[derive(Default)]
 pub(crate) struct Words {
     young: FxHashMap<Box<str>, Box<[Glyph]>>,

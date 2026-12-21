@@ -92,8 +92,7 @@ impl<A: App> State<A> {
         self.settle();
     }
 
-    /// Draws a frame, and keeps the clock running while there is more to draw or the keyboard
-    /// is `sliding`.
+    /// Draws a frame, and keeps the clock running while there is more or the keyboard is `sliding`.
     fn tick(&mut self, sliding: bool) {
         let Some(renderer) = self.renderer.as_mut() else {
             return;

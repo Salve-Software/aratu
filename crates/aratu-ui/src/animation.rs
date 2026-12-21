@@ -1,6 +1,10 @@
-// Where thread locals are not native, the macro's own expansion trips this lint on an
-// initializer that is already `const`.
-#![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
+#![cfg_attr(
+    target_os = "android",
+    allow(
+        clippy::missing_const_for_thread_local,
+        reason = "the macro expands to it where thread locals are not native"
+    )
+)]
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -31,8 +35,7 @@ thread_local! {
     static RUNNING: RefCell<Vec<Animation>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Takes `signal` from the value it has to `to` in `seconds`, fast at first and slowing to a
-/// stop. An animation already running on the signal gives way to this one.
+/// Takes `signal` to `to` in `seconds`, slowing to a stop, in place of what was moving it.
 pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
     start(signal, to, |_| Motion::Ease { seconds });
 }

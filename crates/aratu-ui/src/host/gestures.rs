@@ -154,8 +154,7 @@ impl Host {
         }
     }
 
-    /// What follows the pointer: the innermost under it that goes its way, passing by a pane
-    /// already at its end if something outside follows instead.
+    /// The innermost that goes the pointer's way; a pane at its end gives way to a pan outside.
     fn follower(&self, drag: &Drag, to: [f32; 2]) -> Option<Follower> {
         let space = drag.pane.unwrap_or(0);
         let (from, to) = (self.unturned(space, drag.origin), self.unturned(space, to));
@@ -344,8 +343,7 @@ pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
     with(|host| host.handling(host.node_at(scene, x, y)?, &host.taps))
 }
 
-/// Focuses a field, shows what is pressed and keeps what a tap or a hold would reach; `true` for
-/// a field. A touch that stops coasting content does the first alone.
+/// Focuses a field, `true` for one, and unless it stopped a coast, shows what it presses.
 pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
     let field = press(scene, x, y);
     let pressed = with(|host| {
@@ -387,8 +385,7 @@ pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
     }
 }
 
-/// The pointer lifted: it lets go of what it pressed or panned, and taps what it went down on if
-/// it lifts over it. `true` when it left content coasting.
+/// Lets go of what was pressed or panned, and taps; `true` when content was left coasting.
 pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> bool {
     let (coasting, panned, pointer) = with(|host| {
         let (coasting, panned) = host.drag_end(now);

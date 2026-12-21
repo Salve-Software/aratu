@@ -122,8 +122,7 @@ struct GpuAtlas {
     generation: u32,
 }
 
-/// Draws a scene: the quads, pictures and glyphs of each layer, from persistent buffers, with
-/// a texture per image the pictures show.
+/// Draws a scene from persistent buffers, with a texture per image the pictures show.
 pub struct QuadRenderer {
     quad_pipeline: wgpu::RenderPipeline,
     picture_pipeline: wgpu::RenderPipeline,
@@ -138,7 +137,6 @@ pub struct QuadRenderer {
     uniform_stride: u64,
     uniform_capacity: usize,
     layers: Vec<GpuLayer>,
-    /// The layers to draw, back to front.
     order: Vec<usize>,
     atlas: Option<GpuAtlas>,
     viewport: Option<Viewport>,

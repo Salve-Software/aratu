@@ -11,8 +11,7 @@ use crate::element::{Fit, ImageSource};
 
 /// Pixels of decoded images that no element shows are kept up to this many bytes.
 const SPARE_BYTES: usize = 16 << 20;
-/// Sizes asked of the decoder are rounded up to a multiple of this many pixels, so boxes of
-/// nearly the same size share one decode.
+/// Decoded sizes are multiples of this many pixels, so nearly equal boxes share one decode.
 const SIZE_STEP: u32 = 16;
 
 /// Where an image came from, by address for what is in memory.
@@ -35,16 +34,14 @@ enum State {
     Failed,
 }
 
-/// A decoded image or one on its way, how many elements show it, and which of them wait for
-/// the decode to finish.
+/// A decoded image or one on its way, and the elements that show it or wait for it.
 struct Entry {
     state: State,
     users: usize,
     waiting: Vec<usize>,
 }
 
-/// The image an element shows, how it fills the element, and its picture in the scene once
-/// the image is ready.
+/// The image an element shows, how it fills the element, and its picture once it is ready.
 pub(super) struct Shown {
     source: ImageSource,
     fit: Fit,
@@ -54,8 +51,7 @@ pub(super) struct Shown {
     picture: Option<PictureId>,
 }
 
-/// The images elements show, shared by origin and size. One nobody shows stays among the
-/// spares, oldest first, until their pixels pass `SPARE_BYTES`.
+/// The images elements show, shared by origin and size, with spares up to `SPARE_BYTES`.
 #[derive(Default)]
 pub(super) struct Pictures {
     pub(super) shown: Vec<Option<Shown>>,
@@ -128,8 +124,7 @@ impl Host {
         }
     }
 
-    /// Gives the element's picture the image for its box now, asking for a decode the first
-    /// time an origin is shown at a size.
+    /// Gives the element's picture the image for its box now, asking for a decode if there is none.
     pub(super) fn place_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
         let Some(index) = self.picture_of[node] else {
             return;
@@ -161,8 +156,7 @@ impl Host {
         self.show_picture(scene, node, scale);
     }
 
-    /// Puts the element's picture where its fit puts the image, or takes it out of the scene
-    /// while there is no image to show.
+    /// Puts the element's picture where its fit says, or takes it out while there is no image.
     fn show_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
         let Some(index) = self.picture_of[node] else {
             return;

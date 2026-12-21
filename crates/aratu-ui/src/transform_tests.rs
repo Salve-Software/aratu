@@ -191,8 +191,7 @@ fn measure_spinning_elements() {
     );
 }
 
-/// Median microseconds the effects and the flush of a frame take when every one of 1,800
-/// elements turns, with `rest` between frames as a display would leave.
+/// Median microseconds a frame spends on 1,800 turning elements, with `rest` between frames.
 fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
     let mut scene = Scene::new();
     let clock = signal(0.0_f32);

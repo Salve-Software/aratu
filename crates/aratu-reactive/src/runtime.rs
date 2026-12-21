@@ -54,11 +54,9 @@ struct Node {
     value: Option<Value>,
     compute: Option<Compute>,
     deps: u32,
-    /// While the node runs, the last confirmed dependency; otherwise, the end of the list.
     deps_tail: u32,
     subs: u32,
     subs_tail: u32,
-    /// Changes every time the dependency list changes.
     revision: u32,
     owner: u32,
     owned: Vec<NodeId>,
@@ -75,7 +73,6 @@ struct Runtime {
     observer: Option<NodeId>,
     owner: Option<NodeId>,
     pending: Vec<NodeId>,
-    /// What each node provides to what it owns, by type; under `NONE`, what no node does.
     contexts: HashMap<u32, Vec<(TypeId, Value)>>,
     batch_depth: u32,
     flushing: bool,

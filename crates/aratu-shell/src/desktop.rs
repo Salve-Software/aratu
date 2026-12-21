@@ -168,8 +168,7 @@ struct Runner<A> {
     failure: Option<Error>,
 }
 
-/// The key a press means to an app, if it means one: named keys, and characters with ⌘ on Apple
-/// platforms or Ctrl elsewhere.
+/// What a press means to an app: a named key, or a character with the platform's command key.
 fn key_of(event: &KeyEvent, modifiers: Modifiers) -> Option<Key> {
     Some(match &event.logical_key {
         Logical::Named(NamedKey::Backspace) => Key::Backspace,

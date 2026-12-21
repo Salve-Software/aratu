@@ -213,8 +213,7 @@ pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
     runtime::untrack(f)
 }
 
-/// Runs `f` outside the current effect or scope: what it creates has no owner, so only
-/// disposing it by hand ends it.
+/// Runs `f` outside the current scope: what it creates has no owner, and lasts until disposed.
 pub fn unowned<R>(f: impl FnOnce() -> R) -> R {
     runtime::unowned(f)
 }

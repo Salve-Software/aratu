@@ -32,9 +32,7 @@ pub struct Decoded {
     pub image: Result<Image, Error>,
 }
 
-/// A pool of threads taking requests in the order they came; `done` runs on a worker after each
-/// result is ready to be taken with `finished`. A request cancelled before a worker takes it is
-/// skipped and gives no result.
+/// A pool of threads taking requests in order; `done` runs on a worker after each result.
 pub struct Decoder {
     requests: Option<Sender<Request>>,
     results: Receiver<Decoded>,
@@ -69,8 +67,7 @@ impl Decoder {
         }
     }
 
-    /// Asks that request `id` be skipped. One a worker already took still reports its result,
-    /// which `finished` then leaves out.
+    /// Asks that request `id` be skipped; if a worker took it already, its result is left out.
     pub fn cancel(&self, id: u64) {
         if let Ok(mut cancelled) = self.cancelled.lock() {
             cancelled.insert(id);

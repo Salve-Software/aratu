@@ -50,10 +50,7 @@ fn place(node: &CALayer, rect: Rect) {
     });
 }
 
-/// The nodes of a `Store`: one `CALayer` per slot, and what each one shows now.
-///
-/// They sit in groups of `GROUP`: the compositor rebuilds the sibling list of whatever
-/// changed, and this way that list is short instead of the whole layer.
+/// A `CALayer` per slot of a `Store`, in groups, so that a change rebuilds a short sibling list.
 struct Nodes<S> {
     parent: Retained<CALayer>,
     pages: Vec<Retained<CALayer>>,
@@ -166,8 +163,6 @@ impl Nodes<Tinted> {
 }
 
 struct Group {
-    /// Cuts `container` to the scene layer's clip; made when the layer first has one, so a
-    /// layer that never clips is one node shallower for the compositor.
     clipper: Option<Retained<CALayer>>,
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
@@ -195,9 +190,7 @@ fn enclose(root: &CALayer, container: &CALayer) -> Retained<CALayer> {
     clipper
 }
 
-/// Where a group's container sits in its clipper: a layer that is not turned moves by its
-/// position alone, so scrolling sets one property; a turned one keeps its position at the
-/// origin and moves by the translation of its transform, which also sets one.
+/// Where a group's container sits, by its position alone or by its transform alone.
 #[derive(Clone, Copy, PartialEq)]
 struct Placed {
     position: [f32; 2],
@@ -275,8 +268,7 @@ impl Picture {
         })
     }
 
-    /// Shows `style.source` of the image. An edge of the source inside the image is moved in by
-    /// half a texel, so the compositor's filtering does not take in the texels beyond it.
+    /// Shows a part of the image, half a texel in from its other parts, which filtering would mix.
     fn show(&self, node: &CALayer, style: &ImageStyle) {
         let object: &CFType = &self.surface;
         // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
@@ -301,8 +293,7 @@ impl Picture {
     }
 }
 
-/// What a picture node shows: its image's surface, made on first use, or nothing once the
-/// image left the scene.
+/// What a picture node shows: its image's surface, or nothing once the image left the scene.
 fn show_picture(
     node: &CALayer,
     style: &ImageStyle,
@@ -338,12 +329,10 @@ struct Tinted {
     sheet: u32,
 }
 
-/// The scene as a `CALayer` tree: one node per quad and per glyph, drawn by the system
-/// compositor. Changing a color or a position is changing one property of one node.
+/// The scene as `CALayer`s, a node per quad and glyph, drawn by the system compositor.
 pub struct LayerTree {
     root: Retained<CALayer>,
     groups: Vec<Group>,
-    /// The scene layers back to front, as the groups are stacked now.
     order: Vec<usize>,
     colors: HashMap<Rgba, CFRetained<CGColor>>,
     tints: Tints,

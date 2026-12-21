@@ -39,13 +39,9 @@ pub enum Backend {
     #[default]
     Auto,
     Wgpu,
-    /// Metal presenting through `CAMetalLayer`.
     Metal,
-    /// Metal drawing into an `IOSurface` and presenting through a plain `CALayer` (ADR-0009).
     Surface,
-    /// One `CALayer` per quad and per glyph, drawn by the system compositor (ADR-0009).
     Layers,
-    /// `Layers` while the scene is small and calm, `Surface` when it grows or gets busy.
     Adaptive,
 }
 
@@ -109,7 +105,6 @@ pub struct View {
     pub width: f32,
     pub height: f32,
     pub scale: f32,
-    /// What system UI covers at each edge: status bar, home indicator, sensor housing.
     pub safe_area: Insets,
 }
 
@@ -146,49 +141,20 @@ pub struct Modifiers {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
-    Down {
-        x: f32,
-        y: f32,
-        pointer: Pointer,
-    },
-    Move {
-        x: f32,
-        y: f32,
-        pointer: Pointer,
-    },
-    Up {
-        x: f32,
-        y: f32,
-        pointer: Pointer,
-    },
-    /// The system took the pointer that is down for itself: it neither lifts nor taps.
+    Down { x: f32, y: f32, pointer: Pointer },
+    Move { x: f32, y: f32, pointer: Pointer },
+    Up { x: f32, y: f32, pointer: Pointer },
     Cancel,
-    /// The user goes back, by the system's gesture or button.
     Back,
-    /// A wheel or trackpad scroll at the pointer: the content should move by `dx` and `dy`.
-    Scroll {
-        x: f32,
-        y: f32,
-        dx: f32,
-        dy: f32,
-    },
+    Scroll { x: f32, y: f32, dx: f32, dy: f32 },
     Resize,
-    /// A key went down, or repeats while held.
-    Key {
-        key: Key,
-        modifiers: Modifiers,
-    },
-    /// Text to put where the cursor is: typed, or committed by an input method.
+    Key { key: Key, modifiers: Modifiers },
     Text(String),
-    /// What an input method is composing, shown at the cursor until it commits; empty when it
-    /// stops.
     Compose(String),
-    /// What the field holds now, from an input method that keeps the text itself, as on Android.
     Edit(EditState),
 }
 
-/// What a text field holds while it is edited: its text, its selection from `anchor` to
-/// `cursor`, and the part an input method is still composing, in bytes.
+/// What a text field holds: its text, and its selection and composition in bytes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditState {
     pub text: String,
@@ -197,8 +163,7 @@ pub struct EditState {
     pub composing: Option<Range<usize>>,
 }
 
-/// The kind of text a field takes: which keys the soft keyboard shows, and whether it
-/// capitalizes and corrects.
+/// The kind of text a field takes: its soft keyboard, and whether it capitalizes and corrects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Keyboard {
     #[default]
@@ -210,9 +175,7 @@ pub enum Keyboard {
     Url,
 }
 
-/// A field that takes text: the rectangles of its caret and of its text in the window, in
-/// points, the size of its font, what it holds, the keyboard it wants and whether it hides
-/// what is typed.
+/// A field that takes text, with its caret, its text's frame and its font's size in points.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
     pub caret: [f32; 4],
@@ -253,8 +216,7 @@ pub enum Role {
     TextField,
 }
 
-/// An element as an assistive technology reads it: where it is in the window, in points, what
-/// it is, its name and, for a field, its text. `id` names it when it is activated.
+/// An element as an assistive technology reads it, and the `id` that activates it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
@@ -264,9 +226,7 @@ pub struct Access {
     pub value: String,
 }
 
-/// What the app asked of the shell during one call: a frame now, a frame later, the field that
-/// takes text, if any, the keyboard for it, and whether what it exposes to assistive
-/// technologies changed.
+/// What the app asked of the shell during one call.
 #[derive(Debug, Default)]
 pub(crate) struct Wants {
     pub(crate) frame: bool,
@@ -289,15 +249,13 @@ impl Cx<'_> {
         self.wants.frame = true;
     }
 
-    /// A frame no earlier than `at`, for something that changes with time, such as a blinking
-    /// caret; the earliest of several asks wins.
+    /// Asks for a frame no earlier than `at`; the earliest of several asks wins.
     pub fn request_frame_at(&mut self, at: Instant) {
         let wants = &mut self.wants;
         wants.frame_at = Some(wants.frame_at.map_or(at, |earlier| earlier.min(at)));
     }
 
-    /// `Some` while a field of the app takes text, again whenever its caret or what it holds
-    /// changes; `None` when it stops.
+    /// Tells the field that takes text whenever it changes, and `None` when there is none.
     pub fn set_text_input(&mut self, input: Option<TextInput>) {
         self.wants.text_input = Some(input);
     }
@@ -327,9 +285,7 @@ pub struct Tick {
     pub frame: u64,
     pub time: Duration,
     pub delta: Duration,
-    /// The CPU work of the frame before this one, from its update to its presentation.
     pub work: Duration,
-    /// The preceding frame's stages when collecting a bounded run.
     pub previous: Option<FrameSample>,
 }
 
@@ -399,8 +355,7 @@ pub mod clipboard {
     }
 }
 
-/// The platform's own font fallback, where the shell can ask it: the files of the installed fonts
-/// that draw a text the system font does not.
+/// The platform's own font fallback: the files of the fonts for what the system font lacks.
 pub fn font_locator() -> Option<fn(&str) -> Vec<std::path::PathBuf>> {
     #[cfg(target_vendor = "apple")]
     return Some(aratu_metal::fonts::covering);
@@ -412,8 +367,7 @@ pub fn font_locator() -> Option<fn(&str) -> Vec<std::path::PathBuf>> {
 pub type ColorGlyphRasterizer =
     fn(&std::path::Path, u32, u16, f32) -> Option<(aratu_scene::Image, [i32; 2])>;
 
-/// The platform's own rasterizer for color glyphs, which reads formats only it knows, as the
-/// emoji of iOS.
+/// The platform's own rasterizer for color glyphs, for formats only it reads.
 pub fn color_glyph_rasterizer() -> Option<ColorGlyphRasterizer> {
     #[cfg(target_vendor = "apple")]
     return Some(aratu_metal::fonts::draw_color_glyph);
@@ -421,9 +375,7 @@ pub fn color_glyph_rasterizer() -> Option<ColorGlyphRasterizer> {
     None
 }
 
-/// Runs until the window closes or `max_frames` is reached.
-///
-/// On iOS it does not return: at `max_frames` it prints the report as one line of JSON and exits.
+/// Runs until the window closes or `max_frames` is reached; iOS prints the report and exits.
 pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     return desktop::run(config, app);

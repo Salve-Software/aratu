@@ -24,19 +24,16 @@ pub enum TouchPhase {
     Cancelled,
 }
 
-/// The view's size in pixels, its display scale and what system UI covers of it, the
-/// keyboard included.
+/// The view's size in pixels, its scale, and what system UI covers of it, keyboard included.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
-    /// The safe area's top, right, bottom and left margins, in points.
     pub safe_area: [f32; 4],
 }
 
-/// What a text field holds, with UIKit's offsets, in UTF-16 units: the ends of its selection,
-/// and the range an input method is still composing.
+/// What a text field holds: its text, and its selection and composition in UTF-16 units.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldText {
     pub text: String,
@@ -44,8 +41,7 @@ pub struct FieldText {
     pub composing: Option<[i32; 2]>,
 }
 
-/// How UIKit edits a field: its `UIKeyboardType`, whether it capitalizes sentences and corrects,
-/// and whether it hides what is typed.
+/// How UIKit edits a field: its `UIKeyboardType`, and whether it corrects or hides the text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldKind {
     pub keyboard: isize,
@@ -53,8 +49,7 @@ pub struct FieldKind {
     pub secure: bool,
 }
 
-/// An element as VoiceOver reads it: its frame in the view in points, its name, its value and
-/// its `UIAccessibilityTraits`.
+/// An element as VoiceOver reads it, with its frame in points and its `UIAccessibilityTraits`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessItem {
     pub id: u64,
@@ -194,16 +189,13 @@ fn observe_keyboard() {
     }
 }
 
-/// Brings the bottom of the safe area to where the keyboard is now, while it moves. Called
-/// before each frame and outside the host, which hears of a change; `true` until it stops.
+/// Moves the safe area to where the keyboard is, before a frame; `true` until it stops.
 pub fn follow_keyboard() -> bool {
     VIEW.with_borrow(Clone::clone)
         .is_some_and(|view| view.follow())
 }
 
-/// Edits a field in a native one over it, which the user does not see: its text, its font's size
-/// in points and the frame of its text in the view. The first time it brings the keyboard up. On
-/// the main thread.
+/// Edits a field in an unseen native one over it, which brings the keyboard; on the main thread.
 pub fn edit(field: &FieldText, kind: FieldKind, frame: [f32; 4], size: f32) {
     let editor = EDITOR.with_borrow(Clone::clone);
     let editor = match editor {
@@ -447,9 +439,7 @@ define_class!(
     }
 );
 
-/// The geometry last reported; how far the keyboard covers the view from its bottom edge; the
-/// view UIKit slides with the keyboard, which tells it; and until when to follow, in the time of
-/// `CACurrentMediaTime`.
+/// The geometry last reported, and what is needed to follow the keyboard as it slides.
 #[derive(Default)]
 struct SurfaceState {
     geometry: Cell<Option<Geometry>>,
@@ -472,9 +462,7 @@ impl Surface {
         elements
     }
 
-    /// Adds a view with no width from the top of the keyboard to the bottom of this one. UIKit
-    /// lays it out inside the keyboard's own animation, so its presentation layer moves with the
-    /// keyboard.
+    /// Adds a view that UIKit keeps under the keyboard's top, sliding with the keyboard.
     fn add_probe(&self) {
         // SAFETY: plain UIKit and Auto Layout calls with these signatures, on objects created
         // here or getters of this view; the constraints are activated together.
@@ -587,9 +575,7 @@ const ESCAPE: isize = 0x29;
 const EDITING_CHANGED: usize = 1 << 17;
 
 define_class!(
-    /// A field the user does not see: the input method, the hardware keyboard, dictation and the
-    /// edit shortcuts act on it, and the field the app draws shows what it holds. Keeps what it
-    /// was last told or passed on.
+    /// An unseen field that UIKit types and edits in, and that the app's own field mirrors.
     // SAFETY: `UITextField` may be subclassed, and `Editor` has no `Drop`.
     #[unsafe(super(TextField, Control, View, Responder, NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -793,8 +779,7 @@ fn report_editor() {
     tell(move |host| host.edited(now));
 }
 
-/// Calls the host now, or soon when the host itself is what caused this: UIKit may answer a call
-/// made from inside the host before returning.
+/// Calls the host now, or soon when a call of the host itself is what led here.
 fn tell(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
     let busy = HOST.with(|host| host.try_borrow_mut().is_err());
     match busy {

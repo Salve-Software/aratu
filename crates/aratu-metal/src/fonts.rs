@@ -1,6 +1,4 @@
-//! Asks Core Text which installed fonts draw what the system font does not, so a text system
-//! can load those files alone instead of every font on the system, and draws the color glyphs
-//! only the system can read.
+//! What Core Text knows that the text system does not: fallback fonts, and glyphs only it draws.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -70,15 +68,12 @@ unsafe extern "C" {
 type ColorFont = (PathBuf, u32, u32);
 
 thread_local! {
-    /// The fonts color glyphs are drawn with: opening one reads the tables of a file of over a
-    /// hundred megabytes.
+    /// The fonts color glyphs are drawn with, as opening one reads a very large file.
     static COLOR_FONTS: RefCell<HashMap<ColorFont, Option<CFRetained<CFType>>>> =
         RefCell::default();
 }
 
-/// Draws a color glyph as the system does, whatever format its font keeps it in: a premultiplied
-/// image with the pixels from the pen to its left edge and from the baseline up to its top edge.
-/// `None` when the glyph draws nothing.
+/// Draws a color glyph as the system does, with its left and top edges from the pen.
 pub fn draw_color_glyph(
     file: &Path,
     face: u32,
@@ -159,8 +154,7 @@ fn draw(font: &CFType, glyph: u16) -> Option<(Image, [i32; 2])> {
     Some((image, [left as i32, top as i32]))
 }
 
-/// The files of the fonts Core Text falls back to for the parts of `text` the system font has
-/// no glyph for, each once, in the order the text needs them.
+/// The files of the fonts Core Text falls back to for a text, each once, in the order needed.
 pub fn covering(text: &str) -> Vec<PathBuf> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut files = Vec::new();
@@ -212,8 +206,7 @@ fn system_font() -> Option<CFRetained<CFType>> {
     Some(unsafe { CFRetained::from_raw(font) })
 }
 
-/// Writes the glyph of each UTF-16 unit, 0 where the font has none and after a surrogate pair's
-/// first unit.
+/// Writes each UTF-16 unit's glyph: 0 for none, and after a surrogate pair's first unit.
 fn glyphs(font: &CFType, units: &[u16], out: &mut [u16]) {
     debug_assert_eq!(units.len(), out.len());
     // SAFETY: both buffers hold `units.len()` entries, the count passed.

@@ -10,8 +10,7 @@ use crate::{Align, snapped};
 /// What ends a line cut short by a limit on lines.
 const ELLIPSIS: &str = "\u{2026}";
 
-/// One line on screen: its glyphs, its width and the tallest ascent and descent in it. A line
-/// cut short by `max_lines` ends with the ellipsis, which its width includes.
+/// One line on screen: its glyphs, its width with any ellipsis, and its ascent and descent.
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
     glyphs: Range<usize>,
@@ -21,9 +20,7 @@ struct Row {
     ellipsis: bool,
 }
 
-/// The words of a text in order, where its line endings fall and the lines they wrap into.
-/// `words` holds, per word, the end of its glyphs and whether it is white space; `ends` the
-/// end of each line of the text in `words`; `limit` the width `rows` were broken at.
+/// The words of a text, where its own lines end, and the rows they were broken into at `limit`.
 #[derive(Debug, Default)]
 pub(crate) struct Lines {
     glyphs: Vec<Glyph>,
@@ -118,8 +115,7 @@ impl Lines {
         height
     }
 
-    /// Each glyph's raster key and pixel position, relative to the baseline of its line. Lines
-    /// are aligned across `width`, or across the widest line when there is none.
+    /// Each glyph's raster key and position in pixels, with the lines aligned across `width`.
     pub fn place(
         &self,
         align: Align,
@@ -201,8 +197,7 @@ impl Lines {
         self.words.get(word).is_some_and(|(_, blank)| *blank)
     }
 
-    /// Greedy breaking, word by word, and glyph by glyph for a word wider than the limit.
-    /// The white space before a break that falls on a word is left out of both lines.
+    /// Breaks greedily between words, and between glyphs in a word wider than the limit.
     fn break_rows(&mut self, limit: Option<f32>, words: &Words) {
         self.limit = limit;
         self.rows.clear();
@@ -272,8 +267,7 @@ impl Lines {
         self.cut(max, words);
     }
 
-    /// Keeps the first `max_lines` lines and ends the last of them with an ellipsis, dropping
-    /// the glyphs and the white space it has no room for.
+    /// Keeps the first `max_lines` lines and ends the last with an ellipsis, making room for it.
     fn cut(&mut self, max: f32, words: &Words) {
         let Some(keep) = self.max_lines.map(|lines| lines.max(1) as usize) else {
             return;
@@ -347,8 +341,7 @@ impl Lines {
     }
 }
 
-/// A break between two ASCII punctuation marks would split what a font may draw as one
-/// glyph, such as `->`: the two stay in one word.
+/// Whether a break would split two punctuation marks a font may draw as one glyph, as in `->`.
 fn joins_punctuation(line: &str, at: usize) -> bool {
     if at == 0 || at >= line.len() {
         return false;

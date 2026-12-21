@@ -3,8 +3,7 @@ use aratu_shell::{Access, Role};
 
 use super::{Host, NodeRef, intersection};
 
-/// Where a subtree is drawn: the shift and transform of its pane and the part of the window it
-/// shows through.
+/// Where a subtree is drawn, and the part of the window it shows through.
 #[derive(Clone, Copy)]
 struct Placement {
     shift: [f32; 2],
@@ -13,9 +12,7 @@ struct Placement {
 }
 
 impl Host {
-    /// What assistive technologies may read, in the order of the tree: texts, buttons named by
-    /// the texts inside them, fields, and what the app named or gave a role. Elements with no
-    /// size, or cut away by their scroll element, are left out.
+    /// What assistive technologies may read, in the order of the tree.
     pub(super) fn access_tree(&self) -> Vec<Access> {
         let mut tree = Vec::new();
         if !self.panes.is_empty() && !self.layout_nodes.is_empty() {
@@ -141,8 +138,7 @@ impl Host {
         texts.join(", ")
     }
 
-    /// Does what a tap on the element would, or focuses it when it is a field. `true` when a
-    /// tap handler is left to run outside the host.
+    /// Taps the element or focuses its field; `true` when a handler is left to run outside.
     pub(super) fn activate(&mut self, target: NodeRef) -> bool {
         let node = target.node;
         if !self.holds(target) || self.parents_free(node) {

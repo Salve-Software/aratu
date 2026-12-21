@@ -55,8 +55,7 @@ impl IntoProp<String, Fixed> for &str {
     }
 }
 
-/// Where an image comes from: pixels already decoded, or a PNG or JPEG in memory or in a file.
-/// Two elements with the same bytes or file share one decoded image.
+/// Where an image comes from; elements with the same bytes or file share one decoded image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageSource {
     Pixels(Image),
@@ -131,8 +130,7 @@ impl IntoProp<ImageSource, Fixed> for PathBuf {
     }
 }
 
-/// How an image fills its element: `Cover` crops it to fill the box, `Contain` shows all of it
-/// inside the box, `Fill` stretches it to the box.
+/// How an image fills its box: cropped to it, whole inside it, or stretched to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fit {
     #[default]
@@ -181,8 +179,7 @@ pub struct Element {
     pub(crate) children: Vec<Element>,
 }
 
-/// A keyed list as it should be now: the id of each child in order, with how to build the ones
-/// whose key is new.
+/// A keyed list as it should be now: each child's id, and how to build the ones that are new.
 pub(crate) type KeyedList = Vec<(u32, Option<Box<dyn FnOnce() -> Element>>)>;
 
 /// The children an `each` keeps in step with a list.
@@ -202,8 +199,7 @@ pub(crate) struct RowSpec {
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
 }
 
-/// What an element tells assistive technologies beyond what it is: a name in place of the text
-/// in it, a role, or that it and everything in it are left out.
+/// What an element tells assistive technologies beyond what it is, or that it is left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AccessSpec {
     pub(crate) label: Option<String>,
@@ -285,8 +281,7 @@ pub fn column() -> Element {
     flex(FlexDirection::Column)
 }
 
-/// A column that scrolls: its children keep their own height, show only inside its box and
-/// move together. It shrinks to the room its parent has.
+/// A column that scrolls: its children keep their height and show only inside its box.
 pub fn scroll() -> Element {
     let mut element = flex(FlexDirection::Column);
     element.layout.overflow.y = Overflow::Scroll;
@@ -304,8 +299,7 @@ pub fn horizontal_scroll() -> Element {
     element
 }
 
-/// Mounts what `child` builds while `when` is true and unmounts it while it is not: its nodes
-/// leave the screen and its signals and effects are disposed. While unmounted it takes no room.
+/// Mounts what `child` builds while `when` is true, and disposes of all of it when it is not.
 pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
     let mut element = flex(FlexDirection::Column);
     element.layout.display = Display::None;
@@ -316,10 +310,7 @@ pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'st
     element
 }
 
-/// A scroll element over `count` rows of one height that mounts only the rows near its box.
-/// `row` builds one from the signal of the index it shows; as rows scroll out they are given
-/// the next index instead of being built again. Its `gap` is the space between rows.
-/// A reactive count keeps the scroll position within the new extent as rows enter or leave.
+/// A scroll element over `count` rows of one height, which builds only the ones near its box.
 pub fn list<Kind>(
     count: impl IntoProp<usize, Kind>,
     row_height: f32,
@@ -374,10 +365,7 @@ fn rows<T: 'static>(
     element
 }
 
-/// A block of text; accepts a literal or a closure that reads signals.
-/// An image filling the element's box as `fit` says, `Cover` unless set. The element has no size
-/// of its own: give it one, or an aspect ratio and one side. Encoded images are decoded on worker
-/// threads at the size the box has on screen, and show once they are ready.
+/// An image decoded at the size its box has; give it a size, or a side and an aspect ratio.
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(FlexDirection::Row);
     element.picture = Some(PictureSpec {
@@ -387,8 +375,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     element
 }
 
-/// A one-line field the user types into, showing and writing `value`. It takes the text
-/// properties of `text`, and the box properties of any element: the text sits in its padding.
+/// A one-line field that shows and writes `value`, with the text properties of `text`.
 pub fn text_input(value: Signal<String>) -> Element {
     let mut element = text(String::new());
     element.field = Some(FieldSpec {
@@ -513,8 +500,7 @@ impl Element {
         self
     }
 
-    /// Makes a `text_input` show a mark in place of each character, as for a password. It is
-    /// neither copied nor read out.
+    /// Shows a mark per character of a `text_input`, which is then neither copied nor read out.
     pub fn secure(mut self) -> Self {
         if let Some(field) = &mut self.field {
             field.secure = true;
@@ -541,8 +527,7 @@ impl Element {
         self
     }
 
-    /// What assistive technologies take the element for: a text, a button and a field are
-    /// known without it, a header or an image are not.
+    /// What assistive technologies take the element for, when it is not what it looks like.
     pub fn accessibility_role(mut self, role: Role) -> Self {
         self.access.get_or_insert_default().role = Some(role);
         self
@@ -554,9 +539,7 @@ impl Element {
         self
     }
 
-    /// Takes the element out of the flow, to be placed by `top`, `right`, `bottom` and `left`
-    /// inside its parent's padding. It paints above everything in the flow of its scroll
-    /// element or screen, with the other absolute elements there in the order they were added.
+    /// Places the element by its insets inside its parent, above everything in the flow.
     pub fn absolute(mut self) -> Self {
         self.layout.position = taffy::Position::Absolute;
         self.overlay = true;
@@ -672,43 +655,37 @@ impl Element {
         self
     }
 
-    /// Moves the element and everything in it by `by` points, across and down, without laying
-    /// anything out: it paints in a layer of its own and moving it is moving that layer.
+    /// Moves the element and what is in it by points across and down, with no layout.
     pub fn offset<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.offset = Some(by.into_prop().0);
         self
     }
 
-    /// How much of the element and of everything in it shows, from 0 to 1. Like `offset`, it
-    /// paints in a layer of its own and changing it lays nothing out. On the GPU paths each
-    /// quad and glyph fades by itself: where two of them overlap, the one below shows through.
+    /// How much of the element and what is in it shows, from 0 to 1, with no layout.
     pub fn opacity<Kind>(mut self, opacity: impl IntoProp<f32, Kind>) -> Self {
         self.opacity = Some(opacity.into_prop().0);
         self
     }
 
-    /// Grows the element and everything in it by `by` about its center. Like `offset`, it
-    /// paints in a layer of its own and changing it lays nothing out; text and images keep the
-    /// pixels of their laid out size.
+    /// Grows the element and what is in it about its center, with no layout or new rasters.
     pub fn scale<Kind>(mut self, by: impl IntoProp<f32, Kind>) -> Self {
         self.scale = Some(by.into_prop().0);
         self
     }
 
-    /// Turns the element and everything in it by `radians`, clockwise, about its center. Like
-    /// `scale`, it lays nothing out; a scroll element inside cuts to the upright box around it.
+    /// Turns the element and what is in it clockwise about its center, with no layout.
     pub fn rotation<Kind>(mut self, radians: impl IntoProp<f32, Kind>) -> Self {
         self.rotation = Some(radians.into_prop().0);
         self
     }
 
-    /// Show a noninteractive thumb at the trailing edge while content exceeds the viewport.
-    /// Moves the element and what is in it by multiples of its own size, as `offset` does by points.
+    /// Moves the element and what is in it by multiples of its own size, with no layout.
     pub fn slide<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.slide = Some(by.into_prop().0);
         self
     }
 
+    /// Shows how far content has scrolled at the trailing edge, while there is more than fits.
     pub fn scroll_indicator(mut self, color: Rgba) -> Self {
         self.indicator = Some(color);
         self
@@ -720,8 +697,7 @@ impl Element {
         self
     }
 
-    /// Ties how far a scroll element has scrolled to `position`, in points: scrolling writes
-    /// the signal, and writing the signal scrolls.
+    /// Ties how far a scroll element has scrolled, in points, to a signal, both ways.
     pub fn position(mut self, position: Signal<f64>) -> Self {
         self.position = Some(position);
         self
@@ -732,8 +708,7 @@ impl Element {
         self
     }
 
-    /// Calls `handler` with `true` when a touch or click goes down on the element, and with
-    /// `false` when it lifts or turns into a scroll: what a pressed look follows.
+    /// Calls `handler` when a pointer goes down on the element, and when it lifts or drags away.
     pub fn on_press(mut self, handler: impl FnMut(bool) + 'static) -> Self {
         self.on_press = Some(Box::new(handler));
         self
@@ -751,10 +726,7 @@ impl Element {
         self
     }
 
-    /// Keeps one child per item of `items`, in its order, after the element's other children.
-    /// A child is built once, when its key first appears, and stays mounted while the key
-    /// stays in the list; when the key leaves, the child is unmounted and what it created is
-    /// disposed. Of two items with one key the first counts.
+    /// Keeps one child per item, by key and in order, after the element's other children.
     pub fn each<T: 'static, K: Eq + Hash + 'static>(
         mut self,
         items: impl Fn() -> Vec<T> + 'static,

@@ -23,8 +23,7 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
-/// Decodes `bytes` and scales the image down, never up, to the smallest size that still covers
-/// `cover` pixels across and down; with no `cover` the image keeps its size.
+/// Decodes `bytes`, shrunk to the smallest size that covers `cover` pixels when there is one.
 pub fn decode(bytes: &[u8], cover: Option<(u32, u32)>) -> Result<Image, Error> {
     let (width, height, mut rgba) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         decode_png(bytes)?

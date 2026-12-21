@@ -38,8 +38,7 @@ impl Shot {
 
 /// A backend drawing offscreen; `open` returns `None` on a machine without a GPU.
 pub trait Stage: Sized {
-    /// Whether the backend sends columns to the GPU and draws by draw call. One that does not
-    /// goes through the pixel checks only.
+    /// Whether uploads and draw calls can be counted; a backend with neither is checked by pixels.
     const COUNTS_UPLOADS: bool = true;
 
     fn open(width: u32, height: u32, scale: f32) -> Option<Self>;
@@ -855,8 +854,7 @@ pub fn a_translucent_border_shows_the_fill_beneath_it<S: Stage>() {
     assert_eq!(shot.at(1, 16), WHITE, "outside");
 }
 
-/// An 8 x 8 image in four 4 x 4 quarters: red, green, blue and white, left to right and top to
-/// bottom, with `alpha` everywhere and the color premultiplied by it.
+/// An 8 x 8 image in four quarters, red, green, blue and white, premultiplied by `alpha`.
 fn quarters(scene: &mut Scene, alpha: u8) -> ImageId {
     let mut pixels = Vec::with_capacity(8 * 8 * 4);
     for y in 0..8 {

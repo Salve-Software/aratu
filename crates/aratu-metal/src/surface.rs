@@ -150,8 +150,7 @@ impl SurfaceBackend {
         Self::attach(Self::prepare()?, &host, None, width, height)
     }
 
-    /// The device and the pipelines: the slow part of starting, and the part that needs no
-    /// window, so it can be made on any thread.
+    /// The device and the pipelines: the slow part of starting, which any thread may do.
     pub(crate) fn prepare() -> Result<(Gpu, Pipelines), Error> {
         let gpu = Gpu::new()?;
         let pipelines = Pipelines::new(&gpu, SurfaceTarget::FORMAT)?;

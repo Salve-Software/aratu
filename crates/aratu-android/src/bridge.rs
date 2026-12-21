@@ -6,8 +6,7 @@ use jni::refs::Global;
 use jni::sys::{jint, jobject};
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
-/// What a text field holds, with Java's offsets, in UTF-16 units: the selection from its anchor
-/// to its cursor, and the range an input method is still composing.
+/// What a text field holds: its text, and its selection and composition in UTF-16 units.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Edit {
     pub text: String,
@@ -18,21 +17,15 @@ pub struct Edit {
 /// Something the activity heard.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// The pixels the system bars, a display cutout or the keyboard cover at the left, top,
-    /// right and bottom.
     Edges([i32; 4]),
-    /// The input method changed the field being edited: what it holds now.
     Edited(Edit),
-    /// The input method's action key was pressed.
     Submitted,
-    /// The user went back, inside the app.
     Back,
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// What the activity heard and the shell has not taken, and how to tell the shell. The natives are
-/// static and the system may start the activity again in the same process, so there is one.
+/// What the activity heard and the shell has not taken: one, as natives are static.
 struct Inbox {
     events: Vec<Event>,
     wake: Option<Wake>,
@@ -47,8 +40,7 @@ fn inbox() -> MutexGuard<'static, Inbox> {
     INBOX.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Keeps an event for the shell and wakes it. Of consecutive changes to the edges or to the
-/// field only the last is kept: each one replaces the one before.
+/// Keeps an event for the shell and wakes it; an edge or an edit replaces the one before.
 fn hear(event: Event) {
     let wake = {
         let mut inbox = inbox();
@@ -128,8 +120,7 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Starts hearing what the activity hears; `wake` is called from its thread when there are
-    /// events to take. `None` when the app runs in some other activity.
+    /// Hears the activity, with `wake` called from its thread; `None` in some other activity.
     pub fn connect(app: &AndroidApp, wake: impl Fn() + Send + Sync + 'static) -> Option<Self> {
         // SAFETY: the activity's glue got this pointer from the running virtual machine, which
         // lives as long as the process.
@@ -166,8 +157,7 @@ impl Bridge {
         std::mem::take(&mut inbox().events)
     }
 
-    /// Gives the input method the field being edited, or replaces what that field holds, with its
-    /// `android.text.InputType`. The first time it brings the keyboard up.
+    /// Gives the input method a field with its `InputType`, bringing the keyboard the first time.
     pub fn edit(&self, edit: &Edit, kind: i32) {
         let [anchor, cursor] = edit.selection;
         self.call(|env, activity| {
@@ -237,8 +227,7 @@ impl Bridge {
         });
     }
 
-    /// Calls into the activity, which runs what it is asked on its own thread. It can only fail
-    /// once the activity is gone, when nothing is left to do.
+    /// Calls into the activity; it can only fail once the activity is gone, with nothing to do.
     fn call(&self, run: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
         let _ = self
             .vm

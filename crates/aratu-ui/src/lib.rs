@@ -101,8 +101,7 @@ fn flush(cx: &mut Cx) {
 }
 
 impl<R, F> Screen<R, F> {
-    /// Tells the shell where a focused field's caret is, asks for the frame it blinks on, and
-    /// says when what assistive technologies read may have changed.
+    /// Tells the shell what changed in the caret, the way back and what is read, and when to wake.
     fn follow_caret(&mut self, cx: &mut Cx) {
         if cx.scene.is_dirty() {
             cx.access_changed();

@@ -1,5 +1,4 @@
-//! A form at the bottom of the screen, two text inputs and a button, under the list of what was
-//! sent; on iOS it rises above the keyboard.
+//! A form of two text inputs at the bottom, under the list of what was sent.
 
 use aratu_ui::{
     Element, Insets, Rgba, Signal, column, row, safe_area, scroll, signal, text, text_input,

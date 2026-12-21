@@ -181,15 +181,12 @@ pub struct QuadRenderer {
     textures: Vec<Option<(u32, Texture)>>,
     removals: u64,
     frame: Frame,
-    /// Written in place of `frame` while the GPU reads it.
     spare: Option<Frame>,
-    /// The layers to draw, back to front.
     order: Vec<usize>,
     atlas: Option<GpuAtlas>,
 }
 
-/// The shaders as the build compiled them (`build.rs`); `None` when this system does not take
-/// the library.
+/// The shaders the build compiled; `None` when this system does not take the library.
 #[cfg(aratu_metallib)]
 fn built_library(gpu: &Gpu) -> Option<Retained<ProtocolObject<dyn MTLLibrary>>> {
     static COMPILED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quad.metallib"));
@@ -197,8 +194,7 @@ fn built_library(gpu: &Gpu) -> Option<Retained<ProtocolObject<dyn MTLLibrary>>> 
     gpu.device.newLibraryWithData_error(&data).ok()
 }
 
-/// The shaders the build compiled, or compiled from source when it had no Metal toolchain or
-/// its library does not load here.
+/// The shaders the build compiled, or else compiled now from their source.
 fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error> {
     #[cfg(aratu_metallib)]
     if let Some(library) = built_library(gpu) {

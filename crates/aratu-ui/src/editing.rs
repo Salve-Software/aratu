@@ -1,5 +1,4 @@
-//! A text being edited: its cursor and the other end of the selection, in bytes, on the boundary
-//! between two graphemes, or between two characters while an input method composes.
+//! A text being edited, with its cursor and the selection's other end in bytes.
 
 use std::ops::Range;
 
@@ -44,8 +43,7 @@ impl Editing {
         *self = Self::new(text);
     }
 
-    /// Takes the text, the anchor and the cursor an input method keeps, at character boundaries:
-    /// a composition may leave the cursor inside a grapheme until it ends.
+    /// Takes what an input method holds, whose cursor may sit inside a grapheme while it composes.
     pub(crate) fn restore(&mut self, text: String, anchor: usize, cursor: usize) {
         let [anchor, cursor] = [anchor, cursor].map(|at| {
             (0..=at.min(text.len()))
@@ -84,8 +82,7 @@ impl Editing {
         self.insert("");
     }
 
-    /// Moves the cursor back by `unit`; `extend` keeps the anchor. Without it, a selection
-    /// collapses to its start.
+    /// Moves the cursor back by `unit`, or to the selection's start; `extend` keeps the anchor.
     pub(crate) fn left(&mut self, unit: Unit, extend: bool) {
         self.cursor = match (extend, self.cursor == self.anchor) {
             (false, false) if unit == Unit::Grapheme => self.selection().start,
@@ -96,8 +93,7 @@ impl Editing {
         }
     }
 
-    /// Moves the cursor on by `unit`; `extend` keeps the anchor. Without it, a selection
-    /// collapses to its end.
+    /// Moves the cursor on by `unit`, or to the selection's end; `extend` keeps the anchor.
     pub(crate) fn right(&mut self, unit: Unit, extend: bool) {
         self.cursor = match (extend, self.cursor == self.anchor) {
             (false, false) if unit == Unit::Grapheme => self.selection().end,

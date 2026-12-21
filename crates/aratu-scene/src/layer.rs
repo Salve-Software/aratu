@@ -82,8 +82,7 @@ impl GlyphStyle {
     }
 }
 
-/// Which image an instance shows by its slot, the part of it in texels, and the radius its
-/// corners are rounded by in logical pixels.
+/// The image an instance shows by its slot, the part of it in texels, and its corners' radius.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct ImageStyle {
@@ -136,7 +135,6 @@ pub struct Store<S> {
     rects: Vec<Rect>,
     styles: Vec<S>,
     generations: Vec<u32>,
-    /// The lowest free slot goes first: what is inserted in paint order then paints in it.
     free: BinaryHeap<Reverse<u32>>,
     live: usize,
     dirty_rects: DirtyPages,
@@ -353,8 +351,7 @@ impl Store<ImageStyle> {
     }
 }
 
-/// What one offset moves together. Quads paint first, then images, then glyphs; within each,
-/// slot order is paint order.
+/// What one offset moves together: quads paint first, then images, then glyphs, in slot order.
 pub struct Layer {
     pub quads: Store<QuadStyle>,
     pub pictures: Store<ImageStyle>,
@@ -422,8 +419,7 @@ impl Layer {
         self.opacity
     }
 
-    /// How much of the layer shows, from 0 to 1. It is reported with the offset: the two
-    /// travel together to a backend.
+    /// How much of the layer shows, from 0 to 1; it travels to a backend with the offset.
     pub fn set_opacity(&mut self, opacity: f32) {
         if self.opacity != opacity {
             self.opacity = opacity;

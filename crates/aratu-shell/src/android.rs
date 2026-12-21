@@ -170,8 +170,7 @@ impl<A: App> Runner<A> {
         density.map_or(1.0, |dpi| dpi as f32 / MEDIUM_DPI)
     }
 
-    /// What the system covers of the window, in pixels at the left, top, right and bottom: as the
-    /// activity says, or all but the rectangle the glue leaves for content.
+    /// What the system covers at the left, top, right and bottom of the window, in pixels.
     fn covered(&self, [width, height]: [i32; 2]) -> [i32; 4] {
         self.edges.unwrap_or_else(|| {
             let rect = self.activity.content_rect();

@@ -1,5 +1,4 @@
-//! Paints color glyphs that fonts keep as layers of filled outlines (`COLR`), which is how the
-//! emoji font of current Android versions keeps them.
+//! Paints color glyphs kept as layers of outlines (`COLR`), as in current Android's emoji font.
 
 use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode, Extend, Transform};
 use skrifa::instance::{LocationRef, Size};
@@ -15,8 +14,7 @@ const FOREGROUND: u16 = 0xFFFF;
 
 type Rgba = [f32; 4];
 
-/// Premultiplied RGBA texels, with the pixels from the pen to their left edge and from the
-/// baseline up to their top edge.
+/// Premultiplied RGBA texels, and the pixels from the pen and the baseline to their corner.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Painted {
     pub width: u32,
@@ -311,8 +309,7 @@ impl Area {
     }
 }
 
-/// How much of each pixel of an area a clip lets through, already cut by the clips around it;
-/// nothing passes outside the area.
+/// How much of each pixel of an area a clip lets through, cut by the clips around it.
 struct Clip {
     area: Area,
     coverage: Vec<u8>,
@@ -565,7 +562,6 @@ impl Shader<'_> {
             Self::Radial { circles, line } => {
                 radius(circles, x, y).map_or([0.0; 4], |at| line.at(at))
             }
-            // Angles run clockwise on a screen whose y grows downwards; glyph space grows upwards.
             Self::Sweep {
                 center,
                 start,
@@ -585,8 +581,7 @@ impl Shader<'_> {
     }
 }
 
-/// Where along the two circles the larger one that passes through the point is, as a two-circle
-/// gradient takes it; `None` where no circle passes.
+/// Where along a two-circle gradient the larger circle through a point is; `None` for no circle.
 fn radius([(c0, r0), (c1, r1)]: &[(Point<f32>, f32); 2], x: f32, y: f32) -> Option<f32> {
     let (dx, dy, dr) = (c1.x - c0.x, c1.y - c0.y, r1 - r0);
     let (px, py) = (x - c0.x, y - c0.y);

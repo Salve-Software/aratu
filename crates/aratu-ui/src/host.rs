@@ -43,8 +43,7 @@ use crate::heights::Heights;
 const VACANT_LABEL_BYTES: usize = 4096;
 /// Rows a list keeps mounted beyond the ones in its box, at each end.
 const OVERSCAN: usize = 2;
-/// How far a list scrolls from the origin of its rows before they are given a nearer one:
-/// `f32` rectangles are exact to a 128th of a point up to here.
+/// How far a list scrolls before its rows get a nearer origin: `f32` is exact enough to here.
 const REBASE: f64 = 65_536.0;
 
 fn row_gap(style: &Style) -> f32 {
@@ -73,8 +72,7 @@ impl Axis {
     }
 }
 
-/// A node and the generation of its slot, which changes when the node is removed: a pointer that
-/// went down on an element reaches nothing else that takes its slot.
+/// A node and its slot's generation, so that nothing reaches whatever takes the slot next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodeRef {
     node: usize,
@@ -103,18 +101,13 @@ enum Binding {
     Text(usize, Box<dyn Fn() -> String>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     Field(usize, Signal<String>),
-    /// A pane and the signal its position is tied to.
     Position(usize, Signal<f64>),
-    /// A region's pane and the condition its content is mounted on.
     Shown(usize, Box<dyn Fn() -> bool>),
-    /// A keyed list's pane and what gives its children as they should be now.
     Each(usize, Box<dyn FnMut() -> KeyedList>),
-    /// An element's own pane and how it moves, fades, grows and turns.
     Motion(usize, Motion),
 }
 
-/// The reactive offset, opacity, scale and rotation of one element, followed by one effect:
-/// animations usually change several of them together.
+/// The reactive motion of one element, in one effect: animations change several of them at once.
 #[derive(Default)]
 struct Motion {
     offset: Option<Box<dyn Fn() -> [f32; 2]>>,
@@ -134,18 +127,15 @@ impl Motion {
     }
 }
 
-/// The rows of a list. Only the ones near its box are mounted, and each shows whichever index
-/// its signal holds.
+/// The rows of a list, mounted near its box; each shows whichever index its signal holds.
 struct Rows {
     heights: Heights,
     gap: f32,
     measured_width: Option<f32>,
     trim: bool,
     build: Rc<dyn Fn(Signal<usize>) -> Element>,
-    /// The node the rows hang from, as tall as all of them together.
     spacer: usize,
     mounted: Vec<Row>,
-    /// The indices the mounted rows cover.
     window: (usize, usize),
 }
 
@@ -157,34 +147,27 @@ struct Row {
     shows: usize,
 }
 
-/// What a list still needs for its rows to cover its box, to be done outside the host:
-/// both run the app's code.
+/// What a list or a region needs done outside the host, as it runs the app's code.
 enum Wanted {
-    /// A mounted row takes another index.
     Index(Signal<usize>, usize),
-    /// A list needs one more row, built in the scope its pane lives in.
     Row {
         pane: usize,
         index: usize,
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
         owner: Option<Scope>,
     },
-    /// A region's content is to be built and mounted.
     Enter {
         pane: usize,
         build: Rc<dyn Fn() -> Element>,
         owner: Option<Scope>,
     },
-    /// A region's content was unmounted; its scope is left to dispose.
     Leave(Scope),
-    /// A keyed list has a new child to build and mount.
     Insert {
         pane: usize,
         id: u32,
         build: Box<dyn FnOnce() -> Element>,
         owner: Option<Scope>,
     },
-    /// A keyed list's children are all mounted and can be put in order.
     Arrange(usize),
 }
 
@@ -196,19 +179,16 @@ struct RowScratch {
     wanted: Vec<Wanted>,
 }
 
-/// The children an `each` keeps: by id, in the order they are in, and what is still to be done
-/// to them.
+/// The children an `each` keeps, by id, and what is still to be done to them.
 struct Keyed {
     container: usize,
-    /// The container's children that are not the list's; they stay first.
     fixed: Vec<usize>,
     mounted: HashMap<u32, (usize, Scope)>,
     wanted: Option<Vec<u32>>,
     builders: HashMap<u32, Box<dyn FnOnce() -> Element>>,
 }
 
-/// What a `show` holds: how to build its content, whether it should be mounted, and the node
-/// and scope of what is.
+/// What a `show` holds: how to build its content, whether to, and what is mounted.
 struct Region {
     build: Rc<dyn Fn() -> Element>,
     wrapper: usize,
@@ -230,38 +210,28 @@ struct Label {
 
 /// What moves and is cut together: the screen, or the inside of one scroll element.
 struct Pane {
-    /// The scroll element; the screen has none.
     node: Option<usize>,
     parent: usize,
-    /// Its scene layers in paint order; a pane nested in it sits between two of them.
     layers: PaneLayers,
-    /// A nested pane came after the last layer: what paints next needs a new one.
     sealed: bool,
     axis: Axis,
     indicator: Option<Indicator>,
     elastic: Option<Elastic>,
     scrolled: f64,
-    /// Distance the content extends beyond the viewport on the scroll axis.
     extent: f64,
-    /// The scroll position its layers' rectangles are relative to; only a list moves it.
     base: f64,
     rows: Option<Box<Rows>>,
     region: Option<Box<Region>>,
     keyed: Option<Box<Keyed>>,
-    /// How far an `offset` moves the pane from where layout put it.
     offset: [f32; 2],
-    /// How much of the pane shows by its own `opacity`, and with the panes it is in.
     opacity: f32,
     fade: f32,
-    /// The reactive scope this pane was mounted in; the screen's has none.
     owner: Option<Scope>,
-    /// Where its content sits on the screen, and the part of the screen it shows through.
     shift: [f32; 2],
     clip: Option<Rect>,
     stale: bool,
     momentum: Momentum,
     released_at: Option<f64>,
-    /// The signal that follows `scrolled`, and the value it was last given.
     position: Option<Signal<f64>>,
     published: f64,
     overlay: Option<usize>,
@@ -269,8 +239,7 @@ struct Pane {
     transform: Transform,
 }
 
-/// What an element's own pane does by the element's box: grow and turn about its center, and slide
-/// by multiples of its size.
+/// What an element's pane does by the element's box: grow and turn about it, and slide by it.
 #[derive(Clone, Copy)]
 struct Turn {
     node: usize,
@@ -279,8 +248,7 @@ struct Turn {
     slide: [f32; 2],
 }
 
-/// A pane's scene layers in paint order. Nearly every pane has exactly one, kept inline so that
-/// placing panes reads no other memory.
+/// A pane's scene layers in paint order; the first is inline, as nearly every pane has one.
 #[derive(Default)]
 struct PaneLayers {
     first: Option<LayerId>,
@@ -350,13 +318,9 @@ struct Host {
     parents: Vec<Option<usize>>,
     first_child: Vec<Option<usize>>,
     next_sibling: Vec<Option<usize>>,
-    /// Nodes `place` still has to look at; kept between calls for its allocation.
     pending: Vec<usize>,
-    /// Each node's box on the screen, before rounding to the pixel.
     frames: Vec<Rect>,
-    /// What a list adds to a row's place in its layout, to put it where its index is.
     lifts: Vec<f32>,
-    /// Nodes with layout to redo, in themselves or in some descendant.
     touched: Vec<bool>,
     resized: Vec<bool>,
     styles: Vec<QuadStyle>,
@@ -381,9 +345,7 @@ struct Host {
     pointer: Pointer,
     by_quad: HashMap<(LayerId, QuadId), usize>,
     text: Option<TextSystem>,
-    /// The screen first; a slot whose pane was removed is given out again.
     panes: Vec<Pane>,
-    /// The panes in use, each after the one it is in.
     pane_order: Vec<usize>,
     measured_panes: Vec<usize>,
     row_scratch: RowScratch,
@@ -391,16 +353,11 @@ struct Host {
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
     free_panes: Vec<usize>,
-    /// A `show` changed its mind or an `each` its list: content to mount or unmount.
     regions_dirty: bool,
-    /// The scope of the content being mounted now: the panes it opens belong to it.
     mounting: Option<Scope>,
-    /// The pane a scroll element opens for its children.
     pane_of: Vec<Option<usize>>,
-    /// The pane an element with an `offset` paints into, itself included.
     moved_of: Vec<Option<usize>>,
     scroll_dirty: bool,
-    /// A row moved: nodes need placing though no layout changed.
     lifted: bool,
     drag: Option<Drag>,
     view: (f32, f32, f32),
@@ -496,8 +453,7 @@ impl Host {
         }
     }
 
-    /// The topmost scene layer of a pane and of the panes inside it, below its overlay and its
-    /// scroll indicator: what that pane paints in the flow goes above it.
+    /// The topmost layer a pane and the ones inside it paint in the flow with.
     fn top_of(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
         let overlay = self.panes[pane].overlay;
         let inside = |layer: &LayerId| {
@@ -536,8 +492,7 @@ impl Host {
         overlay
     }
 
-    /// A pane inside `parent`, with its first layer above everything `parent` has painted.
-    /// What paints next in `parent` gets a new layer above this pane's.
+    /// A pane inside `parent`, above all that `parent` has painted and below what it paints next.
     fn open_pane(&mut self, scene: &mut Scene, node: Option<usize>, parent: usize) -> usize {
         let below = match self.panes.is_empty() {
             true => None,
@@ -876,8 +831,7 @@ impl Host {
         node
     }
 
-    /// The node a list's rows hang from: it takes the room of all of them, so the list scrolls
-    /// as far as if they were mounted.
+    /// The node a list's rows hang from, as tall as if all of them were mounted.
     fn add_spacer(
         &mut self,
         scene: &mut Scene,
@@ -1276,8 +1230,7 @@ impl Host {
         }
     }
 
-    /// Unmounts the children of a keyed list whose keys left it, and asks for the ones whose
-    /// keys are new and then for the order.
+    /// Unmounts the children whose keys left a keyed list, and asks for the ones that are new.
     fn settle_list(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
         let owner = self.panes[pane].owner;
         let Some(keyed) = &mut self.panes[pane].keyed else {
@@ -1345,7 +1298,6 @@ impl Host {
                 }
             }
             for pane in leaving {
-                // An outer region that left took this one with it.
                 if self.pane_order.contains(&pane)
                     && let Some(scope) = self.leave(scene, pane)
                 {
@@ -1591,8 +1543,7 @@ impl Host {
         f64::from((end + padding - size).max(0.0))
     }
 
-    /// Gives every pane's layers their place on the screen: the offset its scrolling adds up
-    /// to and the box it shows through. A pane that does not scroll has its parent's.
+    /// Gives every pane's layers their offset, their clip, their fade and their transform.
     fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
         let edge = |value: f64| ((value * f64::from(scale)).round() / f64::from(scale)) as f32;
         for at in 0..self.pane_order.len() {
@@ -1687,8 +1638,7 @@ impl Host {
         Some([x - pane.shift[0], y - pane.shift[1]])
     }
 
-    /// A point of the window as a pane's content sees it, before it scrolls: distances a finger
-    /// travels compare in it.
+    /// A point of the window as a pane's content sees it before it scrolls.
     fn unturned(&self, pane: usize, point: [f32; 2]) -> [f32; 2] {
         self.panes[pane].transform.invert(point).unwrap_or(point)
     }
@@ -2055,8 +2005,7 @@ impl Host {
     }
 }
 
-/// A text system that asks the platform which font covers text its fonts miss, and to draw the
-/// color glyphs it does not read.
+/// A text system that asks the platform for fallback fonts and for color glyphs it cannot read.
 fn text_system() -> TextSystem {
     let mut text = TextSystem::new();
     if let Some(locate) = aratu_shell::font_locator() {
@@ -2118,8 +2067,7 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
     bind(bindings);
 }
 
-/// Starts the effects that keep the mounted nodes up to date. It runs outside the host: each
-/// effect runs once here, and comes back into it.
+/// Starts the effects that keep nodes up to date, outside the host, which they come back into.
 fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
         match binding {
@@ -2192,8 +2140,7 @@ fn bind(bindings: Vec<Binding>) {
     }
 }
 
-/// What system UI covers at each edge of the view; a reactive property that reads it
-/// follows the view.
+/// What system UI covers at each edge of the view; a property that reads it follows the view.
 pub fn safe_area() -> Insets {
     SAFE_AREA.with(|area| area.get())
 }
@@ -2236,8 +2183,7 @@ pub(crate) fn restore(state: EditState) {
     finish(edited);
 }
 
-/// Writes what an edit changed and runs the submit it asked for, outside the host: both run
-/// the app's code.
+/// Writes what an edit changed and runs its submit, outside the host, as both run the app's code.
 fn finish(edited: Edited) {
     if let Some(copied) = edited.copy.filter(|copied| !copied.is_empty()) {
         aratu_shell::clipboard::write(&copied);
@@ -2376,8 +2322,7 @@ fn recycle(scene: &mut Scene) -> bool {
     })
 }
 
-/// Writes the position signals of the panes that scrolled. It runs outside the host: the
-/// effects that read them come back into it.
+/// Writes the position signals of the panes that scrolled, outside the host.
 fn publish() -> bool {
     let moved = with(Host::moved);
     for (position, to) in &moved {

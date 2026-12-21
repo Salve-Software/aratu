@@ -34,8 +34,7 @@ pub struct Hit {
     pub quad: QuadId,
 }
 
-/// Layers and the order they paint in, back to front. A `LayerId` stays good while its layer
-/// is in the scene, wherever the layer sits in that order.
+/// Layers and the order they paint in, back to front, with ids that outlast that order.
 #[derive(Default)]
 pub struct Scene {
     layers: Vec<Layer>,

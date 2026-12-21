@@ -19,9 +19,7 @@ const MASK: &str = "\u{2022}";
 const MARK_HEIGHT: f32 = 1.0;
 const MARK_LEVEL: f32 = 0.86;
 
-/// A text field: the signal it edits, the edit in progress, what an input method is composing at
-/// the cursor or has marked in the text, and the quads it draws its selection, its caret and the
-/// line under a composition with, right above its background.
+/// A text field: its signal, the edit in progress, and the quads of its selection and caret.
 pub(super) struct Field {
     value: Signal<String>,
     editing: Editing,
@@ -128,8 +126,7 @@ impl Field {
     }
 }
 
-/// What an edit leaves for after the host is released: a value to write, or a field whose
-/// `on_submit` to run.
+/// What an edit leaves for after the host is released.
 #[derive(Default)]
 pub(crate) struct Edited {
     pub(crate) write: Option<(Signal<String>, String)>,
@@ -234,8 +231,7 @@ impl Host {
         self.fields_revision = self.fields_revision.wrapping_add(1);
     }
 
-    /// Focuses the field under a point and puts its cursor there; anywhere else, the focus
-    /// leaves. `true` when a field took the press.
+    /// Puts the cursor of the field under a point there, or drops the focus; `true` for a field.
     pub(super) fn press_field(&mut self, scene: &Scene, x: f32, y: f32) -> bool {
         let hit = scene
             .hit_test(x, y)

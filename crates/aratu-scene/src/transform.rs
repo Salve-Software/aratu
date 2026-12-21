@@ -2,8 +2,7 @@
 
 use crate::Rect;
 
-/// `matrix` is `[a, b, c, d]`: a point `(x, y)` maps to `(a x + c y, b x + d y)`, and then moves
-/// by `translate`, in window points.
+/// Maps `(x, y)` to `(a x + c y, b x + d y)`, for a matrix `[a, b, c, d]`, and then translates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
     pub matrix: [f32; 4],

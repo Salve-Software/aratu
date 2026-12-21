@@ -51,8 +51,7 @@ impl ImageId {
     }
 }
 
-/// The images instances can show, by slot, and how many have been removed so far: a backend
-/// holding a texture per slot looks for stale ones only when that count moves.
+/// The images instances can show, by slot, and how many were removed, for backends to notice.
 #[derive(Default)]
 pub struct Images {
     slots: Vec<Option<Image>>,

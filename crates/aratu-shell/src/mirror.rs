@@ -1,8 +1,6 @@
 use crate::{EditState, Keyboard, TextInput};
 
-/// The editor of the platform that takes text for the focused field, as the invisible fields on
-/// iOS and Android do: what it last held and the kind of field it is, so nothing it said is said
-/// back to it.
+/// What the platform's editor last held, so that nothing it said is said back to it.
 #[derive(Debug, Default)]
 pub(crate) struct Mirror {
     state: Option<EditState>,
@@ -31,8 +29,7 @@ impl Mirror {
 }
 
 impl EditState {
-    /// From an editor whose offsets are in UTF-16 units, as UIKit's and Android's are; one inside
-    /// a character counts as its end.
+    /// Takes offsets in UTF-16 units, as phones give; one inside a character counts as its end.
     pub(crate) fn from_utf16(
         text: String,
         [anchor, cursor]: [i32; 2],

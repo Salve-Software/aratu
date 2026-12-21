@@ -19,9 +19,6 @@ use crate::gpu::{Error, Gpu};
 use crate::layers::LayerTree;
 
 /// Draws a `LayerTree` offscreen with the system compositor, for tests and screenshots.
-///
-/// The stage has flipped geometry, like the view of a window, and the image comes out bottom
-/// to top; `shoot` returns it top to bottom.
 pub struct LayerOffscreen {
     gpu: Gpu,
     texture: Retained<ProtocolObject<dyn MTLTexture>>,

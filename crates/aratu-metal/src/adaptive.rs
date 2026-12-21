@@ -32,8 +32,7 @@ enum Path {
     Surface,
 }
 
-/// Chooses the path of each frame by the size of the scene and by how much of it changed, with
-/// slack in both directions so it does not keep switching.
+/// Chooses each frame's path by the scene's size and changes, with slack so it does not flap.
 #[derive(Default)]
 struct Policy {
     path: Option<Path>,
@@ -86,8 +85,7 @@ impl Policy {
 
 type Prepared = Result<(Gpu, Pipelines), Error>;
 
-/// Makes the device and the pipelines on another thread: they take milliseconds, and hundreds of
-/// them the first time an installed app compiles its shaders.
+/// Makes the device and the pipelines on another thread, as it takes milliseconds or far more.
 fn warm_up() -> Option<Receiver<Prepared>> {
     let (sender, receiver) = channel();
     std::thread::Builder::new()
@@ -101,8 +99,7 @@ fn warm_up() -> Option<Receiver<Prepared>> {
     Some(receiver)
 }
 
-/// Uses the compositor's layers while the scene is small and changes little, and Metal when it
-/// grows or gets busy; Metal is only created when it is needed (ADR-0009).
+/// Shows a small, calm scene as the compositor's layers, and any other through Metal (ADR-0009).
 pub struct AdaptiveBackend {
     host: Retained<CALayer>,
     tree: LayerTree,
@@ -138,8 +135,7 @@ impl AdaptiveBackend {
         Ok(backend)
     }
 
-    /// What `warm_up` made, if it is ready; `wait` blocks for it, and makes it here when
-    /// nothing was started.
+    /// What `warm_up` made; `wait` blocks for it, and makes it here when nothing was started.
     fn prepared(&mut self, wait: bool) -> Option<Prepared> {
         let Some(warmup) = self.warmup.take() else {
             return wait.then(SurfaceBackend::prepare);

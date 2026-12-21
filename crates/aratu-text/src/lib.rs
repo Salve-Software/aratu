@@ -52,9 +52,7 @@ pub enum Align {
     End,
 }
 
-/// Font size and line height in logical pixels, color, weight, slant, alignment and the most
-/// lines shown: the last one shown ends with an ellipsis when text is left out. An `editable`
-/// paragraph keeps where each glyph came from in the text, for carets and selections.
+/// How a text looks; an `editable` paragraph also keeps where each glyph came from in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
@@ -106,8 +104,7 @@ impl FontStyle {
     }
 }
 
-/// What a glyph is drawn with: a coverage mask in the atlas, tinted by the text's color, or a
-/// picture in its own colors, as emoji are.
+/// What a glyph is drawn with: a mask tinted by the text's color, or a picture in its own colors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ink {
     Mask(GlyphStyle),
@@ -400,8 +397,7 @@ impl Rasters {
     }
 }
 
-/// The interface font, the others when a text needs them, the words already shaped and what
-/// is already in the atlas.
+/// The fonts loaded so far, the words already shaped and the glyphs already drawn.
 pub struct TextSystem {
     fonts: FontSystem,
     styles: Vec<FontStyle>,
@@ -412,13 +408,10 @@ pub struct TextSystem {
     located: Vec<PathBuf>,
 }
 
-/// Names the files of installed fonts that draw a text the system font does not, as the
-/// platform's own fallback would.
+/// Names the files of installed fonts for a text, as the platform's own fallback would.
 pub type FontLocator = fn(&str) -> Vec<PathBuf>;
 
-/// Draws a color glyph in a format the text system does not read, from its font's file, its
-/// face there, its glyph and its size in pixels: a premultiplied image, and its left edge from
-/// the pen and top edge from the baseline.
+/// Draws a glyph from its font file, face, index and size, with its left and top from the pen.
 pub type ColorRasterizer = fn(&Path, u32, u16, f32) -> Option<(Image, [i32; 2])>;
 
 impl Default for TextSystem {
@@ -451,8 +444,7 @@ impl TextSystem {
         }
     }
 
-    /// Draws with `draw` the color glyphs whose bitmaps the text system does not read, as the
-    /// emoji of iOS.
+    /// Draws with `draw` the color glyphs whose bitmaps the text system does not read.
     pub fn with_color_rasterizer(mut self, draw: ColorRasterizer) -> Self {
         self.rasters.draw = Some(draw);
         self
@@ -486,8 +478,7 @@ impl TextSystem {
         self.shape(paragraph, text);
     }
 
-    /// Shapes and lays out without a width limit, then wraps at the paragraph's width if the
-    /// lines do not fit in it.
+    /// Lays out without a width limit, then wraps if the lines do not fit the paragraph's.
     fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
         if !paragraph.style.editable && runs_left_to_right(text) {
             self.shape_lines(paragraph, text);
@@ -561,8 +552,7 @@ impl TextSystem {
         };
     }
 
-    /// Loads more fonts for text the loaded ones miss: first the ones the locator names, once,
-    /// then every font.
+    /// Loads more fonts for a text: the ones the locator names, once, and then every font.
     fn widen(&mut self, text: &str, located: &mut bool) {
         if !std::mem::replace(located, true) && self.load_located(text) {
             return;
@@ -570,8 +560,7 @@ impl TextSystem {
         self.load_every_font();
     }
 
-    /// Loads the files the locator names for `text` that are not loaded yet; `false` when there
-    /// were none.
+    /// Loads the fonts the locator names that are not loaded yet; `false` when there were none.
     fn load_located(&mut self, text: &str) -> bool {
         let Some(locate) = self.locate else {
             return false;
@@ -747,8 +736,7 @@ fn font_system(mut db: fontdb::Database) -> FontSystem {
     FontSystem::new_with_locale_and_db(locale, db)
 }
 
-/// Whether every character runs left to right or takes the direction around it, with no
-/// direction controls, tabs or separators inside a line.
+/// Whether no character runs right to left or controls the direction, and none is a tab.
 fn runs_left_to_right(text: &str) -> bool {
     text.chars().all(|c| match c {
         '\n' | '\r' => true,
@@ -774,8 +762,7 @@ fn runs_left_to_right(text: &str) -> bool {
     })
 }
 
-/// The widest line, when every line runs left to right: those keep their glyph positions at
-/// any width that fits them.
+/// The widest line when all of them run left to right, whose glyphs stay put at any width.
 fn unwrapped_width(buffer: &Buffer) -> Option<f32> {
     buffer.layout_runs().try_fold(0.0_f32, |widest, run| {
         (!run.rtl).then_some(widest.max(run.line_w))
@@ -794,8 +781,7 @@ struct Shaped {
     unwrapped_width: Option<f32>,
 }
 
-/// Left-to-right text is laid out from cached words; text with right-to-left runs, by
-/// cosmic-text.
+/// Left-to-right text is laid out from cached words, and any other by cosmic-text.
 enum Layout {
     Lines(Lines),
     Shaped(Box<Shaped>),
@@ -851,8 +837,7 @@ impl Paragraph {
         self.style.color = color;
     }
 
-    /// Where a caret before byte `index` stands: its x, and the top and height of its line.
-    /// `None` unless the paragraph is editable.
+    /// The x, top and height of a caret before byte `index`; `None` unless the text is editable.
     pub fn caret(&self, index: usize) -> Option<[f32; 3]> {
         let Layout::Shaped(shaped) = &self.layout else {
             return None;
@@ -875,8 +860,7 @@ impl Paragraph {
         end
     }
 
-    /// The byte nearest to a point of the paragraph, for a caret put there; `None` unless the
-    /// paragraph is editable.
+    /// The byte nearest to a point, for a caret put there; `None` unless the text is editable.
     pub fn index_at(&self, x: f32, y: f32) -> Option<usize> {
         let Layout::Shaped(shaped) = &self.layout else {
             return None;
@@ -884,8 +868,7 @@ impl Paragraph {
         shaped.buffer.hit(x, y).map(|cursor| cursor.index)
     }
 
-    /// Calls `each` with a rectangle per line covering the text between two bytes; nothing
-    /// unless the paragraph is editable.
+    /// Calls `each` with a rectangle per line between two bytes, if the paragraph is editable.
     pub fn highlight(&self, range: Range<usize>, mut each: impl FnMut(Rect)) {
         let Layout::Shaped(shaped) = &self.layout else {
             return;
