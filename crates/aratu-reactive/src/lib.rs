@@ -90,6 +90,19 @@ impl<T: 'static> Signal<T> {
     pub fn is_alive(self) -> bool {
         runtime::is_alive(self.id)
     }
+
+    /// Changes the value without telling what reads it.
+    pub fn set_unseen(self, value: T) {
+        if runtime::take(self.id).is_some() {
+            runtime::put(self.id, Rc::new(value));
+        }
+    }
+
+    /// The effects that read the signal, or `None` when something else does, as a memo.
+    pub fn readers(self) -> Option<Vec<Effect>> {
+        let readers = runtime::effects_reading(self.id)?;
+        Some(readers.into_iter().map(|id| Effect { id }).collect())
+    }
 }
 
 /// A derived value, recomputed only when what it read has changed.
@@ -142,7 +155,7 @@ impl<T: 'static> Memo<T> {
 }
 
 /// Code that runs again whenever something it read changes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Effect {
     id: NodeId,
 }
@@ -734,5 +747,30 @@ mod tests {
         assert_eq!(found.get(), Some(2));
         which.set(3);
         assert_eq!(found.get(), None, "nothing kept from the last run");
+    }
+
+    #[test]
+    fn a_signal_names_the_effects_that_read_it_and_not_through_a_memo() {
+        let source = signal(1);
+        let (seen, bump) = counter();
+        assert_eq!(source.readers(), Some(Vec::new()));
+
+        let first = effect(move || {
+            source.get();
+            bump();
+        });
+        let second = effect(move || {
+            source.get();
+        });
+        assert_eq!(source.readers(), Some(vec![first, second]));
+
+        source.set_unseen(5);
+        assert_eq!((source.get(), seen.get()), (5, 1), "changed, and untold");
+        first.dispose();
+        assert_eq!(source.readers(), Some(vec![second]));
+
+        let doubled = memo(move || source.get() * 2);
+        assert_eq!(doubled.get(), 10);
+        assert_eq!(source.readers(), None);
     }
 }

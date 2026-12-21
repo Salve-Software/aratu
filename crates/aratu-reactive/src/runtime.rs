@@ -303,6 +303,27 @@ impl Runtime {
         }
     }
 
+    /// The effects subscribed to a node; `None` when a memo is.
+    fn effects_reading(&self, source: NodeId) -> Option<Vec<NodeId>> {
+        let mut readers = Vec::new();
+        let mut link = self.node(source).map_or(NONE, |node| node.subs);
+        while link != NONE {
+            let Link {
+                observer, next_sub, ..
+            } = self.links[link as usize];
+            let node = &self.nodes[observer as usize];
+            if node.kind != Kind::Effect {
+                return None;
+            }
+            readers.push(NodeId {
+                index: observer,
+                generation: node.generation,
+            });
+            link = next_sub;
+        }
+        Some(readers)
+    }
+
     fn mark(&mut self, index: u32, state: State) {
         if !self.stain(index, state) {
             return;
@@ -605,6 +626,10 @@ pub(crate) fn on_cleanup(cleanup: impl FnOnce() + 'static) {
             owner.cleanups.push(Box::new(cleanup));
         }
     });
+}
+
+pub(crate) fn effects_reading(id: NodeId) -> Option<Vec<NodeId>> {
+    with(|runtime| runtime.effects_reading(id))
 }
 
 pub(crate) fn provide<T: 'static>(value: T) {
