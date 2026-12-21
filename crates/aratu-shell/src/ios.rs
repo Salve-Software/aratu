@@ -11,8 +11,8 @@ use crate::mirror::{Aid, Mirror};
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
-    AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard, Life,
-    Modifiers, Pointer, Role, TextInput, View, Waker, scroll_around,
+    Access, AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard,
+    Life, Modifiers, Pointer, Role, TextInput, View, Waker, scroll_around,
 };
 
 /// The `UIKeyboardType` of a kind of field.
@@ -312,12 +312,26 @@ impl<A: App> Host for State<A> {
     }
 
     fn access(&mut self) -> Vec<AccessItem> {
-        let traits = |role: Role| match role {
-            Role::Button => 1,
-            Role::Image => 1 << 2,
-            Role::Text => 1 << 6,
-            Role::Header => 1 << 16,
-            Role::TextField | Role::Scroll => 0,
+        const BUTTON: u64 = 1;
+        const PICKED: u64 = 1 << 3;
+        const OFF: u64 = 1 << 8;
+        const STEPS: u64 = 1 << 12;
+        let traits = |access: &Access| {
+            let role = match access.role {
+                Role::Button => BUTTON,
+                Role::Image => 1 << 2,
+                Role::Text => 1 << 6,
+                Role::Header => 1 << 16,
+                Role::TextField | Role::Scroll => 0,
+            };
+            let state = access.state;
+            let role = match state.steps {
+                true => role & !BUTTON | STEPS,
+                false => role,
+            };
+            let toggles = state.checked.map_or(0, |_| uikit::toggle_trait());
+            let off = if state.off { OFF } else { 0 };
+            role | toggles | off | if state.picked { PICKED } else { 0 }
         };
         let mut read = self.session.access();
         read.retain(|access| access.scroll.is_none());
@@ -326,11 +340,18 @@ impl<A: App> Host for State<A> {
                 id: access.id,
                 row: access.row,
                 frame: access.frame,
+                traits: traits(&access),
                 label: access.label,
-                value: access.value,
-                traits: traits(access.role),
+                value: match access.state.checked {
+                    Some(on) => String::from(if on { "1" } else { "0" }),
+                    None => access.value,
+                },
             })
             .collect()
+    }
+
+    fn step(&mut self, id: u64, up: bool) {
+        self.assist(id, AccessAction::Step(up));
     }
 
     fn back(&mut self) -> bool {

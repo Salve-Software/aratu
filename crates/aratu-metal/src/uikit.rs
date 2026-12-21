@@ -4,8 +4,9 @@ mod menu;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int};
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::NonNull;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use block2::RcBlock;
@@ -132,6 +133,10 @@ pub trait Host {
         let _ = (at, direction);
         false
     }
+    /// VoiceOver stepped an element's value up, `true`, or down.
+    fn step(&mut self, id: u64, up: bool) {
+        let _ = (id, up);
+    }
     /// The scene came to the front, went behind something, out of sight, or back.
     fn stands(&mut self, standing: Standing) {
         let _ = standing;
@@ -146,6 +151,27 @@ pub trait Host {
     fn restore(&mut self, saved: &[u8]) {
         let _ = saved;
     }
+}
+
+/// `RTLD_DEFAULT` on Apple systems: look in every image loaded.
+const EVERYWHERE: *mut c_void = -2_isize as *mut c_void;
+
+unsafe extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+/// `UIAccessibilityTraitToggleButton`, which VoiceOver reads as a switch, from iOS 17; none before.
+pub fn toggle_trait() -> u64 {
+    static TRAIT: OnceLock<u64> = OnceLock::new();
+    *TRAIT.get_or_init(|| {
+        // SAFETY: the name is a string that ends, and looking it up changes nothing.
+        let found = unsafe { dlsym(EVERYWHERE, c"UIAccessibilityTraitToggleButton".as_ptr()) };
+        match found.is_null() {
+            true => 0,
+            // SAFETY: UIKit's symbol of this name is a `UIAccessibilityTraits`, a 64-bit integer.
+            false => unsafe { found.cast::<u64>().read() },
+        }
+    })
 }
 
 /// The type of the activity a scene's state is kept in, and its key in that activity's information.
@@ -356,6 +382,18 @@ define_class!(
             let mut done = false;
             with_host(|host| done = host.turn_page(self.ivars().1.get(), direction));
             done
+        }
+
+        #[unsafe(method(accessibilityIncrement))]
+        fn increment(&self) {
+            let id = self.ivars().0;
+            with_host(|host| host.step(id, true));
+        }
+
+        #[unsafe(method(accessibilityDecrement))]
+        fn decrement(&self) {
+            let id = self.ivars().0;
+            with_host(|host| host.step(id, false));
         }
 
         #[unsafe(method(accessibilityElementDidBecomeFocused))]
