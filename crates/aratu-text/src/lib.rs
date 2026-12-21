@@ -5,6 +5,7 @@ mod words;
 
 use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, Images, Rect, Rgba};
 use std::ops::Range;
+use std::path::PathBuf;
 
 use cosmic_text::{
     Attrs, AttrsList, Buffer, CacheKey, Cursor, Ellipsize, EllipsizeHeightLimit, FontSystem,
@@ -240,7 +241,13 @@ pub struct TextSystem {
     words: Words,
     rasters: Rasters,
     every_font: bool,
+    locate: Option<FontLocator>,
+    located: Vec<PathBuf>,
 }
+
+/// Names the files of installed fonts that draw a text the system font does not, as the
+/// platform's own fallback would.
+pub type FontLocator = fn(&str) -> Vec<PathBuf>;
 
 impl Default for TextSystem {
     fn default() -> Self {
@@ -267,7 +274,15 @@ impl TextSystem {
             words: Words::default(),
             rasters: Rasters::new(),
             every_font,
+            locate: None,
+            located: Vec::new(),
         }
+    }
+
+    /// For text the loaded fonts miss, loads the files `locate` names before every font.
+    pub fn with_locator(mut self, locate: FontLocator) -> Self {
+        self.locate = Some(locate);
+        self
     }
 
     /// Shapes `text` with no width limit; the paragraph keeps the result to be reused.
@@ -319,7 +334,8 @@ impl TextSystem {
         let style = paragraph.style;
         let index = self.style_of(style.weight, style.italic);
         let lines = paragraph.layout.lines();
-        for attempt in 0..2 {
+        let mut located = false;
+        loop {
             let mut shaper = Shaper {
                 fonts: &mut self.fonts,
                 words: &mut self.words,
@@ -327,10 +343,10 @@ impl TextSystem {
                 style: index,
             };
             lines.fill(text, style.size, style.max_lines, &mut shaper);
-            if attempt > 0 || self.every_font || !lines.has_missing_glyph() {
+            if self.every_font || !lines.has_missing_glyph() {
                 break;
             }
-            self.load_every_font();
+            self.widen(text, &mut located);
         }
     }
 
@@ -353,8 +369,9 @@ impl TextSystem {
         let attrs = &self.styles[index].attrs;
         buffer.set_text(text, attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
-        if !self.every_font && has_missing_glyph(buffer) {
-            self.load_every_font();
+        let mut located = false;
+        while !self.every_font && has_missing_glyph(buffer) {
+            self.widen(text, &mut located);
             let attrs = &self.styles[index].attrs;
             buffer.set_text(text, attrs, Shaping::Advanced, align);
             buffer.shape_until_scroll(&mut self.fonts, false);
@@ -363,6 +380,39 @@ impl TextSystem {
             Align::Start => unwrapped_width(buffer),
             Align::Center | Align::End => None,
         };
+    }
+
+    /// Loads more fonts for text the loaded ones miss: first the ones the locator names, once,
+    /// then every font.
+    fn widen(&mut self, text: &str, located: &mut bool) {
+        if !std::mem::replace(located, true) && self.load_located(text) {
+            return;
+        }
+        self.load_every_font();
+    }
+
+    /// Loads the files the locator names for `text` that are not loaded yet; `false` when there
+    /// were none.
+    fn load_located(&mut self, text: &str) -> bool {
+        let Some(locate) = self.locate else {
+            return false;
+        };
+        let fresh: Vec<PathBuf> = locate(text)
+            .into_iter()
+            .filter(|file| !self.located.contains(file))
+            .collect();
+        if fresh.is_empty() {
+            return false;
+        }
+        let lean = std::mem::replace(&mut self.fonts, font_system(fontdb::Database::new()));
+        let (_, mut db) = lean.into_locale_and_db();
+        for file in &fresh {
+            let _ = db.load_font_file(file);
+        }
+        self.located.extend(fresh);
+        self.fonts = font_system(db);
+        self.words.clear();
+        true
     }
 
     fn load_every_font(&mut self) {
@@ -1373,5 +1423,40 @@ mod tests {
             "premultiplied"
         );
         assert!(image.pixels().chunks_exact(4).any(|texel| texel[3] == 255));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_located_font_spares_loading_every_font() {
+        fn emoji(_: &str) -> Vec<PathBuf> {
+            vec![PathBuf::from("/System/Library/Fonts/Apple Color Emoji.ttc")]
+        }
+        let mut system = TextSystem::new().with_locator(emoji);
+        let mut atlas = Atlas::new(256, 256);
+        let mut images = Images::default();
+        let paragraph = system.paragraph("go 🎉", STYLE);
+        let mut inks = Vec::new();
+        system.emit(&paragraph, 2.0, &mut atlas, &mut images, |_, ink| {
+            inks.push(ink)
+        });
+
+        assert!(!system.every_font);
+        assert_eq!(inks.len(), 3);
+        assert!(matches!(inks[2], Ink::Color(_)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_locator_that_names_nothing_leaves_every_font_to_cover_it() {
+        fn nothing(_: &str) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        let mut system = TextSystem::new().with_locator(nothing);
+        let mut atlas = Atlas::new(256, 256);
+
+        let kanji = glyphs(&mut system, &mut atlas, "日本");
+
+        assert!(system.every_font);
+        assert_eq!(kanji.len(), 2);
     }
 }
