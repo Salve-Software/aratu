@@ -24,6 +24,8 @@ mod image_tests;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]
+mod mark_tests;
+#[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
 mod page_tests;

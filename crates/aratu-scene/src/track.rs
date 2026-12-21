@@ -60,6 +60,12 @@ pub struct Track {
 }
 
 impl Track {
+    /// Whether both are the same track, not only through the same places.
+    pub fn is(&self, other: &Self) -> bool {
+        let timed = (self.start, self.step) == (other.start, other.step);
+        timed && Arc::ptr_eq(&self.places, &other.places)
+    }
+
     /// A track needs a step longer than nothing and somewhere to be.
     pub fn new(start: Instant, step: Duration, places: impl Into<Arc<[Placement]>>) -> Self {
         let places = places.into();

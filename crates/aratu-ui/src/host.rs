@@ -9,6 +9,7 @@ mod glide;
 mod handles;
 mod indicator;
 mod light;
+mod mark;
 mod measure;
 mod momentum;
 mod pictures;
@@ -34,6 +35,7 @@ use handles::Handles;
 pub(crate) use handles::Manner;
 use indicator::Indicator;
 use light::{Kept, Thing};
+use mark::Mark;
 use momentum::Momentum;
 use pictures::Pictures;
 use std::cell::RefCell;
@@ -373,6 +375,7 @@ struct Host {
     fields: HashMap<usize, Field>,
     access_specs: HashMap<usize, AccessSpec>,
     focused: Option<usize>,
+    mark: Mark,
     blink_from: Instant,
     fields_stale: bool,
     fields_revision: u64,
@@ -442,6 +445,7 @@ impl Default for Host {
             fields: HashMap::new(),
             access_specs: HashMap::new(),
             focused: None,
+            mark: Mark::default(),
             blink_from: Instant::now(),
             fields_stale: false,
             fields_revision: 0,
@@ -1594,6 +1598,7 @@ impl Host {
         self.reimaged.clear();
         self.take_decoded(scene, scale);
         self.place_fields(scene, scale);
+        self.place_mark(scene, scale);
         placed
     }
 
@@ -2189,6 +2194,7 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
         AccessAction::PageBack => with(|host| host.turn_page(target, false)),
         AccessAction::PageOn => with(|host| host.turn_page(target, true)),
         AccessAction::Reveal => with(|host| host.reveal(target)),
+        AccessAction::Mark { color, width } => with(|host| host.mark(target, color, width)),
         AccessAction::Write(text) => {
             let edited = with(|host| host.write_field(target, &text));
             finish(edited);

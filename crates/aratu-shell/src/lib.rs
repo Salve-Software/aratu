@@ -277,14 +277,15 @@ pub fn scroll_around(
     })
 }
 
-/// What an assistive technology asks of an element.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What an assistive technology asks of an element; `Mark` has a line drawn around it.
+#[derive(Clone, Debug, PartialEq)]
 pub enum AccessAction {
     Activate,
     PageBack,
     PageOn,
     Reveal,
     Write(String),
+    Mark { color: Rgba, width: f32 },
 }
 
 /// What the app asked of the shell during one call.

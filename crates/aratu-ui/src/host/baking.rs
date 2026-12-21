@@ -230,7 +230,10 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         host.light(scene, host.view.2);
     });
     animation::set_baked(start);
-    with(|host| host.place_handles(scene, host.view.2));
+    with(|host| {
+        host.place_handles(scene, host.view.2);
+        host.place_mark(scene, host.view.2);
+    });
     catch_up(start);
     true
 }
