@@ -2114,13 +2114,17 @@ impl Host {
     }
 }
 
-/// A text system that asks the platform which font covers text its fonts miss.
+/// A text system that asks the platform which font covers text its fonts miss, and to draw the
+/// color glyphs it does not read.
 fn text_system() -> TextSystem {
-    let text = TextSystem::new();
-    match aratu_shell::font_locator() {
-        Some(locate) => text.with_locator(locate),
-        None => text,
+    let mut text = TextSystem::new();
+    if let Some(locate) = aratu_shell::font_locator() {
+        text = text.with_locator(locate);
     }
+    if let Some(draw) = aratu_shell::color_glyph_rasterizer() {
+        text = text.with_color_rasterizer(draw);
+    }
+    text
 }
 
 /// Puts the label's `index`th instance of one kind at `rect`, reusing the slot it had.

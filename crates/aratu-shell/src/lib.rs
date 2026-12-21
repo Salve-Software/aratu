@@ -343,6 +343,19 @@ pub fn font_locator() -> Option<fn(&str) -> Vec<std::path::PathBuf>> {
     None
 }
 
+/// Draws a color glyph from a font file, its face, its glyph and its size in pixels.
+pub type ColorGlyphRasterizer =
+    fn(&std::path::Path, u32, u16, f32) -> Option<(aratu_scene::Image, [i32; 2])>;
+
+/// The platform's own rasterizer for color glyphs, which reads formats only it knows, as the
+/// emoji of iOS.
+pub fn color_glyph_rasterizer() -> Option<ColorGlyphRasterizer> {
+    #[cfg(target_vendor = "apple")]
+    return Some(aratu_metal::fonts::draw_color_glyph);
+    #[cfg(not(target_vendor = "apple"))]
+    None
+}
+
 /// Runs until the window closes or `max_frames` is reached.
 ///
 /// On iOS it does not return: at `max_frames` it prints the report as one line of JSON and exits.
