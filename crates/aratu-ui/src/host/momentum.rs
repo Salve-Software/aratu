@@ -1,7 +1,7 @@
 #[cfg(target_os = "android")]
 use super::fling::Fling;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Momentum {
     #[cfg(target_os = "android")]
     fling: Option<Fling>,
@@ -25,6 +25,17 @@ impl Momentum {
         #[cfg(not(target_os = "android"))]
         {
             self.speed = velocity;
+            self.speed != 0.0
+        }
+    }
+
+    pub(super) fn is_moving(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            self.fling.is_some()
+        }
+        #[cfg(not(target_os = "android"))]
+        {
             self.speed != 0.0
         }
     }

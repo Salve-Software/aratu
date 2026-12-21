@@ -5,12 +5,13 @@ mod fields;
 #[cfg(any(target_os = "android", test))]
 mod fling;
 mod gestures;
+mod glide;
 mod indicator;
 mod measure;
 mod momentum;
 mod pictures;
 
-pub(crate) use baking::{BAKE_STEP, bake, thaw};
+pub(crate) use baking::{BAKE_STEP, bake, catch_up, is_told, thaw};
 use elastic::Elastic;
 use fields::{Edited, Field};
 use gestures::{Drag, Pointer};
@@ -21,6 +22,7 @@ pub(crate) use gestures::{drag_begin, drag_end, drag_move, tappable_at};
 pub(crate) use gestures::{
     hold, hold_due, pointer_cancel, pointer_down, pointer_move, pointer_up, tap,
 };
+use glide::Glide;
 use indicator::Indicator;
 use momentum::Momentum;
 use pictures::Pictures;
@@ -48,6 +50,8 @@ const VACANT_LABEL_BYTES: usize = 4096;
 const OVERSCAN: usize = 2;
 /// How far a list scrolls before its rows get a nearer origin: `f32` is exact enough to here.
 const REBASE: f64 = 65_536.0;
+/// Frames told one by one after a change took the motion back, in case more changes follow.
+const RESTLESS: u8 = 2;
 
 fn row_gap(style: &Style) -> f32 {
     let gap = style.gap.height.into_raw();
@@ -236,6 +240,7 @@ struct Pane {
     momentum: Momentum,
     released_at: Option<f64>,
     position: Option<Signal<f64>>,
+    tie: Option<Effect>,
     published: f64,
     overlay: Option<usize>,
     turn: Option<Turn>,
@@ -315,6 +320,7 @@ impl Pane {
             momentum: Momentum::default(),
             released_at: None,
             position: None,
+            tie: None,
             published: 0.0,
             overlay: None,
             turn: None,
@@ -360,6 +366,9 @@ struct Host {
     panes: Vec<Pane>,
     motions: Vec<Option<(Effect, Rc<Motion>)>>,
     baked: Vec<(usize, Rc<Motion>)>,
+    glides: Vec<Glide>,
+    strayed: bool,
+    restless: u8,
     pane_order: Vec<usize>,
     measured_panes: Vec<usize>,
     row_scratch: RowScratch,
@@ -420,6 +429,9 @@ impl Default for Host {
             panes: Vec::new(),
             motions: Vec::new(),
             baked: Vec::new(),
+            glides: Vec::new(),
+            strayed: false,
+            restless: 0,
             pane_order: Vec::new(),
             measured_panes: Vec::new(),
             row_scratch: RowScratch::default(),
@@ -1238,6 +1250,7 @@ impl Host {
             scene.remove_layer(layer);
         }
         self.pane_order.retain(|listed| *listed != pane);
+        self.glides.retain(|glide| glide.pane != pane);
         self.measured_panes.retain(|listed| *listed != pane);
         self.panes[pane] = Pane::new(None, 0);
         if let Some(motion) = self.motions.get_mut(pane) {
@@ -1342,6 +1355,7 @@ impl Host {
                 continue;
             };
             let frame = self.frames[node];
+            let (least, most) = self.reach_of(index);
             let pane = &mut self.panes[index];
             let Some(rows) = &mut pane.rows else {
                 continue;
@@ -1349,8 +1363,8 @@ impl Host {
             if frame.h <= 0.0 || rows.heights.count() == 0 {
                 continue;
             }
-            let top = pane.scrolled - f64::from(self.frames[rows.spacer].y - frame.y);
-            let bottom = top + f64::from(frame.h);
+            let above = f64::from(self.frames[rows.spacer].y - frame.y);
+            let (top, bottom) = (least - above, most - above + f64::from(frame.h));
             let (start, end) = rows.heights.visible(top, bottom, rows.gap);
             let last = end.saturating_add(OVERSCAN).min(rows.heights.count());
             let first = start.saturating_sub(OVERSCAN).min(last);
@@ -1570,6 +1584,7 @@ impl Host {
 
     /// Gives every pane's layers their offset, their clip, their fade and their transform.
     fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
+        let told = !self.baked.is_empty() || !self.glides.is_empty();
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
             if index == 0 {
@@ -1578,9 +1593,20 @@ impl Host {
             let viewport = self.settle_pane(index, scale, true);
             let pane = &self.panes[index];
             let place = pane.placement();
+            let on_track = |layer: LayerId| scene[layer].track().is_some();
+            let outer = self.panes[pane.parent].layers.first;
+            let mut strayed = told && outer.is_some_and(on_track);
             for layer in pane.layers.iter() {
-                scene[layer].place(place);
+                let there = &mut scene[layer];
+                if told && there.track().is_some() {
+                    strayed = there.placement() != place;
+                    if !strayed {
+                        continue;
+                    }
+                }
+                there.place(place);
             }
+            self.strayed |= strayed;
             if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
                 thumb.place(scene, pane, viewport, scale);
             }
@@ -1755,12 +1781,17 @@ impl Host {
 
     /// The panes whose position moved since their signal was last written.
     fn moved(&mut self) -> Vec<(Signal<f64>, f64)> {
-        let moved = |pane: &mut Pane| {
+        let glides = &self.glides;
+        let moved = |(index, pane): (usize, &mut Pane)| {
             let position = pane.position.filter(|_| pane.published != pane.scrolled)?;
+            if glides.iter().any(|glide| glide.pane == index) {
+                return None;
+            }
             pane.published = pane.scrolled;
             Some((position, pane.scrolled))
         };
-        self.panes.iter_mut().filter_map(moved).collect()
+        let panes = self.panes.iter_mut().enumerate();
+        panes.filter_map(moved).collect()
     }
 
     fn release_edge(&mut self, index: usize, speed: f32) -> bool {
@@ -1776,52 +1807,6 @@ impl Host {
             .elastic
             .as_mut()
             .is_some_and(|elastic| elastic.release(speed, viewport))
-    }
-
-    /// Moves what is coasting by `dt` seconds of it; `true` while something still moves.
-    fn coast(&mut self, dt: f32, now: Option<f64>) -> bool {
-        let mut coasting = false;
-        let dragging = self.drag.as_ref().and_then(Drag::scrolls);
-        for at in 0..self.pane_order.len() {
-            let index = self.pane_order[at];
-            let pane = &mut self.panes[index];
-            let dt = pane
-                .released_at
-                .take()
-                .zip(now)
-                .map_or(dt, |(released, now)| dt.min((now - released) as f32))
-                .max(0.0);
-            if let Some(elastic) = &mut pane.elastic
-                && elastic.offset() != 0.0
-            {
-                if dragging != Some(index) {
-                    coasting |= elastic.advance(dt);
-                    self.scroll_dirty = true;
-                }
-                continue;
-            }
-            let Some(step) = pane.momentum.advance(dt) else {
-                continue;
-            };
-            if step.distance == 0.0 {
-                coasting |= step.moving;
-                continue;
-            }
-            let moved = self.drag_by(index, step.distance);
-            let returning = self.release_edge(index, step.velocity);
-            let pane = &mut self.panes[index];
-            let at_edge = pane.elastic.is_none()
-                && (if step.distance > 0.0 {
-                    pane.scrolled == pane.extent
-                } else {
-                    pane.scrolled == 0.0
-                });
-            if returning || !moved || at_edge {
-                pane.momentum.stop();
-            }
-            coasting |= returning || (step.moving && moved && !at_edge);
-        }
-        coasting
     }
 
     fn lay_out(&mut self, width: f32, height: f32) {
@@ -2127,10 +2112,17 @@ fn bind(bindings: Vec<Binding>) {
                 let heights = read();
                 with(|host| host.set_heights(pane, heights));
             }),
-            Binding::Position(pane, position) => effect(move || {
-                let to = position.get();
-                with(|host| host.scroll_to(pane, to));
-            }),
+            Binding::Position(pane, position) => {
+                let tie = effect(move || {
+                    let to = position.get();
+                    with(|host| {
+                        host.end_glide(pane);
+                        host.scroll_to(pane, to);
+                    });
+                });
+                with(|host| host.panes[pane].tie = Some(tie));
+                tie
+            }
             Binding::Shown(pane, when) => effect(move || {
                 let wanted = when();
                 with(|host| host.want(pane, wanted));
@@ -2255,11 +2247,16 @@ pub(crate) fn set_safe_area(insets: Insets) {
 /// Applies what changed to the scene and returns how many nodes had to be placed again.
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     publish();
-    if with(|host| host.moves_panes(width, height, scale)) {
+    if is_told() && with(|host| host.moves_panes(width, height, scale)) {
         thaw();
+        with(|host| host.restless = RESTLESS);
     }
     let mut placed = with(|host| host.flush(scene, width, height, scale));
     while recycle(scene) {
+        placed += with(|host| host.flush(scene, width, height, scale));
+    }
+    if with(|host| std::mem::take(&mut host.strayed)) {
+        thaw();
         placed += with(|host| host.flush(scene, width, height, scale));
     }
     if publish() {
@@ -2362,6 +2359,28 @@ pub(crate) fn coast_at(dt: f32, now: f64) -> bool {
     with(|host| host.coast(dt, Some(now)))
 }
 
+/// Whether some scroll element is coasting that the scene was not told about.
+pub(crate) fn is_coasting() -> bool {
+    with(|host| host.is_coasting())
+}
+
+/// When a scroll element the scene takes along needs rows mounted, or comes to rest.
+pub(crate) fn glide_due() -> Option<Instant> {
+    with(|host| host.glide_due(Instant::now()))
+}
+
+/// Throws the scroll element tied to `position`, at points a second, as a finger would.
+pub fn fling(position: Signal<f64>, speed: f32) {
+    thaw();
+    with(|host| {
+        let tied = |pane: &&mut Pane| pane.position == Some(position);
+        if let Some(pane) = host.panes.iter_mut().find(tied) {
+            pane.momentum.start(speed);
+            pane.released_at = Some(f64::INFINITY);
+        }
+    });
+}
+
 /// Moves what is coasting by `dt` seconds, whatever the time is.
 pub(crate) fn coast_for(dt: f32) -> bool {
     with(|host| host.coast(dt, None))
@@ -2370,6 +2389,16 @@ pub(crate) fn coast_for(dt: f32) -> bool {
 #[cfg(test)]
 pub(crate) fn coast(dt: f32) -> bool {
     coast_for(dt)
+}
+
+#[cfg(test)]
+pub(crate) fn pass(by: std::time::Duration) {
+    with(|host| host.pass(by));
+}
+
+#[cfg(test)]
+pub(crate) fn bare_for(wait: std::time::Duration) -> usize {
+    with(|host| host.bare_for(wait))
 }
 
 /// Forgets everything that was mounted.

@@ -1,18 +1,20 @@
-//! Animations told to the scene all at once, when all they do is move what is mounted.
+//! Motion told to the scene all at once, when all it does is move what is mounted.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aratu_reactive::{Effect, untrack};
+use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Scene, Track};
 
-use super::{Host, Motion, with};
-use crate::animation;
+use super::{Glide, Host, Motion, flush, with};
+use crate::animation::{self, Course};
 
 /// Time between the placements worked out ahead: a frame at 120 Hz.
 pub(crate) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
 /// Placements worked out for one layer at most: five seconds of them.
-const MOST_STEPS: u32 = 600;
+pub(super) const MOST_STEPS: u32 = 600;
+/// Frames told one by one after the motion turned out to be more than can be told.
+const HOPELESS: u8 = 30;
 /// Panes moved at once past which telling each frame costs less than working them out.
 const MOST_PANES: usize = 64;
 
@@ -83,13 +85,12 @@ impl Host {
         })
     }
 
-    /// The panes that go where `movers` do, each after the one it is in; `None` for too many.
-    fn paths(&self, movers: &[Mover]) -> Option<Vec<Path>> {
+    /// The panes that go where `moved` ones do, each after the one it is in; `None` for too many.
+    fn paths(&self, moved: &[usize]) -> Option<Vec<Path>> {
         let mut goes = vec![false; self.panes.len()];
         let mut paths = Vec::new();
         for &pane in &self.pane_order {
-            let moved = movers.iter().any(|(mover, _)| *mover == pane);
-            goes[pane] = moved || (pane != 0 && goes[self.panes[pane].parent]);
+            goes[pane] = moved.contains(&pane) || (pane != 0 && goes[self.panes[pane].parent]);
             if goes[pane] {
                 paths.push(Path {
                     pane,
@@ -139,41 +140,75 @@ impl Host {
     }
 }
 
-/// Gives the scene the tracks of the running animations, if all they do is move what is mounted.
-pub(crate) fn bake(scene: &mut Scene) -> bool {
-    let courses = animation::courses();
-    if courses.is_empty() || animation::is_baked() {
-        return false;
+/// Whether the scene was told where something that still moves will be.
+pub(crate) fn is_told() -> bool {
+    animation::is_baked() || with(|host| !host.glides.is_empty())
+}
+
+/// What reads the signals that move by themselves, if all of it is the motion of some element.
+fn movers(courses: &[(Signal<f32>, Course, f64)], coasting: &[usize]) -> Option<Vec<Mover>> {
+    let mut readers = Vec::new();
+    for (signal, ..) in courses {
+        readers.extend(signal.readers()?);
+    }
+    for pane in coasting {
+        let (position, tie) = with(|host| (host.panes[*pane].position, host.panes[*pane].tie));
+        let Some(position) = position else { continue };
+        let others = position.readers()?.into_iter();
+        readers.extend(others.filter(|reader| Some(*reader) != tie));
     }
     let mut movers: Vec<Mover> = Vec::new();
-    for (signal, ..) in &courses {
-        let Some(readers) = signal.readers() else {
-            return false;
-        };
-        for reader in readers {
-            let Some(mover) = with(|host| host.mover(reader)) else {
-                return false;
-            };
-            if movers.iter().all(|(pane, _)| *pane != mover.0) {
-                movers.push(mover);
-            }
+    for reader in readers {
+        let mover = with(|host| host.mover(reader))?;
+        if movers.iter().all(|(pane, _)| *pane != mover.0) {
+            movers.push(mover);
         }
+    }
+    Some(movers)
+}
+
+/// Tells the scene all of the running motion, if all it does is move what is mounted.
+pub(crate) fn bake(scene: &mut Scene) -> bool {
+    let courses = animation::courses();
+    let Some(coasting) = with(|host| host.is_calm().then(|| host.coasting()).flatten()) else {
+        return false;
+    };
+    if (courses.is_empty() && coasting.is_empty()) || is_told() {
+        return false;
     }
     let after = |step: u32| f64::from(step) * BAKE_STEP.as_secs_f64();
     let over = |step: u32| {
         let mut courses = courses.iter();
         courses.all(|(_, course, elapsed)| course.at(elapsed + after(step)).over)
     };
-    let Some(last) = (1..MOST_STEPS).find(|step| over(*step)) else {
-        return false;
-    };
-    let Some(mut paths) = with(|host| host.paths(&movers)) else {
-        return false;
-    };
     let start = Instant::now();
+    if movers(&courses, &coasting).is_none() || !with(|host| host.foresee(&coasting, start)) {
+        return false;
+    }
+    if !coasting.is_empty() {
+        mount_ahead(scene);
+    }
+    let rest = (1..MOST_STEPS).find(|step| over(*step));
+    let told = rest
+        .zip(movers(&courses, &coasting))
+        .and_then(|(rest, movers)| {
+            let moved = movers.iter().map(|(pane, _)| *pane);
+            let moved: Vec<usize> = moved.chain(coasting).collect();
+            Some((rest, with(|host| host.paths(&moved))?, movers))
+        });
+    let Some((rest, mut paths, movers)) = told else {
+        thaw();
+        with(|host| host.restless = HOPELESS);
+        return false;
+    };
+    let glides = with(|host| std::mem::take(&mut host.glides));
+    let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
     for step in 0..=last {
         for (signal, course, elapsed) in &courses {
             signal.set_unseen(course.at(elapsed + after(step)).value);
+        }
+        for (position, scrolled) in with(|host| host.put(&glides, step)) {
+            position.set_unseen(scrolled);
         }
         let read = |(_, motion): &Mover| untrack(|| motion.read());
         let poses: Vec<Pose> = movers.iter().map(read).collect();
@@ -182,18 +217,40 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     with(|host| {
         host.play(scene, paths, start);
         host.baked = movers;
+        host.glides = glides;
     });
     animation::set_baked(start);
-    animation::catch_up(start);
+    catch_up(start);
     true
 }
 
-/// Takes the animations back from the scene: panes are again where they show, told by frames.
+/// Mounts the rows that gliding lists are about to show, before the scene is told of the glide.
+fn mount_ahead(scene: &mut Scene) {
+    let (width, height, scale) = with(|host| {
+        host.scroll_dirty = false;
+        host.view
+    });
+    flush(scene, width, height, scale);
+}
+
+/// Puts the signals of what the scene takes along where they are now, for whoever reads them next.
+pub(crate) fn catch_up(now: Instant) {
+    animation::catch_up(now);
+    for (position, scrolled) in with(|host| host.catch_up_glides(now)) {
+        position.set_unseen(scrolled);
+    }
+}
+
+/// Takes the motion back from the scene: panes are again where they show, told by frames.
 pub(crate) fn thaw() {
-    if !animation::is_baked() {
+    if !is_told() {
         return;
     }
-    animation::take_back(Instant::now());
+    let now = Instant::now();
+    animation::take_back(now);
+    for (position, scrolled) in with(|host| host.take_back_glides(now)) {
+        position.set_unseen(scrolled);
+    }
     for (pane, motion) in with(|host| std::mem::take(&mut host.baked)) {
         let pose = untrack(|| motion.read());
         with(|host| {

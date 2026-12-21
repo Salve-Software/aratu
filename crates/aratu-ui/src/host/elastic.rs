@@ -7,7 +7,7 @@ const RETURN_HZ: f32 = 3.0;
 const REST_OFFSET: f64 = 0.25;
 const REST_SPEED: f64 = 1.0;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Elastic {
     pull: f64,
     offset: f64,
@@ -18,6 +18,14 @@ pub(super) struct Elastic {
 impl Elastic {
     pub(super) fn offset(&self) -> f64 {
         self.offset
+    }
+
+    /// Shows the content this far past the edge, with nothing that takes it back.
+    pub(super) fn hold(&mut self, offset: f64) {
+        *self = Self {
+            offset,
+            ..Self::default()
+        };
     }
 
     pub(super) fn reset(&mut self) -> bool {

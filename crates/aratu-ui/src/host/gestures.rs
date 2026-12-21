@@ -88,6 +88,11 @@ impl Drag {
         }
     }
 
+    /// Whether the pointer takes something along.
+    pub(super) fn moves(&self) -> bool {
+        self.follower.is_some()
+    }
+
     /// Whether the drag began over a pane or scrolls it.
     pub(super) fn is_over(&self, pane: usize) -> bool {
         self.pane == Some(pane) || self.scrolls() == Some(pane)

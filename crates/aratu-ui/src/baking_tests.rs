@@ -153,7 +153,8 @@ fn a_change_of_layout_takes_the_animation_back_from_where_it_is() {
             .fold(0.0, f32::max)
     };
     assert!(moved(&scene) < 20.0, "not at its end: {}", moved(&scene));
-    assert!(host::bake(&mut scene), "and it can go on by itself again");
+    let tries = (0..4).find(|_| host::bake(&mut scene));
+    assert_eq!(tries, Some(2), "by itself again, once nothing else changes");
     assert_eq!(moved(&scene), 200.0);
 }
 

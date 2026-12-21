@@ -12,6 +12,8 @@ mod element;
 mod field_tests;
 #[cfg(test)]
 mod gesture_tests;
+#[cfg(test)]
+mod glide_tests;
 mod headless;
 mod heights;
 mod host;
@@ -57,7 +59,7 @@ pub use element::{
     measured_list, row, scroll, show, text, text_input, variable_list,
 };
 pub use headless::Headless;
-pub use host::{Pan, PanAxis, PanPhase, safe_area};
+pub use host::{Pan, PanAxis, PanPhase, fling, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
 pub use timer::{Timer, after};
@@ -125,9 +127,12 @@ impl<R, F> Screen<R, F> {
         }
         let hold = host::hold_due().map(|due| self.started + Duration::from_secs_f64(due));
         let rest = animation::baked_until();
-        let wakes = [blink, hold, rest, timer::next()];
+        let wakes = [blink, hold, rest, host::glide_due(), timer::next()];
         for at in wakes.into_iter().flatten() {
             cx.request_frame_at(at);
+        }
+        if animation::running() || host::is_coasting() {
+            cx.request_frame();
         }
     }
 }
@@ -144,8 +149,8 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
         let now = self.started.elapsed().as_secs_f64();
-        animation::catch_up(Instant::now());
-        if animation::is_baked() && matches!(input, Input::Down { .. } | Input::Scroll { .. }) {
+        host::catch_up(Instant::now());
+        if host::is_told() && matches!(input, Input::Down { .. } | Input::Scroll { .. }) {
             host::thaw();
             flush(cx);
         }
@@ -184,9 +189,6 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         }
         flush(cx);
         self.follow_caret(cx);
-        if animation::running() {
-            cx.request_frame();
-        }
     }
 
     fn access(&mut self) -> Vec<Access> {
@@ -200,21 +202,21 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
-        animation::catch_up(Instant::now());
+        host::catch_up(Instant::now());
         host::hold(self.started.elapsed().as_secs_f64());
         timer::run_due(Instant::now());
         let animating = (self.on_frame)(tick);
-        let coasting = host::coast_at(
+        host::coast_at(
             tick.delta.as_secs_f32(),
             self.started.elapsed().as_secs_f64(),
         );
         animation::advance_frame(tick.delta.as_secs_f32());
         flush(cx);
-        if !animating && !coasting {
+        if !animating {
             host::bake(cx.scene);
         }
         self.follow_caret(cx);
-        animating || coasting || animation::running()
+        animating
     }
 }
 

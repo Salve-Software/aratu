@@ -6,7 +6,7 @@ const RESISTANCE: f64 = 9.80665 * 39.37 * 160.0 * 0.84 * 0.015;
 const SAMPLES: usize = 100;
 const DISTANCE: [f64; SAMPLES + 1] = distance_samples();
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Fling {
     duration: f64,
     distance: f64,
