@@ -251,7 +251,15 @@ impl<A: App + 'static> Host for Shared<A> {
         }
         let view = state.view;
         state.session.input(view, Input::Resize);
-        state.schedule();
+        state.tick();
+    }
+
+    fn slides(&self) -> bool {
+        let state = self.0.borrow();
+        state
+            .renderer
+            .as_ref()
+            .is_some_and(|renderer| renderer.slides())
     }
 
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32) {

@@ -66,6 +66,11 @@ pub trait WindowRenderer {
         false
     }
 
+    /// Whether what changes place while the platform moves something can go along with it.
+    fn slides(&self) -> bool {
+        false
+    }
+
     /// Draws into the drawable from `begin` and returns the number of draw calls.
     fn render(&mut self, clear: Rgba) -> u32;
 

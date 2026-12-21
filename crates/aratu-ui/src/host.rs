@@ -2320,7 +2320,10 @@ pub(crate) fn set_safe_area(insets: Insets) {
     SAFE_AREA.with(|area| {
         if untrack(|| area.get()) != insets {
             area.set(insets);
-            with(|host| (host.covered, host.revealing) = (insets.bottom, true));
+            with(|host| {
+                (host.covered, host.revealing) = (insets.bottom, true);
+                host.blink_from = Instant::now();
+            });
         }
     });
 }

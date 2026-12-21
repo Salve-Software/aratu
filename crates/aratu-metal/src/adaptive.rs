@@ -241,6 +241,10 @@ impl WindowRenderer for AdaptiveBackend {
         self.active == Path::Layers
     }
 
+    fn slides(&self) -> bool {
+        self.active == Path::Layers
+    }
+
     fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats {
         let nodes = scene.layers().iter().map(nodes_of).sum();
         let mut changes = 0_u32;

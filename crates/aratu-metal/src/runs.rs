@@ -97,6 +97,11 @@ pub(crate) struct Runs {
 }
 
 impl Runs {
+    /// How far the clip of the runs goes up, for the ones that appear on the way.
+    pub(crate) fn risen(&mut self) -> &mut f32 {
+        &mut self.nodes.risen
+    }
+
     pub(crate) fn new(container: &CALayer) -> Self {
         Self {
             nodes: Nodes::loose(container),

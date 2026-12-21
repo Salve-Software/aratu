@@ -17,6 +17,7 @@ use crate::gpu::Error;
 use crate::host::host_layer;
 use crate::pages::Pages;
 use crate::runs::Runs;
+use crate::slide;
 use crate::surface::bgra_surface;
 use crate::tracks::{self, Timing};
 
@@ -62,6 +63,7 @@ pub(crate) struct Nodes<S> {
     groups: Vec<Retained<CALayer>>,
     nodes: Vec<Retained<CALayer>>,
     shown: Vec<(Rect, Option<S>)>,
+    pub(crate) risen: f32,
 }
 
 impl<S: Copy + PartialEq> Nodes<S> {
@@ -82,6 +84,7 @@ impl<S: Copy + PartialEq> Nodes<S> {
             groups: Vec::new(),
             nodes: Vec::new(),
             shown: Vec::new(),
+            risen: 0.0,
         }
     }
 
@@ -133,6 +136,10 @@ impl<S: Copy + PartialEq> Nodes<S> {
         } else {
             place(&self.nodes[slot], rect);
         }
+        match before.w > 0.0 && before.h > 0.0 {
+            true => slide::moved(&self.nodes[slot], before, rect),
+            false => slide::appeared(&self.nodes[slot], self.risen),
+        }
         self.shown[slot].0 = rect;
         stats.add(0);
     }
@@ -153,6 +160,7 @@ impl<S: Copy + PartialEq> Nodes<S> {
 
 struct Group {
     clipper: Option<Retained<CALayer>>,
+    clip: Rect,
     container: Retained<CALayer>,
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
@@ -469,6 +477,7 @@ impl LayerTree {
                     runs: Runs::new(&container),
                     container,
                     clipper: None,
+                    clip: Rect::default(),
                     opacity: 1.0,
                     placed: Placed::ORIGIN,
                 });
@@ -477,12 +486,17 @@ impl LayerTree {
             let group = &mut self.groups[index];
             let moved = layer.take_offset_change();
             let clipped = layer.take_clip_change();
+            let mut risen = 0.0;
             if clipped && (layer.clip().is_some() || group.clipper.is_some()) {
                 let clipper = group
                     .clipper
                     .get_or_insert_with(|| enclose(&self.root, &group.container));
                 clipper.setMasksToBounds(layer.clip().is_some());
-                place(clipper, layer.clip().unwrap_or_default());
+                let clip = layer.clip().unwrap_or_default();
+                place(clipper, clip);
+                let before = std::mem::replace(&mut group.clip, clip);
+                slide::moved(clipper, before, clip);
+                risen = slide::risen(before, clip);
                 let cut = |clip: Rect| clip.w <= 0.0 || clip.h <= 0.0;
                 clipper.setHidden(layer.track().is_none() && layer.clip().is_some_and(cut));
             }
@@ -503,6 +517,7 @@ impl LayerTree {
                 if now.position != placed.position {
                     let [x, y] = now.position.map(f64::from);
                     container.setPosition(CGPoint { x, y });
+                    slide::shifted(container, placed.position, now.position);
                 }
                 if now.transform != placed.transform {
                     container.setAffineTransform(turn(now.transform));
@@ -517,6 +532,9 @@ impl LayerTree {
                 stats.add(0);
             }
 
+            for of_group in [&mut quads.risen, &mut pictures.risen, runs.risen()] {
+                *of_group = risen;
+            }
             quads.trim(layer.quads.slots());
             pictures.trim(layer.pictures.slots());
             quads.grow(layer.quads.slots());
@@ -642,6 +660,10 @@ impl WindowRenderer for LayerBackend {
     }
 
     fn plays_tracks(&self) -> bool {
+        true
+    }
+
+    fn slides(&self) -> bool {
         true
     }
 

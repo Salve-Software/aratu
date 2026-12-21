@@ -15,6 +15,7 @@ mod pages;
 pub mod pasteboard;
 mod quads;
 mod runs;
+mod slide;
 mod surface;
 mod tracks;
 #[cfg(target_os = "ios")]

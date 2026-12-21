@@ -19,8 +19,10 @@ use objc2::{
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
-use objc2_quartz_core::CACurrentMediaTime;
+use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime};
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
+
+use crate::slide;
 
 pub use editor::{edit, stop_editing};
 pub use loupe::{hide_loupe, show_loupe};
@@ -82,6 +84,10 @@ pub trait Host {
     fn woken(&mut self) {}
     /// The time given to `frame_after` came.
     fn frame_due(&mut self) {}
+    /// Whether what changes place in the next frame can go along with what UIKit animates.
+    fn slides(&self) -> bool {
+        false
+    }
     /// The input method changed the field being edited: what it holds now.
     fn edited(&mut self, field: FieldText) {
         let _ = field;
@@ -152,6 +158,7 @@ unsafe impl Encode for EdgeInsets {
 
 thread_local! {
     static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
+    static AFTER: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
     static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
     static OBSERVERS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
     static ACCESS: RefCell<Known> = RefCell::default();
@@ -212,10 +219,12 @@ fn observe_keyboard() {
     let changed = RcBlock::new(|notification: NonNull<AnyObject>| {
         // SAFETY: the center passes a live `NSNotification`.
         let duration = keyboard_duration(unsafe { notification.as_ref() }).unwrap_or(0.5);
-        if let Some(view) = VIEW.with_borrow(Clone::clone) {
-            view.follow_for(duration);
-        }
-        tell(|host| host.woken());
+        after_host(move || {
+            let view = VIEW.with_borrow(Clone::clone);
+            if view.is_some_and(|view| !view.slide_with_keyboard() && view.follow_for(duration)) {
+                with_host(|host| host.woken());
+            }
+        });
     });
     // SAFETY: `defaultCenter` returns the shared center, and
     // `addObserverForName:object:queue:usingBlock:` takes a name, an optional sender, an
@@ -256,6 +265,17 @@ fn with_host(f: impl FnOnce(&mut dyn Host)) {
             f(host.as_mut());
         }
     });
+    for act in AFTER.take() {
+        act();
+    }
+}
+
+/// Runs `act` once no call of the host is under way: now, or as soon as the one that led here ends.
+fn after_host(act: impl FnOnce() + 'static) {
+    match HOST.with(|host| host.try_borrow_mut().is_err()) {
+        true => AFTER.with_borrow_mut(|after| after.push(Box::new(act))),
+        false => act(),
+    }
 }
 
 extern_class!(
@@ -588,10 +608,59 @@ impl Surface {
         }
     }
 
-    fn follow_for(&self, duration: f64) {
-        self.ivars()
-            .until
-            .set(CACurrentMediaTime() + duration + 0.1);
+    /// Lays out for where the keyboard ends, and has what moves go with it; `false` if it cannot.
+    fn slide_with_keyboard(&self) -> bool {
+        let mut slides = false;
+        with_host(|host| slides = host.slides());
+        let Some([_, end]) = self.probe_heights().filter(|_| slides) else {
+            return false;
+        };
+        let before = self.covered_below();
+        self.ivars().until.set(0.0);
+        self.cover(end);
+        // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
+        let lay_out = || -> () { unsafe { msg_send![self, layoutIfNeeded] } };
+        match self.keyboard_animation() {
+            Some(like) => slide::along(&like, self.covered_below() - before, lay_out),
+            None => lay_out(),
+        }
+        true
+    }
+
+    /// What UIKit moves the keyboard by, and with it the probe that is pinned to it.
+    fn keyboard_animation(&self) -> Option<Retained<CABasicAnimation>> {
+        let probe = self.ivars().probe.borrow().clone()?;
+        // SAFETY: a `UIView` has a `layer`, whose animations are objects or nil by key.
+        let animation: Option<Retained<AnyObject>> = unsafe {
+            let layer: Retained<AnyObject> = msg_send![&*probe, layer];
+            msg_send![&*layer, animationForKey: &*NSString::from_str("position")]
+        };
+        animation?.downcast().ok()
+    }
+
+    /// How much of the view the keyboard and the system cover at its foot.
+    fn covered_below(&self) -> CGFloat {
+        self.safe_area().bottom.max(self.ivars().keyboard.get())
+    }
+
+    fn safe_area(&self) -> EdgeInsets {
+        // SAFETY: `UIView` has `safeAreaInsets`.
+        unsafe { msg_send![self, safeAreaInsets] }
+    }
+
+    /// Has the safe area begin over a keyboard this tall, or where the system has it if it is low.
+    fn cover(&self, height: CGFloat) {
+        self.set_keyboard(if height > self.safe_area().bottom {
+            height
+        } else {
+            0.0
+        });
+    }
+
+    fn follow_for(&self, duration: f64) -> bool {
+        let until = CACurrentMediaTime() + duration + 0.1;
+        self.ivars().until.set(until);
+        true
     }
 
     fn follow(&self) {
@@ -605,12 +674,9 @@ impl Surface {
         if now == end && CACurrentMediaTime() >= until {
             self.ivars().until.set(0.0);
         }
-        // SAFETY: `UIView` has `safeAreaInsets`, and `layoutIfNeeded`, which takes nothing.
-        unsafe {
-            let safe: EdgeInsets = msg_send![self, safeAreaInsets];
-            self.set_keyboard(if now > safe.bottom { now } else { 0.0 });
-            let _: () = msg_send![self, layoutIfNeeded];
-        }
+        self.cover(now);
+        // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
+        unsafe { msg_send![self, layoutIfNeeded] }
     }
 
     /// How tall the probe is on screen now, and how tall it ends.
