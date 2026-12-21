@@ -86,7 +86,7 @@ pub(super) struct Field {
     multiline: bool,
     ink: Rgba,
     tint: Rgba,
-    inside: usize,
+    inside: Option<usize>,
     words: usize,
     layer: LayerId,
     selection: Marks,
@@ -361,10 +361,12 @@ fn follow(
 }
 
 impl Host {
-    /// Makes a field of a node that has the scroll element with its text as the only child.
+    /// Makes a field of a node whose only child is its text, or a scroll element with it inside.
     pub(super) fn add_field(&mut self, node: usize, spec: FieldSpec) {
-        let inside = self.first_child[node].expect("a field scrolls its text");
-        let words = self.first_child[inside].expect("a field has text");
+        let child = self.first_child[node].expect("a field has text");
+        let inside = self.label_of[child].is_none().then_some(child);
+        let words = inside.map_or(Some(child), |inside| self.first_child[inside]);
+        let words = words.expect("a field scrolls its text");
         let label = self.label_of[words].and_then(|label| self.labels[label].as_ref());
         let tint = spec.tint.unwrap_or(spec.ink);
         let Rgba([red, green, blue, _]) = tint;
@@ -773,7 +775,7 @@ impl Host {
 
     #[cfg(test)]
     pub(super) fn rewind_fields(&mut self) {
-        let fields = self.fields.values().map(|field| field.inside);
+        let fields = self.fields.values().filter_map(|field| field.inside);
         for inside in fields.collect::<Vec<_>>() {
             if let Some(pane) = self.pane_of[inside] {
                 self.scroll_to(pane, 0.0);
@@ -785,8 +787,11 @@ impl Host {
     pub(super) fn text_input(&self) -> Option<TextInput> {
         let node = self.focused?;
         let (field, label) = self.field_and_label(node)?;
-        let outer = self.panes[self.pane_of[field.inside]?].parent;
-        let text = self.shown_rect(outer, self.frames[field.inside]);
+        let (outer, around) = match field.inside {
+            Some(inside) => (self.panes[self.pane_of[inside]?].parent, inside),
+            None => (*self.pane_of_layer.get(&field.layer)?, field.words),
+        };
+        let text = self.shown_rect(outer, self.frames[around]);
         Some(TextInput {
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],

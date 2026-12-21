@@ -249,3 +249,22 @@ fn it_takes_the_room_the_text_would() {
     );
     assert_eq!(read[1].frame[1], read[0].frame[1] + read[0].frame[3]);
 }
+
+#[test]
+fn it_adds_no_layer_to_the_scene() {
+    let page = |selectable: bool| {
+        let paragraphs = (0..3).map(move |at| {
+            let words = text(format!("{at} {TEXT}"));
+            if selectable {
+                words.selectable()
+            } else {
+                words
+            }
+        });
+        crate::scroll().fill().children(paragraphs)
+    };
+    let layers = |root| open(root, Manner::Drops).order().len();
+    assert_eq!(layers(page(true)), layers(page(false)));
+    let scrolls = text_area(signal(TEXT.to_owned())).read_only().max_lines(2);
+    assert_eq!(layers(page(false).child(scrolls)), layers(page(false)) + 1);
+}

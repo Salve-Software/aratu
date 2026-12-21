@@ -477,7 +477,7 @@ impl Element {
         Some(shift)
     }
 
-    /// Takes a field out of its element, and leaves its text in a scroll element inside that.
+    /// Takes a field out of its element and leaves its text inside, in a scroll element if it scrolls.
     pub(crate) fn take_field(&mut self) -> Option<FieldSpec> {
         let mut field = self.field.take()?;
         let mut text = self.text.take()?;
@@ -493,6 +493,14 @@ impl Element {
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
         if field.writes.is_some() {
             words.layout.padding.right = length(CARET_WIDTH);
+        }
+        if field.multiline && field.writes.is_none() && most.is_none() {
+            let layout = &mut words.layout;
+            (layout.flex_grow, layout.flex_shrink) = (1.0, 1.0);
+            layout.min_size.width = length(0.0);
+            layout.min_size.height = length(line * field.min_lines as f32);
+            self.children.push(words);
+            return Some(field);
         }
         let mut inside = match field.multiline {
             true => scroll(),
