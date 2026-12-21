@@ -253,10 +253,13 @@ pub(crate) fn catch_up(now: Instant) {
 
 /// Takes the motion back from the scene: panes are again where they show, told by frames.
 pub(crate) fn thaw() {
+    thaw_at(Instant::now());
+}
+
+pub(crate) fn thaw_at(now: Instant) {
     if !is_told() {
         return;
     }
-    let now = Instant::now();
     animation::take_back(now);
     for (position, scrolled) in with(|host| host.take_back_glides(now)) {
         position.set_unseen(scrolled);

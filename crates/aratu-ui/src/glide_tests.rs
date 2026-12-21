@@ -61,12 +61,13 @@ fn a_coasting_element_is_told_to_go_where_frames_would_take_it() {
         flush(&mut scene);
         swipe(&mut scene, by);
 
+        let start = Instant::now();
         assert!(host::bake(&mut scene));
         assert!(!host::is_coasting(), "no frame is needed");
         let told = told(&scene);
         assert_eq!(told.len(), 2, "the content and its thumb");
 
-        host::thaw();
+        host::thaw_at(start);
         flush(&mut scene);
         assert!(host::is_coasting(), "told by frames again");
         for step in 1..told[0].1.len() {
