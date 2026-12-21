@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{
-    Atlas, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS, Placement,
-    QuadStyle, Rect, Rgba, Room, Scene, Track, Transform,
+    Atlas, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS, PictureId,
+    Placement, QuadId, QuadStyle, Rect, Rgba, Room, Scene, Track, Transform,
 };
 
 use crate::SyncStats;
@@ -18,6 +18,8 @@ const RECT_BYTES: u64 = 16;
 const STYLE_BYTES: u64 = 16;
 const UNIFORM_BYTES: u64 = 48;
 const GLYPH_BYTES: u64 = 16;
+/// How much the system's compositor may vary in a round corner, by what else it draws with it.
+const COMPOSITOR_SLACK: u8 = 24;
 
 /// A frame read back from the GPU, in RGBA, top to bottom.
 pub struct Shot {
@@ -123,6 +125,7 @@ macro_rules! conformance_tests {
             a_picture_of_a_removed_image_draws_nothing
             a_layer_fades_and_clips_its_pictures
             a_removed_layer_takes_its_pictures_along
+            random_changes_look_as_if_drawn_anew
         );
     };
     (@cases $stage:ty; $($case:ident)*) => {
@@ -1373,4 +1376,204 @@ pub fn a_removed_layer_takes_its_pictures_along<S: Stage>() {
     scene.remove_layer(layer);
     stage.sync(&mut scene);
     assert_eq!(stage.shoot(WHITE).at(12, 12), WHITE);
+}
+
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, limit: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 16) % limit
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len() as u32) as usize]
+    }
+
+    fn color(&mut self) -> Rgba {
+        let [r, g, b] = [0; 3].map(|_| self.below(220) as u8);
+        Rgba::new(r, g, b, self.pick(&[255, 255, 90]))
+    }
+
+    fn at(&mut self) -> [f32; 2] {
+        [self.below(180) as f32, self.below(140) as f32]
+    }
+}
+
+/// The ids of what a layer has, for changing it later.
+#[derive(Default)]
+struct Held {
+    quads: Vec<QuadId>,
+    glyphs: Vec<Vec<GlyphId>>,
+    pictures: Vec<PictureId>,
+}
+
+/// Letters whose texels tell their place in them.
+fn rasterize_letters(scene: &mut Scene) -> Vec<GlyphStyle> {
+    let letter = |at: u32| {
+        let (width, height) = (3 + at, 5 + at * 5 % 8);
+        let region = scene.atlas.allocate(width, height).expect("room");
+        let texels = (0..width * height).map(|texel| (60 + texel * (7 + at) % 196) as u8);
+        scene.atlas.write(region, &texels.collect::<Vec<_>>());
+        let [x, y, w, h] = region;
+        GlyphStyle::new(x, y, w, h, Rgba::BLACK)
+    };
+    (0..9).map(letter).collect()
+}
+
+fn change_at_random(
+    scene: &mut Scene,
+    layers: &mut Vec<(LayerId, Held)>,
+    letters: &mut Vec<GlyphStyle>,
+    image: ImageId,
+    random: &mut Random,
+) {
+    let act = random.below(20);
+    if layers.is_empty() || (act == 0 && layers.len() < 6) {
+        let below = random.below(layers.len() as u32 + 1) as usize;
+        let above = below.checked_sub(1).map(|at| layers[at].0);
+        let id = scene.insert_layer(above);
+        layers.insert(below, (id, Held::default()));
+        return;
+    }
+    let which = random.below(layers.len() as u32) as usize;
+    let (id, held) = &mut layers[which];
+    let layer = &mut scene[*id];
+    let [x, y] = random.at();
+    let drop = |many: usize, random: &mut Random| random.below(many as u32) as usize;
+    match act {
+        1 => {
+            let (id, _) = layers.remove(which);
+            scene.remove_layer(id);
+        }
+        2 => layer.set_offset([x - 90.0, y - 70.0]),
+        3 => layer.set_opacity(random.pick(&[0.0, 0.5, 1.0])),
+        4 => layer.set_clip((random.below(2) == 0).then(|| Rect::new(x, y, 70.0, 50.0))),
+        5 => layer.set_transform(match random.below(3) {
+            0 => Transform::around([x, y], 0.5, 0.0),
+            1 => Transform::around([x, y], 1.0, std::f32::consts::FRAC_PI_2),
+            _ => Transform::IDENTITY,
+        }),
+        6 if !held.quads.is_empty() => {
+            let at = drop(held.quads.len(), random);
+            layer.quads.remove(held.quads.swap_remove(at));
+        }
+        7 if !held.quads.is_empty() => {
+            let at = held.quads[drop(held.quads.len(), random)];
+            layer.quads.set_style(at, QuadStyle::fill(random.color()));
+            layer.quads.set_position(at, x, y);
+        }
+        8 | 9 => {
+            let size = [0; 2].map(|_| 4.0 + random.below(40) as f32);
+            let style = QuadStyle::fill(random.color()).radius(random.pick(&[0.0, 3.0]));
+            let rect = Rect::new(x, y, size[0], size[1]);
+            held.quads.push(layer.quads.insert(rect, style));
+        }
+        10 | 11 if !held.glyphs.is_empty() => {
+            let at = drop(held.glyphs.len(), random);
+            for glyph in held.glyphs.swap_remove(at) {
+                layer.glyphs.remove(glyph);
+            }
+        }
+        12 if !held.glyphs.is_empty() => {
+            let color = random.color();
+            for glyph in &held.glyphs[drop(held.glyphs.len(), random)] {
+                let style = layer.glyphs.style(*glyph).expect("still there");
+                layer
+                    .glyphs
+                    .set_style(*glyph, GlyphStyle { color, ..style });
+            }
+        }
+        13 => {
+            let rect = Rect::new(x, y, 24.0, 16.0);
+            held.pictures
+                .push(layer.pictures.insert(rect, whole(image)));
+        }
+        14 if !held.pictures.is_empty() => {
+            let at = drop(held.pictures.len(), random);
+            layer.pictures.remove(held.pictures.swap_remove(at));
+        }
+        15 if random.below(6) == 0 => {
+            scene.make_room([40, 40], []).expect("room");
+            *letters = rasterize_letters(scene);
+        }
+        _ => {
+            let color = random.color();
+            let mut end = x;
+            let word = (0..1 + random.below(9)).map(|_| {
+                let letter = random.pick(letters);
+                let [_, _, width, height] = letter.atlas.map(f32::from);
+                let rect = Rect::new(end, y, width, height);
+                end += width + random.pick(&[0.0, 1.0, 1.0, 3.0]);
+                layer.glyphs.insert(rect, GlyphStyle { color, ..letter })
+            });
+            held.glyphs.push(word.collect());
+        }
+    }
+}
+
+/// The same scene, as one that never changed.
+fn copy_of(scene: &Scene) -> Scene {
+    let mut copy = Scene::new();
+    let (width, height) = scene.atlas.size();
+    copy.atlas = Atlas::new(width, height);
+    let all = copy.atlas.allocate(width, height).expect("as large");
+    copy.atlas.write(all, scene.atlas.pixels());
+    quarters(&mut copy, 255);
+    for id in scene.order() {
+        let (from, to) = (&scene[*id], copy.push_layer());
+        let to = &mut copy[to];
+        to.place(from.placement());
+        for (rect, style) in from.quads.rects().iter().zip(from.quads.styles()) {
+            to.quads.insert(*rect, *style);
+        }
+        for (rect, style) in from.pictures.rects().iter().zip(from.pictures.styles()) {
+            to.pictures.insert(*rect, *style);
+        }
+        for (rect, style) in from.glyphs.rects().iter().zip(from.glyphs.styles()) {
+            to.glyphs.insert(*rect, *style);
+        }
+    }
+    copy
+}
+
+pub fn random_changes_look_as_if_drawn_anew<S: Stage>() {
+    const WIDTH: u32 = 200;
+    const HEIGHT: u32 = 160;
+    let slack = match S::COUNTS_UPLOADS {
+        true => 0,
+        false => COMPOSITOR_SLACK,
+    };
+    for seed in 1..=4 {
+        let Some(mut stage) = S::open(WIDTH, HEIGHT, 1.0) else {
+            return;
+        };
+        let mut random = Random(seed);
+        let mut scene = Scene::new();
+        scene.atlas = Atlas::new(256, 64);
+        let mut letters = rasterize_letters(&mut scene);
+        let image = quarters(&mut scene, 255);
+        let mut layers = Vec::new();
+        for round in 0..60 {
+            for _ in 0..1 + random.below(6) {
+                change_at_random(&mut scene, &mut layers, &mut letters, image, &mut random);
+            }
+            stage.sync(&mut scene);
+            let shot = stage.shoot(WHITE);
+            if round % 6 != 5 {
+                continue;
+            }
+            let mut fresh = S::open(WIDTH, HEIGHT, 1.0).expect("it opened before");
+            fresh.sync(&mut copy_of(&scene));
+            let anew = fresh.shoot(WHITE);
+            for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
+                let (Rgba(here), Rgba(there)) = (shot.at(x, y), anew.at(x, y));
+                let mut channels = here.iter().zip(there);
+                assert!(
+                    channels.all(|(a, b)| a.abs_diff(b) <= slack),
+                    "seed {seed}, round {round}, ({x}, {y}): {here:?} and {there:?} anew",
+                );
+            }
+        }
+    }
 }

@@ -14,7 +14,11 @@ use crate::fence::Fence;
 use crate::surface::bgra_surface;
 
 /// Texels across a page, unless a run needs more: a line as wide as a phone's display.
-pub(crate) const ACROSS: u32 = 1280;
+const ACROSS: u32 = 1280;
+/// Clear texels around a page, so that a run at its edge is filtered as any other.
+const MARGIN: u32 = 1;
+/// The most texels a run of several glyphs takes across.
+pub(crate) const WIDEST: u32 = ACROSS - 2 * MARGIN;
 /// Rows of the smallest page, and of each step to a larger one.
 const FEWEST_ROWS: u32 = 64;
 const MOST_ROWS: u32 = 8192;
@@ -95,6 +99,7 @@ struct Picture {
 
 struct Page {
     surface: CFRetained<IOSurfaceRef>,
+    size: (u32, u32),
     shelves: Shelves,
     held: u64,
     locked: bool,
@@ -114,7 +119,8 @@ impl Page {
     fn new(across: u32, rows: u32) -> Option<Self> {
         Some(Self {
             surface: bgra_surface(across, rows)?,
-            shelves: Shelves::new(across, rows),
+            size: (across, rows),
+            shelves: Shelves::new(across - 2 * MARGIN, rows - 2 * MARGIN),
             held: 0,
             locked: false,
             closing: false,
@@ -122,7 +128,7 @@ impl Page {
     }
 
     fn texels(&self) -> u64 {
-        let (across, down) = self.shelves.size();
+        let (across, down) = self.size;
         u64::from(across) * u64::from(down)
     }
 
@@ -140,19 +146,22 @@ impl Page {
         if self.closing || !self.lock() {
             return None;
         }
-        let region = self.shelves.allocate(width, height)?;
+        let [x, y, width, height] = self.shelves.allocate(width, height)?;
+        let region = [x + MARGIN as u16, y + MARGIN as u16, width, height];
         self.held += taken(region);
         Some(region)
     }
 
     fn release(&mut self, region: [u16; 4]) {
-        self.shelves.release(region);
+        let [x, y, width, height] = region;
+        let shelved = [x - MARGIN as u16, y - MARGIN as u16, width, height];
+        self.shelves.release(shelved);
         self.held -= taken(region);
     }
 
     /// Part of a row of a locked page, a premultiplied BGRA texel each.
     fn row(&mut self, [x, y]: [usize; 2], width: usize) -> &mut [u32] {
-        let (across, down) = self.shelves.size();
+        let (across, down) = self.size;
         assert!(self.locked && x + width <= across as usize && y < down as usize);
         let stride = self.surface.bytes_per_row();
         let base: NonNull<u8> = self.surface.base_address().cast();
@@ -167,12 +176,9 @@ impl Page {
 
     /// Leaves a region clear, and the texels around it.
     fn wipe(&mut self, region: [u16; 4]) {
-        let (across, down) = self.shelves.size();
         let [x, y, width, height] = region.map(usize::from);
-        let (left, top) = (x.saturating_sub(1), y.saturating_sub(1));
-        let right = (x + width + 1).min(across as usize);
-        for row in top..(y + height + 1).min(down as usize) {
-            self.row([left, row], right - left).fill(0);
+        for row in y - 1..=y + height {
+            self.row([x - 1, row], width + 2).fill(0);
         }
     }
 
@@ -306,8 +312,7 @@ impl Pages {
             unsafe { node.setContents(Some(contents)) };
         }
         let [x, y, width, height] = place.region.map(f64::from);
-        let (across, down) = page.shelves.size();
-        let (across, down) = (f64::from(across), f64::from(down));
+        let (across, down) = (f64::from(page.size.0), f64::from(page.size.1));
         node.setContentsRect(CGRect {
             origin: CGPoint {
                 x: x / across,
@@ -376,9 +381,9 @@ impl Pages {
             0 => ahead * 7 / 4,
             _ => ahead.max(held / 8) * 5 / 4,
         };
-        let across = ACROSS.max(width.next_power_of_two());
+        let across = ACROSS.max((width + 2 * MARGIN).next_power_of_two());
         let rows = wanted.div_ceil(u64::from(across)) as u32;
-        let rows = rows.min(MOST_ROWS).max(height);
+        let rows = rows.min(MOST_ROWS).max(height) + 2 * MARGIN;
         let page = Page::new(across, rows.next_multiple_of(FEWEST_ROWS))?;
         let vacant = self.pages.iter().position(Option::is_none);
         let at = vacant.unwrap_or(self.pages.len());
@@ -518,6 +523,8 @@ mod tests {
     use super::*;
 
     const RED: Rgba = Rgba::rgb(255, 0, 0);
+    /// Texels on a side of what the tests show, as tall as text is.
+    const SIDE: u32 = 30;
 
     fn letter(atlas: &mut Atlas, size: u32) -> Letter {
         let region = atlas.allocate(size, size).expect("room in the atlas");
@@ -537,19 +544,19 @@ mod tests {
         }
     }
 
-    /// Shows `count` runs of their own color, 64 texels a side with the space around them.
+    /// Shows runs of a color each, all of them the same square.
     fn fill(
         pages: &mut Pages,
         atlas: &Atlas,
         square: Letter,
         colors: std::ops::Range<u32>,
     ) -> Vec<u32> {
-        let mut ahead = u64::from(colors.end - colors.start) * 64 * 64;
+        let mut ahead = u64::from(colors.end - colors.start) * texels([SIDE; 2]);
         let shown = colors.map(|color| {
             let [red, green, ..] = color.to_le_bytes();
             let color = Rgba::rgb(red, green, 9);
-            let picture = pages.take(atlas, run(color, &[square], [63, 63]), None, ahead);
-            ahead -= 64 * 64;
+            let picture = pages.take(atlas, run(color, &[square], [SIDE; 2]), None, ahead);
+            ahead -= texels([SIDE; 2]);
             picture.expect("a surface")
         });
         shown.collect()
@@ -581,7 +588,7 @@ mod tests {
     #[test]
     fn runs_that_leave_make_room_for_the_next_ones() {
         let mut atlas = Atlas::new(64, 64);
-        let square = letter(&mut atlas, 63);
+        let square = letter(&mut atlas, SIDE);
         let mut pages = pages();
         let mut shown = fill(&mut pages, &atlas, square, 0..64);
         pages.finish();
@@ -597,7 +604,7 @@ mod tests {
             pages.finish();
         }
 
-        assert_eq!(first, 1280 * 384, "three quarters more than what is shown");
+        assert_eq!(first, 1280 * 128, "three quarters more than what is shown");
         let open = pages.open_texels();
         assert!(open <= first * 4, "{open} texels after 6,400 runs");
     }
@@ -605,7 +612,7 @@ mod tests {
     #[test]
     fn a_page_left_almost_empty_is_given_up_and_its_runs_move() {
         let mut atlas = Atlas::new(64, 64);
-        let square = letter(&mut atlas, 63);
+        let square = letter(&mut atlas, SIDE);
         let mut pages = pages();
         let screen = fill(&mut pages, &atlas, square, 0..32);
         assert_eq!(pages.finish(), None);
@@ -628,7 +635,8 @@ mod tests {
         let page = pages.pages[place.page].as_mut().expect("open");
         assert!(page.lock());
         let last = u32::from_le_bytes([9, 1, 143, 255]);
-        assert_eq!(page.row([x, y], 63), [last; 63], "its texels went along");
+        let row = page.row([x, y], SIDE as usize);
+        assert_eq!(row, [last; SIDE as usize], "its texels went along");
         page.unlock();
     }
 

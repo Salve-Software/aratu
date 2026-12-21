@@ -5,7 +5,7 @@ use aratu_scene::{Atlas, GlyphStyle, PAGE_SLOTS, Rect, Store};
 use objc2_quartz_core::CALayer;
 
 use crate::layers::Nodes;
-use crate::pages::{ACROSS, Letter, Pages, Spelling, texels};
+use crate::pages::{Letter, Pages, Spelling, WIDEST, texels};
 
 /// How far apart two glyphs of a run may be, in heights of the tallest before them: a space.
 const GAP: f32 = 1.0;
@@ -60,7 +60,7 @@ fn split(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
             && exact
             && styles[run.first].color == style.color
             && is_beside(run.rect, *rect)
-            && (rect.x + rect.w - run.rect.x) * scale < ACROSS as f32
+            && (rect.x + rect.w - run.rect.x) * scale <= WIDEST as f32
         {
             run.count += 1;
             run.rect = union(run.rect, *rect);
@@ -99,7 +99,7 @@ pub(crate) struct Runs {
 impl Runs {
     pub(crate) fn new(container: &CALayer) -> Self {
         Self {
-            nodes: Nodes::new(container),
+            nodes: Nodes::loose(container),
             pages: Vec::new(),
             free: Vec::new(),
             blank: Vec::new(),
@@ -196,6 +196,9 @@ impl Runs {
             let Some(picture) = picture else { continue };
             let page = pages.page_of(picture);
             let node = self.node_for(run.node, page, pages);
+            if run.node != Some(node) {
+                self.nodes.node(node).setZPosition(run.first as f64);
+            }
             self.runs[at].node = Some(node);
             self.runs[at].stale = false;
             self.nodes.place(node, run.rect, stats);

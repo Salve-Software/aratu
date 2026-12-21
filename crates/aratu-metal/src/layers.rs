@@ -55,19 +55,31 @@ fn place(node: &CALayer, rect: Rect) {
     node.setBounds(sized(rect));
 }
 
-/// A `CALayer` per slot of a `Store`, in groups, so that a change rebuilds a short sibling list.
+/// `CALayer`s that show what is in the slots of a `Store`, and what each shows now.
 pub(crate) struct Nodes<S> {
     parent: Retained<CALayer>,
-    pages: Vec<Retained<CALayer>>,
+    group: usize,
+    groups: Vec<Retained<CALayer>>,
     nodes: Vec<Retained<CALayer>>,
     shown: Vec<(Rect, Option<S>)>,
 }
 
 impl<S: Copy + PartialEq> Nodes<S> {
-    pub(crate) fn new(container: &CALayer) -> Self {
+    /// A node for each slot, in groups, so that a change rebuilds a short sibling list.
+    fn by_slot(container: &CALayer) -> Self {
+        Self::grouped(container, GROUP)
+    }
+
+    /// Nodes side by side, for whatever slot: each has to be told how high it is.
+    pub(crate) fn loose(container: &CALayer) -> Self {
+        Self::grouped(container, usize::MAX)
+    }
+
+    fn grouped(container: &CALayer, group: usize) -> Self {
         Self {
             parent: node(container),
-            pages: Vec::new(),
+            group,
+            groups: Vec::new(),
             nodes: Vec::new(),
             shown: Vec::new(),
         }
@@ -127,10 +139,11 @@ impl<S: Copy + PartialEq> Nodes<S> {
 
     pub(crate) fn grow(&mut self, slots: usize) {
         while self.nodes.len() < slots {
-            if self.nodes.len() == self.pages.len() * GROUP {
-                self.pages.push(node(&self.parent));
+            let at = self.nodes.len() / self.group;
+            if at == self.groups.len() {
+                self.groups.push(node(&self.parent));
             }
-            let node = node(&self.pages[self.nodes.len() / GROUP]);
+            let node = node(&self.groups[at]);
             node.setHidden(true);
             self.nodes.push(node);
             self.shown.push((Rect::default(), None));
@@ -451,8 +464,8 @@ impl LayerTree {
             if index == self.groups.len() {
                 let container = node(&self.root);
                 self.groups.push(Group {
-                    quads: Nodes::new(&container),
-                    pictures: Nodes::new(&container),
+                    quads: Nodes::by_slot(&container),
+                    pictures: Nodes::by_slot(&container),
                     runs: Runs::new(&container),
                     container,
                     clipper: None,
