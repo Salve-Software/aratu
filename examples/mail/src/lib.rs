@@ -1,6 +1,8 @@
 //! An inbox of three screens in a stack: the list, a message and the answer to it.
 
 mod content;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 
