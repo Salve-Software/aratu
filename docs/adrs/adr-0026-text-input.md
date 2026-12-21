@@ -1,8 +1,8 @@
 # ADR-0026: Text input from the shell's keys and the input method
 
 **Status:** Accepted
-**Date:** 2026-12-20
-**Version:** 1.4
+**Date:** 2026-12-21
+**Version:** 1.5
 
 ---
 
@@ -24,23 +24,43 @@ method on with the caret's rectangle, or off. `Cx::request_frame_at` asks for a 
 winit's `WaitUntil` on desktop, a main-queue dispatch on iOS. `clipboard` reads and writes the
 general pasteboard on Apple platforms.
 
-**Text.** An editable paragraph stays on cosmic-text's buffer whatever its script, because its
-glyphs keep their byte ranges. It answers the caret before a byte, the byte nearest to a point and
-the rectangles of a selection.
+**Text.** Any paragraph answers where the caret before a byte stands, which byte is nearest to a
+point and the rectangles of a range. Since version 1.5 the crate's own lines (ADR-0023) do it for
+text that runs left to right: a glyph says how many bytes it is for, in the same 16 bytes as before,
+now that its offsets are kept in 4,096ths of an em. The letters of a glyph that stands for several
+share its width. Where a row broke inside a word a byte has two places, the end of a row and the
+start of the next, so a caret also says which. Text with right-to-left runs is still answered for by
+cosmic-text's buffer, on which every field was until then.
 
-**UI.** `text_input(value)` edits a `Signal<String>`. The edit is a text, a cursor and an anchor
-in bytes on grapheme boundaries (`editing.rs`, on `unicode-segmentation`). Keys move and delete
-by grapheme, by word with alt, by line with command, and extend with shift; command A, C, X and V
-select all, copy, cut and paste. A press focuses the field under it and places the cursor; a
-press elsewhere takes the focus away. A composition shows at the cursor until it commits and is
-not written to the value. Enter calls `on_submit`. A value set from outside replaces the edit and
-puts the cursor at its end. The field reserves two quads right after its background, for the
-selection and then the caret, so they keep their paint order whatever is mounted later. The
-caret blinks every 530 ms, solid while typing, on frames asked for by time.
+**UI.** `text_input(value)` edits a `Signal<String>`. The edit is a text, a cursor and an anchor in
+bytes on grapheme boundaries (`editing.rs`, on `unicode-segmentation`). Keys move and delete by
+grapheme, by word with alt, by line with command, and extend with shift; command A, C, X and V
+select all, copy, cut and paste. A press focuses the field under it and places the cursor; a press
+elsewhere takes the focus away, unless something there takes taps, so that writing goes on after a
+button. A finger presses when it lifts without having dragged. A composition shows at the cursor
+until it commits and is not written to the value. Enter calls `on_submit`. A value set from outside
+replaces the edit and puts the cursor at its end. The field reserves two quads right after its
+background, for the selection and then the caret, so they keep their paint order whatever is mounted
+later. The caret blinks every 530 ms, solid while typing, on frames asked for by time.
 
 `keyboard(kind)` asks for the keys that suit what the field takes (text, number, decimal, phone,
 e-mail, URL), and `secure()` shows a dot per grapheme, keeps the value out of the accessibility
 tree and the clipboard, and tells the input method not to learn it.
+
+### Several lines (version 1.5)
+
+`text_area(value)` wraps its text and is as tall as it, from `min_lines` up to `max_lines`. Enter
+breaks the line, and submits with command held. Up and down keep the way across the caret had, home
+and end stay in the row, and with command they go to the ends of the text. A mouse selects by
+dragging, a word with two presses and a line with three.
+
+A field is three nodes: its box, a scroll element in it (ADR-0012), and the text in that, on a layer
+of its own. So text wider than a field of one line, or taller than an area may get, scrolls inside.
+The selection is at most three quads, the first row, the last one, and all that is between.
+
+**What scrolls follows the caret.** After an edit, and when the view or what covers it changes, each
+scroll element around the caret, from the inside out, moves as little as brings it into sight, and
+above the keyboard (`reveal.rs`). Someone who scrolls away from it is left alone.
 
 ### iOS (version 1.3)
 
@@ -62,13 +82,17 @@ own animation, and before each frame the host reads the height its presentation 
 
 Until version 1.3 the view adopted `UIKeyInput`, which has no autocorrection or compositions.
 
+A field of several lines has a `UITextView` behind it, as `UITextField` holds no line break. The
+code that tells and hears both is the same, on what `UITextInput` gives them.
+
 ### Android (version 1.2)
 
-The input method keeps the text itself there, in the editor of `AratuActivity` (ADR-0030). It
-sends the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the
-range being composed, and `Cx::set_text_input` gives the shell a `TextInput` with the caret and the
-same state whenever the field, its selection or the focus changes. Line breaks become spaces, as
-in a paste. A press on a focused field asks for the keyboard again, in case the user put it away.
+The input method keeps the text itself there, in the editor of `AratuActivity` (ADR-0030). It sends
+the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the range
+being composed, and `Cx::set_text_input` gives the shell a `TextInput` with the caret and the same
+state whenever the field, its selection or the focus changes. In a field of one line, line breaks
+become spaces, as in a paste. A press on a focused field asks for the keyboard again, in case the
+user put it away.
 
 A line runs under what is being composed on every platform, both under text the input method
 marked in the field and under a composition shown at the cursor.
@@ -84,8 +108,13 @@ marked in the field and under a composition shown at the cursor.
 
 - **cosmic-text's `Editor`.** It has motions and selection, but it owns its buffer and its own
   idea of the text, while the field's value is a signal the app also writes.
-- **Byte ranges in the word cache's glyphs.** Every label would grow from 16 to 20 bytes a glyph
-  to serve the few paragraphs that are edited.
+- **Byte ranges in the word cache's glyphs**, as they were first thought of. Every label would grow
+  from 16 to 20 bytes a glyph to serve the few paragraphs that are edited. A count, with offsets
+  that take half as much, fits in 16.
+- **Shaping a word again when a caret is asked for in it.** No label would pay anything, and each
+  question would take tens of microseconds, several times a frame.
+- **The scroll position in the field itself**, with its text moved by hand. A scroll element already
+  clips, coasts, bounces and can be dragged.
 - **A frame on every tick while a field has the focus**, to blink. Two frames a second do the
   same.
 - **Leaving the input method always on.** macOS would keep composing into the window when no
@@ -96,13 +125,16 @@ marked in the field and under a composition shown at the cursor.
 `examples/form` with `--auto` writes a field a character a frame: 95.8 µs of UI work and 93 µs of
 compositor updates per frame in the first run (M4, layers backend).
 
-The field is one line: Enter submits and pasted line breaks become spaces. Text wider than the
-field is not scrolled, and drags do not select yet. The safe area follows the keyboard on both
-phones, a layout per frame for as long as it slides: 22 frames in a row, 17 ms apart, on the iOS
-27.0 simulator, which draws at 60 Hz. The iOS field was checked there: autocorrection
-turned "Teh" into "The", a suggestion was taken, emoji, delete and Return arrived; a composition
-in another language was not tried there. An editable paragraph costs a cosmic-text buffer, as every
-label did before ADR-0023.
+A key in a text area takes 43 µs of layout with 1 KB of text, 0.38 ms with 10 KB and 3.7 ms with
+100 KB (M4, `--release`, `time_typing_in_a_long_text`): all of the text is laid out and shown again.
+Shaping and layout of labels cost what they did.
+
+On phones there are no handles to select with, nor a menu to copy and paste. The safe area follows
+the keyboard on both phones, a layout per frame for as long as it slides: 22 frames in a row, 17 ms
+apart, on the iOS 27.0 simulator, which draws at 60 Hz. The iOS field was checked there:
+autocorrection turned "Teh" into "The", a suggestion was taken, emoji, delete and Return arrived; a
+composition in another language was not tried there. On both phones an area took lines from the
+keyboard's own Return, and the screen went up with the caret when they reached it.
 
 ## References
 
@@ -110,4 +142,5 @@ label did before ADR-0023.
 - [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md)
 - [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md)
 - `crates/aratu-ui/src/editing.rs`, `crates/aratu-ui/src/host/fields.rs`,
-  `crates/aratu-ui/src/field_tests.rs`
+  `crates/aratu-ui/src/host/reveal.rs`, `crates/aratu-ui/src/field_tests.rs`,
+  `crates/aratu-metal/src/uikit/editor.rs`

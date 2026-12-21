@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -31,9 +31,9 @@ emoji, goes through cosmic-text as before.
 each cut (ADR-0023), so all of the text up to 17 points shares its words, and each size adds the
 spacing it has.
 
-**Text that cosmic-text lays out gets spacing to match.** Fields and text with right-to-left runs
-keep the font's plain shapes. Each glyph gets the size's spacing plus how much wider letters are in
-the cut, on average, so that a field is as wide as a label.
+**Text that cosmic-text lays out gets spacing to match.** Text with right-to-left runs, and fields
+until version 1.1 (ADR-0026), keep the font's plain shapes. Each glyph gets the size's spacing plus
+how much wider letters are in the cut, on average, so that a field is as wide as a label.
 
 Roboto, on Android, has no such axis, and nothing changes there.
 
