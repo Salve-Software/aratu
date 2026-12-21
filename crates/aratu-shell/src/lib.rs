@@ -334,6 +334,15 @@ pub mod clipboard {
     }
 }
 
+/// The platform's own font fallback, where the shell can ask it: the files of the installed fonts
+/// that draw a text the system font does not.
+pub fn font_locator() -> Option<fn(&str) -> Vec<std::path::PathBuf>> {
+    #[cfg(target_vendor = "apple")]
+    return Some(aratu_metal::fonts::covering);
+    #[cfg(not(target_vendor = "apple"))]
+    None
+}
+
 /// Runs until the window closes or `max_frames` is reached.
 ///
 /// On iOS it does not return: at `max_frames` it prints the report as one line of JSON and exits.

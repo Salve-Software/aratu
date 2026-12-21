@@ -741,7 +741,7 @@ impl Host {
                     ..TextStyle::new(spec.size, color)
                 };
                 let layer = self.layer_in(scene, pane);
-                let text = self.text.get_or_insert_with(TextSystem::new);
+                let text = self.text.get_or_insert_with(text_system);
                 let index = self.free_labels.pop().unwrap_or_else(|| {
                     self.labels.push(None);
                     self.labels.len() - 1
@@ -2111,6 +2111,15 @@ impl Host {
 
     fn holds(&self, target: NodeRef) -> bool {
         self.generations.get(target.node) == Some(&target.generation)
+    }
+}
+
+/// A text system that asks the platform which font covers text its fonts miss.
+fn text_system() -> TextSystem {
+    let text = TextSystem::new();
+    match aratu_shell::font_locator() {
+        Some(locate) => text.with_locator(locate),
+        None => text,
     }
 }
 
