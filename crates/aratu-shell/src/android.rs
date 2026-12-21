@@ -271,7 +271,7 @@ impl<A: App> Runner<A> {
         match input {
             Some(Some(input)) => {
                 if let Some(input) = self.mirror.follow(&input) {
-                    bridge.edit(&edit(input), input_type(input.keyboard, input.secure));
+                    bridge.edit(&edit(input), input_type(input));
                 }
             }
             Some(None) => {
@@ -312,7 +312,10 @@ impl<A: App> Runner<A> {
                 }
                 Event::Submitted => Input::Key {
                     key: Key::Enter,
-                    modifiers: Modifiers::default(),
+                    modifiers: Modifiers {
+                        command: true,
+                        ..Modifiers::default()
+                    },
                 },
                 Event::Back => Input::Back,
             };
@@ -482,7 +485,7 @@ fn edit(input: &TextInput) -> Edit {
 }
 
 /// `android.text.InputType` for a field: its class, its variation and its flags.
-fn input_type(keyboard: Keyboard, secure: bool) -> i32 {
+fn input_type(input: &TextInput) -> i32 {
     const TEXT: i32 = 0x1;
     const NUMBER: i32 = 0x2;
     const PHONE: i32 = 0x3;
@@ -493,7 +496,9 @@ fn input_type(keyboard: Keyboard, secure: bool) -> i32 {
     const EMAIL: i32 = 0x20;
     const PASSWORD: i32 = 0x80;
     const NUMERIC_PASSWORD: i32 = 0x10;
-    match (keyboard, secure) {
+    const CLASS: i32 = 0xf;
+    const MULTI_LINE: i32 = 0x2_0000;
+    let kind = match (input.keyboard, input.secure) {
         (Keyboard::Number, true) => NUMBER | NUMERIC_PASSWORD,
         (_, true) => TEXT | PASSWORD,
         (Keyboard::Text, false) => TEXT | CAPITALIZE_SENTENCES | CORRECT,
@@ -502,5 +507,9 @@ fn input_type(keyboard: Keyboard, secure: bool) -> i32 {
         (Keyboard::Phone, false) => PHONE,
         (Keyboard::Email, false) => TEXT | EMAIL,
         (Keyboard::Url, false) => TEXT | URI,
+    };
+    match input.multiline && kind & CLASS == TEXT {
+        true => kind | MULTI_LINE,
+        false => kind,
     }
 }

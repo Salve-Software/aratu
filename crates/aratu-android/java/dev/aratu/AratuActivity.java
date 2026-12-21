@@ -209,6 +209,12 @@ public final class AratuActivity extends NativeActivity {
             return getContext().getSystemService(InputMethodManager.class);
         }
 
+        /** Whether Enter breaks the line rather than sending what was written. */
+        boolean hasLines() {
+            return (kind & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+                    && (kind & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        }
+
         void hold(String text, int anchor, int cursor, int kind) {
             boolean rewritten = !text.contentEquals(content) || kind != this.kind;
             this.kind = kind;
@@ -286,7 +292,7 @@ public final class AratuActivity extends NativeActivity {
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
             info.inputType = kind;
-            info.imeOptions = EditorInfo.IME_ACTION_DONE
+            info.imeOptions = (hasLines() ? EditorInfo.IME_FLAG_NO_ENTER_ACTION : EditorInfo.IME_ACTION_DONE)
                     | EditorInfo.IME_FLAG_NO_FULLSCREEN
                     | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
             info.initialSelStart = Selection.getSelectionStart(content);
@@ -383,7 +389,9 @@ public final class AratuActivity extends NativeActivity {
                     }
                     return true;
                 case KeyEvent.KEYCODE_ENTER:
-                    if (down) {
+                    if (down && field.hasLines()) {
+                        commitText("\n", 1);
+                    } else if (down) {
                         submitted();
                     }
                     return true;
