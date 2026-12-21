@@ -11,14 +11,14 @@ use photo::{BACKGROUND, chart, screen};
 const USAGE: &str = "\
 usage: photo [options]
 
-  --file PATH      show the photo at PATH in place of the chart
+  --file PATH      show the photo at PATH in place of the chart; again for a page more
   --auto           enlarge it and back without input, on every frame
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON";
 
 #[derive(Default)]
 struct Args {
-    file: Option<PathBuf>,
+    files: Vec<PathBuf>,
     auto: bool,
     frames: Option<u64>,
     json: bool,
@@ -29,7 +29,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--auto" => parsed.auto = true,
-            "--file" => parsed.file = Some(args.next().ok_or("--file needs a path")?.into()),
+            "--file" => parsed
+                .files
+                .push(args.next().ok_or("--file needs a path")?.into()),
             "--json" => parsed.json = true,
             "--frames" => {
                 let value = args.next().ok_or("--frames needs a value")?;
@@ -75,11 +77,11 @@ fn main() -> ExitCode {
         }
         larger.is_some()
     };
-    let picture = match args.file {
-        Some(file) => ImageSource::File(file),
-        None => chart().into(),
+    let pictures = match args.files.is_empty() {
+        true => vec![chart().into()],
+        false => args.files.into_iter().map(ImageSource::File).collect(),
     };
-    match aratu_ui::run_with(config, move || screen(picture, larger), enlarging) {
+    match aratu_ui::run_with(config, move || screen(pictures, larger), enlarging) {
         Ok(report) => {
             if args.frames.is_some() {
                 match args.json {

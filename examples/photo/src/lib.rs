@@ -1,10 +1,11 @@
-//! A chart of a mangrove drawn by the app, or a photo, that two fingers enlarge and one moves about.
+//! A chart of a mangrove drawn by the app, or photos a page each, that two fingers enlarge.
 
 #[cfg(test)]
 mod tests;
 
 use aratu_ui::{
-    Element, Fit, Image, ImageSource, Insets, Rgba, Signal, column, image, safe_area, text,
+    Element, Fit, Image, ImageSource, Insets, Rgba, Signal, column, horizontal_scroll, image,
+    safe_area, text,
 };
 
 pub const BACKGROUND: Rgba = Rgba::hex(0x0b1620);
@@ -59,27 +60,41 @@ pub fn chart() -> Image {
     Image::new(WIDTH, HEIGHT, pixels).expect("four bytes for each pixel")
 }
 
-/// The picture as large as the screen lets it, enlarged by hand, or by `larger` where there is one.
-pub fn screen(picture: ImageSource, larger: Option<Signal<f32>>) -> Element {
-    let named = match &picture {
+/// A picture as large as the screen lets it, enlarged by hand, or by `larger` where there is one.
+fn picture(source: ImageSource, larger: Option<Signal<f32>>) -> Element {
+    let named = match &source {
         ImageSource::Pixels(_) => "A chart of the mangrove",
         _ => "A photo",
     };
-    let picture = image(picture)
+    let picture = image(source)
         .fit(Fit::Contain)
         .grow(1.0)
         .shrink(1.0)
         .accessibility_label(named);
-    let picture = match larger {
+    match larger {
         Some(larger) => picture.scale(move || larger.get()),
         None => picture.zoomable(MOST),
+    }
+}
+
+/// The pictures, a page each when there are more than one, over a hint of what a finger does.
+pub fn screen(pictures: Vec<ImageSource>, larger: Option<Signal<f32>>) -> Element {
+    let several = pictures.len() > 1;
+    let page = move |source| column().fill().shrink(0.0).child(picture(source, larger));
+    let shown = match several {
+        true => horizontal_scroll().paged().fill(),
+        false => column().fill(),
+    };
+    let hint = match several {
+        true => "Swipe, pinch or tap twice",
+        false => "Pinch, drag or tap twice",
     };
     column()
         .fill()
         .background(BACKGROUND)
-        .child(picture)
+        .child(shown.children(pictures.into_iter().map(page)))
         .child(
-            text("Pinch, drag or tap twice")
+            text(hint)
                 .font_size(14.0)
                 .color(INK)
                 .absolute()
@@ -101,19 +116,25 @@ pub fn screen(picture: ImageSource, larger: Option<Signal<f32>>) -> Element {
 )]
 #[unsafe(no_mangle)]
 fn android_main(activity: aratu_shell::AndroidApp) {
-    let photo = activity
-        .external_data_path()
-        .map(|files| files.join("photo"));
+    let files = activity.external_data_path();
     aratu_shell::set_activity(activity);
     let config = aratu_shell::Config {
         background: BACKGROUND,
         ..aratu_shell::Config::default()
     };
-    let picture = match photo.filter(|photo| photo.exists()) {
-        Some(photo) => ImageSource::File(photo),
-        None => chart().into(),
+    let read = files.and_then(|files| std::fs::read_dir(files).ok());
+    let mut photos: Vec<_> = read
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|file| file.path())
+        .collect();
+    photos.sort();
+    let pictures = match photos.is_empty() {
+        true => vec![chart().into()],
+        false => photos.into_iter().map(ImageSource::File).collect(),
     };
-    if let Err(error) = aratu_ui::run(config, || screen(picture, None)) {
+    if let Err(error) = aratu_ui::run(config, || screen(pictures, None)) {
         eprintln!("photo: {error}");
     }
 }
