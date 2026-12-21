@@ -1,7 +1,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
-use aratu_scene::{Rgba, Scene};
+use aratu_scene::{Layer, Rgba, Scene};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
@@ -16,6 +16,8 @@ use crate::surface::SurfaceBackend;
 const MOST_NODES: usize = 4096;
 /// Below this a scene that was on Metal may go back to layers.
 const FEW_NODES: usize = 3072;
+/// Glyphs that share a node, in text of short runs.
+const GLYPHS_A_NODE: usize = 8;
 /// Changes per frame above which Metal comes out cheaper than the compositor.
 const BUSY: u32 = 256;
 const QUIET: u32 = 96;
@@ -190,6 +192,12 @@ impl AdaptiveBackend {
     }
 }
 
+/// About how many nodes a layer would take.
+fn nodes_of(layer: &Layer) -> usize {
+    let text = layer.glyphs.slots().div_ceil(GLYPHS_A_NODE);
+    layer.quads.slots() + layer.pictures.slots() + text
+}
+
 fn resend(scene: &mut Scene) {
     for layer in scene.layers_mut() {
         layer.invalidate();
@@ -228,10 +236,9 @@ impl WindowRenderer for AdaptiveBackend {
     }
 
     fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats {
-        let mut nodes = 0;
+        let nodes = scene.layers().iter().map(nodes_of).sum();
         let mut changes = 0_u32;
         for layer in scene.layers_mut() {
-            nodes += layer.quads.slots() + layer.pictures.slots() + layer.glyphs.slots();
             changes = changes
                 .saturating_add(u32::from(layer.offset_changed()))
                 .saturating_add(layer.quads.take_changes())
@@ -296,7 +303,28 @@ impl WindowRenderer for AdaptiveBackend {
 
 #[cfg(test)]
 mod tests {
+    use aratu_scene::{GlyphStyle, QuadStyle, Rect};
+
     use super::*;
+
+    #[test]
+    fn a_page_full_of_text_is_a_small_scene() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let glyph = GlyphStyle::new(0, 0, 8, 8, Rgba::BLACK);
+        for _ in 0..10_000 {
+            let glyphs = &mut scene[layer].glyphs;
+            glyphs.insert(Rect::new(0.0, 0.0, 8.0, 8.0), glyph);
+        }
+        let mut policy = Policy::default();
+        assert_eq!(policy.choose(nodes_of(&scene[layer]), 0), Path::Layers);
+
+        for _ in 0..=MOST_NODES {
+            let quads = &mut scene[layer].quads;
+            quads.insert(Rect::default(), QuadStyle::fill(Rgba::BLACK));
+        }
+        assert_eq!(policy.choose(nodes_of(&scene[layer]), 0), Path::Surface);
+    }
 
     #[test]
     fn a_small_scene_starts_on_layers_whatever_it_took_to_build() {
