@@ -29,6 +29,7 @@ mod stack;
 mod stack_tests;
 #[cfg(test)]
 mod text_tests;
+mod timer;
 #[cfg(test)]
 mod transform_tests;
 
@@ -55,6 +56,7 @@ pub use element::{
 pub use host::{Pan, PanAxis, PanPhase, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
+pub use timer::{Timer, after};
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
 pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
@@ -118,7 +120,8 @@ impl<R, F> Screen<R, F> {
             cx.set_back(back);
         }
         let hold = host::hold_due().map(|due| self.started + Duration::from_secs_f64(due));
-        for at in blink.into_iter().chain(hold) {
+        let wakes = [blink, hold, timer::next()];
+        for at in wakes.into_iter().flatten() {
             cx.request_frame_at(at);
         }
     }
@@ -188,6 +191,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         host::hold(self.started.elapsed().as_secs_f64());
+        timer::run_due(Instant::now());
         let animating = (self.on_frame)(tick);
         let coasting = host::coast_at(
             tick.delta.as_secs_f32(),
