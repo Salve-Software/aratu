@@ -80,8 +80,8 @@ pub trait Host {
     /// The view has a size for the first time.
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry);
     fn resized(&mut self, geometry: Geometry);
-    /// A touch, in points from the view's top left corner.
-    fn touch(&mut self, phase: TouchPhase, x: f32, y: f32);
+    /// A finger, by the number it has until it lifts, in points from the view's top left corner.
+    fn touch(&mut self, phase: TouchPhase, finger: u32, x: f32, y: f32);
     /// The display refreshed while the clock runs.
     fn refreshed(&mut self) {}
     /// Some thread called `wake`, or a time asked for came.
@@ -556,6 +556,7 @@ struct SurfaceState {
     keyboard: Cell<CGFloat>,
     probe: RefCell<Option<Retained<AnyObject>>>,
     until: Cell<f64>,
+    fingers: RefCell<Vec<usize>>,
 }
 
 impl Surface {
@@ -723,13 +724,33 @@ impl Surface {
     }
 
     fn touch(&self, phase: TouchPhase, touches: &AnyObject) {
-        // SAFETY: `touches` is the `NSSet` of `UITouch` that UIKit passes to these methods;
-        // `anyObject` returns one of them or nil.
-        let touch: Option<Retained<AnyObject>> = unsafe { msg_send![touches, anyObject] };
-        let Some(touch) = touch else { return };
-        // SAFETY: `UITouch` has `locationInView:`, which takes a view and returns a point.
-        let point: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
-        with_host(|host| host.touch(phase, point.x as f32, point.y as f32));
+        // SAFETY: `touches` is the `NSSet` of `UITouch` that UIKit passes to these methods, and
+        // `allObjects` the array of them.
+        let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
+        for touch in &touches {
+            // SAFETY: `UITouch` has `locationInView:`, which takes a view and returns a point.
+            let point: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
+            let finger = self.number_of(&touch, phase);
+            with_host(|host| host.touch(phase, finger, point.x as f32, point.y as f32));
+        }
+    }
+
+    /// The number of a finger, whose touch is one object until it lifts: the first that is free.
+    fn number_of(&self, touch: &AnyObject, phase: TouchPhase) -> u32 {
+        let touch = std::ptr::from_ref(touch).addr();
+        let mut fingers = self.ivars().fingers.borrow_mut();
+        let known = fingers.iter().position(|finger| *finger == touch);
+        let number = known
+            .or_else(|| fingers.iter().position(|finger| *finger == 0))
+            .unwrap_or_else(|| {
+                fingers.push(0);
+                fingers.len() - 1
+            });
+        fingers[number] = match phase {
+            TouchPhase::Began | TouchPhase::Moved => touch,
+            TouchPhase::Ended | TouchPhase::Cancelled => 0,
+        };
+        number as u32
     }
 }
 
@@ -776,6 +797,7 @@ define_class!(
                     msg_send![Surface::alloc(mtm), initWithFrame: bounds];
                 VIEW.set(view.clone());
                 if let Some(view) = &view {
+                    let _: () = msg_send![&**view, setMultipleTouchEnabled: true];
                     view.add_probe();
                 }
                 observe_keyboard();

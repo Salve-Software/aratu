@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
 use aratu_text::Position;
 
-use super::{Drag, Host, intersection, snap};
+use super::{Host, intersection, snap};
 
 /// How far from the middle of a handle a finger takes hold of it; less for one that just appears.
 const REACH: f32 = 26.0;
@@ -406,8 +406,7 @@ impl Host {
     /// What the platform's menu goes next to, handles included, while one is wanted and all rests.
     pub(super) fn menu_area(&self) -> Option<[f32; 4]> {
         let moves = self.handles.is_held() || self.plays_by_itself() || self.is_coasting();
-        let dragged = self.drag.as_ref().is_some_and(Drag::moves);
-        if !self.handles.menu || moves || dragged {
+        if !self.handles.menu || moves || self.is_dragging() {
             return None;
         }
         let (node, selection) = self.selection_now()?;

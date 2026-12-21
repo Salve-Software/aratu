@@ -72,7 +72,6 @@ struct State<A> {
     renderer: Option<Box<dyn WindowRenderer>>,
     clock: Option<FrameClock>,
     view: View,
-    touching: bool,
     mirror: Mirror,
     back: bool,
     news_at: Option<Instant>,
@@ -258,16 +257,14 @@ impl<A: App> Host for State<A> {
         renderer.is_some_and(|renderer| renderer.slides())
     }
 
-    fn touch(&mut self, phase: TouchPhase, x: f32, y: f32) {
-        let pointer = Pointer::Touch;
+    fn touch(&mut self, phase: TouchPhase, finger: u32, x: f32, y: f32) {
+        let pointer = Pointer::Touch(finger);
         let input = match phase {
-            TouchPhase::Began if !self.touching => Input::Down { x, y, pointer },
-            TouchPhase::Moved if self.touching => Input::Move { x, y, pointer },
-            TouchPhase::Ended if self.touching => Input::Up { x, y, pointer },
-            TouchPhase::Cancelled if self.touching => Input::Cancel,
-            _ => return,
+            TouchPhase::Began => Input::Down { x, y, pointer },
+            TouchPhase::Moved => Input::Move { x, y, pointer },
+            TouchPhase::Ended => Input::Up { x, y, pointer },
+            TouchPhase::Cancelled => Input::Cancel,
         };
-        self.touching = matches!(input, Input::Down { .. } | Input::Move { .. });
         let view = self.view;
         if self.session.input(view, input) {
             self.schedule();
@@ -383,7 +380,6 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
             scale: 1.0,
             safe_area: Insets::default(),
         },
-        touching: false,
         mirror: Mirror::default(),
         back: false,
         news_at: None,

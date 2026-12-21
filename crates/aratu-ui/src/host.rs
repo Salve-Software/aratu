@@ -14,6 +14,7 @@ mod measure;
 mod momentum;
 mod passage;
 mod pictures;
+mod pinches;
 mod reveal;
 mod shift;
 
@@ -23,13 +24,15 @@ pub(crate) use baking::{bake, catch_up, is_told, thaw};
 use elastic::Elastic;
 pub(crate) use fields::CARET_WIDTH;
 use fields::{Edited, Field};
-use gestures::{Drag, Pointer, Presses};
+use gestures::{Finger, Presses};
 pub use gestures::{Pan, PanAxis, PanPhase};
 pub(crate) use gestures::{PanHandler, Press, Tap};
 #[cfg(test)]
-pub(crate) use gestures::{drag_begin, drag_end, drag_move, tappable_at};
 pub(crate) use gestures::{
-    hold, hold_due, pointer_cancel, pointer_down, pointer_move, pointer_up, tap,
+    drag_begin, drag_end, drag_move, pointer_down, pointer_move, pointer_up, tappable_at,
+};
+pub(crate) use gestures::{
+    finger_down, finger_move, finger_up, hold, hold_due, pointer_cancel, tap,
 };
 use glide::Glide;
 use handles::Handles;
@@ -41,6 +44,9 @@ use mark::Mark;
 use momentum::Momentum;
 use passage::Departing;
 use pictures::Pictures;
+pub use pinches::Pinch;
+pub(crate) use pinches::PinchHandler;
+use pinches::Pinching;
 pub(crate) use shift::Aside;
 use shift::Shifting;
 use std::cell::RefCell;
@@ -412,8 +418,10 @@ struct Host {
     presses: HashMap<usize, Press>,
     holds: HashMap<usize, Tap>,
     pans: HashMap<usize, (PanAxis, PanHandler)>,
+    pinches: HashMap<usize, PinchHandler>,
     generations: Vec<u32>,
-    pointer: Pointer,
+    fingers: Vec<Finger>,
+    pinch: Option<Pinching>,
     by_quad: HashMap<(LayerId, QuadId), usize>,
     text: Option<TextSystem>,
     panes: Vec<Pane>,
@@ -435,7 +443,6 @@ struct Host {
     moved_of: Vec<Option<usize>>,
     scroll_dirty: bool,
     lifted: bool,
-    drag: Option<Drag>,
     handles: Handles,
     view: (f32, f32, f32),
     layout_dirty: bool,
@@ -491,8 +498,10 @@ impl Default for Host {
             presses: HashMap::new(),
             holds: HashMap::new(),
             pans: HashMap::new(),
+            pinches: HashMap::new(),
             generations: Vec::new(),
-            pointer: Pointer::default(),
+            fingers: Vec::new(),
+            pinch: None,
             by_quad: HashMap::new(),
             text: None,
             panes: Vec::new(),
@@ -514,7 +523,6 @@ impl Default for Host {
             moved_of: Vec::new(),
             scroll_dirty: false,
             lifted: false,
-            drag: None,
             handles: Handles::default(),
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
@@ -752,6 +760,9 @@ impl Host {
         }
         if let Some(pan) = element.on_pan {
             self.pans.insert(node, pan);
+        }
+        if let Some(pinch) = element.on_pinch {
+            self.pinches.insert(node, pinch);
         }
         if let Some(access) = element.access {
             self.access_specs.insert(node, access);
@@ -1305,6 +1316,7 @@ impl Host {
             self.presses.remove(&node);
             self.holds.remove(&node);
             self.pans.remove(&node);
+            self.pinches.remove(&node);
             self.shifts.remove(&node);
             self.passages.remove(&node);
             self.generations[node] = self.generations[node].wrapping_add(1);
@@ -1341,9 +1353,7 @@ impl Host {
             *motion = None;
         }
         self.free_panes.push(pane);
-        if self.drag.as_ref().is_some_and(|drag| drag.is_over(pane)) {
-            self.drag = None;
-        }
+        self.drop_drags_over(pane);
     }
 
     /// Unmounts the children whose keys left a keyed list, and asks for the ones that are new.

@@ -16,7 +16,7 @@ use taffy::prelude::{
 
 use crate::Spring;
 use crate::heights::Heights;
-use crate::host::{CARET_WIDTH, Pan, PanAxis, PanHandler, Press, Tap};
+use crate::host::{CARET_WIDTH, Pan, PanAxis, PanHandler, Pinch, PinchHandler, Press, Tap};
 use crate::transition::Passage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +161,7 @@ pub struct Element {
     pub(crate) on_press: Option<Press>,
     pub(crate) on_long_press: Option<Tap>,
     pub(crate) on_pan: Option<(PanAxis, PanHandler)>,
+    pub(crate) on_pinch: Option<PinchHandler>,
     pub(crate) text: Option<TextSpec>,
     pub(crate) field: Option<FieldSpec>,
     pub(crate) picture: Option<PictureSpec>,
@@ -268,6 +269,7 @@ fn flex(direction: FlexDirection) -> Element {
         on_press: None,
         on_long_press: None,
         on_pan: None,
+        on_pinch: None,
         text: None,
         field: None,
         picture: None,
@@ -838,6 +840,12 @@ impl Element {
     /// Calls `handler` as a pointer drags the element along `axis`, in place of a tap or a scroll.
     pub fn on_pan(mut self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
         self.on_pan = Some((axis, Box::new(handler)));
+        self
+    }
+
+    /// Calls `handler` as two fingers move, enlarge or turn the element, in place of all else.
+    pub fn on_pinch(mut self, handler: impl FnMut(Pinch) + 'static) -> Self {
+        self.on_pinch = Some(Box::new(handler));
         self
     }
 

@@ -112,10 +112,11 @@ pub struct View {
     pub safe_area: Insets,
 }
 
+/// What is down: the mouse, or a finger by a number it keeps until it is lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pointer {
     Mouse,
-    Touch,
+    Touch(u32),
 }
 
 /// A key an app reacts to beyond the text it types; `Character` comes with a shortcut's modifier.

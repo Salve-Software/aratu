@@ -7,7 +7,7 @@ use aratu_reactive::Signal;
 use super::baking::{BAKE_STEP, MOST_STEPS};
 use super::elastic::Elastic;
 use super::momentum::Momentum;
-use super::{Drag, Heights, Host};
+use super::{Heights, Host};
 
 /// How long a row is mounted before it comes into sight, at least.
 const LEAD: Duration = Duration::from_millis(50);
@@ -82,7 +82,7 @@ impl Host {
 
     /// Moves one scroll element by `dt` seconds of its coasting; `true` while it still moves.
     fn coast_pane(&mut self, index: usize, dt: f32) -> bool {
-        let dragged = self.drag.as_ref().and_then(Drag::scrolls) == Some(index);
+        let dragged = self.is_dragged(index);
         let pane = &mut self.panes[index];
         if let Some(elastic) = &mut pane.elastic
             && elastic.offset() != 0.0
@@ -116,7 +116,7 @@ impl Host {
             .elastic
             .as_ref()
             .is_some_and(|elastic| elastic.offset() != 0.0);
-        let dragged = self.drag.as_ref().and_then(Drag::scrolls) == Some(index);
+        let dragged = self.is_dragged(index);
         pane.momentum.is_moving() || (pulled && !dragged)
     }
 
@@ -140,7 +140,7 @@ impl Host {
     pub(super) fn is_calm(&mut self) -> bool {
         let calm = self.restless == 0;
         self.restless = self.restless.saturating_sub(1);
-        calm && !self.drag.as_ref().is_some_and(Drag::moves)
+        calm && !self.is_dragging()
     }
 
     /// Works out how scroll elements go on, leaving them at rest; `false` if one takes too long.

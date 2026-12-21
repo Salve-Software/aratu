@@ -85,7 +85,6 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         started: false,
         running: true,
         has_input: false,
-        touch: None,
         accent: None,
         wake_at: None,
         reading: false,
@@ -176,7 +175,6 @@ struct Runner<A> {
     started: bool,
     running: bool,
     has_input: bool,
-    touch: Option<i32>,
     accent: Option<char>,
     wake_at: Option<Instant>,
     reading: bool,
@@ -584,47 +582,37 @@ impl<A: App> Runner<A> {
         }) {}
     }
 
-    /// Follows one pointer, the first that went down.
+    /// Passes on what each pointer did, under the number the system gives it.
     fn hear_motion(&mut self, event: &MotionEvent) -> InputStatus {
         let scale = self.scale();
+        let mouse = matches!(event.source(), Source::Mouse);
         let at = |index: usize| {
             let pointer = event.pointer_at_index(index);
-            (pointer.x() / scale, pointer.y() / scale)
-        };
-        let id = |index: usize| Some(event.pointer_at_index(index).pointer_id());
-        let pointer = match event.source() {
-            Source::Mouse => Pointer::Mouse,
-            _ => Pointer::Touch,
+            let which = match mouse {
+                true => Pointer::Mouse,
+                false => Pointer::Touch(pointer.pointer_id().unsigned_abs()),
+            };
+            (pointer.x() / scale, pointer.y() / scale, which)
         };
         let input = match event.action() {
-            MotionAction::Down => {
-                self.touch = id(0);
-                let (x, y) = at(0);
+            MotionAction::Down | MotionAction::PointerDown => {
+                let (x, y, pointer) = at(event.pointer_index());
                 Input::Down { x, y, pointer }
             }
             MotionAction::Move => {
-                let Some(index) = (0..event.pointer_count()).find(|at| id(*at) == self.touch)
-                else {
-                    return InputStatus::Handled;
-                };
-                let (x, y) = at(index);
-                Input::Move { x, y, pointer }
+                for index in 0..event.pointer_count() {
+                    let (x, y, pointer) = at(index);
+                    self.dispatch(Input::Move { x, y, pointer });
+                }
+                return InputStatus::Handled;
             }
             MotionAction::Up | MotionAction::PointerUp => {
-                let index = event.pointer_index();
-                if self.touch != id(index) {
-                    return InputStatus::Handled;
-                }
-                self.touch = None;
-                let (x, y) = at(index);
+                let (x, y, pointer) = at(event.pointer_index());
                 Input::Up { x, y, pointer }
             }
-            MotionAction::Cancel => {
-                self.touch = None;
-                Input::Cancel
-            }
+            MotionAction::Cancel => Input::Cancel,
             MotionAction::Scroll => {
-                let (x, y) = at(0);
+                let (x, y, _) = at(0);
                 let wheel = event.pointer_at_index(0);
                 Input::Scroll {
                     x,

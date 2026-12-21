@@ -36,7 +36,6 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         gfx: None,
         started: false,
         cursor: (0.0, 0.0),
-        touch: None,
         modifiers: Modifiers::default(),
         wake_at: None,
         owed_at: None,
@@ -194,7 +193,6 @@ struct Runner<A> {
     gfx: Option<Gfx>,
     started: bool,
     cursor: (f32, f32),
-    touch: Option<u64>,
     modifiers: Modifiers,
     wake_at: Option<Instant>,
     owed_at: Option<Instant>,
@@ -443,25 +441,13 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                     touch.location.x as f32 / scale,
                     touch.location.y as f32 / scale,
                 );
-                let pointer = Pointer::Touch;
-                match touch.phase {
-                    TouchPhase::Started if self.touch.is_none() => {
-                        self.touch = Some(touch.id);
-                        self.dispatch(Input::Down { x, y, pointer });
-                    }
-                    TouchPhase::Moved if self.touch == Some(touch.id) => {
-                        self.dispatch(Input::Move { x, y, pointer });
-                    }
-                    TouchPhase::Ended if self.touch == Some(touch.id) => {
-                        self.touch = None;
-                        self.dispatch(Input::Up { x, y, pointer });
-                    }
-                    TouchPhase::Cancelled if self.touch == Some(touch.id) => {
-                        self.touch = None;
-                        self.dispatch(Input::Cancel);
-                    }
-                    _ => {}
-                }
+                let pointer = Pointer::Touch(touch.id as u32);
+                self.dispatch(match touch.phase {
+                    TouchPhase::Started => Input::Down { x, y, pointer },
+                    TouchPhase::Moved => Input::Move { x, y, pointer },
+                    TouchPhase::Ended => Input::Up { x, y, pointer },
+                    TouchPhase::Cancelled => Input::Cancel,
+                });
             }
             _ => {}
         }

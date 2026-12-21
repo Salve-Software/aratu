@@ -11,6 +11,8 @@ mod element;
 #[cfg(test)]
 mod field_tests;
 #[cfg(test)]
+mod finger_tests;
+#[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]
 mod glide_tests;
@@ -53,9 +55,7 @@ mod transition_tests;
 
 use std::time::{Duration, Instant};
 
-use aratu_shell::{
-    Access, AccessAction, App, Config, Cx, Error, Input, Key, Pointer, Report, Tick,
-};
+use aratu_shell::{Access, AccessAction, App, Config, Cx, Error, Input, Key, Report, Tick};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
 pub use aratu_shell::{Insets, Role};
@@ -74,7 +74,7 @@ pub use element::{
     measured_list, row, scroll, show, text, text_area, text_input, variable_list,
 };
 pub use headless::Headless;
-pub use host::{Pan, PanAxis, PanPhase, fling, safe_area};
+pub use host::{Pan, PanAxis, PanPhase, Pinch, fling, safe_area};
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
 pub use timer::{Timer, after};
@@ -185,13 +185,13 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         }
         match input {
             Input::Down { x, y, pointer } => {
-                if host::pointer_down(cx.scene, x, y, pointer == Pointer::Touch, now) {
+                if host::finger_down(cx.scene, pointer, [x, y], now) {
                     cx.show_keyboard();
                 }
             }
-            Input::Move { x, y, .. } => host::pointer_move(x, y, now),
-            Input::Up { x, y, .. } => {
-                let lifted = host::pointer_up(cx.scene, x, y, now);
+            Input::Move { x, y, pointer } => host::finger_move(pointer, [x, y], now),
+            Input::Up { x, y, pointer } => {
+                let lifted = host::finger_up(cx.scene, pointer, [x, y], now);
                 if lifted.coasting {
                     cx.request_frame();
                 }

@@ -255,7 +255,7 @@ impl App for Rects {
             Input::Down {
                 x,
                 y,
-                pointer: Pointer::Touch,
+                pointer: Pointer::Touch(0),
             } => {
                 self.gesture = Gesture::Pressing {
                     x,
@@ -264,7 +264,11 @@ impl App for Rects {
                 };
                 cx.request_frame();
             }
-            Input::Move { x, y, .. } => match self.gesture {
+            Input::Move {
+                x,
+                y,
+                pointer: Pointer::Mouse | Pointer::Touch(0),
+            } => match self.gesture {
                 Gesture::Pressing {
                     x: from_x,
                     y: from_y,
@@ -295,7 +299,12 @@ impl App for Rects {
                 }
                 Gesture::Idle => {}
             },
-            Input::Up { .. } | Input::Cancel => self.drop_lifted(cx.scene),
+            Input::Up {
+                pointer: Pointer::Mouse | Pointer::Touch(0),
+                ..
+            }
+            | Input::Cancel => self.drop_lifted(cx.scene),
+            Input::Down { .. } | Input::Move { .. } | Input::Up { .. } => {}
             Input::Scroll { dx, dy, .. } => self.pan(cx.scene, dx, dy),
             Input::Resize
             | Input::Back

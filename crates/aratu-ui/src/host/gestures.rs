@@ -3,13 +3,15 @@
 use std::collections::HashMap;
 
 use aratu_scene::Scene;
+use aratu_shell::Pointer;
 
+use super::pinches::Pinch;
 use super::{Axis, Host, NodeRef, with};
 
 /// How far a pointer travels before it drags instead of tapping, in points.
-const SLOP: f32 = 10.0;
+pub(super) const SLOP: f32 = 10.0;
 /// How far back the speed of a release is measured, in seconds.
-const TRAIL: f64 = 0.1;
+pub(super) const TRAIL: f64 = 0.1;
 /// The slowest release that leaves the content coasting, in points per second.
 const FLING: f32 = 50.0;
 /// How long a pointer stays down and still before it is a long press, in seconds.
@@ -57,7 +59,7 @@ pub(crate) type PanHandler = Box<dyn FnMut(Pan)>;
 
 /// The elements a pointer that is down will tap and hold, a field among them, and the pressed one.
 #[derive(Default)]
-pub(super) struct Pointer {
+struct Aim {
     tap: Option<NodeRef>,
     press: Option<NodeRef>,
     hold: Option<(NodeRef, f64)>,
@@ -66,10 +68,34 @@ pub(super) struct Pointer {
     touch: bool,
 }
 
-impl Pointer {
-    fn strays(&self, x: f32, y: f32) -> bool {
+impl Aim {
+    fn strays(&self, [x, y]: [f32; 2]) -> bool {
         let [from_x, from_y] = self.start;
         (x - from_x).abs().max((y - from_y).abs()) >= SLOP
+    }
+}
+
+/// A pointer that is down: where and over what, what it is about to do, and what follows it.
+pub(super) struct Finger {
+    pub(super) pointer: Pointer,
+    pub(super) at: [f32; 2],
+    pub(super) hit: Option<usize>,
+    selects: bool,
+    aim: Aim,
+    drag: Option<Drag>,
+}
+
+impl Finger {
+    /// The pane the pointer scrolls now.
+    fn scrolls(&self) -> Option<usize> {
+        match self.follower() {
+            Some(Follower::Pane(pane)) => Some(pane),
+            _ => None,
+        }
+    }
+
+    pub(super) fn follower(&self) -> Option<Follower> {
+        self.drag.as_ref()?.follower
     }
 }
 
@@ -90,39 +116,19 @@ pub(crate) struct Lifted {
 
 /// What follows a pointer that dragged past the slop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Follower {
+pub(super) enum Follower {
     Pane(usize),
     Pan(NodeRef),
 }
 
-/// A pointer that went down where something can follow it, and where it has been lately.
-pub(super) struct Drag {
+/// Where a pointer that something can follow went down and has been lately, and what follows it.
+struct Drag {
     hit: Option<usize>,
     pane: Option<usize>,
     origin: [f32; 2],
     last: [f32; 2],
     follower: Option<Follower>,
     trail: Vec<(f64, [f32; 2])>,
-}
-
-impl Drag {
-    /// The pane the pointer scrolls now.
-    pub(super) fn scrolls(&self) -> Option<usize> {
-        match self.follower {
-            Some(Follower::Pane(pane)) => Some(pane),
-            _ => None,
-        }
-    }
-
-    /// Whether the pointer takes something along.
-    pub(super) fn moves(&self) -> bool {
-        self.follower.is_some()
-    }
-
-    /// Whether the drag began over a pane or scrolls it.
-    pub(super) fn is_over(&self, pane: usize) -> bool {
-        self.pane == Some(pane) || self.scrolls() == Some(pane)
-    }
 }
 
 /// What a move of the pointer did.
@@ -133,15 +139,45 @@ enum Moved {
     Panned(NodeRef, Pan),
 }
 
+/// What a pointer that moved leaves to be told outside the host.
+#[derive(Default)]
+pub(super) struct Told {
+    released: [Option<NodeRef>; 2],
+    panned: [Option<(NodeRef, Pan)>; 2],
+    pub(super) pinched: Option<(NodeRef, Pinch)>,
+}
+
 impl Host {
+    /// Whether a pointer scrolls a pane.
+    pub(super) fn is_dragged(&self, pane: usize) -> bool {
+        let mut fingers = self.fingers.iter();
+        fingers.any(|finger| finger.scrolls() == Some(pane))
+    }
+
+    /// Whether a pointer takes something along.
+    pub(super) fn is_dragging(&self) -> bool {
+        let mut fingers = self.fingers.iter();
+        self.is_pinching() || fingers.any(|finger| finger.follower().is_some())
+    }
+
+    /// Has no pointer scroll a pane that goes, nor one that began over it.
+    pub(super) fn drop_drags_over(&mut self, pane: usize) {
+        for finger in &mut self.fingers {
+            let scrolls = finger.scrolls() == Some(pane);
+            finger
+                .drag
+                .take_if(|drag| scrolls || drag.pane == Some(pane));
+        }
+    }
+
     /// Gives a field what a press at a point means to it, or takes the focus away; `true` for one.
     fn press_text(&mut self, scene: &Scene, [x, y]: [f32; 2], now: f64) -> bool {
         let last = self.presses_in_row;
-        let near = Pointer {
+        let near = Aim {
             start: last.place,
-            ..Pointer::default()
+            ..Aim::default()
         };
-        let again = last.count > 0 && now - last.at <= AGAIN && !near.strays(x, y);
+        let again = last.count > 0 && now - last.at <= AGAIN && !near.strays([x, y]);
         self.presses_in_row = Presses {
             at: now,
             place: [x, y],
@@ -178,9 +214,15 @@ impl Host {
         caught
     }
 
-    /// Gets ready to follow a pointer that went down; `true` when it stopped coasting content.
-    fn drag_begin(&mut self, scene: &Scene, at: [f32; 2], touch: bool, now: f64) -> bool {
-        let hit = self.node_at(scene, at[0], at[1]);
+    /// Gets ready to follow a pointer from where it is; `true` when it stopped coasting content.
+    fn drag_from(
+        &mut self,
+        scene: &Scene,
+        hit: Option<usize>,
+        at: [f32; 2],
+        touch: bool,
+        now: f64,
+    ) -> (Option<Drag>, bool) {
         let pane = match touch {
             true => self.pane_at(scene, at[0], at[1]),
             false => None,
@@ -188,7 +230,7 @@ impl Host {
         let pans = self
             .ancestors(hit)
             .any(|node| self.pans.contains_key(&node));
-        self.drag = (pane.is_some() || pans).then(|| Drag {
+        let drag = (pane.is_some() || pans).then(|| Drag {
             hit,
             pane,
             origin: at,
@@ -196,7 +238,7 @@ impl Host {
             follower: None,
             trail: vec![(now, at)],
         });
-        pane.is_some_and(|pane| self.catch(pane))
+        (drag, pane.is_some_and(|pane| self.catch(pane)))
     }
 
     /// Whether a pane has somewhere to go when the pointer moves it by `travel`.
@@ -236,7 +278,7 @@ impl Host {
     }
 
     /// The pane whose coordinates an element is moved in.
-    fn space_of(&self, node: usize) -> usize {
+    pub(super) fn space_of(&self, node: usize) -> usize {
         let Some((layer, _)) = self.quads[node] else {
             return 0;
         };
@@ -258,23 +300,29 @@ impl Host {
             by: [to[0] - from[0], to[1] - from[1]],
             speed: match phase {
                 PanPhase::Cancelled => [0.0, 0.0],
-                _ => self.speed(space, drag, now),
+                _ => self.speed_along(space, &drag.trail, now),
             },
             size: [frame.w, frame.h],
         }
     }
 
-    fn drag_move(&mut self, x: f32, y: f32, at: f64) -> Moved {
-        let Some(mut drag) = self.drag.take() else {
+    fn drag_move(&mut self, finger: &mut Finger, at: f64) -> Moved {
+        let [x, y] = finger.at;
+        let Some(mut drag) = finger.drag.take() else {
             return Moved::Nothing;
         };
         if drag.follower.is_none() {
             let [dx, dy] = [x - drag.origin[0], y - drag.origin[1]];
             if dx.abs().max(dy.abs()) < SLOP {
-                self.drag = Some(drag);
+                finger.drag = Some(drag);
                 return Moved::Nothing;
             }
-            drag.follower = self.follower(&drag, [x, y]);
+            let follower = self.follower(&drag, [x, y]);
+            let follows = |follower| {
+                let mut others = self.fingers.iter();
+                others.any(|other| other.follower() == Some(follower))
+            };
+            drag.follower = follower.filter(|follower| !follows(*follower));
             if drag.follower.is_none() {
                 return match drag.pane {
                     Some(_) => Moved::Dragged,
@@ -298,14 +346,19 @@ impl Host {
             }
             _ => return Moved::Dragged,
         };
-        self.drag = Some(drag);
+        finger.drag = Some(drag);
         moved
     }
 
-    /// How fast the pointer was going in a pane's coordinates, over the last tenth of a second.
-    fn speed(&self, space: usize, drag: &Drag, now: f64) -> [f32; 2] {
-        let recent = drag.trail.iter().find(|(then, _)| now - then <= TRAIL);
-        let (Some(&(then, from)), Some(&(last, to))) = (recent, drag.trail.last()) else {
+    /// How fast something was going in a pane's coordinates, over the last tenth of a second.
+    pub(super) fn speed_along(
+        &self,
+        space: usize,
+        trail: &[(f64, [f32; 2])],
+        now: f64,
+    ) -> [f32; 2] {
+        let recent = trail.iter().find(|(then, _)| now - then <= TRAIL);
+        let (Some(&(then, from)), Some(&(last, to))) = (recent, trail.last()) else {
             return [0.0, 0.0];
         };
         if last <= then {
@@ -317,8 +370,8 @@ impl Host {
     }
 
     /// The pointer lifted; `true` when it left content coasting, and what it was panning.
-    fn drag_end(&mut self, now: f64) -> (bool, Option<(NodeRef, Pan)>) {
-        let Some(drag) = self.drag.take() else {
+    fn drag_end(&mut self, drag: Option<Drag>, now: f64) -> (bool, Option<(NodeRef, Pan)>) {
+        let Some(drag) = drag else {
             return (false, None);
         };
         match drag.follower {
@@ -329,7 +382,7 @@ impl Host {
             }
             Some(Follower::Pan(_)) => (false, None),
             Some(Follower::Pane(pane)) => {
-                let [across, down] = self.speed(pane, &drag, now);
+                let [across, down] = self.speed_along(pane, &drag.trail, now);
                 let speed = -self.panes[pane].axis.component(across, down);
                 let returning = self.release_edge(pane, speed);
                 let current = &mut self.panes[pane];
@@ -344,8 +397,8 @@ impl Host {
     }
 
     /// The pointer was taken away: as `drag_end`, with no speed.
-    fn drag_cancel(&mut self) -> (bool, Option<(NodeRef, Pan)>) {
-        let Some(drag) = self.drag.take() else {
+    fn drag_cancel(&mut self, drag: Option<Drag>) -> (bool, Option<(NodeRef, Pan)>) {
+        let Some(drag) = drag else {
             return (false, None);
         };
         match drag.follower {
@@ -357,10 +410,89 @@ impl Host {
             _ => (false, None),
         }
     }
+
+    /// Whether another pointer already taps or presses an element.
+    fn is_aimed_at(&self, target: NodeRef) -> bool {
+        let mut fingers = self.fingers.iter();
+        fingers.any(|finger| [finger.aim.tap, finger.aim.press].contains(&Some(target)))
+    }
+
+    /// What a pointer that went down over `hit` is about to do, if it did not stop a coast.
+    fn aim(&self, scene: &Scene, hit: usize, at: [f32; 2], touch: bool, now: f64) -> Aim {
+        let held = self.handling(hit, &self.holds);
+        let text = self.field_at(scene, at[0], at[1]);
+        let free = |target: &NodeRef| !self.is_aimed_at(*target);
+        Aim {
+            tap: self.handling(hit, &self.taps).filter(free),
+            press: self.handling(hit, &self.presses).filter(free),
+            hold: held.map(|target| (target, now + HOLD)),
+            text: text
+                .filter(|_| touch && held.is_none())
+                .map(|field| (self.node_ref(field), now + HOLD)),
+            start: at,
+            touch,
+        }
+    }
+
+    /// Goes on with what a pointer does from where it is now.
+    fn finger_moved(&mut self, finger: &mut Finger, now: f64) -> Told {
+        if finger.selects && self.select_along(finger.at) {
+            return Told::default();
+        }
+        if let Some(told) = self.pinch_moved(finger, now) {
+            return told;
+        }
+        let moved = self.drag_move(finger, now);
+        if finger.aim.strays(finger.at) {
+            (finger.aim.hold, finger.aim.text) = (None, None);
+        }
+        if moved == Moved::Nothing {
+            return Told::default();
+        }
+        self.pinch_lost(finger);
+        Told {
+            released: [std::mem::take(&mut finger.aim).press, None],
+            panned: match moved {
+                Moved::Panned(target, pan) => [Some((target, pan)), None],
+                _ => [None, None],
+            },
+            pinched: None,
+        }
+    }
+
+    /// Two fingers took an element: what each did alone is over.
+    pub(super) fn let_go_alone(&mut self, finger: &mut Finger, told: &mut Told, now: f64) {
+        let second = usize::from(told.released[0].is_some());
+        told.released[second] = std::mem::take(&mut finger.aim).press;
+        let drag = finger.drag.take();
+        let panned = drag.as_ref().and_then(|drag| match drag.follower {
+            Some(Follower::Pan(target)) if self.holds(target) => {
+                let mut pan = self.pan(PanPhase::Released, target, drag, now);
+                pan.speed = [0.0, 0.0];
+                Some((target, pan))
+            }
+            _ => None,
+        });
+        if panned.is_none() {
+            self.drag_cancel(drag);
+        }
+        let second = usize::from(told.panned[0].is_some());
+        told.panned[second] = panned;
+    }
+
+    /// Has the finger that is left of two go on by itself, with nothing to tap.
+    pub(super) fn go_on_alone(&mut self, scene: &Scene, pointer: Pointer, now: f64) {
+        let mut fingers = self.fingers.iter();
+        let Some(index) = fingers.position(|finger| finger.pointer == pointer) else {
+            return;
+        };
+        let (hit, at) = (self.fingers[index].hit, self.fingers[index].at);
+        self.fingers[index].drag = self.drag_from(scene, hit, at, true, now).0;
+    }
 }
 
 /// Runs an element's handler outside the host, which it may come back into.
-fn call<H>(
+pub(super) fn call<H>(
     target: NodeRef,
     handlers: fn(&mut Host) -> &mut HashMap<usize, H>,
     run: impl FnOnce(&mut H),
@@ -388,8 +520,17 @@ fn set_pressed(target: Option<NodeRef>, down: bool) {
     }
 }
 
-fn pan(target: NodeRef, event: Pan) {
-    call(target, |host| &mut host.pans, |(_, pan)| pan(event));
+/// Tells the elements a pointer moved, once the host is free.
+fn tell(told: Told) {
+    for released in told.released {
+        set_pressed(released, false);
+    }
+    for (target, pan) in told.panned.into_iter().flatten() {
+        call(target, |host| &mut host.pans, |(_, handler)| handler(pan));
+    }
+    if let Some((target, pinch)) = told.pinched {
+        call(target, |host| &mut host.pinches, |handler| handler(pinch));
+    }
 }
 
 /// The element a tap at the point goes to: the innermost one under it with `on_tap`.
@@ -398,140 +539,172 @@ pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
 }
 
 /// Shows what it presses, unless it stopped a coast; a mouse focuses a field, `true` for one.
-pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
-    if touch && with(|host| host.grab_handle([x, y])) {
-        with(|host| (host.pointer, host.drag) = (Pointer::default(), None));
-        return false;
-    }
-    let field = with(|host| {
+pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now: f64) -> bool {
+    let touch = pointer != Pointer::Mouse;
+    let (field, pressed) = with(|host| {
+        host.fingers.retain(|finger| finger.pointer != pointer);
+        let mut finger = Finger {
+            pointer,
+            at,
+            hit: None,
+            selects: true,
+            aim: Aim::default(),
+            drag: None,
+        };
+        if touch && host.grab_handle(at) {
+            host.fingers.push(finger);
+            return (false, None);
+        }
         if !touch {
             host.put_handles_away();
         }
-        let field = !touch && host.press_text(scene, [x, y], now);
-        let once = field && host.presses_in_row.count == 1;
-        host.selecting = host.focused.filter(|_| once);
-        field
-    });
-    let pressed = with(|host| {
-        let hit = host.node_at(scene, x, y);
-        let caught = host.drag_begin(scene, [x, y], touch, now);
-        host.pointer = match hit.filter(|_| !caught) {
-            None => Pointer {
-                start: [x, y],
+        let field = !touch && host.press_text(scene, at, now);
+        finger.selects = field && host.presses_in_row.count == 1;
+        if !touch {
+            host.selecting = host.focused.filter(|_| finger.selects);
+        }
+        finger.hit = host.node_at(scene, at[0], at[1]);
+        let (drag, caught) = host.drag_from(scene, finger.hit, at, touch, now);
+        finger.drag = drag;
+        finger.aim = match finger.hit.filter(|_| !caught) {
+            Some(hit) => host.aim(scene, hit, at, touch, now),
+            None => Aim {
+                start: at,
                 touch: touch && !caught,
-                ..Pointer::default()
+                ..Aim::default()
             },
-            Some(node) => {
-                let held = host.handling(node, &host.holds);
-                let text = host.field_at(scene, x, y);
-                Pointer {
-                    tap: host.handling(node, &host.taps),
-                    press: host.handling(node, &host.presses),
-                    hold: held.map(|target| (target, now + HOLD)),
-                    text: text
-                        .filter(|_| touch && held.is_none())
-                        .map(|field| (host.node_ref(field), now + HOLD)),
-                    start: [x, y],
-                    touch,
-                }
-            }
         };
-        host.pointer.press
+        let pressed = finger.aim.press;
+        host.fingers.push(finger);
+        host.meet();
+        (field, pressed)
     });
     set_pressed(pressed, true);
     field
 }
 
 /// The pointer moved; once something follows it, it neither taps nor shows anything pressed.
-pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
-    let (moved, released) = with(|host| {
-        if host.select_along([x, y]) {
-            return (Moved::Nothing, None);
-        }
-        let moved = host.drag_move(x, y, now);
-        if host.pointer.strays(x, y) {
-            (host.pointer.hold, host.pointer.text) = (None, None);
-        }
-        match moved {
-            Moved::Nothing => (moved, None),
-            _ => (moved, std::mem::take(&mut host.pointer).press),
-        }
+pub(crate) fn finger_move(pointer: Pointer, to: [f32; 2], now: f64) {
+    let told = with(|host| {
+        let mut fingers = host.fingers.iter();
+        let index = fingers.position(|finger| finger.pointer == pointer)?;
+        let mut finger = host.fingers.remove(index);
+        finger.at = to;
+        let told = host.finger_moved(&mut finger, now);
+        host.fingers.insert(index, finger);
+        Some(told)
     });
-    set_pressed(released, false);
-    if let Moved::Panned(target, moved) = moved {
-        pan(target, moved);
-    }
+    tell(told.unwrap_or_default());
 }
 
 /// Lets go of what was pressed or panned, and taps; a finger that did not drag focuses a field.
-pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> Lifted {
-    if let Some(from_hold) = with(Host::let_go_of_handle) {
+pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64) -> Lifted {
+    const STILL: Lifted = Lifted {
+        coasting: false,
+        field: false,
+    };
+    let finger = with(|host| {
+        let mut fingers = host.fingers.iter();
+        let index = fingers.position(|finger| finger.pointer == pointer)?;
+        Some(host.fingers.remove(index))
+    });
+    let Some(finger) = finger else { return STILL };
+    if finger.selects
+        && let Some(from_hold) = with(Host::let_go_of_handle)
+    {
         return Lifted {
-            coasting: false,
             field: from_hold,
+            ..STILL
         };
     }
-    let (coasting, panned, pointer, field) = with(|host| {
-        host.stop_selecting();
-        let (coasting, panned) = host.drag_end(now);
-        let pointer = std::mem::take(&mut host.pointer);
-        let tapped = pointer.touch && !pointer.strays(x, y);
+    if let Some(told) = with(|host| host.pinch_ended(scene, pointer, now)) {
+        set_pressed(finger.aim.press, false);
+        tell(told);
+        return STILL;
+    }
+    let (coasting, panned, aim, field) = with(|host| {
+        if finger.selects {
+            host.stop_selecting();
+        }
+        let (coasting, panned) = host.drag_end(finger.drag, now);
+        let aim = finger.aim;
+        let tapped = aim.touch && !aim.strays(at);
         let before = host.selection_now();
-        let field = tapped && host.press_text(scene, [x, y], now);
+        let field = tapped && host.press_text(scene, at, now);
         if field {
             host.finger_left_text(before);
         }
-        (coasting, panned, pointer, field)
+        (coasting, panned, aim, field)
     });
-    set_pressed(pointer.press, false);
-    if let Some((target, released)) = panned {
-        pan(target, released);
-    }
-    if let Some(target) = pointer.tap
-        && tappable_at(scene, x, y) == Some(target)
+    tell(Told {
+        released: [aim.press, None],
+        panned: [panned, None],
+        pinched: None,
+    });
+    if let Some(target) = aim.tap
+        && tappable_at(scene, at[0], at[1]) == Some(target)
     {
         tap(target);
     }
     Lifted { coasting, field }
 }
 
-/// The system took the pointer away: nothing is tapped or thrown. `true` when content springs back.
+/// The system took the pointers away: nothing is tapped or thrown. `true` when content springs back.
 pub(crate) fn pointer_cancel() -> bool {
-    let ((returning, panned), pointer) = with(|host| {
-        host.stop_selecting();
-        host.let_go_of_handle();
-        (host.drag_cancel(), std::mem::take(&mut host.pointer))
-    });
-    set_pressed(pointer.press, false);
-    if let Some((target, cancelled)) = panned {
-        pan(target, cancelled);
+    let pinched = with(Host::pinch_cancelled);
+    let mut springs = false;
+    for finger in with(|host| std::mem::take(&mut host.fingers)) {
+        let (returning, panned) = with(|host| {
+            if finger.selects {
+                host.stop_selecting();
+                host.let_go_of_handle();
+            }
+            host.drag_cancel(finger.drag)
+        });
+        springs |= returning;
+        tell(Told {
+            released: [finger.aim.press, None],
+            panned: [panned, None],
+            pinched: None,
+        });
     }
-    returning
+    tell(Told {
+        pinched,
+        ..Told::default()
+    });
+    springs
 }
 
-/// When the pointer that is down becomes a long press.
+/// When a pointer that is down becomes a long press.
 pub(crate) fn hold_due() -> Option<f64> {
     with(|host| {
-        let element = host.pointer.hold.map(|(_, due)| due);
-        element.or(host.pointer.text.map(|(_, due)| due))
+        let due = host.fingers.iter().filter_map(|finger| {
+            let element = finger.aim.hold.map(|(_, due)| due);
+            element.or(finger.aim.text.map(|(_, due)| due))
+        });
+        due.min_by(f64::total_cmp)
     })
 }
 
-/// Tells what is under the pointer that it has been held long enough, and no tap follows; `true` then.
+/// Tells what is under a pointer that it has been held long enough, and no tap follows; `true` then.
 pub(crate) fn hold(now: f64) -> bool {
-    let is_due = |due: f64| now >= due;
     let held = with(|host| {
-        let element = host.pointer.hold.filter(|(_, due)| is_due(*due));
-        let text = host.pointer.text.filter(|(_, due)| is_due(*due));
-        if element.is_none() && text.is_none() {
-            return None;
-        }
-        let pointer = std::mem::take(&mut host.pointer);
+        let is_due = |aimed: &Option<(NodeRef, f64)>| aimed.is_some_and(|(_, due)| now >= due);
+        let mut fingers = host.fingers.iter();
+        let index = fingers.position(|finger| {
+            let aim = &finger.aim;
+            is_due(&aim.hold) || is_due(&aim.text)
+        })?;
+        let mut finger = host.fingers.remove(index);
+        let aim = std::mem::take(&mut finger.aim);
+        let text = aim.text.filter(|_| is_due(&aim.text));
         if let Some((field, _)) = text.filter(|(field, _)| host.holds(*field)) {
-            host.drag = None;
-            host.hold_text(field.node, pointer.start);
+            (finger.drag, finger.selects) = (None, true);
+            host.hold_text(field.node, aim.start);
         }
-        Some((element.map(|(target, _)| target), pointer.press))
+        host.fingers.insert(index, finger);
+        let element = aim.hold.filter(|_| is_due(&aim.hold));
+        Some((element.map(|(target, _)| target), aim.press))
     });
     let Some((target, pressed)) = held else {
         return false;
@@ -543,17 +716,66 @@ pub(crate) fn hold(now: f64) -> bool {
     true
 }
 
+/// The only pointer of a test, which goes down.
+#[cfg(test)]
+pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
+    let pointer = if touch {
+        Pointer::Touch(0)
+    } else {
+        Pointer::Mouse
+    };
+    finger_down(scene, pointer, [x, y], now)
+}
+
+#[cfg(test)]
+fn only_pointer() -> Pointer {
+    with(|host| host.fingers.last().map(|finger| finger.pointer)).unwrap_or(Pointer::Mouse)
+}
+
+#[cfg(test)]
+pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
+    finger_move(only_pointer(), [x, y], now);
+}
+
+#[cfg(test)]
+pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> Lifted {
+    finger_up(scene, only_pointer(), [x, y], now)
+}
+
 #[cfg(test)]
 pub(crate) fn drag_begin(scene: &Scene, x: f32, y: f32, at: f64) -> bool {
-    with(|host| host.drag_begin(scene, [x, y], true, at))
+    with(|host| {
+        let hit = host.node_at(scene, x, y);
+        let (drag, caught) = host.drag_from(scene, hit, [x, y], true, at);
+        host.fingers = vec![Finger {
+            pointer: Pointer::Touch(0),
+            at: [x, y],
+            hit,
+            selects: false,
+            aim: Aim::default(),
+            drag,
+        }];
+        caught
+    })
 }
 
 #[cfg(test)]
 pub(crate) fn drag_move(x: f32, y: f32, at: f64) -> bool {
-    with(|host| host.drag_move(x, y, at)) != Moved::Nothing
+    with(|host| {
+        let Some(mut finger) = host.fingers.pop() else {
+            return false;
+        };
+        finger.at = [x, y];
+        let moved = host.drag_move(&mut finger, at);
+        host.fingers.push(finger);
+        moved != Moved::Nothing
+    })
 }
 
 #[cfg(test)]
 pub(crate) fn drag_end(at: f64) -> bool {
-    with(|host| host.drag_end(at)).0
+    with(|host| {
+        let finger = host.fingers.pop();
+        host.drag_end(finger.and_then(|finger| finger.drag), at).0
+    })
 }

@@ -3,11 +3,12 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
-use aratu_shell::{Access, Key, Modifiers};
+use aratu_shell::{Access, Key, Modifiers, Pointer};
 
 use crate::{Element, animation, back, host, timer};
 
 const FRAME: f64 = 1.0 / 120.0;
+const FINGER: Pointer = Pointer::Touch(0);
 /// How long `settle` lets things move before it takes them for never resting, in seconds.
 const PATIENCE: f64 = 20.0;
 
@@ -74,34 +75,60 @@ impl Headless {
     }
 
     pub fn tap_at(&mut self, x: f32, y: f32) {
-        host::pointer_down(&mut self.scene, x, y, true, self.clock);
+        host::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
         self.flush();
         self.advance(0.05);
-        host::pointer_up(&self.scene, x, y, self.clock);
+        host::finger_up(&self.scene, FINGER, [x, y], self.clock);
         self.flush();
     }
 
     /// Keeps a finger on the element that says `label` for as long as a long press takes.
     pub fn hold(&mut self, label: &str) {
         let [x, y] = self.middle_of(label);
-        host::pointer_down(&mut self.scene, x, y, true, self.clock);
+        host::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
         self.advance(0.6);
-        host::pointer_up(&self.scene, x, y, self.clock);
+        host::finger_up(&self.scene, FINGER, [x, y], self.clock);
         self.flush();
     }
 
     /// Drags a finger from one point to another in `seconds`, and lifts it there.
     pub fn drag(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
         let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
-        host::pointer_down(&mut self.scene, from[0], from[1], true, self.clock);
+        host::finger_down(&mut self.scene, FINGER, from, self.clock);
         for step in 1..=steps {
             self.advance(FRAME);
             let part = step as f32 / steps as f32;
             let [x, y] = [0, 1].map(|at| from[at] + (to[at] - from[at]) * part);
-            host::pointer_move(x, y, self.clock);
+            host::finger_move(FINGER, [x, y], self.clock);
             self.flush();
         }
-        host::pointer_up(&self.scene, to[0], to[1], self.clock);
+        host::finger_up(&self.scene, FINGER, to, self.clock);
+        self.flush();
+    }
+
+    /// Puts two fingers `apart` around a point, takes them to another distance, turned clockwise by
+    /// `turn` in radians, in `seconds`, and lifts them there.
+    pub fn pinch(&mut self, about: [f32; 2], apart: [f32; 2], turn: f32, seconds: f32) {
+        let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
+        let at = |part: f32, side: f32| {
+            let reach = side * (apart[0] + (apart[1] - apart[0]) * part) / 2.0;
+            let (down, across) = (turn * part).sin_cos();
+            [about[0] + reach * across, about[1] + reach * down]
+        };
+        let fingers = [(FINGER, -1.0), (Pointer::Touch(1), 1.0)];
+        for (finger, side) in fingers {
+            host::finger_down(&mut self.scene, finger, at(0.0, side), self.clock);
+        }
+        for step in 1..=steps {
+            self.advance(FRAME);
+            for (finger, side) in fingers {
+                host::finger_move(finger, at(step as f32 / steps as f32, side), self.clock);
+            }
+            self.flush();
+        }
+        for (finger, side) in fingers {
+            host::finger_up(&self.scene, finger, at(1.0, side), self.clock);
+        }
         self.flush();
     }
 
