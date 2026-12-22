@@ -6,7 +6,8 @@ use std::time::Instant;
 use bytemuck::{Pod, Zeroable};
 
 use crate::atlas::Moves;
-use crate::{DirtyPages, Placement, Rgba, Track, Transform};
+use crate::quad::Round;
+use crate::{Corners, DirtyPages, Placement, QuadStyle, Rgba, Track, Transform};
 
 /// Position and size in logical pixels, relative to the layer.
 #[repr(C)]
@@ -32,38 +33,6 @@ impl Rect {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
-pub struct QuadStyle {
-    pub fill: Rgba,
-    pub border_color: Rgba,
-    pub radius: f32,
-    pub border_width: f32,
-}
-
-impl QuadStyle {
-    pub const fn fill(fill: Rgba) -> Self {
-        Self {
-            fill,
-            border_color: Rgba::TRANSPARENT,
-            radius: 0.0,
-            border_width: 0.0,
-        }
-    }
-
-    pub const fn radius(self, radius: f32) -> Self {
-        Self { radius, ..self }
-    }
-
-    pub const fn border(self, width: f32, color: Rgba) -> Self {
-        Self {
-            border_width: width,
-            border_color: color,
-            ..self
-        }
-    }
-}
-
 /// Where a glyph comes from in the atlas (in texels) and what color it is painted with.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -83,13 +52,47 @@ impl GlyphStyle {
     }
 }
 
-/// The image an instance shows by its slot, the part of it in texels, and its corners' radius.
+/// The image an instance shows by its slot, the part of it in texels, and the corners rounded.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
 pub struct ImageStyle {
     pub source: [u16; 4],
     pub image: u32,
-    pub radius: f32,
+    round: Round,
+}
+
+impl ImageStyle {
+    pub const fn new(image: u32, source: [u16; 4]) -> Self {
+        Self {
+            source,
+            image,
+            round: Round::NONE,
+        }
+    }
+
+    pub const fn radius(self, radius: f32) -> Self {
+        Self {
+            round: self.round.radius(radius),
+            ..self
+        }
+    }
+
+    /// Rounds only `corners` by the radius, and leaves the others square.
+    pub const fn corners(self, corners: Corners) -> Self {
+        Self {
+            round: self.round.corners(corners),
+            ..self
+        }
+    }
+
+    /// The radius of the corners it rounds, which half of the smaller side limits.
+    pub fn corner_radius(&self) -> f32 {
+        self.round.corner_radius()
+    }
+
+    pub fn rounded(&self) -> Corners {
+        self.round.rounded()
+    }
 }
 
 /// Stops resolving when the item is removed, even if the slot is reused.
@@ -319,6 +322,18 @@ pub struct PictureRun {
     pub first: usize,
     pub count: usize,
     pub image: u32,
+}
+
+impl Store<QuadStyle> {
+    /// The topmost quad at a point, through the shadows, which nothing is hit by.
+    pub fn box_at(&self, x: f32, y: f32) -> Option<QuadId> {
+        let slot = self
+            .rects
+            .iter()
+            .zip(&self.styles)
+            .rposition(|(rect, style)| rect.contains(x, y) && !style.is_shadow())?;
+        Some(self.id(slot))
+    }
 }
 
 impl Store<GlyphStyle> {
@@ -614,6 +629,16 @@ mod tests {
     }
 
     #[test]
+    fn a_shadow_is_not_hit() {
+        let mut store = Store::default();
+        let under = store.insert(Rect::new(0.0, 0.0, 10.0, 10.0), RED);
+        let shadow = QuadStyle::shadow(Rgba::BLACK, 4.0);
+        store.insert(Rect::new(5.0, 5.0, 10.0, 10.0), shadow);
+        assert_eq!(store.box_at(7.0, 7.0), Some(under));
+        assert_eq!(store.box_at(12.0, 12.0), None);
+    }
+
+    #[test]
     fn an_item_with_an_empty_rect_is_still_an_item() {
         let mut store = Store::default();
         let id = store.insert(Rect::default(), RED);
@@ -669,11 +694,7 @@ mod tests {
     #[test]
     fn pictures_of_one_image_in_a_row_make_one_run() {
         let mut store = Store::default();
-        let style = |image| ImageStyle {
-            source: [0, 0, 1, 1],
-            image,
-            radius: 0.0,
-        };
+        let style = |image| ImageStyle::new(image, [0, 0, 1, 1]);
         let rect = Rect::new(0.0, 0.0, 1.0, 1.0);
         store.insert(rect, style(3));
         let gap = store.insert(rect, style(3));

@@ -173,11 +173,7 @@ impl Raster {
             Pixels::Color {
                 image,
                 size: [width, height],
-            } => Ink::Color(ImageStyle {
-                source: [0, 0, width, height],
-                image: image.slot(),
-                radius: 0.0,
-            }),
+            } => Ink::Color(ImageStyle::new(image.slot(), [0, 0, width, height])),
         }
     }
 }

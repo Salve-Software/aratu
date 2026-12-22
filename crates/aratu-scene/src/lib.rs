@@ -5,6 +5,7 @@ mod color;
 mod dirty;
 mod images;
 mod layer;
+mod quad;
 mod shelves;
 mod track;
 mod transform;
@@ -17,9 +18,9 @@ pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS};
 pub use images::{Image, ImageId, Images};
 pub use layer::{
-    GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, QuadStyle, Rect, SlotId,
-    Store,
+    GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, Rect, SlotId, Store,
 };
+pub use quad::{Corners, QuadKind, QuadStyle};
 pub use shelves::Shelves;
 pub use track::{Placement, Track};
 pub use transform::Transform;
@@ -178,7 +179,7 @@ impl Scene {
             }
             let [x, y] = place.transform.invert([x, y])?;
             let [dx, dy] = place.offset;
-            let quad = layer.quads.hit_test(x - dx, y - dy)?;
+            let quad = layer.quads.box_at(x - dx, y - dy)?;
             Some(Hit { layer: *id, quad })
         })
     }

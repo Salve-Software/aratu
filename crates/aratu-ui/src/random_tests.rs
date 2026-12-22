@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Rect, Scene};
+use aratu_scene::{QuadKind, Rect, Scene};
 use aratu_shell::{Key, Modifiers};
 
 use crate::{
@@ -249,7 +249,14 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
         };
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
             let color = u32::from_le_bytes(style.fill.0) as f32;
-            mark(*rect, 0, [color, style.radius, style.border_width, 0.0]);
+            let other = u32::from_le_bytes(style.border_color.0) as f32;
+            let round = style.corner_radius() + f32::from(style.rounded().bits()) / 32.0;
+            let extent = match style.kind() {
+                QuadKind::Box => style.border_width(),
+                QuadKind::Gradient { radians } => 1_000.0 + radians,
+                QuadKind::Shadow { blur } => 2_000.0 + blur,
+            };
+            mark(*rect, 0, [color, other, round, extent]);
         }
         for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
             let color = u32::from_le_bytes(style.color.0) as f32;

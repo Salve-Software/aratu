@@ -81,11 +81,11 @@ type Style<'a> = &'a [(u32, vk::Format, u32)];
 const QUAD: Style<'static> = &[
     (1, vk::Format::R8G8B8A8_UNORM, 0),
     (2, vk::Format::R8G8B8A8_UNORM, 4),
-    (3, vk::Format::R32G32_SFLOAT, 8),
+    (3, vk::Format::R16G16B16A16_UINT, 8),
 ];
 const PICTURE: Style<'static> = &[
     (1, vk::Format::R16G16B16A16_UINT, 0),
-    (2, vk::Format::R32_SFLOAT, 12),
+    (2, vk::Format::R16G16_UINT, 12),
 ];
 const GLYPH: Style<'static> = &[
     (1, vk::Format::R16G16B16A16_UINT, 0),

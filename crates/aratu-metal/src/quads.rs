@@ -268,7 +268,6 @@ impl QuadRenderer {
         })
     }
 
-    /// Leaves the buffers the GPU still reads for another set, which gets the whole scene.
     /// Lets go of what the GPU holds for the scene; the next `sync` brings all of it back.
     pub fn release(&mut self) {
         self.frame.wait();
@@ -294,6 +293,7 @@ impl QuadRenderer {
         buffers.sum::<usize>() + textures.sum::<usize>()
     }
 
+    /// Leaves the buffers the GPU still reads for another set, which gets the whole scene.
     fn leave_busy_frame(&mut self, gpu: &Gpu, scene: &mut Scene) -> Result<(), Error> {
         if !self.frame.is_busy() {
             return Ok(());
@@ -742,11 +742,7 @@ mod frame_tests {
             .quads
             .insert(square, QuadStyle::fill(COLORS[0]));
         let image = Image::new(8, 8, COLORS[1].0.repeat(64)).expect("four bytes a texel");
-        let picture = ImageStyle {
-            source: [0, 0, 8, 8],
-            image: scene.images.insert(image).slot(),
-            radius: 0.0,
-        };
+        let picture = ImageStyle::new(scene.images.insert(image).slot(), [0, 0, 8, 8]);
         scene[layer].pictures.insert(square.at(16.0, 0.0), picture);
         let [x, y, w, h] = scene.atlas.allocate(8, 8).expect("room");
         scene.atlas.write([x, y, w, h], &[255; 64]);

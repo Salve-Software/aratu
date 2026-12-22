@@ -26,6 +26,20 @@ const RECT_SIZE: u64 = size_of::<Rect>() as u64;
 const MIN_SLOTS: usize = 16;
 const MIN_LAYERS: usize = 8;
 
+/// A shader, after the shapes it shares with others.
+macro_rules! shader {
+    ($file:literal) => {
+        wgpu::ShaderModuleDescriptor {
+            label: Some($file),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
+                include_str!("layer.wgsl"),
+                include_str!("../../aratu-render/src/shaders/shapes.wgsl"),
+                include_str!(concat!("../../aratu-render/src/shaders/", $file))
+            ))),
+        }
+    };
+}
+
 /// The two columns of a `Store` on the GPU.
 struct GpuStore {
     rects: wgpu::Buffer,
@@ -166,7 +180,7 @@ impl QuadRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -230,7 +244,7 @@ impl QuadRenderer {
 
         let quad_pipeline = pipeline(
             "aratu quads",
-            wgpu::include_wgsl!("quad.wgsl"),
+            shader!("quad.wgsl"),
             &[Some(&layer_layout)],
             wgpu::VertexBufferLayout {
                 array_stride: size_of::<QuadStyle>() as u64,
@@ -238,13 +252,13 @@ impl QuadRenderer {
                 attributes: &wgpu::vertex_attr_array![
                     1 => Unorm8x4,
                     2 => Unorm8x4,
-                    3 => Float32x2,
+                    3 => Uint16x4,
                 ],
             },
         );
         let picture_pipeline = pipeline(
             "aratu pictures",
-            wgpu::include_wgsl!("picture.wgsl"),
+            shader!("picture.wgsl"),
             &[Some(&layer_layout), Some(&atlas_layout)],
             wgpu::VertexBufferLayout {
                 array_stride: size_of::<ImageStyle>() as u64,
@@ -256,7 +270,7 @@ impl QuadRenderer {
                         shader_location: 1,
                     },
                     wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32,
+                        format: wgpu::VertexFormat::Uint16x2,
                         offset: 12,
                         shader_location: 2,
                     },
@@ -265,7 +279,7 @@ impl QuadRenderer {
         );
         let glyph_pipeline = pipeline(
             "aratu glyphs",
-            wgpu::include_wgsl!("glyph.wgsl"),
+            shader!("glyph.wgsl"),
             &[Some(&layer_layout), Some(&atlas_layout)],
             wgpu::VertexBufferLayout {
                 array_stride: size_of::<GlyphStyle>() as u64,

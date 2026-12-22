@@ -496,11 +496,7 @@ mod tests {
         let image = Image::new(8, 8, RED.0.repeat(64)).expect("four bytes a texel");
         let image = scene.images.insert(image);
         let layer = scene.push_layer();
-        let picture = ImageStyle {
-            source: [0, 0, 8, 8],
-            image: image.slot(),
-            radius: 0.0,
-        };
+        let picture = ImageStyle::new(image.slot(), [0, 0, 8, 8]);
         scene[layer].pictures.insert(square.at(16.0, 0.0), picture);
 
         let [x, y, w, h] = scene.atlas.allocate(8, 8).expect("room");
@@ -525,11 +521,7 @@ mod tests {
         let image = Image::new(8, 8, color.0.repeat(64)).expect("four bytes a texel");
         let fresh = scene.images.insert(image);
         let styles = scene[pictures].pictures.styles().len();
-        let picture = ImageStyle {
-            source: [0, 0, 8, 8],
-            image: fresh.slot(),
-            radius: 0.0,
-        };
+        let picture = ImageStyle::new(fresh.slot(), [0, 0, 8, 8]);
         assert_ne!(gone, fresh.slot(), "round {round}, {styles} pictures");
         let rect = square.at(16.0, 0.0);
         scene[pictures] = Default::default();

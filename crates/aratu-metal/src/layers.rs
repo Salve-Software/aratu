@@ -1,18 +1,17 @@
-use std::collections::HashMap;
 use std::ptr::NonNull;
 use std::time::Instant;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{
-    Image, ImageStyle, Images, Placement, QuadStyle, Rect, Rgba, Scene, Track, Transform,
+    Image, ImageStyle, Images, Placement, QuadKind, QuadStyle, Rect, Rgba, Scene, Track, Transform,
 };
 use objc2::rc::Retained;
 use objc2_core_foundation::{CFRetained, CFType, CGAffineTransform, CGPoint, CGRect, CGSize};
-use objc2_core_graphics::CGColor;
 use objc2_io_surface::{IOSurfaceLockOptions, IOSurfaceRef};
 use objc2_quartz_core::{CALayer, CATransaction, CATransform3D};
 use raw_window_handle::RawWindowHandle;
 
+use crate::boxes::{self, Colors};
 use crate::gpu::Error;
 use crate::host::host_layer;
 use crate::pages::Pages;
@@ -23,8 +22,6 @@ use crate::tracks::{self, Timing};
 
 const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 const GROUP: usize = 16;
-/// Colors kept made; past it they start over, as an animated color goes through any number.
-const MOST_COLORS: usize = 1024;
 
 fn node(parent: &CALayer) -> Retained<CALayer> {
     let node = CALayer::new();
@@ -88,12 +85,12 @@ impl<S: Copy + PartialEq> Nodes<S> {
         }
     }
 
-    /// Hides the nodes past `slots`: a store that was emptied no longer has them.
+    /// Hides the nodes past `slots`, as they are: a store that was emptied no longer has them.
     fn trim(&mut self, slots: usize) {
         for slot in slots..self.nodes.len() {
-            if self.shown[slot] != (Rect::default(), None) {
+            if self.shown[slot].0 != Rect::default() {
                 self.nodes[slot].setHidden(true);
-                self.shown[slot] = (Rect::default(), None);
+                self.shown[slot].0 = Rect::default();
             }
         }
     }
@@ -154,6 +151,51 @@ impl<S: Copy + PartialEq> Nodes<S> {
             node.setHidden(true);
             self.nodes.push(node);
             self.shown.push((Rect::default(), None));
+        }
+    }
+}
+
+impl Nodes<QuadStyle> {
+    /// Gives a quad's node its place, and what it shows by its size.
+    fn place_box(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
+        let (before, style) = self.shown[slot];
+        self.place(slot, rect, stats);
+        if let Some(style) = style
+            && (before.w, before.h) != (rect.w, rect.h)
+        {
+            boxes::resize(&self.nodes[slot], &style, before, rect);
+        }
+    }
+
+    fn dress(&mut self, slot: usize, style: QuadStyle, colors: &mut Colors) {
+        let (rect, was) = self.shown[slot];
+        let kind = |style: &QuadStyle| matches!(style.kind(), QuadKind::Gradient { .. });
+        if kind(&style) && !was.as_ref().is_some_and(kind) {
+            self.take_gradient(slot);
+        }
+        boxes::dress(&self.nodes[slot], was, &style, rect, colors);
+        self.shown[slot].1 = Some(style);
+    }
+
+    /// Puts a node that shows gradients in the place of one that may not.
+    fn take_gradient(&mut self, slot: usize) {
+        let gradient = boxes::gradient();
+        gradient.setAnchorPoint(ORIGIN);
+        place(&gradient, self.shown[slot].0);
+        let old = std::mem::replace(&mut self.nodes[slot], gradient);
+        let group = &self.groups[slot / self.group];
+        // SAFETY: the old node is in the group its slot put it in, and the new one in none.
+        unsafe { group.replaceSublayer_with(&old, &self.nodes[slot]) };
+    }
+}
+
+impl Nodes<ImageStyle> {
+    /// Gives a picture's node its place, and the radius that fits its size.
+    fn place_picture(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
+        let (before, style) = self.shown[slot];
+        self.place(slot, rect, stats);
+        if let Some(style) = style {
+            boxes::round_again(&self.nodes[slot], style.corner_radius(), before, rect);
         }
     }
 }
@@ -352,6 +394,7 @@ impl Picture {
 /// What a picture node shows: its image's surface, or nothing once the image left the scene.
 fn show_picture(
     node: &CALayer,
+    (rect, was): (Rect, Option<ImageStyle>),
     style: &ImageStyle,
     images: &Images,
     pictures: &mut Vec<Option<Picture>>,
@@ -374,8 +417,9 @@ fn show_picture(
         // SAFETY: clearing the contents is always allowed.
         None => unsafe { node.setContents(None) },
     }
-    node.setCornerRadius(f64::from(style.radius));
-    node.setMasksToBounds(style.radius > 0.0);
+    let corners = was.unwrap_or_default().rounded();
+    boxes::round(node, style.corner_radius(), corners, style.rounded(), rect);
+    node.setMasksToBounds(style.corner_radius() > 0.0);
 }
 
 /// The scene as `CALayer`s, a node per quad, picture and run, drawn by the system compositor.
@@ -383,7 +427,7 @@ pub struct LayerTree {
     root: Retained<CALayer>,
     groups: Vec<Group>,
     order: Vec<usize>,
-    colors: HashMap<Rgba, CFRetained<CGColor>>,
+    colors: Colors,
     pages: Pages,
     pictures: Vec<Option<Picture>>,
     removals: u64,
@@ -407,7 +451,7 @@ impl LayerTree {
             root,
             groups: Vec::new(),
             order: Vec::new(),
-            colors: HashMap::new(),
+            colors: Colors::default(),
             pages,
             pictures: Vec::new(),
             removals: 0,
@@ -427,8 +471,7 @@ impl LayerTree {
     }
 
     pub fn set_background(&mut self, color: Rgba) {
-        let color = cached(&mut self.colors, color);
-        self.root.setBackgroundColor(Some(color));
+        self.root.setBackgroundColor(Some(self.colors.get(color)));
     }
 
     /// Takes to the nodes what changed in the scene and leaves it clean; `scale` is pixels a point.
@@ -463,7 +506,7 @@ impl LayerTree {
                 let pictures = &group.pictures;
                 for (node, shown) in pictures.nodes.iter().zip(&pictures.shown) {
                     if let Some(style) = &shown.1 {
-                        show_picture(node, style, images, &mut self.pictures);
+                        show_picture(node, *shown, style, images, &mut self.pictures);
                     }
                 }
             }
@@ -551,19 +594,14 @@ impl LayerTree {
             quads.grow(layer.quads.slots());
             layer.quads.flush_rects(|first, rects| {
                 for (slot, rect) in (first..).zip(rects) {
-                    quads.place(slot, *rect, &mut stats);
+                    quads.place_box(slot, *rect, &mut stats);
                 }
             });
             let colors = &mut self.colors;
             layer.quads.flush_styles(|first, styles| {
                 for (slot, style) in (first..).zip(styles) {
                     if quads.shown[slot].1 != Some(*style) {
-                        quads.shown[slot].1 = Some(*style);
-                        let node = &quads.nodes[slot];
-                        node.setBackgroundColor(Some(cached(colors, style.fill)));
-                        node.setCornerRadius(f64::from(style.radius));
-                        node.setBorderWidth(f64::from(style.border_width));
-                        node.setBorderColor(Some(cached(colors, style.border_color)));
+                        quads.dress(slot, *style, colors);
                         stats.add(0);
                     }
                 }
@@ -572,15 +610,16 @@ impl LayerTree {
             pictures.grow(layer.pictures.slots());
             layer.pictures.flush_rects(|first, rects| {
                 for (slot, rect) in (first..).zip(rects) {
-                    pictures.place(slot, *rect, &mut stats);
+                    pictures.place_picture(slot, *rect, &mut stats);
                 }
             });
             let surfaces = &mut self.pictures;
             layer.pictures.flush_styles(|first, styles| {
                 for (slot, style) in (first..).zip(styles) {
-                    if pictures.shown[slot].1 != Some(*style) {
+                    let shown = pictures.shown[slot];
+                    if shown.1 != Some(*style) {
                         pictures.shown[slot].1 = Some(*style);
-                        show_picture(&pictures.nodes[slot], style, images, surfaces);
+                        show_picture(&pictures.nodes[slot], shown, style, images, surfaces);
                         stats.add(0);
                     }
                 }
@@ -607,16 +646,6 @@ impl LayerTree {
         CATransaction::commit();
         stats
     }
-}
-
-fn cached(colors: &mut HashMap<Rgba, CFRetained<CGColor>>, color: Rgba) -> &CGColor {
-    if colors.len() >= MOST_COLORS && !colors.contains_key(&color) {
-        colors.clear();
-    }
-    colors.entry(color).or_insert_with(|| {
-        let [red, green, blue, alpha] = color.0.map(|channel| f64::from(channel) / 255.0);
-        CGColor::new_srgb(red, green, blue, alpha)
-    })
 }
 
 /// Presents the scene through the system compositor, drawing nothing on the GPU from this process.
@@ -797,6 +826,6 @@ mod tests {
         }
 
         assert!(most <= 1024 * 256, "{most} texels at most");
-        assert!(tree.colors.len() <= MOST_COLORS);
+        assert!(tree.colors.len() <= 1_024);
     }
 }

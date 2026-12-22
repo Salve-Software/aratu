@@ -102,7 +102,7 @@ fn the_element_radius_rounds_the_picture() {
 
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
 
-    assert_eq!(pictures(&scene)[0].1.radius, 20.0);
+    assert_eq!(pictures(&scene)[0].1.corner_radius(), 20.0);
 }
 
 #[test]

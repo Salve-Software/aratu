@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{
-    Atlas, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS, PictureId,
-    Placement, QuadId, QuadStyle, Rect, Rgba, Room, Scene, Track, Transform,
+    Atlas, Corners, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS,
+    PictureId, Placement, QuadId, QuadStyle, Rect, Rgba, Room, Scene, Track, Transform,
 };
 
 use crate::SyncStats;
@@ -19,6 +19,8 @@ const STYLE_BYTES: u64 = 16;
 const GLYPH_BYTES: u64 = 16;
 /// How much the system's compositor may vary in a round corner, by what else it draws with it.
 const COMPOSITOR_SLACK: u8 = 24;
+/// How much a gradient or a blur may vary from one backend to another.
+const SMOOTH_SLACK: u8 = 6;
 
 /// A frame read back from the GPU, in RGBA, top to bottom.
 pub struct Shot {
@@ -85,6 +87,13 @@ macro_rules! conformance_tests {
     ($stage:ty) => {
         $crate::conformance_tests!(@cases $stage;
             a_quad_has_a_fill_a_border_and_round_corners
+            only_the_corners_asked_for_are_round
+            a_radius_past_half_the_box_makes_a_pill
+            a_gradient_goes_from_one_color_to_the_other
+            a_gradient_follows_its_angle_and_its_box
+            a_shadow_fades_over_its_blur
+            a_shadow_has_the_corners_of_its_box
+            a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient
             moving_one_quad_uploads_one_page
             moving_a_layer_uploads_only_its_uniform
             a_removed_quad_leaves_nothing_behind
@@ -129,6 +138,7 @@ macro_rules! conformance_tests {
             a_picture_shows_its_image_across_its_rect
             a_picture_shows_only_its_source
             a_rounded_picture_leaves_its_corners_clear
+            only_the_corners_asked_for_of_a_picture_are_round
             pictures_paint_above_quads_and_under_glyphs
             a_translucent_image_blends_with_what_is_below
             an_image_is_uploaded_once_and_a_move_is_one_rect
@@ -174,6 +184,218 @@ pub fn a_quad_has_a_fill_a_border_and_round_corners<S: Stage>() {
         "inside the bounds, outside the corner"
     );
     assert_eq!(shot.at(30, 60), WHITE, "below");
+}
+
+fn expect_near(shot: &Shot, (x, y): (u32, u32), expected: Rgba, what: &str) {
+    let shown = shot.at(x, y);
+    let off = (shown.0.iter().zip(expected.0)).map(|(a, b)| a.abs_diff(b));
+    let off = off.max().unwrap_or(0);
+    assert!(
+        off <= SMOOTH_SLACK,
+        "{what}, ({x}, {y}): {shown:?} for {expected:?}"
+    );
+}
+
+/// The color `part` of the way from one to another.
+fn between(from: Rgba, to: Rgba, part: f32) -> Rgba {
+    let mut mixed = [0; 4];
+    for (at, mixed) in mixed.iter_mut().enumerate() {
+        let (from, to) = (f32::from(from.0[at]), f32::from(to.0[at]));
+        *mixed = (from + (to - from) * part).round() as u8;
+    }
+    Rgba(mixed)
+}
+
+pub fn only_the_corners_asked_for_are_round<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let style = QuadStyle::fill(RED).radius(16.0);
+    let style = style.corners(Corners::TOP_LEFT | Corners::BOTTOM_RIGHT);
+    let rect = Rect::new(10.0, 10.0, 40.0, 40.0);
+    let id = scene[layer].quads.insert(rect, style);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(11, 11), WHITE, "top left");
+    assert_eq!(shot.at(48, 48), WHITE, "bottom right");
+    assert_eq!(shot.at(49, 10), RED, "top right");
+    assert_eq!(shot.at(10, 49), RED, "bottom left");
+    assert_eq!(shot.at(30, 30), RED, "the middle");
+
+    let style = QuadStyle::fill(RED).radius(16.0).border(2.0, BLUE);
+    scene[layer].quads.set_style(id, style);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    for corner in [(11, 11), (48, 48), (48, 11), (11, 48)] {
+        assert_eq!(shot.at(corner.0, corner.1), WHITE, "all four, {corner:?}");
+    }
+    assert_eq!(shot.at(30, 10), BLUE, "with a border");
+}
+
+pub fn a_radius_past_half_the_box_makes_a_pill<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let pill = QuadStyle::fill(RED).radius(999.0);
+    let rect = Rect::new(4.0, 4.0, 40.0, 20.0);
+    let id = scene[layer].quads.insert(rect, pill);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(5, 5), WHITE, "round to half its height");
+    assert_eq!(shot.at(16, 5), RED, "and straight past it");
+    assert_eq!(shot.at(5, 14), RED, "to its very end");
+
+    let taller = Rect::new(4.0, 4.0, 40.0, 40.0);
+    scene[layer].quads.set_rect(id, taller);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(8, 8), WHITE, "a circle once it is as tall");
+    assert_eq!(shot.at(24, 5), RED);
+    assert_eq!(shot.at(24, 42), RED);
+}
+
+pub fn a_gradient_goes_from_one_color_to_the_other<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let down = QuadStyle::gradient(RED, BLUE, std::f32::consts::PI);
+    let id = scene[layer]
+        .quads
+        .insert(Rect::new(8.0, 8.0, 48.0, 48.0), down);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    expect_draw_calls::<S>(&shot, 1);
+    for (y, x) in [(8, 9), (20, 30), (32, 54), (55, 20)] {
+        let part = (y as f32 + 0.5 - 8.0) / 48.0;
+        expect_near(&shot, (x, y), between(RED, BLUE, part), "down");
+    }
+    assert_eq!(shot.at(4, 30), WHITE, "outside");
+
+    let shorter = Rect::new(8.0, 8.0, 48.0, 16.0);
+    scene[layer].quads.set_rect(id, shorter);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    expect_near(&shot, (30, 16), between(RED, BLUE, 8.5 / 16.0), "shorter");
+    assert_eq!(shot.at(30, 30), WHITE, "where it was");
+
+    let round = QuadStyle::gradient(GREEN, BLUE, 0.0).radius(8.0);
+    scene[layer].quads.set_style(id, round);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    expect_near(&shot, (30, 23), between(GREEN, BLUE, 0.5 / 16.0), "up");
+    expect_near(&shot, (30, 8), between(GREEN, BLUE, 15.5 / 16.0), "up");
+    assert_eq!(shot.at(8, 8), WHITE, "with round corners");
+}
+
+pub fn a_gradient_follows_its_angle_and_its_box<S: Stage>() {
+    let Some(mut stage) = S::open(100, 60, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let radians = 135.0_f32.to_radians();
+    scene[layer].quads.insert(
+        Rect::new(10.0, 10.0, 80.0, 40.0),
+        QuadStyle::gradient(RED, BLUE, radians),
+    );
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    let along = |x: u32, y: u32| (x as f32 + 0.5 - 10.0 + y as f32 + 0.5 - 10.0) / 120.0;
+    for (x, y) in [(10, 10), (89, 49), (89, 10), (10, 49), (50, 30), (30, 45)] {
+        let expected = between(RED, BLUE, along(x, y));
+        expect_near(&shot, (x, y), expected, "as far along at 45 degrees");
+    }
+}
+
+pub fn a_shadow_fades_over_its_blur<S: Stage>() {
+    let Some(mut stage) = S::open(100, 100, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let shadow = QuadStyle::shadow(BLUE, 10.0);
+    let rect = Rect::new(25.5, 25.5, 50.0, 50.0);
+    let id = scene[layer].quads.insert(rect, shadow);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    expect_draw_calls::<S>(&shot, 1);
+    let shade = |coverage| between(WHITE, BLUE, coverage);
+    expect_near(&shot, (50, 50), BLUE, "the middle");
+    for (off, coverage) in [(0, 0.5), (5, 0.1587), (10, 0.0228), (18, 0.0)] {
+        expect_near(&shot, (25 - off, 50), shade(coverage), "to the left");
+        expect_near(&shot, (75 + off, 50), shade(coverage), "to the right");
+        expect_near(&shot, (50, 25 - off), shade(coverage), "above");
+        expect_near(&shot, (50, 75 + off), shade(coverage), "below");
+    }
+    expect_near(&shot, (30, 50), shade(0.8413), "inside");
+    expect_near(&shot, (25, 25), shade(0.25), "a corner");
+
+    let smaller = Rect::new(25.5, 25.5, 20.0, 50.0);
+    scene[layer].quads.set_rect(id, smaller);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    expect_near(&shot, (45, 50), shade(0.5), "its new edge");
+    expect_near(&shot, (70, 50), WHITE, "where it was");
+}
+
+pub fn a_shadow_has_the_corners_of_its_box<S: Stage>() {
+    let Some(mut stage) = S::open(100, 100, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let shadow = QuadStyle::shadow(Rgba::BLACK, 4.0).radius(25.0);
+    let shadow = shadow.corners(Corners::TOP | Corners::BOTTOM_LEFT);
+    scene[layer]
+        .quads
+        .insert(Rect::new(25.0, 25.0, 50.0, 50.0), shadow);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    for (x, y) in [(27, 27), (72, 27), (27, 72)] {
+        assert_eq!(shot.at(x, y), WHITE, "past a round corner, ({x}, {y})");
+    }
+    let Rgba([level, ..]) = shot.at(72, 72);
+    assert!(level < 60, "inside the square one: {level}");
+    expect_near(&shot, (50, 50), Rgba::BLACK, "the middle");
+}
+
+pub fn a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient<S: Stage>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let rect = Rect::new(16.0, 16.0, 16.0, 16.0);
+    let shadow = QuadStyle::shadow(BLUE, 8.0).radius(8.0);
+    let gradient = QuadStyle::gradient(RED, BLUE, 0.0).corners(Corners::TOP);
+    let plain = QuadStyle::fill(GREEN);
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let mut id = scene[layer].quads.insert(rect, plain);
+    for style in [shadow, plain, gradient, plain, gradient, shadow, gradient] {
+        scene[layer].quads.remove(id);
+        id = scene[layer].quads.insert(rect, style);
+        stage.sync(&mut scene);
+        let shot = stage.shoot(WHITE);
+        let mut only = Scene::new();
+        let layer = only.push_layer();
+        only[layer].quads.insert(rect, style);
+        let Some(mut fresh) = S::open(48, 48, 1.0) else {
+            return;
+        };
+        fresh.sync(&mut only);
+        let alone = fresh.shoot(WHITE);
+        for (x, y) in [(24, 24), (16, 24), (12, 24), (24, 13), (17, 17), (40, 24)] {
+            expect_near(&shot, (x, y), alone.at(x, y), "as in a new slot");
+        }
+    }
+    scene[layer].quads.remove(id);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(12, 24), WHITE, "nothing left behind");
 }
 
 pub fn moving_one_quad_uploads_one_page<S: Stage>() {
@@ -881,11 +1103,7 @@ pub fn a_glyph_blends_with_nothing_past_the_atlas_in_use<S: Stage>() {
         .map(|_| {
             let image = Image::new(64, 64, vec![255; 64 * 64 * 4]).expect("four bytes a texel");
             let image = scene.images.insert(image);
-            let picture = ImageStyle {
-                source: [0, 0, 64, 64],
-                image: image.slot(),
-                radius: 0.0,
-            };
+            let picture = ImageStyle::new(image.slot(), [0, 0, 64, 64]);
             let rect = Rect::new(12.0, 12.0, 2.0, 2.0);
             (image, scene[layer].pictures.insert(rect, picture))
         })
@@ -1029,11 +1247,7 @@ fn quarters(scene: &mut Scene, alpha: u8) -> ImageId {
 }
 
 fn whole(image: ImageId) -> ImageStyle {
-    ImageStyle {
-        source: [0, 0, 8, 8],
-        image: image.slot(),
-        radius: 0.0,
-    }
+    ImageStyle::new(image.slot(), [0, 0, 8, 8])
 }
 
 pub fn a_picture_shows_its_image_across_its_rect<S: Stage>() {
@@ -1066,10 +1280,7 @@ pub fn a_picture_shows_only_its_source<S: Stage>() {
     let mut scene = Scene::new();
     let image = quarters(&mut scene, 255);
     let layer = scene.push_layer();
-    let green = ImageStyle {
-        source: [4, 0, 4, 4],
-        ..whole(image)
-    };
+    let green = ImageStyle::new(image.slot(), [4, 0, 4, 4]);
     scene[layer]
         .pictures
         .insert(Rect::new(0.0, 0.0, 32.0, 32.0), green);
@@ -1089,10 +1300,7 @@ pub fn a_rounded_picture_leaves_its_corners_clear<S: Stage>() {
     let mut scene = Scene::new();
     let image = quarters(&mut scene, 255);
     let layer = scene.push_layer();
-    let rounded = ImageStyle {
-        radius: 16.0,
-        ..whole(image)
-    };
+    let rounded = whole(image).radius(16.0);
     scene[layer]
         .pictures
         .insert(Rect::new(8.0, 8.0, 32.0, 32.0), rounded);
@@ -1104,6 +1312,27 @@ pub fn a_rounded_picture_leaves_its_corners_clear<S: Stage>() {
     assert_eq!(shot.at(38, 38), Rgba::BLACK, "outside the circle");
     assert_eq!(shot.at(14, 18), RED, "inside it");
     assert_eq!(shot.at(33, 33), WHITE, "inside it");
+}
+
+pub fn only_the_corners_asked_for_of_a_picture_are_round<S: Stage>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let top = whole(image).radius(12.0).corners(Corners::TOP);
+    scene[layer]
+        .pictures
+        .insert(Rect::new(8.0, 8.0, 32.0, 32.0), top);
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(Rgba::BLACK);
+
+    assert_eq!(shot.at(9, 9), Rgba::BLACK, "top left");
+    assert_eq!(shot.at(38, 9), Rgba::BLACK, "top right");
+    assert_eq!(shot.at(9, 38), BLUE, "bottom left");
+    assert_eq!(shot.at(38, 38), WHITE, "bottom right");
 }
 
 pub fn pictures_paint_above_quads_and_under_glyphs<S: Stage>() {
@@ -1118,10 +1347,7 @@ pub fn pictures_paint_above_quads_and_under_glyphs<S: Stage>() {
     scene[layer]
         .glyphs
         .insert(Rect::new(10.0, 10.0, 4.0, 4.0), glyph);
-    let red = ImageStyle {
-        source: [0, 0, 4, 4],
-        ..whole(image)
-    };
+    let red = ImageStyle::new(image.slot(), [0, 0, 4, 4]);
     scene[layer]
         .pictures
         .insert(Rect::new(4.0, 4.0, 20.0, 20.0), red);

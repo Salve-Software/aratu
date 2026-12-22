@@ -438,10 +438,6 @@ fn fitted(
             (frame, [x as u16, y as u16, w as u16, h as u16])
         }
     };
-    let style = ImageStyle {
-        source,
-        image: image.slot(),
-        radius,
-    };
-    (snap(rect, scale), style)
+    let style = ImageStyle::new(image.slot(), source);
+    (snap(rect, scale), style.radius(radius))
 }
