@@ -8,6 +8,7 @@
     <application
         android:name="dev.aratu.AratuApplication"
         android:label="Aratu @NAME@"
+        android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="true">
         <activity
             android:name="dev.aratu.AratuActivity"
