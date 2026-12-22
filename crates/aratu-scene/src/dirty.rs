@@ -43,6 +43,20 @@ impl DirtyPages {
         self.any = true;
     }
 
+    /// The pages marked here or in `other`, in order.
+    pub fn union<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = usize> + 'a {
+        let words = self.words.len().max(other.words.len());
+        let word = |pages: &Self, at: usize| pages.words.get(at).copied().unwrap_or(0);
+        (0..words).flat_map(move |at| {
+            let mut bits = word(self, at) | word(other, at);
+            std::iter::from_fn(move || {
+                let bit = (bits != 0).then(|| bits.trailing_zeros() as usize)?;
+                bits &= bits - 1;
+                Some(at * 64 + bit)
+            })
+        })
+    }
+
     pub fn drain(&mut self, slots: usize, mut visit: impl FnMut(Range<usize>)) {
         if !self.any {
             return;
@@ -137,6 +151,19 @@ mod tests {
 
         dirty.mark(130);
         assert_eq!(runs(&mut dirty, 100), [], "the column shrank past the page");
+    }
+
+    #[test]
+    fn pages_marked_twice_are_met_once() {
+        let (mut some, mut others) = (DirtyPages::default(), DirtyPages::default());
+        for page in [0, 5, 63, 64, 200] {
+            some.mark(page * PAGE_SLOTS);
+        }
+        for page in [5, 6, 64, 1_000] {
+            others.mark(page * PAGE_SLOTS + 7);
+        }
+        let pages: Vec<_> = some.union(&others).collect();
+        assert_eq!(pages, [0, 5, 6, 63, 64, 200, 1_000]);
     }
 
     #[test]

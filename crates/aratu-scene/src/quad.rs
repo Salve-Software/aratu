@@ -202,8 +202,27 @@ impl QuadStyle {
         }
     }
 
+    /// How far past its rectangle it paints, which only a shadow does.
+    pub fn reach(&self) -> f32 {
+        match self.kind() {
+            QuadKind::Shadow { blur } => 1.5 * blur,
+            _ => 0.0,
+        }
+    }
+
     pub fn is_shadow(&self) -> bool {
         self.kind == SHADOW
+    }
+
+    /// Whether it is a fill and nothing else, in a box with its corners all alike.
+    pub fn is_plain(&self) -> bool {
+        let alike = self.round.radius == 0 || self.round.square == 0;
+        self.kind == 0 && self.extent == 0 && alike
+    }
+
+    /// Whether it paints nothing, in either of its colors.
+    pub fn is_clear(&self) -> bool {
+        self.fill.0[3] | self.border_color.0[3] == 0
     }
 }
 
@@ -256,6 +275,26 @@ mod tests {
         assert!(!Corners::LEFT.contains(Corners::BOTTOM));
         let style = QuadStyle::fill(RED).radius(4.0).corners(Corners::BOTTOM);
         assert_eq!(style.rounded(), Corners::BOTTOM);
+    }
+
+    #[test]
+    fn a_plain_box_has_nothing_but_a_fill() {
+        let plain = QuadStyle::fill(RED);
+        assert!(plain.is_plain() && plain.radius(4.0).is_plain());
+        assert!(plain.corners(Corners::TOP).is_plain(), "no corner is round");
+        assert!(!plain.radius(4.0).corners(Corners::TOP).is_plain());
+        assert!(!plain.border(1.0, BLUE).is_plain());
+        assert!(!QuadStyle::gradient(RED, BLUE, 0.0).is_plain());
+        assert!(!QuadStyle::shadow(RED, 0.0).is_plain());
+    }
+
+    #[test]
+    fn a_style_is_clear_when_no_color_of_it_shows() {
+        let clear = QuadStyle::fill(Rgba::TRANSPARENT);
+        assert!(clear.is_clear() && !QuadStyle::fill(RED).is_clear());
+        assert!(!clear.border(1.0, BLUE).is_clear());
+        assert!(!QuadStyle::gradient(Rgba::TRANSPARENT, BLUE, 0.0).is_clear());
+        assert!(QuadStyle::shadow(Rgba::TRANSPARENT, 8.0).is_clear());
     }
 
     #[test]

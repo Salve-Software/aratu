@@ -275,6 +275,11 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         !self.dirty_rects.is_empty() || !self.dirty_styles.is_empty()
     }
 
+    /// The pages with a change in either column since they were flushed, in order.
+    pub fn dirty_pages(&self) -> impl Iterator<Item = usize> + '_ {
+        self.dirty_rects.union(&self.dirty_styles)
+    }
+
     /// How many insertions, removals and rectangle or style changes happened since the last call.
     pub fn take_changes(&mut self) -> u32 {
         std::mem::take(&mut self.changes)

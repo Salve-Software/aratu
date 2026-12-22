@@ -56,18 +56,19 @@ impl Transform {
         if self.is_identity() {
             return rect;
         }
-        let corners = [
-            self.apply([rect.x, rect.y]),
-            self.apply([rect.x + rect.w, rect.y]),
-            self.apply([rect.x, rect.y + rect.h]),
-            self.apply([rect.x + rect.w, rect.y + rect.h]),
-        ];
-        let (mut low, mut high) = (corners[0], corners[0]);
-        for [x, y] in corners {
-            low = [low[0].min(x), low[1].min(y)];
-            high = [high[0].max(x), high[1].max(y)];
+        around(corners(rect).map(|corner| self.apply(corner)))
+    }
+
+    /// The upright box around what maps into `rect`; `None` when the map flattens the plane.
+    pub fn bounds_before(&self, rect: Rect) -> Option<Rect> {
+        if self.is_identity() {
+            return Some(rect);
         }
-        Rect::new(low[0], low[1], high[0] - low[0], high[1] - low[1])
+        let mut before = corners(rect);
+        for corner in &mut before {
+            *corner = self.invert(*corner)?;
+        }
+        Some(around(before))
     }
 
     /// The point that maps to `point`; `None` when the map flattens the plane.
@@ -97,6 +98,26 @@ impl Transform {
     }
 }
 
+fn corners(rect: Rect) -> [[f32; 2]; 4] {
+    let (right, bottom) = (rect.x + rect.w, rect.y + rect.h);
+    [
+        [rect.x, rect.y],
+        [right, rect.y],
+        [rect.x, bottom],
+        [right, bottom],
+    ]
+}
+
+/// The upright box around some points.
+fn around(points: [[f32; 2]; 4]) -> Rect {
+    let (mut low, mut high) = (points[0], points[0]);
+    for [x, y] in points {
+        low = [low[0].min(x), low[1].min(y)];
+        high = [high[0].max(x), high[1].max(y)];
+    }
+    Rect::new(low[0], low[1], high[0] - low[0], high[1] - low[1])
+}
+
 #[cfg(test)]
 mod tests {
     use std::f32::consts::FRAC_PI_2;
@@ -122,6 +143,33 @@ mod tests {
             "{:?}",
             turn.apply([1.0, 0.0])
         );
+    }
+
+    #[test]
+    fn what_maps_into_a_box_is_inside_the_bounds_before_it() {
+        let map = Transform::around([3.0, 4.0], 2.0, 0.3);
+        let shown = Rect::new(10.0, 20.0, 30.0, 40.0);
+        let before = map.bounds_before(shown).expect("invertible");
+        for corner in corners(shown) {
+            let Some([x, y]) = map.invert(corner) else {
+                panic!("invertible");
+            };
+            assert!(
+                x >= before.x && x <= before.x + before.w,
+                "{x} in {before:?}"
+            );
+            assert!(
+                y >= before.y && y <= before.y + before.h,
+                "{y} in {before:?}"
+            );
+        }
+        let half = Transform::around([0.0, 0.0], 2.0, 0.0);
+        assert_eq!(
+            half.bounds_before(shown),
+            Some(Rect::new(5.0, 10.0, 15.0, 20.0))
+        );
+        let flat = Transform::around([0.0, 0.0], 0.0, 0.0);
+        assert_eq!(flat.bounds_before(shown), None);
     }
 
     #[test]
