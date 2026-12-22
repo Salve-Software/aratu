@@ -12,9 +12,8 @@ crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene'
 crates/aratu-image     PNG and JPEG decoded to premultiplied RGBA on worker threads
 crates/aratu-layout    flexbox: boxes, their styles and their answers in columns; no dependency
 crates/aratu-ui        elements, layout, reactive properties on top of the scene
-crates/aratu-render    the backend contract, its conformance tests, what every backend shares: the
-                       shaders of boxes, which of them draws each, what changed as a message; no GPU
-                       code
+crates/aratu-render    the renderer of every GPU, its shaders, what changed in a scene as a message,
+                       the contract with the shell and its conformance tests; calls no GPU
 crates/aratu-metal     Apple: Metal, IOSurface, compositor layers; UIKit and AppKit hosts; `unsafe`
 crates/aratu-vulkan    Vulkan backend, for Android; `unsafe`
 crates/aratu-wgpu      wgpu backend for the other platforms
@@ -41,8 +40,8 @@ Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← back
 - Everything that calls winit → `aratu-shell`
 - What every backend must do → `aratu-render`, as a trait method or a conformance case
 - What a platform knows of fonts and we do not → a function of `aratu_fonts::Platform`
-- What Vulkan and wgpu both draw with → `aratu-render`: the WGSL shaders and `Looks`
-- Shader → file next to the module that uses it, embedded at build time
+- What is drawn, and how → `aratu-render`: `Renderer`, `Looks` and the shaders, in WGSL
+- How a GPU's API does it → the traits `Gpu` and `Pass`, in the crate of that API
 - Example → `examples/<name>/`, with the app in `lib.rs` and the arguments in `main.rs`
 - Native benchmark arm → `bench/<platform>/<arm>/`
 - Measured number → `docs/benchmarks/`
@@ -58,22 +57,22 @@ Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← back
 - **A backend follows the size of the change.** It reads dirty pages and touches only what they
   name, whether that means uploading 64 rects or updating one compositor layer (ADR-0002, ADR-0009).
 - **Two columns, never one.** Position changes often and style rarely; together, every move would
-  re-upload the style (ADR-0002). On Vulkan all layers share the two columns, each in a range of
-  slots (ADR-0039).
-- **Moving the layer is a uniform, not a rect.** Scroll, pan, fade, scale and rotation go through
-  the layer's uniform: 48 bytes, whatever the number of quads. On Vulkan they are constants of its
-  draws, and take no memory (ADR-0039).
+  re-upload the style (ADR-0002). On the GPU all layers share the two columns, each in a range of
+  slots (ADR-0039, ADR-0060).
+- **Moving the layer is not moving rects.** Scroll, pan, fade, scale and rotation are constants of the
+  layer's draws: 40 bytes, whatever the number of quads (ADR-0039, ADR-0060).
 - **Gamma-space blending.** The render target has no sRGB suffix, in the window and offscreen alike,
   so colors match UIKit, Android and browsers (ADR-0003).
+- **One renderer, one module of shaders.** What a backend adds is calls. A gain that only one API can
+  have goes in the crate of that API (ADR-0060).
 - **Shaders compile in `QuadRenderer::new`.** No pipeline is created during a frame.
 - **wgpu and winit are the starting point.** Each is confined to one crate, so replacing them does
   not leak (ADR-0004). On Apple platforms and Android wgpu is already replaced (ADR-0005, ADR-0009,
   ADR-0039), and winit runs only Linux and Windows (ADR-0011, ADR-0033, ADR-0055).
 - **A frame's buffers belong to the GPU until it is done.** What is written for the next frame goes
-  elsewhere, or waits (ADR-0005). On Vulkan the next frame copies it there itself, past a barrier
-  (ADR-0057), and what goes is `retire`d with the last frame that used it (ADR-0039). An atlas whose
-  glyphs moved is another texture (ADR-0031). Texels the compositor may be reading are written past a
-  `Fence` (ADR-0035).
+  to a buffer that the next frame copies from before its pass (ADR-0057, ADR-0060), and what is gone
+  is `retire`d with the last frame that used it. An atlas whose glyphs moved is another texture
+  (ADR-0031). Texels the compositor may be reading are written past a `Fence` (ADR-0035).
 - **Vulkan gives memory as it was found.** What a shader can sample is written or cleared first.
 - **Only what is near sight is in the scene.** Inside a scroll element, texts come and go by rows
   and images whole, as its lit region moves (ADR-0040). What places a text or an image says so with

@@ -134,7 +134,7 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 7 — GPU-driven UI
 
 - [x] Boxes drawn by the simplest shader that draws them, without what others hide (ADR-0056)
-- [ ] The same on the Metal path
+- [x] One renderer and one module of shaders for Metal, Vulkan and wgpu (ADR-0060)
 - [ ] Culling and draw call assembly on the GPU
 - [ ] Alternative path for bad Vulkan drivers
 
