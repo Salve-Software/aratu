@@ -13,6 +13,9 @@ aratu-scene.workspace = true
 bytemuck.workspace = true
 thiserror.workspace = true
 
+[build-dependencies]
+naga = { workspace = true, features = ["msl-out"] }
+
 [target.'cfg(target_vendor = "apple")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3"

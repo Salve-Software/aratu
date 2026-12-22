@@ -46,21 +46,12 @@ pub trait Stage: Sized {
     /// Whether uploads and draw calls can be counted; a backend with neither is checked by pixels.
     const COUNTS_UPLOADS: bool = true;
 
-    /// Bytes uploaded to place a layer; none where its place goes along with its draws.
-    const LAYER_BYTES: u64 = 48;
-
     fn open(width: u32, height: u32, scale: f32) -> Option<Self>;
 
+    /// Draws a frame too, for a message is taken by one alone; the next is drawn with nothing new.
     fn sync(&mut self, scene: &mut Scene) -> SyncStats;
 
     fn shoot(&mut self, clear: Rgba) -> Shot;
-}
-
-fn layer_upload<S: Stage>() -> SyncStats {
-    SyncStats {
-        bytes: S::LAYER_BYTES,
-        writes: u32::from(S::LAYER_BYTES > 0),
-    }
 }
 
 fn expect_upload<S: Stage>(actual: SyncStats, expected: SyncStats, what: &str) {
@@ -99,7 +90,7 @@ macro_rules! conformance_tests {
             what_a_box_over_everything_hides_shows_once_it_leaves
             boxes_that_hide_others_look_as_if_each_was_drawn_whole
             moving_one_quad_uploads_one_page
-            moving_a_layer_uploads_only_its_uniform
+            moving_a_layer_uploads_no_slot
             a_removed_quad_leaves_nothing_behind
             later_slots_and_later_layers_paint_on_top
             logical_pixels_scale_with_the_display
@@ -113,7 +104,7 @@ macro_rules! conformance_tests {
             a_layer_faded_out_costs_no_draw_call
             a_scaled_layer_grows_around_its_pivot
             a_turned_layer_turns_its_quads
-            a_transform_is_one_uniform_write
+            a_transform_uploads_no_slot
             a_layer_on_a_track_is_drawn_on_its_way
             a_clip_goes_along_the_track_of_its_layer
             a_track_that_ended_leaves_its_layer_at_the_last_place
@@ -607,14 +598,10 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
 
     let first = stage.sync(&mut scene);
     let everything = SyncStats {
-        bytes: 10_000 * (RECT_BYTES + STYLE_BYTES) + S::LAYER_BYTES,
-        writes: 2 + layer_upload::<S>().writes,
+        bytes: 10_000 * (RECT_BYTES + STYLE_BYTES),
+        writes: 2,
     };
-    expect_upload::<S>(
-        first,
-        everything,
-        "each column once, plus the layer uniform",
-    );
+    expect_upload::<S>(first, everything, "each column once");
     let idle = stage.sync(&mut scene);
     assert_eq!(idle, SyncStats::default(), "no change");
 
@@ -633,7 +620,7 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
     assert_eq!(shot.at(4, 200), RED, "its neighbour did not move");
 }
 
-pub fn moving_a_layer_uploads_only_its_uniform<S: Stage>() {
+pub fn moving_a_layer_uploads_no_slot<S: Stage>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -647,7 +634,7 @@ pub fn moving_a_layer_uploads_only_its_uniform<S: Stage>() {
 
     scene[layer].set_offset([20.0, 30.0]);
     let moved = stage.sync(&mut scene);
-    expect_upload::<S>(moved, layer_upload::<S>(), "the layer uniform");
+    expect_upload::<S>(moved, SyncStats::default(), "its place alone");
 
     let shot = stage.shoot(WHITE);
     assert_eq!(shot.at(5, 5), WHITE);
@@ -960,8 +947,8 @@ pub fn a_glyph_is_painted_through_the_atlas<S: Stage>() {
     let first = stage.sync(&mut scene);
     expect_bytes::<S>(
         first,
-        RECT_BYTES + GLYPH_BYTES + S::LAYER_BYTES + 16 * 4,
-        "one glyph, the layer uniform and the one shelf in use",
+        RECT_BYTES + GLYPH_BYTES + 16 * 4,
+        "one glyph and the one shelf in use",
     );
     let shot = stage.shoot(WHITE);
 
@@ -1595,8 +1582,8 @@ pub fn an_image_is_uploaded_once_and_a_move_is_one_rect<S: Stage>() {
     let shown = stage.sync(&mut scene);
     expect_bytes::<S>(
         shown,
-        2 * (RECT_BYTES + STYLE_BYTES) + S::LAYER_BYTES + 8 * 8 * 4,
-        "two pictures, the uniform and the image once",
+        2 * (RECT_BYTES + STYLE_BYTES) + 8 * 8 * 4,
+        "two pictures and the image once",
     );
 
     scene[layer].pictures.set_position(first, 40.0, 40.0);
@@ -1706,7 +1693,7 @@ pub fn a_turned_layer_turns_its_quads<S: Stage>() {
     assert_eq!(shot.at(49, 32), WHITE, "where its right end was");
 }
 
-pub fn a_transform_is_one_uniform_write<S: Stage>() {
+pub fn a_transform_uploads_no_slot<S: Stage>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -1723,7 +1710,7 @@ pub fn a_transform_is_one_uniform_write<S: Stage>() {
     scene[layer].set_transform(Transform::around([32.0, 32.0], 0.5, 0.0));
     let turned = stage.sync(&mut scene);
 
-    expect_upload::<S>(turned, layer_upload::<S>(), "the layer uniform alone");
+    expect_upload::<S>(turned, SyncStats::default(), "its place alone");
 }
 
 /// A track of two places, `gone` minutes into the hour it takes; steps so long stand still in a test.

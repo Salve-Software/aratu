@@ -38,9 +38,9 @@ impl Stage for MetalStage {
     }
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-        self.renderer
-            .sync(&self.gpu, scene, self.viewport)
-            .expect("the scene's buffers")
+        let stats = self.renderer.sync(scene, self.viewport);
+        self.shoot(Rgba::TRANSPARENT);
+        stats
     }
 
     fn shoot(&mut self, clear: Rgba) -> Shot {
@@ -56,6 +56,7 @@ impl Stage for MetalStage {
 conformance_tests!(MetalStage);
 conformance_tests!(glyphs MetalStage);
 conformance_tests!(images MetalStage);
+conformance_tests!(looks MetalStage);
 
 mod surface {
     use super::*;
@@ -93,9 +94,9 @@ mod surface {
         }
 
         fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-            self.renderer
-                .sync(&self.gpu, scene, self.viewport)
-                .expect("the scene's buffers")
+            let stats = self.renderer.sync(scene, self.viewport);
+            self.shoot(Rgba::TRANSPARENT);
+            stats
         }
 
         fn shoot(&mut self, clear: Rgba) -> Shot {
@@ -111,6 +112,7 @@ mod surface {
     conformance_tests!(SurfaceStage);
     conformance_tests!(glyphs SurfaceStage);
     conformance_tests!(images SurfaceStage);
+    conformance_tests!(looks SurfaceStage);
 }
 
 #[cfg(target_os = "macos")]

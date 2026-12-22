@@ -248,9 +248,7 @@ impl WindowRenderer for SurfaceBackend {
             height,
             scale,
         };
-        self.quads
-            .sync(&self.gpu, scene, viewport)
-            .expect("Metal ran out of memory for the scene's buffers")
+        self.quads.sync(scene, viewport)
     }
 
     fn release(&mut self) {

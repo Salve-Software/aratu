@@ -32,8 +32,6 @@ impl<const TURN: u8> VulkanStage<TURN> {
 }
 
 impl<const TURN: u8> Stage for VulkanStage<TURN> {
-    const LAYER_BYTES: u64 = 0;
-
     fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
         match Self::new(width, height, scale) {
             Ok(stage) => Some(stage),

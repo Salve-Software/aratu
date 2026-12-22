@@ -169,7 +169,7 @@ fn screenshot(path: &std::path::Path, root: Element) -> Result<(), Box<dyn std::
     let gpu = Gpu::new()?;
     let mut renderer = QuadRenderer::new(&gpu, Offscreen::FORMAT)?;
     let target = Offscreen::new(&gpu, viewport.width, viewport.height)?;
-    renderer.sync(&gpu, &mut scene, viewport)?;
+    renderer.sync(&mut scene, viewport);
     let (pixels, _) = target.shoot(&gpu, &mut renderer, BACKGROUND);
 
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);

@@ -41,14 +41,21 @@ impl Gpu {
         Ok(Self { device, queue })
     }
 
-    /// Buffer in shared memory: the CPU writes directly, with no intermediate copy or blit.
     pub(crate) fn shared_buffer(&self, bytes: usize) -> Result<Buffer, Error> {
-        let options =
-            MTLResourceOptions::StorageModeShared | MTLResourceOptions::CPUCacheModeWriteCombined;
-        self.device
-            .newBufferWithLength_options(bytes, options)
-            .ok_or(Error::Allocation("a buffer"))
+        shared_buffer(&self.device, bytes)
     }
+}
+
+/// Buffer in shared memory: the CPU writes directly, with no intermediate copy or blit.
+pub(crate) fn shared_buffer(
+    device: &ProtocolObject<dyn MTLDevice>,
+    bytes: usize,
+) -> Result<Buffer, Error> {
+    let options =
+        MTLResourceOptions::StorageModeShared | MTLResourceOptions::CPUCacheModeWriteCombined;
+    device
+        .newBufferWithLength_options(bytes, options)
+        .ok_or(Error::Allocation("a buffer"))
 }
 
 pub(crate) fn write(buffer: &Buffer, offset: usize, bytes: &[u8]) {

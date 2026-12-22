@@ -13,8 +13,6 @@ struct WgpuStage {
 }
 
 impl Stage for WgpuStage {
-    const LAYER_BYTES: u64 = 0;
-
     fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
         let gpu = match Gpu::headless() {
             Ok(gpu) => gpu,
