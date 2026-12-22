@@ -260,7 +260,7 @@ pub(crate) fn take_back(now: Instant) {
             let moment = animation.course.at(animation.elapsed);
             animation.velocity = moment.velocity;
             if animation.signal.is_alive() {
-                animation.signal.set_unseen(moment.value);
+                animation.signal.set_untracked(moment.value);
             }
         }
     });
@@ -272,7 +272,7 @@ pub(crate) fn catch_up(now: Instant) {
         for animation in running.iter().filter(|animation| animation.baked.is_some()) {
             if animation.signal.is_alive() {
                 let moment = animation.course.at(animation.elapsed_at(now));
-                animation.signal.set_unseen(moment.value);
+                animation.signal.set_untracked(moment.value);
             }
         }
     });

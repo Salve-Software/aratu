@@ -1,4 +1,4 @@
-//! Fine-grained signals: when a value changes, only what read that value runs again.
+//! Fine-grained signals: when a value changes, only the code that read it runs again.
 
 mod effect;
 mod memo;
@@ -13,7 +13,7 @@ pub use memo::{Memo, memo};
 pub use scope::{Scope, context, on_cleanup, owner, provide, scope};
 pub use signal::{Signal, signal};
 
-/// Groups several writes: the effects run once, at the end.
+/// Groups several writes; effects run once, at the end.
 pub fn batch<R>(f: impl FnOnce() -> R) -> R {
     runtime::batch(f)
 }
@@ -23,7 +23,7 @@ pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
     runtime::untrack(f)
 }
 
-/// Runs `f` outside the current scope: what it creates has no owner, and lasts until disposed.
+/// Runs `f` outside the current scope; what it creates lives until it is disposed.
 pub fn unowned<R>(f: impl FnOnce() -> R) -> R {
     runtime::unowned(f)
 }

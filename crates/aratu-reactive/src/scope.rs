@@ -1,12 +1,10 @@
-//! Who owns what is created, and what an owner lends to what is in it.
-
 use std::rc::Rc;
 
 use crate::effect::Effect;
 use crate::runtime;
 use crate::runtime::nodes::{Kind, NodeId};
 
-/// Owner of everything created inside it; disposing it disposes signals, memos and effects.
+/// Owns everything created inside it; disposing it disposes signals, memos and effects.
 #[derive(Clone, Copy)]
 pub struct Scope {
     id: NodeId,
@@ -21,11 +19,10 @@ impl Scope {
         runtime::dispose(self.id);
     }
 
-    /// Has the effects and memos in the scope, but for the ones `kept`, never run again; what they
-    /// made and the signals stay as they are until it is disposed of.
-    pub fn still(self, kept: &[Effect]) {
+    /// Stops the effects and memos of the scope, except `kept`, without disposing them.
+    pub fn freeze(self, kept: &[Effect]) {
         let kept: Vec<NodeId> = kept.iter().map(|effect| effect.id).collect();
-        runtime::still(self.id, &kept);
+        runtime::freeze(self.id, &kept);
     }
 }
 
@@ -35,22 +32,22 @@ pub fn scope<R>(f: impl FnOnce() -> R) -> (Scope, R) {
     (Scope { id }, result)
 }
 
-/// The scope or the effect that what is created here goes with, to create more in it later.
+/// Returns the current owner, to create more in it later.
 pub fn owner() -> Option<Scope> {
     runtime::owner().map(|id| Scope { id })
 }
 
-/// Runs `f` when the current effect or scope is rerun or disposed.
+/// Runs `f` when the current effect or scope runs again or is disposed.
 pub fn on_cleanup(f: impl FnOnce() + 'static) {
     runtime::on_cleanup(f);
 }
 
-/// Makes `value` what `context` finds here and in every scope and effect inside this one.
+/// Makes `value` available through `context` to this scope and the ones inside it.
 pub fn provide<T: 'static>(value: T) {
     runtime::provide(value);
 }
 
-/// The value of this type provided nearest to here, going out from scope to scope.
+/// Returns the value of this type provided by the nearest enclosing scope.
 pub fn context<T: 'static>() -> Option<Rc<T>> {
     runtime::context()
 }

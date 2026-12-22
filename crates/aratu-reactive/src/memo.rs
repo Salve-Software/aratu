@@ -1,5 +1,3 @@
-//! Values made of others, once those change and it is asked for.
-
 use std::marker::PhantomData;
 use std::rc::Rc;
 
@@ -8,7 +6,7 @@ use crate::runtime::nodes::{Kind, NodeId};
 use crate::runtime::{Computed, Value};
 use crate::signal::typed;
 
-/// A derived value, recomputed only when what it read has changed.
+/// A derived value, recomputed only when one of its dependencies changes.
 pub struct Memo<T> {
     id: NodeId,
     marker: PhantomData<fn() -> T>,

@@ -1,5 +1,3 @@
-//! Code that runs again once what it read changes.
-
 use crate::runtime;
 use crate::runtime::Computed;
 use crate::runtime::nodes::{Kind, NodeId};

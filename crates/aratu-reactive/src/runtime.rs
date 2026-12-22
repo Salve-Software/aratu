@@ -1,4 +1,4 @@
-//! What read what, and who owns whom: one graph for each thread.
+//! The dependency graph, one per thread.
 
 mod links;
 pub(crate) mod nodes;
@@ -90,7 +90,7 @@ impl Runtime {
         if computed.value.is_some() {
             node.value = computed.value;
         }
-        self.purge(id.index);
+        self.drop_stale_links(id.index);
         if computed.changed {
             let mut link = self.nodes[id.index as usize].subs;
             while link != NONE {
@@ -130,7 +130,6 @@ pub(crate) fn take(id: NodeId) -> Option<Value> {
     with(|runtime| runtime.node_mut(id).and_then(|node| node.value.take()))
 }
 
-/// Puts back the value taken by `take` without notifying anyone.
 pub(crate) fn put(id: NodeId, value: Value) {
     with(|runtime| {
         if let Some(node) = runtime.node_mut(id) {
@@ -292,11 +291,10 @@ pub(crate) fn dispose(id: NodeId) {
     }
 }
 
-pub(crate) fn still(id: NodeId, kept: &[NodeId]) {
-    with(|runtime| runtime.still(id, kept));
+pub(crate) fn freeze(id: NodeId, kept: &[NodeId]) {
+    with(|runtime| runtime.freeze(id, kept));
 }
 
-/// How many edges are in use and how many have been allocated, on this thread.
 #[cfg(test)]
 pub(crate) fn links() -> (usize, usize) {
     with(|runtime| {

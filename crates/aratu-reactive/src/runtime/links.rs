@@ -1,9 +1,8 @@
-//! Who read what: an edge for each, in the lists of both of its ends.
+//! Edges between sources and observers, in two intrusive linked lists.
 
 use super::nodes::{Kind, NodeId, State};
 use super::{NONE, Runtime};
 
-/// `observer` read `source`; the edge is on one's dependency list and the other's subscriber list.
 #[derive(Clone, Copy)]
 pub(super) struct Link {
     source: u32,
@@ -15,7 +14,6 @@ pub(super) struct Link {
 }
 
 impl Runtime {
-    /// Records that the running node read `source`, reusing the edge from the previous run.
     pub(super) fn track(&mut self, source: NodeId) {
         let Some(observer) = self.observer else {
             return;
@@ -108,8 +106,7 @@ impl Runtime {
         self.free_links.push(index);
     }
 
-    /// Drops the dependencies that the run that just ended did not read again.
-    pub(super) fn purge(&mut self, observer: u32) {
+    pub(super) fn drop_stale_links(&mut self, observer: u32) {
         let node = &self.nodes[observer as usize];
         let mut stale = match node.deps_tail {
             NONE => node.deps,
@@ -122,7 +119,6 @@ impl Runtime {
         }
     }
 
-    /// The source of this dependency and the next dependency.
     pub(super) fn dependency(&self, link: u32) -> (NodeId, u32) {
         let Link {
             source, next_dep, ..
@@ -149,7 +145,6 @@ impl Runtime {
         }
     }
 
-    /// The effects subscribed to a node; `None` when a memo is.
     pub(super) fn effects_reading(&self, source: NodeId) -> Option<Vec<NodeId>> {
         let mut readers = Vec::new();
         let mut link = self.node(source).map_or(NONE, |node| node.subs);
@@ -171,7 +166,7 @@ impl Runtime {
     }
 
     fn mark(&mut self, index: u32, state: State) {
-        if !self.stain(index, state) {
+        if !self.mark_node(index, state) {
             return;
         }
         let mut walk = std::mem::take(&mut self.walk);
@@ -184,15 +179,14 @@ impl Runtime {
                 observer, next_sub, ..
             } = self.links[link as usize];
             walk.push(next_sub);
-            if self.stain(observer, State::Check) {
+            if self.mark_node(observer, State::Check) {
                 walk.push(self.nodes[observer as usize].subs);
             }
         }
         self.walk = walk;
     }
 
-    /// Dirties the node and says whether it was clean, in which case its subscribers must check.
-    fn stain(&mut self, index: u32, state: State) -> bool {
+    fn mark_node(&mut self, index: u32, state: State) -> bool {
         let node = &mut self.nodes[index as usize];
         let was = node.state;
         if was == State::Dirty || was == state {

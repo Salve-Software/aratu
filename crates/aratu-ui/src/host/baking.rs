@@ -252,13 +252,13 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     for step in 0..=last {
         for ((signal, course, elapsed), lasts) in courses.iter().zip(&mut lasts) {
             let moment = course.at_among(elapsed + after(step), &mut responses);
-            signal.set_unseen(moment.value);
+            signal.set_untracked(moment.value);
             if moment.over {
                 *lasts = step.min(*lasts);
             }
         }
         for (position, scrolled) in with(|host| host.put(&glides, step)) {
-            position.set_unseen(scrolled);
+            position.set_untracked(scrolled);
         }
         let read = |(_, motion): &Mover| untrack(|| motion.read());
         let poses: Vec<Pose> = movers.iter().map(read).collect();
@@ -296,7 +296,7 @@ fn mount_ahead(scene: &mut Scene) {
 pub(crate) fn catch_up(now: Instant) {
     animation::catch_up(now);
     for (position, scrolled) in with(|host| host.catch_up_glides(now)) {
-        position.set_unseen(scrolled);
+        position.set_untracked(scrolled);
     }
 }
 
@@ -311,7 +311,7 @@ pub(crate) fn thaw_at(now: Instant) {
     }
     animation::take_back(now);
     for (position, scrolled) in with(|host| host.take_back_glides(now)) {
-        position.set_unseen(scrolled);
+        position.set_untracked(scrolled);
     }
     for (pane, motion) in with(|host| std::mem::take(&mut host.motions.baked)) {
         let pose = untrack(|| motion.read());

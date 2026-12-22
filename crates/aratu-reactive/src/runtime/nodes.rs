@@ -1,5 +1,3 @@
-//! The nodes, what owns them, and what they lend.
-
 use std::any::TypeId;
 use std::rc::Rc;
 
@@ -104,7 +102,6 @@ impl Runtime {
         id
     }
 
-    /// Reclaim disposed child IDs before growing, leaving room for another batch of children.
     fn adopt(&mut self, owner: NodeId, child: NodeId) {
         let Some(parent) = self.node_mut(owner) else {
             return;
@@ -151,8 +148,7 @@ impl Runtime {
         self.free.push(id.index);
     }
 
-    /// Has nothing that a node owns run again, nor the node, but for the ones `kept`.
-    pub(super) fn still(&mut self, id: NodeId, kept: &[NodeId]) {
+    pub(super) fn freeze(&mut self, id: NodeId, kept: &[NodeId]) {
         let Some(node) = self.node_mut(id).filter(|_| !kept.contains(&id)) else {
             return;
         };
@@ -160,7 +156,7 @@ impl Runtime {
         node.state = State::Clean;
         let owned = std::mem::take(&mut node.owned);
         for child in &owned {
-            self.still(*child, kept);
+            self.freeze(*child, kept);
         }
         let index = id.index as usize;
         self.nodes[index].owned = owned;
@@ -176,7 +172,6 @@ impl Runtime {
         provided.push((kind, value));
     }
 
-    /// The value of a type that the running node, or the nearest of its owners, provides.
     pub(super) fn context(&self, kind: TypeId) -> Option<Value> {
         if self.contexts.is_empty() {
             return None;

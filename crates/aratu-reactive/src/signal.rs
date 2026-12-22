@@ -1,5 +1,3 @@
-//! Values that tell what read them once they change.
-
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -23,7 +21,6 @@ impl<T> Clone for Signal<T> {
 
 impl<T> Copy for Signal<T> {}
 
-/// Two handles are equal when they are the same signal, whatever it holds.
 impl<T> PartialEq for Signal<T> {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
@@ -61,7 +58,7 @@ impl<T: 'static> Signal<T> {
         f(&typed::<T>(self.id, false))
     }
 
-    /// Notifies dependents only if the value differs from the current one.
+    /// Notifies observers only if the value changed.
     pub fn set(self, value: T)
     where
         T: PartialEq,
@@ -79,7 +76,7 @@ impl<T: 'static> Signal<T> {
         }
     }
 
-    /// Changes the value in place and always notifies dependents.
+    /// Changes the value in place and always notifies observers.
     pub fn update(self, f: impl FnOnce(&mut T)) {
         let mut value = typed_taken::<T>(self.id);
         let slot = Rc::get_mut(&mut value)
@@ -92,8 +89,8 @@ impl<T: 'static> Signal<T> {
         runtime::is_alive(self.id)
     }
 
-    /// Changes the value without telling what reads it.
-    pub fn set_unseen(self, value: T) {
+    /// Changes the value without notifying observers.
+    pub fn set_untracked(self, value: T) {
         if let Some(mut held) = runtime::take(self.id) {
             match Rc::get_mut(&mut held).and_then(|held| held.downcast_mut()) {
                 Some(place) => *place = value,
@@ -103,7 +100,7 @@ impl<T: 'static> Signal<T> {
         }
     }
 
-    /// The effects that read the signal, or `None` when something else does, as a memo.
+    /// Returns the effects that read the signal, or `None` if a memo also reads it.
     pub fn readers(self) -> Option<Vec<Effect>> {
         let readers = runtime::effects_reading(self.id)?;
         Some(readers.into_iter().map(|id| Effect { id }).collect())

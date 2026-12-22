@@ -1,5 +1,3 @@
-//! What the crate promises.
-
 use crate::Effect;
 use crate::Scope;
 use std::cell::{Cell, RefCell};
@@ -66,7 +64,7 @@ fn a_scope_that_was_stilled_stays_as_it_was_but_for_what_was_kept() {
     assert_eq!((runs.get(), kept_runs.get()), (2, 1));
     batch(|| {
         told.set(5);
-        scope.still(&[kept]);
+        scope.freeze(&[kept]);
     });
     moved.set(2);
     assert_eq!((runs.get(), kept_runs.get()), (2, 2), "even if it was due");
@@ -580,7 +578,7 @@ fn a_signal_names_the_effects_that_read_it_and_not_through_a_memo() {
     });
     assert_eq!(source.readers(), Some(vec![first, second]));
 
-    source.set_unseen(5);
+    source.set_untracked(5);
     assert_eq!((source.get(), seen.get()), (5, 1), "changed, and untold");
     first.dispose();
     assert_eq!(source.readers(), Some(vec![second]));

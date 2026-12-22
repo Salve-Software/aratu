@@ -54,7 +54,7 @@ pub(super) fn follow(pane: usize, heights: Option<Heights>, keys: &Keys) {
     let Followed { moved, ended } = with(|host| host.follow_keys(pane, heights, &found));
     for (scope, kept) in ended {
         match kept {
-            Some(kept) => scope.still(&[kept]),
+            Some(kept) => scope.freeze(&[kept]),
             None => scope.dispose(),
         }
     }
