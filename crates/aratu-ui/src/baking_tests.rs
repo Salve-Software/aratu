@@ -275,3 +275,34 @@ fn time_sixty_cards_dealt() {
     baked.sort_unstable();
     println!("laid out in {:?}, baked in {:?}", laid[100], baked[100]);
 }
+
+#[test]
+fn a_text_grown_by_baked_motion_is_drawn_for_its_size_once_it_is_over() {
+    let grown = signal(1.0_f32);
+    let mut scene = Scene::new();
+    let label = column()
+        .child(text("Hi").font_size(20.0))
+        .scale(move || grown.get());
+    mount(&mut scene, column().fill().child(label), 400.0, 800.0, 1.0);
+    let tallest = |scene: &Scene| {
+        let layers = scene.order().iter().map(|id| &scene[*id]);
+        let styles = layers.flat_map(|layer| layer.glyphs.styles());
+        styles.map(|style| style.atlas[3]).max().unwrap_or(0)
+    };
+    let before = tallest(&scene);
+
+    animate(grown, 2.0, 0.2);
+    flush(&mut scene);
+    assert!(host::bake(&mut scene));
+    let end = animation::baked_until().expect("on its way");
+    std::thread::sleep(end.saturating_duration_since(Instant::now()));
+    animation::advance_frame(1.0);
+    flush(&mut scene);
+    if let Some(due) = host::sharpen_due() {
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        flush(&mut scene);
+    }
+
+    let after = tallest(&scene);
+    assert!(after >= 2 * before - 2, "{before} to {after} pixels");
+}

@@ -234,6 +234,9 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         with(|host| host.trace(&movers, &poses, &mut paths, now, step == last));
     }
     with(|host| {
+        for path in &paths {
+            host.note_growth(path.pane);
+        }
         host.play(scene, paths, start);
         host.baked = movers;
         host.glides = glides;
