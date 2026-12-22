@@ -254,6 +254,7 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 2])>) {
         mount(&mut scene, screen(page, live), width, height, scale);
         host::show_thumbs();
         flush(&mut scene);
+        host::sharpen_now(&mut scene);
         let at = live.scrolled.map(|position| position.get());
         if shows.send((shown(&scene), at)).is_err() {
             break;
@@ -499,6 +500,7 @@ fn compare(
         host::show_thumbs();
         host::rewind_fields();
         flush(&mut scene);
+        host::sharpen_now(&mut scene);
         now.scrolled = scrolled.map(|position| position.get());
 
         pages.send(now.clone()).expect("the other thread is there");

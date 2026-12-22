@@ -2758,6 +2758,16 @@ pub(crate) fn show_thumbs() {
     with(Host::show_thumbs);
 }
 
+/// Makes what grown panes show for their size now, as it is once they have rested a while.
+#[cfg(test)]
+pub(crate) fn sharpen_now(scene: &mut Scene) {
+    with(|host| {
+        if host.sharpen_at.is_some() {
+            host.sharpen(scene, host.view.2);
+        }
+    });
+}
+
 /// Fades the scroll indicators as if some time had passed since the last flush.
 #[cfg(test)]
 pub(crate) fn fade_thumbs_after(scene: &mut Scene, wait: std::time::Duration) {
