@@ -60,7 +60,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Every script as wide as Core Text sets it, and drawn also where no library reads the font
   (ADR-0059)
 - [ ] Line breaks inside Thai, Lao and Khmer, from a dictionary
-- [ ] Fonts an app brings with it
+- [x] Fonts an app brings with it (ADR-0059)
+- [ ] The system's monospaced, serif and rounded fonts, by what they are
 - [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
 - [x] Only the text and the images near sight in the scene (ADR-0040)
 - [x] Benchmark: a long text, read and written in, against `NSTextView` and labels

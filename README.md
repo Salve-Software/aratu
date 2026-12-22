@@ -30,8 +30,9 @@ What works today:
   closures that read what changed. Colors may follow the system's light or dark appearance, and
   text is as large as the user asks.
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
-  a glyph atlas that grows and collects. The system's font looks and measures as in UIKit. Of a long
-  page only what is near sight is drawn, and an edit lays out only the line it changed.
+  a glyph atlas that grows and collects. The system's font looks and measures as in UIKit, and an app
+  may bring its own. Of a long page only what is near sight is drawn, and an edit lays out only the
+  line it changed.
 - **Lists.** Virtualized, with fixed, supplied or measured row heights and sections whose headers
   may stay at the top; coasting and elastic edges as each platform has them; pages to swipe
   through. Once the finger lets go, Core Animation or a drawing thread takes the list along: a fling

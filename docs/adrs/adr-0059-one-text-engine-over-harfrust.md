@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -49,6 +49,12 @@ functions, each of which a system may not have:
 - `installed` lists the font files, for systems with no such answers. Linux and Windows look through
   them for the font with the most of what is missing, nearest in weight.
 
+**Fonts an app brings come before the interface font.** A `FontFamily` is the bytes of its files,
+which `include_bytes!` has at build time. An app names one for all its texts (`Config::font`) or for
+one of them (`Element::font`). They are opened when the first text asks for them. The face nearest in
+slant, width and weight is cut as any other, along its axes if it varies. What it lacks goes to the
+interface font and then to the ones the platform names.
+
 A word goes to the first font of its style with all of each letter. A letter followed by U+FE0F goes
 to the first one that has it in color. What no font has is remembered, and not looked for again.
 
@@ -69,6 +75,8 @@ fortieth of the size lower than macOS. Italics are San Francisco's own, no longe
 - **`fontdb` for the files.** It reads the names of every font it loads, and its choice by family is
   what the platforms answer better.
 - **Reading `hvgl`.** The format is described nowhere but in Apple's code.
+- **Families registered under a name, and asked for by it.** A name that nobody registered fails when
+  a text shows. A `static` that is not there does not compile, and two are compared by address.
 - **Asking the platform to draw such glyphs instead of telling their outlines.** It would leave two
   rasterizers with other edges side by side in a line.
 
@@ -81,7 +89,9 @@ The width of any text is now the one Core Text gives, to 0.2%, on macOS 26.6.2 a
 simulator. Latin is held to that in nine weights, upright and italic, at eleven sizes, and 13 strings
 of other scripts in three weights at nine sizes (`crates/aratu-metal/tests/text.rs`). Capitals are up
 to 0.8% wider in the thinnest weights, for the font kerns some with the space beside them, and words
-are shaped apart. How far off the 13 were on macOS, at 13, 17 and 32 points, regular and bold:
+are shaped apart. A Latin text in Georgia, Helvetica Neue or Avenir Next, brought as an app would, is
+held to the same 0.2% on macOS. How far off the 13 were on macOS, at 13, 17 and 32 points, regular
+and bold:
 
 | | Before | After |
 | --- | ---: | ---: |
