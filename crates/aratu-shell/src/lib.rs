@@ -141,12 +141,58 @@ pub struct Insets {
 }
 
 impl Insets {
+    const ZERO: Self = Self::all(0.0);
+
     pub const fn all(value: f32) -> Self {
         Self {
             top: value,
             right: value,
             bottom: value,
             left: value,
+        }
+    }
+
+    pub const fn horizontal(value: f32) -> Self {
+        Self {
+            left: value,
+            right: value,
+            ..Self::ZERO
+        }
+    }
+
+    pub const fn vertical(value: f32) -> Self {
+        Self {
+            top: value,
+            bottom: value,
+            ..Self::ZERO
+        }
+    }
+
+    pub const fn top(value: f32) -> Self {
+        Self {
+            top: value,
+            ..Self::ZERO
+        }
+    }
+
+    pub const fn right(value: f32) -> Self {
+        Self {
+            right: value,
+            ..Self::ZERO
+        }
+    }
+
+    pub const fn bottom(value: f32) -> Self {
+        Self {
+            bottom: value,
+            ..Self::ZERO
+        }
+    }
+
+    pub const fn left(value: f32) -> Self {
+        Self {
+            left: value,
+            ..Self::ZERO
         }
     }
 }
