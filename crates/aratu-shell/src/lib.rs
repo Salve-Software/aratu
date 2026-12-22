@@ -618,6 +618,19 @@ pub fn image_decoder() -> Option<ImageDecoder> {
     None
 }
 
+/// Who sends requests over HTTP: the system, where it has a way that apps share.
+pub fn http() -> aratu_net::Sender {
+    #[cfg(target_vendor = "apple")]
+    return aratu_metal::net::send;
+    #[cfg(target_os = "android")]
+    return aratu_android::net::send;
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    |_, hear| {
+        hear(Err(aratu_net::Error::Unsupported));
+        aratu_net::Sent::done()
+    }
+}
+
 /// Runs until the window closes or `max_frames` is reached; iOS prints the report and exits.
 pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     #[cfg(target_os = "android")]
