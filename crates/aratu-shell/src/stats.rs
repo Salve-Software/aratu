@@ -34,20 +34,21 @@ pub struct Percentiles {
 }
 
 impl Percentiles {
-    fn of(mut values: Vec<Duration>) -> Self {
+    fn of(values: &[Duration]) -> Self {
         if values.is_empty() {
             return Self::default();
         }
-        values.sort_unstable();
+        let mut nanos: Vec<u64> = values.iter().map(|value| value.as_nanos() as u64).collect();
+        nanos.sort_unstable();
         let at = |fraction: f64| {
-            let rank = (fraction * values.len() as f64).ceil() as usize;
-            values[rank.clamp(1, values.len()) - 1]
+            let rank = (fraction * nanos.len() as f64).ceil() as usize;
+            Duration::from_nanos(nanos[rank.clamp(1, nanos.len()) - 1])
         };
         Self {
             p50: at(0.50),
             p95: at(0.95),
             p99: at(0.99),
-            max: values[values.len() - 1],
+            max: at(1.0),
         }
     }
 }
@@ -83,11 +84,14 @@ impl Report {
         let mean = |stage: fn(&FrameSample) -> Duration| {
             steady.iter().map(stage).sum::<Duration>() / count
         };
+        let percentiles = |stage: fn(&FrameSample) -> Duration| {
+            Percentiles::of(&steady.iter().map(stage).collect::<Vec<_>>())
+        };
         let intervals: Vec<Duration> = samples
             .windows(2)
             .map(|pair| pair[1].at - pair[0].at)
             .collect();
-        let interval = Percentiles::of(intervals.clone());
+        let interval = Percentiles::of(&intervals);
         let late_frames = intervals
             .iter()
             .filter(|gap| **gap > interval.p50.mul_f64(LATE_FACTOR))
@@ -97,11 +101,11 @@ impl Report {
             wall: last.at - first.at,
             first_work: first.work(),
             first_bytes: first.bytes_uploaded,
-            work: Percentiles::of(steady.iter().map(FrameSample::work).collect()),
+            work: percentiles(FrameSample::work),
             interval,
             late_frames,
-            update: Percentiles::of(steady.iter().map(|sample| sample.update).collect()),
-            upload: Percentiles::of(steady.iter().map(|sample| sample.upload).collect()),
+            update: percentiles(|sample| sample.update),
+            upload: percentiles(|sample| sample.upload),
             mean_update: mean(|sample| sample.update),
             mean_upload: mean(|sample| sample.upload),
             mean_encode: mean(|sample| sample.encode),
