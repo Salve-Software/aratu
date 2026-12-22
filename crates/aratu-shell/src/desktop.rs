@@ -1,5 +1,7 @@
+//! The shell where no host of our own runs the window: winit's, drawn through wgpu.
+
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use aratu_render::WindowRenderer;
 use winit::application::ApplicationHandler;
@@ -9,8 +11,6 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as Logical, ModifiersState, NamedKey};
-#[cfg(target_vendor = "apple")]
-use winit::raw_window_handle::HasWindowHandle;
 use winit::window::{Theme, Window, WindowId};
 
 use crate::session::{Session, Step};
@@ -35,7 +35,6 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         }
     });
     let mut runner = Runner {
-        waker: waker.clone(),
         session: Session::new(config, app, waker),
         gfx: None,
         started: false,
@@ -44,7 +43,6 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         cursor: (0.0, 0.0),
         modifiers: Modifiers::default(),
         wake_at: None,
-        owed_at: None,
         failure: None,
     };
     event_loop.run_app(&mut runner)?;
@@ -60,173 +58,18 @@ fn create_renderer(
     width: u32,
     height: u32,
 ) -> Result<Box<dyn WindowRenderer>, Error> {
-    let backend = match backend {
-        Backend::Auto if cfg!(target_vendor = "apple") => Backend::Metal,
-        Backend::Auto => Backend::Wgpu,
-        chosen => chosen,
-    };
     match backend {
-        Backend::Wgpu => create_wgpu_renderer(window, width, height),
-        backend => create_apple_renderer(window, width, height, backend),
-    }
-}
-
-#[cfg(any(not(target_vendor = "apple"), feature = "wgpu"))]
-fn create_wgpu_renderer(
-    window: &Arc<Window>,
-    width: u32,
-    height: u32,
-) -> Result<Box<dyn WindowRenderer>, Error> {
-    let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
-    Ok(Box::new(renderer))
-}
-
-#[cfg(all(target_vendor = "apple", not(feature = "wgpu")))]
-fn create_wgpu_renderer(_: &Arc<Window>, _: u32, _: u32) -> Result<Box<dyn WindowRenderer>, Error> {
-    Err(Error::WgpuUnavailable)
-}
-
-#[cfg(target_vendor = "apple")]
-fn create_apple_renderer(
-    window: &Arc<Window>,
-    width: u32,
-    height: u32,
-    backend: Backend,
-) -> Result<Box<dyn WindowRenderer>, Error> {
-    let handle = window.window_handle()?.as_raw();
-    Ok(match backend {
-        Backend::Surface => Box::new(aratu_metal::SurfaceBackend::new(handle, width, height)?),
-        Backend::Layers => Box::new(aratu_metal::LayerBackend::new(handle, width, height)?),
-        Backend::Adaptive => Box::new(aratu_metal::AdaptiveBackend::new(handle, width, height)?),
-        _ => Box::new(aratu_metal::WindowBackend::new(handle, width, height)?),
-    })
-}
-
-#[cfg(not(target_vendor = "apple"))]
-fn create_apple_renderer(
-    _: &Arc<Window>,
-    _: u32,
-    _: u32,
-    _: Backend,
-) -> Result<Box<dyn WindowRenderer>, Error> {
-    Err(Error::MetalUnavailable)
-}
-
-/// What a reader is told of each element, but scroll elements, which it moves through.
-#[cfg(target_os = "macos")]
-fn reader_nodes(read: Vec<crate::Access>) -> Vec<aratu_metal::appkit::AccessNode> {
-    use aratu_metal::appkit::{AccessNode, Kind};
-
-    let shown = read.into_iter().filter(|access| access.scroll.is_none());
-    shown
-        .map(|access| {
-            let state = access.state;
-            let kind = match access.role {
-                crate::Role::TextField => Kind::Field,
-                _ if state.steps => Kind::Slider,
-                _ if state.checked.is_some() => Kind::Toggle,
-                crate::Role::Button => Kind::Button,
-                crate::Role::Header => Kind::Header,
-                crate::Role::Image => Kind::Image,
-                crate::Role::Text | crate::Role::Scroll => Kind::Text,
-            };
-            AccessNode {
-                id: access.id,
-                frame: access.frame,
-                kind,
-                label: access.label,
-                value: access.value,
-                enabled: !state.off,
-                selected: state.picked,
-                on: state.checked,
-            }
-        })
-        .collect()
-}
-
-/// What paces the frames: the display's vsync when there is one, otherwise the event loop itself.
-struct Pacer {
-    #[cfg(target_vendor = "apple")]
-    clock: Option<aratu_metal::FrameClock>,
-    #[cfg(target_vendor = "apple")]
-    drawn_at: Option<Instant>,
-}
-
-impl Pacer {
-    #[cfg(target_vendor = "apple")]
-    fn new(window: &Arc<Window>) -> Self {
-        let clock = window.window_handle().ok().and_then(|handle| {
-            let window = window.clone();
-            aratu_metal::FrameClock::new(handle.as_raw(), move || window.request_redraw())
-        });
-        Self {
-            clock,
-            drawn_at: None,
+        Backend::Auto | Backend::Wgpu => {
+            let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
+            Ok(Box::new(renderer))
         }
-    }
-
-    #[cfg(not(target_vendor = "apple"))]
-    fn new(_: &Arc<Window>) -> Self {
-        Self {}
-    }
-
-    fn ticks(&self) -> bool {
-        #[cfg(target_vendor = "apple")]
-        return self.clock.is_some();
-        #[cfg(not(target_vendor = "apple"))]
-        false
-    }
-
-    fn note_frame(&mut self) {
-        #[cfg(target_vendor = "apple")]
-        {
-            self.drawn_at = Some(Instant::now());
-        }
-    }
-
-    /// Asks for a frame, on the next vsync or by itself; returns how long to wait before asking.
-    fn schedule(&self, window: &Window) -> Option<Duration> {
-        #[cfg(target_vendor = "apple")]
-        if let (Some(clock), Some(drawn)) = (&self.clock, self.drawn_at) {
-            match clock.wait_after(drawn) {
-                None => {
-                    clock.set_running(true);
-                    return None;
-                }
-                Some(Duration::ZERO) => {}
-                wait => return wait,
-            }
-        }
-        window.request_redraw();
-        None
-    }
-
-    /// Has the clock tick for frames that follow one another; returns when to ask if it is slow to.
-    fn go_on(&self, window: &Window) -> Option<Duration> {
-        #[cfg(target_vendor = "apple")]
-        if let Some(clock) = &self.clock {
-            clock.set_running(true);
-            return clock.wait_after(Instant::now());
-        }
-        window.request_redraw();
-        None
-    }
-
-    /// Nobody asked for a frame: the clock stops until the next `schedule`.
-    fn rest(&self) {
-        #[cfg(target_vendor = "apple")]
-        if let Some(clock) = &self.clock {
-            clock.set_running(false);
-        }
+        _ => Err(Error::MetalUnavailable),
     }
 }
 
 struct Gfx {
     window: Arc<Window>,
     renderer: Box<dyn WindowRenderer>,
-    pacer: Pacer,
-    #[cfg(target_os = "macos")]
-    access: Option<aratu_metal::appkit::WindowAccess>,
 }
 
 impl Gfx {
@@ -248,11 +91,6 @@ impl Gfx {
 }
 
 struct Runner<A> {
-    #[cfg_attr(
-        not(target_os = "macos"),
-        expect(dead_code, reason = "only macOS readers wake the loop")
-    )]
-    waker: Waker,
     session: Session<A>,
     gfx: Option<Gfx>,
     started: bool,
@@ -261,7 +99,6 @@ struct Runner<A> {
     cursor: (f32, f32),
     modifiers: Modifiers,
     wake_at: Option<Instant>,
-    owed_at: Option<Instant>,
     failure: Option<Error>,
 }
 
@@ -314,28 +151,8 @@ impl<A: App> Runner<A> {
         let window = Arc::new(event_loop.create_window(attributes)?);
 
         let size = window.inner_size();
-        let pacer = Pacer::new(&window);
-        let backend = match config.backend {
-            Backend::Auto if cfg!(target_os = "macos") && pacer.ticks() => Backend::Adaptive,
-            Backend::Surface | Backend::Layers | Backend::Adaptive if !pacer.ticks() => {
-                Backend::Metal
-            }
-            chosen => chosen,
-        };
-        let renderer = create_renderer(backend, &window, size.width, size.height)?;
-        #[cfg(target_os = "macos")]
-        let access = {
-            let waker = self.waker.clone();
-            let handle = window.window_handle()?.as_raw();
-            aratu_metal::appkit::WindowAccess::attach(handle, Box::new(move || waker.wake()))
-        };
-        Ok(Gfx {
-            window,
-            renderer,
-            pacer,
-            #[cfg(target_os = "macos")]
-            access,
-        })
+        let renderer = create_renderer(config.backend, &window, size.width, size.height)?;
+        Ok(Gfx { window, renderer })
     }
 
     fn dispatch(&mut self, input: Input) {
@@ -366,57 +183,21 @@ impl<A: App> Runner<A> {
     }
 
     fn schedule(&mut self) {
-        let Some(gfx) = &self.gfx else { return };
-        let wait = gfx.pacer.schedule(&gfx.window);
-        self.owe(wait);
-    }
-
-    fn owe(&mut self, wait: Option<Duration>) {
-        let at = wait.map(|wait| Instant::now() + wait);
-        self.owed_at = [self.owed_at, at].into_iter().flatten().min();
+        if let Some(gfx) = &self.gfx {
+            gfx.window.request_redraw();
+        }
     }
 
     fn draw(&mut self, event_loop: &ActiveEventLoop) {
         let Some(gfx) = self.gfx.as_mut() else { return };
         let view = gfx.view(self.session.config());
         let step = self.session.frame(gfx.renderer.as_mut(), view);
-        gfx.pacer.note_frame();
-        self.owed_at = None;
         match step {
-            Step::Drawn { more: true } | Step::Retry => {
-                let wait = gfx.pacer.go_on(&gfx.window);
-                self.owe(wait);
-            }
-            Step::Drawn { more: false } | Step::Skipped => gfx.pacer.rest(),
+            Step::Drawn { more: true } | Step::Retry => gfx.window.request_redraw(),
+            Step::Drawn { more: false } | Step::Skipped => {}
             Step::Finished => event_loop.exit(),
         }
-        #[cfg(target_os = "macos")]
-        self.tell_readers();
         self.settle();
-    }
-
-    /// Does what readers asked, and tells them what is shown once one has asked.
-    #[cfg(target_os = "macos")]
-    fn tell_readers(&mut self) {
-        use aratu_metal::appkit::Asked;
-
-        let Some(gfx) = &self.gfx else { return };
-        let Some(access) = &gfx.access else { return };
-        let view = gfx.view(self.session.config());
-        let mut wants = false;
-        for asked in access.take_asked() {
-            let (id, action) = match asked {
-                Asked::Press(id) => (id, crate::AccessAction::Activate),
-                Asked::Step(id, up) => (id, crate::AccessAction::Step(up)),
-            };
-            wants |= self.session.assist(view, id, action);
-        }
-        if access.wants_news() {
-            access.show(reader_nodes(self.session.access()));
-        }
-        if wants {
-            self.schedule();
-        }
     }
 
     /// Carries out what the app asked during its last call: a later frame and text input.
@@ -448,18 +229,14 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
     }
 
     fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
-        if let StartCause::ResumeTimeReached { .. } = cause {
-            let due = |at: &mut Instant| *at <= Instant::now();
-            let (woken, owed) = (self.wake_at.take_if(due), self.owed_at.take_if(due));
-            if woken.or(owed).is_some() {
-                self.schedule();
-            }
+        let came = matches!(cause, StartCause::ResumeTimeReached { .. });
+        if came && self.wake_at.take_if(|at| *at <= Instant::now()).is_some() {
+            self.schedule();
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let next = [self.wake_at, self.owed_at].into_iter().flatten().min();
-        event_loop.set_control_flow(match next {
+        event_loop.set_control_flow(match self.wake_at {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         });
@@ -490,7 +267,10 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
         let scale = gfx.window.scale_factor() as f32;
 
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.dispatch(Input::Life(Life::Hidden));
+                event_loop.exit();
+            }
             WindowEvent::RedrawRequested => self.draw(event_loop),
             WindowEvent::Resized(size) => {
                 gfx.renderer.resize(size.width, size.height);

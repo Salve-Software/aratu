@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::NonNull;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use block2::RcBlock;
 
@@ -25,38 +24,15 @@ use objc2_quartz_core::{
 };
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
+use crate::host::{
+    AccessItem, Geometry, Host, Kind, Standing, TouchPhase, after_host, ask, set_host, tell,
+    with_host,
+};
 use crate::slide;
 
 pub use editor::{edit, stop_editing};
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TouchPhase {
-    Began,
-    Moved,
-    Ended,
-    Cancelled,
-}
-
-/// The view's size in pixels, scale, what system UI covers of it, keyboard included, and traits.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Geometry {
-    pub width: u32,
-    pub height: u32,
-    pub scale: f32,
-    pub safe_area: [f32; 4],
-    pub dark: bool,
-    pub text_scale: f32,
-}
-
-/// What a text field holds: its text, and its selection and composition in UTF-16 units.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FieldText {
-    pub text: String,
-    pub selection: [i32; 2],
-    pub composing: Option<[i32; 2]>,
-}
 
 /// How UIKit edits a field: its `UIKeyboardType`, whether it corrects, hides, wraps or keeps text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,102 +51,6 @@ impl FieldKind {
     }
 }
 
-/// An element as VoiceOver reads it, with its frame in points and its `UIAccessibilityTraits`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AccessItem {
-    pub id: u64,
-    pub row: u64,
-    pub frame: [f32; 4],
-    pub label: String,
-    pub value: String,
-    pub traits: u64,
-}
-
-/// Where the scene stands: in front and taking input, in sight and not taking it, or out of sight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Standing {
-    Active,
-    Inactive,
-    Hidden,
-}
-
-/// What the app's one view tells its owner, always on the main thread.
-pub trait Host {
-    /// The view has a size for the first time.
-    fn attached(&mut self, view: RawWindowHandle, geometry: Geometry);
-    /// Whether the app has colors for when the system is dark; if not, UIKit stays light for it.
-    fn has_dark(&self) -> bool {
-        false
-    }
-    fn resized(&mut self, geometry: Geometry);
-    /// A finger, by the number it has until it lifts, in points from the view's top left corner.
-    fn touch(&mut self, phase: TouchPhase, finger: u32, x: f32, y: f32);
-    /// The display refreshed while the clock runs.
-    fn refreshed(&mut self) {}
-    /// Some thread called `wake`, or a time asked for came.
-    fn woken(&mut self) {}
-    /// The time given to `frame_after` came.
-    fn frame_due(&mut self) {}
-    /// Whether what changes place in the next frame can go along with what UIKit animates.
-    fn slides(&self) -> bool {
-        false
-    }
-    /// The input method changed the field being edited: what it holds now.
-    fn edited(&mut self, field: FieldText) {
-        let _ = field;
-    }
-    /// The user put away the menu over the text being edited.
-    fn menu_closed(&mut self) {}
-    /// The field being edited got its return key, or Escape.
-    fn finished(&mut self, submitted: bool) {
-        let _ = submitted;
-    }
-    /// What VoiceOver may read, in reading order.
-    fn access(&mut self) -> Vec<AccessItem> {
-        Vec::new()
-    }
-    /// VoiceOver's escape gesture; `true` when it led somewhere.
-    fn back(&mut self) -> bool {
-        false
-    }
-    /// VoiceOver activated an element; `true` when something was done.
-    fn activate(&mut self, id: u64) -> bool {
-        let _ = id;
-        false
-    }
-    /// VoiceOver came to an element, which may be half out of sight.
-    fn reach(&mut self, id: u64) {
-        let _ = id;
-    }
-    /// VoiceOver asked for a page from the element `at` a place in what it reads.
-    fn turn_page(&mut self, at: usize, direction: isize) -> bool {
-        let _ = (at, direction);
-        false
-    }
-    /// VoiceOver stepped an element's value up, `true`, or down.
-    fn step(&mut self, id: u64, up: bool) {
-        let _ = (id, up);
-    }
-    /// The scene came to the front, went behind something, out of sight, or back.
-    fn stands(&mut self, standing: Standing) {
-        let _ = standing;
-    }
-    /// The system is short of memory.
-    fn short_of_memory(&mut self) {}
-    /// What the system is to keep while the scene is out of sight.
-    fn save(&mut self) -> Vec<u8> {
-        Vec::new()
-    }
-    /// What `save` gave the system, when the scene comes back in a new process.
-    fn restore(&mut self, saved: &[u8]) {
-        let _ = saved;
-    }
-    /// The system opens the app with a link, maybe before `attached`.
-    fn opened(&mut self, link: &str) {
-        let _ = link;
-    }
-}
-
 /// `RTLD_DEFAULT` on Apple systems: look in every image loaded.
 const EVERYWHERE: *mut c_void = -2_isize as *mut c_void;
 /// `UIUserInterfaceStyleLight`.
@@ -181,7 +61,7 @@ unsafe extern "C" {
 }
 
 /// `UIAccessibilityTraitToggleButton`, which VoiceOver reads as a switch, from iOS 17; none before.
-pub fn toggle_trait() -> u64 {
+fn toggle_trait() -> u64 {
     static TRAIT: OnceLock<u64> = OnceLock::new();
     *TRAIT.get_or_init(|| {
         // SAFETY: the name is a string that ends, and looking it up changes nothing.
@@ -196,26 +76,6 @@ pub fn toggle_trait() -> u64 {
 
 /// The type of the activity a scene's state is kept in, and its key in that activity's information.
 const KEPT_IN: &str = "dev.aratu.state";
-
-/// Calls the host's `woken` on the main thread, soon; any thread may call it.
-pub fn wake() {
-    dispatch2::DispatchQueue::main().exec_async(|| with_host(|host| host.woken()));
-}
-
-/// Calls the host's `woken` on the main thread once `delay` has passed.
-pub fn wake_after(delay: Duration) {
-    after(delay, |host| host.woken());
-}
-
-/// Calls the host's `frame_due` on the main thread once `delay` has passed.
-pub fn frame_after(delay: Duration) {
-    after(delay, |host| host.frame_due());
-}
-
-fn after(delay: Duration, call: fn(&mut dyn Host)) {
-    let when = dispatch2::DispatchTime::try_from(delay).unwrap_or(dispatch2::DispatchTime::NOW);
-    let _ = dispatch2::DispatchQueue::main().after(when, move || with_host(call));
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -232,11 +92,31 @@ unsafe impl Encode for EdgeInsets {
 }
 
 thread_local! {
-    static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
-    static AFTER: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
     static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
     static OBSERVERS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
     static ACCESS: RefCell<Known> = RefCell::default();
+}
+
+/// The `UIAccessibilityTraits` of what an element is.
+fn traits_of(item: &AccessItem) -> u64 {
+    const BUTTON: u64 = 1;
+    const IMAGE: u64 = 1 << 2;
+    const PICKED: u64 = 1 << 3;
+    const TEXT: u64 = 1 << 6;
+    const OFF: u64 = 1 << 8;
+    const STEPS: u64 = 1 << 12;
+    const HEADER: u64 = 1 << 16;
+    let kind = match item.kind {
+        Kind::Button => BUTTON,
+        Kind::Text => TEXT,
+        Kind::Header => HEADER,
+        Kind::Image => IMAGE,
+        Kind::Field => 0,
+        Kind::Toggle => BUTTON | toggle_trait(),
+        Kind::Slider => STEPS,
+    };
+    let off = if item.enabled { 0 } else { OFF };
+    kind | off | if item.picked { PICKED } else { 0 }
 }
 
 /// The elements VoiceOver was given, kept by what they stand for, and in order until that changes.
@@ -343,25 +223,6 @@ pub fn refresh() {
     with_host(|host| host.refreshed());
 }
 
-fn with_host(f: impl FnOnce(&mut dyn Host)) {
-    HOST.with_borrow_mut(|host| {
-        if let Some(host) = host {
-            f(host.as_mut());
-        }
-    });
-    for act in AFTER.take() {
-        act();
-    }
-}
-
-/// Runs `act` once no call of the host is under way: now, or as soon as the one that led here ends.
-pub fn after_host(act: impl FnOnce() + 'static) {
-    match HOST.with(|host| host.try_borrow_mut().is_err()) {
-        true => AFTER.with_borrow_mut(|after| after.push(Box::new(act))),
-        false => act(),
-    }
-}
-
 extern_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -448,12 +309,17 @@ impl AccessElement {
             origin: CGPoint { x, y },
             size: CGSize { width, height },
         };
+        let value = match item.on {
+            Some(true) => "1",
+            Some(false) => "0",
+            None => &item.value,
+        };
         // SAFETY: the setters of `UIAccessibilityElement` take a string, a string, the traits
         // bitmask and a rectangle in the container's coordinates.
         unsafe {
             let _: () = msg_send![self, setAccessibilityLabel: &*NSString::from_str(&item.label)];
-            let _: () = msg_send![self, setAccessibilityValue: &*NSString::from_str(&item.value)];
-            let _: () = msg_send![self, setAccessibilityTraits: item.traits];
+            let _: () = msg_send![self, setAccessibilityValue: &*NSString::from_str(value)];
+            let _: () = msg_send![self, setAccessibilityTraits: traits_of(item)];
             let _: () = msg_send![self, setAccessibilityFrameInContainerSpace: frame];
         }
     }
@@ -841,7 +707,7 @@ impl Surface {
             // SAFETY: `UITouch` has `locationInView:`, which takes a view and returns a point.
             let point: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
             let finger = self.number_of(&touch, phase);
-            with_host(|host| host.touch(phase, finger, point.x as f32, point.y as f32));
+            with_host(|host| host.touch(phase, Some(finger), point.x as f32, point.y as f32));
         }
     }
 
@@ -919,15 +785,6 @@ fn links_in(set: Option<&AnyObject>, are_activities: bool) -> Vec<String> {
             text.map(|text| text.to_string())
         };
         members.iter().filter_map(link).collect()
-    }
-}
-
-/// Calls the host now, or soon when a call of the host itself is what led here.
-fn tell(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
-    let busy = HOST.with(|host| host.try_borrow_mut().is_err());
-    match busy {
-        true => dispatch2::DispatchQueue::main().exec_async(move || with_host(f)),
-        false => with_host(f),
     }
 }
 
@@ -1036,11 +893,8 @@ define_class!(
 
         #[unsafe(method_id(stateRestorationActivityForScene:))]
         fn kept_activity(&self, _scene: &AnyObject) -> Option<Retained<AnyObject>> {
-            let mut saved = Vec::new();
-            if HOST.with(|host| host.try_borrow_mut().is_ok()) {
-                with_host(|host| saved = host.save());
-            }
-            (!saved.is_empty()).then(|| state_activity(&saved))
+            let saved = ask(|host| host.save()).filter(|saved| !saved.is_empty());
+            saved.map(|saved| state_activity(&saved))
         }
     }
 );
@@ -1103,7 +957,7 @@ unsafe extern "C" {
 
 /// Starts the app with one full-screen view that reports to `host`; it never returns.
 pub fn run(host: Box<dyn Host>) -> ! {
-    HOST.set(Some(host));
+    set_host(Some(host));
     let _ = (SceneDelegate::class(), Surface::class());
     let delegate = NSString::from_str(AppDelegate::class().name().to_str().unwrap_or_default());
     // SAFETY: a null argument vector with a count of zero is accepted, and the delegate

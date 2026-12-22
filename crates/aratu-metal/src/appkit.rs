@@ -1,127 +1,249 @@
-//! What a reader such as VoiceOver is told of a macOS window: an element for each thing shown.
+//! The macOS side of the shell: the app's one window, and what it tells its owner.
+
+mod access;
+mod menu;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::ptr::NonNull;
 
-use objc2::rc::{Allocated, Retained, Weak};
-use objc2::runtime::{AnyObject, NSObject};
-use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, extern_class, msg_send,
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
+    NSEvent, NSEventModifierFlags, NSEventPhase, NSEventSubtype, NSEventType, NSResponder,
+    NSTextInputClient, NSTextInputContext, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSViewLayerContentsRedrawPolicy, NSWindow, NSWindowDelegate, NSWindowOcclusionState,
+    NSWindowStyleMask,
 };
-use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSArray, NSNumber, NSString};
-use raw_window_handle::RawWindowHandle;
+use objc2_foundation::{
+    NSArray, NSAttributedString, NSAttributedStringKey, NSBundle, NSNotFound, NSNotification,
+    NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSURL,
+};
+use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 
-/// Resizes a view with its superview, across and down.
-const FOLLOWS_SIZE: usize = 2 | 16;
+use crate::gpu::Error;
+use crate::host::{
+    FieldText, Geometry, Host, Press, Standing, TouchPhase, set_host, tell, with_host,
+};
 
-#[link(name = "AppKit", kind = "framework")]
-unsafe extern "C" {
-    fn NSAccessibilityPostNotification(element: *mut AnyObject, notification: *const NSString);
+pub use access::{access_changed, is_read_aloud, read_again, screen_changed};
+
+/// How far a wheel scrolls for each of its lines, in points.
+const WHEEL_LINE: f64 = 40.0;
+/// The number of the mouse's button that goes back.
+const BACK_BUTTON: isize = 3;
+
+/// The window an app opens with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opening {
+    pub title: String,
+    pub size: [f32; 2],
+    pub resizable: bool,
 }
 
-/// What a reader asked of an element: to press it, or to step it up or down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Asked {
-    Press(u64),
-    Step(u64, bool),
+/// A field that input methods write in: what it holds, unless it is secret, and where its caret is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Field {
+    pub holds: FieldText,
+    pub secure: bool,
+    pub caret: [f32; 4],
 }
 
-/// What an element is to a reader.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Button,
-    Text,
-    Header,
-    Image,
-    Field,
-    Toggle,
-    Slider,
+thread_local! {
+    static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
 }
 
-impl Kind {
-    fn role(self) -> &'static str {
-        match self {
-            Self::Button => "AXButton",
-            Self::Text => "AXStaticText",
-            Self::Header => "AXHeading",
-            Self::Image => "AXImage",
-            Self::Field => "AXTextField",
-            Self::Toggle => "AXCheckBox",
-            Self::Slider => "AXSlider",
-        }
+/// Calls the host's `refreshed`, for a clock.
+pub fn refresh() {
+    with_host(|host| host.refreshed());
+}
+
+/// Has input methods write in a field from now on, or in none: they rest while there is none.
+pub fn edit(field: Option<Field>) {
+    if let Some(view) = VIEW.with_borrow(Clone::clone) {
+        view.edit(field);
     }
 }
 
-/// One thing shown, as a reader is told it: its place in points from the window's top left.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AccessNode {
-    pub id: u64,
-    pub frame: [f32; 4],
-    pub kind: Kind,
-    pub label: String,
-    pub value: String,
-    pub enabled: bool,
-    pub selected: bool,
-    pub on: Option<bool>,
+/// Has `run` return, once what led here is over.
+pub fn stop() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    app.stop(None);
+    let nothing = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+        NSEventType::ApplicationDefined,
+        NSPoint::ZERO,
+        NSEventModifierFlags::empty(),
+        0.0,
+        0,
+        None,
+        NSEventSubtype::ApplicationActivated.0,
+        0,
+        0,
+    );
+    if let Some(nothing) = nothing {
+        app.postEvent_atStart(&nothing, true);
+    }
 }
 
-extern_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NSResponder"]
-    struct Responder;
-);
+/// Opens the app's window, which reports to `host`, until it closes or `stop` is called.
+pub fn run(opening: Opening, host: Box<dyn Host>) -> Result<(), Error> {
+    let mtm = MainThreadMarker::new().ok_or(Error::NotTheMainThread)?;
+    set_host(Some(host));
+    autoreleasepool(|_| {
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+        let delegate = Delegate::new(opening, mtm);
+        app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        app.run();
+        app.setDelegate(None);
+        VIEW.take();
+        if let Some(window) = delegate.ivars().window.take() {
+            window.setDelegate(None);
+            window.close();
+        }
+    });
+    with_host(|host| host.ended());
+    set_host(None);
+    Ok(())
+}
 
-extern_class!(
-    #[unsafe(super(Responder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NSView"]
-    struct View;
-);
-
-extern_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NSAccessibilityElement"]
-    struct AccessibilityElement;
-);
-
+/// What the view was last known to be like, and what is written in it.
 #[derive(Default)]
-struct ViewState {
-    nodes: RefCell<Vec<AccessNode>>,
-    elements: RefCell<HashMap<u64, Retained<Element>>>,
-    order: RefCell<Vec<Retained<Element>>>,
-    read: Cell<bool>,
-    told: Cell<bool>,
-    asked: RefCell<Vec<Asked>>,
-    wake: RefCell<Option<Box<dyn Fn()>>>,
+struct SurfaceState {
+    geometry: Cell<Option<Geometry>>,
+    field: RefCell<Option<Field>>,
+    press: RefCell<Option<Press>>,
+    writing: Cell<bool>,
 }
 
 define_class!(
-    // SAFETY: `NSView` may be subclassed, and `AccessView` has no `Drop`.
-    #[unsafe(super(View, Responder, NSObject))]
+    // SAFETY: `NSView` may be subclassed, and `Surface` has no `Drop`.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "AratuAccessView"]
-    #[ivars = ViewState]
-    struct AccessView;
+    #[name = "AratuView"]
+    #[ivars = SurfaceState]
+    struct Surface;
 
-    impl AccessView {
-        #[unsafe(method_id(initWithFrame:))]
-        fn init_with_frame(this: Allocated<Self>, frame: CGRect) -> Option<Retained<Self>> {
-            let this = this.set_ivars(ViewState::default());
-            // SAFETY: `initWithFrame:` is the designated initializer of `NSView`.
-            unsafe { msg_send![super(this), initWithFrame: frame] }
-        }
+    unsafe impl NSObjectProtocol for Surface {}
 
+    impl Surface {
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
         }
 
-        #[unsafe(method_id(hitTest:))]
-        fn hit_test(&self, _point: CGPoint) -> Option<Retained<AnyObject>> {
-            None
+        #[unsafe(method(wantsUpdateLayer))]
+        fn wants_update_layer(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(setFrameSize:))]
+        fn set_frame_size(&self, size: NSSize) {
+            // SAFETY: `NSView` implements `setFrameSize:` with this signature.
+            let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
+            self.measure();
+        }
+
+        #[unsafe(method(viewDidChangeBackingProperties))]
+        fn backing_changed(&self) {
+            // SAFETY: `NSView` implements the method, which takes nothing.
+            let _: () = unsafe { msg_send![super(self), viewDidChangeBackingProperties] };
+            self.measure();
+        }
+
+        #[unsafe(method(viewDidChangeEffectiveAppearance))]
+        fn appearance_changed(&self) {
+            // SAFETY: as above.
+            let _: () = unsafe { msg_send![super(self), viewDidChangeEffectiveAppearance] };
+            self.measure();
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            self.point(TouchPhase::Began, event);
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.point(TouchPhase::Moved, event);
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.point(TouchPhase::Moved, event);
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            self.point(TouchPhase::Ended, event);
+        }
+
+        #[unsafe(method(otherMouseDown:))]
+        fn other_mouse_down(&self, event: &NSEvent) {
+            if event.buttonNumber() == BACK_BUTTON {
+                with_host(|host| {
+                    host.back();
+                });
+            }
+        }
+
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            let line = match event.hasPreciseScrollingDeltas() {
+                true => 1.0,
+                false => WHEEL_LINE,
+            };
+            let by = [event.scrollingDeltaX(), event.scrollingDeltaY()];
+            let at = self.place_of(event);
+            with_host(|host| host.scrolled(at, by.map(|by| (by * line) as f32)));
+        }
+
+        #[unsafe(method(magnifyWithEvent:))]
+        fn magnify(&self, event: &NSEvent) {
+            let grown = 1.0 + event.magnification() as f32;
+            self.spread(event, if grown > 0.0 { grown } else { 1.0 }, 0.0);
+        }
+
+        #[unsafe(method(rotateWithEvent:))]
+        fn rotate(&self, event: &NSEvent) {
+            self.spread(event, 1.0, -event.rotation().to_radians());
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            let press = press_of(event);
+            if self.ivars().field.borrow().is_none() {
+                return with_host(|host| host.pressed(press));
+            }
+            self.ivars().press.replace(Some(press));
+            self.interpretKeyEvents(&NSArray::from_slice(&[event]));
+            let left = self.ivars().press.take();
+            if let Some(press) = left.filter(|_| self.composing().is_none()) {
+                with_host(|host| host.pressed(press));
+            }
+        }
+
+        #[unsafe(method_id(inputContext))]
+        fn input_context(&self) -> Option<Retained<NSTextInputContext>> {
+            let writes = self.ivars().field.borrow().is_some();
+            // SAFETY: `NSView` implements `inputContext`, which returns one or nil.
+            let context = || unsafe { msg_send![super(self), inputContext] };
+            writes.then(context).flatten()
         }
 
         #[unsafe(method(isAccessibilityElement))]
@@ -130,223 +252,427 @@ define_class!(
         }
 
         #[unsafe(method_id(accessibilityChildren))]
-        fn accessibility_children(&self) -> Retained<NSArray<Element>> {
-            if !self.ivars().read.replace(true) {
-                self.wake();
-            }
-            NSArray::from_retained_slice(&self.ivars().order.borrow())
+        fn accessibility_children(&self) -> Retained<NSArray<access::Element>> {
+            access::elements(self)
         }
 
         #[unsafe(method_id(accessibilityHitTest:))]
-        fn accessibility_hit_test(&self, point: CGPoint) -> Retained<NSObject> {
-            let order = self.ivars().order.borrow();
-            let hit = order.iter().rev().find(|element| contains(element.screen_frame(), point));
-            match hit {
-                Some(element) => Retained::into_super(Retained::into_super(element.clone())),
-                None => {
-                    let view = Retained::into_super(self.retain());
-                    Retained::into_super(Retained::into_super(view))
-                }
+        fn accessibility_hit_test(&self, point: NSPoint) -> Retained<AnyObject> {
+            access::element_at(self, point)
+        }
+    }
+
+    unsafe impl NSTextInputClient for Surface {
+        #[unsafe(method(insertText:replacementRange:))]
+        fn insert_text(&self, text: &AnyObject, over: NSRange) {
+            self.ivars().press.take();
+            let over = (over.location != NSNotFound as usize)
+                .then(|| [over.location, over.end()].map(|at| at as i32));
+            self.write(|host| host.typed(plain(text), over));
+        }
+
+        #[unsafe(method(doCommandBySelector:))]
+        fn do_command(&self, _command: Sel) {
+            if let Some(press) = self.ivars().press.take() {
+                with_host(|host| host.pressed(press));
             }
+        }
+
+        #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
+        fn set_marked_text(&self, text: &AnyObject, _selected: NSRange, _over: NSRange) {
+            self.ivars().press.take();
+            self.write(|host| host.composed(plain(text)));
+        }
+
+        #[unsafe(method(unmarkText))]
+        fn unmark_text(&self) {
+            if let Some(composed) = self.composing().and_then(|range| self.text_in(range)) {
+                self.write(|host| host.typed(composed.to_string(), None));
+            }
+        }
+
+        #[unsafe(method(selectedRange))]
+        fn selected_range(&self) -> NSRange {
+            let field = self.ivars().field.borrow();
+            field.as_ref().map_or(NOWHERE, |field| range_of(field.holds.selection))
+        }
+
+        #[unsafe(method(markedRange))]
+        fn marked_range(&self) -> NSRange {
+            self.composing().unwrap_or(NOWHERE)
+        }
+
+        #[unsafe(method(hasMarkedText))]
+        fn has_marked_text(&self) -> bool {
+            self.composing().is_some()
+        }
+
+        #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
+        fn substring(
+            &self,
+            range: NSRange,
+            actual: NSRangePointer,
+        ) -> Option<Retained<NSAttributedString>> {
+            let text = self.text_in(range).filter(|_| !self.is_secret());
+            if let (Some(text), Some(actual)) = (&text, NonNull::new(actual)) {
+                let range = NSRange::new(range.location, text.length());
+                // SAFETY: AppKit passes no pointer or one to a range it wants written.
+                unsafe { actual.write(range) };
+            }
+            text.map(|text| NSAttributedString::from_nsstring(&text))
+        }
+
+        #[unsafe(method_id(validAttributesForMarkedText))]
+        fn valid_attributes(&self) -> Retained<NSArray<NSAttributedStringKey>> {
+            NSArray::new()
+        }
+
+        #[unsafe(method(firstRectForCharacterRange:actualRange:))]
+        fn first_rect(&self, _range: NSRange, _actual: NSRangePointer) -> NSRect {
+            let field = self.ivars().field.borrow();
+            let caret = field.as_ref().map(|field| field.caret.map(f64::from));
+            let [x, y, width, height] = caret.unwrap_or_default();
+            self.to_screen(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)))
+        }
+
+        #[unsafe(method(characterIndexForPoint:))]
+        fn character_at(&self, _point: NSPoint) -> usize {
+            NSNotFound as usize
         }
     }
 );
 
-impl AccessView {
-    fn wake(&self) {
-        if let Some(wake) = &*self.ivars().wake.borrow() {
-            wake();
+const NOWHERE: NSRange = NSRange {
+    location: NSNotFound as usize,
+    length: 0,
+};
+
+/// The range between two places in a text, whichever comes first.
+fn range_of([one, other]: [i32; 2]) -> NSRange {
+    let [one, other] = [one, other].map(|at| at.max(0) as usize);
+    NSRange::from(one.min(other)..one.max(other))
+}
+
+/// What an input method writes, which is a string with attributes or without.
+fn plain(text: &AnyObject) -> String {
+    let attributed = text.downcast_ref::<NSAttributedString>();
+    if let Some(attributed) = attributed {
+        return attributed.string().to_string();
+    }
+    let text = text.downcast_ref::<NSString>();
+    text.map(ToString::to_string).unwrap_or_default()
+}
+
+fn press_of(event: &NSEvent) -> Press {
+    let held = event.modifierFlags();
+    let text = |text: Option<Retained<NSString>>| text.map(|text| text.to_string());
+    Press {
+        code: event.keyCode(),
+        text: text(event.characters()).unwrap_or_default(),
+        plain: text(event.charactersIgnoringModifiers()).unwrap_or_default(),
+        shift: held.contains(NSEventModifierFlags::Shift),
+        alt: held.contains(NSEventModifierFlags::Option),
+        command: held.contains(NSEventModifierFlags::Command),
+    }
+}
+
+impl Surface {
+    fn new(frame: NSRect, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(SurfaceState::default());
+        // SAFETY: `initWithFrame:` is the designated initializer of `NSView`.
+        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::Never);
+        let options = NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::ActiveInKeyWindow
+            | NSTrackingAreaOptions::InVisibleRect;
+        let moves = NSTrackingArea::alloc();
+        // SAFETY: the area belongs to the view, which answers `mouseMoved:`, and has no more to say.
+        let moves = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                moves,
+                NSRect::ZERO,
+                options,
+                Some(&view),
+                None,
+            )
+        };
+        view.addTrackingArea(&moves);
+        view
+    }
+
+    /// What the view is like now; nothing while it has no window or no size.
+    fn look(&self) -> Option<Geometry> {
+        let scale = self.window()?.backingScaleFactor();
+        let size = self.bounds().size;
+        let geometry = Geometry {
+            width: (size.width * scale).round() as u32,
+            height: (size.height * scale).round() as u32,
+            scale: scale as f32,
+            safe_area: [0.0; 4],
+            dark: is_dark(&self.effectiveAppearance()),
+            text_scale: 1.0,
+        };
+        (geometry.width > 0 && geometry.height > 0).then_some(geometry)
+    }
+
+    /// Gives the host the view to draw in.
+    fn attach(&self) {
+        let Some(geometry) = self.look() else { return };
+        self.ivars().geometry.set(Some(geometry));
+        let handle = AppKitWindowHandle::new(NonNull::from(self).cast());
+        with_host(|host| host.attached(RawWindowHandle::AppKit(handle), geometry));
+    }
+
+    /// Tells the host what the view is like, when it has it and that changed.
+    fn measure(&self) {
+        let shown = self.ivars().geometry.get();
+        if let (Some(shown), Some(geometry)) = (shown, self.look())
+            && shown != geometry
+        {
+            self.ivars().geometry.set(Some(geometry));
+            tell(move |host| host.resized(geometry));
         }
     }
 
-    fn ask(&self, asked: Asked) {
-        self.ivars().asked.borrow_mut().push(asked);
-        self.wake();
+    /// Where an event is, in points from the view's top left corner.
+    fn place_of(&self, event: &NSEvent) -> [f32; 2] {
+        let point = self.convertPoint_fromView(event.locationInWindow(), None);
+        [point.x as f32, point.y as f32]
     }
 
-    /// A rectangle of this view's in the screen's coordinates, as readers take them.
-    fn to_screen(&self, rect: CGRect) -> CGRect {
-        // SAFETY: `NSView` converts a rectangle to its window with a nil view, and `NSWindow`
-        // converts one of its own to the screen; a view in no window keeps its rectangle.
-        unsafe {
-            let window: Option<Retained<AnyObject>> = msg_send![self, window];
-            let Some(window) = window else {
-                return rect;
-            };
-            let none: Option<&AnyObject> = None;
-            let in_window: CGRect = msg_send![self, convertRect: rect, toView: none];
-            msg_send![&*window, convertRectToScreen: in_window]
+    fn point(&self, phase: TouchPhase, event: &NSEvent) {
+        let [x, y] = self.place_of(event);
+        with_host(|host| host.touch(phase, None, x, y));
+    }
+
+    fn spread(&self, event: &NSEvent, scale: f32, turn: f32) {
+        let over = NSEventPhase::Ended | NSEventPhase::Cancelled;
+        let at = self.place_of(event);
+        with_host(|host| match event.phase().intersects(over) {
+            true => host.spread_ended(),
+            false => host.spread(at, scale, turn),
+        });
+    }
+
+    /// A rectangle of the view's on the screen, as readers and input methods take it.
+    fn to_screen(&self, rect: NSRect) -> NSRect {
+        let rect = self.convertRect_toView(rect, None);
+        let window = self.window();
+        window.map_or(rect, |window| window.convertRectToScreen(rect))
+    }
+
+    /// Tells the host what an input method wrote, which that method then need not be told.
+    fn write(&self, tells: impl FnOnce(&mut dyn Host)) {
+        self.ivars().writing.set(true);
+        with_host(tells);
+        self.ivars().writing.set(false);
+    }
+
+    /// The range of the text an input method is not done with.
+    fn composing(&self) -> Option<NSRange> {
+        let field = self.ivars().field.borrow();
+        field.as_ref()?.holds.composing.map(range_of)
+    }
+
+    fn is_secret(&self) -> bool {
+        let field = self.ivars().field.borrow();
+        field.as_ref().is_some_and(|field| field.secure)
+    }
+
+    /// What the field holds in a range, as far as it goes.
+    fn text_in(&self, range: NSRange) -> Option<Retained<NSString>> {
+        let field = self.ivars().field.borrow();
+        let text = NSString::from_str(&field.as_ref()?.holds.text);
+        let end = range.end().min(text.length());
+        (range.location < end).then(|| text.substringWithRange(NSRange::from(range.location..end)))
+    }
+
+    fn edit(&self, field: Option<Field>) {
+        let context = self.inputContext();
+        let composed = self.composing().is_some();
+        let writes = field.is_some();
+        self.ivars().field.replace(field);
+        let composes = self.composing().is_some();
+        if let Some(context) = &context {
+            if composed && !composes && !self.ivars().writing.get() {
+                context.discardMarkedText();
+            }
+            if composes {
+                context.invalidateCharacterCoordinates();
+            }
+        }
+        if context.is_some() != writes
+            && let Some(window) = self.window()
+        {
+            window.makeFirstResponder(None);
+            window.makeFirstResponder(Some(self));
         }
     }
 }
 
-struct ElementState {
-    id: Cell<u64>,
-    rect: Cell<CGRect>,
-    view: Weak<AccessView>,
+fn is_dark(appearance: &NSAppearance) -> bool {
+    // SAFETY: AppKit's constants, there for as long as the process runs.
+    let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    let names = NSArray::from_slice(&[light, dark]);
+    let best = appearance.bestMatchFromAppearancesWithNames(&names);
+    best.is_some_and(|best| &*best == dark)
+}
+
+struct DelegateState {
+    opening: Opening,
+    window: RefCell<Option<Retained<NSWindow>>>,
+    seen: Cell<bool>,
+    keyed: Cell<bool>,
+    standing: Cell<Standing>,
 }
 
 define_class!(
-    // SAFETY: `NSAccessibilityElement` may be subclassed, and `Element` has no `Drop`.
-    #[unsafe(super(AccessibilityElement, NSObject))]
+    // SAFETY: `NSObject` asks nothing of its subclasses, and `Delegate` has no `Drop`.
+    #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "AratuAccessElement"]
-    #[ivars = ElementState]
-    struct Element;
+    #[name = "AratuDelegate"]
+    #[ivars = DelegateState]
+    struct Delegate;
 
-    impl Element {
-        #[unsafe(method(accessibilityFrame))]
-        fn accessibility_frame(&self) -> CGRect {
-            self.screen_frame()
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    unsafe impl NSApplicationDelegate for Delegate {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _: &NSNotification) {
+            self.open();
         }
 
-        #[unsafe(method_id(accessibilityParent))]
-        fn accessibility_parent(&self) -> Option<Retained<NSObject>> {
-            let view = self.ivars().view.load().map(Retained::into_super);
-            view.map(|view| Retained::into_super(Retained::into_super(view)))
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _: &NSNotification) {
+            self.stand(Standing::Hidden);
         }
 
-        #[unsafe(method(accessibilityPerformPress))]
-        fn press(&self) -> bool {
-            self.ask(Asked::Press(self.ivars().id.get()))
+        #[unsafe(method(applicationSupportsSecureRestorableState:))]
+        fn restores_securely(&self, _: &NSApplication) -> bool {
+            true
         }
 
-        #[unsafe(method(accessibilityPerformIncrement))]
-        fn increment(&self) -> bool {
-            self.ask(Asked::Step(self.ivars().id.get(), true))
+        #[unsafe(method(application:openURLs:))]
+        fn opens(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
+            for link in urls.iter().filter_map(|url| url.absoluteString()) {
+                let link = link.to_string();
+                tell(move |host| host.opened(&link));
+            }
+        }
+    }
+
+    unsafe impl NSWindowDelegate for Delegate {
+        #[unsafe(method(windowWillClose:))]
+        fn will_close(&self, _: &NSNotification) {
+            self.stand(Standing::Hidden);
+            stop();
         }
 
-        #[unsafe(method(accessibilityPerformDecrement))]
-        fn decrement(&self) -> bool {
-            self.ask(Asked::Step(self.ivars().id.get(), false))
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn became_key(&self, _: &NSNotification) {
+            self.ivars().keyed.set(true);
+            self.look_around();
+        }
+
+        #[unsafe(method(windowDidResignKey:))]
+        fn resigned_key(&self, _: &NSNotification) {
+            self.ivars().keyed.set(false);
+            self.look_around();
+        }
+
+        #[unsafe(method(windowDidChangeOcclusionState:))]
+        fn occlusion_changed(&self, _: &NSNotification) {
+            let window = self.ivars().window.borrow();
+            let state = window.as_ref().map(|window| window.occlusionState());
+            let seen = state.is_none_or(|state| state.contains(NSWindowOcclusionState::Visible));
+            drop(window);
+            self.ivars().seen.set(seen);
+            self.look_around();
         }
     }
 );
 
-impl Element {
-    fn new(view: &AccessView, id: u64) -> Option<Retained<Self>> {
-        let state = ElementState {
-            id: Cell::new(id),
-            rect: Cell::new(CGRect::default()),
-            view: Weak::new(view),
-        };
-        let this = Self::alloc(MainThreadMarker::from(view)).set_ivars(state);
-        // SAFETY: `init` is the designated initializer of `NSAccessibilityElement`.
+impl Delegate {
+    fn new(opening: Opening, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(DelegateState {
+            opening,
+            window: RefCell::default(),
+            seen: Cell::new(true),
+            keyed: Cell::new(true),
+            standing: Cell::new(Standing::Active),
+        });
+        // SAFETY: `init` is the designated initializer of `NSObject`.
         unsafe { msg_send![super(this), init] }
     }
 
-    fn screen_frame(&self) -> CGRect {
-        let rect = self.ivars().rect.get();
-        match self.ivars().view.load() {
-            Some(view) => view.to_screen(rect),
-            None => rect,
+    /// Opens the window with its first frame drawn, so that it is never seen empty.
+    fn open(&self) {
+        let mtm = self.mtm();
+        let app = NSApplication::sharedApplication(mtm);
+        let opening = &self.ivars().opening;
+        app.setMainMenu(Some(&menu::bar(&opening.title, mtm)));
+        NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
+
+        let mut style = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable;
+        style.set(NSWindowStyleMask::Resizable, opening.resizable);
+        let [width, height] = opening.size.map(f64::from);
+        let frame = NSRect::new(NSPoint::ZERO, NSSize::new(width, height));
+        let window = NSWindow::alloc(mtm);
+        // SAFETY: the window is not released when it closes, as it is owned here.
+        let window = unsafe {
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+                window,
+                frame,
+                style,
+                NSBackingStoreType::Buffered,
+                false,
+            );
+            window.setReleasedWhenClosed(false);
+            window
+        };
+        window.setTitle(&NSString::from_str(&opening.title));
+        window.setRestorable(false);
+        let mut has_dark = false;
+        with_host(|host| has_dark = host.has_dark());
+        if !has_dark {
+            // SAFETY: AppKit's constant, there for as long as the process runs.
+            let light = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua });
+            window.setAppearance(light.as_deref());
         }
+        let view = Surface::new(frame, mtm);
+        window.setContentView(Some(&view));
+        window.makeFirstResponder(Some(&view));
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
+        window.center();
+        VIEW.set(Some(view.clone()));
+        self.ivars().window.replace(Some(window.clone()));
+
+        view.attach();
+        if NSBundle::mainBundle().bundleIdentifier().is_none() {
+            #[expect(
+                deprecated,
+                reason = "a process without a bundle comes to the front no other way"
+            )]
+            app.activateIgnoringOtherApps(true);
+        }
+        window.makeKeyAndOrderFront(None);
     }
 
-    fn ask(&self, asked: Asked) -> bool {
-        let view = self.ivars().view.load();
-        view.inspect(|view| view.ask(asked)).is_some()
-    }
-
-    /// Has the element say what `node` is.
-    fn stand_for(&self, node: &AccessNode) {
-        let [x, y, width, height] = node.frame.map(f64::from);
-        self.ivars().rect.set(CGRect {
-            origin: CGPoint { x, y },
-            size: CGSize { width, height },
+    /// Tells where the app stands, from whether its window has the keys and can be seen.
+    fn look_around(&self) {
+        let state = self.ivars();
+        self.stand(match (state.seen.get(), state.keyed.get()) {
+            (false, _) => Standing::Hidden,
+            (true, true) => Standing::Active,
+            (true, false) => Standing::Inactive,
         });
-        let role = NSString::from_str(node.kind.role());
-        let label = NSString::from_str(&node.label);
-        let value: Retained<NSObject> = match node.on {
-            Some(on) => {
-                Retained::into_super(Retained::into_super(NSNumber::new_i32(i32::from(on))))
-            }
-            None => Retained::into_super(NSString::from_str(&node.value)),
-        };
-        // SAFETY: the setters of the `NSAccessibility` protocol, which `NSAccessibilityElement`
-        // adopts, take a string, a string, an object and two booleans.
-        unsafe {
-            let _: () = msg_send![self, setAccessibilityRole: &*role];
-            let _: () = msg_send![self, setAccessibilityLabel: &*label];
-            let _: () = msg_send![self, setAccessibilityValue: &*value];
-            let _: () = msg_send![self, setAccessibilityEnabled: node.enabled];
-            let _: () = msg_send![self, setAccessibilitySelected: node.selected];
-        }
-    }
-}
-
-fn contains(rect: CGRect, point: CGPoint) -> bool {
-    let (left, top) = (rect.origin.x, rect.origin.y);
-    (left..left + rect.size.width).contains(&point.x)
-        && (top..top + rect.size.height).contains(&point.y)
-}
-
-/// The elements of a window that readers are told of, over its view and taking none of its input.
-pub struct WindowAccess {
-    view: Retained<AccessView>,
-}
-
-impl WindowAccess {
-    /// Covers the window's view with one that tells readers what is shown; `wake` brings the
-    /// event loop to what a reader asked, or to tell it what is shown once it first asks.
-    pub fn attach(window: RawWindowHandle, wake: Box<dyn Fn()>) -> Option<Self> {
-        let RawWindowHandle::AppKit(handle) = window else {
-            return None;
-        };
-        // SAFETY: winit hands out the handle on the main thread, and the view it names lives as
-        // long as the window, which outlives this.
-        let parent: &View = unsafe { handle.ns_view.cast().as_ref() };
-        let marker = MainThreadMarker::from(parent);
-        // SAFETY: `NSView` has `bounds`, which is a rectangle.
-        let bounds: CGRect = unsafe { msg_send![parent, bounds] };
-        let view: Retained<AccessView> =
-            // SAFETY: `initWithFrame:` takes a rectangle, as overridden above.
-            unsafe { msg_send![AccessView::alloc(marker), initWithFrame: bounds] };
-        view.ivars().wake.replace(Some(wake));
-        // SAFETY: `NSView` takes a mask of how it resizes, and a subview to add on top.
-        unsafe {
-            let _: () = msg_send![&*view, setAutoresizingMask: FOLLOWS_SIZE];
-            let _: () = msg_send![parent, addSubview: &*view];
-        }
-        Some(Self { view })
     }
 
-    /// Whether readers are to be told what is shown: once at first, and always once one asked.
-    pub fn wants_news(&self) -> bool {
-        let state = self.view.ivars();
-        state.read.get() || !state.told.get()
-    }
-
-    /// Tells readers what is shown now, if it is not what they were told.
-    pub fn show(&self, nodes: Vec<AccessNode>) {
-        let state = self.view.ivars();
-        state.told.set(true);
-        if *state.nodes.borrow() == nodes {
-            return;
+    fn stand(&self, standing: Standing) {
+        if self.ivars().standing.replace(standing) != standing {
+            tell(move |host| host.stands(standing));
         }
-        let mut before = state.elements.take();
-        let mut elements = HashMap::with_capacity(nodes.len());
-        let mut order = Vec::with_capacity(nodes.len());
-        for node in &nodes {
-            let element = before.remove(&node.id);
-            let Some(element) = element.or_else(|| Element::new(&self.view, node.id)) else {
-                continue;
-            };
-            element.stand_for(node);
-            elements.insert(node.id, element.clone());
-            order.push(element);
-        }
-        state.elements.replace(elements);
-        state.order.replace(order);
-        state.nodes.replace(nodes);
-        let changed = NSString::from_str("AXLayoutChanged");
-        let view: *const AccessView = &*self.view;
-        // SAFETY: the view is alive, and the notification is a string AppKit copies.
-        unsafe { NSAccessibilityPostNotification(view.cast_mut().cast(), &*changed) };
-    }
-
-    /// What readers asked since the last call, in order.
-    pub fn take_asked(&self) -> Vec<Asked> {
-        self.view.ivars().asked.take()
     }
 }

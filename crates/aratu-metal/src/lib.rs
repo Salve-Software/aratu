@@ -1,4 +1,4 @@
-//! Metal backend: shared buffers written in place, no intermediate layer.
+//! Apple systems: what draws on them, and the view an app has in UIKit or AppKit.
 #![cfg(target_vendor = "apple")]
 
 mod adaptive;
@@ -9,7 +9,7 @@ mod clock;
 mod fence;
 pub mod fonts;
 mod gpu;
-mod host;
+pub mod host;
 pub mod images;
 #[cfg(target_os = "macos")]
 mod layer_shot;

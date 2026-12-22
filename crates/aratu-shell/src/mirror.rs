@@ -46,6 +46,27 @@ impl Mirror {
         self.state = Some(state.clone());
     }
 
+    /// What the field holds once `text` is in place of a range of it, in UTF-16 units.
+    #[cfg_attr(
+        target_os = "android",
+        expect(
+            dead_code,
+            reason = "Android's input methods edit a field of their own"
+        )
+    )]
+    pub(crate) fn replaced(&self, text: &str, over: [i32; 2]) -> Option<EditState> {
+        let held = &self.state.as_ref()?.text;
+        let [one, other] = over.map(|at| byte_at(held, at));
+        let (from, to) = (one.min(other), one.max(other));
+        let cursor = from + text.len();
+        Some(EditState {
+            text: [&held[..from], text, &held[to..]].concat(),
+            anchor: cursor,
+            cursor,
+            composing: None,
+        })
+    }
+
     pub(crate) fn menu_closed(&mut self) {
         self.menu = None;
     }
@@ -55,23 +76,26 @@ impl Mirror {
     }
 }
 
+/// Where a place in UTF-16 units is in bytes; one inside a character counts as its end.
+fn byte_at(text: &str, units: i32) -> usize {
+    let mut seen = 0;
+    for (at, character) in text.char_indices() {
+        if seen >= units {
+            return at;
+        }
+        seen += character.len_utf16() as i32;
+    }
+    text.len()
+}
+
 impl EditState {
-    /// Takes offsets in UTF-16 units, as phones give; one inside a character counts as its end.
+    /// Takes offsets in UTF-16 units, as platforms give them.
     pub(crate) fn from_utf16(
         text: String,
         [anchor, cursor]: [i32; 2],
         composing: Option<[i32; 2]>,
     ) -> Self {
-        let bytes = |units: i32| {
-            let mut seen = 0;
-            for (at, character) in text.char_indices() {
-                if seen >= units {
-                    return at;
-                }
-                seen += character.len_utf16() as i32;
-            }
-            text.len()
-        };
+        let bytes = |units| byte_at(&text, units);
         let (anchor, cursor) = (bytes(anchor), bytes(cursor));
         let composing = composing
             .map(|[from, to]| bytes(from.min(to))..bytes(from.max(to)))
@@ -86,13 +110,28 @@ impl EditState {
 
     /// The anchor and the cursor in UTF-16 units.
     pub(crate) fn selection_in_utf16(&self) -> [i32; 2] {
-        [self.anchor, self.cursor].map(|at| {
-            let end = (0..=at.min(self.text.len()))
-                .rev()
-                .find(|at| self.text.is_char_boundary(*at))
-                .unwrap_or(0);
-            self.text[..end].encode_utf16().count() as i32
-        })
+        [self.anchor, self.cursor].map(|at| self.units_before(at))
+    }
+
+    /// The composition in UTF-16 units.
+    #[cfg_attr(
+        any(target_os = "android", target_os = "ios"),
+        expect(
+            dead_code,
+            reason = "only AppKit is told what its input methods compose"
+        )
+    )]
+    pub(crate) fn composing_in_utf16(&self) -> Option<[i32; 2]> {
+        let range = self.composing.as_ref()?;
+        Some([range.start, range.end].map(|at| self.units_before(at)))
+    }
+
+    fn units_before(&self, at: usize) -> i32 {
+        let end = (0..=at.min(self.text.len()))
+            .rev()
+            .find(|at| self.text.is_char_boundary(*at))
+            .unwrap_or(0);
+        self.text[..end].encode_utf16().count() as i32
     }
 }
 
@@ -188,11 +227,24 @@ mod tests {
     }
 
     #[test]
+    fn an_input_method_writes_over_a_range_of_what_the_field_holds() {
+        let mut mirror = Mirror::default();
+        assert_eq!(mirror.replaced("\u{e9}", [0, 1]), None, "no field");
+        mirror.heard(&input("\u{1f980}cafe").state);
+        let written = mirror.replaced("\u{e9}", [5, 6]).expect("a field");
+        assert_eq!(written.text, "\u{1f980}caf\u{e9}");
+        assert_eq!((written.anchor, written.cursor), (9, 9));
+        let past = mirror.replaced("!", [9, 6]).expect("a field");
+        assert_eq!(past.text, "\u{1f980}cafe!", "a range past the end");
+    }
+
+    #[test]
     fn offsets_in_units_land_on_bytes() {
         let state = EditState::from_utf16("a\u{e9}\u{1f980}b".to_owned(), [1, 4], Some([4, 2]));
         assert_eq!((state.anchor, state.cursor), (1, 7));
         assert_eq!(state.composing, Some(3..7));
         assert_eq!(state.selection_in_utf16(), [1, 4]);
+        assert_eq!(state.composing_in_utf16(), Some([2, 4]));
     }
 
     #[test]

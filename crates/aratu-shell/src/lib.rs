@@ -2,10 +2,13 @@
 
 #[cfg(target_os = "android")]
 mod android;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(target_vendor = "apple")]
+mod apple;
+#[cfg(any(
+    not(any(target_vendor = "apple", target_os = "android")),
+    all(target_os = "macos", feature = "wgpu")
+))]
 mod desktop;
-#[cfg(target_os = "ios")]
-mod ios;
 #[cfg_attr(
     not(any(target_os = "android", target_os = "ios", test)),
     expect(
@@ -511,10 +514,16 @@ pub trait App {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[cfg(any(
+        not(any(target_vendor = "apple", target_os = "android")),
+        all(target_os = "macos", feature = "wgpu")
+    ))]
     #[error("the event loop failed: {0}")]
     EventLoop(#[from] winit::error::EventLoopError),
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[cfg(any(
+        not(any(target_vendor = "apple", target_os = "android")),
+        all(target_os = "macos", feature = "wgpu")
+    ))]
     #[error("cannot create the window: {0}")]
     Window(#[from] winit::error::OsError),
     #[cfg(any(
@@ -531,9 +540,6 @@ pub enum Error {
     #[cfg(target_vendor = "apple")]
     #[error(transparent)]
     Metal(#[from] aratu_metal::Error),
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    #[error("the window has no native handle: {0}")]
-    Handle(#[from] winit::raw_window_handle::HandleError),
     #[error("the Metal backend only exists on Apple platforms")]
     MetalUnavailable,
     #[cfg(target_os = "android")]
@@ -598,10 +604,14 @@ pub fn image_decoder() -> Option<ImageDecoder> {
 
 /// Runs until the window closes or `max_frames` is reached; iOS prints the report and exits.
 pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    return desktop::run(config, app);
     #[cfg(target_os = "android")]
     return android::run(config, app);
-    #[cfg(target_os = "ios")]
-    ios::run(config, app)
+    #[cfg(all(target_os = "macos", feature = "wgpu"))]
+    if config.backend == Backend::Wgpu {
+        return desktop::run(config, app);
+    }
+    #[cfg(target_vendor = "apple")]
+    return apple::run(config, app);
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    desktop::run(config, app)
 }

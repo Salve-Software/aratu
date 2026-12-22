@@ -1,6 +1,6 @@
 [package]
 name = "aratu-metal"
-description = "Metal backend: shared buffers written in place, two drawables, no intermediate layer."
+description = "Apple systems: what draws on them, and the view an app has in UIKit or AppKit."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,15 +15,40 @@ thiserror.workspace = true
 [target.'cfg(target_vendor = "apple")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3"
-objc2 = "0.6"
+objc2.workspace = true
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
-objc2-foundation = "0.3"
+objc2-foundation.workspace = true
 objc2-io-surface = "0.3"
 objc2-metal = { version = "0.3", features = ["dispatch2", "objc2-io-surface"] }
 objc2-quartz-core = "0.3"
-raw-window-handle = "0.6"
+raw-window-handle.workspace = true
 raw-window-metal = "1.1"
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-app-kit]
+workspace = true
+features = [
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSAccessibilityElement",
+    "NSAccessibilityProtocols",
+    "NSAppearance",
+    "NSApplication",
+    "NSEvent",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSTextInputClient",
+    "NSTextInputContext",
+    "NSTrackingArea",
+    "NSView",
+    "NSWindow",
+    "NSWindowRestoration",
+    "objc2-core-foundation",
+]
 
 [dev-dependencies]
 aratu-render = { workspace = true, features = ["conformance"] }

@@ -18,6 +18,8 @@ pub enum Error {
     Pipeline(String),
     #[error("the window has no AppKit or UIKit view")]
     UnsupportedWindow,
+    #[error("a window can only be opened from the main thread")]
+    NotTheMainThread,
 }
 
 pub(crate) type Device = Retained<ProtocolObject<dyn MTLDevice>>;

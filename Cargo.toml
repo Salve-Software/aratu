@@ -24,8 +24,12 @@ aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std"] }
+objc2-foundation = "0.3"
 png = "0.18"
 pollster = "1"
+raw-window-handle = "0.6"
 rustc-hash = "2.1.5"
 skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 thiserror = "2.0.21"

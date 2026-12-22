@@ -7,8 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-# Draws through wgpu on macOS too, to compare it with the backends of our own.
-wgpu = ["dep:aratu-wgpu"]
+# Has macOS too draw through wgpu in winit's window, when `Backend::Wgpu` asks, to compare.
+wgpu = ["dep:aratu-wgpu", "dep:winit"]
 
 [dependencies]
 aratu-render.workspace = true
@@ -17,12 +17,11 @@ thiserror.workspace = true
 
 [target.'cfg(not(any(target_vendor = "apple", target_os = "android")))'.dependencies]
 aratu-wgpu.workspace = true
+winit.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 aratu-wgpu = { workspace = true, optional = true }
-
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-winit.workspace = true
+winit = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 aratu-android.workspace = true
@@ -30,9 +29,7 @@ aratu-vulkan.workspace = true
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 aratu-metal.workspace = true
-
-[target.'cfg(target_os = "ios")'.dependencies]
-raw-window-handle = "0.6"
+raw-window-handle.workspace = true
 
 [lints]
 workspace = true

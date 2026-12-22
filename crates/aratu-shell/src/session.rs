@@ -71,24 +71,24 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(any(target_os = "android", target_os = "ios")),
-        expect(dead_code, reason = "only phones end an app out of sight")
+        not(any(target_os = "android", target_vendor = "apple")),
+        expect(dead_code, reason = "winit's shell has no app ended out of sight")
     )]
     pub(crate) fn save(&mut self) -> Vec<u8> {
         self.app.save()
     }
 
     #[cfg_attr(
-        not(any(target_os = "android", target_os = "ios")),
-        expect(dead_code, reason = "only phones end an app out of sight")
+        not(any(target_os = "android", target_vendor = "apple")),
+        expect(dead_code, reason = "winit's shell has no app ended out of sight")
     )]
     pub(crate) fn restore(&mut self, saved: &[u8]) {
         self.app.restore(saved);
     }
 
     #[cfg_attr(
-        not(any(target_os = "android", target_os = "ios")),
-        expect(dead_code, reason = "only phones say which link opened the app yet")
+        not(any(target_os = "android", target_vendor = "apple")),
+        expect(dead_code, reason = "winit does not say which link opened the app")
     )]
     pub(crate) fn open(&mut self, link: &str) {
         self.app.open(link);
@@ -119,8 +119,8 @@ impl<A: App> Session<A> {
 
     /// The app's last change to whether going back stays inside it, if it made one.
     #[cfg_attr(
-        not(any(target_os = "android", target_os = "ios")),
-        expect(dead_code, reason = "only a phone leaves the app by going back")
+        not(any(target_os = "android", target_vendor = "apple")),
+        expect(dead_code, reason = "in winit's shell going back never leaves the app")
     )]
     pub(crate) fn take_back(&mut self) -> Option<bool> {
         self.wants.back.take()
@@ -144,8 +144,8 @@ impl<A: App> Session<A> {
 
     /// What assistive technologies read, when it is not what they were last told and it is time.
     #[cfg_attr(
-        not(any(target_os = "ios", target_os = "android", test)),
-        expect(dead_code, reason = "only phones read the accessibility tree yet")
+        not(any(target_vendor = "apple", target_os = "android", test)),
+        expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]
     pub(crate) fn news(&mut self, now: Instant) -> Option<&[Access]> {
         if self.news_at().is_none_or(|at| now < at) {
@@ -161,8 +161,8 @@ impl<A: App> Session<A> {
 
     /// Whether the news are of another screen, which a reader goes to the start of; once.
     #[cfg_attr(
-        not(any(target_os = "ios", target_os = "android", test)),
-        expect(dead_code, reason = "only phones read the accessibility tree yet")
+        not(any(target_vendor = "apple", target_os = "android", test)),
+        expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]
     pub(crate) fn take_screen(&mut self) -> bool {
         std::mem::take(&mut self.wants.screen)
@@ -185,7 +185,7 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(any(target_os = "ios", target_os = "macos")),
+        not(target_vendor = "apple"),
         expect(dead_code, reason = "only UIKit and AppKit ask when they want")
     )]
     pub(crate) fn access(&mut self) -> Vec<Access> {
@@ -194,8 +194,8 @@ impl<A: App> Session<A> {
 
     /// Hands the app what an assistive technology asks and says whether a frame is wanted.
     #[cfg_attr(
-        not(any(target_os = "ios", target_os = "android", target_os = "macos")),
-        expect(dead_code, reason = "Linux and Windows read no accessibility tree yet")
+        not(any(target_vendor = "apple", target_os = "android")),
+        expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]
     pub(crate) fn assist(&mut self, view: View, id: u64, action: AccessAction) -> bool {
         let mut cx = Cx {

@@ -1,74 +1,33 @@
+//! The shell on Apple systems: the app's one view, whether UIKit or AppKit has it.
+
+#[cfg(target_os = "ios")]
+mod ios;
+mod keys;
+#[cfg(target_os = "macos")]
+mod macos;
+
 use std::time::{Duration, Instant};
 
-use aratu_metal::uikit::{
-    self, AccessItem, FieldKind, FieldText, Geometry, Host, Standing, TouchPhase,
+use aratu_metal::host::{
+    self, AccessItem, FieldText, Geometry, Host, Kind, Press, Standing, TouchPhase,
 };
 use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
 
-use crate::mirror::{Aid, Mirror};
+use crate::mirror::Mirror;
 use crate::session::{Session, Step};
-use crate::stats::Report;
 use crate::{
     Access, AccessAction, App, Appearance, Backend, Config, EditState, Error, Input, Insets, Key,
-    Keyboard, Life, Modifiers, Pointer, Role, TextInput, View, Waker, scroll_around,
+    Life, Modifiers, Pointer, Role, View, Waker, scroll_around,
 };
 
-/// The `UIKeyboardType` of a kind of field.
-fn keyboard_type(keyboard: Keyboard) -> isize {
-    match keyboard {
-        Keyboard::Text => 0,
-        Keyboard::Url => 3,
-        Keyboard::Number => 4,
-        Keyboard::Phone => 5,
-        Keyboard::Email => 7,
-        Keyboard::Decimal => 8,
-    }
-}
+#[cfg(target_os = "ios")]
+use ios as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
-/// Whether a `UIAccessibilityScrollDirection` is across, if it says, and has the content go on.
-fn page_of(direction: isize) -> (Option<bool>, bool) {
-    match direction {
-        1 => (Some(true), false),
-        2 => (Some(true), true),
-        3 => (Some(false), false),
-        4 => (Some(false), true),
-        5 => (None, true),
-        _ => (None, false),
-    }
-}
-
-/// Edits a field, or none any more, and shows what helps with it: UIKit tells the host meanwhile.
-fn show_editing(edit: Option<Option<TextInput>>, aids: Vec<Aid>) {
-    match edit {
-        Some(Some(input)) => {
-            let field = FieldText {
-                text: input.state.text.clone(),
-                selection: input.state.selection_in_utf16(),
-                composing: None,
-            };
-            let kind = FieldKind {
-                keyboard: keyboard_type(input.keyboard),
-                corrects: input.keyboard == Keyboard::Text && !input.secure,
-                secure: input.secure,
-                multiline: input.multiline,
-                read_only: input.read_only,
-            };
-            uikit::edit(&field, kind, input.frame, input.size);
-        }
-        Some(None) => uikit::stop_editing(),
-        None => {}
-    }
-    for aid in aids {
-        match aid {
-            Aid::Menu(Some(area)) => uikit::show_menu(area),
-            Aid::Menu(None) => uikit::hide_menu(),
-            Aid::Loupe(Some(caret)) => uikit::show_loupe(caret),
-            Aid::Loupe(None) => uikit::hide_loupe(),
-        }
-    }
-}
+pub(crate) use system::run;
 
 struct State<A> {
     session: Session<A>,
@@ -77,37 +36,69 @@ struct State<A> {
     view: View,
     mirror: Mirror,
     back: bool,
-    news_at: Option<Instant>,
+    hidden: bool,
     drawn_at: Option<Instant>,
     owed_at: Option<Instant>,
+    wake_at: Option<Instant>,
+    news_at: Option<Instant>,
+}
+
+/// Has a time be told when it comes, unless an earlier one is on its way.
+fn tell_at(told: &mut Option<Instant>, at: Instant) {
+    if told.is_none_or(|told| at < told) {
+        *told = Some(at);
+        host::due_after(at.saturating_duration_since(Instant::now()));
+    }
 }
 
 impl<A: App> State<A> {
+    fn new(config: Config, app: A) -> Self {
+        Self {
+            session: Session::new(config, app, Waker::new(host::wake)),
+            renderer: None,
+            clock: None,
+            view: View {
+                width: 0.0,
+                height: 0.0,
+                scale: 1.0,
+                safe_area: Insets::default(),
+                appearance: Appearance::Light,
+                text_scale: 1.0,
+            },
+            mirror: Mirror::default(),
+            back: false,
+            hidden: false,
+            drawn_at: None,
+            owed_at: None,
+            wake_at: None,
+            news_at: None,
+        }
+    }
+
     /// Brings a frame: with the next refresh, or by itself while the clock is at rest.
     fn schedule(&mut self) {
-        let Some(clock) = &self.clock else { return };
+        let Some(clock) = &self.clock else {
+            return tell_at(&mut self.owed_at, Instant::now());
+        };
         let last = self.drawn_at;
         match last.map_or(Some(Duration::ZERO), |drawn| clock.wait_after(drawn)) {
             None => clock.set_running(true),
             Some(Duration::ZERO) => self.tick(),
-            Some(wait) => self.owe(wait),
+            Some(wait) => tell_at(&mut self.owed_at, Instant::now() + wait),
         }
     }
 
     /// Has the clock tick while frames follow one another, and owes one until it does.
     fn go_on(&mut self) {
-        let Some(clock) = &self.clock else { return };
-        clock.set_running(true);
-        if let Some(wait) = clock.wait_after(Instant::now()) {
-            self.owe(wait);
-        }
-    }
-
-    fn owe(&mut self, wait: Duration) {
-        let at = Instant::now() + wait;
-        if self.owed_at.is_none_or(|owed| at < owed) {
-            self.owed_at = Some(at);
-            uikit::frame_after(wait);
+        let wait = match &self.clock {
+            Some(clock) => {
+                clock.set_running(true);
+                clock.wait_after(Instant::now())
+            }
+            None => Some(Duration::ZERO),
+        };
+        if let Some(wait) = wait {
+            tell_at(&mut self.owed_at, Instant::now() + wait);
         }
     }
 
@@ -117,25 +108,13 @@ impl<A: App> State<A> {
         }
     }
 
-    /// Sets the wake-up the app asked for, and shows or hides the keyboard as it asked.
+    /// Carries out what the app asked during its last call: a later frame and text input.
     fn settle(&mut self) {
         if let Some(at) = self.session.take_frame_at() {
-            uikit::wake_after(at.saturating_duration_since(Instant::now()));
+            tell_at(&mut self.wake_at, at);
         }
-        let input = self.session.take_text_input();
-        let aids = input.as_ref();
-        let aids = aids.map(|input| self.mirror.follow_aids(input.as_ref()).collect());
-        let aids: Vec<Aid> = aids.unwrap_or_default();
-        let edit = match input {
-            Some(Some(input)) => self.mirror.follow(&input).map(|input| Some(input.clone())),
-            Some(None) => {
-                self.mirror.close();
-                Some(None)
-            }
-            None => None,
-        };
-        if edit.is_some() || !aids.is_empty() {
-            uikit::after_host(move || show_editing(edit, aids));
+        if let Some(input) = self.session.take_text_input() {
+            system::follow(&mut self.mirror, input);
         }
         if let Some(inside) = self.session.take_back() {
             self.back = inside;
@@ -143,24 +122,23 @@ impl<A: App> State<A> {
         self.read_out();
     }
 
-    /// Has who asks what is read get it anew when it changed, and tells VoiceOver in good time.
+    /// Has who asks what is read get it anew when it changed, and tells readers in good time.
     fn read_out(&mut self) {
         let Some(at) = self.session.news_at() else {
             return;
         };
-        uikit::access_changed();
-        if !uikit::is_read_aloud() {
+        system::access_changed();
+        if !system::is_read_aloud() {
             return;
         }
         let now = Instant::now();
         if self.session.news(now).is_some() {
             match self.session.take_screen() {
-                true => uikit::screen_changed(),
-                false => uikit::read_again(),
+                true => system::screen_changed(),
+                false => system::read_again(),
             }
-        } else if at > now && self.news_at != Some(at) {
-            self.news_at = Some(at);
-            uikit::wake_after(at - now);
+        } else if at > now {
+            tell_at(&mut self.news_at, at);
         }
     }
 
@@ -190,12 +168,9 @@ impl<A: App> State<A> {
         self.settle();
         match step {
             Step::Drawn { more: true } | Step::Retry => self.go_on(),
-            Step::Drawn { .. } | Step::Skipped if uikit::keyboard_moves() => self.go_on(),
+            Step::Drawn { .. } | Step::Skipped if system::keyboard_moves() => self.go_on(),
             Step::Drawn { more: false } | Step::Skipped => self.rest(),
-            Step::Finished => {
-                println!("{}", self.session.report().to_json());
-                std::process::exit(0);
-            }
+            Step::Finished => system::end(Ok(self.session.report())),
         }
     }
 }
@@ -205,14 +180,13 @@ fn create_renderer(
     view: RawWindowHandle,
     width: u32,
     height: u32,
-) -> Result<Box<dyn WindowRenderer>, aratu_metal::Error> {
+) -> Result<Box<dyn WindowRenderer>, Error> {
     Ok(match backend {
         Backend::Metal => Box::new(WindowBackend::new(view, width, height)?),
         Backend::Surface => Box::new(SurfaceBackend::new(view, width, height)?),
         Backend::Layers => Box::new(LayerBackend::new(view, width, height)?),
-        Backend::Auto | Backend::Adaptive | Backend::Wgpu => {
-            Box::new(AdaptiveBackend::new(view, width, height)?)
-        }
+        Backend::Auto | Backend::Adaptive => Box::new(AdaptiveBackend::new(view, width, height)?),
+        Backend::Wgpu => return Err(Error::WgpuUnavailable),
     })
 }
 
@@ -236,25 +210,50 @@ fn view_of(geometry: Geometry, config: &Config) -> View {
     }
 }
 
+/// Whether a `UIAccessibilityScrollDirection` is across, if it says, and has the content go on.
+fn page_of(direction: isize) -> (Option<bool>, bool) {
+    match direction {
+        1 => (Some(true), false),
+        2 => (Some(true), true),
+        3 => (Some(false), false),
+        4 => (Some(false), true),
+        5 => (None, true),
+        _ => (None, false),
+    }
+}
+
+fn kind_of(access: &Access) -> Kind {
+    match access.role {
+        Role::TextField => Kind::Field,
+        _ if access.state.steps => Kind::Slider,
+        _ if access.state.checked.is_some() => Kind::Toggle,
+        Role::Button => Kind::Button,
+        Role::Header => Kind::Header,
+        Role::Image => Kind::Image,
+        Role::Text | Role::Scroll => Kind::Text,
+    }
+}
+
 impl<A: App> Host for State<A> {
     fn has_dark(&self) -> bool {
         self.session.config().dark_background.is_some()
     }
 
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {
-        let backend = self.session.config().backend;
+        self.clock = FrameClock::new(view, system::refresh);
+        let backend = match self.session.config().backend {
+            Backend::Wgpu => Backend::Wgpu,
+            _ if self.clock.is_none() => Backend::Metal,
+            chosen => chosen,
+        };
         self.renderer = match create_renderer(backend, view, geometry.width, geometry.height) {
             Ok(renderer) => Some(renderer),
-            Err(error) => {
-                eprintln!("aratu: {error}");
-                std::process::exit(1);
-            }
+            Err(error) => return system::end(Err(error)),
         };
-        self.clock = FrameClock::new(view, uikit::refresh);
         self.view = view_of(geometry, self.session.config());
         let view = self.view;
         self.session.start(view);
-        self.schedule();
+        self.tick();
     }
 
     fn resized(&mut self, geometry: Geometry) {
@@ -267,26 +266,6 @@ impl<A: App> Host for State<A> {
         self.tick();
     }
 
-    fn slides(&self) -> bool {
-        let renderer = self.renderer.as_ref();
-        renderer.is_some_and(|renderer| renderer.slides())
-    }
-
-    fn touch(&mut self, phase: TouchPhase, finger: u32, x: f32, y: f32) {
-        let pointer = Pointer::Touch(finger);
-        let input = match phase {
-            TouchPhase::Began => Input::Down { x, y, pointer },
-            TouchPhase::Moved => Input::Move { x, y, pointer },
-            TouchPhase::Ended => Input::Up { x, y, pointer },
-            TouchPhase::Cancelled => Input::Cancel,
-        };
-        let view = self.view;
-        if self.session.input(view, input) {
-            self.schedule();
-        }
-        self.settle();
-    }
-
     fn refreshed(&mut self) {
         self.tick();
     }
@@ -295,10 +274,63 @@ impl<A: App> Host for State<A> {
         self.schedule();
     }
 
-    fn frame_due(&mut self) {
-        if self.owed_at.take_if(|at| *at <= Instant::now()).is_some() {
-            self.schedule();
+    fn due(&mut self) {
+        let now = Instant::now();
+        let came = |at: &mut Option<Instant>| at.take_if(|at| *at <= now).is_some();
+        if came(&mut self.news_at) {
+            self.read_out();
         }
+        let (owed, woken) = (came(&mut self.owed_at), came(&mut self.wake_at));
+        match owed && self.clock.is_none() {
+            true => self.tick(),
+            false if owed || woken => self.schedule(),
+            false => {}
+        }
+    }
+
+    fn slides(&self) -> bool {
+        let renderer = self.renderer.as_ref();
+        renderer.is_some_and(|renderer| renderer.slides())
+    }
+
+    fn touch(&mut self, phase: TouchPhase, finger: Option<u32>, x: f32, y: f32) {
+        let pointer = finger.map_or(Pointer::Mouse, Pointer::Touch);
+        self.deliver(match phase {
+            TouchPhase::Began => Input::Down { x, y, pointer },
+            TouchPhase::Moved => Input::Move { x, y, pointer },
+            TouchPhase::Ended => Input::Up { x, y, pointer },
+            TouchPhase::Cancelled => Input::Cancel,
+        });
+    }
+
+    fn scrolled(&mut self, [x, y]: [f32; 2], [dx, dy]: [f32; 2]) {
+        self.deliver(Input::Scroll { x, y, dx, dy });
+    }
+
+    fn spread(&mut self, [x, y]: [f32; 2], scale: f32, turn: f32) {
+        self.deliver(Input::Pinch { x, y, scale, turn });
+    }
+
+    fn spread_ended(&mut self) {
+        self.deliver(Input::PinchEnd);
+    }
+
+    fn pressed(&mut self, press: Press) {
+        if let Some(input) = keys::input_of(press) {
+            self.deliver(input);
+        }
+    }
+
+    fn typed(&mut self, text: String, over: Option<[i32; 2]>) {
+        let edited = over.and_then(|over| self.mirror.replaced(&text, over));
+        self.deliver(match edited {
+            Some(edit) => Input::Edit(edit),
+            None => Input::Text(text),
+        });
+    }
+
+    fn composed(&mut self, text: String) {
+        self.deliver(Input::Compose(text));
     }
 
     fn edited(&mut self, field: FieldText) {
@@ -325,27 +357,6 @@ impl<A: App> Host for State<A> {
     }
 
     fn access(&mut self) -> Vec<AccessItem> {
-        const BUTTON: u64 = 1;
-        const PICKED: u64 = 1 << 3;
-        const OFF: u64 = 1 << 8;
-        const STEPS: u64 = 1 << 12;
-        let traits = |access: &Access| {
-            let role = match access.role {
-                Role::Button => BUTTON,
-                Role::Image => 1 << 2,
-                Role::Text => 1 << 6,
-                Role::Header => 1 << 16,
-                Role::TextField | Role::Scroll => 0,
-            };
-            let state = access.state;
-            let role = match state.steps {
-                true => role & !BUTTON | STEPS,
-                false => role,
-            };
-            let toggles = state.checked.map_or(0, |_| uikit::toggle_trait());
-            let off = if state.off { OFF } else { 0 };
-            role | toggles | off | if state.picked { PICKED } else { 0 }
-        };
         let mut read = self.session.access();
         read.retain(|access| access.scroll.is_none());
         read.into_iter()
@@ -353,12 +364,12 @@ impl<A: App> Host for State<A> {
                 id: access.id,
                 row: access.row,
                 frame: access.frame,
-                traits: traits(&access),
+                kind: kind_of(&access),
                 label: access.label,
-                value: match access.state.checked {
-                    Some(on) => String::from(if on { "1" } else { "0" }),
-                    None => access.value,
-                },
+                value: access.value,
+                enabled: !access.state.off,
+                picked: access.state.picked,
+                on: access.state.checked,
             })
             .collect()
     }
@@ -410,8 +421,15 @@ impl<A: App> Host for State<A> {
             Standing::Inactive => Life::Inactive,
             Standing::Hidden => Life::Hidden,
         }));
-        if let (Standing::Hidden, Some(renderer)) = (standing, &mut self.renderer) {
-            renderer.release();
+        let hidden = standing == Standing::Hidden;
+        match (std::mem::replace(&mut self.hidden, hidden), hidden) {
+            (false, true) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.release();
+                }
+            }
+            (true, false) => self.schedule(),
+            _ => {}
         }
     }
 
@@ -431,26 +449,9 @@ impl<A: App> Host for State<A> {
         self.session.open(link);
         self.schedule();
     }
-}
 
-pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
-    let state = State {
-        session: Session::new(config, app, Waker::new(aratu_metal::uikit::wake)),
-        renderer: None,
-        clock: None,
-        view: View {
-            width: 0.0,
-            height: 0.0,
-            scale: 1.0,
-            safe_area: Insets::default(),
-            appearance: Appearance::Light,
-            text_scale: 1.0,
-        },
-        mirror: Mirror::default(),
-        back: false,
-        news_at: None,
-        drawn_at: None,
-        owed_at: None,
-    };
-    aratu_metal::uikit::run(Box::new(state))
+    #[cfg(target_os = "macos")]
+    fn ended(&mut self) {
+        macos::keep(Ok(self.session.report()));
+    }
 }
