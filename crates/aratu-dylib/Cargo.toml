@@ -10,9 +10,11 @@ publish.workspace = true
 crate-type = ["dylib"]
 
 [features]
+components = ["dep:aratu-components"]
 web = ["dep:aratu-web"]
 
 [dependencies]
+aratu-components = { workspace = true, optional = true }
 aratu-dev.workspace = true
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }

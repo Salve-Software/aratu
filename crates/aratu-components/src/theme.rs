@@ -1,0 +1,149 @@
+//! The colors and shapes of the components. The functions named after colors are reactive, and
+//! can be given wherever an element takes a color.
+
+use aratu_ui::{Appearance, Rgba, Signal, appearance, signal, unowned};
+
+/// The colors for one appearance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colors {
+    pub background: Rgba,
+    pub surface: Rgba,
+    pub field: Rgba,
+    pub border: Rgba,
+    pub text: Rgba,
+    pub muted_text: Rgba,
+    pub accent: Rgba,
+    pub on_accent: Rgba,
+    pub danger: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Theme {
+    pub light: Colors,
+    pub dark: Colors,
+    pub radius: f32,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            light: Colors {
+                background: Rgba::hex(0xf5f7f6),
+                surface: Rgba::hex(0xffffff),
+                field: Rgba::hex(0xe7ebe9),
+                border: Rgba::hex(0xd8dedb),
+                text: Rgba::hex(0x14201d),
+                muted_text: Rgba::hex(0x5b6b66),
+                accent: Rgba::hex(0x0f766e),
+                on_accent: Rgba::hex(0xffffff),
+                danger: Rgba::hex(0xc2372b),
+            },
+            dark: Colors {
+                background: Rgba::hex(0x0d1211),
+                surface: Rgba::hex(0x18201e),
+                field: Rgba::hex(0x26302d),
+                border: Rgba::hex(0x33403c),
+                text: Rgba::hex(0xeaf0ee),
+                muted_text: Rgba::hex(0x96a5a0),
+                accent: Rgba::hex(0x35bfad),
+                on_accent: Rgba::hex(0x05201c),
+                danger: Rgba::hex(0xf1786c),
+            },
+            radius: 12.0,
+        }
+    }
+}
+
+thread_local! {
+    static THEME: Signal<Theme> = unowned(|| signal(Theme::default()));
+}
+
+/// Changes the theme of every component, also of the mounted ones.
+pub fn set_theme(theme: Theme) {
+    THEME.with(|current| current.set(theme));
+}
+
+/// Returns the current theme. Reactive.
+pub fn theme() -> Theme {
+    THEME.with(|theme| theme.get())
+}
+
+/// Returns the colors of the theme for the current appearance. Reactive.
+pub fn colors() -> Colors {
+    let theme = theme();
+    match appearance() {
+        Appearance::Light => theme.light,
+        Appearance::Dark => theme.dark,
+    }
+}
+
+pub fn background() -> Rgba {
+    colors().background
+}
+
+pub fn surface() -> Rgba {
+    colors().surface
+}
+
+pub fn field() -> Rgba {
+    colors().field
+}
+
+pub fn border() -> Rgba {
+    colors().border
+}
+
+pub fn text() -> Rgba {
+    colors().text
+}
+
+pub fn muted_text() -> Rgba {
+    colors().muted_text
+}
+
+pub fn accent() -> Rgba {
+    colors().accent
+}
+
+pub fn on_accent() -> Rgba {
+    colors().on_accent
+}
+
+pub fn danger() -> Rgba {
+    colors().danger
+}
+
+pub(crate) fn radius() -> f32 {
+    aratu_ui::untrack(theme).radius
+}
+
+#[cfg(test)]
+mod tests {
+    use aratu_ui::{Headless, row};
+
+    use super::*;
+
+    #[test]
+    fn a_new_theme_changes_what_is_mounted() {
+        let app = |scene: &Headless| {
+            let layers = scene.scene().layers();
+            layers[0]
+                .quads
+                .styles()
+                .iter()
+                .map(|style| style.fill)
+                .next()
+        };
+        let mut running = Headless::new(100.0, 100.0, 1.0, || {
+            row().size(50.0, 50.0).background(accent)
+        });
+        assert_eq!(app(&running), Some(Theme::default().light.accent));
+
+        let blue = Rgba::rgb(0, 0, 255);
+        let mut theme = Theme::default();
+        theme.light.accent = blue;
+        set_theme(theme);
+        running.settle();
+        assert_eq!(app(&running), Some(blue));
+    }
+}

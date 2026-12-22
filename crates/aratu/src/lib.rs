@@ -1,5 +1,7 @@
 //! Apps for iOS, Android and the desktop, with one code base in Rust.
 
+#[cfg(feature = "components")]
+pub use aratu_components as components;
 pub use aratu_ui::*;
 #[cfg(feature = "web")]
 pub use aratu_web as web;

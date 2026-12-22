@@ -1,0 +1,262 @@
+//! Buttons.
+
+use std::rc::Rc;
+
+use aratu_ui::{
+    Element, Icon, Insets, IntoProp, Justify, Rgba, Signal, Weight, animate, icon, row, show,
+    signal, text,
+};
+
+use crate::progress::spinner;
+use crate::theme;
+
+const PRESSED_SHADE: f32 = 0.16;
+const RELEASE_SECONDS: f32 = 0.25;
+
+/// What a button is for, which gives it its colors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonKind {
+    #[default]
+    Primary,
+    Secondary,
+    Plain,
+    Danger,
+}
+
+impl ButtonKind {
+    fn colors(self) -> [Rgba; 2] {
+        let colors = theme::colors();
+        match self {
+            Self::Primary => [colors.accent, colors.on_accent],
+            Self::Secondary => [colors.field, colors.text],
+            Self::Plain => [colors.accent.with_opacity(0.0), colors.accent],
+            Self::Danger => [colors.danger, colors.on_accent],
+        }
+    }
+}
+
+type Condition = Box<dyn Fn() -> bool>;
+
+/// A button that is being described. It becomes an element when it is given to a parent.
+#[must_use]
+pub struct Button {
+    label: Element,
+    icon: Option<Icon>,
+    is_small: bool,
+    state: ButtonState,
+    on_tap: Option<Box<dyn FnMut()>>,
+}
+
+struct ButtonState {
+    kind: ButtonKind,
+    press: Signal<f32>,
+    disabled: Option<Condition>,
+    busy: Option<Condition>,
+}
+
+impl ButtonState {
+    fn is_disabled(&self) -> bool {
+        self.disabled.as_ref().is_some_and(|disabled| disabled())
+    }
+
+    fn is_busy(&self) -> bool {
+        self.busy.as_ref().is_some_and(|busy| busy())
+    }
+
+    fn is_off(&self) -> bool {
+        self.is_disabled() || self.is_busy()
+    }
+
+    fn fill(&self) -> Rgba {
+        let [fill, ink] = self.kind.colors();
+        match (self.is_disabled(), self.kind) {
+            (true, ButtonKind::Plain) => fill,
+            (true, _) => theme::field(),
+            (false, _) => fill.mix(ink, self.press.get() * PRESSED_SHADE),
+        }
+    }
+
+    fn ink(&self) -> Rgba {
+        let [_, ink] = self.kind.colors();
+        match (self.is_busy(), self.is_disabled()) {
+            (true, _) => ink.with_opacity(0.0),
+            (false, true) => theme::muted_text(),
+            (false, false) => ink,
+        }
+    }
+}
+
+pub fn button<Kind>(label: impl IntoProp<String, Kind>) -> Button {
+    Button {
+        label: text(label),
+        icon: None,
+        is_small: false,
+        state: ButtonState {
+            kind: ButtonKind::default(),
+            press: signal(0.0),
+            disabled: None,
+            busy: None,
+        },
+        on_tap: None,
+    }
+}
+
+impl Button {
+    pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
+        self.on_tap = Some(Box::new(handler));
+        self
+    }
+
+    pub fn kind(mut self, kind: ButtonKind) -> Self {
+        self.state.kind = kind;
+        self
+    }
+
+    pub fn small(mut self) -> Self {
+        self.is_small = true;
+        self
+    }
+
+    /// Shows an icon before the label.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Ignores taps while `disabled` returns true.
+    pub fn disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
+        self.state.disabled = Some(Box::new(disabled));
+        self
+    }
+
+    /// Shows a spinner instead of the label while `busy` returns true, and ignores taps.
+    pub fn busy(mut self, busy: impl Fn() -> bool + 'static) -> Self {
+        self.state.busy = Some(Box::new(busy));
+        self
+    }
+}
+
+impl From<Button> for Element {
+    fn from(button: Button) -> Self {
+        let (kind, press) = (button.state.kind, button.state.press);
+        let can_be_busy = button.state.busy.is_some();
+        let state = Rc::new(button.state);
+        let color = |read: fn(&ButtonState) -> Rgba| {
+            let state = Rc::clone(&state);
+            move || read(&state)
+        };
+        let condition = |read: fn(&ButtonState) -> bool| {
+            let state = Rc::clone(&state);
+            move || read(&state)
+        };
+        let (height, side, size) = if button.is_small {
+            (36.0, 14.0, 15.0)
+        } else {
+            (48.0, 20.0, 16.0)
+        };
+
+        let mut element = row()
+            .min_height(height)
+            .shrink(0.0)
+            .center()
+            .gap(8.0)
+            .padding_edges(Insets::horizontal(side))
+            .radius(theme::radius())
+            .background(color(ButtonState::fill))
+            .on_press(move |is_down| show_press(press, is_down))
+            .accessibility_disabled(condition(ButtonState::is_off));
+        if let Some(mut on_tap) = button.on_tap {
+            let is_off = condition(ButtonState::is_off);
+            element = element.on_tap(move || {
+                if !is_off() {
+                    on_tap();
+                }
+            });
+        }
+        if let Some(image) = button.icon {
+            let image = icon(image).font_size(size + 4.0);
+            element = element.child(image.color(color(ButtonState::ink)));
+        }
+        let label = button.label.font_size(size).weight(Weight::SEMIBOLD);
+        element = element.child(label.color(color(ButtonState::ink)));
+        if can_be_busy {
+            let arc = move || {
+                let place = row().absolute().inset(0.0).center();
+                let arc = spinner().color(move || kind.colors()[1]);
+                place.justify(Justify::Center).child(arc)
+            };
+            element = element.child(show(condition(ButtonState::is_busy), arc));
+        }
+        element
+    }
+}
+
+pub(crate) fn show_press(press: Signal<f32>, is_down: bool) {
+    if is_down {
+        press.set(1.0);
+    } else {
+        animate(press, 0.0, RELEASE_SECONDS);
+    }
+}
+
+/// An icon to tap. The label is for assistive technologies.
+pub fn icon_button(
+    image: Icon,
+    label: impl Into<String>,
+    on_tap: impl FnMut() + 'static,
+) -> Element {
+    let press = signal(0.0);
+    row()
+        .size(44.0, 44.0)
+        .shrink(0.0)
+        .center()
+        .radius(22.0)
+        .background(move || theme::text().with_opacity(press.get() * 0.1))
+        .on_press(move |is_down| show_press(press, is_down))
+        .on_tap(on_tap)
+        .accessibility_label(label)
+        .child(icon(image).font_size(24.0).color(theme::text))
+}
+
+#[cfg(test)]
+mod tests {
+    use aratu_ui::{Headless, column};
+
+    use super::*;
+
+    #[test]
+    fn a_button_that_is_off_ignores_taps() {
+        let (taps, is_disabled, is_busy) = (signal(0), signal(true), signal(false));
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let save = button("Save")
+                .on_tap(move || taps.update(|taps| *taps += 1))
+                .disabled(move || is_disabled.get())
+                .busy(move || is_busy.get());
+            column().fill().child(save)
+        });
+        app.tap("Save");
+        assert!(app.find("Save").is_some_and(|save| save.state.disabled));
+        is_disabled.set(false);
+        app.tap("Save");
+        is_busy.set(true);
+        app.tap("Save");
+        assert_eq!(taps.get(), 1);
+    }
+
+    #[test]
+    fn a_button_is_large_enough_for_a_finger() {
+        let app = Headless::new(400.0, 800.0, 1.0, || {
+            column()
+                .fill()
+                .child(button("Ok").on_tap(|| {}))
+                .child(icon_button(Icon::new(""), "Close", || {}))
+        });
+        for label in ["Ok", "Close"] {
+            let [_, _, width, height] = app.find(label).expect("a button").frame;
+            assert!(
+                width >= 44.0 && height >= 44.0,
+                "{label}: {width} by {height}"
+            );
+        }
+    }
+}

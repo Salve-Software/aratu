@@ -1,0 +1,138 @@
+//! Cards, separators and the rows of a list.
+
+use aratu_ui::{Element, Icon, Insets, IntoProp, column, icon, row, signal};
+
+use crate::button::show_press;
+use crate::text::{body, caption};
+use crate::theme;
+
+const CHEVRON: Icon = Icon::new(include_str!("../icons/chevron.svg"));
+
+/// A box for things that belong together.
+pub fn card() -> Element {
+    column()
+        .padding(16.0)
+        .gap(12.0)
+        .radius(theme::radius() + 4.0)
+        .background(theme::surface)
+        .border(1.0, theme::border)
+}
+
+/// A thin line between two elements.
+pub fn separator() -> Element {
+    row().height(1.0).shrink(0.0).background(theme::border)
+}
+
+/// A row that is being described. It becomes an element when it is given to a parent.
+#[must_use]
+pub struct ListRow {
+    title: Element,
+    subtitle: Option<Element>,
+    leading: Option<Element>,
+    trailing: Option<Element>,
+    has_chevron: bool,
+    on_tap: Option<Box<dyn FnMut()>>,
+}
+
+/// A row with a title, for a list, a menu or a page of settings.
+pub fn list_row<Kind>(title: impl IntoProp<String, Kind>) -> ListRow {
+    ListRow {
+        title: body(title),
+        subtitle: None,
+        leading: None,
+        trailing: None,
+        has_chevron: false,
+        on_tap: None,
+    }
+}
+
+impl ListRow {
+    pub fn subtitle<Kind>(mut self, subtitle: impl IntoProp<String, Kind>) -> Self {
+        self.subtitle = Some(caption(subtitle));
+        self
+    }
+
+    pub fn icon(self, image: Icon) -> Self {
+        self.leading(icon(image).font_size(24.0).color(theme::accent))
+    }
+
+    /// Puts an element before the title.
+    pub fn leading(mut self, element: impl Into<Element>) -> Self {
+        self.leading = Some(element.into());
+        self
+    }
+
+    /// Puts an element at the end of the row.
+    pub fn trailing(mut self, element: impl Into<Element>) -> Self {
+        self.trailing = Some(element.into());
+        self
+    }
+
+    /// Shows that a tap opens another screen.
+    pub fn chevron(mut self) -> Self {
+        self.has_chevron = true;
+        self
+    }
+
+    pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
+        self.on_tap = Some(Box::new(handler));
+        self
+    }
+}
+
+impl From<ListRow> for Element {
+    fn from(list_row: ListRow) -> Self {
+        let mut texts = column().flex(1.0).gap(2.0).child(list_row.title);
+        if let Some(subtitle) = list_row.subtitle {
+            texts = texts.child(subtitle);
+        }
+        let mut element = row()
+            .min_height(52.0)
+            .shrink(0.0)
+            .center()
+            .gap(14.0)
+            .padding_edges(Insets::horizontal(16.0) + Insets::vertical(10.0))
+            .children(list_row.leading)
+            .child(texts)
+            .children(list_row.trailing);
+        if list_row.has_chevron {
+            let arrow = icon(CHEVRON).font_size(18.0).color(theme::muted_text);
+            element = element.child(arrow);
+        }
+        if let Some(on_tap) = list_row.on_tap {
+            let press = signal(0.0);
+            element = element
+                .background(move || theme::text().with_opacity(press.get() * 0.07))
+                .on_press(move |is_down| show_press(press, is_down))
+                .on_tap(on_tap);
+        }
+        element
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use aratu_ui::{Headless, text};
+
+    use super::*;
+
+    #[test]
+    fn a_row_is_read_as_one_button() {
+        let taps = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&taps);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let account = list_row("Account")
+                .subtitle("ana@example.com")
+                .trailing(text("Pro"))
+                .chevron()
+                .on_tap(move || counted.set(counted.get() + 1));
+            column().fill().child(account).child(separator())
+        });
+        assert_eq!(app.read().len(), 1);
+        app.tap("Account");
+        assert_eq!(taps.get(), 1);
+    }
+}
