@@ -14,20 +14,22 @@ mod words;
 
 use std::ops::Range;
 
-pub use aratu_fonts::FontFamily;
-pub use icons::Icon;
-pub use spans::Span;
-
 use aratu_fonts::Platform;
 use aratu_scene::{GlyphStyle, Image, ImageStyle, Rect, Rgba, Room, Scene};
 use harfrust::{Feature, Tag};
 use unicode_segmentation::UnicodeSegmentation;
 
 use fonts::{Asked, Fonts};
-use lines::{Across, Lines, Placed, Row};
+use lines::placing::{Across, Placed};
+use lines::{Lines, Row};
 use rasters::{AtlasFull, Rasters};
 use spans::{Bar, Spans};
 use words::{Glyph, Setting, Shaper, Words};
+
+pub use aratu_fonts::FontFamily;
+
+pub use icons::Icon;
+pub use spans::Span;
 
 /// Stroke thickness from 100 to 900, as CSS and OpenType number it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -410,7 +412,7 @@ impl TextSystem {
             let cut = self.fonts.cut(self.styles[usize::from(number)].cuts[0]);
             (style.size * cut.ascent, style.size * cut.descent)
         });
-        lines::baseline_in(style.line_height, extremes)
+        lines::placing::baseline_in(style.line_height, extremes)
     }
 
     /// Puts in `out` a glyph per visible character of some rows, from the corner of the paragraph.
