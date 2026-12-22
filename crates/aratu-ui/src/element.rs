@@ -207,7 +207,9 @@ impl Handlers {
         self.tap.is_some()
             || self.press.is_some()
             || self.long_press.is_some()
+            || self.double_tap.is_some()
             || self.pan.is_some()
+            || self.pinch.is_some()
     }
 }
 

@@ -134,6 +134,29 @@ fn picture(pinches: &Rc<RefCell<Vec<Pinch>>>) -> Element {
 }
 
 #[test]
+fn an_element_that_shows_nothing_hears_two_taps_and_two_fingers() {
+    let said = Log::default();
+    let (tapped, pinched) = (Rc::clone(&said), Rc::clone(&said));
+    let bare = || row().size(200.0, 100.0).shrink(0.0);
+    let screen = column()
+        .fill()
+        .child(bare().on_double_tap(move |_| log(&tapped, "tapped twice")))
+        .child(bare().on_pinch(move |_| log(&pinched, "pinched")));
+    let mut hand = Hand::over(screen);
+    for _ in 0..2 {
+        hand.down(ONE, [50.0, 50.0]);
+        hand.up(ONE, [50.0, 50.0]);
+    }
+    assert_eq!(taken(&said), ["tapped twice"]);
+
+    hand.down(ONE, [40.0, 140.0]);
+    hand.down(TWO, [90.0, 140.0]);
+    hand.slide(TWO, [90.0, 140.0], [140.0, 140.0]);
+    let heard = taken(&said);
+    assert!(!heard.is_empty() && heard.iter().all(|what| what == "pinched"));
+}
+
+#[test]
 fn two_fingers_move_enlarge_and_turn_an_element() {
     let pinches = Rc::default();
     let said = Log::default();
