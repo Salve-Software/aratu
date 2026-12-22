@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::{Answer, Error, Method, Request, RequestHandle, Sender};
+use crate::{Error, Method, Request, RequestHandle, Response, Result, Sender};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const LARGE: usize = 3 << 20;
@@ -18,20 +18,20 @@ type Case = (&'static str, fn(Sender));
 macro_rules! sender_tests {
     ($send:path) => {
         $crate::sender_tests!(@cases $send;
-            an_answer_has_its_status_its_headers_and_its_body
-            a_request_goes_as_it_was_written
+            a_response_has_its_status_headers_and_body
+            the_server_receives_the_request_as_written
             every_method_is_sent
-            a_status_that_says_no_is_an_answer
+            an_error_status_is_a_response
             a_redirect_is_followed
-            a_body_comes_unpacked
-            a_large_body_comes_whole
-            many_requests_go_at_once
-            what_may_be_kept_is_not_asked_for_again
-            no_cookie_is_kept
-            what_does_not_come_in_time_is_given_up
-            a_server_that_is_not_there_is_not_reached
-            an_address_that_is_none_is_refused
-            what_is_let_go_of_is_not_waited_for
+            a_compressed_body_is_decompressed
+            a_large_body_arrives_complete
+            many_requests_run_at_once
+            a_cacheable_response_is_not_requested_again
+            cookies_are_not_stored
+            a_slow_response_times_out
+            a_missing_server_is_unreachable
+            an_invalid_url_is_rejected
+            a_dropped_request_is_cancelled
         );
     };
     (@cases $send:path; $($case:ident)*) => {
@@ -45,29 +45,29 @@ macro_rules! sender_tests {
 }
 
 /// Runs every case in order and panics on the first failure.
-pub fn run_all(send: Sender, mut tell: impl FnMut(&str)) {
+pub fn run_all(send: Sender, mut on_passed: impl FnMut(&str)) {
     let cases: [Case; 14] = [
+        ("response parts", a_response_has_its_status_headers_and_body),
         (
-            "an answer has its parts",
-            an_answer_has_its_status_its_headers_and_its_body,
+            "request as written",
+            the_server_receives_the_request_as_written,
         ),
-        ("as written", a_request_goes_as_it_was_written),
         ("every method", every_method_is_sent),
-        ("a no is an answer", a_status_that_says_no_is_an_answer),
+        ("error status", an_error_status_is_a_response),
         ("redirects", a_redirect_is_followed),
-        ("unpacked", a_body_comes_unpacked),
-        ("large bodies", a_large_body_comes_whole),
-        ("many at once", many_requests_go_at_once),
-        ("kept", what_may_be_kept_is_not_asked_for_again),
-        ("no cookies", no_cookie_is_kept),
-        ("in time", what_does_not_come_in_time_is_given_up),
-        ("not there", a_server_that_is_not_there_is_not_reached),
-        ("no address", an_address_that_is_none_is_refused),
-        ("let go of", what_is_let_go_of_is_not_waited_for),
+        ("compressed body", a_compressed_body_is_decompressed),
+        ("large body", a_large_body_arrives_complete),
+        ("many at once", many_requests_run_at_once),
+        ("cache", a_cacheable_response_is_not_requested_again),
+        ("no cookies", cookies_are_not_stored),
+        ("timeout", a_slow_response_times_out),
+        ("unreachable server", a_missing_server_is_unreachable),
+        ("invalid URL", an_invalid_url_is_rejected),
+        ("cancelled request", a_dropped_request_is_cancelled),
     ];
     for (name, case) in cases {
         case(send);
-        tell(name);
+        on_passed(name);
     }
 }
 
@@ -85,26 +85,28 @@ struct ReceivedRequest {
 
 impl ReceivedRequest {
     fn read(stream: &mut BufReader<TcpStream>) -> Option<Self> {
-        let mut got = Self::default();
+        let mut request = Self::default();
         stream
-            .read_line(&mut got.line)
+            .read_line(&mut request.line)
             .ok()
             .filter(|read| *read > 0)?;
-        got.line.truncate(got.line.trim_end().len());
+        request.line.truncate(request.line.trim_end().len());
         loop {
             let mut line = String::new();
             stream.read_line(&mut line).ok().filter(|read| *read > 0)?;
             let Some((name, value)) = line.trim_end().split_once(": ") else {
                 break;
             };
-            got.headers.push((name.to_lowercase(), value.to_owned()));
+            request
+                .headers
+                .push((name.to_lowercase(), value.to_owned()));
         }
-        let length = got
+        let length = request
             .header("content-length")
             .and_then(|length| length.parse().ok());
-        got.body = vec![0; length.unwrap_or(0)];
-        stream.read_exact(&mut got.body).ok()?;
-        Some(got)
+        request.body = vec![0; length.unwrap_or(0)];
+        stream.read_exact(&mut request.body).ok()?;
+        Some(request)
     }
 
     fn header(&self, name: &str) -> Option<&str> {
@@ -115,55 +117,55 @@ impl ReceivedRequest {
     }
 
     fn path(&self) -> &str {
-        let asked = self.line.split(' ').nth(1).unwrap_or("");
-        asked.split('?').next().unwrap_or("")
+        let target = self.line.split(' ').nth(1).unwrap_or("");
+        target.split('?').next().unwrap_or("")
     }
 }
 
 struct Server {
     port: u16,
-    got: Arc<Mutex<Vec<ReceivedRequest>>>,
+    received: Arc<Mutex<Vec<ReceivedRequest>>>,
 }
 
 impl Server {
     fn new() -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
         let port = listener.local_addr().expect("its address").port();
-        let got = Arc::new(Mutex::new(Vec::new()));
-        let all = Arc::clone(&got);
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&received);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let all = Arc::clone(&all);
-                std::thread::spawn(move || serve(stream, &all));
+                let log = Arc::clone(&log);
+                std::thread::spawn(move || serve(stream, &log));
             }
         });
-        Self { port, got }
+        Self { port, received }
     }
 
     fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 
-    fn got(&self) -> Vec<ReceivedRequest> {
-        self.got.lock().expect("nobody failed").clone()
+    fn received(&self) -> Vec<ReceivedRequest> {
+        self.received.lock().expect("a healthy lock").clone()
     }
 }
 
-fn serve(stream: TcpStream, all: &Mutex<Vec<ReceivedRequest>>) {
-    static ASKED: AtomicU32 = AtomicU32::new(0);
+fn serve(stream: TcpStream, log: &Mutex<Vec<ReceivedRequest>>) {
+    static REQUESTS: AtomicU32 = AtomicU32::new(0);
     let Ok(mut writer) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(stream);
-    while let Some(got) = ReceivedRequest::read(&mut reader) {
-        let count = ASKED.fetch_add(1, Ordering::Relaxed);
-        let (status, headers, body) = match got.path() {
+    while let Some(request) = ReceivedRequest::read(&mut reader) {
+        let count = REQUESTS.fetch_add(1, Ordering::Relaxed);
+        let (status, headers, body) = match request.path() {
             "/hello" => (
                 "200 OK",
                 "X-Tide: low\r\nETag: \"a\"\r\n".into(),
                 b"tide".to_vec(),
             ),
-            "/echo" => ("201 Created", String::new(), got.body.clone()),
+            "/echo" => ("201 Created", String::new(), request.body.clone()),
             "/moved" => ("302 Found", "Location: /hello\r\n".into(), Vec::new()),
             "/packed" => (
                 "200 OK",
@@ -186,8 +188,8 @@ fn serve(stream: TcpStream, all: &Mutex<Vec<ReceivedRequest>>) {
             }
             _ => ("404 Not Found", String::new(), b"nothing here".to_vec()),
         };
-        let is_head = got.line.starts_with("HEAD ");
-        all.lock().expect("nobody failed").push(got);
+        let is_head = request.line.starts_with("HEAD ");
+        log.lock().expect("a healthy lock").push(request);
         let length = body.len();
         let head = format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {length}\r\n\r\n");
         let body = if is_head { &[][..] } else { &body };
@@ -201,46 +203,45 @@ fn serve(stream: TcpStream, all: &Mutex<Vec<ReceivedRequest>>) {
     }
 }
 
-fn sent(send: Sender, request: Request) -> (RequestHandle, Receiver<Answer>) {
-    let (told, heard) = channel();
-    let sent = send(request, Box::new(move |answer| drop(told.send(answer))));
-    (sent, heard)
+fn start(send: Sender, request: Request) -> (RequestHandle, Receiver<Result<Response>>) {
+    let (results, received) = channel();
+    let callback = move |result| drop(results.send(result));
+    let handle = send(request, Box::new(callback));
+    (handle, received)
 }
 
-fn ask(send: Sender, request: Request) -> Answer {
-    let (_sent, heard) = sent(send, request);
-    heard
-        .recv_timeout(TIMEOUT)
-        .expect("an answer, whatever it says")
+fn fetch(send: Sender, request: Request) -> Result<Response> {
+    let (_handle, received) = start(send, request);
+    received.recv_timeout(TIMEOUT).expect("a result")
 }
 
-pub fn an_answer_has_its_status_its_headers_and_its_body(send: Sender) {
+pub fn a_response_has_its_status_headers_and_body(send: Sender) {
     let server = Server::new();
-    let answer = ask(send, server.url("/hello").into()).expect("an answer");
-    assert_eq!((answer.status, answer.is_ok()), (200, true));
-    assert_eq!(answer.header("x-tide"), Some("low"));
-    assert_eq!(answer.header("ETag"), Some("\"a\""));
-    assert_eq!(answer.text().as_deref(), Ok("tide"));
+    let response = fetch(send, server.url("/hello").into()).expect("a response");
+    assert_eq!((response.status, response.is_ok()), (200, true));
+    assert_eq!(response.header("x-tide"), Some("low"));
+    assert_eq!(response.header("ETag"), Some("\"a\""));
+    assert_eq!(response.text().as_deref(), Ok("tide"));
 }
 
-pub fn a_request_goes_as_it_was_written(send: Sender) {
+pub fn the_server_receives_the_request_as_written(send: Sender) {
     let server = Server::new();
     let body = "caranguejo é bom".as_bytes().to_vec();
     let request = Request::post(server.url("/echo?at=1%20am"), body.clone())
         .header("Content-Type", "text/plain; charset=utf-8")
         .header("X-Note", "low")
         .header("Cookie", "own=1");
-    let answer = ask(send, request).expect("an answer");
-    assert_eq!((answer.status, &answer.body), (201, &body));
-    let got = &server.got()[0];
-    assert_eq!(got.line, "POST /echo?at=1%20am HTTP/1.1");
+    let response = fetch(send, request).expect("a response");
+    assert_eq!((response.status, &response.body), (201, &body));
+    let request = &server.received()[0];
+    assert_eq!(request.line, "POST /echo?at=1%20am HTTP/1.1");
     assert_eq!(
-        got.header("content-type"),
+        request.header("content-type"),
         Some("text/plain; charset=utf-8")
     );
-    assert_eq!(got.header("x-note"), Some("low"));
-    assert_eq!(got.header("cookie"), Some("own=1"));
-    assert_eq!(got.body, body);
+    assert_eq!(request.header("x-note"), Some("low"));
+    assert_eq!(request.header("cookie"), Some("own=1"));
+    assert_eq!(request.body, body);
 }
 
 pub fn every_method_is_sent(send: Sender) {
@@ -257,117 +258,117 @@ pub fn every_method_is_sent(send: Sender) {
         let request = Request::new(method, server.url("/hello"));
         let has_body = !matches!(method, Method::Get | Method::Head);
         let request = if has_body { request.body("a") } else { request };
-        let answer = ask(send, request).expect("an answer");
-        assert_eq!(answer.status, 200, "{method:?}");
+        let response = fetch(send, request).expect("a response");
+        assert_eq!(response.status, 200, "{method:?}");
         let body = if method == Method::Head {
             &b""[..]
         } else {
             b"tide"
         };
-        assert_eq!(answer.body, body, "{method:?}");
+        assert_eq!(response.body, body, "{method:?}");
     }
-    let got = server.got();
-    let lines = got
+    let received = server.received();
+    let names = received
         .iter()
-        .map(|got| got.line.split(' ').next().unwrap_or(""));
-    assert!(lines.eq(methods.map(Method::name)));
+        .map(|request| request.line.split(' ').next().unwrap_or(""));
+    assert!(names.eq(methods.map(Method::name)));
 }
 
-pub fn a_status_that_says_no_is_an_answer(send: Sender) {
+pub fn an_error_status_is_a_response(send: Sender) {
     let server = Server::new();
-    let answer = ask(send, server.url("/missing").into()).expect("an answer");
-    assert_eq!((answer.status, answer.is_ok()), (404, false));
-    assert_eq!(answer.body, b"nothing here");
+    let response = fetch(send, server.url("/missing").into()).expect("a response");
+    assert_eq!((response.status, response.is_ok()), (404, false));
+    assert_eq!(response.body, b"nothing here");
 }
 
 pub fn a_redirect_is_followed(send: Sender) {
     let server = Server::new();
-    let answer = ask(send, server.url("/moved").into()).expect("an answer");
-    assert_eq!((answer.status, &*answer.body), (200, &b"tide"[..]));
+    let response = fetch(send, server.url("/moved").into()).expect("a response");
+    assert_eq!((response.status, &*response.body), (200, &b"tide"[..]));
 }
 
-pub fn a_body_comes_unpacked(send: Sender) {
+pub fn a_compressed_body_is_decompressed(send: Sender) {
     let server = Server::new();
-    let answer = ask(send, server.url("/packed").into()).expect("an answer");
-    let text = answer.text().expect("a text");
+    let response = fetch(send, server.url("/packed").into()).expect("a response");
+    let text = response.text().expect("a text");
     assert_eq!(text, "low tide, high tide, low tide, high tide");
 }
 
-pub fn a_large_body_comes_whole(send: Sender) {
+pub fn a_large_body_arrives_complete(send: Sender) {
     let server = Server::new();
-    let answer = ask(send, server.url("/large").into()).expect("an answer");
-    assert_eq!(answer.body.len(), LARGE);
-    assert!(answer.body.iter().all(|byte| *byte == 7));
+    let response = fetch(send, server.url("/large").into()).expect("a response");
+    assert_eq!(response.body.len(), LARGE);
+    assert!(response.body.iter().all(|byte| *byte == 7));
 }
 
-pub fn many_requests_go_at_once(send: Sender) {
+pub fn many_requests_run_at_once(send: Sender) {
     let server = Server::new();
     let bodies: Vec<Vec<u8>> = (0..40_u8)
         .map(|at| vec![at; 100 + usize::from(at)])
         .collect();
-    let asked: Vec<_> = bodies
+    let requests: Vec<_> = bodies
         .iter()
-        .map(|body| sent(send, Request::post(server.url("/echo"), body.clone())))
+        .map(|body| start(send, Request::post(server.url("/echo"), body.clone())))
         .collect();
-    for ((_sent, heard), body) in asked.iter().zip(&bodies) {
-        let answer = heard.recv_timeout(TIMEOUT).expect("an answer");
-        assert_eq!(answer.expect("an answer").body, *body, "each its own");
+    for ((_handle, received), body) in requests.iter().zip(&bodies) {
+        let result = received.recv_timeout(TIMEOUT).expect("a result");
+        assert_eq!(result.expect("a response").body, *body);
     }
 }
 
-pub fn what_may_be_kept_is_not_asked_for_again(send: Sender) {
+pub fn a_cacheable_response_is_not_requested_again(send: Sender) {
     let server = Server::new();
-    let first = ask(send, server.url("/kept").into()).expect("an answer");
+    let first = fetch(send, server.url("/kept").into()).expect("a response");
     std::thread::sleep(Duration::from_millis(300));
-    let again = ask(send, server.url("/kept").into()).expect("an answer");
+    let again = fetch(send, server.url("/kept").into()).expect("a response");
     assert_eq!(again.body, first.body);
-    assert_eq!(server.got().len(), 1);
+    assert_eq!(server.received().len(), 1);
 }
 
-pub fn no_cookie_is_kept(send: Sender) {
+pub fn cookies_are_not_stored(send: Sender) {
     let server = Server::new();
     for _ in 0..2 {
-        ask(send, server.url("/cookie").into()).expect("an answer");
+        fetch(send, server.url("/cookie").into()).expect("a response");
     }
     assert!(
         server
-            .got()
+            .received()
             .iter()
-            .all(|got| got.header("cookie").is_none())
+            .all(|request| request.header("cookie").is_none())
     );
 }
 
-pub fn what_does_not_come_in_time_is_given_up(send: Sender) {
+pub fn a_slow_response_times_out(send: Sender) {
     let server = Server::new();
     let request = Request::get(server.url("/late")).timeout(Duration::from_secs(1));
-    assert_eq!(ask(send, request), Err(Error::TimedOut));
+    assert_eq!(fetch(send, request), Err(Error::TimedOut));
 }
 
-pub fn a_server_that_is_not_there_is_not_reached(send: Sender) {
+pub fn a_missing_server_is_unreachable(send: Sender) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
     let port = listener.local_addr().expect("its address").port();
     drop(listener);
-    let nobody = ask(send, format!("http://127.0.0.1:{port}/").into());
-    assert_eq!(nobody, Err(Error::Unreachable));
-    let nowhere = ask(send, "http://nobody.invalid/".into());
-    assert_eq!(nowhere, Err(Error::Unreachable));
+    let refused = fetch(send, format!("http://127.0.0.1:{port}/").into());
+    assert_eq!(refused, Err(Error::Unreachable));
+    let unresolved = fetch(send, "http://nobody.invalid/".into());
+    assert_eq!(unresolved, Err(Error::Unreachable));
 }
 
-pub fn an_address_that_is_none_is_refused(send: Sender) {
-    for address in ["", "tide", "http://", "nothing://tide.example/"] {
-        let answer = ask(send, address.into());
+pub fn an_invalid_url_is_rejected(send: Sender) {
+    for url in ["", "tide", "http://", "nothing://tide.example/"] {
+        let result = fetch(send, url.into());
         assert!(
-            matches!(answer, Err(Error::Address(_))),
-            "{address}: {answer:?}"
+            matches!(result, Err(Error::InvalidUrl(_))),
+            "{url}: {result:?}"
         );
     }
 }
 
-pub fn what_is_let_go_of_is_not_waited_for(send: Sender) {
+pub fn a_dropped_request_is_cancelled(send: Sender) {
     let server = Server::new();
-    let (sent, heard) = sent(send, server.url("/late").into());
+    let (handle, received) = start(send, server.url("/late").into());
     std::thread::sleep(Duration::from_millis(100));
-    drop(sent);
-    let answer = heard.recv_timeout(Duration::from_secs(4));
-    assert!(answer.is_err() || answer.is_ok_and(|answer| answer.is_err()));
+    drop(handle);
+    let result = received.recv_timeout(Duration::from_secs(4));
+    assert!(result.is_err() || result.is_ok_and(|response| response.is_err()));
 }

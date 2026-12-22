@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use aratu_net::{Answer, Callback, Error, Request, RequestHandle, Response};
+use aratu_net::{Callback, Error, Request, RequestHandle, Response, Result};
 use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::Retained;
@@ -15,25 +15,29 @@ const MEMORY_CACHE_BYTES: usize = 4 << 20;
 const DISK_CACHE_BYTES: usize = 64 << 20;
 
 /// Sends a request; the callback runs on a system thread.
-pub fn send(request: Request, hear: Callback) -> RequestHandle {
-    let Some(asked) = url_request(&request) else {
-        hear(Err(Error::Address(request.url)));
+pub fn send(request: Request, callback: Callback) -> RequestHandle {
+    let Some(url_request) = url_request(&request) else {
+        callback(Err(Error::InvalidUrl(request.url)));
         return RequestHandle::done();
     };
-    let hear = Mutex::new(Some(hear));
-    let heard = RcBlock::new(
+    let callback = Mutex::new(Some(callback));
+    let completion = RcBlock::new(
         move |body: *mut NSData, response: *mut NSURLResponse, error: *mut NSError| {
-            let hear = hear.lock().unwrap_or_else(PoisonError::into_inner).take();
-            if let Some(hear) = hear {
+            let callback = callback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(callback) = callback {
                 // SAFETY: each is an object that lives during the call, or null.
                 let (body, response, error) =
                     unsafe { (body.as_ref(), response.as_ref(), error.as_ref()) };
-                hear(answer(body, response, error));
+                callback(to_result(body, response, error));
             }
         },
     );
     // SAFETY: the block runs on any thread and holds only a `Mutex` of a `Send` closure.
-    let task = unsafe { session().dataTaskWithRequest_completionHandler(&asked, &heard) };
+    let task =
+        unsafe { session().dataTaskWithRequest_completionHandler(&url_request, &completion) };
     task.resume();
     RequestHandle::new(move || task.cancel())
 }
@@ -58,30 +62,30 @@ fn session() -> &'static NSURLSession {
 fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     let url = NSURL::URLWithString(&NSString::from_str(&request.url))?;
     url.host()?;
-    let asked = NSMutableURLRequest::requestWithURL(&url);
-    asked.setHTTPMethod(&NSString::from_str(request.method.name()));
-    asked.setTimeoutInterval(request.timeout.as_secs_f64());
+    let url_request = NSMutableURLRequest::requestWithURL(&url);
+    url_request.setHTTPMethod(&NSString::from_str(request.method.name()));
+    url_request.setTimeoutInterval(request.timeout.as_secs_f64());
     for (name, value) in &request.headers {
         let [name, value] = [name, value].map(|text| NSString::from_str(text));
-        asked.addValue_forHTTPHeaderField(&value, &name);
+        url_request.addValue_forHTTPHeaderField(&value, &name);
     }
     if !request.body.is_empty() {
-        asked.setHTTPBody(Some(&NSData::with_bytes(&request.body)));
+        url_request.setHTTPBody(Some(&NSData::with_bytes(&request.body)));
     }
-    Some(asked)
+    Some(url_request)
 }
 
-fn answer(
+fn to_result(
     body: Option<&NSData>,
     response: Option<&NSURLResponse>,
     error: Option<&NSError>,
-) -> Answer {
+) -> Result<Response> {
     if let Some(error) = error {
         return Err(to_error(error));
     }
     let response = response.and_then(|response| response.downcast_ref::<NSHTTPURLResponse>());
     let Some(response) = response else {
-        return Err(Error::Broken("an answer that is not of HTTP".into()));
+        return Err(Error::Other("the response is not HTTP".into()));
     };
     let (names, values) = response.allHeaderFields().to_vecs();
     let headers = names.iter().zip(&values).filter_map(|(name, value)| {
@@ -97,10 +101,10 @@ fn answer(
 
 fn to_error(error: &NSError) -> Error {
     match error.code() {
-        -1_002 | -1_000 => Error::Address(error.localizedDescription().to_string()),
+        -1_002 | -1_000 => Error::InvalidUrl(error.localizedDescription().to_string()),
         -1_001 => Error::TimedOut,
         -1_006..=-1_003 | -1_009 | -1_020..=-1_018 => Error::Unreachable,
         -1_206..=-1_200 | -1_022 => Error::Untrusted,
-        _ => Error::Broken(error.localizedDescription().to_string()),
+        _ => Error::Other(error.localizedDescription().to_string()),
     }
 }

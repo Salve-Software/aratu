@@ -39,7 +39,7 @@ elements with one address share it, and what leaves before it came is given up. 
 decoder from the thread it comes on, and the UI hears of it as pixels. One that failed is asked for
 again the next time somebody shows it.
 
-**Tests ask nobody.** `net::answer_with` answers for the servers, and in a headless app without it
+**Tests ask nobody.** `net::respond_with` answers for the servers, and in a headless app without it
 nobody is there.
 
 ## Alternatives Considered
@@ -76,4 +76,4 @@ Android app needs the `INTERNET` permission.
   [ADR-0061](adr-0061-futures-on-the-uis-thread.md)
 - `crates/aratu-net/src/lib.rs`, `crates/aratu-net/src/conformance.rs`,
   `crates/aratu-metal/src/net.rs`, `crates/aratu-android/src/net.rs`,
-  `crates/aratu-android/java/dev/aratu/Net.java`, `crates/aratu-ui/src/net.rs`
+  `crates/aratu-android/java/dev/aratu/HttpClient.java`, `crates/aratu-ui/src/net.rs`

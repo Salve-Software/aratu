@@ -120,35 +120,35 @@ impl Response {
 /// Why no response arrived. An HTTP error status is a response, not an error.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("{0:?} is not an address to ask")]
-    Address(String),
-    #[error("nobody is there: the device is offline, or the server is")]
+    #[error("invalid URL: {0:?}")]
+    InvalidUrl(String),
+    #[error("the server is unreachable")]
     Unreachable,
-    #[error("no answer came in time")]
+    #[error("the request timed out")]
     TimedOut,
-    #[error("the connection is not one to trust")]
+    #[error("the connection is not secure")]
     Untrusted,
-    #[error("it went wrong on the way: {0}")]
-    Broken(String),
-    #[error("there is nothing to ask with on this system")]
+    #[error("the request failed: {0}")]
+    Other(String),
+    #[error("this platform cannot send requests")]
     Unsupported,
 }
 
-pub type Answer = Result<Response, Error>;
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Receives the result, on any thread.
-pub type Callback = Box<dyn FnOnce(Answer) + Send>;
+pub type Callback = Box<dyn FnOnce(Result<Response>) + Send>;
 
 /// Sends a request without blocking.
 pub type Sender = fn(Request, Callback) -> RequestHandle;
 
 /// A request in progress; dropping it cancels the request.
-#[must_use = "the request is given up when this is dropped"]
+#[must_use = "dropping it cancels the request"]
 pub struct RequestHandle(Option<Box<dyn FnOnce() + Send>>);
 
 impl RequestHandle {
-    pub fn new(give_up: impl FnOnce() + Send + 'static) -> Self {
-        Self(Some(Box::new(give_up)))
+    pub fn new(cancel: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(cancel)))
     }
 
     /// Creates one that is already finished.
@@ -159,8 +159,8 @@ impl RequestHandle {
 
 impl Drop for RequestHandle {
     fn drop(&mut self) {
-        if let Some(give_up) = self.0.take() {
-            give_up();
+        if let Some(cancel) = self.0.take() {
+            cancel();
         }
     }
 }
@@ -170,7 +170,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_request_is_written_a_piece_at_a_time() {
+    fn a_request_is_built_one_part_at_a_time() {
         let request = Request::post("https://tide.example/notes", "low at six")
             .header("Content-Type", "text/plain")
             .timeout(Duration::from_secs(5));
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn a_header_is_found_by_its_name_in_any_case() {
+    fn header_names_are_case_insensitive() {
         let response = Response {
             status: 204,
             headers: vec![("Content-Type".into(), "text/plain".into())],
@@ -199,12 +199,12 @@ mod tests {
     }
 
     #[test]
-    fn a_request_let_go_of_is_given_up_once() {
-        let (told, given_up) = std::sync::mpsc::channel();
-        let sent = RequestHandle::new(move || told.send(()).expect("it is heard"));
-        assert!(given_up.try_recv().is_err());
-        drop(sent);
-        assert_eq!(given_up.try_iter().count(), 1);
+    fn a_dropped_request_is_cancelled_once() {
+        let (sender, cancelled) = std::sync::mpsc::channel();
+        let handle = RequestHandle::new(move || sender.send(()).expect("a receiver"));
+        assert!(cancelled.try_recv().is_err());
+        drop(handle);
+        assert_eq!(cancelled.try_iter().count(), 1);
         drop(RequestHandle::done());
     }
 }

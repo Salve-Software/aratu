@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use aratu_image::{Decoder, Request, Size, Source};
-use aratu_net::{Answer, RequestHandle};
+use aratu_net::{RequestHandle, Response};
 use aratu_reactive::untrack;
 use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
@@ -318,13 +318,13 @@ impl Host {
 
     fn fetch_image(&mut self, id: u64, url: &str, size: Size) -> RequestHandle {
         let decoder = self.pictures.decoder().submitter();
-        let hear = move |answer: Answer| {
-            let answer = answer.ok().filter(aratu_net::Response::is_ok);
-            let bytes = answer.map_or_else(Vec::new, |answer| answer.body);
+        let callback = move |result: aratu_net::Result<Response>| {
+            let response = result.ok().filter(Response::is_ok);
+            let bytes = response.map_or_else(Vec::new, |response| response.body);
             let source = Source::Bytes(bytes.into());
             decoder.submit(Request { id, source, size });
         };
-        crate::net::send(aratu_net::Request::get(url), Box::new(hear))
+        crate::net::send(aratu_net::Request::get(url), Box::new(callback))
     }
 
     fn release(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
