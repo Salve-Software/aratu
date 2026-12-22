@@ -7,7 +7,7 @@ use aratu_android::{AndroidApp, Bridge, MainEvent, PollEvent, net};
 fn android_main(app: AndroidApp) {
     let bridge = Bridge::connect(&app, || (), |_| ()).expect("an activity of ours");
     let cases = std::thread::spawn(|| {
-        aratu_net::conformance::all(net::send, |done| println!("  {done}"));
+        aratu_net::conformance::run_all(net::send, |done| println!("  {done}"));
         println!("ok");
     });
     let mut is_over = false;

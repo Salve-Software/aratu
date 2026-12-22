@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use aratu_net::{Answer, Error, Hear, Request, Response, Sent};
+use aratu_net::{Answer, Callback, Error, Request, RequestHandle, Response};
 use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::Retained;
@@ -16,10 +16,10 @@ const IN_MEMORY: usize = 4 << 20;
 const ON_DISK: usize = 64 << 20;
 
 /// Sends a request, and has the answer heard on a thread of the system's.
-pub fn send(request: Request, hear: Hear) -> Sent {
+pub fn send(request: Request, hear: Callback) -> RequestHandle {
     let Some(asked) = asked(&request) else {
         hear(Err(Error::Address(request.url)));
-        return Sent::done();
+        return RequestHandle::done();
     };
     let hear = Mutex::new(Some(hear));
     let heard = RcBlock::new(
@@ -37,7 +37,7 @@ pub fn send(request: Request, hear: Hear) -> Sent {
     // that is `Send`.
     let task = unsafe { session().dataTaskWithRequest_completionHandler(&asked, &heard) };
     task.resume();
-    Sent::new(move || task.cancel())
+    RequestHandle::new(move || task.cancel())
 }
 
 /// One session for the whole process, made with the first request.

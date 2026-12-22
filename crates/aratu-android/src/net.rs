@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use aratu_net::{Error, Hear, Request, Response, Sent};
+use aratu_net::{Callback, Error, Request, RequestHandle, Response};
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
 use jni::refs::{Global, LoaderContext};
 use jni::sys::{jint, jlong};
@@ -20,7 +20,7 @@ struct Java {
 static JAVA: Mutex<Option<Java>> = Mutex::new(None);
 static NEXT: AtomicI64 = AtomicI64::new(0);
 /// Who hears the answers to the requests on their way, by number.
-static WAITING: Mutex<Option<HashMap<jlong, Hear>>> = Mutex::new(None);
+static WAITING: Mutex<Option<HashMap<jlong, Callback>>> = Mutex::new(None);
 
 const NATIVES: [NativeMethod; 2] = [
     native_method! {
@@ -56,7 +56,7 @@ fn load(env: &mut Env, activity: &JObject) -> jni::errors::Result<Global<JClass<
 }
 
 /// Sends a request, and has the answer heard on a thread of Java's.
-pub fn send(request: Request, hear: Hear) -> Sent {
+pub fn send(request: Request, hear: Callback) -> RequestHandle {
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut waiting = lock(&WAITING);
     waiting.get_or_insert_default().insert(number, hear);
@@ -65,9 +65,9 @@ pub fn send(request: Request, hear: Hear) -> Sent {
         if let Some(hear) = take(number) {
             hear(Err(Error::Broken(problem.to_string())));
         }
-        return Sent::done();
+        return RequestHandle::done();
     }
-    Sent::new(move || {
+    RequestHandle::new(move || {
         if take(number).is_some() {
             let given_up = call(|env, class, _| {
                 let number = [JValue::Long(number)];
@@ -79,7 +79,7 @@ pub fn send(request: Request, hear: Hear) -> Sent {
     })
 }
 
-fn take(number: jlong) -> Option<Hear> {
+fn take(number: jlong) -> Option<Callback> {
     lock(&WAITING).as_mut()?.remove(&number)
 }
 

@@ -657,7 +657,7 @@ pub fn http() -> aratu_net::Sender {
     #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     |_, hear| {
         hear(Err(aratu_net::Error::Unsupported));
-        aratu_net::Sent::done()
+        aratu_net::RequestHandle::done()
     }
 }
 

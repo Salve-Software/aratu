@@ -1,4 +1,4 @@
-//! What whoever sends requests has to do, checked against a server of our own on this device.
+//! Tests that every HTTP sender must pass, run against a local server.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -7,16 +7,13 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::{Answer, Error, Method, Request, Sender, Sent};
+use crate::{Answer, Error, Method, Request, RequestHandle, Sender};
 
-/// How long an answer that is meant to come is waited for.
-const PATIENCE: Duration = Duration::from_secs(20);
+const TIMEOUT: Duration = Duration::from_secs(20);
 const LARGE: usize = 3 << 20;
 
-/// What a sender has to do, in a few words, and what checks it.
 type Case = (&'static str, fn(Sender));
 
-/// Declares a `#[test]` for each thing a sender has to do.
 #[macro_export]
 macro_rules! sender_tests {
     ($send:path) => {
@@ -47,8 +44,8 @@ macro_rules! sender_tests {
     };
 }
 
-/// Runs every case one after another, for where tests cannot be told apart; panics as one fails.
-pub fn all(send: Sender, mut tell: impl FnMut(&str)) {
+/// Runs every case in order and panics on the first failure.
+pub fn run_all(send: Sender, mut tell: impl FnMut(&str)) {
     let cases: [Case; 14] = [
         (
             "an answer has its parts",
@@ -74,21 +71,19 @@ pub fn all(send: Sender, mut tell: impl FnMut(&str)) {
     }
 }
 
-/// `low tide, high tide, low tide, high tide`, packed.
-const PACKED: [u8; 38] = [
+const GZIPPED: [u8; 38] = [
     31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 203, 201, 47, 87, 40, 201, 76, 73, 213, 81, 200, 200, 76,
     207, 128, 50, 115, 48, 5, 1, 139, 58, 234, 242, 40, 0, 0, 0,
 ];
 
-/// A request as the server got it.
 #[derive(Clone, Debug, Default)]
-struct Got {
+struct ReceivedRequest {
     line: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
-impl Got {
+impl ReceivedRequest {
     fn read(stream: &mut BufReader<TcpStream>) -> Option<Self> {
         let mut got = Self::default();
         stream
@@ -125,10 +120,9 @@ impl Got {
     }
 }
 
-/// A server on a port of its own, and all that it was asked.
 struct Server {
     port: u16,
-    got: Arc<Mutex<Vec<Got>>>,
+    got: Arc<Mutex<Vec<ReceivedRequest>>>,
 }
 
 impl Server {
@@ -150,19 +144,18 @@ impl Server {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 
-    fn got(&self) -> Vec<Got> {
+    fn got(&self) -> Vec<ReceivedRequest> {
         self.got.lock().expect("nobody failed").clone()
     }
 }
 
-/// Answers what comes over a connection, until it ends.
-fn serve(stream: TcpStream, all: &Mutex<Vec<Got>>) {
+fn serve(stream: TcpStream, all: &Mutex<Vec<ReceivedRequest>>) {
     static ASKED: AtomicU32 = AtomicU32::new(0);
     let Ok(mut writer) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(stream);
-    while let Some(got) = Got::read(&mut reader) {
+    while let Some(got) = ReceivedRequest::read(&mut reader) {
         let count = ASKED.fetch_add(1, Ordering::Relaxed);
         let (status, headers, body) = match got.path() {
             "/hello" => (
@@ -175,7 +168,7 @@ fn serve(stream: TcpStream, all: &Mutex<Vec<Got>>) {
             "/packed" => (
                 "200 OK",
                 "Content-Encoding: gzip\r\n".into(),
-                PACKED.to_vec(),
+                GZIPPED.to_vec(),
             ),
             "/large" => ("200 OK", String::new(), vec![7; LARGE]),
             "/kept" => {
@@ -208,7 +201,7 @@ fn serve(stream: TcpStream, all: &Mutex<Vec<Got>>) {
     }
 }
 
-fn sent(send: Sender, request: Request) -> (Sent, Receiver<Answer>) {
+fn sent(send: Sender, request: Request) -> (RequestHandle, Receiver<Answer>) {
     let (told, heard) = channel();
     let sent = send(request, Box::new(move |answer| drop(told.send(answer))));
     (sent, heard)
@@ -217,7 +210,7 @@ fn sent(send: Sender, request: Request) -> (Sent, Receiver<Answer>) {
 fn ask(send: Sender, request: Request) -> Answer {
     let (_sent, heard) = sent(send, request);
     heard
-        .recv_timeout(PATIENCE)
+        .recv_timeout(TIMEOUT)
         .expect("an answer, whatever it says")
 }
 
@@ -317,7 +310,7 @@ pub fn many_requests_go_at_once(send: Sender) {
         .map(|body| sent(send, Request::post(server.url("/echo"), body.clone())))
         .collect();
     for ((_sent, heard), body) in asked.iter().zip(&bodies) {
-        let answer = heard.recv_timeout(PATIENCE).expect("an answer");
+        let answer = heard.recv_timeout(TIMEOUT).expect("an answer");
         assert_eq!(answer.expect("an answer").body, *body, "each its own");
     }
 }

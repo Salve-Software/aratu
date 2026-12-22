@@ -1,4 +1,4 @@
-//! HTTP as an app asks for it, and what a platform is asked to do it with.
+//! HTTP requests and responses, and the interface a platform implements to send them.
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
@@ -6,8 +6,7 @@ pub mod conformance;
 use std::string::FromUtf8Error;
 use std::time::Duration;
 
-/// How long a request waits for something to come, unless it says otherwise.
-const PATIENCE: Duration = Duration::from_secs(60);
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Method {
@@ -33,7 +32,7 @@ impl Method {
     }
 }
 
-/// What is asked of a server. Cookies are neither kept nor sent, but for the headers it has.
+/// An HTTP request. Cookies are neither stored nor sent unless set as a header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub method: Method,
@@ -50,7 +49,7 @@ impl Request {
             url: url.into(),
             headers: Vec::new(),
             body: Vec::new(),
-            timeout: PATIENCE,
+            timeout: DEFAULT_TIMEOUT,
         }
     }
 
@@ -72,7 +71,7 @@ impl Request {
         self
     }
 
-    /// Gives up once nothing came for so long.
+    /// Fails the request when no data arrives for this long.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -91,7 +90,7 @@ impl From<String> for Request {
     }
 }
 
-/// What a server answered, after the redirects it asked for, with its body whole and unpacked.
+/// An HTTP response, after redirects, with the body decompressed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
@@ -100,25 +99,25 @@ pub struct Response {
 }
 
 impl Response {
-    /// Whether the server did what was asked: its status is one of the 200s.
+    /// Returns whether the status is in the 200 range.
     pub fn is_ok(&self) -> bool {
         (200..300).contains(&self.status)
     }
 
-    /// The value of a header, whatever the case of its name.
+    /// Returns the value of a header; the name is case-insensitive.
     pub fn header(&self, name: &str) -> Option<&str> {
         let mut headers = self.headers.iter();
         let (_, value) = headers.find(|(own, _)| own.eq_ignore_ascii_case(name))?;
         Some(value)
     }
 
-    /// The body as text, which has to be in UTF-8.
+    /// Decodes the body as UTF-8.
     pub fn text(self) -> Result<String, FromUtf8Error> {
         String::from_utf8(self.body)
     }
 }
 
-/// Why there is no answer. A server that says no has answered: that is in the status.
+/// Why no response arrived. An HTTP error status is a response, not an error.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("{0:?} is not an address to ask")]
@@ -137,28 +136,28 @@ pub enum Error {
 
 pub type Answer = Result<Response, Error>;
 
-/// Hears the answer, on whatever thread it comes.
-pub type Hear = Box<dyn FnOnce(Answer) + Send>;
+/// Receives the result, on any thread.
+pub type Callback = Box<dyn FnOnce(Answer) + Send>;
 
-/// Sends a request, without waiting, and has the answer heard.
-pub type Sender = fn(Request, Hear) -> Sent;
+/// Sends a request without blocking.
+pub type Sender = fn(Request, Callback) -> RequestHandle;
 
-/// A request on its way, which is given up when this is dropped.
+/// A request in progress; dropping it cancels the request.
 #[must_use = "the request is given up when this is dropped"]
-pub struct Sent(Option<Box<dyn FnOnce() + Send>>);
+pub struct RequestHandle(Option<Box<dyn FnOnce() + Send>>);
 
-impl Sent {
+impl RequestHandle {
     pub fn new(give_up: impl FnOnce() + Send + 'static) -> Self {
         Self(Some(Box::new(give_up)))
     }
 
-    /// One that was answered already.
+    /// Creates one that is already finished.
     pub fn done() -> Self {
         Self(None)
     }
 }
 
-impl Drop for Sent {
+impl Drop for RequestHandle {
     fn drop(&mut self) {
         if let Some(give_up) = self.0.take() {
             give_up();
@@ -182,7 +181,7 @@ mod tests {
         assert_eq!(request.headers.len(), 1);
         let same = Request::get("https://tide.example");
         assert_eq!(Request::from("https://tide.example"), same);
-        assert_eq!(same.timeout, PATIENCE);
+        assert_eq!(same.timeout, DEFAULT_TIMEOUT);
     }
 
     #[test]
@@ -202,10 +201,10 @@ mod tests {
     #[test]
     fn a_request_let_go_of_is_given_up_once() {
         let (told, given_up) = std::sync::mpsc::channel();
-        let sent = Sent::new(move || told.send(()).expect("it is heard"));
+        let sent = RequestHandle::new(move || told.send(()).expect("it is heard"));
         assert!(given_up.try_recv().is_err());
         drop(sent);
         assert_eq!(given_up.try_iter().count(), 1);
-        drop(Sent::done());
+        drop(RequestHandle::done());
     }
 }

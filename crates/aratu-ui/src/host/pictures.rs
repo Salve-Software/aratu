@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use aratu_image::{Decoder, Request, Size, Source};
-use aratu_net::{Answer, Sent};
+use aratu_net::{Answer, RequestHandle};
 use aratu_reactive::untrack;
 use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
@@ -46,7 +46,7 @@ enum State {
 /// wait for it.
 struct Entry {
     state: State,
-    asked: Option<Sent>,
+    asked: Option<RequestHandle>,
     users: usize,
     waiting: Vec<usize>,
 }
@@ -331,7 +331,7 @@ impl Host {
 
     /// Asks a server for an image, which goes to be decoded from the thread it comes on. One that
     /// does not come goes there as nothing, which is no image.
-    fn ask(&mut self, id: u64, url: &str, size: Size) -> Sent {
+    fn ask(&mut self, id: u64, url: &str, size: Size) -> RequestHandle {
         let decoder = self.pictures.decoder().submitter();
         let hear = move |answer: Answer| {
             let answer = answer.ok().filter(aratu_net::Response::is_ok);

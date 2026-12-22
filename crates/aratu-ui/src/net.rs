@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 pub use aratu_net::{Answer, Error, Method, Request, Response};
-use aratu_net::{Hear, Sent};
+use aratu_net::{Callback, RequestHandle};
 
 use crate::{Reply, clock, reply};
 
@@ -25,14 +25,14 @@ pub fn answer_with(answer: impl Fn(&Request) -> Answer + 'static) {
 }
 
 /// Sends a request, and has the answer heard on whatever thread it comes.
-pub(crate) fn send(request: Request, hear: Hear) -> Sent {
+pub(crate) fn send(request: Request, hear: Callback) -> RequestHandle {
     let answer = match STAND.with_borrow(Clone::clone) {
         Some(answer) => answer(&request),
         None if clock::is_told() => Err(Error::Unreachable),
         None => return aratu_shell::http()(request, hear),
     };
     hear(answer);
-    Sent::done()
+    RequestHandle::done()
 }
 
 /// Asks a server, through the HTTP of the system: an address, or a `Request` for more than to get
@@ -50,7 +50,10 @@ pub struct Fetch(State);
 
 enum State {
     Asked(Option<Request>),
-    Sent { answer: Reply<Answer>, _sent: Sent },
+    Sent {
+        answer: Reply<Answer>,
+        _sent: RequestHandle,
+    },
 }
 
 impl Future for Fetch {
