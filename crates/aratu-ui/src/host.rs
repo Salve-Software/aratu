@@ -73,8 +73,12 @@ use aratu_shell::{
     Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
 };
 use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
-use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
+use taffy::prelude::{
+    AlignItems, AvailableSpace, Display, LengthPercentage, Size, Style, TaffyAuto, TaffyTree,
+    length,
+};
 use taffy::style::CompactLength;
+use taffy::{Baselines, RunMode};
 use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
@@ -100,6 +104,17 @@ fn row_gap(style: &Style) -> f32 {
     } else {
         0.0
     }
+}
+
+/// How far the content of a node is from its left and top edges, and from both sides at once.
+fn insets(style: &Style) -> (f32, f32) {
+    let points = |of: LengthPercentage| of.into_raw().value();
+    let (inside, border) = (style.padding, style.border);
+    let across = [inside.left, inside.right, border.left, border.right];
+    (
+        across.map(points).iter().sum(),
+        points(inside.top) + points(border.top),
+    )
 }
 
 impl Axis {
@@ -488,6 +503,7 @@ struct Host {
     handles: Handles,
     view: (f32, f32, f32),
     layout_dirty: bool,
+    by_baseline: bool,
     restyled: Vec<usize>,
     retrimmed: Vec<usize>,
     recolored: Vec<usize>,
@@ -577,6 +593,7 @@ impl Default for Host {
             handles: Handles::default(),
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
+            by_baseline: false,
             restyled: Vec::new(),
             retrimmed: Vec::new(),
             recolored: Vec::new(),
@@ -730,6 +747,9 @@ impl Host {
         parent: Option<usize>,
         bindings: &mut Vec<Binding>,
     ) -> usize {
+        let layout = &element.layout;
+        self.by_baseline |= layout.align_items == AlignItems::BASELINE
+            || layout.align_self == Some(AlignItems::BASELINE);
         let field = element.take_field();
         let shift = element.take_shift();
         let mut trim = element.trim.take();
@@ -2112,6 +2132,7 @@ impl Host {
             label_of,
             labels,
             text,
+            by_baseline,
             ..
         } = self;
         let space = Size {
@@ -2119,18 +2140,17 @@ impl Host {
             height: AvailableSpace::Definite(height),
         };
         tree.compute_layout_with_measure(self.layout_nodes[0], space, |input, _, node, style| {
-            taffy::compute_leaf_layout(
+            let label = node.and_then(|node| label_of[*node]);
+            let (Some(label), Some(text)) = (label, text.as_mut()) else {
+                return taffy::compute_leaf_layout(input, style, |_, _| 0.0, |_, _| Size::ZERO);
+            };
+            let label = labels[label].as_mut().expect("mounted label");
+            let is_placed = input.run_mode == RunMode::PerformLayout;
+            let mut output = taffy::compute_leaf_layout(
                 input,
                 style,
                 |_, _| 0.0,
                 |_, available| {
-                    let (Some(node), Some(text)) = (node, text.as_mut()) else {
-                        return Size::ZERO;
-                    };
-                    let Some(label) = label_of[*node] else {
-                        return Size::ZERO;
-                    };
-                    let label = labels[label].as_mut().expect("mounted label");
                     let limit = match available.width {
                         AvailableSpace::Definite(width) => Some(width),
                         AvailableSpace::MinContent => Some(label.paragraph.min_width()),
@@ -2142,7 +2162,14 @@ impl Host {
                         height,
                     }
                 },
-            )
+            );
+            if *by_baseline && is_placed {
+                let (across, down) = insets(style);
+                let width = output.size.width - across;
+                let baseline = text.baseline_in(&mut label.paragraph, Some(width));
+                output.baselines = Baselines::from_first(Some(down + baseline));
+            }
+            output
         })
         .expect("the root is a node of this tree");
     }

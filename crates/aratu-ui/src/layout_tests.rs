@@ -1,0 +1,184 @@
+use aratu_scene::{Rect, Scene};
+
+use crate::{Align, Element, Justify, Rgba, column, host, mount, row, signal, text};
+
+const RED: Rgba = Rgba::rgb(255, 0, 0);
+const LONG: &str = "a text much longer than the share it has";
+
+fn block(width: f32, height: f32) -> Element {
+    row().size(width, height).background(RED)
+}
+
+/// Where the quads are, in the order they were mounted.
+fn boxes(scene: &Scene) -> Vec<[f32; 4]> {
+    let mut boxes = Vec::new();
+    for id in scene.order() {
+        let rects = scene[*id].quads.rects().iter();
+        boxes.extend(rects.map(|rect| [rect.x, rect.y, rect.w, rect.h]));
+    }
+    boxes
+}
+
+fn laid_out(root: Element) -> Vec<[f32; 4]> {
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 200.0, 100.0, 1.0);
+    boxes(&scene)
+}
+
+/// The lowest pixel of the letters of each text, which has to end in one with nothing below.
+fn feet(scene: &Scene) -> Vec<f32> {
+    let bottom = |rect: &Rect| rect.y + rect.h;
+    let layers = scene.order().iter().map(|id| &scene[*id].glyphs);
+    let rects = layers.flat_map(|glyphs| glyphs.rects());
+    rects.filter(|rect| rect.w > 0.0).map(bottom).collect()
+}
+
+#[test]
+fn children_sit_across_a_row_where_it_says() {
+    let tops = |align| {
+        let children = row().fill().align(align);
+        let children = children.child(block(20.0, 10.0)).child(block(20.0, 30.0));
+        laid_out(children)
+            .iter()
+            .map(|rect| rect[1])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tops(Align::Start), [0.0, 0.0]);
+    assert_eq!(tops(Align::Center), [45.0, 35.0]);
+    assert_eq!(tops(Align::End), [90.0, 70.0]);
+
+    let stretched = row().fill().child(row().width(20.0).background(RED));
+    assert_eq!(laid_out(stretched), [[0.0, 0.0, 20.0, 100.0]]);
+}
+
+#[test]
+fn children_sit_along_a_row_where_it_says() {
+    let lefts = |justify| {
+        let children = row().fill().justify(justify);
+        let children = children.child(block(20.0, 10.0)).child(block(60.0, 10.0));
+        laid_out(children)
+            .iter()
+            .map(|rect| rect[0])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lefts(Justify::Start), [0.0, 20.0]);
+    assert_eq!(lefts(Justify::Center), [60.0, 80.0]);
+    assert_eq!(lefts(Justify::End), [120.0, 140.0]);
+    assert_eq!(lefts(Justify::Between), [0.0, 140.0]);
+    assert_eq!(lefts(Justify::Around), [30.0, 110.0]);
+    assert_eq!(lefts(Justify::Evenly), [40.0, 100.0]);
+}
+
+#[test]
+fn a_child_can_sit_apart_from_the_others() {
+    let children = column().fill().align(Align::Center);
+    let children = children
+        .child(block(20.0, 10.0))
+        .child(block(20.0, 10.0).align_self(Align::End));
+    let lefts: Vec<_> = laid_out(children).iter().map(|rect| rect[0]).collect();
+    assert_eq!(lefts, [90.0, 180.0]);
+}
+
+#[test]
+fn shares_split_the_room_whatever_is_in_them() {
+    let mut scene = Scene::new();
+    let share = signal(1.0);
+    let root = row()
+        .fill()
+        .child(block(20.0, 10.0))
+        .child(row().background(RED).flex(1.0).child(text(LONG)))
+        .child(row().background(RED).flex(move || share.get()));
+    mount(&mut scene, root, 200.0, 100.0, 1.0);
+    let across = |scene: &Scene| {
+        let boxes = boxes(scene);
+        boxes
+            .iter()
+            .map(|rect| [rect[0], rect[2]])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(across(&scene), [[0.0, 20.0], [20.0, 90.0], [110.0, 90.0]]);
+
+    share.set(2.0);
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(across(&scene), [[0.0, 20.0], [20.0, 60.0], [80.0, 120.0]]);
+}
+
+#[test]
+fn a_share_is_no_narrower_than_the_least_it_was_given() {
+    let root = row()
+        .fill()
+        .child(row().background(RED).min_width(150.0).flex(1.0))
+        .child(row().background(RED).flex(1.0));
+    let across: Vec<_> = laid_out(root).iter().map(|rect| rect[2]).collect();
+    assert_eq!(across, [150.0, 50.0]);
+}
+
+#[test]
+fn a_size_can_be_a_part_of_the_parents_and_has_limits() {
+    let parts = column()
+        .fill()
+        .child(
+            row()
+                .background(RED)
+                .width_fraction(0.25)
+                .height_fraction(0.1),
+        )
+        .child(
+            row()
+                .background(RED)
+                .width_fraction(0.9)
+                .max_width(120.0)
+                .height(10.0),
+        )
+        .child(
+            row()
+                .background(RED)
+                .align_self(Align::Start)
+                .min_width(30.0)
+                .min_height(5.0),
+        )
+        .child(row().background(RED).height(90.0).max_height(15.0));
+    let sizes: Vec<_> = laid_out(parts)
+        .iter()
+        .map(|rect| [rect[2], rect[3]])
+        .collect();
+    assert_eq!(
+        sizes,
+        [[50.0, 10.0], [120.0, 10.0], [30.0, 5.0], [200.0, 15.0]]
+    );
+}
+
+#[test]
+fn texts_of_any_size_can_stand_on_one_line() {
+    let mut scene = Scene::new();
+    let root = row()
+        .align(Align::Baseline)
+        .child(text("x").font_size(30.0).line_height(50.0))
+        .child(text("x").font_size(12.0).padding(7.0))
+        .child(column().child(text("x").font_size(20.0)).child(text("")));
+    let aside = row().child(text("x").font_size(12.0));
+    let root = column().fill().child(root).child(aside);
+    mount(&mut scene, root, 200.0, 100.0, 1.0);
+
+    let feet = feet(&scene);
+    assert_eq!(feet.len(), 4);
+    assert!(feet[..3].iter().all(|foot| *foot == feet[0]), "{feet:?}");
+    assert!(feet[0] > 25.0 && feet[3] > feet[0], "{feet:?}");
+}
+
+#[test]
+fn a_text_with_no_letters_yet_already_stands_on_the_line() {
+    let written = signal(String::new());
+    let mut scene = Scene::new();
+    let line = row()
+        .align(Align::Baseline)
+        .child(block(10.0, 30.0))
+        .child(text(move || written.get()).font_size(20.0).background(RED));
+    mount(&mut scene, column().fill().child(line), 200.0, 100.0, 1.0);
+    let before = boxes(&scene)[1][1];
+
+    written.set("x".to_owned());
+    host::flush(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(boxes(&scene)[1][1], before);
+    assert_eq!(feet(&scene), [30.0]);
+}

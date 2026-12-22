@@ -24,6 +24,8 @@ mod host;
 #[cfg(test)]
 mod image_tests;
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod list_tests;
 #[cfg(test)]
 mod mark_tests;
@@ -79,7 +81,7 @@ pub use aratu_shell::Keyboard;
 pub use aratu_text::{Align as TextAlign, Weight};
 pub use back::on_back;
 pub use element::{
-    Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Reactive, Shadow, column,
+    Align, Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Justify, Reactive, Shadow, column,
     horizontal_scroll, image, list, measured_list, row, scroll, show, text, text_area, text_input,
     variable_list,
 };

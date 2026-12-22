@@ -8,7 +8,7 @@ use aratu_reactive::{Signal, signal};
 use aratu_scene::{Corners, Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
-use aratu_text::{Align, TextStyle, Weight};
+use aratu_text::{Align as TextAlign, TextStyle, Weight};
 use taffy::Overflow;
 use taffy::prelude::{
     AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
@@ -141,6 +141,54 @@ pub enum Fit {
     Cover,
     Contain,
     Fill,
+}
+
+/// Where the children of a row or a column sit across it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+    Baseline,
+    #[default]
+    Stretch,
+}
+
+/// Where the children of a row or a column sit along it, when they leave room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Justify {
+    #[default]
+    Start,
+    Center,
+    End,
+    Between,
+    Around,
+    Evenly,
+}
+
+impl From<Align> for AlignItems {
+    fn from(align: Align) -> Self {
+        match align {
+            Align::Start => Self::FLEX_START,
+            Align::Center => Self::CENTER,
+            Align::End => Self::FLEX_END,
+            Align::Baseline => Self::BASELINE,
+            Align::Stretch => Self::STRETCH,
+        }
+    }
+}
+
+impl From<Justify> for JustifyContent {
+    fn from(justify: Justify) -> Self {
+        match justify {
+            Justify::Start => Self::FLEX_START,
+            Justify::Center => Self::CENTER,
+            Justify::End => Self::FLEX_END,
+            Justify::Between => Self::SPACE_BETWEEN,
+            Justify::Around => Self::SPACE_AROUND,
+            Justify::Evenly => Self::SPACE_EVENLY,
+        }
+    }
 }
 
 /// The shape of an element's box in one color, blurred, spread and moved from under it.
@@ -307,7 +355,7 @@ pub(crate) struct TextSpec {
     pub(crate) color: Prop<Rgba>,
     pub(crate) weight: Weight,
     pub(crate) italic: bool,
-    pub(crate) align: Align,
+    pub(crate) align: TextAlign,
     pub(crate) max_lines: Option<u32>,
 }
 
@@ -487,7 +535,7 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
         color: Prop::Fixed(Rgba::BLACK),
         weight: Weight::REGULAR,
         italic: false,
-        align: Align::Start,
+        align: TextAlign::Start,
         max_lines: None,
     });
     element
@@ -589,6 +637,40 @@ impl Element {
         self.width(width).height(height)
     }
 
+    /// As wide as a part of the parent, from 0 to 1.
+    pub fn width_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(part, |style, part| style.size.width = percent(part))
+    }
+
+    /// As tall as a part of the parent, from 0 to 1.
+    pub fn height_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(part, |style, part| style.size.height = percent(part))
+    }
+
+    pub fn min_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| {
+            style.min_size.width = length(pixels)
+        })
+    }
+
+    pub fn max_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| {
+            style.max_size.width = length(pixels)
+        })
+    }
+
+    pub fn min_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| {
+            style.min_size.height = length(pixels)
+        })
+    }
+
+    pub fn max_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| {
+            style.max_size.height = length(pixels)
+        })
+    }
+
     /// Takes up all of the parent's space.
     pub fn fill(mut self) -> Self {
         self.layout.size.width = percent(1.0);
@@ -603,6 +685,19 @@ impl Element {
     /// How much the element yields when its siblings do not fit; the default is zero, as in Yoga.
     pub fn shrink<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(factor, |style, factor| style.flex_shrink = factor)
+    }
+
+    /// Takes a share of the parent's room among the siblings that do, whatever is in each one.
+    pub fn flex<Kind>(self, share: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(share, |style, share| {
+            (style.flex_grow, style.flex_shrink) = (share, 1.0);
+            style.flex_basis = length(0.0);
+            for least in [&mut style.min_size.width, &mut style.min_size.height] {
+                if least.is_auto() {
+                    *least = length(0.0);
+                }
+            }
+        })
     }
 
     /// While true, the element and its children leave the layout and the screen.
@@ -818,10 +913,27 @@ impl Element {
         })
     }
 
-    pub fn center(mut self) -> Self {
-        self.layout.align_items = AlignItems::CENTER;
-        self.layout.justify_content = JustifyContent::CENTER;
+    /// Where the children sit across the row or the column, which they fill by default.
+    pub fn align(mut self, align: Align) -> Self {
+        self.layout.align_items = align.into();
         self
+    }
+
+    /// Where the element sits across its parent, whatever that says of its children.
+    pub fn align_self(mut self, align: Align) -> Self {
+        self.layout.align_self = Some(align.into());
+        self
+    }
+
+    /// Where the children sit along the row or the column, when they leave room.
+    pub fn justify(mut self, justify: Justify) -> Self {
+        self.layout.justify_content = justify.into();
+        self
+    }
+
+    /// Puts the children in the middle, both ways.
+    pub fn center(self) -> Self {
+        self.align(Align::Center).justify(Justify::Center)
     }
 
     pub fn background<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
@@ -905,7 +1017,7 @@ impl Element {
     }
 
     /// Where each line of the text sits across the element's width.
-    pub fn text_align(mut self, align: Align) -> Self {
+    pub fn text_align(mut self, align: TextAlign) -> Self {
         if let Some(text) = &mut self.text {
             text.align = align;
         }
