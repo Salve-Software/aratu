@@ -289,6 +289,7 @@ impl Changes {
     ) -> LayerPart {
         layer.take_clip_change();
         layer.take_offset_change();
+        layer.take_guest_change();
         LayerPart {
             index,
             place: layer.placement(),

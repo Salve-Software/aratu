@@ -18,7 +18,8 @@ pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
 pub use images::{Image, ImageId, Images};
 pub use layer::{
-    GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, Rect, SlotId, Store,
+    GlyphId, GlyphStyle, Guest, ImageStyle, Layer, PictureId, PictureRun, QuadId, Rect, SlotId,
+    Store,
 };
 pub use quad::{Corners, QuadKind, QuadStyle};
 pub use shelves::Shelves;

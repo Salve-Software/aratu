@@ -407,6 +407,16 @@ impl Store<ImageStyle> {
     }
 }
 
+/// What another shows in a layer, over all that is the layer's own: by its number, in the box of a
+/// slot, as large and as round as that is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Guest {
+    pub number: u32,
+    pub slot: u32,
+    pub rect: Rect,
+    pub style: QuadStyle,
+}
+
 /// What one offset moves together: quads paint first, then images, then glyphs, in slot order.
 pub struct Layer {
     pub quads: Store<QuadStyle>,
@@ -414,9 +424,11 @@ pub struct Layer {
     pub glyphs: Store<GlyphStyle>,
     placement: Placement,
     track: Option<Track>,
+    guest: Option<(u32, QuadId)>,
     dirty_offset: bool,
     dirty_clip: bool,
     dirty_track: bool,
+    dirty_guest: bool,
     hit_testable: bool,
 }
 
@@ -428,9 +440,11 @@ impl Default for Layer {
             glyphs: Store::default(),
             placement: Placement::default(),
             track: None,
+            guest: None,
             dirty_offset: false,
             dirty_clip: false,
             dirty_track: false,
+            dirty_guest: false,
             hit_testable: true,
         }
     }
@@ -449,6 +463,26 @@ impl Layer {
 
     pub fn hit_testable(&self) -> bool {
         self.hit_testable
+    }
+
+    /// Who shows something of its own in the layer.
+    pub fn guest(&self) -> Option<Guest> {
+        let (number, place) = self.guest?;
+        let slot = self.quads.slot(place)?;
+        Some(Guest {
+            number,
+            slot: place.slot,
+            rect: self.quads.rects[slot],
+            style: self.quads.styles[slot],
+        })
+    }
+
+    /// Has something of another's, known by a number, show where a box of the layer is.
+    pub fn set_guest(&mut self, guest: Option<(u32, QuadId)>) {
+        if self.guest != guest {
+            self.guest = guest;
+            self.dirty_guest = true;
+        }
     }
 
     /// Where the layer is, or where it ends up when it follows a track.
@@ -548,6 +582,7 @@ impl Layer {
         self.dirty_offset
             || self.dirty_clip
             || self.dirty_track
+            || self.dirty_guest
             || self.quads.is_dirty()
             || self.pictures.is_dirty()
             || self.glyphs.is_dirty()
@@ -560,6 +595,7 @@ impl Layer {
         self.dirty_offset = true;
         self.dirty_clip = true;
         self.dirty_track = true;
+        self.dirty_guest = true;
     }
 
     /// The offset, opacity or transform changed since a backend last took the change.
@@ -573,6 +609,11 @@ impl Layer {
 
     pub fn take_clip_change(&mut self) -> bool {
         std::mem::take(&mut self.dirty_clip)
+    }
+
+    /// Whether another came to show something in the layer, or left it, since the last call.
+    pub fn take_guest_change(&mut self) -> bool {
+        std::mem::take(&mut self.dirty_guest)
     }
 
     /// Whether the layer was put on a track, or off one, since the last call.
@@ -766,6 +807,27 @@ mod tests {
 
         layer.set_offset([0.0, -300.0]);
         assert!(!layer.is_dirty());
+    }
+
+    #[test]
+    fn a_guest_is_where_its_box_is_until_the_box_goes() {
+        let mut layer = Layer::default();
+        layer.quads.insert(Rect::new(0.0, 0.0, 50.0, 50.0), RED);
+        let clear = QuadStyle::default().radius(6.0);
+        let place = layer.quads.insert(Rect::new(5.0, 5.0, 20.0, 10.0), clear);
+        layer.set_guest(Some((7, place)));
+        assert!(layer.take_guest_change() && !layer.take_guest_change());
+        layer.set_guest(Some((7, place)));
+        assert!(!layer.take_guest_change(), "it is there already");
+
+        layer.quads.set_position(place, 9.0, 5.0);
+        let guest = layer.guest().expect("it is in the layer");
+        assert_eq!((guest.number, guest.slot), (7, 1));
+        assert_eq!(guest.rect, Rect::new(9.0, 5.0, 20.0, 10.0));
+        assert_eq!(guest.style, clear);
+
+        layer.quads.remove(place);
+        assert_eq!(layer.guest(), None);
     }
 
     #[test]
