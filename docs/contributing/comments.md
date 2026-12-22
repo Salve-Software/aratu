@@ -1,72 +1,69 @@
 # Comments
 
-**Only doc comments (`///` and `//!`), one line each. `//` comments inside the code are forbidden.**
+**Few, short and in plain English.** The code says what it does; a comment is for what the code
+cannot say. There are three kinds, and anything else is deleted:
 
-This is not a preference, nor "use sparingly": it is a rule. If you are thinking "but this one is
-important", the answer is still no: it belongs in the commit message or in an ADR.
+| Kind         | Where                                      | What it says                                       |
+| ------------ | ------------------------------------------ | -------------------------------------------------- |
+| `///`        | above a `pub` item that another crate uses | what a caller cannot see in the name and the types |
+| `// SAFETY:` | above every `unsafe` block                 | why the call is sound                              |
+| `//`         | above a declaration, rarely                | a why: a system's bug, where a number comes from   |
 
-Comments are in **English**, like everything else in the repository: identifiers, file names,
-strings, docs, ADRs, rules, benchmark reports, script output and commit messages.
+Nothing inside a function but `// SAFETY:`. Nothing on struct fields or enum variants. Nothing in
+tests: their names and their `assert!` messages say it. The same goes for Java, WGSL, shell and
+Python.
 
-## Where a doc comment may go
+## No `///` on private items
 
-**Only above a declaration**, and the list is closed:
-
-- crate or module: `//!`, one line, at the top of the file
-- struct, enum, trait and type alias
-- function and method
-- constant and static
-
-It says what **that** thing is or where the value came from. Most items need none: if the name and
-the types already say it, write nothing.
-
-```rust
-/// Slots per dirty page: changing one quad re-uploads at most one page (1 KiB of rects).
-pub const PAGE_SLOTS: usize = 64;
-```
-
-**Paragraph blocks are forbidden**, doc comments included. One line or nothing. No lists, no
-`# Examples` section, no `# Panics`.
-
-## Doc comments in the middle of the code are forbidden
-
-Outside that list, there is no valid case. Nothing inside a function, between two lines of a block,
-or at the end of a line. This applies to **struct fields** and **enum variants**: the doc goes above
-the type, not above the field.
+`///` is documentation, and nobody reads the documentation of a private function. `pub(crate)` and
+`pub(super)` are private too. If the item cannot be understood without the comment, the name is
+wrong: rename it, and delete the comment.
 
 ```rust
-// ❌ above the field
-pub struct Viewport {
-    /// How many physical pixels make up one logical pixel.
-    pub scale: f32,
-}
+// ❌ the comment does the work of the name
+/// Whether a pointer that went down at one point is past the slop at another.
+fn strays(from: [f32; 2], to: [f32; 2]) -> bool
 
-// ❌ inside the function
-pub fn sync(&mut self, scene: &mut Scene) {
-    // the viewport is part of every layer's uniform
-    let rewrite = self.viewport != Some(viewport);
-}
-
-// ✅ above what is being declared, and nothing else
-/// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.
-pub struct Viewport {
-    pub scale: f32,
-}
+// ✅
+fn exceeds_slop(from: [f32; 2], to: [f32; 2]) -> bool
 ```
 
-Shaders follow the same rule: one line at the top of the `.wgsl` file, nothing inside.
+## `///` on public items
 
-Tests have no comments. The test name says what it proves, and the `assert!` message says what that
-point checks.
+- One line. A second one only when a caller would misuse the item without it.
+- None when the name and the types are enough, as in `pub fn len(&self) -> usize`.
+- No lists, no `# Examples`, no `# Panics`.
+- `//!` at the top of every `lib.rs`, one line; in another module only when the file name does not
+  say what is in it.
 
-## What is not a comment
+## `// SAFETY:`
 
-- `// SAFETY:` before an `unsafe` block. It is a mandatory community convention, and clippy enforces
-  it (`undocumented_unsafe_blocks`).
-- Attribute with a reason:
-  `#[expect(clippy::too_many_arguments, reason = "mirrors the wgpu call")]`. A suppression without a
-  `reason` is not accepted.
-- `assert!` and `expect("...")` messages. They are strings, and in English.
+Mandatory, and clippy enforces it (`undocumented_unsafe_blocks`). It gives the reason and does not
+describe the call. One line whenever it fits.
+
+```rust
+// ❌
+// SAFETY: a null argument vector with a count of zero is accepted, and the delegate
+// class was registered by `AppDelegate::class()` above.
+
+// ✅
+// SAFETY: `argv` may be null when `argc` is 0, and `AppDelegate` is registered above.
+```
+
+## Plain English
+
+Comments, names, messages and docs use the words the field already has (layout, focus, hit test,
+gesture, fling, viewport), written as in the documentation of the standard library, Apple or Android:
+a verb first, short, literal. No metaphors, no riddles.
+
+| ❌                                                                   | ✅                              |
+| -------------------------------------------------------------------- | ------------------------------- |
+| "Has the keyboard come or go, led by the app if the system lets it." | "Shows or hides the keyboard."  |
+| "What another shows in a layer, over all that is the layer's own."   | "A native view inside a layer." |
+| "Goes over only the lines in which `text` is not `old`."             | "Lays out the changed lines."   |
+
+Everything in the repository is in English: identifiers, file names, strings, docs, ADRs, reports,
+script output and commit messages.
 
 ## Where the context goes
 
@@ -80,16 +77,3 @@ point checks.
 
 **A test is worth more than a comment.** If removing a line breaks something, write the test that
 fails.
-
-## A name instead of a comment
-
-Before explaining, rename.
-
-```rust
-// ❌
-// avoids re-uploading everything when only one quad changed
-let pages = Vec::new();
-
-// ✅
-let dirty_pages = DirtyPages::default();
-```
