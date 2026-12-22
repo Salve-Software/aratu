@@ -6,6 +6,7 @@ use super::{MIN_SDK, TARGET_SDK};
 use crate::project::Project;
 
 const TEMPLATE: &str = include_str!("../../templates/AndroidManifest.xml");
+const LINK_FILTER: &str = include_str!("../../templates/link-filter.xml");
 const INTERNET: &str = "android.permission.INTERNET";
 pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     let mut permissions = project.permissions.clone();
@@ -19,6 +20,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{min_sdk}", &MIN_SDK.to_string())
         .replace("{target_sdk}", &TARGET_SDK.to_string())
         .replace("{permissions}", &permission_elements(&permissions))
+        .replace("{links}", &link_filters(&project.links))
         .replace("{name}", &escaped(&project.name))
         .replace("{debuggable}", &is_debuggable.to_string())
         .replace("{library}", &project.library())
@@ -32,6 +34,11 @@ fn permission_elements(permissions: &BTreeSet<String>) -> String {
         )
     };
     permissions.iter().map(element).collect()
+}
+
+fn link_filters(schemes: &BTreeSet<String>) -> String {
+    let filter = |scheme: &String| LINK_FILTER.replace("{scheme}", &escaped(scheme));
+    schemes.iter().map(filter).collect()
 }
 
 // aapt2 also reads references and escapes in an attribute, which start with `@`, `?` and `\`.
@@ -62,6 +69,13 @@ mod tests {
         );
         assert_eq!(escaped("@home"), "\\@home");
         assert_eq!(escaped("me@home"), "me@home");
+    }
+
+    #[test]
+    fn each_link_opens_the_app() {
+        let filters = link_filters(&BTreeSet::from(["notes".into(), "notes-beta".into()]));
+        assert_eq!(filters.matches("android.intent.action.VIEW").count(), 2);
+        assert!(filters.contains("<data android:scheme=\"notes-beta\" />"));
     }
 
     #[test]

@@ -18,6 +18,7 @@ const FRAMEWORK: &str = "aratu";
 struct Settings {
     name: Option<String>,
     identifier: Option<String>,
+    links: BTreeSet<String>,
     android: AndroidSettings,
     ios: IosSettings,
 }
@@ -41,6 +42,7 @@ pub(crate) struct Project {
     pub(crate) name: String,
     pub(crate) identifier: String,
     pub(crate) version: cargo_metadata::semver::Version,
+    pub(crate) links: BTreeSet<String>,
     pub(crate) target_directory: PathBuf,
     pub(crate) sources: Vec<PathBuf>,
     pub(crate) java: Vec<PathBuf>,
@@ -64,6 +66,7 @@ impl Project {
                 .identifier
                 .unwrap_or_else(|| default_identifier(&app.name)),
             version: app.version.clone(),
+            links: settings.links,
             target_directory: metadata.target_directory.clone().into(),
             sources: Vec::new(),
             java: Vec::new(),
@@ -227,6 +230,7 @@ pub(crate) mod tests {
             name: title_of(package),
             identifier: default_identifier(package),
             version: cargo_metadata::semver::Version::new(1, 2, 3),
+            links: BTreeSet::new(),
             target_directory: "target".into(),
             sources: Vec::new(),
             java: Vec::new(),

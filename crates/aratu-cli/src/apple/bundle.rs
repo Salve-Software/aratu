@@ -51,12 +51,23 @@ fn information(project: &Project, executable: &str, platform: Platform) -> Resul
     ] {
         info.insert(key.into(), value.into());
     }
+    if !project.links.is_empty() {
+        info.insert("CFBundleURLTypes".into(), url_types(project));
+    }
     if is_ios {
         for (key, value) in &project.ios_info {
             info.insert(key.clone(), plist::to_value(value)?);
         }
     }
     Ok(Value::Dictionary(info))
+}
+
+fn url_types(project: &Project) -> Value {
+    let schemes = project.links.iter().cloned().map(Value::String);
+    let mut links = Dictionary::new();
+    links.insert("CFBundleURLName".into(), project.identifier.clone().into());
+    links.insert("CFBundleURLSchemes".into(), Value::Array(schemes.collect()));
+    Value::Array(vec![Value::Dictionary(links)])
 }
 
 #[cfg(test)]
@@ -72,6 +83,7 @@ mod tests {
             .ios_info
             .insert("NSCameraUsageDescription".into(), scan);
 
+        project.links.insert("shopping".into());
         let info = information(&project, "shopping-list", Platform::Ios).expect("valid values");
         let info = info.as_dictionary().expect("a dictionary");
         let text = |key: &str| info.get(key).and_then(Value::as_string);
@@ -79,5 +91,6 @@ mod tests {
         assert_eq!(text("CFBundleIdentifier"), Some("com.example.shoppinglist"));
         assert_eq!(text("NSCameraUsageDescription"), Some("To scan a code"));
         assert_eq!(text("MinimumOSVersion"), Some("16.0"), "from the template");
+        assert!(format!("{:?}", info.get("CFBundleURLTypes")).contains("shopping"));
     }
 }
