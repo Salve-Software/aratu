@@ -5,7 +5,6 @@ use aratu_scene::{AtlasRegion, Rgba, Scene};
 
 use crate::Gpu;
 
-/// The shared shaders, which are one module.
 const SHADERS: &str = concat!(
     include_str!("../../aratu-render/src/shaders/layer.wgsl"),
     include_str!("../../aratu-render/src/shaders/shapes.wgsl"),
@@ -14,7 +13,6 @@ const SHADERS: &str = concat!(
     include_str!("../../aratu-render/src/shaders/glyph.wgsl"),
 );
 
-/// A buffer with both columns of some slots, and what binds them.
 struct Columns {
     buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
@@ -26,8 +24,7 @@ struct Texture {
     group: wgpu::BindGroup,
 }
 
-/// The API the renderer draws with. The queue keeps writes in order with frames by itself.
-struct Api {
+struct WgpuApi {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipelines: [wgpu::RenderPipeline; Shader::ALL.len()],
@@ -37,7 +34,7 @@ struct Api {
     columns_layout: wgpu::BindGroupLayout,
 }
 
-impl Api {
+impl WgpuApi {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
         let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
         let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -104,8 +101,7 @@ impl Api {
     }
 }
 
-/// Takes away what is below by as much as is covered.
-const TAKING_AWAY: wgpu::BlendState = {
+const ERASE_BLEND: wgpu::BlendState = {
     let part = wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::Zero,
         dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
@@ -117,7 +113,6 @@ const TAKING_AWAY: wgpu::BlendState = {
     }
 };
 
-/// A pipeline for each shader.
 fn pipelines(
     device: &wgpu::Device,
     image: &wgpu::BindGroupLayout,
@@ -156,7 +151,7 @@ fn pipelines(
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: Some(match shader.takes_away() {
-                        true => TAKING_AWAY,
+                        true => ERASE_BLEND,
                         false => wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
                     }),
                     write_mask: wgpu::ColorWrites::ALL,
@@ -168,12 +163,12 @@ fn pipelines(
     })
 }
 
-impl aratu_render::Gpu for Api {
+impl aratu_render::Gpu for WgpuApi {
     type Error = Infallible;
     type Columns = Columns;
     type Texture = Texture;
     type Target = wgpu::TextureView;
-    type Pass<'a> = Pen<'a>;
+    type Pass<'a> = PassRecorder<'a>;
 
     fn next(&self) -> u64 {
         1
@@ -298,7 +293,7 @@ impl aratu_render::Gpu for Api {
         &mut self,
         target: &wgpu::TextureView,
         clear: Rgba,
-        draw: impl FnOnce(&mut Pen<'_>),
+        draw: impl FnOnce(&mut PassRecorder<'_>),
     ) -> Result<(), Infallible> {
         let label = Some("aratu frame");
         let mut encoder =
@@ -318,19 +313,18 @@ impl aratu_render::Gpu for Api {
         });
         pass.set_index_buffer(self.triangles.slice(..), wgpu::IndexFormat::Uint16);
         let pipelines = &self.pipelines;
-        draw(&mut Pen { pass, pipelines });
+        draw(&mut PassRecorder { pass, pipelines });
         self.queue.submit([encoder.finish()]);
         Ok(())
     }
 }
 
-/// Records the draws of a frame.
-struct Pen<'a> {
+struct PassRecorder<'a> {
     pass: wgpu::RenderPass<'a>,
     pipelines: &'a [wgpu::RenderPipeline; Shader::ALL.len()],
 }
 
-impl aratu_render::Pass<Api> for Pen<'_> {
+impl aratu_render::Pass<WgpuApi> for PassRecorder<'_> {
     fn clip(&mut self, [x, y, width, height]: [u32; 4]) {
         self.pass.set_scissor_rect(x, y, width, height);
     }
@@ -357,31 +351,31 @@ impl aratu_render::Pass<Api> for Pen<'_> {
     }
 }
 
-/// Draws a scene from persistent buffers, with a texture per image the pictures show.
-pub struct QuadRenderer(SceneRenderer<Api>);
+/// Draws a scene from persistent buffers.
+pub struct QuadRenderer(SceneRenderer<WgpuApi>);
 
 impl QuadRenderer {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
-        Self(SceneRenderer::new(Api::new(gpu, format)))
+        Self(SceneRenderer::new(WgpuApi::new(gpu, format)))
     }
 
-    /// Takes in only what changed and leaves the scene clean.
+    /// Uploads what changed in the scene and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> SyncStats {
         self.0.sync(scene, viewport)
     }
 
-    /// Has the box of a guest be a hole from the next frame on, or be nothing again.
+    /// Shows or hides the hole for a native view, from the next frame on.
     pub fn open(&mut self, guest: u32, open: bool) {
         self.0.open(guest, open);
     }
 
-    /// Clears `target` and draws the scene from the last `sync`; returns the number of draw calls.
+    /// Draws the scene from the last `sync` and returns the number of draw calls.
     pub fn render(&mut self, target: &wgpu::TextureView, clear: Rgba) -> u32 {
         let Ok(draw_calls) = self.0.draw(target, clear);
         draw_calls
     }
 
-    /// Lets go of what the GPU holds for the scene; the next `sync` brings all of it back.
+    /// Frees the GPU memory of the scene; the next `sync` uploads everything again.
     pub fn release(&mut self) {
         self.0.release();
     }

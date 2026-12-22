@@ -14,7 +14,7 @@ pub enum Error {
     Device(#[from] wgpu::RequestDeviceError),
 }
 
-/// Connection to the GPU; one per process.
+/// A connection to the GPU; one per process.
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -23,13 +23,12 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    /// Opens the GPU with no window to show in yet.
+    /// Opens the GPU without a window.
     pub fn headless() -> Result<Self, Error> {
         let opened = Self::open(new_instance(wgpu::Backends::PRIMARY), None);
         opened.or_else(|_| Self::open(new_instance(wgpu::Backends::GL), None))
     }
 
-    /// Opens a GPU that can show in a window.
     pub(crate) fn with_surface(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,

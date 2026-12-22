@@ -1,4 +1,4 @@
-//! wgpu backend: what the renderer draws with on Linux and Windows, and the window it shows in.
+//! The wgpu backend, for Linux and Windows.
 
 mod gpu;
 mod offscreen;

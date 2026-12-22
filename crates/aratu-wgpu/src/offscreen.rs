@@ -1,6 +1,6 @@
 use crate::Gpu;
 
-/// No sRGB curve, like the window's surface: both produce the same pixels.
+/// Without an sRGB curve, like the window's surface, so both produce the same pixels.
 pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub struct Offscreen {
@@ -44,7 +44,7 @@ impl Offscreen {
         (self.width, self.height)
     }
 
-    /// RGBA rows without padding, top to bottom; blocks until the GPU finishes.
+    /// Reads back the RGBA pixels, top to bottom; blocks until the GPU finishes.
     pub fn read(&self, gpu: &Gpu) -> Vec<u8> {
         let row_bytes = self.width * 4;
         let padded_row_bytes = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);

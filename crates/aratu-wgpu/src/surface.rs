@@ -5,7 +5,7 @@ pub struct RenderSurface {
     config: wgpu::SurfaceConfiguration,
 }
 
-/// Result of asking for the next frame: draw, ask again or wait for the next event.
+/// The result of asking for the next frame: draw, ask again, or wait for the next event.
 pub enum Acquired {
     Frame(Frame),
     Retry,
