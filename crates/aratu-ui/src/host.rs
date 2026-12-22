@@ -1,5 +1,6 @@
 mod access;
 mod baking;
+mod compact;
 mod detail;
 mod elastic;
 mod fields;
@@ -8,6 +9,8 @@ mod fling;
 mod gestures;
 mod glide;
 mod handles;
+#[cfg(test)]
+mod held;
 mod indicator;
 mod light;
 mod mark;
@@ -40,6 +43,8 @@ use glide::Glide;
 use handles::Handles;
 #[cfg(test)]
 pub(crate) use handles::Manner;
+#[cfg(test)]
+pub(crate) use held::held;
 use indicator::Indicator;
 use light::{Kept, Thing};
 use mark::Mark;
@@ -462,6 +467,9 @@ struct Host {
     pane_of_layer: HashMap<LayerId, usize>,
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
+    generation_floor: u32,
+    freed: usize,
+    sparse_since: Option<Instant>,
     free_panes: Vec<usize>,
     regions_dirty: bool,
     mounting: Option<Scope>,
@@ -546,6 +554,9 @@ impl Default for Host {
             pane_of_layer: HashMap::new(),
             free_nodes: Vec::new(),
             free_labels: Vec::new(),
+            generation_floor: 0,
+            freed: 0,
+            sparse_since: None,
             free_panes: Vec::new(),
             regions_dirty: false,
             mounting: None,
@@ -696,7 +707,7 @@ impl Host {
         self.picture_of.push(None);
         self.pane_of.push(None);
         self.moved_of.push(None);
-        self.generations.push(0);
+        self.generations.push(self.generation_floor);
         self.layout_nodes.len() - 1
     }
 
@@ -1391,6 +1402,7 @@ impl Host {
             self.touched[node] = false;
             self.resized[node] = false;
             self.free_nodes.push(node);
+            self.freed += 1;
         }
         self.layout_dirty = true;
     }
@@ -1725,6 +1737,7 @@ impl Host {
         if self.panes.is_empty() {
             return 0;
         }
+        self.compact_if_due(Instant::now());
         let mut placed = 0;
         if self.layout_dirty || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
@@ -2733,6 +2746,11 @@ pub(crate) fn glide_due() -> Option<Instant> {
 /// When a scroll indicator has been in sight for long enough.
 pub(crate) fn thumb_due() -> Option<Instant> {
     with(|host| host.thumb_due())
+}
+
+/// When the slots of what left are given back, once most have stayed free for a while.
+pub(crate) fn compact_due() -> Option<Instant> {
+    with(|host| host.compact_due())
 }
 
 /// When the images of an element that came to rest grown, or back, are made for its size.

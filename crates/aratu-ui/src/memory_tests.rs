@@ -1,0 +1,85 @@
+use std::collections::HashSet;
+use std::time::Instant;
+
+use aratu_scene::Scene;
+
+use crate::{Element, Rgba, Stack, animation, column, host, mount, row, scroll, stack, text};
+
+const GRAY: Rgba = Rgba::rgb(230, 230, 230);
+
+fn flush(scene: &mut Scene) {
+    host::flush(scene, 400.0, 800.0, 2.0);
+}
+
+fn settle(scene: &mut Scene) {
+    flush(scene);
+    while animation::advance(1.0 / 60.0) {
+        flush(scene);
+    }
+    flush(scene);
+    if let Some(due) = host::compact_due() {
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        flush(scene);
+    }
+}
+
+/// The first screen, or one of as many rows as it is told.
+fn page(rows: u32) -> Element {
+    match rows {
+        0 => column().fill().child(text("Home")),
+        rows => scroll().fill().children((0..rows).map(|at| {
+            row()
+                .padding(8.0)
+                .background(GRAY)
+                .child(text(format!("Row {at} of a long screen")))
+        })),
+    }
+}
+
+fn ids() -> HashSet<u64> {
+    host::access().iter().map(|element| element.id).collect()
+}
+
+#[test]
+fn a_large_screen_that_left_gives_its_slots_back() {
+    let nav = Stack::new(0_u32);
+    let mut scene = Scene::new();
+    mount(&mut scene, stack(nav, page), 400.0, 800.0, 2.0);
+    settle(&mut scene);
+    let home = host::held(&scene);
+    nav.push(2_000);
+    settle(&mut scene);
+    let large = host::held(&scene);
+    nav.pop();
+    settle(&mut scene);
+    let back = host::held(&scene);
+
+    assert!(large.nodes > 4_000 && large.labels > 2_000, "{large:?}");
+    assert_eq!((back.nodes, back.labels), (home.nodes, home.labels));
+    assert!(back.columns <= home.columns, "{back:?} and {home:?}");
+    assert!(
+        back.label_bytes <= home.label_bytes,
+        "{back:?} and {home:?}"
+    );
+    assert_eq!(back.layer_bytes, home.layer_bytes);
+}
+
+#[test]
+fn what_left_is_never_named_by_what_came_in_its_slots() {
+    let nav = Stack::new(0_u32);
+    let mut scene = Scene::new();
+    mount(&mut scene, stack(nav, page), 400.0, 800.0, 2.0);
+    settle(&mut scene);
+    let home = ids();
+    nav.push(2_000);
+    settle(&mut scene);
+    let first = &ids() - &home;
+    nav.pop();
+    settle(&mut scene);
+    nav.push(2_000);
+    settle(&mut scene);
+    let second = &ids() - &home;
+
+    assert!(first.len() > 10 && second.len() == first.len());
+    assert!(first.is_disjoint(&second), "an id of one is the other's");
+}

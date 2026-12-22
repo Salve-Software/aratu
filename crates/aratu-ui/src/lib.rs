@@ -28,6 +28,8 @@ mod list_tests;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]
+mod memory_tests;
+#[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
 mod page_tests;
@@ -169,6 +171,7 @@ impl<R, F> Screen<R, F> {
             host::glide_due(),
             host::thumb_due(),
             host::sharpen_due(),
+            host::compact_due(),
             host::pull_due(),
             timer::next(),
         ];
