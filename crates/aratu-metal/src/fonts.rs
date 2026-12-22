@@ -6,14 +6,17 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::NonNull;
 
-use aratu_fonts::{Platform, Source, Step, Which};
+use aratu_fonts::{Design, Platform, Source, Step, Which};
 use aratu_scene::Image;
+use objc2::msg_send;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2_core_foundation::{
     CFArray, CFDictionary, CFIndex, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL,
     CGAffineTransform, CGFloat, CGPoint, CGRect,
 };
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGFont, CGImageAlphaInfo, CGImageByteOrderInfo,
     CGInterpolationQuality, CGPath, CGPathElement, CGPathElementType, kCGColorSpaceSRGB,
 };
 
@@ -42,7 +45,7 @@ pub const PLATFORM: Platform = Platform {
     outline: Some(outline),
     paint: Some(paint),
     emoji: Some(emoji),
-    designed: None,
+    designed: Some(designed),
     weigh: Some(weigh),
     installed: None,
 };
@@ -82,6 +85,16 @@ unsafe extern "C" {
         size: CGFloat,
         matrix: *const CGAffineTransform,
     ) -> Option<NonNull<CFType>>;
+    fn CTFontCopyGraphicsFont(
+        font: &CFType,
+        attributes: *mut *const CFType,
+    ) -> Option<NonNull<CGFont>>;
+    fn CTFontCreateWithGraphicsFont(
+        font: &CGFont,
+        size: CGFloat,
+        matrix: *const CGAffineTransform,
+        attributes: *const CFType,
+    ) -> Option<NonNull<CFType>>;
     fn CTFontCreatePathForGlyph(
         font: &CFType,
         glyph: u16,
@@ -107,6 +120,28 @@ unsafe extern "C" {
     static kCTFontVariationAttribute: &'static CFString;
     static kCTFontWeightTrait: &'static CFString;
     static kCTFontSymbolicTrait: &'static CFString;
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "AppKit", kind = "framework")]
+unsafe extern "C" {
+    #[link_name = "NSFontDescriptorSystemDesignMonospaced"]
+    static MONOSPACED: &'static CFString;
+    #[link_name = "NSFontDescriptorSystemDesignSerif"]
+    static SERIF: &'static CFString;
+    #[link_name = "NSFontDescriptorSystemDesignRounded"]
+    static ROUNDED: &'static CFString;
+}
+
+#[cfg(not(target_os = "macos"))]
+#[link(name = "UIKit", kind = "framework")]
+unsafe extern "C" {
+    #[link_name = "UIFontDescriptorSystemDesignMonospaced"]
+    static MONOSPACED: &'static CFString;
+    #[link_name = "UIFontDescriptorSystemDesignSerif"]
+    static SERIF: &'static CFString;
+    #[link_name = "UIFontDescriptorSystemDesignRounded"]
+    static ROUNDED: &'static CFString;
 }
 
 /// A file, which font of it, the bits of where along its axes and those of a size in pixels.
@@ -378,6 +413,51 @@ fn system_font(weight: u16, italic: bool, size: f32) -> Option<CFRetained<CFType
     // SAFETY: the attribute key is a Core Text constant, and takes a dictionary of traits.
     let descriptor = unsafe { with_attribute(&descriptor, kCTFontTraitsAttribute, traits) }?;
     font_of(&descriptor, size)
+}
+
+/// The system's font of a design, which a descriptor of the interface font is asked for.
+fn designed(design: Design, weight: u16, italic: bool, size: Option<f32>) -> Option<Source> {
+    let size = size.unwrap_or(0.0);
+    let system = system_font(weight, italic, size)?;
+    // SAFETY: these are constants of AppKit and of UIKit, which are strings.
+    let design = unsafe {
+        match design {
+            Design::Monospaced => MONOSPACED,
+            Design::Serif => SERIF,
+            Design::Rounded => ROUNDED,
+        }
+    };
+    // SAFETY: the font is valid for the call, whose result is retained once.
+    let descriptor = unsafe { CFRetained::from_raw(CTFontCopyFontDescriptor(&system)) };
+    let descriptor: &CFType = &descriptor;
+    let (descriptor, design) = (
+        (&raw const *descriptor).cast::<AnyObject>(),
+        (&raw const *design).cast::<AnyObject>(),
+    );
+    // SAFETY: a descriptor of Core Text is one of AppKit and of UIKit, as a Core Foundation string
+    // is one of Foundation's, and both have this method since macOS 10.15 and iOS 13.
+    let designed: Option<Retained<AnyObject>> =
+        unsafe { msg_send![descriptor, fontDescriptorWithDesign: design] };
+    let designed = designed?;
+    // SAFETY: as above, the other way around; the descriptor outlives the call.
+    let designed = unsafe { &*(&raw const *designed).cast::<CFType>() };
+    let font = font_of(designed, size)?;
+    source_of(&font).or_else(|| source_of(&*of_graphics(&font)?))
+}
+
+/// A font made of the one of Core Graphics below another, which tells its file when that does not.
+fn of_graphics(font: &CFType) -> Option<CFRetained<CFType>> {
+    // SAFETY: the font is valid for the call, which is not asked for attributes.
+    let graphics = unsafe { CTFontCopyGraphicsFont(font, std::ptr::null_mut()) }?;
+    // SAFETY: a Core Text `Copy` function returns its result retained once.
+    let graphics = unsafe { CFRetained::from_raw(graphics) };
+    // SAFETY: the font is valid for the call, a null matrix is the identity, and no attributes ask
+    // for those of the font.
+    let font = unsafe {
+        CTFontCreateWithGraphicsFont(&graphics, 0.0, std::ptr::null(), std::ptr::null())
+    }?;
+    // SAFETY: a Core Text `Create` function returns its result retained once.
+    Some(unsafe { CFRetained::from_raw(font) })
 }
 
 /// Writes each UTF-16 unit's glyph: 0 for none, and after a surrogate pair's first unit.

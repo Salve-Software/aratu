@@ -5,9 +5,10 @@ use std::ptr::NonNull;
 
 use aratu_metal::fonts::PLATFORM;
 use aratu_scene::{Rgba, Scene};
-#[cfg(target_os = "macos")]
-use aratu_text::FontFamily;
-use aratu_text::{Ink, TextStyle, TextSystem, Weight};
+use aratu_text::{FontFamily, Ink, TextStyle, TextSystem, Weight};
+use objc2::msg_send;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2_core_foundation::{
     CFAttributedString, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat,
 };
@@ -215,6 +216,57 @@ fn a_text_in_a_font_of_the_app_is_as_wide_as_the_system_sets_it() {
                 (here - there).abs() <= there * 0.002,
                 "{named} at {size}: {here} and {there} in Core Text"
             );
+        }
+    }
+}
+
+/// The system's font of a design, as `UIFont` and `NSFont` make it.
+fn designed(design: &str, weight: Weight, size: f32) -> CFRetained<CFType> {
+    let name = if cfg!(target_os = "macos") {
+        c"NSFont"
+    } else {
+        c"UIFont"
+    };
+    let class = AnyClass::get(name).expect("the class of fonts");
+    let design = objc2_foundation::NSString::from_str(design);
+    let (size, weight) = (f64::from(size), WEIGHTS[usize::from(weight.0) / 100 - 1]);
+    // SAFETY: both classes have these methods, which take these types, and a font of theirs is one
+    // of Core Text, retained once more for the one that is returned.
+    unsafe {
+        let font: Retained<AnyObject> = msg_send![class, systemFontOfSize: size, weight: weight];
+        let descriptor: Retained<AnyObject> = msg_send![&*font, fontDescriptor];
+        let descriptor: Option<Retained<AnyObject>> =
+            msg_send![&*descriptor, fontDescriptorWithDesign: &*design];
+        let descriptor = descriptor.expect("a font of the design");
+        let font: Retained<AnyObject> =
+            msg_send![class, fontWithDescriptor: &*descriptor, size: size];
+        CFRetained::retain(NonNull::from(&*font).cast::<CFType>())
+    }
+}
+
+#[test]
+fn the_systems_other_fonts_are_as_wide_as_the_system_sets_them() {
+    let mut system = TextSystem::new().with_platform(PLATFORM);
+    for (family, design) in [
+        (&FontFamily::MONOSPACED, "NSCTFontUIFontDesignMonospaced"),
+        (&FontFamily::SERIF, "NSCTFontUIFontDesignSerif"),
+        (&FontFamily::ROUNDED, "NSCTFontUIFontDesignRounded"),
+    ] {
+        for weight in [Weight::REGULAR, Weight::SEMIBOLD, Weight::BOLD] {
+            for size in [11.0, 16.0, 17.0, 24.0, 48.0] {
+                let style = TextStyle {
+                    family: Some(family),
+                    weight,
+                    ..TextStyle::new(size, Rgba::BLACK)
+                };
+                let words = "let tide = 6.12; on Saturday";
+                let (here, _) = system.measure(words, style, None);
+                let there = width_in(&designed(design, weight, size), words);
+                assert!(
+                    (here - there).abs() <= there * SPACED,
+                    "{design} at {size} in {weight:?}: {here} and {there} in the system's"
+                );
+            }
         }
     }
 }
