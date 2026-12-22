@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use aratu_ui::Headless;
 
 use super::{chart, screen};
@@ -51,8 +49,7 @@ fn the_names_on_the_chart_grow_with_it_and_are_drawn_anew_for_that_size() {
     assert_eq!(larger, 1.0);
     app.pinch([200.0, 420.0], [60.0, 180.0], 0.0, 0.3);
     app.settle();
-    std::thread::sleep(Duration::from_millis(150));
-    app.advance(0.02);
+    app.advance(0.15);
     let (finer, enlarged) = finest_glyph(&app);
     assert!(enlarged > 2.0, "the names grow with the chart: {enlarged}");
     let ratio = f32::from(finer) / f32::from(tallest);
