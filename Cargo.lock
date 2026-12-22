@@ -2062,6 +2062,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasks"
+version = "0.0.1"
+dependencies = [
+ "aratu-ui",
+]
+
+[[package]]
 name = "termcolor"
 version = "1.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
