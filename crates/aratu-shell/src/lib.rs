@@ -20,6 +20,10 @@ mod mirror;
 mod native;
 #[cfg(any(target_os = "android", test))]
 mod numbers;
+#[cfg(any(target_os = "android", test))]
+mod openings;
+#[cfg(any(target_os = "android", test))]
+mod seats;
 mod session;
 #[cfg(any(target_os = "android", test))]
 mod slide;

@@ -10,6 +10,7 @@ use jni::sys::{jboolean, jfloat, jint, jlong, jobject};
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
 use crate::choreographer::instant;
+use crate::guests::{self, NativeView, Opening, Seat, Touch};
 use crate::net;
 
 /// What a text field holds: its text, and its selection and composition in UTF-16 units.
@@ -37,6 +38,7 @@ pub enum Event {
     Asked(i32, i32, String),
     Marked(i32, i32, i32),
     Opened(String),
+    GuestDrew(i64),
 }
 
 /// The way of the keyboard, in pixels it covers: to nowhere if it halts, and led if it did not begin.
@@ -104,7 +106,7 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 15] = [
+const NATIVES: [NativeMethod; 17] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
@@ -150,7 +152,31 @@ const NATIVES: [NativeMethod; 15] = [
     native_method! {
         static fn opened(link: JString),
     },
+    native_method! {
+        static fn run(activity: JObject, task: jlong),
+    },
+    native_method! {
+        static fn guest_drew(serial: jlong),
+    },
 ];
+
+fn run<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    activity: JObject<'local>,
+    task: jlong,
+) -> jni::errors::Result<()> {
+    guests::run(env, &activity, task)
+}
+
+fn guest_drew<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    serial: jlong,
+) -> jni::errors::Result<()> {
+    hear(Event::GuestDrew(serial));
+    Ok(())
+}
 
 fn edges_changed<'local>(
     _env: &mut Env<'local>,
@@ -330,6 +356,7 @@ impl Bridge {
             // class declares natives with those names and signatures.
             unsafe { env.register_native_methods(class, &NATIVES)? };
             net::connect(env, &vm, activity.as_ref())?;
+            guests::connect(env, &vm, activity.as_ref())?;
             Ok(activity)
         });
         let bridge = Self {
@@ -471,6 +498,87 @@ impl Bridge {
                     JValue::Int(covered),
                     JValue::Float(done),
                     JValue::Bool(over),
+                ],
+            )?;
+            Ok(())
+        });
+    }
+
+    /// Has a view be the guest of a number, once it is made. Its first frame is told of by `serial`.
+    pub fn bring_guest(&self, number: u32, serial: i64, view: NativeView) {
+        view.bring(number, serial);
+    }
+
+    pub fn leave_guest(&self, number: u32) {
+        self.call(|env, activity| {
+            let number = [JValue::Int(number as i32)];
+            env.call_method(activity, jni_str!("leaveGuest"), jni_sig!("(I)V"), &number)?;
+            Ok(())
+        });
+    }
+
+    /// Puts guests where a frame that was just shown has them, from the thread that shows it.
+    pub fn place_guests(&self, seats: &[Seat]) {
+        self.call(|env, activity| {
+            let facts = seats.iter().flat_map(|seat| {
+                let number = std::iter::once(seat.number as i32);
+                let size = number.chain(seat.size);
+                size.chain(seat.part).chain(seat.place)
+            });
+            let facts: Vec<jint> = facts.collect();
+            let told = env.new_int_array(facts.len())?;
+            told.set_region(env, 0, &facts)?;
+            let told = [JValue::Object(&told)];
+            env.call_method(activity, jni_str!("placeGuests"), jni_sig!("([I)V"), &told)?;
+            Ok(())
+        });
+    }
+
+    /// Leaves the touches on parts of the window to the guests under it.
+    pub fn open_guests(&self, openings: &[Opening]) {
+        self.call(|env, activity| {
+            let facts = openings.iter().flat_map(|Opening { sides, without }| {
+                let count = std::iter::once(without.len() as i32);
+                count.chain(*sides).chain(without.iter().copied().flatten())
+            });
+            let facts: Vec<jint> = facts.collect();
+            let told = env.new_int_array(facts.len())?;
+            told.set_region(env, 0, &facts)?;
+            let told = [JValue::Object(&told)];
+            env.call_method(activity, jni_str!("openGuests"), jni_sig!("([I)V"), &told)?;
+            Ok(())
+        });
+    }
+
+    /// Hands a guest what a finger does on it.
+    pub fn touch_guest(&self, number: u32, touch: &Touch) {
+        self.call(|env, activity| {
+            let ids: Vec<jint> = touch.fingers.iter().map(|finger| finger.id).collect();
+            let fingers = touch.fingers.iter();
+            let told = fingers.flat_map(|finger| {
+                let [x, y] = finger.at;
+                [x, y, finger.pressure, finger.size]
+            });
+            let told: Vec<jfloat> = told.collect();
+            let (told_ids, told_places) = (
+                env.new_int_array(ids.len())?,
+                env.new_float_array(told.len())?,
+            );
+            told_ids.set_region(env, 0, &ids)?;
+            told_places.set_region(env, 0, &told)?;
+            env.call_method(
+                activity,
+                jni_str!("touchGuest"),
+                jni_sig!("(IJJI[I[FII)V"),
+                &[
+                    JValue::Int(number as i32),
+                    JValue::Long(touch.began / 1_000_000),
+                    JValue::Long(touch.now / 1_000_000),
+                    JValue::Int(touch.action),
+                    JValue::Object(&told_ids),
+                    JValue::Object(&told_places),
+                    JValue::Int(touch.device),
+                    JValue::Int(touch.source),
                 ],
             )?;
             Ok(())

@@ -10,15 +10,18 @@ use aratu_android::input::{
     Axis, InputEvent, KeyAction, KeyEvent, KeyMapChar, Keycode, MotionAction, MotionEvent, Source,
 };
 use aratu_android::{
-    AndroidApp, Bridge, Choreographer, Edit, Event, InputStatus, Item, MainEvent, PollEvent, Way,
-    Window,
+    AndroidApp, Bridge, Choreographer, Edit, Event, Finger, InputStatus, Item, MainEvent, Opening,
+    PollEvent, Touch, Way, Window,
 };
 use aratu_render::WindowRenderer;
-use aratu_scene::Rgba;
+use aratu_scene::{Reach, Rgba};
 
 use self::painter::{Painter, With};
 use crate::mirror::{Aid, Mirror};
+use crate::native::News;
 use crate::numbers::Numbers;
+use crate::openings::{Openings, around, inside};
+use crate::seats::Seat;
 use crate::session::{Session, Step};
 use crate::slide::Slide;
 use crate::stats::Report;
@@ -69,6 +72,9 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         session.open(&link);
     }
     let bridge = bridge.map(Arc::new);
+    if let Some(bridge) = bridge.clone() {
+        painter.place_guests_by(move |seats| bridge.place_guests(&seats_for(seats)));
+    }
     let mut runner = Runner {
         activity: activity.clone(),
         bridge,
@@ -92,6 +98,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         wake_at: None,
         reading: false,
         numbers: Numbers::default(),
+        openings: Openings::default(),
+        touched: None,
         failure: None,
         text_scale: 1.0,
     };
@@ -126,6 +134,17 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         Some(error) => Err(error),
         None => Ok(runner.session.report()),
     }
+}
+
+/// Where guests go as the activity takes it.
+fn seats_for(seats: &[(u32, Seat)]) -> Vec<aratu_android::Seat> {
+    let seat = |(number, seat): &(u32, Seat)| aratu_android::Seat {
+        number: *number,
+        size: seat.size,
+        part: seat.part,
+        place: seat.place,
+    };
+    seats.iter().map(seat).collect()
 }
 
 /// What is read as the activity takes it, each under its number.
@@ -204,6 +223,8 @@ struct Runner<A> {
     wake_at: Option<Instant>,
     reading: bool,
     numbers: Numbers,
+    openings: Openings,
+    touched: Option<u32>,
     failure: Option<Error>,
     text_scale: f32,
 }
@@ -435,7 +456,11 @@ impl<A: App> Runner<A> {
         let Some(window) = &self.window else { return };
         self.begun_at = Some(Instant::now());
         let view = self.view(window);
-        let step = self.session.frame(&mut self.painter, view, &mut |_| {});
+        let mut views = Vec::new();
+        let mut hear = |news| views.push(news);
+        let step = self.session.frame(&mut self.painter, view, &mut hear);
+        self.host(views);
+        self.leave_touches(matches!(step, Step::Drawn { more: false }));
         if let Some(error) = self.painter.failure() {
             self.failure = Some(error);
             self.running = false;
@@ -451,6 +476,40 @@ impl<A: App> Runner<A> {
             }
         }
         self.settle();
+    }
+
+    /// Brings the views that came, and lets go of the ones that left.
+    fn host(&mut self, views: Vec<News>) {
+        let Some(bridge) = &self.bridge else { return };
+        for (number, view) in views {
+            match view {
+                Some(view) => bridge.bring_guest(number, self.painter.bring_guest(number), view),
+                None => {
+                    self.painter.leave_guest(number);
+                    bridge.leave_guest(number);
+                }
+            }
+        }
+    }
+
+    /// Leaves the touches where guests are reached to them, once that holds still.
+    fn leave_touches(&mut self, still: bool) {
+        let scale = self.scale();
+        let reaches = self.session.guest_reaches();
+        let (Some(told), Some(bridge)) = (self.openings.follow(reaches, still), &self.bridge)
+        else {
+            return;
+        };
+        let opening = |(_, reach): &(u32, Reach)| Opening {
+            sides: inside(reach.rect, scale),
+            without: reach
+                .without
+                .iter()
+                .map(|over| around(*over, scale))
+                .collect(),
+        };
+        let openings: Vec<_> = told.iter().map(opening).collect();
+        bridge.open_guests(&openings);
     }
 
     /// Carries out what the app asked during its last call.
@@ -657,6 +716,10 @@ impl<A: App> Runner<A> {
                     self.ask_for_frame();
                     continue;
                 }
+                Event::GuestDrew(serial) => {
+                    self.painter.guest_drew(serial);
+                    continue;
+                }
                 Event::Marked(number, color, width) => {
                     let [alpha, red, green, blue] = color.to_be_bytes();
                     let color = Rgba([red, green, blue, alpha]);
@@ -684,8 +747,47 @@ impl<A: App> Runner<A> {
         }) {}
     }
 
+    /// Hands what fingers do to the guest the first of them came down on; `false` if on none.
+    fn touch_guest(&mut self, event: &MotionEvent) -> bool {
+        let action = event.action();
+        if action == MotionAction::Down {
+            let (scale, finger) = (self.scale(), event.pointer_at_index(0));
+            let at = [finger.x() / scale, finger.y() / scale];
+            self.touched = self.session.guest_at(at).map(|(number, _)| number);
+        }
+        let (Some(number), Some(bridge)) = (self.touched, &self.bridge) else {
+            return false;
+        };
+        let fingers = event.pointers().map(|finger| Finger {
+            id: finger.pointer_id(),
+            at: [finger.x(), finger.y()],
+            pressure: finger.pressure(),
+            size: finger.size(),
+        });
+        let index = match action {
+            MotionAction::PointerDown | MotionAction::PointerUp => event.pointer_index() << 8,
+            _ => 0,
+        };
+        let touch = Touch {
+            began: event.down_time(),
+            now: event.event_time(),
+            action: u32::from(action) as i32 | index as i32,
+            fingers: fingers.collect(),
+            device: event.device_id(),
+            source: u32::from(event.source()) as i32,
+        };
+        bridge.touch_guest(number, &touch);
+        if matches!(action, MotionAction::Up | MotionAction::Cancel) {
+            self.touched = None;
+        }
+        true
+    }
+
     /// Passes on what each pointer did, under the number the system gives it.
     fn hear_motion(&mut self, event: &MotionEvent) -> InputStatus {
+        if self.touch_guest(event) {
+            return InputStatus::Handled;
+        }
         let scale = self.scale();
         let mouse = matches!(event.source(), Source::Mouse);
         let at = |index: usize| {

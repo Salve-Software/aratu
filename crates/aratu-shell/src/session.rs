@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use aratu_render::{FrameStart, WindowRenderer};
-use aratu_scene::Scene;
+use aratu_scene::{Reach, Scene};
 
 use crate::native::News;
 use crate::stats::{FrameSample, Report};
@@ -211,14 +211,20 @@ impl<A: App> Session<A> {
 
     /// The number of the guest that takes what is done at a point, and the point from its corner.
     #[cfg_attr(
-        not(target_vendor = "apple"),
-        expect(
-            dead_code,
-            reason = "only UIKit and AppKit show views among the layers yet"
-        )
+        not(any(target_vendor = "apple", target_os = "android")),
+        expect(dead_code, reason = "winit's shell shows no views of the system's")
     )]
     pub(crate) fn guest_at(&mut self, [x, y]: [f32; 2]) -> Option<(u32, [f32; 2])> {
         self.app.guest_at(&self.scene, x, y)
+    }
+
+    /// Where what is done goes to each guest, by their numbers.
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(dead_code, reason = "UIKit and AppKit ask by the point")
+    )]
+    pub(crate) fn guest_reaches(&mut self) -> Vec<(u32, Reach)> {
+        self.app.guest_reaches(&self.scene)
     }
 
     /// Draws a frame, with the views that came and left since the last one told to `views` first.

@@ -7,10 +7,11 @@ use std::time::{Duration, Instant};
 
 use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, Window, after_commit};
 use aratu_render::{Changes, FrameStart, SyncStats, Told, Viewport, WindowRenderer};
-use aratu_scene::{Rgba, Scene};
+use aratu_scene::{Guest, Placement, Rgba, Scene};
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
 use crate::Error;
+use crate::seats::Seat;
 use crate::trace::{self, within};
 
 /// How long into a refresh the app may still bring the frame it owes, before one goes without it.
@@ -60,6 +61,51 @@ enum Showing {
     Leaving,
 }
 
+/// What became of a guest: it is there, with nothing drawn yet, it has something to show, or it left.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    Came,
+    Drew,
+    Left,
+}
+
+/// What puts the views of the guests, by their numbers, where a frame has them.
+type Place = Box<dyn Fn(&[(u32, Seat)]) + Send>;
+
+/// Where the last frame has the guests, and whether their views have to go there with it.
+#[derive(Default)]
+struct Seats {
+    seats: Vec<(u32, Seat)>,
+    moved: bool,
+    place: Option<Place>,
+}
+
+impl Seats {
+    /// Takes in where a frame has the guests, and tells if that is elsewhere.
+    fn follow(&mut self, quads: &QuadRenderer) -> bool {
+        let Some(viewport) = quads.viewport() else {
+            return false;
+        };
+        let seat =
+            |(guest, place): (Guest, Placement)| (guest.number, Seat::of(&guest, &place, viewport));
+        let now = quads.guests().map(seat);
+        if !now.eq(self.seats.iter().copied()) {
+            self.seats.clear();
+            self.seats.extend(quads.guests().map(seat));
+            self.moved = true;
+        }
+        self.moved
+    }
+
+    fn settle(&mut self) {
+        if std::mem::take(&mut self.moved)
+            && let Some(place) = &self.place
+        {
+            place(&self.seats);
+        }
+    }
+}
+
 /// What the app asked for, and how much of it was done.
 #[derive(Default)]
 struct Orders {
@@ -77,15 +123,18 @@ struct Orders {
     hurried: bool,
     showing: Showing,
     size: (u32, u32),
+    fates: Vec<(u32, Fate)>,
     quit: bool,
     failure: Option<Error>,
     on_screen: Option<Box<dyn FnOnce() + Send>>,
 }
 
-/// A frame that waits for the keyboard: to be moved for it, or to be there from an instant on.
+/// A frame that waits for the keyboard: to be moved for it, or to be there from an instant on; or for
+/// nothing but to be shown at once with the views of guests.
 enum Held {
     Led,
     Followed(Instant),
+    Guests,
 }
 
 /// What the threads share; who holds more than one of these takes the surface first.
@@ -93,12 +142,14 @@ enum Held {
 struct Shared {
     surface: Mutex<Option<RenderSurface>>,
     canvas: Mutex<Canvas>,
+    seats: Mutex<Seats>,
     orders: Mutex<Orders>,
     done: Condvar,
 }
 
 impl Shared {
-    /// Shows the frame that waits, if nobody did, and learns how long that takes.
+    /// Shows the frame that waits, if nobody did, with the views of guests where it has them, and
+    /// learns how long that takes.
     fn show_held(&self) {
         let mut surface = lock(&self.surface);
         if lock(&self.orders).held.take().is_none() {
@@ -107,6 +158,7 @@ impl Shared {
         let began = Instant::now();
         let surface = surface.as_mut();
         let shown = surface.map_or(Ok(()), RenderSurface::present_awaited);
+        lock(&self.seats).settle();
         let mut orders = lock(&self.orders);
         orders.settles = lately(orders.settles, began.elapsed());
         orders.failure = shown.err().map(Error::from).or(orders.failure.take());
@@ -190,6 +242,7 @@ impl Starting {
             let hand = Hand {
                 shared: drawing,
                 quads: made.ok(),
+                hosted: Vec::new(),
                 changes: Changes::default(),
                 clock,
                 playing: false,
@@ -214,6 +267,8 @@ impl Starting {
 /// The app's side: it tells what is new in the scene, and that there is a frame in it.
 pub(super) struct Painter {
     shared: Arc<Shared>,
+    serials: Vec<(u32, i64)>,
+    given: i64,
     told: Told,
     with: With,
     looper: ForeignLooper,
@@ -236,6 +291,8 @@ impl Painter {
         } = ready.map_or_else(Starting::new, Ok)?;
         Ok(Self {
             shared,
+            serials: Vec::new(),
+            given: 0,
             told: Told::default(),
             with: With::Nothing,
             looper: looper.recv().map_err(|_| Error::Painter)?,
@@ -260,6 +317,38 @@ impl Painter {
     /// Calls `then` once the system has taken the next frame drawn, from a thread of its own.
     pub(super) fn once_on_screen(&self, then: impl FnOnce() + Send + 'static) {
         lock(&self.shared.orders).on_screen = Some(Box::new(then));
+    }
+
+    /// Has the views of guests put by `place` where each frame that moves them has them, from the
+    /// thread that shows it.
+    pub(super) fn place_guests_by(&self, place: impl Fn(&[(u32, Seat)]) + Send + 'static) {
+        lock(&self.shared.seats).place = Some(Box::new(place));
+    }
+
+    /// A guest of this number comes; gives what its view is told apart by from any before it.
+    pub(super) fn bring_guest(&mut self, number: u32) -> i64 {
+        self.given += 1;
+        self.serials.push((number, self.given));
+        self.tell_fate(number, Fate::Came);
+        self.given
+    }
+
+    pub(super) fn leave_guest(&mut self, number: u32) {
+        self.serials.retain(|(known, _)| *known != number);
+        self.tell_fate(number, Fate::Left);
+    }
+
+    /// A view has something to show: the frame gets a hole for it, unless it left meanwhile.
+    pub(super) fn guest_drew(&mut self, serial: i64) {
+        let known = self.serials.iter().find(|(_, known)| *known == serial);
+        if let Some((number, _)) = known {
+            self.tell_fate(*number, Fate::Drew);
+            self.present();
+        }
+    }
+
+    fn tell_fate(&self, number: u32, fate: Fate) {
+        lock(&self.shared.orders).fates.push((number, fate));
     }
 
     /// Hands a window over to be drawn in, without waiting for it to be ready.
@@ -405,6 +494,7 @@ impl WindowRenderer for Painter {
 struct Hand {
     shared: Arc<Shared>,
     quads: Option<QuadRenderer>,
+    hosted: Vec<(u32, bool)>,
     changes: Changes,
     clock: Choreographer,
     playing: bool,
@@ -490,11 +580,27 @@ impl Hand {
         }
         let (width, height) = orders.size;
         let told = (!orders.quit).then_some((orders.drawn < orders.asked, orders.owed));
+        let fates = std::mem::take(&mut orders.fates);
         drop(orders);
+        for (number, fate) in fates {
+            self.host(number, fate);
+        }
         if let Some(surface) = &mut *lock(&self.shared.surface) {
             surface.resize(width, height);
+            surface.set_translucent(!self.hosted.is_empty());
         }
         told
+    }
+
+    /// Keeps up which guests there are, and which of them have a hole.
+    fn host(&mut self, number: u32, fate: Fate) {
+        self.hosted.retain(|(hosted, _)| *hosted != number);
+        if fate != Fate::Left {
+            self.hosted.push((number, fate == Fate::Drew));
+        }
+        if let Some(quads) = &mut self.quads {
+            quads.open(number, fate == Fate::Drew);
+        }
     }
 
     /// Draws in `window` with what there is, or starts over with the GPU if that does not work.
@@ -508,7 +614,10 @@ impl Hand {
         if let Some(Ok(surface)) = self.quads.as_ref().map(attach) {
             return Ok(surface);
         }
-        let fresh = QuadRenderer::new(&Gpu::new()?)?;
+        let mut fresh = QuadRenderer::new(&Gpu::new()?)?;
+        for (number, open) in &self.hosted {
+            fresh.open(*number, *open);
+        }
         let surface = attach(&fresh)?;
         self.quads = Some(fresh);
         self.lose();
@@ -543,12 +652,14 @@ impl Hand {
         }
     }
 
-    /// Shows the frame that was drawn, with the keyboard if it is one that makes room for it.
+    /// Shows the frame that was drawn, with the keyboard if it is one that makes room for it, and with
+    /// the views of guests if it moves them.
     fn show(&mut self, with: With) -> Result<(), aratu_vulkan::Error> {
         let apart = self.drawn_at.replace(Instant::now());
         let apart = apart.is_none_or(|before| before.elapsed() > APART) && !self.playing;
         let queued = std::mem::take(&mut self.queued);
-        if matches!(with, With::Nothing) {
+        let moves = lock(&self.shared.seats).moved;
+        if matches!(with, With::Nothing) && !moves {
             self.queued = queued + 1;
             let mut surface = lock(&self.shared.surface);
             surface.as_mut().map_or(Ok(()), RenderSurface::present)?;
@@ -569,7 +680,10 @@ impl Hand {
         self.await_frame()?;
         self.await_collected();
         let patience = match with {
-            With::Nothing => Duration::ZERO,
+            With::Nothing => {
+                lock(&self.shared.orders).held = Some(Held::Guests);
+                Duration::ZERO
+            }
             With::Led { refresh, moves } => {
                 self.keep_clear(refresh);
                 lock(&self.shared.orders).held = Some(Held::Led);
@@ -654,8 +768,11 @@ impl Hand {
             (std::mem::take(&mut canvas.with), canvas.clear)
         };
         if let (Some(frame), Some(quads)) = (frame, &mut self.quads) {
-            let changes = &mut self.changes;
-            let awaited = |_: &QuadRenderer| !matches!(with, With::Nothing);
+            let (changes, seats) = (&mut self.changes, &self.shared.seats);
+            let awaited = |quads: &QuadRenderer| {
+                let moves = lock(seats).follow(quads);
+                moves || !matches!(with, With::Nothing)
+            };
             let drawn = within(c"record", || quads.render(&frame, clear, changes, awaited))?;
             self.playing = quads.is_playing();
             lock(&self.shared.canvas).draw_calls = drawn;

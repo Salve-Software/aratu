@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Insets;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
@@ -94,6 +95,7 @@ public final class AratuActivity extends NativeActivity {
     /** What tells the system the window was drawn, held until its first frame is on the screen. */
     private Runnable drawn;
     private boolean shown;
+    private Guests guests;
     /** The link the app was started with, read by the native code as it starts. */
     private volatile String link;
 
@@ -105,6 +107,7 @@ public final class AratuActivity extends NativeActivity {
         super.onCreate(state);
         editor = new Editor(this);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
+        guests = new Guests(this);
         reader = new Reader(this, editor);
         addContentView(reader, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -119,6 +122,8 @@ public final class AratuActivity extends NativeActivity {
             inside = new BackGesture(this, plain, back);
         }
         getWindow().setDecorFitsSystemWindows(false);
+        // Only what is drawn says if something shows through: another format is another surface.
+        getWindow().setFormat(PixelFormat.TRANSLUCENT);
         WindowManager.LayoutParams window = getWindow().getAttributes();
         window.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
@@ -154,6 +159,14 @@ public final class AratuActivity extends NativeActivity {
         String next = linkIn(intent);
         if (next != null && connected) {
             opened(next);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) {
+            guests.hasKeys();
         }
     }
 
@@ -550,6 +563,33 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> super.onBackPressed());
     }
 
+    /** Has native code run something on the thread of the views. */
+    void post(long task) {
+        ahead.post(() -> run(this, task));
+    }
+
+    /** On the thread of the views, as all that makes them. */
+    void bringGuest(int number, long serial, View view) {
+        guests.bring(number, serial, view);
+    }
+
+    void leaveGuest(int number) {
+        ahead.post(() -> guests.leave(number));
+    }
+
+    void placeGuests(int[] facts) {
+        guests.place(facts);
+    }
+
+    void openGuests(int[] facts) {
+        ahead.post(() -> guests.open(facts));
+    }
+
+    void touchGuest(int number, long began, long now, int action, int[] ids, float[] told,
+            int device, int source) {
+        guests.touch(number, began, now, action, ids, told, device, source);
+    }
+
     void shownFirstFrame() {
         ahead.post(() -> {
             shown = true;
@@ -643,6 +683,10 @@ public final class AratuActivity extends NativeActivity {
     private static native void marked(int number, int color, int width);
 
     private static native void opened(String link);
+
+    private static native void run(Object activity, long task);
+
+    static native void guestDrew(long serial);
 
     /**
      * An invisible text field the input method writes into. The native field the user sees

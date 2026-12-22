@@ -11,7 +11,7 @@ aratu-fonts.workspace = true
 aratu-net.workspace = true
 aratu-scene.workspace = true
 android-activity = { version = "0.6.2", features = ["native-activity"] }
-jni = "0.22.5"
+jni.workspace = true
 libc = "0.2"
 ndk = "0.9.0"
 ndk-sys = { version = "0.6.0", features = ["bitmap"] }
