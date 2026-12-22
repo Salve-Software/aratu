@@ -109,6 +109,8 @@ macro_rules! conformance_tests {
             a_clip_goes_along_the_track_of_its_layer
             a_track_that_ended_leaves_its_layer_at_the_last_place
             a_layer_placed_again_leaves_its_track
+            a_stretched_layer_looks_as_one_with_larger_boxes
+            a_box_stretches_along_the_track_of_its_layer
         );
     };
     (glyphs $stage:ty) => {
@@ -1818,6 +1820,103 @@ pub fn a_layer_placed_again_leaves_its_track<S: Stage>() {
     assert!(!scene.is_playing());
 }
 
+/// Boxes of every kind in a layer that is stretched, or as large in one that is not.
+fn furnish(scene: &mut Scene, stretch: [f32; 2], is_stretched: bool) {
+    let layer = scene.push_layer();
+    let [wider, taller] = stretch;
+    let styles = [
+        QuadStyle::shadow(Rgba::new(0, 0, 0, 160), 6.0).radius(12.0),
+        QuadStyle::fill(BLUE).radius(12.0).border(3.0, GREEN),
+        QuadStyle::gradient(RED, WHITE, 0.0),
+        QuadStyle::fill(GREEN).radius(40.0),
+        QuadStyle::fill(RED),
+    ];
+    let rects = [
+        Rect::new(10.0, 10.0, 60.0, 44.0),
+        Rect::new(10.0, 8.0, 60.0, 44.0),
+        Rect::new(100.0, 10.0, 30.0, 30.0),
+        Rect::new(10.0, 80.0, 50.0, 14.0),
+        Rect::new(90.0, 80.0, 40.0, 0.0),
+    ];
+    for (rect, style) in rects.into_iter().zip(styles) {
+        let (w, h) = (rect.w + wider, rect.h + taller);
+        let rect = match is_stretched {
+            true => rect,
+            false => Rect { w, h, ..rect },
+        };
+        scene[layer].quads.insert(rect, style);
+    }
+    if is_stretched {
+        scene[layer].set_stretch(stretch);
+    }
+}
+
+pub fn a_stretched_layer_looks_as_one_with_larger_boxes<S: Stage>() {
+    for stretch in [[20.0, 16.0], [0.0, 24.5], [-12.0, 6.0]] {
+        let drawn = [true, false].map(|is_stretched| {
+            let mut stage = S::open(170, 140, 1.0)?;
+            let mut scene = Scene::new();
+            furnish(&mut scene, stretch, is_stretched);
+            stage.sync(&mut scene);
+            Some(stage.shoot(WHITE))
+        });
+        let [Some(stretched), Some(larger)] = drawn else {
+            return;
+        };
+        let slack = match S::COUNTS_UPLOADS {
+            true => 0,
+            false => COMPOSITOR_SLACK,
+        };
+        for (x, y) in (0..140).flat_map(|y| (0..170).map(move |x| (x, y))) {
+            let (Rgba(here), Rgba(there)) = (stretched.at(x, y), larger.at(x, y));
+            let near = here.iter().zip(there).all(|(a, b)| a.abs_diff(b) <= slack);
+            assert!(near, "{stretch:?} at {x}, {y}: {here:?} and {there:?}");
+        }
+        assert_ne!(
+            stretched.at(100, 83),
+            WHITE,
+            "a box with no height of its own"
+        );
+    }
+}
+
+pub fn a_box_stretches_along_the_track_of_its_layer<S: Stage>() {
+    let stretched = |by: f32| Placement {
+        stretch: [by, 0.0],
+        ..Placement::default()
+    };
+    let way = halfway(6, stretched(0.0), stretched(100.0));
+    let (Some(mut stage), Some(track)) = (S::open(160, 40, 1.0), way) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let shadow = QuadStyle::shadow(GREEN, 2.0);
+    (scene[layer].quads).insert(Rect::new(0.0, 20.0, 20.0, 20.0), shadow);
+    (scene[layer].quads).insert(Rect::new(0.0, 0.0, 20.0, 16.0), QuadStyle::fill(BLUE));
+    (scene[layer].quads).insert(Rect::new(0.0, 0.0, 0.0, 10.0), QuadStyle::fill(RED));
+    scene.play(layer, track);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    assert_eq!(shot.at(27, 13), BLUE, "a tenth of the way, 30 wide");
+    assert_eq!(shot.at(33, 13), WHITE);
+    assert_eq!(shot.at(7, 5), RED, "10 wide, from nothing");
+    assert_eq!(shot.at(13, 5), BLUE);
+    expect_near(&shot, (26, 30), GREEN, "the shadow as well");
+    expect_near(&shot, (35, 30), WHITE, "past the shadow");
+    let hit = scene.hit_test(27.0, 13.0);
+    assert_eq!(hit.map(|hit| hit.layer), Some(layer), "touched where it is");
+    assert!(scene.hit_test(33.0, 13.0).is_none());
+
+    scene[layer].place(Placement::default());
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    assert_eq!(shot.at(18, 13), BLUE);
+    assert_eq!(shot.at(22, 13), WHITE, "off the track");
+    assert_eq!(shot.at(3, 5), BLUE, "nothing again");
+}
+
 pub fn a_removed_layer_takes_its_pictures_along<S: Stage>() {
     let Some(mut stage) = S::open(48, 48, 1.0) else {
         return;
@@ -1954,6 +2053,10 @@ fn change_at_random(
             scene.make_room([40, 40], []).expect("room");
             *letters = rasterize_letters(scene);
         }
+        16 => {
+            let wider = random.pick(&[0.0, 0.0, 14.0, -6.0]);
+            layer.set_stretch([wider, random.pick(&[0.0, 0.0, 21.0, -3.0])]);
+        }
         _ => {
             let color = random.color();
             let mut end = x;
@@ -1969,7 +2072,7 @@ fn change_at_random(
     }
 }
 
-/// The same scene, as one that never changed.
+/// The same scene, as one that never changed and that stretches nothing.
 fn copy_of(scene: &Scene) -> Scene {
     let mut copy = Scene::new();
     let (width, height) = scene.atlas.size();
@@ -1980,12 +2083,19 @@ fn copy_of(scene: &Scene) -> Scene {
     for id in scene.order() {
         let (from, to) = (&scene[*id], copy.push_layer());
         let to = &mut copy[to];
-        to.place(from.placement());
+        let place = from.placement();
+        let [wider, taller] = place.stretch;
+        let stretched = |rect: &Rect| match *rect == Rect::default() {
+            true => *rect,
+            false => Rect::new(rect.x, rect.y, rect.w + wider, rect.h + taller),
+        };
+        let stretch = [0.0; 2];
+        to.place(Placement { stretch, ..place });
         for (rect, style) in from.quads.rects().iter().zip(from.quads.styles()) {
-            to.quads.insert(*rect, *style);
+            to.quads.insert(stretched(rect), *style);
         }
         for (rect, style) in from.pictures.rects().iter().zip(from.pictures.styles()) {
-            to.pictures.insert(*rect, *style);
+            to.pictures.insert(stretched(rect), *style);
         }
         for (rect, style) in from.glyphs.rects().iter().zip(from.glyphs.styles()) {
             to.glyphs.insert(*rect, *style);
