@@ -2,6 +2,7 @@
 
 mod affine;
 mod numbers;
+mod paint;
 mod path;
 mod raster;
 mod shader;
@@ -13,7 +14,7 @@ pub use path::{Step, read_path};
 pub use raster::{Mask, Rasterizer};
 pub use shader::{Color, ColorLine, Shader, Spread};
 pub use stroke::{Cap, Join, Stroke, stroke};
-pub use svg::{Drawing, Paint, Shape};
+pub use svg::{Drawing, Gradient, Paint, Shape};
 
 /// Across and down, or up where the numbers of a font are meant.
 pub type Point = [f32; 2];

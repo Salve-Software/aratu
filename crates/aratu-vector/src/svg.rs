@@ -1,9 +1,15 @@
 //! The part of SVG that icons and drawings are made of: shapes, filled and stroked, in groups.
 
+mod defined;
+mod tags;
+
+use defined::Defined;
+use tags::{Kind, Tag, Tags};
+
 use crate::numbers::{Reader, first};
 use crate::path::{ellipse, rectangle};
 use crate::raster::TOLERANCE;
-use crate::{Affine, Cap, Join, Point, Rasterizer, Step, Stroke, read_path, stroke};
+use crate::{Affine, Cap, Join, Point, Rasterizer, Shader, Step, Stroke, read_path, stroke};
 
 /// Shapes one over the other, in a box from `origin`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -11,6 +17,15 @@ pub struct Drawing {
     pub origin: Point,
     pub size: Point,
     pub shapes: Vec<Shape>,
+    pub gradients: Vec<Gradient>,
+}
+
+/// Colors for the points of a shape once `map` undoes itself; `of_box` counts in the shape's sides.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gradient {
+    pub shader: Shader,
+    pub map: Affine,
+    pub of_box: bool,
 }
 
 /// A path that is filled, or drawn along with a line, in the units `map` takes to the drawing's.
@@ -24,11 +39,12 @@ pub struct Shape {
     pub opacity: f32,
 }
 
-/// What a shape is in: the color of the text around it, or one of its own.
+/// What a shape is in: the color of the text around it, one of its own, or a gradient by number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paint {
     Ink,
     Color([u8; 3]),
+    Gradient(u16),
 }
 
 impl Shape {
@@ -49,46 +65,111 @@ impl Shape {
     }
 }
 
+/// How deep groups may be in one another.
+const DEEPEST: u32 = 48;
+/// How many tags are drawn, each time a `use` draws one counting anew.
+const MOST_TAGS: u32 = 20_000;
+
+/// A drawing on its way out of an SVG.
+struct Reading<'a> {
+    drawing: Drawing,
+    defined: Defined<'a>,
+    left: u32,
+}
+
+impl<'a> Reading<'a> {
+    /// Adds what a tag draws and what is in it, up to where it closes.
+    fn add(&mut self, tag: Tag<'a>, rest: &mut Tags<'a>, around: &Look, deep: u32) {
+        if self.left == 0 {
+            return;
+        }
+        self.left -= 1;
+        let look = around.with(&tag, &self.defined);
+        if tag.name == "use" {
+            self.add_again(&tag, look, deep);
+        }
+        let mut steps = Vec::new();
+        read_shape(&tag, &mut steps);
+        if !steps.is_empty() && !look.hidden {
+            look.paint(steps, &mut self.drawing.shapes);
+        }
+        if tag.kind != Kind::Open {
+            return;
+        }
+        while let Some(inside) = rest.next() {
+            match inside.kind {
+                Kind::Close => return,
+                _ if deep == DEEPEST || is_only_named(inside.name) => inside.skip(rest),
+                _ => self.add(inside, rest, &look, deep + 1),
+            }
+        }
+    }
+
+    /// Adds what a `use` names, where and as it says.
+    fn add_again(&mut self, tag: &Tag<'a>, mut look: Look, deep: u32) {
+        let name = tag.get("href").and_then(|name| name.strip_prefix('#'));
+        let named = name.and_then(|name| self.defined.tag(name));
+        let Some((named, mut rest)) = named.filter(|_| deep < DEEPEST) else {
+            return;
+        };
+        let side = |name| tag.get(name).and_then(first);
+        let place = ["x", "y"].map(|name| side(name).unwrap_or(0.0));
+        look.map = look.map.after(&Affine::translate(place));
+        if let Some((origin, size)) = named.get("viewBox").and_then(|_| size_of(&named)) {
+            let [across, down] = self.drawing.size;
+            let room = [
+                side("width").unwrap_or(across),
+                side("height").unwrap_or(down),
+            ];
+            look.map = look.map.after(&fit(origin, size, room));
+        }
+        self.add(named, &mut rest, &look, deep + 1);
+    }
+}
+
+/// Whether what is in a tag shows only where something else names it.
+fn is_only_named(tag: &str) -> bool {
+    matches!(
+        tag,
+        "defs"
+            | "clipPath"
+            | "mask"
+            | "pattern"
+            | "symbol"
+            | "marker"
+            | "style"
+            | "linearGradient"
+            | "radialGradient"
+    )
+}
+
+/// Takes a box to one so wide and so tall, as large as it fits in and in the middle.
+fn fit(origin: Point, size: Point, [width, height]: Point) -> Affine {
+    let by = (width / size[0]).min(height / size[1]);
+    let left = (width - by * size[0]) / 2.0 - by * origin[0];
+    let top = (height - by * size[1]) / 2.0 - by * origin[1];
+    Affine([by, 0.0, 0.0, by, left, top])
+}
+
 impl Drawing {
     /// Reads an SVG; `None` for a text that is none, or that does not say how large it is.
     pub fn read(svg: &str) -> Option<Self> {
-        let mut drawing = Self::default();
-        let mut groups = Vec::new();
-        let mut look = Look::default();
-        let mut unseen = 0;
-        let mut found = false;
-        for tag in Tags(svg) {
-            let is_defined = matches!(
-                tag.name,
-                "defs" | "clipPath" | "mask" | "pattern" | "symbol" | "marker" | "style"
-            );
-            if unseen > 0 || is_defined {
-                match tag.kind {
-                    Kind::Open => unseen += 1,
-                    Kind::Close => unseen -= 1,
-                    Kind::Empty => {}
-                }
-                continue;
-            }
-            if tag.kind == Kind::Close {
-                look = groups.pop().unwrap_or_default();
-                continue;
-            }
-            let own = look.with(&tag);
-            if tag.name == "svg" && !found {
-                (drawing.origin, drawing.size) = size_of(&tag)?;
-                found = true;
-            }
-            let mut steps = Vec::new();
-            read_shape(&tag, &mut steps);
-            if found && !steps.is_empty() && !own.hidden {
-                own.paint(steps, &mut drawing.shapes);
-            }
-            if tag.kind == Kind::Open {
-                groups.push(std::mem::replace(&mut look, own));
-            }
-        }
-        found.then_some(drawing)
+        let mut tags = Tags(svg);
+        let root = tags.find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
+        let (origin, size) = size_of(&root)?;
+        let defined = Defined::read(svg);
+        let mut reading = Reading {
+            drawing: Self {
+                origin,
+                size,
+                shapes: Vec::new(),
+                gradients: defined.gradients(size),
+            },
+            defined,
+            left: MOST_TAGS,
+        };
+        reading.add(root, &mut tags, &Look::default(), 0);
+        Some(reading.drawing)
     }
 
     /// Has a rasterizer take every shape as if all were in one ink, `map` taking the box to pixels.
@@ -100,11 +181,8 @@ impl Drawing {
     }
 
     /// Takes the box to one so wide and so tall, as large as it fits in and in the middle.
-    pub fn fitted(&self, [width, height]: Point) -> Affine {
-        let by = (width / self.size[0]).min(height / self.size[1]);
-        let left = (width - by * self.size[0]) / 2.0 - by * self.origin[0];
-        let top = (height - by * self.size[1]) / 2.0 - by * self.origin[1];
-        Affine([by, 0.0, 0.0, by, left, top])
+    pub fn fitted(&self, room: Point) -> Affine {
+        fit(self.origin, self.size, room)
     }
 }
 
@@ -140,34 +218,19 @@ impl Default for Look {
 
 impl Look {
     /// The look of what is in a tag, or of the tag itself.
-    fn with(&self, tag: &Tag) -> Self {
+    fn with<'a>(&self, tag: &Tag<'a>, defined: &Defined<'a>) -> Self {
         let mut look = *self;
-        for (name, value) in tag.attributes() {
-            if name != "style" {
-                look.set(name, value);
-                continue;
-            }
-            for part in value.split(';') {
-                if let Some((name, value)) = part.split_once(':') {
-                    look.set(name.trim(), value.trim());
-                }
-            }
+        for (name, value) in tag.attributes().chain(defined.styles(tag)) {
+            look.set(name, value, defined);
         }
         look
     }
 
-    fn set(&mut self, name: &str, value: &str) {
-        let share = || {
-            let share = first(value).unwrap_or(1.0);
-            if value.ends_with('%') {
-                share / 100.0
-            } else {
-                share
-            }
-        };
+    fn set(&mut self, name: &str, value: &str, defined: &Defined) {
+        let share = || share_of(value).unwrap_or(1.0);
         match name {
-            "fill" => paint_of(value, &mut self.fill),
-            "stroke" => paint_of(value, &mut self.line),
+            "fill" => defined.paint(value, &mut self.fill),
+            "stroke" => defined.paint(value, &mut self.line),
             "stroke-width" => self.stroke.width = first(value).unwrap_or(self.stroke.width),
             "stroke-miterlimit" => self.stroke.miter = first(value).unwrap_or(self.stroke.miter),
             "stroke-linecap" => {
@@ -223,55 +286,13 @@ impl Look {
     }
 }
 
-/// The colors that have a name and are met in icons.
-const NAMED: [(&str, [u8; 3]); 18] = [
-    ("black", [0, 0, 0]),
-    ("white", [255, 255, 255]),
-    ("red", [255, 0, 0]),
-    ("green", [0, 128, 0]),
-    ("blue", [0, 0, 255]),
-    ("yellow", [255, 255, 0]),
-    ("orange", [255, 165, 0]),
-    ("gray", [128, 128, 128]),
-    ("grey", [128, 128, 128]),
-    ("silver", [192, 192, 192]),
-    ("maroon", [128, 0, 0]),
-    ("purple", [128, 0, 128]),
-    ("fuchsia", [255, 0, 255]),
-    ("lime", [0, 255, 0]),
-    ("olive", [128, 128, 0]),
-    ("navy", [0, 0, 128]),
-    ("teal", [0, 128, 128]),
-    ("aqua", [0, 255, 255]),
-];
-
-/// Changes a paint to what is written; one we do not know is left as it is.
-fn paint_of(value: &str, paint: &mut Option<Paint>) {
-    *paint = match value {
-        "none" | "transparent" => None,
-        "currentColor" | "currentcolor" => Some(Paint::Ink),
-        _ => color_of(value).map(Paint::Color).or(*paint),
-    };
-}
-
-fn color_of(value: &str) -> Option<[u8; 3]> {
-    if let Some(digits) = value.strip_prefix('#') {
-        let number = u32::from_str_radix(digits, 16).ok()?;
-        return Some(match digits.len() {
-            3 => [8, 4, 0].map(|shift| (number >> shift & 0xf) as u8 * 17),
-            6 => [16, 8, 0].map(|shift| (number >> shift) as u8),
-            8 => [24, 16, 8].map(|shift| (number >> shift) as u8),
-            _ => return None,
-        });
-    }
-    if let Some(parts) = value.strip_prefix("rgb(") {
-        let parts: [f32; 3] = Reader::new(parts).numbers()?;
-        return Some(parts.map(|part| part as u8));
-    }
-    let named = NAMED
-        .iter()
-        .find(|(name, _)| value.eq_ignore_ascii_case(name));
-    named.map(|(_, color)| *color)
+/// A number, or a hundredth of one with a sign for that.
+fn share_of(value: &str) -> Option<f32> {
+    let share = first(value)?;
+    Some(match value.ends_with('%') {
+        true => share / 100.0,
+        false => share,
+    })
 }
 
 /// What a `transform` does, the last of its steps first.
@@ -365,92 +386,6 @@ fn read_shape(tag: &Tag, out: &mut Vec<Step>) {
             }
         }
         _ => {}
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Open,
-    Close,
-    Empty,
-}
-
-/// A tag, and what is written in it after its name.
-#[derive(Clone, Copy, Debug)]
-struct Tag<'a> {
-    name: &'a str,
-    kind: Kind,
-    inside: &'a str,
-}
-
-impl<'a> Tag<'a> {
-    fn attributes(&self) -> impl Iterator<Item = (&'a str, &'a str)> {
-        let mut rest = self.inside;
-        std::iter::from_fn(move || {
-            let (name, after) = rest.split_once('=')?;
-            let after = after.trim_start();
-            let quote = after
-                .chars()
-                .next()
-                .filter(|quote| matches!(quote, '"' | '\''))?;
-            let (value, after) = after[1..].split_once(quote)?;
-            rest = after;
-            Some((name.trim(), value.trim()))
-        })
-    }
-
-    fn get(&self, name: &str) -> Option<&'a str> {
-        let mut attributes = self.attributes();
-        attributes.find_map(|(known, value)| (known == name).then_some(value))
-    }
-}
-
-/// The tags of a text, one after the other; what is between them is no part of a drawing.
-struct Tags<'a>(&'a str);
-
-impl<'a> Iterator for Tags<'a> {
-    type Item = Tag<'a>;
-
-    fn next(&mut self) -> Option<Tag<'a>> {
-        loop {
-            let (_, tag) = self.0.split_once('<')?;
-            for (start, end) in [("!--", "-->"), ("![CDATA[", "]]>")] {
-                if tag.starts_with(start) {
-                    self.0 = tag.split_once(end)?.1;
-                }
-            }
-            if tag.starts_with("!--") || tag.starts_with("![CDATA[") {
-                continue;
-            }
-            let mut quote = None;
-            let end = tag.find(|letter| match (quote, letter) {
-                (None, '"' | '\'') => {
-                    quote = Some(letter);
-                    false
-                }
-                (Some(open), _) => {
-                    if open == letter {
-                        quote = None;
-                    }
-                    false
-                }
-                (None, _) => letter == '>',
-            })?;
-            self.0 = &tag[end + 1..];
-            let tag = &tag[..end];
-            if tag.starts_with(['?', '!']) {
-                continue;
-            }
-            let (kind, tag) = match (tag.strip_prefix('/'), tag.strip_suffix('/')) {
-                (Some(tag), _) => (Kind::Close, tag),
-                (None, Some(tag)) => (Kind::Empty, tag),
-                (None, None) => (Kind::Open, tag),
-            };
-            let end = tag.find(char::is_whitespace).unwrap_or(tag.len());
-            let (name, inside) = tag.split_at(end);
-            let name = name.rsplit(':').next().unwrap_or(name);
-            return Some(Tag { name, kind, inside });
-        }
     }
 }
 
@@ -560,6 +495,20 @@ mod tests {
     }
 
     #[test]
+    fn a_class_says_how_a_shape_looks_and_its_style_more() {
+        let shapes = read(
+            "<style type='text/css'>.a, g.b{fill:#00f;} .c{stroke:lime;stroke-width:3px}</style>
+             <path class='a c' fill='red' d='M0 0h1v1z'/>
+             <path class='a' style='fill:none' d='M0 0h1v1z'/>
+             <path class='b' d='M0 0h1v1z'/>",
+        );
+        let paints: Vec<_> = shapes.iter().map(|shape| shape.paint).collect();
+        let [blue, lime] = [[0, 0, 255], [0, 255, 0]].map(Paint::Color);
+        assert_eq!(paints, [blue, lime, blue]);
+        assert_eq!(shapes[1].stroke.map(|line| line.width), Some(3.0));
+    }
+
+    #[test]
     fn what_is_only_defined_or_hidden_is_not_drawn() {
         let shapes = read(
             "<defs><g><path d='M0 0h9v9z'/></g><circle r='3'/></defs>
@@ -570,6 +519,40 @@ mod tests {
              <text x='1'>words</text><rect width='1' height='1'/>",
         );
         assert_eq!(shapes.len(), 1);
+    }
+
+    #[test]
+    fn a_shape_is_drawn_wherever_it_is_named() {
+        let shapes = read(
+            "<defs><g id='two' fill='red'><path d='M0 0h1v1z'/><path id='one' d='M0 0h2v2z'/></g>
+             <symbol id='sign' viewBox='0 0 2 2'><path d='M0 0h2v2z'/></symbol></defs>
+             <use href='#two' x='3' y='1' opacity='.5'/>
+             <use xlink:href='#one' transform='scale(2)' fill='blue'></use>
+             <use href='#sign' x='4' width='6' height='6'/>
+             <use href='#none'/><use/>",
+        );
+        let looks: Vec<_> = shapes
+            .iter()
+            .map(|shape| (shape.paint, shape.opacity, shape.map.apply([1.0, 1.0])))
+            .collect();
+        let [red, blue, black] = [[255, 0, 0], [0, 0, 255], [0; 3]].map(Paint::Color);
+        assert_eq!(
+            looks,
+            [
+                (red, 0.5, [4.0, 2.0]),
+                (red, 0.5, [4.0, 2.0]),
+                (blue, 1.0, [2.0, 2.0]),
+                (black, 1.0, [7.0, 3.0]),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_names_itself_or_has_no_end_of_groups_is_left_at_some_point() {
+        let itself = "<g id='a'><use href='#a'/><use href='#a'/><path d='M0 0h1v1z'/></g>";
+        assert!(!read(itself).is_empty());
+        let deep = format!("{}<path d='M0 0h1v1z'/>", "<g>".repeat(100_000));
+        assert!(read(&deep).is_empty());
     }
 
     #[test]
