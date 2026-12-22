@@ -667,14 +667,25 @@ impl TextSystem {
         self.load_every_font();
     }
 
+    /// The files of the fonts loaded so far.
+    fn loaded_files(&self) -> Vec<PathBuf> {
+        let faces = self.fonts.db().faces();
+        let file = |face: &fontdb::FaceInfo| match &face.source {
+            fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => Some(path.clone()),
+            fontdb::Source::Binary(_) => None,
+        };
+        faces.filter_map(file).collect()
+    }
+
     /// Loads the fonts the locator names that are not loaded yet; `false` when there were none.
     fn load_located(&mut self, text: &str) -> bool {
         let Some(locate) = self.locate else {
             return false;
         };
+        let loaded = self.loaded_files();
         let fresh: Vec<PathBuf> = locate(text)
             .into_iter()
-            .filter(|file| !self.located.contains(file))
+            .filter(|file| !self.located.contains(file) && !loaded.contains(file))
             .collect();
         if fresh.is_empty() {
             return false;
