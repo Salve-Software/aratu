@@ -375,7 +375,7 @@ final class Guests {
                         activity, activity.getDisplay(), stand.getHostToken());
                 host.setView(root, Math.max(width, 1), Math.max(height, 1));
                 root.getViewTreeObserver().registerFrameCommitCallback(
-                        () -> AratuActivity.guestDrew(serial));
+                        () -> Native.guestDrew(serial));
             }
             stand.setChildSurfacePackage(host.getSurfacePackage());
             moveBack();
