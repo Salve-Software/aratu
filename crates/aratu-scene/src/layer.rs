@@ -258,6 +258,16 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         self.rects.len()
     }
 
+    /// Bytes it holds on to, for slots in use or vacant.
+    pub fn bytes(&self) -> usize {
+        self.rects.capacity() * size_of::<Rect>()
+            + self.styles.capacity() * size_of::<S>()
+            + self.generations.capacity() * size_of::<u32>()
+            + self.free.capacity() * size_of::<u32>()
+            + self.dirty_rects.bytes()
+            + self.dirty_styles.bytes()
+    }
+
     pub fn is_dirty(&self) -> bool {
         !self.dirty_rects.is_empty() || !self.dirty_styles.is_empty()
     }
@@ -382,6 +392,11 @@ impl Default for Layer {
 }
 
 impl Layer {
+    /// Bytes its quads, pictures and glyphs hold on to.
+    pub fn bytes(&self) -> usize {
+        self.quads.bytes() + self.pictures.bytes() + self.glyphs.bytes()
+    }
+
     /// Decorative layers can pass pointer input through to the content below.
     pub fn set_hit_testable(&mut self, enabled: bool) {
         self.hit_testable = enabled;

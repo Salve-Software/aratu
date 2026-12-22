@@ -15,6 +15,11 @@ impl DirtyPages {
         !self.any
     }
 
+    /// Bytes it holds on to.
+    pub fn bytes(&self) -> usize {
+        self.words.capacity() * size_of::<u64>()
+    }
+
     pub fn mark(&mut self, slot: usize) {
         let page = slot / PAGE_SLOTS;
         let word = page / 64;
