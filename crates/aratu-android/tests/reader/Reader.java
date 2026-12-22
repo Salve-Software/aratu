@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -54,7 +55,7 @@ public final class Reader extends Instrumentation {
             turnPages();
             openAndAnswer();
             write();
-            rest();
+            check("a blinking caret says nothing", comesToRest(1_500));
             goBack();
             result.putString("stream", said + "ok\n");
             finish(Activity.RESULT_OK, result);
@@ -105,6 +106,7 @@ public final class Reader extends Instrumentation {
             forget();
             act(list(), AccessibilityAction.ACTION_SCROLL_BACKWARD);
             hear("the scrolling back", AccessibilityEvent.TYPE_VIEW_SCROLLED, event -> true);
+            comesToRest(300);
         }
         same("back at the start is", first, text(rows().get(0)));
     }
@@ -176,16 +178,6 @@ public final class Reader extends Instrumentation {
         select(13, 13);
         check("it is pasted", act(field(), AccessibilityAction.ACTION_PASTE));
         awaitText("Chego \u00e0s seiss seis");
-    }
-
-    /** A caret that blinks changes nothing to read: tools that wait for the screen to rest can. */
-    private void rest() {
-        SystemClock.sleep(500);
-        forget();
-        SystemClock.sleep(2_000);
-        synchronized (heard) {
-            same("a blinking caret says", "[]", heard.toString());
-        }
     }
 
     private void goBack() {
@@ -334,6 +326,16 @@ public final class Reader extends Instrumentation {
             SystemClock.sleep(50);
         }
         throw new AssertionError("no sign of " + what);
+    }
+
+    /** Waits for the app to say nothing for so many milliseconds, as tools do before they act. */
+    private boolean comesToRest(long silence) {
+        try {
+            ui.waitForIdle(silence, PATIENCE);
+            return true;
+        } catch (TimeoutException neverSilent) {
+            return false;
+        }
     }
 
     private void awaitText(String text) {
