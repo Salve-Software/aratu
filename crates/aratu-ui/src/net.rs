@@ -4,13 +4,12 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll};
 
 pub use aratu_net::{Answer, Error, Method, Request, Response};
 use aratu_net::{Hear, Sent};
 
-use crate::clock;
+use crate::{Reply, clock, reply};
 
 /// What answers requests in the place of the servers they are for.
 type Stand = Rc<dyn Fn(&Request) -> Answer>;
@@ -51,21 +50,7 @@ pub struct Fetch(State);
 
 enum State {
     Asked(Option<Request>),
-    Sent {
-        heard: Arc<Mutex<Heard>>,
-        _sent: Sent,
-    },
-}
-
-/// The answer once it came, and who waits for it.
-#[derive(Default)]
-struct Heard {
-    answer: Option<Answer>,
-    waker: Option<Waker>,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    Sent { answer: Reply<Answer>, _sent: Sent },
 }
 
 impl Future for Fetch {
@@ -74,32 +59,19 @@ impl Future for Fetch {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Answer> {
         if let State::Asked(request) = &mut self.0 {
             let request = request.take().expect("it is sent once");
-            let heard = Arc::new(Mutex::new(Heard::default()));
-            let told = Arc::clone(&heard);
-            let sent = send(
-                request,
-                Box::new(move |answer| {
-                    let mut heard = lock(&told);
-                    heard.answer = Some(answer);
-                    let waker = heard.waker.take();
-                    drop(heard);
-                    if let Some(waker) = waker {
-                        waker.wake();
-                    }
-                }),
-            );
-            self.0 = State::Sent { heard, _sent: sent };
+            let (replier, answer) = reply();
+            let sent = send(request, Box::new(move |came| replier.give(came)));
+            self.0 = State::Sent {
+                answer,
+                _sent: sent,
+            };
         }
-        let State::Sent { heard, .. } = &self.0 else {
+        let State::Sent { answer, .. } = &mut self.0 else {
             return Poll::Pending;
         };
-        let mut heard = lock(heard);
-        match heard.answer.take() {
-            Some(answer) => Poll::Ready(answer),
-            None => {
-                heard.waker = Some(cx.waker().clone());
-                Poll::Pending
-            }
-        }
+        let nobody = || Err(Error::Broken("nobody answers".into()));
+        Pin::new(answer)
+            .poll(cx)
+            .map(|answer| answer.unwrap_or_else(nobody))
     }
 }

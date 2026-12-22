@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use crate::task::{run_ready, set_waker};
 use crate::{
-    Headless, Signal, background, column, effect, listen, show, signal, sleep, spawn, text, untrack,
+    Headless, Signal, background, column, effect, listen, reply, show, signal, sleep, spawn, text,
+    untrack,
 };
 
 /// Says so when it is dropped.
@@ -263,4 +264,28 @@ fn what_any_thread_tells_is_heard_in_order_while_someone_listens() {
     teller.tell(100);
     app.settle();
     assert_eq!(heard.get().len(), 100, "nobody listens");
+}
+
+#[test]
+fn a_reply_comes_from_any_thread_or_is_none_once_nobody_can_give_it() {
+    let came = signal(Vec::new());
+    let wait = move |reply: crate::Reply<u32>| {
+        spawn(async move {
+            let given = reply.await;
+            came.update(|came| came.push(given));
+        });
+    };
+    let mut app = Headless::new(200.0, 100.0, 1.0, column);
+    let ((given, one), (left, other)) = (reply(), reply());
+    wait(one);
+    wait(other);
+    app.settle();
+    assert_eq!(came.get(), []);
+    let gave = std::thread::spawn(move || given.give(7));
+    gave.join().expect("it gave it");
+    app.settle();
+    assert_eq!(came.get(), [Some(7)]);
+    drop(left);
+    app.settle();
+    assert_eq!(came.get(), [Some(7), None]);
 }

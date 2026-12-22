@@ -1,8 +1,9 @@
 //! What any thread tells, heard on the thread of the UI.
 
-use std::future::poll_fn;
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::task::{Poll, Waker};
+use std::task::{Context, Poll, Waker};
 
 use crate::spawn;
 
@@ -60,4 +61,66 @@ pub fn listen<T: 'static>(mut hear: impl FnMut(T) + 'static) -> Teller<T> {
         Poll::Pending
     }));
     teller
+}
+
+/// What is given once, who waits for it, and whether nobody will give it any more.
+struct Place<T> {
+    given: Option<T>,
+    waker: Option<Waker>,
+    left: bool,
+}
+
+/// Gives a `Reply`, from any thread, what it waits for.
+pub struct Replier<T>(Arc<Mutex<Place<T>>>);
+
+impl<T> std::fmt::Debug for Replier<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Replier")
+    }
+}
+
+impl<T> Replier<T> {
+    pub fn give(self, value: T) {
+        lock(&self.0).given = Some(value);
+    }
+}
+
+impl<T> Drop for Replier<T> {
+    fn drop(&mut self) {
+        let mut place = lock(&self.0);
+        place.left = true;
+        let waker = place.waker.take();
+        drop(place);
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+}
+
+/// Waits for what its `Replier` gives: nothing, when that is dropped before.
+#[must_use = "it waits for nothing until it is awaited"]
+pub struct Reply<T>(Arc<Mutex<Place<T>>>);
+
+impl<T> Future for Reply<T> {
+    type Output = Option<T>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<T>> {
+        let mut place = lock(&self.0);
+        let given = place.given.take();
+        if given.is_some() || place.left {
+            return Poll::Ready(given);
+        }
+        place.waker = Some(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
+/// A place for something that is awaited here and given on whatever thread it comes.
+pub fn reply<T>() -> (Replier<T>, Reply<T>) {
+    let place = Arc::new(Mutex::new(Place {
+        given: None,
+        waker: None,
+        left: false,
+    }));
+    (Replier(Arc::clone(&place)), Reply(place))
 }

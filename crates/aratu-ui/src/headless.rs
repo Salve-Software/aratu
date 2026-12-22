@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
-use aratu_shell::{Access, Key, Modifiers, Pointer};
+use aratu_shell::{Access, Key, Modifiers, Pointer, Role};
 
 use crate::{Element, animation, back, background, clock, host, task, timer};
 
@@ -49,10 +49,11 @@ impl Headless {
         elements
     }
 
-    /// The texts and names on the screen, in reading order.
+    /// The texts and names on the screen, in reading order, but for what native views say.
     pub fn read(&self) -> Vec<String> {
         let elements = self.elements().into_iter();
-        elements.map(|element| element.label).collect()
+        let own = elements.filter(|element| !matches!(element.role, Role::Guest(_)));
+        own.map(|element| element.label).collect()
     }
 
     /// The first element on the screen whose text or name is `label`, or contains it if none is.

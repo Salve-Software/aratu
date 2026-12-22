@@ -126,7 +126,7 @@ pub use host::{
     Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area, text_scale,
 };
 pub use link::on_link;
-pub use listen::{Teller, listen};
+pub use listen::{Replier, Reply, Teller, listen, reply};
 pub use native::native;
 pub use net::fetch;
 pub use rich::{Span, rich, span};
