@@ -33,7 +33,8 @@ fn exceeds_slop(from: [f32; 2], to: [f32; 2]) -> bool
 
 - One line. A second one only when a caller would misuse the item without it.
 - None when the name and the types are enough, as in `pub fn len(&self) -> usize`.
-- No lists, no `# Examples`, no `# Panics`.
+- No lists, no `# Errors`, no `# Panics`. An example in a code block only on what every app calls, in
+  the `aratu` crate.
 - `//!` at the top of every `lib.rs`, one line; in another module only when the file name does not
   say what is in it.
 

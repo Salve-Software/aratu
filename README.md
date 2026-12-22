@@ -45,7 +45,7 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
 ## Example
 
 ```rust,no_run
-use aratu_ui::{Config, Element, Error, column, row, signal, text};
+use aratu::{Config, Element, Error, column, row, signal, text};
 
 fn counter() -> Element {
     let count = signal(0);
@@ -64,7 +64,7 @@ fn counter() -> Element {
 }
 
 fn main() -> Result<(), Error> {
-    aratu_ui::run(Config::default(), counter)
+    aratu::run(Config::default(), counter)
 }
 ```
 

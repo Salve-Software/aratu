@@ -1,0 +1,116 @@
+//! The messages between the command line tool and an app in development, over a socket.
+
+use std::io::{self, Error, ErrorKind, Read, Write};
+
+/// The environment variable with the address of the tool, for the app to connect to.
+pub const ADDRESS_VARIABLE: &str = "ARATU_DEV";
+
+const MAX_LENGTH: u32 = 1 << 30;
+
+/// A message from the tool to the app: the dynamic library of its new version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToApp {
+    Library(Vec<u8>),
+}
+
+/// A message from the app to the tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FromApp {
+    Reloaded,
+    Failed(String),
+}
+
+impl ToApp {
+    pub fn write_to(&self, stream: &mut impl Write) -> io::Result<()> {
+        match self {
+            Self::Library(bytes) => write_frame(stream, 0, bytes),
+        }
+    }
+
+    /// Waits for a message.
+    pub fn read_from(stream: &mut impl Read) -> io::Result<Self> {
+        match read_frame(stream)? {
+            (0, bytes) => Ok(Self::Library(bytes)),
+            (kind, _) => Err(unknown(kind)),
+        }
+    }
+}
+
+impl FromApp {
+    pub fn write_to(&self, stream: &mut impl Write) -> io::Result<()> {
+        match self {
+            Self::Reloaded => write_frame(stream, 0, &[]),
+            Self::Failed(reason) => write_frame(stream, 1, reason.as_bytes()),
+        }
+    }
+
+    /// Waits for a message.
+    pub fn read_from(stream: &mut impl Read) -> io::Result<Self> {
+        match read_frame(stream)? {
+            (0, _) => Ok(Self::Reloaded),
+            (1, reason) => Ok(Self::Failed(String::from_utf8_lossy(&reason).into_owned())),
+            (kind, _) => Err(unknown(kind)),
+        }
+    }
+}
+
+fn unknown(kind: u8) -> Error {
+    let message = format!("unknown message {kind}: the tool and the app have different versions");
+    Error::new(ErrorKind::InvalidData, message)
+}
+
+fn write_frame(stream: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
+    let length = u32::try_from(payload.len()).map_err(Error::other)?;
+    stream.write_all(&[kind])?;
+    stream.write_all(&length.to_le_bytes())?;
+    stream.write_all(payload)?;
+    stream.flush()
+}
+
+fn read_frame(stream: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
+    let mut header = [0; 5];
+    stream.read_exact(&mut header)?;
+    let [kind, length @ ..] = header;
+    let length = u32::from_le_bytes(length);
+    if length > MAX_LENGTH {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "the message is too long",
+        ));
+    }
+    let mut payload = vec![0; length as usize];
+    stream.read_exact(&mut payload)?;
+    Ok((kind, payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn messages_are_read_as_they_were_written() {
+        let to_app = ToApp::Library(vec![7; 70_000]);
+        let from_app = [FromApp::Reloaded, FromApp::Failed("não abriu".into())];
+        let mut stream = Vec::new();
+        to_app.write_to(&mut stream).expect("a vector to write to");
+        for message in &from_app {
+            message.write_to(&mut stream).expect("a vector to write to");
+        }
+
+        let mut stream = stream.as_slice();
+        assert_eq!(ToApp::read_from(&mut stream).ok(), Some(to_app));
+        for message in from_app {
+            assert_eq!(FromApp::read_from(&mut stream).ok(), Some(message));
+        }
+        let end = FromApp::read_from(&mut stream).expect_err("nothing else");
+        assert_eq!(end.kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn a_message_of_another_version_is_an_error() {
+        for bytes in [&[9, 0, 0, 0, 0][..], &[0, 255, 255, 255, 255]] {
+            let error = ToApp::read_from(&mut &*bytes).expect_err("not a message");
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+        }
+    }
+}

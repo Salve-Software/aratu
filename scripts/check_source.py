@@ -33,6 +33,13 @@ def visibility(text):
     return {m[4]: m[1] or "" for m in map(TYPE.match, text.split("\n")) if m}
 
 
+def prose_lines(doc):
+    """The lines of a doc comment before its example, if it has one."""
+    text = [line.strip().removeprefix("///").strip() for line in doc]
+    example = next((at for at, line in enumerate(text) if line.startswith("```")), len(text))
+    return sum(1 for line in text[:example] if line)
+
+
 def check_rust(path, lines, types):
     owner = None
     whys = 0
@@ -68,7 +75,7 @@ def check_rust(path, lines, types):
             is_public |= declared.startswith("macro_rules!") and any("macro_export" in l for l in lines[at:after])
             if not is_public:
                 yield where, "doc comment on a private item", declared
-            elif at - start > MOST_DOC_LINES:
+            elif prose_lines(lines[start:at]) > MOST_DOC_LINES:
                 yield where, "doc comment of more than two lines", declared
         elif not code.startswith("// SAFETY:"):
             whys += 1

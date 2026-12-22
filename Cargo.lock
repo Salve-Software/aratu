@@ -78,6 +78,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-dylib",
  "aratu-ui",
+ "aratu-web",
 ]
 
 [[package]]
@@ -97,10 +98,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-dev"
+version = "0.0.1"
+
+[[package]]
 name = "aratu-dylib"
 version = "0.0.1"
 dependencies = [
+ "aratu-dev",
  "aratu-ui",
+ "aratu-web",
+ "libloading",
 ]
 
 [[package]]

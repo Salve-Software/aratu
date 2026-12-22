@@ -1,0 +1,39 @@
+//! The framework as a dynamic library, for development. An app that links it is built in a fraction
+//! of a second, and gets its new versions from `aratu run` without starting again.
+
+#![expect(unsafe_code, reason = "loads the new versions of the app")]
+
+mod client;
+
+use aratu_ui::{Config, Element, Error, Report, Tick};
+#[cfg(feature = "web")]
+use aratu_web as _;
+
+/// Like `aratu_ui::run`, and connects to `aratu run`.
+pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
+    client::connect();
+    aratu_ui::run(config, root)
+}
+
+/// Like `aratu_ui::run_with`, and connects to `aratu run`.
+pub fn run_with(
+    config: Config,
+    root: impl FnOnce() -> Element + 'static,
+    on_frame: impl FnMut(Tick) -> bool + 'static,
+) -> Result<Report, Error> {
+    client::connect();
+    aratu_ui::run_with(config, root, on_frame)
+}
+
+/// Exports the function that the running app calls in a new version of itself.
+#[macro_export]
+macro_rules! reload_entry {
+    ($run:expr) => {
+        #[allow(unsafe_code, reason = "the app finds the entry point by its name")]
+        #[unsafe(no_mangle)]
+        fn aratu_main() -> ::std::result::Result<(), ::std::string::String> {
+            let run = $run;
+            run().map_err(|error| error.to_string())
+        }
+    };
+}
