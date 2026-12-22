@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -11,6 +10,7 @@ use aratu_scene::{Corners, Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
 use aratu_text::{Align as TextAlign, TextStyle, Weight};
+use rustc_hash::FxHashMap;
 
 use crate::Spring;
 use crate::heights::Heights;
@@ -174,22 +174,46 @@ pub struct Element {
     pub(crate) background: Option<Prop<Rgba>>,
     pub(crate) round: (f32, Corners),
     pub(crate) border: (f32, Prop<Rgba>),
-    pub(crate) trim: Option<Box<TrimSpec>>,
-    pub(crate) on_tap: Option<Tap>,
-    pub(crate) on_press: Option<Press>,
-    pub(crate) on_long_press: Option<Tap>,
-    pub(crate) on_double_tap: Option<DoubleTap>,
-    pub(crate) on_pan: Option<PanSpec>,
-    pub(crate) on_pinch: Option<PinchHandler>,
-    pub(crate) on_step: Option<Step>,
     pub(crate) text: Option<TextSpec>,
-    pub(crate) field: Option<FieldSpec>,
     pub(crate) tint: Option<Rgba>,
-    pub(crate) picture: Option<PictureSpec>,
-    pub(crate) scrolls: Option<Axis>,
-    pub(crate) elastic: bool,
-    pub(crate) paged: bool,
-    pub(crate) indicator: Option<Rgba>,
+    pub(crate) overlay: bool,
+    pub(crate) trim: Option<Box<TrimSpec>>,
+    pub(crate) handlers: Option<Box<Handlers>>,
+    pub(crate) motion: Option<Box<MotionSpec>>,
+    pub(crate) access: Option<Box<AccessSpec>>,
+    pub(crate) field: Option<Box<FieldSpec>>,
+    pub(crate) picture: Option<Box<PictureSpec>>,
+    pub(crate) scroll: Option<Box<ScrollSpec>>,
+    pub(crate) region: Option<Box<RegionSpec>>,
+    pub(crate) keyed: Option<KeyedSpec>,
+    pub(crate) children: Vec<Element>,
+}
+
+/// What an element does as it is touched, which few do.
+#[derive(Default)]
+pub(crate) struct Handlers {
+    pub(crate) tap: Option<Tap>,
+    pub(crate) press: Option<Press>,
+    pub(crate) long_press: Option<Tap>,
+    pub(crate) double_tap: Option<DoubleTap>,
+    pub(crate) pan: Option<PanSpec>,
+    pub(crate) pinch: Option<PinchHandler>,
+    pub(crate) step: Option<Step>,
+}
+
+impl Handlers {
+    /// Whether any of them needs a box for touches to land on.
+    pub(crate) fn are_touched(&self) -> bool {
+        self.tap.is_some()
+            || self.press.is_some()
+            || self.long_press.is_some()
+            || self.pan.is_some()
+    }
+}
+
+/// How an element is moved, faded and turned with no layout, which few are.
+#[derive(Default)]
+pub(crate) struct MotionSpec {
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
     pub(crate) scale: Option<Prop<f32>>,
@@ -197,13 +221,29 @@ pub struct Element {
     pub(crate) slide: Option<Prop<[f32; 2]>>,
     pub(crate) shift: Option<Shift>,
     pub(crate) passage: Option<Passage>,
-    pub(crate) overlay: bool,
-    pub(crate) access: Option<AccessSpec>,
+}
+
+/// How a scroll element goes, and the rows it builds when it is a list.
+pub(crate) struct ScrollSpec {
+    pub(crate) axis: Axis,
+    pub(crate) elastic: bool,
+    pub(crate) paged: bool,
+    pub(crate) indicator: Option<Rgba>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
-    pub(crate) region: Option<RegionSpec>,
-    pub(crate) keyed: Option<KeyedSpec>,
-    pub(crate) children: Vec<Element>,
+}
+
+impl ScrollSpec {
+    fn new(axis: Axis) -> Option<Box<Self>> {
+        Some(Box::new(Self {
+            axis,
+            elastic: cfg!(target_os = "ios"),
+            paged: false,
+            indicator: None,
+            position: None,
+            rows: None,
+        }))
+    }
 }
 
 /// What an element paints beyond a fill and a border all around, which few do.
@@ -318,33 +358,16 @@ fn flex(direction: aratu_layout::Axis) -> Element {
         background: None,
         round: (0.0, Corners::ALL),
         border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
-        trim: None,
-        on_tap: None,
-        on_press: None,
-        on_long_press: None,
-        on_double_tap: None,
-        on_pan: None,
-        on_pinch: None,
-        on_step: None,
         text: None,
-        field: None,
         tint: None,
-        picture: None,
-        scrolls: None,
-        elastic: cfg!(target_os = "ios"),
-        paged: false,
-        indicator: None,
-        offset: None,
-        opacity: None,
-        scale: None,
-        rotation: None,
-        slide: None,
-        shift: None,
-        passage: None,
         overlay: false,
+        trim: None,
+        handlers: None,
+        motion: None,
         access: None,
-        position: None,
-        rows: None,
+        field: None,
+        picture: None,
+        scroll: None,
         region: None,
         keyed: None,
         children: Vec::new(),
@@ -363,7 +386,7 @@ pub fn column() -> Element {
 pub fn scroll() -> Element {
     let mut element = flex(Down);
     (element.layout.scrolls, element.layout.shrink) = (Some(Down), 1.0);
-    element.scrolls = Some(Axis::Vertical);
+    element.scroll = ScrollSpec::new(Axis::Vertical);
     element
 }
 
@@ -371,7 +394,7 @@ pub fn scroll() -> Element {
 pub fn horizontal_scroll() -> Element {
     let mut element = flex(Across);
     (element.layout.scrolls, element.layout.shrink) = (Some(Across), 1.0);
-    element.scrolls = Some(Axis::Horizontal);
+    element.scroll = ScrollSpec::new(Axis::Horizontal);
     element
 }
 
@@ -379,10 +402,10 @@ pub fn horizontal_scroll() -> Element {
 pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
     let mut element = flex(Down);
     element.layout.hidden = true;
-    element.region = Some(RegionSpec {
+    element.region = Some(Box::new(RegionSpec {
         when: Box::new(when),
         build: Rc::new(child),
-    });
+    }));
     element
 }
 
@@ -434,22 +457,24 @@ fn rows<T: 'static>(
         Prop::Reactive(read) => Prop::Reactive(Box::new(move || convert(read()))),
     };
     let mut element = scroll();
-    element.rows = Some(RowSpec {
-        heights,
-        build: Rc::new(row),
-        heads: None,
-        sticky: false,
-    });
+    if let Some(scroll) = &mut element.scroll {
+        scroll.rows = Some(RowSpec {
+            heights,
+            build: Rc::new(row),
+            heads: None,
+            sticky: false,
+        });
+    }
     element
 }
 
 /// An image decoded at the size its box has; give it a size, or a side and an aspect ratio.
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(Across);
-    element.picture = Some(PictureSpec {
+    element.picture = Some(Box::new(PictureSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,
-    });
+    }));
     element
 }
 
@@ -457,7 +482,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
 pub fn text_input(value: Signal<String>) -> Element {
     let mut element = text(String::new());
     let shows = Prop::Reactive(Box::new(move || value.get()));
-    element.field = Some(FieldSpec::new(shows, Some(value)));
+    element.field = Some(Box::new(FieldSpec::new(shows, Some(value))));
     element
 }
 
@@ -490,10 +515,11 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
 impl Element {
     /// Takes how the element springs to its place, and leaves what that moves it by in its offset.
     pub(crate) fn take_shift(&mut self) -> Option<Shift> {
-        let shift = self.shift.take()?;
-        let offset = self.offset.take();
+        let motion = self.motion.as_mut()?;
+        let shift = motion.shift.take()?;
+        let offset = motion.offset.take();
         let [across, down] = shift.aside;
-        self.offset = Some(Prop::Reactive(Box::new(move || {
+        motion.offset = Some(Prop::Reactive(Box::new(move || {
             let [x, y] = match &offset {
                 Some(Prop::Fixed(by)) => *by,
                 Some(Prop::Reactive(by)) => by(),
@@ -505,7 +531,7 @@ impl Element {
     }
 
     /// Takes a field out of its element and leaves its text inside, in a scroll element if it scrolls.
-    pub(crate) fn take_field(&mut self) -> Option<FieldSpec> {
+    pub(crate) fn take_field(&mut self) -> Option<Box<FieldSpec>> {
         let mut field = self.field.take()?;
         let mut text = self.text.take()?;
         match std::mem::replace(&mut text.color, Prop::Fixed(field.ink)) {
@@ -551,7 +577,7 @@ impl Element {
         } else {
             layout.align = Align::Center;
             words.layout.set(Side::LeastWidth, Length::Part(1.0));
-            inside.elastic = false;
+            inside = inside.overscroll(false);
         }
         inside.children.push(words);
         self.children.push(inside);
@@ -729,7 +755,7 @@ impl Element {
 
     /// Keeps the header of the section at the top of a `section_list` there, until the next pushes it.
     pub fn sticky_headers(mut self) -> Self {
-        if let Some(rows) = &mut self.rows {
+        if let Some(rows) = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
             rows.sticky = true;
         }
         self
@@ -749,10 +775,10 @@ impl Element {
             return self;
         };
         let shows = std::mem::replace(&mut text.content, Prop::Fixed(String::new()));
-        self.field = Some(FieldSpec {
+        self.field = Some(Box::new(FieldSpec {
             multiline: true,
             ..FieldSpec::new(shows, None)
-        });
+        }));
         self
     }
 
@@ -807,7 +833,7 @@ impl Element {
 
     /// Has assistive technologies step the element's value up, `true`, or down, as a slider's.
     pub fn on_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
-        self.on_step = Some(Box::new(step));
+        self.handlers.get_or_insert_default().step = Some(Box::new(step));
         self
     }
 
@@ -991,85 +1017,93 @@ impl Element {
 
     /// Moves the element and what is in it by points across and down, with no layout.
     pub fn offset<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
-        self.offset = Some(by.into_prop().0);
+        self.motion.get_or_insert_default().offset = Some(by.into_prop().0);
         self
     }
 
     /// How much of the element and what is in it shows, from 0 to 1, with no layout.
     pub fn opacity<Kind>(mut self, opacity: impl IntoProp<f32, Kind>) -> Self {
-        self.opacity = Some(opacity.into_prop().0);
+        self.motion.get_or_insert_default().opacity = Some(opacity.into_prop().0);
         self
     }
 
     /// Grows the element and what is in it about its center, with no layout or new rasters.
     pub fn scale<Kind>(mut self, by: impl IntoProp<f32, Kind>) -> Self {
-        self.scale = Some(by.into_prop().0);
+        self.motion.get_or_insert_default().scale = Some(by.into_prop().0);
         self
     }
 
     /// Turns the element and what is in it clockwise about its center, with no layout.
     pub fn rotation<Kind>(mut self, radians: impl IntoProp<f32, Kind>) -> Self {
-        self.rotation = Some(radians.into_prop().0);
+        self.motion.get_or_insert_default().rotation = Some(radians.into_prop().0);
         self
     }
 
     /// Moves the element and what is in it by multiples of its own size, with no layout.
     pub fn slide<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
-        self.slide = Some(by.into_prop().0);
+        self.motion.get_or_insert_default().slide = Some(by.into_prop().0);
         self
     }
 
     /// Has the element spring to its place whenever layout gives it another in what it is in.
     pub fn animate_layout(mut self, model: Spring) -> Self {
         let aside = [signal(0.0), signal(0.0)];
-        self.shift = Some(Shift { aside, model });
+        self.motion.get_or_insert_default().shift = Some(Shift { aside, model });
         self
     }
 
     /// Shows how far content has scrolled at the trailing edge, while there is more than fits.
     pub fn scroll_indicator(mut self, color: Rgba) -> Self {
-        self.indicator = Some(color);
+        if let Some(scroll) = &mut self.scroll {
+            scroll.indicator = Some(color);
+        }
         self
     }
 
     /// Enables the elastic touch response at scroll edges, on by default on iOS.
     pub fn overscroll(mut self, enabled: bool) -> Self {
-        self.elastic = enabled;
+        if let Some(scroll) = &mut self.scroll {
+            scroll.elastic = enabled;
+        }
         self
     }
 
     /// Has a scroll element come to rest a box at a time; a throw goes on to the next one.
     pub fn paged(mut self) -> Self {
-        self.paged = true;
+        if let Some(scroll) = &mut self.scroll {
+            scroll.paged = true;
+        }
         self
     }
 
     /// Ties how far a scroll element has scrolled, in points, to a signal, both ways.
     pub fn position(mut self, position: Signal<f64>) -> Self {
-        self.position = Some(position);
+        if let Some(scroll) = &mut self.scroll {
+            scroll.position = Some(position);
+        }
         self
     }
 
     pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
-        self.on_tap = Some(Box::new(handler));
+        self.handlers.get_or_insert_default().tap = Some(Box::new(handler));
         self
     }
 
     /// Calls `handler` at the second of two taps in the same place; `on_tap` hears both.
     pub fn on_double_tap(mut self, handler: impl FnMut(Tapped) + 'static) -> Self {
-        self.on_double_tap = Some(Box::new(handler));
+        self.handlers.get_or_insert_default().double_tap = Some(Box::new(handler));
         self
     }
 
     /// Calls `handler` when a pointer goes down on the element, and when it lifts or drags away.
     pub fn on_press(mut self, handler: impl FnMut(bool) + 'static) -> Self {
-        self.on_press = Some(Box::new(handler));
+        self.handlers.get_or_insert_default().press = Some(Box::new(handler));
         self
     }
 
     /// Calls `handler` once a pointer has stayed down and still for half a second; no tap follows.
     pub fn on_long_press(mut self, handler: impl FnMut() + 'static) -> Self {
-        self.on_long_press = Some(Box::new(handler));
+        self.handlers.get_or_insert_default().long_press = Some(Box::new(handler));
         self
     }
 
@@ -1085,7 +1119,7 @@ impl Element {
         when: impl Fn([f32; 2]) -> bool + 'static,
         handler: impl FnMut(Pan) + 'static,
     ) -> Self {
-        self.on_pan = Some(PanSpec {
+        self.handlers.get_or_insert_default().pan = Some(PanSpec {
             axis,
             when: Box::new(when),
             handler: Box::new(handler),
@@ -1095,7 +1129,7 @@ impl Element {
 
     /// Calls `handler` as two fingers move, enlarge or turn the element, in place of all else.
     pub fn on_pinch(mut self, handler: impl FnMut(Pinch) + 'static) -> Self {
-        self.on_pinch = Some(Box::new(handler));
+        self.handlers.get_or_insert_default().pinch = Some(Box::new(handler));
         self
     }
 
@@ -1107,11 +1141,11 @@ impl Element {
         child: impl Fn(T) -> Element + 'static,
     ) -> Self {
         let child = Rc::new(child);
-        let mut ids: HashMap<K, u32> = HashMap::new();
+        let mut ids: FxHashMap<K, u32> = FxHashMap::default();
         let mut next = 0_u32;
         let list = move || {
             let items = items();
-            let mut seen = HashMap::with_capacity(items.len());
+            let mut seen = FxHashMap::with_capacity_and_hasher(items.len(), Default::default());
             let mut list: KeyedList = Vec::with_capacity(items.len());
             for item in items {
                 let key = key(&item);

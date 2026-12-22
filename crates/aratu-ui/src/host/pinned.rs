@@ -4,7 +4,7 @@ use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
 use super::{Axis, Binding, Elastic, Host, Length, Side, Wanted, hang};
-use crate::element::{Element, Prop, column};
+use crate::element::{Element, column};
 
 /// A copy of a head of a list, in a pane of its own above the rows, which stays at the top.
 pub(super) struct Pinned {
@@ -161,9 +161,8 @@ impl Host {
         let (spacer, height) = (rows.spacer, rows.heights.height(shows));
         let height = Length::Points(height);
         head.layout.set(Side::Height, height);
-        let mut copy = column().child(head);
+        let mut copy = column().child(head).offset([0.0, 0.0]);
         copy.overlay = true;
-        copy.offset = Some(Prop::Fixed([0.0, 0.0]));
         hang(&mut copy.layout);
         copy.layout.set(Side::Height, height);
         self.mounting = Some(scope);

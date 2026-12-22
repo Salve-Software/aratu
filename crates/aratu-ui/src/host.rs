@@ -59,7 +59,6 @@ use pinned::{Pinned, Stick};
 pub(crate) use shift::Aside;
 use shift::Shifting;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
@@ -74,11 +73,13 @@ use aratu_shell::{
     Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
 };
 use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
+use rustc_hash::{FxHashMap, FxHashSet};
 use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
 use crate::element::{
-    AccessSpec, Axis, Element, Gradient, ImageSource, KeyedList, Prop, Restyle, Shadow,
+    AccessSpec, Axis, Element, Gradient, Handlers, ImageSource, KeyedList, MotionSpec, Prop,
+    Restyle, Shadow, TextSpec,
 };
 use crate::heights::Heights;
 use crate::transition::Passage;
@@ -193,7 +194,7 @@ enum Binding {
     Position(usize, Signal<f64>),
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
-    Motion(usize, Motion),
+    Motion(usize, Rc<Motion>),
 }
 
 /// The reactive motion of one element, in one effect: animations change several of them at once.
@@ -280,10 +281,10 @@ struct RowScratch {
 struct Keyed {
     container: usize,
     fixed: Vec<usize>,
-    mounted: HashMap<u32, (usize, Scope)>,
+    mounted: FxHashMap<u32, (usize, Scope)>,
     wanted: Option<Vec<u32>>,
     settled: bool,
-    builders: HashMap<u32, Box<dyn FnOnce() -> Element>>,
+    builders: FxHashMap<u32, Box<dyn FnOnce() -> Element>>,
 }
 
 /// What a `show` holds: how to build its content, whether to, and what is mounted.
@@ -449,28 +450,29 @@ struct Host {
     pending: Vec<usize>,
     frames: Vec<Rect>,
     lifts: Vec<f32>,
+    noted: Vec<bool>,
     touched: Vec<bool>,
     resized: Vec<bool>,
     styles: Vec<QuadStyle>,
     quads: Vec<Option<(LayerId, QuadId)>>,
-    trims: HashMap<usize, Trim>,
+    trims: FxHashMap<usize, Trim>,
     label_of: Vec<Option<usize>>,
     labels: Vec<Option<Label>>,
     picture_of: Vec<Option<usize>>,
     pictures: Pictures,
     unlit: Vec<Thing>,
     reimaged: Vec<usize>,
-    fields: HashMap<usize, Field>,
-    access_specs: HashMap<usize, AccessSpec>,
+    fields: FxHashMap<usize, Field>,
+    access_specs: FxHashMap<usize, AccessSpec>,
     focused: Option<usize>,
     focus_told: Option<Option<usize>>,
     abandoned: Option<Signal<bool>>,
     summons: bool,
     came: bool,
     mark: Mark,
-    passages: HashMap<usize, Passage>,
+    passages: FxHashMap<usize, Passage>,
     departing: Vec<Departing>,
-    shifts: HashMap<usize, Shifting>,
+    shifts: FxHashMap<usize, Shifting>,
     shifted: Vec<Aside>,
     renewed: Vec<usize>,
     still: bool,
@@ -482,17 +484,17 @@ struct Host {
     revealing: bool,
     covered: f32,
     emitted: Vec<Emitted>,
-    taps: HashMap<usize, Tap>,
-    presses: HashMap<usize, Press>,
-    holds: HashMap<usize, Tap>,
-    doubles: HashMap<usize, DoubleTap>,
-    steps: HashMap<usize, Step>,
-    pans: HashMap<usize, PanSpec>,
-    pinches: HashMap<usize, PinchHandler>,
+    taps: FxHashMap<usize, Tap>,
+    presses: FxHashMap<usize, Press>,
+    holds: FxHashMap<usize, Tap>,
+    doubles: FxHashMap<usize, DoubleTap>,
+    steps: FxHashMap<usize, Step>,
+    pans: FxHashMap<usize, PanSpec>,
+    pinches: FxHashMap<usize, PinchHandler>,
     generations: Vec<u32>,
     fingers: Vec<Finger>,
     pinch: Option<Pinching>,
-    by_quad: HashMap<(LayerId, QuadId), usize>,
+    by_quad: FxHashMap<(LayerId, QuadId), usize>,
     text: Option<TextSystem>,
     panes: Vec<Pane>,
     motions: Vec<Option<(Effect, Rc<Motion>)>>,
@@ -504,7 +506,7 @@ struct Host {
     pane_order: Vec<usize>,
     measured_panes: Vec<usize>,
     row_scratch: RowScratch,
-    pane_of_layer: HashMap<LayerId, usize>,
+    pane_of_layer: FxHashMap<LayerId, usize>,
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
     generation_floor: u32,
@@ -532,28 +534,29 @@ impl Default for Host {
             pending: Vec::new(),
             frames: Vec::new(),
             lifts: Vec::new(),
+            noted: Vec::new(),
             touched: Vec::new(),
             resized: Vec::new(),
             styles: Vec::new(),
             quads: Vec::new(),
-            trims: HashMap::new(),
+            trims: FxHashMap::default(),
             label_of: Vec::new(),
             labels: Vec::new(),
             picture_of: Vec::new(),
             pictures: Pictures::default(),
             unlit: Vec::new(),
             reimaged: Vec::new(),
-            fields: HashMap::new(),
-            access_specs: HashMap::new(),
+            fields: FxHashMap::default(),
+            access_specs: FxHashMap::default(),
             focused: None,
             focus_told: Some(None),
             abandoned: None,
             summons: false,
             came: false,
             mark: Mark::default(),
-            passages: HashMap::new(),
+            passages: FxHashMap::default(),
             departing: Vec::new(),
-            shifts: HashMap::new(),
+            shifts: FxHashMap::default(),
             shifted: Vec::new(),
             renewed: Vec::new(),
             still: false,
@@ -565,17 +568,17 @@ impl Default for Host {
             revealing: false,
             covered: 0.0,
             emitted: Vec::new(),
-            taps: HashMap::new(),
-            presses: HashMap::new(),
-            holds: HashMap::new(),
-            doubles: HashMap::new(),
-            steps: HashMap::new(),
-            pans: HashMap::new(),
-            pinches: HashMap::new(),
+            taps: FxHashMap::default(),
+            presses: FxHashMap::default(),
+            holds: FxHashMap::default(),
+            doubles: FxHashMap::default(),
+            steps: FxHashMap::default(),
+            pans: FxHashMap::default(),
+            pinches: FxHashMap::default(),
             generations: Vec::new(),
             fingers: Vec::new(),
             pinch: None,
-            by_quad: HashMap::new(),
+            by_quad: FxHashMap::default(),
             text: None,
             panes: Vec::new(),
             motions: Vec::new(),
@@ -587,7 +590,7 @@ impl Default for Host {
             pane_order: Vec::new(),
             measured_panes: Vec::new(),
             row_scratch: RowScratch::default(),
-            pane_of_layer: HashMap::new(),
+            pane_of_layer: FxHashMap::default(),
             free_nodes: Vec::new(),
             free_labels: Vec::new(),
             generation_floor: 0,
@@ -745,6 +748,7 @@ impl Host {
         }
         self.frames.push(Rect::default());
         self.lifts.push(0.0);
+        self.noted.push(false);
         self.touched.push(false);
         self.resized.push(false);
         self.styles.push(style);
@@ -773,18 +777,12 @@ impl Host {
             _ if gradient.is_some() => Some(Rgba::TRANSPARENT),
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
-            None if element.on_tap.is_some()
-                || element.on_press.is_some()
-                || element.on_long_press.is_some()
-                || element.on_pan.is_some()
-                || field.is_some() =>
-            {
-                Some(Rgba::TRANSPARENT)
-            }
-            None => None,
+            None if field.is_some() => Some(Rgba::TRANSPARENT),
+            None => (element.handlers.as_ref())
+                .filter(|of| of.are_touched())
+                .map(|_| Rgba::TRANSPARENT),
         };
-        let (width, border) =
-            std::mem::replace(&mut element.border, (0.0, Prop::Fixed(Rgba::TRANSPARENT)));
+        let (width, border) = element.border;
         let (border_color, borders) = match border {
             Prop::Fixed(color) => (color, None),
             Prop::Reactive(colors) => (Rgba::TRANSPARENT, Some(colors)),
@@ -806,58 +804,17 @@ impl Host {
             true => self.overlay_of(scene, pane),
             false => pane,
         };
-        let turned =
-            element.scale.is_some() || element.rotation.is_some() || element.slide.is_some();
-        let pane = match turned || element.offset.is_some() || element.opacity.is_some() {
-            false => pane,
-            true => {
-                let own = self.open_pane(scene, None, pane);
-                self.moved_of[node] = Some(own);
-                if turned {
-                    self.panes[own].turn = Some(Turn {
-                        node,
-                        scale: 1.0,
-                        radians: 0.0,
-                        slide: [0.0, 0.0],
-                    });
-                }
-                let mut motion = Motion::default();
-                match element.offset {
-                    Some(Prop::Fixed(by)) => self.panes[own].offset = by,
-                    Some(Prop::Reactive(by)) => motion.offset = Some(by),
-                    None => {}
-                }
-                match element.opacity {
-                    Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
-                    Some(Prop::Reactive(opacity)) => motion.opacity = Some(opacity),
-                    None => {}
-                }
-                match element.scale {
-                    Some(Prop::Fixed(by)) => self.set_scale(own, by),
-                    Some(Prop::Reactive(by)) => motion.scale = Some(by),
-                    None => {}
-                }
-                match element.rotation {
-                    Some(Prop::Fixed(radians)) => self.set_rotation(own, radians),
-                    Some(Prop::Reactive(radians)) => motion.rotation = Some(radians),
-                    None => {}
-                }
-                match element.slide {
-                    Some(Prop::Fixed(by)) => self.set_slide(own, by),
-                    Some(Prop::Reactive(by)) => motion.slide = Some(by),
-                    None => {}
-                }
-                if !motion.is_empty() {
-                    bindings.push(Binding::Motion(own, motion));
-                }
-                own
-            }
+        self.noted[node] = trim.is_some()
+            || field.is_some()
+            || element.motion.is_some()
+            || element.handlers.is_some()
+            || element.access.is_some();
+        let pane = match element.motion {
+            Some(motion) => self.add_motion(scene, pane, node, *motion, bindings),
+            None => pane,
         };
         if let Some(shift) = shift {
             self.add_shift(node, shift);
-        }
-        if let Some(passage) = element.passage {
-            self.passages.insert(node, passage);
         }
         if trim.is_some() || fill.is_some() {
             let layer = self.layer_in(scene, pane);
@@ -883,29 +840,11 @@ impl Host {
                 self.trims.insert(node, trim);
             }
         }
-        if let Some(tap) = element.on_tap {
-            self.taps.insert(node, tap);
-        }
-        if let Some(press) = element.on_press {
-            self.presses.insert(node, press);
-        }
-        if let Some(hold) = element.on_long_press {
-            self.holds.insert(node, hold);
-        }
-        if let Some(double) = element.on_double_tap {
-            self.doubles.insert(node, double);
-        }
-        if let Some(step) = element.on_step {
-            self.steps.insert(node, step);
-        }
-        if let Some(pan) = element.on_pan {
-            self.pans.insert(node, pan);
-        }
-        if let Some(pinch) = element.on_pinch {
-            self.pinches.insert(node, pinch);
+        if let Some(handlers) = element.handlers {
+            self.add_handlers(node, *handlers);
         }
         if let Some(access) = element.access {
-            self.access_specs.insert(node, access);
+            self.access_specs.insert(node, *access);
         }
         if let Some(spec) = element.picture {
             let source = match spec.source {
@@ -931,68 +870,10 @@ impl Host {
         }
 
         match element.text {
-            Some(spec) => {
-                let content = match spec.content {
-                    Prop::Fixed(content) => content,
-                    Prop::Reactive(content) => {
-                        bindings.push(Binding::Text(node, content));
-                        String::new()
-                    }
-                };
-                let color = match spec.color {
-                    Prop::Fixed(color) => color,
-                    Prop::Reactive(color) => {
-                        bindings.push(Binding::Ink(node, color));
-                        Rgba::TRANSPARENT
-                    }
-                };
-                let line_height = spec
-                    .line_height
-                    .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
-                let written = [spec.size, line_height, spec.letter_spacing];
-                let style = TextStyle {
-                    weight: spec.weight,
-                    italic: spec.italic,
-                    align: spec.align,
-                    max_lines: spec.max_lines,
-                    tabular: spec.tabular,
-                    ..scaled(TextStyle::new(spec.size, color), written, scale_now())
-                };
-                let layer = self.layer_in(scene, pane);
-                let text = self.text.get_or_insert_with(text_system);
-                let index = self.free_labels.pop().unwrap_or_else(|| {
-                    self.labels.push(None);
-                    self.labels.len() - 1
-                });
-                if let Some(label) = &mut self.labels[index] {
-                    debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
-                    text.reset(&mut label.paragraph, &content, style);
-                    label.content = content;
-                    label.written = written;
-                    label.shown_for = None;
-                    label.layer = layer;
-                    label.pane = Some(pane);
-                } else {
-                    self.labels[index] = Some(Label {
-                        paragraph: text.paragraph(&content, style),
-                        content,
-                        written,
-                        glyphs: Vec::new(),
-                        pictures: Vec::new(),
-                        rows: 0..0,
-                        shown_for: None,
-                        drawn_at: [0.0, 0.0],
-                        origin: [0.0, 0.0],
-                        frame: Rect::default(),
-                        layer,
-                        pane: Some(pane),
-                    });
-                }
-                self.hold(pane, Thing::Text(index));
-                self.label_of[node] = Some(index);
-            }
+            Some(spec) => self.add_label(scene, pane, node, spec, bindings),
             None => {
-                let inside = match (element.scrolls, element.region) {
+                let mut scroll = element.scroll;
+                let inside = match (&scroll, element.region) {
                     (None, None) if element.keyed.is_some() => self.open_pane(scene, None, pane),
                     (None, Some(region)) => {
                         let inside = self.open_pane(scene, None, pane);
@@ -1007,14 +888,14 @@ impl Host {
                         bindings.push(Binding::Shown(inside, region.when));
                         inside
                     }
-                    (Some(axis), _) => {
+                    (Some(scroll), _) => {
                         let inside = self.open_pane(scene, Some(node), pane);
-                        self.panes[inside].axis = axis;
-                        self.panes[inside].culls &= element.rows.is_none();
-                        self.panes[inside].elastic = element.elastic.then(Elastic::default);
-                        self.panes[inside].paged = element.paged;
+                        self.panes[inside].axis = scroll.axis;
+                        self.panes[inside].culls &= scroll.rows.is_none();
+                        self.panes[inside].elastic = scroll.elastic.then(Elastic::default);
+                        self.panes[inside].paged = scroll.paged;
                         self.pane_of[node] = Some(inside);
-                        if let Some(position) = element.position {
+                        if let Some(position) = scroll.position {
                             self.panes[inside].position = Some(position);
                             bindings.push(Binding::Position(inside, position));
                         }
@@ -1025,7 +906,7 @@ impl Host {
                 for child in element.children {
                     self.add(scene, inside, child, Some(node), bindings);
                 }
-                if let Some(rows) = element.rows {
+                if let Some(rows) = scroll.as_mut().and_then(|scroll| scroll.rows.take()) {
                     let gap = element.layout.gap.max(0.0);
                     let heights = match rows.heights {
                         Prop::Fixed(heights) => heights,
@@ -1054,9 +935,7 @@ impl Host {
                         pinned_for: None,
                     }));
                 }
-                if element.scrolls.is_some()
-                    && let Some(color) = element.indicator
-                {
+                if let Some(color) = scroll.and_then(|scroll| scroll.indicator) {
                     let layer = scene.insert_layer(self.top_of(scene, inside));
                     self.pane_of_layer.insert(layer, inside);
                     self.panes[inside].indicator = Some(Indicator::new(scene, layer, color));
@@ -1066,10 +945,10 @@ impl Host {
                     self.panes[inside].keyed = Some(Box::new(Keyed {
                         container: node,
                         fixed: self.tree.children(node).collect(),
-                        mounted: HashMap::new(),
+                        mounted: FxHashMap::default(),
                         wanted: None,
                         settled: false,
-                        builders: HashMap::new(),
+                        builders: FxHashMap::default(),
                     }));
                     bindings.push(Binding::Each(inside, keyed.list));
                 }
@@ -1079,7 +958,7 @@ impl Host {
             let shows = std::mem::replace(&mut spec.shows, Prop::Fixed(String::new()));
             let focus = spec.focused.map(|focused| Binding::Focus(node, focused));
             let inks = spec.inks.take().map(|inks| Binding::FieldInk(node, inks));
-            self.add_field(node, spec);
+            self.add_field(node, *spec);
             match shows {
                 Prop::Fixed(text) => self.field_value(node, text),
                 Prop::Reactive(read) => bindings.push(Binding::Field(node, read)),
@@ -1088,6 +967,157 @@ impl Host {
             bindings.extend(focus);
         }
         node
+    }
+
+    /// Has a node move with no layout as `spec` says; gives the pane that it is in.
+    fn add_motion(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        spec: MotionSpec,
+        bindings: &mut Vec<Binding>,
+    ) -> usize {
+        if let Some(passage) = spec.passage {
+            self.passages.insert(node, passage);
+        }
+        let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
+        if !turned && spec.offset.is_none() && spec.opacity.is_none() {
+            return pane;
+        }
+        let own = self.open_pane(scene, None, pane);
+        self.moved_of[node] = Some(own);
+        if turned {
+            self.panes[own].turn = Some(Turn {
+                node,
+                scale: 1.0,
+                radians: 0.0,
+                slide: [0.0, 0.0],
+            });
+        }
+        let mut motion = Motion::default();
+        match spec.offset {
+            Some(Prop::Fixed(by)) => self.panes[own].offset = by,
+            Some(Prop::Reactive(by)) => motion.offset = Some(by),
+            None => {}
+        }
+        match spec.opacity {
+            Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
+            Some(Prop::Reactive(opacity)) => motion.opacity = Some(opacity),
+            None => {}
+        }
+        match spec.scale {
+            Some(Prop::Fixed(by)) => self.set_scale(own, by),
+            Some(Prop::Reactive(by)) => motion.scale = Some(by),
+            None => {}
+        }
+        match spec.rotation {
+            Some(Prop::Fixed(radians)) => self.set_rotation(own, radians),
+            Some(Prop::Reactive(radians)) => motion.rotation = Some(radians),
+            None => {}
+        }
+        match spec.slide {
+            Some(Prop::Fixed(by)) => self.set_slide(own, by),
+            Some(Prop::Reactive(by)) => motion.slide = Some(by),
+            None => {}
+        }
+        if !motion.is_empty() {
+            bindings.push(Binding::Motion(own, Rc::new(motion)));
+        }
+        own
+    }
+
+    fn add_handlers(&mut self, node: usize, handlers: Handlers) {
+        if let Some(tap) = handlers.tap {
+            self.taps.insert(node, tap);
+        }
+        if let Some(press) = handlers.press {
+            self.presses.insert(node, press);
+        }
+        if let Some(hold) = handlers.long_press {
+            self.holds.insert(node, hold);
+        }
+        if let Some(double) = handlers.double_tap {
+            self.doubles.insert(node, double);
+        }
+        if let Some(step) = handlers.step {
+            self.steps.insert(node, step);
+        }
+        if let Some(pan) = handlers.pan {
+            self.pans.insert(node, pan);
+        }
+        if let Some(pinch) = handlers.pinch {
+            self.pinches.insert(node, pinch);
+        }
+    }
+
+    /// Gives a node the text its spec tells of, in a slot that is free or new.
+    fn add_label(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        spec: TextSpec,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let content = match spec.content {
+            Prop::Fixed(content) => content,
+            Prop::Reactive(content) => {
+                bindings.push(Binding::Text(node, content));
+                String::new()
+            }
+        };
+        let color = match spec.color {
+            Prop::Fixed(color) => color,
+            Prop::Reactive(color) => {
+                bindings.push(Binding::Ink(node, color));
+                Rgba::TRANSPARENT
+            }
+        };
+        let line_height = spec
+            .line_height
+            .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
+        let written = [spec.size, line_height, spec.letter_spacing];
+        let style = TextStyle {
+            weight: spec.weight,
+            italic: spec.italic,
+            align: spec.align,
+            max_lines: spec.max_lines,
+            tabular: spec.tabular,
+            ..scaled(TextStyle::new(spec.size, color), written, scale_now())
+        };
+        let layer = self.layer_in(scene, pane);
+        let text = self.text.get_or_insert_with(text_system);
+        let index = self.free_labels.pop().unwrap_or_else(|| {
+            self.labels.push(None);
+            self.labels.len() - 1
+        });
+        if let Some(label) = &mut self.labels[index] {
+            debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
+            text.reset(&mut label.paragraph, &content, style);
+            label.content = content;
+            label.written = written;
+            label.shown_for = None;
+            label.layer = layer;
+            label.pane = Some(pane);
+        } else {
+            self.labels[index] = Some(Label {
+                paragraph: text.paragraph(&content, style),
+                content,
+                written,
+                glyphs: Vec::new(),
+                pictures: Vec::new(),
+                rows: 0..0,
+                shown_for: None,
+                drawn_at: [0.0, 0.0],
+                origin: [0.0, 0.0],
+                frame: Rect::default(),
+                layer,
+                pane: Some(pane),
+            });
+        }
+        self.hold(pane, Thing::Text(index));
+        self.label_of[node] = Some(index);
     }
 
     /// Mounts one more row of a list, showing `shows`.
@@ -1375,10 +1405,10 @@ impl Host {
                 scene[layer].quads.remove(quad);
                 self.by_quad.remove(&(layer, quad));
             }
-            self.remove_trim(scene, node);
             self.remove_picture(scene, node);
-            self.remove_field(scene, node);
-            self.access_specs.remove(&node);
+            if std::mem::take(&mut self.noted[node]) {
+                self.forget(scene, node);
+            }
             if let Some(label) = self.label_of[node].take() {
                 let label_ref = self.labels[label].as_mut().expect("mounted label");
                 label_ref.leave(&mut scene[label_ref.layer]);
@@ -1388,15 +1418,6 @@ impl Host {
                 }
                 self.free_labels.push(label);
             }
-            self.taps.remove(&node);
-            self.presses.remove(&node);
-            self.holds.remove(&node);
-            self.doubles.remove(&node);
-            self.steps.remove(&node);
-            self.pans.remove(&node);
-            self.pinches.remove(&node);
-            self.shifts.remove(&node);
-            self.passages.remove(&node);
             self.generations[node] = self.generations[node].wrapping_add(1);
             self.tree.remove(node);
             self.lifts[node] = 0.0;
@@ -1406,6 +1427,22 @@ impl Host {
             self.freed += 1;
         }
         self.layout_dirty = true;
+    }
+
+    /// Drops what few nodes have, of one that has some of it.
+    fn forget(&mut self, scene: &mut Scene, node: usize) {
+        self.remove_trim(scene, node);
+        self.remove_field(scene, node);
+        self.access_specs.remove(&node);
+        self.taps.remove(&node);
+        self.presses.remove(&node);
+        self.holds.remove(&node);
+        self.doubles.remove(&node);
+        self.steps.remove(&node);
+        self.pans.remove(&node);
+        self.pinches.remove(&node);
+        self.shifts.remove(&node);
+        self.passages.remove(&node);
     }
 
     /// Takes a pane's layers out of the scene and frees its slot.
@@ -1443,7 +1480,7 @@ impl Host {
             return;
         };
         let comes = std::mem::replace(&mut keyed.settled, true);
-        let kept: HashSet<u32> = list.iter().copied().collect();
+        let kept: FxHashSet<u32> = list.iter().copied().collect();
         let gone: Vec<u32> = keyed
             .mounted
             .keys()
@@ -2096,7 +2133,7 @@ impl Host {
             if let Some((layer, quad)) = self.quads[node] {
                 scene[layer].quads.set_rect(quad, rect);
             }
-            if !self.trims.is_empty() {
+            if self.noted[node] {
                 self.place_trim(scene, node, rect);
             }
             if let Some(label) = self.label_of[node] {
@@ -2150,7 +2187,7 @@ impl Host {
     }
 
     /// The nearest of `node` and its ancestors that has a handler in `handlers`.
-    fn handling<H>(&self, mut node: usize, handlers: &HashMap<usize, H>) -> Option<NodeRef> {
+    fn handling<H>(&self, mut node: usize, handlers: &FxHashMap<usize, H>) -> Option<NodeRef> {
         loop {
             if handlers.contains_key(&node) {
                 return Some(self.node_ref(node));
@@ -2293,7 +2330,6 @@ fn bind(bindings: Vec<Binding>) {
                 with(|host| host.want_list(pane, list));
             }),
             Binding::Motion(pane, motion) => {
-                let motion = Rc::new(motion);
                 let moving = Rc::clone(&motion);
                 let effect = effect(move || {
                     let pose = moving.read();
@@ -2618,7 +2654,7 @@ fn mount_wanted(
                     Some(owner) => owner.run(|| scope(|| build())),
                     None => unowned(|| scope(|| build())),
                 };
-                let passage = element.passage.filter(|_| comes);
+                let passage = element.passage().filter(|_| comes);
                 match with(|host| host.enter(scene, pane, element, content)) {
                     Some(bindings) => come(passage, || content.run(|| bind(bindings))),
                     None => content.dispose(),
@@ -2641,7 +2677,7 @@ fn mount_wanted(
                     Some(owner) => owner.run(|| scope(build)),
                     None => unowned(|| scope(build)),
                 };
-                let passage = element.passage.filter(|_| comes);
+                let passage = element.passage().filter(|_| comes);
                 let bindings = with(|host| host.insert(scene, pane, id, element, content));
                 come(passage, || content.run(|| bind(bindings)));
             }

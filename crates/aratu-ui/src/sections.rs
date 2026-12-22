@@ -36,7 +36,7 @@ pub fn section_list(
         let headers = Rc::clone(&headers);
         row(memo(move || locate(&headers, index.get())))
     });
-    if let Some(rows) = &mut list.rows {
+    if let Some(rows) = list.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
         rows.heads = Some(heads);
     }
     list

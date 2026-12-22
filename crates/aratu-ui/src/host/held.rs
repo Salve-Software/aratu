@@ -25,6 +25,7 @@ pub(crate) fn held(scene: &Scene) -> Held {
         let columns = host.tree.bytes()
             + bytes(&host.frames)
             + bytes(&host.lifts)
+            + bytes(&host.noted)
             + bytes(&host.touched)
             + bytes(&host.resized)
             + bytes(&host.styles)

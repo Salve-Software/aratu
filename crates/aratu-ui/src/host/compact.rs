@@ -53,6 +53,7 @@ impl Host {
         self.tree.truncate(end);
         cut(&mut self.frames, end);
         cut(&mut self.lifts, end);
+        cut(&mut self.noted, end);
         cut(&mut self.touched, end);
         cut(&mut self.resized, end);
         cut(&mut self.styles, end);

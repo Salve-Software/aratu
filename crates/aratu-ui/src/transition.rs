@@ -73,6 +73,10 @@ fn moved(by: [f32; 2], to: [f32; 2], away: f32) -> [f32; 2] {
 }
 
 impl Element {
+    pub(crate) fn passage(&self) -> Option<Passage> {
+        self.motion.as_ref()?.passage
+    }
+
     /// Has the content of a `show`, or a child of an `each`, come and leave as `transition` says.
     pub fn transition(mut self, transition: Transition) -> Self {
         let Transition {
@@ -83,32 +87,33 @@ impl Element {
             model,
         } = transition;
         let away = signal(0.0_f32);
+        let motion = self.motion.get_or_insert_default();
         if opacity != 1.0 {
-            let own = self.opacity.take();
-            self.opacity = Some(Prop::Reactive(Box::new(move || {
+            let own = motion.opacity.take();
+            motion.opacity = Some(Prop::Reactive(Box::new(move || {
                 let faded = 1.0 - (1.0 - opacity) * away.get();
                 read(&own, 1.0) * faded.clamp(0.0, 1.0)
             })));
         }
         if scale != 1.0 {
-            let own = self.scale.take();
-            self.scale = Some(Prop::Reactive(Box::new(move || {
+            let own = motion.scale.take();
+            motion.scale = Some(Prop::Reactive(Box::new(move || {
                 read(&own, 1.0) * (1.0 + (scale - 1.0) * away.get()).max(0.0)
             })));
         }
         if offset != [0.0, 0.0] {
-            let own = self.offset.take();
-            self.offset = Some(Prop::Reactive(Box::new(move || {
+            let own = motion.offset.take();
+            motion.offset = Some(Prop::Reactive(Box::new(move || {
                 moved(read(&own, [0.0, 0.0]), offset, away.get())
             })));
         }
         if slide != [0.0, 0.0] {
-            let own = self.slide.take();
-            self.slide = Some(Prop::Reactive(Box::new(move || {
+            let own = motion.slide.take();
+            motion.slide = Some(Prop::Reactive(Box::new(move || {
                 moved(read(&own, [0.0, 0.0]), slide, away.get())
             })));
         }
-        self.passage = Some(Passage { away, model });
+        motion.passage = Some(Passage { away, model });
         self
     }
 }

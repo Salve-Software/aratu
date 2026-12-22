@@ -1,9 +1,8 @@
 //! What a pointer does to what is under it: taps, presses, holds, pans and scrolls.
 
-use std::collections::HashMap;
-
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
+use rustc_hash::FxHashMap;
 
 use super::pinches::Pinch;
 use super::{Axis, Host, NodeRef, with};
@@ -552,7 +551,7 @@ impl Host {
 /// Runs an element's handler outside the host, which it may come back into.
 pub(super) fn call<H>(
     target: NodeRef,
-    handlers: fn(&mut Host) -> &mut HashMap<usize, H>,
+    handlers: fn(&mut Host) -> &mut FxHashMap<usize, H>,
     run: impl FnOnce(&mut H),
 ) {
     let handler = with(|host| match host.holds(target) {

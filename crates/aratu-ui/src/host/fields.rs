@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -6,6 +5,7 @@ use aratu_reactive::Signal;
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::{EditState, Key, Keyboard, Modifiers, TextInput};
 use aratu_text::{Paragraph, Position};
+use rustc_hash::FxHashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Host, Label, NodeRef, intersection, snap};
@@ -47,7 +47,7 @@ impl Marks {
     fn place(
         &mut self,
         scene: &mut Scene,
-        nodes: &mut HashMap<(LayerId, QuadId), usize>,
+        nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
         (layer, words): (LayerId, usize),
         rects: &[Rect],
         scale: f32,
@@ -73,7 +73,7 @@ impl Marks {
     fn remove(
         self,
         scene: &mut Scene,
-        nodes: &mut HashMap<(LayerId, QuadId), usize>,
+        nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
         layer: LayerId,
     ) {
         for quad in self.quads {
