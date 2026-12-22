@@ -410,6 +410,9 @@ impl<A: App> Host for State<A> {
             Standing::Inactive => Life::Inactive,
             Standing::Hidden => Life::Hidden,
         }));
+        if let (Standing::Hidden, Some(renderer)) = (standing, &mut self.renderer) {
+            renderer.release();
+        }
     }
 
     fn short_of_memory(&mut self) {

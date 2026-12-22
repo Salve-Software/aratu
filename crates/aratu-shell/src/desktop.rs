@@ -480,6 +480,9 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
                 self.live();
+                if let Some(gfx) = self.gfx.as_mut().filter(|_| occluded) {
+                    gfx.renderer.release();
+                }
             }
             WindowEvent::PinchGesture { delta, phase, .. } => {
                 let grown = 1.0 + delta as f32;
