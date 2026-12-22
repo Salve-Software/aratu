@@ -1,4 +1,4 @@
-//! Requests over HTTP: what is asked, what is answered, and a future that waits for that.
+//! HTTP requests.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -11,7 +11,6 @@ use aratu_net::{Callback, RequestHandle};
 
 use crate::{Reply, clock, reply};
 
-/// What answers requests in the place of the servers they are for.
 type Stand = Rc<dyn Fn(&Request) -> Answer>;
 
 thread_local! {
@@ -24,7 +23,6 @@ pub fn answer_with(answer: impl Fn(&Request) -> Answer + 'static) {
     STAND.set(Some(Rc::new(answer)));
 }
 
-/// Sends a request, and has the answer heard on whatever thread it comes.
 pub(crate) fn send(request: Request, hear: Callback) -> RequestHandle {
     let answer = match STAND.with_borrow(Clone::clone) {
         Some(answer) => answer(&request),
@@ -35,16 +33,13 @@ pub(crate) fn send(request: Request, hear: Callback) -> RequestHandle {
     RequestHandle::done()
 }
 
-/// Asks a server, through the HTTP of the system: an address, or a `Request` for more than to get
-/// what is there. Nothing is sent before it is awaited, and dropping it gives the request up.
-///
-/// On Android the app has to have the `INTERNET` permission. Both phones refuse addresses that are
-/// not `https` unless the app is made to say otherwise.
+/// Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the
+/// `INTERNET` permission.
 pub fn fetch(request: impl Into<Request>) -> Fetch {
     Fetch(State::Asked(Some(request.into())))
 }
 
-/// What `fetch` gives.
+/// The future of a `fetch` call.
 #[must_use = "nothing is sent before it is awaited"]
 pub struct Fetch(State);
 

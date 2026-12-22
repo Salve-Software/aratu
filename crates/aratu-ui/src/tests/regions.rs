@@ -1,5 +1,3 @@
-//! What a `show` and an `each` mount, and what is left when that goes.
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -9,7 +7,6 @@ use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{mounting, placing};
 use crate::{Element, Signal, column, list, row, scroll, show, signal};
 
-/// A 20-point header, a 10-point footer and, between them, whatever `between` mounts.
 pub(super) fn framed(between: Element) -> Element {
     column()
         .fill()
@@ -158,7 +155,6 @@ fn mounting_again_takes_the_slots_the_last_time_left() {
     assert_eq!(quad_at(&scene, 50.0, 65.0).1.fill, GREEN);
 }
 
-/// A row per number, ten points tall for each unit of it.
 fn bars(items: Signal<Vec<u32>>, built: Rc<Cell<u32>>) -> Element {
     column()
         .fill()

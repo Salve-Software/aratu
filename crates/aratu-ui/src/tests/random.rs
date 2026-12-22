@@ -1,5 +1,3 @@
-//! Random changes to a mounted screen, which must look like the same screen mounted anew.
-
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -22,7 +20,6 @@ const COLORS: [Rgba; 4] = [
 ];
 const WORDS: [&str; 6] = ["the", "crab", "goes", "sideways", "again", "á"];
 
-/// An item as plain data, which any thread can mount.
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
     id: u32,
@@ -37,7 +34,6 @@ struct Item {
     grown: f32,
 }
 
-/// All that a screen depends on.
 #[derive(Clone, Debug, PartialEq)]
 struct Page {
     size: (f32, f32, f32),
@@ -54,7 +50,6 @@ struct Page {
     scrolled: [f64; 4],
 }
 
-/// The parts of a page that change on their own too: how far its lists went, and what is written.
 #[derive(Clone, Copy)]
 struct Live {
     scrolled: [Signal<f64>; 4],
@@ -112,7 +107,6 @@ fn item(first: Item, page: Signal<Page>) -> Element {
             .find(|item| item.id == first.id);
         found.unwrap_or_else(|| first.clone())
     });
-    /// A property of the item as it is now.
     fn of<T: 'static>(
         now: &Rc<impl Fn() -> Item + 'static>,
         get: fn(Item) -> T,
@@ -155,7 +149,6 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         .child(show(of(&now, |item| item.open), mark))
 }
 
-/// Sections of a header and `rows` rows each, whose headers stay at the top.
 fn sections((count, rows): (usize, usize), position: Signal<f64>) -> Element {
     let all = (0..count).map(|_| Section {
         header_height: 18.0,
@@ -178,7 +171,6 @@ fn sections((count, rows): (usize, usize), position: Signal<f64>) -> Element {
         .position(position)
 }
 
-/// A list of the page's entries, whose rows are told apart by them, as tall as each is.
 fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
     let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
     let heights = move || {
@@ -264,7 +256,6 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
         ))
 }
 
-/// What a scene shows: every box, glyph and thumb in sight, wherever its slot and layer are.
 fn shown(scene: &Scene) -> Vec<[i64; 11]> {
     let mut marks = Vec::new();
     for id in scene.order() {
@@ -315,7 +306,6 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
     marks
 }
 
-/// Tells one glyph from another, wherever in the atlas it is.
 fn ink(atlas: &aratu_scene::Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
     let across = atlas.size().0 as usize;
     let row = |row: u16| &atlas.pixels()[usize::from(row) * across + usize::from(x)..];
@@ -325,7 +315,6 @@ fn ink(atlas: &aratu_scene::Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
     })
 }
 
-/// Mounts pages from nothing, on a thread that has no other screen, and tells what each shows.
 fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 4])>) {
     testing::set_culling(false);
     for page in pages {
@@ -345,7 +334,6 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 4])>) {
     }
 }
 
-/// Makes one change, and returns a name for it.
 fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
@@ -469,7 +457,6 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     }
 }
 
-/// Throws one of the lists, tells the scene, and lets some time go by in glides that go on.
 fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 4], random: &mut Random) -> &'static str {
     if random.below(2) == 0 {
         let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
@@ -487,7 +474,6 @@ fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 4], random: &mut Random) -> 
     "glide"
 }
 
-/// Makes some changes, lets the scene have them, and maybe has it told the way they go.
 fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
     flush(scene);
     let moves = animation::running();
@@ -503,7 +489,6 @@ fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
     }
 }
 
-/// Lets all that moves come to rest, and what leaves be gone.
 fn rest(scene: &mut Scene) {
     baking::thaw();
     flush(scene);
@@ -517,7 +502,6 @@ fn rest(scene: &mut Scene) {
     panic!("it never rests");
 }
 
-/// Writes in the note as a person would, with keys, and leaves it.
 fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'static str {
     let node = (0..400).find_map(|y| {
         testing::press(scene, 40.0, y as f32);
@@ -551,7 +535,6 @@ fn flush(scene: &mut Scene) {
     placing::flush(scene, width, height, scale);
 }
 
-/// Compares a screen after each of some rounds with one mounted anew; counts what it did.
 fn compare(
     seed: u32,
     rounds: u32,

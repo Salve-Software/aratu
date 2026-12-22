@@ -10,10 +10,9 @@ use crate::{Element, animation, back, background, clock, task, timer};
 
 const FRAME: f64 = 1.0 / 120.0;
 const FINGER: Pointer = Pointer::Touch(0);
-/// How long `settle` lets things move before it takes them for never resting, in seconds.
 const PATIENCE: f64 = 20.0;
 
-/// A mounted app and a clock of its own, which only its methods move; one per thread.
+/// An app without a window, with a clock moved by its methods, for tests. There is one per thread.
 pub struct Headless {
     scene: Scene,
     size: (f32, f32, f32),
@@ -22,7 +21,7 @@ pub struct Headless {
 }
 
 impl Headless {
-    /// Mounts what `root` builds in a view of this size, in place of what the thread had mounted.
+    /// Mounts `root` in a view of this size, replacing what the thread had mounted.
     pub fn new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element) -> Self {
         let epoch = Instant::now();
         clock::tell(Some(epoch));
@@ -43,21 +42,21 @@ impl Headless {
         &self.scene
     }
 
-    /// What is on the screen, in reading order, as an assistive technology is told it.
+    /// Returns the visible elements in reading order, as an assistive technology gets them.
     pub fn elements(&self) -> Vec<Access> {
         let mut elements = access::access();
         elements.retain(|element| element.scroll.is_none());
         elements
     }
 
-    /// The texts and names on the screen, in reading order, but for what native views say.
+    /// Returns the visible texts and labels, in reading order.
     pub fn read(&self) -> Vec<String> {
         let elements = self.elements().into_iter();
         let own = elements.filter(|element| !matches!(element.role, Role::Guest(_)));
         own.map(|element| element.label).collect()
     }
 
-    /// The first element on the screen whose text or name is `label`, or contains it if none is.
+    /// Returns the first visible element whose label is `label`, or else contains it.
     pub fn find(&self, label: &str) -> Option<Access> {
         let mut elements = self.elements();
         let exact = elements.iter().position(|element| element.label == label);
@@ -66,7 +65,6 @@ impl Headless {
         Some(elements.swap_remove(at))
     }
 
-    /// The middle of the element `find` gives, or a panic with what is there instead.
     fn middle_of(&self, label: &str) -> [f32; 2] {
         let Some(found) = self.find(label) else {
             panic!("no {label:?} among {:?}", self.read());
@@ -75,7 +73,7 @@ impl Headless {
         [x + width / 2.0, y + height / 2.0]
     }
 
-    /// Taps the element that says `label`.
+    /// Taps the element with this label.
     pub fn tap(&mut self, label: &str) {
         let [x, y] = self.middle_of(label);
         self.tap_at(x, y);
@@ -89,7 +87,7 @@ impl Headless {
         self.flush();
     }
 
-    /// Keeps a finger on the element that says `label` for as long as a long press takes.
+    /// Long presses the element with this label.
     pub fn hold(&mut self, label: &str) {
         let [x, y] = self.middle_of(label);
         gestures::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
@@ -98,7 +96,7 @@ impl Headless {
         self.flush();
     }
 
-    /// Drags a finger from one point to another in `seconds`, and lifts it there.
+    /// Drags a finger from one point to another in `seconds`, and lifts it.
     pub fn drag(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
         let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
         gestures::finger_down(&mut self.scene, FINGER, from, self.clock);
@@ -113,8 +111,8 @@ impl Headless {
         self.flush();
     }
 
-    /// Puts two fingers `apart` around a point, takes them to another distance, turned clockwise by
-    /// `turn` in radians, in `seconds`, and lifts them there.
+    /// Pinches with two fingers around a point: `apart` is their distance before and after, `turn`
+    /// the rotation in radians.
     pub fn pinch(&mut self, about: [f32; 2], apart: [f32; 2], turn: f32, seconds: f32) {
         let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
         let at = |part: f32, side: f32| {
@@ -139,7 +137,7 @@ impl Headless {
         self.flush();
     }
 
-    /// What is selected in the field or the selectable text that has the focus, if one has it.
+    /// Returns the selected text, if any.
     pub fn selected(&self) -> Option<String> {
         let state = writing::text_input()?.state;
         let ends = [state.anchor, state.cursor];
@@ -158,14 +156,14 @@ impl Headless {
         self.flush();
     }
 
-    /// Goes back as the system would; `false` when it would leave the app.
+    /// Goes back. Returns `false` when the app would be left.
     pub fn go_back(&mut self) -> bool {
         let inside = back::go_back();
         self.flush();
         inside
     }
 
-    /// Lets time pass: animations, coasting, long presses and timers go on by as much.
+    /// Advances the clock: animations, scrolling, long presses and timers follow it.
     pub fn advance(&mut self, seconds: f64) {
         let end = self.clock + seconds;
         while self.clock < end {
@@ -174,7 +172,8 @@ impl Headless {
         }
     }
 
-    /// Lets time pass until nothing moves and what `background` does is done; timers wait on.
+    /// Advances the clock until nothing moves and no `background` work is pending. Timers do not
+    /// run.
     pub fn settle(&mut self) {
         let (end, began) = (self.clock + PATIENCE, Instant::now());
         loop {
@@ -190,7 +189,6 @@ impl Headless {
         }
     }
 
-    /// One frame of the clock; `true` while something moves.
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::tell(Some(self.epoch + Duration::from_secs_f64(self.clock)));

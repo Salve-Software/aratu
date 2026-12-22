@@ -1,4 +1,4 @@
-//! Screens one above the other, all moved by one position.
+//! Navigation between screens.
 
 use aratu_reactive::{Signal, batch, context, memo, provide, signal};
 use aratu_shell::BackPreview;
@@ -8,11 +8,8 @@ use crate::back::{InSight, on_back_previewed};
 use crate::host::{access, writing};
 use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, row, stop_animation};
 
-/// How far a covered screen moves aside, in widths of its own.
 const ASIDE: f32 = 0.3;
-/// How dark a covered screen gets.
 const SHADE: f32 = 0.12;
-/// How long a finger that lets go is taken to go on, in seconds, to tell where it was going.
 const GLIDE: f32 = 0.2;
 
 fn motion() -> Spring {
@@ -29,7 +26,7 @@ struct Screens<T> {
     next: u32,
 }
 
-/// The screens open in a part of an app, each a value of its own type, the last one on top.
+/// The open screens of a navigation stack. `T` identifies a screen, usually an enum.
 pub struct Stack<T: 'static> {
     screens: Signal<Screens<T>>,
     depth: Signal<usize>,
@@ -63,18 +60,18 @@ impl<T: 'static> Stack<T> {
         }
     }
 
-    /// Lets a finger drag the screen on top away to the right, as on iOS, where it is the default.
+    /// Enables going back by dragging the screen to the right. It is on by default on iOS.
     pub fn swipe_back(self, enabled: bool) -> Self {
         self.swipes.set(enabled);
         self
     }
 
-    /// How many screens are open, not counting one that is on its way out.
+    /// Returns the number of open screens. Reactive.
     pub fn depth(self) -> usize {
         self.depth.get()
     }
 
-    /// Slides `screen` in over the one on top.
+    /// Opens a screen on top of the current one, with an animation.
     pub fn push(self, screen: T) {
         writing::leave_field();
         batch(|| {
@@ -94,7 +91,7 @@ impl<T: 'static> Stack<T> {
         });
     }
 
-    /// Slides the screen on top away; `false` when it is the only one.
+    /// Closes the current screen, with an animation. Returns `false` when it is the first one.
     pub fn pop(self) -> bool {
         let depth = self.depth.get_untracked();
         if depth == 1 {
@@ -107,7 +104,7 @@ impl<T: 'static> Stack<T> {
         true
     }
 
-    /// Slides the screen on top away from over the first one, and drops the others at once.
+    /// Goes back to the first screen, with a single animation.
     pub fn pop_to_root(self) -> bool {
         let depth = self.depth.get_untracked();
         if depth == 1 {
@@ -128,7 +125,6 @@ impl<T: 'static> Stack<T> {
         true
     }
 
-    /// Unmounts the screens on their way out, which have got there or are in the way.
     fn drop_gone(self) {
         let depth = self.depth.get_untracked();
         let mounted = |screens: &Screens<T>| screens.entries.len();
@@ -138,7 +134,6 @@ impl<T: 'static> Stack<T> {
         }
     }
 
-    /// Lets the screens go on to `position`, at a finger's speed if one threw them.
     fn head_for(self, position: f32, speed: Option<f32>) {
         spring_then(self.position, position, speed, motion(), move || {
             self.drop_gone();
@@ -150,7 +145,6 @@ impl<T: 'static> Stack<T> {
         });
     }
 
-    /// Takes the screen on top where the screens stand now, for a finger or a gesture to move it.
     fn grab(self) -> f32 {
         match self.grabbed.get_untracked() {
             Some(from) => from,
@@ -165,7 +159,6 @@ impl<T: 'static> Stack<T> {
         }
     }
 
-    /// Slides the screen on top as far as the system's back gesture went, and back if it stops.
     fn preview(self, step: BackPreview) {
         let top = self.depth.get_untracked() - 1;
         if top == 0 {
@@ -187,7 +180,6 @@ impl<T: 'static> Stack<T> {
         }
     }
 
-    /// Follows the finger that drags the screen on top, and goes on where it was going.
     fn follow(self, pan: Pan) {
         let top = self.depth.get_untracked() - 1;
         if top == 0 || !self.swipes.get_untracked() {
@@ -212,7 +204,7 @@ impl<T: 'static> Stack<T> {
     }
 }
 
-/// Shows the screens of `stack`, each built once by `screen` and kept while it is open.
+/// Shows the screens of a `Stack`. Each stays mounted while it is open.
 pub fn stack<T: Clone + 'static>(
     stack: Stack<T>,
     screen: impl Fn(T) -> Element + 'static,
@@ -242,7 +234,6 @@ pub fn stack<T: Clone + 'static>(
         )
 }
 
-/// A screen where the position puts it, over a shade on the one below.
 fn page<T: 'static>(stack: Stack<T>, id: u32, content: impl FnOnce() -> Element) -> Element {
     let place = memo(move || {
         stack.screens.with(|screens| {

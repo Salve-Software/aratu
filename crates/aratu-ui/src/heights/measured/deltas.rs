@@ -1,4 +1,4 @@
-//! Sparse height corrections with a Fenwick tree in each allocated block.
+//! Sparse height corrections, with a Fenwick tree in each allocated block.
 
 const BLOCK_ROWS: usize = 64;
 
@@ -75,7 +75,6 @@ impl Deltas {
         prefix(self.root.as_ref(), self.span, count)
     }
 
-    /// Goes over the corrections there are, in order.
     pub(super) fn each(&self, f: &mut impl FnMut(usize, f64)) {
         each(self.root.as_ref(), self.span, 0, f);
     }
@@ -108,7 +107,6 @@ impl Deltas {
         }
     }
 
-    /// Finds the greatest prefix length satisfying the bound on its accumulated pitch.
     pub(super) fn bound(&self, point: f64, pitch: f64, inclusive: bool) -> usize {
         let passes = |rows: usize, delta: f64| {
             let end = rows as f64 * pitch + delta;

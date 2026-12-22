@@ -1,4 +1,4 @@
-//! Which field is written in, and where its caret goes as it is pressed.
+//! Focus and caret placement.
 
 use aratu_reactive::Signal;
 use aratu_scene::Scene;
@@ -7,7 +7,6 @@ use aratu_text::Position;
 use crate::host::Host;
 
 impl Host {
-    /// The field under a point, if any.
     pub(crate) fn field_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
         let hit = scene.hit_test(x, y)?;
         let node = self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied();
@@ -15,7 +14,6 @@ impl Host {
         nodes.find(|node| self.fields.by_node.contains_key(node))
     }
 
-    /// The place in a field's text nearest to a point of the window.
     pub(crate) fn position_under(&self, node: usize, [x, y]: [f32; 2]) -> Position {
         let Some((field, label)) = self.field_and_label(node) else {
             return Position::default();
@@ -32,7 +30,6 @@ impl Host {
         }
     }
 
-    /// Places a caret, or selects a word or a line; a finger's tap on a read-only field is a tap.
     pub(crate) fn press_field(
         &mut self,
         scene: &Scene,
@@ -72,7 +69,6 @@ impl Host {
         true
     }
 
-    /// Takes the end of a selection to a place, as the pointer that began it moves.
     pub(crate) fn select_to(&mut self, node: usize, to: Position) {
         let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
@@ -89,7 +85,6 @@ impl Host {
         }
     }
 
-    /// Has a field focused or not, as its signal says.
     pub(crate) fn want_focus(&mut self, node: usize, wanted: bool) {
         match (wanted, self.fields.focused == Some(node)) {
             (true, false) => self.focus_field(node),
@@ -99,7 +94,6 @@ impl Host {
         self.fields.told = None;
     }
 
-    /// The signals of the fields with what to say, if another has the focus than was told.
     pub(crate) fn refocused(&mut self) -> Vec<(Signal<bool>, bool)> {
         if self.fields.told.replace(self.fields.focused) == Some(self.fields.focused) {
             return Vec::new();
@@ -113,7 +107,6 @@ impl Host {
         told.chain(left).collect()
     }
 
-    /// Focuses a field with its cursor at the end, as its signal or an assistive technology asks.
     pub(crate) fn focus_field(&mut self, node: usize) {
         if !self.fields.by_node.contains_key(&node) {
             return;
@@ -127,7 +120,6 @@ impl Host {
         self.show_edited(node);
     }
 
-    /// The focused field, if it takes writing.
     pub(crate) fn writing(&self) -> Option<usize> {
         let focused = self.fields.focused;
         focused.filter(|node| self.fields[*node].writes())

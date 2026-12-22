@@ -1,5 +1,3 @@
-//! Headers of a `section_list` that stay at its top while their section is there.
-
 use std::time::Instant;
 
 use aratu_scene::Scene;
@@ -9,7 +7,6 @@ use crate::host::{access, baking, gestures, placing, testing};
 use crate::{Element, Rgba, Section, SectionRow, Signal, mount, row, section_list, signal, text};
 
 const VIEW: (f32, f32) = (200.0, 300.0);
-/// A header of 20 points and five rows of 30: a section takes 170 points.
 const SECTION: f64 = 170.0;
 
 fn flush(scene: &mut Scene) {
@@ -55,13 +52,11 @@ fn scroll_to(scene: &mut Scene, position: Signal<f64>, to: f64) {
     flush(scene);
 }
 
-/// The elements read as `label`.
 fn read(label: &str) -> Vec<Access> {
     let read = access::access().into_iter();
     read.filter(|access| access.label == label).collect()
 }
 
-/// Where the one element read as `label` shows: its top and its height.
 fn shown(label: &str) -> [f32; 2] {
     let read = read(label);
     assert_eq!(read.len(), 1, "{label} is read once");
@@ -110,7 +105,6 @@ fn a_tap_on_the_header_at_the_top_is_one_on_its_section() {
     assert_eq!(tapped.get(), Some(SectionRow::Header { section: 3 }));
 }
 
-/// The layers on tracks, with how far down each is told to be at every step.
 fn told(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
     let layers = scene.layers().iter().enumerate();
     let tracks = layers.filter_map(|(at, layer)| Some((at, layer.track()?)));
@@ -176,7 +170,6 @@ fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
     }
 }
 
-/// How many layers that hold something move when the list scrolls a little within a section.
 fn moving_layers(sticky: bool) -> usize {
     let (mut scene, position, _) = open(sticky);
     scroll_to(&mut scene, position, 352.0 * SECTION + 50.3);

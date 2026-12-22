@@ -1,6 +1,3 @@
-//! The app as the shell runs it: what the system tells goes to who takes it, and what changed to the
-//! scene.
-
 use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Scene};
@@ -25,7 +22,6 @@ pub(crate) struct Screen<R, F> {
 }
 
 impl<R, F> Screen<R, F> {
-    /// An app whose screen `root` builds, with texts in `font` unless they ask for another.
     pub(crate) fn new(root: R, font: Option<&'static FontFamily>, on_frame: F) -> Self {
         Self {
             root: Some(root),
@@ -39,7 +35,6 @@ impl<R, F> Screen<R, F> {
         }
     }
 
-    /// Tells the shell what changed in the caret, the way back and what is read, and when to wake.
     fn follow_caret(&mut self, cx: &mut Cx) {
         if cx.scene.is_dirty() {
             cx.access_changed();
@@ -218,7 +213,6 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 }
 
-/// Has what waits for nothing more run, and what it changed show in the scene.
 pub(crate) fn flush(cx: &mut Cx) {
     task::run_ready();
     surroundings::set_safe_area(cx.view.safe_area);

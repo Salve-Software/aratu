@@ -24,7 +24,6 @@ fn settle(scene: &mut Scene) {
     }
 }
 
-/// The first screen, or one of as many rows as it is told.
 fn page(rows: u32) -> Element {
     match rows {
         0 => column().fill().child(text("Home")),

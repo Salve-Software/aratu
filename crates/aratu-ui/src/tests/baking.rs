@@ -21,7 +21,6 @@ fn tracks(scene: &Scene) -> Vec<(usize, Track)> {
         .collect()
 }
 
-/// Within a fifth of the longest step, as the frames start a moment after the track.
 fn near(a: &Placement, b: &Placement) -> bool {
     let close = |a: f32, b: f32| (a - b).abs() <= 4.0;
     close(a.offset[0], b.offset[0])

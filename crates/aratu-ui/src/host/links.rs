@@ -1,4 +1,4 @@
-//! The parts of a text that are tapped.
+//! Links inside a text.
 
 use std::ops::Range;
 
@@ -11,32 +11,26 @@ use super::{Host, with};
 use crate::element::props::Prop;
 use crate::rich::Span;
 
-/// How far from the words of a link, in points, a finger still taps it.
 const NEAR: f32 = 4.0;
 
-/// The bytes of a text that a link has, and what a tap on them runs.
 pub(crate) struct Link {
     range: Range<usize>,
     tap: Option<Tap>,
 }
 
-/// One of the links of a text, by number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LinkRef {
     pub(super) text: NodeRef,
     pub(super) number: usize,
 }
 
-/// Bits of an element's identity that its slot takes, under those of the number of a link in it.
 const SLOT: u32 = 24;
 
 impl LinkRef {
-    /// The identity of the link for assistive technologies: that of its text, and its number.
     pub(super) fn id(self) -> u64 {
         self.text.id() | (self.number as u64 + 1).min(0xff) << SLOT
     }
 
-    /// The text an identity is of, and the link in it if it is one's.
     pub(super) fn from_id(id: u64) -> (NodeRef, Option<Self>) {
         let number = (id >> SLOT & 0xff) as usize;
         let text = NodeRef::from_id(id & !(0xff << SLOT));
@@ -46,7 +40,6 @@ impl LinkRef {
 }
 
 impl Host {
-    /// Puts spans in the place of what a text shows, now or whenever what they read changes.
     pub(super) fn show_spans(
         &mut self,
         node: usize,
@@ -90,7 +83,6 @@ impl Host {
         self.touch(node);
     }
 
-    /// The boxes of a link in what its text is in, one for each row.
     fn boxes_of(&self, link: LinkRef) -> Option<Vec<Rect>> {
         let node = link.text.node;
         let range = &self.listeners.links.get(&node)?.get(link.number)?.range;
@@ -103,7 +95,6 @@ impl Host {
         Some(boxes)
     }
 
-    /// The links of a text, with a box around each and its words.
     pub(super) fn links_in(&self, node: usize) -> impl Iterator<Item = (LinkRef, Rect, &str)> {
         let text = self.node_ref(node);
         let count = self.listeners.links.get(&node).map_or(0, Vec::len);
@@ -122,7 +113,6 @@ impl Host {
         })
     }
 
-    /// The link of a text that a point of the window is on, or the nearest one it is by.
     pub(super) fn link_at(&self, node: usize, at: [f32; 2]) -> Option<LinkRef> {
         let links = self.listeners.links.get(&node)?;
         let [x, y] = self.content_at(self.space_of(node), at)?;
@@ -152,7 +142,6 @@ impl Host {
     }
 }
 
-/// Runs what a tap on a link does, outside the host, which it may come back into.
 pub(crate) fn tap_link(link: LinkRef) {
     let tap = with(|host| host.link_mut(link)?.tap.take());
     let Some(mut tap) = tap else { return };

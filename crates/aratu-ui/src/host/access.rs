@@ -15,7 +15,6 @@ use super::{Host, gestures, with};
 use crate::element::access::AccessSpec;
 use crate::rich::OBJECT;
 
-/// Where a subtree is drawn, what it shows through, its row in a list and where, what scrolls it.
 #[derive(Clone, Copy)]
 struct Placement {
     shift: [f32; 2],
@@ -26,10 +25,8 @@ struct Placement {
     inside: Option<usize>,
 }
 
-/// How much of what shows a turned page leaves behind.
 const PAGE: f32 = 0.85;
 
-/// What assistive technologies are told that is not in the scene.
 #[derive(Default)]
 pub(super) struct Reading {
     pub(super) specs: FxHashMap<usize, AccessSpec>,
@@ -38,7 +35,6 @@ pub(super) struct Reading {
 }
 
 impl Host {
-    /// What assistive technologies may read, in the order of the tree.
     pub(super) fn access(&self) -> Vec<Access> {
         let mut read = Vec::new();
         if !self.panes.all.is_empty() && !self.nodes.frames.is_empty() {
@@ -189,7 +185,6 @@ impl Host {
         }
     }
 
-    /// Takes a scroll element most of what it shows on or back.
     pub(super) fn turn_page(&mut self, target: NodeRef, on: bool) {
         let pane = match self.holds(target) && !self.parents_free(target.node) {
             true => self.panes.of_node[target.node],
@@ -212,7 +207,6 @@ impl Host {
         self.due.scroll = true;
     }
 
-    /// Scrolls what an element is in, as little as shows it whole, or its start when it is larger.
     pub(super) fn reveal(&mut self, target: NodeRef) {
         if !self.holds(target) || self.parents_free(target.node) {
             return;
@@ -223,7 +217,6 @@ impl Host {
         );
     }
 
-    /// The pane an element is drawn in, which is its own when it moves by itself.
     pub(super) fn pane_around(&self, node: usize) -> usize {
         let outward = |node: &usize| self.nodes.tree.parent(*node);
         let around = std::iter::successors(outward(&node), outward)
@@ -241,12 +234,10 @@ impl Host {
         }
     }
 
-    /// A node whose slot was freed: removed nodes have no parent and are not the root.
     pub(super) fn parents_free(&self, node: usize) -> bool {
         node != 0 && self.nodes.tree.parent(node).is_none()
     }
 
-    /// Whether an element is checked, off, picked or stepped, as its spec and its handlers say.
     fn state_of(&self, node: usize) -> AccessState {
         let spec = self.reading.specs.get(&node);
         let read =
@@ -259,7 +250,6 @@ impl Host {
         }
     }
 
-    /// Whether an element does nothing for now, as assistive technologies are told.
     pub(super) fn is_off(&self, node: usize) -> bool {
         let spec = self.reading.specs.get(&node);
         spec.and_then(|spec| spec.off.as_ref()).is_some_and(untrack)
@@ -282,7 +272,6 @@ impl Host {
         }
     }
 
-    /// The texts in a subtree, in order, joined as one name.
     fn texts_inside(&self, node: usize) -> String {
         let mut texts = Vec::new();
         let mut pending = vec![node];
@@ -303,7 +292,6 @@ impl Host {
         texts.join(", ")
     }
 
-    /// Taps the element or focuses its field; `true` when a handler is left to run outside.
     pub(super) fn activate(&mut self, target: NodeRef) -> bool {
         let node = target.node;
         if !self.holds(target) || self.parents_free(node) {
@@ -319,12 +307,10 @@ impl Host {
     }
 }
 
-/// What assistive technologies may read now.
 pub(crate) fn access() -> Vec<Access> {
     with(|host| host.access())
 }
 
-/// Does what an assistive technology asks of an element; a tap runs the app's code.
 pub(crate) fn assist(id: u64, action: AccessAction) {
     let (target, link) = LinkRef::from_id(id);
     match action {
@@ -354,12 +340,10 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
     }
 }
 
-/// Says that another screen came in, for assistive technologies to go to.
 pub(crate) fn screen_came() {
     with(|host| host.reading.came = true);
 }
 
-/// Whether another screen came in since the last time this was asked.
 pub(crate) fn take_screen() -> bool {
     with(|host| std::mem::take(&mut host.reading.came))
 }

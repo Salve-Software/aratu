@@ -1,10 +1,9 @@
-//! A text being edited, with its cursor and the selection's other end in bytes.
+//! The text of a field with its cursor and selection, in bytes.
 
 use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-/// How far a key moves the cursor: a line is the bytes from its start to its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unit {
     Grapheme,
@@ -20,7 +19,6 @@ pub(crate) struct Editing {
 }
 
 impl Editing {
-    /// The text with the cursor at its end.
     pub(crate) fn new(text: String) -> Self {
         let end = text.len();
         Self {
@@ -38,12 +36,10 @@ impl Editing {
         &self.text[self.selection()]
     }
 
-    /// Takes text changed from outside, as a value set by the app, with the cursor at its end.
     pub(crate) fn replace_text(&mut self, text: String) {
         *self = Self::new(text);
     }
 
-    /// Takes what an input method holds, whose cursor may sit inside a grapheme while it composes.
     pub(crate) fn restore(&mut self, text: String, anchor: usize, cursor: usize) {
         let [anchor, cursor] = [anchor, cursor].map(|at| {
             (0..=at.min(text.len()))
@@ -58,7 +54,6 @@ impl Editing {
         };
     }
 
-    /// Puts `typed` in place of the selection and the cursor after it.
     pub(crate) fn insert(&mut self, typed: &str) {
         let selection = self.selection();
         self.text.replace_range(selection.clone(), typed);
@@ -66,7 +61,6 @@ impl Editing {
         self.anchor = self.cursor;
     }
 
-    /// Deletes the selection, or as much as `unit` before the cursor when there is none.
     pub(crate) fn backspace(&mut self, unit: Unit) {
         if self.cursor == self.anchor {
             self.cursor = match self.before(self.cursor, unit) {
@@ -77,7 +71,6 @@ impl Editing {
         self.insert("");
     }
 
-    /// Deletes the selection, or as much as `unit` after the cursor when there is none.
     pub(crate) fn delete(&mut self, unit: Unit) {
         if self.cursor == self.anchor {
             self.cursor = match self.after(self.cursor, unit) {
@@ -88,7 +81,6 @@ impl Editing {
         self.insert("");
     }
 
-    /// RegionMoves the cursor back by `unit`, or to the selection's start; `extend` keeps the anchor.
     pub(crate) fn left(&mut self, unit: Unit, extend: bool) {
         self.cursor = match (extend, self.cursor == self.anchor) {
             (false, false) if unit == Unit::Grapheme => self.selection().start,
@@ -99,7 +91,6 @@ impl Editing {
         }
     }
 
-    /// RegionMoves the cursor on by `unit`, or to the selection's end; `extend` keeps the anchor.
     pub(crate) fn right(&mut self, unit: Unit, extend: bool) {
         self.cursor = match (extend, self.cursor == self.anchor) {
             (false, false) if unit == Unit::Grapheme => self.selection().end,
@@ -114,7 +105,6 @@ impl Editing {
         (self.anchor, self.cursor) = (range.start, range.end);
     }
 
-    /// The word, or the run of anything else, that a byte is in; at the end of a line, its last.
     pub(crate) fn word_at(&self, at: usize) -> Range<usize> {
         let at = self.text.floor_char_boundary(at);
         let line = self.line_at(at);
@@ -126,7 +116,6 @@ impl Editing {
             .unwrap_or(line)
     }
 
-    /// The line of the text a byte is in, without what ends it.
     pub(crate) fn line_at(&self, at: usize) -> Range<usize> {
         let start = self.text[..at].rfind('\n').map_or(0, |end| end + 1);
         let end = self.text[at..]
@@ -135,7 +124,6 @@ impl Editing {
         start..end
     }
 
-    /// Puts the cursor at `at`, moved back to the boundary of the grapheme it falls in.
     pub(crate) fn place(&mut self, at: usize, extend: bool) {
         let at = self.text.floor_char_boundary(at);
         let line = self.line_at(at);

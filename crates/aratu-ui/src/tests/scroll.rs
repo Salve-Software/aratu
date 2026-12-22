@@ -233,7 +233,6 @@ fn an_indicator_moves_without_rewriting_its_quad_or_intercepting_taps() {
         .flush_rects(|_, rects| assert_eq!(rects, [Rect::default()]));
 }
 
-/// A scroll element of 100 points around content of some height, and the layer of its thumb.
 fn with_thumb(position: Signal<f64>, height: f32) -> (Scene, LayerId) {
     let mut scene = Scene::new();
     let content = row().height(height).shrink(0.0).background(Rgba::BLACK);
@@ -382,7 +381,6 @@ fn a_position_from_before_the_content_was_mounted_is_kept() {
     assert_eq!((listed.get(), shown.get()), (90.0, 120.0));
 }
 
-/// Five pages of 400 by 300 in a view as large, and how far they scrolled.
 fn pages() -> (crate::Headless, Signal<f64>) {
     let position = signal(0.0);
     let app = crate::Headless::new(400.0, 300.0, 1.0, move || {

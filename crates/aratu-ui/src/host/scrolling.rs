@@ -1,4 +1,4 @@
-//! How far each scroll element went, by a wheel, a finger, a throw or the app.
+//! Scroll offsets, moved by a wheel, a finger, inertia or the app.
 
 use aratu_layout::Axis;
 use aratu_reactive::Signal;
@@ -43,7 +43,6 @@ impl Host {
         moved
     }
 
-    /// Defer the upper bound until layout includes any count change from the same batch.
     pub(super) fn scroll_to(&mut self, pane: usize, to: f64) {
         let pane = &mut self.panes[pane];
         pane.published = to;
@@ -58,7 +57,6 @@ impl Host {
         self.due.scroll = true;
     }
 
-    /// The panes whose position moved since their signal was last written.
     fn moved(&mut self) -> Vec<(Signal<f64>, f64)> {
         let glides = &self.motions.glides;
         let moved = |(index, pane): (usize, &mut Pane)| {
@@ -89,7 +87,6 @@ impl Host {
     }
 }
 
-/// Writes the signals of the panes that scrolled and of the focus, outside the host.
 pub(super) fn publish() -> bool {
     let (moved, mut refocused) = with(|host| (host.moved(), host.refocused()));
     for (position, to) in &moved {
@@ -117,12 +114,11 @@ pub(crate) fn coast_at(dt: f32, now: f64) -> bool {
     with(|host| host.coast(dt, Some(now)))
 }
 
-/// Whether some scroll element is coasting that the scene was not told about.
 pub(crate) fn is_coasting() -> bool {
     with(|host| host.is_coasting())
 }
 
-/// Throws the scroll element tied to `position`, at points a second, as a finger would.
+/// Scrolls the element bound to `position` by inertia, starting at `speed` points per second.
 pub fn fling(position: Signal<f64>, speed: f32) {
     thaw();
     with(|host| {
@@ -134,7 +130,6 @@ pub fn fling(position: Signal<f64>, speed: f32) {
     });
 }
 
-/// RegionMoves what is coasting by `dt` seconds, whatever the time is.
 pub(crate) fn coast_for(dt: f32) -> bool {
     with(|host| host.coast(dt, None))
 }

@@ -1,10 +1,9 @@
-//! What an element says to assistive technologies.
+//! Accessibility properties.
 
 use aratu_shell::Role;
 
 use super::Element;
 
-/// What an element tells assistive technologies beyond what it is, or that it is left out.
 #[derive(Default)]
 pub(crate) struct AccessSpec {
     pub(crate) label: Option<String>,
@@ -17,49 +16,50 @@ pub(crate) struct AccessSpec {
 }
 
 impl Element {
-    /// What assistive technologies call the element, in place of the text inside it.
+    /// Sets the name read by assistive technologies, instead of the text inside the element.
     pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
         self.access.get_or_insert_default().label = Some(label.into());
         self
     }
 
-    /// What assistive technologies take the element for, when it is not what it looks like.
+    /// Sets the role reported to assistive technologies.
     pub fn accessibility_role(mut self, role: Role) -> Self {
         self.access.get_or_insert_default().role = Some(role);
         self
     }
 
-    /// Has assistive technologies read the element as a switch, on while `checked` reads true.
+    /// Reports the element as a switch that is on while `checked` returns true.
     pub fn accessibility_checked(mut self, checked: impl Fn() -> bool + 'static) -> Self {
         self.access.get_or_insert_default().checked = Some(Box::new(checked));
         self
     }
 
-    /// Has assistive technologies read the element as off, and not activate it, while `off` is true.
+    /// Reports the element as disabled while `off` returns true. It cannot be activated then.
     pub fn accessibility_off(mut self, off: impl Fn() -> bool + 'static) -> Self {
         self.access.get_or_insert_default().off = Some(Box::new(off));
         self
     }
 
-    /// Has assistive technologies read the element as the one picked, as a tab, while `picked` is.
+    /// Reports the element as selected while `picked` returns true, as a tab.
     pub fn accessibility_picked(mut self, picked: impl Fn() -> bool + 'static) -> Self {
         self.access.get_or_insert_default().picked = Some(Box::new(picked));
         self
     }
 
-    /// What assistive technologies read as the element's value, as a slider's.
+    /// Sets the value read by assistive technologies, such as that of a slider.
     pub fn accessibility_value(mut self, value: impl Fn() -> String + 'static) -> Self {
         self.access.get_or_insert_default().value = Some(Box::new(value));
         self
     }
 
-    /// Has assistive technologies step the element's value up, `true`, or down, as a slider's.
+    /// Called when an assistive technology increases (`true`) or decreases the value of the
+    /// element.
     pub fn on_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
         self.handlers.get_or_insert_default().step = Some(Box::new(step));
         self
     }
 
-    /// Leaves the element and everything in it out of what assistive technologies read.
+    /// Hides the element and its children from assistive technologies.
     pub fn accessibility_hidden(mut self) -> Self {
         self.access.get_or_insert_default().hidden = true;
         self

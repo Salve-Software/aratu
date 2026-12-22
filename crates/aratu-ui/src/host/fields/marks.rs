@@ -1,4 +1,4 @@
-//! The caret, the selection and the line under a composition, over the text of a field.
+//! The caret, the selection and the composition underline.
 
 use std::time::{Duration, Instant};
 
@@ -10,15 +10,12 @@ use crate::clock;
 use crate::host::Host;
 use crate::host::placing::{intersection, snap};
 
-/// How long the caret shows, and then how long it hides, while nothing is typed.
 const BLINK: Duration = Duration::from_millis(530);
 pub(crate) const CARET_WIDTH: f32 = 2.0;
 
-/// The line under what an input method is composing, and how far down the line box it sits.
 const MARK_HEIGHT: f32 = 1.0;
 const MARK_LEVEL: f32 = 0.86;
 
-/// The quads of one kind of mark over a field's text, as many as it ever needed at once.
 pub(crate) struct Marks {
     quads: Vec<QuadId>,
     style: QuadStyle,
@@ -34,13 +31,11 @@ impl Marks {
         }
     }
 
-    /// Gives the marks another color, from the next time they are placed.
     pub(crate) fn recolor(&mut self, color: Rgba) {
         self.style = QuadStyle::fill(color);
         self.restyled = true;
     }
 
-    /// Puts a quad on each rectangle; a press on one is a press on the text, `words`.
     fn place(
         &mut self,
         scene: &mut Scene,
@@ -81,19 +76,16 @@ impl Marks {
 }
 
 impl Host {
-    /// How many times the caret has shown or hidden since it was last moved.
     fn blinks(&self, now: Instant) -> u32 {
         let since = now.saturating_duration_since(self.fields.blink_from);
         (since.as_millis() / BLINK.as_millis()) as u32
     }
 
-    /// When the caret next shows or hides, while a field that takes writing has the focus.
     pub(crate) fn next_blink(&self, now: Instant) -> Option<Instant> {
         self.writing()?;
         Some(self.fields.blink_from + BLINK * (self.blinks(now) + 1))
     }
 
-    /// The caret of the focused field, where its text is laid out, and the layer of that.
     pub(crate) fn caret_rect(&self) -> Option<(LayerId, Rect)> {
         let node = self.fields.focused?;
         let (field, label) = self.field_and_label(node)?;
@@ -102,7 +94,6 @@ impl Host {
         Some((field.layer, Rect::new(x, at.y, CARET_WIDTH, at.h)))
     }
 
-    /// Where a field shows its text in the window: its scroll element, or its text within its pane.
     pub(crate) fn field_shown(&self, node: usize) -> Option<Rect> {
         let field = self.fields.by_node.get(&node)?;
         let pane = *self.panes.of_layer.get(&field.layer)?;
@@ -114,7 +105,6 @@ impl Host {
         })
     }
 
-    /// The line, with no width, a caret at a place in the text of a field stands on.
     pub(crate) fn line_at(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
         let byte = self.fields.by_node.get(&node)?.shown_index(at.byte);
         self.line_shown_at(node, Position { byte, ..at })
@@ -127,7 +117,6 @@ impl Host {
         Some((field.layer, Rect::new(left + x, down + top, 0.0, height)))
     }
 
-    /// The caret of the focused field in the window, for the input method's window.
     pub(crate) fn caret_area(&self) -> Option<[f32; 4]> {
         let (layer, caret) = self.caret_rect()?;
         let caret = match self.panes.of_layer.get(&layer) {
@@ -137,7 +126,6 @@ impl Host {
         Some([caret.x, caret.y, caret.w, caret.h])
     }
 
-    /// What is selected in the focused field, and the lines under what is being composed there.
     fn highlights(&self) -> (Vec<Rect>, Vec<Rect>) {
         let (mut selection, mut mark) = (Vec::new(), Vec::new());
         let focused = self.fields.focused;
@@ -155,7 +143,6 @@ impl Host {
         (selection, mark)
     }
 
-    /// Puts each field's caret and selection where its text is now, or hides them.
     pub(crate) fn place_fields(&mut self, scene: &mut Scene, scale: f32) {
         if !self.fields.stale && self.fields.focused.is_none() {
             return;
@@ -181,7 +168,6 @@ impl Host {
     }
 }
 
-/// Adds a rectangle to others, or to the last when it goes on right under it.
 fn stack(rects: &mut Vec<Rect>, rect: Rect) {
     match rects.last_mut() {
         Some(above)

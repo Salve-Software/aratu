@@ -1,4 +1,4 @@
-//! Rows of a list that go with what they show when the list changes, told apart by their keys.
+//! Lists with keys: rows follow their items when the list changes.
 
 use aratu_reactive::{Effect, Scope, Signal, batch, untrack};
 use aratu_scene::Scene;
@@ -11,26 +11,20 @@ use crate::element::lists::Keys;
 use crate::heights::Heights;
 use crate::transition::Passage;
 
-/// How many rows past the ones mounted, either way, the keys of those are looked for.
 const REACH: usize = 512;
 
-/// The index a row showed before its list changed, and how far down the rows it was.
 #[derive(Clone, Copy)]
 pub(super) struct Was {
     shows: usize,
     at: f64,
 }
 
-/// A change of a keyed list whose rows did not set off yet: how many there were, how far it had
-/// scrolled, once that is known, and the ones that left.
 pub(super) struct Changed {
     count: usize,
     scrolled: Option<f64>,
     gone: Vec<Row>,
 }
 
-/// A row that is in the list before and after a change, the indices it had, and how far down the
-/// rows it was.
 #[derive(Clone, Copy)]
 struct Kept {
     node: usize,
@@ -38,15 +32,12 @@ struct Kept {
     shows: usize,
 }
 
-/// What is left to do outside of the host: the rows that show another index, and the scopes of the
-/// ones that left, with what still moves the ones that are seen to go.
 #[derive(Default)]
 struct Followed {
     moved: Vec<(Signal<usize>, usize)>,
     ended: Vec<(Scope, Option<Effect>)>,
 }
 
-/// Has the rows of a list go to where their keys are, before what they show is told of the change.
 pub(super) fn follow(pane: usize, heights: Option<Heights>, keys: &Keys) {
     let (count, shown) = with(|host| host.keys_shown(pane));
     let count = heights.as_ref().map_or(count, Heights::count);
@@ -65,8 +56,6 @@ pub(super) fn follow(pane: usize, heights: Option<Heights>, keys: &Keys) {
     });
 }
 
-/// Where the keys of some rows are now, looked for from where they were on outward; `None` for one
-/// that is not there.
 fn find(
     shown: &[(Option<u64>, usize)],
     count: usize,
@@ -104,7 +93,6 @@ fn find(
     found
 }
 
-/// Asks for the keys of the rows that show another index since the last time.
 pub(super) fn name_rows() {
     let mut unnamed = with(|host| std::mem::take(&mut host.lists.unnamed));
     for (pane, node, shows) in unnamed.drain(..) {
@@ -116,8 +104,6 @@ pub(super) fn name_rows() {
     with(|host| host.lists.unnamed = unnamed);
 }
 
-/// The most rows that are in the same order before and after, by their places in `rows`, which are
-/// in the order of after: what moved is the others.
 fn steady(rows: &[Kept]) -> Vec<usize> {
     let mut best: Vec<(usize, Option<usize>)> = Vec::with_capacity(rows.len());
     for (at, row) in rows.iter().enumerate() {
@@ -144,7 +130,6 @@ impl Host {
         }
     }
 
-    /// How many rows a list has, and the keys and the indices of the ones mounted.
     fn keys_shown(&self, pane: usize) -> (usize, Vec<(Option<u64>, usize)>) {
         let Some(rows) = &self.panes[pane].rows else {
             return (0, Vec::new());
@@ -153,7 +138,6 @@ impl Host {
         (rows.heights.count(), shown.collect())
     }
 
-    /// Notes where the rows mounted go in their list as it is now.
     fn follow_keys(
         &mut self,
         pane: usize,
@@ -217,7 +201,6 @@ impl Host {
         followed
     }
 
-    /// The rows of a list that were in it before its last change, in the order it has now.
     fn kept(&self, pane: usize) -> Vec<Kept> {
         let rows = self.panes[pane].rows.iter().flat_map(|rows| &rows.mounted);
         let kept = rows.filter_map(|row| {
@@ -232,8 +215,6 @@ impl Host {
         kept
     }
 
-    /// Scrolls the lists that changed for what was at their top to stay there, and has the rows
-    /// that left them go.
     pub(super) fn settle_keys(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
         for at in 0..self.lists.rekeyed.len() {
             let pane = self.lists.rekeyed[at];
@@ -264,8 +245,6 @@ impl Host {
         }
     }
 
-    /// How far a list has to be scrolled for the row at its top to stay where it was: as far as it
-    /// was at its very top, where what comes in above is meant to be seen.
     fn anchored(&self, pane: usize, from: f64) -> f64 {
         let list = &self.panes[pane];
         let (Some(rows), Some(node), true) = (&list.rows, list.node, from > 0.0) else {
@@ -282,8 +261,6 @@ impl Host {
         }
     }
 
-    /// Has the rows of the lists that changed set off to their places from where they were, along
-    /// with the ones that come in at either end, and the ones that are new come.
     pub(super) fn set_off_rows(&mut self) {
         for pane in std::mem::take(&mut self.lists.rekeyed) {
             let kept = self.kept(pane);
@@ -350,7 +327,6 @@ impl Host {
         }
     }
 
-    /// Has a row go from so far down from its place, or come if it was not there before.
     fn set_off_row(&mut self, node: usize, way: Option<f32>) {
         let frame = self.nodes.frames[node];
         let Some(way) = way else {
@@ -371,7 +347,6 @@ impl Host {
     }
 }
 
-/// Has what is new in a list come from where it is when it is away.
 pub(super) fn come_in(coming: Vec<Passage>) {
     for Passage { away, model } in coming {
         away.set(1.0);

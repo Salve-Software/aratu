@@ -1,13 +1,10 @@
 #[cfg(target_os = "android")]
 use super::fling::Fling;
 
-/// How fast a page is reached, in radians a second: critically damped, there in about 0.35 s.
 const PAGE_PULL: f32 = 25.0;
-/// How near a page, in points, and how slow, in points a second, is there.
 const THERE: f32 = 0.25;
 const STILL: f32 = 5.0;
 
-/// The way to a place, critically damped: how far from it, how fast at the start, and since when.
 #[derive(Clone, Copy)]
 struct Toward {
     from: f32,
@@ -16,7 +13,6 @@ struct Toward {
 }
 
 impl Toward {
-    /// How far from the place it is, and how fast it goes, after `elapsed` seconds.
     fn at(self, elapsed: f32) -> (f32, f32) {
         let rate = self.speed + PAGE_PULL * self.from;
         let fade = (-PAGE_PULL * elapsed).exp();
@@ -44,7 +40,6 @@ pub(super) struct Step {
 }
 
 impl Momentum {
-    /// Goes `by` points to a place, no faster than gets there without passing it.
     pub(super) fn toward(&mut self, by: f32, velocity: f32) -> bool {
         self.stop();
         let most = PAGE_PULL * by.abs();

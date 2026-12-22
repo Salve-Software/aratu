@@ -1,4 +1,4 @@
-//! Touch displacement outside the scroll bounds and its spring return.
+//! The elastic overscroll of iOS and its spring.
 
 use crate::Spring;
 
@@ -20,7 +20,6 @@ impl Elastic {
         self.offset
     }
 
-    /// Shows the content this far past the edge, with nothing that takes it back.
     pub(super) fn hold(&mut self, offset: f64) {
         *self = Self {
             offset,

@@ -4,7 +4,7 @@ use crate::Spring;
 use crate::element::Element;
 use crate::element::props::Prop;
 
-/// How content of `show` or `each` looks when it is away, before it comes and once it is gone.
+/// How the content of `show` or `each` enters and leaves: the state it animates from and to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
     opacity: f32,
@@ -15,7 +15,7 @@ pub struct Transition {
 }
 
 impl Transition {
-    /// Content that fades in and out where it is.
+    /// Fades the content in and out.
     pub fn fade() -> Self {
         Self {
             opacity: 0.0,
@@ -26,7 +26,7 @@ impl Transition {
         }
     }
 
-    /// Content that stays as it is until it is gone, for a box that opens and closes over it.
+    /// No visible change; for content that a box reveals as it opens.
     pub fn still() -> Self {
         Self::fade().opacity(1.0)
     }
@@ -46,20 +46,19 @@ impl Transition {
         self
     }
 
-    /// By multiples of the content's own size.
+    /// Moves the content by multiples of its own size.
     pub fn slide(mut self, by: [f32; 2]) -> Self {
         self.slide = by;
         self
     }
 
-    /// The spring that takes the content both ways.
+    /// Sets the spring of the animation.
     pub fn spring(mut self, model: Spring) -> Self {
         self.model = model;
         self
     }
 }
 
-/// How far content is from its place, at one when it is away, and what takes it there and back.
 #[derive(Clone, Copy)]
 pub(crate) struct Passage {
     pub(crate) away: Signal<f32>,
@@ -83,7 +82,7 @@ impl Element {
         self.motion.as_ref()?.passage
     }
 
-    /// Has the content of a `show`, or a child of an `each`, come and leave as `transition` says.
+    /// Animates the element as it enters and leaves a `show`, an `each` or a list with keys.
     pub fn transition(mut self, transition: Transition) -> Self {
         let Transition {
             opacity,

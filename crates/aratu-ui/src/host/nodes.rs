@@ -1,4 +1,4 @@
-//! The slots of the mounted elements, and how a change in one reaches the ones it is in.
+//! The slots of the mounted nodes.
 
 use std::time::Instant;
 
@@ -7,7 +7,6 @@ use aratu_scene::{QuadStyle, Rect};
 
 use super::Host;
 
-/// A node and its slot's generation, so that nothing reaches whatever takes the slot next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodeRef {
     pub(super) node: usize,
@@ -15,7 +14,6 @@ pub(crate) struct NodeRef {
 }
 
 impl NodeRef {
-    /// The node's slot and generation in one number, as assistive technologies identify it.
     pub(crate) fn id(self) -> u64 {
         u64::from(self.generation) << 32 | self.node as u64
     }
@@ -28,7 +26,6 @@ impl NodeRef {
     }
 }
 
-/// The mounted elements by slot, a column for each thing known of all of them.
 #[derive(Default)]
 pub(super) struct Nodes {
     pub(super) tree: Tree,
@@ -46,7 +43,6 @@ pub(super) struct Nodes {
 }
 
 impl Host {
-    /// Gives back the slot of a node that is no more, whose references reach nothing from now on.
     pub(super) fn free(&mut self, node: usize) {
         self.nodes.generations[node] = self.nodes.generations[node].wrapping_add(1);
         self.nodes.tree.remove(node);
@@ -57,7 +53,6 @@ impl Host {
         self.nodes.freed += 1;
     }
 
-    /// A slot that is free or new, for a node with nothing in it yet.
     pub(super) fn alloc(&mut self, style: QuadStyle) -> usize {
         if let Some(node) = self.nodes.free.pop() {
             self.nodes.frames[node] = Rect::default();
@@ -79,7 +74,6 @@ impl Host {
         self.nodes.frames.len() - 1
     }
 
-    /// Takes a node and what is in it out of the layout, or puts it back.
     pub(super) fn hide(&mut self, node: usize, hidden: bool) {
         let style = *self.nodes.tree.style(node);
         self.set_layout_style(node, Style { hidden, ..style });

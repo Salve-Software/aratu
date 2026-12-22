@@ -9,7 +9,6 @@ use crate::host::shift::Aside;
 use crate::spring::{Response, Responses};
 use crate::{Spring, clock};
 
-/// The part of its way a spring may have left when it comes to rest: a tenth of a point in 400.
 const SETTLED: f64 = 1.0 / 4096.0;
 
 #[derive(Clone, Copy)]
@@ -18,7 +17,6 @@ enum Motion {
     Spring { model: Spring, velocity: f64 },
 }
 
-/// A way from one value to another, told by the time since it began.
 #[derive(Clone, Copy)]
 pub(crate) struct Course {
     from: f32,
@@ -26,7 +24,6 @@ pub(crate) struct Course {
     motion: Motion,
 }
 
-/// Where a course is at some time, in a second its value goes `velocity` further.
 #[derive(Clone, Copy)]
 pub(crate) struct Moment {
     pub(crate) value: f32,
@@ -39,7 +36,6 @@ impl Course {
         self.answer(elapsed, |model| model.response(elapsed))
     }
 
-    /// As `at`, for many courses at the same time.
     pub(crate) fn at_among(&self, elapsed: f64, responses: &mut Responses) -> Moment {
         self.answer(elapsed, |model| responses.of(model, elapsed))
     }
@@ -73,17 +69,14 @@ impl Course {
     }
 }
 
-/// How long what waits for the end of a course may wait for others, so that the app wakes once.
 const TOGETHER: Duration = Duration::from_millis(250);
 
-/// When the scene was told of a course, and how long after that the course is over.
 #[derive(Clone, Copy)]
 struct Told {
     since: Instant,
     lasts: Duration,
 }
 
-/// A signal on its course, `elapsed` along it `as_of` an instant, or `baked` into the scene.
 struct Animation {
     signal: Signal<f32>,
     course: Course,
@@ -95,7 +88,6 @@ struct Animation {
 }
 
 impl Animation {
-    /// A signal about to go where its course takes it from where it is, `velocity` as it sets off.
     fn new(signal: Signal<f32>, to: f32, motion: Motion, velocity: f64) -> Self {
         let from = signal.get_untracked();
         Self {
@@ -124,12 +116,13 @@ thread_local! {
     static RUNNING: RefCell<Vec<Animation>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Takes `signal` to `to` in `seconds`, slowing to a stop, in place of what was moving it.
+/// Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current
+/// animation.
 pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
     start(signal, to, |_| Motion::Ease { seconds }, None);
 }
 
-/// Retarget a signal without losing the velocity of its current animation.
+/// Animates a signal with a spring, starting at the speed it already has.
 pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
     start(
         signal,
@@ -139,13 +132,12 @@ pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
     );
 }
 
-/// As `spring`, setting off at `speed` a second in place of the speed the signal had.
+/// Like `spring`, starting at `speed`, in units per second.
 pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
     let velocity = f64::from(speed);
     start(signal, to, |_| Motion::Spring { model, velocity }, None);
 }
 
-/// As `spring`, calling `done` once the signal rests, unless something else moves it before.
 pub(crate) fn spring_then(
     signal: Signal<f32>,
     to: f32,
@@ -160,7 +152,7 @@ pub(crate) fn spring_then(
     start(signal, to, motion, Some(Box::new(done)));
 }
 
-/// Leave the signal at its current value and return whether it was moving.
+/// Stops the animation of a signal, which keeps its current value. Returns whether there was one.
 pub fn stop_animation(signal: Signal<f32>) -> bool {
     baking::thaw();
     RUNNING.with_borrow_mut(|running| {
@@ -170,7 +162,6 @@ pub fn stop_animation(signal: Signal<f32>) -> bool {
     })
 }
 
-/// Puts signals aside by some distance, and has each spring to zero, on from the speed it had.
 pub(crate) fn spring_back(aside: &[Aside]) {
     baking::thaw();
     let mut speeds: HashMap<Signal<f32>, f64> =
@@ -220,7 +211,6 @@ fn start(
     });
 }
 
-/// Whether some animation needs a frame each time the display takes one.
 pub(crate) fn running() -> bool {
     RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_none()))
 }
@@ -229,7 +219,6 @@ pub(crate) fn is_baked() -> bool {
     RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_some()))
 }
 
-/// The courses still told frame by frame, with how far along each is.
 pub(crate) fn courses() -> Vec<(Signal<f32>, Course, f64)> {
     RUNNING.with_borrow(|running| {
         let told = running.iter().filter(|animation| animation.baked.is_none());
@@ -238,7 +227,6 @@ pub(crate) fn courses() -> Vec<(Signal<f32>, Course, f64)> {
     })
 }
 
-/// The scene was told every course from `since` on, in the order of `courses`, for so long each.
 pub(crate) fn set_baked(since: Instant, courses: impl Iterator<Item = Duration>) {
     RUNNING.with_borrow_mut(|running| {
         for (animation, lasts) in running.iter_mut().zip(courses) {
@@ -247,7 +235,6 @@ pub(crate) fn set_baked(since: Instant, courses: impl Iterator<Item = Duration>)
     });
 }
 
-/// Takes the courses back from the scene, with each signal where it is at `now`.
 pub(crate) fn take_back(now: Instant) {
     RUNNING.with_borrow_mut(|running| {
         for animation in running
@@ -266,7 +253,6 @@ pub(crate) fn take_back(now: Instant) {
     });
 }
 
-/// Puts each baked signal where it is now, for whoever reads it next.
 pub(crate) fn catch_up(now: Instant) {
     RUNNING.with_borrow(|running| {
         for animation in running.iter().filter(|animation| animation.baked.is_some()) {
@@ -278,7 +264,6 @@ pub(crate) fn catch_up(now: Instant) {
     });
 }
 
-/// When the baked courses are all over, or soon after one is whose end something waits for.
 pub(crate) fn baked_until() -> Option<Instant> {
     RUNNING.with_borrow(|running| {
         let told = running.iter().filter_map(|animation| {
@@ -297,7 +282,6 @@ pub(crate) fn baked_until() -> Option<Instant> {
     })
 }
 
-/// Publish one frame after releasing the queue so effects can schedule the next frame.
 pub(crate) fn advance_frame(dt: f32) {
     if RUNNING.with_borrow(|running| !running.is_empty()) {
         advance_at(dt, Some(clock::now()));
@@ -341,12 +325,10 @@ fn advance_at(dt: f32, now: Option<Instant>) {
     }
 }
 
-/// RegionMoves every animation by `dt` seconds, whatever the time is.
 pub(crate) fn pass(dt: f32) {
     advance_at(dt, None);
 }
 
-/// Forgets every animation.
 pub(crate) fn reset() {
     RUNNING.take();
 }

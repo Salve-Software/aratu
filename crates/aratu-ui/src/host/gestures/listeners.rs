@@ -1,4 +1,4 @@
-//! The handlers of the elements, and how they are called.
+//! The gesture handlers of the elements.
 
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
@@ -18,7 +18,6 @@ pub(crate) type Step = Box<dyn FnMut(bool)>;
 
 pub(crate) type Press = Box<dyn FnMut(bool)>;
 
-/// What a pointer that moved leaves to be told outside the host.
 #[derive(Default)]
 pub(crate) struct Told {
     pub(crate) released: [Option<NodeRef>; 2],
@@ -27,7 +26,6 @@ pub(crate) struct Told {
 }
 
 impl Told {
-    /// What one pointer leaves: what it no longer presses, and what it panned.
     pub(crate) fn of_one(released: Option<NodeRef>, panned: Option<(NodeRef, Pan)>) -> Self {
         Self {
             released: [released, None],
@@ -44,7 +42,6 @@ impl Told {
     }
 }
 
-/// What hears each node as it is touched.
 #[derive(Default)]
 pub(crate) struct Listeners {
     pub(crate) taps: FxHashMap<usize, Tap>,
@@ -57,7 +54,6 @@ pub(crate) struct Listeners {
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
 }
 
-/// Runs an element's handler outside the host, which it may come back into.
 pub(crate) fn call<H>(
     target: NodeRef,
     handlers: fn(&mut Host) -> &mut FxHashMap<usize, H>,
@@ -90,7 +86,6 @@ pub(crate) fn set_pressed(target: Option<NodeRef>, down: bool) {
     }
 }
 
-/// Tells the elements a pointer moved, once the host is free.
 pub(crate) fn tell(told: Told) {
     for released in told.released {
         set_pressed(released, false);
@@ -111,7 +106,6 @@ pub(crate) fn tell(told: Told) {
     }
 }
 
-/// The element a tap at the point goes to: the innermost one under it with `on_tap`.
 pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
     with(|host| host.handling(host.node_at(scene, x, y)?, &host.listeners.taps))
 }
@@ -126,7 +120,6 @@ impl Host {
         self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied()
     }
 
-    /// The nearest of `node` and its ancestors that has a handler in `handlers`.
     pub(crate) fn handling<H>(
         &self,
         mut node: usize,

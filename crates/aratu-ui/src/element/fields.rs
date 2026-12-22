@@ -1,4 +1,4 @@
-//! Fields to write in, and texts to select.
+//! Text fields and selectable text.
 
 use aratu_layout::{Align, Axis, Length, Side, Style};
 use aratu_reactive::Signal;
@@ -12,10 +12,8 @@ use super::texts::{Content, TextSpec, text};
 use super::{Element, flex};
 use crate::host::fields::marks::CARET_WIDTH;
 
-/// What Enter calls in a `text_input`, with its text.
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
-/// What a field shows and writes to, if anywhere, what it shows while empty, and what Enter calls.
 pub(crate) struct FieldSpec {
     pub(crate) shows: Prop<String>,
     pub(crate) writes: Option<Signal<String>>,
@@ -49,7 +47,6 @@ impl FieldSpec {
         }
     }
 
-    /// Takes the color and the tint of its text; what is shown has one of its own while it is empty.
     fn take_color(&mut self, text: &mut TextSpec) {
         match std::mem::replace(&mut text.color, Prop::Fixed(self.ink)) {
             Prop::Fixed(ink) => (self.ink, text.color) = (ink, Prop::Fixed(ink)),
@@ -58,7 +55,6 @@ impl FieldSpec {
         self.tint = text.face.as_ref().and_then(|face| face.tint);
     }
 
-    /// How tall so many lines of its text are, at the size the user has texts at.
     fn rows_of(&self, text: &TextSpec) -> impl Fn(u32) -> Length + Copy + 'static {
         let natural = || TextStyle::new(text.size, self.ink).line_height;
         let line = text.line_height.unwrap_or_else(natural);
@@ -66,7 +62,7 @@ impl FieldSpec {
     }
 }
 
-/// A one-line field that shows and writes `value`, with the text properties of `text`.
+/// A one-line text field that edits `value`. It takes the style properties of `text`.
 pub fn text_input(value: Signal<String>) -> Element {
     let mut element = text(String::new());
     let shows = Prop::Reactive(Box::new(move || value.get()));
@@ -74,7 +70,7 @@ pub fn text_input(value: Signal<String>) -> Element {
     element
 }
 
-/// A field that wraps `value` and grows with it, up to `max_lines`, where Enter breaks the line.
+/// A multiline text field that edits `value` and grows with it, up to `max_lines`.
 pub fn text_area(value: Signal<String>) -> Element {
     let mut element = text_input(value);
     if let Some(field) = &mut element.field {
@@ -84,7 +80,6 @@ pub fn text_area(value: Signal<String>) -> Element {
 }
 
 impl Element {
-    /// Takes a field out of its element and leaves its text inside, in a scroll element if it scrolls.
     pub(crate) fn take_field(&mut self) -> Option<Box<FieldSpec>> {
         let mut field = self.field.take()?;
         let mut text = self.text.take()?;
@@ -105,7 +100,7 @@ impl Element {
         Some(field)
     }
 
-    /// The lines a `text_area` has room for even when its text has fewer.
+    /// Sets the least number of lines a `text_area` is tall.
     pub fn min_lines(mut self, lines: u32) -> Self {
         if let Some(field) = &mut self.field {
             field.min_lines = lines.max(1);
@@ -113,7 +108,7 @@ impl Element {
         self
     }
 
-    /// What a field shows, fainter, while it is empty.
+    /// Sets the text shown while the field is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         if let Some(field) = &mut self.field {
             field.placeholder = text.into();
@@ -121,7 +116,7 @@ impl Element {
         self
     }
 
-    /// Called with the text of a field on Enter, which takes command as well in a `text_area`.
+    /// Called with the text of the field on Enter, or on Command+Enter in a `text_area`.
     pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
         if let Some(field) = &mut self.field {
             field.on_submit = Some(Box::new(handler));
@@ -129,7 +124,7 @@ impl Element {
         self
     }
 
-    /// Gives a field the focus, or takes it, as `focused` is set; it follows as the user moves it.
+    /// Binds the focus of the field to a signal, both ways.
     pub fn focused(mut self, focused: Signal<bool>) -> Self {
         if let Some(field) = &mut self.field {
             field.focused = Some(focused);
@@ -137,7 +132,7 @@ impl Element {
         self
     }
 
-    /// The kind of text a field takes, for the soft keyboard of the platform.
+    /// Sets the kind of soft keyboard shown for the field.
     pub fn keyboard(mut self, keyboard: Keyboard) -> Self {
         if let Some(field) = &mut self.field {
             field.keyboard = keyboard;
@@ -145,12 +140,12 @@ impl Element {
         self
     }
 
-    /// The color of a field's caret, of what is selected and of its handles; its text's, if not set.
+    /// Sets the color of the caret, the selection and its handles. The default is the text color.
     pub fn tint(self, color: Rgba) -> Self {
         self.face(|face| face.tint = Some(color))
     }
 
-    /// Shows a mark per character of a `text_input`, which is then neither copied nor read out.
+    /// Hides the characters of a `text_input`, which can no longer be copied or read aloud.
     pub fn secure(mut self) -> Self {
         if let Some(field) = &mut self.field {
             field.secure = true;
@@ -158,7 +153,7 @@ impl Element {
         self
     }
 
-    /// Has a field take no writing: it is selected and copied, and brings no keyboard nor caret.
+    /// Makes the field read-only: its text can still be selected and copied.
     pub fn read_only(mut self) -> Self {
         if let Some(field) = &mut self.field {
             field.writes = None;
@@ -166,7 +161,7 @@ impl Element {
         self
     }
 
-    /// Lets a `text` be selected and copied, as a `text_area` that is `read_only`.
+    /// Allows a `text` to be selected and copied.
     pub fn selectable(mut self) -> Self {
         let text = self.text.as_mut().filter(|_| self.field.is_none());
         let Some(Content::Words(words)) = text.map(|text| &mut text.content) else {
@@ -181,7 +176,6 @@ impl Element {
     }
 }
 
-/// A line that goes on past the sides of the field, which the caret takes it along.
 fn in_one_line(mut words: Element) -> Element {
     words.layout.set(Side::MinWidth, Length::Fraction(1.0));
     let mut inside = horizontal_scroll().overscroll(false).child(words);
@@ -190,7 +184,6 @@ fn in_one_line(mut words: Element) -> Element {
     inside
 }
 
-/// Lines that wrap in the field, which is as tall as they are.
 fn as_tall_as_written(
     mut words: Element,
     least: u32,
@@ -203,7 +196,6 @@ fn as_tall_as_written(
     words
 }
 
-/// Lines that wrap in the field and scroll there past the most it shows.
 fn within_lines(
     words: Element,
     [least, most]: [u32; 2],

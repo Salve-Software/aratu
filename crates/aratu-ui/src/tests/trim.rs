@@ -9,7 +9,6 @@ const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 const SHADE: Rgba = Rgba::new(0, 0, 0, 80);
 const NO_EDGE: Insets = Insets::all(0.0);
 
-/// The quads in sight, in the order they paint.
 fn quads(scene: &Scene) -> Vec<(Rect, QuadStyle)> {
     let mut shown = Vec::new();
     for id in scene.order() {

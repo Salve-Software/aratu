@@ -1,5 +1,3 @@
-//! Long pages, whose scene holds only what is near sight.
-
 use std::time::{Duration, Instant};
 
 use aratu_scene::{Rect, Scene};
@@ -12,7 +10,6 @@ use crate::{
 
 const VIEW: (f32, f32) = (400.0, 800.0);
 
-/// A paragraph of nine sentences, some eleven rows on a phone.
 fn paragraph() -> String {
     "The aratu is a crab of the mangroves, and it climbs. ".repeat(9)
 }
@@ -35,7 +32,6 @@ fn glyphs(scene: &Scene) -> usize {
     scene.layers().iter().map(|layer| layer.glyphs.len()).sum()
 }
 
-/// Where the glyphs in sight are in the window.
 fn in_sight(scene: &Scene) -> Vec<Rect> {
     let mut shown = Vec::new();
     for layer in scene.order().iter().map(|id| &scene[*id]) {
@@ -52,7 +48,6 @@ fn in_sight(scene: &Scene) -> Vec<Rect> {
     shown
 }
 
-/// The rows of 24 points in sight that have no glyph, of a text that starts at `top`.
 fn bare_rows(scene: &Scene, top: f32, rows: usize) -> Vec<usize> {
     let shown = in_sight(scene);
     let bare = (0..rows).filter(|row| {
@@ -64,7 +59,6 @@ fn bare_rows(scene: &Scene, top: f32, rows: usize) -> Vec<usize> {
     bare.collect()
 }
 
-/// A single text of so many rows, each a line of its own.
 fn lines(rows: usize) -> Element {
     let line = |row: usize| format!("{row} rows down the mangrove");
     body((0..rows).map(line).collect::<Vec<_>>().join("\n"))
@@ -94,7 +88,6 @@ fn a_long_text_has_only_the_rows_near_sight_in_the_scene() {
     }
 }
 
-/// Every glyph and picture there is, in hundredths of a point of the window.
 fn marks(scene: &Scene) -> Vec<[i64; 4]> {
     let mut marks = Vec::new();
     for layer in scene.layers() {

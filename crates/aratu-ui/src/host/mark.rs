@@ -1,4 +1,4 @@
-//! The line around the element an assistive technology is on, for a system that cannot draw it.
+//! The outline around the element with the accessibility focus, on systems that do not draw it.
 
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 
@@ -15,12 +15,10 @@ pub(super) struct Mark {
 }
 
 impl Host {
-    /// Has a line of this width drawn around an element, and no other; of no width, around none.
     pub(super) fn mark(&mut self, target: NodeRef, color: Rgba, width: f32) {
         self.reading.mark.around = (width > 0.0).then_some((target, color, width));
     }
 
-    /// Puts the line around its element, above everything, on the way the element's pane goes.
     pub(super) fn place_mark(&mut self, scene: &mut Scene, scale: f32) {
         if self.reading.mark.around.is_none() && self.reading.mark.drawn.is_none() {
             return;

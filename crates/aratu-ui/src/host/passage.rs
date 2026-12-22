@@ -1,4 +1,4 @@
-//! Content that was let go, on its way out.
+//! Content that was removed and is still animating out.
 
 use aratu_reactive::Scope;
 use aratu_scene::Scene;
@@ -11,7 +11,6 @@ use super::regions::Wanted;
 use super::shift::{Aside, Shifting};
 use crate::transition::Passage;
 
-/// Content no longer in the layout, drawn where it was in its container until it is `over`.
 pub(super) struct Departing {
     node: usize,
     scope: Scope,
@@ -20,7 +19,6 @@ pub(super) struct Departing {
     over: bool,
 }
 
-/// What is on its way in, out, or to another place.
 #[derive(Default)]
 pub(super) struct Passing {
     pub(super) passages: FxHashMap<usize, Passage>,
@@ -33,7 +31,6 @@ pub(super) struct Passing {
 }
 
 impl Host {
-    /// Lets content go: at once, or once its way out is over when somebody can see it.
     pub(super) fn part_with(
         &mut self,
         scene: &mut Scene,
@@ -63,7 +60,6 @@ impl Host {
         wanted.push(Wanted::Depart(passage, node));
     }
 
-    /// Has content that leaves go so far down in its container, as what was around it did.
     pub(super) fn carry_departing(&mut self, node: usize, by: f32) {
         let mut departing = self.passing.departing.iter_mut();
         if let Some(departing) = departing.find(|departing| departing.node == node) {
@@ -71,7 +67,6 @@ impl Host {
         }
     }
 
-    /// Has what is in content that leaves take no more touches, and no more text.
     fn silence(&mut self, scene: &mut Scene, root: usize) {
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
@@ -98,7 +93,6 @@ impl Host {
         }
     }
 
-    /// The way out of some content is over: the next flush takes it away.
     pub(super) fn depart(&mut self, node: usize) {
         for departing in &mut self.passing.departing {
             departing.over |= departing.node == node;
@@ -106,7 +100,6 @@ impl Host {
         self.due.regions = true;
     }
 
-    /// Takes away the content whose way out is over, and any whose container went before it.
     pub(super) fn clear_departed(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
         while let Some(at) = self
             .passing
@@ -120,7 +113,6 @@ impl Host {
         }
     }
 
-    /// What content that leaves was in, and where it stays there; `None` if it does not leave.
     pub(super) fn departing_from(&self, node: usize) -> Option<(usize, [f32; 2])> {
         let mut departing = self.passing.departing.iter();
         let one = departing.find(|one| one.node == node)?;

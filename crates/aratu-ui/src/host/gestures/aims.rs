@@ -1,4 +1,4 @@
-//! What a pointer that is down is about to do: tap, press, hold, or place a caret.
+//! What a pointer that is down can still become: a tap, a long press or a text selection.
 
 use aratu_scene::Scene;
 
@@ -7,20 +7,17 @@ use crate::host::gestures::drags::strays;
 use crate::host::links::LinkRef;
 use crate::host::nodes::NodeRef;
 
-/// How long a pointer stays down and still before it is a long press, in seconds.
 const HOLD: f64 = 0.5;
 
-/// How soon, in seconds, a press comes after another at the same place to count with it.
 const AGAIN: f64 = 0.4;
 
-/// Where two taps in a row were from the middle of an element of `size`, in points.
+/// A tap, with its position relative to the center of the element, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tapped {
     pub about: [f32; 2],
     pub size: [f32; 2],
 }
 
-/// The elements a pointer that is down will tap and hold, a field among them, and the pressed one.
 #[derive(Default)]
 pub(crate) struct Aim {
     pub(crate) tap: Option<NodeRef>,
@@ -39,7 +36,6 @@ impl Aim {
     }
 }
 
-/// The last press: when it was, where, and how many there were at once before and with it.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Presses {
     at: f64,
@@ -48,7 +44,6 @@ pub(crate) struct Presses {
 }
 
 impl Host {
-    /// Gives a field what a press at a point means to it, or takes the focus away; `true` for one.
     pub(crate) fn press_text(
         &mut self,
         scene: &Scene,
@@ -73,13 +68,11 @@ impl Host {
         false
     }
 
-    /// Whether another pointer already taps or presses an element.
     fn is_aimed_at(&self, target: NodeRef) -> bool {
         let mut fingers = self.pointers.fingers.iter();
         fingers.any(|finger| [finger.aim.tap, finger.aim.press].contains(&Some(target)))
     }
 
-    /// What a pointer that went down over `hit` is about to do, if it did not stop a coast.
     pub(crate) fn aim(
         &self,
         scene: &Scene,
@@ -106,7 +99,6 @@ impl Host {
         }
     }
 
-    /// Where a point of the window is from the middle of an element, as that was laid out.
     pub(crate) fn tapped(&self, target: NodeRef, at: [f32; 2]) -> Option<Tapped> {
         let node = target.node;
         let [x, y] = self.content_at(self.space_of(node), at)?;

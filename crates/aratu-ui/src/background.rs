@@ -1,4 +1,4 @@
-//! Work off the thread of the UI, by threads that come when there is some and leave after a while.
+//! Work on other threads, awaited on the UI thread.
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -12,14 +12,12 @@ use std::time::Duration;
 
 type Job = Box<dyn FnOnce() + Send>;
 
-/// The work nobody took yet, how many threads there are, and how many of them wait for some.
 struct Queue {
     jobs: VecDeque<Job>,
     threads: usize,
     idle: usize,
 }
 
-/// Threads that do work in the order it comes, `most` at once, and leave when none did for a while.
 struct Pool {
     queue: Mutex<Queue>,
     more: Condvar,
@@ -27,7 +25,7 @@ struct Pool {
     lingers: Duration,
 }
 
-/// More threads than there are cores, as much of what they do is to wait for something else.
+// More threads than cores, since most of this work waits for something.
 static POOL: Pool = Pool::new(32, Duration::from_secs(5));
 
 thread_local! {
@@ -52,7 +50,6 @@ impl Pool {
         }
     }
 
-    /// Gives a job to a thread that waits for one, or to a new one while there may be more.
     fn submit(&'static self, job: Job) {
         let mut queue = lock(&self.queue);
         queue.jobs.push_back(job);
@@ -114,18 +111,17 @@ impl Pool {
     }
 }
 
-/// What a piece of work gives, or who waits for it.
 enum Place<T> {
     Empty(Option<Waker>),
     Full(std::thread::Result<T>),
 }
 
-/// Does `work` on another thread, starting now, and gives what it returns to who awaits it here.
+/// Runs `work` on a thread pool. The returned future resolves to its result.
 pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Background<T> {
     POOL.start(work)
 }
 
-/// What `background` gives. Dropping it leaves out work not begun yet, and what any other returns.
+/// The future of a `background` call. Dropping it cancels the work if it has not started.
 #[must_use = "what the work returns goes to who awaits it"]
 pub struct Background<T> {
     place: Option<Arc<Mutex<Place<T>>>>,
@@ -167,7 +163,6 @@ impl<T> Drop for Background<T> {
     }
 }
 
-/// Whether something is done on another thread for this one, which awaits it.
 pub(crate) fn is_under_way() -> bool {
     UNDER_WAY.get() > 0
 }

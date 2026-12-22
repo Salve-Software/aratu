@@ -1,4 +1,4 @@
-//! Texts and icons, and how they are set.
+//! Text and icons.
 
 use aratu_layout::Axis;
 use aratu_scene::Rgba;
@@ -8,7 +8,6 @@ use super::props::{IntoProp, Prop};
 use super::{Element, flex};
 use crate::rich::Span;
 
-/// What a text shows: words, or what fewer do, an icon in their place or parts set apart.
 pub(crate) enum Content {
     Words(Prop<String>),
     Icon(Box<Prop<Icon>>),
@@ -27,7 +26,6 @@ pub(crate) struct TextSpec {
     pub(crate) face: Option<Box<FaceSpec>>,
 }
 
-/// How a text is set beyond its size, weight and color, which few are.
 #[derive(Default)]
 pub(crate) struct FaceSpec {
     pub(crate) font: Option<&'static FontFamily>,
@@ -40,7 +38,7 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
     written(Content::Words(content.into_prop().0), 16.0)
 }
 
-/// Shows an icon in one `color`, as wide and as tall as its `font_size`, which is 24 if not set.
+/// An icon in one `color`. Its side is the `font_size`, 24 by default.
 pub fn icon<Kind>(icon: impl IntoProp<Icon, Kind>) -> Element {
     written(Content::Icon(Box::new(icon.into_prop().0)), 24.0)
 }
@@ -69,7 +67,7 @@ impl Element {
         self
     }
 
-    /// Sets the text in fonts the app brings, and what those lack in the system's.
+    /// Sets the font family. The system's fonts are used for the characters it lacks.
     pub fn font(self, family: &'static FontFamily) -> Self {
         self.face(|face| face.font = Some(family))
     }
@@ -88,7 +86,7 @@ impl Element {
         self
     }
 
-    /// Distance between baselines; a quarter more than the font size, rounded, when not set.
+    /// Sets the distance between baselines. The default is 1.25 times the font size, rounded.
     pub fn line_height(mut self, pixels: f32) -> Self {
         if let Some(text) = &mut self.text {
             text.line_height = Some(pixels);
@@ -114,17 +112,17 @@ impl Element {
         self
     }
 
-    /// Puts so many points more after each letter, or takes them away.
+    /// Adds space between characters, in points; it can be negative.
     pub fn letter_spacing(self, points: f32) -> Self {
         self.face(|face| face.letter_spacing = points)
     }
 
-    /// Has every digit as wide as any other, so that a number that changes stays where it is.
+    /// Gives all digits the same width, so that a changing number does not move.
     pub fn tabular_figures(self) -> Self {
         self.face(|face| face.tabular = true)
     }
 
-    /// Where each line of the text sits across the element's width.
+    /// Aligns the lines inside the width of the element.
     pub fn text_align(mut self, align: TextAlign) -> Self {
         if let Some(text) = &mut self.text {
             text.align = align;
@@ -132,7 +130,7 @@ impl Element {
         self
     }
 
-    /// Shows at most `lines` lines, the last with an ellipsis for what is left out; a field scrolls.
+    /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.
     pub fn max_lines(mut self, lines: u32) -> Self {
         if let Some(text) = &mut self.text {
             text.max_lines = Some(lines.max(1));

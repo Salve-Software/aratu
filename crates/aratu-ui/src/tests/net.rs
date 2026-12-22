@@ -6,7 +6,6 @@ use crate::{
     Element, Headless, ImageSource, column, fetch, image, list, row, show, signal, spawn, text,
 };
 
-/// A PNG of one color.
 fn png(side: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, side, side);
@@ -18,7 +17,6 @@ fn png(side: u32) -> Vec<u8> {
     bytes
 }
 
-/// Notes who is asked, and answers with an image.
 fn with_images() -> Rc<RefCell<Vec<String>>> {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let asks = Rc::clone(&asked);
@@ -113,7 +111,6 @@ fn an_image_is_asked_for_once_it_is_near_sight() {
     assert!(asked.borrow().len() <= first + 10);
 }
 
-/// Lets the decoder's threads have time to make so many pictures.
 fn wait_for(app: &mut Headless, count: usize) {
     for _ in 0..2_000 {
         app.advance(0.01);

@@ -1,4 +1,4 @@
-//! What is in the scene of the text and images inside scroll elements: only what is near sight.
+//! Keeps in the scene only the text and images near the visible area of their scroll element.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -12,21 +12,13 @@ use super::labels::Label;
 use super::panes::{Pane, Turn};
 use super::placing::intersection;
 
-/// Rows of a text up to which it goes in the scene whole when any of it is near sight.
 const SHORT: usize = 4;
-/// The least a pane is taken to move by, in points; each time it goes further, twice as much.
 const STRIDE: f32 = 64.0;
-/// How much further than what shows the content of a scroll element is lit, in lengths of its box.
 const MARGIN: f32 = 0.125;
-/// How much further than text images are made, which takes a while, in lengths of what is lit.
 const SOONER: f32 = 0.3;
-/// How long before it shows the way of a gliding element is lit, at most.
 const AHEAD: Duration = Duration::from_millis(200);
-/// Things a pane lists before it looks for ones that are gone among them.
 const CROWD: usize = 64;
-/// Pixels to the em past which a text grown in sight is drawn no finer, for the atlas to hold it.
 const LARGEST_EM: f32 = 256.0;
-/// What an element that turns, grows or slides lights when its box is near sight: all it holds.
 const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 2e9, 2e9);
 
 #[cfg(test)]
@@ -34,7 +26,6 @@ thread_local! {
     pub(super) static CULLING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
-/// Whether what is out of sight stays out of the scene; tests compare with a scene that has it.
 pub(super) fn may_cull() -> bool {
     #[cfg(test)]
     return CULLING.get();
@@ -42,14 +33,12 @@ pub(super) fn may_cull() -> bool {
     true
 }
 
-/// A text, by its label, or an image, by its node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Thing {
     Text(usize),
     Image(usize),
 }
 
-/// A thing as a number, for long lists of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Held(usize);
 
@@ -85,7 +74,6 @@ fn covers(outer: Rect, inner: Rect) -> bool {
     from && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
 }
 
-/// A rectangle that reaches further along an axis, back and on.
 fn stretched(rect: Rect, axis: Axis, back: f32, on: f32) -> Rect {
     match axis {
         Axis::Horizontal => Rect::new(rect.x - back, rect.y, rect.w + back + on, rect.h),
@@ -94,7 +82,6 @@ fn stretched(rect: Rect, axis: Axis, back: f32, on: f32) -> Rect {
 }
 
 impl Pane {
-    /// Has what is in the pane go in the scene from further away, if it moves further than before.
     pub(super) fn stray(&mut self, by: [f32; 2]) {
         for (stray, by) in self.strays.iter_mut().zip(by) {
             if self.culls && by.abs() > *stray {
@@ -105,13 +92,11 @@ impl Pane {
 }
 
 impl Label {
-    /// Takes the text out of the scene.
     pub(super) fn leave(&mut self, layer: &mut Layer) {
         keep(&mut layer.glyphs, &mut self.glyphs, &(0..0));
         keep(&mut layer.pictures, &mut self.pictures, &(0..0));
     }
 
-    /// Puts what was emitted in the place of all the label had, or had of some rows.
     fn show(&mut self, layer: &mut Layer, rows: Option<&Range<usize>>, emitted: &[EmittedGlyph]) {
         let every = [self.glyphs.len(), self.pictures.len()].map(|count| 0..count);
         let [glyphs, pictures] = match rows {
@@ -130,14 +115,12 @@ impl Label {
         );
     }
 
-    /// What the label holds on to for its text and what it has in the scene.
     pub(super) fn bytes(&self) -> usize {
         self.content.capacity()
             + self.glyphs.capacity() * size_of::<Kept<GlyphStyle>>()
             + self.pictures.capacity() * size_of::<Kept<ImageStyle>>()
     }
 
-    /// All that the text covers, which may be more than the box it was given.
     fn reach(&self) -> Rect {
         let rows = self.paragraph.rows();
         let across = match rows <= SHORT {
@@ -153,7 +136,6 @@ impl Label {
         }
     }
 
-    /// The rows that go in the scene when what is in `lit`, or everything, does.
     fn rows_in(&self, lit: Option<Rect>) -> Range<usize> {
         let rows = self.paragraph.rows();
         let Some(lit) = lit else { return 0..rows };
@@ -172,7 +154,6 @@ impl Label {
 }
 
 impl Host {
-    /// Lists something of a pane that is in the scene only while it is near sight.
     pub(super) fn hold(&mut self, pane: usize, thing: Thing) {
         if !self.panes[pane].culls {
             return;
@@ -199,12 +180,10 @@ impl Host {
         }
     }
 
-    /// Whether a pane has everything in it in the scene, wherever it is.
     pub(super) fn shows_all(&self, pane: Option<usize>) -> bool {
         pane.is_none_or(|pane| !self.panes[pane].culls)
     }
 
-    /// The part of a scroll element's box that may be in sight: near it, for one inside another.
     fn box_near_sight(&self, index: usize) -> Rect {
         let pane = &self.panes[index];
         let frame = pane
@@ -217,7 +196,6 @@ impl Host {
         }
     }
 
-    /// What of its content a scroll element shows when it is scrolled this far, pull included.
     fn seen_at(&self, index: usize, scrolled: f64) -> Rect {
         let pane = &self.panes[index];
         let seen = self.box_near_sight(index);
@@ -225,7 +203,6 @@ impl Host {
         stretched(seen, pane.axis, -by, by)
     }
 
-    /// Whether what a gliding element shows when it is scrolled this far is in the scene.
     pub(super) fn is_lit_at(&self, index: usize, scrolled: f64) -> bool {
         let pane = &self.panes[index];
         let lit = pane.lit.filter(|_| pane.culls && !pane.holds.is_empty());
@@ -235,7 +212,6 @@ impl Host {
         })
     }
 
-    /// Where the content of a pane goes in the scene from now on, if that has to change.
     fn wanted_light(&self, index: usize) -> Option<Rect> {
         let pane = &self.panes[index];
         if pane.node.is_none() {
@@ -271,7 +247,6 @@ impl Host {
         Some(stretched(seen, pane.axis, margin, margin))
     }
 
-    /// All that an element that turns, grows or slides holds while a box thrice its own is near.
     fn whole_or_none(&self, turn: Turn, near: Rect) -> Rect {
         let Rect { x, y, w, h } = self.nodes.frames[turn.node];
         let around = Rect::new(x - w, y - h, 3.0 * w, 3.0 * h);
@@ -281,7 +256,6 @@ impl Host {
         }
     }
 
-    /// Puts in the scene what came near sight and what was placed there, and takes out the rest.
     pub(super) fn light(&mut self, scene: &mut Scene, scale: f32) {
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
@@ -301,7 +275,6 @@ impl Host {
         self.due.unlit = placed;
     }
 
-    /// Goes over all of a pane, first what leaves the scene so that what comes takes its slots.
     fn relight(&mut self, scene: &mut Scene, index: usize, scale: f32) {
         self.forget_the_gone(index);
         let holds = std::mem::take(&mut self.panes[index].holds);
@@ -314,7 +287,6 @@ impl Host {
         self.panes[index].holds = holds;
     }
 
-    /// Whether something in a pane is lit, or an image is about to be.
     fn is_near(&self, pane: &Pane, thing: Thing) -> bool {
         let lit = pane.lit.unwrap_or_default();
         match thing {
@@ -352,7 +324,6 @@ impl Host {
         }
     }
 
-    /// Puts the rows of a text that are in `lit` where they go in the scene, or all without one.
     fn light_text(&mut self, scene: &mut Scene, label: usize, lit: Option<Rect>, scale: f32) {
         let Some(text) = self.labels.system.as_mut() else {
             return;
@@ -403,7 +374,6 @@ impl Host {
     }
 }
 
-/// An instance that a label has in the scene: its place from the label's corner, and its row.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Kept<S> {
     pub(super) slot: SlotId<S>,
@@ -425,13 +395,11 @@ fn colors(emitted: &[EmittedGlyph]) -> impl Iterator<Item = (&EmittedGlyph, Imag
     })
 }
 
-/// Where a label has what it has of some rows, or would have it.
 fn places<S>(kept: &[Kept<S>], rows: &Range<usize>) -> Range<usize> {
     let before = |end: usize| kept.partition_point(|one| (one.row as usize) < end);
     before(rows.start)..before(rows.end)
 }
 
-/// Puts what was emitted in some places of what a label has, in the slots it had there.
 fn replace<'a, S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
     kept: &mut Vec<Kept<S>>,
@@ -464,7 +432,6 @@ fn replace<'a, S: Copy + Default + PartialEq>(
     kept.splice(next..next, more);
 }
 
-/// Takes out all that a label has in other rows.
 fn keep<S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
     kept: &mut Vec<Kept<S>>,
@@ -479,7 +446,6 @@ fn keep<S: Copy + Default + PartialEq>(
     }
 }
 
-/// RegionMoves all that a label has to where its corner is.
 fn shift<S: Copy + Default + PartialEq>(store: &mut Store<S>, kept: &[Kept<S>], [x, y]: [f32; 2]) {
     for one in kept {
         store.set_position(one.slot, x + one.at[0], y + one.at[1]);

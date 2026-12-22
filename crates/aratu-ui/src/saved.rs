@@ -1,14 +1,12 @@
-//! Texts the system keeps for the app while it is out of sight, and gives back if it ended the app.
+//! Text that survives the system ending the app in the background.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use aratu_reactive::{Signal, signal};
 
-/// The first byte of what is saved: the way the rest is laid out.
 const LAYOUT: u8 = 1;
 
-/// What was given back, still to be asked for, and the texts kept now, by key.
 #[derive(Default)]
 struct Kept {
     restored: HashMap<String, String>,
@@ -19,7 +17,7 @@ thread_local! {
     static KEPT: RefCell<Kept> = RefCell::default();
 }
 
-/// A text the system keeps under `key` while the app is out of sight, given back if it ends the app.
+/// A signal whose text is restored if the system ends the app while it is in the background.
 pub fn saved(key: &str, initial: impl Into<String>) -> Signal<String> {
     let given = KEPT.with_borrow_mut(|kept| kept.restored.remove(key));
     let text = signal(given.unwrap_or_else(|| initial.into()));
@@ -31,7 +29,6 @@ pub fn saved(key: &str, initial: impl Into<String>) -> Signal<String> {
     text
 }
 
-/// Each text kept now, as the system is to hold it: a key and a text at a time, each after its length.
 pub(crate) fn save() -> Vec<u8> {
     KEPT.with_borrow_mut(|kept| {
         kept.live.retain(|(_, text)| text.is_alive());
@@ -46,7 +43,6 @@ pub(crate) fn save() -> Vec<u8> {
     })
 }
 
-/// Takes back what `save` made, for `saved` to give out; anything else is left alone.
 pub(crate) fn restore(bytes: &[u8]) {
     let Some(restored) = read(bytes) else { return };
     KEPT.with_borrow_mut(|kept| kept.restored = restored);

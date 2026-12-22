@@ -1,4 +1,4 @@
-//! Content that comes and leaves: what a `show` and an `each` hold, and doing what they want.
+//! The dynamic children of `show` and `each`.
 
 use std::rc::Rc;
 
@@ -13,7 +13,6 @@ use crate::element::Element;
 use crate::element::lists::KeyedList;
 use crate::transition::Passage;
 
-/// What a list or a region needs done outside the host, as it runs the app's code.
 pub(super) enum Wanted {
     Index(Signal<usize>, usize),
     Row {
@@ -41,7 +40,6 @@ pub(super) enum Wanted {
     Arrange(usize),
 }
 
-/// The children an `each` keeps, by id, and what is still to be done to them.
 pub(super) struct Keyed {
     container: usize,
     fixed: Vec<usize>,
@@ -51,7 +49,6 @@ pub(super) struct Keyed {
     builders: FxHashMap<u32, Box<dyn FnOnce() -> Element>>,
 }
 
-/// What a `show` holds: how to build its content, whether to, and what is mounted.
 pub(super) struct Region {
     build: Rc<dyn Fn() -> Element>,
     wrapper: usize,
@@ -61,7 +58,6 @@ pub(super) struct Region {
 }
 
 impl Keyed {
-    /// Of a container with some children of its own, which stay ahead of the ones that come.
     pub(super) fn new(container: usize, fixed: Vec<usize>) -> Self {
         Self {
             container,
@@ -87,7 +83,6 @@ impl Region {
 }
 
 impl Host {
-    /// A `show` wants its content mounted or not.
     pub(super) fn want(&mut self, pane: usize, wanted: bool) {
         if let Some(region) = &mut self.panes[pane].region {
             region.settled |= !wanted;
@@ -96,7 +91,6 @@ impl Host {
         }
     }
 
-    /// Mounts a region's content, built in `scope`; `None` when it is no longer wanted.
     fn enter(
         &mut self,
         scene: &mut Scene,
@@ -121,7 +115,6 @@ impl Host {
         Some(bindings)
     }
 
-    /// Lets a region's content go.
     fn leave(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
         let Some(region) = &mut self.panes[pane].region else {
             return;
@@ -141,7 +134,6 @@ impl Host {
         self.panes[pane].sealed = false;
     }
 
-    /// An `each` has its list as it should be now.
     pub(super) fn want_list(&mut self, pane: usize, list: KeyedList) {
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
@@ -157,7 +149,6 @@ impl Host {
         self.due.regions = true;
     }
 
-    /// Mounts a child of a keyed list, built in `scope`, as the container's last for now.
     fn insert(
         &mut self,
         scene: &mut Scene,
@@ -181,7 +172,6 @@ impl Host {
         bindings
     }
 
-    /// Puts a keyed list's children in the order its list has them.
     fn arrange(&mut self, pane: usize) {
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
@@ -199,7 +189,6 @@ impl Host {
         self.due.layout = true;
     }
 
-    /// Unmounts the children whose keys left a keyed list, and asks for the ones that are new.
     fn settle_list(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
         let owner = self.panes[pane].owner;
         let Some(keyed) = &mut self.panes[pane].keyed else {
@@ -242,7 +231,6 @@ impl Host {
         }
     }
 
-    /// Trims lists that got shorter, and finds what `show` and `each` have to mount and unmount.
     pub(super) fn settle_regions(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
         self.due.regions = false;
         let shrinking: Vec<_> = self
@@ -299,7 +287,6 @@ impl Host {
     }
 }
 
-/// Does what the host finds wanted, outside of it, as it runs the app's code; `true` for something.
 pub(super) fn mount_wanted(
     scene: &mut Scene,
     find: impl FnOnce(&mut Host, &mut Scene, &mut Vec<Wanted>),
@@ -384,7 +371,6 @@ pub(super) fn mount_wanted(
     changed
 }
 
-/// Mounts content away from its place, and sends it there.
 fn come(passage: Option<Passage>, mount: impl FnOnce()) {
     if let Some(Passage { away, .. }) = passage {
         away.set(1.0);

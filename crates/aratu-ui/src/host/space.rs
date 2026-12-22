@@ -1,4 +1,4 @@
-//! Where the panes are, and what is under a point of the window.
+//! The position of the panes in the window, and conversions between their coordinates.
 
 use aratu_layout::Axis;
 use aratu_scene::{LayerId, Rect, Scene, Transform};
@@ -19,7 +19,6 @@ impl Host {
         f64::from((end + padding - size).max(0.0))
     }
 
-    /// Gives every pane's layers their offset, their clip, their fade and their transform.
     pub(super) fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
         let told = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
         for at in 0..self.panes.order.len() {
@@ -50,7 +49,6 @@ impl Host {
         }
     }
 
-    /// Works out where a pane is, on whole pixels when `at_rest`; for a scroll element, returns its box.
     pub(super) fn settle_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
         let edge = |value: f64| match at_rest {
             true => ((value * f64::from(scale)).round() / f64::from(scale)) as f32,
@@ -120,7 +118,6 @@ impl Host {
         Some(shown)
     }
 
-    /// Works out how far a scroll element goes again, if its content was laid out since.
     pub(super) fn refresh_extent(&mut self, index: usize) {
         if let Some(node) = self.panes[index].node
             && std::mem::take(&mut self.panes[index].stale)
@@ -131,26 +128,22 @@ impl Host {
         }
     }
 
-    /// The upright box in the window around a rectangle of a pane's content.
     pub(super) fn shown_rect(&self, pane: usize, rect: Rect) -> Rect {
         let pane = &self.panes[pane];
         let [x, y] = pane.shift;
         pane.transform.bounds(rect.at(rect.x + x, rect.y + y))
     }
 
-    /// The point of a pane's content under a point of the window.
     pub(super) fn content_at(&self, pane: usize, point: [f32; 2]) -> Option<[f32; 2]> {
         let pane = &self.panes[pane];
         let [x, y] = pane.transform.invert(point)?;
         Some([x - pane.shift[0], y - pane.shift[1]])
     }
 
-    /// A point of the window as a pane's content sees it before it scrolls.
     pub(super) fn unturned(&self, pane: usize, point: [f32; 2]) -> [f32; 2] {
         self.panes[pane].transform.invert(point).unwrap_or(point)
     }
 
-    /// The innermost pane under the point with somewhere to scroll to and nothing painted over it.
     pub(super) fn pane_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
         let scrolls = |index: &usize| {
             let pane = &self.panes[*index];

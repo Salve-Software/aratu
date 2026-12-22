@@ -1,4 +1,4 @@
-//! What keys, input methods and assistive technologies write in a field.
+//! Edits by keys, input methods and assistive technologies.
 
 use std::ops::Range;
 
@@ -12,7 +12,6 @@ use crate::element::fields::Submit;
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
-/// What an edit leaves for after the host is released.
 #[derive(Default)]
 pub(crate) struct Edited {
     pub(crate) write: Option<(Signal<String>, String)>,
@@ -29,7 +28,6 @@ impl Edited {
     }
 }
 
-/// Where a key takes the caret of a text laid out in rows.
 #[derive(Clone, Copy)]
 enum Way {
     RowStart,
@@ -38,17 +36,14 @@ enum Way {
     Down,
 }
 
-/// A place in a text, and how far across to stay when the caret goes up or down again.
 type Landing = (Position, Option<f32>);
 
-/// The row a caret is in, whether it ends where the next one starts, and where up or down leads.
 struct Around {
     row: Range<usize>,
     wraps: bool,
     beyond: Option<Landing>,
 }
 
-/// What a key has done that the field cannot do by itself.
 enum Asked {
     Nothing,
     Copy(String),
@@ -56,7 +51,6 @@ enum Asked {
 }
 
 impl Field {
-    /// Does what a key asks of the text and of the caret; `None` when it asks for nothing here.
     fn press(&mut self, key: Key, modifiers: Modifiers, around: Around) -> Option<Asked> {
         let (command, extend) = (modifiers.command, modifiers.shift);
         let ends = key == Key::End || (key == Key::Right && command);
@@ -91,7 +85,6 @@ impl Field {
         Some(Asked::Nothing)
     }
 
-    /// Does what a letter asks with the command key; what a secure field holds is not copied.
     fn command(&mut self, letter: char) -> Option<Asked> {
         match letter {
             'a' => {
@@ -110,13 +103,11 @@ impl Field {
     }
 }
 
-/// Whether a key would change the text of a field.
 fn writes(key: Key, modifiers: Modifiers) -> bool {
     matches!(key, Key::Backspace | Key::Delete | Key::Enter)
         || (modifiers.command && key == Key::Character('x'))
 }
 
-/// The place `way` of a caret, and how far across it aims.
 fn follow(
     way: Way,
     paragraph: &Paragraph,
@@ -143,7 +134,6 @@ fn follow(
 }
 
 impl Host {
-    /// Where a key takes the caret of a field, in its text.
     fn way_from(&self, node: usize, way: Way) -> Option<Landing> {
         let (field, label) = self.field_and_label(node)?;
         let (paragraph, text) = (&label.paragraph, label.content.as_str());
@@ -152,7 +142,6 @@ impl Host {
         Some((Position { byte, ..to }, goal))
     }
 
-    /// What is around the caret of a field, for a key that goes up or down if that is `beyond`.
     fn around(&self, node: usize, beyond: Option<Way>) -> Around {
         let [start, end] = [Way::RowStart, Way::RowEnd].map(|way| self.way_from(node, way));
         let row = start.zip(end);
@@ -164,7 +153,6 @@ impl Host {
         }
     }
 
-    /// Applies a key to the focused field; one that takes no writing only moves and copies.
     pub(crate) fn key_field(&mut self, key: Key, modifiers: Modifiers) -> Edited {
         let Some(node) = self.fields.focused else {
             return Edited::default();
@@ -202,7 +190,6 @@ impl Host {
         edited
     }
 
-    /// Puts typed or committed text in the focused field.
     pub(crate) fn type_field(&mut self, text: &str) -> Edited {
         let Some(node) = self.writing() else {
             return Edited::default();
@@ -217,7 +204,6 @@ impl Host {
         Edited::writing(write)
     }
 
-    /// Replaces all a field holds, focused or not, as an assistive technology writes in it.
     pub(crate) fn write_field(&mut self, target: NodeRef, text: &str) -> Edited {
         let (node, holds) = (target.node, self.holds(target));
         let field = self.fields.by_node.get_mut(&node);
@@ -239,7 +225,6 @@ impl Host {
         Edited::writing(write)
     }
 
-    /// Shows what an input method composes at the cursor, in place of the selection.
     pub(crate) fn compose_field(&mut self, text: &str) -> Edited {
         let Some(node) = self.writing() else {
             return Edited::default();
@@ -256,7 +241,6 @@ impl Host {
         Edited::writing(write)
     }
 
-    /// Takes what an input method says the focused field holds; of a read-only one, the selection.
     pub(crate) fn restore_field(&mut self, state: EditState) -> Edited {
         let Some(node) = self.fields.focused else {
             return Edited::default();
@@ -288,7 +272,6 @@ impl Host {
         Edited::writing(write)
     }
 
-    /// The focused field for the platform's input method: where its caret is and what it holds.
     pub(crate) fn text_input(&self) -> Option<TextInput> {
         let node = self.fields.focused?;
         let (field, label) = self.field_and_label(node)?;

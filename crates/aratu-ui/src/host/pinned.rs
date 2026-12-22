@@ -1,4 +1,4 @@
-//! Headers that stay at the top of their list while their section is there, until the next one.
+//! Sticky headers.
 
 use aratu_layout::{Axis, Length, Side};
 use aratu_reactive::{Scope, Signal};
@@ -10,7 +10,6 @@ use super::regions::Wanted;
 use super::rows::hang;
 use crate::element::{Element, column};
 
-/// A copy of a head of a list, in a pane of its own above the rows, which stays at the top.
 pub(super) struct Pinned {
     pub(super) node: usize,
     pane: usize,
@@ -19,7 +18,6 @@ pub(super) struct Pinned {
     scope: Scope,
 }
 
-/// Where a copy of a head starts down its list, and how much further it may go to stay at the top.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Stick {
     list: usize,
@@ -28,8 +26,6 @@ pub(super) struct Stick {
 }
 
 impl Host {
-    /// Where the copy of a head goes as its list is now: how far it is stuck down the list, and
-    /// its place from where the list is in what holds it, worked out whole so it stands still.
     pub(super) fn stuck(&self, stick: Stick) -> Option<(f32, f32, f64)> {
         let list = &self.panes[stick.list];
         let (Some(rows), Some(node)) = (&list.rows, list.node) else {
@@ -50,7 +46,6 @@ impl Host {
         ))
     }
 
-    /// Copies the heads of the rows at a list's top from `first` to `last`; lets go of the others.
     pub(super) fn settle_pins(
         &mut self,
         pane: usize,
@@ -137,7 +132,6 @@ impl Host {
         }
     }
 
-    /// Puts a node of a list at a height down it, with a height of its own.
     fn lift_to(&mut self, node: usize, lift: f32, height: f32) {
         self.set_layout_height(node, height);
         if self.nodes.lifts[node] != lift {
@@ -147,7 +141,6 @@ impl Host {
         }
     }
 
-    /// Mounts a copy of a head of a list, in a pane of its own above the rows, showing `shows`.
     pub(super) fn add_pin(
         &mut self,
         scene: &mut Scene,

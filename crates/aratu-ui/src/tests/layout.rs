@@ -10,7 +10,6 @@ fn block(width: f32, height: f32) -> Element {
     row().size(width, height).background(RED)
 }
 
-/// Where the quads are, in the order they were mounted.
 fn boxes(scene: &Scene) -> Vec<[f32; 4]> {
     let mut boxes = Vec::new();
     for id in scene.order() {
@@ -26,7 +25,6 @@ fn laid_out(root: Element) -> Vec<[f32; 4]> {
     boxes(&scene)
 }
 
-/// The lowest pixel of the letters of each text, which has to end in one with nothing below.
 fn feet(scene: &Scene) -> Vec<f32> {
     let bottom = |rect: &Rect| rect.y + rect.h;
     let layers = scene.order().iter().map(|id| &scene[*id].glyphs);

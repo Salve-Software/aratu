@@ -1,4 +1,4 @@
-//! What the system tells of itself, for properties to read.
+//! System settings as signals.
 
 use aratu_reactive::{Signal, signal, unowned, untrack};
 use aratu_scene::Scene;
@@ -15,32 +15,31 @@ thread_local! {
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
 }
 
-/// What system UI covers at each edge of the view; a property that reads it follows the view.
+/// Returns the space covered by the system's bars, the notch and the keyboard on each side.
+/// Reactive.
 pub fn safe_area() -> Insets {
     SAFE_AREA.with(|area| area.get())
 }
 
-/// Where the app stands: in front, in sight but not taking input, or out of sight. Reactive.
+/// Returns whether the app is active, inactive or hidden. Reactive.
 pub fn life() -> Life {
     LIFE.with(|life| life.get())
 }
 
-/// Whether the system shows things light or dark; a property that reads it follows the system.
+/// Returns whether the system is in light or dark mode. Reactive.
 pub fn appearance() -> Appearance {
     APPEARANCE.with(|appearance| appearance.get())
 }
 
-/// How much larger than written text is, as the user asks the system; texts follow by themselves.
+/// Returns the text scale the user chose in the system. Texts already follow it. Reactive.
 pub fn text_scale() -> f32 {
     TEXT_SCALE.with(|scale| scale.get())
 }
 
-/// The scale texts are made at now, which nothing that makes them follows by reading it.
 pub(super) fn scale_now() -> f32 {
     TEXT_SCALE.with(|scale| untrack(|| scale.get()))
 }
 
-/// The fonts of the texts that ask for none, told before the first of them is mounted.
 pub(crate) fn set_font(font: Option<&'static FontFamily>) {
     with(|host| host.labels.font = font);
 }
@@ -62,7 +61,6 @@ pub(crate) fn set_appearance(now: Appearance) {
     });
 }
 
-/// The app came to stand somewhere else; out of sight, it lets go of what it can make again.
 pub(crate) fn set_life(scene: &mut Scene, now: Life) {
     LIFE.with(|life| {
         if untrack(|| life.get()) != now {
@@ -74,7 +72,6 @@ pub(crate) fn set_life(scene: &mut Scene, now: Life) {
     }
 }
 
-/// Lets go of what can be made again: the images no element shows.
 pub(crate) fn let_go(scene: &mut Scene) {
     with(|host| host.let_go_of_spares(scene));
 }

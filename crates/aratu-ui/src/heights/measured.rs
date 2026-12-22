@@ -24,9 +24,6 @@ impl Measured {
         self.deltas.resize(count);
     }
 
-    /// The same heights for `count` rows, of which some are known to be `kept`, by the index each
-    /// had and the one it has, in order of the former. What is past them goes along with the last,
-    /// and what is before them with the first.
     pub(crate) fn carried(&self, count: usize, kept: &[(usize, usize)]) -> Self {
         let mut carried = Self {
             estimate: self.estimate,

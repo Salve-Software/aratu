@@ -1,4 +1,4 @@
-//! How large an element is, where it goes, and how it lays out what is in it.
+//! Layout properties.
 
 use aratu_layout::{Align, Justify, Length, Side, Style};
 use aratu_shell::Insets;
@@ -6,7 +6,6 @@ use aratu_shell::Insets;
 use super::Element;
 use super::props::{IntoProp, Prop};
 
-/// A reactive layout property: reads the signals and writes into the node's style.
 pub(crate) type Restyle = Box<dyn Fn(&mut Style)>;
 
 impl Element {
@@ -51,12 +50,12 @@ impl Element {
         self.width(width).height(height)
     }
 
-    /// As wide as a part of the parent, from 0 to 1.
+    /// Sets the width as a fraction of the parent's, from 0 to 1.
     pub fn width_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
         self.length(Side::Width, Length::Fraction, part)
     }
 
-    /// As tall as a part of the parent, from 0 to 1.
+    /// Sets the height as a fraction of the parent's, from 0 to 1.
     pub fn height_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
         self.length(Side::Height, Length::Fraction, part)
     }
@@ -77,7 +76,7 @@ impl Element {
         self.length(Side::MaxHeight, Length::Points, pixels)
     }
 
-    /// Takes up all of the parent's space.
+    /// Takes the whole size of the parent.
     pub fn fill(self) -> Self {
         self.width_fraction(1.0).height_fraction(1.0)
     }
@@ -86,12 +85,13 @@ impl Element {
         self.layout_prop(factor, |style, factor| style.grow = factor)
     }
 
-    /// How much the element yields when its siblings do not fit; the default is zero, as in Yoga.
+    /// Sets how much the element shrinks when its siblings do not fit. The default is 0, as in
+    /// Yoga.
     pub fn shrink<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(factor, |style, factor| style.shrink = factor)
     }
 
-    /// Takes a share of the parent's room among the siblings that do, whatever is in each one.
+    /// Takes a share of the free space of the parent, whatever the size of the content.
     pub fn flex<Kind>(self, share: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(share, |style, share| {
             (style.grow, style.shrink) = (share, 1.0);
@@ -104,7 +104,7 @@ impl Element {
         })
     }
 
-    /// While true, the element and its children leave the layout and the screen.
+    /// Removes the element from the layout and the screen while true.
     pub fn hidden<Kind>(self, hidden: impl IntoProp<bool, Kind>) -> Self {
         self.layout_prop(hidden, |style, hidden| style.hidden = hidden)
     }
@@ -118,20 +118,21 @@ impl Element {
         self.layout_prop(pixels, |style, pixels| style.padding = [pixels; 4])
     }
 
-    /// Padding with its own amount on each side.
+    /// Sets a padding for each side.
     pub fn padding_edges<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
         self.layout_prop(insets, |style, insets| {
             style.padding = [insets.left, insets.top, insets.right, insets.bottom];
         })
     }
 
-    /// Width over height: with one side set, the other follows.
+    /// Sets the ratio of width to height, used when only one of them is set.
     pub fn aspect_ratio(mut self, ratio: f32) -> Self {
         self.layout.ratio = ratio;
         self
     }
 
-    /// Places the element by its insets inside its parent, above everything in the flow.
+    /// Places the element with `top`, `right`, `bottom` and `left` inside its parent, above the
+    /// flow.
     pub fn absolute(mut self) -> Self {
         self.layout.absolute = true;
         self.overlay = true;
@@ -154,7 +155,7 @@ impl Element {
         self.length(Side::Left, Length::Points, pixels)
     }
 
-    /// The same distance from every edge of the parent, for an absolute element that covers it.
+    /// Sets the same distance from the four edges of the parent.
     pub fn inset(self, pixels: f32) -> Self {
         self.top(pixels).right(pixels).bottom(pixels).left(pixels)
     }
@@ -168,25 +169,25 @@ impl Element {
         self.layout_prop(pixels, |style, pixels| style.gap = pixels)
     }
 
-    /// Where the children sit across the row or the column, which they fill by default.
+    /// Aligns the children across the main axis. By default they fill it.
     pub fn align(mut self, align: Align) -> Self {
         self.layout.align = align;
         self
     }
 
-    /// Where the element sits across its parent, whatever that says of its children.
+    /// Aligns this element across the main axis of its parent.
     pub fn align_self(mut self, align: Align) -> Self {
         self.layout.align_self = Some(align);
         self
     }
 
-    /// Where the children sit along the row or the column, when they leave room.
+    /// Distributes the children along the main axis.
     pub fn justify(mut self, justify: Justify) -> Self {
         self.layout.justify = justify;
         self
     }
 
-    /// Puts the children in the middle, both ways.
+    /// Centers the children on both axes.
     pub fn center(self) -> Self {
         self.align(Align::Center).justify(Justify::Center)
     }

@@ -1,12 +1,10 @@
-//! Elements that follow a pointer.
-
 use aratu_layout::Axis;
 
 use super::drags::{Drag, TRAIL};
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
-/// The way a pointer has to go for an element to follow it.
+/// The direction a drag must have to start a pan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanAxis {
     Horizontal,
@@ -31,7 +29,7 @@ pub enum PanPhase {
     Cancelled,
 }
 
-/// How far a pointer took an element of `size`, in points, and how fast it let go, in points a second.
+/// A pan, in points and points per second. `by` is measured from where the pan started.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pan {
     pub phase: PanPhase,
@@ -42,7 +40,6 @@ pub struct Pan {
 
 pub(crate) type PanHandler = Box<dyn FnMut(Pan)>;
 
-/// The way an element is panned, whether it is for a pointer that went so far, and what hears it.
 pub(crate) struct PanSpec {
     pub(crate) axis: PanAxis,
     pub(crate) when: Box<dyn Fn([f32; 2]) -> bool>,
@@ -56,7 +53,6 @@ impl PanSpec {
 }
 
 impl Host {
-    /// The pane whose coordinates an element is moved in.
     pub(crate) fn space_of(&self, node: usize) -> usize {
         let Some((layer, _)) = self.boxes.quads[node] else {
             return 0;
@@ -68,7 +64,6 @@ impl Host {
         }
     }
 
-    /// Where the pointer has taken an element since it began to follow it.
     pub(crate) fn pan(&self, phase: PanPhase, target: NodeRef, drag: &Drag, now: f64) -> Pan {
         let space = self.space_of(target.node);
         let from = self.unturned(space, drag.origin);
@@ -85,7 +80,6 @@ impl Host {
         }
     }
 
-    /// How fast something was going in a pane's coordinates, over the last tenth of a second.
     pub(crate) fn speed_along(
         &self,
         space: usize,

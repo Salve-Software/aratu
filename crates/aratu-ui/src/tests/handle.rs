@@ -1,5 +1,3 @@
-//! Selecting text with a finger: long presses, handles and the platform's menu.
-
 use std::time::{Duration, Instant};
 
 use aratu_scene::{Rect, Rgba, Scene};
@@ -37,13 +35,11 @@ fn opened(manner: Manner) -> (Scene, Signal<String>) {
     (open(area(value), manner), value)
 }
 
-/// The middle of the row a caret at a byte is on.
 fn point(byte: usize) -> [f32; 2] {
     let caret = testing::caret_at(byte);
     [caret.x, caret.y + caret.h / 2.0]
 }
 
-/// Where the drop hanging from an end of the selection is.
 fn drop_of(byte: usize, side: f32) -> [f32; 2] {
     let caret = testing::caret_at(byte);
     [caret.x + side * 11.0, caret.y + caret.h + 11.0]
@@ -65,7 +61,6 @@ fn up(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
     lifted.field
 }
 
-/// A finger that goes down and stays for as long as a long press takes.
 fn stay(scene: &mut Scene, at: [f32; 2]) {
     down(scene, at);
     assert_eq!(gestures::hold_due(), Some(0.5));
@@ -83,7 +78,6 @@ fn word(of: &str) -> (usize, usize) {
     (start, start + of.len())
 }
 
-/// The quads of the handles, which are in the layer above all others.
 fn handles(scene: &Scene) -> Vec<Rect> {
     let top = &scene[*scene.order().last().expect("a layer")];
     let quads = top.quads.rects().iter().zip(top.quads.styles());
@@ -398,7 +392,6 @@ fn a_page_that_glides_by_itself_shows_no_handles_until_it_rests() {
     assert!(writing::menu().is_some());
 }
 
-/// Lets time pass with the pointer at rest, long enough for some rows more to be selected.
 fn rest(scene: &mut Scene, times: u32) {
     let now = Instant::now();
     for time in 1..=times {

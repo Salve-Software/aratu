@@ -1,5 +1,3 @@
-//! What follows the system: its appearance, the size of texts, and where the app stands.
-
 use std::rc::Rc;
 
 use aratu_scene::Scene;
@@ -32,7 +30,6 @@ fn a_color_that_reads_the_appearance_follows_it_from_the_first_frame() {
     assert_eq!((style.fill, style.border_color), (GREEN, RED));
 }
 
-/// The heights of the texts read on the screen, and of the field.
 fn heights() -> Vec<f32> {
     access::access().iter().map(|read| read.frame[3]).collect()
 }

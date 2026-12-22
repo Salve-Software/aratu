@@ -1,4 +1,4 @@
-//! Links the system opens the app with: the one it starts for, and the ones that come later.
+//! Links that open the app.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -7,7 +7,6 @@ use aratu_reactive::{on_cleanup, untrack};
 
 type Handler = Rc<RefCell<dyn FnMut(&str)>>;
 
-/// Who takes the links, the last one mounted at the end, and the links that came before anyone.
 #[derive(Default)]
 struct Links {
     next: u64,
@@ -19,7 +18,8 @@ thread_local! {
     static LINKS: RefCell<Links> = RefCell::default();
 }
 
-/// While it is mounted, `handler` takes the links the app is opened with; the last mounted wins.
+/// Called with each link the app is opened with, including the one that started it. The last
+/// handler mounted has priority.
 pub fn on_link(handler: impl FnMut(&str) + 'static) {
     let handler: Handler = Rc::new(RefCell::new(handler));
     let (id, waiting) = LINKS.with_borrow_mut(|links| {
@@ -37,7 +37,6 @@ fn take(handler: &Handler, link: &str) {
     untrack(|| (handler.borrow_mut())(link));
 }
 
-/// Gives a link to who takes them, or keeps it until someone does.
 pub(crate) fn open(link: &str) {
     let handler = LINKS.with_borrow_mut(|links| {
         let handler = links.handlers.last().map(|(_, handler)| Rc::clone(handler));

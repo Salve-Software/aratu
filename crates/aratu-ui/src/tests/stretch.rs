@@ -26,7 +26,6 @@ fn pass(scene: &mut Scene, seconds: f32) {
     flush(scene);
 }
 
-/// The boxes of a color as large as they are drawn, each with what cuts it.
 fn boxes(scene: &Scene, color: Rgba) -> Vec<(Rect, Option<Rect>)> {
     let mut drawn = Vec::new();
     for id in scene.order() {
@@ -61,7 +60,6 @@ fn model() -> Spring {
     Spring::new(3.0, 1.0)
 }
 
-/// A box as tall as told with a line at its foot, and another under it that keeps out of its way.
 fn drawer(height: Signal<f32>) -> Element {
     let foot = row().size(300.0, 10.0).background(INSIDE);
     let opened = column()
@@ -340,7 +338,6 @@ fn the_way_to_a_size_is_told_to_the_scene_at_once() {
     assert_eq!(one(&scene, BOX).h, 40.0);
 }
 
-/// A page of boxes 100 points tall, of which the sixth is as tall as told, scrolled to its end.
 fn page_at_its_end(height: Signal<f32>, position: Signal<f64>) -> Scene {
     let boxes = (0..8).map(|at| {
         let boxed = row().shrink(0.0).animate_layout(model());

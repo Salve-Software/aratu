@@ -1,12 +1,9 @@
-//! Scroll elements: what they show, and how a finger moves them.
-
 use aratu_scene::{Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at, settle};
 use crate::host::{mounting, placing, scrolling, testing};
 use crate::{Element, column, row, scroll, signal};
 
-/// A 20-point header, ten 30-point rows that scroll, and a 10-point footer.
 fn framed_list() -> Element {
     column()
         .fill()
@@ -89,14 +86,12 @@ fn scrolling_stops_at_both_ends() {
     );
 }
 
-/// A hundred 30-point rows scrolling in the whole view.
 fn long_list() -> Element {
     scroll()
         .fill()
         .children((0..100).map(|_| row().height(30.0).background(RED)))
 }
 
-/// A touch that goes down at `from`, travels up 80 points in 80 ms and lifts.
 fn fling(scene: &Scene, from: f32) -> bool {
     testing::drag_begin(scene, 50.0, from, 0.0);
     for step in 1..=8 {

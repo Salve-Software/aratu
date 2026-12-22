@@ -10,7 +10,6 @@ use crate::{
     untrack,
 };
 
-/// Says so when it is dropped.
 struct Told(Rc<Cell<bool>>);
 
 impl Drop for Told {

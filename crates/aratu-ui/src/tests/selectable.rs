@@ -1,5 +1,3 @@
-//! Text that is selected and copied but takes no writing: `selectable` texts, `read_only` fields.
-
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
 
@@ -46,7 +44,6 @@ fn words() -> Element {
         .tint(TINT)
 }
 
-/// The middle of the row a caret at a byte is on.
 fn point(byte: usize) -> [f32; 2] {
     let caret = testing::caret_at(byte);
     [caret.x, caret.y + caret.h / 2.0]
@@ -69,7 +66,6 @@ fn tap(scene: &mut Scene, [x, y]: [f32; 2], now: f64) -> bool {
     lifted.field
 }
 
-/// A finger that goes down and stays for as long as a long press takes, and lifts.
 fn stay(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
     testing::pointer_down(scene, x, y, true, 0.0);
     gestures::hold(0.5);
@@ -79,7 +75,6 @@ fn stay(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
     lifted.field
 }
 
-/// The quads in the tint over the text: a caret, which is all of it that is opaque.
 fn carets(scene: &Scene) -> Vec<Rect> {
     let layers = scene.order().iter().map(|layer| &scene[*layer]);
     let text = layers.filter(|layer| !layer.glyphs.is_empty());

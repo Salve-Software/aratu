@@ -1,11 +1,10 @@
-//! Scrolls what something is in, so that it is in sight: the caret as it moves, and elements.
+//! Scrolls to make the caret or an element visible.
 
 use aratu_layout::Axis;
 use aratu_scene::Rect;
 
 use super::Host;
 
-/// How far from the edges of a scroll element what is shown is kept, along and across the text.
 const MARGIN: [f32; 2] = [0.0, 8.0];
 
 impl Host {
@@ -16,7 +15,6 @@ impl Host {
         }
     }
 
-    /// RegionMoves the scroll elements around a part of a pane, from the inside out, as little as shows it.
     pub(super) fn reveal_in(&mut self, pane: usize, mut part_shown: Rect) {
         let mut index = pane;
         while index != 0 {

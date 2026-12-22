@@ -1,5 +1,4 @@
-//! The mounted screen: what elements become, kept by slot and changed in place. Each module does one
-//! thing to it, and the rest of the crate calls them by their names.
+//! The mounted screen, in columns indexed by node.
 
 pub(crate) mod access;
 pub(crate) mod baking;
@@ -65,7 +64,6 @@ use pictures::Pictures;
 use placing::Due;
 use rows::Lists;
 
-/// The mounted screen, in the parts that it is made of.
 #[derive(Default)]
 pub(crate) struct Host {
     nodes: Nodes,

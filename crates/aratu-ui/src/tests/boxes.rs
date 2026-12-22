@@ -1,5 +1,3 @@
-//! Boxes: where they are laid out, and what a change in one moves.
-
 use aratu_scene::{Rect, Scene};
 
 use super::regions::framed;

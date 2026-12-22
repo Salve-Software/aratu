@@ -19,7 +19,6 @@ const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 255, 0),
 ];
 
-/// Where the left edge of each colored screen shows, for the ones that show at all.
 fn shown(scene: &Scene) -> Vec<(usize, f32)> {
     let mut found = Vec::new();
     for id in scene.order() {

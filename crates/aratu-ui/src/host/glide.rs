@@ -1,4 +1,4 @@
-//! Scroll elements that coast by themselves: all of the way is known when the finger lets go.
+//! Scrolling by inertia, computed ahead so that the backend can play it.
 
 use std::time::{Duration, Instant};
 
@@ -11,12 +11,9 @@ use super::{Host, with};
 use crate::clock;
 use crate::heights::Heights;
 
-/// How long a row is mounted before it comes into sight, at least.
 const LEAD: Duration = Duration::from_millis(50);
-/// How far ahead rows are mounted each time.
 pub(super) const REACH: Duration = Duration::from_millis(100);
 
-/// What takes a scroll element on after the finger lets go.
 #[derive(Clone)]
 struct Drift {
     scrolled: f64,
@@ -24,14 +21,12 @@ struct Drift {
     elastic: Option<Elastic>,
 }
 
-/// Where a scroll element is at a step: how far it scrolled, and how far past an edge it is pulled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Spot {
     scrolled: f64,
     pull: f64,
 }
 
-/// A coasting scroll element the scene was told about: how it set off, and each step from then on.
 pub(super) struct Glide {
     pub(super) pane: usize,
     since: Instant,
@@ -57,7 +52,6 @@ impl Glide {
         self.at_step(self.spots.len() - 1)
     }
 
-    /// The least and the most the element is scrolled by, from an instant until some time later.
     fn span(&self, now: Instant, reach: Duration) -> (f64, f64) {
         let steps = self.step_at(now)..=self.step_at(now + reach);
         let spots = self.spots[steps].iter();
@@ -69,7 +63,6 @@ impl Glide {
 }
 
 impl Host {
-    /// RegionMoves what is coasting by `dt` seconds of it; `true` while something still moves.
     pub(super) fn coast(&mut self, dt: f32, now: Option<f64>) -> bool {
         let mut coasting = false;
         for at in 0..self.panes.order.len() {
@@ -82,7 +75,6 @@ impl Host {
         coasting
     }
 
-    /// RegionMoves one scroll element by `dt` seconds of its coasting; `true` while it still moves.
     fn coast_pane(&mut self, index: usize, dt: f32) -> bool {
         let dragged = self.is_dragged(index);
         let pane = &mut self.panes[index];
@@ -122,12 +114,10 @@ impl Host {
         pane.momentum.is_moving() || (pulled && !dragged)
     }
 
-    /// Whether some scroll element needs a frame each time the display takes one.
     pub(super) fn is_coasting(&self) -> bool {
         self.panes.order.iter().any(|pane| self.coasts(*pane))
     }
 
-    /// The scroll elements that coast; `None` when one learns its rows' heights as it goes.
     pub(super) fn coasting(&self) -> Option<Vec<usize>> {
         let panes = self.panes.order.iter().copied();
         let coasting: Vec<usize> = panes.filter(|pane| self.coasts(*pane)).collect();
@@ -138,14 +128,12 @@ impl Host {
         (!coasting.iter().any(learns)).then_some(coasting)
     }
 
-    /// Whether nothing holds the motion back: no finger moves anything, and nothing just changed.
     pub(super) fn is_calm(&mut self) -> bool {
         let calm = self.motions.restless == 0;
         self.motions.restless = self.motions.restless.saturating_sub(1);
         calm && !self.is_dragging()
     }
 
-    /// Works out how scroll elements go on, leaving them at rest; `false` if one takes too long.
     pub(super) fn foresee(&mut self, coasting: &[usize], since: Instant) -> bool {
         for &pane in coasting {
             let start = self.drift(pane);
@@ -197,7 +185,6 @@ impl Host {
         pane.elastic = start.elastic;
     }
 
-    /// Puts elements where they will be at a step, and returns the positions of the ones tied.
     pub(super) fn put(&mut self, glides: &[Glide], step: u32) -> Vec<(Signal<f64>, f64)> {
         let mut positions = Vec::new();
         for glide in glides {
@@ -213,7 +200,6 @@ impl Host {
         positions
     }
 
-    /// Takes the gliding elements back: each where it is at an instant, going on from there.
     pub(super) fn take_back_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
         let mut positions = Vec::new();
         for glide in std::mem::take(&mut self.motions.glides) {
@@ -231,7 +217,6 @@ impl Host {
         positions
     }
 
-    /// Lets go of the elements that came to rest, and tells how far the others are scrolled now.
     pub(super) fn catch_up_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
         self.motions.glides.retain(|glide| now < glide.end());
         let mut scrolled = Vec::new();
@@ -244,14 +229,12 @@ impl Host {
         scrolled
     }
 
-    /// Stops an element the scene was taking along, wherever it is.
     pub(super) fn end_glide(&mut self, pane: usize) {
         let before = self.motions.glides.len();
         self.motions.glides.retain(|glide| glide.pane != pane);
         self.due.scroll |= self.motions.glides.len() != before;
     }
 
-    /// The least and the most a pane is scrolled by, now or soon.
     pub(super) fn reach_of(&self, pane: usize, reach: Duration) -> (f64, f64) {
         let glide = self.motions.glides.iter().find(|glide| glide.pane == pane);
         glide.map_or_else(
@@ -260,7 +243,6 @@ impl Host {
         )
     }
 
-    /// When some gliding element comes to rest, or needs rows that are not mounted yet.
     pub(super) fn glide_due(&self, now: Instant) -> Option<Instant> {
         let due = |glide: &Glide| {
             let steps = glide.step_at(now)..glide.spots.len();
@@ -276,7 +258,6 @@ impl Host {
         self.motions.glides.iter().map(due).min()
     }
 
-    /// Makes what the scene was told older, as if the time had passed.
     #[cfg(test)]
     pub(super) fn pass(&mut self, by: Duration) {
         for glide in &mut self.motions.glides {
@@ -284,7 +265,6 @@ impl Host {
         }
     }
 
-    /// The steps, until some time from now, at which something gliding shows what is not there.
     #[cfg(test)]
     pub(super) fn bare_for(&self, wait: Duration) -> usize {
         let now = clock::now();
@@ -300,12 +280,10 @@ impl Host {
         self.motions.glides.iter().map(bare).sum()
     }
 
-    /// Whether all that an element shows when it is scrolled this far is in the scene.
     fn is_ready_at(&self, index: usize, scrolled: f64) -> bool {
         self.has_rows_at(index, scrolled) && self.is_lit_at(index, scrolled)
     }
 
-    /// Whether every row a list shows when it is scrolled this far is mounted.
     fn has_rows_at(&self, index: usize, scrolled: f64) -> bool {
         let pane = &self.panes[index];
         let (Some(rows), Some(node)) = (&pane.rows, pane.node) else {
@@ -320,7 +298,6 @@ impl Host {
     }
 }
 
-/// When a scroll element the scene takes along needs rows mounted, or comes to rest.
 pub(crate) fn glide_due() -> Option<Instant> {
     with(|host| host.glide_due(clock::now()))
 }

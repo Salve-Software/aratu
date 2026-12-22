@@ -1,4 +1,4 @@
-//! Elements that scroll, and the ones that build what is in them as it is needed.
+//! Scrolling elements, lists and conditional children.
 
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
@@ -12,7 +12,6 @@ use super::props::{IntoProp, Prop};
 use super::{Element, flex};
 use crate::heights::Heights;
 
-/// How a scroll element goes, and the rows it builds when it is a list.
 pub(crate) struct ScrollSpec {
     pub(crate) axis: Axis,
     pub(crate) elastic: bool,
@@ -35,24 +34,19 @@ impl ScrollSpec {
     }
 }
 
-/// A keyed list as it should be now: each child's id, and how to build the ones that are new.
 pub(crate) type KeyedList = Vec<(u32, Option<Box<dyn FnOnce() -> Element>>)>;
 
-/// The children an `each` keeps in step with a list.
 pub(crate) struct KeyedSpec {
     pub(crate) list: Box<dyn FnMut() -> KeyedList>,
 }
 
-/// What a `show` mounts, and the condition it mounts it on.
 pub(crate) struct RegionSpec {
     pub(crate) when: Box<dyn Fn() -> bool>,
     pub(crate) build: Rc<dyn Fn() -> Element>,
 }
 
-/// What tells the rows of a list from one another: a number for what each index shows.
 pub(crate) type Keys = Rc<dyn Fn(usize) -> u64>;
 
-/// The rows of a `list`: how many, how tall, and how to build the one that shows an index.
 pub(crate) struct RowSpec {
     pub(crate) heights: Prop<Heights>,
     pub(crate) keys: Option<Keys>,
@@ -61,7 +55,7 @@ pub(crate) struct RowSpec {
     pub(crate) sticky: bool,
 }
 
-/// A column that scrolls: its children keep their height and show only inside its box.
+/// A column that scrolls vertically.
 pub fn scroll() -> Element {
     let mut element = flex(Axis::Vertical);
     (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Vertical), 1.0);
@@ -69,7 +63,7 @@ pub fn scroll() -> Element {
     element
 }
 
-/// A row that scrolls horizontally while its children keep their widths.
+/// A row that scrolls horizontally.
 pub fn horizontal_scroll() -> Element {
     let mut element = flex(Axis::Horizontal);
     (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Horizontal), 1.0);
@@ -77,7 +71,7 @@ pub fn horizontal_scroll() -> Element {
     element
 }
 
-/// Mounts what `child` builds while `when` is true, and disposes of all of it when it is not.
+/// Mounts `child` while `when` returns true.
 pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
     let mut element = flex(Axis::Vertical);
     element.layout.hidden = true;
@@ -88,7 +82,7 @@ pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'st
     element
 }
 
-/// A scroll element over `count` rows of one height, which builds only the ones near its box.
+/// A list of `count` rows of the same height. Only the rows near the visible area are mounted.
 pub fn list<Kind>(
     count: impl IntoProp<usize, Kind>,
     row_height: f32,
@@ -101,7 +95,7 @@ pub fn list<Kind>(
     rows(count.into_prop().0, uniform, row)
 }
 
-/// A virtualized list with one positive finite height per index, supplied directly or by a signal read.
+/// A list with a height for each row. Every height must be positive and finite.
 pub fn variable_list<Kind>(
     heights: impl IntoProp<Vec<f32>, Kind>,
     row: impl Fn(Signal<usize>) -> Element + 'static,
@@ -109,7 +103,7 @@ pub fn variable_list<Kind>(
     rows(heights.into_prop().0, Heights::variable, row)
 }
 
-/// A virtualized list that measures rows as they mount and uses an estimate for unseen rows.
+/// A list whose rows are measured when they are mounted; until then their height is estimated.
 pub fn measured_list<Kind>(
     count: impl IntoProp<usize, Kind>,
     estimated_height: f32,
@@ -121,7 +115,12 @@ pub fn measured_list<Kind>(
     );
     rows(
         count.into_prop().0,
-        move |count| Heights::Measured(crate::heights::Measured::new(count, estimated_height)),
+        move |count| {
+            Heights::Measured(crate::heights::measured::Measured::new(
+                count,
+                estimated_height,
+            ))
+        },
         row,
     )
 }
@@ -149,7 +148,7 @@ pub(crate) fn rows<T: 'static>(
 }
 
 impl Element {
-    /// Keeps the header of the section at the top of a `section_list` there, until the next pushes it.
+    /// Keeps the header of the current section at the top of a `section_list`.
     pub fn sticky_headers(mut self) -> Self {
         if let Some(rows) = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
             rows.sticky = true;
@@ -157,10 +156,7 @@ impl Element {
         self
     }
 
-    /// Tells the rows of a list from one another by what `key` gives for each index, for each row to
-    /// go with what it shows when the list changes. A row with `animate_layout` springs to its
-    /// place, and one with `transition` comes and leaves; what is in sight stays where it is when
-    /// rows come or go above it.
+    /// Identifies the rows by key, so that each one follows its item when the list changes.
     pub fn keys<K: Hash>(mut self, key: impl Fn(usize) -> K + 'static) -> Self {
         let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
         if let Some(rows) = rows {
@@ -169,7 +165,7 @@ impl Element {
         self
     }
 
-    /// Shows how far content has scrolled at the trailing edge, while there is more than fits.
+    /// Shows a scroll indicator while the content scrolls.
     pub fn scroll_indicator(mut self, color: Rgba) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.indicator = Some(color);
@@ -177,7 +173,7 @@ impl Element {
         self
     }
 
-    /// Enables the elastic touch response at scroll edges, on by default on iOS.
+    /// Enables the elastic effect at the ends of the content. It is on by default on iOS.
     pub fn overscroll(mut self, enabled: bool) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.elastic = enabled;
@@ -185,7 +181,7 @@ impl Element {
         self
     }
 
-    /// Has a scroll element come to rest a box at a time; a throw goes on to the next one.
+    /// Makes the scroll stop at multiples of the size of the element.
     pub fn paged(mut self) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.paged = true;
@@ -193,7 +189,7 @@ impl Element {
         self
     }
 
-    /// Ties how far a scroll element has scrolled, in points, to a signal, both ways.
+    /// Binds the scroll offset, in points, to a signal, both ways.
     pub fn position(mut self, position: Signal<f64>) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.position = Some(position);
@@ -201,7 +197,7 @@ impl Element {
         self
     }
 
-    /// Keeps one child per item, by key and in order, after the element's other children.
+    /// Adds one child per item, identified by key and kept in the order of the items.
     pub fn each<T: 'static, K: Eq + Hash + 'static>(
         mut self,
         items: impl Fn() -> Vec<T> + 'static,

@@ -20,7 +20,6 @@ fn open(root: Element) -> Scene {
     scene
 }
 
-/// A finger that travels 200 points up, or down, in 50 ms and lifts.
 fn swipe(scene: &mut Scene, by: f32) {
     let from = 400.0 - by / 2.0;
     testing::drag_begin(scene, 200.0, from, 0.0);
@@ -41,7 +40,6 @@ fn stripe(index: Signal<usize>) -> Element {
         })
 }
 
-/// The layers on tracks, with how far down each is told to be at every step.
 fn told(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
     let layers = scene.layers().iter().enumerate();
     let tracks = layers.filter_map(|(at, layer)| Some((at, layer.track()?)));

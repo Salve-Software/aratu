@@ -1,24 +1,22 @@
-//! Section headers and items share one virtualized scroll window.
-
 use std::rc::Rc;
 
 use crate::{Element, Memo, memo, variable_list};
 
-/// A header followed by zero or more items, all measured in logical points.
+/// A header and its rows, with their heights in points.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
     pub header_height: f32,
     pub row_heights: Vec<f32>,
 }
 
-/// The current position of a recycled row, with zero-based section and item indices.
+/// The section and index that a row of a `section_list` shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SectionRow {
     Header { section: usize },
     Item { section: usize, index: usize },
 }
 
-/// Virtualizes a fixed sequence of sections, whose headers scroll with their items or stick.
+/// A list of sections with headers. See `sticky_headers`.
 pub fn section_list(
     sections: impl IntoIterator<Item = Section>,
     row: impl Fn(Memo<SectionRow>) -> Element + 'static,

@@ -1,4 +1,4 @@
-//! Android's in-bounds fling curve in logical points.
+//! The fling curve of Android's `OverScroller`, in points.
 
 const INFLECTION: f64 = 0.35;
 const DECELERATION_RATE: f64 = 2.358_201_815_425_945;
@@ -36,7 +36,6 @@ impl Fling {
         })
     }
 
-    /// Advances by seconds and returns the displacement, velocity, and whether motion continues.
     pub(super) fn advance(&mut self, dt: f32) -> (f32, f32, bool) {
         if dt.is_finite() && dt > 0.0 {
             self.elapsed = (self.elapsed + f64::from(dt)).min(self.duration);

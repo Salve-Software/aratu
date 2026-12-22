@@ -1,4 +1,4 @@
-//! Things to do later, on the thread of the UI.
+//! Timers on the UI thread.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -13,19 +13,18 @@ struct Waiting {
     run: Box<dyn FnOnce()>,
 }
 
-/// The number of the last one asked for, and the ones not done yet, the earliest first.
 type Timers = (u64, Vec<Waiting>);
 
 thread_local! {
     static WAITING: RefCell<Timers> = const { RefCell::new((0, Vec::new())) };
 }
 
-/// Something `after` will do; dropping it changes nothing.
+/// A handle to a scheduled call. Dropping it does not cancel the call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Timer(u64);
 
 impl Timer {
-    /// Forgets it; `false` when it was done already.
+    /// Cancels the call. Returns `false` when it had already run.
     pub fn cancel(self) -> bool {
         WAITING.with_borrow_mut(|(_, waiting)| {
             let before = waiting.len();
@@ -39,7 +38,7 @@ impl Timer {
     }
 }
 
-/// Calls `run` once `delay` has passed, unless the scope it was asked in ends first.
+/// Calls `run` after a delay, unless its scope ends first.
 pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
     let timer = at(clock::now() + delay, run);
     on_cleanup(move || {
@@ -48,7 +47,6 @@ pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
     timer
 }
 
-/// Calls `run` once a time has come, whatever scope it is asked in.
 pub(crate) fn at(at: Instant, run: impl FnOnce() + 'static) -> Timer {
     let run = Box::new(run);
     WAITING.with_borrow_mut(|(last, waiting)| {
@@ -59,12 +57,10 @@ pub(crate) fn at(at: Instant, run: impl FnOnce() + 'static) -> Timer {
     })
 }
 
-/// When the next one is due.
 pub(crate) fn next() -> Option<Instant> {
     WAITING.with_borrow(|(_, waiting)| waiting.first().map(|timer| timer.at))
 }
 
-/// Runs the ones due, the earliest first.
 pub(crate) fn run_due(now: Instant) {
     let due: Vec<Waiting> = WAITING.with_borrow_mut(|(_, waiting)| {
         let due = waiting.partition_point(|timer| timer.at <= now);

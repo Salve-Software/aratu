@@ -1,4 +1,4 @@
-//! From what changed to the scene: the layout, and a place for each node that needs another.
+//! The flush: runs the layout and moves in the scene what changed.
 
 use aratu_scene::{Rect, Scene};
 use aratu_shell::trace::within;
@@ -14,13 +14,10 @@ use super::{Host, with};
 use crate::animation::spring_back;
 use crate::clock;
 
-/// How many pixels thick a box is taken for a line up to.
 const LINE: f32 = 8.0;
 
-/// Frames told one by one after a change took the motion back, in case more changes follow.
 const RESTLESS: u8 = 2;
 
-/// What the next flush has to do.
 #[derive(Default)]
 pub(super) struct Due {
     pub(super) layout: bool,
@@ -102,7 +99,6 @@ impl Host {
         placed
     }
 
-    /// Whether the next flush has panes to place or may find some to.
     fn moves_panes(&self, width: f32, height: f32, scale: f32) -> bool {
         let resized = self.view != (width, height, scale);
         resized || self.due.layout || self.due.lifted || self.due.scroll || self.due.regions
@@ -173,7 +169,6 @@ impl Host {
         placed
     }
 
-    /// Puts something that got its place in the scene, now or once it is known what is in sight.
     fn place_thing(&mut self, scene: &mut Scene, thing: Thing, scale: f32) {
         match self.shows_all(self.pane_with(thing)) {
             true => self.light_thing(scene, thing, scale),
@@ -189,8 +184,6 @@ pub(super) fn intersection(a: Rect, b: Rect) -> Rect {
     Rect::new(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
 }
 
-/// Rounds the edges of the box to the nearest physical pixel, but for one as thin as a line, which
-/// is as thick wherever it ends.
 pub(super) fn snap(frame: Rect, scale: f32) -> Rect {
     let edge = |value: f32| (value * scale).round() / scale;
     let side = |from: f32, length: f32| {
@@ -207,7 +200,6 @@ pub(super) fn snap(frame: Rect, scale: f32) -> Rect {
     Rect { x, y, w, h }
 }
 
-/// Applies what changed to the scene and returns how many nodes had to be placed again.
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     publish();
     if is_told() && with(|host| host.moves_panes(width, height, scale)) {

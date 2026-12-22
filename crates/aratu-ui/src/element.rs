@@ -1,4 +1,4 @@
-//! What a screen is described with: elements, and the properties set on them.
+//! The elements that describe a screen, and their properties.
 
 pub(crate) mod access;
 pub(crate) mod fields;
@@ -25,7 +25,7 @@ use props::Prop;
 use sizes::Restyle;
 use texts::{Content, TextSpec};
 
-/// The description of an element and its children, consumed once when mounting the screen.
+/// The description of an element and its children, consumed when it is mounted.
 pub struct Element {
     pub(crate) layout: Style,
     pub(crate) restyles: Vec<Restyle>,
@@ -77,7 +77,6 @@ pub fn column() -> Element {
 }
 
 impl Element {
-    /// Whether it needs a box for a finger to land on, or for the links in its text to.
     pub(crate) fn is_hit(&self) -> bool {
         let handlers = self.handlers.as_ref();
         let text = self.text.as_ref();
@@ -85,7 +84,6 @@ impl Element {
             || text.is_some_and(|text| matches!(text.content, Content::Spans(_)))
     }
 
-    /// Whether it has something that few elements do, which is kept apart.
     pub(crate) fn is_noted(&self) -> bool {
         let shows_view = matches!(self.filling.as_deref(), Some(Filling::Guest(_)));
         self.motion.is_some() || self.handlers.is_some() || self.access.is_some() || shows_view

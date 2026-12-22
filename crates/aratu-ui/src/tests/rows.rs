@@ -1,5 +1,3 @@
-//! The rows of a list: which are mounted, and what each shows.
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -10,7 +8,6 @@ use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{gestures, mounting, placing, scrolling};
 use crate::{Element, Signal, batch, list, mount, row, signal};
 
-/// 30-point rows filling the view; the even ones red, the odd ones green.
 fn striped(count: usize) -> Element {
     let stripe = |index: Signal<usize>| {
         row().background(move || {

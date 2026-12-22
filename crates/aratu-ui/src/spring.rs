@@ -1,8 +1,8 @@
-//! Closed-form motion of a damped spring relative to its target.
+//! A damped spring in closed form.
 
 use std::f64::consts::TAU;
 
-/// Natural frequency in cycles per second and damping relative to critical damping.
+/// A spring, given by its frequency and its damping ratio. Below a ratio of 1 it overshoots.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     omega: f64,
@@ -16,7 +16,8 @@ impl Default for Spring {
 }
 
 impl Spring {
-    /// Both parameters must be finite and positive. Ratios below one allow overshoot.
+    /// Creates a spring from its frequency in hertz and its damping ratio, both positive and
+    /// finite.
     pub fn new(frequency_hz: f32, damping_ratio: f32) -> Self {
         assert!(
             frequency_hz.is_finite() && frequency_hz > 0.0,
@@ -32,12 +33,10 @@ impl Spring {
         }
     }
 
-    /// Displacement and velocity after `time` seconds from an initial displacement and velocity.
     pub(crate) fn sample(self, x: f64, v: f64, time: f64) -> (f64, f64) {
         self.response(time).from(x, v)
     }
 
-    /// What `time` seconds do to any displacement and velocity.
     pub(crate) fn response(self, time: f64) -> Response {
         let decay = self.ratio * self.omega;
         let (cosine, sine) = if self.ratio < 1.0 {
@@ -65,7 +64,6 @@ impl Spring {
     }
 }
 
-/// What some time does to a spring, whatever it sets off from: a spring is linear in that.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Response {
     cosine: f64,
@@ -75,7 +73,6 @@ pub(crate) struct Response {
 }
 
 impl Response {
-    /// Displacement and velocity then, from the ones a spring sets off with.
     pub(crate) fn from(self, x: f64, v: f64) -> (f64, f64) {
         (
             x * self.cosine + (v + self.decay * x) * self.sine,
@@ -84,7 +81,6 @@ impl Response {
     }
 }
 
-/// The last responses worked out: elements that set off together share one at each step.
 #[derive(Default)]
 pub(crate) struct Responses {
     known: [Option<(Spring, f64, Response)>; 4],

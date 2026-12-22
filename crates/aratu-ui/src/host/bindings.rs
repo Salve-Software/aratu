@@ -1,4 +1,4 @@
-//! The effects that keep nodes up to date with the signals their properties read.
+//! The effects that update nodes when the signals of their properties change.
 
 use std::rc::Rc;
 
@@ -36,7 +36,6 @@ pub(super) enum Binding {
     Motion(usize, Rc<Motion>),
 }
 
-/// The reactive motion of one element, in one effect: animations change several of them at once.
 #[derive(Default)]
 pub(super) struct Motion {
     pub(super) offset: Option<Box<dyn Fn() -> [f32; 2]>>,
@@ -60,7 +59,6 @@ impl Motion {
     }
 }
 
-/// Starts the effects that keep nodes up to date, outside the host, which they come back into.
 pub(super) fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
         match binding {

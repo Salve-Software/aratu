@@ -1,4 +1,4 @@
-//! Elements, layout and reactive properties on top of the scene.
+//! Reactive user interfaces: elements, layout, gestures, animations and lists.
 
 #![cfg_attr(
     target_os = "android",
@@ -85,12 +85,12 @@ pub fn mount(scene: &mut Scene, root: Element, width: f32, height: f32, scale: f
     placing::flush(scene, width, height, scale);
 }
 
-/// Mounts the screen returned by `root` and runs until the window closes.
+/// Mounts the element returned by `root` in a window and runs until it closes.
 pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<Report, Error> {
     run_with(config, root, |_| false)
 }
 
-/// Like `run`, calling `on_frame` before each frame; returning `true` asks for the next one.
+/// Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
 pub fn run_with(
     config: Config,
     root: impl FnOnce() -> Element + 'static,

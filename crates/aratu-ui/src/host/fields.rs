@@ -1,4 +1,4 @@
-//! Fields to write in or to select: what each holds, and the one that has the focus.
+//! The mounted text fields.
 
 pub(crate) mod field;
 mod focus;
@@ -21,7 +21,6 @@ use crate::element::fields::FieldSpec;
 use crate::element::props::Prop;
 use field::Field;
 
-/// The text fields, the one that is written in, and what follows from that.
 pub(super) struct Fields {
     pub(super) by_node: FxHashMap<usize, Field>,
     pub(super) focused: Option<usize>,
@@ -76,7 +75,6 @@ fn faint(ink: Rgba) -> Rgba {
 }
 
 impl Host {
-    /// Makes a field of a node whose only child is its text, or a scroll element with it inside.
     pub(super) fn add_field(
         &mut self,
         node: usize,
@@ -119,14 +117,12 @@ impl Host {
         }
     }
 
-    /// A field and its text as it is laid out.
     pub(super) fn field_and_label(&self, node: usize) -> Option<(&Field, &Label)> {
         let field = self.fields.by_node.get(&node)?;
         let label = self.labels.of_node[field.words]?;
         Some((field, self.labels.all[label].as_ref()?))
     }
 
-    /// The color of a field's text changed, and with it those of the marks that take after it.
     pub(super) fn field_ink(&mut self, node: usize, ink: Rgba) {
         let field = self.fields.by_node.get_mut(&node);
         if let Some(field) = field.filter(|field| field.ink != ink) {
@@ -135,7 +131,6 @@ impl Host {
         }
     }
 
-    /// The value the field edits changed; from outside it replaces the edit in progress.
     pub(super) fn field_value(&mut self, node: usize, text: String) {
         let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
@@ -161,14 +156,12 @@ impl Host {
         self.touch_fields();
     }
 
-    /// Shows the focused field as it was just edited, with its caret on and in sight.
     pub(super) fn show_edited(&mut self, node: usize) {
         self.fields.blink_from = clock::now();
         self.fields.revealing = true;
         self.show_field(node);
     }
 
-    /// Something about the fields or their focus changed.
     pub(super) fn touch_fields(&mut self) {
         self.fields.stale = true;
         self.fields.revision = self.fields.revision.wrapping_add(1);

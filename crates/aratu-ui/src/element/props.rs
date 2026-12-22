@@ -1,4 +1,4 @@
-//! Values an element is given, fixed or read from signals.
+//! Property values: fixed, or closures that read signals.
 
 pub(crate) enum Prop<T> {
     Fixed(T),
@@ -6,7 +6,6 @@ pub(crate) enum Prop<T> {
 }
 
 impl<T> Prop<T> {
-    /// What it is, or `meanwhile` with what tells it from then on.
     pub(crate) fn split(self, meanwhile: T) -> (T, Option<Box<dyn Fn() -> T>>) {
         match self {
             Self::Fixed(value) => (value, None),
@@ -15,13 +14,11 @@ impl<T> Prop<T> {
     }
 }
 
-/// Marks a fixed value in `IntoProp`.
 pub struct Fixed;
 
-/// Marks a reactive closure in `IntoProp`.
 pub struct Reactive;
 
-/// Accepts a value or a closure that reads signals; the closure runs again when they change.
+/// A value, or a closure that reads signals and runs again when they change.
 pub trait IntoProp<T, Kind> {
     #[doc(hidden)]
     fn into_prop(self) -> PropBox<T>;

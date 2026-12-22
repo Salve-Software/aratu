@@ -1,4 +1,4 @@
-//! Elements as they become nodes, and as they stop being.
+//! Mounts and unmounts elements.
 
 use std::rc::Rc;
 
@@ -18,7 +18,6 @@ use crate::element::motion::MotionSpec;
 use crate::element::props::Prop;
 
 impl Host {
-    /// Makes nodes of an element and of the ones in it, in a pane; gives the element's.
     pub(super) fn add(
         &mut self,
         scene: &mut Scene,
@@ -74,8 +73,6 @@ impl Host {
         node
     }
 
-    /// Mounts what is in an element: its children, in a pane of their own if they scroll or if they
-    /// come and leave.
     fn add_inside(
         &mut self,
         scene: &mut Scene,
@@ -122,7 +119,6 @@ impl Host {
         }
     }
 
-    /// Has a pane that was just opened scroll as an element says.
     fn set_scroll(&mut self, pane: usize, spec: &ScrollSpec, bindings: &mut Vec<Binding>) {
         let inside = &mut self.panes[pane];
         inside.axis = spec.axis;
@@ -134,7 +130,6 @@ impl Host {
         bindings.extend(position);
     }
 
-    /// Has a node move with no layout as `spec` says; gives the pane that it is in.
     fn add_motion(
         &mut self,
         scene: &mut Scene,
@@ -220,7 +215,6 @@ impl Host {
         }
     }
 
-    /// Takes a node and everything under it out of the layout, the scene and the host.
     pub(super) fn remove(&mut self, scene: &mut Scene, root: usize) {
         self.nodes.tree.detach(root);
         let mut pending = vec![root];
@@ -246,7 +240,6 @@ impl Host {
         self.due.layout = true;
     }
 
-    /// Drops what few nodes have, of one that has some of it.
     fn forget(&mut self, scene: &mut Scene, node: usize) {
         self.remove_trim(scene, node);
         self.remove_field(scene, node);
@@ -279,7 +272,6 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
     bind(bindings);
 }
 
-/// Forgets everything that was mounted.
 pub(crate) fn reset() {
     with(|host| *host = Host::default());
 }

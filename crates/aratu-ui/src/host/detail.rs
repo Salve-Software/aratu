@@ -1,4 +1,4 @@
-//! Images and texts made finer for an element that came to rest grown, and as they were after.
+//! Draws images and text again at the size of a scaled element, once it is still.
 
 use std::time::{Duration, Instant};
 
@@ -8,10 +8,8 @@ use super::light::Thing;
 use super::{Host, with};
 use crate::{animation, clock};
 
-/// How long an element stays as large as it is before its images are made for that size.
 const STILL: Duration = Duration::from_millis(120);
 
-/// How much finer than its box an image is made where it shows `by` times as large: a power of √2.
 fn detail_for(by: f32) -> f32 {
     match by > 1.01 {
         true => ((by.log2() * 2.0).ceil() / 2.0).exp2(),
@@ -20,7 +18,6 @@ fn detail_for(by: f32) -> f32 {
 }
 
 impl Host {
-    /// Starts the wait anew when a pane grew or shrank past the detail its images have.
     pub(super) fn note_growth(&mut self, index: usize) {
         let pane = &mut self.panes.all[index];
         let by = pane.transform.scale();
@@ -29,13 +26,11 @@ impl Host {
         }
     }
 
-    /// Whether the wait is over, with nothing on its way that the scene was told of.
     pub(super) fn is_due_to_sharpen(&self, now: Instant) -> bool {
         let still = !animation::is_baked() && self.motions.glides.is_empty();
         still && self.motions.sharpen_at.is_some_and(|at| at <= now)
     }
 
-    /// Makes what each pane shows for the size it shows at, where that is not what it had.
     pub(super) fn sharpen(&mut self, scene: &mut Scene, scale: f32) {
         self.motions.sharpen_at = None;
         let mut changed = Vec::new();
@@ -64,7 +59,6 @@ impl Host {
     }
 }
 
-/// When the images of an element that came to rest grown, or back, are made for its size.
 pub(crate) fn sharpen_due() -> Option<Instant> {
     let at = with(|host| host.motions.sharpen_at)?;
     Some(animation::baked_until().map_or(at, |until| at.max(until)))

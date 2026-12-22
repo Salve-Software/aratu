@@ -1,4 +1,4 @@
-//! The rows of a list, mounted near its box and given to other places as it scrolls.
+//! Virtualized rows, mounted near the visible area and recycled as the list scrolls.
 
 use std::rc::Rc;
 
@@ -15,13 +15,11 @@ use crate::element::lists::{Keys, RowSpec};
 use crate::element::{Element, column};
 use crate::heights::Heights;
 
-/// Rows a list keeps mounted beyond the ones in its box, at each end.
 const OVERSCAN: usize = 2;
 
-/// How far a list scrolls before its rows get a nearer origin: `f32` is exact enough to here.
+// Beyond this offset `f32` is not precise enough for the position of a row.
 const REBASE: f64 = 65_536.0;
 
-/// The rows of a list, mounted near its box; each shows whichever index its signal holds.
 pub(super) struct Rows {
     pub(super) heights: Heights,
     pub(super) keys: Option<Keys>,
@@ -58,7 +56,6 @@ pub(super) struct RowScratch {
     pub(super) unpinned: Vec<usize>,
 }
 
-/// What is to be done to the rows of the lists.
 #[derive(Default)]
 pub(super) struct Lists {
     pub(super) scratch: RowScratch,
@@ -68,7 +65,6 @@ pub(super) struct Lists {
 }
 
 impl Host {
-    /// Has a scroll element show the rows of a list, which are mounted as they come near its box.
     pub(super) fn add_rows(
         &mut self,
         scene: &mut Scene,
@@ -104,7 +100,6 @@ impl Host {
         }));
     }
 
-    /// Mounts one more row of a list, showing `shows`.
     pub(super) fn add_row(
         &mut self,
         scene: &mut Scene,
@@ -219,7 +214,6 @@ impl Host {
         }
     }
 
-    /// Finds the rows that lists have to show, and gives them the ones that went out of sight.
     fn settle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
@@ -324,7 +318,6 @@ impl Host {
     }
 }
 
-/// Hangs a node from the top of its parent, as wide as it is and out of its flow.
 pub(super) fn hang(layout: &mut Style) {
     layout.absolute = true;
     for side in [Side::Left, Side::Top, Side::Right] {
@@ -333,7 +326,6 @@ pub(super) fn hang(layout: &mut Style) {
     layout.set(Side::Bottom, Length::Auto);
 }
 
-/// Gives the lists the rows their boxes show now; `true` when something is still to be placed.
 pub(super) fn recycle(scene: &mut Scene) -> bool {
     let changed = mount_wanted(scene, |host, scene, wanted| host.settle_rows(scene, wanted));
     let unsettled = |host: &mut Host| host.due.lifted || host.due.layout || host.due.regions;

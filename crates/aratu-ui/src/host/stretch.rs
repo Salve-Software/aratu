@@ -1,4 +1,4 @@
-//! The boxes of elements that spring to the size layout gives them, from the one they had.
+//! The boxes of elements whose size is animated.
 
 use aratu_scene::{LayerId, Placement, QuadId, Rect, Scene};
 
@@ -6,8 +6,6 @@ use super::Host;
 use super::panes::Pane;
 use super::placing::{intersection, snap};
 
-/// What an element paints itself, in a layer under the rest of it: how much wider and taller than it
-/// is it should be, how much it is drawn, and what cuts it, which is not what cuts the rest.
 pub(super) struct Stretch {
     node: usize,
     pub(super) layer: LayerId,
@@ -17,7 +15,6 @@ pub(super) struct Stretch {
 }
 
 impl Pane {
-    /// Where the box of an element that changes size goes, and in which layer.
     pub(super) fn stretched(&self) -> Option<(LayerId, Placement)> {
         let stretch = self.stretch.as_ref()?;
         let place = Placement {
@@ -28,7 +25,6 @@ impl Pane {
         Some((stretch.layer, place))
     }
 
-    /// The layers of the pane, each with where it goes.
     pub(super) fn placed(&self) -> impl Iterator<Item = (LayerId, Placement)> + '_ {
         let place = self.placement();
         let rest = self.layers.iter().map(move |layer| (layer, place));
@@ -37,7 +33,6 @@ impl Pane {
 }
 
 impl Host {
-    /// Whether an element has a box or something in it, which a text alone does not.
     pub(super) fn has_box(&self, node: usize) -> bool {
         self.boxes.quads[node].is_some()
             || self.pictures.of_node[node].is_some()
@@ -54,7 +49,6 @@ impl Host {
         }
     }
 
-    /// Takes what an element paints itself to a layer under the rest of it, the first time.
     pub(super) fn part_box(&mut self, scene: &mut Scene, node: usize) {
         let Some(own) = self.panes.moved[node] else {
             return;
@@ -99,7 +93,6 @@ impl Host {
         self.due.scroll = true;
     }
 
-    /// The box of a node as large as it is drawn now.
     pub(super) fn stretched_box(&self, node: usize, scale: f32) -> Rect {
         let own = self.panes.moved[node].and_then(|own| self.panes[own].stretch.as_ref());
         let [wider, taller] = own.map_or([0.0, 0.0], |stretch| stretch.drawn);
@@ -111,8 +104,6 @@ impl Host {
         }
     }
 
-    /// Works out how large a pane's box is drawn, with its ends on whole pixels when `at_rest`, and
-    /// cuts what is in it there, along the sides it is stretched by.
     pub(super) fn settle_stretch(&mut self, index: usize, scale: f32, at_rest: bool) {
         let Some(stretch) = &mut self.panes[index].stretch else {
             return;

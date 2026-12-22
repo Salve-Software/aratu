@@ -1,4 +1,4 @@
-//! Elements that spring to the place and the size layout gives them, from the ones they had.
+//! `animate_layout`: springs an element from its old position and size to the new ones.
 
 use aratu_reactive::Signal;
 use aratu_scene::{Rect, Scene};
@@ -8,7 +8,6 @@ use super::placing::intersection;
 use crate::Spring;
 use crate::element::motion::Shift;
 
-/// Where layout last put an element in what it is in, and what it springs from there with.
 pub(super) struct Shifting {
     shift: Shift,
     place: Option<[f32; 2]>,
@@ -19,18 +18,15 @@ impl Shifting {
         self.shift.model
     }
 
-    /// How far down from its place the element is now.
     pub(super) fn down(&self) -> f32 {
         self.shift.aside[1].get_untracked()
     }
 
-    /// Has the element go to its place from so much further down.
     pub(super) fn lowered(&self, by: f32) -> Aside {
         (self.shift.aside[1], by, self.shift.model)
     }
 }
 
-/// A signal to put aside by some distance, and to have spring back.
 pub(crate) type Aside = (Signal<f32>, f32, Spring);
 
 impl Host {
@@ -40,15 +36,12 @@ impl Host {
             .insert(node, Shifting { shift, place: None });
     }
 
-    /// Has an element be wherever it is put next at once.
     pub(super) fn forget_place(&mut self, node: usize) {
         if let Some(shifting) = self.passing.shifts.get_mut(&node) {
             shifting.place = None;
         }
     }
 
-    /// Notes how far layout took an element, `place` in what it is in, and how much larger it made
-    /// it, unless nobody sees it go.
     pub(super) fn follow_place(
         &mut self,
         scene: &mut Scene,
@@ -90,7 +83,6 @@ impl Host {
         }
     }
 
-    /// Whether an element is in a row of a list that shows another index since the last layout.
     fn shows_another_row(&self, node: usize) -> bool {
         let outward = |node: &usize| self.nodes.tree.parent(*node);
         !self.lists.renewed.is_empty()
@@ -98,7 +90,6 @@ impl Host {
                 .any(|node| self.lists.renewed.contains(&node))
     }
 
-    /// Whether any of a box, laid out next to an element that moves by itself, shows now.
     pub(super) fn is_in_sight(&self, node: usize, frame: Rect) -> bool {
         let Some(own) = self.panes.moved[node] else {
             return false;

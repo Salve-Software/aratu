@@ -1,4 +1,4 @@
-//! Motion told to the scene all at once, when all it does is move what is mounted.
+//! Bakes running animations into tracks that the backend plays without the app.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -14,16 +14,11 @@ use crate::animation::{self, Course};
 use crate::clock;
 use crate::spring::Responses;
 
-/// Time between the placements worked out ahead: a frame at 120 Hz.
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
-/// Placements worked out for one layer at most: five seconds of them.
 pub(super) const MOST_STEPS: u32 = 600;
-/// Frames told one by one after the motion turned out to be more than can be told.
 const HOPELESS: u8 = 30;
-/// Panes moved at once past which telling each frame costs less than working them out.
 const MOST_PANES: usize = 64;
 
-/// How an element's own motion stands now, for the parts of it that react to signals.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Pose {
     offset: Option<[f32; 2]>,
@@ -49,10 +44,8 @@ impl Motion {
     }
 }
 
-/// A pane that moves by itself, and what tells where to.
 type Mover = (usize, Rc<Motion>);
 
-/// Where a pane's layers go, the one of its box and its scroll indicator's, a step at a time.
 struct Path {
     pane: usize,
     places: Vec<Placement>,
@@ -60,7 +53,6 @@ struct Path {
     thumb: Vec<Placement>,
 }
 
-/// What moves with no layout, and how much of that the scene was told ahead.
 #[derive(Default)]
 pub(super) struct Motions {
     pub(super) by_pane: Vec<Option<(Effect, Rc<Motion>)>>,
@@ -96,7 +88,6 @@ impl Host {
         }
     }
 
-    /// Keeps what moves a pane next to the effect that does it.
     pub(super) fn keep_motion(&mut self, pane: usize, effect: Effect, motion: Rc<Motion>) {
         if self.motions.by_pane.len() <= pane {
             self.motions.by_pane.resize_with(pane + 1, || None);
@@ -112,7 +103,6 @@ impl Host {
         })
     }
 
-    /// The panes that go where `moved` ones do, each after the one it is in; `None` for too many.
     fn paths(&self, moved: &[usize]) -> Option<Vec<Path>> {
         let mut goes = vec![false; self.panes.all.len()];
         let mut paths = Vec::new();
@@ -130,7 +120,6 @@ impl Host {
         (paths.len() <= MOST_PANES).then_some(paths)
     }
 
-    /// Adds to each path where its pane is with these poses, off the pixel grid on the way.
     fn trace(
         &mut self,
         movers: &[Mover],
@@ -156,7 +145,6 @@ impl Host {
         }
     }
 
-    /// Sends the layers along their paths; one that stays where it is needs no track.
     fn play(&mut self, scene: &mut Scene, paths: Vec<Path>, start: Instant) {
         let mut send = |layer: LayerId, places: &[Placement]| match places
             .windows(2)
@@ -181,12 +169,10 @@ impl Host {
     }
 }
 
-/// Whether the scene was told where something that still moves will be.
 pub(crate) fn is_told() -> bool {
     animation::is_baked() || with(|host| !host.motions.glides.is_empty())
 }
 
-/// What reads the signals that move by themselves, if all of it is the motion of some element.
 fn movers(courses: &[(Signal<f32>, Course, f64)], coasting: &[usize]) -> Option<Vec<Mover>> {
     let mut readers = Vec::new();
     for (signal, ..) in courses {
@@ -208,7 +194,6 @@ fn movers(courses: &[(Signal<f32>, Course, f64)], coasting: &[usize]) -> Option<
     Some(movers)
 }
 
-/// Tells the scene all of the running motion, if all it does is move what is mounted.
 pub(crate) fn bake(scene: &mut Scene) -> bool {
     let courses = animation::courses();
     let Some(coasting) = with(|host| host.is_calm().then(|| host.coasting()).flatten()) else {
@@ -283,7 +268,6 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     true
 }
 
-/// Mounts the rows that gliding lists are about to show, before the scene is told of the glide.
 fn mount_ahead(scene: &mut Scene) {
     let (width, height, scale) = with(|host| {
         host.due.scroll = false;
@@ -292,7 +276,6 @@ fn mount_ahead(scene: &mut Scene) {
     flush(scene, width, height, scale);
 }
 
-/// Puts the signals of what the scene takes along where they are now, for whoever reads them next.
 pub(crate) fn catch_up(now: Instant) {
     animation::catch_up(now);
     for (position, scrolled) in with(|host| host.catch_up_glides(now)) {
@@ -300,7 +283,6 @@ pub(crate) fn catch_up(now: Instant) {
     }
 }
 
-/// Takes the motion back from the scene: panes are again where they show, told by frames.
 pub(crate) fn thaw() {
     thaw_at(clock::now());
 }

@@ -1,5 +1,3 @@
-//! What the crate promises, by subject.
-
 mod access;
 mod baking;
 mod boxes;

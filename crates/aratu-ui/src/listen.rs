@@ -1,4 +1,4 @@
-//! What any thread tells, heard on the thread of the UI.
+//! Channels from any thread to the UI thread.
 
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
@@ -7,7 +7,6 @@ use std::task::{Context, Poll, Waker};
 
 use crate::spawn;
 
-/// What was told and not heard yet, and who waits for more.
 struct Told<T> {
     news: Vec<T>,
     waker: Option<Waker>,
@@ -17,7 +16,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Tells things, from any thread, to what `listen` was given.
+/// Sends values to the function given to `listen`, from any thread.
 pub struct Teller<T>(Arc<Mutex<Told<T>>>);
 
 impl<T> Clone for Teller<T> {
@@ -44,8 +43,8 @@ impl<T> Teller<T> {
     }
 }
 
-/// Calls `hear` on this thread, where signals are, with each thing told from any thread, in order.
-/// It is dropped when the scope or the effect it was asked in ends or runs again.
+/// Calls `hear` on the UI thread with every value sent from any thread, in order, until its scope
+/// ends.
 pub fn listen<T: 'static>(mut hear: impl FnMut(T) + 'static) -> Teller<T> {
     let told = Arc::new(Mutex::new(Told {
         news: Vec::new(),
@@ -63,14 +62,13 @@ pub fn listen<T: 'static>(mut hear: impl FnMut(T) + 'static) -> Teller<T> {
     teller
 }
 
-/// What is given once, who waits for it, and whether nobody will give it any more.
 struct Place<T> {
     given: Option<T>,
     waker: Option<Waker>,
     left: bool,
 }
 
-/// Gives a `Reply`, from any thread, what it waits for.
+/// Completes a `Reply`, from any thread.
 pub struct Replier<T>(Arc<Mutex<Place<T>>>);
 
 impl<T> std::fmt::Debug for Replier<T> {
@@ -97,7 +95,7 @@ impl<T> Drop for Replier<T> {
     }
 }
 
-/// Waits for what its `Replier` gives: nothing, when that is dropped before.
+/// A future completed by its `Replier`. It resolves to `None` if the `Replier` is dropped first.
 #[must_use = "it waits for nothing until it is awaited"]
 pub struct Reply<T>(Arc<Mutex<Place<T>>>);
 
@@ -115,7 +113,7 @@ impl<T> Future for Reply<T> {
     }
 }
 
-/// A place for something that is awaited here and given on whatever thread it comes.
+/// Creates a future and the handle that completes it.
 pub fn reply<T>() -> (Replier<T>, Reply<T>) {
     let place = Arc::new(Mutex::new(Place {
         given: None,

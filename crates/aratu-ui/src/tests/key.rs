@@ -44,7 +44,6 @@ fn take_out(items: Items, at: usize) {
     });
 }
 
-/// A row in the color of its item, which springs to its place, comes and leaves.
 fn tile(items: Items, index: Signal<usize>) -> Element {
     let id = move || items.with(|items| items[index.get()]);
     row()
@@ -62,7 +61,6 @@ fn tiles(items: Items) -> Element {
     rows.keys(move |index| items.with(|items| items[index]))
 }
 
-/// How far down each item is drawn and how much it shows, those in sight, from the top.
 fn drawn(scene: &Scene) -> Vec<(u32, f32, f32)> {
     let mut drawn = Vec::new();
     for id in scene.order() {

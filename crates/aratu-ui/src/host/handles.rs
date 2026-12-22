@@ -1,4 +1,4 @@
-//! Text under a finger: the handles that pull a selection by its ends, and the platform's menu.
+//! Text selection by touch: handles, edit menu and loupe.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -11,27 +11,21 @@ use super::fields::field::Field;
 use super::placing::{intersection, snap};
 use crate::clock;
 
-/// How far from the middle of a handle a finger takes hold of it; less for one that just appears.
 const REACH: f32 = 26.0;
 const CARET_REACH: f32 = 16.0;
-/// How near an edge of what a field shows a pointer that selects has it scroll on, a row at a time.
 const EDGE: f32 = 24.0;
 const PACE: Duration = Duration::from_millis(60);
-/// How long the handle of a caret stays when nobody touches it.
 const STAY: Duration = Duration::from_secs(4);
-/// The size of a drop, and of the bar and the ball of a pin.
 const DROP: f32 = 22.0;
 const BAR: f32 = 2.0;
 const BALL: f32 = 11.0;
 
-/// How a platform has a finger select: Android's drops, or the pins of iOS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Manner {
     Drops,
     Pins,
 }
 
-/// What a finger has hold of, and how far the row it moves is from the finger.
 struct Grip {
     by: [f32; 2],
     word: Option<Range<usize>>,
@@ -39,7 +33,6 @@ struct Grip {
     from_hold: bool,
 }
 
-/// An end of the selection, or the caret, and the row in the window it is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct End {
     row: Rect,
@@ -58,7 +51,6 @@ impl End {
         [self.row.x, self.row.y + self.row.h]
     }
 
-    /// Where a finger looks for the handle.
     fn middle(&self, manner: Manner) -> [f32; 2] {
         let [x, foot] = self.foot();
         match (manner, self.kind) {
@@ -70,7 +62,6 @@ impl End {
         }
     }
 
-    /// The two rectangles a handle is made of, and how round each is.
     fn shape(&self, manner: Manner) -> [(Rect, f32); 2] {
         let [x, foot] = self.foot();
         let [across, down] = self.middle(manner);
@@ -102,7 +93,6 @@ impl End {
     }
 }
 
-/// The layer above all others that shows the handles.
 struct Drawn {
     layer: LayerId,
     quads: [QuadId; 4],
@@ -120,7 +110,6 @@ impl Drawn {
     }
 }
 
-/// How a finger last left the text of the focused field, what it has hold of now, and where it is.
 pub(super) struct Handles {
     pub(super) manner: Manner,
     shown: bool,
@@ -155,12 +144,10 @@ impl Handles {
 }
 
 impl Host {
-    /// Whether the scene takes content along, so that where it is now is not known here.
     fn plays_by_itself(&self) -> bool {
         !self.motions.glides.is_empty() || crate::animation::is_baked()
     }
 
-    /// The selected part of the focused field, and the field.
     pub(super) fn selection_now(&self) -> Option<(usize, Range<usize>)> {
         let node = self.fields.focused?;
         Some((node, self.fields.by_node.get(&node)?.selection()))
@@ -171,7 +158,6 @@ impl Host {
         selection.is_some_and(|(_, selection)| !selection.is_empty())
     }
 
-    /// A finger tapped the text and left it so: what is selected gets handles and the menu.
     pub(super) fn finger_left_text(&mut self, before: Option<(usize, Range<usize>)>) {
         let (now, selects) = (self.selection_now(), self.selects());
         let again = now.is_some() && now == before && self.fields.handles.shown;
@@ -182,7 +168,6 @@ impl Host {
         self.touch_fields();
     }
 
-    /// The text changed under the handles, or a key or a mouse took over.
     pub(super) fn put_handles_away(&mut self) {
         if self.fields.handles.shown {
             (
@@ -194,24 +179,20 @@ impl Host {
         }
     }
 
-    /// The platform put its menu away.
     pub(super) fn close_menu(&mut self) {
         self.fields.handles.menu = false;
     }
 
-    /// The input method selected something else, as the menu does to select all.
     pub(super) fn selected_elsewhere(&mut self) {
         self.fields.handles.menu = self.fields.handles.shown && self.selects();
     }
 
-    /// The row a caret at a place would be on, in the window, and what the field shows there.
     fn row_at(&self, node: usize, at: Position) -> Option<(Rect, Rect)> {
         let (layer, line) = self.line_at(node, at)?;
         let pane = *self.panes.of_layer.get(&layer)?;
         Some((self.shown_rect(pane, line), self.field_shown(node)?))
     }
 
-    /// An end of what is selected, if the field shows it.
     fn end_at(&self, node: usize, at: Position, kind: Kind) -> Option<End> {
         let (row, shown) = self.row_at(node, at)?;
         let middle = row.y + row.h / 2.0;
@@ -220,7 +201,6 @@ impl Host {
         seen.then_some(End { row, kind })
     }
 
-    /// The caret of a field that takes writing, or both ends of the selection, wherever seen.
     fn ends(&self) -> [Option<End>; 2] {
         let Some((node, selection)) = self.selection_now() else {
             return [None, None];
@@ -240,7 +220,6 @@ impl Host {
         ]
     }
 
-    /// The handles to show now: a caret has one only on Android, and only for a while.
     fn handles_now(&self) -> [Option<End>; 2] {
         let handles = &self.fields.handles;
         if !handles.shown || self.plays_by_itself() {
@@ -252,7 +231,6 @@ impl Host {
             .map(|end| end.filter(|end| end.kind != Kind::Caret || caret_too))
     }
 
-    /// Gives a finger that went down the handle under it, if there is one.
     pub(super) fn grab_handle(&mut self, [x, y]: [f32; 2]) -> bool {
         let manner = self.fields.handles.manner;
         let away = |end: &End| {
@@ -292,7 +270,6 @@ impl Host {
         true
     }
 
-    /// Takes what a pointer selects with to where it is now; `false` when it selects with nothing.
     pub(super) fn select_along(&mut self, [x, y]: [f32; 2]) -> bool {
         let [across, down] = match (&mut self.fields.handles.grip, self.fields.selecting) {
             (Some(grip), _) => {
@@ -308,13 +285,11 @@ impl Host {
         true
     }
 
-    /// The pointer that was selecting lifted, or was taken away.
     pub(super) fn stop_selecting(&mut self) {
         self.fields.selecting = None;
         self.fields.handles.pulled = None;
     }
 
-    /// The point just past the edge a pointer that selects rests at, in what the field shows.
     fn past_the_edge(&self) -> Option<[f32; 2]> {
         let ([x, y], _) = self.fields.handles.pulled?;
         let node = self.fields.focused?;
@@ -333,13 +308,11 @@ impl Host {
         }
     }
 
-    /// When a pointer resting at an edge next selects a row further on.
     pub(super) fn pull_due(&self) -> Option<Instant> {
         self.past_the_edge()?;
         self.fields.handles.pulled.map(|(_, next)| next)
     }
 
-    /// Selects a row further on, if a pointer rests at an edge and it is time to.
     pub(super) fn pull_on(&mut self, now: Instant) {
         if let Some(to) = self.past_the_edge()
             && let Some((_, next)) = &mut self.fields.handles.pulled
@@ -376,7 +349,6 @@ impl Host {
         }
     }
 
-    /// The finger lifted: `None` when it had hold of nothing, else whether it was a long press.
     pub(super) fn let_go_of_handle(&mut self) -> Option<bool> {
         self.fields.handles.pulled = None;
         let grip = self.fields.handles.grip.take()?;
@@ -387,7 +359,6 @@ impl Host {
         Some(grip.from_hold)
     }
 
-    /// A finger stayed on the text: it takes the caret along, or a word and what comes after it.
     pub(super) fn hold_text(&mut self, node: usize, at: [f32; 2]) {
         let to = self.position_under(node, at);
         let manner = self.fields.handles.manner;
@@ -417,7 +388,6 @@ impl Host {
         self.show_edited(node);
     }
 
-    /// What the platform's menu goes next to, handles included, while one is wanted and all rests.
     pub(super) fn menu_area(&self) -> Option<[f32; 4]> {
         let moves = self.fields.handles.is_held() || self.plays_by_itself() || self.is_coasting();
         if !self.fields.handles.menu || moves || self.is_dragging() {
@@ -445,13 +415,11 @@ impl Host {
         (h > 0.0).then_some([x, y - above, w, above + h + below])
     }
 
-    /// The caret under the finger that has hold of it, in the window, which a loupe shows.
     pub(super) fn loupe_area(&self) -> Option<[f32; 4]> {
         let grip = self.fields.handles.grip.as_ref()?;
         (grip.moved || grip.from_hold).then(|| self.caret_area())?
     }
 
-    /// Puts the handles where the ends of the selection are now, above everything.
     pub(super) fn place_handles(&mut self, scene: &mut Scene, scale: f32) {
         let manner = self.fields.handles.manner;
         let ends = self.handles_now();

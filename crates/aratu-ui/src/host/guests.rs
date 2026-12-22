@@ -1,5 +1,4 @@
-//! The views of the system's among the elements. Each has a layer, over all else that is in it, and
-//! a number that the backend and the system know it by.
+//! The native views of the screen, each in a layer of its own.
 
 use aratu_scene::{Corners, Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Scene};
 use aratu_shell::NativeView;
@@ -54,7 +53,6 @@ impl Host {
         self.panes[pane].sealed = true;
     }
 
-    /// Gives a view the box of its element, without its padding.
     pub(super) fn place_guest(&self, scene: &mut Scene, node: usize, scale: f32) {
         let Some(guest) = self.guests.by_node.get(&node) else {
             return;
@@ -82,12 +80,10 @@ impl Host {
         self.leave_layer(scene, guest.layer);
     }
 
-    /// The views that came and left since the last time, in order.
     pub(super) fn guest_news(&mut self) -> Vec<(u32, Option<NativeView>)> {
         std::mem::take(&mut self.guests.news)
     }
 
-    /// The pane a view is in, unless it is on its way somewhere, which a touch stops.
     fn pane_at_rest(&self, scene: &Scene, guest: &Guest) -> Option<usize> {
         let pane = *self.panes.of_layer.get(&guest.layer)?;
         let around = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
@@ -96,8 +92,6 @@ impl Host {
         (!goes).then_some(pane)
     }
 
-    /// The view that takes what is done at a point, and the point from its corner: the one that shows
-    /// there, at rest.
     pub(super) fn guest_at(&self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         let hit = scene.hit_test(x, y)?;
         let node = self.boxes.by_quad.get(&(hit.layer, hit.quad))?;
@@ -109,7 +103,6 @@ impl Host {
         Some((guest.number, [x - corner.x, y - corner.y]))
     }
 
-    /// Where `guest_at` gives each view, in the order of their numbers.
     pub(super) fn guest_reaches(&self, scene: &Scene) -> Vec<(u32, HitArea)> {
         let reach = |guest: &Guest| {
             self.pane_at_rest(scene, guest)?;
@@ -122,17 +115,14 @@ impl Host {
     }
 }
 
-/// The views of the system's that came, by their numbers, and the numbers of the ones that left.
 pub(crate) fn guest_news() -> Vec<(u32, Option<NativeView>)> {
     with(Host::guest_news)
 }
 
-/// Whose view takes what is done at a point of the window, and the point from its corner.
 pub(crate) fn guest_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
     with(|host| host.guest_at(scene, x, y))
 }
 
-/// Where what is done goes to each view, by their numbers.
 pub(crate) fn guest_reaches(scene: &Scene) -> Vec<(u32, HitArea)> {
     with(|host| host.guest_reaches(scene))
 }

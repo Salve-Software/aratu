@@ -1,4 +1,4 @@
-//! What an element paints besides its own quad: a shadow under it, and lines inside its edges.
+//! The quads of an element: its box, its shadow and its edges.
 
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
@@ -10,7 +10,6 @@ use crate::element::Element;
 use crate::element::looks::{Gradient, Shadow, TrimSpec};
 use crate::element::props::Prop;
 
-/// The quads an element has besides its own, all of them in its layer.
 pub(super) struct Trim {
     pub(super) layer: LayerId,
     pub(super) shadow: Option<(QuadId, Shadow)>,
@@ -19,7 +18,6 @@ pub(super) struct Trim {
 }
 
 impl Trim {
-    /// The quads over the element's own.
     pub(super) fn lines_mut(&mut self) -> impl Iterator<Item = &mut QuadId> {
         let border = self.border.iter_mut().map(|(quad, _)| quad);
         let edges = self.edges.iter_mut().flat_map(|edge| &mut edge.sides);
@@ -27,7 +25,6 @@ impl Trim {
     }
 }
 
-/// A line inside each side of an element that has a width there.
 pub(super) struct Edge {
     widths: Insets,
     color: Rgba,
@@ -35,8 +32,6 @@ pub(super) struct Edge {
 }
 
 impl Edge {
-    /// The boxes of the lines at the top, right, bottom and left, that meet and do not overlap, each
-    /// whole pixels thick.
     fn boxes(&self, rect: Rect, scale: f32) -> [Rect; 4] {
         let thick = |width: f32| match width > 0.0 {
             true => (width * scale).round().max(1.0) / scale,
@@ -63,7 +58,6 @@ pub(super) fn gradient_style(gradient: Gradient) -> QuadStyle {
     QuadStyle::gradient(gradient.from, gradient.to, gradient.radians)
 }
 
-/// The style of the shadow of a box, as much rounder than it as the shadow spreads past it.
 fn shadow_style(shadow: Shadow, of: &QuadStyle) -> QuadStyle {
     let radius = match of.corner_radius() {
         0.0 => 0.0,
@@ -73,7 +67,6 @@ fn shadow_style(shadow: Shadow, of: &QuadStyle) -> QuadStyle {
     style.radius(radius).corners(of.rounded())
 }
 
-/// Where the shadow of a box is, which an empty one has none of.
 fn shadow_rect(shadow: Shadow, rect: Rect) -> Rect {
     let [x, y] = shadow.offset;
     let around = shadow.spread;
@@ -84,7 +77,6 @@ fn shadow_rect(shadow: Shadow, rect: Rect) -> Rect {
     }
 }
 
-/// Puts an element's shadow in the scene, which comes before the quads it goes under.
 pub(super) fn add_shadow(
     scene: &mut Scene,
     layer: LayerId,
@@ -98,7 +90,6 @@ pub(super) fn add_shadow(
     (quads.insert(Rect::default(), QuadStyle::default()), shadow)
 }
 
-/// How the box of an element looks as it is mounted, and what tells how it does from then on.
 pub(super) struct Look {
     pub(super) style: QuadStyle,
     has_box: bool,
@@ -110,7 +101,6 @@ pub(super) struct Look {
 }
 
 impl Look {
-    /// Takes how an element looks out of it; one that `is_hit` has a box with nothing to show too.
     pub(super) fn take(element: &mut Element, is_hit: bool) -> Self {
         let mut trim = element.trim.take();
         let gradient = trim.as_mut().and_then(|trim| trim.gradient.take());
@@ -150,7 +140,6 @@ impl Look {
     }
 }
 
-/// The box of each node, and which of them the scene has to be told of again.
 #[derive(Default)]
 pub(super) struct Boxes {
     pub(super) styles: Vec<QuadStyle>,
@@ -162,7 +151,6 @@ pub(super) struct Boxes {
 }
 
 impl Host {
-    /// Puts what an element looks like in the scene, and has it follow what tells of that.
     pub(super) fn add_look(
         &mut self,
         scene: &mut Scene,
@@ -199,7 +187,6 @@ impl Host {
         bindings.extend(look.borders.map(|read| Binding::Border(node, read)));
     }
 
-    /// Takes the box of a node out of the scene; gives the layer that it and its trim were in.
     pub(super) fn remove_box(&mut self, scene: &mut Scene, node: usize) -> Option<LayerId> {
         let trim = self.boxes.trims.get(&node).map(|trim| trim.layer);
         let Some((layer, quad)) = self.boxes.quads[node].take() else {
@@ -210,7 +197,6 @@ impl Host {
         Some(layer)
     }
 
-    /// A quad that is `node`'s for whoever hits it.
     pub(super) fn insert_quad(
         &mut self,
         scene: &mut Scene,
@@ -223,7 +209,6 @@ impl Host {
         quad
     }
 
-    /// Puts lines inside the sides of an element in the scene, over its own quad.
     pub(super) fn add_edges(
         &mut self,
         scene: &mut Scene,
@@ -250,7 +235,6 @@ impl Host {
         edges.collect()
     }
 
-    /// Puts the quads around an element's own where its box is, in the colors they have now.
     pub(super) fn place_trim(&self, scene: &mut Scene, node: usize, rect: Rect, scale: f32) {
         let Some(trim) = self.boxes.trims.get(&node) else {
             return;
@@ -317,7 +301,6 @@ impl Host {
         }
     }
 
-    /// Colors a border that is a quad apart from the element's own, if it has one.
     pub(super) fn set_outer_border(&mut self, node: usize, color: Rgba) -> bool {
         let trim = self.boxes.trims.get_mut(&node);
         let Some((_, style)) = trim.and_then(|trim| trim.border.as_mut()) else {

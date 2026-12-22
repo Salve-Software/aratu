@@ -7,7 +7,6 @@ use crate::{Element, Headless, Icon, Signal, column, rich, row, signal, span};
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 
-/// The boxes and the colors of what the scene shows of letters, from the left to the right.
 fn letters(scene: &Scene) -> Vec<(Rect, Rgba)> {
     let layers = scene.layers().iter();
     let glyphs = layers.flat_map(|layer| layer.glyphs.rects().iter().zip(layer.glyphs.styles()));
@@ -21,7 +20,6 @@ fn app(width: f32, root: impl FnOnce() -> Element) -> Headless {
     Headless::new(width, 200.0, 1.0, move || column().fill().child(root()))
 }
 
-/// How often the row and the link were tapped.
 fn terms(row_taps: Signal<u32>, link_taps: Signal<u32>) -> Element {
     row()
         .on_tap(move || row_taps.update(|taps| *taps += 1))

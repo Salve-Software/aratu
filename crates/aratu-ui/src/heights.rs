@@ -1,8 +1,8 @@
-//! Row offsets in logical points, independent of the gaps between rows.
+//! The heights and offsets of the rows of a list.
 
-mod measured;
+pub(crate) mod measured;
 
-pub(crate) use measured::Measured;
+use measured::Measured;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Heights {
@@ -56,7 +56,6 @@ impl Heights {
         (self.offset(self.count(), gap) - f64::from(gap)).max(0.0)
     }
 
-    /// The half-open range of rows intersecting the viewport, before overscan.
     pub(crate) fn visible(&self, top: f64, bottom: f64, gap: f32) -> (usize, usize) {
         let count = self.count();
         if let Self::Uniform { height, .. } = self {

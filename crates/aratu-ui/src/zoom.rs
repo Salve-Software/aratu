@@ -1,5 +1,3 @@
-//! An element that two fingers enlarge and one moves about, as a photo.
-
 use aratu_reactive::{Signal, batch, signal};
 
 use crate::host::gestures::aims::Tapped;
@@ -7,21 +5,16 @@ use crate::host::gestures::pans::{Pan, PanAxis, PanPhase};
 use crate::host::pinches::Pinch;
 use crate::{Element, Spring, spring, spring_from, stop_animation};
 
-/// How many times as large two taps make an element, if it may be that large.
 const TWO_TAPS: f32 = 2.5;
-/// The part of a pull that shows past the edge, and the power of what is too large or too small.
 const GIVE: f32 = 0.55;
 const RESISTS: f32 = 0.35;
-/// How far on something let go of moves, in seconds at the speed it had.
 const THROWN: f32 = 0.2;
-/// How near its edge, in points, an enlarged element is at it, and leaves a finger to what is around.
 const EDGE: f32 = 0.5;
 
 fn motion() -> Spring {
     Spring::new(2.5, 1.0)
 }
 
-/// How far an element's middle is from its place, and how many times as large it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
     offset: [f32; 2],
@@ -34,7 +27,6 @@ impl Pose {
         size: 1.0,
     };
 
-    /// As large as `size`, with what is at a point `about` its place still there.
     fn enlarged(self, about: [f32; 2], size: f32) -> Self {
         let by = size / self.size;
         let keep = |axis: usize| about[axis] - (about[axis] - self.offset[axis]) * by;
@@ -49,12 +41,10 @@ impl Pose {
         Self { offset, ..self }
     }
 
-    /// How far it goes each way before there is a gap at the edge of its place.
     fn room(self, place: [f32; 2]) -> [f32; 2] {
         place.map(|side| (side * (self.size - 1.0) / 2.0).max(0.0))
     }
 
-    /// Whether it has room to go the way of `travel`, along the way that is most of it.
     fn goes(self, travel: [f32; 2], place: [f32; 2]) -> bool {
         let axis = usize::from(travel[1].abs() > travel[0].abs());
         let room = self.room(place)[axis];
@@ -70,7 +60,6 @@ impl Pose {
         Self { offset, ..self }
     }
 
-    /// Gives less and less past the edges, and never as much as the place.
     fn pulled(self, place: [f32; 2]) -> Self {
         let inside = self.within(place);
         let offset = [0, 1].map(|axis| {
@@ -104,7 +93,6 @@ impl Zoom {
         }
     }
 
-    /// Where it was as the fingers that have it took it, which stops it there.
     fn hold(self) -> Pose {
         if let Some(pose) = self.held.get_untracked() {
             return pose;
@@ -125,7 +113,6 @@ impl Zoom {
         });
     }
 
-    /// Lets go of it, to come to rest where it leaves no gap.
     fn let_go(self, pose: Pose, speed: [f32; 2], place: [f32; 2]) {
         self.held.set(None);
         let thrown = speed.map(|speed| speed * THROWN);
@@ -137,7 +124,6 @@ impl Zoom {
         spring(self.size, rest.size, motion());
     }
 
-    /// Whether a finger that went so far moves it: enlarged, with room to go that way.
     fn takes(self, travel: [f32; 2]) -> bool {
         let pose = self.pose();
         pose.size > 1.01 && pose.goes(travel, self.place.get_untracked())
@@ -182,7 +168,7 @@ impl Zoom {
 }
 
 impl Element {
-    /// Two fingers or two taps enlarge the element up to `most` times, and one then moves it.
+    /// Zooms the element up to `most` times with a pinch or a double tap, and pans it while zoomed.
     pub fn zoomable(self, most: f32) -> Self {
         let zoom = Zoom {
             offset: [signal(0.0), signal(0.0)],
@@ -209,20 +195,17 @@ mod tests {
 
     const INK: Rgba = Rgba::rgb(10, 20, 30);
 
-    /// An element of 200 by 100.
     fn photo() -> Element {
         let photo = row().size(200.0, 100.0).shrink(0.0).background(INK);
         photo.zoomable(4.0)
     }
 
-    /// The same in the middle of a view of 400 by 400.
     fn viewer() -> Headless {
         Headless::new(400.0, 400.0, 1.0, || {
             column().fill().center().child(photo())
         })
     }
 
-    /// Where the photo is in the window, also past its edges.
     fn frame(app: &Headless) -> [f32; 4] {
         let scene = app.scene();
         let layers = scene.order().iter().map(|layer| &scene[*layer]);

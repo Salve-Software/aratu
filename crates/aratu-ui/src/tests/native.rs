@@ -19,7 +19,6 @@ fn open(root: Element) -> Scene {
     scene
 }
 
-/// The guests of the scene in paint order, each with where its corner is drawn.
 fn guests(scene: &Scene) -> Vec<(Guest, [f32; 2])> {
     let layers = scene.order().iter().map(|id| &scene[*id]);
     let shown = layers.filter_map(|layer| {
@@ -29,7 +28,6 @@ fn guests(scene: &Scene) -> Vec<(Guest, [f32; 2])> {
     shown.collect()
 }
 
-/// The numbers of the views that came, and after them of the ones that left.
 fn news() -> (Vec<u32>, Vec<u32>) {
     let (came, left): (Vec<_>, Vec<_>) =
         (guests::guest_news().into_iter()).partition(|(_, view)| view.is_some());

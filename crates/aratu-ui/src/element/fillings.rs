@@ -1,4 +1,4 @@
-//! What fills the box of an element: an image, or a view of the system's.
+//! Images and native views.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use aratu_shell::NativeView;
 use super::props::{Fixed, IntoProp, Prop, PropBox};
 use super::{Element, flex};
 
-/// Where an image comes from; elements with the same bytes, file or address share one decoded image.
+/// The source of an image. Elements with an equal source share the decoded image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageSource {
     Pixels(Image),
@@ -21,8 +21,7 @@ pub enum ImageSource {
 }
 
 impl ImageSource {
-    /// An image that is asked for over HTTP once it is near sight, and given up if it leaves before
-    /// it came. What the server lets be kept is kept by the system.
+    /// An image requested over HTTP when it is about to become visible. Its cache is the system's.
     pub fn url(address: impl Into<Arc<str>>) -> Self {
         Self::Url(address.into())
     }
@@ -94,7 +93,7 @@ impl IntoProp<ImageSource, Fixed> for PathBuf {
     }
 }
 
-/// How an image fills its box: cropped to it, whole inside it, or stretched to it.
+/// How an image is fitted to its box: cropped, letterboxed or stretched.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fit {
     #[default]
@@ -103,7 +102,6 @@ pub enum Fit {
     Fill,
 }
 
-/// What fills the box of an element: an image, or a view of the system's.
 pub(crate) enum Filling {
     Picture(PictureSpec),
     Guest(NativeView),
@@ -114,7 +112,7 @@ pub(crate) struct PictureSpec {
     pub(crate) fit: Fit,
 }
 
-/// An image decoded at the size its box has; give it a size, or a side and an aspect ratio.
+/// An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(Axis::Horizontal);
     element.filling = Some(Box::new(Filling::Picture(PictureSpec {

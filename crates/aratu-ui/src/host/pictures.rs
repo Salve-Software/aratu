@@ -16,12 +16,9 @@ use super::{Host, with};
 use crate::element::fillings::{Fit, ImageSource, PictureSpec};
 use crate::element::props::Prop;
 
-/// Pixels of decoded images that no element shows are kept up to this many bytes.
 const SPARE_BYTES: usize = 16 << 20;
-/// Decoded sizes are multiples of this many pixels, so nearly equal boxes share one decode.
 const SIZE_STEP: u32 = 16;
 
-/// Where an image came from, by address for what is in memory.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Origin {
     Memory(usize, usize),
@@ -29,7 +26,6 @@ enum Origin {
     Url(Arc<str>),
 }
 
-/// A decoded image: its origin and the size in pixels it was made for.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Key {
     origin: Origin,
@@ -42,8 +38,6 @@ enum State {
     Failed,
 }
 
-/// A decoded image or one on its way, what asked for it from afar, and the elements that show it or
-/// wait for it.
 struct Entry {
     state: State,
     asked: Option<RequestHandle>,
@@ -51,7 +45,6 @@ struct Entry {
     waiting: Vec<usize>,
 }
 
-/// The image an element shows, how it fills it, the same at its last size until ready, its picture.
 pub(super) struct Shown {
     source: ImageSource,
     fit: Fit,
@@ -63,7 +56,6 @@ pub(super) struct Shown {
     picture: Option<PictureId>,
 }
 
-/// The images elements show, shared by origin and size, with spares up to `SPARE_BYTES`.
 #[derive(Default)]
 pub(super) struct Pictures {
     pub(super) of_node: Vec<Option<usize>>,
@@ -95,7 +87,6 @@ impl Pictures {
 }
 
 impl Host {
-    /// Has a node show an image in its box, and any other that takes its place.
     pub(super) fn add_picture(
         &mut self,
         scene: &mut Scene,
@@ -138,7 +129,6 @@ impl Host {
         self.hold(pane, Thing::Image(node));
     }
 
-    /// Has the picture of an element go in another layer the next time it is shown.
     pub(super) fn part_picture(&mut self, scene: &mut Scene, node: usize, layer: LayerId) {
         let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
         if let Some(shown) = shown {
@@ -165,7 +155,6 @@ impl Host {
         }
     }
 
-    /// Gives an element `near` sight the image for its box, `detail` times finer, decoded if need be.
     pub(super) fn place_picture(
         &mut self,
         scene: &mut Scene,
@@ -215,7 +204,6 @@ impl Host {
         self.show_picture(scene, node, scale);
     }
 
-    /// Puts the element's picture where its fit says, or takes it out while there is no image.
     fn show_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
         let Some(index) = self.pictures.of_node[node] else {
             return;
@@ -313,7 +301,6 @@ impl Host {
         );
     }
 
-    /// The number of a request whose result is for a key.
     fn expect(&mut self, key: &Key) -> u64 {
         let pictures = &mut self.pictures;
         let id = pictures.next_request;
@@ -329,8 +316,6 @@ impl Host {
         State::Decoding(id)
     }
 
-    /// Asks a server for an image, which goes to be decoded from the thread it comes on. One that
-    /// does not come goes there as nothing, which is no image.
     fn ask(&mut self, id: u64, url: &str, size: Size) -> RequestHandle {
         let decoder = self.pictures.decoder().submitter();
         let hear = move |answer: Answer| {
@@ -373,12 +358,10 @@ impl Host {
         self.trim_spares(scene);
     }
 
-    /// Removes every image no element shows.
     pub(super) fn let_go_of_spares(&mut self, scene: &mut Scene) {
         self.trim_spares_to(scene, 0);
     }
 
-    /// Removes the oldest spare images until the others fit in `SPARE_BYTES`.
     fn trim_spares(&mut self, scene: &mut Scene) {
         self.trim_spares_to(scene, SPARE_BYTES);
     }
@@ -398,7 +381,6 @@ impl Host {
         }
     }
 
-    /// Takes the images the decoder finished into the scene and shows them; `true` if any.
     pub(super) fn take_decoded(&mut self, scene: &mut Scene, scale: f32) -> bool {
         let Some(decoder) = &self.pictures.decoder else {
             return false;
@@ -468,7 +450,6 @@ fn key_of(source: &ImageSource, size: Size) -> Key {
     Key { origin, size }
 }
 
-/// The rectangle and style of a picture showing an image of `size` texels in `frame`.
 fn fitted(
     frame: Rect,
     (width, height): (u32, u32),
@@ -503,7 +484,6 @@ fn fitted(
     (snap(rect, scale), style.radius(radius).corners(corners))
 }
 
-/// Who decoders wake when an image is ready to be shown.
 pub(crate) fn set_waker(waker: Waker) {
     with(|host| host.pictures.waker = Some(waker));
 }

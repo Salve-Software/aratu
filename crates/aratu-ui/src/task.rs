@@ -1,4 +1,4 @@
-//! Futures on the thread of the UI, where signals are: each goes on when what it waits for comes.
+//! Futures on the UI thread.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -16,7 +16,6 @@ use rustc_hash::FxHashMap;
 use crate::clock;
 use crate::timer::{self, Timer};
 
-/// The tasks that can go on, by number, and who hears that there are some.
 #[derive(Default)]
 struct Ready {
     tasks: Mutex<Vec<u64>>,
@@ -35,7 +34,6 @@ impl Ready {
     }
 }
 
-/// Tells, from any thread, that one task can go on; once until it does.
 struct Bell {
     task: u64,
     rung: AtomicBool,
@@ -60,7 +58,6 @@ struct Running {
     owner: Option<Scope>,
 }
 
-/// The number of the last task, and the ones not done yet; one is out of its place while it runs.
 #[derive(Default)]
 struct Tasks {
     last: u64,
@@ -69,7 +66,7 @@ struct Tasks {
 }
 
 thread_local! {
-    /// Never dropped: as the thread ends, what the futures hold may need what is gone already.
+    // Never dropped: at thread exit the futures may need thread locals that are already gone.
     static TASKS: RefCell<ManuallyDrop<Tasks>> = RefCell::default();
 }
 
@@ -77,20 +74,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Something `spawn` runs; dropping it changes nothing.
+/// A handle to a spawned future. Dropping it does not cancel the future.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Task(u64);
 
 impl Task {
-    /// Drops the future where it is; `false` when it was done already.
+    /// Cancels the future. Returns `false` when it had already finished.
     pub fn cancel(self) -> bool {
         let running = TASKS.with_borrow_mut(|tasks| tasks.running.remove(&self.0));
         running.is_some()
     }
 }
 
-/// Runs a future on this thread, so that it may hold signals and elements. It is dropped when the
-/// scope or the effect it was asked in ends or runs again; one asked in neither runs to its end.
+/// Runs a future on the UI thread. It is cancelled when its scope ends.
 pub fn spawn(future: impl Future<Output = ()> + 'static) -> Task {
     let owner = owner();
     let bell = TASKS.with_borrow_mut(|tasks| {
@@ -118,18 +114,15 @@ pub fn spawn(future: impl Future<Output = ()> + 'static) -> Task {
     task
 }
 
-/// Has the shell come back when a task of this thread can go on.
 pub(crate) fn set_waker(waker: Waker) {
     let ready = TASKS.with_borrow(|tasks| Arc::clone(&tasks.ready));
     *lock(&ready.waker) = Some(waker);
 }
 
-/// Whether some task waits only for `run_ready`.
 pub(crate) fn is_any_ready() -> bool {
     TASKS.with_borrow(|tasks| !lock(&tasks.ready.tasks).is_empty())
 }
 
-/// Takes each task that can go on a step further; what that makes ready waits for the next time.
 pub(crate) fn run_ready() {
     let numbers = TASKS.with_borrow(|tasks| std::mem::take(&mut *lock(&tasks.ready.tasks)));
     for number in numbers {
@@ -160,7 +153,7 @@ pub(crate) fn run_ready() {
     }
 }
 
-/// Is done once `delay` has passed.
+/// Completes after a delay.
 pub fn sleep(delay: Duration) -> Sleep {
     Sleep {
         until: clock::now() + delay,
@@ -168,7 +161,7 @@ pub fn sleep(delay: Duration) -> Sleep {
     }
 }
 
-/// What `sleep` gives.
+/// The future of a `sleep` call.
 #[derive(Debug)]
 #[must_use = "it waits for nothing until it is awaited"]
 pub struct Sleep {

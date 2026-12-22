@@ -193,7 +193,6 @@ fn measure_spinning_elements() {
     );
 }
 
-/// Median microseconds a frame spends on 1,800 turning elements, with `rest` between frames.
 fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
     let mut scene = Scene::new();
     let clock = signal(0.0_f32);

@@ -1,4 +1,4 @@
-//! Texts of parts that are each set in their own way: words in bold, in a color, that are tapped.
+//! Text with several styles, and links inside it.
 
 use aratu_scene::Rgba;
 use aratu_text::{FontFamily, Icon, Weight};
@@ -8,17 +8,16 @@ use crate::element::props::{Fixed, IntoProp, Prop, PropBox};
 use crate::element::texts::{Content, written};
 use crate::host::gestures::listeners::Tap;
 
-/// What an icon is in the text it is in: a character that stands for an object.
 pub(crate) const OBJECT: &str = "\u{fffc}";
 
-/// A part of a `rich` text. What it is not told is as in the text around it.
+/// A part of a `rich` text. Without properties of its own, it has the style of the text.
 pub struct Span {
     pub(crate) words: String,
     pub(crate) look: aratu_text::Span,
     pub(crate) tap: Option<Tap>,
 }
 
-/// A part of a `rich` text that shows some words.
+/// A `Span` with this text.
 pub fn span(words: impl Into<String>) -> Span {
     Span {
         words: words.into(),
@@ -40,7 +39,6 @@ impl From<String> for Span {
 }
 
 impl From<Icon> for Span {
-    /// An icon among the words, as large as they are.
     fn from(icon: Icon) -> Self {
         let mut shown = span(OBJECT);
         shown.look.icon = Some(icon);
@@ -73,19 +71,18 @@ impl Span {
         self
     }
 
-    /// Draws a line under the words.
     pub fn underline(mut self) -> Self {
         self.look.underline = true;
         self
     }
 
-    /// Draws a line through the words.
+    /// Draws a line through the text.
     pub fn strike(mut self) -> Self {
         self.look.strike = true;
         self
     }
 
-    /// Makes the words a link: `tap` runs when they are tapped, and nothing under them hears it.
+    /// Makes the span a link.
     pub fn on_tap(mut self, tap: impl FnMut() + 'static) -> Self {
         self.tap = Some(Box::new(tap));
         self
@@ -98,7 +95,7 @@ impl<const N: usize> IntoProp<Vec<Span>, Fixed> for [Span; N] {
     }
 }
 
-/// Shows parts one after the other as a text, each set in its own way.
+/// A text made of spans.
 pub fn rich<Kind>(spans: impl IntoProp<Vec<Span>, Kind>) -> Element {
     written(Content::Spans(Box::new(spans.into_prop().0)), 16.0)
 }

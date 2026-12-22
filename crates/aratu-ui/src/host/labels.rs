@@ -1,4 +1,4 @@
-//! The texts of the screen: what they say, and how they are measured and broken into rows.
+//! The mounted texts.
 
 use std::ops::Range;
 
@@ -13,10 +13,8 @@ use super::surroundings::scale_now;
 use crate::element::props::Prop;
 use crate::element::texts::{Content, FaceSpec, TextSpec};
 
-/// Maximum combined string and glyph capacity kept by a vacant label slot.
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
 
-/// The texts of a screen, as its layout measures them.
 struct Texts<'a> {
     label_of: &'a [Option<usize>],
     labels: &'a mut [Option<Label>],
@@ -62,7 +60,6 @@ impl Measure for Texts<'_> {
     }
 }
 
-/// A block of text: its content and box, and the glyphs some rows of it have in the scene.
 pub(super) struct Label {
     pub(super) content: String,
     written: [f32; 3],
@@ -78,7 +75,6 @@ pub(super) struct Label {
     pub(super) pane: Option<usize>,
 }
 
-/// The texts that are mounted, and what shapes and measures them.
 #[derive(Default)]
 pub(super) struct Labels {
     pub(super) of_node: Vec<Option<usize>>,
@@ -91,7 +87,6 @@ pub(super) struct Labels {
 }
 
 impl Host {
-    /// Gives a node the text its spec tells of, in a slot that is free or new.
     pub(super) fn add_label(
         &mut self,
         scene: &mut Scene,
@@ -170,7 +165,6 @@ impl Host {
         }
     }
 
-    /// Lays every text out again as much larger than written as `scale` says.
     pub(super) fn rescale_text(&mut self, scale: f32) {
         let Some(text) = self.labels.system.as_mut() else {
             return;
@@ -192,7 +186,6 @@ impl Host {
         self.due.layout = true;
     }
 
-    /// Takes the text of a node out of the scene, and keeps its slot for another.
     pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
         let Some(index) = self.labels.of_node[node].take() else {
             return;
@@ -262,7 +255,6 @@ impl Host {
         self.nodes.tree.compute(0, [width, height], &mut texts);
     }
 
-    /// Gives a text its box, on whole pixels, and breaks it into rows there.
     pub(super) fn place_label(&mut self, label: usize, frame: Rect, scale: f32) {
         let label = self.labels.all[label].as_mut().expect("mounted label");
         label.origin = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
@@ -276,7 +268,6 @@ impl Host {
     }
 }
 
-/// A text's style at `scale` times the size, line height and letter spacing it was written with.
 fn scaled(
     style: TextStyle,
     [size, line_height, letter_spacing]: [f32; 3],
@@ -290,7 +281,6 @@ fn scaled(
     }
 }
 
-/// A text system that asks the platform for fallback fonts and for color glyphs it cannot read.
 fn text_system() -> TextSystem {
     let text = TextSystem::new().with_platform(aratu_shell::text_platform());
     text.with_picture_decoder(|png, [width, height]| {

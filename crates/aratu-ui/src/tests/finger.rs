@@ -12,7 +12,6 @@ const ONE: Pointer = Pointer::Touch(0);
 const TWO: Pointer = Pointer::Touch(1);
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 
-/// What happened, in order.
 type Log = Rc<RefCell<Vec<String>>>;
 
 fn log(to: &Log, what: impl Into<String>) {
@@ -38,7 +37,6 @@ fn button(name: &'static str, to: &Log) -> Element {
         .on_tap(move || log(&tapped, format!("{name} tapped")))
 }
 
-/// A 400 by 400 view, its fingers, and a clock that goes on by a frame with each of their moves.
 struct Hand {
     scene: Scene,
     now: f64,
@@ -124,7 +122,6 @@ fn a_finger_scrolls_while_another_taps() {
     assert!(position.get() > scrolled + 40.0);
 }
 
-/// An element of 200 by 100 that tells of its pinches, at the top left unless something is around it.
 fn picture(pinches: &Rc<RefCell<Vec<Pinch>>>) -> Element {
     let pinches = Rc::clone(pinches);
     row()

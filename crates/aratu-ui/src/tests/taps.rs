@@ -1,5 +1,3 @@
-//! What a tap reaches.
-
 use std::cell::Cell;
 use std::rc::Rc;
 

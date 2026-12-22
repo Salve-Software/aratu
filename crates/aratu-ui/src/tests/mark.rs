@@ -19,7 +19,6 @@ fn mark(label: &str, width: f32) {
     access::assist(id, AccessAction::Mark { color, width });
 }
 
-/// The layer the line is in and where in it the line is, if it is drawn.
 fn line(scene: &Scene) -> Option<(&Layer, Rect)> {
     let layer = &scene[*scene.order().last()?];
     let rect = *layer.quads.rects().first()?;

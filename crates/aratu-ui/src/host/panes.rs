@@ -1,4 +1,4 @@
-//! What moves and is cut together, and the layers of the scene each such part paints in.
+//! Panes: groups of nodes that move and are clipped together, each with layers of its own.
 
 use aratu_layout::Axis;
 use aratu_reactive::{Effect, Scope, Signal};
@@ -16,7 +16,6 @@ use super::rows::Rows;
 use super::stretch::Stretch;
 use super::{Host, light};
 
-/// What moves and is cut together: the screen, or the inside of one scroll element.
 pub(super) struct Pane {
     pub(super) node: Option<usize>,
     pub(super) parent: usize,
@@ -59,7 +58,6 @@ pub(super) struct Pane {
     pub(super) stick: Option<Stick>,
 }
 
-/// What an element's pane does by the element's box: grow and turn about it, and slide by it.
 #[derive(Clone, Copy)]
 pub(super) struct Turn {
     pub(super) node: usize,
@@ -68,7 +66,6 @@ pub(super) struct Turn {
     pub(super) slide: [f32; 2],
 }
 
-/// A pane's scene layers in paint order; the first is inline, as nearly every pane has one.
 #[derive(Default)]
 pub(super) struct PaneLayers {
     pub(super) first: Option<LayerId>,
@@ -91,7 +88,6 @@ impl PaneLayers {
         self.first.into_iter().chain(self.rest.iter().copied())
     }
 
-    /// Takes every layer after the first.
     pub(super) fn take_rest(&mut self) -> Vec<LayerId> {
         std::mem::take(&mut self.rest)
     }
@@ -153,7 +149,6 @@ impl Pane {
     }
 }
 
-/// The panes, in the order they paint, and which one each node and layer is in.
 #[derive(Default)]
 pub(super) struct Panes {
     pub(super) all: Vec<Pane>,
@@ -182,7 +177,6 @@ impl std::ops::IndexMut<usize> for Panes {
 }
 
 impl Host {
-    /// The layer that what paints next in `pane` goes into, until `leave_layer` is told that it left.
     pub(super) fn layer_in(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
         let layer = match self.panes[pane].layers.last() {
             Some(layer) if !self.panes[pane].sealed => layer,
@@ -199,7 +193,6 @@ impl Host {
         layer
     }
 
-    /// Gives a pane one more layer, with nothing painted in it yet.
     fn give_layer(&mut self, layer: LayerId, pane: usize) {
         let at = layer.index();
         if at >= self.panes.painted.len() {
@@ -211,8 +204,6 @@ impl Host {
         self.due.scroll = true;
     }
 
-    /// Notes that something painted in a layer left it. With nothing in it any more the layer goes,
-    /// but for the first of its pane, or each pane between others would leave one behind.
     pub(super) fn leave_layer(&mut self, scene: &mut Scene, layer: LayerId) {
         let Some(painted) = self.panes.painted.get_mut(layer.index()) else {
             return;
@@ -234,7 +225,6 @@ impl Host {
         scene.remove_layer(layer);
     }
 
-    /// The topmost layer a pane and the ones inside it paint in the flow with.
     pub(super) fn top_of(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
         let overlay = self.panes[pane].overlay;
         let inside = |layer: &LayerId| {
@@ -260,7 +250,6 @@ impl Host {
         scene.order().iter().rev().copied().find(inside)
     }
 
-    /// The pane absolute elements in `pane` paint into, made on the first of them.
     pub(super) fn overlay_of(&mut self, scene: &mut Scene, pane: usize) -> usize {
         if let Some(overlay) = self.panes[pane].overlay {
             return overlay;
@@ -273,7 +262,6 @@ impl Host {
         overlay
     }
 
-    /// A pane inside `parent`, above all that `parent` has painted and below what it paints next.
     pub(super) fn open_pane(
         &mut self,
         scene: &mut Scene,
@@ -351,7 +339,6 @@ impl Host {
         }
     }
 
-    /// Takes a pane's layers out of the scene and frees its slot.
     pub(super) fn close_pane(&mut self, scene: &mut Scene, pane: usize) {
         if let Some(overlay) = self.panes[pane].overlay.take() {
             self.close_pane(scene, overlay);

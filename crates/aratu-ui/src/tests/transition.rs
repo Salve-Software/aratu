@@ -27,7 +27,6 @@ fn pass(scene: &mut Scene, seconds: f32) {
     flush(scene);
 }
 
-/// How far down and how faded each box of a color is drawn, from the top.
 fn drawn(scene: &Scene, color: Rgba) -> Vec<(f32, f32)> {
     let mut drawn = Vec::new();
     for layer in scene.layers() {

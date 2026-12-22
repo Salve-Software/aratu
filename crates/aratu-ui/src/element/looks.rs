@@ -1,4 +1,4 @@
-//! What an element paints around what is in it.
+//! Backgrounds, borders and shadows.
 
 use aratu_scene::{Corners, Rgba};
 use aratu_shell::Insets;
@@ -6,7 +6,7 @@ use aratu_shell::Insets;
 use super::Element;
 use super::props::{IntoProp, Prop};
 
-/// The shape of an element's box in one color, blurred, spread and moved from under it.
+/// A box shadow, with the meaning its parts have in CSS.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shadow {
     pub color: Rgba,
@@ -15,7 +15,7 @@ pub struct Shadow {
     pub spread: f32,
 }
 
-/// A fill from one color to another along a line at `radians` from upwards, clockwise.
+/// A linear gradient. At an angle of 0 it goes from bottom to top; angles grow clockwise.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gradient {
     pub from: Rgba,
@@ -23,7 +23,6 @@ pub struct Gradient {
     pub radians: f32,
 }
 
-/// What an element paints beyond a fill and a border all around, which few do.
 #[derive(Default)]
 pub(crate) struct TrimSpec {
     pub(crate) gradient: Option<Prop<Gradient>>,
@@ -37,13 +36,13 @@ impl Element {
         self
     }
 
-    /// Fills the element with a gradient, in place of a background.
+    /// Sets a gradient, which replaces the background.
     pub fn gradient<Kind>(mut self, gradient: impl IntoProp<Gradient, Kind>) -> Self {
         self.trim.get_or_insert_default().gradient = Some(gradient.into_prop().0);
         self
     }
 
-    /// Paints a shadow of the element's box under it, which taps go through.
+    /// Adds a shadow, which does not receive taps.
     pub fn shadow<Kind>(mut self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
         self.trim.get_or_insert_default().shadow = Some(shadow.into_prop().0);
         self
@@ -54,7 +53,7 @@ impl Element {
         self
     }
 
-    /// Rounds only `corners` by the radius, and leaves the others square.
+    /// Sets which corners `radius` rounds.
     pub fn corners(mut self, corners: Corners) -> Self {
         self.round.1 = corners;
         self
@@ -65,7 +64,7 @@ impl Element {
         self
     }
 
-    /// Paints a line inside each side as wide as `widths` say, besides the ones it already has.
+    /// Adds a border with its own width on each side.
     pub fn border_edges<Kind>(mut self, widths: Insets, color: impl IntoProp<Rgba, Kind>) -> Self {
         let edges = &mut self.trim.get_or_insert_default().edges;
         edges.push((widths, color.into_prop().0));
