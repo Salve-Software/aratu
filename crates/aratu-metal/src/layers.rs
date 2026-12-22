@@ -167,6 +167,7 @@ struct Group {
     runs: Runs,
     opacity: f32,
     placed: Placed,
+    stale: bool,
 }
 
 impl Group {
@@ -480,6 +481,7 @@ impl LayerTree {
                     clip: Rect::default(),
                     opacity: 1.0,
                     placed: Placed::ORIGIN,
+                    stale: false,
                 });
                 layer.invalidate();
             }
@@ -510,21 +512,30 @@ impl LayerTree {
                 pictures,
                 runs,
                 placed,
+                stale,
                 ..
             } = group;
-            if moved || clipped {
+            let bare =
+                layer.quads.is_empty() && layer.pictures.is_empty() && layer.glyphs.is_empty();
+            let was_stale = std::mem::take(stale);
+            let placing = moved || clipped || was_stale;
+            if placing && bare {
+                *stale = true;
+            } else if placing {
                 let now = Placed::of(&layer.placement());
                 if now.position != placed.position {
                     let [x, y] = now.position.map(f64::from);
                     container.setPosition(CGPoint { x, y });
-                    slide::shifted(container, placed.position, now.position);
+                    if !was_stale {
+                        slide::shifted(container, placed.position, now.position);
+                    }
                 }
                 if now.transform != placed.transform {
                     container.setAffineTransform(turn(now.transform));
                 }
                 *placed = now;
             }
-            if moved {
+            if moved && !bare {
                 stats.add(0);
             }
             if layer.take_track_change() {
@@ -700,6 +711,30 @@ mod tests {
                 .glyphs
                 .insert(Rect::new(x, at[1], 20.0, 24.0), style);
         }
+    }
+
+    #[test]
+    fn an_empty_layer_is_moved_once_it_holds_something() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let mut tree = LayerTree::new();
+        tree.sync(&mut scene, 1.0);
+        for down in 1..=3 {
+            scene[layer].set_offset([0.0, 10.0 * down as f32]);
+            tree.sync(&mut scene, 1.0);
+            assert_eq!(
+                tree.groups[0].placed.position,
+                [0.0, 0.0],
+                "nothing to move"
+            );
+        }
+
+        let style = QuadStyle::fill(Rgba::BLACK);
+        scene[layer]
+            .quads
+            .insert(Rect::new(0.0, 0.0, 10.0, 10.0), style);
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(tree.groups[0].placed.position, [0.0, 30.0]);
     }
 
     #[test]
