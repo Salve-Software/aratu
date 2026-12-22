@@ -173,6 +173,33 @@ fn a_bold_label_is_wider_than_a_regular_one() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn a_label_is_set_in_its_font_or_in_that_of_the_app() {
+    use crate::FontFamily;
+
+    let menlo = std::fs::read("/System/Library/Fonts/Menlo.ttc").expect("a font of macOS");
+    let files = Box::leak(Box::new([&*Box::leak(menlo.into_boxed_slice())]));
+    let menlo: &FontFamily = Box::leak(Box::new(FontFamily::new(files)));
+    let steps = |of_app: Option<&'static FontFamily>, label: crate::Element| {
+        host::reset();
+        host::set_font(of_app);
+        let mut scene = Scene::new();
+        host::mount(&mut scene, column().fill().child(label.font_size(20.0)));
+        host::flush(&mut scene, 400.0, 100.0, 1.0);
+        let glyphs = changed_glyph_rects(&mut scene);
+        [0, 1].map(|line| glyphs[2 * line + 1].x - glyphs[2 * line].x)
+    };
+    let words = "ll\nmm";
+    let [narrow, wide] = steps(None, text(words));
+    assert!(wide > narrow + 4.0, "{narrow} and {wide}");
+    for (of_app, label) in [(None, text(words).font(menlo)), (Some(menlo), text(words))] {
+        let [narrow, wide] = steps(of_app, label);
+        assert!((narrow - wide).abs() <= 1.0, "{narrow} and {wide}");
+    }
+    host::reset();
+}
+
+#[test]
 fn letters_spaced_apart_leave_room_that_grows_with_the_text() {
     let lefts = |spacing: f32, scale: f32| {
         host::set_text_scale(scale);

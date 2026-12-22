@@ -9,7 +9,7 @@ use aratu_reactive::{Signal, signal};
 use aratu_scene::{Corners, Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
-use aratu_text::{Align as TextAlign, TextStyle, Weight};
+use aratu_text::{Align as TextAlign, FontFamily, TextStyle, Weight};
 use rustc_hash::FxHashMap;
 
 use crate::Spring;
@@ -354,6 +354,7 @@ pub(crate) struct TextSpec {
 /// How a text is set beyond its size, weight and color, which few are.
 #[derive(Default)]
 pub(crate) struct FaceSpec {
+    pub(crate) font: Option<&'static FontFamily>,
     pub(crate) letter_spacing: f32,
     pub(crate) tabular: bool,
     pub(crate) tint: Option<Rgba>,
@@ -953,6 +954,11 @@ impl Element {
         let edges = &mut self.trim.get_or_insert_default().edges;
         edges.push((widths, color.into_prop().0));
         self
+    }
+
+    /// Sets the text in fonts the app brings, and what those lack in the system's.
+    pub fn font(self, family: &'static FontFamily) -> Self {
+        self.face(|face| face.font = Some(family))
     }
 
     pub fn font_size(mut self, pixels: f32) -> Self {

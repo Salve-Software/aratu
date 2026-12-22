@@ -33,6 +33,7 @@ use aratu_scene::{Rgba, Scene};
 
 #[cfg(target_os = "android")]
 pub use aratu_android::AndroidApp;
+pub use aratu_fonts::FontFamily;
 pub use stats::{FrameSample, Report};
 
 /// Gives the shell the activity it runs in; an Android entry point calls it before `run`.
@@ -60,6 +61,7 @@ pub struct Config {
     pub background: Rgba,
     pub dark_background: Option<Rgba>,
     pub largest_text: f32,
+    pub font: Option<&'static FontFamily>,
     pub max_frames: Option<u64>,
     pub on_first_frame: Option<fn()>,
     pub backend: Backend,
@@ -74,6 +76,7 @@ impl Default for Config {
             background: Rgba::WHITE,
             dark_background: None,
             largest_text: 2.0,
+            font: None,
             max_frames: None,
             on_first_frame: None,
             backend: Backend::Auto,

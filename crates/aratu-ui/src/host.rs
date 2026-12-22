@@ -72,7 +72,7 @@ use aratu_shell::trace::within;
 use aratu_shell::{
     Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
 };
-use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
+use aratu_text::{Emitted, FontFamily, Paragraph, TextStyle, TextSystem};
 use rustc_hash::{FxHashMap, FxHashSet};
 use trim::{Trim, add_shadow, gradient_style};
 
@@ -496,6 +496,7 @@ struct Host {
     pinch: Option<Pinching>,
     by_quad: FxHashMap<(LayerId, QuadId), usize>,
     text: Option<TextSystem>,
+    font: Option<&'static FontFamily>,
     panes: Vec<Pane>,
     motions: Vec<Option<(Effect, Rc<Motion>)>>,
     baked: Vec<(usize, Rc<Motion>)>,
@@ -580,6 +581,7 @@ impl Default for Host {
             pinch: None,
             by_quad: FxHashMap::default(),
             text: None,
+            font: None,
             panes: Vec::new(),
             motions: Vec::new(),
             baked: Vec::new(),
@@ -1080,6 +1082,7 @@ impl Host {
         let face = spec.face.map_or_else(FaceSpec::default, |face| *face);
         let written = [spec.size, line_height, face.letter_spacing];
         let style = TextStyle {
+            family: face.font,
             weight: spec.weight,
             italic: spec.italic,
             align: spec.align,
@@ -1088,7 +1091,8 @@ impl Host {
             ..scaled(TextStyle::new(spec.size, color), written, scale_now())
         };
         let layer = self.layer_in(scene, pane);
-        let text = self.text.get_or_insert_with(text_system);
+        let font = self.font;
+        let text = (self.text).get_or_insert_with(|| text_system().with_family(font));
         let index = self.free_labels.pop().unwrap_or_else(|| {
             self.labels.push(None);
             self.labels.len() - 1
@@ -2239,9 +2243,9 @@ fn snap(frame: Rect, scale: f32) -> Rect {
 pub(crate) fn mount(scene: &mut Scene, root: Element) {
     let bindings = with(|host| {
         let mut bindings = Vec::new();
-        let waker = host.pictures.waker.take();
+        let (font, waker) = (host.font, host.pictures.waker.take());
         *host = Host::default();
-        host.pictures.waker = waker;
+        (host.font, host.pictures.waker) = (font, waker);
         host.open_pane(scene, None, 0);
         host.layout_dirty = true;
         host.add(scene, 0, root, None, &mut bindings);
@@ -2362,6 +2366,11 @@ pub fn text_scale() -> f32 {
 /// The scale texts are made at now, which nothing that makes them follows by reading it.
 fn scale_now() -> f32 {
     TEXT_SCALE.with(|scale| untrack(|| scale.get()))
+}
+
+/// The fonts of the texts that ask for none, told before the first of them is mounted.
+pub(crate) fn set_font(font: Option<&'static FontFamily>) {
+    with(|host| host.font = font);
 }
 
 pub(crate) fn set_text_scale(now: f32) {

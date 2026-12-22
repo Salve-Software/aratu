@@ -80,7 +80,7 @@ pub use aratu_reactive::{
 };
 pub use aratu_scene::{Corners, Image, Rgba};
 pub use aratu_shell::Keyboard;
-pub use aratu_text::{Align as TextAlign, Weight};
+pub use aratu_text::{Align as TextAlign, FontFamily, Weight};
 pub use back::on_back;
 pub use element::{
     Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Reactive, Shadow, column,
@@ -115,10 +115,12 @@ pub fn run_with(
     root: impl FnOnce() -> Element + 'static,
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
+    let font = config.font;
     aratu_shell::run(
         config,
         Screen {
             root: Some(root),
+            font,
             on_frame,
             started: Instant::now(),
             caret: None,
@@ -131,6 +133,7 @@ pub fn run_with(
 
 struct Screen<R, F> {
     root: Option<R>,
+    font: Option<&'static FontFamily>,
     on_frame: F,
     started: Instant,
     caret: Option<[f32; 4]>,
@@ -194,6 +197,7 @@ impl<R, F> Screen<R, F> {
 impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     fn start(&mut self, cx: &mut Cx) {
         host::set_waker(cx.waker());
+        host::set_font(self.font);
         host::set_safe_area(cx.view.safe_area);
         host::set_appearance(cx.view.appearance);
         host::set_text_scale(cx.view.text_scale);
