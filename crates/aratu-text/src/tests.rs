@@ -1097,7 +1097,11 @@ fn a_denser_display_gets_more_texels_for_the_same_logical_size() {
 #[cfg(target_vendor = "apple")]
 #[test]
 fn an_emoji_is_a_picture_in_its_own_colors() {
-    let mut system = with_pictures();
+    let mut system = with_pictures().with_platform(Platform {
+        installed: Some(aratu_fonts::installed),
+        emoji: Some(|size| [size + 4.0, 4.0]),
+        ..Platform::default()
+    });
     let mut scene = Scene::new();
     let paragraph = system.paragraph("a🎉🎉", STYLE);
     let inks = inks(&mut system, &paragraph, &mut scene);
@@ -1261,7 +1265,7 @@ fn the_platform_tells_an_outline_its_font_does_not() {
 fn the_platform_draws_a_color_glyph_whose_picture_is_not_read() {
     fn draw(source: &Source, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
         assert!(source.file.ends_with("Apple Color Emoji.ttc"), "{source:?}");
-        assert_eq!(size, 40.0);
+        assert_eq!(size, 32.0);
         assert_ne!(glyph, 0);
         Some((Image::new(4, 2, vec![255; 32])?, [-1, 3]))
     }
