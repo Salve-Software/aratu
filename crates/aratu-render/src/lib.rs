@@ -1,16 +1,25 @@
-//! The contract between the shell and a GPU backend, and the pixel tests every backend passes.
+//! The renderer every GPU backend shares, what it asks of the GPU's API, the contract with the
+//! shell and the pixel tests that all of them pass.
 
+mod blocks;
 mod changes;
 #[cfg(feature = "conformance")]
 pub mod conformance;
+mod gpu;
 mod looks;
+mod renderer;
+mod staging;
 
 use std::ops::Range;
 
 use aratu_scene::{Placement, Rect, Rgba, Scene};
 
+pub use blocks::{Blocks, Part};
 pub use changes::{AtlasChange, Changes, LayerChange, RunChange, StoreChange, Told};
+pub use gpu::{Gpu, LayerConstants, Pass, Shader, Texels};
 pub use looks::{Look, Looks, Start};
+pub use renderer::{Renderer, SceneRenderer};
+pub use staging::Staging;
 
 /// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.
 #[derive(Clone, Copy, Debug, PartialEq)]

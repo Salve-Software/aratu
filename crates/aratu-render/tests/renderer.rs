@@ -1,0 +1,579 @@
+//! The renderer on a GPU made up here, whose frames run as late as the test wants.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::ops::Range;
+use std::rc::Rc;
+
+use aratu_render::{Changes, Gpu, LayerConstants, Pass, Renderer, Shader, Texels, Told, Viewport};
+use aratu_scene::{
+    Atlas, AtlasRegion, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId, PictureId,
+    PictureRun, Placement, QuadStyle, Rect, Rgba, Room, Scene, Store, Transform,
+};
+
+const VIEWPORT: Viewport = Viewport {
+    width: 400,
+    height: 400,
+    scale: 4.0,
+};
+const SIDE: f32 = 100.0;
+const SLOT: u64 = 16;
+/// Frames the GPU has at once, at most.
+const LATE: usize = 3;
+
+type Memory = Rc<RefCell<Vec<u8>>>;
+
+#[derive(Clone)]
+struct Sheet {
+    width: usize,
+    each: usize,
+    texels: Memory,
+}
+
+impl Sheet {
+    fn rows(&self, [x, y, width, height]: [usize; 4]) -> Vec<u8> {
+        let texels = self.texels.borrow();
+        let rows = (y..y + height).map(|row| (row * self.width + x) * self.each);
+        rows.flat_map(|at| texels[at..at + width * self.each].to_vec())
+            .collect()
+    }
+}
+
+/// What a frame shows, one after the other.
+#[derive(Debug, PartialEq)]
+enum Thing {
+    Layer(LayerConstants, [u32; 4]),
+    Box(Rect, QuadStyle),
+    Picture(Rect, ImageStyle, Vec<u8>),
+    Glyph(Rect, GlyphStyle, Vec<u8>),
+}
+
+struct Draw {
+    layer: LayerConstants,
+    clip: [u32; 4],
+    shader: Shader,
+    columns: Memory,
+    sheet: Option<Sheet>,
+    slots: Range<u64>,
+}
+
+impl Draw {
+    /// The bytes it reads of the columns, in both halves.
+    fn reads(&self) -> [Range<u64>; 2] {
+        let half = self.columns.borrow().len() as u64 / 2;
+        [0, half].map(|first| first + self.slots.start * SLOT..first + self.slots.end * SLOT)
+    }
+
+    fn run(&self, shown: &mut Vec<Thing>) {
+        if let Some(layer) = news(shown, Thing::Layer(self.layer, self.clip)) {
+            shown.push(layer);
+        }
+        let columns = self.columns.borrow();
+        let half = columns.len() as u64 / 2;
+        for slot in self.slots.clone() {
+            let cell = |first: u64| {
+                let at = (first + slot * SLOT) as usize;
+                &columns[at..at + SLOT as usize]
+            };
+            let rect: Rect = bytemuck::pod_read_unaligned(cell(0));
+            if rect.w <= 0.0 || rect.h <= 0.0 {
+                continue;
+            }
+            let rows = |region: [usize; 4]| self.sheet.as_ref().expect("a texture").rows(region);
+            shown.push(match self.shader {
+                Shader::Picture => {
+                    let style: ImageStyle = bytemuck::pod_read_unaligned(cell(half));
+                    Thing::Picture(rect, style, rows([0, 0, 2, 2]))
+                }
+                Shader::Glyph => {
+                    let style: GlyphStyle = bytemuck::pod_read_unaligned(cell(half));
+                    Thing::Glyph(rect, style, rows(style.atlas.map(usize::from)))
+                }
+                _ => {
+                    let style = bytemuck::pod_read_unaligned(cell(half));
+                    Thing::Box(rect, style)
+                }
+            });
+        }
+    }
+}
+
+struct Write {
+    columns: Memory,
+    at: u64,
+    bytes: Vec<u8>,
+}
+
+/// A GPU that runs its frames only when told to.
+#[derive(Default)]
+struct Fake {
+    given: u64,
+    done: u64,
+    waiting: Vec<Write>,
+    frames: VecDeque<(Vec<Write>, Vec<Draw>)>,
+    shown: Vec<Vec<Thing>>,
+    made: usize,
+}
+
+impl Fake {
+    /// Does the first of the frames it has.
+    fn run(&mut self) {
+        let (writes, draws) = self.frames.pop_front().expect("a frame");
+        for write in writes {
+            let at = write.at as usize;
+            write.columns.borrow_mut()[at..at + write.bytes.len()].copy_from_slice(&write.bytes);
+        }
+        let mut shown = Vec::new();
+        for draw in draws {
+            draw.run(&mut shown);
+        }
+        self.shown.push(shown);
+        self.done += 1;
+    }
+}
+
+struct FakePass<'a> {
+    layer: LayerConstants,
+    clip: [u32; 4],
+    shader: Option<Shader>,
+    columns: Option<Memory>,
+    sheet: Option<Sheet>,
+    draws: &'a mut Vec<Draw>,
+}
+
+impl Gpu for Fake {
+    type Error = ();
+    type Columns = Memory;
+    type Texture = Sheet;
+    type Target = ();
+    type Pass<'a> = FakePass<'a>;
+
+    fn next(&self) -> u64 {
+        self.given + 1
+    }
+
+    fn uses(&self, frame: u64) -> bool {
+        frame > self.done
+    }
+
+    fn columns(&mut self, bytes: u64) -> Result<Memory, ()> {
+        self.made += 1;
+        Ok(Rc::new(RefCell::new(vec![0; bytes as usize])))
+    }
+
+    fn write(&mut self, columns: &Memory, at: u64, bytes: &[u8]) {
+        let ends = at..at + bytes.len() as u64;
+        for draw in self.frames.iter().flat_map(|(_, draws)| draws) {
+            let is_read = |read: Range<u64>| read.start < ends.end && ends.start < read.end;
+            let same = Rc::ptr_eq(&draw.columns, columns);
+            assert!(
+                !same || !draw.reads().into_iter().any(is_read),
+                "it is read"
+            );
+        }
+        columns.borrow_mut()[at as usize..ends.end as usize].copy_from_slice(bytes);
+    }
+
+    fn write_next(&mut self, columns: &Memory, at: u64, bytes: &[u8]) -> Result<(), ()> {
+        self.waiting.push(Write {
+            columns: Rc::clone(columns),
+            at,
+            bytes: bytes.to_vec(),
+        });
+        Ok(())
+    }
+
+    fn texture(&mut self, [width, height]: [u32; 2], texels: Texels) -> Result<Sheet, ()> {
+        let each = if texels == Texels::Color { 4 } else { 1 };
+        let width = width as usize;
+        let texels = Rc::new(RefCell::new(vec![9; width * height as usize * each]));
+        Ok(Sheet {
+            width,
+            each,
+            texels,
+        })
+    }
+
+    fn fill(&mut self, sheet: &mut Sheet, region: AtlasRegion, rows: &[u8]) -> Result<(), ()> {
+        let row = region.width as usize * sheet.each;
+        assert_eq!(rows.len(), row * region.height as usize);
+        for (y, texels) in (region.y as usize..).zip(rows.chunks_exact(row)) {
+            let at = (y * sheet.width + region.x as usize) * sheet.each;
+            sheet.texels.borrow_mut()[at..at + row].copy_from_slice(texels);
+        }
+        Ok(())
+    }
+
+    fn pass(&mut self, _: &(), _: Rgba, draw: impl FnOnce(&mut FakePass<'_>)) -> Result<(), ()> {
+        let mut draws = Vec::new();
+        draw(&mut FakePass {
+            layer: bytemuck::Zeroable::zeroed(),
+            clip: [0, 0, VIEWPORT.width, VIEWPORT.height],
+            shader: None,
+            columns: None,
+            sheet: None,
+            draws: &mut draws,
+        });
+        self.frames
+            .push_back((std::mem::take(&mut self.waiting), draws));
+        self.given += 1;
+        Ok(())
+    }
+}
+
+impl Pass<Fake> for FakePass<'_> {
+    fn clip(&mut self, area: [u32; 4]) {
+        assert_ne!(area, self.clip, "told only when it changes");
+        self.clip = area;
+    }
+
+    fn layer(&mut self, layer: &LayerConstants) {
+        self.layer = *layer;
+    }
+
+    fn shader(&mut self, shader: Shader) {
+        assert_ne!(self.shader, Some(shader), "told only when it changes");
+        self.shader = Some(shader);
+    }
+
+    fn columns(&mut self, columns: &Memory) {
+        self.columns = Some(Rc::clone(columns));
+    }
+
+    fn texture(&mut self, sheet: &Sheet) {
+        self.sheet = Some(sheet.clone());
+    }
+
+    fn draw(&mut self, vertex: i32, corners: u32, ahead: u32) {
+        let shader = self.shader.expect("a shader");
+        let is_cut = matches!(shader, Shader::RichCut | Shader::WholeCut);
+        assert_eq!(is_cut, ahead > 0);
+        let quads = if is_cut { 4 } else { 1 };
+        let first = vertex as u64 / 4 / quads;
+        self.draws.push(Draw {
+            layer: self.layer,
+            clip: self.clip,
+            shader,
+            columns: self.columns.clone().expect("columns"),
+            sheet: self.sheet.clone(),
+            slots: first..first + u64::from(corners) / 6 / quads,
+        });
+    }
+}
+
+/// A layer placed otherwise than the last one shown.
+fn news(shown: &[Thing], layer: Thing) -> Option<Thing> {
+    let mut layers = shown.iter().rev();
+    let last = layers.find(|thing| matches!(thing, Thing::Layer(..)));
+    (last != Some(&layer)).then_some(layer)
+}
+
+/// What a frame of the scene as it is has to show.
+fn wanted(scene: &Scene) -> Vec<Thing> {
+    let mut shown = Vec::new();
+    for id in scene.order() {
+        let layer = &scene[*id];
+        let first = shown.len();
+        shown.extend(boxes(layer));
+        let mut runs: Vec<PictureRun> = Vec::new();
+        layer.pictures.runs(&mut runs);
+        for run in runs {
+            let Some((_, image)) = scene.images.slot(run.image) else {
+                continue;
+            };
+            let slots = run.first..run.first + run.count;
+            for (rect, style) in seen(&layer.pictures)
+                .filter(|(slot, _)| slots.contains(slot))
+                .map(|(_, thing)| thing)
+            {
+                shown.push(Thing::Picture(rect, style, image.pixels().to_vec()));
+            }
+        }
+        let across = scene.atlas.size().0 as usize;
+        for (_, (rect, style)) in seen(&layer.glyphs) {
+            let [x, y, w, h] = style.atlas.map(usize::from);
+            let rows = (y..y + h).flat_map(|row| &scene.atlas.pixels()[row * across + x..][..w]);
+            shown.push(Thing::Glyph(rect, style, rows.copied().collect()));
+        }
+        if shown.len() > first {
+            let Placement {
+                clip,
+                offset,
+                transform,
+                opacity,
+            } = layer.placement();
+            let clip = clip.and_then(|clip| VIEWPORT.scissor(clip));
+            let Transform { matrix, translate } = transform;
+            assert_eq!((matrix, translate), ([1.0, 0.0, 0.0, 1.0], [0.0; 2]));
+            let points = 2.0 / SIDE;
+            let constants = LayerConstants {
+                across: [points, 0.0],
+                down: [0.0, points],
+                offset,
+                translate: [-1.0; 2],
+                pixel: 0.25,
+                opacity,
+            };
+            let whole = [0, 0, VIEWPORT.width, VIEWPORT.height];
+            let layer = Thing::Layer(constants, clip.unwrap_or(whole));
+            if let Some(layer) = news(&shown[..first], layer) {
+                shown.insert(first, layer);
+            }
+        }
+    }
+    shown
+}
+
+fn seen<S: Copy + Default + PartialEq>(
+    store: &Store<S>,
+) -> impl Iterator<Item = (usize, (Rect, S))> + '_ {
+    let slots = store
+        .rects()
+        .iter()
+        .copied()
+        .zip(store.styles().iter().copied());
+    slots.enumerate().filter(|(_, (rect, _))| rect.w > 0.0)
+}
+
+fn boxes(layer: &Layer) -> impl Iterator<Item = Thing> + '_ {
+    seen(&layer.quads).map(|(_, (rect, style))| Thing::Box(rect, style))
+}
+
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 16) as usize % end
+    }
+
+    fn rect(&mut self) -> Rect {
+        let [w, h] = [(); 2].map(|()| 1.0 + self.below([8, 90][self.0 as usize >> 20 & 1]) as f32);
+        let x = self.below((SIDE - w) as usize) as f32;
+        Rect::new(x, self.below((SIDE - h) as usize) as f32, w, h)
+    }
+
+    fn color(&mut self) -> Rgba {
+        Rgba::rgb(self.below(256) as u8, self.below(256) as u8, 7)
+    }
+
+    fn style(&mut self) -> QuadStyle {
+        let (fill, other) = (self.color(), self.color());
+        match self.below(4) {
+            0 => QuadStyle::fill(fill).radius(3.0).border(1.0, other),
+            1 => QuadStyle::shadow(other, 6.0),
+            _ => QuadStyle::fill(fill),
+        }
+    }
+}
+
+/// A scene that changes at random, with what is in it.
+struct Screen {
+    random: Random,
+    scene: Scene,
+    layers: Vec<LayerId>,
+    images: Vec<ImageId>,
+    pictures: Vec<(LayerId, PictureId)>,
+    glyphs: Vec<[u16; 4]>,
+}
+
+impl Screen {
+    fn new(seed: u32) -> Self {
+        let mut scene = Scene::new();
+        scene.atlas = Atlas::new(64, 16);
+        let layers = (0..3).map(|_| scene.push_layer()).collect();
+        Self {
+            random: Random(seed),
+            scene,
+            layers,
+            images: Vec::new(),
+            pictures: Vec::new(),
+            glyphs: Vec::new(),
+        }
+    }
+
+    fn change(&mut self) {
+        let layer = self.layers[self.random.below(self.layers.len())];
+        let rect = self.random.rect();
+        match self.random.below(16) {
+            0..=3 => {
+                for _ in 0..1 + self.random.below(60) {
+                    let (rect, style) = (self.random.rect(), self.random.style());
+                    self.scene[layer].quads.insert(rect, style);
+                }
+            }
+            4 => {
+                for _ in 0..self.random.below(900) {
+                    let style = self.random.style();
+                    self.scene[layer].quads.insert(rect, style);
+                }
+            }
+            5..=7 => {
+                let slots = self.scene[layer].quads.slots();
+                for _ in 0..self.random.below(40) {
+                    let at = Rect::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, 0.0, 0.0);
+                    let Some(id) = self.scene[layer].quads.hit_test(at.x, at.y) else {
+                        break;
+                    };
+                    let style = self.random.style();
+                    match self.random.below(3) {
+                        0 => drop(self.scene[layer].quads.remove(id)),
+                        1 => drop(self.scene[layer].quads.set_style(id, style)),
+                        _ => drop(self.scene[layer].quads.set_rect(id, self.random.rect())),
+                    }
+                }
+                assert!(self.scene[layer].quads.slots() <= slots);
+            }
+            8 | 9 => {
+                let texels: Vec<u8> = (0..4).flat_map(|_| self.random.color().0).collect();
+                let image = Image::new(2, 2, texels).expect("four bytes a texel");
+                let image = self.scene.images.insert(image);
+                self.images.push(image);
+                let style = ImageStyle::new(image.slot(), [0, 0, 2, 2]);
+                for _ in 0..1 + self.random.below(3) {
+                    let rect = self.random.rect();
+                    let picture = self.scene[layer].pictures.insert(rect, style);
+                    self.pictures.push((layer, picture));
+                }
+            }
+            10 if !self.images.is_empty() => {
+                let gone = self
+                    .images
+                    .swap_remove(self.random.below(self.images.len()));
+                self.scene.images.remove(gone);
+                for (layer, picture) in &self.pictures {
+                    let pictures = &mut self.scene[*layer].pictures;
+                    let shows = pictures.style(*picture).map(|style| style.image);
+                    if shows == Some(gone.slot()) {
+                        pictures.remove(*picture);
+                    }
+                }
+            }
+            11..=13 => {
+                let (w, h) = (
+                    1 + self.random.below(12) as u32,
+                    1 + self.random.below(12) as u32,
+                );
+                let region = loop {
+                    if let Some(region) = self.scene.atlas.allocate(w, h) {
+                        break region;
+                    }
+                    let room = self.scene.make_room([w, h], []);
+                    if let Some(Room::Packed(moves)) = room {
+                        let kept = self.glyphs.iter().filter_map(|old| moves.get(*old));
+                        self.glyphs = kept.collect();
+                    }
+                };
+                let coverage: Vec<u8> = (0..w * h).map(|_| self.random.below(256) as u8).collect();
+                self.scene.atlas.write(region, &coverage);
+                self.glyphs.push(region);
+                for _ in 0..1 + self.random.below(30) {
+                    let [x, y, w, h] = self.glyphs[self.random.below(self.glyphs.len())];
+                    let style = GlyphStyle::new(x, y, w, h, self.random.color());
+                    let rect = self.random.rect();
+                    self.scene[layer].glyphs.insert(rect, style);
+                }
+            }
+            14 => {
+                self.scene.remove_layer(layer);
+                self.pictures.retain(|(at, _)| *at != layer);
+                self.layers.retain(|id| *id != layer);
+                self.layers.push(self.scene.push_layer());
+            }
+            _ => {
+                let cut = self.random.below(4) as f32 / 4.0;
+                let clip = Rect::new(0.0, 0.0, SIDE, SIDE - 1.0 + cut);
+                self.scene[layer].set_clip(Some(clip));
+                self.scene[layer].set_opacity(0.25 + self.random.below(3) as f32 / 4.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_frame_shows_the_scene_it_was_told_of_however_late_it_runs() {
+    for seed in 0..60 {
+        let mut screen = Screen::new(seed);
+        let mut renderer = Renderer::new(Fake::default());
+        let (mut told, mut changes) = (Told::default(), Changes::default());
+        let mut expected = Vec::new();
+        for _ in 0..60 {
+            for _ in 0..screen.random.below(4) {
+                screen.change();
+            }
+            told.tell(&mut screen.scene, VIEWPORT, &mut changes);
+            if screen.random.below(4) == 0 {
+                continue;
+            }
+            expected.push(wanted(&screen.scene));
+            let drawn = renderer.draw(&(), Rgba::WHITE, &mut changes);
+            assert!(drawn.is_ok());
+            let gpu = renderer.gpu_mut();
+            while gpu.frames.len() > screen.random.below(LATE + 1) {
+                gpu.run();
+            }
+        }
+        let gpu = renderer.gpu_mut();
+        while !gpu.frames.is_empty() {
+            gpu.run();
+        }
+        assert_eq!(gpu.shown.len(), expected.len());
+        for (frame, (shown, wanted)) in gpu.shown.iter().zip(&expected).enumerate() {
+            let same = shown.iter().zip(wanted).take_while(|(a, b)| a == b).count();
+            assert!(
+                shown == wanted,
+                "seed {seed}, frame {frame}: {:?} instead of {:?}",
+                shown.get(same),
+                wanted.get(same)
+            );
+        }
+    }
+}
+
+#[test]
+fn what_is_gone_leaves_its_memory_to_what_comes() {
+    let mut renderer = Renderer::new(Fake::default());
+    let (mut told, mut changes) = (Told::default(), Changes::default());
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let rect = Rect::new(0.0, 0.0, 8.0, 8.0);
+    for round in 0..400 {
+        let many = 1 + round * 7 % 300;
+        let style = QuadStyle::fill(Rgba::BLACK);
+        let ids: Vec<_> = (0..many)
+            .map(|_| scene[layer].quads.insert(rect, style))
+            .collect();
+        told.tell(&mut scene, VIEWPORT, &mut changes);
+        assert_eq!(renderer.draw(&(), Rgba::WHITE, &mut changes), Ok(1));
+        if round % 3 > 0 {
+            renderer.gpu_mut().run();
+        }
+        for id in ids {
+            scene[layer].quads.remove(id);
+        }
+        while renderer.gpu().frames.len() > 2 {
+            renderer.gpu_mut().run();
+        }
+    }
+    assert_eq!(renderer.gpu().made, 1, "one block holds so little");
+}
+
+#[test]
+fn what_was_let_go_of_comes_back_when_told_anew() {
+    let mut renderer = Renderer::new(Fake::default());
+    let mut screen = Screen::new(7);
+    for _ in 0..40 {
+        screen.change();
+    }
+    let mut changes = Changes::default();
+    for _ in 0..2 {
+        Told::default().tell(&mut screen.scene, VIEWPORT, &mut changes);
+        let drawn = renderer.draw(&(), Rgba::WHITE, &mut changes);
+        assert!(drawn.is_ok() && renderer.held_bytes() > 0);
+        renderer.gpu_mut().run();
+        renderer.release();
+        assert_eq!(renderer.held_bytes(), 0);
+    }
+    let shown = &renderer.gpu().shown;
+    assert!(shown[0] == wanted(&screen.scene) && shown[0] == shown[1]);
+}
