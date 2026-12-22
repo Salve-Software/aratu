@@ -15,17 +15,17 @@ about line width makes no frame faster. Do not format by hand: write, then run `
 
 ## Project lints
 
-They live in `[workspace.lints]` in the root `Cargo.toml`, and each crate inherits them with
-`[lints] workspace = true`.
+They live in `[workspace.lints]` in the root `Cargo.toml`, and **every crate inherits them** with
+`[lints] workspace = true`. No crate has a lint table of its own.
 
-**`unsafe_code = "forbid"`.** Only the crates that call a system have `unsafe`: `aratu-metal`, for
-Objective-C (ADR-0005), `aratu-android`, for the NDK and JNI (ADR-0030), and `aratu-vulkan`
-(ADR-0039). Each sets `unsafe_op_in_unsafe_fn = "deny"` and
-`clippy::undocumented_unsafe_blocks = "deny"` in its own `Cargo.toml`, and every block carries a
-`// SAFETY:` comment. Another crate that needs `unsafe` does the same and records the reason in an
-ADR. Two set `unsafe_code = "deny"` and expect it in one place alone: `aratu-fonts`, where it maps a
-file (ADR-0059), and an example built for Android, on the `android_main` it exports for the
-`NativeActivity` glue (ADR-0014).
+- **`unsafe_code = "deny"`.** Only the crates that call a system have `unsafe`, and they say so once,
+  at the top of `lib.rs`: `#![expect(unsafe_code, reason = "Vulkan is a C API")]`. They are
+  `aratu-metal` (ADR-0005), `aratu-android` (ADR-0030), `aratu-vulkan` (ADR-0039) and `aratu-web`.
+  `aratu-fonts` expects it on the one function that maps a file (ADR-0059). Another crate that needs
+  it records the reason in an ADR.
+- **`undocumented_unsafe_blocks = "deny"`** and `unsafe_op_in_unsafe_fn = "deny"`: every block has
+  its `// SAFETY:` (`comments.md`).
+- **`unreachable_pub`.** What nobody outside the crate can reach is not `pub`.
 
 ## Suppressing a lint
 
