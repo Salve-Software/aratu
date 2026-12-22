@@ -13,6 +13,9 @@ use crate::{Answer, Error, Method, Request, Sender, Sent};
 const PATIENCE: Duration = Duration::from_secs(20);
 const LARGE: usize = 3 << 20;
 
+/// What a sender has to do, in a few words, and what checks it.
+type Case = (&'static str, fn(Sender));
+
 /// Declares a `#[test]` for each thing a sender has to do.
 #[macro_export]
 macro_rules! sender_tests {
@@ -46,7 +49,7 @@ macro_rules! sender_tests {
 
 /// Runs every case one after another, for where tests cannot be told apart; panics as one fails.
 pub fn all(send: Sender, mut tell: impl FnMut(&str)) {
-    let cases: [(&str, fn(Sender)); 14] = [
+    let cases: [Case; 14] = [
         (
             "an answer has its parts",
             an_answer_has_its_status_its_headers_and_its_body,
