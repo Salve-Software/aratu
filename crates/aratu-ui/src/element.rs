@@ -175,7 +175,6 @@ pub struct Element {
     pub(crate) round: (f32, Corners),
     pub(crate) border: (f32, Prop<Rgba>),
     pub(crate) text: Option<TextSpec>,
-    pub(crate) tint: Option<Rgba>,
     pub(crate) overlay: bool,
     pub(crate) trim: Option<Box<TrimSpec>>,
     pub(crate) handlers: Option<Box<Handlers>>,
@@ -349,8 +348,15 @@ pub(crate) struct TextSpec {
     pub(crate) italic: bool,
     pub(crate) align: TextAlign,
     pub(crate) max_lines: Option<u32>,
+    pub(crate) face: Option<Box<FaceSpec>>,
+}
+
+/// How a text is set beyond its size, weight and color, which few are.
+#[derive(Default)]
+pub(crate) struct FaceSpec {
     pub(crate) letter_spacing: f32,
     pub(crate) tabular: bool,
+    pub(crate) tint: Option<Rgba>,
 }
 
 fn flex(direction: aratu_layout::Axis) -> Element {
@@ -361,7 +367,6 @@ fn flex(direction: aratu_layout::Axis) -> Element {
         round: (0.0, Corners::ALL),
         border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
         text: None,
-        tint: None,
         overlay: false,
         trim: None,
         handlers: None,
@@ -508,8 +513,7 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
         italic: false,
         align: TextAlign::Start,
         max_lines: None,
-        letter_spacing: 0.0,
-        tabular: false,
+        face: None,
     });
     element
 }
@@ -540,7 +544,7 @@ impl Element {
             Prop::Fixed(ink) => (field.ink, text.color) = (ink, Prop::Fixed(ink)),
             Prop::Reactive(inks) => field.inks = Some(inks),
         }
-        field.tint = self.tint.take();
+        field.tint = text.face.as_ref().and_then(|face| face.tint);
         let natural = || TextStyle::new(text.size, field.ink).line_height;
         let line = text.line_height.unwrap_or_else(natural);
         let rows =
@@ -596,6 +600,13 @@ impl Element {
             Prop::Reactive(value) => self
                 .restyles
                 .push(Box::new(move |style| apply(style, value()))),
+        }
+        self
+    }
+
+    fn face(mut self, change: impl FnOnce(&mut FaceSpec)) -> Self {
+        if let Some(text) = &mut self.text {
+            change(text.face.get_or_insert_default());
         }
         self
     }
@@ -742,9 +753,8 @@ impl Element {
     }
 
     /// The color of a field's caret, of what is selected and of its handles; its text's, if not set.
-    pub fn tint(mut self, color: Rgba) -> Self {
-        self.tint = Some(color);
-        self
+    pub fn tint(self, color: Rgba) -> Self {
+        self.face(|face| face.tint = Some(color))
     }
 
     /// Shows a mark per character of a `text_input`, which is then neither copied nor read out.
@@ -986,19 +996,13 @@ impl Element {
     }
 
     /// Puts so many points more after each letter, or takes them away.
-    pub fn letter_spacing(mut self, points: f32) -> Self {
-        if let Some(text) = &mut self.text {
-            text.letter_spacing = points;
-        }
-        self
+    pub fn letter_spacing(self, points: f32) -> Self {
+        self.face(|face| face.letter_spacing = points)
     }
 
     /// Has every digit as wide as any other, so that a number that changes stays where it is.
-    pub fn tabular_figures(mut self) -> Self {
-        if let Some(text) = &mut self.text {
-            text.tabular = true;
-        }
-        self
+    pub fn tabular_figures(self) -> Self {
+        self.face(|face| face.tabular = true)
     }
 
     /// Where each line of the text sits across the element's width.

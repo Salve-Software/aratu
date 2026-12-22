@@ -86,5 +86,5 @@ fn what_left_is_never_named_by_what_came_in_its_slots() {
 
 #[test]
 fn an_element_is_small_enough_to_be_handed_from_one_call_to_the_next() {
-    assert!(size_of::<Element>() <= 360, "{}", size_of::<Element>());
+    assert!(size_of::<Element>() <= 352, "{}", size_of::<Element>());
 }

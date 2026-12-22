@@ -78,8 +78,8 @@ use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
 use crate::element::{
-    AccessSpec, Axis, Element, Gradient, Handlers, ImageSource, KeyedList, MotionSpec, Prop,
-    Restyle, Shadow, TextSpec,
+    AccessSpec, Axis, Element, FaceSpec, Gradient, Handlers, ImageSource, KeyedList, MotionSpec,
+    Prop, Restyle, Shadow, TextSpec,
 };
 use crate::heights::Heights;
 use crate::transition::Passage;
@@ -1077,13 +1077,14 @@ impl Host {
         let line_height = spec
             .line_height
             .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
-        let written = [spec.size, line_height, spec.letter_spacing];
+        let face = spec.face.map_or_else(FaceSpec::default, |face| *face);
+        let written = [spec.size, line_height, face.letter_spacing];
         let style = TextStyle {
             weight: spec.weight,
             italic: spec.italic,
             align: spec.align,
             max_lines: spec.max_lines,
-            tabular: spec.tabular,
+            tabular: face.tabular,
             ..scaled(TextStyle::new(spec.size, color), written, scale_now())
         };
         let layer = self.layer_in(scene, pane);
