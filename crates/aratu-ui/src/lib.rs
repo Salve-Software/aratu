@@ -52,6 +52,9 @@ mod page_tests;
 mod press_tests;
 #[cfg(test)]
 mod random_tests;
+mod rich;
+#[cfg(test)]
+mod rich_tests;
 mod saved;
 #[cfg(test)]
 mod scroll_tests;
@@ -108,6 +111,7 @@ pub use host::{
     Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area, text_scale,
 };
 pub use link::on_link;
+pub use rich::{Span, rich, span};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};

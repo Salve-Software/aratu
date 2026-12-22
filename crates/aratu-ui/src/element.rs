@@ -17,6 +17,7 @@ use crate::heights::Heights;
 use crate::host::{
     CARET_WIDTH, DoubleTap, Pan, PanAxis, PanSpec, Pinch, PinchHandler, Press, Step, Tap, Tapped,
 };
+use crate::rich::Span;
 use crate::transition::Passage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -339,10 +340,11 @@ pub(crate) struct PictureSpec {
     pub(crate) fit: Fit,
 }
 
-/// What a text shows: words, or an icon in their place, which fewer do.
+/// What a text shows: words, or what fewer do, an icon in their place or parts set apart.
 pub(crate) enum Content {
     Words(Prop<String>),
     Icon(Box<Prop<Icon>>),
+    Spans(Box<Prop<Vec<Span>>>),
 }
 
 pub(crate) struct TextSpec {
@@ -518,7 +520,7 @@ pub fn icon<Kind>(icon: impl IntoProp<Icon, Kind>) -> Element {
     written(Content::Icon(Box::new(icon.into_prop().0)), 24.0)
 }
 
-fn written(content: Content, size: f32) -> Element {
+pub(crate) fn written(content: Content, size: f32) -> Element {
     let mut element = flex(Across);
     element.text = Some(TextSpec {
         content,

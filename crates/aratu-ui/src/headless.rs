@@ -55,10 +55,13 @@ impl Headless {
         elements.map(|element| element.label).collect()
     }
 
-    /// The first element on the screen whose text or name contains `label`.
+    /// The first element on the screen whose text or name is `label`, or contains it if none is.
     pub fn find(&self, label: &str) -> Option<Access> {
-        let mut elements = self.elements().into_iter();
-        elements.find(|element| element.label.contains(label))
+        let mut elements = self.elements();
+        let exact = elements.iter().position(|element| element.label == label);
+        let contains = |element: &Access| element.label.contains(label);
+        let at = exact.or_else(|| elements.iter().position(contains))?;
+        Some(elements.swap_remove(at))
     }
 
     /// The middle of the element `find` gives, or a panic with what is there instead.

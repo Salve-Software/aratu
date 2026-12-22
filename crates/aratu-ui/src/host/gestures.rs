@@ -5,7 +5,7 @@ use aratu_shell::Pointer;
 use rustc_hash::FxHashMap;
 
 use super::pinches::Pinch;
-use super::{Axis, Host, NodeRef, with};
+use super::{Axis, Host, LinkRef, NodeRef, tap_link, with};
 
 /// How far a pointer travels before it drags instead of tapping, in points.
 pub(super) const SLOP: f32 = 10.0;
@@ -88,6 +88,7 @@ struct Aim {
     press: Option<NodeRef>,
     hold: Option<(NodeRef, f64)>,
     text: Option<(NodeRef, f64)>,
+    link: Option<LinkRef>,
     start: [f32; 2],
     touch: bool,
 }
@@ -466,7 +467,8 @@ impl Host {
     fn aim(&self, scene: &Scene, hit: usize, at: [f32; 2], touch: bool, now: f64) -> Aim {
         let held = self.handling(hit, &self.holds);
         let text = self.field_at(scene, at[0], at[1]);
-        let free = |target: &NodeRef| !self.is_aimed_at(*target);
+        let link = self.link_at(hit, at);
+        let free = |target: &NodeRef| link.is_none() && !self.is_aimed_at(*target);
         Aim {
             tap: self.handling(hit, &self.taps).filter(free),
             twice: self.handling(hit, &self.doubles),
@@ -475,6 +477,7 @@ impl Host {
             text: text
                 .filter(|_| touch && held.is_none())
                 .map(|field| (self.node_ref(field), now + HOLD)),
+            link,
             start: at,
             touch,
         }
@@ -706,6 +709,12 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
         && tappable_at(scene, at[0], at[1]) == Some(target)
     {
         tap(target);
+    }
+    let link_there = |host: &mut Host| host.link_at(host.node_at(scene, at[0], at[1])?, at);
+    if let Some(link) = aim.link
+        && with(link_there) == Some(link)
+    {
+        tap_link(link);
     }
     if let Some((target, tapped)) = twice {
         call(target, |host| &mut host.doubles, |tap| tap(tapped));

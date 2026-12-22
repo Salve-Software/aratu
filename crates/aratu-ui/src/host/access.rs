@@ -4,6 +4,7 @@ use aratu_shell::{Access, AccessField, AccessScroll, AccessState, Role};
 
 use super::{Axis, Field, Host, NodeRef, intersection};
 use crate::element::AccessSpec;
+use crate::rich::OBJECT;
 
 /// Where a subtree is drawn, what it shows through, its row in a list and where, what scrolls it.
 #[derive(Clone, Copy)]
@@ -104,6 +105,18 @@ impl Host {
                     state: self.state_of(node),
                     ..access(role)
                 });
+            }
+            for (link, around, words) in self.links_in(node) {
+                let around = around.at(around.x + x, around.y + y);
+                let seen = intersection(placement.transform.bounds(around), seen);
+                if seen.w > 0.0 && seen.h > 0.0 {
+                    read.push(Access {
+                        id: link.id(),
+                        frame: [seen.x, seen.y, seen.w, seen.h],
+                        label: words.replace(OBJECT, ""),
+                        ..access(Role::Button)
+                    });
+                }
             }
             return;
         }
@@ -248,7 +261,10 @@ impl Host {
             if let Some(label) = self.label_of[at].and_then(|label| self.labels[label].as_ref())
                 && !label.content.is_empty()
             {
-                texts.push(label.content.clone());
+                texts.push(match label.paragraph.has_spans() {
+                    true => label.content.replace(OBJECT, ""),
+                    false => label.content.clone(),
+                });
             }
             let first = pending.len();
             pending.extend(self.tree.children(at));

@@ -13,6 +13,7 @@ mod handles;
 mod held;
 mod indicator;
 mod light;
+mod links;
 mod mark;
 mod measure;
 mod momentum;
@@ -48,6 +49,7 @@ pub(crate) use handles::Manner;
 pub(crate) use held::held;
 use indicator::Indicator;
 use light::{Held, Kept, Thing};
+use links::{Link, LinkRef, tap_link};
 use mark::Mark;
 use momentum::Momentum;
 use passage::Departing;
@@ -83,6 +85,7 @@ use crate::element::{
     MotionSpec, Prop, Restyle, Shadow, TextSpec,
 };
 use crate::heights::Heights;
+use crate::rich::Span;
 use crate::transition::Passage;
 
 /// Maximum combined string and glyph capacity kept by a vacant label slot.
@@ -185,6 +188,7 @@ enum Binding {
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
     Icon(usize, Box<dyn Fn() -> Icon>),
+    Spans(usize, Box<dyn Fn() -> Vec<Span>>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     Field(usize, Box<dyn Fn() -> String>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
@@ -488,6 +492,7 @@ struct Host {
     emitted: Vec<Emitted>,
     taps: FxHashMap<usize, Tap>,
     presses: FxHashMap<usize, Press>,
+    links: FxHashMap<usize, Vec<Link>>,
     holds: FxHashMap<usize, Tap>,
     doubles: FxHashMap<usize, DoubleTap>,
     steps: FxHashMap<usize, Step>,
@@ -573,6 +578,7 @@ impl Default for Host {
             emitted: Vec::new(),
             taps: FxHashMap::default(),
             presses: FxHashMap::default(),
+            links: FxHashMap::default(),
             holds: FxHashMap::default(),
             doubles: FxHashMap::default(),
             steps: FxHashMap::default(),
@@ -781,10 +787,12 @@ impl Host {
             _ if gradient.is_some() => Some(Rgba::TRANSPARENT),
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
-            None if field.is_some() => Some(Rgba::TRANSPARENT),
-            None => (element.handlers.as_ref())
-                .filter(|of| of.are_touched())
-                .map(|_| Rgba::TRANSPARENT),
+            None => {
+                let touched = element.handlers.as_ref().is_some_and(|of| of.are_touched());
+                let spans = (element.text.as_ref())
+                    .is_some_and(|text| matches!(text.content, Content::Spans(_)));
+                (field.is_some() || touched || spans).then_some(Rgba::TRANSPARENT)
+            }
         };
         let (width, border) = element.border;
         let (border_color, borders) = match border {
@@ -1064,20 +1072,19 @@ impl Host {
         spec: TextSpec,
         bindings: &mut Vec<Binding>,
     ) {
-        let (content, icon) = match spec.content {
-            Content::Words(Prop::Fixed(content)) => (content, None),
-            Content::Words(Prop::Reactive(content)) => {
-                bindings.push(Binding::Text(node, content));
-                (String::new(), None)
-            }
-            Content::Icon(icon) => match *icon {
-                Prop::Fixed(icon) => (String::new(), Some(icon)),
-                Prop::Reactive(icon) => {
-                    bindings.push(Binding::Icon(node, icon));
-                    (String::new(), Some(Icon::new("")))
+        let (mut content, mut icon, mut spans) = (String::new(), None, None);
+        match spec.content {
+            Content::Words(Prop::Fixed(words)) => content = words,
+            Content::Words(Prop::Reactive(words)) => bindings.push(Binding::Text(node, words)),
+            Content::Icon(shown) => match *shown {
+                Prop::Fixed(shown) => icon = Some(shown),
+                Prop::Reactive(shown) => {
+                    bindings.push(Binding::Icon(node, shown));
+                    icon = Some(Icon::new(""));
                 }
             },
-        };
+            Content::Spans(shown) => spans = Some(*shown),
+        }
         let color = match spec.color {
             Prop::Fixed(color) => color,
             Prop::Reactive(color) => {
@@ -1130,6 +1137,9 @@ impl Host {
         label.shown_for = None;
         self.hold(pane, Thing::Text(index));
         self.label_of[node] = Some(index);
+        if let Some(spans) = spans {
+            self.show_spans(node, spans, bindings);
+        }
     }
 
     /// Mounts one more row of a list, showing `shows`.
@@ -1448,6 +1458,7 @@ impl Host {
         self.access_specs.remove(&node);
         self.taps.remove(&node);
         self.presses.remove(&node);
+        self.links.remove(&node);
         self.holds.remove(&node);
         self.doubles.remove(&node);
         self.steps.remove(&node);
@@ -1734,12 +1745,13 @@ impl Host {
         let Some(label) = self.label_of[node] else {
             return;
         };
-        let paragraph = &mut self.labels[label]
-            .as_mut()
-            .expect("mounted label")
-            .paragraph;
-        if paragraph.color() != color {
-            paragraph.set_color(color);
+        let mounted = self.labels[label].as_mut().expect("mounted label");
+        if mounted.paragraph.color() != color {
+            mounted.paragraph.set_color(color);
+            if mounted.paragraph.has_spans() {
+                mounted.shown_for = None;
+                return self.unlit.push(Thing::Text(label));
+            }
             self.recolored.push(label);
         }
     }
@@ -2300,6 +2312,10 @@ fn bind(bindings: Vec<Binding>) {
                 let icon = icon();
                 with(|host| host.set_icon(node, icon));
             }),
+            Binding::Spans(node, spans) => effect(move || {
+                let spans = spans();
+                with(|host| host.set_spans(node, spans));
+            }),
             Binding::Image(node, source) => effect(move || {
                 let source = source();
                 with(|host| host.set_image(node, source));
@@ -2494,8 +2510,9 @@ pub(crate) fn access() -> Vec<Access> {
 
 /// Does what an assistive technology asks of an element; a tap runs the app's code.
 pub(crate) fn assist(id: u64, action: AccessAction) {
-    let target = NodeRef::from_id(id);
+    let (target, link) = LinkRef::from_id(id);
     match action {
+        AccessAction::Activate if link.is_some() => link.into_iter().for_each(tap_link),
         AccessAction::Activate => {
             if with(|host| host.activate(target)) {
                 tap(target);
