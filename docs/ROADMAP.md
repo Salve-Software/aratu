@@ -46,6 +46,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Read only the interface font at startup; the others, when a text asks for them
 - [x] Left-to-right text from a bounded cache of shaped words (ADR-0023)
 - [x] Weights, italic, alignment and a line limit with an ellipsis (ADR-0023)
+- [x] Letter spacing, digits of one width, and texts that stand on one baseline
 - [x] The interface font of Apple systems at its optical size, as wide as Core Text sets it
   (ADR-0038)
 - [x] Fetch from Core Text only the font that covers the glyph that was missing (ADR-0029)
@@ -65,7 +66,11 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 3 — UI core
 
 - [x] Fine-grained signals, no tree diffing (`aratu-reactive`)
-- [x] Columnar elements, with flexbox layout (`aratu-ui`, on top of taffy)
+- [x] Columnar elements, with flexbox layout (`aratu-ui`, on top of taffy until ADR-0054)
+- [x] A layout engine in columns, which goes up from a change only while the answers change
+  (`aratu-layout`, ADR-0054)
+- [x] Alignment, shares, and sizes with limits or as a part of the parent's (ADR-0054)
+- [x] Shadows, gradients, corners apart and borders on some sides (ADR-0053)
 - [x] Reactive property: background color bound to a signal
 - [x] Reactive layout properties: width, height, `grow`, `padding` and `gap`
 - [x] Reactive visibility (`hidden`): the element leaves the layout and its glyphs are removed
@@ -133,6 +138,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
 - [x] The system's light or dark appearance, on every platform (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)
+- [x] Links the system opens the app with, on both phones
+- [ ] The same on macOS
 - [x] Custom Android shell, paced by the display's vsync (ADR-0033)
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
 - [x] Keyboard and input method on iOS and Android (ADR-0026, ADR-0030)
