@@ -1,4 +1,4 @@
-use std::hash::Hash;
+use std::hash::{BuildHasher, Hash};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use aratu_scene::{Corners, Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
 use aratu_text::{Align as TextAlign, FontFamily, Icon, TextStyle, Weight};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::Spring;
 use crate::heights::Heights;
@@ -280,9 +280,13 @@ pub(crate) struct RegionSpec {
     pub(crate) build: Rc<dyn Fn() -> Element>,
 }
 
+/// What tells the rows of a list from one another: a number for what each index shows.
+pub(crate) type Keys = Rc<dyn Fn(usize) -> u64>;
+
 /// The rows of a `list`: how many, how tall, and how to build the one that shows an index.
 pub(crate) struct RowSpec {
     pub(crate) heights: Prop<Heights>,
+    pub(crate) keys: Option<Keys>,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(crate) heads: Option<Rc<[usize]>>,
     pub(crate) sticky: bool,
@@ -479,6 +483,7 @@ fn rows<T: 'static>(
     if let Some(scroll) = &mut element.scroll {
         scroll.rows = Some(RowSpec {
             heights,
+            keys: None,
             build: Rc::new(row),
             heads: None,
             sticky: false,
@@ -1088,6 +1093,18 @@ impl Element {
             stretch,
             model,
         });
+        self
+    }
+
+    /// Tells the rows of a list from one another by what `key` gives for each index, for each row to
+    /// go with what it shows when the list changes. A row with `animate_layout` springs to its
+    /// place, and one with `transition` comes and leaves; what is in sight stays where it is when
+    /// rows come or go above it.
+    pub fn keys<K: Hash>(mut self, key: impl Fn(usize) -> K + 'static) -> Self {
+        let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
+        if let Some(rows) = rows {
+            rows.keys = Some(Rc::new(move |index| FxBuildHasher.hash_one(key(index))));
+        }
         self
     }
 

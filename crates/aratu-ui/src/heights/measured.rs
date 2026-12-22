@@ -24,6 +24,31 @@ impl Measured {
         self.deltas.resize(count);
     }
 
+    /// The same heights for `count` rows, of which some are known to be `kept`, by the index each
+    /// had and the one it has, in order of the former. What is past them goes along with the last,
+    /// and what is before them with the first.
+    pub(crate) fn carried(&self, count: usize, kept: &[(usize, usize)]) -> Self {
+        let mut carried = Self {
+            estimate: self.estimate,
+            deltas: Deltas::new(count),
+        };
+        let (Some(first), Some(last)) = (kept.first(), kept.last()) else {
+            return carried;
+        };
+        self.deltas.each(&mut |index, delta| {
+            let there = match kept.binary_search_by_key(&index, |(before, _)| *before) {
+                Ok(at) => Some(kept[at].1),
+                Err(0) => (first.1 + index).checked_sub(first.0),
+                Err(at) if at == kept.len() => Some(last.1 + (index - last.0)),
+                Err(_) => None,
+            };
+            if let Some(there) = there.filter(|there| *there < count) {
+                carried.set(there, (self.estimate + delta) as f32);
+            }
+        });
+        carried
+    }
+
     pub(crate) fn clear(&mut self) {
         self.deltas.clear();
     }
@@ -86,6 +111,32 @@ mod tests {
                 supplied.visible(top, top + 30.0, 1.5)
             );
         }
+    }
+
+    #[test]
+    fn heights_go_with_the_rows_they_are_of() {
+        let heights = |count: usize| {
+            let mut measured = Measured::new(count, 10.0);
+            for index in 0..count {
+                measured.set(index, 10.0 + index as f32);
+            }
+            measured
+        };
+        let told = |measured: &Measured| -> Vec<f64> {
+            let ends = (0..=measured.count()).map(|index| measured.offset(index, 0.0));
+            let ends: Vec<f64> = ends.collect();
+            ends.windows(2).map(|ends| ends[1] - ends[0]).collect()
+        };
+        let one_left = heights(200).carried(199, &[(70, 70), (71, 71), (73, 72), (74, 73)]);
+        let mut expected: Vec<f64> = (0..200).map(|index| 10.0 + f64::from(index)).collect();
+        expected.remove(72);
+        assert_eq!(told(&one_left), expected);
+
+        let two_came = heights(100).carried(102, &[(3, 5), (4, 6)]);
+        let mut expected: Vec<f64> = (0..100).map(|index| 10.0 + f64::from(index)).collect();
+        expected.splice(0..0, [10.0, 10.0]);
+        assert_eq!(told(&two_came), expected);
+        assert_eq!(told(&heights(3).carried(4, &[])), [10.0; 4]);
     }
 
     #[test]

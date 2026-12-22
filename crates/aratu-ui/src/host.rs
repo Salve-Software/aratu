@@ -13,6 +13,7 @@ mod handles;
 #[cfg(test)]
 mod held;
 mod indicator;
+mod keys;
 mod light;
 mod links;
 mod mark;
@@ -51,6 +52,7 @@ pub(crate) use handles::Manner;
 #[cfg(test)]
 pub(crate) use held::held;
 use indicator::Indicator;
+use keys::{Changed, Was, come_in, name_rows};
 use light::{Held, Kept, Thing};
 use links::{Link, LinkRef, tap_link};
 use mark::Mark;
@@ -85,7 +87,7 @@ use trim::{Trim, add_shadow, gradient_style};
 use crate::animation::{self, spring, spring_back, spring_then};
 use crate::clock;
 use crate::element::{
-    AccessSpec, Axis, Content, Element, FaceSpec, Gradient, Handlers, ImageSource, KeyedList,
+    AccessSpec, Axis, Content, Element, FaceSpec, Gradient, Handlers, ImageSource, KeyedList, Keys,
     MotionSpec, Prop, Restyle, Shadow, TextSpec,
 };
 use crate::heights::Heights;
@@ -186,7 +188,7 @@ impl NodeRef {
 }
 
 enum Binding {
-    Heights(usize, Box<dyn Fn() -> Heights>),
+    Rows(usize, Option<Box<dyn Fn() -> Heights>>, Option<Keys>),
     Layout(usize, Restyle),
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
@@ -234,6 +236,9 @@ impl Motion {
 /// The rows of a list, mounted near its box; each shows whichever index its signal holds.
 struct Rows {
     heights: Heights,
+    keys: Option<Keys>,
+    changed: Option<Changed>,
+    settled: bool,
     gap: f32,
     measured_width: Option<f32>,
     trim: bool,
@@ -252,6 +257,8 @@ struct Row {
     node: usize,
     index: Signal<usize>,
     shows: usize,
+    key: Option<u64>,
+    was: Option<Was>,
 }
 
 /// What a list or a region needs done outside the host, as it runs the app's code.
@@ -494,6 +501,9 @@ struct Host {
     shifts: FxHashMap<usize, Shifting>,
     shifted: Vec<Aside>,
     sprung: Vec<Sprung>,
+    rekeyed: Vec<usize>,
+    unnamed: Vec<(usize, usize, usize)>,
+    coming: Vec<Passage>,
     renewed: Vec<usize>,
     still: bool,
     blink_from: Instant,
@@ -581,6 +591,9 @@ impl Default for Host {
             shifts: FxHashMap::default(),
             shifted: Vec::new(),
             sprung: Vec::new(),
+            rekeyed: Vec::new(),
+            unnamed: Vec::new(),
+            coming: Vec::new(),
             renewed: Vec::new(),
             still: false,
             blink_from: clock::now(),
@@ -935,13 +948,13 @@ impl Host {
                 }
                 if let Some(rows) = scroll.as_mut().and_then(|scroll| scroll.rows.take()) {
                     let gap = element.layout.gap.max(0.0);
-                    let heights = match rows.heights {
-                        Prop::Fixed(heights) => heights,
-                        Prop::Reactive(read) => {
-                            bindings.push(Binding::Heights(inside, read));
-                            Heights::Variable(Vec::new())
-                        }
+                    let (heights, read) = match rows.heights {
+                        Prop::Fixed(heights) => (heights, None),
+                        Prop::Reactive(read) => (Heights::Variable(Vec::new()), Some(read)),
                     };
+                    if read.is_some() || rows.keys.is_some() {
+                        bindings.push(Binding::Rows(inside, read, rows.keys.clone()));
+                    }
                     if matches!(heights, Heights::Measured(_)) {
                         self.measured_panes.push(inside);
                     }
@@ -950,6 +963,9 @@ impl Host {
                     let spacer = self.add(scene, inside, spacer, Some(node), bindings);
                     self.panes[inside].rows = Some(Box::new(Rows {
                         heights,
+                        keys: rows.keys,
+                        changed: None,
+                        settled: false,
                         gap,
                         measured_width: None,
                         trim: false,
@@ -1202,7 +1218,12 @@ impl Host {
                 index,
                 shows,
                 scope,
+                key: None,
+                was: None,
             });
+            if rows.keys.is_some() {
+                self.unnamed.push((pane, node, shows));
+            }
         }
         bindings
     }
@@ -1569,6 +1590,7 @@ impl Host {
         for pane in shrinking {
             self.trim_rows(scene, pane, wanted);
         }
+        self.settle_keys(scene, wanted);
         let mut leaving = Vec::new();
         for &index in &self.pane_order {
             let Some(region) = &self.panes[index].region else {
@@ -1623,6 +1645,7 @@ impl Host {
             let Some(rows) = &mut pane.rows else {
                 continue;
             };
+            rows.settled = true;
             if frame.h <= 0.0 || rows.heights.count() == 0 {
                 continue;
             }
@@ -1664,9 +1687,13 @@ impl Host {
             for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {
                 match scratch.free.pop() {
                     Some(slot) => {
-                        rows.mounted[slot].shows = shows;
-                        self.renewed.push(rows.mounted[slot].node);
-                        wanted.push(Wanted::Index(rows.mounted[slot].index, shows));
+                        let row = &mut rows.mounted[slot];
+                        (row.shows, row.key, row.was) = (shows, None, None);
+                        self.renewed.push(row.node);
+                        if rows.keys.is_some() {
+                            self.unnamed.push((index, row.node, shows));
+                        }
+                        wanted.push(Wanted::Index(row.index, shows));
                         self.layout_dirty |= measured;
                     }
                     None => wanted.push(Wanted::Row {
@@ -2373,9 +2400,13 @@ fn bind(bindings: Vec<Binding>) {
                 let wanted = focused.get();
                 with(|host| host.want_focus(node, wanted));
             }),
-            Binding::Heights(pane, read) => effect(move || {
-                let heights = read();
-                with(|host| host.set_heights(pane, heights));
+            Binding::Rows(pane, read, keys) => effect(move || {
+                let heights = read.as_ref().map(|read| read());
+                match (&keys, heights) {
+                    (Some(keys), heights) => keys::follow(pane, heights, keys),
+                    (None, Some(heights)) => with(|host| host.set_heights(pane, heights)),
+                    (None, None) => {}
+                }
             }),
             Binding::Position(pane, position) => {
                 let tie = effect(move || {
@@ -2657,10 +2688,16 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
             break;
         }
     }
-    let mut shifted = with(|host| std::mem::take(&mut host.shifted));
-    if !shifted.is_empty() {
-        shifted.extend(laggards());
+    name_rows();
+    let (mut shifted, coming) = with(|host| {
+        host.set_off_rows();
+        let shifted = std::mem::take(&mut host.shifted);
+        (shifted, std::mem::take(&mut host.coming))
+    });
+    shifted.extend(laggards());
+    if !(shifted.is_empty() && coming.is_empty()) {
         spring_back(&shifted);
+        come_in(coming);
         placed += with(|host| host.flush(scene, width, height, scale));
     }
     if with(|host| std::mem::take(&mut host.strayed)) {

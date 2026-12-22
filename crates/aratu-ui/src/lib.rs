@@ -36,6 +36,8 @@ mod icon_tests;
 #[cfg(test)]
 mod image_tests;
 #[cfg(test)]
+mod key_tests;
+#[cfg(test)]
 mod layout_tests;
 mod link;
 #[cfg(test)]

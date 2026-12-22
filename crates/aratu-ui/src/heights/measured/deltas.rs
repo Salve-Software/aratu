@@ -75,6 +75,11 @@ impl Deltas {
         prefix(self.root.as_ref(), self.span, count)
     }
 
+    /// Goes over the corrections there are, in order.
+    pub(super) fn each(&self, f: &mut impl FnMut(usize, f64)) {
+        each(self.root.as_ref(), self.span, 0, f);
+    }
+
     fn grow(&mut self, wanted: usize) {
         if let Some(mut root) = self.root.take() {
             while self.span < wanted {
@@ -295,6 +300,23 @@ fn prefix(node: Option<&Node>, span: usize, count: usize) -> f64 {
         }
         Some(Node::Block(block)) => block.prefix(count),
         None => 0.0,
+    }
+}
+
+fn each(node: Option<&Node>, span: usize, first: usize, f: &mut impl FnMut(usize, f64)) {
+    match node {
+        Some(Node::Branch(branch)) => {
+            let half = span / 2;
+            each(branch.left.as_ref(), half, first, f);
+            each(branch.right.as_ref(), half, first + half * BLOCK_ROWS, f);
+        }
+        Some(Node::Block(block)) => {
+            let deltas = (0..BLOCK_ROWS).map(|index| (first + index, block.point(index)));
+            deltas
+                .filter(|(_, delta)| *delta != 0.0)
+                .for_each(|(index, delta)| f(index, delta));
+        }
+        None => {}
     }
 }
 

@@ -10,7 +10,7 @@ use aratu_shell::{Key, Modifiers};
 use crate::{
     Corners, Element, Gradient, Insets, Rgba, Section, SectionRow, Shadow, Signal, Spring,
     Transition, animation, batch, column, fling, host, list, mount, row, scroll, section_list,
-    show, signal, text, text_area,
+    show, signal, text, text_area, variable_list,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -46,16 +46,17 @@ struct Page {
     badge: Option<[f32; 2]>,
     items: Vec<Item>,
     rows: usize,
+    entries: Vec<u32>,
     sections: Option<(usize, usize)>,
     story: usize,
     note: String,
-    scrolled: [f64; 3],
+    scrolled: [f64; 4],
 }
 
 /// The parts of a page that change on their own too: how far its lists went, and what is written.
 #[derive(Clone, Copy)]
 struct Live {
-    scrolled: [Signal<f64>; 3],
+    scrolled: [Signal<f64>; 4],
     note: Signal<String>,
 }
 
@@ -174,6 +175,28 @@ fn sections((count, rows): (usize, usize), position: Signal<f64>) -> Element {
         .position(position)
 }
 
+/// A list of the page's entries, whose rows are told apart by them, as tall as each is.
+fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let heights = move || {
+        let tall = |entry: &u32| 16.0 + (entry % 3) as f32 * 7.5;
+        page.with(|page| page.entries.iter().map(tall).collect::<Vec<_>>())
+    };
+    let row = move |index: Signal<usize>| {
+        let shown = move || entry(index.get());
+        row()
+            .background(move || COLORS[shown() as usize % 4])
+            .animate_layout(Spring::default())
+            .transition(Transition::fade().scale(0.8))
+            .child(text(move || format!("entry {}", shown())).font_size(10.0))
+    };
+    variable_list(heights, row)
+        .keys(entry)
+        .height(80.0)
+        .shrink(0.0)
+        .position(position)
+}
+
 fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
     let rows = move |index: Signal<usize>| {
         row()
@@ -218,6 +241,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                 .shrink(0.0)
                 .position(scrolled[1]),
         )
+        .child(entries(page, scrolled[3]))
         .child(column().shrink(0.0).each(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             |shape| *shape,
@@ -296,7 +320,7 @@ fn ink(atlas: &aratu_scene::Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
 }
 
 /// Mounts pages from nothing, on a thread that has no other screen, and tells what each shows.
-fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 3])>) {
+fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 4])>) {
     host::set_culling(false);
     for page in pages {
         host::reset();
@@ -320,7 +344,29 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(24) {
+    match random.below(30) {
+        24.. => {
+            let entries = &mut page.entries;
+            let place = |random: &mut Random, len: usize| random.below(len as u32 + 1) as usize;
+            let at = place(random, entries.len());
+            match random.below(8) {
+                0 | 1 if at < entries.len() => drop(entries.remove(at)),
+                2 if at < entries.len() => entries[at..].reverse(),
+                3 => entries.truncate(at),
+                4 if at < entries.len() => entries.rotate_left(at),
+                5 => drop(entries.drain(..at)),
+                6 => {
+                    let many = random.pick(&[1, 3, 40]);
+                    drop(entries.splice(at..at, *ids + 1..=*ids + many));
+                    *ids += many;
+                }
+                _ => {
+                    *ids += 1;
+                    entries.insert(at.min(place(random, 4)), *ids);
+                }
+            }
+            "entries"
+        }
         22 => {
             let shapes = [None, Some((3, 2)), Some((40, 5)), Some((200, 3))];
             page.sections = random.pick(&shapes);
@@ -392,7 +438,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "scroll"
         }
         14 | 15 => {
-            let list = 1 + random.below(2) as usize;
+            let list = random.pick(&[1, 2, 3]);
             page.scrolled[list] += f64::from(random.below(4_000)) - 1_200.0;
             "scroll rows"
         }
@@ -418,7 +464,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
 }
 
 /// Throws one of the lists, tells the scene, and lets some time go by in glides that go on.
-fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 3], random: &mut Random) -> &'static str {
+fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 4], random: &mut Random) -> &'static str {
     if random.below(2) == 0 {
         let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
         fling(random.pick(&scrolled), speed);
@@ -504,7 +550,7 @@ fn compare(
     seed: u32,
     rounds: u32,
     pages: &Sender<Page>,
-    shows: &Receiver<(Vec<[i64; 11]>, [f64; 3])>,
+    shows: &Receiver<(Vec<[i64; 11]>, [f64; 4])>,
 ) -> [usize; 3] {
     let mut random = Random(seed);
     let mut ids = 5;
@@ -516,10 +562,11 @@ fn compare(
         badge: None,
         items: (1..=ids).map(|id| random.item(id)).collect(),
         rows: 40,
+        entries: (1..=30).collect(),
         sections: None,
         story: 0,
         note: String::new(),
-        scrolled: [0.0; 3],
+        scrolled: [0.0; 4],
     };
     host::reset();
     let page = signal(now.clone());
@@ -545,7 +592,7 @@ fn compare(
             batch(|| {
                 page.set(now.clone());
                 live.note.set(now.note.clone());
-                for at in [0, 1] {
+                for at in [0, 1, 3] {
                     if now.scrolled[at] != before[at] {
                         scrolled[at].set(now.scrolled[at]);
                     }

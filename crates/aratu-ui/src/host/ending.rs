@@ -45,9 +45,13 @@ impl Host {
         let own = self.moved_of[node].unwrap_or(0);
         let outward = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut around = std::iter::successors(Some(own), outward);
-        let Some(pane) = around.find(|pane| self.panes[*pane].node.is_some()) else {
-            return;
-        };
+        if let Some(pane) = around.find(|pane| self.panes[*pane].node.is_some()) {
+            self.note_spring_in(pane, model);
+        }
+    }
+
+    /// Notes that something goes on a spring in a scroll element.
+    pub(super) fn note_spring_in(&mut self, pane: usize, model: Spring) {
         if self.sprung.iter().all(|sprung| sprung.pane != pane) {
             self.sprung.push(Sprung {
                 pane,
@@ -55,6 +59,13 @@ impl Host {
                 nearer: 0.0,
             });
         }
+    }
+
+    /// By how much the end of a scroll element came nearer than where it had scrolled to.
+    pub(super) fn nearer(&self, pane: usize) -> f64 {
+        let mut sprung = self.sprung.iter();
+        let sprung = sprung.find(|sprung| sprung.pane == pane);
+        sprung.map_or(0.0, |sprung| f64::from(sprung.nearer))
     }
 
     /// Has a scroll element that nothing else moves lag behind an end that came nearer.

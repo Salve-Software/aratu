@@ -32,6 +32,8 @@ impl Host {
         };
         let inside = self.frames[container];
         self.tree.detach(node);
+        self.lifts[node] = 0.0;
+        self.forget_place(node);
         self.departing.push(Departing {
             node,
             scope,
@@ -41,6 +43,14 @@ impl Host {
         });
         self.silence(scene, node);
         wanted.push(Wanted::Depart(passage, node));
+    }
+
+    /// Has content that leaves go so far down in its container, as what was around it did.
+    pub(super) fn carry_departing(&mut self, node: usize, by: f32) {
+        let mut departing = self.departing.iter_mut();
+        if let Some(departing) = departing.find(|departing| departing.node == node) {
+            departing.place[1] += by;
+        }
     }
 
     /// Has what is in content that leaves take no more touches, and no more text.

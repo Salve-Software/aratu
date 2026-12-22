@@ -49,6 +49,27 @@ fn rest() -> Element {
 }
 
 #[test]
+fn content_that_springs_to_its_place_leaves_from_where_it_is() {
+    let shown = signal(true);
+    let content = || {
+        let note = row().size(40.0, 20.0).background(NOTE);
+        note.transition(Transition::fade())
+            .animate_layout(Spring::default())
+    };
+    let root = column()
+        .fill()
+        .child(row().height(60.0).shrink(0.0))
+        .child(show(move || shown.get(), content));
+    let mut scene = open(root);
+    shown.set(false);
+    flush(&mut scene);
+    for _ in 0..3 {
+        assert_eq!(drawn(&scene, NOTE)[0].0, 60.0);
+        pass(&mut scene, 0.02);
+    }
+}
+
+#[test]
 fn content_comes_from_away_and_leaves_there() {
     let shown = signal(false);
     let rise = Transition::fade().offset([0.0, 20.0]);
