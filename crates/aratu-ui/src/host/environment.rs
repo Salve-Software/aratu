@@ -1,6 +1,6 @@
 //! System settings as signals.
 
-use aratu_reactive::{Signal, signal, unowned, untrack};
+use aratu_reactive::{Signal, context, provide, signal, unowned, untrack};
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Insets};
 use aratu_text::FontFamily;
@@ -10,15 +10,46 @@ use crate::clock;
 
 thread_local! {
     static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
+    static BOTTOM_BAR: Signal<f32> = unowned(|| signal(0.0));
+    static WINDOW_SIZE: Signal<[f32; 2]> = unowned(|| signal([0.0; 2]));
     static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
     static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
 }
 
+/// Returns the width and the height of the window, in points. Reactive.
+pub fn window_size() -> [f32; 2] {
+    WINDOW_SIZE.with(|size| size.get())
+}
+
+struct SafeAreaInside(Box<dyn Fn() -> Insets>);
+
 /// Returns the space covered by the system's bars, the notch and the keyboard on each side.
 /// Reactive.
 pub fn safe_area() -> Insets {
+    match context::<SafeAreaInside>() {
+        Some(inside) => (inside.0)(),
+        None => window_safe_area(),
+    }
+}
+
+/// Changes what `safe_area` returns in this scope, for a container that covers some of it itself.
+pub fn provide_safe_area(insets: impl Fn() -> Insets + 'static) {
+    provide(SafeAreaInside(Box::new(insets)));
+}
+
+/// Returns the space covered on each side of the window, whatever containers cover. Reactive.
+pub fn window_safe_area() -> Insets {
     SAFE_AREA.with(|area| area.get())
+}
+
+/// Returns the space covered on each side of the window without the keyboard, for a bar that stays
+/// under it. Reactive.
+pub fn system_bars() -> Insets {
+    Insets {
+        bottom: BOTTOM_BAR.with(|bar| bar.get()),
+        ..window_safe_area()
+    }
 }
 
 /// Returns whether the app is active, inactive or hidden. Reactive.
@@ -82,6 +113,22 @@ pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
 
 pub(crate) fn free_memory(scene: &mut Scene) {
     with(|host| host.drop_spares(scene));
+}
+
+pub(crate) fn set_window_size(now: [f32; 2]) {
+    WINDOW_SIZE.with(|size| {
+        if untrack(|| size.get()) != now {
+            size.set(now);
+        }
+    });
+}
+
+pub(crate) fn set_bottom_bar(inset: f32) {
+    BOTTOM_BAR.with(|bar| {
+        if untrack(|| bar.get()) != inset {
+            bar.set(inset);
+        }
+    });
 }
 
 pub(crate) fn set_safe_area(insets: Insets) {

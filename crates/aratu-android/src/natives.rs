@@ -17,7 +17,7 @@ use crate::native_views;
 
 const NATIVES: [NativeMethod; 17] = [
     native_method! {
-        static fn insets_changed(left: jint, top: jint, right: jint, bottom: jint),
+        static fn insets_changed(insets: jint[], bottom_bar: jint),
     },
     native_method! {
         static fn keyboard_moving(insets: jint[], times: jlong[], curve: jfloat[]),
@@ -83,14 +83,14 @@ pub(crate) fn register(env: &mut Env, activity: &JObject) -> jni::errors::Result
 }
 
 fn insets_changed<'local>(
-    _env: &mut Env<'local>,
+    env: &mut Env<'local>,
     _class: JClass<'local>,
-    left: jint,
-    top: jint,
-    right: jint,
-    bottom: jint,
+    insets: JIntArray<'local>,
+    bottom_bar: jint,
 ) -> jni::errors::Result<()> {
-    events::push(Event::InsetsChanged([left, top, right, bottom]));
+    let mut sides = [0; 4];
+    insets.get_region(env, 0, &mut sides)?;
+    events::push(Event::InsetsChanged(sides, bottom_bar));
     Ok(())
 }
 

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::Scene;
 use aratu_shell::{Access, Key, Modifiers, Pointer, Role};
 
-use crate::host::{access, flush, gestures, mounting, scrolling, text_input};
+use crate::host::{access, environment, flush, gestures, mounting, scrolling, text_input};
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
 
@@ -29,6 +29,7 @@ impl Headless {
         clock::set_override(Some(epoch));
         mounting::reset();
         animation::reset();
+        environment::set_window_size([width, height]);
         let mut scene = Scene::new();
         let mut app = Self {
             root: Root::mount(&mut scene, root),
@@ -192,8 +193,8 @@ impl Headless {
         }
     }
 
-    /// Advances the clock until nothing moves and no `background` work is pending. Timers do not
-    /// run.
+    /// Advances the clock until only repeated animations move and no `background` work is pending.
+    /// Timers do not run.
     pub fn settle(&mut self) {
         let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
         loop {
@@ -223,7 +224,7 @@ impl Headless {
         let coasting = scrolling::advance_inertia_by(dt as f32);
         animation::advance_by(dt as f32);
         self.flush();
-        coasting || animation::needs_frames()
+        coasting || animation::is_any_ending()
     }
 
     fn flush(&mut self) {

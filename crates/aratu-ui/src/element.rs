@@ -91,13 +91,13 @@ impl Element {
         self.motion.is_some() || self.handlers.is_some() || self.access.is_some() || shows_view
     }
 
-    pub fn child(mut self, child: Element) -> Self {
-        self.children.push(child);
+    pub fn child(mut self, child: impl Into<Element>) -> Self {
+        self.children.push(child.into());
         self
     }
 
-    pub fn children(mut self, children: impl IntoIterator<Item = Element>) -> Self {
-        self.children.extend(children);
+    pub fn children<E: Into<Element>>(mut self, children: impl IntoIterator<Item = E>) -> Self {
+        self.children.extend(children.into_iter().map(Into::into));
         self
     }
 }

@@ -418,6 +418,7 @@ impl AratuView {
             height: (size.height * scale).round() as u32,
             scale: scale as f32,
             safe_area: [0.0; 4],
+            bottom_bar: 0.0,
             dark: is_dark(&self.effectiveAppearance()),
             text_scale: 1.0,
         };

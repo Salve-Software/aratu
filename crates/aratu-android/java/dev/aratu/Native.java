@@ -4,7 +4,7 @@ package dev.aratu;
 final class Native {
     private Native() {}
 
-    static native void insetsChanged(int left, int top, int right, int bottom);
+    static native void insetsChanged(int[] insets, int bottomBar);
 
     static native void keyboardMoving(int[] insets, long[] times, float[] curve);
 

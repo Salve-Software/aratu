@@ -72,6 +72,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         window: None,
         painter,
         insets: None,
+        bottom_bar: None,
         last_view: None,
         draw_now: false,
         frame_started: None,
@@ -138,6 +139,7 @@ struct Runner<A> {
     window: Option<Window>,
     painter: Painter,
     insets: Option<[i32; 4]>,
+    bottom_bar: Option<i32>,
     last_view: Option<View>,
     draw_now: bool,
     frame_started: Option<Instant>,
@@ -225,6 +227,7 @@ impl<A: App> Runner<A> {
         let scale = self.scale();
         let [width, height] = size.map(|side| side as f32 / scale);
         let mut covered = self.insets_in(size.map(|side| side as i32));
+        let bottom_bar = self.bottom_bar.unwrap_or(covered[3]);
         if let Some(slide) = &self.keyboard {
             covered[3] = slide.inset_at(self.drawn_for);
         }
@@ -239,6 +242,7 @@ impl<A: App> Runner<A> {
                 bottom,
                 left,
             },
+            bottom_bar: bottom_bar.max(0) as f32 / scale,
             appearance: self
                 .session
                 .config()

@@ -246,6 +246,13 @@ pub(crate) fn needs_frames() -> bool {
     RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_none()))
 }
 
+pub(crate) fn is_any_ending() -> bool {
+    RUNNING.with_borrow(|running| {
+        let mut running = running.iter();
+        running.any(|animation| !animation.course.repeats())
+    })
+}
+
 pub(crate) fn has_baked() -> bool {
     RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_some()))
 }

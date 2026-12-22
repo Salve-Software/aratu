@@ -84,6 +84,7 @@ impl<A: App> State<A> {
                 height: 0.0,
                 scale: 1.0,
                 safe_area: Insets::default(),
+                bottom_bar: 0.0,
                 appearance: Appearance::Light,
                 text_scale: 1.0,
             },
@@ -256,6 +257,7 @@ fn view_of(geometry: Geometry, config: &Config) -> View {
             bottom,
             left,
         },
+        bottom_bar: geometry.bottom_bar,
         appearance: config.appearance_in(if geometry.dark {
             Appearance::Dark
         } else {

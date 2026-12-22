@@ -34,8 +34,9 @@ impl<A: App> Runner<A> {
 
     fn handle_event(&mut self, event: Event) -> Option<Input> {
         match event {
-            Event::InsetsChanged(insets) => {
+            Event::InsetsChanged(insets, bottom_bar) => {
                 self.insets = Some(insets);
+                self.bottom_bar = Some(bottom_bar);
                 self.keyboard = None;
                 Some(Input::Resize)
             }

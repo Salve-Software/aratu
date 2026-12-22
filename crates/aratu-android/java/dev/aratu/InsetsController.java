@@ -104,8 +104,13 @@ final class InsetsController {
     // During an animation the insets are already the final ones.
     private void reportInsets() {
         if (connected && control == null && animations.isEmpty()) {
-            Native.insetsChanged(insets.left, insets.top, insets.right, insets.bottom);
+            send(insets);
         }
+    }
+
+    private void send(Insets insets) {
+        int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
+        Native.insetsChanged(sides, bottomBarInset());
     }
 
     private int bottomBarInset() {
@@ -194,8 +199,7 @@ final class InsetsController {
                 }
                 Native.presentKeyboardFrame(time * 1_000_000);
             } else if (connected && control == null && !animations.isEmpty()) {
-                Insets current = all.getInsets(TRACKED_TYPES);
-                Native.insetsChanged(current.left, current.top, current.right, current.bottom);
+                send(all.getInsets(TRACKED_TYPES));
             }
             return all;
         }

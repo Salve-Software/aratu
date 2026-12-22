@@ -39,7 +39,7 @@ pub enum AccessAction {
 /// An event of the activity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    InsetsChanged([i32; 4]),
+    InsetsChanged([i32; 4], i32),
     KeyboardMoving(KeyboardMotion),
     TextEdited(EditorState),
     TextSubmitted,
@@ -60,7 +60,7 @@ impl Event {
     fn replaces(&self, earlier: &Self) -> bool {
         matches!(
             (self, earlier),
-            (Self::InsetsChanged(_), Self::InsetsChanged(_))
+            (Self::InsetsChanged(..), Self::InsetsChanged(..))
                 | (Self::TextEdited(_), Self::TextEdited(_))
         )
     }

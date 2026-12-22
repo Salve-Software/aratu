@@ -226,12 +226,14 @@ pub enum Appearance {
     Dark,
 }
 
+/// The window. `safe_area` includes the keyboard, and `bottom_bar` is its bottom without it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub width: f32,
     pub height: f32,
     pub scale: f32,
     pub safe_area: Insets,
+    pub bottom_bar: f32,
     pub appearance: Appearance,
     pub text_scale: f32,
 }

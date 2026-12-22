@@ -87,6 +87,7 @@ define_class!(
                 height: (bounds.size.height * scale).round() as u32,
                 scale: scale as f32,
                 safe_area: [safe.top, safe.right, bottom, safe.left].map(|side| side as f32),
+                bottom_bar: safe.bottom as f32,
                 dark: style == 2,
                 text_scale: (text / 100.0) as f32,
             };

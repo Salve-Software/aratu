@@ -81,6 +81,7 @@ impl WindowGraphics {
             height: size.height as f32 / scale,
             scale,
             safe_area: Insets::default(),
+            bottom_bar: 0.0,
             appearance: config.appearance_in(match self.window.theme() {
                 Some(Theme::Dark) => Appearance::Dark,
                 _ => Appearance::Light,

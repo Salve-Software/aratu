@@ -13,13 +13,15 @@ use raw_window_handle::RawWindowHandle;
 use crate::gpu::Error;
 use crate::native_views::MountedView;
 
-/// The size of the view in pixels, its scale, its safe area including the keyboard, and its traits.
+/// The size of the view in pixels, its scale, its safe area with and without the keyboard, and its
+/// traits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
     pub safe_area: [f32; 4],
+    pub bottom_bar: f32,
     pub dark: bool,
     pub text_scale: f32,
 }

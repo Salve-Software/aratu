@@ -361,6 +361,7 @@ mod tests {
         height: 8.0,
         scale: 1.0,
         safe_area: crate::Insets::all(0.0),
+        bottom_bar: 0.0,
         appearance: crate::Appearance::Light,
         text_scale: 1.0,
     };

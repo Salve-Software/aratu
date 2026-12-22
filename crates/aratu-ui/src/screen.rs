@@ -110,9 +110,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         pictures::set_waker(cx.waker());
         task::set_waker(cx.waker());
         environment::set_font(self.font);
-        environment::set_safe_area(cx.view.safe_area);
-        environment::set_appearance(cx.view.appearance);
-        environment::set_text_scale(cx.view.text_scale);
+        set_environment(cx);
         if let Some(build) = self.build.take() {
             let mount = || Root::mount(cx.scene, build);
             self.root = Some(aratu_shell::trace::in_span(c"mount", mount));
@@ -237,8 +235,14 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
 fn flush(cx: &mut Cx) {
     task::run_ready();
+    set_environment(cx);
+    flush::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
+}
+
+fn set_environment(cx: &Cx) {
+    environment::set_window_size([cx.view.width, cx.view.height]);
+    environment::set_bottom_bar(cx.view.bottom_bar);
     environment::set_safe_area(cx.view.safe_area);
     environment::set_appearance(cx.view.appearance);
     environment::set_text_scale(cx.view.text_scale);
-    flush::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
 }
