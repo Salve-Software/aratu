@@ -1,4 +1,4 @@
-//! Apple systems: what draws on them, and the view an app has in UIKit or AppKit.
+//! Apple platforms: the Metal and Core Animation backends, and the UIKit and AppKit hosts.
 #![cfg(target_vendor = "apple")]
 #![expect(unsafe_code, reason = "Metal, UIKit and AppKit are Objective-C")]
 
@@ -14,7 +14,7 @@ mod guests;
 pub mod host;
 pub mod images;
 #[cfg(target_os = "macos")]
-mod layer_shot;
+mod layer_offscreen;
 mod layers;
 pub mod net;
 mod offscreen;
@@ -33,9 +33,9 @@ mod window;
 pub use adaptive::AdaptiveBackend;
 pub use clock::FrameClock;
 pub use gpu::{Error, Gpu};
-pub use guests::{NativeView, Seated, TestBackend};
+pub use guests::{MountedView, NativeView, SceneView};
 #[cfg(target_os = "macos")]
-pub use layer_shot::LayerOffscreen;
+pub use layer_offscreen::LayerOffscreen;
 pub use layers::{LayerBackend, LayerTree};
 pub use offscreen::Offscreen;
 pub use quads::QuadRenderer;

@@ -65,7 +65,7 @@ impl Fonts {
 
     /// How large the platform draws a font with its emoji, and how far under the baseline.
     fn emoji_at(&self, cut: u16, size: f32) -> Option<[f32; 2]> {
-        let emoji = (self.platform.emoji).filter(|_| self.cut(cut).is_apple_emoji)?;
+        let emoji = (self.platform.emoji_metrics).filter(|_| self.cut(cut).is_apple_emoji)?;
         Some(emoji(size))
     }
 

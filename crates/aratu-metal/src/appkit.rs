@@ -1,4 +1,4 @@
-//! The macOS side of the shell: the app's one window, and what it tells its owner.
+//! The macOS host: one window with one view.
 
 mod access;
 mod menu;
@@ -28,53 +28,51 @@ use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 
 use crate::gpu::Error;
 use crate::host::{
-    FieldText, Geometry, Host, Press, Standing, TouchPhase, ask, set_host, tell, with_host,
+    AppState, FieldText, Geometry, Host, KeyPress, TouchPhase, ask_host, notify_host, set_host,
+    with_host,
 };
 
-pub use access::{access_changed, is_read_aloud, read_again, screen_changed};
+pub use access::{access_changed, announce_changes, announce_screen, is_screen_reader_on};
 
-/// How far a wheel scrolls for each of its lines, in points.
-const WHEEL_LINE: f64 = 40.0;
-/// The number of the mouse's button that goes back.
+const POINTS_PER_WHEEL_LINE: f64 = 40.0;
 const BACK_BUTTON: isize = 3;
-/// The process that starts what is opened through the system, which brings it to the front itself.
+// Apps opened by the system are children of launchd, which activates them itself.
 const LAUNCHD: u32 = 1;
-/// When the window is first looked at, in seconds after it opens: only changes are told.
-const FIRST_LOOK: f64 = 1.0;
+const FIRST_CHECK_DELAY: f64 = 1.0;
 
 /// The window an app opens with.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Opening {
+pub struct WindowOptions {
     pub title: String,
     pub size: [f32; 2],
     pub resizable: bool,
 }
 
-/// A field that input methods write in: what it holds, unless it is secret, and where its caret is.
+/// The text field being edited: its content, unless it is secret, and its caret.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Field {
-    pub holds: FieldText,
+pub struct EditedField {
+    pub content: FieldText,
     pub secure: bool,
     pub caret: [f32; 4],
 }
 
 thread_local! {
-    static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
+    static VIEW: RefCell<Option<Retained<AratuView>>> = const { RefCell::new(None) };
 }
 
 /// Calls the host's `refreshed`, for a clock.
 pub fn refresh() {
-    with_host(|host| host.refreshed());
+    with_host(|host| host.vsync());
 }
 
-/// Has input methods write in a field from now on, or in none: they rest while there is none.
-pub fn edit(field: Option<Field>) {
+/// Sets the field that input methods write in, or none.
+pub fn edit(field: Option<EditedField>) {
     if let Some(view) = VIEW.with_borrow(Clone::clone) {
         view.edit(field);
     }
 }
 
-/// Has `run` return, once what led here is over.
+/// Makes `run` return.
 pub fn stop() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -97,8 +95,8 @@ pub fn stop() {
     }
 }
 
-/// Opens the app's window, which reports to `host`, until it closes or `stop` is called.
-pub fn run(opening: Opening, host: Box<dyn Host>) -> Result<(), Error> {
+/// Opens the window and runs the app until the window closes or `stop` is called.
+pub fn run(opening: WindowOptions, host: Box<dyn Host>) -> Result<(), Error> {
     let mtm = MainThreadMarker::new().ok_or(Error::NotTheMainThread)?;
     set_host(Some(host));
     autoreleasepool(|_| {
@@ -114,18 +112,17 @@ pub fn run(opening: Opening, host: Box<dyn Host>) -> Result<(), Error> {
             window.close();
         }
     });
-    with_host(|host| host.ended());
+    with_host(|host| host.closed());
     set_host(None);
     Ok(())
 }
 
-/// What the view was last known to be like, and what is written in it.
 #[derive(Default)]
-struct SurfaceState {
+struct ViewState {
     geometry: Cell<Option<Geometry>>,
-    field: RefCell<Option<Field>>,
-    press: RefCell<Option<Press>>,
-    writing: Cell<bool>,
+    field: RefCell<Option<EditedField>>,
+    pending_key: RefCell<Option<KeyPress>>,
+    in_input_method: Cell<bool>,
 }
 
 define_class!(
@@ -133,12 +130,12 @@ define_class!(
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuView"]
-    #[ivars = SurfaceState]
-    struct Surface;
+    #[ivars = ViewState]
+    struct AratuView;
 
-    unsafe impl NSObjectProtocol for Surface {}
+    unsafe impl NSObjectProtocol for AratuView {}
 
-    impl Surface {
+    impl AratuView {
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
@@ -163,48 +160,48 @@ define_class!(
         fn set_frame_size(&self, size: NSSize) {
             // SAFETY: `NSView` implements `setFrameSize:` with this signature.
             let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
-            self.measure();
+            self.update_geometry();
         }
 
         #[unsafe(method(viewDidChangeBackingProperties))]
         fn backing_changed(&self) {
             // SAFETY: `NSView` implements the method, which takes nothing.
             let _: () = unsafe { msg_send![super(self), viewDidChangeBackingProperties] };
-            self.measure();
+            self.update_geometry();
         }
 
         #[unsafe(method(viewDidChangeEffectiveAppearance))]
         fn appearance_changed(&self) {
             // SAFETY: as above.
             let _: () = unsafe { msg_send![super(self), viewDidChangeEffectiveAppearance] };
-            self.measure();
+            self.update_geometry();
         }
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            self.point(TouchPhase::Began, event);
+            self.mouse_event(TouchPhase::Began, event);
         }
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
-            self.point(TouchPhase::Moved, event);
+            self.mouse_event(TouchPhase::Moved, event);
         }
 
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
-            self.point(TouchPhase::Moved, event);
+            self.mouse_event(TouchPhase::Moved, event);
         }
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
-            self.point(TouchPhase::Ended, event);
+            self.mouse_event(TouchPhase::Ended, event);
         }
 
         #[unsafe(method(otherMouseDown:))]
         fn other_mouse_down(&self, event: &NSEvent) {
             if event.buttonNumber() == BACK_BUTTON {
                 with_host(|host| {
-                    host.back();
+                    host.go_back();
                 });
             }
         }
@@ -213,35 +210,35 @@ define_class!(
         fn scroll_wheel(&self, event: &NSEvent) {
             let line = match event.hasPreciseScrollingDeltas() {
                 true => 1.0,
-                false => WHEEL_LINE,
+                false => POINTS_PER_WHEEL_LINE,
             };
             let by = [event.scrollingDeltaX(), event.scrollingDeltaY()];
-            let at = self.place_of(event);
+            let at = self.location_of(event);
             with_host(|host| host.scrolled(at, by.map(|by| (by * line) as f32)));
         }
 
         #[unsafe(method(magnifyWithEvent:))]
         fn magnify(&self, event: &NSEvent) {
             let grown = 1.0 + event.magnification() as f32;
-            self.spread(event, if grown > 0.0 { grown } else { 1.0 }, 0.0);
+            self.pinch_event(event, if grown > 0.0 { grown } else { 1.0 }, 0.0);
         }
 
         #[unsafe(method(rotateWithEvent:))]
         fn rotate(&self, event: &NSEvent) {
-            self.spread(event, 1.0, -event.rotation().to_radians());
+            self.pinch_event(event, 1.0, -event.rotation().to_radians());
         }
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            let press = press_of(event);
+            let press = key_press(event);
             if self.ivars().field.borrow().is_none() {
-                return with_host(|host| host.pressed(press));
+                return with_host(|host| host.key_pressed(press));
             }
-            self.ivars().press.replace(Some(press));
+            self.ivars().pending_key.replace(Some(press));
             self.interpretKeyEvents(&NSArray::from_slice(&[event]));
-            let left = self.ivars().press.take();
-            if let Some(press) = left.filter(|_| self.composing().is_none()) {
-                with_host(|host| host.pressed(press));
+            let left = self.ivars().pending_key.take();
+            if let Some(press) = left.filter(|_| self.composed_range().is_none()) {
+                with_host(|host| host.key_pressed(press));
             }
         }
 
@@ -257,7 +254,7 @@ define_class!(
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
             // SAFETY: `NSView` implements `hitTest:` with this signature.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            hit.map(|_| self.guest_at(point).unwrap_or_else(|| self.retain().into_super()))
+            hit.map(|_| self.native_view_at(point).unwrap_or_else(|| self.retain().into_super()))
         }
 
         #[unsafe(method(isAccessibilityElement))]
@@ -276,49 +273,49 @@ define_class!(
         }
     }
 
-    unsafe impl NSTextInputClient for Surface {
+    unsafe impl NSTextInputClient for AratuView {
         #[unsafe(method(insertText:replacementRange:))]
         fn insert_text(&self, text: &AnyObject, over: NSRange) {
-            self.ivars().press.take();
+            self.ivars().pending_key.take();
             let over = (over.location != NSNotFound as usize)
                 .then(|| [over.location, over.end()].map(|at| at as i32));
-            self.write(|host| host.typed(plain(text), over));
+            self.with_input_method(|host| host.text_typed(plain_text(text), over));
         }
 
         #[unsafe(method(doCommandBySelector:))]
         fn do_command(&self, _command: Sel) {
-            if let Some(press) = self.ivars().press.take() {
-                with_host(|host| host.pressed(press));
+            if let Some(press) = self.ivars().pending_key.take() {
+                with_host(|host| host.key_pressed(press));
             }
         }
 
         #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
         fn set_marked_text(&self, text: &AnyObject, _selected: NSRange, _over: NSRange) {
-            self.ivars().press.take();
-            self.write(|host| host.composed(plain(text)));
+            self.ivars().pending_key.take();
+            self.with_input_method(|host| host.composition_changed(plain_text(text)));
         }
 
         #[unsafe(method(unmarkText))]
         fn unmark_text(&self) {
-            if let Some(composed) = self.composing().and_then(|range| self.text_in(range)) {
-                self.write(|host| host.typed(composed.to_string(), None));
+            if let Some(composed) = self.composed_range().and_then(|range| self.text_in(range)) {
+                self.with_input_method(|host| host.text_typed(composed.to_string(), None));
             }
         }
 
         #[unsafe(method(selectedRange))]
         fn selected_range(&self) -> NSRange {
             let field = self.ivars().field.borrow();
-            field.as_ref().map_or(NOWHERE, |field| range_of(field.holds.selection))
+            field.as_ref().map_or(NO_RANGE, |field| range_of(field.content.selection))
         }
 
         #[unsafe(method(markedRange))]
         fn marked_range(&self) -> NSRange {
-            self.composing().unwrap_or(NOWHERE)
+            self.composed_range().unwrap_or(NO_RANGE)
         }
 
         #[unsafe(method(hasMarkedText))]
         fn has_marked_text(&self) -> bool {
-            self.composing().is_some()
+            self.composed_range().is_some()
         }
 
         #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
@@ -356,19 +353,17 @@ define_class!(
     }
 );
 
-const NOWHERE: NSRange = NSRange {
+const NO_RANGE: NSRange = NSRange {
     location: NSNotFound as usize,
     length: 0,
 };
 
-/// The range between two places in a text, whichever comes first.
 fn range_of([one, other]: [i32; 2]) -> NSRange {
     let [one, other] = [one, other].map(|at| at.max(0) as usize);
     NSRange::from(one.min(other)..one.max(other))
 }
 
-/// What an input method writes, which is a string with attributes or without.
-fn plain(text: &AnyObject) -> String {
+fn plain_text(text: &AnyObject) -> String {
     let attributed = text.downcast_ref::<NSAttributedString>();
     if let Some(attributed) = attributed {
         return attributed.string().to_string();
@@ -377,22 +372,22 @@ fn plain(text: &AnyObject) -> String {
     text.map(ToString::to_string).unwrap_or_default()
 }
 
-fn press_of(event: &NSEvent) -> Press {
+fn key_press(event: &NSEvent) -> KeyPress {
     let held = event.modifierFlags();
     let text = |text: Option<Retained<NSString>>| text.map(|text| text.to_string());
-    Press {
+    KeyPress {
         code: event.keyCode(),
         text: text(event.characters()).unwrap_or_default(),
-        plain: text(event.charactersIgnoringModifiers()).unwrap_or_default(),
+        unmodified: text(event.charactersIgnoringModifiers()).unwrap_or_default(),
         shift: held.contains(NSEventModifierFlags::Shift),
         alt: held.contains(NSEventModifierFlags::Option),
         command: held.contains(NSEventModifierFlags::Command),
     }
 }
 
-impl Surface {
+impl AratuView {
     fn new(frame: NSRect, mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(SurfaceState::default());
+        let this = Self::alloc(mtm).set_ivars(ViewState::default());
         // SAFETY: `initWithFrame:` is the designated initializer of `NSView`.
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::Never);
@@ -414,8 +409,7 @@ impl Surface {
         view
     }
 
-    /// What the view is like now; nothing while it has no window or no size.
-    fn look(&self) -> Option<Geometry> {
+    fn current_geometry(&self) -> Option<Geometry> {
         let scale = self.window()?.backingScaleFactor();
         let size = self.bounds().size;
         let geometry = Geometry {
@@ -429,72 +423,67 @@ impl Surface {
         (geometry.width > 0 && geometry.height > 0).then_some(geometry)
     }
 
-    /// Gives the host the view to draw in.
     fn attach(&self) {
-        let Some(geometry) = self.look() else { return };
+        let Some(geometry) = self.current_geometry() else {
+            return;
+        };
         self.ivars().geometry.set(Some(geometry));
         let handle = AppKitWindowHandle::new(NonNull::from(self).cast());
         with_host(|host| host.attached(RawWindowHandle::AppKit(handle), geometry));
     }
 
-    /// Tells the host what the view is like, when it has it and that changed.
-    fn measure(&self) {
+    fn update_geometry(&self) {
         let shown = self.ivars().geometry.get();
-        if let (Some(shown), Some(geometry)) = (shown, self.look())
+        if let (Some(shown), Some(geometry)) = (shown, self.current_geometry())
             && shown != geometry
         {
             self.ivars().geometry.set(Some(geometry));
-            tell(move |host| host.resized(geometry));
+            notify_host(move |host| host.resized(geometry));
         }
     }
 
-    /// Who in a guest takes what is done at a point of what the view is in, if one is there.
-    fn guest_at(&self, point: NSPoint) -> Option<Retained<NSView>> {
+    fn native_view_at(&self, point: NSPoint) -> Option<Retained<NSView>> {
         // SAFETY: the window has the view in another, for as long as it is told of events.
         let around = unsafe { self.superview() };
         let own = self.convertPoint_fromView(point, around.as_deref());
-        let (guest, at) = ask(|host| host.guest_at([own.x as f32, own.y as f32])).flatten()?;
+        let (guest, at) = ask_host(|host| host.guest_at([own.x as f32, own.y as f32])).flatten()?;
         guest.hit(at)
     }
 
-    /// Where an event is, in points from the view's top left corner.
-    fn place_of(&self, event: &NSEvent) -> [f32; 2] {
+    fn location_of(&self, event: &NSEvent) -> [f32; 2] {
         let point = self.convertPoint_fromView(event.locationInWindow(), None);
         [point.x as f32, point.y as f32]
     }
 
-    fn point(&self, phase: TouchPhase, event: &NSEvent) {
-        let [x, y] = self.place_of(event);
+    fn mouse_event(&self, phase: TouchPhase, event: &NSEvent) {
+        let [x, y] = self.location_of(event);
         with_host(|host| host.touch(phase, None, x, y));
     }
 
-    fn spread(&self, event: &NSEvent, scale: f32, turn: f32) {
+    fn pinch_event(&self, event: &NSEvent, scale: f32, turn: f32) {
         let over = NSEventPhase::Ended | NSEventPhase::Cancelled;
-        let at = self.place_of(event);
+        let at = self.location_of(event);
         with_host(|host| match event.phase().intersects(over) {
-            true => host.spread_ended(),
-            false => host.spread(at, scale, turn),
+            true => host.pinch_ended(),
+            false => host.pinched(at, scale, turn),
         });
     }
 
-    /// A rectangle of the view's on the screen, as readers and input methods take it.
     fn to_screen(&self, rect: NSRect) -> NSRect {
         let rect = self.convertRect_toView(rect, None);
         let window = self.window();
         window.map_or(rect, |window| window.convertRectToScreen(rect))
     }
 
-    /// Tells the host what an input method wrote, which that method then need not be told.
-    fn write(&self, tells: impl FnOnce(&mut dyn Host)) {
-        self.ivars().writing.set(true);
+    fn with_input_method(&self, tells: impl FnOnce(&mut dyn Host)) {
+        self.ivars().in_input_method.set(true);
         with_host(tells);
-        self.ivars().writing.set(false);
+        self.ivars().in_input_method.set(false);
     }
 
-    /// The range of the text an input method is not done with.
-    fn composing(&self) -> Option<NSRange> {
+    fn composed_range(&self) -> Option<NSRange> {
         let field = self.ivars().field.borrow();
-        field.as_ref()?.holds.composing.map(range_of)
+        field.as_ref()?.content.composing.map(range_of)
     }
 
     fn is_secret(&self) -> bool {
@@ -502,22 +491,21 @@ impl Surface {
         field.as_ref().is_some_and(|field| field.secure)
     }
 
-    /// What the field holds in a range, as far as it goes.
     fn text_in(&self, range: NSRange) -> Option<Retained<NSString>> {
         let field = self.ivars().field.borrow();
-        let text = NSString::from_str(&field.as_ref()?.holds.text);
+        let text = NSString::from_str(&field.as_ref()?.content.text);
         let end = range.end().min(text.length());
         (range.location < end).then(|| text.substringWithRange(NSRange::from(range.location..end)))
     }
 
-    fn edit(&self, field: Option<Field>) {
+    fn edit(&self, field: Option<EditedField>) {
         let context = self.inputContext();
-        let composed = self.composing().is_some();
+        let composed = self.composed_range().is_some();
         let writes = field.is_some();
         self.ivars().field.replace(field);
-        let composes = self.composing().is_some();
+        let composes = self.composed_range().is_some();
         if let Some(context) = &context {
-            if composed && !composes && !self.ivars().writing.get() {
+            if composed && !composes && !self.ivars().in_input_method.get() {
                 context.discardMarkedText();
             }
             if composes {
@@ -542,11 +530,11 @@ fn is_dark(appearance: &NSAppearance) -> bool {
 }
 
 struct DelegateState {
-    opening: Opening,
+    options: WindowOptions,
     window: RefCell<Option<Retained<NSWindow>>>,
-    seen: Cell<bool>,
-    keyed: Cell<bool>,
-    standing: Cell<Standing>,
+    is_visible: Cell<bool>,
+    is_key: Cell<bool>,
+    state: Cell<AppState>,
 }
 
 define_class!(
@@ -562,12 +550,12 @@ define_class!(
     unsafe impl NSApplicationDelegate for Delegate {
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _: &NSNotification) {
-            self.open();
+            self.open_window();
         }
 
         #[unsafe(method(applicationWillTerminate:))]
         fn will_terminate(&self, _: &NSNotification) {
-            self.stand(Standing::Hidden);
+            self.set_state(AppState::Hidden);
         }
 
         #[unsafe(method(applicationSupportsSecureRestorableState:))]
@@ -579,7 +567,7 @@ define_class!(
         fn opens(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
             for link in urls.iter().filter_map(|url| url.absoluteString()) {
                 let link = link.to_string();
-                tell(move |host| host.opened(&link));
+                notify_host(move |host| host.link_opened(&link));
             }
         }
     }
@@ -587,60 +575,59 @@ define_class!(
     unsafe impl NSWindowDelegate for Delegate {
         #[unsafe(method(windowWillClose:))]
         fn will_close(&self, _: &NSNotification) {
-            self.stand(Standing::Hidden);
+            self.set_state(AppState::Hidden);
             stop();
         }
 
         #[unsafe(method(windowDidBecomeKey:))]
         fn became_key(&self, _: &NSNotification) {
-            self.ivars().keyed.set(true);
-            self.look_around();
+            self.ivars().is_key.set(true);
+            self.update_state();
         }
 
         #[unsafe(method(windowDidResignKey:))]
         fn resigned_key(&self, _: &NSNotification) {
-            self.ivars().keyed.set(false);
-            self.look_around();
+            self.ivars().is_key.set(false);
+            self.update_state();
         }
 
         #[unsafe(method(windowDidChangeOcclusionState:))]
         fn occlusion_changed(&self, _: &NSNotification) {
             if let Some(window) = self.window() {
-                self.see(&window);
+                self.update_visibility(&window);
             }
         }
     }
 
     impl Delegate {
-        #[unsafe(method(firstLook))]
-        fn first_look(&self) {
+        #[unsafe(method(checkVisibility))]
+        fn check_visibility(&self) {
             if let Some(window) = self.window() {
-                self.ivars().keyed.set(window.isKeyWindow());
-                self.see(&window);
+                self.ivars().is_key.set(window.isKeyWindow());
+                self.update_visibility(&window);
             }
         }
     }
 );
 
 impl Delegate {
-    fn new(opening: Opening, mtm: MainThreadMarker) -> Retained<Self> {
+    fn new(opening: WindowOptions, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(DelegateState {
-            opening,
+            options: opening,
             window: RefCell::default(),
-            seen: Cell::new(true),
-            keyed: Cell::new(true),
-            standing: Cell::new(Standing::Active),
+            is_visible: Cell::new(true),
+            is_key: Cell::new(true),
+            state: Cell::new(AppState::Active),
         });
         // SAFETY: `init` is the designated initializer of `NSObject`.
         unsafe { msg_send![super(this), init] }
     }
 
-    /// Opens the window with its first frame drawn, so that it is never seen empty.
-    fn open(&self) {
+    fn open_window(&self) {
         let mtm = self.mtm();
         let app = NSApplication::sharedApplication(mtm);
-        let opening = &self.ivars().opening;
-        app.setMainMenu(Some(&menu::bar(&opening.title, mtm)));
+        let opening = &self.ivars().options;
+        app.setMainMenu(Some(&menu::menu_bar(&opening.title, mtm)));
         NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
 
         let mut style = NSWindowStyleMask::Titled
@@ -665,13 +652,13 @@ impl Delegate {
         window.setTitle(&NSString::from_str(&opening.title));
         window.setRestorable(false);
         let mut has_dark = false;
-        with_host(|host| has_dark = host.has_dark());
+        with_host(|host| has_dark = host.supports_dark_mode());
         if !has_dark {
             // SAFETY: AppKit's constant, there for as long as the process runs.
             let light = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua });
             window.setAppearance(light.as_deref());
         }
-        let view = Surface::new(frame, mtm);
+        let view = AratuView::new(frame, mtm);
         window.setContentView(Some(&view));
         window.makeFirstResponder(Some(&view));
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
@@ -689,9 +676,9 @@ impl Delegate {
         }
         window.makeKeyAndOrderFront(None);
         let nothing: Option<&AnyObject> = None;
-        // SAFETY: `firstLook` takes nothing, and the run loop keeps the delegate until it is over.
+        // SAFETY: `checkVisibility` takes nothing, and the run loop keeps the delegate until it is over.
         unsafe {
-            msg_send![self, performSelector: sel!(firstLook), withObject: nothing, afterDelay: FIRST_LOOK]
+            msg_send![self, performSelector: sel!(checkVisibility), withObject: nothing, afterDelay: FIRST_CHECK_DELAY]
         }
     }
 
@@ -699,26 +686,25 @@ impl Delegate {
         self.ivars().window.borrow().clone()
     }
 
-    fn see(&self, window: &NSWindow) {
+    fn update_visibility(&self, window: &NSWindow) {
         let seen = window.occlusionState();
         let seen = seen.contains(NSWindowOcclusionState::Visible);
-        self.ivars().seen.set(seen);
-        self.look_around();
+        self.ivars().is_visible.set(seen);
+        self.update_state();
     }
 
-    /// Tells where the app stands, from whether its window has the keys and can be seen.
-    fn look_around(&self) {
+    fn update_state(&self) {
         let state = self.ivars();
-        self.stand(match (state.seen.get(), state.keyed.get()) {
-            (false, _) => Standing::Hidden,
-            (true, true) => Standing::Active,
-            (true, false) => Standing::Inactive,
+        self.set_state(match (state.is_visible.get(), state.is_key.get()) {
+            (false, _) => AppState::Hidden,
+            (true, true) => AppState::Active,
+            (true, false) => AppState::Inactive,
         });
     }
 
-    fn stand(&self, standing: Standing) {
-        if self.ivars().standing.replace(standing) != standing {
-            tell(move |host| host.stands(standing));
+    fn set_state(&self, standing: AppState) {
+        if self.ivars().state.replace(standing) != standing {
+            notify_host(move |host| host.state_changed(standing));
         }
     }
 }

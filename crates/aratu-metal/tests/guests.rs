@@ -1,5 +1,5 @@
-//! Views of AppKit's among the layers of a scene, as the system's compositor draws both. It has no
-//! harness, since views are made on the main thread.
+//! Tests native views between layers. It has no harness because views must be created on the main
+//! thread.
 #![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
 #[cfg(not(target_os = "macos"))]
@@ -43,7 +43,7 @@ fn main() {
 mod mac {
     use std::rc::Rc;
 
-    use aratu_metal::{LayerOffscreen, LayerTree, NativeView, TestBackend};
+    use aratu_metal::{LayerOffscreen, LayerTree, NativeView, SceneView};
     use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
@@ -57,12 +57,11 @@ mod mac {
     const GREEN: Rgba = Rgba::rgb(0, 255, 0);
     const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 
-    /// A red box all over, a green view of AppKit's in the middle and a blue box over its corner.
     struct Set {
         scene: Scene,
         middle: LayerId,
         place: QuadId,
-        stage: Rc<TestBackend>,
+        stage: Rc<SceneView>,
         tree: LayerTree,
         camera: LayerOffscreen,
     }
@@ -90,10 +89,10 @@ mod mac {
             let corner = Rect::new(25.0, 25.0, 10.0, 10.0);
             scene[above].quads.insert(corner, QuadStyle::fill(BLUE));
 
-            let stage = TestBackend::alone(main);
-            let tree = LayerTree::on(Rc::clone(&stage));
+            let stage = SceneView::offscreen(main);
+            let tree = LayerTree::inside(Rc::clone(&stage));
             let camera = LayerOffscreen::new(&tree, SIDE, SIDE, 1.0).expect("a camera");
-            stage.follow(5, Some(NativeView::new(green)));
+            stage.set_native_view(5, Some(NativeView::new(green)));
             Self {
                 scene,
                 middle,
@@ -104,10 +103,9 @@ mod mac {
             }
         }
 
-        /// What each of some points shows now.
         fn colors<const N: usize>(&mut self, points: [[u32; 2]; N]) -> [Rgba; N] {
             self.tree.sync(&mut self.scene, 1.0);
-            let pixels = self.camera.shoot(&mut self.tree, Rgba::BLACK);
+            let pixels = self.camera.screenshot(&mut self.tree, Rgba::BLACK);
             points.map(|[x, y]| {
                 let at = ((y * SIDE + x) * 4) as usize;
                 Rgba([0, 1, 2, 3].map(|channel| pixels[at + channel]))
@@ -189,12 +187,12 @@ mod mac {
     pub(crate) fn a_guest_that_leaves_shows_what_was_under_it() {
         let mut set = Set::new();
         assert_eq!(set.colors([[12, 12]]), [GREEN]);
-        assert!(set.stage.view_of(5).is_some());
+        assert!(set.stage.native_view(5).is_some());
         set.scene[set.middle].quads.remove(set.place);
-        set.stage.follow(5, None);
+        set.stage.set_native_view(5, None);
         assert_eq!(set.colors([[12, 12]]), [RED]);
-        assert!(set.stage.view_of(5).is_none());
-        set.stage.follow(6, Some(NativeView::default()));
-        assert!(set.stage.view_of(6).is_none(), "nothing to show");
+        assert!(set.stage.native_view(5).is_none());
+        set.stage.set_native_view(6, Some(NativeView::default()));
+        assert!(set.stage.native_view(6).is_none(), "nothing to show");
     }
 }

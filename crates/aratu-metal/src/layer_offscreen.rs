@@ -18,12 +18,12 @@ use objc2_quartz_core::{
 use crate::gpu::{Error, Gpu};
 use crate::layers::LayerTree;
 
-/// Draws a `LayerTree` offscreen with the system compositor, for tests and screenshots.
+/// Renders a `LayerTree` offscreen with Core Animation, for tests and screenshots.
 pub struct LayerOffscreen {
     gpu: Gpu,
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
     renderer: Retained<CARenderer>,
-    stage: Retained<CALayer>,
+    container: Retained<CALayer>,
     width: u32,
     height: u32,
 }
@@ -55,8 +55,7 @@ impl LayerOffscreen {
         // SAFETY: QuartzCore exports both keys as immutable string constants.
         let keys: [&NSString; 2] = unsafe { [kCARendererColorSpace, kCARendererMetalCommandQueue] };
         let options = NSDictionary::from_slices(&keys, &[space.as_ref(), queue]);
-        // SAFETY: the options hold a color space and a command queue under the keys that
-        // take them, and `self.texture` keeps the texture alive for as long as the renderer.
+        // SAFETY: each option has the value its key takes, and `self` keeps the texture alive.
         let renderer = unsafe {
             CARenderer::rendererWithMTLTexture_options(
                 &texture,
@@ -92,14 +91,14 @@ impl LayerOffscreen {
             gpu,
             texture,
             renderer,
-            stage,
+            container: stage,
             width,
             height,
         })
     }
 
-    /// The RGBA rows, top to bottom, of the tree as it is now.
-    pub fn shoot(&self, tree: &mut LayerTree, clear: Rgba) -> Vec<u8> {
+    /// Returns the RGBA pixels of the tree, top to bottom.
+    pub fn screenshot(&self, tree: &mut LayerTree, clear: Rgba) -> Vec<u8> {
         autoreleasepool(|_| {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
@@ -112,7 +111,7 @@ impl LayerOffscreen {
                 self.renderer
                     .beginFrameAtTime_timeStamp(CACurrentMediaTime(), std::ptr::null_mut());
             }
-            self.renderer.addUpdateRect(self.stage.bounds());
+            self.renderer.addUpdateRect(self.container.bounds());
             self.renderer.render();
             self.renderer.endFrame();
             if let Some(fence) = self.gpu.queue.commandBuffer() {
@@ -131,8 +130,7 @@ impl LayerOffscreen {
                 },
             };
             let destination: NonNull<u8> = NonNull::from(pixels.as_mut_slice()).cast();
-            // SAFETY: `pixels` holds exactly `row_bytes * height` bytes, the region is the
-            // whole texture, and the renderer's commands ran before the fence completed.
+            // SAFETY: `pixels` has room for the whole texture, which is no longer being written.
             unsafe {
                 self.texture.getBytes_bytesPerRow_fromRegion_mipmapLevel(
                     destination.cast(),

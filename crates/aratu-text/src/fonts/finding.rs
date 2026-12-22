@@ -34,7 +34,7 @@ pub(super) fn fonts_of(file: &Path) -> Vec<(FontSource, Font)> {
     };
     let font = |index: u32| {
         let source = FontSource {
-            which: FaceId::Index(index),
+            face: FaceId::Index(index),
             ..FontSource::from(file.to_path_buf())
         };
         Font::new(bytes.clone(), index).map(|font| (source, font))
@@ -76,7 +76,7 @@ impl Fonts {
 
     /// Finds the fonts for what of a text none of some cuts has, and gives up on what no font has.
     pub(crate) fn find(&mut self, letters: &[&str], text: &str, asked: Asked, cuts: &mut Vec<u16>) {
-        if let Some(locate) = self.platform.locate {
+        if let Some(locate) = self.platform.find_fallback {
             let size = (asked.size > 0).then(|| f32::from(asked.size));
             for source in locate(text, asked.weight, asked.italic, size) {
                 self.add(source, asked, cuts);
@@ -87,7 +87,7 @@ impl Fonts {
             let missing = letters.filter(|letter| fonts.choose(cuts, letter).is_none());
             missing.collect::<Vec<_>>()
         };
-        if let Some(installed) = self.platform.installed {
+        if let Some(installed) = self.platform.installed_fonts {
             let left = missing(self, cuts);
             if !left.is_empty() {
                 for source in search(&installed(), left, asked) {

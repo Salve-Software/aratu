@@ -1,5 +1,3 @@
-//! The view all is drawn in, which takes touches and hears of its size.
-
 use objc2::DefinedClass;
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
@@ -12,9 +10,9 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
-use super::access::ACCESS;
+use super::access::CACHE;
 use super::{Responder, View, editor, menu};
-use crate::host::{Geometry, TouchPhase, ask, tell, with_host};
+use crate::host::{Geometry, TouchPhase, ask_host, notify_host, with_host};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -53,23 +51,20 @@ define_class!(
     #[unsafe(super(View, Responder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuView"]
-    #[ivars = SurfaceState]
-    pub(super) struct Surface;
+    #[ivars = ViewState]
+    pub(super) struct AratuView;
 
-    impl Surface {
+    impl AratuView {
         #[unsafe(method_id(initWithFrame:))]
         fn init_with_frame(this: Allocated<Self>, frame: CGRect) -> Option<Retained<Self>> {
-            let this = this.set_ivars(SurfaceState::default());
+            let this = this.set_ivars(ViewState::default());
             // SAFETY: `initWithFrame:` is the designated initializer of `UIView`.
             unsafe { msg_send![super(this), initWithFrame: frame] }
         }
 
         #[unsafe(method(layoutSubviews))]
         fn layout_subviews(&self) {
-            // SAFETY: `UIView` implements `layoutSubviews`, `bounds`, `safeAreaInsets` and
-            // `traitCollection` with these signatures, a `UITraitCollection` has a
-            // `displayScale` and a `userInterfaceStyle`, of which 2 is dark, and `UIFontMetrics`
-            // scales a value for the text size those traits ask for.
+            // SAFETY: UIKit methods with these signatures, called on the main thread.
             let (bounds, scale, safe, style, text): (CGRect, CGFloat, EdgeInsets, isize, CGFloat) = unsafe {
                 let _: () = msg_send![super(self), layoutSubviews];
                 let traits: Retained<AnyObject> = msg_send![self, traitCollection];
@@ -86,7 +81,7 @@ define_class!(
                     ],
                 )
             };
-            let bottom = safe.bottom.max(self.ivars().keyboard.get());
+            let bottom = safe.bottom.max(self.ivars().keyboard_height.get());
             let geometry = Geometry {
                 width: (bounds.size.width * scale).round() as u32,
                 height: (bounds.size.height * scale).round() as u32,
@@ -150,7 +145,7 @@ define_class!(
         #[unsafe(method_id(hitTest:withEvent:))]
         fn hit_test(&self, point: CGPoint, event: Option<&AnyObject>) -> Option<Retained<View>> {
             let at = [point.x, point.y].map(|at| at as f32);
-            let guest = ask(|host| host.guest_at(at)).flatten();
+            let guest = ask_host(|host| host.guest_at(at)).flatten();
             let hit = guest.and_then(|(guest, at)| guest.hit(at, event));
             // SAFETY: `UIView` implements `hitTest:withEvent:` with this signature.
             hit.or_else(|| unsafe { msg_send![super(self), hitTest: point, withEvent: event] })
@@ -163,56 +158,56 @@ define_class!(
 
         #[unsafe(method_id(accessibilityElements))]
         fn accessibility_elements(&self) -> Retained<NSArray<AnyObject>> {
-            match ACCESS.with_borrow(|known| known.order.clone()) {
+            match CACHE.with_borrow(|known| known.order.clone()) {
                 Some(known) => known,
-                None => self.build_access(),
+                None => self.build_elements(),
             }
         }
 
         #[unsafe(method(accessibilityPerformEscape))]
         fn escape(&self) -> bool {
             let mut done = false;
-            with_host(|host| done = host.back());
+            with_host(|host| done = host.go_back());
             done
         }
 
         #[unsafe(method(editingChanged))]
         fn editing_changed(&self) {
-            editor::report();
+            editor::report_changes();
         }
     }
 
-    unsafe impl NSObjectProtocol for Surface {}
+    unsafe impl NSObjectProtocol for AratuView {}
 
-    unsafe impl UITextFieldDelegate for Surface {
+    unsafe impl UITextFieldDelegate for AratuView {
         #[unsafe(method(textFieldDidChangeSelection:))]
         fn selection_changed(&self, _field: &AnyObject) {
-            editor::report();
+            editor::report_changes();
         }
 
         #[unsafe(method(textFieldShouldReturn:))]
         fn should_return(&self, _field: &AnyObject) -> bool {
-            tell(|host| host.finished(true));
+            notify_host(|host| host.editing_finished(true));
             false
         }
     }
 
-    unsafe impl UITextViewDelegate for Surface {
+    unsafe impl UITextViewDelegate for AratuView {
         #[unsafe(method(textViewDidChange:))]
         fn page_changed(&self, _page: &AnyObject) {
-            editor::report();
+            editor::report_changes();
         }
 
         #[unsafe(method(textViewDidChangeSelection:))]
         fn page_selection_changed(&self, _page: &AnyObject) {
-            editor::report();
+            editor::report_changes();
         }
     }
 
-    unsafe impl UIEditMenuInteractionDelegate for Surface {
+    unsafe impl UIEditMenuInteractionDelegate for AratuView {
         #[unsafe(method(editMenuInteraction:targetRectForConfiguration:))]
         fn menu_target(&self, interaction: &AnyObject, _configuration: &AnyObject) -> CGRect {
-            menu::target(interaction)
+            menu::target_rect(interaction)
         }
 
         #[unsafe(method(editMenuInteraction:willDismissMenuForConfiguration:animator:))]
@@ -227,36 +222,33 @@ define_class!(
     }
 );
 
-/// The geometry last reported, and what is needed to follow the keyboard as it slides.
 #[derive(Default)]
-pub(super) struct SurfaceState {
+pub(super) struct ViewState {
     geometry: Cell<Option<Geometry>>,
-    pub(super) keyboard: Cell<CGFloat>,
+    pub(super) keyboard_height: Cell<CGFloat>,
     pub(super) probe: RefCell<Option<Retained<AnyObject>>>,
-    pub(super) until: Cell<f64>,
+    pub(super) follow_until: Cell<f64>,
     fingers: RefCell<Vec<usize>>,
 }
 
-impl Surface {
+impl AratuView {
     pub(super) fn safe_area(&self) -> EdgeInsets {
         // SAFETY: `UIView` has `safeAreaInsets`.
         unsafe { msg_send![self, safeAreaInsets] }
     }
 
     fn touch(&self, phase: TouchPhase, touches: &AnyObject) {
-        // SAFETY: `touches` is the `NSSet` of `UITouch` that UIKit passes to these methods, and
-        // `allObjects` the array of them.
+        // SAFETY: `touches` is an `NSSet` of `UITouch`.
         let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
         for touch in &touches {
             // SAFETY: `UITouch` has `locationInView:`, which takes a view and returns a point.
             let point: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
-            let finger = self.number_of(&touch, phase);
+            let finger = self.finger_number(&touch, phase);
             with_host(|host| host.touch(phase, Some(finger), point.x as f32, point.y as f32));
         }
     }
 
-    /// The number of a finger, whose touch is one object until it lifts: the first that is free.
-    fn number_of(&self, touch: &AnyObject, phase: TouchPhase) -> u32 {
+    fn finger_number(&self, touch: &AnyObject, phase: TouchPhase) -> u32 {
         let touch = std::ptr::from_ref(touch).addr();
         let mut fingers = self.ivars().fingers.borrow_mut();
         let known = fingers.iter().position(|finger| *finger == touch);

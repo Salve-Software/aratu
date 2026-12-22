@@ -169,7 +169,7 @@ impl Scene {
         self.reordered || self.atlas.is_dirty() || self.layers.iter().any(Layer::is_dirty)
     }
 
-    /// RegionMoves a layer along a track.
+    /// Moves a layer along a track.
     pub fn play_track(&mut self, id: LayerId, track: Track) {
         let end = track.end();
         self.moving_until = Some(self.moving_until.map_or(end, |until| until.max(end)));

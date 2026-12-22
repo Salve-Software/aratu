@@ -1,12 +1,11 @@
-//! What the app does, told to Instruments as points of interest when `ARATU_TRACE` is set.
+//! Signposts for Instruments, enabled by the `ARATU_TRACE` environment variable.
 
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
 
-/// `OS_SIGNPOST_INTERVAL_BEGIN` and `OS_SIGNPOST_INTERVAL_END`.
 const BEGIN: u8 = 1;
 const END: u8 = 2;
-/// `OS_SIGNPOST_ID_EXCLUSIVE`: intervals of a name never overlap on a thread but nest.
+// `OS_SIGNPOST_ID_EXCLUSIVE`: intervals of the same name nest and never overlap on a thread.
 const EXCLUSIVE: u64 = 0xEEEE_B0B5_B2B2_EEEE;
 
 unsafe extern "C" {
@@ -26,7 +25,6 @@ unsafe extern "C" {
     static IMAGE: c_void;
 }
 
-/// The log the parts go to, in the category Instruments shows as points of interest.
 struct Log(*mut c_void);
 
 // SAFETY: an `os_log_t` is made once and used from any thread, as the system's logging is.
@@ -34,7 +32,6 @@ unsafe impl Send for Log {}
 // SAFETY: as above; nothing in it is ever written after it is made.
 unsafe impl Sync for Log {}
 
-/// The log, if the environment asks for the parts.
 fn log() -> Option<*mut c_void> {
     static LOG: OnceLock<Option<Log>> = OnceLock::new();
     // SAFETY: both are C strings, and `os_log_create` returns a log that is never released.
@@ -46,9 +43,7 @@ fn log() -> Option<*mut c_void> {
 
 fn emit(log: *mut c_void, kind: u8, name: &'static CStr) {
     let mut arguments = [0_u8; 2];
-    // SAFETY: what `os_signpost_interval_begin` and `_end` pass with no arguments: this image,
-    // a log, the kind, an id, a name and a format that live as long as the program, and the two
-    // bytes that say there is nothing more.
+    // SAFETY: these are the arguments the `os_signpost` macros pass, and the strings are static.
     unsafe {
         _os_signpost_emit_with_name_impl(
             &raw const IMAGE,
@@ -63,7 +58,7 @@ fn emit(log: *mut c_void, kind: u8, name: &'static CStr) {
     }
 }
 
-/// Begins a part of what this thread does; `false`, and nothing told, unless asked for.
+/// Begins an interval on this thread; returns `false` when tracing is off.
 pub fn begin(name: &'static CStr) -> bool {
     let Some(log) = log() else {
         return false;
@@ -76,7 +71,7 @@ pub fn begin(name: &'static CStr) -> bool {
     on
 }
 
-/// Ends the part of this name this thread began last.
+/// Ends the last interval of this name on this thread.
 pub fn end(name: &'static CStr) {
     if let Some(log) = log() {
         emit(log, END, name);

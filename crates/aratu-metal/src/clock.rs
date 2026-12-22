@@ -14,35 +14,34 @@ const RATE: CAFrameRateRange = CAFrameRateRange {
     preferred: 120.0,
 };
 
-/// How long a refresh takes until the display tells.
-const REFRESH: Duration = Duration::from_nanos(16_666_667);
+const DEFAULT_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 
-/// What a refresh calls, when the last one came and how long it takes.
-struct Beat {
+struct TickerState {
     tick: Box<dyn Fn()>,
-    came: Cell<Option<Instant>>,
-    refresh: Cell<Duration>,
+    last_tick: Cell<Option<Instant>>,
+    interval: Cell<Duration>,
 }
 
 define_class!(
     // SAFETY: `NSObject` asks nothing of its subclasses, and `Ticker` has no `Drop`.
     #[unsafe(super(NSObject))]
-    #[ivars = Beat]
+    #[ivars = TickerState]
     struct Ticker;
 
     impl Ticker {
         #[unsafe(method(tick:))]
         fn tick(&self, link: &CADisplayLink) {
-            let Beat { tick, came, refresh } = self.ivars();
-            let takes = Duration::try_from_secs_f64(link.targetTimestamp() - link.timestamp());
-            refresh.set(takes.unwrap_or(REFRESH));
-            came.set(Some(Instant::now()));
-            tick();
+            let state = self.ivars();
+            let seconds = link.targetTimestamp() - link.timestamp();
+            let interval = Duration::try_from_secs_f64(seconds).unwrap_or(DEFAULT_INTERVAL);
+            state.interval.set(interval);
+            state.last_tick.set(Some(Instant::now()));
+            (state.tick)();
         }
     }
 );
 
-/// The vsync of the display the window is on: calls `tick` on the main thread at every refresh.
+/// The vsync of the display that shows the window; calls `tick` on the main thread.
 pub struct FrameClock {
     link: Retained<CADisplayLink>,
     ticker: Retained<Ticker>,
@@ -50,21 +49,21 @@ pub struct FrameClock {
 }
 
 impl FrameClock {
-    /// Starts out stopped. `None` off the main thread or on a system with no per-view display link.
+    /// Creates a stopped clock. Returns `None` off the main thread or when there is no per-view
+    /// display link.
     pub fn new(window: RawWindowHandle, tick: impl Fn() + 'static) -> Option<Self> {
         MainThreadMarker::new()?;
-        let ticker = Ticker::alloc().set_ivars(Beat {
+        let ticker = Ticker::alloc().set_ivars(TickerState {
             tick: Box::new(tick),
-            came: Cell::new(None),
-            refresh: Cell::new(REFRESH),
+            last_tick: Cell::new(None),
+            interval: Cell::new(DEFAULT_INTERVAL),
         });
         // SAFETY: `init` is the designated initializer of `NSObject`, the superclass.
         let ticker: Retained<Ticker> = unsafe { msg_send![super(ticker), init] };
 
         let link = match window {
             RawWindowHandle::AppKit(handle) => {
-                // SAFETY: the handle names the window's `NSView`, which winit keeps alive
-                // for as long as the window exists.
+                // SAFETY: the handle names the window's `NSView`, alive as long as the window.
                 let view: &AnyObject = unsafe { handle.ns_view.cast().as_ref() };
                 let create = sel!(displayLinkWithTarget:selector:);
                 // SAFETY: every object answers `respondsToSelector:` with a BOOL.
@@ -72,9 +71,7 @@ impl FrameClock {
                 if !supported {
                     return None;
                 }
-                // SAFETY: `NSView` has this method from macOS 14 on, checked above. It takes
-                // an object and a selector of one argument, which `tick:` is, and returns a
-                // display link or nil.
+                // SAFETY: `NSView` has this method, checked above, and `tick:` takes one argument.
                 let link: Option<Retained<CADisplayLink>> = unsafe {
                     msg_send![view, displayLinkWithTarget: &*ticker, selector: sel!(tick:)]
                 };
@@ -97,22 +94,23 @@ impl FrameClock {
         })
     }
 
-    /// How long until a frame may begin by itself; `None` when the clock ticks or nobody would see.
-    pub fn wait_after(&self, drawn: Instant) -> Option<Duration> {
-        let Beat { came, refresh, .. } = self.ticker.ivars();
-        let refresh = refresh.get();
-        let ticks = came.get().is_some_and(|came| came.elapsed() < 2 * refresh);
-        let apart = refresh / 2;
-        (!ticks && self.is_shown()).then(|| apart.saturating_sub(drawn.elapsed()))
+    /// Returns the delay until the next frame when the clock is stopped, or `None` when it is
+    /// running or the window is hidden.
+    pub fn delay_after(&self, drawn: Instant) -> Option<Duration> {
+        let state = self.ticker.ivars();
+        let interval = state.interval.get();
+        let last_tick = state.last_tick.get();
+        let is_ticking = last_tick.is_some_and(|tick| tick.elapsed() < 2 * interval);
+        if is_ticking || !self.is_window_visible() {
+            return None;
+        }
+        Some((interval / 2).saturating_sub(drawn.elapsed()))
     }
 
-    /// Whether anybody can see the window; its clock does not tick when not.
-    fn is_shown(&self) -> bool {
+    fn is_window_visible(&self) -> bool {
         match self.window {
             RawWindowHandle::AppKit(handle) => {
-                // SAFETY: the handle names the window's `NSView`, which winit keeps alive for as
-                // long as the window exists; a view has a `window` or nil, whose `occlusionState`
-                // is a bitmask.
+                // SAFETY: the handle names the window's `NSView`, alive as long as the window.
                 let state: usize = unsafe {
                     let view: &AnyObject = handle.ns_view.cast().as_ref();
                     let window: Option<Retained<AnyObject>> = msg_send![view, window];
@@ -122,8 +120,7 @@ impl FrameClock {
                 state & VISIBLE != 0
             }
             RawWindowHandle::UiKit(_) => {
-                // SAFETY: the shared application is there once a window is, and has an
-                // `applicationState`, an integer.
+                // SAFETY: the shared application exists once a window does.
                 let state: isize = unsafe {
                     let app: Retained<AnyObject> =
                         msg_send![objc2::class!(UIApplication), sharedApplication];

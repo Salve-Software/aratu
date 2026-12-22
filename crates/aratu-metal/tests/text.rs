@@ -1,4 +1,4 @@
-//! Compares text with Core Text's: the same string has to be as wide in Aratu as in UIKit.
+//! Compares text widths with Core Text's.
 #![cfg(target_vendor = "apple")]
 #![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
@@ -14,14 +14,11 @@ use objc2_core_foundation::{
     CFAttributedString, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat,
 };
 
-/// `kCTFontUIFontSystem`.
 const SYSTEM: u32 = 2;
-/// `kCTFontTraitItalic`.
 const ITALIC: i32 = 1;
-/// The weights of `UIFont.Weight`, from the lightest on.
 const WEIGHTS: [f64; 9] = [-0.8, -0.6, -0.4, 0.0, 0.23, 0.3, 0.4, 0.56, 0.62];
 
-/// How far off a line may be, in parts of its width, whose font kerns letters with the space.
+// Fonts that kern letters with the space, which Aratu does not.
 const SPACED: f32 = 0.01;
 
 #[link(name = "CoreText", kind = "framework")]
@@ -59,13 +56,11 @@ unsafe extern "C" {
     static kCTFontSymbolicTrait: &'static CFString;
 }
 
-/// How wide Core Text sets a line in the interface font.
 fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f32 {
     let size = CGFloat::from(size);
     let heaviness = CFNumber::new_f64(WEIGHTS[usize::from(weight.0) / 100 - 1]);
     let slant = CFNumber::new_i32(if italic { ITALIC } else { 0 });
-    // SAFETY: a null language is the user's, each dictionary holds what its keys take, and null
-    // bounds are not written. What `Create` and `Copy` return is owned once.
+    // SAFETY: each dictionary holds what its keys take, and each result is owned once.
     unsafe {
         let font = CTFontCreateUIFontForLanguage(SYSTEM, size, std::ptr::null());
         let font = CFRetained::from_raw(font.expect("the interface font"));
@@ -83,11 +78,10 @@ fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f3
     }
 }
 
-/// How wide Core Text sets a line in a font.
 fn width_in(font: &CFType, text: &str) -> f32 {
     let null = std::ptr::null_mut();
-    // SAFETY: the dictionary holds a font for the attribute that takes one, and null bounds are not
-    // written. What `Create` returns is owned once.
+    // SAFETY: the dictionary holds a font for the attribute that takes one; the result is owned
+    // once.
     unsafe {
         let attributes = CFDictionary::from_slices(&[kCTFontAttributeName], &[font]);
         let string = CFString::from_str(text);
@@ -221,7 +215,6 @@ fn a_text_in_a_font_of_the_app_is_as_wide_as_the_system_sets_it() {
     }
 }
 
-/// The system's font of a design, as `UIFont` and `NSFont` make it.
 fn designed(design: &str, weight: Weight, size: f32) -> CFRetained<CFType> {
     let name = if cfg!(target_os = "macos") {
         c"NSFont"
@@ -231,8 +224,7 @@ fn designed(design: &str, weight: Weight, size: f32) -> CFRetained<CFType> {
     let class = AnyClass::get(name).expect("the class of fonts");
     let design = objc2_foundation::NSString::from_str(design);
     let (size, weight) = (f64::from(size), WEIGHTS[usize::from(weight.0) / 100 - 1]);
-    // SAFETY: both classes have these methods, which take these types, and a font of theirs is one
-    // of Core Text, retained once more for the one that is returned.
+    // SAFETY: both classes have these methods, and their fonts are toll-free bridged to Core Text.
     unsafe {
         let font: Retained<AnyObject> = msg_send![class, systemFontOfSize: size, weight: weight];
         let descriptor: Retained<AnyObject> = msg_send![&*font, fontDescriptor];

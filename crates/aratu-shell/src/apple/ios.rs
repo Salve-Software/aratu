@@ -1,5 +1,5 @@
 use aratu_metal::host::{FieldText, after_host};
-use aratu_metal::uikit::{self, FieldKind};
+use aratu_metal::uikit::{self, FieldTraits};
 
 use super::State;
 use crate::mirror::{Aid, Mirror};
@@ -7,7 +7,8 @@ use crate::stats::Report;
 use crate::{App, Config, Error, Keyboard, TextInput};
 
 pub(super) use aratu_metal::uikit::{
-    access_changed, is_read_aloud, keyboard_moves, read_again, refresh, screen_changed,
+    access_changed, announce_changes, announce_screen, is_keyboard_moving, is_screen_reader_on,
+    refresh,
 };
 
 /// The `UIKeyboardType` of a kind of field.
@@ -31,7 +32,7 @@ fn show_editing(edit: Option<Option<TextInput>>, aids: Vec<Aid>) {
                 selection: input.state.selection_in_utf16(),
                 composing: None,
             };
-            let kind = FieldKind {
+            let kind = FieldTraits {
                 keyboard: keyboard_type(input.keyboard),
                 corrects: input.keyboard == Keyboard::Text && !input.secure,
                 secure: input.secure,

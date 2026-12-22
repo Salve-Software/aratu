@@ -258,8 +258,8 @@ fn a_denser_display_gets_more_texels_for_the_same_logical_size() {
 #[test]
 fn an_emoji_is_a_picture_in_its_own_colors() {
     let mut system = with_pictures().with_platform(Platform {
-        installed: Some(aratu_fonts::installed),
-        emoji: Some(|size| [size + 4.0, 4.0]),
+        installed_fonts: Some(aratu_fonts::installed),
+        emoji_metrics: Some(|size| [size + 4.0, 4.0]),
         ..Platform::default()
     });
     let mut scene = Scene::new();

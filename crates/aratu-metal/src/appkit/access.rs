@@ -1,4 +1,4 @@
-//! What a reader such as VoiceOver is told of the window: an element for each thing shown.
+//! The accessibility elements of the window.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,38 +14,37 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSNumber, NSPoint, NSRect, NSSize, NSString, ns_string};
 
-use super::{Surface, VIEW};
-use crate::host::{AccessItem, Kind, after_host, ask, with_host};
+use super::{AratuView, VIEW};
+use crate::host::{AccessItem, AccessRole, after_host, ask_host, with_host};
 
-/// The elements a reader was given, by what they stand for, and in order until that changes.
 #[derive(Default)]
-struct Known {
+struct ElementCache {
     elements: HashMap<(u64, u64), Retained<Element>>,
     order: Option<Retained<NSArray<AnyObject>>>,
-    asked: bool,
+    was_requested: bool,
 }
 
 thread_local! {
-    static KNOWN: RefCell<Known> = RefCell::default();
+    static CACHE: RefCell<ElementCache> = RefCell::default();
 }
 
-/// What is read changed: who asks for the elements next gets them as they are then.
+/// Discards the cached elements.
 pub fn access_changed() {
-    KNOWN.with_borrow_mut(|known| known.order = None);
+    CACHE.with_borrow_mut(|known| known.order = None);
 }
 
-/// Whether a reader ever asked what is shown.
-pub fn is_read_aloud() -> bool {
-    KNOWN.with_borrow(|known| known.asked)
+/// Returns whether an assistive technology has asked for the elements.
+pub fn is_screen_reader_on() -> bool {
+    CACHE.with_borrow(|known| known.was_requested)
 }
 
-/// Tells readers that another screen came in.
-pub fn screen_changed() {
-    read_again();
+/// Announces that a new screen is shown.
+pub fn announce_screen() {
+    announce_changes();
 }
 
-/// Tells readers to ask for the elements again.
-pub fn read_again() {
+/// Announces that the elements changed.
+pub fn announce_changes() {
     after_host(|| {
         if let Some(view) = VIEW.with_borrow(Clone::clone) {
             // SAFETY: the view is an element of the window, and the name is AppKit's constant.
@@ -56,18 +55,18 @@ pub fn read_again() {
     });
 }
 
-fn role(kind: Kind) -> &'static NSAccessibilityRole {
+fn role(kind: AccessRole) -> &'static NSAccessibilityRole {
     // SAFETY: AppKit's constants, there for as long as the process runs.
     unsafe {
         match kind {
-            Kind::Button => NSAccessibilityButtonRole,
-            Kind::Text => NSAccessibilityStaticTextRole,
-            Kind::Header => ns_string!("AXHeading"),
-            Kind::Image => NSAccessibilityImageRole,
-            Kind::Field => NSAccessibilityTextFieldRole,
-            Kind::Toggle => NSAccessibilityCheckBoxRole,
-            Kind::Slider => NSAccessibilitySliderRole,
-            Kind::Guest(_) => NSAccessibilityGroupRole,
+            AccessRole::Button => NSAccessibilityButtonRole,
+            AccessRole::Text => NSAccessibilityStaticTextRole,
+            AccessRole::Header => ns_string!("AXHeading"),
+            AccessRole::Image => NSAccessibilityImageRole,
+            AccessRole::Field => NSAccessibilityTextFieldRole,
+            AccessRole::Toggle => NSAccessibilityCheckBoxRole,
+            AccessRole::Slider => NSAccessibilitySliderRole,
+            AccessRole::Guest(_) => NSAccessibilityGroupRole,
         }
     }
 }
@@ -75,7 +74,7 @@ fn role(kind: Kind) -> &'static NSAccessibilityRole {
 pub(super) struct ElementState {
     id: u64,
     rect: Cell<NSRect>,
-    view: Weak<Surface>,
+    view: Weak<AratuView>,
 }
 
 define_class!(
@@ -91,37 +90,37 @@ define_class!(
     impl Element {
         #[unsafe(method(accessibilityFrame))]
         fn frame(&self) -> NSRect {
-            self.on_screen()
+            self.screen_frame()
         }
 
         #[unsafe(method_id(accessibilityParent))]
-        fn parent(&self) -> Option<Retained<Surface>> {
+        fn parent(&self) -> Option<Retained<AratuView>> {
             self.ivars().view.load()
         }
 
         #[unsafe(method(accessibilityPerformPress))]
         fn press(&self) -> bool {
             let mut done = false;
-            with_host(|host| done = host.activate(self.ivars().id));
+            with_host(|host| done = host.access_activated(self.ivars().id));
             done
         }
 
         #[unsafe(method(accessibilityPerformIncrement))]
         fn increment(&self) -> bool {
-            with_host(|host| host.step(self.ivars().id, true));
+            with_host(|host| host.access_adjusted(self.ivars().id, true));
             true
         }
 
         #[unsafe(method(accessibilityPerformDecrement))]
         fn decrement(&self) -> bool {
-            with_host(|host| host.step(self.ivars().id, false));
+            with_host(|host| host.access_adjusted(self.ivars().id, false));
             true
         }
     }
 );
 
 impl Element {
-    fn new(view: &Surface, id: u64) -> Retained<Self> {
+    fn new(view: &AratuView, id: u64) -> Retained<Self> {
         let this = Self::alloc(MainThreadMarker::from(view)).set_ivars(ElementState {
             id,
             rect: Cell::default(),
@@ -131,70 +130,67 @@ impl Element {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn on_screen(&self) -> NSRect {
+    fn screen_frame(&self) -> NSRect {
         let rect = self.ivars().rect.get();
         let view = self.ivars().view.load();
         view.map_or(rect, |view| view.to_screen(rect))
     }
 
-    /// Has the element say what `item` is.
-    fn stand_for(&self, item: &AccessItem) {
+    fn update(&self, item: &AccessItem) {
         let [x, y, width, height] = item.frame.map(f64::from);
         let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
         self.ivars().rect.set(rect);
-        let value: Retained<AnyObject> = match item.on {
+        let value: Retained<AnyObject> = match item.checked {
             Some(on) => NSNumber::new_i32(i32::from(on)).into(),
             None => NSString::from_str(&item.value).into(),
         };
-        self.setAccessibilityRole(Some(role(item.kind)));
+        self.setAccessibilityRole(Some(role(item.role)));
         self.setAccessibilityLabel(Some(&NSString::from_str(&item.label)));
         // SAFETY: a value is a string, or a number for what is on or off.
         unsafe { self.setAccessibilityValue(Some(&value)) };
         self.setAccessibilityEnabled(item.enabled);
-        self.setAccessibilitySelected(item.picked);
+        self.setAccessibilitySelected(item.selected);
     }
 }
 
-/// The elements of the window, made from what the host exposes and kept until it changes.
-pub(super) fn elements(view: &Surface) -> Retained<NSArray<AnyObject>> {
-    if let Some(order) = KNOWN.with_borrow(|known| known.order.clone()) {
+pub(super) fn elements(view: &AratuView) -> Retained<NSArray<AnyObject>> {
+    if let Some(order) = CACHE.with_borrow(|known| known.order.clone()) {
         return order;
     }
     let mut items = Vec::new();
-    with_host(|host| items = host.access());
-    let mut before = KNOWN.take().elements;
-    let mut known = Known {
-        asked: true,
-        ..Known::default()
+    with_host(|host| items = host.access_items());
+    let mut before = CACHE.take().elements;
+    let mut known = ElementCache {
+        was_requested: true,
+        ..ElementCache::default()
     };
     let mut order: Vec<Retained<AnyObject>> = Vec::with_capacity(items.len());
     for item in &items {
-        if let Kind::Guest(number) = item.kind {
-            let guest = ask(|host| host.guest(number)).flatten();
+        if let AccessRole::Guest(number) = item.role {
+            let guest = ask_host(|host| host.guest(number)).flatten();
             order.extend(guest.map(|guest| guest.view().retain().into()));
             continue;
         }
         let what = (item.id, item.row);
         let element = before.remove(&what);
         let element = element.unwrap_or_else(|| Element::new(view, item.id));
-        element.stand_for(item);
+        element.update(item);
         known.elements.insert(what, element.clone());
         order.push(element.into());
     }
     let order = NSArray::from_retained_slice(&order);
     known.order = Some(order.clone());
-    KNOWN.set(known);
+    CACHE.set(known);
     order
 }
 
-/// The topmost element at a point of the screen, or the view itself where there is none.
-pub(super) fn element_at(view: &Surface, point: NSPoint) -> Retained<AnyObject> {
+pub(super) fn element_at(view: &AratuView, point: NSPoint) -> Retained<AnyObject> {
     let holds = |rect: NSRect| {
         let (from, to) = (rect.origin, rect.max());
         (from.x..to.x).contains(&point.x) && (from.y..to.y).contains(&point.y)
     };
     let place = |one: &AnyObject| match one.downcast_ref::<Element>() {
-        Some(element) => element.on_screen(),
+        Some(element) => element.screen_frame(),
         None => one.downcast_ref::<NSView>().map_or(NSRect::ZERO, |guest| {
             view.to_screen(view.convertRect_fromView(guest.bounds(), Some(guest)))
         }),

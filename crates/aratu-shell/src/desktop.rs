@@ -350,7 +350,7 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                 self.occluded = occluded;
                 self.live();
                 if let Some(gfx) = self.gfx.as_mut().filter(|_| occluded) {
-                    gfx.renderer.release();
+                    gfx.renderer.free_memory();
                 }
             }
             WindowEvent::PinchGesture { delta, phase, .. } => {

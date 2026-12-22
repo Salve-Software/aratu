@@ -1,5 +1,3 @@
-//! The system's loupe over the text a finger is on, which would hide it otherwise.
-
 use std::cell::RefCell;
 
 use objc2::msg_send;
@@ -13,7 +11,7 @@ thread_local! {
     static SESSION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
 }
 
-/// Shows the loupe over a caret of the view, or takes it there; on the main thread.
+/// Shows the loupe over a caret, or moves it there. Must run on the main thread.
 pub fn show_loupe(caret: [f32; 4]) {
     let [x, y, width, height] = caret.map(CGFloat::from);
     let caret = CGRect {
@@ -41,12 +39,11 @@ pub fn hide_loupe() {
     }
 }
 
-/// A loupe that comes out of a point of the view; systems before iOS 17 have none for such a view.
+// Systems before iOS 17 have no loupe for a view that is not a text field.
 fn begin(at: CGPoint) -> Option<Retained<AnyObject>> {
     let class = AnyClass::get(c"UITextLoupeSession")?;
     let view = VIEW.with_borrow(Clone::clone)?;
-    // SAFETY: the class has this constructor, which takes a point, a view the loupe comes out of
-    // or nil, and the view it looks at, and returns a session or nil.
+    // SAFETY: the class was found, and has this constructor since iOS 17.
     unsafe {
         msg_send![
             class,

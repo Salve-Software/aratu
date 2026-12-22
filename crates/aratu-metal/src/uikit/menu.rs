@@ -1,4 +1,4 @@
-//! The system's menu over the text being edited, whose actions UIKit carries out in the editor.
+//! The system's edit menu.
 
 use std::cell::{Cell, RefCell};
 
@@ -8,14 +8,12 @@ use objc2::runtime::AnyObject;
 use objc2::{class, rc::Allocated};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 
-use super::surface::Surface;
+use super::view::AratuView;
 use super::{VIEW, editor};
-use crate::host::tell;
+use crate::host::notify_host;
 
-/// `UIEditMenuArrowDirectionDown`: the menu goes above what it is about, if there is room.
 const ARROW_DOWN: isize = 2;
 
-/// A menu that is shown: the interaction it came from, and its configuration.
 struct Shown {
     interaction: Retained<AnyObject>,
     configuration: Retained<AnyObject>,
@@ -26,12 +24,12 @@ thread_local! {
     static AREA: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
 }
 
-/// Shows the menu next to an area of the view, in place of one shown before; on the main thread.
+/// Shows the menu next to an area of the view. Must run on the main thread.
 pub fn show_menu(area: [f32; 4]) {
     let Some(view) = VIEW.with_borrow(Clone::clone) else {
         return;
     };
-    let Some((field, interaction)) = editor::menu(&view) else {
+    let Some((field, interaction)) = editor::field_and_menu(&view) else {
         return;
     };
     AREA.set(area);
@@ -40,9 +38,7 @@ pub fn show_menu(area: [f32; 4]) {
         x: area.origin.x + area.size.width / 2.0,
         y: area.origin.y,
     };
-    // SAFETY: `UIEditMenuConfiguration` has this constructor, which takes a copyable identifier
-    // or nil and a point in the view, and this setter, which takes one of its arrow directions;
-    // the interaction presents such a configuration.
+    // SAFETY: UIKit methods with these signatures, called on the main thread.
     unsafe {
         let configuration: Retained<AnyObject> = msg_send![
             class!(UIEditMenuConfiguration),
@@ -58,7 +54,7 @@ pub fn show_menu(area: [f32; 4]) {
     }
 }
 
-/// Puts the menu away, if one is shown; on the main thread.
+/// Hides the menu, if it is shown. Must run on the main thread.
 pub fn hide_menu() {
     if let Some(shown) = SHOWN.take() {
         // SAFETY: `UIEditMenuInteraction` has `dismissMenu`, which takes nothing.
@@ -66,10 +62,8 @@ pub fn hide_menu() {
     }
 }
 
-/// An interaction that shows menus over `field` and tells `view` of them.
-pub(super) fn interaction(field: &AnyObject, view: &Surface) -> Option<Retained<AnyObject>> {
-    // SAFETY: the initializer takes a delegate, which the view is, and `UIView`, which the field
-    // is, takes the result as an interaction.
+pub(super) fn add_interaction(field: &AnyObject, view: &AratuView) -> Option<Retained<AnyObject>> {
+    // SAFETY: the view implements `UIEditMenuInteractionDelegate`, and the field is a `UIView`.
     unsafe {
         let new: Allocated<AnyObject> = msg_send![class!(UIEditMenuInteraction), alloc];
         let new: Option<Retained<AnyObject>> = msg_send![new, initWithDelegate: view];
@@ -79,7 +73,6 @@ pub(super) fn interaction(field: &AnyObject, view: &Surface) -> Option<Retained<
     }
 }
 
-/// What the menu is about, which it leaves uncovered, in the coordinates of a view inside ours.
 fn area_in(field: &AnyObject) -> CGRect {
     let [x, y, width, height] = AREA.get().map(CGFloat::from);
     let area = CGRect {
@@ -93,14 +86,12 @@ fn area_in(field: &AnyObject) -> CGRect {
     }
 }
 
-/// The same for the menu of an interaction, whose view is the field.
-pub(super) fn target(interaction: &AnyObject) -> CGRect {
+pub(super) fn target_rect(interaction: &AnyObject) -> CGRect {
     // SAFETY: an interaction has the `view` it was added to, or nil.
     let field: Option<Retained<AnyObject>> = unsafe { msg_send![interaction, view] };
     field.map_or(CGRect::default(), |field| area_in(&field))
 }
 
-/// UIKit is putting a menu away: passed on when it is the one shown and nobody here asked for it.
 pub(super) fn dismissed(configuration: &AnyObject) {
     let ours = SHOWN.with_borrow(|shown| {
         let shown = shown.as_ref();
@@ -108,6 +99,6 @@ pub(super) fn dismissed(configuration: &AnyObject) {
     });
     if ours {
         SHOWN.set(None);
-        tell(|host| host.menu_closed());
+        notify_host(|host| host.menu_closed());
     }
 }

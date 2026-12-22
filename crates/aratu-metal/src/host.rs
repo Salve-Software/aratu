@@ -1,4 +1,4 @@
-//! Who owns the app's one view on an Apple system, and how UIKit's and AppKit's sides call it.
+//! The interface between the system's view and its owner, shared by UIKit and AppKit.
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -11,9 +11,9 @@ use objc2_quartz_core::CALayer;
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
-use crate::guests::Seated;
+use crate::guests::MountedView;
 
-/// The view's size in pixels, scale, what system UI covers of it, keyboard included, and traits.
+/// The size of the view in pixels, its scale, its safe area including the keyboard, and its traits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
     pub width: u32,
@@ -32,26 +32,26 @@ pub enum TouchPhase {
     Cancelled,
 }
 
-/// Where the app stands: in front and taking input, in sight and not taking it, or out of sight.
+/// Whether the app is active, visible or hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Standing {
+pub enum AppState {
     Active,
     Inactive,
     Hidden,
 }
 
-/// A key that went down: its virtual key code, what it types, what it is alone, and what is held.
+/// A key press: its virtual key code, its characters with and without modifiers, and the modifiers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Press {
+pub struct KeyPress {
     pub code: u16,
     pub text: String,
-    pub plain: String,
+    pub unmodified: String,
     pub shift: bool,
     pub alt: bool,
     pub command: bool,
 }
 
-/// What a text field holds: its text, and its selection and composition in UTF-16 units.
+/// The content of a text field; selection and composition are in UTF-16 units.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldText {
     pub text: String,
@@ -59,9 +59,9 @@ pub struct FieldText {
     pub composing: Option<[i32; 2]>,
 }
 
-/// What an element is to a reader; what is in a guest, by its number, tells for itself.
+/// The role of an accessibility element; a native view exposes its own elements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+pub enum AccessRole {
     Button,
     Text,
     Header,
@@ -72,150 +72,148 @@ pub enum Kind {
     Guest(u32),
 }
 
-/// An element as VoiceOver reads it, with its frame in points from the view's top left corner.
+/// An accessibility element, with its frame in points from the top left of the view.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessItem {
     pub id: u64,
     pub row: u64,
     pub frame: [f32; 4],
-    pub kind: Kind,
+    pub role: AccessRole,
     pub label: String,
     pub value: String,
     pub enabled: bool,
-    pub picked: bool,
-    pub on: Option<bool>,
+    pub selected: bool,
+    pub checked: Option<bool>,
 }
 
-/// What the app's one view tells its owner, always on the main thread.
+/// Receives the events of the view, always on the main thread.
 pub trait Host {
-    /// The view has a size for the first time.
+    /// Called once the view has a size.
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry);
-    /// Whether the app has colors for when the system is dark; if not, it stays light for it.
-    fn has_dark(&self) -> bool {
+    /// Returns whether the app supports dark mode; if not, the window stays light.
+    fn supports_dark_mode(&self) -> bool {
         false
     }
     fn resized(&mut self, geometry: Geometry);
-    /// The display refreshed while the clock runs.
-    fn refreshed(&mut self) {}
-    /// Some thread called `wake`.
+    /// Called on every vsync while the clock runs.
+    fn vsync(&mut self) {}
+    /// Called after `wake`.
     fn woken(&mut self) {}
-    /// A time given to `due_after` came.
-    fn due(&mut self) {}
-    /// Whether what changes place in the next frame can go along with what UIKit animates.
-    fn slides(&self) -> bool {
+    /// Called when the delay given to `due_after` ends.
+    fn timer_fired(&mut self) {}
+    /// Returns whether the next frame can be animated along with UIKit.
+    fn animates_with_keyboard(&self) -> bool {
         false
     }
-    /// A finger, by the number it has until it lifts, or the mouse, in points from the top left.
+    /// A touch, identified by a finger number until it ends, or the mouse; in points from the top
+    /// left.
     fn touch(&mut self, phase: TouchPhase, finger: Option<u32>, x: f32, y: f32);
-    /// The view of the guest that takes what is done at a point, and the point from its corner.
-    fn guest_at(&mut self, at: [f32; 2]) -> Option<(Seated, [f32; 2])> {
+    /// Returns the native view at a point, and the point in its coordinates.
+    fn guest_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
         let _ = at;
         None
     }
-    /// The view of the guest known by a number.
-    fn guest(&mut self, number: u32) -> Option<Seated> {
+    /// Returns the native view with this number.
+    fn guest(&mut self, number: u32) -> Option<MountedView> {
         let _ = number;
         None
     }
-    /// A wheel or a trackpad scrolls what is under a point by so much.
+    /// A wheel or trackpad scroll over a point.
     fn scrolled(&mut self, at: [f32; 2], by: [f32; 2]) {
         let _ = (at, by);
     }
-    /// Fingers on a trackpad enlarged what is under a point by `scale` and turned it.
-    fn spread(&mut self, at: [f32; 2], scale: f32, turn: f32) {
+    /// A trackpad pinch over a point: the scale and the rotation since the last call.
+    fn pinched(&mut self, at: [f32; 2], scale: f32, turn: f32) {
         let _ = (at, scale, turn);
     }
-    /// The fingers that spread left the trackpad.
-    fn spread_ended(&mut self) {}
-    /// A key went down that no input method took.
-    fn pressed(&mut self, press: Press) {
+    fn pinch_ended(&mut self) {}
+    /// A key press that no input method handled.
+    fn key_pressed(&mut self, press: KeyPress) {
         let _ = press;
     }
-    /// An input method wrote a text, in place of a range in UTF-16 units or of what is selected.
-    fn typed(&mut self, text: String, over: Option<[i32; 2]>) {
+    /// Text from an input method, which replaces a range in UTF-16 units, or the selection.
+    fn text_typed(&mut self, text: String, over: Option<[i32; 2]>) {
         let _ = (text, over);
     }
-    /// An input method shows what it has so far, and nothing once it gives up.
-    fn composed(&mut self, text: String) {
+    /// The text being composed by an input method; empty when it is cancelled.
+    fn composition_changed(&mut self, text: String) {
         let _ = text;
     }
-    /// The input method changed the field being edited: what it holds now.
-    fn edited(&mut self, field: FieldText) {
+    /// The field being edited changed in the system's editor.
+    fn field_edited(&mut self, field: FieldText) {
         let _ = field;
     }
-    /// The user put away the menu over the text being edited.
     fn menu_closed(&mut self) {}
-    /// The field being edited got its return key, or Escape.
-    fn finished(&mut self, submitted: bool) {
+    /// Return or Escape was pressed in the field being edited.
+    fn editing_finished(&mut self, submitted: bool) {
         let _ = submitted;
     }
-    /// What VoiceOver may read, in reading order.
-    fn access(&mut self) -> Vec<AccessItem> {
+    /// Returns the accessibility elements in reading order.
+    fn access_items(&mut self) -> Vec<AccessItem> {
         Vec::new()
     }
-    /// VoiceOver's escape gesture, or the mouse's button to go back; `true` when it led somewhere.
-    fn back(&mut self) -> bool {
+    /// The accessibility escape gesture or the mouse's back button. Returns whether it was handled.
+    fn go_back(&mut self) -> bool {
         false
     }
-    /// VoiceOver activated an element; `true` when something was done.
-    fn activate(&mut self, id: u64) -> bool {
+    /// An assistive technology activated an element. Returns whether it was handled.
+    fn access_activated(&mut self, id: u64) -> bool {
         let _ = id;
         false
     }
-    /// VoiceOver came to an element, which may be half out of sight.
-    fn reach(&mut self, id: u64) {
+    /// The accessibility focus moved to an element, which may need to be scrolled into view.
+    fn access_focused(&mut self, id: u64) {
         let _ = id;
     }
-    /// VoiceOver asked for a page from the element `at` a place in what it reads.
-    fn turn_page(&mut self, at: usize, direction: isize) -> bool {
+    /// An assistive technology asked to scroll from the element at this index.
+    fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
         let _ = (at, direction);
         false
     }
-    /// VoiceOver stepped an element's value up, `true`, or down.
-    fn step(&mut self, id: u64, up: bool) {
+    /// An assistive technology incremented or decremented an element.
+    fn access_adjusted(&mut self, id: u64, up: bool) {
         let _ = (id, up);
     }
-    /// The app came to the front, went behind something, out of sight, or back.
-    fn stands(&mut self, standing: Standing) {
+    /// The app was activated, deactivated or hidden.
+    fn state_changed(&mut self, standing: AppState) {
         let _ = standing;
     }
-    /// The system is short of memory.
-    fn short_of_memory(&mut self) {}
-    /// What the system is to keep while the app is out of sight.
-    fn save(&mut self) -> Vec<u8> {
+    /// The system is low on memory.
+    fn memory_warning(&mut self) {}
+    /// Returns the state to restore later, when the app goes to the background.
+    fn save_state(&mut self) -> Vec<u8> {
         Vec::new()
     }
-    /// What `save` gave the system, when the app comes back in a new process.
-    fn restore(&mut self, saved: &[u8]) {
+    /// Restores what `save` returned, after a restart.
+    fn restore_state(&mut self, saved: &[u8]) {
         let _ = saved;
     }
-    /// The system opens the app with a link, maybe before `attached`.
-    fn opened(&mut self, link: &str) {
+    /// The app was opened with a link, possibly before `attached`.
+    fn link_opened(&mut self, link: &str) {
         let _ = link;
     }
-    /// The window is gone, or the app was told to stop: nothing is told after this.
-    fn ended(&mut self) {}
+    /// The window closed; nothing is called after this.
+    fn closed(&mut self) {}
 }
 
 thread_local! {
     static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
-    static AFTER: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+    static DEFERRED: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Has `host` own the view from now on, or nobody.
 pub(crate) fn set_host(host: Option<Box<dyn Host>>) {
     HOST.set(host);
 }
 
-/// Calls the host's `woken` on the main thread, soon; any thread may call it.
+/// Calls the host's `woken` on the main thread soon; can be called from any thread.
 pub fn wake() {
     DispatchQueue::main().exec_async(|| with_host(|host| host.woken()));
 }
 
-/// Calls the host's `due` on the main thread once `delay` has passed.
-pub fn due_after(delay: Duration) {
+/// Calls the host's `due` on the main thread after a delay.
+pub fn start_timer(delay: Duration) {
     let when = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
-    let _ = DispatchQueue::main().after(when, || with_host(|host| host.due()));
+    let _ = DispatchQueue::main().after(when, || with_host(|host| host.timer_fired()));
 }
 
 pub(crate) fn with_host(f: impl FnOnce(&mut dyn Host)) {
@@ -224,7 +222,7 @@ pub(crate) fn with_host(f: impl FnOnce(&mut dyn Host)) {
             f(host.as_mut());
         }
     });
-    for act in AFTER.take() {
+    for act in DEFERRED.take() {
         act();
     }
 }
@@ -233,24 +231,22 @@ fn is_busy() -> bool {
     HOST.with(|host| host.try_borrow_mut().is_err())
 }
 
-/// Runs `act` once no call of the host is under way: now, or as soon as the one that led here ends.
+/// Runs `act` when no host call is in progress: now, or when the current one returns.
 pub fn after_host(act: impl FnOnce() + 'static) {
     match is_busy() {
-        true => AFTER.with_borrow_mut(|after| after.push(Box::new(act))),
+        true => DEFERRED.with_borrow_mut(|after| after.push(Box::new(act))),
         false => act(),
     }
 }
 
-/// Calls the host now, or soon when a call of the host itself is what led here.
-pub(crate) fn tell(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
+pub(crate) fn notify_host(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
     match is_busy() {
         true => DispatchQueue::main().exec_async(move || with_host(f)),
         false => with_host(f),
     }
 }
 
-/// What the host answers, or nothing while a call of it is what led here.
-pub(crate) fn ask<T>(f: impl FnOnce(&mut dyn Host) -> T) -> Option<T> {
+pub(crate) fn ask_host<T>(f: impl FnOnce(&mut dyn Host) -> T) -> Option<T> {
     let mut answer = None;
     if !is_busy() {
         with_host(|host| answer = Some(f(host)));
@@ -258,12 +254,10 @@ pub(crate) fn ask<T>(f: impl FnOnce(&mut dyn Host) -> T) -> Option<T> {
     answer
 }
 
-/// The layer of the window's view, where the backends hang their own.
 pub(crate) fn host_layer(window: RawWindowHandle) -> Result<Retained<CALayer>, Error> {
     let layer: Option<Retained<CALayer>> = match window {
         RawWindowHandle::AppKit(handle) => {
-            // SAFETY: the handle names the window's `NSView`, which its host keeps alive for as
-            // long as the window exists.
+            // SAFETY: the handle names the window's `NSView`, alive as long as the window.
             let view: &AnyObject = unsafe { handle.ns_view.cast().as_ref() };
             // SAFETY: `NSView` has both methods; `layer` returns a `CALayer` or nil.
             unsafe {

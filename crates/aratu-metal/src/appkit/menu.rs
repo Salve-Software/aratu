@@ -1,4 +1,4 @@
-//! The menu bar every app has: what hides it, ends it and puts its window away, with their keys.
+//! The default menu bar.
 
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
@@ -6,29 +6,28 @@ use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{NSString, ns_string};
 
-/// The bar of an app of this name.
-pub(super) fn bar(name: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
+pub(super) fn menu_bar(name: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
     let bar = NSMenu::new(mtm);
     let app = add_menu(&bar, name);
-    add(
+    add_item(
         &app,
         &format!("About {name}"),
         sel!(orderFrontStandardAboutPanel:),
         "",
     );
     app.addItem(&NSMenuItem::separatorItem(mtm));
-    add(&app, &format!("Hide {name}"), sel!(hide:), "h");
-    let others = add(&app, "Hide Others", sel!(hideOtherApplications:), "h");
+    add_item(&app, &format!("Hide {name}"), sel!(hide:), "h");
+    let others = add_item(&app, "Hide Others", sel!(hideOtherApplications:), "h");
     others
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
-    add(&app, "Show All", sel!(unhideAllApplications:), "");
+    add_item(&app, "Show All", sel!(unhideAllApplications:), "");
     app.addItem(&NSMenuItem::separatorItem(mtm));
-    add(&app, &format!("Quit {name}"), sel!(terminate:), "q");
+    add_item(&app, &format!("Quit {name}"), sel!(terminate:), "q");
 
     let window = add_menu(&bar, "Window");
-    add(&window, "Close", sel!(performClose:), "w");
-    add(&window, "Minimize", sel!(performMiniaturize:), "m");
-    add(&window, "Zoom", sel!(performZoom:), "");
+    add_item(&window, "Close", sel!(performClose:), "w");
+    add_item(&window, "Minimize", sel!(performMiniaturize:), "m");
+    add_item(&window, "Zoom", sel!(performZoom:), "");
     bar
 }
 
@@ -41,8 +40,7 @@ fn add_menu(bar: &NSMenu, title: &str) -> Retained<NSMenu> {
     menu
 }
 
-/// Adds what sends `action` to whoever takes it, with the command key and `key`, if there is one.
-fn add(menu: &NSMenu, title: &str, action: Sel, key: &str) -> Retained<NSMenuItem> {
+fn add_item(menu: &NSMenu, title: &str, action: Sel, key: &str) -> Retained<NSMenuItem> {
     let key = match key {
         "" => ns_string!("").into(),
         key => NSString::from_str(key),

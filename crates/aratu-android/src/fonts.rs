@@ -10,17 +10,22 @@ const FAMILY: &CStr = c"sans-serif";
 
 /// What the text system asks of Android.
 pub const PLATFORM: Platform = Platform {
-    locate: Some(locate),
+    find_fallback: Some(find_fallback),
     outline: None,
     paint: None,
-    emoji: None,
-    designed: Some(designed),
-    weigh: None,
-    installed: None,
+    emoji_metrics: None,
+    find_design: Some(find_design),
+    weight_axis: None,
+    installed_fonts: None,
 };
 
 /// The first font of a family that Android has for a design; it has none with round ends.
-fn designed(design: Design, weight: u16, italic: bool, _size: Option<f32>) -> Option<FontSource> {
+fn find_design(
+    design: Design,
+    weight: u16,
+    italic: bool,
+    _size: Option<f32>,
+) -> Option<FontSource> {
     let family = match design {
         Design::Monospaced => c"monospace",
         Design::Serif => c"serif",
@@ -30,7 +35,7 @@ fn designed(design: Design, weight: u16, italic: bool, _size: Option<f32>) -> Op
 }
 
 /// The fonts the system draws a text with in a weight, each once, in the order needed.
-fn locate(text: &str, weight: u16, italic: bool, _size: Option<f32>) -> Vec<FontSource> {
+fn find_fallback(text: &str, weight: u16, italic: bool, _size: Option<f32>) -> Vec<FontSource> {
     matched(FAMILY, text, weight, italic)
 }
 
@@ -93,7 +98,7 @@ unsafe fn source_of(font: *const ndk_sys::AFont) -> FontSource {
         };
         FontSource {
             file: PathBuf::from(path.to_string_lossy().as_ref()),
-            which: FaceId::Index(u32::try_from(index).unwrap_or(0)),
+            face: FaceId::Index(u32::try_from(index).unwrap_or(0)),
             axes: axes.map(axis).collect(),
         }
     }

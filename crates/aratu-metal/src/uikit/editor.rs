@@ -1,4 +1,4 @@
-//! Unseen native fields that UIKit types and edits in, and that the app's own field mirrors.
+//! Hidden UIKit fields that receive the text the app's own field shows.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
@@ -11,16 +11,13 @@ use objc2::{
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::NSString;
 
-use super::surface::{EdgeInsets, Surface};
-use super::{FieldKind, Responder, VIEW, View, menu};
-use crate::host::{FieldText, tell};
+use super::view::{AratuView, EdgeInsets};
+use super::{FieldTraits, Responder, VIEW, View, menu};
+use crate::host::{FieldText, notify_host};
 
-/// The HID usages of the keys that end an edit.
 const RETURN: isize = 0x28;
 const ESCAPE: isize = 0x29;
-/// `UIKeyModifierCommand`.
 const COMMAND: isize = 1 << 20;
-/// `UIControlEventEditingChanged`.
 const EDITING_CHANGED: usize = 1 << 17;
 
 extern_class!(
@@ -51,8 +48,7 @@ extern_class!(
     struct TextView;
 );
 
-/// A native field that touches pass through and VoiceOver skips, whose keys may end the edit.
-macro_rules! unseen_field {
+macro_rules! hidden_field {
     ($name:ident, $objc:tt, $($super:ident),+) => {
         define_class!(
             // SAFETY: the native field may be subclassed, and this one has no `Drop`.
@@ -74,8 +70,8 @@ macro_rules! unseen_field {
 
                 #[unsafe(method(pressesBegan:withEvent:))]
                 fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
-                    if let Some(submitted) = ending(presses) {
-                        return tell(move |host| host.finished(submitted));
+                    if let Some(submitted) = editing_end(presses) {
+                        return notify_host(move |host| host.editing_finished(submitted));
                     }
                     // SAFETY: `UIResponder` implements this method with this signature.
                     unsafe {
@@ -87,8 +83,8 @@ macro_rules! unseen_field {
     };
 }
 
-unseen_field!(
-    LineField,
+hidden_field!(
+    HiddenTextField,
     "AratuEditor",
     TextField,
     Control,
@@ -96,8 +92,8 @@ unseen_field!(
     Responder,
     NSObject
 );
-unseen_field!(
-    PageField,
+hidden_field!(
+    HiddenTextView,
     "AratuPage",
     TextView,
     ScrollView,
@@ -106,10 +102,8 @@ unseen_field!(
     NSObject
 );
 
-/// Whether keys end an edit: `true` for one that submits it, `false` for one that leaves it.
-fn ending(presses: &AnyObject) -> Option<bool> {
-    // SAFETY: `presses` is the `NSSet` of `UIPress` UIKit passes on; `anyObject` returns one of
-    // them or nil, a press has a `key` that may be nil, and a `UIKey` has both numbers.
+fn editing_end(presses: &AnyObject) -> Option<bool> {
+    // SAFETY: `presses` is an `NSSet` of `UIPress`, whose `key` is a `UIKey` or nil.
     let (usage, held) = unsafe {
         let press: Option<Retained<AnyObject>> = msg_send![presses, anyObject];
         let key: Option<Retained<AnyObject>> = msg_send![&*press?, key];
@@ -125,76 +119,78 @@ fn ending(presses: &AnyObject) -> Option<bool> {
     }
 }
 
-/// A native field, what it was last told or passed on, the kind of field it is and its menu.
 struct Editor {
     field: Retained<AnyObject>,
     menu: OnceCell<Option<Retained<AnyObject>>>,
-    text: RefCell<FieldText>,
-    kind: Cell<Option<FieldKind>>,
+    reported: RefCell<FieldText>,
+    traits: Cell<Option<FieldTraits>>,
 }
 
 thread_local! {
-    static LINE: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
-    static PAGE: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
+    static TEXT_FIELD: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
+    static TEXT_VIEW: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
     static CURRENT: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
 }
 
-/// Edits a field in an unseen native one over it, with a keyboard if it writes; on the main thread.
-pub fn edit(field: &FieldText, kind: FieldKind, frame: [f32; 4], size: f32) {
-    let kept = if kind.pages() { &PAGE } else { &LINE };
+/// Edits a field with a hidden UIKit one placed over it. Must run on the main thread.
+pub fn edit(field: &FieldText, kind: FieldTraits, frame: [f32; 4], size: f32) {
+    let kept = if kind.uses_text_view() {
+        &TEXT_VIEW
+    } else {
+        &TEXT_FIELD
+    };
     let editor = kept.with_borrow(Clone::clone).or_else(|| {
         let view = VIEW.with_borrow(Clone::clone)?;
-        let editor = Rc::new(Editor::over(&view, kind.pages())?);
+        let editor = Rc::new(Editor::new(&view, kind.uses_text_view())?);
         kept.set(Some(Rc::clone(&editor)));
         Some(editor)
     });
     if let Some(editor) = editor {
         CURRENT.set(Some(Rc::clone(&editor)));
-        editor.hold(field, kind, frame, size);
+        editor.show(field, kind, frame, size);
     }
 }
 
-/// Stops editing and puts the keyboard away; on the main thread.
+/// Ends editing and hides the keyboard. Must run on the main thread.
 pub fn stop_editing() {
     if let Some(editor) = CURRENT.take() {
-        editor.release();
+        editor.stop();
     }
 }
 
-/// The field being edited and the interaction that shows menus over it, telling `view`.
-pub(super) fn menu(view: &Surface) -> Option<(Retained<AnyObject>, Retained<AnyObject>)> {
+pub(super) fn field_and_menu(
+    view: &AratuView,
+) -> Option<(Retained<AnyObject>, Retained<AnyObject>)> {
     let editor = CURRENT.with_borrow(Clone::clone)?;
     let field = editor.field.clone();
-    let menu = editor.menu.get_or_init(|| menu::interaction(&field, view));
+    let menu = editor
+        .menu
+        .get_or_init(|| menu::add_interaction(&field, view));
     Some((field, menu.clone()?))
 }
 
-/// Passes on what the editor holds, when it changed since it was last told or passed on.
-pub(super) fn report() {
+pub(super) fn report_changes() {
     let Some(editor) = CURRENT.with_borrow(Clone::clone) else {
         return;
     };
     // SAFETY: `UIResponder` has `isFirstResponder`, which takes nothing.
     let editing: bool = unsafe { msg_send![&*editor.field, isFirstResponder] };
-    let now = editor.state();
-    if !editing || *editor.text.borrow() == now {
+    let now = editor.content();
+    if !editing || *editor.reported.borrow() == now {
         return;
     }
-    editor.text.replace(now.clone());
-    tell(move |host| host.edited(now));
+    editor.reported.replace(now.clone());
+    notify_host(move |host| host.field_edited(now));
 }
 
 impl Editor {
-    /// An editor on top of `view`, which hears its changes: nothing of it is seen.
-    fn over(view: &Surface, multiline: bool) -> Option<Self> {
+    fn new(view: &AratuView, multiline: bool) -> Option<Self> {
         let class = match multiline {
-            true => PageField::class(),
-            false => LineField::class(),
+            true => HiddenTextView::class(),
+            false => HiddenTextField::class(),
         };
         let _main = MainThreadMarker::from(view);
-        // SAFETY: this is the main thread, and each call is a UIKit method with this signature:
-        // the initializer of a view, setters of both kinds of field or, where told apart, of the
-        // one it is, `addSubview:`, and the target's `editingChanged`, which takes no argument.
+        // SAFETY: UIKit methods with these signatures, called on the main thread.
         unsafe {
             let field: Option<Retained<AnyObject>> = msg_send![class, new];
             let field = field?;
@@ -218,32 +214,29 @@ impl Editor {
             Some(Self {
                 field,
                 menu: OnceCell::new(),
-                text: RefCell::default(),
-                kind: Cell::new(None),
+                reported: RefCell::default(),
+                traits: Cell::new(None),
             })
         }
     }
 
-    /// Puts what the app's field holds in the editor, over it, and takes the keyboard.
-    fn hold(&self, field: &FieldText, kind: FieldKind, frame: [f32; 4], size: f32) {
+    fn show(&self, field: &FieldText, kind: FieldTraits, frame: [f32; 4], size: f32) {
         let [x, y, width, height] = frame.map(CGFloat::from);
         let frame = CGRect {
             origin: CGPoint { x, y },
             size: CGSize { width, height },
         };
-        let now = self.state();
-        self.become_kind(kind);
+        let now = self.content();
+        self.set_traits(kind);
         let [from, to] = field.selection;
         let selection = [from.min(to), from.max(to)];
-        self.text.replace(FieldText {
+        self.reported.replace(FieldText {
             composing: None,
             selection,
             ..field.clone()
         });
         let native = &*self.field;
-        // SAFETY: setters and getters of both kinds of field, `UIFont`, `UIResponder` and the
-        // `UITextInput` protocol the fields implement, with these signatures; a position from an
-        // offset outside the text is nil and skipped.
+        // SAFETY: UIKit methods with these signatures, called on the main thread.
         unsafe {
             let _: () = msg_send![native, setFrame: frame];
             let font: Retained<AnyObject> =
@@ -259,19 +252,16 @@ impl Editor {
         }
     }
 
-    /// Sets the keyboard and what goes with it, and shows it again if it was up for another kind.
-    fn become_kind(&self, kind: FieldKind) {
-        if self.kind.replace(Some(kind)) == Some(kind) {
+    fn set_traits(&self, kind: FieldTraits) {
+        if self.traits.replace(Some(kind)) == Some(kind) {
             return;
         }
         let native = &*self.field;
         let (capitals, correction): (isize, isize) = if kind.corrects { (2, 0) } else { (0, 1) };
-        // SAFETY: setters of `UITextInputTraits`, of `UITextView` on a text view only, and a
-        // method of `UIResponder`, with these signatures. The numbers are
-        // `UITextAutocapitalizationTypeSentences` and None, and `UITextAutocorrectionTypeDefault`
-        // and No.
+        // SAFETY: UIKit setters with these signatures; `setEditable:` is only called on a
+        // `UITextView`.
         unsafe {
-            if kind.pages() {
+            if kind.uses_text_view() {
                 let _: () = msg_send![native, setEditable: !kind.read_only];
             }
             let _: () = msg_send![native, setKeyboardType: kind.keyboard];
@@ -282,8 +272,8 @@ impl Editor {
         }
     }
 
-    fn release(&self) {
-        self.text.take();
+    fn stop(&self) {
+        self.reported.take();
         // SAFETY: `UIResponder` and both kinds of field have these with these signatures.
         unsafe {
             let _: bool = msg_send![&*self.field, resignFirstResponder];
@@ -291,11 +281,9 @@ impl Editor {
         }
     }
 
-    /// Selects from one offset to a later one, in UTF-16 units: UIKit knows no other way.
     fn select(&self, [from, to]: [i32; 2]) {
         let native = &*self.field;
-        // SAFETY: both kinds of field implement `UITextInput`, whose methods these are; each
-        // position or range may be nil, and then nothing is selected.
+        // SAFETY: both classes implement `UITextInput`, whose methods these are.
         unsafe {
             let start: Retained<AnyObject> = msg_send![native, beginningOfDocument];
             let position = |offset: i32| -> Option<Retained<AnyObject>> {
@@ -312,11 +300,9 @@ impl Editor {
         }
     }
 
-    fn state(&self) -> FieldText {
+    fn content(&self) -> FieldText {
         let native = &*self.field;
-        // SAFETY: getters of both kinds of field and of `UITextInput`, which they implement: the
-        // text and the ranges may be nil, a range has a start and an end, and offsets are in
-        // UTF-16 units.
+        // SAFETY: both classes implement `UITextInput`, whose methods these are.
         unsafe {
             let text: Option<Retained<NSString>> = msg_send![native, text];
             let text = text.map(|text| text.to_string()).unwrap_or_default();

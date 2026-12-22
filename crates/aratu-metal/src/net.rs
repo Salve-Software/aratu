@@ -1,4 +1,4 @@
-//! HTTP through the system's `NSURLSession`, which has its proxies, its trust and its cache.
+//! HTTP requests through `NSURLSession`.
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -11,13 +11,12 @@ use objc2_foundation::{
     NSURL, NSURLCache, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
 };
 
-/// Bytes of answers a server lets be kept, in memory and on disk.
-const IN_MEMORY: usize = 4 << 20;
-const ON_DISK: usize = 64 << 20;
+const MEMORY_CACHE_BYTES: usize = 4 << 20;
+const DISK_CACHE_BYTES: usize = 64 << 20;
 
-/// Sends a request, and has the answer heard on a thread of the system's.
+/// Sends a request; the callback runs on a system thread.
 pub fn send(request: Request, hear: Callback) -> RequestHandle {
-    let Some(asked) = asked(&request) else {
+    let Some(asked) = url_request(&request) else {
         hear(Err(Error::Address(request.url)));
         return RequestHandle::done();
     };
@@ -33,14 +32,12 @@ pub fn send(request: Request, hear: Callback) -> RequestHandle {
             }
         },
     );
-    // SAFETY: the block may be called from any thread: all that it holds is a `Mutex` of a closure
-    // that is `Send`.
+    // SAFETY: the block runs on any thread and holds only a `Mutex` of a `Send` closure.
     let task = unsafe { session().dataTaskWithRequest_completionHandler(&asked, &heard) };
     task.resume();
     RequestHandle::new(move || task.cancel())
 }
 
-/// One session for the whole process, made with the first request.
 fn session() -> &'static NSURLSession {
     static SESSION: OnceLock<Retained<NSURLSession>> = OnceLock::new();
     SESSION.get_or_init(|| {
@@ -49,8 +46,8 @@ fn session() -> &'static NSURLSession {
         settings.setHTTPCookieAcceptPolicy(NSHTTPCookieAcceptPolicy::Never);
         let cache = NSURLCache::initWithMemoryCapacity_diskCapacity_directoryURL(
             NSURLCache::alloc(),
-            IN_MEMORY,
-            ON_DISK,
+            MEMORY_CACHE_BYTES,
+            DISK_CACHE_BYTES,
             None,
         );
         settings.setURLCache(Some(&cache));
@@ -58,8 +55,7 @@ fn session() -> &'static NSURLSession {
     })
 }
 
-/// The request as the system takes it; `None` for an address that is none.
-fn asked(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
+fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     let url = NSURL::URLWithString(&NSString::from_str(&request.url))?;
     url.host()?;
     let asked = NSMutableURLRequest::requestWithURL(&url);
@@ -81,7 +77,7 @@ fn answer(
     error: Option<&NSError>,
 ) -> Answer {
     if let Some(error) = error {
-        return Err(reason(error));
+        return Err(to_error(error));
     }
     let response = response.and_then(|response| response.downcast_ref::<NSHTTPURLResponse>());
     let Some(response) = response else {
@@ -99,8 +95,7 @@ fn answer(
     })
 }
 
-/// What went wrong, by the numbers of `NSURLErrorDomain`.
-fn reason(error: &NSError) -> Error {
+fn to_error(error: &NSError) -> Error {
     match error.code() {
         -1_002 | -1_000 => Error::Address(error.localizedDescription().to_string()),
         -1_001 => Error::TimedOut,

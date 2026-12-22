@@ -1,4 +1,4 @@
-//! What the adaptive backend keeps of Metal once no more frames come, in a view that nothing shows.
+//! Checks what the adaptive backend frees once frames stop.
 #![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
 #[cfg(not(target_os = "macos"))]
@@ -29,28 +29,25 @@ mod mac {
 
     const WIDTH: u32 = 2_000;
     const HEIGHT: u32 = 1_500;
-    /// What a surface as large as the view takes.
     const SURFACE: f64 = WIDTH as f64 * HEIGHT as f64 * 4.0 / 1e6;
-    /// Between two frames: when they overlap on the GPU its driver takes far more memory.
+    // Frames that overlap on the GPU make its driver keep far more memory.
     const PACE: Duration = Duration::from_millis(8);
     const RUSAGE_INFO_V2: i32 = 2;
+    const RI_PHYS_FOOTPRINT: usize = 9;
 
     unsafe extern "C" {
         fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
     }
 
-    /// The memory the system counts as this process's, in megabytes.
     fn footprint() -> f64 {
         let mut usage = [0_u64; 64];
         let pid = std::process::id() as i32;
         // SAFETY: the buffer is longer than what this flavor writes.
         let failed = unsafe { proc_pid_rusage(pid, RUSAGE_INFO_V2, usage.as_mut_ptr()) };
         assert_eq!(failed, 0);
-        // An identifier of 16 bytes and seven counters come before `ri_phys_footprint`.
-        usage[9] as f64 / 1e6
+        usage[RI_PHYS_FOOTPRINT] as f64 / 1e6
     }
 
-    /// The same once the layers let go of what they showed, as a run loop has them do.
     fn settled() -> f64 {
         CATransaction::flush();
         sleep(Duration::from_millis(300));
@@ -105,7 +102,6 @@ mod mac {
             });
         }
 
-        /// RegionMoves every box on each frame until Metal draws them, and some frames more.
         fn be_busy(&mut self) {
             for frame in 0..400 {
                 self.turn += 1.0;

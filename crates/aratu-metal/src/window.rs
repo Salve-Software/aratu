@@ -11,7 +11,7 @@ use crate::gpu::{Error, Gpu};
 use crate::quads::QuadRenderer;
 
 const FORMAT: MTLPixelFormat = MTLPixelFormat::BGRA8Unorm;
-const DRAWABLES: usize = 2;
+const MAX_DRAWABLES: usize = 2;
 
 struct Pending {
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
@@ -30,8 +30,8 @@ pub struct WindowBackend {
 impl WindowBackend {
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let attachment = match window {
-            // SAFETY: winit hands out the handle on the main thread, and the view it names
-            // stays alive for as long as the window that owns this backend.
+            // SAFETY: the handle names a view that is alive as long as the window that owns this
+            // backend.
             RawWindowHandle::AppKit(handle) => unsafe {
                 raw_window_metal::Layer::from_ns_view(handle.ns_view)
             },
@@ -41,8 +41,7 @@ impl WindowBackend {
             },
             _ => return Err(Error::UnsupportedWindow),
         };
-        // SAFETY: `raw-window-metal` documents the pointer as a valid `CAMetalLayer`, and
-        // retaining it here keeps it valid independently of `attachment`.
+        // SAFETY: the pointer is a valid `CAMetalLayer`, retained here.
         let layer =
             unsafe { Retained::retain(attachment.as_ptr().cast::<CAMetalLayer>().as_ptr()) }
                 .ok_or(Error::Allocation("a Metal layer"))?;
@@ -53,7 +52,7 @@ impl WindowBackend {
         layer.setDevice(Some(&gpu.device));
         layer.setPixelFormat(FORMAT);
         layer.setFramebufferOnly(true);
-        layer.setMaximumDrawableCount(DRAWABLES);
+        layer.setMaximumDrawableCount(MAX_DRAWABLES);
         let mut backend = Self {
             gpu,
             quads,

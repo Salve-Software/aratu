@@ -10,10 +10,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_metal::host::{
-    self, AccessItem, FieldText, Geometry, Host, Kind, Press, Standing, TouchPhase,
+    self, AccessItem, AccessRole, AppState, FieldText, Geometry, Host, KeyPress, TouchPhase,
 };
 use aratu_metal::{
-    AdaptiveBackend, FrameClock, LayerBackend, Seated, SurfaceBackend, TestBackend, WindowBackend,
+    AdaptiveBackend, FrameClock, LayerBackend, MountedView, SceneView, SurfaceBackend,
+    WindowBackend,
 };
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
@@ -38,7 +39,7 @@ pub(crate) use system::run;
 struct State<A> {
     session: Session<A>,
     renderer: Option<Box<dyn WindowRenderer>>,
-    stage: Option<Rc<TestBackend>>,
+    stage: Option<Rc<SceneView>>,
     clock: Option<FrameClock>,
     view: View,
     mirror: Mirror,
@@ -55,7 +56,7 @@ struct State<A> {
 fn tell_at(told: &mut Option<Instant>, at: Instant) {
     if told.is_none_or(|told| at < told) {
         *told = Some(at);
-        host::due_after(at.saturating_duration_since(Instant::now()));
+        host::start_timer(at.saturating_duration_since(Instant::now()));
     }
 }
 
@@ -91,7 +92,7 @@ impl<A: App> State<A> {
             return tell_at(&mut self.owed_at, Instant::now());
         };
         let last = self.drawn_at;
-        match last.map_or(Some(Duration::ZERO), |drawn| clock.wait_after(drawn)) {
+        match last.map_or(Some(Duration::ZERO), |drawn| clock.delay_after(drawn)) {
             None => clock.set_running(true),
             Some(Duration::ZERO) => self.tick(),
             Some(wait) => tell_at(&mut self.owed_at, Instant::now() + wait),
@@ -103,7 +104,7 @@ impl<A: App> State<A> {
         let wait = match &self.clock {
             Some(clock) => {
                 clock.set_running(true);
-                clock.wait_after(Instant::now())
+                clock.delay_after(Instant::now())
             }
             None => Some(Duration::ZERO),
         };
@@ -157,14 +158,14 @@ impl<A: App> State<A> {
             return;
         };
         system::access_changed();
-        if !system::is_read_aloud() {
+        if !system::is_screen_reader_on() {
             return;
         }
         let now = Instant::now();
         if self.session.news(now).is_some() {
             match self.session.take_screen() {
-                true => system::screen_changed(),
-                false => system::read_again(),
+                true => system::announce_screen(),
+                false => system::announce_changes(),
             }
         } else if at > now {
             tell_at(&mut self.news_at, at);
@@ -195,14 +196,14 @@ impl<A: App> State<A> {
         let stage = self.stage.as_ref();
         let step = (self.session).frame(renderer.as_mut(), self.view, &mut |(number, view)| {
             if let Some(stage) = stage {
-                stage.follow(number, view);
+                stage.set_native_view(number, view);
             }
         });
         (self.drawn_at, self.owed_at) = (Some(Instant::now()), None);
         self.settle();
         match step {
             Step::Drawn { more: true } | Step::Retry => self.go_on(),
-            Step::Drawn { .. } | Step::Skipped if system::keyboard_moves() => self.go_on(),
+            Step::Drawn { .. } | Step::Skipped if system::is_keyboard_moving() => self.go_on(),
             Step::Drawn { more: false } | Step::Skipped => self.rest(),
             Step::Finished => system::end(Ok(self.session.report())),
         }
@@ -210,7 +211,7 @@ impl<A: App> State<A> {
 }
 
 /// What draws, and where the app's views go, if it can show them.
-type Drawing = (Box<dyn WindowRenderer>, Option<Rc<TestBackend>>);
+type Drawing = (Box<dyn WindowRenderer>, Option<Rc<SceneView>>);
 
 fn create_renderer(
     backend: Backend,
@@ -223,12 +224,12 @@ fn create_renderer(
         Backend::Surface => (Box::new(SurfaceBackend::new(view, width, height)?), None),
         Backend::Layers => {
             let backend = LayerBackend::new(view, width, height)?;
-            let stage = backend.stage();
+            let stage = backend.scene_view();
             (Box::new(backend), stage)
         }
         Backend::Auto | Backend::Adaptive => {
             let backend = AdaptiveBackend::new(view, width, height)?;
-            let stage = backend.stage();
+            let stage = backend.scene_view();
             (Box::new(backend), stage)
         }
         Backend::Wgpu => return Err(Error::WgpuUnavailable),
@@ -267,21 +268,21 @@ fn page_of(direction: isize) -> (Option<bool>, bool) {
     }
 }
 
-fn kind_of(access: &Access) -> Kind {
+fn kind_of(access: &Access) -> AccessRole {
     match access.role {
-        Role::TextField => Kind::Field,
-        _ if access.state.steps => Kind::Slider,
-        _ if access.state.checked.is_some() => Kind::Toggle,
-        Role::Button => Kind::Button,
-        Role::Header => Kind::Header,
-        Role::Image => Kind::Image,
-        Role::Text | Role::Scroll => Kind::Text,
-        Role::Guest(number) => Kind::Guest(number),
+        Role::TextField => AccessRole::Field,
+        _ if access.state.steps => AccessRole::Slider,
+        _ if access.state.checked.is_some() => AccessRole::Toggle,
+        Role::Button => AccessRole::Button,
+        Role::Header => AccessRole::Header,
+        Role::Image => AccessRole::Image,
+        Role::Text | Role::Scroll => AccessRole::Text,
+        Role::Guest(number) => AccessRole::Guest(number),
     }
 }
 
 impl<A: App> Host for State<A> {
-    fn has_dark(&self) -> bool {
+    fn supports_dark_mode(&self) -> bool {
         self.session.config().dark_background.is_some()
     }
 
@@ -312,7 +313,7 @@ impl<A: App> Host for State<A> {
         self.tick();
     }
 
-    fn refreshed(&mut self) {
+    fn vsync(&mut self) {
         self.tick();
     }
 
@@ -320,7 +321,7 @@ impl<A: App> Host for State<A> {
         self.deliver(Input::Woken);
     }
 
-    fn due(&mut self) {
+    fn timer_fired(&mut self) {
         let now = Instant::now();
         let came = |at: &mut Option<Instant>| at.take_if(|at| *at <= now).is_some();
         if came(&mut self.news_at) {
@@ -338,7 +339,7 @@ impl<A: App> Host for State<A> {
         }
     }
 
-    fn slides(&self) -> bool {
+    fn animates_with_keyboard(&self) -> bool {
         let renderer = self.renderer.as_ref();
         renderer.is_some_and(|renderer| renderer.follows_animations())
     }
@@ -353,34 +354,34 @@ impl<A: App> Host for State<A> {
         });
     }
 
-    fn guest_at(&mut self, at: [f32; 2]) -> Option<(Seated, [f32; 2])> {
+    fn guest_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
         let (number, at) = self.session.guest_at(at)?;
         Some((self.guest(number)?, at))
     }
 
-    fn guest(&mut self, number: u32) -> Option<Seated> {
-        self.stage.as_ref()?.view_of(number)
+    fn guest(&mut self, number: u32) -> Option<MountedView> {
+        self.stage.as_ref()?.native_view(number)
     }
 
     fn scrolled(&mut self, [x, y]: [f32; 2], [dx, dy]: [f32; 2]) {
         self.deliver(Input::Scroll { x, y, dx, dy });
     }
 
-    fn spread(&mut self, [x, y]: [f32; 2], scale: f32, turn: f32) {
+    fn pinched(&mut self, [x, y]: [f32; 2], scale: f32, turn: f32) {
         self.deliver(Input::Pinch { x, y, scale, turn });
     }
 
-    fn spread_ended(&mut self) {
+    fn pinch_ended(&mut self) {
         self.deliver(Input::PinchEnd);
     }
 
-    fn pressed(&mut self, press: Press) {
+    fn key_pressed(&mut self, press: KeyPress) {
         if let Some(input) = keys::input_of(press) {
             self.deliver(input);
         }
     }
 
-    fn typed(&mut self, text: String, over: Option<[i32; 2]>) {
+    fn text_typed(&mut self, text: String, over: Option<[i32; 2]>) {
         let edited = over.and_then(|over| self.mirror.replaced(&text, over));
         self.deliver(match edited {
             Some(edit) => Input::Edit(edit),
@@ -388,11 +389,11 @@ impl<A: App> Host for State<A> {
         });
     }
 
-    fn composed(&mut self, text: String) {
+    fn composition_changed(&mut self, text: String) {
         self.deliver(Input::Compose(text));
     }
 
-    fn edited(&mut self, field: FieldText) {
+    fn field_edited(&mut self, field: FieldText) {
         let edit = EditState::from_utf16(field.text, field.selection, field.composing);
         self.mirror.heard(&edit);
         self.deliver(Input::Edit(edit));
@@ -403,7 +404,7 @@ impl<A: App> Host for State<A> {
         self.deliver(Input::MenuClosed);
     }
 
-    fn finished(&mut self, submitted: bool) {
+    fn editing_finished(&mut self, submitted: bool) {
         let key = match submitted {
             true => Key::Enter,
             false => Key::Escape,
@@ -415,7 +416,7 @@ impl<A: App> Host for State<A> {
         self.deliver(Input::Key { key, modifiers });
     }
 
-    fn access(&mut self) -> Vec<AccessItem> {
+    fn access_items(&mut self) -> Vec<AccessItem> {
         let mut read = self.session.access();
         read.retain(|access| access.scroll.is_none());
         read.into_iter()
@@ -423,21 +424,21 @@ impl<A: App> Host for State<A> {
                 id: access.id,
                 row: access.row,
                 frame: access.frame,
-                kind: kind_of(&access),
+                role: kind_of(&access),
                 label: access.label,
                 value: access.value,
                 enabled: !access.state.off,
-                picked: access.state.picked,
-                on: access.state.checked,
+                selected: access.state.picked,
+                checked: access.state.checked,
             })
             .collect()
     }
 
-    fn step(&mut self, id: u64, up: bool) {
+    fn access_adjusted(&mut self, id: u64, up: bool) {
         self.assist(id, AccessAction::Step(up));
     }
 
-    fn back(&mut self) -> bool {
+    fn go_back(&mut self) -> bool {
         let inside = self.back;
         if inside {
             self.deliver(Input::Back);
@@ -445,16 +446,16 @@ impl<A: App> Host for State<A> {
         inside
     }
 
-    fn activate(&mut self, id: u64) -> bool {
+    fn access_activated(&mut self, id: u64) -> bool {
         self.assist(id, AccessAction::Activate);
         true
     }
 
-    fn reach(&mut self, id: u64) {
+    fn access_focused(&mut self, id: u64) {
         self.assist(id, AccessAction::Reveal);
     }
 
-    fn turn_page(&mut self, at: usize, direction: isize) -> bool {
+    fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
         let (across, on) = page_of(direction);
         let read = self.session.access();
         let elements = read.iter().enumerate();
@@ -474,13 +475,13 @@ impl<A: App> Host for State<A> {
         true
     }
 
-    fn stands(&mut self, standing: Standing) {
+    fn state_changed(&mut self, standing: AppState) {
         self.deliver(Input::Life(match standing {
-            Standing::Active => Life::Active,
-            Standing::Inactive => Life::Inactive,
-            Standing::Hidden => Life::Hidden,
+            AppState::Active => Life::Active,
+            AppState::Inactive => Life::Inactive,
+            AppState::Hidden => Life::Hidden,
         }));
-        let hidden = standing == Standing::Hidden;
+        let hidden = standing == AppState::Hidden;
         match (std::mem::replace(&mut self.hidden, hidden), hidden) {
             (false, true) => {
                 if let Some(renderer) = &mut self.renderer {
@@ -492,25 +493,25 @@ impl<A: App> Host for State<A> {
         }
     }
 
-    fn short_of_memory(&mut self) {
+    fn memory_warning(&mut self) {
         self.deliver(Input::LowMemory);
     }
 
-    fn save(&mut self) -> Vec<u8> {
+    fn save_state(&mut self) -> Vec<u8> {
         self.session.save()
     }
 
-    fn restore(&mut self, saved: &[u8]) {
+    fn restore_state(&mut self, saved: &[u8]) {
         self.session.restore(saved);
     }
 
-    fn opened(&mut self, link: &str) {
+    fn link_opened(&mut self, link: &str) {
         self.session.open(link);
         self.schedule();
     }
 
     #[cfg(target_os = "macos")]
-    fn ended(&mut self) {
+    fn closed(&mut self) {
         macos::keep(Ok(self.session.report()));
     }
 }

@@ -1,4 +1,4 @@
-//! Views of the app's among the layers of the scene: the app makes them, the scene places them.
+//! Native views placed between the layers of a scene.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,15 +14,14 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::boxes;
 use crate::gpu::Error;
-use crate::layers::{Placed, follow, turn};
+use crate::layers::placement::{NodePlacement, play_track, to_affine_transform, to_point};
 use crate::slide;
 
 use system::View;
 
-/// What a view does as what it is in gets another size, to UIKit and AppKit alike: go along in its
-/// width and its height, or stay as it is.
-const FILLS: usize = 1 << 1 | 1 << 4;
-const NOTHING: usize = 0;
+// The same bits in `UIViewAutoresizing` and `NSAutoresizingMaskOptions`: flexible width and height.
+const FLEXIBLE_SIZE: usize = 1 << 1 | 1 << 4;
+const FIXED_SIZE: usize = 0;
 
 #[cfg(target_os = "ios")]
 mod system {
@@ -32,16 +31,15 @@ mod system {
 
     pub(crate) use crate::uikit::View;
 
-    /// A view to put others in, with its own place told by its corner.
-    pub(super) fn wrapper(main: MainThreadMarker) -> Retained<View> {
+    pub(super) fn plain_view(main: MainThreadMarker) -> Retained<View> {
         let _ = main;
-        // SAFETY: a plain view, made on the main thread.
+        // SAFETY: a plain view, created on the main thread.
         let view: Retained<View> = unsafe { msg_send![class!(UIView), new] };
         layer_of(&view).setAnchorPoint(CGPoint { x: 0.0, y: 0.0 });
         view
     }
 
-    pub(super) fn frame(view: &View, at: CGPoint, size: CGSize) {
+    pub(super) fn set_frame(view: &View, at: CGPoint, size: CGSize) {
         let origin = CGPoint { x: 0.0, y: 0.0 };
         // SAFETY: `UIView` has these setters, and its layer is placed by its corner.
         let _: () = unsafe { msg_send![view, setBounds: CGRect { origin, size }] };
@@ -88,8 +86,7 @@ mod system {
         }
     );
 
-    /// A view to put others in, whose places are from its top left corner.
-    pub(super) fn wrapper(main: MainThreadMarker) -> Retained<View> {
+    pub(super) fn plain_view(main: MainThreadMarker) -> Retained<View> {
         // SAFETY: `init` is inherited from `NSView`, which has it.
         let view: Retained<Wrapper> = unsafe { msg_send![Wrapper::alloc(main), init] };
         view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::Never);
@@ -97,7 +94,7 @@ mod system {
         view.into_super()
     }
 
-    pub(super) fn frame(view: &View, at: CGPoint, size: CGSize) {
+    pub(super) fn set_frame(view: &View, at: CGPoint, size: CGSize) {
         view.setFrame(CGRect { origin: at, size });
     }
 
@@ -116,12 +113,10 @@ fn layer_of(view: &View) -> Retained<CALayer> {
     unsafe { msg_send![view, layer] }
 }
 
-/// Puts a view in another, and its layer in that one's the right way up: AppKit would, but only as it
-/// next displays them.
-fn add(to: &View, view: &View, resizes: usize) {
+fn add_subview(to: &View, view: &View, autoresizing: usize) {
     // SAFETY: `UIView` and `NSView` have both, and this is the main thread, where views are.
     unsafe {
-        let _: () = msg_send![view, setAutoresizingMask: resizes];
+        let _: () = msg_send![view, setAutoresizingMask: autoresizing];
         let _: () = msg_send![to, addSubview: view];
     }
     #[cfg(target_os = "macos")]
@@ -138,13 +133,12 @@ fn bounds_of(view: &View) -> CGRect {
     unsafe { msg_send![view, bounds] }
 }
 
-/// What makes a view, if there is one to make.
-type Make = Box<dyn FnOnce(MainThreadMarker) -> Option<Retained<View>>>;
+type CreateView = Box<dyn FnOnce(MainThreadMarker) -> Option<Retained<View>>>;
 
-/// A view of UIKit's or AppKit's that an app brings, made once what it is for shows; by default,
+/// A `UIView` or `NSView` provided by the app, created when it is first shown. The default shows
 /// nothing.
 #[derive(Default)]
-pub struct NativeView(Option<Make>);
+pub struct NativeView(Option<CreateView>);
 
 impl std::fmt::Debug for NativeView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -153,56 +147,60 @@ impl std::fmt::Debug for NativeView {
 }
 
 impl NativeView {
-    /// `make` gives a `UIView` or an `NSView`, of any class; anything else shows nothing.
-    pub fn new<V>(make: impl FnOnce(MainThreadMarker) -> Retained<V> + 'static) -> Self
+    /// Creates one from a function that returns a `UIView` or an `NSView`.
+    pub fn new<V>(create: impl FnOnce(MainThreadMarker) -> Retained<V> + 'static) -> Self
     where
         Retained<V>: Into<Retained<AnyObject>>,
     {
         Self(Some(Box::new(move |main| {
-            let made: Retained<AnyObject> = make(main).into();
-            made.downcast().ok()
+            let created: Retained<AnyObject> = create(main).into();
+            created.downcast().ok()
         })))
     }
 
-    /// Has `around` call, once, what makes the view.
+    /// Runs the creation inside `around`, which must call its argument once.
     pub fn within(self, around: impl FnOnce(&mut dyn FnMut()) + 'static) -> Self {
-        let Some(make) = self.0 else {
+        let Some(create) = self.0 else {
             return self;
         };
         Self(Some(Box::new(move |main| {
-            let (mut make, mut view) = (Some(make), None);
-            around(&mut || view = make.take().and_then(|make| make(main)));
+            let (mut create, mut view) = (Some(create), None);
+            around(&mut || view = create.take().and_then(|create| create(main)));
             view
         })))
     }
 }
 
-/// How the scene has a view: where, how large and how round, and over how many layers.
 #[derive(Clone, Copy, PartialEq)]
 struct Pose {
-    place: Placement,
+    placement: Placement,
     rect: Rect,
     style: QuadStyle,
     depth: usize,
 }
 
-/// The app's view, in one of ours that is its box, in another that cuts it.
-struct Seat {
+impl Pose {
+    fn node(&self) -> NodePlacement {
+        NodePlacement::new(&self.placement, [self.rect.x, self.rect.y])
+    }
+}
+
+struct Mount {
     clipper: Retained<View>,
     holder: Retained<View>,
     pose: Cell<Option<Pose>>,
 }
 
-impl Seat {
+impl Mount {
     fn new(view: &View, main: MainThreadMarker) -> Self {
-        let (clipper, holder) = (system::wrapper(main), system::wrapper(main));
+        let (clipper, holder) = (system::plain_view(main), system::plain_view(main));
         let nothing = CGSize {
             width: 0.0,
             height: 0.0,
         };
-        system::frame(view, CGPoint { x: 0.0, y: 0.0 }, nothing);
-        add(&holder, view, FILLS);
-        add(&clipper, &holder, NOTHING);
+        system::set_frame(view, CGPoint { x: 0.0, y: 0.0 }, nothing);
+        add_subview(&holder, view, FLEXIBLE_SIZE);
+        add_subview(&clipper, &holder, FIXED_SIZE);
         Self {
             clipper,
             holder,
@@ -210,84 +208,79 @@ impl Seat {
         }
     }
 
-    fn take(&self, pose: Pose) {
+    fn set_pose(&self, pose: Pose) {
         let before = self.pose.replace(Some(pose));
         if before == Some(pose) {
             return;
         }
-        let point = |x: f32, y: f32| CGPoint {
-            x: f64::from(x),
-            y: f64::from(y),
-        };
         let size = |rect: Rect| CGSize {
             width: f64::from(rect.w),
             height: f64::from(rect.h),
         };
         let (clipper, holder) = (layer_of(&self.clipper), layer_of(&self.holder));
-        let Pose { place, rect, .. } = pose;
-        let clip = place.clip.unwrap_or_default();
-        system::frame(&self.clipper, point(clip.x, clip.y), size(clip));
-        clipper.setMasksToBounds(place.clip.is_some());
-        clipper.setOpacity(place.opacity);
+        let Pose {
+            placement, rect, ..
+        } = pose;
+        let clip = placement.clip.unwrap_or_default();
+        system::set_frame(&self.clipper, to_point([clip.x, clip.y]), size(clip));
+        clipper.setMasksToBounds(placement.clip.is_some());
+        clipper.setOpacity(placement.opacity);
         clipper.setZPosition(pose.depth as f64 + 0.5);
 
-        let placed = Placed::of(&place, [rect.x, rect.y]);
-        let [x, y] = placed.position;
-        system::frame(&self.holder, point(x, y), size(rect));
-        holder.setAffineTransform(turn(placed.transform));
-        let was = before.map_or(QuadStyle::default(), |before| before.style);
+        let node = pose.node();
+        system::set_frame(&self.holder, to_point(node.position), size(rect));
+        holder.setAffineTransform(to_affine_transform(node.transform));
+        let corners_before = before.map_or(QuadStyle::default(), |before| before.style);
         let (radius, corners) = (pose.style.corner_radius(), pose.style.rounded());
-        boxes::round(&holder, radius, was.rounded(), corners, rect);
+        boxes::set_corners(&holder, radius, corners_before.rounded(), corners, rect);
         holder.setMasksToBounds(radius > 0.0);
         if let Some(before) = before {
-            let from = Placed::of(&before.place, [before.rect.x, before.rect.y]);
-            slide::moved(&clipper, before.place.clip.unwrap_or_default(), clip);
-            slide::shifted(&holder, from.position, placed.position);
+            let clip_before = before.placement.clip.unwrap_or_default();
+            slide::rect_changed(&clipper, clip_before, clip);
+            slide::position_changed(&holder, before.node().position, node.position);
         }
     }
 
-    /// Has the view be out of the way of the system while nobody sees it.
-    fn hide(&self, hidden: bool) {
+    fn set_hidden(&self, hidden: bool) {
         // SAFETY: `UIView` and `NSView` have it.
         unsafe { msg_send![&*self.clipper, setHidden: hidden] }
     }
 }
 
-impl Drop for Seat {
+impl Drop for Mount {
     fn drop(&mut self) {
-        // SAFETY: `UIView` and `NSView` have it, and views are let go of where they were made.
+        // SAFETY: `UIView` and `NSView` have it, and views are let go of where they were created.
         let _: () = unsafe { msg_send![&*self.clipper, removeFromSuperview] };
     }
 }
 
-/// The view with the layers of the scene, and with the app's views among them by their numbers.
-pub struct TestBackend {
+/// The view that hosts the layers of a scene and its native views.
+pub struct SceneView {
     view: Retained<View>,
-    seats: RefCell<HashMap<u32, Seat>>,
+    mounts: RefCell<HashMap<u32, Mount>>,
     main: MainThreadMarker,
 }
 
-impl TestBackend {
-    /// A stage in no window, for tests and screenshots.
-    pub fn alone(main: MainThreadMarker) -> Rc<Self> {
+impl SceneView {
+    /// Creates one outside any window, for tests and screenshots.
+    pub fn offscreen(main: MainThreadMarker) -> Rc<Self> {
         Rc::new(Self {
-            view: system::wrapper(main),
-            seats: RefCell::default(),
+            view: system::plain_view(main),
+            mounts: RefCell::default(),
             main,
         })
     }
 
-    /// A stage over all of a window's view, whatever size it takes.
     pub(crate) fn new(window: RawWindowHandle) -> Result<Rc<Self>, Error> {
         let main = MainThreadMarker::new().ok_or(Error::NotTheMainThread)?;
         let host = system::window_view(window).ok_or(Error::UnsupportedWindow)?;
-        let stage = Self::alone(main);
-        add(&host, &stage.view, NOTHING);
-        stage.resize(bounds_of(&host).size);
+        let scene_view = Self::offscreen(main);
+        add_subview(&host, &scene_view.view, FIXED_SIZE);
+        scene_view.resize(bounds_of(&host).size);
         #[cfg(target_os = "ios")]
         // SAFETY: `UIView` has it; who a touch is for is asked of the scene.
-        let _: () = unsafe { msg_send![&*stage.view, setUserInteractionEnabled: false] };
-        Ok(stage)
+        let _: () = unsafe { msg_send![&*scene_view.view, setUserInteractionEnabled: false] };
+        Ok(scene_view)
     }
 
     pub(crate) fn layer(&self) -> Retained<CALayer> {
@@ -295,28 +288,27 @@ impl TestBackend {
     }
 
     pub(crate) fn resize(&self, size: CGSize) {
-        system::frame(&self.view, CGPoint { x: 0.0, y: 0.0 }, size);
+        system::set_frame(&self.view, CGPoint { x: 0.0, y: 0.0 }, size);
     }
 
-    /// Brings the view a guest is known by a number with, or lets go of the one it had.
-    pub fn follow(&self, number: u32, view: Option<NativeView>) {
-        let made = view.and_then(|view| (view.0?)(self.main));
-        let seat = made.map(|view| Seat::new(&view, self.main));
-        if let Some(seat) = &seat {
-            add(&self.view, &seat.clipper, NOTHING);
+    /// Sets or removes the native view with this number.
+    pub fn set_native_view(&self, number: u32, view: Option<NativeView>) {
+        let created = view.and_then(|view| (view.0?)(self.main));
+        let mount = created.map(|view| Mount::new(&view, self.main));
+        if let Some(mount) = &mount {
+            add_subview(&self.view, &mount.clipper, FIXED_SIZE);
         }
-        let before = match seat {
-            Some(seat) => self.seats.borrow_mut().insert(number, seat),
-            None => self.seats.borrow_mut().remove(&number),
+        let before = match mount {
+            Some(mount) => self.mounts.borrow_mut().insert(number, mount),
+            None => self.mounts.borrow_mut().remove(&number),
         };
         drop(before);
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.seats.borrow().is_empty()
+        self.mounts.borrow().is_empty()
     }
 
-    /// Puts a guest's view where its layer has it, over so many layers.
     pub(crate) fn place(
         &self,
         guest: &Guest,
@@ -325,23 +317,23 @@ impl TestBackend {
         tracked: bool,
         scale: f32,
     ) {
-        let seats = self.seats.borrow();
-        let Some(seat) = seats.get(&guest.number) else {
+        let mounts = self.mounts.borrow();
+        let Some(mount) = mounts.get(&guest.number) else {
             return;
         };
         let Guest { rect, style, .. } = *guest;
         let place = layer.placement();
-        seat.take(Pose {
-            place,
+        mount.set_pose(Pose {
+            placement: place,
             rect,
             style,
             depth,
         });
         let is_cut = place.clip.is_some_and(|clip| clip.w.min(clip.h) <= 0.0);
-        seat.hide(layer.track().is_none() && (is_cut || place.opacity <= 0.0));
+        mount.set_hidden(layer.track().is_none() && (is_cut || place.opacity <= 0.0));
         if tracked {
-            let (clipper, holder) = (layer_of(&seat.clipper), layer_of(&seat.holder));
-            follow(
+            let (clipper, holder) = (layer_of(&mount.clipper), layer_of(&mount.holder));
+            play_track(
                 &holder,
                 Some(&clipper),
                 layer.track(),
@@ -351,23 +343,24 @@ impl TestBackend {
         }
     }
 
-    /// The view that has all of a guest's, for the system to look for who a touch is for.
-    pub fn view_of(&self, number: u32) -> Option<Seated> {
-        let seats = self.seats.borrow();
-        seats.get(&number).map(|seat| Seated(seat.holder.clone()))
+    /// Returns the native view with this number, for hit testing.
+    pub fn native_view(&self, number: u32) -> Option<MountedView> {
+        let mounts = self.mounts.borrow();
+        mounts
+            .get(&number)
+            .map(|mount| MountedView(mount.holder.clone()))
     }
 }
 
-/// A view that has all of a guest's.
+/// A native view that is in the window.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Seated(Retained<View>);
+pub struct MountedView(Retained<View>);
 
-impl Seated {
+impl MountedView {
     pub(crate) fn view(&self) -> &View {
         &self.0
     }
 
-    /// Who in it takes what the user does at a point of it, if anybody.
     #[cfg(target_os = "ios")]
     pub(crate) fn hit(
         &self,
@@ -384,7 +377,6 @@ impl Seated {
         hit.filter(|hit| *hit != self.0)
     }
 
-    /// As above; what AppKit is asked with is a point of the view it is in.
     #[cfg(target_os = "macos")]
     pub(crate) fn hit(&self, [x, y]: [f32; 2]) -> Option<Retained<View>> {
         let point = CGPoint {

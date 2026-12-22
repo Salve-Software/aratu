@@ -1,4 +1,5 @@
-//! Whether a window of the Mac's can be seen: run with `-- --ignored`, as it opens one.
+//! Checks how window visibility is detected. It opens a window, so it runs only with `--
+//! --ignored`.
 #![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
 #[cfg(not(target_os = "macos"))]
@@ -20,19 +21,18 @@ mod mac {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use aratu_metal::appkit::{self, Opening};
-    use aratu_metal::host::{Geometry, Host, Standing, TouchPhase, due_after};
+    use aratu_metal::appkit::{self, WindowOptions};
+    use aratu_metal::host::{AppState, Geometry, Host, TouchPhase, start_timer};
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{NSBackingStoreType, NSFloatingWindowLevel, NSWindow, NSWindowStyleMask};
     use objc2_foundation::{NSPoint, NSRect, NSSize};
     use raw_window_handle::RawWindowHandle;
 
-    /// Stays behind a window of its own until it is told so, and closes once it is seen again.
     #[derive(Default)]
     struct Covered {
         cover: Option<Retained<NSWindow>>,
-        told: Rc<RefCell<Vec<Standing>>>,
+        told: Rc<RefCell<Vec<AppState>>>,
     }
 
     impl Host for Covered {
@@ -54,16 +54,16 @@ mod mac {
             cover.center();
             cover.orderFrontRegardless();
             self.cover = Some(cover);
-            due_after(Duration::from_secs(4));
+            start_timer(Duration::from_secs(4));
         }
 
         fn resized(&mut self, _: Geometry) {}
 
         fn touch(&mut self, _: TouchPhase, _: Option<u32>, _: f32, _: f32) {}
 
-        fn stands(&mut self, standing: Standing) {
+        fn state_changed(&mut self, standing: AppState) {
             self.told.borrow_mut().push(standing);
-            if standing != Standing::Hidden {
+            if standing != AppState::Hidden {
                 return appkit::stop();
             }
             if let Some(cover) = self.cover.take() {
@@ -71,7 +71,7 @@ mod mac {
             }
         }
 
-        fn due(&mut self) {
+        fn timer_fired(&mut self) {
             appkit::stop();
         }
     }
@@ -79,13 +79,13 @@ mod mac {
     pub(crate) fn a_window_that_opens_behind_another_is_out_of_sight() {
         let covered = Covered::default();
         let told = Rc::clone(&covered.told);
-        let opening = Opening {
+        let opening = WindowOptions {
             title: "Covered".into(),
             size: [300.0, 200.0],
             resizable: false,
         };
         appkit::run(opening, Box::new(covered)).expect("a window");
         let told = told.borrow();
-        assert_eq!(told[..], [Standing::Hidden, Standing::Active]);
+        assert_eq!(told[..], [AppState::Hidden, AppState::Active]);
     }
 }

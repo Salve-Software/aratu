@@ -9,113 +9,102 @@ use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::{Error, Gpu};
-use crate::guests::TestBackend;
+use crate::guests::SceneView;
 use crate::host::host_layer;
 use crate::layers::LayerTree;
 use crate::quads::Pipelines;
 use crate::surface::SurfaceBackend;
 
-/// Above this a scene never becomes layers: so many nodes cost more to make and keep than to draw.
-const MOST_NODES: usize = 4096;
-/// Below this a scene that was on Metal may go back to layers.
-const FEW_NODES: usize = 3072;
-/// Glyphs that share a node, in text of short runs.
-const GLYPHS_A_NODE: usize = 8;
-/// Changes per frame above which Metal comes out cheaper than the compositor.
-const BUSY: u32 = 256;
-const QUIET: u32 = 96;
+// Above this many nodes, creating and keeping layers costs more than drawing.
+const MAX_LAYER_NODES: usize = 4096;
+const LAYER_NODES_TO_RETURN: usize = 3072;
+const GLYPHS_PER_NODE: usize = 8;
+// Changes per frame above which drawing with Metal is cheaper than updating layers.
+const BUSY_CHANGES: u32 = 256;
+const QUIET_CHANGES: u32 = 96;
 const BUSY_FRAMES: u32 = 4;
-/// Time between two frames past which many changes are a moment's work and not a trend.
-const APART: Duration = Duration::from_millis(40);
-/// Busy frames in a row after which Metal starts being prepared, ahead of the switch.
-const WARM_FRAMES: u32 = 2;
+const ISOLATED_FRAME_GAP: Duration = Duration::from_millis(40);
+const WARM_UP_FRAMES: u32 = 2;
 const QUIET_FRAMES: u32 = 30;
-/// How many frames on layers until Metal, unused, is dropped.
-const KEEP_FRAMES: u32 = 600;
+const SURFACE_KEPT_FRAMES: u32 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Path {
+enum Mode {
     Layers,
     Surface,
 }
 
-/// Chooses each frame's path by the scene's size and changes, with slack so it does not flap.
 #[derive(Default)]
 struct Policy {
-    path: Option<Path>,
+    mode: Option<Mode>,
     streak: u32,
     nodes: usize,
 }
 
 impl Policy {
-    /// `apart` says that the frame comes some time after the one before.
-    fn choose(&mut self, nodes: usize, changes: u32, apart: bool) -> Path {
+    fn choose(&mut self, nodes: usize, changes: u32, isolated: bool) -> Mode {
         self.nodes = nodes;
-        let next = match self.path {
-            None if nodes > MOST_NODES => Path::Surface,
-            None => Path::Layers,
-            Some(Path::Layers) if nodes > MOST_NODES => Path::Surface,
-            Some(Path::Layers) if changes > BUSY && !apart => {
+        let next = match self.mode {
+            None if nodes > MAX_LAYER_NODES => Mode::Surface,
+            None => Mode::Layers,
+            Some(Mode::Layers) if nodes > MAX_LAYER_NODES => Mode::Surface,
+            Some(Mode::Layers) if changes > BUSY_CHANGES && !isolated => {
                 self.streak += 1;
                 match self.streak >= BUSY_FRAMES {
-                    true => Path::Surface,
-                    false => Path::Layers,
+                    true => Mode::Surface,
+                    false => Mode::Layers,
                 }
             }
-            Some(Path::Surface) if nodes <= FEW_NODES && changes < QUIET => {
+            Some(Mode::Surface) if nodes <= LAYER_NODES_TO_RETURN && changes < QUIET_CHANGES => {
                 self.streak += 1;
                 match self.streak >= QUIET_FRAMES {
-                    true => Path::Layers,
-                    false => Path::Surface,
+                    true => Mode::Layers,
+                    false => Mode::Surface,
                 }
             }
-            Some(path) => {
+            Some(mode) => {
                 self.streak = 0;
-                path
+                mode
             }
         };
-        if self.path != Some(next) {
+        if self.mode != Some(next) {
             self.streak = 0;
         }
-        self.path = Some(next);
+        self.mode = Some(next);
         next
     }
 
-    /// The scene has guests, which only show among layers, whatever that costs.
-    fn hold(&mut self, nodes: usize) -> Path {
+    fn require_layers(&mut self, nodes: usize) -> Mode {
         *self = Self {
-            path: Some(Path::Layers),
+            mode: Some(Mode::Layers),
             streak: 0,
             nodes,
         };
-        Path::Layers
+        Mode::Layers
     }
 
-    /// The chosen path could not start on this frame; tries again on the next one.
-    fn stay(&mut self, path: Path) {
-        self.path = Some(path);
+    fn switch_failed(&mut self, mode: Mode) {
+        self.mode = Some(mode);
         self.streak = BUSY_FRAMES;
     }
 
-    /// No frame came for a while: whether the scene goes back to layers with the next one.
-    fn rest(&mut self) -> bool {
-        let goes = self.path == Some(Path::Surface) && self.nodes <= FEW_NODES;
-        if goes {
-            (self.path, self.streak) = (Some(Path::Layers), 0);
+    fn leave_surface(&mut self) -> bool {
+        let leaves = self.mode == Some(Mode::Surface) && self.nodes <= LAYER_NODES_TO_RETURN;
+        if leaves {
+            self.mode = Some(Mode::Layers);
+            self.streak = 0;
         }
-        goes
+        leaves
     }
 
-    /// The scene is on layers and has been busy for long enough that a switch is likely.
-    fn warming(&self) -> bool {
-        self.path == Some(Path::Layers) && self.streak >= WARM_FRAMES
+    fn expects_surface(&self) -> bool {
+        self.mode == Some(Mode::Layers) && self.streak >= WARM_UP_FRAMES
     }
 }
 
-type Prepared = Result<(Gpu, Pipelines), Error>;
+type PreparedSurface = Result<(Gpu, Pipelines), Error>;
 
-/// Makes the device and the pipelines on another thread, as it takes milliseconds or far more.
-fn warm_up() -> Option<Receiver<Prepared>> {
+fn warm_up() -> Option<Receiver<PreparedSurface>> {
     let (sender, receiver) = channel();
     std::thread::Builder::new()
         .name("aratu-metal-warmup".into())
@@ -128,34 +117,34 @@ fn warm_up() -> Option<Receiver<Prepared>> {
     Some(receiver)
 }
 
-/// Shows a small, calm scene as the compositor's layers, and any other through Metal (ADR-0009).
+/// Shows small, calm scenes with Core Animation layers and everything else with Metal (ADR-0009).
 pub struct AdaptiveBackend {
     host: Retained<CALayer>,
     tree: LayerTree,
     surface: Option<SurfaceBackend>,
-    warmup: Option<Receiver<Prepared>>,
+    warmup: Option<Receiver<PreparedSurface>>,
     policy: Policy,
-    active: Path,
+    mode: Mode,
     idle_frames: u32,
-    synced: Option<Instant>,
+    last_sync: Option<Instant>,
     size: (u32, u32),
     background: Option<Rgba>,
 }
 
 impl AdaptiveBackend {
-    /// The caller must pace the frames: nothing here waits for vsync.
+    /// Creates the backend; the caller wait pace the frames, since nothing here waits for vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
-        let tree = LayerTree::on(TestBackend::new(window)?);
+        let tree = LayerTree::inside(SceneView::new(window)?);
         let mut backend = Self {
             host,
             tree,
             surface: None,
             warmup: None,
             policy: Policy::default(),
-            active: Path::Layers,
+            mode: Mode::Layers,
             idle_frames: 0,
-            synced: None,
+            last_sync: None,
             size: (0, 0),
             background: None,
         };
@@ -163,13 +152,12 @@ impl AdaptiveBackend {
         Ok(backend)
     }
 
-    /// Where the app's views go.
-    pub fn stage(&self) -> Option<Rc<TestBackend>> {
-        self.tree.stage().cloned()
+    /// Returns the view that hosts the layers and the native views.
+    pub fn scene_view(&self) -> Option<Rc<SceneView>> {
+        self.tree.scene_view().cloned()
     }
 
-    /// What `warm_up` made; `wait` blocks for it, and makes it here when nothing was started.
-    fn prepared(&mut self, wait: bool) -> Option<Prepared> {
+    fn take_prepared(&mut self, wait: bool) -> Option<PreparedSurface> {
         let Some(warmup) = self.warmup.take() else {
             return wait.then(SurfaceBackend::prepare);
         };
@@ -186,13 +174,12 @@ impl AdaptiveBackend {
         }
     }
 
-    /// `must` is a scene too large for layers: it waits for Metal instead of staying on them.
-    fn enter_surface(&mut self, scene: &mut Scene, must: bool) -> bool {
+    fn enter_surface(&mut self, scene: &mut Scene, wait: bool) -> bool {
         if self.surface.is_none() {
-            if self.warmup.is_none() && !must {
+            if self.warmup.is_none() && !wait {
                 self.warmup = warm_up();
             }
-            let Some(Ok(prepared)) = self.prepared(must || self.warmup.is_none()) else {
+            let Some(Ok(prepared)) = self.take_prepared(wait || self.warmup.is_none()) else {
                 return false;
             };
             let (width, height) = self.size;
@@ -208,8 +195,8 @@ impl AdaptiveBackend {
         if surface.begin_frame() != FrameStart::Ready {
             return false;
         }
-        surface.hide_when_shown(self.tree.root());
-        resend(scene);
+        surface.hide_on_present(self.tree.root());
+        invalidate(scene);
         true
     }
 
@@ -219,17 +206,16 @@ impl AdaptiveBackend {
         }
         self.tree.reveal_on_sync();
         self.background = None;
-        resend(scene);
+        invalidate(scene);
     }
 }
 
-/// About how many nodes a layer would take.
-fn nodes_of(layer: &Layer) -> usize {
-    let text = layer.glyphs.slots().div_ceil(GLYPHS_A_NODE);
+fn node_count(layer: &Layer) -> usize {
+    let text = layer.glyphs.slots().div_ceil(GLYPHS_PER_NODE);
     layer.quads.slots() + layer.pictures.slots() + text
 }
 
-fn resend(scene: &mut Scene) {
+fn invalidate(scene: &mut Scene) {
     for layer in scene.layers_mut() {
         layer.invalidate();
     }
@@ -256,22 +242,22 @@ impl WindowRenderer for AdaptiveBackend {
     }
 
     fn begin_frame(&mut self) -> FrameStart {
-        match (self.active, &mut self.surface) {
-            (Path::Surface, Some(surface)) => surface.begin_frame(),
+        match (self.mode, &mut self.surface) {
+            (Mode::Surface, Some(surface)) => surface.begin_frame(),
             _ => FrameStart::Ready,
         }
     }
 
     fn plays_tracks(&self) -> bool {
-        self.active == Path::Layers
+        self.mode == Mode::Layers
     }
 
     fn follows_animations(&self) -> bool {
-        self.active == Path::Layers
+        self.mode == Mode::Layers
     }
 
     fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats {
-        let nodes = scene.layers().iter().map(nodes_of).sum();
+        let nodes = scene.layers().iter().map(node_count).sum();
         let mut changes = 0_u32;
         for layer in scene.layers_mut() {
             changes = changes
@@ -282,36 +268,36 @@ impl WindowRenderer for AdaptiveBackend {
         }
 
         let now = Instant::now();
-        let before = self.synced.replace(now);
-        let apart = before.is_none_or(|before| now - before > APART);
-        let hosts = scene.layers().iter().any(|layer| layer.guest().is_some());
-        let wanted = match hosts {
-            true => self.policy.hold(nodes),
-            false => self.policy.choose(nodes, changes, apart),
+        let before = self.last_sync.replace(now);
+        let isolated = before.is_none_or(|before| now - before > ISOLATED_FRAME_GAP);
+        let has_native_views = scene.layers().iter().any(|layer| layer.guest().is_some());
+        let wanted = match has_native_views {
+            true => self.policy.require_layers(nodes),
+            false => self.policy.choose(nodes, changes, isolated),
         };
-        if self.surface.is_none() && self.warmup.is_none() && self.policy.warming() {
+        if self.surface.is_none() && self.warmup.is_none() && self.policy.expects_surface() {
             self.warmup = warm_up();
             self.idle_frames = 0;
         }
-        if wanted != self.active {
+        if wanted != self.mode {
             match wanted {
-                Path::Surface if self.enter_surface(scene, nodes > MOST_NODES) => {
-                    self.active = Path::Surface;
+                Mode::Surface if self.enter_surface(scene, nodes > MAX_LAYER_NODES) => {
+                    self.mode = Mode::Surface;
                 }
-                Path::Surface => self.policy.stay(Path::Layers),
-                Path::Layers => {
+                Mode::Surface => self.policy.switch_failed(Mode::Layers),
+                Mode::Layers => {
                     self.enter_layers(scene);
-                    self.active = Path::Layers;
+                    self.mode = Mode::Layers;
                     self.idle_frames = 0;
                 }
             }
         }
 
-        match (self.active, &mut self.surface) {
-            (Path::Surface, Some(surface)) => surface.sync(scene, scale),
+        match (self.mode, &mut self.surface) {
+            (Mode::Surface, Some(surface)) => surface.sync(scene, scale),
             _ => {
                 self.idle_frames = self.idle_frames.saturating_add(1);
-                if self.idle_frames == KEEP_FRAMES {
+                if self.idle_frames == SURFACE_KEPT_FRAMES {
                     self.surface = None;
                     self.warmup = None;
                 }
@@ -321,8 +307,8 @@ impl WindowRenderer for AdaptiveBackend {
     }
 
     fn render(&mut self, clear: Rgba) -> u32 {
-        match (self.active, &mut self.surface) {
-            (Path::Surface, Some(surface)) => surface.render(clear),
+        match (self.mode, &mut self.surface) {
+            (Mode::Surface, Some(surface)) => surface.render(clear),
             _ => {
                 if self.background != Some(clear) {
                     self.background = Some(clear);
@@ -337,16 +323,15 @@ impl WindowRenderer for AdaptiveBackend {
     }
 
     fn present(&mut self) {
-        if let (Path::Surface, Some(surface)) = (self.active, &mut self.surface) {
+        if let (Mode::Surface, Some(surface)) = (self.mode, &mut self.surface) {
             surface.present();
         }
     }
 
-    /// A small scene goes back to layers, and Metal goes once nothing is shown through it.
     fn enter_idle(&mut self) -> bool {
-        match (self.active, &mut self.surface) {
-            (Path::Surface, _) if self.policy.rest() => true,
-            (Path::Surface, Some(surface)) => surface.enter_idle(),
+        match (self.mode, &mut self.surface) {
+            (Mode::Surface, _) if self.policy.leave_surface() => true,
+            (Mode::Surface, Some(surface)) => surface.enter_idle(),
             _ => {
                 self.surface = None;
                 self.warmup = None;
@@ -355,10 +340,9 @@ impl WindowRenderer for AdaptiveBackend {
         }
     }
 
-    /// Metal lets go of the scene when it shows it, and goes altogether when it does not.
     fn free_memory(&mut self) {
-        match (self.active, &mut self.surface) {
-            (Path::Surface, Some(surface)) => surface.free_memory(),
+        match (self.mode, &mut self.surface) {
+            (Mode::Surface, Some(surface)) => surface.free_memory(),
             _ => {
                 self.surface = None;
                 self.warmup = None;
@@ -384,17 +368,17 @@ mod tests {
         }
         let mut policy = Policy::default();
         assert_eq!(
-            policy.choose(nodes_of(&scene[layer]), 0, false),
-            Path::Layers
+            policy.choose(node_count(&scene[layer]), 0, false),
+            Mode::Layers
         );
 
-        for _ in 0..=MOST_NODES {
+        for _ in 0..=MAX_LAYER_NODES {
             let quads = &mut scene[layer].quads;
             quads.insert(Rect::default(), QuadStyle::fill(Rgba::BLACK));
         }
         assert_eq!(
-            policy.choose(nodes_of(&scene[layer]), 0, false),
-            Path::Surface
+            policy.choose(node_count(&scene[layer]), 0, false),
+            Mode::Surface
         );
     }
 
@@ -402,17 +386,17 @@ mod tests {
     fn a_small_scene_starts_on_layers_whatever_it_took_to_build() {
         let mut policy = Policy::default();
 
-        assert_eq!(policy.choose(1_000, 1_000, false), Path::Layers);
-        assert_eq!(policy.choose(1_000, 8, false), Path::Layers);
+        assert_eq!(policy.choose(1_000, 1_000, false), Mode::Layers);
+        assert_eq!(policy.choose(1_000, 8, false), Mode::Layers);
     }
 
     #[test]
     fn a_large_scene_never_becomes_layers() {
         let mut policy = Policy::default();
 
-        assert_eq!(policy.choose(MOST_NODES + 1, 0, false), Path::Surface);
+        assert_eq!(policy.choose(MAX_LAYER_NODES + 1, 0, false), Mode::Surface);
         for _ in 0..QUIET_FRAMES * 2 {
-            assert_eq!(policy.choose(MOST_NODES + 1, 0, false), Path::Surface);
+            assert_eq!(policy.choose(MAX_LAYER_NODES + 1, 0, false), Mode::Surface);
         }
     }
 
@@ -420,16 +404,19 @@ mod tests {
     fn a_busy_streak_warms_metal_before_the_switch() {
         let mut policy = Policy::default();
         policy.choose(500, 500, false);
-        assert!(!policy.warming());
+        assert!(!policy.expects_surface());
 
-        policy.choose(500, BUSY + 1, false);
-        assert!(!policy.warming(), "one busy frame is not a trend");
+        policy.choose(500, BUSY_CHANGES + 1, false);
+        assert!(!policy.expects_surface(), "one busy frame is not a trend");
 
-        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Layers);
-        assert!(policy.warming(), "still on layers, and Metal is on its way");
+        assert_eq!(policy.choose(500, BUSY_CHANGES + 1, false), Mode::Layers);
+        assert!(
+            policy.expects_surface(),
+            "still on layers, and Metal is on its way"
+        );
 
         policy.choose(500, 0, false);
-        assert!(!policy.warming(), "calm again");
+        assert!(!policy.expects_surface(), "calm again");
     }
 
     #[test]
@@ -437,12 +424,12 @@ mod tests {
         let mut policy = Policy::default();
         policy.choose(500, 500, false);
 
-        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Layers);
-        assert_eq!(policy.choose(500, 0, false), Path::Layers);
+        assert_eq!(policy.choose(500, BUSY_CHANGES + 1, false), Mode::Layers);
+        assert_eq!(policy.choose(500, 0, false), Mode::Layers);
         for _ in 1..BUSY_FRAMES {
-            assert_eq!(policy.choose(500, BUSY + 1, false), Path::Layers);
+            assert_eq!(policy.choose(500, BUSY_CHANGES + 1, false), Mode::Layers);
         }
-        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Surface);
+        assert_eq!(policy.choose(500, BUSY_CHANGES + 1, false), Mode::Surface);
     }
 
     #[test]
@@ -451,9 +438,9 @@ mod tests {
         policy.choose(500, 500, true);
 
         for _ in 0..BUSY_FRAMES * 3 {
-            assert_eq!(policy.choose(500, BUSY * 4, true), Path::Layers);
+            assert_eq!(policy.choose(500, BUSY_CHANGES * 4, true), Mode::Layers);
         }
-        assert!(!policy.warming());
+        assert!(!policy.expects_surface());
     }
 
     #[test]
@@ -461,57 +448,60 @@ mod tests {
         let mut policy = Policy::default();
         policy.choose(500, 500, false);
         for _ in 0..BUSY_FRAMES {
-            policy.choose(500, BUSY + 1, false);
+            policy.choose(500, BUSY_CHANGES + 1, false);
         }
-        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Surface);
+        assert_eq!(policy.choose(500, BUSY_CHANGES + 1, false), Mode::Surface);
 
         for _ in 1..QUIET_FRAMES {
-            assert_eq!(policy.choose(500, 0, false), Path::Surface);
+            assert_eq!(policy.choose(500, 0, false), Mode::Surface);
         }
         assert_eq!(
-            policy.choose(500, BUSY, false),
-            Path::Surface,
+            policy.choose(500, BUSY_CHANGES, false),
+            Mode::Surface,
             "the count starts over"
         );
         for _ in 1..QUIET_FRAMES {
-            assert_eq!(policy.choose(500, 0, false), Path::Surface);
+            assert_eq!(policy.choose(500, 0, false), Mode::Surface);
         }
-        assert_eq!(policy.choose(500, 0, false), Path::Layers);
+        assert_eq!(policy.choose(500, 0, false), Mode::Layers);
     }
 
     #[test]
     fn a_small_scene_goes_back_to_layers_as_it_rests() {
         let mut policy = Policy::default();
         policy.choose(500, 500, false);
-        assert!(!policy.rest(), "it is there");
+        assert!(!policy.leave_surface(), "it is there");
         for _ in 0..=BUSY_FRAMES {
-            policy.choose(500, BUSY + 1, false);
+            policy.choose(500, BUSY_CHANGES + 1, false);
         }
-        assert!(policy.rest());
-        assert_eq!(policy.choose(500, 0, true), Path::Layers);
+        assert!(policy.leave_surface());
+        assert_eq!(policy.choose(500, 0, true), Mode::Layers);
 
-        policy.choose(MOST_NODES + 1, 0, true);
-        assert!(!policy.rest(), "too large for layers");
-        assert_eq!(policy.choose(MOST_NODES + 1, 0, true), Path::Surface);
+        policy.choose(MAX_LAYER_NODES + 1, 0, true);
+        assert!(!policy.leave_surface(), "too large for layers");
+        assert_eq!(policy.choose(MAX_LAYER_NODES + 1, 0, true), Mode::Surface);
     }
 
     #[test]
     fn a_scene_that_shrinks_a_little_stays_on_metal() {
         let mut policy = Policy::default();
-        policy.choose(MOST_NODES + 1, 0, false);
+        policy.choose(MAX_LAYER_NODES + 1, 0, false);
 
         for _ in 0..QUIET_FRAMES * 2 {
-            assert_eq!(policy.choose(FEW_NODES + 1, 0, false), Path::Surface);
+            assert_eq!(
+                policy.choose(LAYER_NODES_TO_RETURN + 1, 0, false),
+                Mode::Surface
+            );
         }
     }
 
     #[test]
     fn a_scene_with_guests_is_on_layers_until_they_leave() {
         let mut policy = Policy::default();
-        policy.choose(MOST_NODES + 1, 0, false);
-        assert_eq!(policy.hold(MOST_NODES + 1), Path::Layers);
-        assert!(!policy.rest(), "it is there");
-        assert_eq!(policy.choose(MOST_NODES + 1, 0, false), Path::Surface);
+        policy.choose(MAX_LAYER_NODES + 1, 0, false);
+        assert_eq!(policy.require_layers(MAX_LAYER_NODES + 1), Mode::Layers);
+        assert!(!policy.leave_surface(), "it is there");
+        assert_eq!(policy.choose(MAX_LAYER_NODES + 1, 0, false), Mode::Surface);
     }
 
     #[test]
@@ -519,11 +509,11 @@ mod tests {
         let mut policy = Policy::default();
         policy.choose(500, 500, false);
         for _ in 0..BUSY_FRAMES {
-            policy.choose(500, BUSY + 1, false);
+            policy.choose(500, BUSY_CHANGES + 1, false);
         }
 
-        policy.stay(Path::Layers);
+        policy.switch_failed(Mode::Layers);
 
-        assert_eq!(policy.choose(500, BUSY + 1, false), Path::Surface);
+        assert_eq!(policy.choose(500, BUSY_CHANGES + 1, false), Mode::Surface);
     }
 }

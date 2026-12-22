@@ -125,7 +125,7 @@ fn menlo(design: Design, weight: u16, _: bool, size: Option<f32>) -> Option<Font
     };
     assert!(matches!(size, Some(12.0 | 16.0)), "{size:?}");
     (design == Design::Monospaced).then(|| FontSource {
-        which: FaceId::Name(name.into()),
+        face: FaceId::Name(name.into()),
         ..FontSource::from(PathBuf::from("/System/Library/Fonts/Menlo.ttc"))
     })
 }
@@ -134,7 +134,7 @@ fn menlo(design: Design, weight: u16, _: bool, size: Option<f32>) -> Option<Font
 #[cfg(target_os = "macos")]
 fn a_font_of_the_system_is_asked_for_by_its_design() {
     let mut system = TextSystem::new().with_platform(Platform {
-        designed: Some(menlo),
+        find_design: Some(menlo),
         ..Platform::default()
     });
     let mut width = |family, text: &str, size, weight| {

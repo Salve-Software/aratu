@@ -24,10 +24,9 @@ use crate::host::host_layer;
 use crate::quads::{Pipelines, QuadRenderer};
 
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
-/// The most there are: one shown, one on its way to the screen and one to draw in.
-const SURFACES: usize = 3;
+// One on screen, one queued and one to draw in.
+const MAX_SURFACES: usize = 3;
 
-/// An 8-bit BGRA surface tagged as sRGB, which the system compositor knows how to show.
 pub(crate) fn bgra_surface(width: u32, height: u32) -> Option<CFRetained<IOSurfaceRef>> {
     let numbers = [width as i32, height as i32, 4, BGRA].map(CFNumber::new_i32);
     // SAFETY: IOSurface exports these as immutable string constants.
@@ -52,7 +51,7 @@ pub(crate) fn bgra_surface(width: u32, height: u32) -> Option<CFRetained<IOSurfa
     Some(surface)
 }
 
-/// A surface the system compositor knows how to show, and the texture that draws into it.
+/// An `IOSurface` that Core Animation can show, and the texture that draws into it.
 pub struct SurfaceTarget {
     surface: CFRetained<IOSurfaceRef>,
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
@@ -88,8 +87,9 @@ impl SurfaceTarget {
         })
     }
 
-    /// Draws the already synced scene and returns the RGBA rows, top to bottom, and the draw calls.
-    pub fn shoot(&self, gpu: &Gpu, quads: &mut QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
+    /// Draws the synced scene and returns its RGBA pixels, top to bottom, and the number of draw
+    /// calls.
+    pub fn screenshot(&self, gpu: &Gpu, quads: &mut QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
         autoreleasepool(|_| {
             let Some(commands) = gpu.queue.commandBuffer() else {
                 return (Vec::new(), 0);
@@ -97,11 +97,11 @@ impl SurfaceTarget {
             let draw_calls = quads.encode(&commands, &self.texture, clear);
             commands.commit();
             commands.waitUntilCompleted();
-            (self.read(), draw_calls)
+            (self.read_pixels(), draw_calls)
         })
     }
 
-    fn read(&self) -> Vec<u8> {
+    fn read_pixels(&self) -> Vec<u8> {
         let (width, height) = (self.width as usize, self.height as usize);
         let options = IOSurfaceLockOptions::ReadOnly;
         // SAFETY: a null seed is allowed.
@@ -112,8 +112,7 @@ impl SurfaceTarget {
         let base: NonNull<u8> = self.surface.base_address().cast();
         let mut pixels = Vec::with_capacity(width * height * 4);
         for row in 0..height {
-            // SAFETY: while locked, the surface maps `height` rows of `stride` bytes at `base`,
-            // and a row of four-byte texels is at least `width * 4` bytes long.
+            // SAFETY: the locked surface has `height` rows of `stride` bytes, `width` texels each.
             let line =
                 unsafe { std::slice::from_raw_parts(base.as_ptr().add(row * stride), width * 4) };
             for texel in line.chunks_exact(4) {
@@ -131,7 +130,7 @@ struct Pending {
     commands: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
 }
 
-/// Presents by swapping the `contents` of a plain `CALayer`, without `CAMetalLayer` (ADR-0009).
+/// Presents frames by swapping the `contents` of a `CALayer`, without `CAMetalLayer` (ADR-0009).
 pub struct SurfaceBackend {
     gpu: Gpu,
     quads: QuadRenderer,
@@ -145,13 +144,12 @@ pub struct SurfaceBackend {
 }
 
 impl SurfaceBackend {
-    /// The caller must pace the frames: nothing here waits for vsync.
+    /// Creates the backend; the caller must pace the frames, since nothing here waits for vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
         Self::attach(Self::prepare()?, &host, None, width, height)
     }
 
-    /// The device and the pipelines: the slow part of starting, which any thread may do.
     pub(crate) fn prepare() -> Result<(Gpu, Pipelines), Error> {
         let gpu = Gpu::new()?;
         let pipelines = Pipelines::new(&gpu, SurfaceTarget::FORMAT)?;
@@ -159,7 +157,6 @@ impl SurfaceBackend {
         Ok((gpu, pipelines))
     }
 
-    /// Hangs the layer of the surfaces on `host`, below `above` when given.
     pub(crate) fn attach(
         (gpu, pipelines): (Gpu, Pipelines),
         host: &CALayer,
@@ -189,12 +186,10 @@ impl SurfaceBackend {
         Ok(backend)
     }
 
-    /// Hides `cover` in the same transaction that shows the next frame.
-    pub(crate) fn hide_when_shown(&mut self, cover: &CALayer) {
+    pub(crate) fn hide_on_present(&mut self, cover: &CALayer) {
         self.cover = Some(cover.retain());
     }
 
-    /// Gives up on the frame that `begin` started.
     pub(crate) fn cancel(&mut self) {
         self.pending = None;
     }
@@ -230,7 +225,7 @@ impl WindowRenderer for SurfaceBackend {
             .find(|&index| self.shown != Some(index) && !self.targets[index].surface.is_in_use());
         let target = match free {
             Some(target) => target,
-            None if self.targets.len() == SURFACES => return FrameStart::Retry,
+            None if self.targets.len() == MAX_SURFACES => return FrameStart::Retry,
             None => {
                 let (width, height) = self.size;
                 let Ok(target) = SurfaceTarget::new(&self.gpu, width, height) else {
@@ -257,7 +252,6 @@ impl WindowRenderer for SurfaceBackend {
         self.quads.sync(scene, viewport)
     }
 
-    /// Keeps only the surface that is shown; the ones for the next frames are made again.
     fn enter_idle(&mut self) -> bool {
         if let Some(shown) = &mut self.shown {
             self.targets.swap(0, std::mem::take(shown));
@@ -304,10 +298,8 @@ impl WindowRenderer for SurfaceBackend {
             }
             CATransaction::commit();
         });
-        // SAFETY: the block has the handler's signature, and Metal copies it. It runs on a
-        // Metal thread once the GPU has the commands, which is when the compositor may read
-        // the surface; all it does there is one explicit transaction, which Core Animation
-        // accepts from any thread, on layers and a surface that it keeps alive.
+        // SAFETY: the block only runs one transaction, allowed on any thread, and keeps its objects
+        // alive.
         unsafe { commands.addScheduledHandler(RcBlock::as_ptr(&show)) };
         commands.commit();
         self.shown = Some(pending.target);

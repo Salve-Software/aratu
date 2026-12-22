@@ -26,7 +26,7 @@ fn text_the_interface_font_does_not_cover_brings_in_the_fonts_that_do() {
 
 fn locating(locate: aratu_fonts::FindFallback) -> TextSystem {
     TextSystem::new().with_platform(Platform {
-        locate: Some(locate),
+        find_fallback: Some(locate),
         ..Platform::default()
     })
 }
@@ -34,7 +34,7 @@ fn locating(locate: aratu_fonts::FindFallback) -> TextSystem {
 #[cfg(target_os = "macos")]
 fn in_file(file: &str, name: &str) -> Vec<FontSource> {
     vec![FontSource {
-        which: FaceId::Name(name.into()),
+        face: FaceId::Name(name.into()),
         ..FontSource::from(PathBuf::from(file))
     }]
 }
@@ -131,7 +131,7 @@ fn the_platform_tells_an_outline_its_font_does_not() {
     }
     fn square(source: &FontSource, glyph: u16, each: &mut dyn FnMut(PathCommand)) -> bool {
         assert_eq!(
-            source.which,
+            source.face,
             FaceId::Name(".PingFangUITextTC-Semibold".into())
         );
         assert_ne!(glyph, 0);
@@ -143,7 +143,7 @@ fn the_platform_tells_an_outline_its_font_does_not() {
         true
     }
     let mut system = TextSystem::new().with_platform(Platform {
-        locate: Some(chinese),
+        find_fallback: Some(chinese),
         outline: Some(square),
         ..Platform::default()
     });
@@ -164,7 +164,7 @@ fn the_platform_draws_a_color_glyph_whose_picture_is_not_read() {
         Some((Image::new(4, 2, vec![255; 32])?, [-1, 3]))
     }
     let mut system = TextSystem::new().with_platform(Platform {
-        installed: Some(aratu_fonts::installed),
+        installed_fonts: Some(aratu_fonts::installed),
         paint: Some(draw),
         ..Platform::default()
     });

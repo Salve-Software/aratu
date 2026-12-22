@@ -1,4 +1,4 @@
-//! Images as Image I/O reads them: JPEG, HEIC, WebP and whatever else the system knows.
+//! Image decoding with Image I/O: JPEG, HEIC, WebP and the other formats of the system.
 
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -13,8 +13,8 @@ use objc2_core_graphics::{
     CGImageByteOrderInfo, CGInterpolationQuality, kCGColorSpaceSRGB,
 };
 
-/// The first of the ways up an image may be stored that has its rows for columns.
-const ON_ITS_SIDE: i64 = 5;
+// Orientations from this one on swap rows and columns.
+const FIRST_ROTATED_ORIENTATION: i64 = 5;
 
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
@@ -41,20 +41,19 @@ unsafe extern "C" {
     static kCGImageSourceThumbnailMaxPixelSize: &'static CFString;
 }
 
-/// Decodes an image upright and in sRGB, as large as `size` answers to how large it is.
+/// Decodes an image upright in sRGB; `size` maps its original size to the one to decode to.
 pub fn decode(bytes: &[u8], size: &dyn Fn(u32, u32) -> (u32, u32)) -> Option<Image> {
     let data = CFData::from_bytes(bytes);
     // SAFETY: the data is valid for the call, which keeps it, and no options are passed.
     let source = unsafe { CGImageSourceCreateWithData(&data, std::ptr::null()) }?;
     // SAFETY: an Image I/O `Create` function returns its result retained once.
     let source = unsafe { CFRetained::from_raw(source) };
-    let (width, height) = extent(&source)?;
+    let (width, height) = upright_size(&source)?;
     let (across, down) = size(width, height);
-    draw(&*made(&source, across.max(down))?)
+    convert_to_srgb(&*create_thumbnail(&source, across.max(down))?)
 }
 
-/// How large the first image of a source is when it is upright.
-fn extent(source: &CFType) -> Option<(u32, u32)> {
+fn upright_size(source: &CFType) -> Option<(u32, u32)> {
     // SAFETY: the source is one Image I/O made, and no options are passed.
     let properties = unsafe { CGImageSourceCopyPropertiesAtIndex(source, 0, std::ptr::null()) }?;
     // SAFETY: an Image I/O `Copy` function returns its result retained once.
@@ -69,14 +68,13 @@ fn extent(source: &CFType) -> Option<(u32, u32)> {
         )
     };
     let (width, height) = (width.try_into().ok()?, height.try_into().ok()?);
-    match way >= ON_ITS_SIDE {
+    match way >= FIRST_ROTATED_ORIENTATION {
         true => Some((height, width)),
         false => Some((width, height)),
     }
 }
 
-/// The first image of a source, upright, decoded now with its longer side of so many pixels.
-fn made(source: &CFType, longer: u32) -> Option<CFRetained<CGImage>> {
+fn create_thumbnail(source: &CFType, longer: u32) -> Option<CFRetained<CGImage>> {
     let (yes, longer) = (CFBoolean::new(true), CFNumber::new_i64(longer.into()));
     // SAFETY: the keys are constants of the framework.
     let keys = unsafe {
@@ -94,16 +92,14 @@ fn made(source: &CFType, longer: u32) -> Option<CFRetained<CGImage>> {
     Some(unsafe { CFRetained::from_raw(image) })
 }
 
-/// The pixels of an image as the scene has them: sRGB, with alpha multiplied in.
-fn draw(image: &CGImage) -> Option<Image> {
+fn convert_to_srgb(image: &CGImage) -> Option<Image> {
     let (columns, rows) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
     let bytes = columns.checked_mul(rows)?.checked_mul(4)?;
     let mut texels: Arc<[u8]> = std::iter::repeat_n(0, bytes).collect();
     // SAFETY: the name is a Core Graphics constant.
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
     let layout = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
-    // SAFETY: `texels`, which nothing else holds, is `rows` rows of `columns` four-byte texels and
-    // outlives the context, which is released before they are read.
+    // SAFETY: `texels` has room for `rows * columns` texels and outlives the context.
     let context = unsafe {
         CGBitmapContextCreate(
             Arc::get_mut(&mut texels)?.as_mut_ptr().cast(),

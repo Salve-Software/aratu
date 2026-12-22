@@ -26,7 +26,7 @@ pub(crate) type Device = Retained<ProtocolObject<dyn MTLDevice>>;
 pub(crate) type CommandQueue = Retained<ProtocolObject<dyn MTLCommandQueue>>;
 pub(crate) type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
 
-/// Connection to the GPU; one per process.
+/// A connection to the GPU; one per process.
 pub struct Gpu {
     pub(crate) device: Device,
     pub(crate) queue: CommandQueue,
@@ -46,7 +46,6 @@ impl Gpu {
     }
 }
 
-/// Buffer in shared memory: the CPU writes directly, with no intermediate copy or blit.
 pub(crate) fn shared_buffer(
     device: &ProtocolObject<dyn MTLDevice>,
     bytes: usize,
@@ -64,8 +63,7 @@ pub(crate) fn write(buffer: &Buffer, offset: usize, bytes: &[u8]) {
         "write past the end of a GPU buffer"
     );
     let contents: NonNull<u8> = buffer.contents().cast();
-    // SAFETY: the buffer is shared-storage, so `contents` points at `length()` writable bytes
-    // for as long as the buffer lives, and the range was just checked against that length.
+    // SAFETY: shared storage is `length()` writable bytes, and the range was checked above.
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr().add(offset), bytes.len());
     }

@@ -1,5 +1,5 @@
-//! Turns the shared shaders into Metal's language and compiles them, or leaves the compiling to run
-//! time without the Metal toolchain.
+//! Translates the shared shaders to Metal and compiles them. Without the Metal toolchain they are
+//! compiled at run time.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,6 +9,9 @@ use naga::back::msl;
 use naga::front::wgsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 use naga::{Binding, Interpolation, Module, ResourceBinding, ScalarKind, TypeInner};
+
+// naga asks for a buffer with the lengths of the arrays, which nothing reads without bounds checks.
+const UNUSED_SIZES: u8 = 3;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -40,7 +43,6 @@ fn main() {
     }
 }
 
-/// What the shaders are compiled for.
 struct Sdk {
     name: &'static str,
     deployment: String,
@@ -82,13 +84,12 @@ fn exists(path: &Path) -> bool {
     path.metadata().is_ok_and(|file| file.len() > 0)
 }
 
-/// The module in Metal's language, with its buffers and its texture where the backend binds them.
 fn translate(source: &str) -> String {
     let mut module =
         wgsl::parse_str(source).unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
     interpolate(&mut module);
-    let taken = Capabilities::IMMEDIATES | Capabilities::LINEAR_INTERPOLATION;
-    let info = Validator::new(ValidationFlags::all(), taken)
+    let capabilities = Capabilities::IMMEDIATES | Capabilities::LINEAR_INTERPOLATION;
+    let info = Validator::new(ValidationFlags::all(), capabilities)
         .validate(&module)
         .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
     let place = |group, binding, target| (ResourceBinding { group, binding }, target);
@@ -119,8 +120,7 @@ fn translate(source: &str) -> String {
         ]
         .into(),
         immediates_buffer: Some(2),
-        // Lengths of the columns, which nothing reads, for no index is checked.
-        sizes_buffer: Some(3),
+        sizes_buffer: Some(UNUSED_SIZES),
     };
     let names = module.entry_points.iter().map(|entry| entry.name.clone());
     let options = msl::Options {
@@ -139,8 +139,7 @@ fn translate(source: &str) -> String {
     text
 }
 
-/// Has numbers that are the same all over a slot interpolated too, and nothing by perspective:
-/// Apple's GPUs take longer with a number that is `flat`.
+// Apple's GPUs take longer with an input that is `flat`.
 fn interpolate(module: &mut Module) {
     let types: Vec<_> = module.types.iter().map(|(handle, _)| handle).collect();
     for handle in types {

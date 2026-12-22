@@ -94,7 +94,7 @@ impl Fonts {
     pub(crate) fn of_family(&mut self, family: &'static FontFamily, asked: Asked) -> Option<u16> {
         if let Some(design) = family.design() {
             let size = (asked.size > 0).then(|| f32::from(asked.size));
-            let source = self.platform.designed?(design, asked.weight, asked.italic, size)?;
+            let source = self.platform.find_design?(design, asked.weight, asked.italic, size)?;
             return self.cut_for(&source, asked);
         }
         let faces = self.family(family);
@@ -130,7 +130,7 @@ impl Fonts {
     pub(crate) fn interface(&mut self, asked: Asked) -> u16 {
         let source = FontSource::from(self.interface[usize::from(asked.italic)].clone());
         let mut source = self.relative(&source, asked).unwrap_or(source);
-        if let Some(weigh) = self.platform.weigh {
+        if let Some(weigh) = self.platform.weight_axis {
             source.axes.push((*b"wght", weigh(asked.weight)));
         }
         let cut = self.cut_for(&source, asked);
@@ -158,7 +158,7 @@ impl Fonts {
         asked: Asked,
     ) -> u16 {
         let face = &self.faces[at];
-        let is_named = matches!(source.which, FaceId::Name(_));
+        let is_named = matches!(source.face, FaceId::Name(_));
         let mut axes = Vec::new();
         if !is_named {
             axes.push((*b"wght", f32::from(asked.weight)));
@@ -214,7 +214,7 @@ impl Fonts {
             let is_it = |face: &Face| face.index == index && face.file == source.file;
             faces.iter().position(is_it)
         };
-        let known = match source.which {
+        let known = match source.face {
             FaceId::Index(index) => opened(&self.faces, index),
             FaceId::Name(_) => None,
         };
@@ -222,7 +222,7 @@ impl Fonts {
             Some(face) => (face, None),
             None => {
                 let bytes = aratu_fonts::map(&source.file).ok()?;
-                let (index, font, instance) = named(&bytes, &source.which)?;
+                let (index, font, instance) = named(&bytes, &source.face)?;
                 let face = opened(&self.faces, index).unwrap_or_else(|| {
                     let mut face = Face::new(source.file.clone(), index, font);
                     if spread_at(&face.tracks, UNTOLD) != 0.0 {
@@ -239,7 +239,7 @@ impl Fonts {
 
     /// The font of the same family that is nearest to what is asked, where each weight has a file.
     fn relative(&mut self, source: &FontSource, asked: Asked) -> Option<FontSource> {
-        self.platform.installed?;
+        self.platform.installed_fonts?;
         let (face, _) = self.open(source)?;
         let face = &self.faces[usize::from(face)];
         if face.font.axes().get_by_tag(WEIGHT).is_some() {

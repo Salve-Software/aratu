@@ -1,11 +1,10 @@
-//! The system's general pasteboard, for plain text.
+//! The general pasteboard, for plain text.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
-/// The uniform type of plain UTF-8 text.
 const PLAIN_TEXT: &str = "public.utf8-plain-text";
 
 #[cfg(target_os = "macos")]
@@ -20,7 +19,7 @@ fn general() -> Option<Retained<AnyObject>> {
     unsafe { msg_send![class!(UIPasteboard), generalPasteboard] }
 }
 
-/// The text on the pasteboard, if it holds text.
+/// Returns the text on the pasteboard, if any.
 pub fn read() -> Option<String> {
     let pasteboard = general()?;
     #[cfg(target_os = "macos")]
@@ -38,7 +37,6 @@ pub fn read() -> Option<String> {
     text.map(|text| text.to_string())
 }
 
-/// Replaces what the pasteboard holds with `text`.
 pub fn write(text: &str) {
     let Some(pasteboard) = general() else {
         return;

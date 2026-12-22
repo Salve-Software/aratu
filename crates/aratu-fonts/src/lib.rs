@@ -10,7 +10,7 @@ use memmap2::Mmap;
 
 pub use aratu_vector::PathCommand;
 
-/// FaceId font of a collection: by index or by PostScript name.
+/// A font of a collection: by index or by PostScript name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FaceId {
     Index(u32),
@@ -21,7 +21,7 @@ pub enum FaceId {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontSource {
     pub file: PathBuf,
-    pub which: FaceId,
+    pub face: FaceId,
     pub axes: Vec<([u8; 4], f32)>,
 }
 
@@ -29,7 +29,7 @@ impl From<PathBuf> for FontSource {
     fn from(file: PathBuf) -> Self {
         Self {
             file,
-            which: FaceId::Index(0),
+            face: FaceId::Index(0),
             axes: Vec::new(),
         }
     }
@@ -57,13 +57,13 @@ pub type FindDesign = fn(Design, u16, bool, Option<f32>) -> Option<FontSource>;
 /// The text functions of a platform; each one is optional.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Platform {
-    pub weigh: Option<WeightAxis>,
-    pub locate: Option<FindFallback>,
+    pub weight_axis: Option<WeightAxis>,
+    pub find_fallback: Option<FindFallback>,
     pub outline: Option<Outline>,
     pub paint: Option<Paint>,
-    pub emoji: Option<EmojiMetrics>,
-    pub designed: Option<FindDesign>,
-    pub installed: Option<fn() -> Vec<PathBuf>>,
+    pub emoji_metrics: Option<EmojiMetrics>,
+    pub find_design: Option<FindDesign>,
+    pub installed_fonts: Option<fn() -> Vec<PathBuf>>,
 }
 
 /// The designs of system font other than the default one.

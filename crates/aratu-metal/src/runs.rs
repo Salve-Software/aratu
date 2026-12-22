@@ -1,16 +1,15 @@
-//! Text a run at a time: the glyphs side by side on a line are one picture, and take one node.
+//! Groups the glyphs of a line into runs, each shown by one layer.
 
 use aratu_render::SyncStats;
 use aratu_scene::{Atlas, GlyphStyle, PAGE_SLOTS, Rect, Store};
 use objc2_quartz_core::CALayer;
 
-use crate::layers::Nodes;
-use crate::pages::{Letter, Pages, Spelling, WIDEST, texels};
+use crate::layers::nodes::Nodes;
+use crate::pages::{MAX_RUN_WIDTH, Pages, RunContent, RunGlyph, padded_texels};
 
-/// How far apart two glyphs of a run may be, in heights of the tallest before them: a space.
-const GAP: f32 = 1.0;
+// In heights of the tallest glyph so far: about a space.
+const MAX_GAP: f32 = 1.0;
 
-/// Consecutive slots whose glyphs are drawn together, the frame they fill and the node they have.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Run {
     first: usize,
@@ -20,23 +19,21 @@ struct Run {
     stale: bool,
 }
 
-/// Whether a glyph is drawn texel by pixel, so that it can be put in a picture with others.
-fn is_exact(rect: Rect, style: &GlyphStyle, scale: f32) -> bool {
+fn is_unscaled(rect: Rect, style: &GlyphStyle, scale: f32) -> bool {
     let [_, _, width, height] = style.atlas.map(f32::from);
     let close = |side: f32, texels: f32| (side * scale - texels).abs() < 0.01;
     close(rect.w, width) && close(rect.h, height)
 }
 
-/// The texels a frame takes on the display.
-fn size_of(rect: Rect, scale: f32) -> [u32; 2] {
+fn texel_size(rect: Rect, scale: f32) -> [u32; 2] {
     [rect.w, rect.h].map(|side| (side * scale).round() as u32)
 }
 
-fn is_beside(run: Rect, next: Rect) -> bool {
+fn is_next_to(run: Rect, next: Rect) -> bool {
     let gap = next.x - (run.x + run.w);
     let reach = run.h.max(next.h);
     let level = next.y < run.y + run.h + reach && run.y < next.y + next.h + reach;
-    level && gap <= GAP * reach && gap > -reach && next.x >= run.x
+    level && gap <= MAX_GAP * reach && gap > -reach && next.x >= run.x
 }
 
 fn union(a: Rect, b: Rect) -> Rect {
@@ -45,8 +42,7 @@ fn union(a: Rect, b: Rect) -> Rect {
     Rect::new(x, y, right - x, bottom - y)
 }
 
-/// Splits the glyphs of a store into runs, in slot order, leaving out free slots.
-fn split(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
+fn split_runs(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
     runs.clear();
     let (rects, styles) = (store.rects(), store.styles());
     let mut open: Option<Run> = None;
@@ -55,12 +51,12 @@ fn split(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
             runs.extend(open.take());
             continue;
         }
-        let exact = is_exact(*rect, style, scale);
+        let exact = is_unscaled(*rect, style, scale);
         if let Some(run) = &mut open
             && exact
             && styles[run.first].color == style.color
-            && is_beside(run.rect, *rect)
-            && (rect.x + rect.w - run.rect.x) * scale <= WIDEST as f32
+            && is_next_to(run.rect, *rect)
+            && (rect.x + rect.w - run.rect.x) * scale <= MAX_RUN_WIDTH as f32
         {
             run.count += 1;
             run.rect = union(run.rect, *rect);
@@ -82,42 +78,39 @@ fn split(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
     runs.extend(open);
 }
 
-/// The nodes of a glyph store's runs; a run keeps its own while it starts at the same slot.
 pub(crate) struct Runs {
     nodes: Nodes<u32>,
     pages: Vec<Option<usize>>,
-    free: Vec<Vec<usize>>,
-    blank: Vec<usize>,
+    free_nodes: Vec<Vec<usize>>,
+    blank_nodes: Vec<usize>,
     runs: Vec<Run>,
-    before: Vec<Run>,
-    touched: Vec<bool>,
-    letters: Vec<Letter>,
+    previous: Vec<Run>,
+    dirty_pages: Vec<bool>,
+    glyphs: Vec<RunGlyph>,
     slots: usize,
     planned: bool,
 }
 
 impl Runs {
-    /// How far the clip of the runs goes up, for the ones that appear on the way.
-    pub(crate) fn risen(&mut self) -> &mut f32 {
-        &mut self.nodes.risen
+    pub(crate) fn lift_mut(&mut self) -> &mut f32 {
+        &mut self.nodes.lift
     }
 
     pub(crate) fn new(container: &CALayer) -> Self {
         Self {
-            nodes: Nodes::loose(container),
+            nodes: Nodes::ungrouped(container),
             pages: Vec::new(),
-            free: Vec::new(),
-            blank: Vec::new(),
+            free_nodes: Vec::new(),
+            blank_nodes: Vec::new(),
             runs: Vec::new(),
-            before: Vec::new(),
-            touched: Vec::new(),
-            letters: Vec::new(),
+            previous: Vec::new(),
+            dirty_pages: Vec::new(),
+            glyphs: Vec::new(),
             slots: 0,
             planned: false,
         }
     }
 
-    /// Splits a store that changed into runs again, and returns the texels of the ones to show.
     pub(crate) fn plan(
         &mut self,
         store: &mut Store<GlyphStyle>,
@@ -129,48 +122,49 @@ impl Runs {
         }
         self.planned = true;
         self.slots = store.slots();
-        self.touched.clear();
-        self.touched.resize(self.slots.div_ceil(PAGE_SLOTS), false);
-        let touched = &mut self.touched;
+        self.dirty_pages.clear();
+        self.dirty_pages
+            .resize(self.slots.div_ceil(PAGE_SLOTS), false);
+        let touched = &mut self.dirty_pages;
         let mut touch = |first: usize, count: usize| {
             touched[first / PAGE_SLOTS..(first + count).div_ceil(PAGE_SLOTS)].fill(true);
         };
         store.flush_rects(|first, rects| touch(first, rects.len()));
         store.flush_styles(|first, styles| touch(first, styles.len()));
 
-        std::mem::swap(&mut self.runs, &mut self.before);
-        split(store, scale, &mut self.runs);
+        std::mem::swap(&mut self.runs, &mut self.previous);
+        split_runs(store, scale, &mut self.runs);
         let mut ahead = 0;
         let mut old = 0;
         for at in 0..self.runs.len() {
             let run = self.runs[at];
             while self
-                .before
+                .previous
                 .get(old)
                 .is_some_and(|old| old.first < run.first)
             {
-                self.retire(self.before[old].node, pages);
+                self.free_node(self.previous[old].node, pages);
                 old += 1;
             }
-            let same = self.before.get(old).filter(|old| old.first == run.first);
+            let same = self.previous.get(old).filter(|old| old.first == run.first);
             if let Some(same) = same {
                 let [first, last] = [run.first, run.first + run.count - 1];
-                let touched = self.touched[first / PAGE_SLOTS] || self.touched[last / PAGE_SLOTS];
+                let touched =
+                    self.dirty_pages[first / PAGE_SLOTS] || self.dirty_pages[last / PAGE_SLOTS];
                 self.runs[at].node = same.node;
                 self.runs[at].stale = touched || same.rect != run.rect || same.stale;
                 old += 1;
             }
             if self.runs[at].stale {
-                ahead += texels(size_of(run.rect, scale));
+                ahead += padded_texels(texel_size(run.rect, scale));
             }
         }
-        for gone in old..self.before.len() {
-            self.retire(self.before[gone].node, pages);
+        for gone in old..self.previous.len() {
+            self.free_node(self.previous[gone].node, pages);
         }
         ahead
     }
 
-    /// Puts the runs that changed on nodes, and takes the ones left over out of sight.
     pub(crate) fn show(
         &mut self,
         store: &Store<GlyphStyle>,
@@ -188,54 +182,53 @@ impl Runs {
             if !run.stale {
                 continue;
             }
-            let size = self.spell(store, run, scale);
-            let spelling = Spelling {
+            let size = self.collect_glyphs(store, run, scale);
+            let spelling = RunContent {
                 color: store.styles()[run.first].color,
-                letters: &self.letters,
+                glyphs: &self.glyphs,
                 size,
             };
             let near = run.node.and_then(|node| self.pages[node]);
-            let near = near.or_else(|| self.most_free());
-            let picture = pages.take(atlas, spelling, near, *ahead);
-            *ahead = ahead.saturating_sub(texels(size));
+            let near = near.or_else(|| self.page_with_most_free());
+            let picture = pages.acquire(atlas, spelling, near, *ahead);
+            *ahead = ahead.saturating_sub(padded_texels(size));
             let Some(picture) = picture else { continue };
             let page = pages.page_of(picture);
-            let node = self.node_for(run.node, page, pages);
+            let node = self.pick_node(run.node, page, pages);
             if run.node != Some(node) {
                 self.nodes.node(node).setZPosition(run.first as f64);
             }
             self.runs[at].node = Some(node);
             self.runs[at].stale = false;
-            self.nodes.place(node, run.rect, stats);
-            let before = self.nodes.shown(node);
+            self.nodes.set_rect(node, run.rect, stats);
+            let before = self.nodes.content(node);
             if before != Some(picture) {
                 let replace = self.pages[node] != Some(page);
                 pages.show(self.nodes.node(node), picture, replace);
                 self.pages[node] = Some(page);
-                self.nodes.set_shown(node, Some(picture));
+                self.nodes.set_content(node, Some(picture));
                 stats.add(0);
             }
             if let Some(before) = before {
-                pages.leave(before);
+                pages.release(before);
             }
         }
-        for free in self.free.iter().chain([&self.blank]) {
+        for free in self.free_nodes.iter().chain([&self.blank_nodes]) {
             for &node in free.iter().rev() {
                 if self.nodes.is_hidden(node) {
                     break;
                 }
-                self.nodes.place(node, Rect::default(), stats);
+                self.nodes.set_rect(node, Rect::default(), stats);
             }
         }
     }
 
-    /// Takes the nodes off a page that was given up, to where their runs went.
-    pub(crate) fn leave_page(&mut self, page: usize, pages: &Pages) {
+    pub(crate) fn move_off_page(&mut self, page: usize, pages: &Pages) {
         for node in 0..self.nodes.len() {
             if self.pages[node] != Some(page) {
                 continue;
             }
-            self.pages[node] = match self.nodes.shown(node) {
+            self.pages[node] = match self.nodes.content(node) {
                 Some(picture) => {
                     pages.show(self.nodes.node(node), picture, true);
                     Some(pages.page_of(picture))
@@ -246,69 +239,65 @@ impl Runs {
                 }
             };
         }
-        if let Some(free) = self.free.get_mut(page) {
-            self.blank.append(free);
+        if let Some(free) = self.free_nodes.get_mut(page) {
+            self.blank_nodes.append(free);
         }
     }
 
-    /// Leaves a node free, at the page it shows part of.
-    fn retire(&mut self, node: Option<usize>, pages: &mut Pages) {
+    fn free_node(&mut self, node: Option<usize>, pages: &mut Pages) {
         let Some(node) = node else { return };
-        if let Some(picture) = self.nodes.shown(node) {
-            self.nodes.set_shown(node, None);
-            pages.leave(picture);
+        if let Some(picture) = self.nodes.content(node) {
+            self.nodes.set_content(node, None);
+            pages.release(picture);
         }
         match self.pages[node] {
             Some(page) => {
-                if self.free.len() <= page {
-                    self.free.resize_with(page + 1, Vec::new);
+                if self.free_nodes.len() <= page {
+                    self.free_nodes.resize_with(page + 1, Vec::new);
                 }
-                self.free[page].push(node);
+                self.free_nodes[page].push(node);
             }
-            None => self.blank.push(node),
+            None => self.blank_nodes.push(node),
         }
     }
 
-    /// The page most free nodes are at: what is shown there takes none to another.
-    fn most_free(&self) -> Option<usize> {
-        let free = self.free.iter().enumerate();
+    fn page_with_most_free(&self) -> Option<usize> {
+        let free = self.free_nodes.iter().enumerate();
         let some = free.filter(|(_, nodes)| !nodes.is_empty());
         some.max_by_key(|(_, nodes)| nodes.len())
             .map(|(page, _)| page)
     }
 
-    /// The node for a run at a page: one there if it can be, as going to another page costs more.
-    fn node_for(&mut self, current: Option<usize>, page: usize, pages: &mut Pages) -> usize {
+    fn pick_node(&mut self, current: Option<usize>, page: usize, pages: &mut Pages) -> usize {
         if let Some(node) = current
             && self.pages[node] == Some(page)
         {
             return node;
         }
-        if let Some(node) = self.free.get_mut(page).and_then(Vec::pop) {
-            self.retire(current, pages);
+        if let Some(node) = self.free_nodes.get_mut(page).and_then(Vec::pop) {
+            self.free_node(current, pages);
             return node;
         }
-        if let Some(node) = current.or_else(|| self.blank.pop()) {
+        if let Some(node) = current.or_else(|| self.blank_nodes.pop()) {
             return node;
         }
-        if let Some(from) = self.most_free()
-            && let Some(node) = self.free[from].pop()
+        if let Some(from) = self.page_with_most_free()
+            && let Some(node) = self.free_nodes[from].pop()
         {
             return node;
         }
-        self.nodes.grow(self.nodes.len() + 1);
+        self.nodes.resize(self.nodes.len() + 1);
         self.pages.push(None);
         self.nodes.len() - 1
     }
 
-    /// Puts a run's glyphs in `letters`, and returns its size in texels.
-    fn spell(&mut self, store: &Store<GlyphStyle>, run: Run, scale: f32) -> [u32; 2] {
-        self.letters.clear();
+    fn collect_glyphs(&mut self, store: &Store<GlyphStyle>, run: Run, scale: f32) -> [u32; 2] {
+        self.glyphs.clear();
         let slots = run.first..run.first + run.count;
         let (rects, styles) = (&store.rects()[slots.clone()], &store.styles()[slots]);
         if run.count == 1 {
             let [_, _, width, height] = styles[0].atlas;
-            self.letters.push(Letter {
+            self.glyphs.push(RunGlyph {
                 region: styles[0].atlas,
                 at: [0, 0],
             });
@@ -316,21 +305,21 @@ impl Runs {
         }
         let texels = |points: f32| (points * scale).round() as u16;
         for (rect, style) in rects.iter().zip(styles) {
-            self.letters.push(Letter {
+            self.glyphs.push(RunGlyph {
                 region: style.atlas,
                 at: [texels(rect.x - run.rect.x), texels(rect.y - run.rect.y)],
             });
         }
-        size_of(run.rect, scale)
+        texel_size(run.rect, scale)
     }
 
     #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
+    pub(crate) fn run_count(&self) -> usize {
         self.runs.iter().filter_map(|run| run.node).count()
     }
 
     #[cfg(test)]
-    pub(crate) fn made(&self) -> usize {
+    pub(crate) fn node_count(&self) -> usize {
         self.nodes.len()
     }
 }
@@ -348,7 +337,7 @@ mod tests {
 
     fn spans(store: &Store<GlyphStyle>) -> Vec<(usize, usize)> {
         let mut runs = Vec::new();
-        split(store, 1.0, &mut runs);
+        split_runs(store, 1.0, &mut runs);
         runs.iter().map(|run| (run.first, run.count)).collect()
     }
 

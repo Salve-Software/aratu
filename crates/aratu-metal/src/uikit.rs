@@ -1,4 +1,4 @@
-//! The iPhone's host: one view for the whole window, and what the system says to it.
+//! The iOS host: one full-screen view.
 
 mod access;
 mod editor;
@@ -6,7 +6,7 @@ mod keyboard;
 mod loupe;
 mod menu;
 mod scenes;
-mod surface;
+mod view;
 
 use std::cell::RefCell;
 
@@ -15,18 +15,18 @@ use objc2::runtime::NSObject;
 use objc2::{MainThreadOnly, extern_class};
 
 use crate::host::with_host;
-use surface::Surface;
+use view::AratuView;
 
-pub use access::{access_changed, is_read_aloud, read_again, screen_changed};
+pub use access::{access_changed, announce_changes, announce_screen, is_screen_reader_on};
 pub use editor::{edit, stop_editing};
-pub use keyboard::keyboard_moves;
+pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
 pub use scenes::run;
 
-/// How UIKit edits a field: its `UIKeyboardType`, whether it corrects, hides, wraps or keeps text.
+/// How UIKit edits a field: its `UIKeyboardType`, autocorrection, secure entry and lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FieldKind {
+pub struct FieldTraits {
     pub keyboard: isize,
     pub corrects: bool,
     pub secure: bool,
@@ -34,23 +34,22 @@ pub struct FieldKind {
     pub read_only: bool,
 }
 
-impl FieldKind {
-    /// Whether a text view edits it: one with lines, or one that only selects, as text views do.
-    pub(crate) fn pages(self) -> bool {
+impl FieldTraits {
+    pub(crate) fn uses_text_view(self) -> bool {
         self.multiline || self.read_only
     }
 }
 
 thread_local! {
-    static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
+    static VIEW: RefCell<Option<Retained<AratuView>>> = const { RefCell::new(None) };
 }
 
-/// RegionMoves the safe area to where the keyboard is and calls the host's `refreshed`, for a clock.
+/// Follows the keyboard and calls the host's `refreshed`, for a clock.
 pub fn refresh() {
     if let Some(view) = VIEW.with_borrow(Clone::clone) {
-        view.follow();
+        view.follow_keyboard();
     }
-    with_host(|host| host.refreshed());
+    with_host(|host| host.vsync());
 }
 
 extern_class!(

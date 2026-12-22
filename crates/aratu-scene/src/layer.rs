@@ -85,7 +85,7 @@ impl Layer {
         self.placement
     }
 
-    /// RegionMoves the layer and removes it from its track.
+    /// Moves the layer and removes it from its track.
     pub fn place(&mut self, placement: Placement) {
         self.set_offset(placement.offset);
         self.set_stretch(placement.stretch);

@@ -1,4 +1,4 @@
-//! The app as the system knows it: its scenes, what they keep, and the links that open them.
+//! The application and scene delegates.
 
 use objc2::ClassType;
 use objc2::DefinedClass;
@@ -12,15 +12,13 @@ use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSString};
 
 use super::keyboard::observe_keyboard;
-use super::surface::Surface;
+use super::view::AratuView;
 use super::{Responder, VIEW};
-use crate::host::{Host, Standing, ask, set_host, tell, with_host};
+use crate::host::{AppState, Host, ask_host, notify_host, set_host, with_host};
 
-/// `UIUserInterfaceStyleLight`.
 const LIGHT: isize = 1;
 
-/// The type of the activity a scene's state is kept in, and its key in that activity's information.
-const KEPT_IN: &str = "dev.aratu.state";
+const STATE_KEY: &str = "dev.aratu.state";
 
 extern_protocol!(
     #[allow(clippy::missing_safety_doc)]
@@ -40,11 +38,9 @@ extern_protocol!(
     unsafe trait UIWindowSceneDelegate: UISceneDelegate {}
 );
 
-/// An activity that holds `saved` for the system to keep.
 fn state_activity(saved: &[u8]) -> Retained<AnyObject> {
-    let key = NSString::from_str(KEPT_IN);
-    // SAFETY: `NSData`, `NSDictionary` and `NSUserActivity` have these class methods and
-    // initializers; the bytes are copied by `dataWithBytes:length:` before the call returns.
+    let key = NSString::from_str(STATE_KEY);
+    // SAFETY: Foundation methods with these signatures; the bytes are copied by the call.
     unsafe {
         let data: Retained<AnyObject> =
             msg_send![class!(NSData), dataWithBytes: saved.as_ptr(), length: saved.len()];
@@ -57,12 +53,10 @@ fn state_activity(saved: &[u8]) -> Retained<AnyObject> {
     }
 }
 
-/// What the system kept for a scene session that comes back, if anything.
-fn kept_state(session: &AnyObject) -> Option<Vec<u8>> {
-    let key = NSString::from_str(KEPT_IN);
-    // SAFETY: a `UISceneSession` has a `stateRestorationActivity`, an `NSUserActivity` has a
-    // `userInfo` dictionary, and the object kept under the key is the `NSData` put there; its
-    // bytes are copied while it is alive.
+fn saved_state(session: &AnyObject) -> Option<Vec<u8>> {
+    let key = NSString::from_str(STATE_KEY);
+    // SAFETY: the object under the key is the `NSData` put there, whose bytes are copied while it
+    // is alive.
     unsafe {
         let activity: Option<Retained<AnyObject>> = msg_send![session, stateRestorationActivity];
         let information: Option<Retained<AnyObject>> = msg_send![&*activity?, userInfo];
@@ -77,13 +71,11 @@ fn kept_state(session: &AnyObject) -> Option<Vec<u8>> {
     }
 }
 
-/// The links in a set of `UIOpenURLContext`s, or of `NSUserActivity`s that are of web pages.
-fn links_in(set: Option<&AnyObject>, are_activities: bool) -> Vec<String> {
+fn links_of(set: Option<&AnyObject>, are_activities: bool) -> Vec<String> {
     let Some(set) = set else {
         return Vec::new();
     };
-    // SAFETY: the set is an `NSSet`, whose `allObjects` is an array of its members; the URL is in
-    // the property of each kind of member that is named here, and may be missing in an activity.
+    // SAFETY: the set holds `NSUserActivity` or `UIOpenURLContext`, by `are_activities`.
     unsafe {
         let members: Retained<NSArray<AnyObject>> = msg_send![set, allObjects];
         let link = |member: Retained<AnyObject>| {
@@ -121,31 +113,30 @@ define_class!(
         #[unsafe(method(scene:willConnectToSession:options:))]
         fn will_connect(&self, scene: &AnyObject, session: &AnyObject, options: &AnyObject) {
             let mtm = MainThreadMarker::from(self);
-            if let Some(saved) = kept_state(session) {
-                with_host(|host| host.restore(&saved));
+            if let Some(saved) = saved_state(session) {
+                with_host(|host| host.restore_state(&saved));
             }
             // SAFETY: `options` is a `UISceneConnectionOptions`, which has these sets.
             let (contexts, activities): (Option<Retained<AnyObject>>, Option<Retained<AnyObject>>) =
                 unsafe { (msg_send![options, URLContexts], msg_send![options, userActivities]) };
-            let mut links = links_in(contexts.as_deref(), false);
-            links.extend(links_in(activities.as_deref(), true));
+            let mut links = links_of(contexts.as_deref(), false);
+            links.extend(links_of(activities.as_deref(), true));
             for link in links {
-                with_host(|host| host.opened(&link));
+                with_host(|host| host.link_opened(&link));
             }
-            // SAFETY: UIKit connects a `UIWindowScene` here, which is what
-            // `initWithWindowScene:` takes; the other calls are plain UIKit setters and
-            // getters with these signatures, on objects created just above.
+            // SAFETY: the scene is a `UIWindowScene`, and these are UIKit methods with these
+            // signatures.
             unsafe {
                 let window: Allocated<AnyObject> = msg_send![class!(UIWindow), alloc];
                 let window: Retained<AnyObject> = msg_send![window, initWithWindowScene: scene];
                 let mut has_dark = false;
-                with_host(|host| has_dark = host.has_dark());
+                with_host(|host| has_dark = host.supports_dark_mode());
                 if !has_dark {
                     let _: () = msg_send![&*window, setOverrideUserInterfaceStyle: LIGHT];
                 }
                 let bounds: CGRect = msg_send![&*window, bounds];
-                let view: Option<Retained<Surface>> =
-                    msg_send![Surface::alloc(mtm), initWithFrame: bounds];
+                let view: Option<Retained<AratuView>> =
+                    msg_send![AratuView::alloc(mtm), initWithFrame: bounds];
                 VIEW.set(view.clone());
                 if let Some(view) = &view {
                     let _: () = msg_send![&**view, setMultipleTouchEnabled: true];
@@ -166,28 +157,28 @@ define_class!(
     impl SceneDelegate {
         #[unsafe(method(sceneDidBecomeActive:))]
         fn became_active(&self, _scene: &AnyObject) {
-            tell(|host| host.stands(Standing::Active));
+            notify_host(|host| host.state_changed(AppState::Active));
         }
 
         #[unsafe(method(sceneWillResignActive:))]
         fn resigns(&self, _scene: &AnyObject) {
-            tell(|host| host.stands(Standing::Inactive));
+            notify_host(|host| host.state_changed(AppState::Inactive));
         }
 
         #[unsafe(method(sceneDidEnterBackground:))]
         fn went_away(&self, _scene: &AnyObject) {
-            tell(|host| host.stands(Standing::Hidden));
+            notify_host(|host| host.state_changed(AppState::Hidden));
         }
 
         #[unsafe(method(sceneWillEnterForeground:))]
         fn comes_back(&self, _scene: &AnyObject) {
-            tell(|host| host.stands(Standing::Inactive));
+            notify_host(|host| host.state_changed(AppState::Inactive));
         }
 
         #[unsafe(method(scene:openURLContexts:))]
         fn opens(&self, _scene: &AnyObject, contexts: &AnyObject) {
-            for link in links_in(Some(contexts), false) {
-                tell(move |host| host.opened(&link));
+            for link in links_of(Some(contexts), false) {
+                notify_host(move |host| host.link_opened(&link));
             }
         }
 
@@ -196,14 +187,14 @@ define_class!(
             // SAFETY: a set of one object, which is what `links_in` takes.
             let one: Option<Retained<AnyObject>> =
                 unsafe { msg_send![class!(NSSet), setWithObject: activity] };
-            for link in links_in(one.as_deref(), true) {
-                tell(move |host| host.opened(&link));
+            for link in links_of(one.as_deref(), true) {
+                notify_host(move |host| host.link_opened(&link));
             }
         }
 
         #[unsafe(method_id(stateRestorationActivityForScene:))]
         fn kept_activity(&self, _scene: &AnyObject) -> Option<Retained<AnyObject>> {
-            let saved = ask(|host| host.save()).filter(|saved| !saved.is_empty());
+            let saved = ask_host(|host| host.save_state()).filter(|saved| !saved.is_empty());
             saved.map(|saved| state_activity(&saved))
         }
     }
@@ -226,7 +217,7 @@ define_class!(
 
         #[unsafe(method(applicationDidReceiveMemoryWarning:))]
         fn short_of_memory(&self, _app: &AnyObject) {
-            tell(|host| host.short_of_memory());
+            notify_host(|host| host.memory_warning());
         }
 
         #[unsafe(method_id(application:configurationForConnectingSceneSession:options:))]
@@ -237,8 +228,8 @@ define_class!(
             _options: &AnyObject,
         ) -> Retained<AnyObject> {
             let delegate: &AnyClass = SceneDelegate::class();
-            // SAFETY: `session` is the `UISceneSession` being connected, which has a `role`;
-            // `UISceneConfiguration` has this initializer and a `delegateClass` setter.
+            // SAFETY: `session` is a `UISceneSession`, and these are UIKit methods with these
+            // signatures.
             unsafe {
                 let role: Retained<AnyObject> = msg_send![session, role];
                 let configuration: Allocated<AnyObject> =
@@ -265,13 +256,13 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-/// Starts the app with one full-screen view that reports to `host`; it never returns.
+/// Runs the app with a full-screen view that reports to `host`.
 pub fn run(host: Box<dyn Host>) -> ! {
     set_host(Some(host));
-    let _ = (SceneDelegate::class(), Surface::class());
+    let _ = (SceneDelegate::class(), AratuView::class());
     let delegate = NSString::from_str(AppDelegate::class().name().to_str().unwrap_or_default());
-    // SAFETY: a null argument vector with a count of zero is accepted, and the delegate
-    // class was registered by `AppDelegate::class()` above.
+    // SAFETY: a null `argv` is allowed when `argc` is zero, and the delegate class is registered
+    // above.
     unsafe { UIApplicationMain(0, std::ptr::null_mut(), None, Some(&delegate)) };
     unreachable!("UIApplicationMain does not return")
 }

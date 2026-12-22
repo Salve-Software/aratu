@@ -1,4 +1,4 @@
-use aratu_metal::host::Press;
+use aratu_metal::host::KeyPress;
 
 use crate::{Input, Key, Modifiers};
 
@@ -21,8 +21,8 @@ fn named(code: u16) -> Option<Key> {
 }
 
 /// The character of a shortcut: the Latin one of the key, if its layout is of another script.
-fn shortcut(press: &Press) -> Option<char> {
-    let [plain, text] = [&press.plain, &press.text].map(|text| text.chars().next());
+fn shortcut(press: &KeyPress) -> Option<char> {
+    let [plain, text] = [&press.unmodified, &press.text].map(|text| text.chars().next());
     let latin = [plain, text].into_iter().flatten().find(char::is_ascii);
     latin.or(plain)
 }
@@ -34,7 +34,7 @@ fn writes(text: &str) -> bool {
 }
 
 /// What a key means to an app: its name, a shortcut's character, or the text it types.
-pub(super) fn input_of(press: Press) -> Option<Input> {
+pub(super) fn input_of(press: KeyPress) -> Option<Input> {
     let modifiers = Modifiers {
         shift: press.shift,
         alt: press.alt,
@@ -52,13 +52,13 @@ pub(super) fn input_of(press: Press) -> Option<Input> {
 mod tests {
     use super::*;
 
-    fn press(code: u16, text: &str, plain: &str, command: bool) -> Press {
-        Press {
+    fn press(code: u16, text: &str, plain: &str, command: bool) -> KeyPress {
+        KeyPress {
             code,
             text: text.into(),
-            plain: plain.into(),
+            unmodified: plain.into(),
             command,
-            ..Press::default()
+            ..KeyPress::default()
         }
     }
 

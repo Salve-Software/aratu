@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use aratu_metal::appkit::{self, Field, Opening};
+use aratu_metal::appkit::{self, EditedField, WindowOptions};
 use aratu_metal::host::{FieldText, after_host};
 
 use super::State;
@@ -9,7 +9,7 @@ use crate::stats::Report;
 use crate::{App, Config, Error, TextInput};
 
 pub(super) use aratu_metal::appkit::{
-    access_changed, is_read_aloud, read_again, refresh, screen_changed,
+    access_changed, announce_changes, announce_screen, is_screen_reader_on, refresh,
 };
 
 thread_local! {
@@ -17,7 +17,7 @@ thread_local! {
 }
 
 /// A Mac has no keyboard on its screen.
-pub(super) fn keyboard_moves() -> bool {
+pub(super) fn is_keyboard_moving() -> bool {
     false
 }
 
@@ -25,8 +25,8 @@ pub(super) fn keyboard_moves() -> bool {
 pub(super) fn follow(mirror: &mut Mirror, input: Option<TextInput>) {
     let field = input.filter(|input| !input.read_only).map(|input| {
         mirror.heard(&input.state);
-        Field {
-            holds: FieldText {
+        EditedField {
+            content: FieldText {
                 selection: input.state.selection_in_utf16(),
                 composing: input.state.composing_in_utf16(),
                 text: input.state.text,
@@ -55,7 +55,7 @@ pub(super) fn end(outcome: Result<Report, Error>) {
 }
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
-    let opening = Opening {
+    let opening = WindowOptions {
         title: config.title.clone(),
         size: config.size.into(),
         resizable: config.resizable,

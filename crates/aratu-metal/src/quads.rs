@@ -23,23 +23,20 @@ type Pipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
 type Commands = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
 type Encoder = ProtocolObject<dyn MTLRenderCommandEncoder>;
 
-/// Where the shaders find both columns and what they take of a layer.
 const RECTS: usize = 0;
 const STYLES: usize = 1;
 const LAYER: usize = 2;
 
-/// The shaders the build compiled; `None` when this system does not take the library.
 #[cfg(aratu_metallib)]
-fn built_library(gpu: &Gpu) -> Option<Retained<ProtocolObject<dyn MTLLibrary>>> {
+fn compiled_library(gpu: &Gpu) -> Option<Retained<ProtocolObject<dyn MTLLibrary>>> {
     static COMPILED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.metallib"));
     let data = dispatch2::DispatchData::from_static_bytes(COMPILED);
     gpu.device.newLibraryWithData_error(&data).ok()
 }
 
-/// The shaders the build compiled, or else compiled now from their source.
-fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error> {
+fn shader_library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error> {
     #[cfg(aratu_metallib)]
-    if let Some(library) = built_library(gpu) {
+    if let Some(library) = compiled_library(gpu) {
         return Ok(library);
     }
     let source = include_str!(concat!(env!("OUT_DIR"), "/shaders.metal"));
@@ -48,12 +45,11 @@ fn library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>, Error>
         .map_err(|error| Error::Shader(error.localizedDescription().to_string()))
 }
 
-/// The compiled pipelines, by shader: what takes long to make, and what any thread may make.
 pub(crate) struct Pipelines([Pipeline; Shader::ALL.len()]);
 
 impl Pipelines {
     pub(crate) fn new(gpu: &Gpu, format: MTLPixelFormat) -> Result<Self, Error> {
-        let library = library(gpu)?;
+        let library = shader_library(gpu)?;
         let pipeline = |shader: Shader| -> Result<Pipeline, Error> {
             let function = |name: &str| {
                 library
@@ -88,14 +84,14 @@ impl Pipelines {
         Ok(Self(made.expect("a pipeline for each shader")))
     }
 
-    /// Draws nothing with each of them and waits for it. The first pass of a process takes the GPU
-    /// over 10 ms, and another that began meanwhile would have its driver hold 45 MB more for good.
+    // The first pass of a process takes the GPU over 10 ms, and a second one started meanwhile
+    // makes the driver keep 45 MB more.
     pub(crate) fn warm_up(&self, gpu: &Gpu, format: MTLPixelFormat) -> Result<(), Error> {
         autoreleasepool(|_| {
             let target = texture(&gpu.device, format, [16, 16], MTLTextureUsage::RenderTarget)?;
             let commands = gpu.queue.commandBuffer();
             let commands = commands.ok_or(Error::Allocation("commands"))?;
-            let pass = clearing(&target, Rgba::TRANSPARENT);
+            let pass = clearing_pass(&target, Rgba::TRANSPARENT);
             if let Some(encoder) = commands.renderCommandEncoderWithDescriptor(&pass) {
                 let nothing = [0_u8; size_of::<LayerConstants>()];
                 for index in [RECTS, STYLES, LAYER] {
@@ -142,8 +138,7 @@ fn texture(
     texture.ok_or(Error::Allocation("a texture"))
 }
 
-/// A pass that clears a texture and keeps what is drawn in it.
-fn clearing(
+fn clearing_pass(
     target: &ProtocolObject<dyn MTLTexture>,
     color: Rgba,
 ) -> Retained<MTLRenderPassDescriptor> {
@@ -157,38 +152,36 @@ fn clearing(
     pass
 }
 
-/// The frames given to the GPU, counted from one on, and the last one it is done with.
 #[derive(Default)]
-struct Frames {
-    flying: VecDeque<Commands>,
-    done: u64,
+struct FramesInFlight {
+    commands: VecDeque<Commands>,
+    completed: u64,
 }
 
-impl Frames {
-    fn next(&self) -> u64 {
-        self.done + self.flying.len() as u64 + 1
+impl FramesInFlight {
+    fn next_frame(&self) -> u64 {
+        self.completed + self.commands.len() as u64 + 1
     }
 
-    fn follow(&mut self) {
+    fn update(&mut self) {
         let is_done = |commands: &mut Commands| {
             let status = commands.status();
             status == MTLCommandBufferStatus::Completed || status == MTLCommandBufferStatus::Error
         };
-        while self.flying.pop_front_if(is_done).is_some() {
-            self.done += 1;
+        while self.commands.pop_front_if(is_done).is_some() {
+            self.completed += 1;
         }
     }
 
-    fn finish(&mut self) {
-        for commands in self.flying.drain(..) {
+    fn wait(&mut self) {
+        for commands in self.commands.drain(..) {
             commands.waitUntilCompleted();
-            self.done += 1;
+            self.completed += 1;
         }
     }
 }
 
-/// Bytes that the next frame copies to the columns.
-struct Copy {
+struct BufferCopy {
     from: (Buffer, usize),
     into: (Buffer, usize),
     bytes: usize,
@@ -196,20 +189,19 @@ struct Copy {
 
 pub(crate) struct Texture {
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
-    each: usize,
+    bytes_per_texel: usize,
 }
 
-/// The API the renderer draws with, and what is on its way to the GPU.
-pub(crate) struct Api {
+pub(crate) struct MetalGpu {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     pipelines: Pipelines,
     index_buffer: Buffer,
-    frames: Frames,
+    frames: FramesInFlight,
     staging: Staging<Buffer>,
-    copies: Vec<Copy>,
+    copies: Vec<BufferCopy>,
 }
 
-impl Api {
+impl MetalGpu {
     fn new(gpu: &Gpu, pipelines: Pipelines) -> Result<Self, Error> {
         let indices: Vec<u16> = quad_indices().collect();
         let indices: &[u8] = bytemuck::cast_slice(&indices);
@@ -219,39 +211,37 @@ impl Api {
             device: gpu.device.clone(),
             pipelines,
             index_buffer,
-            frames: Frames::default(),
+            frames: FramesInFlight::default(),
             staging: Staging::default(),
             copies: Vec::new(),
         })
     }
 
-    /// Asks how far the GPU is, and takes back what only frames that are done were using.
-    fn follow(&mut self) {
-        self.frames.follow();
-        let done = self.frames.done;
+    fn reclaim_staging(&mut self) {
+        self.frames.update();
+        let done = self.frames.completed;
         self.staging.reclaim(|frame| frame > done);
     }
 }
 
-/// The commands of a frame and the texture it is drawn in.
 pub(crate) struct Target {
     commands: Commands,
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
 }
 
-impl aratu_render::Gpu for Api {
+impl aratu_render::Gpu for MetalGpu {
     type Error = Error;
     type Columns = Buffer;
     type Texture = Texture;
     type Target = Target;
-    type Pass<'a> = Pen<'a>;
+    type Pass<'a> = PassEncoder<'a>;
 
     fn next_frame(&self) -> u64 {
-        self.frames.next()
+        self.frames.next_frame()
     }
 
     fn is_in_flight(&self, frame: u64) -> bool {
-        frame > self.frames.done
+        frame > self.frames.completed
     }
 
     fn columns(&mut self, bytes: u64) -> Result<Buffer, Error> {
@@ -266,7 +256,7 @@ impl aratu_render::Gpu for Api {
         let make = |size: u64| shared_buffer(&self.device, size as usize);
         let (buffer, start) = self.staging.reserve(bytes.len() as u64, make)?;
         write(buffer, start as usize, bytes);
-        self.copies.push(Copy {
+        self.copies.push(BufferCopy {
             from: (buffer.clone(), start as usize),
             into: (columns.clone(), at as usize),
             bytes: bytes.len(),
@@ -280,7 +270,10 @@ impl aratu_render::Gpu for Api {
             TexelFormat::Color => (MTLPixelFormat::RGBA8Unorm, 4),
         };
         let texture = texture(&self.device, format, size, MTLTextureUsage::ShaderRead)?;
-        Ok(Texture { texture, each })
+        Ok(Texture {
+            texture,
+            bytes_per_texel: each,
+        })
     }
 
     fn upload_texels(
@@ -291,7 +284,7 @@ impl aratu_render::Gpu for Api {
     ) -> Result<(), Error> {
         let [x, y, width, height] =
             [region.x, region.y, region.width, region.height].map(|side| side as usize);
-        let row = width * texture.each;
+        let row = width * texture.bytes_per_texel;
         assert!(rows.len() >= row * height, "rows for all of the region");
         let part = MTLRegion {
             origin: MTLOrigin { x, y, z: 0 },
@@ -314,15 +307,15 @@ impl aratu_render::Gpu for Api {
         &mut self,
         target: &Target,
         clear: Rgba,
-        draw: impl FnOnce(&mut Pen<'_>),
+        draw: impl FnOnce(&mut PassEncoder<'_>),
     ) -> Result<(), Error> {
-        self.staging.seal(self.frames.next());
-        self.frames.flying.push_back(target.commands.clone());
+        self.staging.seal(self.frames.next_frame());
+        self.frames.commands.push_back(target.commands.clone());
         let copying = (!self.copies.is_empty())
             .then(|| target.commands.blitCommandEncoder())
             .flatten();
         if let Some(encoder) = copying {
-            for Copy { from, into, bytes } in self.copies.drain(..) {
+            for BufferCopy { from, into, bytes } in self.copies.drain(..) {
                 // SAFETY: both ranges are inside their buffers, which the encoder retains.
                 unsafe {
                     encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
@@ -333,11 +326,11 @@ impl aratu_render::Gpu for Api {
             encoder.endEncoding();
         }
 
-        let pass = clearing(&target.texture, clear);
+        let pass = clearing_pass(&target.texture, clear);
         let Some(encoder) = target.commands.renderCommandEncoderWithDescriptor(&pass) else {
             return Ok(());
         };
-        draw(&mut Pen {
+        draw(&mut PassEncoder {
             encoder: &encoder,
             pipelines: &self.pipelines,
             index_buffer: &self.index_buffer,
@@ -347,14 +340,13 @@ impl aratu_render::Gpu for Api {
     }
 }
 
-/// Encodes the draws of a frame.
-pub(crate) struct Pen<'a> {
+pub(crate) struct PassEncoder<'a> {
     encoder: &'a Encoder,
     pipelines: &'a Pipelines,
     index_buffer: &'a Buffer,
 }
 
-impl aratu_render::Pass<Api> for Pen<'_> {
+impl aratu_render::Pass<MetalGpu> for PassEncoder<'_> {
     fn clip(&mut self, area: [u32; 4]) {
         let [x, y, width, height] = area.map(|side| side as usize);
         self.encoder.setScissorRect(MTLScissorRect {
@@ -395,8 +387,8 @@ impl aratu_render::Pass<Api> for Pen<'_> {
     }
 
     fn draw(&mut self, vertex: i32, corners: u32, ahead: u32) {
-        // SAFETY: the corners are inside the buffer of triangles, and the slots they are of inside
-        // the columns bound.
+        // SAFETY: the corners are inside the index buffer, and their slots inside the bound
+        // columns.
         unsafe {
             (self.encoder)
                 .drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset_instanceCount_baseVertex_baseInstance(
@@ -413,8 +405,8 @@ impl aratu_render::Pass<Api> for Pen<'_> {
     }
 }
 
-/// Draws a scene from persistent buffers, with a texture per image the pictures show.
-pub struct QuadRenderer(SceneRenderer<Api>);
+/// Draws a scene from persistent buffers.
+pub struct QuadRenderer(SceneRenderer<MetalGpu>);
 
 impl QuadRenderer {
     pub fn new(gpu: &Gpu, format: MTLPixelFormat) -> Result<Self, Error> {
@@ -422,42 +414,42 @@ impl QuadRenderer {
     }
 
     pub(crate) fn with_pipelines(gpu: &Gpu, pipelines: Pipelines) -> Result<Self, Error> {
-        Ok(Self(SceneRenderer::new(Api::new(gpu, pipelines)?)))
+        Ok(Self(SceneRenderer::new(MetalGpu::new(gpu, pipelines)?)))
     }
 
-    /// Lets go of what the GPU holds for the scene; the next `sync` brings all of it back.
+    /// Frees the GPU memory of the scene; the next `sync` uploads everything again.
     pub fn release(&mut self) {
         let api = self.0.gpu_mut();
-        api.frames.finish();
+        api.frames.wait();
         api.copies.clear();
         api.staging.free();
         self.0.release();
     }
 
-    /// Bytes of the buffers and textures held for the scene's slots, images and glyphs.
+    /// Returns the bytes of buffers and textures held.
     pub fn held_bytes(&self) -> u64 {
         self.0.renderer().held_bytes()
     }
 
-    /// Takes in only what changed and leaves the scene clean.
+    /// Uploads what changed in the scene and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> SyncStats {
         self.0.sync(scene, viewport)
     }
 
-    /// Has the box of a guest be a hole from the next frame on, or be nothing again.
+    /// Shows or hides the hole for a native view, from the next frame on.
     pub fn open(&mut self, guest: u32, open: bool) {
         self.0.open(guest, open);
     }
 
-    /// Clears `target` and encodes the scene into `commands`, which are committed before the next
-    /// frame; returns the number of draw calls.
+    /// Encodes the scene into `commands`, which must be committed before the next frame, and
+    /// returns the number of draw calls.
     pub fn encode(
         &mut self,
         commands: &ProtocolObject<dyn MTLCommandBuffer>,
         target: &ProtocolObject<dyn MTLTexture>,
         clear: Rgba,
     ) -> u32 {
-        self.0.gpu_mut().follow();
+        self.0.gpu_mut().reclaim_staging();
         let target = Target {
             commands: commands.retain(),
             texture: target.retain(),
@@ -486,7 +478,8 @@ mod tests {
         let Ok(gpu) = Gpu::new() else {
             return;
         };
-        let library = built_library(&gpu).expect("the library loads on the machine that built it");
+        let library =
+            compiled_library(&gpu).expect("the library loads on the machine that built it");
         for name in Shader::ALL.iter().flat_map(|shader| shader.entry_points()) {
             let found = library.newFunctionWithName(&NSString::from_str(name));
             assert!(found.is_some(), "{name} is missing");
@@ -542,13 +535,13 @@ mod frame_tests {
         };
         let target = Offscreen::new(&gpu, 48, 16).expect("a texture");
         renderer.sync(&mut scene, viewport);
-        let (before, _) = target.shoot(&gpu, &mut renderer, Rgba::WHITE);
+        let (before, _) = target.screenshot(&gpu, &mut renderer, Rgba::WHITE);
         let held = renderer.held_bytes();
 
         renderer.release();
         let released = renderer.held_bytes();
         renderer.sync(&mut scene, viewport);
-        let (after, _) = target.shoot(&gpu, &mut renderer, Rgba::WHITE);
+        let (after, _) = target.screenshot(&gpu, &mut renderer, Rgba::WHITE);
 
         assert!(held > 0 && released == 0, "{held} bytes, then {released}");
         for (x, color) in [4, 20, 36].into_iter().zip(COLORS) {
@@ -581,7 +574,7 @@ mod frame_tests {
                 gate.setSignaledValue(step);
                 let commands: Retained<ProtocolObject<dyn MTLCommandBuffer>> = commands;
                 commands.waitUntilCompleted();
-                let pixels = target.read();
+                let pixels = target.read_pixels();
                 let (x, y) = (4 * (step as usize - 1) + 1, 4 * (step as usize - 1) + 1);
                 let start = (y * 32 + x) * 4;
                 let shown = Rgba([0, 1, 2, 3].map(|channel| pixels[start + channel]));

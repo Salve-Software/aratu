@@ -77,7 +77,7 @@ fn first_glyph_x(system: &mut TextSystem, paragraph: &Paragraph) -> f32 {
 /// A text system that looks in every font of the system for what the interface font lacks.
 fn with_every_font() -> TextSystem {
     TextSystem::new().with_platform(Platform {
-        installed: Some(aratu_fonts::installed),
+        installed_fonts: Some(aratu_fonts::installed),
         ..Platform::default()
     })
 }

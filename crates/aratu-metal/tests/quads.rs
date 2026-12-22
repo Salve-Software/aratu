@@ -1,4 +1,4 @@
-//! Runs the conformance tests on the Metal backend, on the real GPU.
+//! Runs the conformance tests on the Metal and Core Animation backends.
 #![cfg(target_vendor = "apple")]
 
 use aratu_metal::{Gpu, Offscreen, QuadRenderer, SurfaceTarget};
@@ -44,7 +44,7 @@ impl TestBackend for MetalStage {
     }
 
     fn screenshot(&mut self, clear: Rgba) -> Screenshot {
-        let (pixels, draw_calls) = self.target.shoot(&self.gpu, &mut self.renderer, clear);
+        let (pixels, draw_calls) = self.target.screenshot(&self.gpu, &mut self.renderer, clear);
         Screenshot {
             pixels,
             width: self.viewport.width,
@@ -105,7 +105,7 @@ mod surface {
         }
 
         fn screenshot(&mut self, clear: Rgba) -> Screenshot {
-            let (pixels, draw_calls) = self.target.shoot(&self.gpu, &mut self.renderer, clear);
+            let (pixels, draw_calls) = self.target.screenshot(&self.gpu, &mut self.renderer, clear);
             Screenshot {
                 pixels,
                 width: self.viewport.width,
@@ -158,7 +158,7 @@ mod layers {
 
         fn screenshot(&mut self, clear: Rgba) -> Screenshot {
             Screenshot {
-                pixels: self.target.shoot(&mut self.tree, clear),
+                pixels: self.target.screenshot(&mut self.tree, clear),
                 width: self.width,
                 draw_calls: 0,
             }
@@ -177,7 +177,6 @@ mod busy_app {
     use aratu_metal::{LayerOffscreen, LayerTree};
     use aratu_scene::{Placement, QuadStyle, Rect, Rgba, Scene, Track};
 
-    /// The first blue pixel of the middle row.
     fn left_edge(pixels: &[u8], width: usize) -> usize {
         let row = &pixels[8 * width * 4..][..width * 4];
         let mut texels = row.chunks_exact(4);
@@ -209,14 +208,14 @@ mod busy_app {
         go(&mut tree, 300.0, Duration::from_secs(8));
         let mut seen = Vec::new();
         for _ in 0..4 {
-            seen.push(left_edge(&stage.shoot(&mut tree, Rgba::WHITE), 400));
+            seen.push(left_edge(&stage.screenshot(&mut tree, Rgba::WHITE), 400));
             std::thread::sleep(Duration::from_millis(100));
         }
         assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
 
         go(&mut tree, 350.0, Duration::from_millis(100));
         std::thread::sleep(Duration::from_millis(400));
-        let rested = left_edge(&stage.shoot(&mut tree, Rgba::WHITE), 400);
+        let rested = left_edge(&stage.screenshot(&mut tree, Rgba::WHITE), 400);
         assert_eq!(rested, 350, "and it stays at the end");
     }
 }

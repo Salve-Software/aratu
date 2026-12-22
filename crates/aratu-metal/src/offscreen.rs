@@ -11,7 +11,7 @@ use objc2_metal::{
 use crate::gpu::{Error, Gpu};
 use crate::quads::QuadRenderer;
 
-/// Texture to draw offscreen and read back, in tests and screenshots.
+/// A texture to draw in and read back, for tests and screenshots.
 pub struct Offscreen {
     pub(crate) texture: Retained<ProtocolObject<dyn MTLTexture>>,
     width: u32,
@@ -44,8 +44,9 @@ impl Offscreen {
         })
     }
 
-    /// Draws the already synced scene and returns the RGBA rows, top to bottom, and the draw calls.
-    pub fn shoot(&self, gpu: &Gpu, quads: &mut QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
+    /// Draws the synced scene and returns its RGBA pixels, top to bottom, and the number of draw
+    /// calls.
+    pub fn screenshot(&self, gpu: &Gpu, quads: &mut QuadRenderer, clear: Rgba) -> (Vec<u8>, u32) {
         autoreleasepool(|_| {
             let Some(commands) = gpu.queue.commandBuffer() else {
                 return (Vec::new(), 0);
@@ -53,12 +54,11 @@ impl Offscreen {
             let draw_calls = quads.encode(&commands, &self.texture, clear);
             commands.commit();
             commands.waitUntilCompleted();
-            (self.read(), draw_calls)
+            (self.read_pixels(), draw_calls)
         })
     }
 
-    /// The RGBA rows of the texture, once the GPU is done with it.
-    pub(crate) fn read(&self) -> Vec<u8> {
+    pub(crate) fn read_pixels(&self) -> Vec<u8> {
         let row_bytes = self.width as usize * 4;
         let mut pixels = vec![0u8; row_bytes * self.height as usize];
         let region = MTLRegion {
@@ -70,8 +70,7 @@ impl Offscreen {
             },
         };
         let destination: NonNull<u8> = NonNull::from(pixels.as_mut_slice()).cast();
-        // SAFETY: `pixels` holds exactly `row_bytes * height` bytes and the region is the whole
-        // texture, which the caller waited for the GPU to write.
+        // SAFETY: `pixels` has room for the whole texture, which is no longer being written.
         unsafe {
             self.texture.getBytes_bytesPerRow_fromRegion_mipmapLevel(
                 destination.cast(),
