@@ -132,7 +132,13 @@ fn android_main(activity: aratu_shell::AndroidApp) {
         ..aratu_shell::Config::default()
     };
     let position = signal(0.0_f64);
-    if let Err(error) = aratu_ui::run(config, move || screen(10_000, false, position)) {
+    let words = option_env!("ARATU_SCRIPT").unwrap_or_default();
+    let sections = words.split_whitespace().any(|word| word == "sections");
+    let shown = move || match sections {
+        true => section_screen(10_000, position),
+        false => screen(10_000, false, position),
+    };
+    if let Err(error) = aratu_ui::run(config, shown) {
         eprintln!("list: {error}");
     }
 }

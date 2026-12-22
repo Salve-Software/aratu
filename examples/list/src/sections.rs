@@ -133,6 +133,7 @@ pub fn section_screen(count: usize, position: Signal<f64>) -> Element {
     }
     root.child(
         section_list(sections, move |at| entry(at, picked))
+            .sticky_headers()
             .gap(GAP)
             .position(position)
             .scroll_indicator(THUMB),
