@@ -65,12 +65,16 @@ pub struct Lengths {
     parts: u32,
 }
 
+impl Lengths {
+    const AUTO: Self = Self {
+        values: [f32::NAN; 11],
+        parts: 0,
+    };
+}
+
 impl Default for Lengths {
     fn default() -> Self {
-        Self {
-            values: [f32::NAN; 11],
-            parts: 0,
-        }
+        Self::AUTO
     }
 }
 
@@ -118,27 +122,29 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self {
-            lengths: Lengths::default(),
-            padding: [0.0; 4],
-            gap: 0.0,
-            grow: 0.0,
-            shrink: 0.0,
-            ratio: 0.0,
-            direction: Axis::Across,
-            justify: Justify::Start,
-            align: Align::Stretch,
-            align_self: None,
-            scrolls: None,
-            wraps: false,
-            absolute: false,
-            hidden: false,
-            margin_auto: false,
-        }
+        Self::PLAIN
     }
 }
 
 impl Style {
+    const PLAIN: Self = Self {
+        lengths: Lengths::AUTO,
+        padding: [0.0; 4],
+        gap: 0.0,
+        grow: 0.0,
+        shrink: 0.0,
+        ratio: 0.0,
+        direction: Axis::Across,
+        justify: Justify::Start,
+        align: Align::Stretch,
+        align_self: None,
+        scrolls: None,
+        wraps: false,
+        absolute: false,
+        hidden: false,
+        margin_auto: false,
+    };
+
     pub fn new(direction: Axis) -> Self {
         Self {
             direction,
