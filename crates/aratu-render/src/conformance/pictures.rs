@@ -1,0 +1,269 @@
+//! Images, and the pictures that show them.
+
+use aratu_scene::{Atlas, Corners, Image, ImageId, ImageStyle, QuadStyle, Rect, Rgba, Scene};
+
+use super::glyphs::solid_glyph;
+use super::{
+    BLUE, GREEN, RECT_BYTES, RED, STYLE_BYTES, Stage, WHITE, expect_bytes, expect_draw_calls,
+    expect_upload,
+};
+use crate::SyncStats;
+
+/// An 8 x 8 image in four quarters, red, green, blue and white, premultiplied by `alpha`.
+pub(super) fn quarters(scene: &mut Scene, alpha: u8) -> ImageId {
+    let mut pixels = Vec::with_capacity(8 * 8 * 4);
+    for y in 0..8 {
+        for x in 0..8 {
+            let Rgba([r, g, b, _]) = match (x < 4, y < 4) {
+                (true, true) => RED,
+                (false, true) => GREEN,
+                (true, false) => BLUE,
+                (false, false) => WHITE,
+            };
+            let scale = |channel: u8| (u16::from(channel) * u16::from(alpha) / 255) as u8;
+            pixels.extend_from_slice(&[scale(r), scale(g), scale(b), alpha]);
+        }
+    }
+    scene
+        .images
+        .insert(Image::new(8, 8, pixels).expect("8 x 8 texels"))
+}
+
+pub(super) fn whole(image: ImageId) -> ImageStyle {
+    ImageStyle::new(image.slot(), [0, 0, 8, 8])
+}
+
+pub fn a_picture_shows_its_image_across_its_rect<S: Stage>() {
+    let Some(mut stage) = S::open(64, 80, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    scene[layer]
+        .pictures
+        .insert(Rect::new(8.0, 8.0, 32.0, 32.0), whole(image));
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(Rgba::BLACK);
+
+    expect_draw_calls::<S>(&shot, 1);
+    assert_eq!(shot.at(12, 12), RED, "top left");
+    assert_eq!(shot.at(35, 12), GREEN, "top right");
+    assert_eq!(shot.at(12, 35), BLUE, "bottom left");
+    assert_eq!(shot.at(35, 35), WHITE, "bottom right");
+    assert_eq!(shot.at(4, 4), Rgba::BLACK, "outside");
+    assert_eq!(shot.at(42, 20), Rgba::BLACK, "past the right edge");
+}
+
+pub fn a_picture_shows_only_its_source<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let green = ImageStyle::new(image.slot(), [4, 0, 4, 4]);
+    scene[layer]
+        .pictures
+        .insert(Rect::new(0.0, 0.0, 32.0, 32.0), green);
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(Rgba::BLACK);
+
+    for (x, y) in [(1, 1), (30, 1), (1, 30), (30, 30), (16, 16)] {
+        assert_eq!(shot.at(x, y), GREEN, "({x}, {y})");
+    }
+}
+
+pub fn a_rounded_picture_leaves_its_corners_clear<S: Stage>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let rounded = whole(image).radius(16.0);
+    scene[layer]
+        .pictures
+        .insert(Rect::new(8.0, 8.0, 32.0, 32.0), rounded);
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(Rgba::BLACK);
+
+    assert_eq!(shot.at(9, 9), Rgba::BLACK, "outside the circle");
+    assert_eq!(shot.at(38, 38), Rgba::BLACK, "outside the circle");
+    assert_eq!(shot.at(14, 18), RED, "inside it");
+    assert_eq!(shot.at(33, 33), WHITE, "inside it");
+}
+
+pub fn only_the_corners_asked_for_of_a_picture_are_round<S: Stage>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let top = whole(image).radius(12.0).corners(Corners::TOP);
+    scene[layer]
+        .pictures
+        .insert(Rect::new(8.0, 8.0, 32.0, 32.0), top);
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(Rgba::BLACK);
+
+    assert_eq!(shot.at(9, 9), Rgba::BLACK, "top left");
+    assert_eq!(shot.at(38, 9), Rgba::BLACK, "top right");
+    assert_eq!(shot.at(9, 38), BLUE, "bottom left");
+    assert_eq!(shot.at(38, 38), WHITE, "bottom right");
+}
+
+pub fn pictures_paint_above_quads_and_under_glyphs<S: Stage>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    scene.atlas = Atlas::new(16, 16);
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let glyph = solid_glyph(&mut scene, 4, 4, 255, BLUE);
+    scene[layer]
+        .glyphs
+        .insert(Rect::new(10.0, 10.0, 4.0, 4.0), glyph);
+    let red = ImageStyle::new(image.slot(), [0, 0, 4, 4]);
+    scene[layer]
+        .pictures
+        .insert(Rect::new(4.0, 4.0, 20.0, 20.0), red);
+    scene[layer]
+        .quads
+        .insert(Rect::new(0.0, 0.0, 40.0, 40.0), QuadStyle::fill(GREEN));
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    expect_draw_calls::<S>(&shot, 3);
+    assert_eq!(shot.at(11, 11), BLUE, "the glyph on top");
+    assert_eq!(shot.at(6, 6), RED, "the picture over the quad");
+    assert_eq!(shot.at(30, 30), GREEN, "the quad");
+    assert_eq!(shot.at(44, 44), WHITE);
+}
+
+pub fn a_translucent_image_blends_with_what_is_below<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 128);
+    let layer = scene.push_layer();
+    scene[layer]
+        .pictures
+        .insert(Rect::new(0.0, 0.0, 32.0, 32.0), whole(image));
+
+    stage.sync(&mut scene);
+    let Rgba([r, g, b, a]) = stage.shoot(WHITE).at(4, 4);
+
+    assert_eq!((r, a), (255, 255), "red over white");
+    assert!(
+        (126..=128).contains(&g) && g == b,
+        "half of the white shows: ({g}, {b})"
+    );
+}
+
+pub fn an_image_is_uploaded_once_and_a_move_is_one_rect<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let first = scene[layer]
+        .pictures
+        .insert(Rect::new(0.0, 0.0, 16.0, 16.0), whole(image));
+    scene[layer]
+        .pictures
+        .insert(Rect::new(20.0, 0.0, 16.0, 16.0), whole(image));
+    let shown = stage.sync(&mut scene);
+    expect_bytes::<S>(
+        shown,
+        2 * (RECT_BYTES + STYLE_BYTES) + 8 * 8 * 4,
+        "two pictures and the image once",
+    );
+
+    scene[layer].pictures.set_position(first, 40.0, 40.0);
+    let moved = stage.sync(&mut scene);
+    expect_upload::<S>(
+        moved,
+        SyncStats {
+            bytes: 2 * RECT_BYTES,
+            writes: 1,
+        },
+        "the page of two rects, no pixels",
+    );
+    let shot = stage.shoot(Rgba::BLACK);
+    assert_eq!(shot.at(2, 2), Rgba::BLACK, "where it was");
+    assert_eq!(shot.at(42, 42), RED, "where it is");
+    assert_eq!(shot.at(22, 2), RED, "the other one");
+}
+
+pub fn a_picture_of_a_removed_image_draws_nothing<S: Stage>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    scene[layer]
+        .pictures
+        .insert(Rect::new(0.0, 0.0, 32.0, 32.0), whole(image));
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(Rgba::BLACK).at(4, 4), RED);
+
+    scene.images.remove(image);
+    let replaced = quarters(&mut scene, 255);
+    assert_eq!(replaced.slot(), image.slot(), "the slot is given out again");
+    scene.images.remove(replaced);
+    stage.sync(&mut scene);
+
+    assert_eq!(stage.shoot(Rgba::BLACK).at(4, 4), Rgba::BLACK);
+}
+
+pub fn a_layer_fades_and_clips_its_pictures<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    scene[layer]
+        .pictures
+        .insert(Rect::new(0.0, 0.0, 64.0, 64.0), whole(image));
+    scene[layer].set_opacity(0.5);
+    scene[layer].set_clip(Some(Rect::new(0.0, 0.0, 16.0, 64.0)));
+
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+
+    let Rgba([r, g, b, _]) = shot.at(4, 4);
+    assert!(
+        r == 255 && (126..=129).contains(&g) && g == b,
+        "half red over white: ({r}, {g}, {b})"
+    );
+    assert_eq!(shot.at(40, 4), WHITE, "clipped");
+}
+
+pub fn a_removed_layer_takes_its_pictures_along<S: Stage>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quarters(&mut scene, 255);
+    let layer = scene.push_layer();
+    let square = Rect::new(8.0, 8.0, 32.0, 32.0);
+    scene[layer].pictures.insert(square, whole(image));
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(12, 12), RED);
+
+    scene.remove_layer(layer);
+    stage.sync(&mut scene);
+    assert_eq!(stage.shoot(WHITE).at(12, 12), WHITE);
+}
