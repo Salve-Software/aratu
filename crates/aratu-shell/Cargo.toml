@@ -31,5 +31,20 @@ aratu-vulkan.workspace = true
 aratu-metal.workspace = true
 raw-window-handle.workspace = true
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = [
+    "NSApplication",
+    "NSEvent",
+    "NSGraphicsContext",
+    "NSResponder",
+    "NSWindow",
+] }
+objc2-foundation.workspace = true
+
+[[test]]
+name = "window"
+harness = false
+
 [lints]
 workspace = true
