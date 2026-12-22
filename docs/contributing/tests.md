@@ -1,60 +1,62 @@
 # Tests
 
-`cargo test --workspace`. Every module with logic has tests, and every test runs without
-interaction.
+`cargo test --workspace`, or `sh scripts/check.sh` with the lints. Every module with logic has
+tests, and every test runs without a user.
 
 ## Where they live
 
-- Unit test of a private function → in the same file, in `#[cfg(test)] mod tests`
+- A test of a private function → the same file, in `#[cfg(test)] mod tests`
 - Tests of a whole crate that need its private parts → `src/tests.rs` for the shared helpers, and
   `src/tests/<subject>.rs`, one file per subject. No `*_tests.rs` files.
-- Test that uses only the crate's public API → `crates/<crate>/tests/`
-- Drawing test → a case in `crates/aratu-render/src/conformance/<subject>.rs`, listed in
-  `conformance_tests!` and run by each backend from its own `tests/` on the real GPU
+- A test of the public API → `crates/<crate>/tests/`
+- A drawing test → a case in `crates/aratu-render/src/conformance/<subject>.rs`, listed in
+  `conformance_tests!`, which each backend runs from its `tests/` on the real GPU
+- A test that needs an app on a phone → `test.sh` in `aratu-metal`, `aratu-android` or `aratu-web`,
+  which build an example and drive it from inside or with the accessibility services
 
-## Drawing is tested with pixels
+## Pixels
 
-The test builds a small scene, draws it offscreen and checks exact pixels and uploaded bytes. A
-backend implements `Stage` and gets every case through `conformance_tests!`; a backend that uploads
-nothing sets `COUNTS_UPLOADS = false` and runs the pixel checks alone. Use pure colors (0 or 255 per
-channel) so the comparison is exact, and a non-square viewport to catch a flipped axis.
+A drawing test builds a small scene, draws it offscreen and checks exact pixels and uploaded bytes.
+A backend implements `TestBackend` and gets every case from `conformance_tests!`; one that uploads
+nothing sets `COUNTS_UPLOADS = false` and only runs the pixel checks. Use pure colors (0 or 255 per
+channel), so that the comparison is exact, and a viewport that is not square, to catch a flipped
+axis.
 
-On a machine without a GPU the test **skips** instead of failing: `Stage::open` returns `None`. A
-Mac has no Vulkan, so there `cargo test` skips that backend. `sh crates/aratu-vulkan/test.sh` runs
-it on the drivers that come with the Android emulator, with the validation layer on, and with
-`device` inside a phone or an emulator. Run it after touching the backend: the layer and the
-software drivers find what a GPU lets pass.
+Without a GPU the test is **skipped**: `TestBackend::open` returns `None`. A Mac has no Vulkan, so
+`cargo test` skips that backend there; `sh crates/aratu-vulkan/test.sh` runs it on the drivers of
+the Android emulator with the validation layer, and with `device` on a phone or an emulator. Run it
+after any change to the backend: the software drivers find what a real GPU tolerates.
 
-## Changing is compared with starting over
+## Incremental against from scratch
 
-What is kept up to date by small changes must end up as if made at once. Two tests make random
-changes and compare: `tests/random.rs` in `aratu-ui`, a screen with the same one mounted anew, and
-`random_changes_look_as_if_drawn_anew`, the pixels of each backend with those of a new one. A
-failure prints its seed. When adding a feature to the host or to a backend, add its changes there.
+What is updated by small changes must end up equal to what is built at once. Two tests make random
+changes and compare: `tests/random.rs` in `aratu-ui`, with the same screen mounted again, and
+`random_changes_look_as_if_drawn_anew`, with the pixels of a new backend. A failure prints its seed.
+A new feature of the host or of a backend adds its changes to them.
 
-## An app is tested without a window
+## Apps without a window
 
-`aratu_ui::Headless` runs a root element at a size and drives it as a person would: `tap` and `find`
-go by the text on the screen, `drag`, `type_text` and `go_back` by the same input the shell sends,
-and `settle` runs animations to their end. `examples/mail/src/tests.rs` shows it.
+`aratu_ui::Headless` runs a root element and drives it like a user: `tap` and `find` take the text
+on the screen, `drag`, `type_text` and `go_back` send the input that the shell sends, and `settle`
+runs the animations to their end. See `examples/mail/src/tests.rs`.
 
 ## Performance is tested with counts, not with a clock
 
-Time varies with the machine; bytes and draw calls do not. The rule "the cost follows the size of
-the change" is locked in by a test that counts:
+Time depends on the machine; bytes and draw calls do not. A test that counts locks in the rule that
+the cost follows the size of the change:
 
 ```rust
-scene[layer].set_position(ids[5_000], 2.0, 200.0);
-assert_eq!(stage.sync(&mut scene), SyncStats { bytes: PAGE_SLOTS as u64 * RECT_BYTES, writes: 1 });
+scene[layer].quads.set_position(ids[5_000], 2.0, 200.0);
+assert_eq!(backend.sync(&mut scene), SyncStats { bytes: PAGE_SLOTS as u64 * RECT_BYTES, writes: 1 });
 ```
 
-Clock numbers go in `docs/benchmarks/`, measured by the protocol in `performance.md`.
+Times go in `docs/benchmarks/` (`performance.md`).
 
-## How to write
+## How to write one
 
-- **The name is a sentence that states the behavior:** `moving_a_layer_uploads_only_its_uniform`,
-  not `test_offset`.
-- **Three cases:** the happy path, what must **not** happen, and the edge case.
-- **One behavior per test.** If the name needs "and", it is two tests.
-- **No `unwrap()` hiding what failed:** `assert_eq!` with a message at the point it checks.
-- **A bug fix starts with the failing test.**
+- **The name is a sentence that states the behavior**, with the words a user of the crate would use:
+  `an_invalid_url_is_rejected`, not `test_url` nor `an_address_that_is_none_is_refused`.
+- **Three cases:** what should happen, what should **not**, and the edge case.
+- **One behavior per test.** If the name needs "and", it may be two tests.
+- **No `unwrap()` that hides what failed:** `expect("a response")`, or `assert_eq!` with a message.
+- **A bug fix starts with the test that fails.**

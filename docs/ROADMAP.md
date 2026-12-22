@@ -178,7 +178,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Accessibility: how many a list has, and where a row is in it, on Android (ADR-0027)
 - [ ] The same on iOS, in a container for each list
 - [x] Accessibility on macOS (ADR-0027)
-- [ ] Embedded native views (map, camera, webview)
+- [x] Native views inside a screen, on iOS, Android and macOS, and a web view
+- [ ] Drags that start on a native view and scroll what is around it
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
 - [x] Android's `onTrimMemory` (ADR-0047)
@@ -193,5 +194,9 @@ targets goes back to the drawing board before the next one starts.
 
 ## Phase 10 — Tooling
 
-- [ ] CLI, hot reload, screen inspector, profiler
+- [ ] CLI: create a project, build, run, reload on save
+- [ ] Hot reload, screen inspector
+- [ ] Ready-made components: button, switch, tabs, modal, sheet
+- [ ] Platform services: camera, notifications, permissions, share, haptics, dialogs, local database
+- [ ] A guide for users of the framework
 - [x] What each frame did in the systems' own traces, Perfetto and Instruments (ADR-0048)
