@@ -135,6 +135,7 @@ name = "aratu-render"
 version = "0.0.1"
 dependencies = [
  "aratu-scene",
+ "bytemuck",
 ]
 
 [[package]]

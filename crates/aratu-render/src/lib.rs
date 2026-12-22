@@ -1,11 +1,13 @@
 //! The contract between the shell and a GPU backend, and the pixel tests every backend passes.
 
+mod changes;
 #[cfg(feature = "conformance")]
 pub mod conformance;
 mod looks;
 
 use aratu_scene::{Placement, Rect, Rgba, Scene};
 
+pub use changes::{AtlasChange, Changes, LayerChange, RunChange, StoreChange, Told};
 pub use looks::{Look, Looks, Start};
 
 /// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.

@@ -11,6 +11,7 @@ conformance = []
 
 [dependencies]
 aratu-scene.workspace = true
+bytemuck.workspace = true
 
 [lints]
 workspace = true

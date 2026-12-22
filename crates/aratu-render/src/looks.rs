@@ -48,16 +48,29 @@ pub struct Looks {
 impl Looks {
     /// Takes in the pages that changed, before they are flushed.
     pub fn sync(&mut self, boxes: &Store<QuadStyle>, viewport: Viewport) {
-        self.slots = boxes.slots();
-        let pages = self.slots.div_ceil(PAGE_SLOTS);
-        self.pages.resize(pages, Page::EMPTY);
-        self.covers
-            .retain(|(slot, ..)| (*slot as usize) < self.slots);
-        for at in boxes.dirty_pages().take_while(|at| *at < pages) {
-            let slots = at * PAGE_SLOTS..self.slots.min((at + 1) * PAGE_SLOTS);
+        self.resize(boxes.slots());
+        let pages = self.pages.len();
+        for page in boxes.dirty_pages().take_while(|at| *at < pages) {
+            let first = page * PAGE_SLOTS;
+            let slots = first..self.slots.min(first + PAGE_SLOTS);
             let (rects, styles) = (&boxes.rects()[slots.clone()], &boxes.styles()[slots]);
-            self.pages[at] = Page::new(rects, styles, viewport.scale * viewport.scale);
-            self.cover(at, rects, styles, viewport);
+            self.take(first, rects, styles, viewport);
+        }
+    }
+
+    /// Makes room for so many slots, with nothing yet in the ones there were not.
+    pub fn resize(&mut self, slots: usize) {
+        self.slots = slots;
+        self.pages.resize(slots.div_ceil(PAGE_SLOTS), Page::EMPTY);
+        self.covers.retain(|(slot, ..)| (*slot as usize) < slots);
+    }
+
+    /// Takes in whole pages as they are now, from the first slot of one of them on.
+    pub fn take(&mut self, first: usize, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) {
+        let pages = rects.chunks(PAGE_SLOTS).zip(styles.chunks(PAGE_SLOTS));
+        for (page, (rects, styles)) in (first / PAGE_SLOTS..).zip(pages) {
+            self.pages[page] = Page::new(rects, styles, viewport.scale * viewport.scale);
+            self.cover(page, rects, styles, viewport);
         }
     }
 

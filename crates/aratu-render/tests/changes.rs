@@ -1,0 +1,434 @@
+//! What a renderer is told of a scene, against the scene itself.
+
+use std::time::{Duration, Instant};
+
+use aratu_render::{Changes, StoreChange, SyncStats, Told, Viewport};
+use aratu_scene::{
+    Atlas, GlyphStyle, Image, ImageStyle, Layer, LayerId, PAGE_SLOTS, PictureRun, Placement,
+    QuadStyle, Rect, Rgba, Scene, Store, Track,
+};
+use bytemuck::Pod;
+
+const RED: QuadStyle = QuadStyle::fill(Rgba::rgb(255, 0, 0));
+const BLUE: QuadStyle = QuadStyle::fill(Rgba::rgb(0, 0, 255));
+/// What a mirror has where nothing was told.
+const UNTOLD: f32 = -7.0;
+const PAGE_BYTES: u64 = 16 * PAGE_SLOTS as u64;
+const VIEWPORT: Viewport = Viewport {
+    width: 100,
+    height: 200,
+    scale: 1.0,
+};
+
+#[derive(Default)]
+struct Columns<S> {
+    slots: usize,
+    rects: Vec<Rect>,
+    styles: Vec<S>,
+}
+
+impl<S: Pod + PartialEq + std::fmt::Debug> Columns<S> {
+    fn take(&mut self, change: &StoreChange<S>) {
+        if let Some(room) = change.room {
+            self.rects = vec![Rect::new(UNTOLD, UNTOLD, UNTOLD, UNTOLD); room as usize];
+            self.styles = vec![S::zeroed(); room as usize];
+        }
+        self.slots = change.slots as usize;
+        assert!(self.slots <= self.rects.len() || self.slots == 0, "room");
+        for told in change.runs() {
+            let slots = told.run.slots.clone();
+            if told.run.rects {
+                self.rects[slots.clone()].copy_from_slice(told.rects);
+            }
+            if told.run.styles {
+                self.styles[slots].copy_from_slice(told.styles);
+            }
+        }
+    }
+
+    /// A slot that was left keeps the look it had, which nothing shows.
+    fn check(&self, (rects, styles): (&[Rect], &[S]), what: &str) {
+        assert_eq!(&self.rects[..self.slots], rects, "{what}: places");
+        for (slot, rect) in rects.iter().enumerate() {
+            if *rect != Rect::default() {
+                assert_eq!(self.styles[slot], styles[slot], "{what}, slot {slot}");
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct MirrorLayer {
+    place: Placement,
+    track: Option<Track>,
+    quads: Columns<QuadStyle>,
+    pictures: Columns<ImageStyle>,
+    glyphs: Columns<GlyphStyle>,
+    shown: Vec<PictureRun>,
+}
+
+/// A renderer that keeps what it is told and draws nothing.
+#[derive(Default)]
+struct Mirror {
+    order: Vec<u32>,
+    layers: Vec<MirrorLayer>,
+    images: Vec<Option<Image>>,
+    atlas: ((u32, u32), Vec<u8>),
+}
+
+impl Mirror {
+    fn take(&mut self, changes: &mut Changes) {
+        self.order = changes.order().to_vec();
+        for change in changes.layers() {
+            if change.index >= self.layers.len() {
+                self.layers.resize_with(change.index + 1, Default::default);
+            }
+            let layer = &mut self.layers[change.index];
+            layer.place = change.place;
+            layer.track = change.track.cloned();
+            layer.quads.take(&change.quads);
+            layer.pictures.take(&change.pictures);
+            layer.glyphs.take(&change.glyphs);
+            if let Some(shown) = change.shown {
+                layer.shown = shown.to_vec();
+            }
+            for told in change.quads.runs() {
+                let lengths = (told.rects.len(), told.styles.len());
+                assert_eq!(lengths, (told.run.slots.len(), told.run.slots.len()));
+            }
+        }
+        for slot in changes.gone() {
+            self.images[*slot as usize] = None;
+        }
+        for (slot, image) in changes.images() {
+            let at = *slot as usize;
+            if at >= self.images.len() {
+                self.images.resize(at + 1, None);
+            }
+            let before = self.images[at].replace(image.clone());
+            assert!(before.is_none(), "slot {slot} is told once");
+        }
+        if let Some(part) = changes.atlas() {
+            let (width, height) = part.size;
+            if part.fresh {
+                self.atlas = (part.size, vec![0; (width * height) as usize]);
+            }
+            assert_eq!(self.atlas.0, part.size);
+            let region = part.region;
+            let rows = part.texels.chunks_exact(region.width as usize);
+            assert_eq!(rows.len(), region.height as usize);
+            for (y, row) in (region.y..).zip(rows) {
+                let first = (y * width + region.x) as usize;
+                self.atlas.1[first..first + row.len()].copy_from_slice(row);
+            }
+        }
+        changes.clear();
+    }
+
+    fn check(&self, scene: &Scene, what: &str) {
+        let order: Vec<_> = scene.order().iter().map(|id| id.index() as u32).collect();
+        assert_eq!(self.order, order, "{what}: the order");
+        for index in order {
+            let what = format!("{what}, layer {index}");
+            let (mirror, layer) = (
+                &self.layers[index as usize],
+                &scene.layers()[index as usize],
+            );
+            assert_eq!(mirror.place, layer.placement(), "{what}");
+            assert_eq!(mirror.track.is_some(), layer.track().is_some(), "{what}");
+            let Layer {
+                quads,
+                pictures,
+                glyphs,
+                ..
+            } = layer;
+            mirror.quads.check((quads.rects(), quads.styles()), &what);
+            mirror
+                .pictures
+                .check((pictures.rects(), pictures.styles()), &what);
+            mirror
+                .glyphs
+                .check((glyphs.rects(), glyphs.styles()), &what);
+            let mut shown = Vec::new();
+            pictures.runs(&mut shown);
+            assert_eq!(mirror.shown, shown, "{what}: the runs of pictures");
+            for run in shown {
+                let image = scene.images.slot(run.image).map(|(_, image)| image);
+                let told = self.images.get(run.image as usize);
+                assert_eq!(told.and_then(Option::as_ref), image, "{what}");
+            }
+        }
+        let used = (scene.atlas.size().0 * scene.atlas.used_height()) as usize;
+        if used > 0 {
+            assert_eq!(self.atlas.0, scene.atlas.size(), "{what}");
+            let texels = &self.atlas.1[..used];
+            assert!(texels == &scene.atlas.pixels()[..used], "{what}: glyphs");
+        }
+    }
+}
+
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, end: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 16) % end
+    }
+
+    fn rect(&mut self) -> Rect {
+        let [x, y, w, h] = [(); 4].map(|()| self.below(100) as f32);
+        Rect::new(x, y, w, h)
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> Option<T> {
+        let many = from.len() as u32;
+        (many > 0).then(|| from[self.below(many) as usize])
+    }
+
+    /// Adds, takes out, moves and restyles things of a store.
+    fn change<S: Copy + Default + PartialEq>(
+        &mut self,
+        store: &mut Store<S>,
+        ids: &mut Vec<aratu_scene::SlotId<S>>,
+        mut style: impl FnMut(&mut Self) -> S,
+    ) {
+        for _ in 0..1 << self.below(8) {
+            let rect = self.rect();
+            match (self.below(6), self.pick(ids)) {
+                (0..=2, _) | (_, None) => {
+                    let style = style(self);
+                    ids.push(store.insert(rect, style));
+                }
+                (3, Some(id)) => {
+                    store.remove(id);
+                    ids.retain(|other| *other != id);
+                }
+                (4, Some(id)) => assert!(store.set_rect(id, rect)),
+                (_, Some(id)) => {
+                    let style = style(self);
+                    assert!(store.set_style(id, style));
+                }
+            }
+        }
+    }
+}
+
+type Ids = (
+    LayerId,
+    Vec<aratu_scene::QuadId>,
+    Vec<aratu_scene::PictureId>,
+    Vec<aratu_scene::GlyphId>,
+);
+
+fn change_at_random(
+    scene: &mut Scene,
+    layers: &mut Vec<Ids>,
+    images: &mut Vec<aratu_scene::ImageId>,
+    random: &mut Random,
+) {
+    let many = layers.len() as u32;
+    let at = random.below(many.max(1)) as usize;
+    match random.below(16) {
+        0 | 1 if many < 9 => {
+            let below = random.pick(scene.order());
+            let id = scene.insert_layer(below);
+            layers.push((id, Vec::new(), Vec::new(), Vec::new()));
+        }
+        2 if many > 3 => scene.remove_layer(layers.swap_remove(at).0),
+        3 => {
+            let image = Image::new(1, 1, [random.below(256) as u8; 4]).expect("a texel");
+            images.push(scene.images.insert(image));
+        }
+        4 if images.len() > 3 => {
+            let gone = images.swap_remove(random.below(images.len() as u32) as usize);
+            for (id, _, pictures, _) in layers {
+                let store = &mut scene[*id].pictures;
+                pictures.retain(|id| {
+                    let shows = store
+                        .style(*id)
+                        .is_some_and(|style| style.image == gone.slot());
+                    shows.then(|| store.remove(*id)).is_none()
+                });
+            }
+            scene.images.remove(gone);
+        }
+        5 | 6 => {
+            let (width, height) = (1 + random.below(40), 1 + random.below(20));
+            let value = random.below(256) as u8;
+            let region = scene.atlas.allocate(width, height).or_else(|| {
+                scene.make_room([width, height], [])?;
+                scene.atlas.allocate(width, height)
+            });
+            let region = region.expect("room in the atlas");
+            let texels = vec![value; (width * height) as usize];
+            scene.atlas.write(region, &texels);
+            if let Some((id, _, _, glyphs)) = layers.get_mut(at) {
+                let [x, y, w, h] = region;
+                let style = GlyphStyle::new(x, y, w, h, Rgba::BLACK);
+                glyphs.push(scene[*id].glyphs.insert(random.rect(), style));
+            }
+        }
+        _ if many == 0 || images.is_empty() => {}
+        7 => scene[layers[at].0].set_offset([random.below(9) as f32, 0.0]),
+        8 => scene[layers[at].0].set_opacity(random.below(2) as f32),
+        9 => {
+            let place = Placement {
+                opacity: 0.5,
+                ..Placement::default()
+            };
+            let far = Instant::now() + Duration::from_secs(1_000);
+            let track = Track::new(far, Duration::from_secs(1), vec![place; 2]);
+            scene.play(layers[at].0, track);
+        }
+        10..=12 => {
+            let (id, quads, ..) = &mut layers[at];
+            let style = |random: &mut Random| [RED, BLUE][random.below(2) as usize];
+            random.change(&mut scene[*id].quads, quads, style);
+        }
+        _ => {
+            let (id, _, pictures, _) = &mut layers[at];
+            let shown: Vec<u32> = images.iter().map(|image| image.slot()).collect();
+            let style = |random: &mut Random| {
+                ImageStyle::new(random.pick(&shown).expect("an image"), [0, 0, 1, 1])
+            };
+            random.change(&mut scene[*id].pictures, pictures, style);
+        }
+    }
+}
+
+/// Some of the messages are never taken, as when the thread that draws waits for the GPU.
+#[test]
+fn what_is_told_bit_by_bit_adds_up_to_the_scene() {
+    for seed in 1..=60 {
+        let mut random = Random(seed);
+        let (mut scene, mut layers, mut images) = (Scene::new(), Vec::new(), Vec::new());
+        scene.atlas = Atlas::new(64, 32);
+        let (mut told, mut changes) = (Told::default(), Changes::default());
+        let mut mirror = Mirror::default();
+        for round in 0..120 {
+            for _ in 0..random.below(6) {
+                change_at_random(&mut scene, &mut layers, &mut images, &mut random);
+            }
+            told.tell(&mut scene, VIEWPORT, &mut changes);
+            assert!(!scene.is_dirty(), "seed {seed}, round {round}");
+            if random.below(3) > 0 {
+                mirror.take(&mut changes);
+                mirror.check(&scene, &format!("seed {seed}, round {round}"));
+            }
+        }
+    }
+}
+
+/// A scene with a layer of a thousand boxes, told once.
+fn thousand() -> (Scene, Vec<aratu_scene::QuadId>, Told, Changes) {
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let place = |at: usize| Rect::new(at as f32, 0.0, 1.0, 1.0);
+    let ids = (0..1_000).map(|at| scene[layer].quads.insert(place(at), RED));
+    let ids = ids.collect();
+    let (mut told, mut changes) = (Told::default(), Changes::default());
+    told.tell(&mut scene, VIEWPORT, &mut changes);
+    changes.clear();
+    (scene, ids, told, changes)
+}
+
+#[test]
+fn a_change_is_told_as_a_page_of_its_column() {
+    let (mut scene, ids, mut told, mut changes) = thousand();
+    let layer = scene.order()[0];
+    scene[layer].quads.set_position(ids[500], 0.0, 7.0);
+    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+
+    let page = SyncStats {
+        bytes: PAGE_BYTES,
+        writes: 1,
+    };
+    assert_eq!(stats, page);
+    let layers: Vec<_> = changes.layers().collect();
+    assert_eq!(layers.len(), 1);
+    assert_eq!((layers[0].quads.slots, layers[0].quads.room), (1_000, None));
+    let runs: Vec<_> = layers[0]
+        .quads
+        .runs()
+        .map(|told| told.run.clone())
+        .collect();
+    assert_eq!(runs.len(), 1);
+    assert_eq!((runs[0].slots.clone(), runs[0].rects), (448..512, true));
+    assert!(!runs[0].styles, "a move leaves the looks alone");
+}
+
+#[test]
+fn nothing_new_is_told_in_no_bytes() {
+    let (mut scene, _, mut told, mut changes) = thousand();
+    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    assert_eq!(stats, SyncStats::default());
+    assert_eq!(changes.layers().count(), 0);
+    assert_eq!(changes.order(), [0]);
+    assert_eq!(changes.viewport(), Some(VIEWPORT));
+}
+
+#[test]
+fn a_layer_that_moves_is_told_by_its_place_alone() {
+    let (mut scene, _, mut told, mut changes) = thousand();
+    let layer = scene.order()[0];
+    scene[layer].set_offset([0.0, -40.0]);
+    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    assert_eq!(stats, SyncStats::default());
+    let places: Vec<_> = changes.layers().map(|layer| layer.place.offset).collect();
+    assert_eq!(places, [[0.0, -40.0]]);
+}
+
+#[test]
+fn what_nobody_took_costs_its_own_pages_again_and_no_more() {
+    let (mut scene, ids, mut told, mut changes) = thousand();
+    let layer = scene.order()[0];
+    scene[layer].quads.set_position(ids[0], 0.0, 7.0);
+    told.tell(&mut scene, VIEWPORT, &mut changes);
+    scene[layer].quads.set_style(ids[999], BLUE);
+    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    let last = 16 * (1_000 % PAGE_SLOTS as u64);
+    assert_eq!(stats.bytes, PAGE_BYTES + last);
+    scene[layer].quads.set_position(ids[1], 0.0, 7.0);
+    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    assert_eq!(stats.bytes, PAGE_BYTES + last, "the page is told once");
+}
+
+#[test]
+fn an_image_is_told_the_first_time_it_shows_and_not_copied() {
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let image = Image::new(2, 2, [9; 16]).expect("four texels");
+    let pixels = image.pixels().as_ptr();
+    let id = scene.images.insert(image);
+    let (mut told, mut changes) = (Told::default(), Changes::default());
+    told.tell(&mut scene, VIEWPORT, &mut changes);
+    assert_eq!(changes.images().len(), 0, "nothing shows it yet");
+    changes.clear();
+
+    let style = ImageStyle::new(id.slot(), [0, 0, 2, 2]);
+    for x in [0.0, 5.0] {
+        let rect = Rect::new(x, 0.0, 2.0, 2.0);
+        scene[layer].pictures.insert(rect, style);
+        told.tell(&mut scene, VIEWPORT, &mut changes);
+    }
+    let told_images: Vec<_> = (changes.images().iter())
+        .map(|(slot, image)| (*slot, image.pixels().as_ptr()))
+        .collect();
+    assert_eq!(told_images, [(id.slot(), pixels)]);
+    changes.clear();
+
+    scene.images.remove(id);
+    told.tell(&mut scene, VIEWPORT, &mut changes);
+    assert_eq!(changes.gone(), [id.slot()]);
+}
+
+#[test]
+fn a_renderer_that_lost_everything_is_told_everything() {
+    let (mut scene, ids, _, mut changes) = thousand();
+    let layer = scene.order()[0];
+    scene[layer].quads.remove(ids[3]);
+    let mut mirror = Mirror::default();
+    Told::default().tell(&mut scene, VIEWPORT, &mut changes);
+    mirror.take(&mut changes);
+    mirror.check(&scene, "told anew");
+}
