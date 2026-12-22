@@ -128,7 +128,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Pans, long presses and cancelled touches, shared with scrolling (ADR-0032)
 - [x] Each finger by itself, two that pinch, a trackpad's pinch, and an element that enlarges as a
   photo (ADR-0045)
-- [ ] Text drawn again at the size an element grows to
+- [x] Text drawn again at the size an element grows to (ADR-0045)
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
 - [x] The system's light or dark appearance, on every platform (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)

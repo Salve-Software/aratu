@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -52,6 +52,14 @@ for 120 ms, and nothing told to the scene is on its way, its images are made aga
 steps of √2, no larger than the image and no side past 4,096 pixels (ADR-0046). The stretched
 picture stays until the finer one is ready.
 
+**Texts too, since version 1.1.** When a pane's images are made again, its texts are drawn again
+with as many pixels to the point as the images have, up to 256 pixels to the em: past it a glyph
+takes more of the atlas than its sharpness is worth, and Skia draws such glyphs as paths. A text
+that changes in a pane drawn finer is drawn as fine.
+
+**Motion told to the scene ends at rest.** A pane on a track (ADR-0034) is noted grown as its track
+ends, when the motion is told, and what it shows is made for that size once the motion is over.
+
 ## Alternatives Considered
 
 - **The platforms' recognizers.** Two implementations with their own thresholds, which would have to
@@ -65,6 +73,9 @@ picture stays until the finer one is ready.
 - **Making them finer while the element still springs**, as soon as the scale it rests at is known.
   On Android the drawing thread would upload a photo of 12 megapixels, 48 MB, in the middle of the
   motion.
+- **Text at most four times as fine as its box**, whatever its size. A clock of 100 points with
+  three pixels to the point would put glyphs of 1,200 pixels in the atlas.
+- **Large glyphs as paths**, as Skia. Sharp at any size, but a second way to draw text.
 - **Tiles**, as `CATiledLayer` and the Photos app. Memory bounded at any size; much more work, while
   one image of up to 4,096 pixels a side holds a photo of 12 megapixels whole.
 - **Lighting everything inside an element that grows**, as before: two hundred photos in a gallery
@@ -88,10 +99,23 @@ A gallery of 200 photos that can be enlarged has 2 to 5 pictures in the scene as
 random screens (`random_tests.rs`) have elements grown 2.5 times, and 1,200 seeds of 40 rounds
 looked as if mounted anew.
 
-A photo of 12 megapixels enlarged is 48.8 MB, and as much again in the backend. Text in an element
-that grows is not drawn again at its size, and is stretched. A trackpad's two-finger scroll does not
-move an enlarged element; a drag does. Each Android event moves the fingers one input at a time, all
-before the frame.
+Since version 1.1 `examples/photo` names the chart over its middle, and on Android shows the chart
+before the photos. On the Android 17 emulator the names were as sharp three times as large after a
+pinch and after two taps, and back at their size the screen was the same to the pixel as before
+it was enlarged (none of 1,566,000 pixels differed). Drawing again 40 lines of 17 points with three
+pixels to the point took 1.77 ms at twice the size and 3.33 ms at four times on the MacBook M4, the
+first time (`time_drawing_a_grown_screen_of_text_anew`), and 0.45 ms (median of 10) back at a size
+whose glyphs the atlas kept.
+
+Before version 1.1 a pane grown by motion told to the scene kept the detail it had before: its
+growth was noted only by frames that placed it, and none did at its end, so after two taps its
+images and texts stayed as they were. With texts drawn finer, two taps back left their glyphs
+shrunk: 4,847 pixels of the names differed from the screen before.
+
+A photo of 12 megapixels enlarged is 48.8 MB, and as much again in the backend. Glyphs are drawn
+again on the main thread, in the frame that finds the pane at rest. A trackpad's two-finger scroll
+does not move an enlarged element; a drag does. Each Android event moves the fingers one input at a
+time, all before the frame.
 
 ## References
 
@@ -103,4 +127,6 @@ before the frame.
   [ADR-0046](adr-0046-images-read-as-the-system-reads-them.md)
 - `crates/aratu-ui/src/host/gestures.rs`, `crates/aratu-ui/src/host/pinches.rs`,
   `crates/aratu-ui/src/zoom.rs`, `crates/aratu-ui/src/host/detail.rs`,
-  `crates/aratu-ui/src/finger_tests.rs`, `examples/photo`
+  `crates/aratu-ui/src/host/light.rs`, `crates/aratu-ui/src/host/baking.rs`,
+  `crates/aratu-ui/src/finger_tests.rs`, `crates/aratu-ui/src/text_tests.rs`,
+  `crates/aratu-ui/src/baking_tests.rs`, `examples/photo`
