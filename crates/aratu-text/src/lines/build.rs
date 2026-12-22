@@ -210,10 +210,11 @@ impl Lines {
     }
 }
 
-// `max` compiles to vector instructions, unlike `any`.
+// `fold` compiles to vector instructions, unlike `Iterator::max` and `any` over the bytes.
 fn may_have_rtl(text: &str) -> bool {
-    let mut chunks = text.as_bytes().chunks(32);
-    chunks.any(|chunk| chunk.iter().max() >= Some(&FIRST_RTL_BYTE))
+    let highest = |chunk: &[u8]| chunk.iter().copied().fold(0, u8::max);
+    let mut chunks = text.as_bytes().chunks(64);
+    chunks.any(|chunk| highest(chunk) >= FIRST_RTL_BYTE)
 }
 
 fn is_left_to_right(text: &str) -> bool {
