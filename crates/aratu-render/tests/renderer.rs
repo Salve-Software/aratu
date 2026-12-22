@@ -301,6 +301,7 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
                 offset,
                 transform,
                 opacity,
+                ..
             } = layer.placement();
             let clip = clip.and_then(|clip| VIEWPORT.scissor(clip));
             let Transform { matrix, translate } = transform;

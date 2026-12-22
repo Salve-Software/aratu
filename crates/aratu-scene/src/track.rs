@@ -6,9 +6,11 @@ use std::time::{Duration, Instant};
 use crate::{Rect, Transform};
 
 /// Where a layer is drawn: its offset and what is done to it then, and the clip that stays put.
+/// By its stretch, every box and picture in it is so much wider and taller than it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
     pub offset: [f32; 2],
+    pub stretch: [f32; 2],
     pub transform: Transform,
     pub opacity: f32,
     pub clip: Option<Rect>,
@@ -18,6 +20,7 @@ impl Default for Placement {
     fn default() -> Self {
         Self {
             offset: [0.0, 0.0],
+            stretch: [0.0, 0.0],
             transform: Transform::IDENTITY,
             opacity: 1.0,
             clip: None,
@@ -33,6 +36,7 @@ impl Placement {
         let (from, to) = (self.transform.matrix, next.transform.matrix);
         Self {
             offset: point(self.offset, next.offset),
+            stretch: point(self.stretch, next.stretch),
             transform: Transform {
                 matrix: [0, 1, 2, 3].map(|at| mix(from[at], to[at])),
                 translate: point(self.transform.translate, next.transform.translate),
@@ -119,6 +123,7 @@ mod tests {
     fn at(x: f32, opacity: f32) -> Placement {
         Placement {
             offset: [x, 0.0],
+            stretch: [0.0, 2.0 * x],
             opacity,
             clip: Some(Rect::new(x, 0.0, 10.0, 10.0)),
             ..Placement::default()
@@ -138,6 +143,7 @@ mod tests {
         assert_eq!(track.at(start), at(0.0, 0.0));
         let between = track.at(start + STEP * 3 / 2);
         assert!((between.offset[0] - 20.0).abs() < 0.001, "{between:?}");
+        assert!((between.stretch[1] - 40.0).abs() < 0.001, "{between:?}");
         assert!((between.opacity - 0.75).abs() < 0.001, "{between:?}");
         assert!((between.clip.unwrap().x - 20.0).abs() < 0.001);
         assert_eq!(track.at(start + STEP * 9), at(30.0, 1.0));

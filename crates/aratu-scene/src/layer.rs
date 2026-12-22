@@ -354,13 +354,14 @@ pub struct PictureRun {
 }
 
 impl Store<QuadStyle> {
-    /// The topmost quad at a point, through the shadows, which nothing is hit by.
-    pub fn box_at(&self, x: f32, y: f32) -> Option<QuadId> {
-        let slot = self
-            .rects
-            .iter()
-            .zip(&self.styles)
-            .rposition(|(rect, style)| rect.contains(x, y) && !style.is_shadow())?;
+    /// The topmost quad at a point, through the shadows, which nothing is hit by, when each is as
+    /// much larger than it is as `stretch` says.
+    pub fn box_at(&self, x: f32, y: f32, stretch: [f32; 2]) -> Option<QuadId> {
+        let [wider, taller] = stretch;
+        let slot = (self.rects.iter().zip(&self.styles)).rposition(|(rect, style)| {
+            let (w, h) = (rect.w + wider, rect.h + taller);
+            Rect { w, h, ..*rect }.contains(x, y) && !style.is_shadow()
+        })?;
         Some(self.id(slot))
     }
 }
@@ -458,6 +459,7 @@ impl Layer {
     /// Puts the layer somewhere, off any track it followed.
     pub fn place(&mut self, placement: Placement) {
         self.set_offset(placement.offset);
+        self.set_stretch(placement.stretch);
         self.set_transform(placement.transform);
         self.set_opacity(placement.opacity);
         self.set_clip(placement.clip);
@@ -490,6 +492,18 @@ impl Layer {
     pub fn set_offset(&mut self, offset: [f32; 2]) {
         if self.placement.offset != offset {
             self.placement.offset = offset;
+            self.dirty_offset = true;
+        }
+    }
+
+    pub fn stretch(&self) -> [f32; 2] {
+        self.placement.stretch
+    }
+
+    /// Has its boxes and pictures be wider and taller by so much; it goes with the offset.
+    pub fn set_stretch(&mut self, stretch: [f32; 2]) {
+        if self.placement.stretch != stretch {
+            self.placement.stretch = stretch;
             self.dirty_offset = true;
         }
     }
@@ -662,8 +676,11 @@ mod tests {
         let under = store.insert(Rect::new(0.0, 0.0, 10.0, 10.0), RED);
         let shadow = QuadStyle::shadow(Rgba::BLACK, 4.0);
         store.insert(Rect::new(5.0, 5.0, 10.0, 10.0), shadow);
-        assert_eq!(store.box_at(7.0, 7.0), Some(under));
-        assert_eq!(store.box_at(12.0, 12.0), None);
+        let as_it_is = [0.0, 0.0];
+        assert_eq!(store.box_at(7.0, 7.0, as_it_is), Some(under));
+        assert_eq!(store.box_at(12.0, 12.0, as_it_is), None);
+        assert_eq!(store.box_at(12.0, 12.0, [3.0, 3.0]), Some(under));
+        assert_eq!(store.box_at(7.0, 7.0, [0.0, -4.0]), None);
     }
 
     #[test]

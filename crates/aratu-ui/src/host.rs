@@ -401,6 +401,7 @@ impl Pane {
     fn placement(&self) -> Placement {
         Placement {
             offset: self.shift,
+            stretch: [0.0, 0.0],
             transform: self.transform,
             opacity: self.fade,
             clip: self.clip,

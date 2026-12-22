@@ -74,6 +74,14 @@ impl Scene {
         id
     }
 
+    /// A new layer right under another.
+    pub fn insert_layer_under(&mut self, above: LayerId) -> LayerId {
+        let at = self.order.iter().position(|id| *id == above);
+        let id = self.allocate();
+        self.order.insert(at.unwrap_or(0), id);
+        id
+    }
+
     /// Takes a layer and everything in it out of the scene; its id may be given out again.
     pub fn remove_layer(&mut self, id: LayerId) {
         let Some(at) = self.order.iter().position(|listed| *listed == id) else {
@@ -182,7 +190,7 @@ impl Scene {
             }
             let [x, y] = place.transform.invert([x, y])?;
             let [dx, dy] = place.offset;
-            let quad = layer.quads.box_at(x - dx, y - dy)?;
+            let quad = layer.quads.box_at(x - dx, y - dy, place.stretch)?;
             Some(Hit { layer: *id, quad })
         })
     }
