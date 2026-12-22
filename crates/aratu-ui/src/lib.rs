@@ -29,6 +29,7 @@ mod screen;
 mod sections;
 mod spring;
 mod stack;
+mod tabs;
 mod task;
 #[cfg(test)]
 mod tests;
@@ -82,6 +83,7 @@ pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use spring::Spring;
 pub use stack::{Stack, stack};
+pub use tabs::tabs;
 pub use task::{Sleep, Task, sleep, spawn};
 pub use timer::{Timer, after};
 pub use transition::Transition;
