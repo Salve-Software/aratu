@@ -8,8 +8,8 @@ mod tests;
 use std::collections::HashSet;
 
 use aratu_ui::{
-    Element, Insets, Rgba, Role, Signal, Stack, column, list, provide, row, safe_area, scroll,
-    signal, stack, text, text_area,
+    Element, Icon, Insets, Rgba, Role, Signal, Stack, column, icon, list, provide, row, safe_area,
+    scroll, signal, stack, text, text_area,
 };
 
 pub use script::Script;
@@ -31,6 +31,11 @@ const FACES: [Rgba; 6] = [
     Rgba::hex(0x7c3aed),
     Rgba::hex(0xdb2777),
 ];
+
+const BACK: Icon = Icon::new(include_str!("../icons/back.svg"));
+const FLAG: Icon = Icon::new(include_str!("../icons/flag.svg"));
+const FLAGGED: Icon = Icon::new(include_str!("../icons/flagged.svg"));
+const REPLY: Icon = Icon::new(include_str!("../icons/reply.svg"));
 
 pub const MESSAGES: usize = 1_000;
 const ROW: f32 = 88.0;
@@ -72,14 +77,10 @@ fn bar(leading: Element, trailing: Element) -> Element {
         .child(row().height(1.0).background(LINE))
 }
 
-fn link(label: &'static str, go: impl FnMut() + 'static) -> Element {
-    lit_link(label, || true, go)
-}
-
-/// A link in the accent's color while `lit`, muted otherwise.
-fn lit_link(
-    label: &'static str,
-    lit: impl Fn() -> bool + 'static,
+/// Something to tap, in the accent's color while `lit` and muted otherwise.
+fn button(
+    shows: impl IntoIterator<Item = Element>,
+    lit: impl Fn() -> bool + Copy + 'static,
     go: impl FnMut() + 'static,
 ) -> Element {
     let held = signal(false);
@@ -90,9 +91,14 @@ fn lit_link(
     };
     row()
         .padding(8.0)
+        .center()
         .on_press(move |down| held.set(down))
         .on_tap(go)
-        .child(text(label).font_size(17.0).color(color))
+        .children(shows.into_iter().map(|shown| shown.color(color)))
+}
+
+fn link(label: &str) -> Element {
+    text(label).font_size(17.0)
 }
 
 /// `points` in from the left and right of what the system leaves.
@@ -243,23 +249,32 @@ fn inbox(nav: Nav) -> Element {
 }
 
 fn message(nav: Nav, index: usize) -> Element {
-    let back = link("‹ Inbox", move || {
+    let leave = move || {
         nav.pop();
-    });
+    };
+    let back = button([icon(BACK), link("Inbox")], || true, leave).accessibility_label("Back");
     let Shared { flagged, .. } = *aratu_ui::context().expect("the app provides it");
     let is_flagged = move || flagged.with(|flagged| flagged.contains(&index));
-    let flag = lit_link("Flag", is_flagged, move || {
+    let flag = icon(move || if is_flagged() { FLAGGED } else { FLAG });
+    let flag = button([flag], is_flagged, move || {
         flagged.update(|flagged| {
             if !flagged.remove(&index) {
                 flagged.insert(index);
             }
         });
-    })
-    .accessibility_checked(is_flagged);
+    });
+    let reply = button(
+        [icon(REPLY)],
+        || true,
+        move || nav.push(Screen::Answer(index)),
+    );
     let answer = row()
         .gap(4.0)
-        .child(flag)
-        .child(link("Reply", move || nav.push(Screen::Answer(index))));
+        .child(
+            flag.accessibility_label("Flag")
+                .accessibility_checked(is_flagged),
+        )
+        .child(reply.accessibility_label("Reply"));
     let paragraphs = content::body(index).map(|paragraph| {
         text(paragraph)
             .font_size(17.0)
@@ -320,8 +335,8 @@ fn answer(nav: Nav, index: usize) -> Element {
         nav.pop();
     };
     let empty = move || written.with(|written| written.trim().is_empty());
-    let send = lit_link(
-        "Send",
+    let send = button(
+        [link("Send")],
         move || !empty(),
         move || {
             if !empty() {
@@ -346,7 +361,7 @@ fn answer(nav: Nav, index: usize) -> Element {
     column()
         .fill()
         .background(BACKGROUND)
-        .child(bar(link("Cancel", leave), send))
+        .child(bar(button([link("Cancel")], || true, leave), send))
         .child(
             scroll()
                 .grow(1.0)

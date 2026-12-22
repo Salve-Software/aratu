@@ -23,7 +23,7 @@ fn a_message_opens_and_closes_as_read() {
     assert!(app.find("the engine stays out of the water").is_some());
     assert!(app.find("unread").is_none(), "the inbox is covered");
 
-    app.tap("Inbox");
+    app.tap("Back");
     app.settle();
     assert_eq!(app.read()[..2], ["Inbox", "999 unread"]);
 }

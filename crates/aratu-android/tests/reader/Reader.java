@@ -122,7 +122,7 @@ public final class Reader extends Instrumentation {
         act(row, AccessibilityAction.ACTION_CLICK);
         await("the reader at the start of the message", () -> {
             AccessibilityNodeInfo read = ui.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
-            return read != null && "\u2039 Inbox".contentEquals(read.getText()) ? read : null;
+            return read != null && "Back".contentEquals(read.getText()) ? read : null;
         });
         AccessibilityNodeInfo words =
                 first(node -> text(node).contains("the engine stays out of the water"));
