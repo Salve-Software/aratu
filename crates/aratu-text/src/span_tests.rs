@@ -124,6 +124,23 @@ fn letters_are_in_the_color_of_their_part() {
 }
 
 #[test]
+fn letters_of_two_colors_still_join() {
+    let mut system = system();
+    let (whole, _) = set(&mut system, &[("سلام", in_color(RED))]);
+    let (apart, _) = set(
+        &mut system,
+        &[("سل", in_color(RED)), ("ام", in_color(BLUE))],
+    );
+    let (whole, apart) = (
+        emitted(&mut system, &whole, 2.0),
+        emitted(&mut system, &apart, 2.0),
+    );
+    let rects = |glyphs: &[Emitted]| glyphs.iter().map(|one| one.rect).collect::<Vec<_>>();
+    assert_eq!(rects(&whole), rects(&apart));
+    assert!(apart.iter().any(|one| look(one).1 == BLUE));
+}
+
+#[test]
 fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
     let under = Span {
         underline: true,

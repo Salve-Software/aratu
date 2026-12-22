@@ -283,13 +283,7 @@ impl TextSystem {
     fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
         let style = paragraph.style;
         let number = self.style_of(style);
-        let settings: Vec<Setting> = (paragraph.spans.all.iter())
-            .map(|(until, span)| Setting {
-                until: *until,
-                number: self.style_of(span.in_text(style)),
-                icon: span.icon.map(|icon| self.fonts.icon(icon)),
-            })
-            .collect();
+        let settings = self.settings_of(&paragraph.spans, style);
         let mut fill = |system: &mut Self| {
             let shaper = &mut system.shaper(style, number, &settings);
             (paragraph.lines).fill(text, style.size, style.max_lines, shaper);
@@ -308,6 +302,26 @@ impl TextSystem {
         }
         paragraph.change = Change::All;
         paragraph.wrap();
+    }
+
+    /// The styles of the spans in a text of one, with those that go on in the same as one.
+    fn settings_of(&mut self, spans: &Spans, style: TextStyle) -> Vec<Setting> {
+        let mut settings: Vec<Setting> = Vec::with_capacity(spans.all.len());
+        for (until, span) in &spans.all {
+            let next = Setting {
+                until: *until,
+                number: self.style_of(span.in_text(style)),
+                icon: span.icon.map(|icon| self.fonts.icon(icon)),
+            };
+            let goes_on = |last: &&mut Setting| {
+                last.number == next.number && last.icon.is_none() && next.icon.is_none()
+            };
+            match settings.last_mut().filter(goes_on) {
+                Some(last) => last.until = next.until,
+                None => settings.push(next),
+            }
+        }
+        settings
     }
 
     /// Finds the fonts for what of a text those of a style lack, and has its words shaped again.
