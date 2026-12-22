@@ -151,6 +151,7 @@ fn main() -> ExitCode {
         title: format!("Aratu: {} quads", args.options.count),
         background: BACKGROUND,
         dark_background: None,
+        largest_text: 2.0,
         size: args.size,
         backend: args.backend,
         max_frames: args.frames,

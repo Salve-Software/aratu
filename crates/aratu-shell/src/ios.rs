@@ -232,6 +232,7 @@ fn view_of(geometry: Geometry, config: &Config) -> View {
             true => Appearance::Dark,
             false => Appearance::Light,
         }),
+        text_scale: config.text_scale_in(geometry.text_scale),
     }
 }
 
@@ -435,6 +436,7 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
             scale: 1.0,
             safe_area: Insets::default(),
             appearance: Appearance::Light,
+            text_scale: 1.0,
         },
         mirror: Mirror::default(),
         back: false,

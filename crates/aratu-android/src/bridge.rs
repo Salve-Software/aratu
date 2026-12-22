@@ -478,6 +478,17 @@ impl Bridge {
         });
     }
 
+    /// How much larger than written the user asks text to be; one if the activity cannot say.
+    pub fn font_scale(&self) -> f32 {
+        let mut scale = 1.0;
+        self.call(|env, activity| {
+            let asked = env.call_method(activity, jni_str!("fontScale"), jni_sig!("()F"), &[])?;
+            scale = asked.f()?;
+            Ok(())
+        });
+        scale
+    }
+
     /// Calls into the activity; it can only fail once the activity is gone, with nothing to do.
     fn call(&self, run: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
         let _ = self

@@ -490,6 +490,11 @@ public final class AratuActivity extends NativeActivity {
                 .performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
     }
 
+    /** How much larger than written the user asks text to be. */
+    float fontScale() {
+        return getResources().getConfiguration().fontScale;
+    }
+
     void setDarkIcons(boolean dark) {
         runOnUiThread(() -> {
             WindowInsetsController bars = getWindow().getInsetsController();

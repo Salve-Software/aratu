@@ -39,7 +39,7 @@ pub enum TouchPhase {
     Cancelled,
 }
 
-/// The view's size in pixels, its scale, what system UI covers of it, keyboard included, if dark.
+/// The view's size in pixels, scale, what system UI covers of it, keyboard included, and traits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
     pub width: u32,
@@ -47,6 +47,7 @@ pub struct Geometry {
     pub scale: f32,
     pub safe_area: [f32; 4],
     pub dark: bool,
+    pub text_scale: f32,
 }
 
 /// What a text field holds: its text, and its selection and composition in UTF-16 units.
@@ -503,16 +504,23 @@ define_class!(
         #[unsafe(method(layoutSubviews))]
         fn layout_subviews(&self) {
             // SAFETY: `UIView` implements `layoutSubviews`, `bounds`, `safeAreaInsets` and
-            // `traitCollection` with these signatures, and a `UITraitCollection` has a
-            // `displayScale` and a `userInterfaceStyle`, of which 2 is dark.
-            let (bounds, scale, safe, style): (CGRect, CGFloat, EdgeInsets, isize) = unsafe {
+            // `traitCollection` with these signatures, a `UITraitCollection` has a
+            // `displayScale` and a `userInterfaceStyle`, of which 2 is dark, and `UIFontMetrics`
+            // scales a value for the text size those traits ask for.
+            let (bounds, scale, safe, style, text): (CGRect, CGFloat, EdgeInsets, isize, CGFloat) = unsafe {
                 let _: () = msg_send![super(self), layoutSubviews];
                 let traits: Retained<AnyObject> = msg_send![self, traitCollection];
+                let metrics: Retained<AnyObject> = msg_send![class!(UIFontMetrics), defaultMetrics];
                 (
                     msg_send![self, bounds],
                     msg_send![&*traits, displayScale],
                     msg_send![self, safeAreaInsets],
                     msg_send![&*traits, userInterfaceStyle],
+                    msg_send![
+                        &*metrics,
+                        scaledValueForValue: 100.0 as CGFloat,
+                        compatibleWithTraitCollection: &*traits
+                    ],
                 )
             };
             let bottom = safe.bottom.max(self.ivars().keyboard.get());
@@ -522,6 +530,7 @@ define_class!(
                 scale: scale as f32,
                 safe_area: [safe.top, safe.right, bottom, safe.left].map(|side| side as f32),
                 dark: style == 2,
+                text_scale: (text / 100.0) as f32,
             };
             if geometry.width == 0 || geometry.height == 0 {
                 return;

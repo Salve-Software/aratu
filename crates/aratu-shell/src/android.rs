@@ -88,8 +88,13 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         reading: false,
         numbers: Numbers::default(),
         failure: None,
+        text_scale: 1.0,
     };
     runner.tint_bars();
+    runner.text_scale = runner
+        .bridge
+        .as_ref()
+        .map_or(1.0, |bridge| bridge.font_scale());
     while runner.running {
         activity.poll_events(runner.patience(), |event| {
             if let PollEvent::Main(event) = event {
@@ -192,6 +197,7 @@ struct Runner<A> {
     reading: bool,
     numbers: Numbers,
     failure: Option<Error>,
+    text_scale: f32,
 }
 
 impl<A: App> Runner<A> {
@@ -303,6 +309,7 @@ impl<A: App> Runner<A> {
                 .session
                 .config()
                 .appearance_in(self.system_appearance()),
+            text_scale: self.session.config().text_scale_in(self.text_scale),
         }
     }
 
@@ -315,6 +322,9 @@ impl<A: App> Runner<A> {
             }
             MainEvent::ConfigChanged { .. } => {
                 self.tint_bars();
+                if let Some(bridge) = &self.bridge {
+                    self.text_scale = bridge.font_scale();
+                }
                 self.resize();
             }
             MainEvent::RedrawNeeded { .. } => {

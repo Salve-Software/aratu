@@ -193,6 +193,7 @@ impl Gfx {
                 Some(Theme::Dark) => Appearance::Dark,
                 _ => Appearance::Light,
             }),
+            text_scale: config.text_scale_in(1.0),
         }
     }
 }

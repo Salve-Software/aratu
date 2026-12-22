@@ -323,6 +323,7 @@ mod tests {
         scale: 1.0,
         safe_area: crate::Insets::all(0.0),
         appearance: crate::Appearance::Light,
+        text_scale: 1.0,
     };
 
     #[test]
@@ -337,6 +338,19 @@ mod tests {
         assert_eq!(both.appearance_in(Appearance::Dark), Appearance::Dark);
         assert_eq!(both.background_in(Appearance::Dark), Rgba::BLACK);
         assert_eq!(both.background_in(Appearance::Light), Rgba::WHITE);
+    }
+
+    #[test]
+    fn text_is_as_large_as_the_system_asks_up_to_the_largest_allowed() {
+        let config = Config::default();
+        assert_eq!(config.text_scale_in(0.85), 0.85);
+        assert_eq!(config.text_scale_in(1.3), 1.3);
+        assert_eq!(config.text_scale_in(3.1), 2.0);
+        let fixed = Config {
+            largest_text: 1.0,
+            ..Config::default()
+        };
+        assert_eq!(fixed.text_scale_in(1.3), 1.0);
     }
 
     #[test]

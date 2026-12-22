@@ -55,6 +55,7 @@ pub struct Config {
     pub size: (f32, f32),
     pub background: Rgba,
     pub dark_background: Option<Rgba>,
+    pub largest_text: f32,
     pub max_frames: Option<u64>,
     pub on_first_frame: Option<fn()>,
     pub backend: Backend,
@@ -67,6 +68,7 @@ impl Default for Config {
             size: (1200.0, 800.0),
             background: Rgba::WHITE,
             dark_background: None,
+            largest_text: 2.0,
             max_frames: None,
             on_first_frame: None,
             backend: Backend::Auto,
@@ -81,6 +83,11 @@ impl Config {
             (Appearance::Dark, Some(dark)) => dark,
             _ => self.background,
         }
+    }
+
+    /// How much larger than written the app's text is, as the system asks, up to `largest_text`.
+    pub(crate) fn text_scale_in(&self, system: f32) -> f32 {
+        system.min(self.largest_text)
     }
 
     /// How the app is shown with the system as it is: light, unless it has a dark background.
@@ -149,6 +156,7 @@ pub struct View {
     pub scale: f32,
     pub safe_area: Insets,
     pub appearance: Appearance,
+    pub text_scale: f32,
 }
 
 /// What is down: the mouse, or a finger by a number it keeps until it is lifted.
