@@ -101,6 +101,7 @@ name = "aratu-image"
 version = "0.0.1"
 dependencies = [
  "aratu-scene",
+ "aratu-vector",
  "png",
  "thiserror 2.0.21",
  "zune-jpeg",

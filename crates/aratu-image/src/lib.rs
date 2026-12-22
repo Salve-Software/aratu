@@ -3,6 +3,7 @@
 mod decoder;
 mod jpeg;
 mod resize;
+mod svg;
 
 use std::io::Cursor;
 
@@ -58,8 +59,11 @@ impl Size {
 /// A system's own decoder: takes how large to make an image by how large it is; `None` if it cannot.
 pub type System = fn(&[u8], &dyn Fn(u32, u32) -> (u32, u32)) -> Option<Image>;
 
-/// Decodes a PNG here, and anything else with the system's decoder where there is one.
+/// Decodes a PNG or an SVG here, and anything else with the system's decoder where there is one.
 pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
+    if svg::is_one(bytes) {
+        return svg::decode(bytes, size);
+    }
     let (width, height, mut rgba) = match system {
         _ if bytes.starts_with(PNG) => decode_png(bytes)?,
         Some(system) => {

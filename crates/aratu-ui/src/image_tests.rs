@@ -49,6 +49,19 @@ fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) {
 }
 
 #[test]
+fn a_drawing_is_made_as_large_as_its_box() {
+    const DRAWING: &[u8] = b"<svg viewBox='0 0 2 1'><path d='M0 0h2v1H0z'/></svg>";
+    let mut scene = Scene::new();
+    let root = column().child(image(DRAWING).size(160.0, 80.0));
+    crate::mount(&mut scene, root, 200.0, 100.0, 2.0);
+    settle(&mut scene, 200.0, 100.0, 2.0);
+
+    let shown = pictures(&scene);
+    assert_eq!(shown[0].0, Rect::new(0.0, 0.0, 160.0, 80.0));
+    assert_eq!(shown[0].1.source, [0, 0, 320, 160], "and not two texels");
+}
+
+#[test]
 fn decoded_pixels_fill_the_box_at_once() {
     let mut scene = Scene::new();
     let root = column()
