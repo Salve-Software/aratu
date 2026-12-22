@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -81,6 +81,13 @@ composed, and the line drawn under it, are covered by tests.
 
 The inbox and the natives are one per process: a second window of the same app would need them per
 activity. This activity is also where TalkBack finds the scene's elements (ADR-0027).
+
+Since version 1.5 the examples target API 36, as the stores ask of new apps; the activity already
+drew under the bars and took its insets itself. On the Android 17 emulator the form and Gboard rose
+in the same frames, with no frame unlike both of its neighbours in a film of it showing and going,
+a message of `mail` went back to the inbox with the system's back, and the reader's suite passed
+three times out of four: once, a change to the window came in the two seconds it listens to a
+blinking caret, half a second after a paste. The native arm of the benchmarks still targets 34.
 
 ## References
 
