@@ -11,12 +11,13 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as Logical, ModifiersState, NamedKey};
 #[cfg(target_vendor = "apple")]
 use winit::raw_window_handle::HasWindowHandle;
-use winit::window::{Window, WindowId};
+use winit::window::{Theme, Window, WindowId};
 
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
-    App, Backend, Config, Error, Input, Insets, Key, Life, Modifiers, Pointer, View, Waker,
+    App, Appearance, Backend, Config, Error, Input, Insets, Key, Life, Modifiers, Pointer, View,
+    Waker,
 };
 
 const WHEEL_LINE: f32 = 40.0;
@@ -180,7 +181,7 @@ struct Gfx {
 }
 
 impl Gfx {
-    fn view(&self) -> View {
+    fn view(&self, config: &Config) -> View {
         let size = self.window.inner_size();
         let scale = self.window.scale_factor() as f32;
         View {
@@ -188,6 +189,10 @@ impl Gfx {
             height: size.height as f32 / scale,
             scale,
             safe_area: Insets::default(),
+            appearance: config.appearance_in(match self.window.theme() {
+                Some(Theme::Dark) => Appearance::Dark,
+                _ => Appearance::Light,
+            }),
         }
     }
 }
@@ -271,7 +276,8 @@ impl<A: App> Runner<A> {
 
     fn dispatch(&mut self, input: Input) {
         let Some(gfx) = &self.gfx else { return };
-        if self.session.input(gfx.view(), input) {
+        let view = gfx.view(self.session.config());
+        if self.session.input(view, input) {
             self.schedule();
         }
         self.settle();
@@ -308,7 +314,7 @@ impl<A: App> Runner<A> {
 
     fn draw(&mut self, event_loop: &ActiveEventLoop) {
         let Some(gfx) = self.gfx.as_mut() else { return };
-        let view = gfx.view();
+        let view = gfx.view(self.session.config());
         let step = self.session.frame(gfx.renderer.as_mut(), view);
         gfx.pacer.note_frame();
         self.owed_at = None;
@@ -383,7 +389,8 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
         let Some(gfx) = &self.gfx else { return };
         if !self.started {
             self.started = true;
-            self.session.start(gfx.view());
+            let view = gfx.view(self.session.config());
+            self.session.start(view);
         }
         gfx.window.request_redraw();
     }
@@ -402,6 +409,10 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
             }
             WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
                 gfx.window.request_redraw();
+            }
+            WindowEvent::ThemeChanged(_) => {
+                gfx.window.request_redraw();
+                self.dispatch(Input::Resize);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let (x, y) = (position.x as f32 / scale, position.y as f32 / scale);

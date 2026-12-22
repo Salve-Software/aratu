@@ -11,8 +11,8 @@ use crate::mirror::{Aid, Mirror};
 use crate::session::{Session, Step};
 use crate::stats::Report;
 use crate::{
-    Access, AccessAction, App, Backend, Config, EditState, Error, Input, Insets, Key, Keyboard,
-    Life, Modifiers, Pointer, Role, TextInput, View, Waker, scroll_around,
+    Access, AccessAction, App, Appearance, Backend, Config, EditState, Error, Input, Insets, Key,
+    Keyboard, Life, Modifiers, Pointer, Role, TextInput, View, Waker, scroll_around,
 };
 
 /// The `UIKeyboardType` of a kind of field.
@@ -216,7 +216,7 @@ fn create_renderer(
     })
 }
 
-fn view_of(geometry: Geometry) -> View {
+fn view_of(geometry: Geometry, config: &Config) -> View {
     let [top, right, bottom, left] = geometry.safe_area;
     View {
         width: geometry.width as f32 / geometry.scale,
@@ -228,10 +228,18 @@ fn view_of(geometry: Geometry) -> View {
             bottom,
             left,
         },
+        appearance: config.appearance_in(match geometry.dark {
+            true => Appearance::Dark,
+            false => Appearance::Light,
+        }),
     }
 }
 
 impl<A: App> Host for State<A> {
+    fn has_dark(&self) -> bool {
+        self.session.config().dark_background.is_some()
+    }
+
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {
         let backend = self.session.config().backend;
         self.renderer = match create_renderer(backend, view, geometry.width, geometry.height) {
@@ -242,14 +250,14 @@ impl<A: App> Host for State<A> {
             }
         };
         self.clock = FrameClock::new(view, uikit::refresh);
-        self.view = view_of(geometry);
+        self.view = view_of(geometry, self.session.config());
         let view = self.view;
         self.session.start(view);
         self.schedule();
     }
 
     fn resized(&mut self, geometry: Geometry) {
-        self.view = view_of(geometry);
+        self.view = view_of(geometry, self.session.config());
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.resize(geometry.width, geometry.height);
         }
@@ -426,6 +434,7 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
             height: 0.0,
             scale: 1.0,
             safe_area: Insets::default(),
+            appearance: Appearance::Light,
         },
         mirror: Mirror::default(),
         back: false,

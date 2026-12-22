@@ -23,8 +23,8 @@ use crate::session::{Session, Step};
 use crate::slide::Slide;
 use crate::stats::Report;
 use crate::{
-    Access, AccessAction, App, Config, EditState, Error, Input, Insets, Key, Keyboard, Life,
-    Modifiers, Pointer, Role, TextInput, View, Waker,
+    Access, AccessAction, App, Appearance, Config, EditState, Error, Input, Insets, Key, Keyboard,
+    Life, Modifiers, Pointer, Role, TextInput, View, Waker,
 };
 
 const WHEEL_LINE: f32 = 40.0;
@@ -64,9 +64,6 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let show = move |refresh| cue.give(refresh);
     let bridge = Bridge::connect(&activity, move || looper.wake(), show);
     let bridge = bridge.map(Arc::new);
-    if let Some(bridge) = &bridge {
-        bridge.set_dark_icons(is_light(session.config().background));
-    }
     let mut runner = Runner {
         activity: activity.clone(),
         bridge,
@@ -92,6 +89,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         numbers: Numbers::default(),
         failure: None,
     };
+    runner.tint_bars();
     while runner.running {
         activity.poll_events(runner.patience(), |event| {
             if let PollEvent::Main(event) = event {
@@ -265,6 +263,23 @@ impl<A: App> Runner<A> {
         })
     }
 
+    /// Whether the system shows things light or dark now.
+    fn system_appearance(&self) -> Appearance {
+        match aratu_android::is_dark(&self.activity) {
+            true => Appearance::Dark,
+            false => Appearance::Light,
+        }
+    }
+
+    /// Has the icons of the system bars stand out from the window's color in the app's appearance.
+    fn tint_bars(&self) {
+        let config = self.session.config();
+        let background = config.background_in(config.appearance_in(self.system_appearance()));
+        if let Some(bridge) = &self.bridge {
+            bridge.set_dark_icons(is_light(background));
+        }
+    }
+
     fn view(&self, window: &Window) -> View {
         let size = window.size();
         let scale = self.scale();
@@ -284,6 +299,10 @@ impl<A: App> Runner<A> {
                 bottom,
                 left,
             },
+            appearance: self
+                .session
+                .config()
+                .appearance_in(self.system_appearance()),
         }
     }
 
@@ -291,9 +310,13 @@ impl<A: App> Runner<A> {
         match event {
             MainEvent::InitWindow { .. } => self.open(),
             MainEvent::TerminateWindow { .. } => self.close(),
-            MainEvent::WindowResized { .. }
-            | MainEvent::ConfigChanged { .. }
-            | MainEvent::ContentRectChanged { .. } => self.resize(),
+            MainEvent::WindowResized { .. } | MainEvent::ContentRectChanged { .. } => {
+                self.resize();
+            }
+            MainEvent::ConfigChanged { .. } => {
+                self.tint_bars();
+                self.resize();
+            }
             MainEvent::RedrawNeeded { .. } => {
                 self.resize();
                 self.draw();

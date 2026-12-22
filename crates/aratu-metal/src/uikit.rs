@@ -39,13 +39,14 @@ pub enum TouchPhase {
     Cancelled,
 }
 
-/// The view's size in pixels, its scale, and what system UI covers of it, keyboard included.
+/// The view's size in pixels, its scale, what system UI covers of it, keyboard included, if dark.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
     pub safe_area: [f32; 4],
+    pub dark: bool,
 }
 
 /// What a text field holds: its text, and its selection and composition in UTF-16 units.
@@ -96,6 +97,10 @@ pub enum Standing {
 pub trait Host {
     /// The view has a size for the first time.
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry);
+    /// Whether the app has colors for when the system is dark; if not, UIKit stays light for it.
+    fn has_dark(&self) -> bool {
+        false
+    }
     fn resized(&mut self, geometry: Geometry);
     /// A finger, by the number it has until it lifts, in points from the view's top left corner.
     fn touch(&mut self, phase: TouchPhase, finger: u32, x: f32, y: f32);
@@ -163,6 +168,8 @@ pub trait Host {
 
 /// `RTLD_DEFAULT` on Apple systems: look in every image loaded.
 const EVERYWHERE: *mut c_void = -2_isize as *mut c_void;
+/// `UIUserInterfaceStyleLight`.
+const LIGHT: isize = 1;
 
 unsafe extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -497,14 +504,15 @@ define_class!(
         fn layout_subviews(&self) {
             // SAFETY: `UIView` implements `layoutSubviews`, `bounds`, `safeAreaInsets` and
             // `traitCollection` with these signatures, and a `UITraitCollection` has a
-            // `displayScale`.
-            let (bounds, scale, safe): (CGRect, CGFloat, EdgeInsets) = unsafe {
+            // `displayScale` and a `userInterfaceStyle`, of which 2 is dark.
+            let (bounds, scale, safe, style): (CGRect, CGFloat, EdgeInsets, isize) = unsafe {
                 let _: () = msg_send![super(self), layoutSubviews];
                 let traits: Retained<AnyObject> = msg_send![self, traitCollection];
                 (
                     msg_send![self, bounds],
                     msg_send![&*traits, displayScale],
                     msg_send![self, safeAreaInsets],
+                    msg_send![&*traits, userInterfaceStyle],
                 )
             };
             let bottom = safe.bottom.max(self.ivars().keyboard.get());
@@ -513,6 +521,7 @@ define_class!(
                 height: (bounds.size.height * scale).round() as u32,
                 scale: scale as f32,
                 safe_area: [safe.top, safe.right, bottom, safe.left].map(|side| side as f32),
+                dark: style == 2,
             };
             if geometry.width == 0 || geometry.height == 0 {
                 return;
@@ -525,6 +534,15 @@ define_class!(
                     let handle = RawWindowHandle::UiKit(UiKitWindowHandle::new(view));
                     with_host(|host| host.attached(handle, geometry));
                 }
+            }
+        }
+
+        #[unsafe(method(traitCollectionDidChange:))]
+        fn traits_changed(&self, before: Option<&AnyObject>) {
+            // SAFETY: `UIView` implements both with these signatures.
+            unsafe {
+                let _: () = msg_send![super(self), traitCollectionDidChange: before];
+                let _: () = msg_send![self, setNeedsLayout];
             }
         }
 
@@ -911,6 +929,11 @@ define_class!(
             unsafe {
                 let window: Allocated<AnyObject> = msg_send![class!(UIWindow), alloc];
                 let window: Retained<AnyObject> = msg_send![window, initWithWindowScene: scene];
+                let mut has_dark = false;
+                with_host(|host| has_dark = host.has_dark());
+                if !has_dark {
+                    let _: () = msg_send![&*window, setOverrideUserInterfaceStyle: LIGHT];
+                }
                 let bounds: CGRect = msg_send![&*window, bounds];
                 let view: Option<Retained<Surface>> =
                     msg_send![Surface::alloc(mtm), initWithFrame: bounds];

@@ -107,6 +107,7 @@ fn main() -> ExitCode {
         title: format!("Aratu: {} posts", args.count),
         size: (432.0, 900.0),
         background: BACKGROUND,
+        dark_background: None,
         max_frames: args.frames,
         on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
         backend: args.backend,

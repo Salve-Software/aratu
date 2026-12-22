@@ -75,6 +75,7 @@ fn main() -> ExitCode {
         title: format!("Aratu: {} cards", args.options.count),
         size: (432.0, 900.0),
         background: BACKGROUND,
+        dark_background: None,
         max_frames: args.frames,
         on_first_frame: Some(announce_first_frame),
         backend: args.backend,

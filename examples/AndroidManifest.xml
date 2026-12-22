@@ -14,7 +14,7 @@
             android:hardwareAccelerated="false"
             android:windowSoftInputMode="stateUnspecified|adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density">
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|uiMode">
             <meta-data android:name="android.app.lib_name" android:value="@PACKAGE@" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

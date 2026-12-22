@@ -15,6 +15,11 @@ pub use commit::after_commit;
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use window::Window;
 
+/// Whether the system shows things dark, by the night of its configuration.
+pub fn is_dark(app: &AndroidApp) -> bool {
+    app.config().ui_mode_night() == ndk::configuration::UiModeNight::Yes
+}
+
 /// Has the system keep `state` for the activity, to give back if it ends the process.
 pub fn keep_state(saver: &android_activity::StateSaver<'_>, state: &[u8]) {
     // SAFETY: android-activity 0.6.2 asks for bytes that live as long as the event, yet

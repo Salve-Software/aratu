@@ -150,6 +150,7 @@ fn main() -> ExitCode {
     let config = Config {
         title: format!("Aratu: {} quads", args.options.count),
         background: BACKGROUND,
+        dark_background: None,
         size: args.size,
         backend: args.backend,
         max_frames: args.frames,

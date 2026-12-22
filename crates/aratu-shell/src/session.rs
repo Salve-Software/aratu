@@ -232,7 +232,8 @@ impl<A: App> Session<A> {
         let sync = within(c"upload", || renderer.sync(&mut self.scene, view.scale));
         let uploaded = Instant::now();
 
-        let draw_calls = within(c"encode", || renderer.render(self.config.background));
+        let background = self.config.background_in(view.appearance);
+        let draw_calls = within(c"encode", || renderer.render(background));
         let encoded = Instant::now();
 
         within(c"present", || renderer.present());
@@ -273,7 +274,7 @@ impl<A: App> Session<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccessScroll, AccessState, EditState, Keyboard, Role, scroll_around};
+    use crate::{AccessScroll, AccessState, Appearance, EditState, Keyboard, Role, scroll_around};
     use aratu_render::SyncStats;
     use aratu_scene::Rgba;
 
@@ -321,7 +322,22 @@ mod tests {
         height: 8.0,
         scale: 1.0,
         safe_area: crate::Insets::all(0.0),
+        appearance: crate::Appearance::Light,
     };
+
+    #[test]
+    fn an_app_without_dark_colors_is_shown_light() {
+        let light = Config::default();
+        assert_eq!(light.appearance_in(Appearance::Dark), Appearance::Light);
+        assert_eq!(light.background_in(Appearance::Dark), Rgba::WHITE);
+        let both = Config {
+            dark_background: Some(Rgba::BLACK),
+            ..Config::default()
+        };
+        assert_eq!(both.appearance_in(Appearance::Dark), Appearance::Dark);
+        assert_eq!(both.background_in(Appearance::Dark), Rgba::BLACK);
+        assert_eq!(both.background_in(Appearance::Light), Rgba::WHITE);
+    }
 
     #[test]
     fn a_tick_reports_the_last_drawn_frame_across_retries() {
