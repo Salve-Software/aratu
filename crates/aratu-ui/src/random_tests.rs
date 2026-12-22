@@ -8,9 +8,9 @@ use aratu_scene::{QuadKind, Rect, Scene};
 use aratu_shell::{Key, Modifiers};
 
 use crate::{
-    Corners, Element, Gradient, Insets, Rgba, Section, SectionRow, Shadow, Signal, Spring,
-    Transition, animation, batch, column, fling, host, list, mount, row, scroll, section_list,
-    show, signal, text, text_area, variable_list,
+    Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
+    Spring, Transition, animation, batch, column, fling, host, list, mount, native, row, scroll,
+    section_list, show, signal, text, text_area, variable_list,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -124,6 +124,7 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         let mark = row().size(14.0, 9.0).background(COLORS[3]).radius(3.0);
         mark.transition(aside)
     };
+    let hosted = || native(NativeView::default()).size(12.0, 10.0).radius(2.0);
     row()
         .animate_layout(Spring::default())
         .shrink(0.0)
@@ -148,6 +149,7 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         .offset(of(&now, |item| item.moved))
         .scale(of(&now, |item| item.grown))
         .transition(Transition::fade().scale(0.7).slide([0.5, 0.0]))
+        .child(show(of(&now, |item| item.words == 5), hosted))
         .child(text(of(&now, |item| say(item.words))).font_size(13.0))
         .child(show(of(&now, |item| item.open), mark))
 }
@@ -303,6 +305,9 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
             let color = u32::from_le_bytes(style.color.0) as f32;
             let ink = ink(&scene.atlas, style.atlas) as f32;
             mark(*rect, 1, [color, ink, 0.0, 0.0]);
+        }
+        if let Some(guest) = layer.guest() {
+            mark(guest.rect, 2, [guest.style.corner_radius(), 0.0, 0.0, 0.0]);
         }
     }
     marks.sort_unstable();

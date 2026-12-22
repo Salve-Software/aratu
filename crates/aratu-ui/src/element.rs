@@ -7,8 +7,7 @@ use aratu_layout::Axis::{Across, Down};
 use aratu_layout::{Align, Justify, Length, Side, Style};
 use aratu_reactive::{Signal, signal};
 use aratu_scene::{Corners, Image, Rgba};
-use aratu_shell::Role;
-use aratu_shell::{Insets, Keyboard};
+use aratu_shell::{Insets, Keyboard, NativeView, Role};
 use aratu_text::{Align as TextAlign, FontFamily, Icon, TextStyle, Weight};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
@@ -191,7 +190,7 @@ pub struct Element {
     pub(crate) motion: Option<Box<MotionSpec>>,
     pub(crate) access: Option<Box<AccessSpec>>,
     pub(crate) field: Option<Box<FieldSpec>>,
-    pub(crate) picture: Option<Box<PictureSpec>>,
+    pub(crate) filling: Option<Box<Filling>>,
     pub(crate) scroll: Option<Box<ScrollSpec>>,
     pub(crate) region: Option<Box<RegionSpec>>,
     pub(crate) keyed: Option<KeyedSpec>,
@@ -351,6 +350,12 @@ impl FieldSpec {
     }
 }
 
+/// What fills the box of an element: an image, or a view of the system's.
+pub(crate) enum Filling {
+    Picture(PictureSpec),
+    Guest(NativeView),
+}
+
 pub(crate) struct PictureSpec {
     pub(crate) source: Prop<ImageSource>,
     pub(crate) fit: Fit,
@@ -398,7 +403,7 @@ fn flex(direction: aratu_layout::Axis) -> Element {
         motion: None,
         access: None,
         field: None,
-        picture: None,
+        filling: None,
         scroll: None,
         region: None,
         keyed: None,
@@ -504,10 +509,10 @@ fn rows<T: 'static>(
 /// An image decoded at the size its box has; give it a size, or a side and an aspect ratio.
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(Across);
-    element.picture = Some(Box::new(PictureSpec {
+    element.filling = Some(Box::new(Filling::Picture(PictureSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,
-    }));
+    })));
     element
 }
 
@@ -570,6 +575,12 @@ impl Element {
             [x + across.get(), y + down.get()]
         })));
         Some(shift)
+    }
+
+    pub(crate) fn of_guest(view: NativeView) -> Self {
+        let mut element = flex(Across);
+        element.filling = Some(Box::new(Filling::Guest(view)));
+        element
     }
 
     /// Takes a field out of its element and leaves its text inside, in a scroll element if it scrolls.
@@ -832,7 +843,7 @@ impl Element {
     }
 
     pub fn fit(mut self, fit: Fit) -> Self {
-        if let Some(picture) = &mut self.picture {
+        if let Some(Filling::Picture(picture)) = self.filling.as_deref_mut() {
             picture.fit = fit;
         }
         self

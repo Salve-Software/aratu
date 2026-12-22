@@ -93,7 +93,7 @@ impl Host {
                         .map_or_else(String::new, untrack),
                 ),
             };
-            if !label.is_empty() || role == Role::TextField {
+            if !label.is_empty() || matches!(role, Role::TextField | Role::Guest(_)) {
                 read.push(Access {
                     label,
                     value,
@@ -242,7 +242,9 @@ impl Host {
 
     fn natural_role(&self, node: usize) -> Option<Role> {
         let field = self.fields.get(&node);
-        if field.is_some_and(Field::writes) {
+        if let Some(number) = self.guests.number(node) {
+            Some(Role::Guest(number))
+        } else if field.is_some_and(Field::writes) {
             Some(Role::TextField)
         } else if self.taps.contains_key(&node) || self.steps.contains_key(&node) {
             Some(Role::Button)

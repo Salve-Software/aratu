@@ -46,6 +46,9 @@ mod list_tests;
 mod mark_tests;
 #[cfg(test)]
 mod memory_tests;
+mod native;
+#[cfg(test)]
+mod native_tests;
 pub mod net;
 #[cfg(test)]
 mod net_tests;
@@ -93,12 +96,14 @@ mod zoom;
 
 use std::time::{Duration, Instant};
 
+use aratu_scene::Scene;
 use aratu_shell::{Access, AccessAction, App, Cx, Input};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
 pub use aratu_layout::{Align, Justify};
 pub use aratu_shell::{
-    Appearance, Config, Error, Insets, Key, Life, Modifiers, Report, Role, Tick, android_main,
+    Appearance, Config, Error, Insets, Key, Life, Modifiers, NativeView, Report, Role, Tick,
+    android_main,
 };
 pub use spring::Spring;
 
@@ -120,6 +125,7 @@ pub use host::{
     Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area, text_scale,
 };
 pub use link::on_link;
+pub use native::native;
 pub use net::fetch;
 pub use rich::{Span, rich, span};
 pub use saved::saved;
@@ -130,7 +136,7 @@ pub use timer::{Timer, after};
 pub use transition::Transition;
 
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
-pub fn mount(scene: &mut aratu_scene::Scene, root: Element, width: f32, height: f32, scale: f32) {
+pub fn mount(scene: &mut Scene, root: Element, width: f32, height: f32, scale: f32) {
     host::mount(scene, root);
     host::flush(scene, width, height, scale);
 }
@@ -193,6 +199,12 @@ impl<R, F> Screen<R, F> {
         if (caret, menu, revision) != (self.caret, self.menu, self.revision) {
             (self.caret, self.menu, self.revision) = (caret, menu, revision);
             cx.set_text_input(host::text_input());
+        }
+        for (number, view) in host::guest_news() {
+            match view {
+                Some(view) => cx.show_view(number, view),
+                None => cx.drop_view(number),
+            }
         }
         if host::take_summons() {
             cx.show_keyboard();
@@ -304,6 +316,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn access(&mut self) -> Vec<Access> {
         host::access()
+    }
+
+    fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+        host::guest_at(scene, x, y)
     }
 
     fn save(&mut self) -> Vec<u8> {

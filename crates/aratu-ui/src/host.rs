@@ -9,6 +9,7 @@ mod fields;
 mod fling;
 mod gestures;
 mod glide;
+mod guests;
 mod handles;
 #[cfg(test)]
 mod held;
@@ -46,6 +47,7 @@ pub(crate) use gestures::{
     finger_down, finger_move, finger_up, hold, hold_due, pointer_cancel, tap,
 };
 use glide::Glide;
+use guests::Guests;
 use handles::Handles;
 #[cfg(test)]
 pub(crate) use handles::Manner;
@@ -77,7 +79,8 @@ use aratu_scene::{
 };
 use aratu_shell::trace::within;
 use aratu_shell::{
-    Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
+    Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, NativeView,
+    TextInput, Waker,
 };
 use aratu_text::{Emitted, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -87,8 +90,8 @@ use trim::{Trim, add_shadow, gradient_style};
 use crate::animation::{self, spring, spring_back, spring_then};
 use crate::clock;
 use crate::element::{
-    AccessSpec, Axis, Content, Element, FaceSpec, Gradient, Handlers, ImageSource, KeyedList, Keys,
-    MotionSpec, Prop, Restyle, Shadow, TextSpec,
+    AccessSpec, Axis, Content, Element, FaceSpec, Filling, Gradient, Handlers, ImageSource,
+    KeyedList, Keys, MotionSpec, Prop, Restyle, Shadow, TextSpec,
 };
 use crate::heights::Heights;
 use crate::rich::Span;
@@ -488,6 +491,7 @@ struct Host {
     labels: Vec<Option<Label>>,
     picture_of: Vec<Option<usize>>,
     pictures: Pictures,
+    guests: Guests,
     unlit: Vec<Thing>,
     reimaged: Vec<usize>,
     fields: FxHashMap<usize, Field>,
@@ -579,6 +583,7 @@ impl Default for Host {
             labels: Vec::new(),
             picture_of: Vec::new(),
             pictures: Pictures::default(),
+            guests: Guests::default(),
             unlit: Vec::new(),
             reimaged: Vec::new(),
             fields: FxHashMap::default(),
@@ -885,7 +890,8 @@ impl Host {
             || field.is_some()
             || element.motion.is_some()
             || element.handlers.is_some()
-            || element.access.is_some();
+            || element.access.is_some()
+            || matches!(element.filling.as_deref(), Some(Filling::Guest(_)));
         let pane = match element.motion {
             Some(motion) => self.add_motion(scene, pane, node, *motion, bindings),
             None => pane,
@@ -923,16 +929,22 @@ impl Host {
         if let Some(access) = element.access {
             self.access_specs.insert(node, *access);
         }
-        if let Some(spec) = element.picture {
-            let source = match spec.source {
-                Prop::Fixed(source) => source,
-                Prop::Reactive(source) => {
-                    let first = untrack(&source);
-                    bindings.push(Binding::Image(node, source));
-                    first
-                }
-            };
-            self.add_picture(scene, pane, node, source, spec.fit, element.round);
+        match element.filling.map(|filling| *filling) {
+            Some(Filling::Picture(spec)) => {
+                let source = match spec.source {
+                    Prop::Fixed(source) => source,
+                    Prop::Reactive(source) => {
+                        let first = untrack(&source);
+                        bindings.push(Binding::Image(node, source));
+                        first
+                    }
+                };
+                self.add_picture(scene, pane, node, source, spec.fit, element.round);
+            }
+            Some(Filling::Guest(view)) => {
+                self.add_guest(scene, pane, node, view, element.round);
+            }
+            None => {}
         }
         match (gradient, element.background) {
             (Some(Prop::Reactive(read)), _) => bindings.push(Binding::Gradient(node, read)),
@@ -1539,6 +1551,7 @@ impl Host {
     fn forget(&mut self, scene: &mut Scene, node: usize) {
         self.remove_trim(scene, node);
         self.remove_field(scene, node);
+        self.remove_guest(scene, node);
         self.access_specs.remove(&node);
         self.taps.remove(&node);
         self.presses.remove(&node);
@@ -2269,6 +2282,7 @@ impl Host {
             }
             if self.noted[node] {
                 self.place_trim(scene, node, rect, scale);
+                self.place_guest(scene, node, scale);
             }
             if let Some(label) = self.label_of[node] {
                 let [left, top, right, bottom] = self.tree.style(node).padding;
@@ -2606,6 +2620,16 @@ fn finish(edited: Edited) {
         handler(&text);
         with(|host| host.give_back_submit(node, handler));
     }
+}
+
+/// The views of the system's that came, by their numbers, and the numbers of the ones that left.
+pub(crate) fn guest_news() -> Vec<(u32, Option<NativeView>)> {
+    with(Host::guest_news)
+}
+
+/// Whose view takes what is done at a point of the window, and the point from its corner.
+pub(crate) fn guest_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+    with(|host| host.guest_at(scene, x, y))
 }
 
 /// What assistive technologies may read now.
