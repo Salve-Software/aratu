@@ -232,7 +232,7 @@ impl Painter {
         self.looper.wake();
     }
 
-    /// Takes the window back; what draws in it stays for the next one.
+    /// Takes the window back, and what the GPU held for it: the next frame brings that back.
     pub(super) fn hide(&self) {
         let mut orders = lock(&self.shared.orders);
         if !matches!(orders.showing, Showing::Nothing) {
@@ -427,6 +427,11 @@ impl Hand {
             drop(orders);
             *lock(&self.shared.surface) = None;
             self.playing = false;
+            if coming.is_none()
+                && let Some(quads) = &mut lock(&self.shared.canvas).quads
+            {
+                quads.release();
+            }
             let attached = coming.map(|window| {
                 let surface = self.attach(&window, size)?;
                 *lock(&self.shared.surface) = Some(surface);
