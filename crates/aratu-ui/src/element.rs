@@ -58,13 +58,22 @@ impl IntoProp<String, Fixed> for &str {
     }
 }
 
-/// Where an image comes from; elements with the same bytes or file share one decoded image.
+/// Where an image comes from; elements with the same bytes, file or address share one decoded image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageSource {
     Pixels(Image),
     Static(&'static [u8]),
     Bytes(Arc<[u8]>),
     File(PathBuf),
+    Url(Arc<str>),
+}
+
+impl ImageSource {
+    /// An image that is asked for over HTTP once it is near sight, and given up if it leaves before
+    /// it came. What the server lets be kept is kept by the system.
+    pub fn url(address: impl Into<Arc<str>>) -> Self {
+        Self::Url(address.into())
+    }
 }
 
 impl From<Image> for ImageSource {

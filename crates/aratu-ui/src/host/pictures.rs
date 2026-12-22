@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use aratu_image::{Decoder, Request, Size, Source};
+use aratu_net::{Answer, Sent};
 use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
@@ -19,6 +21,7 @@ const SIZE_STEP: u32 = 16;
 enum Origin {
     Memory(usize, usize),
     File(PathBuf),
+    Url(Arc<str>),
 }
 
 /// A decoded image: its origin and the size in pixels it was made for.
@@ -34,9 +37,11 @@ enum State {
     Failed,
 }
 
-/// A decoded image or one on its way, and the elements that show it or wait for it.
+/// A decoded image or one on its way, what asked for it from afar, and the elements that show it or
+/// wait for it.
 struct Entry {
     state: State,
+    asked: Option<Sent>,
     users: usize,
     waiting: Vec<usize>,
 }
@@ -266,11 +271,17 @@ impl Host {
             .expect("a shown image")
             .source
             .clone();
+        let mut asked = None;
         let state = match source {
             ImageSource::Pixels(image) => State::Ready(scene.images.insert(image)),
             ImageSource::Static(bytes) => self.request(key, Source::Static(bytes)),
             ImageSource::Bytes(bytes) => self.request(key, Source::Bytes(bytes)),
             ImageSource::File(path) => self.request(key, Source::File(path)),
+            ImageSource::Url(url) => {
+                let id = self.expect(key);
+                asked = Some(self.ask(id, &url, key.size));
+                State::Decoding(id)
+            }
         };
         let waiting = match state {
             State::Decoding(_) => vec![node],
@@ -280,23 +291,40 @@ impl Host {
             key.clone(),
             Entry {
                 state,
+                asked,
                 users: 1,
                 waiting,
             },
         );
     }
 
-    fn request(&mut self, key: &Key, source: Source) -> State {
+    /// The number of a request whose result is for a key.
+    fn expect(&mut self, key: &Key) -> u64 {
         let pictures = &mut self.pictures;
         let id = pictures.next_request;
         pictures.next_request += 1;
         pictures.requests.insert(id, key.clone());
-        pictures.decoder().submit(Request {
-            id,
-            source,
-            size: key.size,
-        });
+        id
+    }
+
+    fn request(&mut self, key: &Key, source: Source) -> State {
+        let id = self.expect(key);
+        let size = key.size;
+        (self.pictures.decoder()).submit(Request { id, source, size });
         State::Decoding(id)
+    }
+
+    /// Asks a server for an image, which goes to be decoded from the thread it comes on. One that
+    /// does not come goes there as nothing, which is no image.
+    fn ask(&mut self, id: u64, url: &str, size: Size) -> Sent {
+        let decoder = self.pictures.decoder().submitter();
+        let hear = move |answer: Answer| {
+            let answer = answer.ok().filter(aratu_net::Response::is_ok);
+            let bytes = answer.map_or_else(Vec::new, |answer| answer.body);
+            let source = Source::Bytes(bytes.into());
+            decoder.submit(Request { id, source, size });
+        };
+        crate::net::send(aratu_net::Request::get(url), Box::new(hear))
     }
 
     fn release(&mut self, scene: &mut Scene, key: &Key, node: usize) {
@@ -309,6 +337,10 @@ impl Host {
             entry.waiting.retain(|user| *user != node);
         }
         if entry.users > 0 {
+            return;
+        }
+        if matches!(entry.state, State::Failed) {
+            pictures.entries.remove(key);
             return;
         }
         if let State::Decoding(request) = entry.state {
@@ -367,6 +399,7 @@ impl Host {
             let Some(entry) = self.pictures.entries.get_mut(&key) else {
                 continue;
             };
+            entry.asked = None;
             entry.state = match decoded.image {
                 Ok(image) => {
                     let bytes = image.pixels().len();
@@ -410,6 +443,7 @@ fn key_of(source: &ImageSource, size: Size) -> Key {
         ImageSource::Static(bytes) => memory(bytes),
         ImageSource::Bytes(bytes) => memory(bytes),
         ImageSource::File(path) => Origin::File(path.clone()),
+        ImageSource::Url(url) => Origin::Url(Arc::clone(url)),
     };
     let size = match source {
         ImageSource::Pixels(_) => Size::Whole,

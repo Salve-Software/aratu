@@ -46,6 +46,9 @@ mod list_tests;
 mod mark_tests;
 #[cfg(test)]
 mod memory_tests;
+pub mod net;
+#[cfg(test)]
+mod net_tests;
 #[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
@@ -117,6 +120,7 @@ pub use host::{
     Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area, text_scale,
 };
 pub use link::on_link;
+pub use net::fetch;
 pub use rich::{Span, rich, span};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
