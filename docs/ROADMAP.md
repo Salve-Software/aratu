@@ -162,4 +162,4 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 10 — Tooling
 
 - [ ] CLI, hot reload, screen inspector, profiler
-- [ ] What each frame did in the systems' own traces, Perfetto and Instruments
+- [x] What each frame did in the systems' own traces, Perfetto and Instruments (ADR-0048)

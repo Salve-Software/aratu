@@ -54,6 +54,8 @@ What works today:
   do tools that test apps. It costs nothing while nobody reads.
 - **Platforms.** A UIKit host on iOS, and an activity and an event loop of its own on Android, in an
   APK built without Gradle.
+- **Tracing.** Each frame and its parts in Perfetto and Instruments, at a few nanoseconds a part
+  while nothing records.
 
 ## Against native
 
@@ -134,6 +136,8 @@ sh crates/aratu-android/test.sh                           # as TalkBack does, on
 python3 bench/run.py                                      # compares against AppKit
 python3 bench/ios/run.py                                  # against UIKit and SwiftUI, simulated
 python3 bench/android/run.py                              # against Views, on a device or emulator
+xcrun xctrace record --template Logging --env ARATU_TRACE=1 --launch -- target/release/list
+                                                          # a frame's parts in Instruments
 sh examples/mail/ios/bundle.sh                            # an .app for the iOS simulator
 sh examples/mail/android/bundle.sh                        # an .apk, with the NDK and SDK tools
 ```
