@@ -187,7 +187,7 @@ fn runs_go_over_every_box_in_order_with_a_shader_that_draws_it() {
             assert!(last <= boxes.slots(), "seed {seed}: past the end");
         }
         for (slot, (rect, style)) in boxes.rects().iter().zip(boxes.styles()).enumerate() {
-            if rect.w <= 0.0 || style.is_clear() {
+            if rect.w <= 0.0 || style.is_transparent() {
                 continue;
             }
             let mut around = runs.iter();

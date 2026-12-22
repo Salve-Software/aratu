@@ -34,7 +34,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Reach, Rgba, Scene};
+use aratu_scene::{HitArea, Rgba, Scene};
 
 #[cfg(target_os = "android")]
 pub use aratu_android::AndroidApp;
@@ -541,7 +541,7 @@ pub trait App {
     }
 
     /// Where what is done goes to each guest, by their numbers, for a system that hands it to them.
-    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, Reach)> {
+    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
         let _ = scene;
         Vec::new()
     }

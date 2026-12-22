@@ -202,7 +202,7 @@ mod busy_app {
                 offset: [x, 0.0],
                 ..Placement::default()
             });
-            scene.play(layer, Track::new(Instant::now(), step, places));
+            scene.play_track(layer, Track::new(Instant::now(), step, places));
             tree.sync(&mut scene, 1.0);
         };
 

@@ -1,8 +1,8 @@
-//! Decoded images the scene draws, each under an id that stops resolving once it is removed.
+//! The decoded images of a scene.
 
 use std::sync::Arc;
 
-/// RGBA pixels with premultiplied alpha, one row after the other with no padding.
+/// RGBA pixels with premultiplied alpha, in rows without padding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     width: u32,
@@ -11,7 +11,7 @@ pub struct Image {
 }
 
 impl Image {
-    /// `None` when a side is zero or the pixels are not four bytes per texel.
+    /// Returns `None` when a side is zero or the length does not match the size.
     pub fn new(width: u32, height: u32, pixels: impl Into<Arc<[u8]>>) -> Option<Self> {
         let pixels = pixels.into();
         let expected = (width as usize)
@@ -37,7 +37,7 @@ impl Image {
     }
 }
 
-/// An image in the scene. A later image may take its slot; the id then stops resolving.
+/// The id of an image, which stops resolving once the image is removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ImageId {
     slot: u32,
@@ -45,13 +45,13 @@ pub struct ImageId {
 }
 
 impl ImageId {
-    /// What an `ImageStyle` names the image by.
+    /// Returns the number that `ImageStyle` refers to the image by.
     pub fn slot(self) -> u32 {
         self.slot
     }
 }
 
-/// The images instances can show, by slot, and how many were removed, for backends to notice.
+/// The images of a scene, by slot.
 #[derive(Default)]
 pub struct Images {
     slots: Vec<Option<Image>>,
@@ -99,7 +99,7 @@ impl Images {
         self.slots[id.slot as usize].as_ref()
     }
 
-    /// The image in `slot` and the generation it belongs to.
+    /// Returns the image in a slot and its generation.
     pub fn slot(&self, slot: u32) -> Option<(u32, &Image)> {
         let image = self.slots.get(slot as usize)?.as_ref()?;
         Some((self.generations[slot as usize], image))
@@ -117,7 +117,7 @@ impl Images {
         self.len() == 0
     }
 
-    /// Bytes of pixels held by the images still in the scene.
+    /// Returns the bytes of pixels held.
     pub fn bytes(&self) -> usize {
         self.bytes
     }

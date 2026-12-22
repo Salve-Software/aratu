@@ -45,7 +45,7 @@ thread_local! {
     static VIEW: RefCell<Option<Retained<Surface>>> = const { RefCell::new(None) };
 }
 
-/// Moves the safe area to where the keyboard is and calls the host's `refreshed`, for a clock.
+/// RegionMoves the safe area to where the keyboard is and calls the host's `refreshed`, for a clock.
 pub fn refresh() {
     if let Some(view) = VIEW.with_borrow(Clone::clone) {
         view.follow();

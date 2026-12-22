@@ -50,8 +50,8 @@ impl Host {
             return;
         };
         match scene[guide].track().cloned() {
-            Some(track) if scene[layer].track().is_some_and(|on| on.is(&track)) => {}
-            Some(track) => scene.play(layer, track),
+            Some(track) if scene[layer].track().is_some_and(|on| on.is_same(&track)) => {}
+            Some(track) => scene.play_track(layer, track),
             None => {
                 let place = scene[guide].placement();
                 scene[layer].place(place);

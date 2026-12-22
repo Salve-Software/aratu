@@ -1,9 +1,9 @@
 use std::ops::Range;
 
-/// Slots per dirty page: changing one quad resends at most one page (1 KiB of rects).
+/// Slots per dirty page: changing one quad uploads at most one page (1 KiB of rects).
 pub const PAGE_SLOTS: usize = 64;
 
-/// Slots in a row that changed in the same columns.
+/// Consecutive slots that changed in the same columns.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SlotRun {
     pub slots: Range<usize>,
@@ -11,7 +11,7 @@ pub struct SlotRun {
     pub styles: bool,
 }
 
-/// One bit per page of a column that changed since the last flush.
+/// The pages of a column that changed since the last flush, one bit each.
 #[derive(Clone, Debug, Default)]
 pub struct DirtyPages {
     words: Vec<u64>,
@@ -23,7 +23,7 @@ impl DirtyPages {
         !self.any
     }
 
-    /// Bytes it holds on to.
+    /// Returns the bytes allocated.
     pub fn bytes(&self) -> usize {
         self.words.capacity() * size_of::<u64>()
     }
@@ -51,7 +51,7 @@ impl DirtyPages {
         self.any = true;
     }
 
-    /// The pages marked here or in `other`, in order.
+    /// Iterates over the pages marked in either set, in order.
     pub fn union<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = usize> + 'a {
         let words = self.words.len().max(other.words.len());
         let word = |pages: &Self, at: usize| pages.words.get(at).copied().unwrap_or(0);
@@ -65,7 +65,7 @@ impl DirtyPages {
         })
     }
 
-    /// Hands over the pages marked in either of two columns, in runs marked alike, and clears both.
+    /// Visits the pages marked in either column, in runs, and clears both.
     pub fn drain_both(
         rects: &mut Self,
         styles: &mut Self,

@@ -286,7 +286,7 @@ fn change_at_random(
             };
             let far = Instant::now() + Duration::from_secs(1_000);
             let track = Track::new(far, Duration::from_secs(1), vec![place; 2]);
-            scene.play(layers[at].0, track);
+            scene.play_track(layers[at].0, track);
         }
         10..=12 => {
             let (id, quads, ..) = &mut layers[at];

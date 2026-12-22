@@ -341,7 +341,7 @@ fn advance_at(dt: f32, now: Option<Instant>) {
     }
 }
 
-/// Moves every animation by `dt` seconds, whatever the time is.
+/// RegionMoves every animation by `dt` seconds, whatever the time is.
 pub(crate) fn pass(dt: f32) {
     advance_at(dt, None);
 }

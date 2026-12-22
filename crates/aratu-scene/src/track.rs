@@ -1,12 +1,12 @@
-//! Where layers are drawn, and the paths they go through without being told each frame.
+//! Animations that a backend plays without the app.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::{Rect, Transform};
 
-/// Where a layer is drawn: its offset and what is done to it then, and the clip that stays put.
-/// By its stretch, every box and picture in it is so much wider and taller than it is.
+/// Where and how a layer is drawn. The clip does not move with the offset, and `stretch` enlarges
+/// every quad and picture in the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
     pub offset: [f32; 2],
@@ -29,8 +29,7 @@ impl Default for Placement {
 }
 
 impl Placement {
-    /// The placement a part `by` of the way to `next`.
-    fn toward(&self, next: &Self, by: f32) -> Self {
+    fn lerp(&self, next: &Self, by: f32) -> Self {
         let mix = |from: f32, to: f32| from + (to - from) * by;
         let point = |from: [f32; 2], to: [f32; 2]| [mix(from[0], to[0]), mix(from[1], to[1])];
         let (from, to) = (self.transform.matrix, next.transform.matrix);
@@ -55,7 +54,7 @@ impl Placement {
     }
 }
 
-/// Placements a layer goes through by itself, a step apart, from an instant on.
+/// The placements of a layer at regular intervals, starting at an instant.
 #[derive(Clone, Debug)]
 pub struct Track {
     start: Instant,
@@ -64,13 +63,13 @@ pub struct Track {
 }
 
 impl Track {
-    /// Whether both are the same track, not only through the same places.
-    pub fn is(&self, other: &Self) -> bool {
+    /// Returns whether both are the same track, and not just equal ones.
+    pub fn is_same(&self, other: &Self) -> bool {
         let timed = (self.start, self.step) == (other.start, other.step);
         timed && Arc::ptr_eq(&self.places, &other.places)
     }
 
-    /// A track needs a step longer than nothing and somewhere to be.
+    /// Creates a track; panics when `step` is zero or `places` is empty.
     pub fn new(start: Instant, step: Duration, places: impl Into<Arc<[Placement]>>) -> Self {
         let places = places.into();
         assert!(!step.is_zero() && !places.is_empty(), "a track goes places");
@@ -93,8 +92,7 @@ impl Track {
         &self.places
     }
 
-    /// The placement the layer is at or past at an instant, and all it still goes to.
-    pub(crate) fn places_from(&self, now: Instant) -> &[Placement] {
+    pub(crate) fn placements_from(&self, now: Instant) -> &[Placement] {
         let gone = now.saturating_duration_since(self.start).as_secs_f64();
         let steps = (gone / self.step.as_secs_f64()) as usize;
         &self.places[steps.min(self.places.len() - 1)..]
@@ -104,18 +102,17 @@ impl Track {
         self.places[self.places.len() - 1]
     }
 
-    /// When the last placement is reached.
     pub fn end(&self) -> Instant {
         self.start + self.step * (self.places.len() as u32 - 1)
     }
 
-    /// Where the layer is at an instant, between the two placements around it.
+    /// Returns the placement at a given time, interpolated between the two closest ones.
     pub fn at(&self, now: Instant) -> Placement {
         let gone = now.saturating_duration_since(self.start).as_secs_f64();
         let steps = gone / self.step.as_secs_f64();
         let before = steps as usize;
         match (self.places.get(before), self.places.get(before + 1)) {
-            (Some(from), Some(to)) => from.toward(to, steps.fract() as f32),
+            (Some(from), Some(to)) => from.lerp(to, steps.fract() as f32),
             _ => self.last(),
         }
     }

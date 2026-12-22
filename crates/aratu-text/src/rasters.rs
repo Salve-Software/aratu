@@ -1,6 +1,8 @@
 //! Glyphs drawn once: masks in the scene's atlas, and color ones among its images.
 
-use aratu_scene::{Atlas, GlyphStyle, Image, ImageId, ImageStyle, Images, Moves, Rgba, Scene};
+use aratu_scene::{
+    Atlas, GlyphStyle, Image, ImageId, ImageStyle, Images, RegionMoves, Rgba, Scene,
+};
 use aratu_vector::{Affine, Mask, Rasterizer};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -205,7 +207,7 @@ impl Rasters {
     }
 
     /// Takes the masks to where the atlas moved them, and forgets the ones it dropped.
-    pub(crate) fn follow(&mut self, moves: &Moves) {
+    pub(crate) fn follow(&mut self, moves: &RegionMoves) {
         self.known.retain(|_, raster| match raster {
             Some(Raster {
                 pixels: Pixels::Mask(region),

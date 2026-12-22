@@ -88,7 +88,7 @@ impl Editing {
         self.insert("");
     }
 
-    /// Moves the cursor back by `unit`, or to the selection's start; `extend` keeps the anchor.
+    /// RegionMoves the cursor back by `unit`, or to the selection's start; `extend` keeps the anchor.
     pub(crate) fn left(&mut self, unit: Unit, extend: bool) {
         self.cursor = match (extend, self.cursor == self.anchor) {
             (false, false) if unit == Unit::Grapheme => self.selection().start,
@@ -99,7 +99,7 @@ impl Editing {
         }
     }
 
-    /// Moves the cursor on by `unit`, or to the selection's end; `extend` keeps the anchor.
+    /// RegionMoves the cursor on by `unit`, or to the selection's end; `extend` keeps the anchor.
     pub(crate) fn right(&mut self, unit: Unit, extend: bool) {
         self.cursor = match (extend, self.cursor == self.anchor) {
             (false, false) if unit == Unit::Grapheme => self.selection().end,

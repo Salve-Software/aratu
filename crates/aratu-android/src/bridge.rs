@@ -204,9 +204,11 @@ impl Bridge {
     /// Leaves the touches on parts of the window to the guests under it.
     pub fn open_guests(&self, openings: &[Opening]) {
         self.call(|env, activity| {
-            let facts = openings.iter().flat_map(|Opening { sides, without }| {
-                let count = std::iter::once(without.len() as i32);
-                count.chain(*sides).chain(without.iter().copied().flatten())
+            let facts = openings.iter().flat_map(|Opening { sides, excluded }| {
+                let count = std::iter::once(excluded.len() as i32);
+                count
+                    .chain(*sides)
+                    .chain(excluded.iter().copied().flatten())
             });
             let told = ints(env, facts)?;
             let told = [JValue::Object(&told)];

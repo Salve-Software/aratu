@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use aratu_scene::{GlyphStyle, ImageStyle, Rect, Rgba, Room, Scene};
+use aratu_scene::{AtlasChange, GlyphStyle, ImageStyle, Rect, Rgba, Scene};
 
 use crate::fonts::Fonts;
 use crate::lines::placing::Placed;
@@ -104,8 +104,8 @@ impl TextSystem {
                 Ink::Color(_) => None,
             });
             match scene.make_room(size, placed) {
-                Some(Room::Grown) => {}
-                Some(Room::Packed(moves)) => self.rasters.follow(&moves),
+                Some(AtlasChange::Grown) => {}
+                Some(AtlasChange::Packed(moves)) => self.rasters.follow(&moves),
                 None => return,
             }
         }

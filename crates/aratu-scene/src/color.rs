@@ -1,6 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 
-/// sRGB color with straight alpha, one byte per channel.
+/// An sRGB color with straight alpha, one byte per channel.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Pod, Zeroable)]
 pub struct Rgba(pub [u8; 4]);

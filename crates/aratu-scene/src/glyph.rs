@@ -1,11 +1,9 @@
-//! Glyphs, by where they are in the atlas.
-
 use bytemuck::{Pod, Zeroable};
 
-use crate::atlas::Moves;
+use crate::atlas::RegionMoves;
 use crate::{Rgba, Store};
 
-/// Where a glyph comes from in the atlas (in texels) and what color it is painted with.
+/// The region of the atlas a glyph is drawn from, in texels, and its color.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct GlyphStyle {
@@ -25,14 +23,12 @@ impl GlyphStyle {
 }
 
 impl Store<GlyphStyle> {
-    /// The atlas region of every glyph, as many times as it is drawn.
     pub(crate) fn regions(&self) -> impl Iterator<Item = [u16; 4]> {
         let regions = self.styles.iter().map(|style| style.atlas);
         regions.filter(|[_, _, width, _]| *width > 0)
     }
 
-    /// Takes the glyphs to where the atlas moved their regions.
-    pub(crate) fn follow(&mut self, moves: &Moves) {
+    pub(crate) fn apply_moves(&mut self, moves: &RegionMoves) {
         for (slot, style) in self.styles.iter_mut().enumerate() {
             if let Some(moved) = moves.get(style.atlas)
                 && moved != style.atlas

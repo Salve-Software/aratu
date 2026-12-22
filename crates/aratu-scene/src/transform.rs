@@ -1,8 +1,6 @@
-//! The linear map and translation a layer is drawn through, after its offset.
-
 use crate::Rect;
 
-/// Maps `(x, y)` to `(a x + c y, b x + d y)`, for a matrix `[a, b, c, d]`, and then translates.
+/// A linear map and a translation: `(a x + c y, b x + d y)` for the matrix `[a, b, c, d]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
     pub matrix: [f32; 4],
@@ -21,7 +19,7 @@ impl Transform {
         translate: [0.0, 0.0],
     };
 
-    /// Scales by `by` and turns by `radians`, clockwise on screen, keeping `pivot` in place.
+    /// Scales and rotates around `pivot`; the angle is clockwise.
     pub fn around(pivot: [f32; 2], by: f32, radians: f32) -> Self {
         let (sin, cos) = radians.sin_cos();
         let matrix = [cos * by, sin * by, -sin * by, cos * by];
@@ -37,7 +35,7 @@ impl Transform {
         *self == Self::IDENTITY
     }
 
-    /// How much the map grows areas, as a length: exact for a uniform scale.
+    /// Returns the scale factor, exact when the scale is uniform.
     pub fn scale(&self) -> f32 {
         let [a, b, c, d] = self.matrix;
         (a * d - b * c).abs().sqrt()
@@ -51,7 +49,7 @@ impl Transform {
         ]
     }
 
-    /// The upright box around where `rect` maps to.
+    /// Returns the bounding box of a transformed rectangle.
     pub fn bounds(&self, rect: Rect) -> Rect {
         if self.is_identity() {
             return rect;
@@ -59,7 +57,7 @@ impl Transform {
         around(corners(rect).map(|corner| self.apply(corner)))
     }
 
-    /// The upright box around what maps into `rect`; `None` when the map flattens the plane.
+    /// Returns the bounding box of what maps into `rect`; `None` when the map is not invertible.
     pub fn bounds_before(&self, rect: Rect) -> Option<Rect> {
         if self.is_identity() {
             return Some(rect);
@@ -71,7 +69,7 @@ impl Transform {
         Some(around(before))
     }
 
-    /// The point that maps to `point`; `None` when the map flattens the plane.
+    /// Returns the point that maps to `point`; `None` when the map is not invertible.
     pub fn invert(&self, point: [f32; 2]) -> Option<[f32; 2]> {
         let [a, b, c, d] = self.matrix;
         let determinant = a * d - b * c;
@@ -82,7 +80,7 @@ impl Transform {
         Some([(d * x - c * y) / determinant, (a * y - b * x) / determinant])
     }
 
-    /// `self` applied first, then `outer`.
+    /// Applies `self` first, and then `outer`.
     pub fn then(&self, outer: &Self) -> Self {
         let [a1, b1, c1, d1] = self.matrix;
         let [a2, b2, c2, d2] = outer.matrix;
@@ -108,7 +106,6 @@ fn corners(rect: Rect) -> [[f32; 2]; 4] {
     ]
 }
 
-/// The upright box around some points.
 fn around(points: [[f32; 2]; 4]) -> Rect {
     let (mut low, mut high) = (points[0], points[0]);
     for [x, y] in points {

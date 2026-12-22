@@ -1,17 +1,15 @@
-//! Pictures, by the image they show a part of.
-
 use bytemuck::{Pod, Zeroable};
 
-use crate::quad::Round;
+use crate::quad::Rounding;
 use crate::{Corners, Store};
 
-/// The image an instance shows by its slot, the part of it in texels, and the corners rounded.
+/// The image a picture shows, the part of it in texels, and its rounded corners.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
 pub struct ImageStyle {
     pub source: [u16; 4],
     pub image: u32,
-    round: Round,
+    rounding: Rounding,
 }
 
 impl ImageStyle {
@@ -19,36 +17,35 @@ impl ImageStyle {
         Self {
             source,
             image,
-            round: Round::NONE,
+            rounding: Rounding::NONE,
         }
     }
 
     pub const fn radius(self, radius: f32) -> Self {
         Self {
-            round: self.round.radius(radius),
+            rounding: self.rounding.radius(radius),
             ..self
         }
     }
 
-    /// Rounds only `corners` by the radius, and leaves the others square.
+    /// Rounds only these corners.
     pub const fn corners(self, corners: Corners) -> Self {
         Self {
-            round: self.round.corners(corners),
+            rounding: self.rounding.corners(corners),
             ..self
         }
     }
 
-    /// The radius of the corners it rounds, which half of the smaller side limits.
     pub fn corner_radius(&self) -> f32 {
-        self.round.corner_radius()
+        self.rounding.corner_radius()
     }
 
     pub fn rounded(&self) -> Corners {
-        self.round.rounded()
+        self.rounding.rounded()
     }
 }
 
-/// Consecutive picture slots that show the same image: what one draw call can draw.
+/// Consecutive pictures of the same image, drawn in one call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PictureRun {
     pub first: usize,
@@ -57,7 +54,7 @@ pub struct PictureRun {
 }
 
 impl Store<ImageStyle> {
-    /// The runs of pictures in slot order, leaving out free and empty slots.
+    /// Collects the runs in slot order, without the empty slots.
     pub fn runs(&self, runs: &mut Vec<PictureRun>) {
         runs.clear();
         for (slot, (rect, style)) in self.rects.iter().zip(&self.styles).enumerate() {

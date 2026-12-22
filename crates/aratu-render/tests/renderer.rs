@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use aratu_render::{Changes, Gpu, LayerConstants, Pass, Renderer, Shader, Texels, Told, Viewport};
 use aratu_scene::{
-    Atlas, AtlasRegion, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId, PictureId,
-    PictureRun, Placement, QuadStyle, Rect, Rgba, Room, Scene, Store, Transform,
+    Atlas, AtlasChange, AtlasRegion, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId,
+    PictureId, PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, Store, Transform,
 };
 
 const VIEWPORT: Viewport = Viewport {
@@ -461,7 +461,7 @@ impl Screen {
                         break region;
                     }
                     let room = self.scene.make_room([w, h], []);
-                    if let Some(Room::Packed(moves)) = room {
+                    if let Some(AtlasChange::Packed(moves)) = room {
                         let kept = self.glyphs.iter().filter_map(|old| moves.get(*old));
                         self.glyphs = kept.collect();
                     }

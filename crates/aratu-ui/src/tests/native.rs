@@ -193,11 +193,11 @@ fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
 
     let whole = reach(&scene).expect("nothing over it");
     assert_eq!(whole.rect, Rect::new(0.0, 0.0, 200.0, 150.0));
-    assert!(whole.without.is_empty());
+    assert!(whole.excluded.is_empty());
     sheet.set(true);
     flush(&mut scene);
     let part = reach(&scene).expect("above the sheet");
-    assert_eq!(part.without, [Rect::new(0.0, 120.0, 200.0, 30.0)]);
+    assert_eq!(part.excluded, [Rect::new(0.0, 120.0, 200.0, 30.0)]);
     for y in [10.0, 119.0, 121.0, 149.0] {
         let hits = guests::guest_at(&scene, 50.0, y).is_some();
         assert_eq!(part.contains(50.0, y), hits, "at {y}");

@@ -105,7 +105,7 @@ mod mac {
             });
         }
 
-        /// Moves every box on each frame until Metal draws them, and some frames more.
+        /// RegionMoves every box on each frame until Metal draws them, and some frames more.
         fn be_busy(&mut self) {
             for frame in 0..400 {
                 self.turn += 1.0;

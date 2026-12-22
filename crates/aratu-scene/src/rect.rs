@@ -1,8 +1,6 @@
-//! Rectangles.
-
 use bytemuck::{Pod, Zeroable};
 
-/// Position and size in logical pixels, relative to the layer.
+/// A position and a size in logical pixels, relative to the layer.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Rect {

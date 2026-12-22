@@ -61,7 +61,7 @@ impl Indicator {
             opacity: 0.0,
             ..place
         };
-        scene.play(self.layer, Track::new(now, FADE, [place, gone]));
+        scene.play_track(self.layer, Track::new(now, FADE, [place, gone]));
     }
 
     pub(super) fn place(&self, scene: &mut Scene, pane: &Pane, viewport: Rect, scale: f32) {

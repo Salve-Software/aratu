@@ -69,7 +69,7 @@ impl Glide {
 }
 
 impl Host {
-    /// Moves what is coasting by `dt` seconds of it; `true` while something still moves.
+    /// RegionMoves what is coasting by `dt` seconds of it; `true` while something still moves.
     pub(super) fn coast(&mut self, dt: f32, now: Option<f64>) -> bool {
         let mut coasting = false;
         for at in 0..self.panes.order.len() {
@@ -82,7 +82,7 @@ impl Host {
         coasting
     }
 
-    /// Moves one scroll element by `dt` seconds of its coasting; `true` while it still moves.
+    /// RegionMoves one scroll element by `dt` seconds of its coasting; `true` while it still moves.
     fn coast_pane(&mut self, index: usize, dt: f32) -> bool {
         let dragged = self.is_dragged(index);
         let pane = &mut self.panes[index];

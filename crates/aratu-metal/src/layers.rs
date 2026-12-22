@@ -575,7 +575,7 @@ impl LayerTree {
             self.order.extend(order);
         }
 
-        let (layers, atlas, images) = scene.split();
+        let (layers, atlas, images) = scene.split_mut();
         let removed = images.removals() != self.removals;
         if removed {
             self.removals = images.removals();

@@ -1,11 +1,8 @@
-//! Layers: what is drawn together, goes together and is cut to one box.
-
 use std::time::Instant;
 
 use crate::{GlyphStyle, ImageStyle, Placement, QuadId, QuadStyle, Rect, Store, Track, Transform};
 
-/// What another shows in a layer, over all that is the layer's own: by its number, in the box of a
-/// slot, as large and as round as that is.
+/// A native view shown inside a layer, on top of the layer's own content.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Guest {
     pub number: u32,
@@ -14,7 +11,8 @@ pub struct Guest {
     pub style: QuadStyle,
 }
 
-/// What one offset moves together: quads paint first, then images, then glyphs, in slot order.
+/// Content that moves, fades and is clipped together. Quads paint first, then pictures, then
+/// glyphs.
 pub struct Layer {
     pub quads: Store<QuadStyle>,
     pub pictures: Store<ImageStyle>,
@@ -48,12 +46,12 @@ impl Default for Layer {
 }
 
 impl Layer {
-    /// Bytes its quads, pictures and glyphs hold on to.
+    /// Returns the bytes allocated by its columns.
     pub fn bytes(&self) -> usize {
         self.quads.bytes() + self.pictures.bytes() + self.glyphs.bytes()
     }
 
-    /// Decorative layers can pass pointer input through to the content below.
+    /// Sets whether pointer input stops at the layer or goes through it.
     pub fn set_hit_testable(&mut self, enabled: bool) {
         self.hit_testable = enabled;
     }
@@ -62,7 +60,7 @@ impl Layer {
         self.hit_testable
     }
 
-    /// Who shows something of its own in the layer.
+    /// Returns the native view in the layer, if any.
     pub fn guest(&self) -> Option<Guest> {
         let (number, place) = self.guest?;
         let slot = self.quads.slot(place)?;
@@ -74,7 +72,7 @@ impl Layer {
         })
     }
 
-    /// Has something of another's, known by a number, show where a box of the layer is.
+    /// Shows a native view, by number, in the place of a quad.
     pub fn set_guest(&mut self, guest: Option<(u32, QuadId)>) {
         if self.guest != guest {
             self.guest = guest;
@@ -82,12 +80,12 @@ impl Layer {
         }
     }
 
-    /// Where the layer is, or where it ends up when it follows a track.
+    /// Returns the placement of the layer, or the last one of its track.
     pub fn placement(&self) -> Placement {
         self.placement
     }
 
-    /// Puts the layer somewhere, off any track it followed.
+    /// RegionMoves the layer and removes it from its track.
     pub fn place(&mut self, placement: Placement) {
         self.set_offset(placement.offset);
         self.set_stretch(placement.stretch);
@@ -97,7 +95,7 @@ impl Layer {
         self.dirty_track |= self.track.take().is_some();
     }
 
-    /// Where the layer is drawn at an instant.
+    /// Returns the placement at a given time, which a track may change.
     pub fn placement_at(&self, now: Instant) -> Placement {
         match &self.track {
             Some(track) if now < track.end() => track.at(now),
@@ -105,10 +103,9 @@ impl Layer {
         }
     }
 
-    /// Every place the layer has from an instant on, until it is told otherwise.
-    pub(crate) fn places_from(&self, now: Instant) -> &[Placement] {
+    pub(crate) fn placements_from(&self, now: Instant) -> &[Placement] {
         match &self.track {
-            Some(track) if now < track.end() => track.places_from(now),
+            Some(track) if now < track.end() => track.placements_from(now),
             _ => std::slice::from_ref(&self.placement),
         }
     }
@@ -117,8 +114,7 @@ impl Layer {
         self.track.as_ref()
     }
 
-    /// Sends the layer along a track, to stay at its end.
-    pub(crate) fn follow(&mut self, track: Track) {
+    pub(crate) fn set_track(&mut self, track: Track) {
         self.place(track.last());
         self.track = Some(track);
         self.dirty_track = true;
@@ -139,7 +135,7 @@ impl Layer {
         self.placement.stretch
     }
 
-    /// Has its boxes and pictures be wider and taller by so much; it goes with the offset.
+    /// Makes every quad and picture in the layer this much larger.
     pub fn set_stretch(&mut self, stretch: [f32; 2]) {
         if self.placement.stretch != stretch {
             self.placement.stretch = stretch;
@@ -151,7 +147,7 @@ impl Layer {
         self.placement.transform
     }
 
-    /// Scales and turns the layer after its offset; it travels with the offset to a backend.
+    /// Sets the scale and rotation applied after the offset.
     pub fn set_transform(&mut self, transform: Transform) {
         if self.placement.transform != transform {
             self.placement.transform = transform;
@@ -163,7 +159,7 @@ impl Layer {
         self.placement.opacity
     }
 
-    /// How much of the layer shows, from 0 to 1; it travels to a backend with the offset.
+    /// Sets the opacity, from 0 to 1.
     pub fn set_opacity(&mut self, opacity: f32) {
         if self.placement.opacity != opacity {
             self.placement.opacity = opacity;
@@ -171,7 +167,7 @@ impl Layer {
         }
     }
 
-    /// The part of the view the layer may paint, which its offset does not move.
+    /// Returns the visible part of the view, which the offset does not move.
     pub fn clip(&self) -> Option<Rect> {
         self.placement.clip
     }
@@ -203,7 +199,7 @@ impl Layer {
         self.dirty_guest = true;
     }
 
-    /// The offset, opacity or transform changed since a backend last took the change.
+    /// Returns whether the placement changed since a backend last took the change.
     pub fn offset_changed(&self) -> bool {
         self.dirty_offset
     }
@@ -216,17 +212,17 @@ impl Layer {
         std::mem::take(&mut self.dirty_clip)
     }
 
-    /// Whether another came to show something in the layer, or left it, since the last call.
+    /// Returns whether the native view changed since the last call.
     pub fn take_guest_change(&mut self) -> bool {
         std::mem::take(&mut self.dirty_guest)
     }
 
-    /// Whether the layer was put on a track, or off one, since the last call.
+    /// Returns whether the track changed since the last call.
     pub fn take_track_change(&mut self) -> bool {
         std::mem::take(&mut self.dirty_track)
     }
 
-    /// Where a layer on a track is now, for a backend that draws each frame; at its end, for good.
+    /// Advances a layer on a track to `now`; a layer whose track ended stays at its end.
     pub fn advance(&mut self, now: Instant) -> Option<Placement> {
         self.dirty_track = false;
         let track = self.track.as_ref()?;

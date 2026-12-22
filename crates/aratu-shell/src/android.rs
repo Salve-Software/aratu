@@ -14,7 +14,7 @@ use aratu_android::{
     PollEvent, Touch, Way, Window,
 };
 use aratu_render::WindowRenderer;
-use aratu_scene::{Reach, Rgba};
+use aratu_scene::{HitArea, Rgba};
 
 use self::painter::{Painter, With};
 use crate::mirror::{Aid, Mirror};
@@ -500,10 +500,10 @@ impl<A: App> Runner<A> {
         else {
             return;
         };
-        let opening = |(_, reach): &(u32, Reach)| Opening {
+        let opening = |(_, reach): &(u32, HitArea)| Opening {
             sides: inside(reach.rect, scale),
-            without: reach
-                .without
+            excluded: reach
+                .excluded
                 .iter()
                 .map(|over| around(*over, scale))
                 .collect(),

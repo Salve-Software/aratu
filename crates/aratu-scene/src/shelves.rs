@@ -1,22 +1,20 @@
-//! Rectangles placed in a box on shelves, one below the other, and given back.
+//! A shelf allocator for the regions of an atlas.
 
-/// Empty space left between neighbours, so linear sampling does not mix one with the other.
+// Linear sampling would mix neighbors that touch.
 pub(crate) const GUTTER: u32 = 1;
 
-/// A span of a shelf that its regions left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Hole {
+struct Gap {
     start: u32,
     end: u32,
 }
 
-/// Regions side by side, from the left, under a height the first of them set.
 #[derive(Clone, Debug)]
 struct Shelf {
     y: u32,
     height: u32,
     end: u32,
-    holes: Vec<Hole>,
+    holes: Vec<Gap>,
 }
 
 impl Shelf {
@@ -33,8 +31,7 @@ impl Shelf {
         self.end == 0
     }
 
-    /// The narrowest hole a region this wide fits in.
-    fn hole_for(&self, width: u32) -> Option<usize> {
+    fn best_gap(&self, width: u32) -> Option<usize> {
         let spans = self.holes.iter().map(|hole| hole.end - hole.start);
         let fits = spans
             .enumerate()
@@ -43,7 +40,7 @@ impl Shelf {
     }
 
     fn take(&mut self, width: u32) -> u32 {
-        let Some(at) = self.hole_for(width) else {
+        let Some(at) = self.best_gap(width) else {
             let x = self.end;
             self.end += width + GUTTER;
             return x;
@@ -57,7 +54,7 @@ impl Shelf {
         x
     }
 
-    fn give_back(&mut self, mut hole: Hole) {
+    fn give_back(&mut self, mut hole: Gap) {
         let mut at = self.holes.partition_point(|other| other.start < hole.start);
         if let Some(next) = self.holes.get(at)
             && next.start == hole.end
@@ -75,7 +72,7 @@ impl Shelf {
     }
 }
 
-/// Places rectangles in a box on shelves, and takes them back.
+/// Allocates rectangles on shelves and takes them back.
 #[derive(Debug, Default)]
 pub struct Shelves {
     width: u32,
@@ -96,31 +93,31 @@ impl Shelves {
         (self.width, self.height)
     }
 
-    /// How many rows, from the top, belong to some shelf.
+    /// Returns how many rows, from the top, belong to a shelf.
     pub fn used_height(&self) -> u32 {
         self.shelves.last().map_or(0, |last| last.y + last.height)
     }
 
-    /// Reserves a rectangle on the shelf that wastes the least; `None` if it does not fit.
+    /// Reserves a rectangle on the shelf that wastes the least; `None` when it does not fit.
     pub fn allocate(&mut self, width: u32, height: u32) -> Option<[u16; 4]> {
         let at = self.shelf_for(width, height)?;
         if at == self.shelves.len() {
             self.shelves.push(Shelf::new(self.next_y(), height));
         }
         if self.shelves[at].is_empty() {
-            self.cut(at, height);
+            self.split_shelf(at, height);
         }
         let shelf = &mut self.shelves[at];
         let x = shelf.take(width);
         Some([x, shelf.y, width, height].map(|side| side as u16))
     }
 
-    /// Takes back a rectangle that `allocate` gave; empty shelves join, to be cut again.
+    /// Frees a rectangle returned by `allocate`.
     pub fn release(&mut self, region: [u16; 4]) {
         let [x, y, width, _] = region.map(u32::from);
         let found = self.shelves.binary_search_by_key(&y, |shelf| shelf.y);
         let mut at = found.expect("a region of these shelves");
-        self.shelves[at].give_back(Hole {
+        self.shelves[at].give_back(Gap {
             start: x,
             end: x + width + GUTTER,
         });
@@ -128,11 +125,11 @@ impl Shelves {
             return;
         }
         if self.shelves.get(at + 1).is_some_and(Shelf::is_empty) {
-            self.join(at);
+            self.merge_with_next(at);
         }
         if at > 0 && self.shelves[at - 1].is_empty() {
             at -= 1;
-            self.join(at);
+            self.merge_with_next(at);
         }
         if at + 1 == self.shelves.len() {
             self.shelves.pop();
@@ -150,13 +147,11 @@ impl Shelves {
         }
     }
 
-    /// Makes the box this tall, with every region in its place.
     pub(crate) fn grow(&mut self, height: u32) {
         self.height = height;
     }
 
-    /// Leaves an empty shelf with `height` rows, and the rest of its rows to another after it.
-    fn cut(&mut self, at: usize, height: u32) {
+    fn split_shelf(&mut self, at: usize, height: u32) {
         let Shelf { y, height: all, .. } = self.shelves[at];
         self.shelves[at].height = height;
         if all > height + GUTTER {
@@ -165,19 +160,17 @@ impl Shelves {
         }
     }
 
-    /// Makes one empty shelf of two.
-    fn join(&mut self, at: usize) {
+    fn merge_with_next(&mut self, at: usize) {
         let next = self.shelves.remove(at + 1);
         self.shelves[at].height = next.y + next.height - self.shelves[at].y;
     }
 
-    /// The lowest shelf in use tall enough, unless it is far too tall and there are rows to cut.
     fn shelf_for(&self, width: u32, height: u32) -> Option<usize> {
         if width == 0 || height == 0 || width > self.width {
             return None;
         }
         let fits = |shelf: &Shelf| {
-            let room = shelf.end + width <= self.width || shelf.hole_for(width).is_some();
+            let room = shelf.end + width <= self.width || shelf.best_gap(width).is_some();
             shelf.height >= height && room
         };
         let lowest = |empty: bool| {

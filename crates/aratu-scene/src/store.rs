@@ -1,12 +1,10 @@
-//! Instances in columns, a slot for each, that know what of them changed.
-
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::marker::PhantomData;
 
 use crate::{DirtyPages, GlyphStyle, ImageStyle, PAGE_SLOTS, QuadStyle, Rect, SlotRun};
 
-/// Stops resolving when the item is removed, even if the slot is reused.
+/// The id of an item, which stops resolving once the item is removed.
 pub struct SlotId<S> {
     pub(crate) slot: u32,
     generation: u32,
@@ -47,7 +45,7 @@ impl<S> std::fmt::Debug for SlotId<S> {
     }
 }
 
-/// Two columns of instances, rectangle and style, with stable slots and dirty pages.
+/// The rectangles and styles of the quads, glyphs or pictures of a layer, in stable slots.
 pub struct Store<S> {
     pub(crate) rects: Vec<Rect>,
     pub(crate) styles: Vec<S>,
@@ -160,7 +158,7 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         self.live == 0
     }
 
-    /// Every slot's rectangle, a free slot's empty, in paint order.
+    /// Returns the rectangle of every slot, in paint order; a free slot has an empty one.
     pub fn rects(&self) -> &[Rect] {
         &self.rects
     }
@@ -169,12 +167,12 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         &self.styles
     }
 
-    /// Length of the columns counting free slots: it is the instance count of the draw call.
+    /// Returns the number of slots, free ones included: the instance count of the draw call.
     pub fn slots(&self) -> usize {
         self.rects.len()
     }
 
-    /// Bytes it holds on to, for slots in use or vacant.
+    /// Returns the bytes allocated.
     pub fn bytes(&self) -> usize {
         self.rects.capacity() * size_of::<Rect>()
             + self.styles.capacity() * size_of::<S>()
@@ -188,12 +186,12 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         !self.dirty_rects.is_empty() || !self.dirty_styles.is_empty()
     }
 
-    /// The pages with a change in either column since they were flushed, in order.
+    /// Iterates over the pages with a change in either column.
     pub fn dirty_pages(&self) -> impl Iterator<Item = usize> + '_ {
         self.dirty_rects.union(&self.dirty_styles)
     }
 
-    /// How many insertions, removals and rectangle or style changes happened since the last call.
+    /// Returns how many changes happened since the last call.
     pub fn take_changes(&mut self) -> u32 {
         std::mem::take(&mut self.changes)
     }
@@ -220,7 +218,7 @@ impl<S: Copy + Default + PartialEq> Store<S> {
             .drain(styles.len(), |run| upload(run.start, &styles[run]));
     }
 
-    /// Hands over both columns at the runs of slots that changed, and leaves them clean.
+    /// Visits the runs of slots that changed and marks them clean.
     pub fn flush(&mut self, mut take: impl FnMut(SlotRun, &[Rect], &[S])) {
         let (rects, styles) = (&self.rects, &self.styles);
         let (moved, restyled) = (&mut self.dirty_rects, &mut self.dirty_styles);
@@ -230,8 +228,8 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         });
     }
 
-    /// Takes a run as changed once more, when what `flush` handed over went nowhere.
-    pub fn unflush(&mut self, run: &SlotRun) {
+    /// Marks a run dirty again, for when what `flush` gave could not be uploaded.
+    pub fn restore_dirty(&mut self, run: &SlotRun) {
         for slot in run.slots.clone().step_by(PAGE_SLOTS) {
             if run.rects {
                 self.dirty_rects.mark(slot);
@@ -257,9 +255,8 @@ impl<S: Copy + Default + PartialEq> Store<S> {
 }
 
 impl Store<QuadStyle> {
-    /// The topmost quad at a point, through the shadows, which nothing is hit by, when each is as
-    /// much larger than it is as `stretch` says.
-    pub fn box_at(&self, x: f32, y: f32, stretch: [f32; 2]) -> Option<QuadId> {
+    /// Returns the topmost quad at a point, ignoring shadows; `stretch` enlarges every quad.
+    pub fn quad_at(&self, x: f32, y: f32, stretch: [f32; 2]) -> Option<QuadId> {
         let [wider, taller] = stretch;
         let slot = (self.rects.iter().zip(&self.styles)).rposition(|(rect, style)| {
             let (w, h) = (rect.w + wider, rect.h + taller);
@@ -355,10 +352,10 @@ pub(crate) mod tests {
         let shadow = QuadStyle::shadow(Rgba::BLACK, 4.0);
         store.insert(Rect::new(5.0, 5.0, 10.0, 10.0), shadow);
         let as_it_is = [0.0, 0.0];
-        assert_eq!(store.box_at(7.0, 7.0, as_it_is), Some(under));
-        assert_eq!(store.box_at(12.0, 12.0, as_it_is), None);
-        assert_eq!(store.box_at(12.0, 12.0, [3.0, 3.0]), Some(under));
-        assert_eq!(store.box_at(7.0, 7.0, [0.0, -4.0]), None);
+        assert_eq!(store.quad_at(7.0, 7.0, as_it_is), Some(under));
+        assert_eq!(store.quad_at(12.0, 12.0, as_it_is), None);
+        assert_eq!(store.quad_at(12.0, 12.0, [3.0, 3.0]), Some(under));
+        assert_eq!(store.quad_at(7.0, 7.0, [0.0, -4.0]), None);
     }
 
     #[test]
@@ -404,7 +401,7 @@ pub(crate) mod tests {
         store.flush(|run, _, _| lost.push(run));
         store.set_style(ids[999], RED.radius(3.0));
 
-        lost.iter().for_each(|run| store.unflush(run));
+        lost.iter().for_each(|run| store.restore_dirty(run));
         let mut runs = Vec::new();
         store.flush(|run, rects, styles| {
             assert_eq!(

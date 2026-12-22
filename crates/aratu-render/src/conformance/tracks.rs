@@ -31,7 +31,7 @@ pub fn a_layer_on_a_track_is_drawn_on_its_way<S: Stage>() {
     stage.sync(&mut scene);
     assert_eq!(stage.shoot(WHITE).at(2, 8), BLUE);
 
-    scene.play(layer, track);
+    scene.play_track(layer, track);
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);
 
@@ -62,7 +62,7 @@ pub fn a_clip_goes_along_the_track_of_its_layer<S: Stage>() {
     stage.sync(&mut scene);
     assert_eq!(stage.shoot(WHITE).at(12, 8), WHITE, "cut at ten");
 
-    scene.play(layer, track);
+    scene.play_track(layer, track);
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);
 
@@ -80,7 +80,7 @@ pub fn a_track_that_ended_leaves_its_layer_at_the_last_place<S: Stage>() {
     let layer = scene.push_layer();
     let square = Rect::new(0.0, 0.0, 20.0, 16.0);
     scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
-    scene.play(layer, track);
+    scene.play_track(layer, track);
 
     for _ in 0..2 {
         stage.sync(&mut scene);
@@ -99,7 +99,7 @@ pub fn a_layer_placed_again_leaves_its_track<S: Stage>() {
     let layer = scene.push_layer();
     let square = Rect::new(0.0, 0.0, 20.0, 16.0);
     scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
-    scene.play(layer, track);
+    scene.play_track(layer, track);
     stage.sync(&mut scene);
 
     scene[layer].place(at(50.0));
@@ -186,7 +186,7 @@ pub fn a_box_stretches_along_the_track_of_its_layer<S: Stage>() {
     (scene[layer].quads).insert(Rect::new(0.0, 20.0, 20.0, 20.0), shadow);
     (scene[layer].quads).insert(Rect::new(0.0, 0.0, 20.0, 16.0), QuadStyle::fill(BLUE));
     (scene[layer].quads).insert(Rect::new(0.0, 0.0, 0.0, 10.0), QuadStyle::fill(RED));
-    scene.play(layer, track);
+    scene.play_track(layer, track);
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);
 

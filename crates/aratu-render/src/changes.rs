@@ -132,7 +132,7 @@ impl Told {
 
         let removed = self.leave_images(&scene.images, changes);
         let now = Instant::now();
-        let (layers, _, images) = scene.split();
+        let (layers, _, images) = scene.split_mut();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {
                 self.layers.push(ToldLayer::default());
@@ -180,9 +180,9 @@ impl Told {
             }
             let [quads, pictures, glyphs] =
                 (part.stores).map(|store| changes.runs[store.runs].iter().map(|part| &part.run));
-            quads.for_each(|run| layer.quads.unflush(run));
-            pictures.for_each(|run| layer.pictures.unflush(run));
-            glyphs.for_each(|run| layer.glyphs.unflush(run));
+            quads.for_each(|run| layer.quads.restore_dirty(run));
+            pictures.for_each(|run| layer.pictures.restore_dirty(run));
+            glyphs.for_each(|run| layer.glyphs.restore_dirty(run));
         }
         if let Some(part) = changes.atlas.take() {
             scene.atlas.mark(part.region);

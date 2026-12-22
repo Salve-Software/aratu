@@ -5,23 +5,21 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::{Rect, Rgba};
 
-/// Parts of a point that a radius, a border and a blur are kept in.
-const PARTS: f32 = 64.0;
-/// Parts of a turn that the angle of a gradient is kept in.
-const TURN: f32 = 65_536.0;
+const SUBUNITS: f32 = 64.0;
+const ANGLE_STEPS: f32 = 65_536.0;
 
 const GRADIENT: u16 = 1;
 const SHADOW: u16 = 2;
 
 const fn parts(points: f32) -> u16 {
-    (points * PARTS + 0.5) as u16
+    (points * SUBUNITS + 0.5) as u16
 }
 
 fn points(parts: u16) -> f32 {
-    f32::from(parts) / PARTS
+    f32::from(parts) / SUBUNITS
 }
 
-/// Some of the four corners of a box, as the ones its radius rounds.
+/// A set of corners of a box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Corners(u8);
 
@@ -37,7 +35,7 @@ impl Corners {
     pub const RIGHT: Self = Self(10);
     pub const ALL: Self = Self(15);
 
-    /// A bit for each corner: top left the lowest, then top right, bottom left and bottom right.
+    /// Returns a bit per corner: top left, top right, bottom left, bottom right.
     pub const fn bits(self) -> u8 {
         self.0
     }
@@ -61,15 +59,14 @@ impl BitOr for Corners {
     }
 }
 
-/// A radius and, in the low bits of the other half, the corners it leaves square.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
-pub(crate) struct Round {
+pub(crate) struct Rounding {
     radius: u16,
     square: u16,
 }
 
-impl Round {
+impl Rounding {
     pub(crate) const NONE: Self = Self {
         radius: 0,
         square: 0,
@@ -98,7 +95,6 @@ impl Round {
     }
 }
 
-/// What a quad paints; its two colors are a fill and a border, two ends, or a shadow's alone.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum QuadKind {
     Box,
@@ -106,13 +102,13 @@ pub enum QuadKind {
     Shadow { blur: f32 },
 }
 
-/// A box with a fill and a border, a gradient or a shadow, with the corners a radius rounds.
+/// How a quad is painted: a fill with a border, a gradient or a shadow, with rounded corners.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
 pub struct QuadStyle {
     pub fill: Rgba,
     pub border_color: Rgba,
-    round: Round,
+    rounding: Rounding,
     kind: u16,
     extent: u16,
 }
@@ -122,24 +118,24 @@ impl QuadStyle {
         Self {
             fill,
             border_color: Rgba::TRANSPARENT,
-            round: Round::NONE,
+            rounding: Rounding::NONE,
             kind: 0,
             extent: 0,
         }
     }
 
-    /// From one color to the other along a line at `radians` from upwards, clockwise.
+    /// Creates a gradient along a line at `radians` clockwise from the top.
     pub fn gradient(from: Rgba, to: Rgba, radians: f32) -> Self {
         let turns = (radians / TAU).rem_euclid(1.0);
         Self {
             border_color: to,
             kind: GRADIENT,
-            extent: (turns * TURN).round() as u32 as u16,
+            extent: (turns * ANGLE_STEPS).round() as u32 as u16,
             ..Self::fill(from)
         }
     }
 
-    /// The shape of the quad in one color, with an edge that fades over `blur` points each way.
+    /// Creates a shadow, blurred by `blur` points on each side of the edge.
     pub const fn shadow(color: Rgba, blur: f32) -> Self {
         Self {
             kind: SHADOW,
@@ -150,20 +146,20 @@ impl QuadStyle {
 
     pub const fn radius(self, radius: f32) -> Self {
         Self {
-            round: self.round.radius(radius),
+            rounding: self.rounding.radius(radius),
             ..self
         }
     }
 
-    /// Rounds only `corners` by the radius, and leaves the others square.
+    /// Rounds only these corners.
     pub const fn corners(self, corners: Corners) -> Self {
         Self {
-            round: self.round.corners(corners),
+            rounding: self.rounding.corners(corners),
             ..self
         }
     }
 
-    /// Paints a line inside the edge of a box, which a gradient or a shadow has no room for.
+    /// Sets a border inside the edge; gradients and shadows have none.
     pub const fn border(self, width: f32, color: Rgba) -> Self {
         assert!(self.kind == 0, "only a box has a border");
         Self {
@@ -176,7 +172,7 @@ impl QuadStyle {
     pub fn kind(&self) -> QuadKind {
         match self.kind {
             GRADIENT => QuadKind::Gradient {
-                radians: f32::from(self.extent) / TURN * TAU,
+                radians: f32::from(self.extent) / ANGLE_STEPS * TAU,
             },
             SHADOW => QuadKind::Shadow {
                 blur: points(self.extent),
@@ -185,16 +181,14 @@ impl QuadStyle {
         }
     }
 
-    /// The radius of the corners it rounds, which half of the smaller side limits.
     pub fn corner_radius(&self) -> f32 {
-        self.round.corner_radius()
+        self.rounding.corner_radius()
     }
 
     pub fn rounded(&self) -> Corners {
-        self.round.rounded()
+        self.rounding.rounded()
     }
 
-    /// How wide the line inside the edge of a box is.
     pub fn border_width(&self) -> f32 {
         match self.kind {
             0 => points(self.extent),
@@ -202,8 +196,8 @@ impl QuadStyle {
         }
     }
 
-    /// How far past its rectangle it paints, which only a shadow does.
-    pub fn reach(&self) -> f32 {
+    /// Returns how far a shadow paints past its rectangle; zero for anything else.
+    pub fn shadow_margin(&self) -> f32 {
         match self.kind() {
             QuadKind::Shadow { blur } => 1.5 * blur,
             _ => 0.0,
@@ -214,20 +208,20 @@ impl QuadStyle {
         self.kind == SHADOW
     }
 
-    /// Whether it is a fill and nothing else, in a box with its corners all alike.
+    /// Returns whether it is a plain fill, with all its corners equal.
     pub fn is_plain(&self) -> bool {
-        let alike = self.round.radius == 0 || self.round.square == 0;
+        let alike = self.rounding.radius == 0 || self.rounding.square == 0;
         self.kind == 0 && self.extent == 0 && alike
     }
 
-    /// Whether nothing shows through it anywhere, not even at its corners.
+    /// Returns whether it hides everything under it, corners included.
     pub fn is_opaque(&self) -> bool {
-        let square = self.round.radius == 0 || self.round.square == Corners::ALL.0 as u16;
+        let square = self.rounding.radius == 0 || self.rounding.square == Corners::ALL.0 as u16;
         self.kind == 0 && self.extent == 0 && square && self.fill.0[3] == u8::MAX
     }
 
-    /// What nothing shows through of a box at `rect`, without the ends its round corners are at.
-    pub fn opaque_part(&self, rect: Rect) -> Option<Rect> {
+    /// Returns the part of `rect` that hides what is under it.
+    pub fn opaque_rect(&self, rect: Rect) -> Option<Rect> {
         let [fill, end] = [self.fill, self.border_color].map(|color| color.0[3] == u8::MAX);
         let is_opaque = match self.kind {
             SHADOW => false,
@@ -242,8 +236,8 @@ impl QuadStyle {
         })
     }
 
-    /// Whether it paints nothing, in either of its colors.
-    pub fn is_clear(&self) -> bool {
+    /// Returns whether it paints nothing.
+    pub fn is_transparent(&self) -> bool {
         self.fill.0[3] | self.border_color.0[3] == 0
     }
 }
@@ -324,7 +318,7 @@ mod tests {
     #[test]
     fn a_box_hides_what_is_between_its_round_corners() {
         let rect = Rect::new(10.0, 20.0, 100.0, 50.0);
-        let part = |style: QuadStyle, rect| style.opaque_part(rect);
+        let part = |style: QuadStyle, rect| style.opaque_rect(rect);
         let whole = QuadStyle::fill(RED);
         assert_eq!(part(whole, rect), Some(rect));
         assert_eq!(part(whole.border(2.0, Rgba::TRANSPARENT), rect), Some(rect));
@@ -346,10 +340,10 @@ mod tests {
     #[test]
     fn a_style_is_clear_when_no_color_of_it_shows() {
         let clear = QuadStyle::fill(Rgba::TRANSPARENT);
-        assert!(clear.is_clear() && !QuadStyle::fill(RED).is_clear());
-        assert!(!clear.border(1.0, BLUE).is_clear());
-        assert!(!QuadStyle::gradient(Rgba::TRANSPARENT, BLUE, 0.0).is_clear());
-        assert!(QuadStyle::shadow(Rgba::TRANSPARENT, 8.0).is_clear());
+        assert!(clear.is_transparent() && !QuadStyle::fill(RED).is_transparent());
+        assert!(!clear.border(1.0, BLUE).is_transparent());
+        assert!(!QuadStyle::gradient(Rgba::TRANSPARENT, BLUE, 0.0).is_transparent());
+        assert!(QuadStyle::shadow(Rgba::TRANSPARENT, 8.0).is_transparent());
     }
 
     #[test]

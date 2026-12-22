@@ -48,7 +48,7 @@ impl Element {
         Some(shift)
     }
 
-    /// Moves the element and what is in it by points across and down, with no layout.
+    /// RegionMoves the element and what is in it by points across and down, with no layout.
     pub fn offset<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.motion.get_or_insert_default().offset = Some(by.into_prop().0);
         self
@@ -72,7 +72,7 @@ impl Element {
         self
     }
 
-    /// Moves the element and what is in it by multiples of its own size, with no layout.
+    /// RegionMoves the element and what is in it by multiples of its own size, with no layout.
     pub fn slide<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.motion.get_or_insert_default().slide = Some(by.into_prop().0);
         self

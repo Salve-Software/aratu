@@ -404,7 +404,7 @@ impl Pages {
         pages.min_by_key(|(_, held)| *held).map(|(at, _)| at)
     }
 
-    /// Moves the runs of a page to others and gives it up, unless one finds no room.
+    /// RegionMoves the runs of a page to others and gives it up, unless one finds no room.
     fn close(&mut self, closing: usize) {
         let Some(page) = &mut self.pages[closing] else {
             return;

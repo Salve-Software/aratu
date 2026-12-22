@@ -1,14 +1,14 @@
-//! Columnar retained scene, with the record of what changed since the last frame.
+//! A retained scene in columns, which records what changed since the last frame.
 
 mod atlas;
 mod color;
 mod dirty;
 mod glyph;
+mod hit_area;
 mod images;
 mod layer;
 mod picture;
 mod quad;
-mod reach;
 mod rect;
 mod shelves;
 mod store;
@@ -18,15 +18,15 @@ mod transform;
 use std::ops::{Index, IndexMut};
 use std::time::Instant;
 
-pub use atlas::{Atlas, AtlasRegion, Moves, Room};
+pub use atlas::{Atlas, AtlasChange, AtlasRegion, RegionMoves};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
 pub use glyph::GlyphStyle;
+pub use hit_area::HitArea;
 pub use images::{Image, ImageId, Images};
 pub use layer::{Guest, Layer};
 pub use picture::{ImageStyle, PictureRun};
 pub use quad::{Corners, QuadKind, QuadStyle};
-pub use reach::Reach;
 pub use rect::Rect;
 pub use shelves::Shelves;
 pub use store::{GlyphId, PictureId, QuadId, SlotId, Store};
@@ -48,7 +48,7 @@ pub struct Hit {
     pub quad: QuadId,
 }
 
-/// Layers and the order they paint in, back to front, with ids that outlast that order.
+/// The layers of the screen and their paint order.
 #[derive(Default)]
 pub struct Scene {
     layers: Vec<Layer>,
@@ -65,14 +65,14 @@ impl Scene {
         Self::default()
     }
 
-    /// A new layer above every other.
+    /// Adds a layer on top of the others.
     pub fn push_layer(&mut self) -> LayerId {
         let id = self.allocate();
         self.order.push(id);
         id
     }
 
-    /// A new layer right above `below`, or under every other when there is none.
+    /// Adds a layer right above `below`, or under every other one.
     pub fn insert_layer(&mut self, below: Option<LayerId>) -> LayerId {
         let at = below
             .and_then(|below| self.order.iter().position(|id| *id == below))
@@ -82,7 +82,7 @@ impl Scene {
         id
     }
 
-    /// A new layer right under another.
+    /// Adds a layer right under another.
     pub fn insert_layer_under(&mut self, above: LayerId) -> LayerId {
         let at = self.order.iter().position(|id| *id == above);
         let id = self.allocate();
@@ -90,7 +90,7 @@ impl Scene {
         id
     }
 
-    /// Takes a layer and everything in it out of the scene; its id may be given out again.
+    /// Removes a layer and its content.
     pub fn remove_layer(&mut self, id: LayerId) {
         let Some(at) = self.order.iter().position(|listed| *listed == id) else {
             return;
@@ -115,7 +115,7 @@ impl Scene {
         }
     }
 
-    /// The layers in paint order, back to front.
+    /// Returns the layers in paint order, back to front.
     pub fn order(&self) -> &[LayerId] {
         &self.order
     }
@@ -124,7 +124,7 @@ impl Scene {
         std::mem::take(&mut self.reordered)
     }
 
-    /// Every layer slot, indexed by `LayerId::index`; one whose layer was removed is empty.
+    /// Returns every layer slot, indexed by `LayerId::index`; the slot of a removed layer is empty.
     pub fn layers(&self) -> &[Layer] {
         &self.layers
     }
@@ -133,33 +133,33 @@ impl Scene {
         &mut self.layers
     }
 
-    /// The layers to change and the atlas and images to read, at the same time.
-    pub fn split(&mut self) -> (&mut [Layer], &Atlas, &Images) {
+    /// Borrows the layers mutably and the atlas and images immutably.
+    pub fn split_mut(&mut self) -> (&mut [Layer], &Atlas, &Images) {
         (&mut self.layers, &self.atlas, &self.images)
     }
 
-    /// Makes room in the atlas for a glyph of `need`, keeping the ones drawn and the `pinned`.
+    /// Makes room in the atlas for a region of `need`, keeping what is drawn or `pinned`.
     pub fn make_room(
         &mut self,
         need: [u32; 2],
         pinned: impl IntoIterator<Item = [u16; 4]>,
-    ) -> Option<Room> {
+    ) -> Option<AtlasChange> {
         match self.atlas.grow_for(need) {
-            true => Some(Room::Grown),
-            false => self.pack_for(need, pinned.into_iter().map(atlas::number).collect()),
+            true => Some(AtlasChange::Grown),
+            false => self.pack_for(need, pinned.into_iter().map(atlas::region_key).collect()),
         }
     }
 
-    fn pack_for(&mut self, need: [u32; 2], mut used: Vec<u64>) -> Option<Room> {
+    fn pack_for(&mut self, need: [u32; 2], mut used: Vec<u64>) -> Option<AtlasChange> {
         for layer in &self.layers {
-            used.extend(layer.glyphs.regions().map(atlas::number));
+            used.extend(layer.glyphs.regions().map(atlas::region_key));
         }
         used.sort_unstable();
         used.dedup();
         let room = self.atlas.make_room(need, &used)?;
-        if let Room::Packed(moves) = &room {
+        if let AtlasChange::Packed(moves) = &room {
             for layer in &mut self.layers {
-                layer.glyphs.follow(moves);
+                layer.glyphs.apply_moves(moves);
             }
         }
         Some(room)
@@ -169,21 +169,21 @@ impl Scene {
         self.reordered || self.atlas.is_dirty() || self.layers.iter().any(Layer::is_dirty)
     }
 
-    /// Sends a layer along a track.
-    pub fn play(&mut self, id: LayerId, track: Track) {
+    /// RegionMoves a layer along a track.
+    pub fn play_track(&mut self, id: LayerId, track: Track) {
         let end = track.end();
         self.moving_until = Some(self.moving_until.map_or(end, |until| until.max(end)));
-        self[id].follow(track);
+        self[id].set_track(track);
     }
 
-    /// Whether some layer is on a track that no backend has taken to its end.
+    /// Returns whether a layer is still moving along a track.
     pub fn is_playing(&self) -> bool {
         let playing = |layer: &Layer| layer.track().is_some();
         self.moving_until.is_some() && self.layers.iter().any(playing)
     }
 
-    /// Until when some layer may be on its way along a track.
-    pub fn moving_until(&self) -> Option<Instant> {
+    /// Returns when the last track ends.
+    pub fn tracks_end(&self) -> Option<Instant> {
         self.moving_until
     }
 
@@ -198,7 +198,7 @@ impl Scene {
             }
             let [x, y] = place.transform.invert([x, y])?;
             let [dx, dy] = place.offset;
-            let quad = layer.quads.box_at(x - dx, y - dy, place.stretch)?;
+            let quad = layer.quads.quad_at(x - dx, y - dy, place.stretch)?;
             Some(Hit { layer: *id, quad })
         })
     }
@@ -293,8 +293,8 @@ mod tests {
             let start = std::time::Instant::now();
             let packed = scene.make_room([24, 36], []);
             let packing = start.elapsed();
-            assert!(matches!(grown, Some(Room::Grown)));
-            assert!(matches!(packed, Some(Room::Packed(_))));
+            assert!(matches!(grown, Some(AtlasChange::Grown)));
+            assert!(matches!(packed, Some(AtlasChange::Packed(_))));
             println!("{shown} glyphs of 300 rasters: grown in {growing:?}, packed in {packing:?}");
         }
     }
@@ -320,7 +320,7 @@ mod tests {
 
         let room = scene.make_room([100, 20], []);
 
-        assert!(matches!(room, Some(Room::Packed(_))));
+        assert!(matches!(room, Some(AtlasChange::Packed(_))));
         assert_eq!(scene.atlas.used_height(), 28, "the two left share a shelf");
         for (at, id) in ids.iter().enumerate().skip(7) {
             let [x, y, w, h] = scene[layer].glyphs.style(*id).unwrap().atlas;

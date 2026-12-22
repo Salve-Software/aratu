@@ -1,29 +1,26 @@
-//! Where a point hits one box and no other, for whoever has to know it ahead of the point.
+//! The area where a box receives input, computed ahead of the touch.
 
 use std::time::Instant;
 
 use crate::{Hit, Placement, Rect, Scene};
 
-/// How many boxes over another are told apart; more are taken for all that is around them.
-const TOLD: usize = 16;
+const MAX_EXCLUDED: usize = 16;
 
-/// Where a point hits a box: where that shows, without the boxes that are over it there or will be
-/// on their tracks.
+/// The area where a box is hit: its visible rectangle, minus the boxes on top of it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Reach {
+pub struct HitArea {
     pub rect: Rect,
-    pub without: Vec<Rect>,
+    pub excluded: Vec<Rect>,
 }
 
-impl Reach {
-    /// Whether a point is in it, which it is of no point that hits something else.
+impl HitArea {
+    /// Returns whether a point hits the box.
     pub fn contains(&self, x: f32, y: f32) -> bool {
-        self.rect.contains(x, y) && !self.without.iter().any(|over| over.contains(x, y))
+        self.rect.contains(x, y) && !self.excluded.iter().any(|over| over.contains(x, y))
     }
 }
 
-/// What two rectangles have in common, if they do.
-fn common(one: Rect, other: Rect) -> Option<Rect> {
+fn intersection(one: Rect, other: Rect) -> Option<Rect> {
     let (left, top) = (one.x.max(other.x), one.y.max(other.y));
     let right = (one.x + one.w).min(other.x + other.w);
     let bottom = (one.y + one.h).min(other.y + other.h);
@@ -31,7 +28,6 @@ fn common(one: Rect, other: Rect) -> Option<Rect> {
     is_some.then(|| Rect::new(left, top, right - left, bottom - top))
 }
 
-/// The rectangle around two.
 fn around(one: Rect, other: Rect) -> Rect {
     let (left, top) = (one.x.min(other.x), one.y.min(other.y));
     let right = (one.x + one.w).max(other.x + other.w);
@@ -39,52 +35,55 @@ fn around(one: Rect, other: Rect) -> Rect {
     Rect::new(left, top, right - left, bottom - top)
 }
 
-/// The upright box around where a box is drawn by where its layer is, as the clip cuts it.
-fn shown(place: &Placement, rect: Rect) -> Option<Rect> {
+fn visible_bounds(place: &Placement, rect: Rect) -> Option<Rect> {
     let ([dx, dy], [wider, taller]) = (place.offset, place.stretch);
     let there = Rect::new(rect.x + dx, rect.y + dy, rect.w + wider, rect.h + taller);
     let there = place.transform.bounds(there);
-    common(there, place.clip.unwrap_or(there)).filter(|_| place.opacity > 0.0)
+    intersection(there, place.clip.unwrap_or(there)).filter(|_| place.opacity > 0.0)
 }
 
 impl Scene {
-    /// Where a point hits a box, as `hit_test` does, until a layer is told otherwise. `None` where all
-    /// of it is hidden, or while it is on a track itself.
-    pub fn reach(&self, of: Hit) -> Option<Reach> {
+    /// Returns the hit area of a box; `None` when it is hidden or moving along a track.
+    pub fn hit_area(&self, of: Hit) -> Option<HitArea> {
         let now = Instant::now();
         let depth = self.order.iter().position(|id| *id == of.layer)?;
         let own = &self[of.layer];
         let slot = own.quads.slot(of.quad)?;
-        let [place] = own.places_from(now) else {
+        let [place] = own.placements_from(now) else {
             return None;
         };
-        let seen = shown(place, own.quads.rects()[slot]).filter(|_| own.hit_testable())?;
-        let mut without = Vec::new();
+        let seen = visible_bounds(place, own.quads.rects()[slot]).filter(|_| own.hit_testable())?;
+        let mut excluded = Vec::new();
         for (above, id) in self.order[depth..].iter().enumerate() {
             let layer = &self[*id];
             if !layer.hit_testable() {
                 continue;
             }
-            let places = layer.places_from(now);
+            let places = layer.placements_from(now);
             let boxes = layer.quads.rects().iter().zip(layer.quads.styles());
             for (over, style) in boxes.skip(if above == 0 { slot + 1 } else { 0 }) {
                 if style.is_shadow() {
                     continue;
                 }
-                let goes = places.iter().filter_map(|place| shown(place, *over));
-                match goes.reduce(around).and_then(|over| common(over, seen)) {
+                let goes = places
+                    .iter()
+                    .filter_map(|place| visible_bounds(place, *over));
+                match goes
+                    .reduce(around)
+                    .and_then(|over| intersection(over, seen))
+                {
                     Some(over) if over == seen => return None,
-                    Some(over) => without.push(over),
+                    Some(over) => excluded.push(over),
                     None => {}
                 }
             }
         }
-        if without.len() > TOLD {
-            without = without.into_iter().reduce(around).into_iter().collect();
+        if excluded.len() > MAX_EXCLUDED {
+            excluded = excluded.into_iter().reduce(around).into_iter().collect();
         }
-        Some(Reach {
+        Some(HitArea {
             rect: seen,
-            without,
+            excluded,
         })
     }
 }
@@ -111,27 +110,30 @@ mod tests {
         put(&mut scene, own, Rect::new(0.0, 0.0, 200.0, 200.0));
         let page = put(&mut scene, own, Rect::new(10.0, 10.0, 100.0, 100.0));
         let whole = Rect::new(10.0, 10.0, 100.0, 100.0);
-        let open = scene.reach(page).expect("nothing hides it");
-        assert_eq!((open.rect, open.without), (whole, vec![]));
+        let open = scene.hit_area(page).expect("nothing hides it");
+        assert_eq!((open.rect, open.excluded), (whole, vec![]));
 
         put(&mut scene, own, Rect::new(100.0, 100.0, 50.0, 50.0));
         let sheet = put(&mut scene, above, Rect::new(0.0, 60.0, 200.0, 140.0));
         put(&mut scene, above, Rect::new(120.0, 0.0, 10.0, 10.0));
-        let open = scene.reach(page).expect("part of it");
+        let open = scene.hit_area(page).expect("part of it");
         assert_eq!(open.rect, whole);
         let over = vec![
             Rect::new(100.0, 100.0, 10.0, 10.0),
             Rect::new(10.0, 60.0, 100.0, 50.0),
         ];
-        assert_eq!(open.without, over, "each as it covers the box");
+        assert_eq!(open.excluded, over, "each as it covers the box");
 
         scene[above].set_offset([0.0, -60.0]);
-        assert_eq!(scene.reach(page), None, "hidden by the sheet");
+        assert_eq!(scene.hit_area(page), None, "hidden by the sheet");
         scene[above].set_hit_testable(false);
-        assert!(scene.reach(page).is_some(), "touches go through the sheet");
+        assert!(
+            scene.hit_area(page).is_some(),
+            "touches go through the sheet"
+        );
         scene[above].set_hit_testable(true);
         scene[above].quads.remove(sheet.quad);
-        assert!(scene.reach(page).is_some());
+        assert!(scene.hit_area(page).is_some());
     }
 
     #[test]
@@ -140,13 +142,13 @@ mod tests {
         let layer = scene.push_layer();
         let page = put(&mut scene, layer, Rect::new(0.0, 0.0, 100.0, 100.0));
         scene[layer].set_clip(Some(Rect::new(0.0, 50.0, 80.0, 500.0)));
-        let open = scene.reach(page).expect("part of it");
+        let open = scene.hit_area(page).expect("part of it");
         assert_eq!(open.rect, Rect::new(0.0, 50.0, 80.0, 50.0));
         scene[layer].set_offset([0.0, -60.0]);
-        assert_eq!(scene.reach(page), None, "all of it is cut");
+        assert_eq!(scene.hit_area(page), None, "all of it is cut");
         scene[layer].set_offset([0.0, 0.0]);
         scene[layer].quads.remove(page.quad);
-        assert_eq!(scene.reach(page), None, "it is no more");
+        assert_eq!(scene.hit_area(page), None, "it is no more");
     }
 
     #[test]
@@ -161,14 +163,14 @@ mod tests {
         };
         let step = Duration::from_secs(1);
         let (now, comes) = (Instant::now(), vec![at(100.0), at(50.0), at(60.0)]);
-        scene.play(above, Track::new(now, step, comes.clone()));
-        let open = scene.reach(page).expect("above the sheet");
-        assert_eq!(open.without, [Rect::new(0.0, 50.0, 100.0, 50.0)]);
-        scene.play(above, Track::new(now - 9 * step, step, comes.clone()));
-        let open = scene.reach(page).expect("above the sheet");
-        assert_eq!(open.without, [Rect::new(0.0, 60.0, 100.0, 40.0)]);
-        scene.play(own, Track::new(now, step, comes));
-        assert_eq!(scene.reach(page), None, "on its way itself");
+        scene.play_track(above, Track::new(now, step, comes.clone()));
+        let open = scene.hit_area(page).expect("above the sheet");
+        assert_eq!(open.excluded, [Rect::new(0.0, 50.0, 100.0, 50.0)]);
+        scene.play_track(above, Track::new(now - 9 * step, step, comes.clone()));
+        let open = scene.hit_area(page).expect("above the sheet");
+        assert_eq!(open.excluded, [Rect::new(0.0, 60.0, 100.0, 40.0)]);
+        scene.play_track(own, Track::new(now, step, comes));
+        assert_eq!(scene.hit_area(page), None, "on its way itself");
     }
 
     #[test]
@@ -180,8 +182,8 @@ mod tests {
             let at = 5.0 * at as f32;
             put(&mut scene, layer, Rect::new(50.0 + at, 100.0, 4.0, 20.0));
         }
-        let open = scene.reach(page).expect("around them");
-        assert_eq!(open.without, [Rect::new(50.0, 100.0, 199.0, 20.0)]);
+        let open = scene.hit_area(page).expect("around them");
+        assert_eq!(open.excluded, [Rect::new(50.0, 100.0, 199.0, 20.0)]);
     }
 
     struct Random(u32);
@@ -227,7 +229,7 @@ mod tests {
             let upright = scene.layers().iter().all(|of| of.transform().is_identity());
             for (at, hit) in boxes.iter().enumerate() {
                 let own = scene[hit.layer].transform().is_identity();
-                let open = scene.reach(*hit).filter(|_| own);
+                let open = scene.hit_area(*hit).filter(|_| own);
                 for _ in 0..200 {
                     let (x, y) = (
                         random.below(150) as f32 + 0.5,

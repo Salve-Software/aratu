@@ -1,8 +1,8 @@
 //! Glyphs, and the atlas they come from.
 
 use aratu_scene::{
-    Atlas, GlyphId, GlyphStyle, Image, ImageStyle, LayerId, QuadStyle, Rect, Rgba, Room, Scene,
-    Transform,
+    Atlas, AtlasChange, GlyphId, GlyphStyle, Image, ImageStyle, LayerId, QuadStyle, Rect, Rgba,
+    Scene, Transform,
 };
 
 use super::{
@@ -234,7 +234,7 @@ pub fn glyphs_keep_their_pixels_when_the_atlas_grows<S: Stage>() {
     assert_eq!(stage.shoot(WHITE).at(3, 3), BLUE);
 
     let room = scene.make_room([1000, 200], []);
-    assert!(matches!(room, Some(Room::Grown)), "{room:?}");
+    assert!(matches!(room, Some(AtlasChange::Grown)), "{room:?}");
     let late = solid_glyph(&mut scene, 1000, 200, 255, RED);
     scene[layer]
         .glyphs
@@ -268,7 +268,7 @@ pub fn glyphs_keep_their_pixels_when_the_atlas_is_packed<S: Stage>() {
         scene[layer].glyphs.remove(id);
     }
     let room = scene.make_room([1000, 100], []);
-    assert!(matches!(room, Some(Room::Packed(_))), "{room:?}");
+    assert!(matches!(room, Some(AtlasChange::Packed(_))), "{room:?}");
     let after = scene[layer].glyphs.style(last).expect("still there").atlas;
     assert_ne!(after, before, "the glyph moved in the atlas");
     show_solid(&mut scene, layer, [12.0, 10.0], [4, 4], GREEN);
@@ -301,7 +301,7 @@ pub fn a_glyph_can_go_where_one_left_before_the_atlas_was_packed<S: Stage>() {
     scene[layer].glyphs.remove(tall);
     scene[layer].glyphs.remove(low);
     let room = scene.make_room([1000, 100], []);
-    assert!(matches!(room, Some(Room::Packed(_))), "{room:?}");
+    assert!(matches!(room, Some(AtlasChange::Packed(_))), "{room:?}");
     assert_eq!(scene.atlas.size(), (1024, 2048), "it shrank");
     stage.sync(&mut scene);
     let shot = stage.shoot(WHITE);

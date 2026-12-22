@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use aratu_render::{FrameStart, WindowRenderer};
-use aratu_scene::{Reach, Scene};
+use aratu_scene::{HitArea, Scene};
 
 use crate::native::News;
 use crate::stats::{FrameSample, Report};
@@ -223,7 +223,7 @@ impl<A: App> Session<A> {
         not(target_os = "android"),
         expect(dead_code, reason = "UIKit and AppKit ask by the point")
     )]
-    pub(crate) fn guest_reaches(&mut self) -> Vec<(u32, Reach)> {
+    pub(crate) fn guest_reaches(&mut self) -> Vec<(u32, HitArea)> {
         self.app.guest_reaches(&self.scene)
     }
 

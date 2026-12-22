@@ -1,13 +1,13 @@
 //! Which parts of a window a system that hands touches by itself leaves to the views under it.
 
-use aratu_scene::{Reach, Rect};
+use aratu_scene::{HitArea, Rect};
 
 /// What was told of where guests are reached: all is the window's from when one of them, or what is
 /// over it, begins to move until that is over.
 #[derive(Debug, Default)]
 pub(crate) struct Openings {
-    told: Vec<(u32, Reach)>,
-    last: Vec<(u32, Reach)>,
+    told: Vec<(u32, HitArea)>,
+    last: Vec<(u32, HitArea)>,
 }
 
 impl Openings {
@@ -15,9 +15,9 @@ impl Openings {
     /// system has to be told, if anything.
     pub(crate) fn follow(
         &mut self,
-        now: Vec<(u32, Reach)>,
+        now: Vec<(u32, HitArea)>,
         still: bool,
-    ) -> Option<&[(u32, Reach)]> {
+    ) -> Option<&[(u32, HitArea)]> {
         let holds = still || now == self.last;
         self.last = now;
         if self.last == self.told || (self.told.is_empty() && !holds) {
@@ -51,10 +51,10 @@ pub(crate) fn around(rect: Rect, scale: f32) -> [i32; 4] {
 mod tests {
     use super::*;
 
-    fn at(y: f32) -> Vec<(u32, Reach)> {
-        let reach = Reach {
+    fn at(y: f32) -> Vec<(u32, HitArea)> {
+        let reach = HitArea {
             rect: Rect::new(0.0, y, 100.0, 100.0),
-            without: vec![],
+            excluded: vec![],
         };
         vec![(0, reach)]
     }

@@ -66,7 +66,7 @@ pub(crate) fn take_summons() -> bool {
     with(|host| std::mem::take(&mut host.fields.summons))
 }
 
-/// Moves on whenever a field, or which one has the focus, may have changed.
+/// RegionMoves on whenever a field, or which one has the focus, may have changed.
 pub(crate) fn fields_revision() -> u64 {
     with(|host| host.fields.revision)
 }

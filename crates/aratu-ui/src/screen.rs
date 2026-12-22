@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Reach, Scene};
+use aratu_scene::{HitArea, Scene};
 use aratu_shell::{Access, AccessAction, App, Cx, Input, Key, Tick};
 use aratu_text::FontFamily;
 
@@ -172,7 +172,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         guests::guest_at(scene, x, y)
     }
 
-    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, Reach)> {
+    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
         guests::guest_reaches(scene)
     }
 

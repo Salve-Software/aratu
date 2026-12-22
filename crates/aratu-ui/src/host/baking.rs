@@ -163,7 +163,7 @@ impl Host {
             .all(|pair| pair[0] == pair[1])
         {
             true => scene[layer].place(places[0]),
-            false => scene.play(layer, Track::new(start, BAKE_STEP, places)),
+            false => scene.play_track(layer, Track::new(start, BAKE_STEP, places)),
         };
         for path in paths {
             let pane = &self.panes[path.pane];

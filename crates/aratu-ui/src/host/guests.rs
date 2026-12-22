@@ -1,7 +1,7 @@
 //! The views of the system's among the elements. Each has a layer, over all else that is in it, and
 //! a number that the backend and the system know it by.
 
-use aratu_scene::{Corners, Hit, LayerId, QuadId, QuadStyle, Reach, Rect, Scene};
+use aratu_scene::{Corners, Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Scene};
 use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
@@ -110,11 +110,11 @@ impl Host {
     }
 
     /// Where `guest_at` gives each view, in the order of their numbers.
-    pub(super) fn guest_reaches(&self, scene: &Scene) -> Vec<(u32, Reach)> {
+    pub(super) fn guest_reaches(&self, scene: &Scene) -> Vec<(u32, HitArea)> {
         let reach = |guest: &Guest| {
             self.pane_at_rest(scene, guest)?;
             let (layer, quad) = (guest.layer, guest.place);
-            Some((guest.number, scene.reach(Hit { layer, quad })?))
+            Some((guest.number, scene.hit_area(Hit { layer, quad })?))
         };
         let mut reaches: Vec<_> = self.guests.by_node.values().filter_map(reach).collect();
         reaches.sort_unstable_by_key(|(number, _)| *number);
@@ -133,6 +133,6 @@ pub(crate) fn guest_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])>
 }
 
 /// Where what is done goes to each view, by their numbers.
-pub(crate) fn guest_reaches(scene: &Scene) -> Vec<(u32, Reach)> {
+pub(crate) fn guest_reaches(scene: &Scene) -> Vec<(u32, HitArea)> {
     with(|host| host.guest_reaches(scene))
 }

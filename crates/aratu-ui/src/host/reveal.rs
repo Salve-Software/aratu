@@ -16,7 +16,7 @@ impl Host {
         }
     }
 
-    /// Moves the scroll elements around a part of a pane, from the inside out, as little as shows it.
+    /// RegionMoves the scroll elements around a part of a pane, from the inside out, as little as shows it.
     pub(super) fn reveal_in(&mut self, pane: usize, mut part_shown: Rect) {
         let mut index = pane;
         while index != 0 {

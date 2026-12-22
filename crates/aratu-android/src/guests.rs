@@ -172,7 +172,7 @@ pub struct Seat {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Opening {
     pub sides: [i32; 4],
-    pub without: Vec<[i32; 4]>,
+    pub excluded: Vec<[i32; 4]>,
 }
 
 /// What a finger does on a guest, in pixels of the window; the times are in nanoseconds.

@@ -288,7 +288,7 @@ impl Page {
         let mut boxes = [Need::default(); PAGE_SLOTS];
         let (mut most, mut least, mut largest) = (Look::Plain, Look::Whole, 0.0_f32);
         for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
-            if rect.w.max(rect.h) <= 0.0 || style.is_clear() {
+            if rect.w.max(rect.h) <= 0.0 || style.is_transparent() {
                 continue;
             }
             let [low, high] = painted(rect, style);
@@ -366,7 +366,7 @@ impl Sketch {
         let mut ends = [f32::INFINITY; 4];
         let (mut sizes, mut has_others) = ([0.0_f32; 4], false);
         for (Rect { x, y, w, h }, style) in rects.iter().zip(styles) {
-            let is_seen = ((*w > 0.0) | (*h > 0.0)) & !style.is_clear();
+            let is_seen = ((*w > 0.0) | (*h > 0.0)) & !style.is_transparent();
             let own = [*x, *y, -(x + w), -(y + h)];
             for (end, own) in ends.iter_mut().zip(own) {
                 *end = end.min(if is_seen { own } else { f32::INFINITY });
@@ -391,7 +391,7 @@ impl Sketch {
 
 /// The ends of what a box paints, the blur of a shadow included.
 fn painted(rect: &Rect, style: &QuadStyle) -> [[f32; 2]; 2] {
-    let reach = style.reach();
+    let reach = style.shadow_margin();
     let low = [rect.x - reach, rect.y - reach];
     [low, [rect.x + rect.w + reach, rect.y + rect.h + reach]]
 }
@@ -400,7 +400,7 @@ fn painted(rect: &Rect, style: &QuadStyle) -> [[f32; 2]; 2] {
 fn hide(rects: &[Rect], styles: &[QuadStyle], density: f32, boxes: &mut [Need; PAGE_SLOTS]) -> u8 {
     let mut parts = [None; PAGE_SLOTS];
     for (part, (rect, style)) in parts.iter_mut().zip(rects.iter().zip(styles)) {
-        *part = style.opaque_part(*rect);
+        *part = style.opaque_rect(*rect);
     }
     let hidden = |slot: usize, by: usize| {
         let Some(Rect { x, y, w, h }) = parts.get(by).copied().flatten() else {

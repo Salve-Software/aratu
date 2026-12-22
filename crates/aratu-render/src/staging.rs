@@ -29,7 +29,7 @@ impl<B> Default for Staging<B> {
 }
 
 impl<B> Staging<B> {
-    /// Room for bytes of the next frame: a buffer, maybe one of so many that `make` gives, and
+    /// AtlasChange for bytes of the next frame: a buffer, maybe one of so many that `make` gives, and
     /// where in it.
     pub fn room<E>(
         &mut self,

@@ -134,7 +134,7 @@ pub fn fling(position: Signal<f64>, speed: f32) {
     });
 }
 
-/// Moves what is coasting by `dt` seconds, whatever the time is.
+/// RegionMoves what is coasting by `dt` seconds, whatever the time is.
 pub(crate) fn coast_for(dt: f32) -> bool {
     with(|host| host.coast(dt, None))
 }

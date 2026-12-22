@@ -479,7 +479,7 @@ fn keep<S: Copy + Default + PartialEq>(
     }
 }
 
-/// Moves all that a label has to where its corner is.
+/// RegionMoves all that a label has to where its corner is.
 fn shift<S: Copy + Default + PartialEq>(store: &mut Store<S>, kept: &[Kept<S>], [x, y]: [f32; 2]) {
     for one in kept {
         store.set_position(one.slot, x + one.at[0], y + one.at[1]);
