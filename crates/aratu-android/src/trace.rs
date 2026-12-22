@@ -1,20 +1,20 @@
-//! What the app does, told to the system's tracer while it records, as Perfetto shows it.
+//! Sections in the system trace, visible in Perfetto.
 
 use std::ffi::CStr;
 
-/// Begins a part of what this thread does; `false`, and nothing told, while nothing records.
+/// Begins a section on this thread. Returns `false`, without one, when no trace is recording.
 pub fn begin(name: &'static CStr) -> bool {
-    // SAFETY: `ATrace_isEnabled` takes nothing and says whether the app's tag is recorded.
-    let on = unsafe { ndk_sys::ATrace_isEnabled() };
-    if on {
-        // SAFETY: the name is a C string that lives as long as the program.
+    // SAFETY: it has no arguments.
+    let is_recording = unsafe { ndk_sys::ATrace_isEnabled() };
+    if is_recording {
+        // SAFETY: the name is a C string.
         unsafe { ndk_sys::ATrace_beginSection(name.as_ptr()) };
     }
-    on
+    is_recording
 }
 
-/// Ends the part this thread began last.
+/// Ends the last section that began on this thread.
 pub fn end() {
-    // SAFETY: `ATrace_endSection` takes nothing and ends the section the thread began last.
+    // SAFETY: it has no arguments.
     unsafe { ndk_sys::ATrace_endSection() };
 }

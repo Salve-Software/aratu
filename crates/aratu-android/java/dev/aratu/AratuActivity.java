@@ -16,54 +16,48 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 /**
- * The activity an app runs in. The native library draws and takes touches and keys; this hears
- * what only Java can, the edges of the window and the input method, and passes it on.
+ * The activity that hosts an app. The native library draws and receives touches and keys; this
+ * class forwards the rest: insets, the input method, accessibility and links.
  *
- * <p>Native code calls {@link #connect} once the methods of {@link Native} are registered; nothing
- * is passed before that.
+ * <p>Native code calls the package-private methods, from a thread of its own.
  */
 public final class AratuActivity extends NativeActivity {
-    /** How long a window waits at most for its first frame before it says it was drawn anyway. */
-    private static final long FIRST_FRAME = 2000;
+    private static final long FIRST_FRAME_TIMEOUT_MILLIS = 2000;
 
-    /** What is posted here does not wait for the views to be laid out. */
-    private final Handler ahead = Handler.createAsync(Looper.getMainLooper());
-    private Edges edges;
+    private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
+    private InsetsController insets;
     private Editor editor;
     private NativeViews nativeViews;
-    private Reader reader;
+    private AccessView accessView;
     private Loupe loupe;
-    private BackGesture back;
+    private BackGesture backGesture;
     private boolean connected;
-    /** What tells the system the window was drawn, held until its first frame is on the screen. */
-    private Runnable drawn;
-    private boolean shown;
-    /** The link the app was started with, read by the native code as it starts. */
-    private volatile String link;
+    private boolean firstFrameShown;
+    private Runnable onWindowDrawn;
+    private volatile String launchLink;
 
     @Override
     protected void onCreate(Bundle state) {
-        link = state == null ? linkIn(getIntent()) : null;
+        launchLink = state == null ? linkOf(getIntent()) : null;
         super.onCreate(state);
-        takeWholeScreen();
-        edges = new Edges(this, ahead);
-        editor = new Editor(this, edges);
+        drawEdgeToEdge();
+        insets = new InsetsController(this, asyncHandler);
+        editor = new Editor(this, insets);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         nativeViews = new NativeViews(this);
-        reader = new Reader(this, editor);
-        addContentView(reader, new ViewGroup.LayoutParams(
+        accessView = new AccessView(this, editor);
+        addContentView(accessView, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         loupe = new Loupe(getWindow().getDecorView());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            back = BackGesture.inside(this);
+            backGesture = BackGesture.forNavigation(this);
         }
     }
 
-    /** Targets below 35 keep the window off the system bars and the cutout unless told not to. */
+    // The format is translucent from the start because changing it later replaces the surface.
     @SuppressWarnings("deprecation")
-    private void takeWholeScreen() {
+    private void drawEdgeToEdge() {
         getWindow().setDecorFitsSystemWindows(false);
-        // Only what is drawn says if something shows through: another format is another surface.
         getWindow().setFormat(PixelFormat.TRANSLUCENT);
         WindowManager.LayoutParams window = getWindow().getAttributes();
         window.layoutInDisplayCutoutMode =
@@ -71,89 +65,92 @@ public final class AratuActivity extends NativeActivity {
         getWindow().setAttributes(window);
     }
 
-    /** The link an intent opens the app with, or null when it is for something else. */
-    private static String linkIn(Intent intent) {
-        boolean opens = intent != null && Intent.ACTION_VIEW.equals(intent.getAction());
-        return opens ? intent.getDataString() : null;
+    private static String linkOf(Intent intent) {
+        boolean hasLink = intent != null && Intent.ACTION_VIEW.equals(intent.getAction());
+        return hasLink ? intent.getDataString() : null;
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        String next = linkIn(intent);
-        if (next != null && connected) {
-            Native.opened(next);
+        String link = linkOf(intent);
+        if (link != null && connected) {
+            Native.linkOpened(link);
         }
     }
 
     @Override
-    public void onWindowFocusChanged(boolean has) {
-        super.onWindowFocusChanged(has);
-        if (has) {
-            nativeViews.hasKeys();
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            nativeViews.onWindowFocused();
         }
     }
 
-    /** The system wants memory back, from an app out of sight or from all as it runs short. */
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (connected && level >= TRIM_MEMORY_RUNNING_LOW) {
-            Native.shortOfMemory();
+            Native.memoryLow();
         }
     }
 
-    /** A new surface has nothing on it until native code shows a frame. */
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        shown = false;
+        firstFrameShown = false;
         super.surfaceCreated(holder);
     }
 
-    /**
-     * The window counts as drawn once its first frame is on the screen, so that what the system
-     * shows while an app starts or comes back stays until then, and not an empty window.
-     */
+    // The system keeps the splash screen until the window reports that it was drawn.
     @Override
     public void surfaceRedrawNeededAsync(SurfaceHolder holder, Runnable finished) {
         surfaceRedrawNeeded(holder);
-        if (shown) {
+        if (firstFrameShown) {
             finished.run();
             return;
         }
-        drawn = finished;
-        ahead.postDelayed(this::sayDrawn, FIRST_FRAME);
+        onWindowDrawn = finished;
+        asyncHandler.postDelayed(this::reportWindowDrawn, FIRST_FRAME_TIMEOUT_MILLIS);
     }
 
-    private void sayDrawn() {
-        Runnable told = drawn;
-        drawn = null;
-        if (told != null) {
-            told.run();
+    private void reportWindowDrawn() {
+        Runnable finished = onWindowDrawn;
+        onWindowDrawn = null;
+        if (finished != null) {
+            finished.run();
         }
     }
-
-    // Called by native code, from its own thread.
 
     void connect() {
         runOnUiThread(() -> {
             connected = true;
-            edges.connect();
-            reader.listen();
+            insets.connect();
+            accessView.connect();
         });
     }
 
-    void edit(String content, int anchor, int cursor, int kind, boolean writes) {
-        runOnUiThread(() -> editor.hold(content, anchor, cursor, kind, writes));
+    void firstFrameShown() {
+        asyncHandler.post(() -> {
+            firstFrameShown = true;
+            reportWindowDrawn();
+        });
+    }
+
+    void startEditing(String text, int anchor, int cursor, int inputType, boolean editable) {
+        runOnUiThread(() -> editor.start(text, anchor, cursor, inputType, editable));
     }
 
     void stopEditing() {
-        runOnUiThread(() -> editor.release());
+        runOnUiThread(() -> editor.stop());
     }
 
     void showKeyboard() {
         runOnUiThread(() -> editor.showKeyboard());
+    }
+
+    void moveKeyboard(int inset, float progress, boolean finished) {
+        asyncHandler.post(() -> insets.moveKeyboard(inset, progress, finished));
     }
 
     void showMenu(int left, int top, int right, int bottom) {
@@ -164,14 +161,6 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> editor.menu.hide());
     }
 
-    void showItems(int[] facts, String[] words, boolean screen) {
-        runOnUiThread(() -> reader.show(facts, words, screen));
-    }
-
-    void moveKeyboard(int covered, float done, boolean over) {
-        ahead.post(() -> edges.moveKeyboard(covered, done, over));
-    }
-
     void showLoupe(float x, float y) {
         runOnUiThread(() -> loupe.show(x, y));
     }
@@ -180,76 +169,70 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> loupe.hide());
     }
 
-    void buzz() {
+    void updateAccessibility(int[] data, String[] texts, boolean isNewScreen) {
+        runOnUiThread(() -> accessView.update(data, texts, isNewScreen));
+    }
+
+    void performLongPressHaptic() {
         runOnUiThread(() -> getWindow().getDecorView()
                 .performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
     }
 
-    /** The link the app was started with, or null. */
-    String link() {
-        return link;
+    String launchLink() {
+        return launchLink;
     }
 
-    /** How much larger than written the user asks text to be. */
     float fontScale() {
         return getResources().getConfiguration().fontScale;
     }
 
-    void setDarkIcons(boolean dark) {
+    void setDarkBarIcons(boolean dark) {
         runOnUiThread(() -> {
             WindowInsetsController bars = getWindow().getInsetsController();
-            int icons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            int darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             if (bars != null) {
-                bars.setSystemBarsAppearance(dark ? icons : 0, icons);
+                bars.setSystemBarsAppearance(dark ? darkIcons : 0, darkIcons);
             }
         });
     }
 
-    void setGoesBack(boolean goes) {
+    void setCanGoBack(boolean canGoBack) {
         runOnUiThread(() -> {
-            if (back != null) {
-                back.hear(goes);
+            if (backGesture != null) {
+                backGesture.setEnabled(canGoBack);
             }
         });
     }
 
     @SuppressWarnings("deprecation")
-    void leave() {
+    void leaveApp() {
         runOnUiThread(() -> super.onBackPressed());
     }
 
-    /** Has native code run something on the thread of the views. */
-    void post(long task) {
-        ahead.post(() -> Native.run(this, task));
+    void postTask(long task) {
+        asyncHandler.post(() -> Native.runTask(this, task));
     }
 
-    /** On the thread of the views, as all that makes them. */
     void addNativeView(int number, long serial, View view) {
-        nativeViews.bring(number, serial, view);
+        nativeViews.add(number, serial, view);
     }
 
     void removeNativeView(int number) {
-        ahead.post(() -> nativeViews.leave(number));
+        asyncHandler.post(() -> nativeViews.remove(number));
     }
 
-    void placeNativeViews(int[] facts) {
-        nativeViews.place(facts);
+    void placeNativeViews(int[] placements) {
+        nativeViews.place(placements);
     }
 
-    void setTouchOpenings(int[] facts) {
-        ahead.post(() -> nativeViews.open(facts));
+    void setTouchOpenings(int[] openings) {
+        asyncHandler.post(() -> nativeViews.setTouchOpenings(openings));
     }
 
-    void touchNativeView(int number, long began, long now, int action, int[] ids, float[] told,
-            int device, int source) {
-        nativeViews.touch(number, began, now, action, ids, told, device, source);
-    }
-
-    void shownFirstFrame() {
-        ahead.post(() -> {
-            shown = true;
-            sayDrawn();
-        });
+    void touchNativeView(int number, long downTime, long eventTime, int action, int[] pointerIds,
+            float[] pointerCoords, int device, int source) {
+        nativeViews.touch(number, downTime, eventTime, action, pointerIds, pointerCoords, device,
+                source);
     }
 }

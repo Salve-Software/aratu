@@ -5,85 +5,95 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-/// How often both clocks are read, to go by the time nothing came in between.
-const READINGS: usize = 5;
+const CLOCK_SAMPLES: usize = 5;
+const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
-/// Whether a tick was asked for, and the refresh of the one that came since the last look.
 #[derive(Default)]
-struct Ticks {
-    asked: Cell<bool>,
-    came: Cell<Option<Instant>>,
+struct Vsync {
+    is_requested: Cell<bool>,
+    latest: Cell<Option<Instant>>,
 }
 
-/// The display's vsync, for the thread that made it while it polls its looper.
+/// The vsync of the display, for a thread that polls its looper.
 pub struct Choreographer {
     instance: NonNull<ndk_sys::AChoreographer>,
-    ticks: Rc<Ticks>,
+    vsync: Rc<Vsync>,
 }
 
 impl Choreographer {
-    /// `None` on a thread with no looper.
+    /// Returns `None` if the thread has no looper.
     pub fn new() -> Option<Self> {
-        // SAFETY: it takes nothing and returns null on a thread with no looper.
+        // SAFETY: it has no arguments, and returns null on a thread without a looper.
         let instance = unsafe { ndk_sys::AChoreographer_getInstance() };
         Some(Self {
             instance: NonNull::new(instance)?,
-            ticks: Rc::default(),
+            vsync: Rc::default(),
         })
     }
 
-    /// Asks for the next vsync, once however many times it is called before that.
+    /// Requests the next vsync, once until it arrives.
     pub fn request(&self) {
-        if self.ticks.asked.replace(true) {
+        if self.vsync.is_requested.replace(true) {
             return;
         }
-        let ticks = Rc::into_raw(Rc::clone(&self.ticks)).cast_mut().cast();
-        // SAFETY: the instance belongs to this thread, as `Choreographer` is not `Send`. The
-        // callback runs once, on this thread, and takes back the reference passed to it.
+        let vsync = Rc::into_raw(Rc::clone(&self.vsync)).cast_mut().cast();
+        // SAFETY: `Choreographer` is not `Send`, so this is the thread of the instance.
+        // `on_vsync` runs there once, and takes the reference back.
         unsafe {
-            ndk_sys::AChoreographer_postFrameCallback64(self.instance.as_ptr(), Some(tick), ticks);
+            ndk_sys::AChoreographer_postFrameCallback64(
+                self.instance.as_ptr(),
+                Some(on_vsync),
+                vsync,
+            );
         }
     }
 
-    /// When the refresh began that was asked for and came since the last call.
-    pub fn take_tick(&self) -> Option<Instant> {
-        self.ticks.came.take()
+    /// Returns the time of the vsync that arrived since the last call.
+    pub fn take_vsync(&self) -> Option<Instant> {
+        self.vsync.latest.take()
     }
 }
 
-/// Nanoseconds of the monotonic clock, in which the system tells times.
-fn monotonic() -> i64 {
+unsafe extern "C" fn on_vsync(nanos: i64, vsync: *mut c_void) {
+    // SAFETY: `request` leaked this reference for this call alone.
+    let vsync = unsafe { Rc::from_raw(vsync.cast::<Vsync>()) };
+    vsync.is_requested.set(false);
+    vsync.latest.set(Some(instant(nanos)));
+}
+
+fn monotonic_nanos() -> i64 {
     let mut now = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: the clock exists, and `now` is there to be written.
+    // SAFETY: the clock always exists, and `now` is valid for writes.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
-    now.tv_sec * 1_000_000_000 + now.tv_nsec
+    now.tv_sec * NANOS_PER_SECOND + now.tv_nsec
 }
 
-/// An instant told by the system, by one that was read on both clocks at once.
-pub(crate) fn instant(nanos: i64) -> Instant {
-    static BOTH: LazyLock<(Instant, i64)> = LazyLock::new(|| {
-        let read = || {
-            let (then, told) = (Instant::now(), monotonic());
-            (then.elapsed(), then, told)
+// `Instant` has no constructor from a clock value, so both clocks are read together once. The
+// sample with the shortest reading is the one that nothing interrupted.
+fn clock_origin() -> (Instant, i64) {
+    static ORIGIN: LazyLock<(Instant, i64)> = LazyLock::new(|| {
+        let sample = || {
+            let instant = Instant::now();
+            let nanos = monotonic_nanos();
+            (instant.elapsed(), instant, nanos)
         };
-        let (_, then, told) = (1..READINGS).fold(read(), |best, _| best.min(read()));
-        (then, told)
+        let samples = (1..CLOCK_SAMPLES).map(|_| sample());
+        let (_, instant, nanos) = samples.fold(sample(), Ord::min);
+        (instant, nanos)
     });
-    let (then, told) = *BOTH;
-    let apart = Duration::from_nanos((nanos - told).unsigned_abs());
-    let instant = match nanos >= told {
-        true => then.checked_add(apart),
-        false => then.checked_sub(apart),
-    };
-    instant.unwrap_or(then)
+    *ORIGIN
 }
 
-unsafe extern "C" fn tick(refresh: i64, ticks: *mut c_void) {
-    // SAFETY: `request` passed a reference of its own, which only this call takes back.
-    let ticks = unsafe { Rc::from_raw(ticks.cast::<Ticks>()) };
-    ticks.asked.set(false);
-    ticks.came.set(Some(instant(refresh)));
+pub(crate) fn instant(monotonic_nanos: i64) -> Instant {
+    let (origin, origin_nanos) = clock_origin();
+    let offset = Duration::from_nanos((monotonic_nanos - origin_nanos).unsigned_abs());
+    let instant = if monotonic_nanos >= origin_nanos {
+        origin.checked_add(offset)
+    } else {
+        origin.checked_sub(offset)
+    };
+    instant.unwrap_or(origin)
 }

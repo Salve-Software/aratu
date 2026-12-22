@@ -3,17 +3,17 @@ use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
 
-/// The surface of an activity's window, for as long as the system keeps it.
+/// The surface of the window of an activity.
 #[derive(Clone, Debug)]
 pub struct Window(NativeWindow);
 
 impl Window {
-    /// The window of `app`, between the events that open and close it.
+    /// Returns the window of `app`, if it is open.
     pub fn of(app: &android_activity::AndroidApp) -> Option<Self> {
         app.native_window().map(Self)
     }
 
-    /// Width and height in pixels.
+    /// Returns the width and the height in pixels.
     pub fn size(&self) -> [u32; 2] {
         [self.0.width(), self.0.height()].map(|side| side.max(0).unsigned_abs())
     }

@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use aratu_android::Way;
+use aratu_android::KeyboardMotion;
 
 use super::Runner;
 use super::painter::state::KeyboardSync;
@@ -69,29 +69,28 @@ impl<A: App> Runner<A> {
         }
     }
 
-    pub(super) fn start_keyboard_animation(&mut self, way: Way) {
-        let led = way.began.is_none();
+    pub(super) fn start_keyboard_animation(&mut self, motion: KeyboardMotion) {
+        let is_driven = motion.start.is_none();
         let from = match &self.keyboard {
-            Some(slide) if slide.is_driven && led => slide.height_at(self.drawn_for),
-            _ => way.from,
+            Some(running) if running.is_driven && is_driven => running.height_at(self.drawn_for),
+            _ => motion.from,
         };
-        let to = way.to.unwrap_or(from);
-        if led {
+        let to = motion.to.unwrap_or(from);
+        if is_driven {
             self.drawn_for = Instant::now();
         }
-        self.refresh = way.refresh;
-        self.insets = self.insets.map(|[left, top, right, _]| {
-            let covered = to.max(way.least);
-            [left, top, right, covered]
-        });
+        self.refresh = motion.refresh_period;
+        if let Some([_, _, _, bottom]) = &mut self.insets {
+            *bottom = to.max(motion.min_inset);
+        }
         self.keyboard = Some(KeyboardAnimation {
             from,
             to,
-            min_inset: way.least,
-            start: way.began.unwrap_or(self.drawn_for),
-            duration: way.lasts,
-            curve: way.curve,
-            is_driven: led,
+            min_inset: motion.min_inset,
+            start: motion.start.unwrap_or(self.drawn_for),
+            duration: motion.duration,
+            curve: motion.curve,
+            is_driven,
         });
         self.request_frame();
     }

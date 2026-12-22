@@ -2,56 +2,71 @@
 
 use std::time::Instant;
 
-use aratu_android::Item;
+use aratu_android::{AccessItem, AccessRole};
 
 use super::Runner;
 use crate::{Access, AccessAction, App, Role};
 
-fn access_items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
+fn to_item(access: &Access, id: i32, scale: f32) -> AccessItem {
     let pixels = |points: f64| (points * f64::from(scale)).round() as i32;
-    let item = |(access, number): (&Access, &i32)| {
-        let [x, y, width, height] = access.frame.map(f64::from);
-        let scroll = access.scroll.as_ref();
-        let field = access.field.as_ref();
-        let selection = field.and_then(|field| field.selection);
-        let state = access.state;
-        let marks = [
+    let [x, y, width, height] = access.frame.map(f64::from);
+    let scroll = access.scroll.as_ref();
+    let selection = access.field.as_ref().and_then(|field| field.selection);
+    AccessItem {
+        id,
+        role: match access.role {
+            Role::Text | Role::NativeView(_) => AccessRole::Text,
+            Role::Header => AccessRole::Header,
+            Role::Button => AccessRole::Button,
+            Role::Image => AccessRole::Image,
+            Role::TextField => AccessRole::TextField,
+            Role::Scroll => AccessRole::Scroll,
+        },
+        flags: flags_of(access),
+        parent: access.scroller.map(|index| index as i32),
+        frame: [x, y, x + width, y + height].map(pixels),
+        scroll: scroll.map_or([0, 0], |scroll| {
+            [scroll.scrolled, scroll.extent].map(pixels)
+        }),
+        selection: selection.map_or([0, 0], |ends| ends.map(|offset| offset as i32)),
+        row_count: scroll
+            .and_then(|scroll| scroll.rows)
+            .map(|rows| rows as i32),
+        row_index: access.index.map(|index| index as i32),
+        label: access.label.clone(),
+        value: access.value.clone(),
+    }
+}
+
+fn flags_of(access: &Access) -> i32 {
+    let state = access.state;
+    let scroll = access.scroll.as_ref();
+    let field = access.field.as_ref();
+    let flags = [
+        (
+            AccessItem::HORIZONTAL,
             scroll.is_some_and(|scroll| scroll.horizontal),
-            selection.is_some(),
+        ),
+        (
+            AccessItem::FOCUSED,
+            field.is_some_and(|field| field.selection.is_some()),
+        ),
+        (
+            AccessItem::PASSWORD,
             field.is_some_and(|field| field.secure),
+        ),
+        (
+            AccessItem::MULTILINE,
             field.is_some_and(|field| field.multiline),
-            state.checked.is_some(),
-            state.checked == Some(true),
-            state.disabled,
-            state.selected,
-            state.adjustable,
-        ];
-        let marks = marks.map(i32::from);
-        Item {
-            number: *number,
-            frame: [x, y, x + width, y + height].map(pixels),
-            role: match access.role {
-                Role::Text | Role::NativeView(_) => 0,
-                Role::Header => 1,
-                Role::Button => 2,
-                Role::Image => 3,
-                Role::TextField => 4,
-                Role::Scroll => 5,
-            },
-            marks: (marks.iter().enumerate()).fold(0, |all, (at, mark)| all | mark << at),
-            inside: access.scroller.map_or(-1, |at| at as i32),
-            scrolled: scroll.map_or([0, 0], |to| [to.scrolled, to.extent].map(pixels)),
-            selected: selection.map_or([0, 0], |ends| ends.map(|at| at as i32)),
-            listed: [
-                scroll
-                    .and_then(|scroll| scroll.rows)
-                    .map_or(-1, |rows| rows as i32),
-                access.index.map_or(-1, |at| at as i32),
-            ],
-            words: [access.label.clone(), access.value.clone()],
-        }
-    };
-    read.iter().zip(numbers).map(item).collect()
+        ),
+        (AccessItem::CHECKABLE, state.checked.is_some()),
+        (AccessItem::CHECKED, state.checked == Some(true)),
+        (AccessItem::DISABLED, state.disabled),
+        (AccessItem::SELECTED, state.selected),
+        (AccessItem::ADJUSTABLE, state.adjustable),
+    ];
+    let set = flags.iter().filter(|(_, is_set)| *is_set);
+    set.map(|(flag, _)| flag).sum()
 }
 
 impl<A: App> Runner<A> {
@@ -64,15 +79,19 @@ impl<A: App> Runner<A> {
         let Some(bridge) = self.bridge.as_ref().filter(|_| self.has_screen_reader()) else {
             return;
         };
-        if let Some(read) = self.session.access_changes(Instant::now()) {
-            let numbers = self.access_ids.assign(read);
-            let items = access_items(read, &numbers, scale);
-            bridge.show_items(&items, self.session.take_screen_change());
+        if let Some(elements) = self.session.access_changes(Instant::now()) {
+            let ids = self.access_ids.assign(elements);
+            let items: Vec<AccessItem> = elements
+                .iter()
+                .zip(ids)
+                .map(|(access, id)| to_item(access, id, scale))
+                .collect();
+            bridge.update_accessibility(&items, self.session.take_screen_change());
         }
     }
 
-    pub(super) fn perform_access_action(&mut self, number: i32, action: AccessAction) {
-        let id = match self.access_ids.id(number) {
+    pub(super) fn perform_access_action(&mut self, id: i32, action: AccessAction) {
+        let id = match self.access_ids.id(id) {
             Some(id) => id,
             None if matches!(action, AccessAction::SetFocusRing { .. }) => 0,
             None => return,

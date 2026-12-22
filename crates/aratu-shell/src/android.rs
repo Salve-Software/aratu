@@ -23,7 +23,7 @@ use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::touch_region::TouchRegion;
 use crate::{App, AppState, Appearance, Config, Error, Input, Insets, View, Waker};
-use native_views::to_placements;
+use native_views::to_native_placements;
 use painter::Painter;
 
 const IMMEDIATE_FRAME_AFTER: Duration = Duration::from_millis(40);
@@ -56,12 +56,13 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let (looper, cue) = (activity.create_waker(), painter.present_trigger());
     let show = move |refresh| cue.keyboard_moved(refresh);
     let bridge = Bridge::connect(&activity, move || looper.wake(), show);
-    if let Some(link) = bridge.as_ref().and_then(Bridge::link) {
+    if let Some(link) = bridge.as_ref().and_then(Bridge::launch_link) {
         session.open_link(&link);
     }
     let bridge = bridge.map(Arc::new);
     if let Some(bridge) = bridge.clone() {
-        painter.set_view_placer(move |views| bridge.place_native_views(&to_placements(views)));
+        painter
+            .set_view_placer(move |views| bridge.place_native_views(&to_native_placements(views)));
     }
     let mut runner = Runner {
         activity: activity.clone(),
@@ -112,7 +113,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         }
         if std::mem::take(&mut runner.draw_now) {
             runner.draw_for_refresh(Instant::now());
-        } else if let Some(refresh) = runner.clock.take_tick() {
+        } else if let Some(refresh) = runner.clock.take_vsync() {
             runner.draw_for_refresh(refresh);
         }
         runner.send_access_changes();
@@ -213,7 +214,7 @@ impl<A: App> Runner<A> {
         let config = self.session.config();
         let background = config.background_in(config.appearance_in(self.system_appearance()));
         if let Some(bridge) = &self.bridge {
-            bridge.set_dark_icons(is_light(background));
+            bridge.set_dark_bar_icons(is_light(background));
         }
     }
 
@@ -276,7 +277,7 @@ impl<A: App> Runner<A> {
                 self.dispatch(Input::AppState(AppState::Active));
             }
             MainEvent::SaveState { saver, .. } if self.started => {
-                aratu_android::keep_state(saver, &self.session.save_state());
+                aratu_android::save_state(saver, &self.session.save_state());
             }
             MainEvent::Stop => self.dispatch(Input::AppState(AppState::Hidden)),
             MainEvent::LowMemory => self.dispatch(Input::LowMemory),
@@ -291,7 +292,7 @@ impl<A: App> Runner<A> {
         };
         if let Some(bridge) = self.bridge.clone() {
             self.painter
-                .on_first_frame(move || bridge.shown_first_frame());
+                .on_first_frame(move || bridge.first_frame_shown());
         }
         self.painter.attach_window(window.clone());
         let view = self.view(&window);
@@ -363,7 +364,7 @@ impl<A: App> Runner<A> {
             FrameOutcome::Finished => {
                 self.running = false;
                 if let Some(bridge) = &self.bridge {
-                    bridge.leave();
+                    bridge.leave_app();
                 }
             }
         }

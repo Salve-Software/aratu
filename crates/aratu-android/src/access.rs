@@ -1,0 +1,67 @@
+//! Accessibility elements, in the layout that `AccessItem` has in Java.
+
+use jni::sys::jint;
+
+const NONE: jint = -1;
+
+/// The role of an accessibility element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum AccessRole {
+    Text = 0,
+    Header = 1,
+    Button = 2,
+    Image = 3,
+    TextField = 4,
+    Scroll = 5,
+}
+
+/// An accessibility element, measured in pixels. `parent` is the index of its scroll element.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AccessItem {
+    pub id: i32,
+    pub role: AccessRole,
+    pub flags: i32,
+    pub parent: Option<i32>,
+    pub frame: [i32; 4],
+    pub scroll: [i32; 2],
+    pub selection: [i32; 2],
+    pub row_count: Option<i32>,
+    pub row_index: Option<i32>,
+    pub label: String,
+    pub value: String,
+}
+
+impl AccessItem {
+    pub const HORIZONTAL: i32 = 1;
+    pub const FOCUSED: i32 = 1 << 1;
+    pub const PASSWORD: i32 = 1 << 2;
+    pub const MULTILINE: i32 = 1 << 3;
+    pub const CHECKABLE: i32 = 1 << 4;
+    pub const CHECKED: i32 = 1 << 5;
+    pub const DISABLED: i32 = 1 << 6;
+    pub const SELECTED: i32 = 1 << 7;
+    pub const ADJUSTABLE: i32 = 1 << 8;
+
+    pub(crate) fn numbers(&self) -> [jint; 14] {
+        let [left, top, right, bottom] = self.frame;
+        let [scroll_offset, max_scroll_offset] = self.scroll;
+        let [anchor, cursor] = self.selection;
+        [
+            self.id,
+            self.role as jint,
+            self.flags,
+            self.parent.unwrap_or(NONE),
+            left,
+            top,
+            right,
+            bottom,
+            scroll_offset,
+            max_scroll_offset,
+            anchor,
+            cursor,
+            self.row_count.unwrap_or(NONE),
+            self.row_index.unwrap_or(NONE),
+        ]
+    }
+}

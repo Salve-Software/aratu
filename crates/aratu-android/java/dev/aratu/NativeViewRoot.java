@@ -10,21 +10,19 @@ import android.widget.FrameLayout;
 import java.util.ArrayDeque;
 
 /**
- * What a native view is in, which gives it the keys as it is touched. What a tap does may bring
- * the keyboard, which only comes to who has them, so the end of one waits for that.
+ * The parent of a native view. It holds the end of a tap until the view has the window focus:
+ * the keyboard that the tap may ask for only opens for a focused window.
  */
 final class NativeViewRoot extends FrameLayout {
-    /** How long a touch waits at most for the native view to have the keys. */
-    static final long KEYS = 400;
-    /** How long after a touch on the window the system may take the keys from a native view. */
-    static final long LOSS = 100;
+    static final long FOCUS_TIMEOUT_MILLIS = 400;
+    static final long FOCUS_LOSS_MILLIS = 100;
 
     private final Activity activity;
     private final NativeViewHost host;
-    private final ArrayDeque<MotionEvent> held = new ArrayDeque<>();
-    private final Runnable goOn = this::goOn;
-    private boolean waits;
-    private WindowInsets covered;
+    private final ArrayDeque<MotionEvent> heldEvents = new ArrayDeque<>();
+    private final Runnable releaseTouches = this::releaseTouches;
+    private boolean holdsTouches;
+    private WindowInsets insets;
 
     NativeViewRoot(Activity activity, NativeViewHost host, View view) {
         super(activity);
@@ -35,56 +33,55 @@ final class NativeViewRoot extends FrameLayout {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (!host.stand.isFocused()) {
-            host.stand.requestFocus();
+        if (!host.surfaceView.isFocused()) {
+            host.surfaceView.requestFocus();
         }
         if (event.getActionMasked() == MotionEvent.ACTION_UP && !hasWindowFocus()) {
-            waitFor(KEYS);
+            holdTouches(FOCUS_TIMEOUT_MILLIS);
         }
-        if (waits) {
-            held.add(MotionEvent.obtain(event));
+        if (holdsTouches) {
+            heldEvents.add(MotionEvent.obtain(event));
             return true;
         }
         return super.dispatchTouchEvent(event);
     }
 
-    void hear(WindowInsets edges) {
-        if (!edges.equals(covered)) {
-            covered = edges;
-            super.dispatchApplyWindowInsets(edges);
-        }
+    void holdTouches(long timeoutMillis) {
+        holdsTouches = true;
+        removeCallbacks(releaseTouches);
+        postDelayed(releaseTouches, timeoutMillis);
     }
 
-    /** The system knows of nothing that covers it. */
-    @Override
-    public WindowInsets dispatchApplyWindowInsets(WindowInsets none) {
-        return super.dispatchApplyWindowInsets(covered == null ? none : covered);
-    }
-
-    /** Keeps what fingers do from the native view until it is given the keys, or for so long. */
-    void waitFor(long most) {
-        waits = true;
-        removeCallbacks(goOn);
-        postDelayed(goOn, most);
-    }
-
-    private void goOn() {
-        waits = false;
-        while (!held.isEmpty()) {
-            MotionEvent next = held.poll();
-            super.dispatchTouchEvent(next);
-            next.recycle();
+    private void releaseTouches() {
+        holdsTouches = false;
+        while (!heldEvents.isEmpty()) {
+            MotionEvent event = heldEvents.poll();
+            super.dispatchTouchEvent(event);
+            event.recycle();
         }
     }
 
     @Override
-    public void dispatchWindowFocusChanged(boolean has) {
-        super.dispatchWindowFocusChanged(has);
-        if (has) {
-            post(goOn);
-        } else if (waits) {
-            waitFor(KEYS);
+    public void dispatchWindowFocusChanged(boolean hasFocus) {
+        super.dispatchWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            post(releaseTouches);
+        } else if (holdsTouches) {
+            holdTouches(FOCUS_TIMEOUT_MILLIS);
         }
+    }
+
+    void setInsets(WindowInsets insets) {
+        if (!insets.equals(this.insets)) {
+            this.insets = insets;
+            super.dispatchApplyWindowInsets(insets);
+        }
+    }
+
+    // The insets that the system dispatches to an embedded hierarchy are always empty.
+    @Override
+    public WindowInsets dispatchApplyWindowInsets(WindowInsets empty) {
+        return super.dispatchApplyWindowInsets(insets == null ? empty : insets);
     }
 
     @Override

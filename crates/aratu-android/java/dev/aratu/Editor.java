@@ -17,41 +17,41 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 /**
- * An invisible text field the input method writes into. The native field the user sees
- * mirrors it: each change is passed on whole, and a change made there replaces it whole.
+ * An invisible text field for the input method. The field that the user sees is drawn by native
+ * code and mirrors this one.
  */
 final class Editor extends View {
     final Editable content = Editable.Factory.getInstance().newEditable("");
     final TextMenu menu = new TextMenu(this);
-    private final Edges edges;
-    private boolean holding;
-    private int kind = InputType.TYPE_CLASS_TEXT;
-    private boolean writes = true;
-    private String told = "";
-    private int toldAnchor;
-    private int toldCursor;
-    private int toldFrom = -1;
-    private int toldTo = -1;
-    private AccessibilityNodeProvider seen;
+    private final InsetsController insets;
+    private AccessibilityNodeProvider accessNodes;
+    private boolean active;
+    private int inputType = InputType.TYPE_CLASS_TEXT;
+    private boolean editable = true;
+    private String reportedText = "";
+    private int reportedAnchor;
+    private int reportedCursor;
+    private int reportedComposingStart = -1;
+    private int reportedComposingEnd = -1;
 
-    Editor(Context context, Edges edges) {
+    Editor(Context context, InsetsController insets) {
         super(context);
-        this.edges = edges;
+        this.insets = insets;
         setFocusable(true);
         setFocusableInTouchMode(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    /** Who has the field the user sees, which is what has the focus to a service, and not this. */
-    void setSeen(AccessibilityNodeProvider seen) {
-        this.seen = seen;
+    void setAccessNodes(AccessibilityNodeProvider nodes) {
+        accessNodes = nodes;
     }
 
+    // This view has the input focus, but services have to find it in the field that is drawn.
     @Override
     public AccessibilityNodeProvider getAccessibilityNodeProvider() {
         return new AccessibilityNodeProvider() {
             @Override
-            public AccessibilityNodeInfo createAccessibilityNodeInfo(int number) {
+            public AccessibilityNodeInfo createAccessibilityNodeInfo(int id) {
                 AccessibilityNodeInfo node = new AccessibilityNodeInfo(Editor.this);
                 onInitializeAccessibilityNodeInfo(node);
                 return node;
@@ -59,38 +59,28 @@ final class Editor extends View {
 
             @Override
             public AccessibilityNodeInfo findFocus(int focus) {
-                return seen.findFocus(focus);
+                return accessNodes.findFocus(focus);
             }
         };
     }
 
-    private InputMethodManager methods() {
-        return getContext().getSystemService(InputMethodManager.class);
+    boolean isMultiline() {
+        return (inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+                && (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
     }
 
-    /** Whether Enter breaks the line rather than sending what was written. */
-    boolean hasLines() {
-        return (kind & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
-                && (kind & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
-    }
-
-    /** Whether the field takes writing; one that does not is only selected and copied. */
-    boolean writes() {
-        return writes;
-    }
-
-    boolean isSecret() {
-        int variation = kind & (InputType.TYPE_MASK_CLASS | InputType.TYPE_MASK_VARIATION);
+    private boolean isPassword() {
+        int variation = inputType & (InputType.TYPE_MASK_CLASS | InputType.TYPE_MASK_VARIATION);
         return variation == (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
                 || variation == (InputType.TYPE_CLASS_NUMBER
                         | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
     }
 
-    int start() {
+    int selectionStart() {
         return Math.min(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
     }
 
-    int end() {
+    int selectionEnd() {
         return Math.max(Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
     }
 
@@ -102,158 +92,174 @@ final class Editor extends View {
         return Math.max(0, Selection.getSelectionEnd(content));
     }
 
-    /** Selects from one place to another, and passes it on. */
     void select(int anchor, int cursor) {
         BaseInputConnection.removeComposingSpans(content);
-        Selection.setSelection(content, within(anchor), within(cursor));
-        report();
+        Selection.setSelection(content, clamp(anchor), clamp(cursor));
+        reportChanges();
     }
 
-    private ClipboardManager clips() {
-        return getContext().getSystemService(ClipboardManager.class);
-    }
-
-    /** Whether something can be done now with what is selected, by the id the system gives it. */
-    boolean can(int id) {
-        boolean selects = holding && start() < end();
-        if (id == android.R.id.copy) {
-            return selects && !isSecret();
-        } else if (id == android.R.id.cut) {
-            return selects && !isSecret() && writes();
-        } else if (id == android.R.id.paste) {
-            ClipDescription clip = clips().getPrimaryClipDescription();
-            return holding && writes() && clip != null && clip.hasMimeType("text/*");
+    void start(String text, int anchor, int cursor, int inputType, boolean editable) {
+        boolean changed = !text.contentEquals(content)
+                || inputType != this.inputType
+                || editable != this.editable;
+        this.inputType = inputType;
+        this.editable = editable;
+        if (changed) {
+            content.replace(0, content.length(), text);
         }
-        return id == android.R.id.selectAll && holding && end() - start() < content.length();
+        BaseInputConnection.removeComposingSpans(content);
+        Selection.setSelection(content, clamp(anchor), clamp(cursor));
+        markReported();
+        if (!active) {
+            active = true;
+            requestFocus();
+            inputMethods().restartInput(this);
+            insets.setKeyboardVisible(editable);
+        } else if (changed) {
+            inputMethods().restartInput(this);
+            if (!editable) {
+                insets.setKeyboardVisible(false);
+            }
+        } else {
+            inputMethods().updateSelection(this, reportedAnchor, reportedCursor, -1, -1);
+        }
     }
 
-    /** Does it, as the menu or the keyboard ask, and passes on what it left. */
-    boolean act(int id) {
-        if (!can(id)) {
+    void stop() {
+        if (!active) {
+            return;
+        }
+        active = false;
+        menu.hide();
+        clearFocus();
+        content.clear();
+        markReported();
+        insets.setKeyboardVisible(false);
+    }
+
+    void showKeyboard() {
+        if (active && editable) {
+            insets.setKeyboardVisible(true);
+        }
+    }
+
+    boolean canPerform(int actionId) {
+        boolean hasSelection = active && selectionStart() < selectionEnd();
+        if (actionId == android.R.id.copy) {
+            return hasSelection && !isPassword();
+        } else if (actionId == android.R.id.cut) {
+            return hasSelection && !isPassword() && editable;
+        } else if (actionId == android.R.id.paste) {
+            ClipDescription clip = clipboard().getPrimaryClipDescription();
+            return active && editable && clip != null && clip.hasMimeType("text/*");
+        }
+        return actionId == android.R.id.selectAll
+                && active
+                && selectionEnd() - selectionStart() < content.length();
+    }
+
+    boolean perform(int actionId) {
+        if (!canPerform(actionId)) {
             return false;
         }
-        int from = start();
-        int to = end();
-        if (id == android.R.id.selectAll) {
+        int start = selectionStart();
+        int end = selectionEnd();
+        if (actionId == android.R.id.selectAll) {
             Selection.selectAll(content);
-        } else if (id == android.R.id.paste) {
-            ClipData clip = clips().getPrimaryClip();
+        } else if (actionId == android.R.id.paste) {
+            ClipData clip = clipboard().getPrimaryClip();
             if (clip == null || clip.getItemCount() == 0) {
                 return false;
             }
             String pasted = clip.getItemAt(0).coerceToText(getContext()).toString();
-            content.replace(from, to, pasted);
-            Selection.setSelection(content, from + pasted.length());
+            content.replace(start, end, pasted);
+            Selection.setSelection(content, start + pasted.length());
         } else {
-            String taken = content.subSequence(from, to).toString();
-            clips().setPrimaryClip(ClipData.newPlainText(null, taken));
-            if (id == android.R.id.cut) {
-                content.delete(from, to);
+            String selected = content.subSequence(start, end).toString();
+            clipboard().setPrimaryClip(ClipData.newPlainText(null, selected));
+            if (actionId == android.R.id.cut) {
+                content.delete(start, end);
             } else {
-                Selection.setSelection(content, to);
+                Selection.setSelection(content, end);
             }
         }
         BaseInputConnection.removeComposingSpans(content);
-        report();
-        methods().restartInput(this);
+        reportChanges();
+        inputMethods().restartInput(this);
         return true;
     }
 
-    void hold(String text, int anchor, int cursor, int kind, boolean writes) {
-        boolean rewritten =
-                !text.contentEquals(content) || kind != this.kind || writes != this.writes;
-        this.kind = kind;
-        this.writes = writes;
-        if (rewritten) {
-            content.replace(0, content.length(), text);
-        }
-        BaseInputConnection.removeComposingSpans(content);
-        Selection.setSelection(content, within(anchor), within(cursor));
-        remember();
-        if (!holding) {
-            holding = true;
-            requestFocus();
-            methods().restartInput(this);
-            edges.lead(writes());
-        } else if (rewritten) {
-            methods().restartInput(this);
-            if (!writes()) {
-                edges.lead(false);
-            }
-        } else {
-            methods().updateSelection(this, toldAnchor, toldCursor, -1, -1);
-        }
-    }
-
-    void release() {
-        if (!holding) {
+    void reportChanges() {
+        if (!active
+                || (content.toString().equals(reportedText)
+                        && Selection.getSelectionStart(content) == reportedAnchor
+                        && Selection.getSelectionEnd(content) == reportedCursor
+                        && composingStart() == reportedComposingStart
+                        && composingEnd() == reportedComposingEnd)) {
             return;
         }
-        holding = false;
-        menu.hide();
-        clearFocus();
-        content.clear();
-        remember();
-        edges.lead(false);
+        markReported();
+        inputMethods().updateSelection(this, reportedAnchor, reportedCursor,
+                reportedComposingStart, reportedComposingEnd);
+        Native.textEdited(reportedText, reportedAnchor, reportedCursor, reportedComposingStart,
+                reportedComposingEnd);
     }
 
-    void showKeyboard() {
-        if (holding && writes()) {
-            edges.lead(true);
-        }
+    private void markReported() {
+        reportedText = content.toString();
+        reportedAnchor = Selection.getSelectionStart(content);
+        reportedCursor = Selection.getSelectionEnd(content);
+        reportedComposingStart = composingStart();
+        reportedComposingEnd = composingEnd();
     }
 
-    /** Before 33 this is where going back is heard ahead of the input method. */
-    @Override
-    public boolean onKeyPreIme(int code, KeyEvent event) {
-        if (code != KeyEvent.KEYCODE_BACK || !edges.hasKeyboard()) {
-            return super.onKeyPreIme(code, event);
-        }
-        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-            edges.lead(false);
-        }
-        return true;
+    private int composingStart() {
+        return BaseInputConnection.getComposingSpanStart(content);
     }
 
-    private int within(int offset) {
+    private int composingEnd() {
+        return BaseInputConnection.getComposingSpanEnd(content);
+    }
+
+    private int clamp(int offset) {
         return Math.max(0, Math.min(offset, content.length()));
     }
 
-    private void remember() {
-        told = content.toString();
-        toldAnchor = Selection.getSelectionStart(content);
-        toldCursor = Selection.getSelectionEnd(content);
-        toldFrom = BaseInputConnection.getComposingSpanStart(content);
-        toldTo = BaseInputConnection.getComposingSpanEnd(content);
+    private InputMethodManager inputMethods() {
+        return getContext().getSystemService(InputMethodManager.class);
     }
 
-    /** Passes on what the input method changed since the last time, once. */
-    void report() {
-        if (!holding
-                || (content.toString().equals(told)
-                        && Selection.getSelectionStart(content) == toldAnchor
-                        && Selection.getSelectionEnd(content) == toldCursor
-                        && BaseInputConnection.getComposingSpanStart(content) == toldFrom
-                        && BaseInputConnection.getComposingSpanEnd(content) == toldTo)) {
-            return;
+    private ClipboardManager clipboard() {
+        return getContext().getSystemService(ClipboardManager.class);
+    }
+
+    // Before Android 13 only this method gets the back key ahead of the input method.
+    @Override
+    public boolean onKeyPreIme(int code, KeyEvent event) {
+        if (code != KeyEvent.KEYCODE_BACK || !insets.isKeyboardVisible()) {
+            return super.onKeyPreIme(code, event);
         }
-        remember();
-        methods().updateSelection(this, toldAnchor, toldCursor, toldFrom, toldTo);
-        Native.edited(told, toldAnchor, toldCursor, toldFrom, toldTo);
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+            insets.setKeyboardVisible(false);
+        }
+        return true;
     }
 
     @Override
     public boolean onCheckIsTextEditor() {
-        return writes();
+        return editable;
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo info) {
-        if (!writes()) {
+        if (!editable) {
             return null;
         }
-        info.inputType = kind;
-        info.imeOptions = (hasLines() ? EditorInfo.IME_FLAG_NO_ENTER_ACTION : EditorInfo.IME_ACTION_DONE)
+        int action = isMultiline()
+                ? EditorInfo.IME_FLAG_NO_ENTER_ACTION
+                : EditorInfo.IME_ACTION_DONE;
+        info.inputType = inputType;
+        info.imeOptions = action
                 | EditorInfo.IME_FLAG_NO_FULLSCREEN
                 | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
         info.initialSelStart = Selection.getSelectionStart(content);

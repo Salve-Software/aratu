@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs on a device or an emulator what only an app can check: what is asked of whoever sends
-# requests, and what a screen reader is told of the `mail` example, used as one uses it:
+# Runs the tests that need an app, on a device or an emulator: the conformance tests of the HTTP
+# sender, and the accessibility test, which drives the `mail` example.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -9,7 +9,7 @@ sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 adb="$sdk/platform-tools/adb"
 target=aarch64-linux-android
 bin="$(ls -d "$sdk"/ndk/*/toolchains/llvm/prebuilt/*/bin | sort | tail -1)"
-out="$root/target/$target/reader"
+out="$root/target/$target/app-tests"
 mkdir -p "$out"
 
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/$target"30-clang
@@ -20,25 +20,25 @@ net="$(sh "$root/examples/apk.sh" "$out/Net.apk" "$here/examples/net/AndroidMani
 "$adb" install -r "$net" >/dev/null
 "$adb" logcat -c
 "$adb" shell am start -W -n dev.aratu.net/dev.aratu.AratuActivity >/dev/null
-heard=""
+output=""
 for _ in $(seq 60); do
-    heard="$("$adb" logcat -d -v raw -s RustStdoutStderr)"
-    if echo "$heard" | grep -qE '^ok$|panicked'; then
+    output="$("$adb" logcat -d -v raw -s RustStdoutStderr)"
+    if echo "$output" | grep -qE '^ok$|panicked'; then
         break
     fi
     sleep 1
 done
-echo "$heard"
+echo "$output"
 "$adb" shell am force-stop dev.aratu.net
-echo "$heard" | grep -q '^ok$'
+echo "$output" | grep -q '^ok$'
 
-app="$(sh "$root/examples/mail/android/bundle.sh" | tail -1)"
-reader="$(sh "$root/examples/apk.sh" "$out/Reader.apk" "$here/tests/reader/AndroidManifest.xml" \
-    "$here/tests/reader")"
-# An app in front when it is replaced starts again by itself, and then again for the reader.
+mail="$(sh "$root/examples/mail/android/bundle.sh" | tail -1)"
+test="$(sh "$root/examples/apk.sh" "$out/Accessibility.apk" \
+    "$here/tests/accessibility/AndroidManifest.xml" "$here/tests/accessibility")"
+# An app that is replaced while in the foreground restarts, which would disturb the test.
 "$adb" shell am force-stop dev.aratu.mail
-for apk in "$app" "$reader"; do
+for apk in "$mail" "$test"; do
     "$adb" install -r "$apk" >/dev/null
 done
-"$adb" shell am instrument -w dev.aratu.reader/.Reader | tee "$out/said.txt"
-grep -q '^ok$' "$out/said.txt"
+"$adb" shell am instrument -w dev.aratu.accessibility/.AccessibilityTest | tee "$out/output.txt"
+grep -q '^ok$' "$out/output.txt"

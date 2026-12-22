@@ -6,31 +6,31 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 
-/** The system's floating menu over what is selected in the editor. */
+/** The floating toolbar of the system for the selection of the editor. */
 final class TextMenu extends ActionMode.Callback2 {
-    private final Editor field;
-    private final Rect area = new Rect();
-    private ActionMode shown;
+    private final Editor editor;
+    private final Rect selectionRect = new Rect();
+    private ActionMode mode;
 
-    TextMenu(Editor field) {
-        this.field = field;
+    TextMenu(Editor editor) {
+        this.editor = editor;
     }
 
-    void show(Rect where) {
-        area.set(where);
-        if (shown == null) {
-            shown = field.getRootView().startActionMode(this, ActionMode.TYPE_FLOATING);
+    void show(Rect selection) {
+        selectionRect.set(selection);
+        if (mode == null) {
+            mode = editor.getRootView().startActionMode(this, ActionMode.TYPE_FLOATING);
         } else {
-            shown.invalidate();
-            shown.invalidateContentRect();
+            mode.invalidate();
+            mode.invalidateContentRect();
         }
     }
 
     void hide() {
-        ActionMode going = shown;
-        shown = null;
-        if (going != null) {
-            going.finish();
+        ActionMode open = mode;
+        mode = null;
+        if (open != null) {
+            open.finish();
         }
     }
 
@@ -42,15 +42,15 @@ final class TextMenu extends ActionMode.Callback2 {
     @Override
     public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
         menu.clear();
-        offer(menu, android.R.id.cut, android.R.string.cut);
-        offer(menu, android.R.id.copy, android.R.string.copy);
-        offer(menu, android.R.id.paste, android.R.string.paste);
-        offer(menu, android.R.id.selectAll, android.R.string.selectAll);
+        addIfPossible(menu, android.R.id.cut, android.R.string.cut);
+        addIfPossible(menu, android.R.id.copy, android.R.string.copy);
+        addIfPossible(menu, android.R.id.paste, android.R.string.paste);
+        addIfPossible(menu, android.R.id.selectAll, android.R.string.selectAll);
         return menu.size() > 0;
     }
 
-    private void offer(Menu menu, int id, int title) {
-        if (field.can(id)) {
+    private void addIfPossible(Menu menu, int id, int title) {
+        if (editor.canPerform(id)) {
             menu.add(Menu.NONE, id, menu.size(), title)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         }
@@ -58,18 +58,18 @@ final class TextMenu extends ActionMode.Callback2 {
 
     @Override
     public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
-        return field.act(item.getItemId());
+        return editor.perform(item.getItemId());
     }
 
     @Override
     public void onGetContentRect(ActionMode mode, View view, Rect rect) {
-        rect.set(area);
+        rect.set(selectionRect);
     }
 
     @Override
-    public void onDestroyActionMode(ActionMode mode) {
-        if (shown == mode) {
-            shown = null;
+    public void onDestroyActionMode(ActionMode closed) {
+        if (mode == closed) {
+            mode = null;
             Native.menuClosed();
         }
     }

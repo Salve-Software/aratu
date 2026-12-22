@@ -1,4 +1,4 @@
-//! What is asked of the activity, each by a method of `AratuActivity`, in Java.
+//! The methods of `AratuActivity`, called from Rust.
 
 use std::time::Instant;
 
@@ -10,25 +10,14 @@ use jni::strings::JNIStr;
 use jni::sys::{jfloat, jint, jobject};
 use jni::{Env, JavaVM, jni_sig, jni_str};
 
-use crate::heard::{self, Edit, Event};
+use crate::access::AccessItem;
+use crate::events::{self, EditorState, Event};
 use crate::native_views::{self, NativeView, NativeViewPlacement, Touch, TouchOpening};
 use crate::{natives, net};
 
-/// Something on screen as a service reads it, in pixels: `Item`, in Java, in its numbers.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Item {
-    pub number: i32,
-    pub frame: [i32; 4],
-    pub role: i32,
-    pub marks: i32,
-    pub inside: i32,
-    pub scrolled: [i32; 2],
-    pub selected: [i32; 2],
-    pub listed: [i32; 2],
-    pub words: [String; 2],
-}
+const NANOS_PER_MILLI: i64 = 1_000_000;
 
-fn ints<'local>(
+fn int_array<'local>(
     env: &mut Env<'local>,
     numbers: impl Iterator<Item = jint>,
 ) -> jni::errors::Result<JIntArray<'local>> {
@@ -45,14 +34,14 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Hears the activity, `None` in some other: `wake` is for events, `show` for keyboard frames.
+    /// Connects to the activity of the app. `wake` runs after each event, and `present_frame` when
+    /// the keyboard is about to move, with the vsync if it is known; both on other threads.
     pub fn connect(
         app: &AndroidApp,
         wake: impl Fn() + Send + Sync + 'static,
-        show: impl Fn(Option<Instant>) + Send + Sync + 'static,
+        present_frame: impl Fn(Option<Instant>) + Send + Sync + 'static,
     ) -> Option<Self> {
-        // SAFETY: the activity's glue got this pointer from the running virtual machine, which
-        // lives as long as the process.
+        // SAFETY: the pointer is the virtual machine of this process, which never ends before it.
         let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
         let raw = app.activity_as_ptr() as jobject;
         let activity = vm.attach_current_thread(|env| -> jni::errors::Result<_> {
@@ -68,53 +57,64 @@ impl Bridge {
             vm,
             activity: activity.ok()?,
         };
-        heard::listen(wake, show);
+        events::listen(wake, present_frame);
         bridge.send(jni_str!("connect"), jni_sig!("()V"), &[]);
         Some(bridge)
     }
 
-    /// What the activity heard since the last time.
+    /// Returns the events since the last call.
     pub fn take_events(&self) -> Vec<Event> {
-        heard::take()
+        events::take()
     }
 
-    /// Gives the input method a field with its `InputType`; one that `writes` brings the keyboard.
-    pub fn edit(&self, edit: &Edit, kind: i32, writes: bool) {
-        let [anchor, cursor] = edit.selection;
+    /// Gives the input method a field to edit, with an `android.text.InputType`.
+    pub fn start_editing(&self, state: &EditorState, input_type: i32, editable: bool) {
+        let [anchor, cursor] = state.selection;
         self.call(|env, activity| {
-            let content = env.new_string(&edit.text)?;
+            let text = env.new_string(&state.text)?;
             env.call_method(
                 activity,
-                jni_str!("edit"),
+                jni_str!("startEditing"),
                 jni_sig!("(Ljava/lang/String;IIIZ)V"),
                 &[
-                    JValue::Object(&content),
+                    JValue::Object(&text),
                     JValue::Int(anchor),
                     JValue::Int(cursor),
-                    JValue::Int(kind),
-                    JValue::Bool(writes),
+                    JValue::Int(input_type),
+                    JValue::Bool(editable),
                 ],
             )?;
             Ok(())
         });
     }
 
-    /// Takes the field from the input method and puts the keyboard away.
     pub fn stop_editing(&self) {
         self.send(jni_str!("stopEditing"), jni_sig!("()V"), &[]);
     }
 
-    /// Brings the keyboard back for the field being edited, if the user put it away.
     pub fn show_keyboard(&self) {
         self.send(jni_str!("showKeyboard"), jni_sig!("()V"), &[]);
     }
 
-    /// Shows the system's menu for the text being edited, next to an area in pixels.
-    pub fn show_menu(&self, sides: [i32; 4]) {
+    /// Moves a keyboard that the app drives, and presents the frame that goes with it.
+    pub fn move_keyboard(&self, inset: i32, progress: f32, finished: bool) {
+        self.send(
+            jni_str!("moveKeyboard"),
+            jni_sig!("(IFZ)V"),
+            &[
+                JValue::Int(inset),
+                JValue::Float(progress),
+                JValue::Bool(finished),
+            ],
+        );
+    }
+
+    /// Shows the text toolbar beside a selection, given in pixels.
+    pub fn show_menu(&self, selection: [i32; 4]) {
         self.send(
             jni_str!("showMenu"),
             jni_sig!("(IIII)V"),
-            &sides.map(JValue::Int),
+            &selection.map(JValue::Int),
         );
     }
 
@@ -122,7 +122,7 @@ impl Bridge {
         self.send(jni_str!("hideMenu"), jni_sig!("()V"), &[]);
     }
 
-    /// Shows what is around a point of the window larger above it, or takes that along.
+    /// Shows or moves the magnifier over a point, given in pixels.
     pub fn show_loupe(&self, [x, y]: [f32; 2]) {
         let point = [JValue::Float(x), JValue::Float(y)];
         self.send(jni_str!("showLoupe"), jni_sig!("(FF)V"), &point);
@@ -132,53 +132,34 @@ impl Bridge {
         self.send(jni_str!("hideLoupe"), jni_sig!("()V"), &[]);
     }
 
-    /// Tells what is on screen to the services that read it.
-    pub fn show_items(&self, items: &[Item], screen: bool) {
+    /// Replaces the accessibility elements of the screen.
+    pub fn update_accessibility(&self, items: &[AccessItem], is_new_screen: bool) {
         self.call(|env, activity| {
-            let facts = items.iter().flat_map(|item| {
-                let place = [item.number, item.role, item.marks, item.inside];
-                let spans = item.scrolled.into_iter().chain(item.selected);
-                let spans = spans.chain(item.listed);
-                place.into_iter().chain(item.frame).chain(spans)
-            });
-            let facts = ints(env, facts)?;
-            let words = JObjectArray::<JString>::new(env, 2 * items.len(), JString::null())?;
-            let texts = items.iter().flat_map(|item| &item.words);
-            for (at, text) in texts.enumerate() {
+            let numbers = int_array(env, items.iter().flat_map(AccessItem::numbers))?;
+            let texts = JObjectArray::<JString>::new(env, 2 * items.len(), JString::null())?;
+            let words = items.iter().flat_map(|item| [&item.label, &item.value]);
+            for (index, text) in words.enumerate() {
                 let text = env.new_string(text)?;
-                words.set_element(env, at, &text)?;
+                texts.set_element(env, index, &text)?;
                 env.delete_local_ref(text);
             }
             env.call_method(
                 activity,
-                jni_str!("showItems"),
+                jni_str!("updateAccessibility"),
                 jni_sig!("([I[Ljava/lang/String;Z)V"),
                 &[
-                    JValue::Object(&facts),
-                    JValue::Object(&words),
-                    JValue::Bool(screen),
+                    JValue::Object(&numbers),
+                    JValue::Object(&texts),
+                    JValue::Bool(is_new_screen),
                 ],
             )?;
             Ok(())
         });
     }
 
-    /// Puts the keyboard where it covers so many pixels, if the app leads it, `over` at the end.
-    pub fn move_keyboard(&self, covered: i32, done: f32, over: bool) {
-        self.send(
-            jni_str!("moveKeyboard"),
-            jni_sig!("(IFZ)V"),
-            &[
-                JValue::Int(covered),
-                JValue::Float(done),
-                JValue::Bool(over),
-            ],
-        );
-    }
-
-    /// Has a view be the native view of a number, once it is made. Its first frame is told of by `serial`.
+    /// Adds a native view under the window. `Event::NativeViewDrawn` identifies it by `serial`.
     pub fn add_native_view(&self, number: u32, serial: i64, view: NativeView) {
-        view.bring(number, serial);
+        view.mount(number, serial);
     }
 
     pub fn remove_native_view(&self, number: u32) {
@@ -186,69 +167,55 @@ impl Bridge {
         self.send(jni_str!("removeNativeView"), jni_sig!("(I)V"), &number);
     }
 
-    /// Puts native views where a frame that was just shown has them, from the thread that shows it.
+    /// Moves the native views to where the frame just presented has their holes.
     pub fn place_native_views(&self, placements: &[NativeViewPlacement]) {
         self.call(|env, activity| {
-            let facts = placements.iter().flat_map(|placement| {
-                let number = std::iter::once(placement.number as i32);
-                let size = number.chain(placement.size);
-                size.chain(placement.source_crop)
-                    .chain(placement.dest_frame)
-            });
-            let told = ints(env, facts)?;
-            let told = [JValue::Object(&told)];
+            let numbers = placements.iter().flat_map(NativeViewPlacement::numbers);
+            let numbers = int_array(env, numbers)?;
             env.call_method(
                 activity,
                 jni_str!("placeNativeViews"),
                 jni_sig!("([I)V"),
-                &told,
+                &[JValue::Object(&numbers)],
             )?;
             Ok(())
         });
     }
 
-    /// Leaves the touches on parts of the window to the native views under it.
+    /// Sets the parts of the window where touches go to the native views below.
     pub fn set_touch_openings(&self, openings: &[TouchOpening]) {
         self.call(|env, activity| {
-            let facts = openings.iter().flat_map(|TouchOpening { rect, excluded }| {
-                let count = std::iter::once(excluded.len() as i32);
-                count.chain(*rect).chain(excluded.iter().copied().flatten())
-            });
-            let told = ints(env, facts)?;
-            let told = [JValue::Object(&told)];
+            let numbers = int_array(env, openings.iter().flat_map(TouchOpening::numbers))?;
             env.call_method(
                 activity,
                 jni_str!("setTouchOpenings"),
                 jni_sig!("([I)V"),
-                &told,
+                &[JValue::Object(&numbers)],
             )?;
             Ok(())
         });
     }
 
-    /// Hands a native view what a finger does on it.
+    /// Passes a touch on the window to a native view.
     pub fn touch_native_view(&self, number: u32, touch: &Touch) {
         self.call(|env, activity| {
-            let fingers = touch.fingers.iter();
-            let ids = ints(env, fingers.clone().map(|finger| finger.id))?;
-            let told = fingers.flat_map(|finger| {
-                let [x, y] = finger.at;
-                [x, y, finger.pressure, finger.size]
-            });
-            let told: Vec<jfloat> = told.collect();
-            let places = env.new_float_array(told.len())?;
-            places.set_region(env, 0, &told)?;
+            let ids = int_array(env, touch.pointers.iter().map(|pointer| pointer.id))?;
+            let coords: Vec<jfloat> = (touch.pointers.iter())
+                .flat_map(|pointer| [pointer.x, pointer.y, pointer.pressure, pointer.size])
+                .collect();
+            let coord_array = env.new_float_array(coords.len())?;
+            coord_array.set_region(env, 0, &coords)?;
             env.call_method(
                 activity,
                 jni_str!("touchNativeView"),
                 jni_sig!("(IJJI[I[FII)V"),
                 &[
                     JValue::Int(number as i32),
-                    JValue::Long(touch.began / 1_000_000),
-                    JValue::Long(touch.now / 1_000_000),
+                    JValue::Long(touch.down_time / NANOS_PER_MILLI),
+                    JValue::Long(touch.event_time / NANOS_PER_MILLI),
                     JValue::Int(touch.action),
                     JValue::Object(&ids),
-                    JValue::Object(&places),
+                    JValue::Object(&coord_array),
                     JValue::Int(touch.device),
                     JValue::Int(touch.source),
                 ],
@@ -257,78 +224,69 @@ impl Bridge {
         });
     }
 
-    /// Has the user feel that a long press was taken.
-    pub fn buzz(&self) {
-        self.send(jni_str!("buzz"), jni_sig!("()V"), &[]);
+    pub fn perform_long_press_haptic(&self) {
+        self.send(jni_str!("performLongPressHaptic"), jni_sig!("()V"), &[]);
     }
 
-    /// Whether going back stays inside the app; when it does not, the system leaves it.
-    pub fn set_goes_back(&self, inside: bool) {
-        self.send(
-            jni_str!("setGoesBack"),
-            jni_sig!("(Z)V"),
-            &[JValue::Bool(inside)],
-        );
+    /// Sets whether the back gesture navigates inside the app; if not, it leaves the app.
+    pub fn set_can_go_back(&self, can_go_back: bool) {
+        let can_go_back = [JValue::Bool(can_go_back)];
+        self.send(jni_str!("setCanGoBack"), jni_sig!("(Z)V"), &can_go_back);
     }
 
-    /// Tells the window its first frame is on the screen, which it counts as drawn from then on.
-    pub fn shown_first_frame(&self) {
-        self.send(jni_str!("shownFirstFrame"), jni_sig!("()V"), &[]);
+    /// Reports the first frame on the screen, until which the system keeps the splash screen.
+    pub fn first_frame_shown(&self) {
+        self.send(jni_str!("firstFrameShown"), jni_sig!("()V"), &[]);
     }
 
-    /// Leaves the app, as going back from its first screen does.
-    pub fn leave(&self) {
-        self.send(jni_str!("leave"), jni_sig!("()V"), &[]);
+    pub fn leave_app(&self) {
+        self.send(jni_str!("leaveApp"), jni_sig!("()V"), &[]);
     }
 
-    /// Whether the icons of the system bars are dark, for an app with a light background.
-    pub fn set_dark_icons(&self, dark: bool) {
-        self.send(
-            jni_str!("setDarkIcons"),
-            jni_sig!("(Z)V"),
-            &[JValue::Bool(dark)],
-        );
+    /// Sets whether the icons of the system bars are dark, for a light background.
+    pub fn set_dark_bar_icons(&self, dark: bool) {
+        let dark = [JValue::Bool(dark)];
+        self.send(jni_str!("setDarkBarIcons"), jni_sig!("(Z)V"), &dark);
     }
 
-    /// How much larger than written the user asks text to be; one if the activity cannot say.
+    /// Returns the font scale that the user chose, or 1 if it is unknown.
     pub fn font_scale(&self) -> f32 {
         let mut scale = 1.0;
         self.call(|env, activity| {
-            let asked = env.call_method(activity, jni_str!("fontScale"), jni_sig!("()F"), &[])?;
-            scale = asked.f()?;
+            let value = env.call_method(activity, jni_str!("fontScale"), jni_sig!("()F"), &[])?;
+            scale = value.f()?;
             Ok(())
         });
         scale
     }
 
-    /// The link the activity was started with, if that is what started it.
-    pub fn link(&self) -> Option<String> {
+    /// Returns the link that launched the activity.
+    pub fn launch_link(&self) -> Option<String> {
         let mut link = None;
         self.call(|env, activity| {
-            let asked = env.call_method(
+            let value = env.call_method(
                 activity,
-                jni_str!("link"),
+                jni_str!("launchLink"),
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
             )?;
-            let asked = env.cast_local::<JString>(asked.l()?)?;
-            if !asked.is_null() {
-                link = Some(asked.try_to_string(env)?);
+            let text = env.cast_local::<JString>(value.l()?)?;
+            if !text.is_null() {
+                link = Some(text.try_to_string(env)?);
             }
             Ok(())
         });
         link
     }
 
-    /// Calls a method that only passes numbers on.
-    fn send(&self, method: &JNIStr, signature: MethodSignature, values: &[JValue]) {
+    fn send(&self, method: &JNIStr, signature: MethodSignature, arguments: &[JValue]) {
         self.call(|env, activity| {
-            env.call_method(activity, method, signature, values)?;
+            env.call_method(activity, method, signature, arguments)?;
             Ok(())
         });
     }
 
-    /// Calls into the activity; it can only fail once the activity is gone, with nothing to do.
+    // A call only fails after the activity is destroyed, when there is nothing left to do.
     fn call(&self, run: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
         let _ = self
             .vm

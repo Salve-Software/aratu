@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.aratu.reader"
+    package="dev.aratu.accessibility"
     android:versionCode="1"
     android:versionName="0.0.1">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
     <queries>
         <package android:name="dev.aratu.mail" />
     </queries>
-    <application android:label="Aratu reader" />
+    <application android:label="Aratu accessibility test" />
     <instrumentation
-        android:name=".Reader"
-        android:targetPackage="dev.aratu.reader" />
+        android:name=".AccessibilityTest"
+        android:targetPackage="dev.aratu.accessibility" />
 </manifest>

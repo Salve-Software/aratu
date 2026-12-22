@@ -1,13 +1,13 @@
 //! Carries out what the app requested from the shell.
 
-use aratu_android::Edit;
+use aratu_android::EditorState;
 
 use super::Runner;
 use crate::editor_mirror::EditorOverlay;
 use crate::{App, Keyboard, TextInput};
 
-fn to_edit(input: &TextInput) -> Edit {
-    Edit {
+fn editor_state(input: &TextInput) -> EditorState {
+    EditorState {
         text: input.state.text.clone(),
         selection: input.state.selection_in_utf16(),
         composing: None,
@@ -59,12 +59,13 @@ impl<A: App> Runner<A> {
         self.can_go_back = back.unwrap_or(self.can_go_back);
         let Some(bridge) = &self.bridge else { return };
         if let Some(inside) = back {
-            bridge.set_goes_back(inside);
+            bridge.set_can_go_back(inside);
         }
         match input {
             Some(Some(input)) => {
                 if let Some(input) = self.mirror.changed_input(&input) {
-                    bridge.edit(&to_edit(input), input_type(input), !input.read_only);
+                    let state = editor_state(input);
+                    bridge.start_editing(&state, input_type(input), !input.read_only);
                 }
             }
             Some(None) => {
@@ -91,7 +92,7 @@ impl<A: App> Runner<A> {
             bridge.show_keyboard();
         }
         if buzzes {
-            bridge.buzz();
+            bridge.perform_long_press_haptic();
         }
     }
 }

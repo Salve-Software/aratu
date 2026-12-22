@@ -1,41 +1,41 @@
 package dev.aratu;
 
-/** What Java tells native code, which registers these before it calls {@link AratuActivity#connect}. */
+/** The native methods, registered before native code calls {@link AratuActivity#connect}. */
 final class Native {
     private Native() {}
 
-    static native void edgesSlide(int[] ends, long[] times, float[] curve);
+    static native void insetsChanged(int left, int top, int right, int bottom);
 
-    static native void showFrame(long refresh);
+    static native void keyboardMoving(int[] insets, long[] times, float[] curve);
 
-    static native void edgesChanged(int left, int top, int right, int bottom);
+    static native void presentKeyboardFrame(long vsync);
 
-    static native void edited(
-            String content, int anchor, int cursor, int composingFrom, int composingTo);
+    static native void textEdited(
+            String text, int anchor, int cursor, int composingStart, int composingEnd);
 
-    static native void submitted();
-
-    static native void wentBack();
-
-    static native void backStarted();
-
-    static native void backMoved(float progress);
-
-    static native void backCancelled();
-
-    static native void shortOfMemory();
+    static native void textSubmitted();
 
     static native void menuClosed();
 
-    static native void reading(boolean on);
+    static native void backStarted();
 
-    static native void asked(int number, int action, String text);
+    static native void backProgressed(float progress);
 
-    static native void marked(int number, int color, int width);
+    static native void backCancelled();
 
-    static native void opened(String link);
+    static native void backInvoked();
 
-    static native void run(Object activity, long task);
+    static native void memoryLow();
+
+    static native void linkOpened(String link);
+
+    static native void accessibilityChanged(boolean enabled);
+
+    static native void accessibilityAction(int id, int action, String text);
+
+    static native void focusRingChanged(int id, int color, int width);
 
     static native void nativeViewDrawn(long serial);
+
+    static native void runTask(Object activity, long task);
 }

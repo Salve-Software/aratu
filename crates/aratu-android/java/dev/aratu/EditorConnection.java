@@ -4,102 +4,102 @@ import android.text.Editable;
 import android.view.KeyEvent;
 import android.view.inputmethod.BaseInputConnection;
 
-/** The input method's end of the editor; it reports once per batch of edits. */
+/** The connection of the input method to the editor. It reports once per batch of edits. */
 final class EditorConnection extends BaseInputConnection {
-    private final Editor field;
-    private int batches;
+    private final Editor editor;
+    private int batchDepth;
 
-    EditorConnection(Editor field) {
-        super(field, true);
-        this.field = field;
+    EditorConnection(Editor editor) {
+        super(editor, true);
+        this.editor = editor;
     }
 
     @Override
     public Editable getEditable() {
-        return field.content;
+        return editor.content;
     }
 
     @Override
     public boolean beginBatchEdit() {
-        batches++;
+        batchDepth++;
         return true;
     }
 
     @Override
     public boolean endBatchEdit() {
-        if (batches > 0) {
-            batches--;
+        if (batchDepth > 0) {
+            batchDepth--;
         }
-        return edited(batches > 0);
+        return reportEdit(batchDepth > 0);
     }
 
-    private boolean edited(boolean result) {
-        if (batches == 0) {
-            field.report();
+    private boolean reportEdit(boolean result) {
+        if (batchDepth == 0) {
+            editor.reportChanges();
         }
         return result;
     }
 
     @Override
     public boolean commitText(CharSequence text, int cursor) {
-        return edited(super.commitText(text, cursor));
+        return reportEdit(super.commitText(text, cursor));
     }
 
     @Override
     public boolean setComposingText(CharSequence text, int cursor) {
-        return edited(super.setComposingText(text, cursor));
+        return reportEdit(super.setComposingText(text, cursor));
     }
 
     @Override
-    public boolean setComposingRegion(int from, int to) {
-        return edited(super.setComposingRegion(from, to));
+    public boolean setComposingRegion(int start, int end) {
+        return reportEdit(super.setComposingRegion(start, end));
     }
 
     @Override
     public boolean finishComposingText() {
-        return edited(super.finishComposingText());
+        return reportEdit(super.finishComposingText());
     }
 
     @Override
     public boolean deleteSurroundingText(int before, int after) {
-        return edited(super.deleteSurroundingText(before, after));
+        return reportEdit(super.deleteSurroundingText(before, after));
     }
 
     @Override
     public boolean deleteSurroundingTextInCodePoints(int before, int after) {
-        return edited(super.deleteSurroundingTextInCodePoints(before, after));
+        return reportEdit(super.deleteSurroundingTextInCodePoints(before, after));
     }
 
     @Override
-    public boolean setSelection(int from, int to) {
-        return edited(super.setSelection(from, to));
+    public boolean setSelection(int start, int end) {
+        return reportEdit(super.setSelection(start, end));
     }
 
     @Override
     public boolean performContextMenuAction(int id) {
-        return field.act(id);
+        return editor.perform(id);
     }
 
     @Override
     public boolean performEditorAction(int action) {
-        Native.submitted();
+        Native.textSubmitted();
         return true;
     }
 
     @Override
     public boolean sendKeyEvent(KeyEvent event) {
-        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        boolean isDown = event.getAction() == KeyEvent.ACTION_DOWN;
         switch (event.getKeyCode()) {
             case KeyEvent.KEYCODE_DEL:
-                if (down) {
-                    deleteBack();
+                if (isDown) {
+                    deleteBackward();
                 }
                 return true;
             case KeyEvent.KEYCODE_ENTER:
-                if (down && field.hasLines()) {
+                if (isDown && editor.isMultiline()) {
                     commitText("\n", 1);
-                } else if (down) {
-                    Native.submitted();
+                } else if (isDown) {
+                    Native.textSubmitted();
                 }
                 return true;
             default:
@@ -107,12 +107,12 @@ final class EditorConnection extends BaseInputConnection {
         }
     }
 
-    private void deleteBack() {
-        int from = field.start();
-        int to = field.end();
-        if (from != to) {
-            field.content.delete(from, to);
-            edited(true);
+    private void deleteBackward() {
+        int start = editor.selectionStart();
+        int end = editor.selectionEnd();
+        if (start != end) {
+            editor.content.delete(start, end);
+            reportEdit(true);
         } else {
             deleteSurroundingTextInCodePoints(1, 0);
         }

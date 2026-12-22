@@ -4,26 +4,25 @@ import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.text.BreakIterator;
 
-/** The characters, words and paragraphs a service goes over a text by. */
+/** Finds characters, words and paragraphs in a text, and compares two versions of one. */
 final class TextUnits {
     private TextUnits() {}
 
-    /** The nearest character, word or paragraph of a text after a place in it, or before. */
-    static int[] next(String text, int unit, int from, boolean on) {
-        if (unit == AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH) {
-            return paragraph(text, from, on);
+    static int[] next(String text, int granularity, int from, boolean forward) {
+        if (granularity == AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH) {
+            return nextParagraph(text, from, forward);
         }
-        boolean words = unit == AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD;
-        BreakIterator breaks = words
+        boolean byWord = granularity == AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD;
+        BreakIterator boundaries = byWord
                 ? BreakIterator.getWordInstance()
                 : BreakIterator.getCharacterInstance();
-        breaks.setText(text);
+        boundaries.setText(text);
         int near = from;
-        while (near != (on ? text.length() : 0)) {
-            int far = on ? breaks.following(near) : breaks.preceding(near);
+        while (near != (forward ? text.length() : 0)) {
+            int far = forward ? boundaries.following(near) : boundaries.preceding(near);
             int start = Math.min(near, far);
             int end = Math.max(near, far);
-            if (!words || isWord(text, start, end)) {
+            if (!byWord || isWord(text, start, end)) {
                 return new int[] {start, end};
             }
             near = far;
@@ -35,9 +34,9 @@ final class TextUnits {
         return text.substring(start, end).codePoints().anyMatch(Character::isLetterOrDigit);
     }
 
-    private static int[] paragraph(String text, int from, boolean on) {
+    private static int[] nextParagraph(String text, int from, boolean forward) {
         int near = from;
-        if (on) {
+        if (forward) {
             while (near < text.length() && text.charAt(near) == '\n') {
                 near++;
             }
@@ -49,5 +48,25 @@ final class TextUnits {
             near--;
         }
         return near == 0 ? null : new int[] {text.lastIndexOf('\n', near - 1) + 1, near};
+    }
+
+    static int commonPrefix(String one, String other) {
+        int limit = Math.min(one.length(), other.length());
+        int length = 0;
+        while (length < limit && one.charAt(length) == other.charAt(length)) {
+            length++;
+        }
+        return length;
+    }
+
+    static int commonSuffix(String one, String other, int prefix) {
+        int limit = Math.min(one.length(), other.length()) - prefix;
+        int length = 0;
+        while (length < limit
+                && one.charAt(one.length() - 1 - length)
+                        == other.charAt(other.length() - 1 - length)) {
+            length++;
+        }
+        return length;
     }
 }

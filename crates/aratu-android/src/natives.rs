@@ -1,4 +1,4 @@
-//! The methods of `Native`, in Java, by which the activity says what it hears.
+//! The implementation of the methods of `Native`, in Java.
 
 use std::time::Duration;
 
@@ -8,82 +8,77 @@ use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, NativeMethod, jni_str, native_method};
 
 use crate::choreographer::instant;
-use crate::heard::{self, Edit, Event, Way, hear};
+use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
 use crate::native_views;
 
 const NATIVES: [NativeMethod; 17] = [
     native_method! {
-        static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
+        static fn insets_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
     native_method! {
-        static fn edges_slide(ends: jint[], times: jlong[], curve: jfloat[]),
+        static fn keyboard_moving(insets: jint[], times: jlong[], curve: jfloat[]),
     },
     native_method! {
-        static fn show_frame(refresh: jlong),
+        static fn present_keyboard_frame(vsync: jlong),
     },
     native_method! {
-        static fn edited(content: JString, anchor: jint, cursor: jint, from: jint, to: jint),
+        static fn text_edited(
+            text: JString,
+            anchor: jint,
+            cursor: jint,
+            composing_start: jint,
+            composing_end: jint,
+        ),
     },
     native_method! {
-        static fn submitted(),
-    },
-    native_method! {
-        static fn went_back(),
-    },
-    native_method! {
-        static fn back_started(),
-    },
-    native_method! {
-        static fn back_moved(progress: jfloat),
-    },
-    native_method! {
-        static fn back_cancelled(),
-    },
-    native_method! {
-        static fn short_of_memory(),
+        static fn text_submitted(),
     },
     native_method! {
         static fn menu_closed(),
     },
     native_method! {
-        static fn reading(on: jboolean),
+        static fn back_started(),
     },
     native_method! {
-        static fn asked(number: jint, action: jint, text: JString),
+        static fn back_progressed(progress: jfloat),
     },
     native_method! {
-        static fn marked(number: jint, color: jint, width: jint),
+        static fn back_cancelled(),
     },
     native_method! {
-        static fn opened(link: JString),
+        static fn back_invoked(),
     },
     native_method! {
-        static fn run(activity: JObject, task: jlong),
+        static fn memory_low(),
+    },
+    native_method! {
+        static fn link_opened(link: JString),
+    },
+    native_method! {
+        static fn accessibility_changed(enabled: jboolean),
+    },
+    native_method! {
+        static fn accessibility_action(id: jint, action: jint, text: JString),
+    },
+    native_method! {
+        static fn focus_ring_changed(id: jint, color: jint, width: jint),
     },
     native_method! {
         static fn native_view_drawn(serial: jlong),
     },
+    native_method! {
+        static fn run_task(activity: JObject, task: jlong),
+    },
 ];
 
-fn run<'local>(
-    env: &mut Env<'local>,
-    _class: JClass<'local>,
-    activity: JObject<'local>,
-    task: jlong,
-) -> jni::errors::Result<()> {
-    native_views::run(env, &activity, task)
+pub(crate) fn register(env: &mut Env, activity: &JObject) -> jni::errors::Result<()> {
+    let loader = LoaderContext::FromObject(activity);
+    let class = loader.load_class(env, jni_str!("dev.aratu.Native"), true)?;
+    // SAFETY: `native_method!` checks each signature, and the class declares these methods.
+    unsafe { env.register_native_methods(&class, &NATIVES) }
 }
 
-fn native_view_drawn<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-    serial: jlong,
-) -> jni::errors::Result<()> {
-    hear(Event::NativeViewDrawn(serial));
-    Ok(())
-}
-
-fn edges_changed<'local>(
+fn insets_changed<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
     left: jint,
@@ -91,83 +86,93 @@ fn edges_changed<'local>(
     right: jint,
     bottom: jint,
 ) -> jni::errors::Result<()> {
-    hear(Event::Edges([left, top, right, bottom]));
+    events::push(Event::InsetsChanged([left, top, right, bottom]));
     Ok(())
 }
 
-fn edges_slide<'local>(
+fn keyboard_moving<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
-    ends: JIntArray<'local>,
+    insets: JIntArray<'local>,
     times: JLongArray<'local>,
     curve: JFloatArray<'local>,
 ) -> jni::errors::Result<()> {
-    let (mut covered, mut told) = ([0; 3], [0; 3]);
-    ends.get_region(env, 0, &mut covered)?;
-    times.get_region(env, 0, &mut told)?;
-    let mut steps = vec![0.0; curve.len(env)?];
-    curve.get_region(env, 0, &mut steps)?;
-    let ([from, to, least], [began, lasts, refresh]) = (covered, told);
-    let nanos = |nanos: i64| Duration::from_nanos(nanos.max(0).unsigned_abs());
-    hear(Event::Slides(Way {
+    let mut inset_values = [0; 3];
+    insets.get_region(env, 0, &mut inset_values)?;
+    let mut time_values = [0; 3];
+    times.get_region(env, 0, &mut time_values)?;
+    let mut points = vec![0.0; curve.len(env)?];
+    curve.get_region(env, 0, &mut points)?;
+    let [from, to, min_inset] = inset_values;
+    let [start, duration, refresh_period] = time_values;
+    events::push(Event::KeyboardMoving(KeyboardMotion {
         from,
         to: (to >= 0).then_some(to),
-        least,
-        began: (began != 0).then(|| instant(began)),
-        lasts: nanos(lasts),
-        refresh: nanos(refresh),
-        curve: steps,
+        min_inset,
+        start: (start != 0).then(|| instant(start)),
+        duration: duration_of(duration),
+        refresh_period: duration_of(refresh_period),
+        curve: points,
     }));
     Ok(())
 }
 
-fn show_frame<'local>(
+fn duration_of(nanos: jlong) -> Duration {
+    Duration::from_nanos(nanos.max(0).unsigned_abs())
+}
+
+fn present_keyboard_frame<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
-    refresh: jlong,
+    vsync: jlong,
 ) -> jni::errors::Result<()> {
-    heard::show_frame((refresh != 0).then(|| instant(refresh)));
+    events::present_keyboard_frame((vsync != 0).then(|| instant(vsync)));
     Ok(())
 }
 
-fn edited<'local>(
+fn text_edited<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
-    content: JString<'local>,
+    text: JString<'local>,
     anchor: jint,
     cursor: jint,
-    from: jint,
-    to: jint,
+    composing_start: jint,
+    composing_end: jint,
 ) -> jni::errors::Result<()> {
-    hear(Event::Edited(Edit {
-        text: content.try_to_string(env)?,
+    let composing = [composing_start, composing_end];
+    let is_composing = composing.iter().all(|offset| *offset >= 0);
+    events::push(Event::TextEdited(EditorState {
+        text: text.try_to_string(env)?,
         selection: [anchor, cursor],
-        composing: (from >= 0 && to >= 0).then_some([from, to]),
+        composing: is_composing.then_some(composing),
     }));
     Ok(())
 }
 
-fn submitted<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    hear(Event::Submitted);
+fn text_submitted<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+) -> jni::errors::Result<()> {
+    events::push(Event::TextSubmitted);
     Ok(())
 }
 
-fn went_back<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    hear(Event::Back);
+fn menu_closed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    events::push(Event::MenuClosed);
     Ok(())
 }
 
 fn back_started<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    hear(Event::BackStarted);
+    events::push(Event::BackStarted);
     Ok(())
 }
 
-fn back_moved<'local>(
+fn back_progressed<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
     progress: jfloat,
 ) -> jni::errors::Result<()> {
-    hear(Event::BackMoved(progress));
+    events::push(Event::BackProgressed(progress));
     Ok(())
 }
 
@@ -175,68 +180,84 @@ fn back_cancelled<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
 ) -> jni::errors::Result<()> {
-    hear(Event::BackCancelled);
+    events::push(Event::BackCancelled);
     Ok(())
 }
 
-fn short_of_memory<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-) -> jni::errors::Result<()> {
-    hear(Event::ShortOfMemory);
+fn back_invoked<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    events::push(Event::BackInvoked);
     Ok(())
 }
 
-fn menu_closed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    hear(Event::MenuClosed);
+fn memory_low<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    events::push(Event::MemoryLow);
     Ok(())
 }
 
-fn reading<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-    on: jboolean,
-) -> jni::errors::Result<()> {
-    hear(Event::Reading(on));
-    Ok(())
-}
-
-fn asked<'local>(
-    env: &mut Env<'local>,
-    _class: JClass<'local>,
-    number: jint,
-    action: jint,
-    text: JString<'local>,
-) -> jni::errors::Result<()> {
-    hear(Event::Asked(number, action, text.try_to_string(env)?));
-    Ok(())
-}
-
-fn marked<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-    number: jint,
-    color: jint,
-    width: jint,
-) -> jni::errors::Result<()> {
-    hear(Event::Marked(number, color, width));
-    Ok(())
-}
-
-fn opened<'local>(
+fn link_opened<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
     link: JString<'local>,
 ) -> jni::errors::Result<()> {
-    hear(Event::Opened(link.try_to_string(env)?));
+    events::push(Event::LinkOpened(link.try_to_string(env)?));
     Ok(())
 }
 
-/// Gives the class of an activity's app its methods, ahead of anything it could say.
-pub(crate) fn register(env: &mut Env, activity: &JObject) -> jni::errors::Result<()> {
-    let loader = LoaderContext::FromObject(activity);
-    let class = loader.load_class(env, jni_str!("dev.aratu.Native"), true)?;
-    // SAFETY: `native_method!` builds each function from the signature it names, and the class
-    // declares natives with those names and signatures.
-    unsafe { env.register_native_methods(&class, &NATIVES) }
+fn accessibility_changed<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    enabled: jboolean,
+) -> jni::errors::Result<()> {
+    events::push(Event::AccessibilityChanged { enabled });
+    Ok(())
+}
+
+fn accessibility_action<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jint,
+    action: jint,
+    text: JString<'local>,
+) -> jni::errors::Result<()> {
+    let action = match action {
+        0 => AccessAction::Activate,
+        1 => AccessAction::ScrollBackward,
+        2 => AccessAction::ScrollForward,
+        3 => AccessAction::Reveal,
+        4 => AccessAction::SetText(text.try_to_string(env)?),
+        5 => AccessAction::Increment,
+        6 => AccessAction::Decrement,
+        _ => return Ok(()),
+    };
+    events::push(Event::AccessibilityAction { id, action });
+    Ok(())
+}
+
+fn focus_ring_changed<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jint,
+    color: jint,
+    width: jint,
+) -> jni::errors::Result<()> {
+    events::push(Event::FocusRingChanged { id, color, width });
+    Ok(())
+}
+
+fn native_view_drawn<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    serial: jlong,
+) -> jni::errors::Result<()> {
+    events::push(Event::NativeViewDrawn { serial });
+    Ok(())
+}
+
+fn run_task<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    activity: JObject<'local>,
+    task: jlong,
+) -> jni::errors::Result<()> {
+    native_views::run_task(env, &activity, task)
 }

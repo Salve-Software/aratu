@@ -11,13 +11,12 @@ import android.view.inputmethod.InputConnection;
 import java.util.List;
 
 /**
- * What a native view hangs from, which passes on what the system only tells of the window: what
- * covers its edges, and as that moves. For as long as it has the keys in the place of the native view
- * it is the field that has them there, or else the system would take the keyboard away.
+ * The surface that shows a native view. It forwards the insets of the window, and acts as the
+ * text field of the view: the system hides the keyboard if the focused view is not one.
  */
 final class NativeViewSurface extends SurfaceView {
     private final NativeViewHost host;
-    private WindowInsets edges;
+    private WindowInsets windowInsets;
 
     NativeViewSurface(Activity activity, NativeViewHost host) {
         super(activity);
@@ -32,7 +31,7 @@ final class NativeViewSurface extends SurfaceView {
         requestApplyInsets();
     }
 
-    void handOver() {
+    void takeFocus() {
         if (requestFocus()) {
             onFocusChanged(true, View.FOCUS_DOWN, null);
         }
@@ -40,51 +39,50 @@ final class NativeViewSurface extends SurfaceView {
 
     @Override
     public boolean onCheckIsTextEditor() {
-        View field = host.root.findFocus();
-        return field != null && field.onCheckIsTextEditor();
+        View focused = host.root.findFocus();
+        return focused != null && focused.onCheckIsTextEditor();
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo info) {
-        View field = host.root.findFocus();
-        return field == null ? null : field.onCreateInputConnection(info);
+        View focused = host.root.findFocus();
+        return focused == null ? null : focused.onCreateInputConnection(info);
     }
 
-    /** Tells the native view what covers it, which may be since it was taken elsewhere. */
-    void tellEdges() {
-        if (edges != null) {
-            host.root.hear(host.covered(edges));
+    void forwardInsets() {
+        if (windowInsets != null) {
+            host.root.setInsets(host.insetsFrom(windowInsets));
         }
     }
 
     @Override
-    public WindowInsets dispatchApplyWindowInsets(WindowInsets window) {
-        edges = window;
-        tellEdges();
-        return window;
+    public WindowInsets dispatchApplyWindowInsets(WindowInsets insets) {
+        windowInsets = insets;
+        forwardInsets();
+        return insets;
     }
 
     @Override
-    public void dispatchWindowInsetsAnimationPrepare(WindowInsetsAnimation goes) {
-        host.root.dispatchWindowInsetsAnimationPrepare(goes);
+    public void dispatchWindowInsetsAnimationPrepare(WindowInsetsAnimation animation) {
+        host.root.dispatchWindowInsetsAnimationPrepare(animation);
     }
 
     @Override
     public WindowInsetsAnimation.Bounds dispatchWindowInsetsAnimationStart(
-            WindowInsetsAnimation goes, WindowInsetsAnimation.Bounds bounds) {
-        host.root.dispatchWindowInsetsAnimationStart(goes, bounds);
+            WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
+        host.root.dispatchWindowInsetsAnimationStart(animation, bounds);
         return bounds;
     }
 
     @Override
     public WindowInsets dispatchWindowInsetsAnimationProgress(
-            WindowInsets window, List<WindowInsetsAnimation> running) {
-        host.root.dispatchWindowInsetsAnimationProgress(host.covered(window), running);
-        return window;
+            WindowInsets insets, List<WindowInsetsAnimation> running) {
+        host.root.dispatchWindowInsetsAnimationProgress(host.insetsFrom(insets), running);
+        return insets;
     }
 
     @Override
-    public void dispatchWindowInsetsAnimationEnd(WindowInsetsAnimation goes) {
-        host.root.dispatchWindowInsetsAnimationEnd(goes);
+    public void dispatchWindowInsetsAnimationEnd(WindowInsetsAnimation animation) {
+        host.root.dispatchWindowInsetsAnimationEnd(animation);
     }
 }

@@ -92,7 +92,7 @@ impl PaintLoop {
                 false => looper.poll_once(),
             };
             let late = waiting && matches!(polled, Ok(Poll::Timeout) | Err(_));
-            let ticked = self.clock.take_tick().is_some();
+            let ticked = self.clock.take_vsync().is_some();
             let Some((brought, owed)) = self.take_requests() else {
                 return;
             };

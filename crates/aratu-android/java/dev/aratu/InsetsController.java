@@ -1,0 +1,311 @@
+package dev.aratu;
+
+import android.app.Activity;
+import android.graphics.Insets;
+import android.os.Build;
+import android.os.Handler;
+import android.view.Display;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsAnimationControlListener;
+import android.view.WindowInsetsAnimationController;
+import android.view.WindowInsetsController;
+import android.view.animation.AnimationUtils;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reports the insets of the window, and moves the keyboard in step with the frames of the app:
+ * native code gets the whole motion as it starts, and draws each frame ahead of the keyboard.
+ */
+final class InsetsController {
+    private static final int TRACKED_TYPES = WindowInsets.Type.systemBars()
+            | WindowInsets.Type.displayCutout()
+            | WindowInsets.Type.ime();
+    private static final long KEYBOARD_MILLIS = 285;
+    private static final Interpolator KEYBOARD_CURVE = new PathInterpolator(0.2f, 0, 0, 1);
+    private static final long PAUSE_MILLIS = 3000;
+    private static final int PAUSED = -1;
+    private static final long DRIVEN_BY_APP = 0;
+    private static final int CURVE_POINTS = 129;
+
+    private final Activity activity;
+    private final Window window;
+    private final Handler asyncHandler;
+    private final List<WindowInsetsAnimation> animations = new ArrayList<>();
+    private Insets insets = Insets.NONE;
+    private KeyboardControl control;
+    private BackGesture backGesture;
+    private boolean keyboardVisible;
+    private boolean connected;
+
+    InsetsController(Activity activity, Handler asyncHandler) {
+        this.activity = activity;
+        this.asyncHandler = asyncHandler;
+        window = activity.getWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backGesture = BackGesture.forKeyboard(activity, () -> setKeyboardVisible(false));
+        }
+        window.getDecorView().setOnApplyWindowInsetsListener((view, all) -> {
+            update(all);
+            return view.onApplyWindowInsets(all);
+        });
+        window.getDecorView().setWindowInsetsAnimationCallback(new AnimationCallback());
+        window.getInsetsController().addOnControllableInsetsChangedListener((bars, types) -> {
+            if (control != null) {
+                control.onControllableTypesChanged();
+            }
+        });
+    }
+
+    void connect() {
+        connected = true;
+        reportInsets();
+    }
+
+    boolean isKeyboardVisible() {
+        return keyboardVisible;
+    }
+
+    void setKeyboardVisible(boolean visible) {
+        WindowInsets all = window.getDecorView().getRootWindowInsets();
+        if (control != null) {
+            control.retarget(visible);
+        } else if (window.getInsetsController() == null || all == null
+                || all.isVisible(WindowInsets.Type.ime()) == visible) {
+            requestKeyboard(visible);
+        } else {
+            control = new KeyboardControl(visible);
+            control.acquire();
+        }
+    }
+
+    void moveKeyboard(int inset, float progress, boolean finished) {
+        if (control != null) {
+            control.move(inset, progress, finished);
+        } else {
+            Native.presentKeyboardFrame(0);
+        }
+    }
+
+    private void update(WindowInsets all) {
+        insets = all.getInsets(TRACKED_TYPES);
+        keyboardVisible = all.isVisible(WindowInsets.Type.ime());
+        if (backGesture != null) {
+            backGesture.setEnabled(keyboardVisible);
+        }
+        reportInsets();
+    }
+
+    // During an animation the insets are already the final ones.
+    private void reportInsets() {
+        if (connected && control == null && animations.isEmpty()) {
+            Native.insetsChanged(insets.left, insets.top, insets.right, insets.bottom);
+        }
+    }
+
+    private int bottomBarInset() {
+        WindowInsets all = window.getDecorView().getRootWindowInsets();
+        int bars = TRACKED_TYPES & ~WindowInsets.Type.ime();
+        return all == null ? 0 : all.getInsets(bars).bottom;
+    }
+
+    private long refreshPeriodNanos() {
+        Display display = activity.getDisplay();
+        return (long) (1e9 / (display == null ? 60 : display.getRefreshRate()));
+    }
+
+    private void reportKeyboardMotion(
+            int from, int to, long startMillis, long durationMillis, Interpolator interpolator) {
+        float[] curve = new float[CURVE_POINTS];
+        for (int point = 0; point < curve.length; point++) {
+            float time = (float) point / (curve.length - 1);
+            curve[point] = interpolator == null ? time : interpolator.getInterpolation(time);
+        }
+        long[] times = {startMillis * 1_000_000, durationMillis * 1_000_000, refreshPeriodNanos()};
+        Native.keyboardMoving(new int[] {from, to, bottomBarInset()}, times, curve);
+    }
+
+    private void requestKeyboard(boolean visible) {
+        WindowInsetsController bars = window.getInsetsController();
+        if (bars != null && visible) {
+            bars.show(WindowInsets.Type.ime());
+        } else if (bars != null) {
+            bars.hide(WindowInsets.Type.ime());
+        }
+    }
+
+    private final class AnimationCallback extends WindowInsetsAnimation.Callback {
+        private WindowInsetsAnimation keyboard;
+        private boolean isStartExact;
+        private int from;
+        private int to;
+
+        AnimationCallback() {
+            super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+        }
+
+        @Override
+        public void onPrepare(WindowInsetsAnimation animation) {
+            if ((animation.getTypeMask() & TRACKED_TYPES) != 0) {
+                animations.removeIf(other -> (other.getTypeMask() & animation.getTypeMask()) != 0);
+                animations.add(animation);
+            }
+        }
+
+        @Override
+        public WindowInsetsAnimation.Bounds onStart(
+                WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
+            boolean movesKeyboard = (animation.getTypeMask() & WindowInsets.Type.ime()) != 0;
+            if (connected && movesKeyboard && animation.getDurationMillis() > 0) {
+                boolean isShowing = insets.bottom > bottomBarInset();
+                int hidden = bounds.getLowerBound().bottom;
+                int shown = bounds.getUpperBound().bottom;
+                keyboard = animation;
+                isStartExact = false;
+                from = isShowing ? hidden : shown;
+                to = isShowing ? shown : hidden;
+                long nextFrame = AnimationUtils.currentAnimationTimeMillis()
+                        + refreshPeriodNanos() / 1_000_000;
+                reportMotion(nextFrame);
+            }
+            return bounds;
+        }
+
+        private void reportMotion(long startMillis) {
+            reportKeyboardMotion(from, to, startMillis, keyboard.getDurationMillis(),
+                    keyboard.getInterpolator());
+        }
+
+        // The system sets the start time with the first frame, so it is only known after that.
+        @Override
+        public WindowInsets onProgress(WindowInsets all, List<WindowInsetsAnimation> running) {
+            if (keyboard != null) {
+                long time = AnimationUtils.currentAnimationTimeMillis();
+                float progress = keyboard.getFraction();
+                if (!isStartExact && progress > 0) {
+                    isStartExact = true;
+                    reportMotion(
+                            time - Math.round((double) progress * keyboard.getDurationMillis()));
+                }
+                Native.presentKeyboardFrame(time * 1_000_000);
+            } else if (connected && control == null && !animations.isEmpty()) {
+                Insets current = all.getInsets(TRACKED_TYPES);
+                Native.insetsChanged(current.left, current.top, current.right, current.bottom);
+            }
+            return all;
+        }
+
+        @Override
+        public void onEnd(WindowInsetsAnimation animation) {
+            if (animation == keyboard) {
+                keyboard = null;
+            }
+            if (animations.remove(animation)) {
+                asyncHandler.post(InsetsController.this::reportInsets);
+            }
+        }
+    }
+
+    private final class KeyboardControl implements WindowInsetsAnimationControlListener {
+        private final boolean startsVisible;
+        private boolean targetVisible;
+        private boolean isMoving;
+        private int inset;
+        private WindowInsetsAnimationController controller;
+
+        KeyboardControl(boolean visible) {
+            startsVisible = !visible;
+            targetVisible = visible;
+        }
+
+        void acquire() {
+            controller = null;
+            window.getInsetsController().controlWindowInsetsAnimation(
+                    WindowInsets.Type.ime(), -1, null, null, this);
+        }
+
+        @Override
+        public void onReady(WindowInsetsAnimationController controller, int types) {
+            this.controller = controller;
+            inset = isMoving ? inset : insetWhen(startsVisible);
+            if (isMoving || (connected && inset != insetWhen(targetVisible))) {
+                animate();
+            } else {
+                finish();
+            }
+        }
+
+        private int insetWhen(boolean visible) {
+            return visible
+                    ? controller.getShownStateInsets().bottom
+                    : controller.getHiddenStateInsets().bottom;
+        }
+
+        private void animate() {
+            isMoving = true;
+            reportKeyboardMotion(
+                    inset, insetWhen(targetVisible), DRIVEN_BY_APP, KEYBOARD_MILLIS, KEYBOARD_CURVE);
+        }
+
+        private void finish() {
+            int bottom = Math.max(insetWhen(targetVisible), bottomBarInset());
+            insets = Insets.of(insets.left, insets.top, insets.right, bottom);
+            controller.finish(targetVisible);
+        }
+
+        void retarget(boolean visible) {
+            if (targetVisible != visible) {
+                targetVisible = visible;
+                if (controller != null) {
+                    animate();
+                }
+            }
+        }
+
+        // The system drops a hidden keyboard after half a second, even one that is coming back.
+        void onControllableTypesChanged() {
+            if (controller != null && targetVisible && !keyboardVisible) {
+                reportKeyboardMotion(inset, PAUSED, DRIVEN_BY_APP, PAUSE_MILLIS, KEYBOARD_CURVE);
+                acquire();
+            }
+        }
+
+        void move(int inset, float progress, boolean finished) {
+            Native.presentKeyboardFrame(0);
+            if (controller == null || !controller.isReady()) {
+                return;
+            }
+            this.inset = inset;
+            controller.setInsetsAndAlpha(Insets.of(0, 0, 0, inset), 1, progress);
+            if (finished && inset == insetWhen(targetVisible)) {
+                finish();
+            }
+        }
+
+        @Override
+        public void onFinished(WindowInsetsAnimationController controller) {
+            release(controller);
+        }
+
+        @Override
+        public void onCancelled(WindowInsetsAnimationController controller) {
+            if (release(controller) && controller == null) {
+                requestKeyboard(targetVisible);
+            }
+        }
+
+        private boolean release(WindowInsetsAnimationController ended) {
+            boolean isCurrent = control == this && ended == controller;
+            if (isCurrent) {
+                control = null;
+                asyncHandler.post(InsetsController.this::reportInsets);
+            }
+            return isCurrent;
+        }
+    }
+}

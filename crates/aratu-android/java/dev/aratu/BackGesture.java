@@ -8,44 +8,42 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 /**
- * Hears the back gesture only while it leads somewhere, so that otherwise the system shows where
- * it leaves to. For systems from 33: the ones before have none of what this is made of.
+ * A callback for the back gesture, from Android 13 on. While it is disabled, the system shows its
+ * own preview of leaving the app.
  */
 final class BackGesture {
-    private final OnBackInvokedDispatcher gestures;
-    private final OnBackInvokedCallback heard;
+    private final OnBackInvokedDispatcher dispatcher;
+    private final OnBackInvokedCallback callback;
     private final int priority;
-    private boolean hears;
+    private boolean enabled;
 
-    private BackGesture(Activity activity, int priority, OnBackInvokedCallback heard) {
-        this.gestures = activity.getOnBackInvokedDispatcher();
-        this.heard = heard;
+    private BackGesture(Activity activity, int priority, OnBackInvokedCallback callback) {
+        this.dispatcher = activity.getOnBackInvokedDispatcher();
+        this.callback = callback;
         this.priority = priority;
     }
 
-    /** One that goes back inside the app. */
-    static BackGesture inside(Activity activity) {
-        boolean tellsProgress = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
-        OnBackInvokedCallback heard = tellsProgress ? new Previewed() : Native::wentBack;
-        return new BackGesture(activity, OnBackInvokedDispatcher.PRIORITY_DEFAULT, heard);
+    static BackGesture forNavigation(Activity activity) {
+        boolean hasProgress = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+        OnBackInvokedCallback callback =
+                hasProgress ? new PreviewCallback() : Native::backInvoked;
+        return new BackGesture(activity, OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
     }
 
-    /** One that is heard ahead of the input method, for the app to lead the keyboard away. */
-    static BackGesture aheadOfKeyboard(Activity activity, OnBackInvokedCallback heard) {
-        return new BackGesture(activity, OnBackInvokedDispatcher.PRIORITY_OVERLAY, heard);
+    static BackGesture forKeyboard(Activity activity, OnBackInvokedCallback callback) {
+        return new BackGesture(activity, OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
     }
 
-    void hear(boolean on) {
-        if (on && !hears) {
-            gestures.registerOnBackInvokedCallback(priority, heard);
-        } else if (!on && hears) {
-            gestures.unregisterOnBackInvokedCallback(heard);
+    void setEnabled(boolean enable) {
+        if (enable && !enabled) {
+            dispatcher.registerOnBackInvokedCallback(priority, callback);
+        } else if (!enable && enabled) {
+            dispatcher.unregisterOnBackInvokedCallback(callback);
         }
-        hears = on;
+        enabled = enable;
     }
 
-    /** Tells how far the gesture went before it goes back, for the app to show where it leads. */
-    private static final class Previewed implements OnBackAnimationCallback {
+    private static final class PreviewCallback implements OnBackAnimationCallback {
         @Override
         public void onBackStarted(BackEvent event) {
             Native.backStarted();
@@ -53,7 +51,7 @@ final class BackGesture {
 
         @Override
         public void onBackProgressed(BackEvent event) {
-            Native.backMoved(event.getProgress());
+            Native.backProgressed(event.getProgress());
         }
 
         @Override
@@ -63,7 +61,7 @@ final class BackGesture {
 
         @Override
         public void onBackInvoked() {
-            Native.wentBack();
+            Native.backInvoked();
         }
     }
 }

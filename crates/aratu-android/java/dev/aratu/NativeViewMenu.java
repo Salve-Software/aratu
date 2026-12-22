@@ -7,47 +7,47 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 
-/** The menu of something selected in a native view, which only the window has room for. */
+/** Shows the text toolbar of a native view in the window, which has room for it. */
 final class NativeViewMenu extends ActionMode.Callback2 {
     private final NativeViewHost host;
     private final View child;
-    private final ActionMode.Callback own;
+    private final ActionMode.Callback callback;
 
-    NativeViewMenu(NativeViewHost host, View child, ActionMode.Callback own) {
+    NativeViewMenu(NativeViewHost host, View child, ActionMode.Callback callback) {
         this.host = host;
         this.child = child;
-        this.own = own;
+        this.callback = callback;
     }
 
     @Override
     public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-        return own.onCreateActionMode(mode, menu);
+        return callback.onCreateActionMode(mode, menu);
     }
 
     @Override
     public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-        return own.onPrepareActionMode(mode, menu);
+        return callback.onPrepareActionMode(mode, menu);
     }
 
     @Override
     public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
-        return own.onActionItemClicked(mode, item);
+        return callback.onActionItemClicked(mode, item);
     }
 
     @Override
     public void onDestroyActionMode(ActionMode mode) {
-        own.onDestroyActionMode(mode);
+        callback.onDestroyActionMode(mode);
     }
 
     @Override
-    public void onGetContentRect(ActionMode mode, View window, Rect around) {
-        if (own instanceof ActionMode.Callback2) {
-            ((ActionMode.Callback2) own).onGetContentRect(mode, child, around);
+    public void onGetContentRect(ActionMode mode, View window, Rect rect) {
+        if (callback instanceof ActionMode.Callback2) {
+            ((ActionMode.Callback2) callback).onGetContentRect(mode, child, rect);
         } else {
-            around.set(0, 0, child.getWidth(), child.getHeight());
+            rect.set(0, 0, child.getWidth(), child.getHeight());
         }
-        host.root.offsetDescendantRectToMyCoords(child, around);
-        Point corner = host.corner();
-        around.offset(corner.x, corner.y);
+        host.root.offsetDescendantRectToMyCoords(child, rect);
+        Point position = host.positionInWindow();
+        rect.offset(position.x, position.y);
     }
 }

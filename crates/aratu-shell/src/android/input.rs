@@ -30,7 +30,7 @@ fn key_of(code: Keycode) -> Option<Key> {
 impl<A: App> Runner<A> {
     fn go_back(&mut self) {
         match (&self.bridge, self.can_go_back) {
-            (Some(bridge), false) => bridge.leave(),
+            (Some(bridge), false) => bridge.leave_app(),
             _ => self.dispatch(Input::Back),
         }
     }
