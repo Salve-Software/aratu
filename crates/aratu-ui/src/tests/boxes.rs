@@ -319,3 +319,14 @@ fn a_reactive_background_restyles_its_quad_when_the_signal_changes() {
         .flush_rects(|_, _| rects_touched += 1);
     assert_eq!(rects_touched, 0, "a color change moves nothing");
 }
+
+#[test]
+fn a_border_is_drawn_without_a_background() {
+    let mut scene = Scene::new();
+    let ring = row().size(24.0, 24.0).radius(12.0).border(2.0, GREEN);
+    mounting::mount(&mut scene, column().child(ring));
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    let (rect, style) = quad_at(&scene, 1.0, 12.0);
+    assert_eq!((rect.w, style.border_width()), (24.0, 2.0));
+    assert_eq!(style.border_color, GREEN);
+}

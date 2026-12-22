@@ -109,9 +109,9 @@ impl BoxLook {
         let mut trim = element.decoration.take();
         let gradient = trim.as_mut().and_then(|trim| trim.gradient.take());
         let fill = element.background.take();
-        let has_box = is_hit || gradient.is_some() || fill.is_some();
         let nothing = (0.0, Prop::Fixed(Rgba::TRANSPARENT));
         let (width, border) = std::mem::replace(&mut element.border, nothing);
+        let has_box = is_hit || gradient.is_some() || fill.is_some() || width > 0.0;
         let (border, borders) = border.split(Rgba::TRANSPARENT);
         let (radius, corners) = element.rounding;
         let round = |style: QuadStyle| style.radius(radius).corners(corners);
