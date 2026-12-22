@@ -182,7 +182,9 @@ impl Painter {
                 return;
             };
             let _ = ready.send(looper.as_foreign().clone());
-            let made = Gpu::new().and_then(|gpu| QuadRenderer::new(&gpu));
+            let made = within(c"prepare", || {
+                Gpu::new().and_then(|gpu| QuadRenderer::new(&gpu))
+            });
             let hand = Hand {
                 shared: drawing,
                 quads: made.ok(),
@@ -434,7 +436,7 @@ impl Hand {
                 self.lose();
             }
             let attached = coming.map(|window| {
-                let surface = self.attach(&window, size)?;
+                let surface = within(c"attach", || self.attach(&window, size))?;
                 *lock(&self.shared.surface) = Some(surface);
                 Ok::<_, aratu_vulkan::Error>(())
             });
