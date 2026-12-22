@@ -4,7 +4,7 @@ use aratu_scene::{Rect, Transform};
 use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, AccessState, Role};
 use rustc_hash::FxHashMap;
 
-use super::fields::Field;
+use super::fields::field::Field;
 use super::gestures::tap;
 use super::links::{LinkRef, tap_link};
 use super::mark::Mark;

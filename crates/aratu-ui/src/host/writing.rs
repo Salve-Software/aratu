@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use aratu_shell::{EditState, Key, Modifiers, TextInput};
 
-use super::fields::Edited;
+use super::fields::typing::Edited;
 use super::{Host, with};
 use crate::clock;
 

@@ -7,7 +7,7 @@ use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
 use aratu_text::Position;
 
 use super::Host;
-use super::fields::Field;
+use super::fields::field::Field;
 use super::placing::{intersection, snap};
 use crate::clock;
 

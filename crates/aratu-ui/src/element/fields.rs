@@ -10,7 +10,7 @@ use super::lists::{horizontal_scroll, scroll};
 use super::props::Prop;
 use super::texts::{Content, TextSpec, text};
 use super::{Element, flex};
-use crate::host::fields::CARET_WIDTH;
+use crate::host::fields::marks::CARET_WIDTH;
 
 /// What Enter calls in a `text_input`, with its text.
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
