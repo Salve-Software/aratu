@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::task::{run_ready, set_waker};
 use crate::{
-    Headless, Signal, background, column, effect, show, signal, sleep, spawn, text, untrack,
+    Headless, Signal, background, column, effect, listen, show, signal, sleep, spawn, text, untrack,
 };
 
 /// Says so when it is dropped.
@@ -234,4 +234,33 @@ fn what_goes_wrong_in_the_background_goes_wrong_here() {
         column()
     });
     app.settle();
+}
+
+#[test]
+fn what_any_thread_tells_is_heard_in_order_while_someone_listens() {
+    let heard = signal(Vec::new());
+    let open = signal(true);
+    let teller = Rc::new(RefCell::new(None));
+    let kept = Rc::clone(&teller);
+    let ear = move || {
+        let told = listen(move |news: u32| heard.update(|heard| heard.push(news)));
+        kept.replace(Some(told));
+        column()
+    };
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        column().child(show(move || open.get(), ear))
+    });
+    let teller = teller.take().expect("it listens");
+    teller.tell(0);
+    let other = teller.clone();
+    let told = std::thread::spawn(move || (1..100).for_each(|news| other.tell(news)));
+    told.join().expect("it told all");
+    app.settle();
+    assert_eq!(heard.get(), (0..100).collect::<Vec<_>>());
+
+    open.set(false);
+    app.settle();
+    teller.tell(100);
+    app.settle();
+    assert_eq!(heard.get().len(), 100, "nobody listens");
 }
