@@ -154,7 +154,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
 - [x] Android's `onTrimMemory` (ADR-0047)
-- [ ] The backend's textures given back out of sight
+- [x] The backend's textures given back out of sight (ADR-0047)
 
 ## Phase 9 — Template OTA
 

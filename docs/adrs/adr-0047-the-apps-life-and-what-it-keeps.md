@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -30,6 +30,12 @@ Android stops an activity after its window is gone, so the shell tells the app w
 had. **Out of sight, or short of memory** (iOS's memory warning, Android's `onLowMemory`), the app
 lets go of the images no element shows.
 
+**Out of sight the GPU lets go too, since version 1.2.** The backends drop what they hold for the
+scene: the layers' instances, the images' textures and the glyph atlas, and the blocks of memory
+they were in. Vulkan does it when Android takes the window back, Metal when iOS puts the scene in
+the background and when a desktop window is occluded; on the layers path the adaptive backend
+drops Metal altogether. The next frame brings all of it back from the scene, which keeps it all.
+
 **Texts are kept by the system.** `saved(key, initial)` is a signal like any other, that the system
 keeps while the app is out of sight and gives back if it ends the process: as the activity's saved
 state on Android, and as the scene's state restoration activity on iOS, an `NSUserActivity` with the
@@ -47,6 +53,10 @@ byte that says how.
   made again by the screen.
 - **A file of our own.** It would outlive a user who closes the app on purpose, which the systems'
   state does not; and it is written whether or not the system ends the app.
+- **Keeping the GPU's memory**, for a quicker frame on the way back. A phone ends first the apps
+  that hold the most out of sight, and the scene has all it takes to make that memory again.
+- **Letting go of the window's drawables too.** They are what the system shows of the app while it
+  goes, and what it shows first when it comes back.
 - **The Java side for Android's state**, in `onSaveInstanceState`. The activity's saved state
   already reaches the app's thread, with the main thread waiting for it.
 
@@ -65,6 +75,15 @@ Only texts are kept, and a key asked for twice keeps the last signal. Since vers
 `onTrimMemory` is heard as well, from the level of running low on; sent by `am send-trim-memory`,
 the app let go of its spare images.
 
+Since version 1.2, a quad, a picture and a glyph drawn with Vulkan (validation layers on) and with
+Metal held 1,245,184 bytes of the GPU's memory on Vulkan, and none once let go; drawn again after
+the next sync, the pixels were the same. On the Android 17 emulator `examples/photo` went home and
+came back with the same pixels; the emulator does not count the GPU's memory of a process. On the
+MacBook M4, `examples/article --backend metal --count 400` took 42 MB, 40 MB minimized, with the
+graphics memory of Metal from 1,408 KB and 2,288 KB compressed to 1,072 KB, and 42 MB again
+restored, with the same pixels; the window's surfaces, 12 MB, stayed. iOS was built and linted,
+and not tried by hand.
+
 ## References
 
 - [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md),
@@ -72,4 +91,6 @@ the app let go of its spare images.
   [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
   [ADR-0033](adr-0033-an-android-shell-of-our-own.md)
 - `crates/aratu-ui/src/saved.rs`, `crates/aratu-shell/src/android.rs`,
-  `crates/aratu-shell/src/ios.rs`, `crates/aratu-metal/src/uikit.rs`
+  `crates/aratu-shell/src/ios.rs`, `crates/aratu-metal/src/uikit.rs`,
+  `crates/aratu-vulkan/src/quads.rs`, `crates/aratu-metal/src/quads.rs`,
+  `crates/aratu-shell/src/android/painter.rs`
