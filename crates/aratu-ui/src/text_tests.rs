@@ -1,6 +1,8 @@
+use std::time::{Duration, Instant};
+
 use aratu_scene::{Rect, Scene};
 
-use crate::{Rgba, TextAlign, column, host, list, row, scroll, signal, text};
+use crate::{Rgba, Signal, TextAlign, column, host, list, row, scroll, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
     let mut changed = Vec::new();
@@ -635,4 +637,125 @@ fn an_emoji_in_a_label_is_a_picture_beside_its_glyphs() {
     content.set(String::from("plain"));
     host::flush(&mut scene, 300.0, 100.0, 2.0);
     assert_eq!(scene[layer].pictures.len(), 0);
+}
+
+/// Each glyph shown, by where it is, with how many pixels of the atlas it takes.
+fn glyph_sizes(scene: &Scene) -> Vec<(Rect, [u16; 2])> {
+    let mut shown = Vec::new();
+    for layer in scene.order() {
+        let store = &scene[*layer].glyphs;
+        for (rect, style) in store.rects().iter().zip(store.styles()) {
+            if rect.w > 0.0 {
+                shown.push((*rect, [style.atlas[2], style.atlas[3]]));
+            }
+        }
+    }
+    shown.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    shown
+}
+
+/// Flushes after the element came to rest until its glyphs were drawn anew, for five seconds.
+fn drawn_anew(scene: &mut Scene, before: &[(Rect, [u16; 2])]) -> Vec<(Rect, [u16; 2])> {
+    host::flush(scene, 200.0, 400.0, 2.0);
+    std::thread::sleep(Duration::from_millis(150));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        host::flush(scene, 200.0, 400.0, 2.0);
+        let now = glyph_sizes(scene);
+        if now != before || Instant::now() > deadline {
+            return now;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn grown_text(size: f32) -> (Scene, Signal<f32>) {
+    let mut scene = Scene::new();
+    let grown = signal(1.0_f32);
+    let label = column()
+        .child(text("Hi").font_size(size))
+        .scale(move || grown.get());
+    crate::mount(&mut scene, column().fill().child(label), 200.0, 400.0, 2.0);
+    (scene, grown)
+}
+
+#[test]
+fn a_text_that_came_to_rest_grown_is_drawn_as_fine_as_it_shows() {
+    let (mut scene, grown) = grown_text(20.0);
+    let before = glyph_sizes(&scene);
+    assert_eq!(before.len(), 2);
+
+    grown.set(2.0);
+    let after = drawn_anew(&mut scene, &before);
+
+    assert_eq!(after.len(), 2);
+    for ((was, [w, h]), (now, [wide, tall])) in before.iter().zip(&after) {
+        assert!(
+            (now.x - was.x).abs() <= 0.5 && (now.w - was.w).abs() <= 0.5,
+            "{was:?} {now:?}"
+        );
+        let ratio = f32::from(*tall) / f32::from(*h);
+        assert!((1.8..=2.2).contains(&ratio), "twice as tall: {h} to {tall}");
+        assert!(*wide > *w, "wider in the atlas: {w} to {wide}");
+    }
+
+    grown.set(1.0);
+    let back = drawn_anew(&mut scene, &after);
+    assert_eq!(back, before, "as it was once at its own size");
+}
+
+#[test]
+fn a_large_text_grown_far_is_drawn_no_finer_than_the_atlas_holds() {
+    let (mut scene, grown) = grown_text(100.0);
+    let before = glyph_sizes(&scene);
+
+    grown.set(4.0);
+    let after = drawn_anew(&mut scene, &before);
+
+    let [(_, [_, h]), ..] = before[..] else {
+        panic!("no glyph: {before:?}");
+    };
+    let [(_, [_, tall]), ..] = after[..] else {
+        panic!("no glyph: {after:?}");
+    };
+    let ratio = f32::from(tall) / f32::from(h);
+    assert!(
+        (1.1..1.4).contains(&ratio),
+        "256 pixels to the em of 200: {h} to {tall}"
+    );
+}
+
+#[test]
+#[ignore = "prints timings: cargo test --release -p aratu-ui time_ -- --ignored --nocapture"]
+fn time_drawing_a_grown_screen_of_text_anew() {
+    const PROSE: &str = "Words of a message as long as a line of a phone, and a few more";
+    let grown = signal(1.0_f32);
+    let mut lines = column();
+    for line in 0..40 {
+        lines = lines.child(text(format!("{line} {PROSE}")).font_size(17.0));
+    }
+    let mut scene = Scene::new();
+    let page = lines.scale(move || grown.get());
+    crate::mount(&mut scene, column().fill().child(page), 390.0, 844.0, 3.0);
+    for by in [2.0_f32, 4.0] {
+        let mut times = Vec::new();
+        for round in 0..10 {
+            for set in [by, 1.0] {
+                grown.set(set);
+                host::flush(&mut scene, 390.0, 844.0, 3.0);
+                std::thread::sleep(Duration::from_millis(150));
+                let before = glyph_sizes(&scene);
+                let start = Instant::now();
+                host::flush(&mut scene, 390.0, 844.0, 3.0);
+                let took = start.elapsed().as_secs_f64() * 1e3;
+                assert_ne!(glyph_sizes(&scene), before, "drawn anew in round {round}");
+                if set == by {
+                    times.push(took);
+                }
+            }
+        }
+        let first = times[0];
+        times.sort_by(f64::total_cmp);
+        println!("grown {by}: first {first:.2} ms, median {:.2} ms", times[5]);
+    }
 }

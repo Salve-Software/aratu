@@ -20,6 +20,8 @@ const SOONER: f32 = 0.3;
 const AHEAD: Duration = Duration::from_millis(200);
 /// Things a pane lists before it looks for ones that are gone among them.
 const CROWD: usize = 64;
+/// Pixels to the em past which a text grown in sight is drawn no finer, for the atlas to hold it.
+const LARGEST_EM: f32 = 256.0;
 /// What an element that turns, grows or slides lights when its box is near sight: all it holds.
 const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 2e9, 2e9);
 
@@ -308,7 +310,11 @@ impl Host {
         match thing {
             Thing::Text(label) => {
                 let lit = pane.culls.then(|| pane.lit.unwrap_or_default());
-                self.light_text(scene, label, lit, scale);
+                let size = self.labels[label]
+                    .as_ref()
+                    .map_or(0.0, |label| label.paragraph.style().size);
+                let detail = pane.detail.min((LARGEST_EM / (size * scale)).max(1.0));
+                self.light_text(scene, label, lit, scale * detail);
             }
             Thing::Image(node) => {
                 let near = !pane.culls || self.is_near(pane, thing);

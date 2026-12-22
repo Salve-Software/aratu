@@ -1,4 +1,4 @@
-//! Images made finer for an element that came to rest grown, and as they were once it is back.
+//! Images and texts made finer for an element that came to rest grown, and as they were after.
 
 use std::time::{Duration, Instant};
 
@@ -35,7 +35,7 @@ impl Host {
         still && self.sharpen_at.is_some_and(|at| at <= now)
     }
 
-    /// Makes the images of each pane for the size it shows at, where that is not what they had.
+    /// Makes what each pane shows for the size it shows at, where that is not what it had.
     pub(super) fn sharpen(&mut self, scene: &mut Scene, scale: f32) {
         self.sharpen_at = None;
         let mut changed = Vec::new();
@@ -53,6 +53,12 @@ impl Host {
             let pane = self.pane_of_image(node);
             if pane.is_some_and(|pane| changed.contains(&pane)) {
                 self.light_thing(scene, Thing::Image(node), scale);
+            }
+        }
+        for label in 0..self.labels.len() {
+            let label_pane = self.labels[label].as_ref().and_then(|label| label.pane);
+            if label_pane.is_some_and(|pane| changed.contains(&pane)) {
+                self.light_thing(scene, Thing::Text(label), scale);
             }
         }
     }
