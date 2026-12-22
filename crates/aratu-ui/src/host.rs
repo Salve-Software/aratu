@@ -60,6 +60,7 @@ use aratu_reactive::{Effect, Scope, Signal, effect, scope, signal, unowned, untr
 use aratu_scene::{
     GlyphStyle, ImageStyle, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
 };
+use aratu_shell::trace::within;
 use aratu_shell::{
     Access, AccessAction, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
 };
@@ -1653,15 +1654,17 @@ impl Host {
             self.revealing |= self.still;
             self.view = (width, height, scale);
             self.lifted = false;
-            loop {
-                self.layout_dirty = false;
-                self.lay_out(width, height);
-                self.measure_rows();
-                if !self.layout_dirty {
-                    break;
+            within(c"layout", || {
+                loop {
+                    self.layout_dirty = false;
+                    self.lay_out(width, height);
+                    self.measure_rows();
+                    if !self.layout_dirty {
+                        break;
+                    }
                 }
-            }
-            placed = self.place(scene, scale, rescaled);
+            });
+            placed = within(c"place", || self.place(scene, scale, rescaled));
             self.still = false;
             self.scroll_dirty = true;
         } else if std::mem::take(&mut self.lifted) {
@@ -1675,7 +1678,7 @@ impl Host {
             self.place_panes(scene, scale);
         }
         if moved || !self.unlit.is_empty() || !self.glides.is_empty() {
-            self.light(scene, scale);
+            within(c"light", || self.light(scene, scale));
         }
         for label in self.recolored.drain(..) {
             let Some(label) = &self.labels[label] else {

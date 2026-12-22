@@ -279,7 +279,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         animation::advance_frame(tick.delta.as_secs_f32());
         flush(cx);
         if !animating {
-            host::bake(cx.scene);
+            aratu_shell::trace::within(c"bake", || host::bake(cx.scene));
         }
         self.follow_caret(cx);
         animating
