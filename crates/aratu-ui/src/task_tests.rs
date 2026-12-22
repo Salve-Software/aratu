@@ -1,0 +1,221 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use crate::task::{run_ready, set_waker};
+use crate::{
+    Headless, Signal, background, column, effect, show, signal, sleep, spawn, text, untrack,
+};
+
+/// Says so when it is dropped.
+struct Told(Rc<Cell<bool>>);
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        self.0.set(true);
+    }
+}
+
+#[test]
+fn what_is_worked_out_on_another_thread_shows_once_it_is_there() {
+    let answer = signal(None);
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        spawn(async move {
+            let here = std::thread::current().id();
+            let (made, there) = background(|| (6 * 7, std::thread::current().id())).await;
+            assert!(here != there && here == std::thread::current().id());
+            answer.set(Some(made));
+        });
+        column().child(text(move || match answer.get() {
+            Some(answer) => format!("{answer}"),
+            None => String::from("..."),
+        }))
+    });
+    assert_eq!(app.read(), ["..."]);
+    app.settle();
+    assert_eq!(app.read(), ["42"]);
+}
+
+#[test]
+fn a_task_is_dropped_with_the_scope_it_was_asked_in() {
+    let (open, steps) = (signal(true), signal(0));
+    let dropped = Rc::new(Cell::new(false));
+    let told = Rc::clone(&dropped);
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        show(
+            move || open.get(),
+            move || {
+                let told = Told(Rc::clone(&told));
+                spawn(async move {
+                    let _told = told;
+                    loop {
+                        sleep(Duration::from_secs(1)).await;
+                        steps.update(|steps| *steps += 1);
+                    }
+                });
+                text("open")
+            },
+        )
+    });
+    app.advance(3.5);
+    assert_eq!((steps.get(), dropped.get()), (3, false));
+    open.set(false);
+    app.advance(3.5);
+    assert_eq!((steps.get(), dropped.get()), (3, true));
+}
+
+#[test]
+fn an_effect_that_runs_again_leaves_what_it_was_waiting_for() {
+    let typed = signal(String::new());
+    let sought = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&sought);
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        effect(move || {
+            let (typed, sought) = (typed.get(), Rc::clone(&sought));
+            spawn(async move {
+                sleep(Duration::from_millis(200)).await;
+                sought.borrow_mut().push(typed);
+            });
+        });
+        column()
+    });
+    for letters in ["t", "ti", "tid", "tide"] {
+        typed.set(letters.into());
+        app.advance(0.1);
+    }
+    app.advance(0.3);
+    assert_eq!(*seen.borrow(), ["tide"]);
+}
+
+#[test]
+fn what_a_step_changes_is_told_once_and_what_it_reads_is_not_followed() {
+    let (one, other, read) = (signal(0), signal(0), signal(0));
+    let runs = Rc::new(Cell::new(0));
+    let count = Rc::clone(&runs);
+    let spawns = Rc::new(Cell::new(0));
+    let asked = Rc::clone(&spawns);
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        effect(move || {
+            let _ = (one.get(), other.get());
+            count.set(count.get() + 1);
+        });
+        effect(move || {
+            asked.set(asked.get() + 1);
+            spawn(async move {
+                let now = read.get();
+                one.set(now + 1);
+                other.set(now + 1);
+            });
+        });
+        column()
+    });
+    assert_eq!((runs.get(), spawns.get()), (2, 1));
+    read.set(5);
+    app.advance(0.1);
+    assert_eq!((runs.get(), spawns.get()), (2, 1));
+}
+
+#[test]
+fn what_a_task_creates_goes_with_the_scope_it_was_asked_in() {
+    let open = signal(true);
+    let made: Rc<Cell<Option<Signal<u32>>>> = Rc::default();
+    let kept = Rc::clone(&made);
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        show(
+            move || open.get(),
+            move || {
+                let kept = Rc::clone(&kept);
+                spawn(async move {
+                    sleep(Duration::from_millis(100)).await;
+                    kept.set(Some(signal(7)));
+                });
+                text("open")
+            },
+        )
+    });
+    app.advance(0.2);
+    let made = made.get().expect("a signal");
+    assert_eq!(made.get(), 7, "though the task is done");
+    open.set(false);
+    app.advance(0.1);
+    assert!(!made.is_alive());
+}
+
+#[test]
+fn a_task_that_waits_is_cancelled_and_one_that_is_done_is_not() {
+    let steps = signal(0);
+    let task = spawn(async move {
+        steps.set(1);
+        sleep(Duration::from_secs(60)).await;
+        steps.set(2);
+    });
+    run_ready();
+    assert_eq!(untrack(|| steps.get()), 1);
+    assert!(task.cancel());
+    assert!(!task.cancel());
+    let done = spawn(async {});
+    run_ready();
+    assert!(!done.cancel());
+}
+
+#[test]
+fn a_task_may_end_its_own_scope() {
+    let open = signal(true);
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        show(
+            move || open.get(),
+            move || {
+                spawn(async move {
+                    sleep(Duration::from_millis(100)).await;
+                    open.set(false);
+                    sleep(Duration::from_millis(100)).await;
+                    panic!("it goes no further");
+                });
+                text("open")
+            },
+        )
+    });
+    assert_eq!(app.read(), ["open"]);
+    app.advance(1.0);
+    assert!(app.read().is_empty());
+}
+
+#[test]
+fn the_shell_is_woken_once_for_all_that_is_ready() {
+    let rings = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&rings);
+    set_waker(aratu_shell::Waker::new(move || {
+        counted.fetch_add(1, Ordering::Relaxed);
+    }));
+    let done = signal(0);
+    for _ in 0..3 {
+        spawn(async move {
+            background(|| {}).await;
+            done.update(|done| *done += 1);
+        });
+    }
+    assert_eq!(rings.load(Ordering::Relaxed), 1);
+    run_ready();
+    while done.get() < 3 {
+        let before = rings.load(Ordering::Relaxed);
+        while rings.load(Ordering::Relaxed) == before && done.get() < 3 {
+            std::thread::yield_now();
+            run_ready();
+        }
+    }
+    assert!((2..=4).contains(&rings.load(Ordering::Relaxed)));
+}
+
+#[test]
+#[should_panic(expected = "a bad day")]
+fn what_goes_wrong_in_the_background_goes_wrong_here() {
+    let mut app = Headless::new(200.0, 100.0, 1.0, || {
+        spawn(async {
+            background(|| panic!("a bad day")).await;
+        });
+        column()
+    });
+    app.settle();
+}

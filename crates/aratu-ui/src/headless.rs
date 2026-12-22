@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::Scene;
 use aratu_shell::{Access, Key, Modifiers, Pointer};
 
-use crate::{Element, animation, back, clock, host, timer};
+use crate::{Element, animation, back, background, clock, host, task, timer};
 
 const FRAME: f64 = 1.0 / 120.0;
 const FINGER: Pointer = Pointer::Touch(0);
@@ -169,11 +169,19 @@ impl Headless {
         }
     }
 
-    /// Lets time pass until nothing moves; timers still waiting are left to wait.
+    /// Lets time pass until nothing moves and what `background` does is done; timers wait on.
     pub fn settle(&mut self) {
-        let end = self.clock + PATIENCE;
-        while self.step(FRAME) {
-            assert!(self.clock < end, "still moving after {PATIENCE} seconds");
+        let (end, began) = (self.clock + PATIENCE, Instant::now());
+        loop {
+            while self.step(FRAME) {
+                assert!(self.clock < end, "still moving after {PATIENCE} seconds");
+            }
+            if !background::is_under_way() {
+                return;
+            }
+            let waited = began.elapsed().as_secs_f64();
+            assert!(waited < PATIENCE, "still at work after {PATIENCE} seconds");
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -190,6 +198,7 @@ impl Headless {
     }
 
     fn flush(&mut self) {
+        task::run_ready();
         let (width, height, scale) = self.size;
         host::flush(&mut self.scene, width, height, scale);
     }

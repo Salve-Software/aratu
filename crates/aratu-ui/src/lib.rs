@@ -4,6 +4,7 @@
 mod access_tests;
 mod animation;
 mod back;
+mod background;
 #[cfg(test)]
 mod baking_tests;
 mod clock;
@@ -55,6 +56,9 @@ mod stack;
 mod stack_tests;
 #[cfg(test)]
 mod sticky_tests;
+mod task;
+#[cfg(test)]
+mod task_tests;
 #[cfg(test)]
 mod text_tests;
 mod timer;
@@ -83,6 +87,7 @@ pub use aratu_scene::{Corners, Image, Rgba};
 pub use aratu_shell::Keyboard;
 pub use aratu_text::{Align as TextAlign, FontFamily, Weight};
 pub use back::on_back;
+pub use background::{Background, background};
 pub use element::{
     Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Reactive, Shadow, column,
     horizontal_scroll, image, list, measured_list, row, scroll, show, text, text_area, text_input,
@@ -96,6 +101,7 @@ pub use link::on_link;
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
+pub use task::{Sleep, Task, sleep, spawn};
 pub use timer::{Timer, after};
 pub use transition::Transition;
 
@@ -143,7 +149,9 @@ struct Screen<R, F> {
     back: bool,
 }
 
+/// Has what waits for nothing more run, and what it changed show in the scene.
 fn flush(cx: &mut Cx) {
+    task::run_ready();
     host::set_safe_area(cx.view.safe_area);
     host::set_appearance(cx.view.appearance);
     host::set_text_scale(cx.view.text_scale);
@@ -198,6 +206,7 @@ impl<R, F> Screen<R, F> {
 impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     fn start(&mut self, cx: &mut Cx) {
         host::set_waker(cx.waker());
+        task::set_waker(cx.waker());
         host::set_font(self.font);
         host::set_safe_area(cx.view.safe_area);
         host::set_appearance(cx.view.appearance);

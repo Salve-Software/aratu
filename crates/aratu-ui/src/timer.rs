@@ -41,22 +41,30 @@ impl Timer {
             waiting.len() != before
         })
     }
+
+    pub(crate) fn is_waiting(self) -> bool {
+        WAITING.with_borrow(|(_, waiting)| waiting.iter().any(|timer| timer.id == self.0))
+    }
 }
 
 /// Calls `run` once `delay` has passed, unless the scope it was asked in ends first.
 pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
-    let at = clock::now() + delay;
-    let run = Box::new(run);
-    let timer = WAITING.with_borrow_mut(|(last, waiting)| {
-        *last += 1;
-        let place = waiting.partition_point(|timer| timer.at <= at);
-        waiting.insert(place, Waiting { id: *last, at, run });
-        Timer(*last)
-    });
+    let timer = at(clock::now() + delay, run);
     on_cleanup(move || {
         timer.cancel();
     });
     timer
+}
+
+/// Calls `run` once a time has come, whatever scope it is asked in.
+pub(crate) fn at(at: Instant, run: impl FnOnce() + 'static) -> Timer {
+    let run = Box::new(run);
+    WAITING.with_borrow_mut(|(last, waiting)| {
+        *last += 1;
+        let place = waiting.partition_point(|timer| timer.at <= at);
+        waiting.insert(place, Waiting { id: *last, at, run });
+        Timer(*last)
+    })
 }
 
 /// When the next one is due.
