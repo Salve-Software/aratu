@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -109,6 +109,13 @@ the GPU has not finished with the set in use, it moves to a second one, made the
 happens, and writes the whole scene there. When both are busy it waits for the older. The common
 case reads one status: main-thread work in `rects` with 10,000 quads stayed within the noise of
 three comparisons (107 to 120, 126 to 113 and 117 to 113 µs p50).
+
+### wgpu left out of macOS apps (version 1.3)
+
+The backends of our own draw every app on macOS, and wgpu stayed linked only to compare with them.
+It is now behind the feature `wgpu` of `aratu-shell`, off by default there: `Backend::Wgpu` answers
+`Error::WgpuUnavailable` without it, and `bench/run.py` turns it on. The app of
+`bench/rivals/desktop`, built with the `ship` profile, went from 5.83 to 3.11 MB.
 
 ---
 

@@ -6,13 +6,22 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Draws through wgpu on macOS too, to compare it with the backends of our own.
+wgpu = ["dep:aratu-wgpu"]
+
 [dependencies]
 aratu-render.workspace = true
 aratu-scene.workspace = true
 thiserror.workspace = true
 
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(any(target_vendor = "apple", target_os = "android")))'.dependencies]
 aratu-wgpu.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+aratu-wgpu = { workspace = true, optional = true }
+
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 winit.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

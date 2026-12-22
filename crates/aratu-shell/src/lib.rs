@@ -513,9 +513,14 @@ pub enum Error {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[error("cannot create the window: {0}")]
     Window(#[from] winit::error::OsError),
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[cfg(any(
+        not(any(target_vendor = "apple", target_os = "android")),
+        all(target_os = "macos", feature = "wgpu")
+    ))]
     #[error(transparent)]
     Wgpu(#[from] aratu_wgpu::Error),
+    #[error("the wgpu backend only exists on macOS with the `wgpu` feature of `aratu-shell`")]
+    WgpuUnavailable,
     #[cfg(target_os = "android")]
     #[error(transparent)]
     Vulkan(#[from] aratu_vulkan::Error),

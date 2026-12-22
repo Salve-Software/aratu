@@ -65,11 +65,25 @@ fn create_renderer(
         Backend::Auto => Backend::Wgpu,
         chosen => chosen,
     };
-    if backend == Backend::Wgpu {
-        let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
-        return Ok(Box::new(renderer));
+    match backend {
+        Backend::Wgpu => create_wgpu_renderer(window, width, height),
+        backend => create_apple_renderer(window, width, height, backend),
     }
-    create_apple_renderer(window, width, height, backend)
+}
+
+#[cfg(any(not(target_vendor = "apple"), feature = "wgpu"))]
+fn create_wgpu_renderer(
+    window: &Arc<Window>,
+    width: u32,
+    height: u32,
+) -> Result<Box<dyn WindowRenderer>, Error> {
+    let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
+    Ok(Box::new(renderer))
+}
+
+#[cfg(all(target_vendor = "apple", not(feature = "wgpu")))]
+fn create_wgpu_renderer(_: &Arc<Window>, _: u32, _: u32) -> Result<Box<dyn WindowRenderer>, Error> {
+    Err(Error::WgpuUnavailable)
 }
 
 #[cfg(target_vendor = "apple")]

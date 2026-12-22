@@ -253,7 +253,8 @@ def run_once(arm, count, frames, churn):
 
 
 def build():
-    subprocess.run(["cargo", "build", "--release", "-p", "rects", "-p", "tiles", "-p", "list", "-p", "feed", "-p", "article"], cwd=ROOT, check=True)
+    packages = [part for name in ("rects", "tiles", "list", "feed", "article") for part in ("-p", name)]
+    subprocess.run(["cargo", "build", "--release", *packages, "--features", "aratu-shell/wgpu"], cwd=ROOT, check=True)
     out = ROOT / "bench" / "build"
     out.mkdir(exist_ok=True)
     for source in sorted((ROOT / "bench" / "macos").glob("*/main.swift")):
