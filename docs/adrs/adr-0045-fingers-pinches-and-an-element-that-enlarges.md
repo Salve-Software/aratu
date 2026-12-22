@@ -34,7 +34,7 @@ how far it went, how many times as far apart the fingers are, how far they turne
 middle moved when they let go, in the coordinates the element is moved in. Both fingers of one event
 are taken as one move: a move within 2 ms of the pinch's start resets where it starts.
 
-**A trackpad pinches too.** winit's magnify and rotate on macOS go to the element under the cursor
+**A trackpad pinches too.** AppKit's magnify and rotate go to the element under the cursor
 that takes a pinch, as two fingers 100 points apart would, with nothing pressed.
 
 **`zoomable(most)` enlarges an element as a photo.** Two fingers enlarge it about their middle, up

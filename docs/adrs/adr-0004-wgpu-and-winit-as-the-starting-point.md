@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -27,7 +27,7 @@ and three platform shells by hand would delay the first number by weeks.
 
 Both are a starting point. Each one goes when a benchmark shows that it is the bottleneck. wgpu has
 gone from Apple platforms (ADR-0005) and from Android (ADR-0039), and winit from both phones
-(ADR-0011, ADR-0033); they remain on Linux and Windows, and winit on macOS.
+(ADR-0011, ADR-0033) and from macOS (ADR-0055); they remain on Linux and Windows.
 
 Measured on 2026-12-19 (MacBook M4, `--release`, `rects --auto --frames 600`, 100,000 quads, 2 draw
 calls, 48 bytes uploaded per frame):

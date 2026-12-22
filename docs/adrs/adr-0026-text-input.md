@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.8
+**Version:** 1.9
 
 ---
 
@@ -22,7 +22,9 @@ text and no command becomes `Text`; a named key or a command shortcut becomes `K
 `Ime::Commit` and `Ime::Preedit` become `Text` and `Compose`. `Cx::set_text_input` turns the input
 method on with the caret's rectangle, or off. `Cx::request_frame_at` asks for a frame at a time:
 winit's `WaitUntil` on desktop, a main-queue dispatch on iOS. `clipboard` reads and writes the
-general pasteboard on Apple platforms.
+general pasteboard on Apple platforms. Since version 1.9 macOS has a host of its own (ADR-0055):
+AppKit's input context writes through `NSTextInputClient` while a field takes text, and a key goes
+to it first; with no field, keys go straight to the app.
 
 **Text.** Any paragraph answers where the caret before a byte stands, which byte is nearest to a
 point and the rectangles of a range. Since version 1.5 the crate's own lines (ADR-0023) do it for

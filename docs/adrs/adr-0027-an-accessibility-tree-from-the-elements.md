@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.6
+**Version:** 1.7
 
 ---
 
@@ -88,7 +88,8 @@ or not, a slider when it steps; not enabled when off, selected when picked. Each
 frame in the screen's coordinates when asked, so a window that moves needs no news. A press or a
 step from a reader goes into a queue and wakes the event loop, which does it for the app after the
 next frame. The shell tells the elements after the first frame; once a reader has asked for them,
-after each frame, when they changed, with `AXLayoutChanged`.
+after each frame, when they changed, with `AXLayoutChanged`. Since version 1.7 the window's one view
+is Aratu's (ADR-0055): it has the elements itself, and does what a reader asks when it asks.
 
 ## Alternatives Considered
 

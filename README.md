@@ -53,8 +53,8 @@ What works today:
 - **Accessibility.** VoiceOver, on phones and on macOS, and TalkBack read what the elements say, in
   order, and whether they are checked, off, picked or a value to adjust; they turn pages, activate,
   step and write, and so do tools that test apps. It costs nothing while nobody reads.
-- **Platforms.** A UIKit host on iOS, and an activity and an event loop of its own on Android, in an
-  APK built without Gradle.
+- **Platforms.** A UIKit host on iOS, an AppKit one on macOS, and an activity and an event loop of
+  its own on Android, in an APK built without Gradle. Links open the app on all three.
 - **Tracing.** Each frame and its parts in Perfetto and Instruments, at a few nanoseconds a part
   while nothing records.
 
