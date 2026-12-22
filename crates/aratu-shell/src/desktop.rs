@@ -396,7 +396,7 @@ impl<A: App> Runner<A> {
             };
             wants |= self.session.assist(view, id, action);
         }
-        if access.is_read() {
+        if access.wants_news() {
             access.show(reader_nodes(self.session.access()));
         }
         if wants {

@@ -93,6 +93,7 @@ struct ViewState {
     elements: RefCell<HashMap<u64, Retained<Element>>>,
     order: RefCell<Vec<Retained<Element>>>,
     read: Cell<bool>,
+    told: Cell<bool>,
     asked: RefCell<Vec<Asked>>,
     wake: RefCell<Option<Box<dyn Fn()>>>,
 }
@@ -310,14 +311,16 @@ impl WindowAccess {
         Some(Self { view })
     }
 
-    /// Whether a reader asked what is shown since the window opened.
-    pub fn is_read(&self) -> bool {
-        self.view.ivars().read.get()
+    /// Whether readers are to be told what is shown: once at first, and always once one asked.
+    pub fn wants_news(&self) -> bool {
+        let state = self.view.ivars();
+        state.read.get() || !state.told.get()
     }
 
     /// Tells readers what is shown now, if it is not what they were told.
     pub fn show(&self, nodes: Vec<AccessNode>) {
         let state = self.view.ivars();
+        state.told.set(true);
         if *state.nodes.borrow() == nodes {
             return;
         }
