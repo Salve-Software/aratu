@@ -156,12 +156,11 @@ impl NativeView {
     /// `make` gives a `UIView` or an `NSView`, of any class; anything else shows nothing.
     pub fn new<V>(make: impl FnOnce(MainThreadMarker) -> Retained<V> + 'static) -> Self
     where
-        V: Message + AsRef<AnyObject>,
+        Retained<V>: Into<Retained<AnyObject>>,
     {
         Self(Some(Box::new(move |main| {
-            let made = make(main);
-            let made: &AnyObject = (*made).as_ref();
-            made.retain().downcast().ok()
+            let made: Retained<AnyObject> = make(main).into();
+            made.downcast().ok()
         })))
     }
 
