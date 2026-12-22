@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use aratu_layout::{Contents, Room};
+use aratu_layout::{AvailableWidth, Measure};
 use aratu_scene::{GlyphStyle, ImageStyle, LayerId, Rect, Rgba, Scene};
 use aratu_text::{Emitted, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 
@@ -37,13 +37,13 @@ impl Texts<'_> {
     }
 }
 
-impl Contents for Texts<'_> {
-    fn width(&mut self, node: usize, room: Room) -> f32 {
+impl Measure for Texts<'_> {
+    fn width(&mut self, node: usize, room: AvailableWidth) -> f32 {
         self.measure(node, |text, paragraph| {
             let limit = match room {
-                Room::Least => Some(paragraph.min_width()),
-                Room::Most => None,
-                Room::Within(width) => Some(width),
+                AvailableWidth::MinContent => Some(paragraph.min_width()),
+                AvailableWidth::MaxContent => None,
+                AvailableWidth::Definite(width) => Some(width),
             };
             text.size_in(paragraph, limit).0.ceil()
         })
@@ -186,7 +186,7 @@ impl Host {
             laid.push(node);
         }
         for node in laid {
-            self.nodes.tree.mark(node);
+            self.nodes.tree.mark_dirty(node);
             self.touch(node);
         }
         self.due.layout = true;
@@ -234,7 +234,7 @@ impl Host {
             }
             label.content = content;
             self.due.layout = true;
-            self.nodes.tree.mark(node);
+            self.nodes.tree.mark_dirty(node);
             self.touch(node);
         }
     }
@@ -248,7 +248,7 @@ impl Host {
             let style = label.paragraph.style();
             text.set_icon(&mut label.paragraph, icon, style);
             self.due.layout = true;
-            self.nodes.tree.mark(node);
+            self.nodes.tree.mark_dirty(node);
             self.touch(node);
         }
     }

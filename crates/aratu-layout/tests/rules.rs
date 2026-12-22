@@ -1,10 +1,9 @@
-use aratu_layout::{Align, Axis, Contents, Justify, Length, Room, Side, Style, Tree};
+use aratu_layout::{Align, AvailableWidth, Axis, Justify, Length, Measure, Side, Style, Tree};
 
 const WINDOW: [f32; 2] = [300.0, 400.0];
 const LETTER: f32 = 10.0;
 const LINE: f32 = 20.0;
 
-/// Texts of so many letters, broken between any two, and how often they were measured.
 #[derive(Default)]
 struct Letters {
     of: Vec<usize>,
@@ -17,13 +16,13 @@ impl Letters {
     }
 }
 
-impl Contents for Letters {
-    fn width(&mut self, node: usize, room: Room) -> f32 {
+impl Measure for Letters {
+    fn width(&mut self, node: usize, room: AvailableWidth) -> f32 {
         self.asked += 1;
         let letters = match room {
-            Room::Least => 1,
-            Room::Most => self.of[node],
-            Room::Within(width) => self.in_a_line(node, width),
+            AvailableWidth::MinContent => 1,
+            AvailableWidth::MaxContent => self.of[node],
+            AvailableWidth::Definite(width) => self.in_a_line(node, width),
         };
         LETTER * letters as f32
     }
@@ -38,7 +37,6 @@ impl Contents for Letters {
     }
 }
 
-/// A screen whose root fills the window: a column unless its test says otherwise.
 struct Screen {
     tree: Tree,
     letters: Letters,
@@ -73,7 +71,6 @@ impl Screen {
         node
     }
 
-    /// Lays the screen out, and says how many times a text was measured for it.
     fn lay_out(&mut self) -> usize {
         self.letters.asked = 0;
         self.tree.compute(0, WINDOW, &mut self.letters);
@@ -82,16 +79,16 @@ impl Screen {
 
     fn write(&mut self, node: usize, letters: usize) {
         self.letters.of[node] = letters;
-        self.tree.mark(node);
+        self.tree.mark_dirty(node);
     }
 }
 
 fn row() -> Style {
-    Style::new(Axis::Across)
+    Style::new(Axis::Horizontal)
 }
 
 fn column() -> Style {
-    Style::new(Axis::Down)
+    Style::new(Axis::Vertical)
 }
 
 fn with(mut style: Style, side: Side, length: Length) -> Style {
@@ -111,9 +108,9 @@ fn children_that_grow_share_the_room_that_is_left() {
     let one = screen.add(0, Style { grow: 1.0, ..row() });
     let three = screen.add(0, Style { grow: 3.0, ..row() });
     screen.lay_out();
-    assert_eq!(screen.tree.place(fixed), [0.0, 0.0, 50.0, 30.0]);
-    assert_eq!(screen.tree.place(one), [60.0, 0.0, 57.5, 400.0]);
-    assert_eq!(screen.tree.place(three), [127.5, 0.0, 172.5, 400.0]);
+    assert_eq!(screen.tree.rect(fixed), [0.0, 0.0, 50.0, 30.0]);
+    assert_eq!(screen.tree.rect(one), [60.0, 0.0, 57.5, 400.0]);
+    assert_eq!(screen.tree.rect(three), [127.5, 0.0, 172.5, 400.0]);
 }
 
 #[test]
@@ -130,9 +127,9 @@ fn a_text_that_shrinks_wraps_in_a_row_that_is_centered() {
     };
     let text = screen.text(centered, shrinks, 50);
     screen.lay_out();
-    assert_eq!(screen.tree.place(centered), [0.0, 0.0, 300.0, 40.0]);
-    assert_eq!(screen.tree.place(icon), [0.0, 0.0, 40.0, 40.0]);
-    assert_eq!(screen.tree.place(text), [40.0, 0.0, 260.0, 40.0]);
+    assert_eq!(screen.tree.rect(centered), [0.0, 0.0, 300.0, 40.0]);
+    assert_eq!(screen.tree.rect(icon), [0.0, 0.0, 40.0, 40.0]);
+    assert_eq!(screen.tree.rect(text), [40.0, 0.0, 260.0, 40.0]);
 }
 
 #[test]
@@ -150,9 +147,9 @@ fn a_ratio_gives_the_side_that_is_not_set() {
     };
     let free = screen.add(0, Style { ratio, ..style });
     screen.lay_out();
-    assert_eq!(screen.tree.place(wide), [0.0, 0.0, 300.0, 150.0]);
-    assert_eq!(screen.tree.place(tall), [0.0, 150.0, 300.0, 40.0]);
-    assert_eq!(screen.tree.place(free), [0.0, 190.0, 80.0, 40.0]);
+    assert_eq!(screen.tree.rect(wide), [0.0, 0.0, 300.0, 150.0]);
+    assert_eq!(screen.tree.rect(tall), [0.0, 150.0, 300.0, 40.0]);
+    assert_eq!(screen.tree.rect(free), [0.0, 190.0, 80.0, 40.0]);
 }
 
 #[test]
@@ -164,7 +161,7 @@ fn a_column_that_wraps_goes_on_beside_itself() {
     });
     let boxes = [150.0; 3].map(|height| screen.add(0, sized(row(), [60.0, height])));
     screen.lay_out();
-    let places = boxes.map(|node| screen.tree.place(node));
+    let places = boxes.map(|node| screen.tree.rect(node));
     assert_eq!(places[1], [0.0, 150.0, 60.0, 150.0]);
     assert_eq!(places[2], [150.0, 0.0, 60.0, 150.0]);
 }
@@ -176,15 +173,15 @@ fn a_row_that_scrolls_keeps_to_the_room_there_is() {
         ..column()
     });
     let style = Style {
-        scrolls: Some(Axis::Across),
+        scrolls: Some(Axis::Horizontal),
         shrink: 1.0,
         ..row()
     };
     let carousel = screen.add(0, style);
     let cards = [200.0; 4].map(|width| screen.add(carousel, sized(row(), [width, 90.0])));
     screen.lay_out();
-    assert_eq!(screen.tree.place(carousel), [0.0, 0.0, 300.0, 90.0]);
-    assert_eq!(screen.tree.place(cards[3]), [600.0, 0.0, 200.0, 90.0]);
+    assert_eq!(screen.tree.rect(carousel), [0.0, 0.0, 300.0, 90.0]);
+    assert_eq!(screen.tree.rect(cards[3]), [600.0, 0.0, 200.0, 90.0]);
 }
 
 #[test]
@@ -195,16 +192,16 @@ fn a_box_out_of_the_flow_goes_by_its_insets() {
         ..row()
     };
     let style = with(absolute, Side::Right, Length::Points(10.0));
-    let style = with(style, Side::Bottom, Length::Part(0.25));
+    let style = with(style, Side::Bottom, Length::Fraction(0.25));
     let badge = screen.add(0, sized(style, [20.0, 30.0]));
     let style = with(absolute, Side::Left, Length::Points(5.0));
     let style = with(style, Side::Right, Length::Points(15.0));
     let bar = screen.add(0, with(style, Side::Height, Length::Points(8.0)));
     let after = screen.add(0, sized(row(), [10.0, 10.0]));
     screen.lay_out();
-    assert_eq!(screen.tree.place(badge), [270.0, 270.0, 20.0, 30.0]);
-    assert_eq!(screen.tree.place(bar), [5.0, 0.0, 280.0, 8.0]);
-    assert_eq!(screen.tree.place(after), [0.0, 0.0, 10.0, 10.0]);
+    assert_eq!(screen.tree.rect(badge), [270.0, 270.0, 20.0, 30.0]);
+    assert_eq!(screen.tree.rect(bar), [5.0, 0.0, 280.0, 8.0]);
+    assert_eq!(screen.tree.rect(after), [0.0, 0.0, 10.0, 10.0]);
 }
 
 #[test]
@@ -217,7 +214,7 @@ fn a_hidden_box_leaves_no_room_and_has_no_size() {
     let inside = screen.text(hidden, column(), 3);
     let after = screen.text(0, column(), 3);
     screen.lay_out();
-    assert_eq!(screen.tree.place(after), [0.0, 60.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(after), [0.0, 60.0, 300.0, 20.0]);
     let style = *screen.tree.style(hidden);
     let gone = Style {
         hidden: true,
@@ -225,12 +222,12 @@ fn a_hidden_box_leaves_no_room_and_has_no_size() {
     };
     screen.tree.restyle(hidden, gone);
     screen.lay_out();
-    assert_eq!(screen.tree.place(after), [0.0, 0.0, 300.0, 20.0]);
-    assert_eq!(screen.tree.place(hidden), [0.0; 4]);
-    assert_eq!(screen.tree.place(inside), [0.0; 4]);
+    assert_eq!(screen.tree.rect(after), [0.0, 0.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(hidden), [0.0; 4]);
+    assert_eq!(screen.tree.rect(inside), [0.0; 4]);
     screen.tree.restyle(hidden, style);
     screen.lay_out();
-    assert_eq!(screen.tree.place(inside), [0.0, 0.0, 50.0, 20.0]);
+    assert_eq!(screen.tree.rect(inside), [0.0, 0.0, 50.0, 20.0]);
 }
 
 #[test]
@@ -241,12 +238,12 @@ fn a_hidden_root_has_no_size_until_it_shows() {
     });
     let text = screen.text(0, column(), 3);
     assert_eq!(screen.lay_out(), 0);
-    assert_eq!(screen.tree.place(text), [0.0; 4]);
+    assert_eq!(screen.tree.rect(text), [0.0; 4]);
     let style = *screen.tree.style(0);
     let hidden = false;
     screen.tree.restyle(0, Style { hidden, ..style });
     screen.lay_out();
-    assert_eq!(screen.tree.place(text), [0.0, 0.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(text), [0.0, 0.0, 300.0, 20.0]);
 }
 
 #[test]
@@ -257,13 +254,13 @@ fn a_part_of_a_parent_as_wide_as_its_content_is_of_the_width_it_ends_with() {
     });
     let card = screen.add(0, column());
     screen.text(card, column(), 12);
-    let half = with(column(), Side::Width, Length::Part(0.5));
+    let half = with(column(), Side::Width, Length::Fraction(0.5));
     let half = screen.text(card, half, 8);
     let after = screen.text(card, column(), 1);
     screen.lay_out();
-    assert_eq!(screen.tree.place(card), [0.0, 0.0, 120.0, 80.0]);
-    assert_eq!(screen.tree.place(half), [0.0, 20.0, 60.0, 40.0]);
-    assert_eq!(screen.tree.place(after), [0.0, 60.0, 120.0, 20.0]);
+    assert_eq!(screen.tree.rect(card), [0.0, 0.0, 120.0, 80.0]);
+    assert_eq!(screen.tree.rect(half), [0.0, 20.0, 60.0, 40.0]);
+    assert_eq!(screen.tree.rect(after), [0.0, 60.0, 120.0, 20.0]);
 }
 
 #[test]
@@ -276,7 +273,7 @@ fn a_stretched_box_is_not_less_than_its_padding() {
     };
     let padded = screen.add(narrow, padded);
     screen.lay_out();
-    assert_eq!(screen.tree.place(padded), [0.0, 0.0, 35.0, 0.0]);
+    assert_eq!(screen.tree.rect(padded), [0.0, 0.0, 35.0, 0.0]);
 }
 
 #[test]
@@ -296,8 +293,8 @@ fn texts_that_share_a_row_may_sit_on_one_baseline() {
     );
     let high = screen.text(0, column(), 2);
     screen.lay_out();
-    assert_eq!(screen.tree.place(low), [0.0, 0.0, 20.0, 32.0]);
-    assert_eq!(screen.tree.place(high), [20.0, 12.0, 20.0, 20.0]);
+    assert_eq!(screen.tree.rect(low), [0.0, 0.0, 20.0, 32.0]);
+    assert_eq!(screen.tree.rect(high), [20.0, 12.0, 20.0, 20.0]);
 }
 
 #[test]
@@ -315,7 +312,7 @@ fn what_is_left_between_children_goes_where_the_parent_says() {
         let style = *screen.tree.style(0);
         screen.tree.restyle(0, Style { justify, ..style });
         screen.lay_out();
-        let placed = boxes.map(|node| screen.tree.place(node)[0]);
+        let placed = boxes.map(|node| screen.tree.rect(node)[0]);
         assert_eq!(placed, places, "{justify:?}");
     }
 }
@@ -329,17 +326,16 @@ fn a_box_taken_out_keeps_the_place_it_had() {
     screen.lay_out();
     screen.tree.detach(leaves);
     screen.lay_out();
-    assert_eq!(screen.tree.place(first), [0.0, 0.0, 300.0, 20.0]);
-    assert_eq!(screen.tree.place(leaves), [0.0, 20.0, 300.0, 20.0]);
-    assert_eq!(screen.tree.place(last), [0.0, 20.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(first), [0.0, 0.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(leaves), [0.0, 20.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(last), [0.0, 20.0, 300.0, 20.0]);
     assert_eq!(screen.tree.parent(leaves), None);
     assert!(screen.tree.children(0).eq([first, last]));
 }
 
-/// A list of cards with a title and a text each, and the texts.
 fn list(cards: usize) -> (Screen, Vec<usize>) {
     let mut screen = Screen::new(Style {
-        scrolls: Some(Axis::Down),
+        scrolls: Some(Axis::Vertical),
         ..column()
     });
     let texts = (0..cards)
@@ -370,13 +366,13 @@ fn nothing_is_measured_where_nothing_changed() {
 fn a_text_that_changes_measures_no_other_text() {
     let (mut screen, texts) = list(1_000);
     screen.lay_out();
-    let below = screen.tree.place(1 + 4 * 501);
+    let below = screen.tree.rect(1 + 4 * 501);
     screen.write(texts[500], 41);
     assert_eq!(screen.lay_out(), 1);
-    assert_eq!(screen.tree.place(1 + 4 * 501), below);
+    assert_eq!(screen.tree.rect(1 + 4 * 501), below);
     screen.write(texts[500], 70);
     assert_eq!(screen.lay_out(), 1);
-    assert_eq!(screen.tree.place(1 + 4 * 501)[1], below[1] + LINE);
+    assert_eq!(screen.tree.rect(1 + 4 * 501)[1], below[1] + LINE);
 }
 
 #[test]
@@ -385,7 +381,7 @@ fn a_new_child_measures_only_itself() {
     screen.lay_out();
     let text = screen.text(0, column(), 40);
     assert_eq!(screen.lay_out(), 1);
-    assert_eq!(screen.tree.place(text)[3], 2.0 * LINE);
+    assert_eq!(screen.tree.rect(text)[3], 2.0 * LINE);
 }
 
 #[test]
@@ -400,7 +396,7 @@ fn a_slot_used_again_knows_nothing_of_the_box_that_had_it() {
     screen.tree.insert(wide, column(), true);
     screen.tree.append(0, wide);
     screen.lay_out();
-    assert_eq!(screen.tree.place(after), [0.0, 0.0, 300.0, 20.0]);
-    assert_eq!(screen.tree.place(wide), [0.0, 20.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(after), [0.0, 0.0, 300.0, 20.0]);
+    assert_eq!(screen.tree.rect(wide), [0.0, 20.0, 300.0, 20.0]);
     assert!(screen.tree.children(0).eq([after, wide]));
 }

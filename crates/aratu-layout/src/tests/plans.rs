@@ -1,15 +1,15 @@
-//! Trees at random, what to change in one, and the least of them that still fails.
+//! Random trees, and how to shrink one that fails.
 
-use super::Live;
+use super::LiveTree;
 use crate::{Align, Axis, Justify, Length, Side, Style};
 
 const SIDES: [Side; 11] = [
     Side::Width,
     Side::Height,
-    Side::LeastWidth,
-    Side::LeastHeight,
-    Side::MostWidth,
-    Side::MostHeight,
+    Side::MinWidth,
+    Side::MinHeight,
+    Side::MaxWidth,
+    Side::MaxHeight,
     Side::Left,
     Side::Top,
     Side::Right,
@@ -17,7 +17,6 @@ const SIDES: [Side; 11] = [
     Side::Basis,
 ];
 
-/// A box as plain data: a text if it has words, by their widths.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Plan {
     pub(super) style: Style,
@@ -52,8 +51,7 @@ pub(super) const FEATURES: [&str; 12] = [
     "scroll", "baseline",
 ];
 
-/// What is ours to decide, because taffy does it by halves.
-pub(super) const OWN: [&str; 2] = ["ratio", "piles"];
+pub(super) const NOT_IN_TAFFY: [&str; 2] = ["ratio", "piles"];
 
 pub(super) struct Grower {
     pub(super) random: Random,
@@ -74,7 +72,7 @@ impl Grower {
 
     fn length(&mut self, least: u32, most: u32) -> Length {
         match self.has("parts", 3) {
-            true => Length::Part(self.random.pick(&[0.25, 0.5, 1.0])),
+            true => Length::Fraction(self.random.pick(&[0.25, 0.5, 1.0])),
             false => Length::Points(self.random.between(least, most)),
         }
     }
@@ -82,7 +80,7 @@ impl Grower {
     pub(super) fn grow(&mut self, depth: u32) -> Plan {
         let mut plan = Plan::default();
         let style = &mut plan.style;
-        style.direction = self.random.pick(&[Axis::Across, Axis::Down]);
+        style.direction = self.random.pick(&[Axis::Horizontal, Axis::Vertical]);
         for (side, least, most) in [(Side::Width, 5, 200), (Side::Height, 5, 90)] {
             if self.random.one_in(3) {
                 style.set(side, self.length(least, most));
@@ -90,10 +88,10 @@ impl Grower {
         }
         if self.has("limits", 4) {
             for (side, least, most) in [
-                (Side::LeastWidth, 24, 60),
-                (Side::LeastHeight, 24, 60),
-                (Side::MostWidth, 60, 160),
-                (Side::MostHeight, 60, 160),
+                (Side::MinWidth, 24, 60),
+                (Side::MinHeight, 24, 60),
+                (Side::MaxWidth, 60, 160),
+                (Side::MaxHeight, 60, 160),
             ] {
                 if self.random.one_in(3) {
                     style.set(side, self.length(least, most));
@@ -129,8 +127,8 @@ impl Grower {
             style.grow = self.random.pick(&[0.0, 0.0, 0.0, 1.0, 2.0]);
             style.shrink = self.random.pick(&[0.0, 1.0, 1.0, 1.0, 3.0]);
         }
-        style.wraps = self.has("wrap", 3) && style.direction == Axis::Across;
-        style.wraps |= self.has("piles", 4) && style.direction == Axis::Down;
+        style.wraps = self.has("wrap", 3) && style.direction == Axis::Horizontal;
+        style.wraps |= self.has("piles", 4) && style.direction == Axis::Vertical;
         if self.has("ratio", 5) {
             style.ratio = self.random.pick(&[0.5, 1.0, 1.75]);
         }
@@ -159,16 +157,16 @@ impl Grower {
 }
 
 impl Grower {
-    pub(super) fn change(&mut self, plan: &mut Plan, live: &mut Live) {
+    pub(super) fn change(&mut self, plan: &mut Plan, live: &mut LiveTree) {
         let mut at = self.random.below(count(plan) as u32) as usize;
-        let it = walk(plan, &mut at).expect("a box that is there");
+        let it = nth_node(plan, &mut at).expect("a box that is there");
         let node = it.node;
         match self.random.below(6) {
             0 | 1 if !it.words.is_empty() => {
                 let count = 1 + self.random.below(7);
                 it.words = (0..count).map(|_| self.random.between(5, 60)).collect();
                 live.words.of[node].clone_from(&it.words);
-                live.tree.mark(node);
+                live.tree.mark_dirty(node);
             }
             2 => {
                 it.style = self.grow(0).style;
@@ -188,7 +186,7 @@ impl Grower {
                 let turn = self.random.below(it.children.len().max(1) as u32) as usize;
                 it.children.rotate_left(turn);
                 let order = it.children.iter().map(|child| child.node);
-                live.tree.arrange(node, order);
+                live.tree.set_children(node, order);
             }
             _ => {}
         }
@@ -202,15 +200,14 @@ pub(super) fn nodes(plan: &Plan, all: &mut Vec<usize>) {
     }
 }
 
-/// Every plan that is this one with something less.
-fn lesser(plan: &Plan) -> Vec<Plan> {
+fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
     let mut all = Vec::new();
     for at in 0..plan.children.len() {
         let mut less = plan.clone();
         less.children.remove(at);
         all.push(less);
         all.push(plan.children[at].clone());
-        for child in lesser(&plan.children[at]) {
+        for child in shrink_candidates(&plan.children[at]) {
             let mut less = plan.clone();
             less.children[at] = child;
             all.push(less);
@@ -257,16 +254,17 @@ fn lesser(plan: &Plan) -> Vec<Plan> {
     all
 }
 
-/// The least plan that fails as this one does.
-pub(super) fn least(mut plan: Plan, fails: impl Fn(&Plan) -> bool) -> Plan {
-    while let Some(less) = lesser(&plan).into_iter().find(|less| fails(less)) {
+pub(super) fn shrink(mut plan: Plan, fails: impl Fn(&Plan) -> bool) -> Plan {
+    while let Some(less) = shrink_candidates(&plan)
+        .into_iter()
+        .find(|less| fails(less))
+    {
         plan = less;
     }
     plan
 }
 
-/// A plan as lines, each box deeper than the one it is in.
-pub(super) fn show(plan: &Plan, depth: usize) -> String {
+pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     let style = &plan.style;
     let lengths = SIDES.map(|side| match style.length(side) {
         Length::Auto => String::new(),
@@ -293,18 +291,19 @@ pub(super) fn show(plan: &Plan, depth: usize) -> String {
         plan.words
     );
     for child in &plan.children {
-        out += &show(child, depth + 1);
+        out += &format_plan(child, depth + 1);
     }
     out
 }
 
-/// The box of a plan that is `at` steps into it, or as many as there are.
-fn walk<'a>(plan: &'a mut Plan, at: &mut usize) -> Option<&'a mut Plan> {
+fn nth_node<'a>(plan: &'a mut Plan, at: &mut usize) -> Option<&'a mut Plan> {
     if *at == 0 {
         return Some(plan);
     }
     *at -= 1;
-    plan.children.iter_mut().find_map(|child| walk(child, at))
+    plan.children
+        .iter_mut()
+        .find_map(|child| nth_node(child, at))
 }
 
 pub(super) fn count(plan: &Plan) -> usize {

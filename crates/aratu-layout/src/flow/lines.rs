@@ -1,13 +1,12 @@
-//! Children gathered into lines, which stretch and shrink into the room there is.
+//! Flex lines: the items of each one, and how they grow and shrink.
 
-use super::{ACROSS, Contents, DOWN, Flow, Room, limit};
-use crate::style::{Align, Axis, BASIS, Justify, LEAST, MOST, SIZE, Style, known};
+use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
+use crate::style::{Align, Axis, BASIS, Justify, MAX, MIN, SIZE, Style, or_if_nan};
 use crate::tree::NONE;
 
-/// Sizes this close to each other are the same: sums of `f32` are no better than that.
-pub(super) const SLACK: f32 = 1.0 / 1024.0;
+// The error that sums of `f32` accumulate; sizes closer than this are equal.
+pub(super) const EPSILON: f32 = 1.0 / 1024.0;
 
-/// A child in the flow of the box being laid out; `main` is along the flow, `cross` across it.
 #[derive(Clone, Copy)]
 pub(crate) struct Item {
     pub(super) node: u32,
@@ -31,7 +30,6 @@ pub(crate) struct Item {
     pub(super) rise: f32,
 }
 
-/// Where a line of items ends, and how much room it takes across.
 #[derive(Clone, Copy)]
 pub(crate) struct Line {
     pub(super) end: usize,
@@ -45,13 +43,17 @@ impl Item {
     }
 }
 
-impl<C: Contents> Flow<'_, C> {
+impl<C: Measure> Flow<'_, C> {
     pub(super) fn gaps(&self, from: usize, to: usize, gap: f32) -> f32 {
         gap * (to - from).saturating_sub(1) as f32
     }
 
-    /// Puts the children in the flow on the stack; says if there are others that are not in it.
-    pub(super) fn gather(&mut self, node: usize, inside: [f32; 2], definite: bool) -> bool {
+    pub(super) fn push_flow_items(
+        &mut self,
+        node: usize,
+        inside: [f32; 2],
+        definite: bool,
+    ) -> bool {
         let style = &self.styles[node];
         let whole = [inside[0], if definite { inside[1] } else { f32::NAN }];
         let mut has_others = false;
@@ -63,8 +65,8 @@ impl<C: Contents> Flow<'_, C> {
             match asks.in_flow() {
                 true => {
                     let item = match style.direction {
-                        Axis::Across => self.beside(child, style, inside, whole),
-                        Axis::Down => self.below(child, style, inside, whole),
+                        Axis::Horizontal => self.row_item(child, style, inside, whole),
+                        Axis::Vertical => self.column_item(child, style, inside, whole),
                     };
                     self.items.push(item);
                 }
@@ -74,39 +76,38 @@ impl<C: Contents> Flow<'_, C> {
         has_others
     }
 
-    /// A child of a row, with the width it starts from; its height is NaN if the width decides.
-    fn beside(&mut self, child: usize, style: &Style, inside: [f32; 2], whole: [f32; 2]) -> Item {
+    fn row_item(&mut self, child: usize, style: &Style, inside: [f32; 2], whole: [f32; 2]) -> Item {
         let asks = &self.styles[child];
-        let pads = asks.pads();
-        let [across, down] = asks.follow(asks.pair(SIZE, whole));
-        let limits = [asks.pair(LEAST, whole), asks.pair(MOST, whole)];
-        let [least, most] = limits.map(|limit| asks.follow(limit));
-        let stretched = asks.stretches(style, DOWN);
-        let mut tall = limit(down, least[1], most[1]).max(pads[1]);
+        let pads = asks.padding_size();
+        let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
+        let limits = [asks.resolve_pair(MIN, whole), asks.resolve_pair(MAX, whole)];
+        let [least, most] = limits.map(|limit| asks.apply_ratio(limit));
+        let stretched = asks.stretches(style, VERTICAL);
+        let mut tall = clamp_size(down, least[1], most[1]).max(pads[1]);
         if stretched && !style.wraps {
-            tall = limit(whole[1], least[1], most[1]).max(pads[1]);
+            tall = clamp_size(whole[1], least[1], most[1]).max(pads[1]);
             tall = if whole[1].is_nan() { f32::NAN } else { tall };
         } else if down.is_nan() {
             tall = f32::NAN;
         }
-        let basis = asks.points(BASIS, whole[0]);
-        let mut base = known(basis, across);
+        let basis = asks.resolve(BASIS, whole[0]);
+        let mut base = or_if_nan(basis, across);
         if base.is_nan() && asks.ratio > 0.0 {
             base = tall * asks.ratio;
         }
         if base.is_nan() {
-            base = self.width_of(child, Room::Most, tall);
+            base = self.content_width(child, AvailableWidth::MaxContent, tall);
         }
         let base = base.max(pads[0]);
         let mut floor = limits[0][0];
-        if floor.is_nan() && asks.scrolls == Some(Axis::Across) {
+        if floor.is_nan() && asks.scrolls == Some(Axis::Horizontal) {
             floor = 0.0;
         }
         if floor.is_nan() && !basis.is_nan() {
-            floor = self.least_width(child, across, most[0], tall);
+            floor = self.min_content_width(child, across, most[0], tall);
         }
-        let main = limit(base, known(floor, least[0]).max(least[0]), most[0]).max(pads[0]);
-        let is_by_ratio = asks.ratio > 0.0 && asks.is_auto(SIZE + DOWN);
+        let main = clamp_size(base, or_if_nan(floor, least[0]).max(least[0]), most[0]).max(pads[0]);
+        let is_by_ratio = asks.ratio > 0.0 && asks.is_auto(SIZE + VERTICAL);
         Item {
             node: child as u32,
             align: asks.align_self.unwrap_or(style.align),
@@ -124,7 +125,7 @@ impl<C: Contents> Flow<'_, C> {
             most: limits[1][0],
             excess: 0.0,
             cross: match (stretched && !style.wraps, is_by_ratio) {
-                (true, _) => limit(inside[1], limits[0][1], limits[1][1]),
+                (true, _) => clamp_size(inside[1], limits[0][1], limits[1][1]),
                 (_, true) => f32::NAN,
                 _ => tall,
             },
@@ -134,49 +135,53 @@ impl<C: Contents> Flow<'_, C> {
         }
     }
 
-    /// The width a child of a row does not shrink past unless it says so.
-    fn least_width(&mut self, child: usize, across: f32, most: f32, tall: f32) -> f32 {
-        let least = self.width_of(child, Room::Least, tall);
+    fn min_content_width(&mut self, child: usize, across: f32, most: f32, tall: f32) -> f32 {
+        let least = self.content_width(child, AvailableWidth::MinContent, tall);
         least.min(across).min(most)
     }
 
-    /// A child of a column, with its width and the height it starts from.
-    fn below(&mut self, child: usize, style: &Style, inside: [f32; 2], whole: [f32; 2]) -> Item {
+    fn column_item(
+        &mut self,
+        child: usize,
+        style: &Style,
+        inside: [f32; 2],
+        whole: [f32; 2],
+    ) -> Item {
         let asks = &self.styles[child];
-        let pads = asks.pads();
-        let [across, down] = asks.follow(asks.pair(SIZE, whole));
-        let limits = [asks.pair(LEAST, whole), asks.pair(MOST, whole)];
-        let [least, most] = limits.map(|limit| asks.follow(limit));
-        let stretched = asks.stretches(style, ACROSS);
+        let pads = asks.padding_size();
+        let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
+        let limits = [asks.resolve_pair(MIN, whole), asks.resolve_pair(MAX, whole)];
+        let [least, most] = limits.map(|limit| asks.apply_ratio(limit));
+        let stretched = asks.stretches(style, HORIZONTAL);
         let wide = match (stretched && !style.wraps, across.is_nan()) {
-            (true, _) => limit(inside[0], limits[0][0], limits[1][0]),
-            (_, false) => limit(across, least[0], most[0]),
+            (true, _) => clamp_size(inside[0], limits[0][0], limits[1][0]),
+            (_, false) => clamp_size(across, least[0], most[0]),
             _ => {
-                let room = Room::Within(limit(inside[0], least[0], most[0]));
-                let tall = limit(down, least[1], most[1]);
-                limit(self.width_of(child, room, tall), least[0], most[0])
+                let room = AvailableWidth::Definite(clamp_size(inside[0], least[0], most[0]));
+                let tall = clamp_size(down, least[1], most[1]);
+                clamp_size(self.content_width(child, room, tall), least[0], most[0])
             }
         };
         let wide = wide.max(pads[0]);
-        let basis = asks.points(BASIS, whole[1]);
-        let mut base = known(basis, down);
+        let basis = asks.resolve(BASIS, whole[1]);
+        let mut base = or_if_nan(basis, down);
         if base.is_nan() && asks.ratio > 0.0 {
             base = wide / asks.ratio;
         }
         let is_definite = !base.is_nan();
         if base.is_nan() {
-            base = self.height_at(child, wide);
+            base = self.content_height(child, wide);
         }
         let mut floor = limits[0][1];
-        if floor.is_nan() && asks.scrolls == Some(Axis::Down) {
+        if floor.is_nan() && asks.scrolls == Some(Axis::Vertical) {
             floor = 0.0;
         }
         if !basis.is_nan() {
             let content = match down.is_nan() {
-                true => self.height_at(child, wide),
+                true => self.content_height(child, wide),
                 false => down,
             };
-            floor = known(floor, content.min(most[1]));
+            floor = or_if_nan(floor, content.min(most[1]));
             if inside[1].is_nan() {
                 let grown = if asks.grow == 0.0 {
                     content.min(base)
@@ -191,14 +196,14 @@ impl<C: Contents> Flow<'_, C> {
             }
         }
         let base = base.max(pads[1]);
-        let main = limit(base, known(floor, least[1]).max(least[1]), most[1]).max(pads[1]);
+        let main = clamp_size(base, or_if_nan(floor, least[1]).max(least[1]), most[1]).max(pads[1]);
         Item {
             node: child as u32,
             align: asks.align_self.unwrap_or(style.align),
             stretched,
             floats: asks.margin_auto,
             definite: is_definite || !whole[1].is_nan(),
-            by_ratio: asks.ratio > 0.0 && !stretched && asks.is_auto(SIZE + ACROSS),
+            by_ratio: asks.ratio > 0.0 && !stretched && asks.is_auto(SIZE + HORIZONTAL),
             frozen: false,
             grow: asks.grow,
             shrink: asks.shrink,
@@ -215,22 +220,20 @@ impl<C: Contents> Flow<'_, C> {
         }
     }
 
-    /// Breaks a row's items into lines of a width, sizes them, and says how tall they are at all.
     pub(super) fn break_lines(&mut self, from: usize, style: &Style, width: f32) -> f32 {
         let to = self.items.len();
         let (mut start, mut height, mut count) = (from, 0.0, 0);
         while start < to {
-            let line = self.line(start, to, style, width);
+            let line = self.next_line(start, to, style, width);
             (start, height, count) = (line.end, height + line.cross, count + 1);
         }
         height + style.gap * (count.max(1) - 1) as f32
     }
 
-    /// The next line of items: as many as fit, at the size they have there.
-    pub(super) fn line(&mut self, from: usize, to: usize, style: &Style, room: f32) -> Line {
+    pub(super) fn next_line(&mut self, from: usize, to: usize, style: &Style, room: f32) -> Line {
         let end = self.last_that_fits(from, to, style, room);
-        self.bend(from, end, style, room);
-        let is_row = style.direction == Axis::Across;
+        self.flex_items(from, end, style, room);
+        let is_row = style.direction == Axis::Horizontal;
         let (mut cross, mut rise) = (0.0_f32, f32::NAN);
         for at in from..end {
             let item = self.items[at];
@@ -238,9 +241,9 @@ impl<C: Contents> Flow<'_, C> {
                 let ratio = self.styles[item.node as usize].ratio;
                 let height = match item.by_ratio {
                     true => item.main / ratio,
-                    false => self.height_at(item.node as usize, item.main),
+                    false => self.content_height(item.node as usize, item.main),
                 };
-                self.items[at].cross = limit(height, item.cross_least, item.cross_most);
+                self.items[at].cross = clamp_size(height, item.cross_least, item.cross_most);
             }
             cross = cross.max(self.items[at].cross);
         }
@@ -250,7 +253,7 @@ impl<C: Contents> Flow<'_, C> {
                 let item = self.items[at];
                 if item.is_by_baseline() {
                     let size = [item.main, item.cross];
-                    self.items[at].rise = self.rise_of(item.node as usize, size, item.definite);
+                    self.items[at].rise = self.baseline_of(item.node as usize, size, item.definite);
                     rise = rise.max(self.items[at].rise);
                 }
             }
@@ -273,7 +276,7 @@ impl<C: Contents> Flow<'_, C> {
         let mut taken = self.items[from].main;
         for (at, item) in self.items[from + 1..to].iter().enumerate() {
             taken += style.gap + item.main;
-            if taken > room + SLACK {
+            if taken > room + EPSILON {
                 return from + 1 + at;
             }
         }
@@ -285,8 +288,7 @@ impl<C: Contents> Flow<'_, C> {
         items.filter(|item| item.is_by_baseline()).nth(1).is_some()
     }
 
-    /// Grows or shrinks the items of a line until it is as long as the room there is.
-    fn bend(&mut self, from: usize, to: usize, style: &Style, room: f32) {
+    fn flex_items(&mut self, from: usize, to: usize, style: &Style, room: f32) {
         let gaps = self.gaps(from, to, style.gap);
         let (mut taken, mut grow, mut shrink) = (gaps, 0.0, 0.0);
         for item in &self.items[from..to] {
@@ -294,7 +296,7 @@ impl<C: Contents> Flow<'_, C> {
         }
         let grows = room > taken;
         let is_stiff = if grows { grow == 0.0 } else { shrink == 0.0 };
-        if is_stiff || room.is_nan() || (room - taken).abs() <= SLACK {
+        if is_stiff || room.is_nan() || (room - taken).abs() <= EPSILON {
             return;
         }
         let mut first = room - gaps;
@@ -306,7 +308,7 @@ impl<C: Contents> Flow<'_, C> {
             };
             let is_frozen = factor == 0.0 || is_held;
             if !is_frozen && item.least.is_nan() {
-                self.items[at].least = self.floor(at, style, grows);
+                self.items[at].least = self.min_main_size(at, style, grows);
             }
             self.items[at].frozen = is_frozen;
             first -= if is_frozen { item.main } else { item.base };
@@ -337,7 +339,7 @@ impl<C: Contents> Flow<'_, C> {
                     false => 0.0,
                 };
                 let wanted = item.base + free * share;
-                item.main = limit(wanted, item.least, item.most).max(0.0);
+                item.main = clamp_size(wanted, item.least, item.most).max(0.0);
                 item.excess = item.main - wanted;
                 excess += item.excess;
             }
@@ -350,8 +352,7 @@ impl<C: Contents> Flow<'_, C> {
         }
     }
 
-    /// The size along the flow an item keeps when others need the room, as its content has it.
-    fn floor(&mut self, at: usize, style: &Style, grows: bool) -> f32 {
+    fn min_main_size(&mut self, at: usize, style: &Style, grows: bool) -> f32 {
         let item = self.items[at];
         let (child, asks) = (item.node as usize, &self.styles[item.node as usize]);
         if grows {
@@ -363,15 +364,17 @@ impl<C: Contents> Flow<'_, C> {
             item.base
         };
         let least = match style.direction {
-            Axis::Across => self.least_width(child, own, item.most, item.cross),
-            Axis::Down => self.height_at(child, item.cross).min(own).min(item.most),
+            Axis::Horizontal => self.min_content_width(child, own, item.most, item.cross),
+            Axis::Vertical => self
+                .content_height(child, item.cross)
+                .min(own)
+                .min(item.most),
         };
         least.max(item.pads)
     }
 }
 
-/// How far the first of `count` boxes is from the start, and what there is between two of them.
-pub(super) fn spread(justify: Justify, free: f32, count: usize) -> (f32, f32) {
+pub(super) fn justify_offsets(justify: Justify, free: f32, count: usize) -> (f32, f32) {
     let (open, count) = (free.max(0.0), count as f32);
     match justify {
         Justify::Start => (0.0, 0.0),

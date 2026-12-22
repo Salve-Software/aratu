@@ -53,28 +53,28 @@ impl Element {
 
     /// As wide as a part of the parent, from 0 to 1.
     pub fn width_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Width, Length::Part, part)
+        self.length(Side::Width, Length::Fraction, part)
     }
 
     /// As tall as a part of the parent, from 0 to 1.
     pub fn height_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Height, Length::Part, part)
+        self.length(Side::Height, Length::Fraction, part)
     }
 
     pub fn min_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::LeastWidth, Length::Points, pixels)
+        self.length(Side::MinWidth, Length::Points, pixels)
     }
 
     pub fn max_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::MostWidth, Length::Points, pixels)
+        self.length(Side::MaxWidth, Length::Points, pixels)
     }
 
     pub fn min_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::LeastHeight, Length::Points, pixels)
+        self.length(Side::MinHeight, Length::Points, pixels)
     }
 
     pub fn max_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::MostHeight, Length::Points, pixels)
+        self.length(Side::MaxHeight, Length::Points, pixels)
     }
 
     /// Takes up all of the parent's space.
@@ -96,7 +96,7 @@ impl Element {
         self.layout_prop(share, |style, share| {
             (style.grow, style.shrink) = (share, 1.0);
             style.set(Side::Basis, Length::Points(0.0));
-            for least in [Side::LeastWidth, Side::LeastHeight] {
+            for least in [Side::MinWidth, Side::MinHeight] {
                 if style.length(least) == Length::Auto {
                     style.set(least, Length::Points(0.0));
                 }

@@ -149,7 +149,7 @@ impl Host {
                 within.inside = Some(read.len());
                 read.push(Access {
                     scroll: Some(AccessScroll {
-                        across: pane.axis == Axis::Across,
+                        across: pane.axis == Axis::Horizontal,
                         scrolled: pane.scrolled.clamp(0.0, pane.extent),
                         extent: pane.extent,
                         rows: pane

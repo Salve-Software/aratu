@@ -116,7 +116,7 @@ pub(crate) struct PictureSpec {
 
 /// An image decoded at the size its box has; give it a size, or a side and an aspect ratio.
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
-    let mut element = flex(Axis::Across);
+    let mut element = flex(Axis::Horizontal);
     element.filling = Some(Box::new(Filling::Picture(PictureSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,
@@ -126,7 +126,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
 
 impl Element {
     pub(crate) fn of_guest(view: NativeView) -> Self {
-        let mut element = flex(Axis::Across);
+        let mut element = flex(Axis::Horizontal);
         element.filling = Some(Box::new(Filling::Guest(view)));
         element
     }

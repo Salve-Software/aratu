@@ -69,11 +69,11 @@ fn flex(direction: Axis) -> Element {
 }
 
 pub fn row() -> Element {
-    flex(Axis::Across)
+    flex(Axis::Horizontal)
 }
 
 pub fn column() -> Element {
-    flex(Axis::Down)
+    flex(Axis::Vertical)
 }
 
 impl Element {

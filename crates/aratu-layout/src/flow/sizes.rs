@@ -1,16 +1,14 @@
-//! How wide a node is in some room, and how tall at a width.
-
-use super::{Contents, DOWN, Flow, Room, limit};
-use crate::style::{Axis, BASIS, LEAST, MOST, SIZE, known};
+use super::{AvailableWidth, Flow, Measure, VERTICAL, clamp_size};
+use crate::style::{Axis, BASIS, MAX, MIN, SIZE, or_if_nan};
 use crate::tree::{NONE, Node};
 
-impl<C: Contents> Flow<'_, C> {
-    fn known_width(&self, node: usize, room: Room, height: f32) -> Option<f32> {
+impl<C: Measure> Flow<'_, C> {
+    fn cached_width(&self, node: usize, room: AvailableWidth, height: f32) -> Option<f32> {
         let Node { answers, looks, .. } = &self.nodes[node];
         let (width, under) = match room {
-            Room::Most => (answers.widest[0], answers.widest[1]),
-            Room::Least => (answers.narrowest[0], answers.narrowest[1]),
-            Room::Within(room) => {
+            AvailableWidth::MaxContent => (answers.widest[0], answers.widest[1]),
+            AvailableWidth::MinContent => (answers.narrowest[0], answers.narrowest[1]),
+            AvailableWidth::Definite(room) => {
                 let [width, asked, under] = answers.within;
                 let is_between = room <= asked && room >= width;
                 (if is_between { width } else { f32::NAN }, under)
@@ -20,26 +18,31 @@ impl<C: Contents> Flow<'_, C> {
         is_known.then_some(width)
     }
 
-    fn keep_width(&mut self, node: usize, room: Room, height: f32, width: f32) {
+    fn cache_width(&mut self, node: usize, room: AvailableWidth, height: f32, width: f32) {
         let answers = &mut self.nodes[node].answers;
         let lost = match room {
-            Room::Most => std::mem::replace(&mut answers.widest, [width, height])[0],
-            Room::Least => std::mem::replace(&mut answers.narrowest, [width, height])[0],
-            Room::Within(room) => std::mem::replace(&mut answers.within, [width, room, height])[0],
+            AvailableWidth::MaxContent => {
+                std::mem::replace(&mut answers.widest, [width, height])[0]
+            }
+            AvailableWidth::MinContent => {
+                std::mem::replace(&mut answers.narrowest, [width, height])[0]
+            }
+            AvailableWidth::Definite(room) => {
+                std::mem::replace(&mut answers.within, [width, room, height])[0]
+            }
         };
         answers.lost |= !lost.is_nan();
     }
 
-    /// How wide a box is by its content, given room and its height, NaN when that is not known.
-    pub(super) fn width_of(&mut self, node: usize, room: Room, height: f32) -> f32 {
-        if let Some(width) = self.known_width(node, room, height) {
+    pub(super) fn content_width(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
+        if let Some(width) = self.cached_width(node, room, height) {
             return width;
         }
         let style = &self.styles[node];
-        let pads = style.pads();
+        let pads = style.padding_size();
         let it = &self.nodes[node];
         let inside = match room {
-            Room::Within(width) => Room::Within((width - pads[0]).max(0.0)),
+            AvailableWidth::Definite(width) => AvailableWidth::Definite((width - pads[0]).max(0.0)),
             room => room,
         };
         let under = (height - pads[1]).max(0.0);
@@ -47,24 +50,25 @@ impl<C: Contents> Flow<'_, C> {
         let width = match (it.measured, style.direction, inside) {
             (true, ..) => self.contents.width(node, inside),
             _ if it.first == NONE => 0.0,
-            (_, Axis::Down, _) => self.widest_child(node, inside, under),
-            (_, _, Room::Least) if style.scrolls == Some(Axis::Across) => 0.0,
-            (_, _, Room::Within(room)) => {
-                let most = self.width_of(node, Room::Most, height) - pads[0];
+            (_, Axis::Vertical, _) => self.widest_child(node, inside, under),
+            (_, _, AvailableWidth::MinContent) if style.scrolls == Some(Axis::Horizontal) => 0.0,
+            (_, _, AvailableWidth::Definite(room)) => {
+                let most = self.content_width(node, AvailableWidth::MaxContent, height) - pads[0];
                 match most <= room {
                     true => most,
-                    false => room.max(self.width_of(node, Room::Least, height) - pads[0]),
+                    false => room.max(
+                        self.content_width(node, AvailableWidth::MinContent, height) - pads[0],
+                    ),
                 }
             }
-            (_, _, room) => self.children_in_a_row(node, room, under),
+            (_, _, room) => self.row_content_width(node, room, under),
         };
         let width = width + pads[0];
-        self.keep_width(node, room, height, width);
+        self.cache_width(node, room, height, width);
         width
     }
 
-    /// How wide children that share a row are together, or the widest if they may wrap.
-    fn children_in_a_row(&mut self, node: usize, room: Room, height: f32) -> f32 {
+    fn row_content_width(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
         let style = &self.styles[node];
         let (mut sum, mut widest, mut count) = (0.0, 0.0_f32, 0);
         let mut next = self.nodes[node].first;
@@ -75,22 +79,26 @@ impl<C: Contents> Flow<'_, C> {
             if !asks.in_flow() {
                 continue;
             }
-            let [across, down] = asks.follow(asks.pair(SIZE, [f32::NAN, height]));
-            let least = asks.follow(asks.pair(LEAST, [f32::NAN, height]));
-            let most = asks.follow(asks.pair(MOST, [f32::NAN, height]));
-            let is_stretched = asks.stretches(style, DOWN) && !style.wraps;
-            let down = limit(if is_stretched { height } else { down }, least[1], most[1]);
+            let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, [f32::NAN, height]));
+            let least = asks.apply_ratio(asks.resolve_pair(MIN, [f32::NAN, height]));
+            let most = asks.apply_ratio(asks.resolve_pair(MAX, [f32::NAN, height]));
+            let is_stretched = asks.stretches(style, VERTICAL) && !style.wraps;
+            let down = clamp_size(if is_stretched { height } else { down }, least[1], most[1]);
             let across = match across.is_nan() && asks.ratio > 0.0 {
                 true => down * asks.ratio,
                 false => across,
             };
-            let basis = asks.points(BASIS, f32::NAN);
-            let base = known(basis, across);
+            let basis = asks.resolve(BASIS, f32::NAN);
+            let base = or_if_nan(basis, across);
             let mut width = across;
             if width.is_nan() {
                 let is_rigid = base.is_nan() && asks.shrink == 0.0;
-                let room = if is_rigid { Room::Most } else { room };
-                width = self.width_of(child, room, down);
+                let room = if is_rigid {
+                    AvailableWidth::MaxContent
+                } else {
+                    room
+                };
+                width = self.content_width(child, room, down);
                 self.nodes[node].looks |= self.nodes[child].looks;
             }
             self.nodes[node].looks |= asks.ratio > 0.0;
@@ -106,16 +114,16 @@ impl<C: Contents> Flow<'_, C> {
                     width
                 };
             }
-            let width = limit(width, least[0], most[0]).max(asks.pads()[0]);
+            let width = clamp_size(width, least[0], most[0]).max(asks.padding_size()[0]);
             (sum, widest, count) = (sum + width, widest.max(width), count + 1);
         }
-        match style.wraps && room == Room::Least {
+        match style.wraps && room == AvailableWidth::MinContent {
             true => widest,
             false => sum + style.gap * (count.max(1) - 1) as f32,
         }
     }
 
-    fn widest_child(&mut self, node: usize, room: Room, height: f32) -> f32 {
+    fn widest_child(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
         let mut widest = 0.0_f32;
         let mut next = self.nodes[node].first;
         while next != NONE {
@@ -125,31 +133,32 @@ impl<C: Contents> Flow<'_, C> {
             if !asks.in_flow() {
                 continue;
             }
-            let [mut width, down] = asks.follow(asks.pair(SIZE, [f32::NAN, height]));
-            let least = asks.follow(asks.pair(LEAST, [f32::NAN, height]));
-            let most = asks.follow(asks.pair(MOST, [f32::NAN, height]));
+            let [mut width, down] = asks.apply_ratio(asks.resolve_pair(SIZE, [f32::NAN, height]));
+            let least = asks.apply_ratio(asks.resolve_pair(MIN, [f32::NAN, height]));
+            let most = asks.apply_ratio(asks.resolve_pair(MAX, [f32::NAN, height]));
             if width.is_nan() {
                 let room = match room {
-                    Room::Within(width) => Room::Within(limit(width, least[0], most[0])),
+                    AvailableWidth::Definite(width) => {
+                        AvailableWidth::Definite(clamp_size(width, least[0], most[0]))
+                    }
                     room => room,
                 };
-                width = self.width_of(child, room, limit(down, least[1], most[1]));
+                width = self.content_width(child, room, clamp_size(down, least[1], most[1]));
                 self.nodes[node].looks |= self.nodes[child].looks;
             }
             self.nodes[node].looks |= asks.ratio > 0.0;
-            widest = widest.max(limit(width, least[0], most[0]).max(asks.pads()[0]));
+            widest = widest.max(clamp_size(width, least[0], most[0]).max(asks.padding_size()[0]));
         }
         widest
     }
 
-    /// How tall a box is by its content when it is this wide.
-    pub(super) fn height_at(&mut self, node: usize, width: f32) -> f32 {
+    pub(super) fn content_height(&mut self, node: usize, width: f32) -> f32 {
         let heights = &self.nodes[node].answers.heights;
         if let Some([_, height]) = heights.iter().find(|[asked, _]| *asked == width) {
             return *height;
         }
         let style = &self.styles[node];
-        let pads = style.pads();
+        let pads = style.padding_size();
         let inside = (width - pads[0]).max(0.0);
         let it = &self.nodes[node];
         let height = if it.measured {
@@ -158,10 +167,10 @@ impl<C: Contents> Flow<'_, C> {
             0.0
         } else {
             let from = self.items.len();
-            self.gather(node, [inside, f32::NAN], false);
+            self.push_flow_items(node, [inside, f32::NAN], false);
             let height = match style.direction {
-                Axis::Across => self.break_lines(from, style, inside),
-                Axis::Down => {
+                Axis::Horizontal => self.break_lines(from, style, inside),
+                Axis::Vertical => {
                     let mains = self.items[from..].iter().map(|item| item.main);
                     mains.sum::<f32>() + self.gaps(from, self.items.len(), style.gap)
                 }

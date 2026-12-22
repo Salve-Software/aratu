@@ -9,11 +9,11 @@ use super::placing::intersection;
 impl Host {
     fn extent(&self, node: usize, axis: Axis) -> f64 {
         let end = |child| {
-            let [x, y, width, height] = self.nodes.tree.place(child);
+            let [x, y, width, height] = self.nodes.tree.rect(child);
             axis.component(x + width, y + height)
         };
         let end = self.nodes.tree.children(node).map(end).fold(0.0, f32::max);
-        let [_, _, width, height] = self.nodes.tree.place(node);
+        let [_, _, width, height] = self.nodes.tree.rect(node);
         let [_, _, right, bottom] = self.nodes.tree.style(node).padding;
         let (padding, size) = (axis.component(right, bottom), axis.component(width, height));
         f64::from((end + padding - size).max(0.0))
@@ -111,8 +111,8 @@ impl Host {
         }
         let distance = edge(pane.scrolled - pane.base + pane.pull());
         pane.shift = match pane.axis {
-            Axis::Across => [shift[0] - distance, shift[1]],
-            Axis::Down => [shift[0], shift[1] - distance],
+            Axis::Horizontal => [shift[0] - distance, shift[1]],
+            Axis::Vertical => [shift[0], shift[1] - distance],
         };
         let seen = outer_transform.bounds(shown);
         pane.clip = Some(outer_clip.map_or(seen, |outer| intersection(seen, outer)));

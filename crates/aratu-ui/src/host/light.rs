@@ -88,8 +88,8 @@ fn covers(outer: Rect, inner: Rect) -> bool {
 /// A rectangle that reaches further along an axis, back and on.
 fn stretched(rect: Rect, axis: Axis, back: f32, on: f32) -> Rect {
     match axis {
-        Axis::Across => Rect::new(rect.x - back, rect.y, rect.w + back + on, rect.h),
-        Axis::Down => Rect::new(rect.x, rect.y - back, rect.w, rect.h + back + on),
+        Axis::Horizontal => Rect::new(rect.x - back, rect.y, rect.w + back + on, rect.h),
+        Axis::Vertical => Rect::new(rect.x, rect.y - back, rect.w, rect.h + back + on),
     }
 }
 
@@ -244,8 +244,8 @@ impl Host {
                 true => outer,
                 false => {
                     let [across, down] = pane.strays;
-                    let wide = stretched(outer, Axis::Across, across, across);
-                    stretched(wide, Axis::Down, down, down)
+                    let wide = stretched(outer, Axis::Horizontal, across, across);
+                    stretched(wide, Axis::Vertical, down, down)
                 }
             };
             let wanted = match pane.turn {

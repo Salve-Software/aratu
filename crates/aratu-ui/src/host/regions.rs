@@ -193,7 +193,7 @@ impl Host {
         let listed = wanted.iter().filter_map(|id| keyed.mounted.get(id));
         let listed = listed.map(|(node, _)| *node);
         let nodes = keyed.fixed.iter().copied().chain(listed);
-        self.nodes.tree.arrange(container, nodes);
+        self.nodes.tree.set_children(container, nodes);
         keyed.builders.clear();
         self.touch(container);
         self.due.layout = true;

@@ -13,7 +13,7 @@ impl Host {
             let Heights::Measured(heights) = &mut rows.heights else {
                 continue;
             };
-            let [_, above, width, _] = self.nodes.tree.place(rows.spacer);
+            let [_, above, width, _] = self.nodes.tree.rect(rows.spacer);
             if width <= 0.0 {
                 continue;
             }
@@ -27,7 +27,7 @@ impl Host {
             }
             for row in &rows.mounted {
                 if row.shows < heights.count() {
-                    let [_, _, _, height] = self.nodes.tree.place(row.node);
+                    let [_, _, _, height] = self.nodes.tree.rect(row.node);
                     if height.is_finite() {
                         changed |= heights.set(row.shows, height.max(1.0));
                     }
@@ -49,8 +49,8 @@ impl Host {
         if !matches!(rows.heights, Heights::Measured(_)) {
             return None;
         }
-        let [_, above, ..] = self.nodes.tree.place(rows.spacer);
-        let [.., height] = self.nodes.tree.place(node);
+        let [_, above, ..] = self.nodes.tree.rect(rows.spacer);
+        let [.., height] = self.nodes.tree.rect(node);
         let insets = f64::from(above) + f64::from(self.nodes.tree.style(node).padding[3]);
         Some((insets + rows.heights.extent(rows.gap) - f64::from(height)).max(0.0))
     }

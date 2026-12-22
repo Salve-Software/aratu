@@ -1,4 +1,4 @@
-//! The same trees laid out by taffy, and where the two are not to agree.
+//! The same trees laid out by taffy.
 
 use taffy::prelude::{
     AlignItems, AvailableSpace, Display, FlexDirection, FlexWrap, FromLength, FromPercent,
@@ -8,23 +8,22 @@ use taffy::prelude::{
 use taffy::style::Overflow;
 
 use super::plans::Plan;
-use super::{LINE, broken, longest, places};
+use super::{LINE, longest_word, places, wrap_words};
 use crate::{Align, Axis, Justify, Length, Side, Style};
 
-/// What is known of the box above one: whether its width is given, and whether anything shrinks.
 #[derive(Clone, Copy)]
-struct Above<'a> {
+struct ParentContext<'a> {
     style: &'a Style,
     known: bool,
     bends: bool,
 }
 
-fn theirs(style: &Style) -> taffy::Style {
+fn taffy_style(style: &Style) -> taffy::Style {
     let limits = |across, down| Size {
-        width: asked(style.length(across)),
-        height: asked(style.length(down)),
+        width: taffy_length(style.length(across)),
+        height: taffy_length(style.length(down)),
     };
-    let inset = |side| asked::<LengthPercentageAuto>(style.length(side));
+    let inset = |side| taffy_length::<LengthPercentageAuto>(style.length(side));
     let align = |align| match align {
         Align::Stretch => AlignItems::STRETCH,
         Align::Start => AlignItems::FLEX_START,
@@ -38,8 +37,8 @@ fn theirs(style: &Style) -> taffy::Style {
         y: Overflow::Visible,
     };
     match style.scrolls {
-        Some(Axis::Across) => overflow.x = Overflow::Scroll,
-        Some(Axis::Down) => overflow.y = Overflow::Scroll,
+        Some(Axis::Horizontal) => overflow.x = Overflow::Scroll,
+        Some(Axis::Vertical) => overflow.y = Overflow::Scroll,
         None => {}
     }
     taffy::Style {
@@ -54,8 +53,8 @@ fn theirs(style: &Style) -> taffy::Style {
             Position::Relative
         },
         flex_direction: match style.direction {
-            Axis::Across => FlexDirection::Row,
-            Axis::Down => FlexDirection::Column,
+            Axis::Horizontal => FlexDirection::Row,
+            Axis::Vertical => FlexDirection::Column,
         },
         flex_wrap: if style.wraps {
             FlexWrap::Wrap
@@ -64,11 +63,11 @@ fn theirs(style: &Style) -> taffy::Style {
         },
         overflow,
         size: Size {
-            width: asked(style.length(Side::Width)),
-            height: asked(style.length(Side::Height)),
+            width: taffy_length(style.length(Side::Width)),
+            height: taffy_length(style.length(Side::Height)),
         },
-        min_size: limits(Side::LeastWidth, Side::LeastHeight),
-        max_size: limits(Side::MostWidth, Side::MostHeight),
+        min_size: limits(Side::MinWidth, Side::MinHeight),
+        max_size: limits(Side::MaxWidth, Side::MaxHeight),
         inset: Rect {
             left: inset(Side::Left),
             top: inset(Side::Top),
@@ -86,7 +85,7 @@ fn theirs(style: &Style) -> taffy::Style {
             bottom,
         },
         gap: Size::length(style.gap),
-        flex_basis: asked(style.length(Side::Basis)),
+        flex_basis: taffy_length(style.length(Side::Basis)),
         flex_grow: style.grow,
         flex_shrink: style.shrink,
         aspect_ratio: (style.ratio > 0.0).then_some(style.ratio),
@@ -104,16 +103,16 @@ fn theirs(style: &Style) -> taffy::Style {
     }
 }
 
-pub(super) fn asked<T: TaffyAuto + FromLength + FromPercent>(asked: Length) -> T {
+pub(super) fn taffy_length<T: TaffyAuto + FromLength + FromPercent>(asked: Length) -> T {
     match asked {
         Length::Auto => T::AUTO,
         Length::Points(points) => length(points),
-        Length::Part(part) => percent(part),
+        Length::Fraction(part) => percent(part),
     }
 }
 
-fn transplant(plan: &Plan, tree: &mut TaffyTree<Vec<f32>>, all: &mut Vec<taffy::NodeId>) {
-    let style = theirs(&plan.style);
+fn build_taffy_tree(plan: &Plan, tree: &mut TaffyTree<Vec<f32>>, all: &mut Vec<taffy::NodeId>) {
+    let style = taffy_style(&plan.style);
     let node = match plan.words.is_empty() {
         true => tree.new_leaf(style),
         false => tree.new_leaf_with_context(style, plan.words.clone()),
@@ -122,16 +121,16 @@ fn transplant(plan: &Plan, tree: &mut TaffyTree<Vec<f32>>, all: &mut Vec<taffy::
     all.push(node);
     for child in &plan.children {
         let at = all.len();
-        transplant(child, tree, all);
+        build_taffy_tree(child, tree, all);
         tree.add_child(node, all[at]).expect("a child");
     }
 }
 
-fn their_places(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
+fn taffy_rects(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
     let mut tree = TaffyTree::new();
     tree.disable_rounding();
     let mut all = Vec::new();
-    transplant(plan, &mut tree, &mut all);
+    build_taffy_tree(plan, &mut tree, &mut all);
     let space = Size {
         width: AvailableSpace::Definite(window[0]),
         height: AvailableSpace::Definite(window[1]),
@@ -147,11 +146,11 @@ fn their_places(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
                 };
                 let room = match available.width {
                     AvailableSpace::Definite(width) if known.width.is_some() => width,
-                    AvailableSpace::Definite(width) => width.max(longest(words)),
-                    AvailableSpace::MinContent => longest(words),
+                    AvailableSpace::Definite(width) => width.max(longest_word(words)),
+                    AvailableSpace::MinContent => longest_word(words),
                     AvailableSpace::MaxContent => f32::INFINITY,
                 };
-                let (widest, lines) = broken(words, room);
+                let (widest, lines) = wrap_words(words, room);
                 Size {
                     width: widest.ceil(),
                     height: LINE * lines as f32,
@@ -178,36 +177,36 @@ fn bends(plan: &Plan) -> bool {
     plan.style.shrink > 0.0 || plan.children.iter().any(bends)
 }
 
-/// Whether taffy follows its own rules in a plan, where some sizes are known only at the end.
-fn is_fair(plan: &Plan, above: Above) -> bool {
+fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
     let style = &plan.style;
-    let row = above.style.direction == Axis::Across;
-    let is_part = |side| matches!(style.length(side), Length::Part(_));
+    let row = above.style.direction == Axis::Horizontal;
+    let is_part = |side| matches!(style.length(side), Length::Fraction(_));
     let is_set = |side| style.length(side) != Length::Auto;
-    let widths = [Side::Width, Side::LeastWidth, Side::MostWidth];
+    let widths = [Side::Width, Side::MinWidth, Side::MaxWidth];
     let along = match row {
-        true => [Side::Width, Side::LeastWidth, Side::MostWidth],
-        false => [Side::Height, Side::LeastHeight, Side::MostHeight],
+        true => [Side::Width, Side::MinWidth, Side::MaxWidth],
+        false => [Side::Height, Side::MinHeight, Side::MaxHeight],
     };
-    let has_vague_limit = is_part(Side::LeastHeight) || is_part(Side::MostHeight);
+    let has_vague_limit = is_part(Side::MinHeight) || is_part(Side::MaxHeight);
     let has_vague_width = !above.known && widths.into_iter().any(is_part);
-    let is_over = match (style.length(Side::Height), style.length(Side::MostHeight)) {
+    let is_over = match (style.length(Side::Height), style.length(Side::MaxHeight)) {
         (Length::Points(height), Length::Points(most)) => height > most,
         _ => false,
     };
-    let is_uncapped = row && !above.known && is_set(Side::MostWidth) || !row && is_over;
+    let is_uncapped = row && !above.known && is_set(Side::MaxWidth) || !row && is_over;
     let is_clamped_early =
         above.bends && !is_set(along[0]) && along[1..].iter().any(|side| is_set(*side));
     let is_rigid = above.bends && row && !matches!(style.length(Side::Width), Length::Points(_));
     let known = match style.length(Side::Width) {
         Length::Auto => above.known && !row && !style.absolute && style.stretches(above.style, 0),
         Length::Points(_) => true,
-        Length::Part(_) => above.known,
+        Length::Fraction(_) => above.known,
     };
-    let is_padded_wrap = style.wraps && !known && style.pads()[0] > 0.0;
-    let is_padded_scroll = above.bends && style.scrolls.is_some() && style.pads() != [0.0; 2];
-    let is_vague_scroll = is_padded_scroll || style.scrolls == Some(Axis::Across) && !known;
-    let below = Above {
+    let is_padded_wrap = style.wraps && !known && style.padding_size()[0] > 0.0;
+    let is_padded_scroll =
+        above.bends && style.scrolls.is_some() && style.padding_size() != [0.0; 2];
+    let is_vague_scroll = is_padded_scroll || style.scrolls == Some(Axis::Horizontal) && !known;
+    let below = ParentContext {
         style,
         known,
         ..above
@@ -215,30 +214,32 @@ fn is_fair(plan: &Plan, above: Above) -> bool {
     !(has_vague_limit || has_vague_width || is_uncapped || is_clamped_early || is_padded_wrap)
         && !(is_rigid && style.shrink == 0.0)
         && !is_vague_scroll
-        && plan.children.iter().all(|child| is_fair(child, below))
+        && plan
+            .children
+            .iter()
+            .all(|child| is_reliable_in_taffy(child, below))
 }
 
-/// Whether taffy made a box its rules do not explain: less than its padding, or past its parent.
-fn is_odd(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) -> bool {
+fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) -> bool {
     let style = &plan.style;
-    let [across, down] = style.pads();
+    let [across, down] = style.padding_size();
     let [_, _, width, height] = places.next().expect("a place for each");
-    let is_cut = width < across + longest(&plan.words) - 0.01 || height < down - 0.01;
+    let is_cut = width < across + longest_word(&plan.words) - 0.01 || height < down - 0.01;
     let mut is_odd = is_cut && !style.hidden;
     for child in &plan.children {
         let mut own = places.by_ref().peekable();
         let [x, _, wide, _] = *own.peek().expect("a place for each");
         let sticks_out = match child.style.absolute {
             true => x < -0.01 || x + wide > width + 0.01,
-            false => style.direction == Axis::Down && wide > width - across + 0.01,
+            false => style.direction == Axis::Vertical && wide > width - across + 0.01,
         };
-        is_odd |= sticks_out | is_odd_in(child, &mut own);
+        is_odd |= sticks_out | child_breaks_own_rules(child, &mut own);
     }
     is_odd
 }
 
-fn is_odd_in(plan: &Plan, places: &mut dyn Iterator<Item = [f32; 4]>) -> bool {
-    is_odd(plan, &mut { places })
+fn child_breaks_own_rules(plan: &Plan, places: &mut dyn Iterator<Item = [f32; 4]>) -> bool {
+    breaks_own_rules(plan, &mut { places })
 }
 
 pub(super) fn are_near(some: &[[f32; 4]], others: &[[f32; 4]]) -> bool {
@@ -246,20 +247,19 @@ pub(super) fn are_near(some: &[[f32; 4]], others: &[[f32; 4]]) -> bool {
     all.all(|(a, b)| (a - b).abs() < 0.05)
 }
 
-/// Whether taffy, in a plan where it follows its rules, lays the boxes out some other way.
 pub(super) fn differ(plan: &Plan, window: [f32; 2]) -> bool {
     let mut plan = plan.clone();
-    plan.style.set(Side::Width, Length::Part(1.0));
-    plan.style.set(Side::Height, Length::Part(1.0));
+    plan.style.set(Side::Width, Length::Fraction(1.0));
+    plan.style.set(Side::Height, Length::Fraction(1.0));
     (plan.style.absolute, plan.style.hidden) = (false, false);
-    let above = Above {
-        style: &Style::new(Axis::Down),
+    let above = ParentContext {
+        style: &Style::new(Axis::Vertical),
         known: true,
         bends: bends(&plan),
     };
-    if !is_fair(&plan, above) {
+    if !is_reliable_in_taffy(&plan, above) {
         return false;
     }
-    let (ours, theirs) = (places(&plan, window), their_places(&plan, window));
-    !are_near(&ours, &theirs) && !is_odd(&plan, &mut theirs.into_iter())
+    let (ours, theirs) = (places(&plan, window), taffy_rects(&plan, window));
+    !are_near(&ours, &theirs) && !breaks_own_rules(&plan, &mut theirs.into_iter())
 }

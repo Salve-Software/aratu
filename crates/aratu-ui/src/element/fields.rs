@@ -91,7 +91,7 @@ impl Element {
         field.take_color(&mut text);
         let most = text.max_lines.take();
         let rows = field.rows_of(&text);
-        let mut words = flex(Axis::Across);
+        let mut words = flex(Axis::Horizontal);
         words.text = Some(text);
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
         if field.writes.is_some() {
@@ -183,7 +183,7 @@ impl Element {
 
 /// A line that goes on past the sides of the field, which the caret takes it along.
 fn in_one_line(mut words: Element) -> Element {
-    words.layout.set(Side::LeastWidth, Length::Part(1.0));
+    words.layout.set(Side::MinWidth, Length::Fraction(1.0));
     let mut inside = horizontal_scroll().overscroll(false).child(words);
     inside.layout.grow = 1.0;
     inside.layout.align = Align::Center;
@@ -197,8 +197,8 @@ fn as_tall_as_written(
     rows: impl Fn(u32) -> Length + 'static,
 ) -> Element {
     (words.layout.grow, words.layout.shrink) = (1.0, 1.0);
-    words.layout.set(Side::LeastWidth, Length::Points(0.0));
-    let lines = move |style: &mut Style| style.set(Side::LeastHeight, rows(least));
+    words.layout.set(Side::MinWidth, Length::Points(0.0));
+    let lines = move |style: &mut Style| style.set(Side::MinHeight, rows(least));
     words.restyles.push(Box::new(lines));
     words
 }
@@ -211,10 +211,10 @@ fn within_lines(
 ) -> Element {
     let mut inside = scroll().child(words);
     inside.layout.grow = 1.0;
-    inside.layout.set(Side::LeastWidth, Length::Points(0.0));
+    inside.layout.set(Side::MinWidth, Length::Points(0.0));
     inside.restyles.push(Box::new(move |style: &mut Style| {
-        style.set(Side::LeastHeight, rows(least));
-        style.set(Side::MostHeight, rows(most.max(least)));
+        style.set(Side::MinHeight, rows(least));
+        style.set(Side::MaxHeight, rows(most.max(least)));
     }));
     inside
 }

@@ -46,7 +46,7 @@ pub fn icon<Kind>(icon: impl IntoProp<Icon, Kind>) -> Element {
 }
 
 pub(crate) fn written(content: Content, size: f32) -> Element {
-    let mut element = flex(Axis::Across);
+    let mut element = flex(Axis::Horizontal);
     element.text = Some(TextSpec {
         content,
         size,

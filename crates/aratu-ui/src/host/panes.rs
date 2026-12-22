@@ -114,7 +114,7 @@ impl Pane {
             parent,
             layers: PaneLayers::default(),
             sealed: false,
-            axis: Axis::Down,
+            axis: Axis::Vertical,
             indicator: None,
             elastic: None,
             lag: None,

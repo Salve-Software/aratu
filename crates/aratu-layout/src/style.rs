@@ -1,51 +1,48 @@
-//! What a box asks of its layout, packed: every node has one.
-
-/// Across the screen, or down it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Axis {
     #[default]
-    Across,
-    Down,
+    Horizontal,
+    Vertical,
 }
 
 impl Axis {
-    /// The one that a movement is mostly along, down when it is as much along both.
+    /// Returns the axis a movement goes along the most; vertical on a tie.
     pub fn dominant(x: f32, y: f32) -> Self {
         match x.abs() > y.abs() {
-            true => Self::Across,
-            false => Self::Down,
+            true => Self::Horizontal,
+            false => Self::Vertical,
         }
     }
 
-    /// What is along it of something that goes `x` across and `y` down.
+    /// Returns the component of `(x, y)` along the axis.
     pub fn component(self, x: f32, y: f32) -> f32 {
         match self {
-            Self::Across => x,
-            Self::Down => y,
+            Self::Horizontal => x,
+            Self::Vertical => y,
         }
     }
 }
 
-/// A length as it was asked for: whatever the content takes, points, or a part of the parent's.
+/// A length: set by the content, in points, or a fraction of the parent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Length {
     #[default]
     Auto,
     Points(f32),
-    Part(f32),
+    Fraction(f32),
 }
 
-/// The lengths a style has, each pair with what goes across before what goes down.
+/// The lengths of a style. In each pair, the horizontal one comes first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Side {
     Width,
     Height,
-    LeastWidth,
-    LeastHeight,
-    MostWidth,
-    MostHeight,
+    MinWidth,
+    MinHeight,
+    MaxWidth,
+    MaxHeight,
     Left,
     Top,
     Right,
@@ -53,7 +50,7 @@ pub enum Side {
     Basis,
 }
 
-/// Where the children of a row or a column sit across it.
+/// How children align on the cross axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
     #[default]
@@ -64,7 +61,7 @@ pub enum Align {
     Baseline,
 }
 
-/// Where the children of a row or a column sit along it, when they leave room.
+/// How children are distributed on the main axis when there is room left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Justify {
     #[default]
@@ -76,17 +73,17 @@ pub enum Justify {
     Evenly,
 }
 
-/// The lengths of a style by side, NaN where the content decides; a bit says which are parts.
+/// The lengths of a style, by `Side`; NaN when set by the content.
 #[derive(Clone, Copy, Debug)]
 pub struct Lengths {
     values: [f32; 11],
-    parts: u32,
+    fractions: u32,
 }
 
 impl Lengths {
     const AUTO: Self = Self {
         values: [f32::NAN; 11],
-        parts: 0,
+        fractions: 0,
     };
 }
 
@@ -99,26 +96,26 @@ impl Default for Lengths {
 impl PartialEq for Lengths {
     fn eq(&self, other: &Self) -> bool {
         let same = |(a, b): (&f32, &f32)| a == b || (a.is_nan() && b.is_nan());
-        self.parts == other.parts && self.values.iter().zip(&other.values).all(same)
+        self.fractions == other.fractions && self.values.iter().zip(&other.values).all(same)
     }
 }
 
 pub(crate) const SIZE: usize = Side::Width as usize;
-pub(crate) const LEAST: usize = Side::LeastWidth as usize;
-pub(crate) const MOST: usize = Side::MostWidth as usize;
-pub(crate) const BEFORE: usize = Side::Left as usize;
-pub(crate) const AFTER: usize = Side::Right as usize;
+pub(crate) const MIN: usize = Side::MinWidth as usize;
+pub(crate) const MAX: usize = Side::MaxWidth as usize;
+pub(crate) const INSET_START: usize = Side::Left as usize;
+pub(crate) const INSET_END: usize = Side::Right as usize;
 pub(crate) const BASIS: usize = Side::Basis as usize;
 
-/// A size, or another one if it is not known.
-pub(crate) fn known(size: f32, or: f32) -> f32 {
+pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
     match size.is_nan() {
         true => or,
         false => size,
     }
 }
 
-/// How a box is laid out; the padding is left, top, right, bottom, and a ratio of zero is none.
+/// The layout style of a node. The padding is left, top, right and bottom; an aspect ratio of zero
+/// means none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub lengths: Lengths,
@@ -140,19 +137,19 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self::PLAIN
+        Self::DEFAULT
     }
 }
 
 impl Style {
-    const PLAIN: Self = Self {
+    const DEFAULT: Self = Self {
         lengths: Lengths::AUTO,
         padding: [0.0; 4],
         gap: 0.0,
         grow: 0.0,
         shrink: 0.0,
         ratio: 0.0,
-        direction: Axis::Across,
+        direction: Axis::Horizontal,
         justify: Justify::Start,
         align: Align::Stretch,
         align_self: None,
@@ -173,8 +170,8 @@ impl Style {
     pub fn length(&self, side: Side) -> Length {
         let at = side as usize;
         let value = self.lengths.values[at];
-        match self.is_part(at) {
-            true => Length::Part(value),
+        match self.is_fraction(at) {
+            true => Length::Fraction(value),
             false if value.is_nan() => Length::Auto,
             false => Length::Points(value),
         }
@@ -182,45 +179,43 @@ impl Style {
 
     pub fn set(&mut self, side: Side, length: Length) {
         let at = side as usize;
-        let (value, is_part) = match length {
+        let (value, is_fraction) = match length {
             Length::Auto => (f32::NAN, false),
             Length::Points(points) => (points, false),
-            Length::Part(part) => (part, true),
+            Length::Fraction(part) => (part, true),
         };
-        let Lengths { values, parts } = &mut self.lengths;
+        let Lengths { values, fractions } = &mut self.lengths;
         values[at] = value;
-        *parts = *parts & !(1 << at) | u32::from(is_part) << at;
+        *fractions = *fractions & !(1 << at) | u32::from(is_fraction) << at;
     }
 
-    fn is_part(&self, at: usize) -> bool {
-        self.lengths.parts & (1 << at) != 0
+    fn is_fraction(&self, at: usize) -> bool {
+        self.lengths.fractions & (1 << at) != 0
     }
 
-    /// A length in points, NaN if the content decides or the whole it is a part of is not known.
-    pub(crate) fn points(&self, at: usize, whole: f32) -> f32 {
+    pub(crate) fn resolve(&self, at: usize, whole: f32) -> f32 {
         let value = self.lengths.values[at];
-        if self.is_part(at) {
+        if self.is_fraction(at) {
             value * whole
         } else {
             value
         }
     }
 
-    pub(crate) fn pair(&self, at: usize, whole: [f32; 2]) -> [f32; 2] {
-        match (self.lengths.parts >> at) & 3 {
+    pub(crate) fn resolve_pair(&self, at: usize, whole: [f32; 2]) -> [f32; 2] {
+        match (self.lengths.fractions >> at) & 3 {
             0 => [self.lengths.values[at], self.lengths.values[at + 1]],
-            _ => [self.points(at, whole[0]), self.points(at + 1, whole[1])],
+            _ => [self.resolve(at, whole[0]), self.resolve(at + 1, whole[1])],
         }
     }
 
-    /// What the sides of a box lose to padding, across and down.
-    pub fn pads(&self) -> [f32; 2] {
+    /// Returns the horizontal and the vertical padding.
+    pub fn padding_size(&self) -> [f32; 2] {
         let [left, top, right, bottom] = self.padding;
         [left + right, top + bottom]
     }
 
-    /// A width and a height with the one that is not known from the other, if there is a ratio.
-    pub(crate) fn follow(&self, [width, height]: [f32; 2]) -> [f32; 2] {
+    pub(crate) fn apply_ratio(&self, [width, height]: [f32; 2]) -> [f32; 2] {
         if self.ratio <= 0.0 || width.is_nan() == height.is_nan() {
             return [width, height];
         }
@@ -239,17 +234,18 @@ impl Style {
     }
 
     pub(crate) fn has_insets(&self) -> bool {
-        let insets = &self.lengths.values[BEFORE..BASIS];
+        let insets = &self.lengths.values[INSET_START..BASIS];
         insets.iter().any(|inset| !inset.is_nan())
     }
 
-    /// How far insets push a box in the flow from where it would be; the start wins over the end.
-    pub(crate) fn moved(&self, whole: [f32; 2]) -> [f32; 2] {
-        let (before, after) = (self.pair(BEFORE, whole), self.pair(AFTER, whole));
-        [0, 1].map(|axis| known(before[axis], known(-after[axis], 0.0)))
+    pub(crate) fn relative_offset(&self, whole: [f32; 2]) -> [f32; 2] {
+        let (before, after) = (
+            self.resolve_pair(INSET_START, whole),
+            self.resolve_pair(INSET_END, whole),
+        );
+        [0, 1].map(|axis| or_if_nan(before[axis], or_if_nan(-after[axis], 0.0)))
     }
 
-    /// Whether a box in this parent takes all the room there is on an axis across the flow.
     pub(crate) fn stretches(&self, parent: &Self, axis: usize) -> bool {
         let align = self.align_self.unwrap_or(parent.align);
         align == Align::Stretch && !self.margin_auto && self.is_auto(SIZE + axis)
@@ -266,8 +262,8 @@ mod tests {
         let sides = [
             Side::Width,
             Side::Height,
-            Side::LeastWidth,
-            Side::MostHeight,
+            Side::MinWidth,
+            Side::MaxHeight,
             Side::Left,
             Side::Bottom,
             Side::Basis,
@@ -275,7 +271,7 @@ mod tests {
         for (at, side) in sides.into_iter().enumerate() {
             let length = match at % 3 {
                 0 => Length::Points(at as f32 - 2.0),
-                1 => Length::Part(0.25 * at as f32),
+                1 => Length::Fraction(0.25 * at as f32),
                 _ => Length::Auto,
             };
             style.set(side, Length::Points(7.0));
@@ -285,16 +281,16 @@ mod tests {
         assert_eq!(style.length(Side::Top), Length::Auto);
         style.set(Side::Basis, Length::Auto);
         assert_eq!(style.length(Side::Basis), Length::Auto);
-        assert_eq!(style.length(Side::Left), Length::Part(1.0));
+        assert_eq!(style.length(Side::Left), Length::Fraction(1.0));
     }
 
     #[test]
     fn a_part_of_what_is_not_known_is_not_known() {
         let mut style = Style::default();
-        style.set(Side::Width, Length::Part(0.5));
-        assert_eq!(style.points(SIZE, 30.0), 15.0);
-        assert!(style.points(SIZE, f32::NAN).is_nan());
-        assert!(style.points(SIZE + 1, 30.0).is_nan());
+        style.set(Side::Width, Length::Fraction(0.5));
+        assert_eq!(style.resolve(SIZE, 30.0), 15.0);
+        assert!(style.resolve(SIZE, f32::NAN).is_nan());
+        assert!(style.resolve(SIZE + 1, 30.0).is_nan());
     }
 
     #[test]

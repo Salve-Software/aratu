@@ -1,28 +1,26 @@
-//! Where the children go once their sizes are known.
+use super::lines::{EPSILON, Line, justify_offsets};
+use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
+use crate::style::{
+    Align, Axis, INSET_END, INSET_START, Justify, MAX, MIN, SIZE, Style, or_if_nan,
+};
+use crate::tree::{MeasureCache, NONE};
 
-use super::lines::{Line, SLACK, spread};
-use super::{ACROSS, Contents, DOWN, Flow, Room, limit};
-use crate::style::{AFTER, Align, Axis, BEFORE, Justify, LEAST, MOST, SIZE, Style, known};
-use crate::tree::{Answers, NONE};
-
-/// Along one axis, where a box out of the flow may be, and what it does if it is larger than that.
-struct Spot {
+struct InsetArea {
     ends: [f32; 2],
     room: f32,
     side: Align,
     stretches: bool,
-    past: Past,
+    past: Overflow,
 }
 
-/// What a box larger than its spot may pass: any end, only the far one, or none of its parent.
 #[derive(Clone, Copy)]
-enum Past {
+enum Overflow {
     Any,
     End,
     Within(f32),
 }
 
-impl Spot {
+impl InsetArea {
     fn new(axis: usize, insets: [f32; 2], whole: f32, asks: &Style, style: &Style) -> Self {
         let [before, after] = insets;
         let is_free = before.is_nan() && after.is_nan();
@@ -39,7 +37,7 @@ impl Spot {
             own.unwrap_or(style.align)
         } else if floats {
             Align::Center
-        } else if is_held && axis == DOWN {
+        } else if is_held && axis == VERTICAL {
             own.unwrap_or_default()
         } else if before.is_nan() {
             Align::End
@@ -48,7 +46,7 @@ impl Spot {
         };
         let mut ends = match is_free {
             true => [style.padding[axis], whole - style.padding[axis + 2]],
-            false => [known(before, 0.0), whole - known(after, 0.0)],
+            false => [or_if_nan(before, 0.0), whole - or_if_nan(after, 0.0)],
         };
         if is_held {
             ends[1] = ends[1].max(ends[0]);
@@ -64,14 +62,16 @@ impl Spot {
             ends,
             room: room.max(0.0),
             side,
-            stretches: is_held && (axis == ACROSS || own.unwrap_or_default() == Align::Stretch),
+            stretches: is_held && (axis == HORIZONTAL || own.unwrap_or_default() == Align::Stretch),
             past: match (floats, axis) {
-                (true, ACROSS) => Past::End,
-                (false, DOWN) if is_held && own.is_some() => Past::Within(match style.scrolls {
-                    Some(Axis::Down) => f32::INFINITY,
-                    _ => whole,
-                }),
-                _ => Past::Any,
+                (true, HORIZONTAL) => Overflow::End,
+                (false, VERTICAL) if is_held && own.is_some() => {
+                    Overflow::Within(match style.scrolls {
+                        Some(Axis::Vertical) => f32::INFINITY,
+                        _ => whole,
+                    })
+                }
+                _ => Overflow::Any,
             },
         }
     }
@@ -85,16 +85,17 @@ impl Spot {
             _ => start,
         };
         match self.past {
-            Past::End => at.max(start),
-            Past::Within(whole) if free < 0.0 => at.min(whole.max(end) - size).max(start.min(0.0)),
+            Overflow::End => at.max(start),
+            Overflow::Within(whole) if free < 0.0 => {
+                at.min(whole.max(end) - size).max(start.min(0.0))
+            }
             _ => at,
         }
     }
 }
 
-impl<C: Contents> Flow<'_, C> {
-    /// Puts a box somewhere in its parent, and what is in it where it goes if that is not known.
-    pub(super) fn put(&mut self, node: usize, at: [f32; 2], size: [f32; 2], definite: bool) {
+impl<C: Measure> Flow<'_, C> {
+    pub(super) fn place_node(&mut self, node: usize, at: [f32; 2], size: [f32; 2], definite: bool) {
         let it = &mut self.nodes[node];
         let is_same = it.place[2..] == size && it.definite == definite && !it.fresh;
         it.place = [at[0], at[1], size[0], size[1]];
@@ -106,28 +107,28 @@ impl<C: Contents> Flow<'_, C> {
             return;
         }
         let style = &self.styles[node];
-        let pads = style.pads();
+        let pads = style.padding_size();
         let inside = [(size[0] - pads[0]).max(0.0), (size[1] - pads[1]).max(0.0)];
         let (from, lines) = (self.items.len(), self.lines.len());
-        let has_others = self.gather(node, inside, definite);
+        let has_others = self.push_flow_items(node, inside, definite);
         if from < self.items.len() {
-            self.put_children(from, lines, style, inside);
+            self.place_children(from, lines, style, inside);
         }
         self.items.truncate(from);
         self.lines.truncate(lines);
         if has_others {
-            self.put_others(node, style, size);
+            self.place_absolute_children(node, style, size);
         }
         self.nodes[node].unplaced = false;
     }
 
-    fn put_children(&mut self, from: usize, lines: usize, style: &Style, inside: [f32; 2]) {
+    fn place_children(&mut self, from: usize, lines: usize, style: &Style, inside: [f32; 2]) {
         let main = style.direction as usize;
         let cross = 1 - main;
         let to = self.items.len();
         let (mut start, mut taken) = (from, 0.0);
         while start < to {
-            let line = self.line(start, to, style, inside[main]);
+            let line = self.next_line(start, to, style, inside[main]);
             self.lines.push(line);
             (start, taken) = (line.end, taken + line.cross);
         }
@@ -141,14 +142,13 @@ impl<C: Contents> Flow<'_, C> {
                 false => inside[cross],
                 true => line.cross + free.max(0.0) / count as f32,
             };
-            self.put_line(start, line, style, inside, across, room);
+            self.place_line(start, line, style, inside, across, room);
             across += room + style.gap;
             start = line.end;
         }
     }
 
-    /// Gives the items of a line their places, in the room it has across.
-    fn put_line(
+    fn place_line(
         &mut self,
         from: usize,
         line: Line,
@@ -164,11 +164,11 @@ impl<C: Contents> Flow<'_, C> {
             free -= item.main;
             floating += usize::from(item.floats);
         }
-        free = if free.abs() <= SLACK { 0.0 } else { free };
+        free = if free.abs() <= EPSILON { 0.0 } else { free };
         let is_floating = free > 0.0 && floating > 0;
         let (lead, between) = match is_floating {
             true => (0.0, 0.0),
-            false => spread(style.justify, free, count),
+            false => justify_offsets(style.justify, free, count),
         };
         let margin = if is_floating {
             free / (2 * floating) as f32
@@ -182,9 +182,9 @@ impl<C: Contents> Flow<'_, C> {
             let asks = &self.styles[child];
             let mut size = [item.main; 2];
             size[1 - main] = match item.stretched {
-                true => limit(room, item.cross_least, item.cross_most),
-                false if item.by_ratio && main == DOWN => {
-                    limit(item.main * asks.ratio, item.cross_least, item.cross_most)
+                true => clamp_size(room, item.cross_least, item.cross_most),
+                false if item.by_ratio && main == VERTICAL => {
+                    clamp_size(item.main * asks.ratio, item.cross_least, item.cross_most)
                 }
                 false => item.cross,
             };
@@ -194,76 +194,83 @@ impl<C: Contents> Flow<'_, C> {
                 Align::Stretch | Align::Start => 0.0,
                 Align::Center => left / 2.0,
                 Align::End => left,
-                Align::Baseline => known(line.rise - item.rise, 0.0),
+                Align::Baseline => or_if_nan(line.rise - item.rise, 0.0),
             };
             let margin = if item.floats { margin } else { 0.0 };
             let mut place = [along + margin; 2];
             place[1 - main] = across + aside;
             along += margin + item.main + margin + between + style.gap;
             if asks.has_insets() {
-                let by = asks.moved(inside);
+                let by = asks.relative_offset(inside);
                 place = [place[0] + by[0], place[1] + by[1]];
             }
-            self.put(child, place, size, item.definite);
+            self.place_node(child, place, size, item.definite);
         }
     }
 
-    /// Places the children that are out of the flow, and takes away the ones that do not show.
-    fn put_others(&mut self, node: usize, style: &Style, size: [f32; 2]) {
+    fn place_absolute_children(&mut self, node: usize, style: &Style, size: [f32; 2]) {
         let mut next = self.nodes[node].first;
         while next != NONE {
             let child = next as usize;
             next = self.nodes[child].next;
             let asks = &self.styles[child];
             if asks.hidden {
-                self.vanish(child);
+                self.collapse(child);
             } else if asks.absolute {
-                self.put_apart(child, asks, style, size);
+                self.place_absolute(child, asks, style, size);
             }
         }
     }
 
-    /// Places a child that is out of the flow by its insets, or where the flow would start.
-    pub(super) fn put_apart(&mut self, child: usize, asks: &Style, style: &Style, whole: [f32; 2]) {
-        let pads = asks.pads();
-        let (before, after) = (asks.pair(BEFORE, whole), asks.pair(AFTER, whole));
-        let least = asks.follow(asks.pair(LEAST, whole));
+    pub(super) fn place_absolute(
+        &mut self,
+        child: usize,
+        asks: &Style,
+        style: &Style,
+        whole: [f32; 2],
+    ) {
+        let pads = asks.padding_size();
+        let (before, after) = (
+            asks.resolve_pair(INSET_START, whole),
+            asks.resolve_pair(INSET_END, whole),
+        );
+        let least = asks.apply_ratio(asks.resolve_pair(MIN, whole));
         let least = [least[0].max(pads[0]), least[1].max(pads[1])];
-        let most = asks.follow(asks.pair(MOST, whole));
-        let spots = [ACROSS, DOWN]
-            .map(|axis| Spot::new(axis, [before[axis], after[axis]], whole[axis], asks, style));
-        let mut size = asks.follow(asks.pair(SIZE, whole));
-        for axis in [ACROSS, DOWN] {
-            size = [0, 1].map(|axis| limit(size[axis], least[axis], most[axis]));
+        let most = asks.apply_ratio(asks.resolve_pair(MAX, whole));
+        let spots = [HORIZONTAL, VERTICAL].map(|axis| {
+            InsetArea::new(axis, [before[axis], after[axis]], whole[axis], asks, style)
+        });
+        let mut size = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
+        for axis in [HORIZONTAL, VERTICAL] {
+            size = [0, 1].map(|axis| clamp_size(size[axis], least[axis], most[axis]));
             if size[axis].is_nan() && spots[axis].stretches {
                 size[axis] = spots[axis].room;
-                size = asks.follow(size);
+                size = asks.apply_ratio(size);
             }
         }
-        size = [0, 1].map(|axis| limit(size[axis], least[axis], most[axis]));
+        size = [0, 1].map(|axis| clamp_size(size[axis], least[axis], most[axis]));
         let definite = !size[1].is_nan();
         if size[0].is_nan() {
-            let room = Room::Within(limit(spots[0].room, least[0], most[0]));
-            size[0] = limit(self.width_of(child, room, size[1]), least[0], most[0]);
+            let room = AvailableWidth::Definite(clamp_size(spots[0].room, least[0], most[0]));
+            size[0] = clamp_size(self.content_width(child, room, size[1]), least[0], most[0]);
         }
         if size[1].is_nan() {
-            size[1] = limit(self.height_at(child, size[0]), least[1], most[1]);
+            size[1] = clamp_size(self.content_height(child, size[0]), least[1], most[1]);
         }
         let at = [spots[0].place(size[0]), spots[1].place(size[1])];
-        self.put(child, at, size, definite);
+        self.place_node(child, at, size, definite);
     }
 
-    /// Leaves a box and all that is in it with no size, as if nobody had ever asked them anything.
-    pub(super) fn vanish(&mut self, node: usize) {
+    pub(super) fn collapse(&mut self, node: usize) {
         let it = &mut self.nodes[node];
         if it.fresh && it.answers.is_empty() {
             return;
         }
         (it.fresh, it.unplaced, it.looks) = (true, true, false);
-        (it.place, it.answers) = ([0.0; 4], Answers::NONE);
+        (it.place, it.answers) = ([0.0; 4], MeasureCache::NONE);
         let mut next = it.first;
         while next != NONE {
-            self.vanish(next as usize);
+            self.collapse(next as usize);
             next = self.nodes[next as usize].next;
         }
     }

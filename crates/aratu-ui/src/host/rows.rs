@@ -122,7 +122,7 @@ impl Host {
         let lift = (rows.heights.offset(shows, rows.gap) - self.panes[pane].base) as f32;
         hang(&mut row.layout);
         let height = if matches!(rows.heights, Heights::Measured(_)) {
-            if matches!(row.layout.length(Side::Height), Length::Part(_)) {
+            if matches!(row.layout.length(Side::Height), Length::Fraction(_)) {
                 row.layout.set(Side::Height, Length::Auto);
             }
             None

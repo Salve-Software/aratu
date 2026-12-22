@@ -17,8 +17,8 @@ pub enum PanAxis {
 impl PanAxis {
     fn takes(self, axis: Axis) -> bool {
         match self {
-            Self::Horizontal => axis == Axis::Across,
-            Self::Vertical => axis == Axis::Down,
+            Self::Horizontal => axis == Axis::Horizontal,
+            Self::Vertical => axis == Axis::Vertical,
             Self::Any => true,
         }
     }

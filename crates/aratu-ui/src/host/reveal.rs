@@ -28,13 +28,13 @@ impl Host {
                 let view = self.nodes.frames[node];
                 let axis = pane.axis;
                 let part = |rect: Rect| match axis {
-                    Axis::Across => (rect.x, rect.w),
-                    Axis::Down => (rect.y, rect.h),
+                    Axis::Horizontal => (rect.x, rect.w),
+                    Axis::Vertical => (rect.y, rect.h),
                 };
                 let ((from, length), (start, room)) = (part(part_shown), part(view));
                 let end = match axis {
-                    Axis::Across => start + room,
-                    Axis::Down => (start + room).min(covered).max(start + length),
+                    Axis::Horizontal => start + room,
+                    Axis::Vertical => (start + room).min(covered).max(start + length),
                 };
                 let margin = axis.component(MARGIN[0], MARGIN[1]);
                 let margin = margin.min((end - start - length) / 2.0).max(0.0);
@@ -50,8 +50,8 @@ impl Host {
                 }
                 let gone = (scrolled - pane.base) as f32;
                 match axis {
-                    Axis::Across => part_shown.x -= gone,
-                    Axis::Down => part_shown.y -= gone,
+                    Axis::Horizontal => part_shown.x -= gone,
+                    Axis::Vertical => part_shown.y -= gone,
                 }
             } else {
                 part_shown.x += pane.offset[0];

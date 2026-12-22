@@ -86,7 +86,7 @@ impl Host {
             false => self.listeners.links.insert(node, links),
         };
         self.due.layout = true;
-        self.nodes.tree.mark(node);
+        self.nodes.tree.mark_dirty(node);
         self.touch(node);
     }
 

@@ -1,16 +1,13 @@
-//! The boxes and their links, what is known of each, and which of them changed.
-
 use std::collections::BinaryHeap;
 
 use crate::flow::lines::{Item, Line};
-use crate::flow::{Contents, Flow, Room};
+use crate::flow::{AvailableWidth, Flow, Measure};
 use crate::style::Style;
 
 pub(crate) const NONE: u32 = u32::MAX;
 
-/// What a box told its parent, NaN if nobody asked; `lost` is an answer no longer here.
 #[derive(Clone, Copy)]
-pub(crate) struct Answers {
+pub(crate) struct MeasureCache {
     pub widest: [f32; 2],
     pub narrowest: [f32; 2],
     pub within: [f32; 3],
@@ -18,7 +15,7 @@ pub(crate) struct Answers {
     pub lost: bool,
 }
 
-impl Answers {
+impl MeasureCache {
     pub(crate) const NONE: Self = Self {
         widest: [f32::NAN; 2],
         narrowest: [f32::NAN; 2],
@@ -46,7 +43,7 @@ pub(crate) struct Node {
     pub previous: u32,
     pub next: u32,
     pub place: [f32; 4],
-    pub answers: Answers,
+    pub answers: MeasureCache,
     pub measured: bool,
     pub looks: bool,
     pub definite: bool,
@@ -63,7 +60,7 @@ impl Node {
         previous: NONE,
         next: NONE,
         place: [0.0; 4],
-        answers: Answers::NONE,
+        answers: MeasureCache::NONE,
         measured: false,
         looks: false,
         definite: false,
@@ -73,7 +70,7 @@ impl Node {
     };
 }
 
-/// Boxes in columns, by the slots their owner gives them.
+/// A tree of nodes in columns, indexed by the caller's slots.
 #[derive(Default)]
 pub struct Tree {
     nodes: Vec<Node>,
@@ -90,7 +87,7 @@ impl Tree {
         Self::default()
     }
 
-    /// Puts a box with no parent and no children in a slot; `measured` says it has content.
+    /// Adds a node without parent or children; `measured` means it has content of its own.
     pub fn insert(&mut self, node: usize, style: Style, measured: bool) {
         if node >= self.nodes.len() {
             self.nodes.resize(node + 1, Node::NEW);
@@ -103,7 +100,7 @@ impl Tree {
         self.styles[node] = style;
     }
 
-    /// Forgets every slot from `len` on, and gives back the memory of what is no longer there.
+    /// Drops every slot from `len` on, and frees their memory.
     pub fn truncate(&mut self, len: usize) {
         self.nodes.truncate(len);
         self.nodes.shrink_to_fit();
@@ -118,8 +115,8 @@ impl Tree {
         &self.styles[node]
     }
 
-    /// The box as the last layout left it: where it is in its parent, and its size.
-    pub fn place(&self, node: usize) -> [f32; 4] {
+    /// Returns the position in the parent and the size, from the last layout.
+    pub fn rect(&self, node: usize) -> [f32; 4] {
         self.nodes[node].place
     }
 
@@ -132,18 +129,18 @@ impl Tree {
         std::iter::successors(slot(self.nodes[node].first), next)
     }
 
-    /// How many bytes the tree holds on to, in use or not.
+    /// Returns the bytes allocated.
     pub fn bytes(&self) -> usize {
         self.nodes.capacity() * size_of::<Node>() + self.styles.capacity() * size_of::<Style>()
     }
 
     pub fn restyle(&mut self, node: usize, style: Style) {
         self.styles[node] = style;
-        self.mark(node);
+        self.mark_dirty(node);
         self.mark_parent(node);
     }
 
-    /// Makes a box the last child of another.
+    /// Adds a node as the last child of another.
     pub fn append(&mut self, parent: usize, child: usize) {
         let last = std::mem::replace(&mut self.nodes[parent].last, child as u32);
         match last {
@@ -152,10 +149,10 @@ impl Tree {
         }
         let node = &mut self.nodes[child];
         (node.parent, node.previous, node.next) = (parent as u32, last, NONE);
-        self.mark(parent);
+        self.mark_dirty(parent);
     }
 
-    /// Takes a box out of its parent; it keeps its place and what is in it.
+    /// Removes a node from its parent, keeping its children.
     pub fn detach(&mut self, child: usize) {
         let Node {
             parent,
@@ -176,11 +173,11 @@ impl Tree {
         }
         let node = &mut self.nodes[child];
         (node.parent, node.previous, node.next) = (NONE, NONE, NONE);
-        self.mark(parent as usize);
+        self.mark_dirty(parent as usize);
     }
 
-    /// Makes these the children of a box, in this order; the ones it had are left without parent.
-    pub fn arrange(&mut self, parent: usize, children: impl IntoIterator<Item = usize>) {
+    /// Replaces the children of a node.
+    pub fn set_children(&mut self, parent: usize, children: impl IntoIterator<Item = usize>) {
         let mut child = std::mem::replace(&mut self.nodes[parent].first, NONE);
         self.nodes[parent].last = NONE;
         while child != NONE {
@@ -188,19 +185,19 @@ impl Tree {
             child = node.next;
             (node.parent, node.previous, node.next) = (NONE, NONE, NONE);
         }
-        self.mark(parent);
+        self.mark_dirty(parent);
         for child in children {
             self.append(parent, child);
         }
     }
 
-    /// Empties the slot of a box that was taken out, or whose parent's slot was emptied.
+    /// Clears the slot of a detached node.
     pub fn remove(&mut self, node: usize) {
         self.nodes[node] = Node::NEW;
     }
 
-    /// Says that what is in a box is not what it was.
-    pub fn mark(&mut self, node: usize) {
+    /// Marks the content of a node as changed.
+    pub fn mark_dirty(&mut self, node: usize) {
         let it = &mut self.nodes[node];
         if !(it.fresh || it.queued) {
             it.queued = true;
@@ -211,7 +208,7 @@ impl Tree {
     fn mark_parent(&mut self, node: usize) {
         let parent = self.nodes[node].parent;
         if parent != NONE {
-            self.mark(parent as usize);
+            self.mark_dirty(parent as usize);
         }
     }
 
@@ -225,8 +222,8 @@ impl Tree {
         depth
     }
 
-    /// Lays out what changed since the last time, and all that hangs from `root` in a window.
-    pub fn compute(&mut self, root: usize, window: [f32; 2], contents: &mut impl Contents) {
+    /// Lays out what changed since the last call, in a window of this size.
+    pub fn compute(&mut self, root: usize, window: [f32; 2], contents: &mut impl Measure) {
         let mut changed = std::mem::take(&mut self.changed);
         let mut climbing = std::mem::take(&mut self.climbing);
         let mut settled = std::mem::take(&mut self.settled);
@@ -250,7 +247,7 @@ impl Tree {
             }
             it.unplaced = true;
             let parent = it.parent;
-            if flow.answers_as_before(node as usize) || parent == NONE {
+            if flow.is_same_size(node as usize) || parent == NONE {
                 settled.push(node);
                 continue;
             }
@@ -260,9 +257,9 @@ impl Tree {
                 climbing.push((depth - 1, parent));
             }
         }
-        flow.fill(root, window);
+        flow.layout_root(root, window);
         while let Some(node) = settled.pop() {
-            flow.again(node as usize);
+            flow.relayout(node as usize);
         }
         (self.changed, self.climbing, self.settled) = (changed, climbing, settled);
     }
@@ -272,9 +269,8 @@ fn slot(link: u32) -> Option<usize> {
     (link != NONE).then_some(link as usize)
 }
 
-/// Asks nothing of any content, for trees that have none.
-impl Contents for () {
-    fn width(&mut self, _: usize, _: Room) -> f32 {
+impl Measure for () {
+    fn width(&mut self, _: usize, _: AvailableWidth) -> f32 {
         0.0
     }
 

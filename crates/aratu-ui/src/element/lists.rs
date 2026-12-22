@@ -63,23 +63,23 @@ pub(crate) struct RowSpec {
 
 /// A column that scrolls: its children keep their height and show only inside its box.
 pub fn scroll() -> Element {
-    let mut element = flex(Axis::Down);
-    (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Down), 1.0);
-    element.scroll = ScrollSpec::new(Axis::Down);
+    let mut element = flex(Axis::Vertical);
+    (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Vertical), 1.0);
+    element.scroll = ScrollSpec::new(Axis::Vertical);
     element
 }
 
 /// A row that scrolls horizontally while its children keep their widths.
 pub fn horizontal_scroll() -> Element {
-    let mut element = flex(Axis::Across);
-    (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Across), 1.0);
-    element.scroll = ScrollSpec::new(Axis::Across);
+    let mut element = flex(Axis::Horizontal);
+    (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Horizontal), 1.0);
+    element.scroll = ScrollSpec::new(Axis::Horizontal);
     element
 }
 
 /// Mounts what `child` builds while `when` is true, and disposes of all of it when it is not.
 pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
-    let mut element = flex(Axis::Down);
+    let mut element = flex(Axis::Vertical);
     element.layout.hidden = true;
     element.region = Some(Box::new(RegionSpec {
         when: Box::new(when),

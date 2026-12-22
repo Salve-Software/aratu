@@ -35,7 +35,7 @@ impl Host {
         let (Some(rows), Some(node)) = (&list.rows, list.node) else {
             return None;
         };
-        if list.axis != Axis::Down {
+        if list.axis != Axis::Vertical {
             return None;
         }
         let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);

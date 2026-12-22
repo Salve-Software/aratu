@@ -1,4 +1,4 @@
-//! Boxes laid out by the rules of flexbox, in columns indexed by the slots of whoever owns them.
+//! Flexbox layout over nodes stored in columns, indexed by the caller's slots.
 
 mod flow;
 mod style;
@@ -6,6 +6,6 @@ mod style;
 mod tests;
 mod tree;
 
-pub use flow::{Contents, Room};
+pub use flow::{AvailableWidth, Measure};
 pub use style::{Align, Axis, Justify, Length, Lengths, Side, Style};
 pub use tree::Tree;

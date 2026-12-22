@@ -114,7 +114,7 @@ impl Host {
         pending.extend(self.departing_nodes());
         pending.push(0);
         while let Some(node) = pending.pop() {
-            let [x, y, w, h] = self.nodes.tree.place(node);
+            let [x, y, w, h] = self.nodes.tree.rect(node);
             let (parent, [x, y]) = match self.departing_from(node) {
                 Some((container, place)) => (Some(container), place),
                 None => (self.nodes.tree.parent(node), [x, y]),
