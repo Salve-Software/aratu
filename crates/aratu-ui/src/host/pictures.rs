@@ -433,6 +433,7 @@ impl Host {
             self.release(scene, key, node);
         }
         self.pictures.free.push(index);
+        self.leave_layer(scene, shown.layer);
     }
 }
 

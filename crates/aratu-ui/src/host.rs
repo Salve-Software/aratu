@@ -541,6 +541,7 @@ struct Host {
     measured_panes: Vec<usize>,
     row_scratch: RowScratch,
     pane_of_layer: FxHashMap<LayerId, usize>,
+    painted: Vec<u32>,
     free_nodes: Vec<usize>,
     free_labels: Vec<usize>,
     generation_floor: u32,
@@ -631,6 +632,7 @@ impl Default for Host {
             measured_panes: Vec::new(),
             row_scratch: RowScratch::default(),
             pane_of_layer: FxHashMap::default(),
+            painted: Vec::new(),
             free_nodes: Vec::new(),
             free_labels: Vec::new(),
             generation_floor: 0,
@@ -689,21 +691,56 @@ fn scaled(
 }
 
 impl Host {
-    /// The layer that what paints next in `pane` goes into.
+    /// The layer that what paints next in `pane` goes into, until `leave_layer` is told that it left.
     fn layer_in(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
-        match self.panes[pane].layers.last() {
+        let layer = match self.panes[pane].layers.last() {
             Some(layer) if !self.panes[pane].sealed => layer,
             _ => {
                 let layer = scene.insert_layer(self.top_of(scene, pane));
-                self.pane_of_layer.insert(layer, pane);
+                self.give_layer(layer, pane);
                 let pane = &mut self.panes[pane];
-                pane.layers.push(layer);
                 pane.sealed = false;
                 pane.stale = true;
-                self.scroll_dirty = true;
                 layer
             }
+        };
+        self.painted[layer.index()] += 1;
+        layer
+    }
+
+    /// Gives a pane one more layer, with nothing painted in it yet.
+    fn give_layer(&mut self, layer: LayerId, pane: usize) {
+        let at = layer.index();
+        if at >= self.painted.len() {
+            self.painted.resize(at + 1, 0);
         }
+        self.painted[at] = 0;
+        self.pane_of_layer.insert(layer, pane);
+        self.panes[pane].layers.push(layer);
+        self.scroll_dirty = true;
+    }
+
+    /// Notes that something painted in a layer left it. With nothing in it any more the layer goes,
+    /// but for the first of its pane, or each pane between others would leave one behind.
+    fn leave_layer(&mut self, scene: &mut Scene, layer: LayerId) {
+        let Some(painted) = self.painted.get_mut(layer.index()) else {
+            return;
+        };
+        *painted = painted.saturating_sub(1);
+        if *painted > 0 {
+            return;
+        }
+        let Some(pane) = self.pane_of_layer.get(&layer) else {
+            return;
+        };
+        let Pane { layers, sealed, .. } = &mut self.panes[*pane];
+        let Some(at) = layers.rest.iter().position(|one| *one == layer) else {
+            return;
+        };
+        *sealed |= at + 1 == layers.rest.len();
+        layers.rest.remove(at);
+        self.pane_of_layer.remove(&layer);
+        scene.remove_layer(layer);
     }
 
     /// The topmost layer a pane and the ones inside it paint in the flow with.
@@ -773,9 +810,7 @@ impl Host {
         }
         self.pane_order.push(index);
         let layer = scene.insert_layer(below);
-        self.pane_of_layer.insert(layer, index);
-        self.panes[index].layers.push(layer);
-        self.scroll_dirty = true;
+        self.give_layer(layer, index);
         index
     }
 
@@ -1465,7 +1500,9 @@ impl Host {
             if let Some(pane) = self.moved_of[node].take() {
                 self.close_pane(scene, pane);
             }
-            if let Some((layer, quad)) = self.quads[node].take() {
+            let trim = self.trims.get(&node).map(|trim| trim.layer);
+            let own = self.quads[node].take();
+            if let Some((layer, quad)) = own {
                 scene[layer].quads.remove(quad);
                 self.by_quad.remove(&(layer, quad));
             }
@@ -1473,14 +1510,19 @@ impl Host {
             if std::mem::take(&mut self.noted[node]) {
                 self.forget(scene, node);
             }
+            if let Some(layer) = own.map(|(layer, _)| layer).or(trim) {
+                self.leave_layer(scene, layer);
+            }
             if let Some(label) = self.label_of[node].take() {
                 let label_ref = self.labels[label].as_mut().expect("mounted label");
-                label_ref.leave(&mut scene[label_ref.layer]);
+                let layer = label_ref.layer;
+                label_ref.leave(&mut scene[layer]);
                 label_ref.pane = None;
                 if label_ref.bytes() > VACANT_LABEL_BYTES {
                     self.labels[label] = None;
                 }
                 self.free_labels.push(label);
+                self.leave_layer(scene, layer);
             }
             self.generations[node] = self.generations[node].wrapping_add(1);
             self.tree.remove(node);

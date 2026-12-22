@@ -1,6 +1,6 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::{Rgba, column, host, mount, row, scroll, signal};
+use crate::{Rgba, column, host, mount, row, scroll, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const GREEN: Rgba = Rgba::rgb(0, 255, 0);
@@ -222,4 +222,26 @@ fn a_slide_moves_an_element_by_its_own_size() {
     width.set(60.0);
     host::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(at(&scene), 30.0, "half of the new width");
+}
+
+#[test]
+fn what_comes_and_goes_after_an_element_with_a_layer_leaves_none_behind() {
+    let shown = signal(0_u32);
+    let item = |_| {
+        row()
+            .child(row().size(10.0, 10.0).background(RED).opacity(0.5))
+            .child(row().size(10.0, 10.0).background(GREEN))
+            .child(text("beside"))
+    };
+    let root = column().child(column().each(move || vec![shown.get()], |id| *id, item));
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+    let layers = scene.order().len();
+    for next in 1..100 {
+        shown.set(next);
+        host::flush(&mut scene, 200.0, 200.0, 1.0);
+        assert_eq!(fill_at(&scene, 15.0, 5.0), Some(GREEN));
+    }
+    let now = scene.order().len();
+    assert!(now <= layers + 1, "{now} layers from {layers}");
 }
