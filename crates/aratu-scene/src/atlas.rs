@@ -4,6 +4,7 @@ use crate::shelves::{GUTTER, Shelves};
 const SMALLEST: [u32; 2] = [1024, 256];
 /// Texels under which the atlas only grows: a few screens of small text on a dense display.
 const FLOOR: u64 = 1024 * 2048;
+
 /// Region of the atlas, in texels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtlasRegion {
