@@ -78,6 +78,8 @@ targets goes back to the drawing board before the next one starts.
   (`aratu-layout`, ADR-0054)
 - [x] Alignment, shares, and sizes with limits or as a part of the parent's (ADR-0054)
 - [x] Shadows, gradients, corners apart and borders on some sides (ADR-0053)
+- [x] Futures on the UI's thread, for as long as the scope they are asked in, and work on other
+  threads (ADR-0061)
 - [x] Reactive property: background color bound to a signal
 - [x] Reactive layout properties: width, height, `grow`, `padding` and `gap`
 - [x] Reactive visibility (`hidden`): the element leaves the layout and its glyphs are removed

@@ -29,6 +29,8 @@ What works today:
 - **UI.** Fine-grained signals and flexbox. A component runs once, and a change runs only the
   closures that read what changed. Colors may follow the system's light or dark appearance, and
   text is as large as the user asks.
+- **Work.** Futures run on the UI's thread, where signals are, and end with the part of the screen
+  that asked for them. What computes or waits goes to other threads.
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
   a glyph atlas that grows and collects. The system's font looks and measures as in UIKit, and an app
   may bring its own. Of a long page only what is near sight is drawn, and an edit lays out only the
@@ -128,6 +130,7 @@ cargo run -p list --release                               # scroll 10,000 rows a
 cargo run -p list --release -- --variation 32              # alternate 64 and 96 points
 cargo run -p list --release -- --variation 32 --measure    # measure the same rows as they mount
 cargo run -p list --release -- --sections                 # section headers and scroll shortcuts
+cargo run -p search --release                             # find names among 100,000 as you type
 cargo run -p rects --release                              # drag a quad; scroll to move everything
 cargo run -p rects --release -- --auto --frames 600       # benchmark: prints the report
 cargo run -p rects -- --screenshot quads.png              # one frame, without opening a window
@@ -163,6 +166,20 @@ fn counter(lit: Memo<usize>, total: usize) -> Element {
 Each function runs once, when the screen is mounted. When a signal changes, only the closure that
 read it runs: the color of that tile, the text of that counter. The rest of the screen is not
 touched.
+
+A search that waits for a pause in the typing, and never holds up a frame:
+
+```rust
+effect(move || {
+    let words = words.get();
+    spawn(async move {
+        sleep(Duration::from_millis(150)).await;
+        found.set(background(move || search(&words)).await);
+    });
+});
+```
+
+The effect runs again for each letter, and the search it asked for before is dropped.
 
 ## Against AppKit
 
