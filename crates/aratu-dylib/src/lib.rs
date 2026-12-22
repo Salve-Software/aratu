@@ -11,7 +11,7 @@ use aratu_web as _;
 
 /// Like `aratu_ui::run`, and connects to `aratu run`.
 pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
-    client::connect();
+    let _connection = client::connect();
     aratu_ui::run(config, root)
 }
 
@@ -21,7 +21,7 @@ pub fn run_with(
     root: impl FnOnce() -> Element + 'static,
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
-    client::connect();
+    let _connection = client::connect();
     aratu_ui::run_with(config, root, on_frame)
 }
 

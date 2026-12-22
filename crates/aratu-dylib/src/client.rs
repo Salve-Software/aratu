@@ -2,10 +2,9 @@
 
 use std::env;
 use std::fs;
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::process;
-use std::sync::Once;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 
 use aratu_dev::{ADDRESS_VARIABLE, FromApp, ToApp};
@@ -15,24 +14,41 @@ const ENTRY_POINT: &[u8] = b"aratu_main";
 
 type EntryPoint = fn() -> Result<(), String>;
 
-pub(crate) fn connect() {
-    static CONNECTED: Once = Once::new();
-    CONNECTED.call_once(|| {
-        if let Ok(address) = env::var(ADDRESS_VARIABLE)
-            && let Err(error) = receive_from(&address)
-        {
-            eprintln!("cannot connect to `aratu run` at {address}: {error}");
-        }
-    });
+pub(crate) struct Connection(TcpStream);
+
+// The process can go on after the app, as when it panics on Android.
+impl Drop for Connection {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
 }
 
-fn receive_from(address: &str) -> std::io::Result<()> {
+pub(crate) fn connect() -> Option<Connection> {
+    static IS_CONNECTED: AtomicBool = AtomicBool::new(false);
+    let address = env::var(ADDRESS_VARIABLE).ok()?;
+    if IS_CONNECTED.swap(true, Ordering::Relaxed) {
+        return None;
+    }
+    let connected = receive_from(&address);
+    if let Err(error) = &connected {
+        eprintln!("cannot connect to `aratu run` at {address}: {error}");
+    }
+    connected.ok()
+}
+
+fn receive_from(address: &str) -> std::io::Result<Connection> {
     let mut stream = TcpStream::connect(address)?;
     stream.set_nodelay(true)?;
-    let mut answers = stream.try_clone()?;
+    let answers = stream.try_clone()?;
+    let connection = Connection(stream.try_clone()?);
     let versions = aratu_ui::listen(move |library: Vec<u8>| {
-        let answer = load(&library).map_or_else(FromApp::Failed, |()| FromApp::Reloaded);
-        let _ = answer.write_to(&mut answers);
+        let answers = answers.try_clone();
+        load(&library, move |result| {
+            let answer = result.map_or_else(FromApp::Failed, |()| FromApp::Reloaded);
+            if let Ok(mut answers) = answers {
+                let _ = answer.write_to(&mut answers);
+            }
+        });
     });
     thread::Builder::new()
         .name("aratu-reload".into())
@@ -41,12 +57,14 @@ fn receive_from(address: &str) -> std::io::Result<()> {
                 versions.send(bytes);
             }
         })?;
-    Ok(())
+    Ok(connection)
 }
 
-fn load(library: &[u8]) -> Result<(), String> {
-    let entry = open(library).map_err(|error| error.to_string())?;
-    aratu_ui::reload(entry)?
+fn load(library: &[u8], on_done: impl FnOnce(Result<(), String>) + 'static) {
+    match open(library) {
+        Ok(entry) => aratu_ui::reload(entry, on_done),
+        Err(error) => on_done(Err(error.to_string())),
+    }
 }
 
 // The library is never closed, as the running app can have closures and values of any version.

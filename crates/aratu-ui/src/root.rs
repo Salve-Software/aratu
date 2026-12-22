@@ -12,32 +12,47 @@ use crate::host::{access, mounting};
 use crate::{Element, animation, column, saved, text};
 
 pub(crate) type Build = Box<dyn FnOnce() -> Element>;
+type OnDone = Box<dyn FnOnce(Result<(), String>)>;
 
 pub(crate) struct NewVersion {
     pub(crate) config: Config,
     pub(crate) build: Build,
+    pub(crate) on_done: OnDone,
 }
 
 thread_local! {
     static IS_RELOADING: Cell<bool> = const { Cell::new(false) };
+    static NEW_ROOT: RefCell<Option<(Config, Build)>> = const { RefCell::new(None) };
     static NEW_VERSION: RefCell<Option<NewVersion>> = const { RefCell::new(None) };
 }
 
-/// Calls the entry point of a new version of the running app. The call to `run` in it replaces the
-/// root element, instead of opening a window. Values of `saved` signals and stacks are kept.
-pub fn reload<R>(entry: impl FnOnce() -> R) -> Result<R, String> {
+/// Calls the entry point of a new version of the running app, where `run` replaces the root element
+/// instead of opening a window. `on_done` gets the panic of the new version, if it has one.
+pub fn reload(
+    entry: fn() -> Result<(), String>,
+    on_done: impl FnOnce(Result<(), String>) + 'static,
+) {
     IS_RELOADING.set(true);
-    let result = catch_unwind(AssertUnwindSafe(entry));
+    let result = catch_unwind(entry).unwrap_or_else(|panic| Err(message_of(&*panic)));
     IS_RELOADING.set(false);
-    result.map_err(|panic| message_of(&*panic))
+    let new_root = NEW_ROOT.take();
+    match (result, new_root) {
+        (Ok(()), Some((config, build))) => NEW_VERSION.set(Some(NewVersion {
+            config,
+            build,
+            on_done: Box::new(on_done),
+        })),
+        (Ok(()), None) => on_done(Err("the new version does not call `run`".into())),
+        (Err(reason), _) => on_done(Err(reason)),
+    }
 }
 
 pub(crate) fn is_reloading() -> bool {
     IS_RELOADING.get()
 }
 
-pub(crate) fn set_new_version(config: Config, build: Build) {
-    NEW_VERSION.set(Some(NewVersion { config, build }));
+pub(crate) fn set_new_root(config: Config, build: Build) {
+    NEW_ROOT.set(Some((config, build)));
 }
 
 pub(crate) fn take_new_version() -> Option<NewVersion> {
@@ -58,21 +73,23 @@ impl Root {
         Self(scope)
     }
 
-    pub(crate) fn replace(&mut self, scene: &mut Scene, build: Build) {
+    pub(crate) fn replace(&mut self, scene: &mut Scene, build: Build) -> Result<(), String> {
         saved::restore(&saved::save());
         let (scope, ()) = scope(|| ());
-        let Ok(element) = catch_unwind(AssertUnwindSafe(|| scope.run(build))) else {
-            return scope.dispose();
-        };
+        let element = catch_unwind(AssertUnwindSafe(|| scope.run(build))).map_err(|panic| {
+            scope.dispose();
+            message_of(&*panic)
+        })?;
         self.unmount(scene);
         self.0 = scope;
-        let mount = || scope.run(|| mounting::mount_root(scene, element));
-        if let Err(panic) = catch_unwind(AssertUnwindSafe(mount)) {
-            self.unmount(scene);
-            let message = message_of(&*panic);
-            *self = Self::mount(scene, || panic_screen(message));
-        }
         access::announce_screen();
+        let mount = || scope.run(|| mounting::mount_root(scene, element));
+        catch_unwind(AssertUnwindSafe(mount)).map_err(|panic| {
+            let message = message_of(&*panic);
+            self.unmount(scene);
+            *self = Self::mount(scene, || panic_screen(message.clone()));
+            message
+        })
     }
 
     fn unmount(&self, scene: &mut Scene) {

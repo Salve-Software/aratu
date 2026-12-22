@@ -44,8 +44,18 @@ impl Headless {
     /// Mounts `root` again with the values that `saved` signals and stacks had, as when the system
     /// ends the app in the background and the user comes back to it.
     pub fn restart(&mut self, root: impl FnOnce() -> Element + 'static) {
-        self.root.replace(&mut self.scene, Box::new(root));
+        if let Err(panic) = self.replace_root(root) {
+            panic!("{panic}");
+        }
+    }
+
+    pub(crate) fn replace_root(
+        &mut self,
+        root: impl FnOnce() -> Element + 'static,
+    ) -> Result<(), String> {
+        let result = self.root.replace(&mut self.scene, Box::new(root));
         self.flush();
+        result
     }
 
     pub fn scene(&self) -> &Scene {

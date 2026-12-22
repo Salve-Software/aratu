@@ -123,7 +123,8 @@ fn a_root_that_panics_when_it_is_built_leaves_the_previous_one() {
             .on_tap(move || count.update(|count| *count += 1))
             .child(text(move || format!("{} taps", count.get())))
     });
-    app.restart(|| panic!("a mistake in the new version"));
+    let result = app.replace_root(|| panic!("a mistake in the new version"));
+    assert_eq!(result, Err("a mistake in the new version".into()));
     app.tap("0 taps");
     assert_eq!(app.read(), ["1 taps"]);
 }
@@ -131,7 +132,8 @@ fn a_root_that_panics_when_it_is_built_leaves_the_previous_one() {
 #[test]
 fn a_root_that_panics_when_it_is_mounted_shows_the_message() {
     let mut app = app_with(|| text("Before"));
-    app.restart(|| scroll().child(text(|| panic!("no title"))));
+    let result = app.replace_root(|| scroll().child(text(|| panic!("no title"))));
+    assert_eq!(result, Err("no title".into()));
     assert_eq!(app.read(), ["no title"]);
     app.restart(|| text("After"));
     assert_eq!(app.read(), ["After"]);

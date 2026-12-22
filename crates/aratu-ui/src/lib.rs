@@ -100,7 +100,7 @@ pub fn run_with(
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
     if root::is_reloading() {
-        root::set_new_version(config, Box::new(root));
+        root::set_new_root(config, Box::new(root));
         return Ok(Report::default());
     }
     let font = config.font;

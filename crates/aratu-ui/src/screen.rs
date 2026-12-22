@@ -49,7 +49,7 @@ impl<F> ScreenApp<F> {
     fn replace_root(&mut self, cx: &mut Cx, version: NewVersion) {
         let Some(root) = &mut self.root else { return };
         environment::set_font(version.config.font);
-        root.replace(cx.scene, version.build);
+        (version.on_done)(root.replace(cx.scene, version.build));
         cx.set_config(version.config);
         cx.set_text_input(None);
         (self.caret, self.menu) = (None, None);
