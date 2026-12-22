@@ -2,13 +2,14 @@
 
 use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode, Extend, Transform};
 use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::outline::OutlinePen;
 use skrifa::raw::types::{BoundingBox, GlyphId, Point};
 use skrifa::{FontRef, MetadataProvider};
-use zeno::{Command, Mask, Vector};
+
+use crate::raster::{self, Affine, Rasterizer};
 
 /// The largest side of a painted glyph, in pixels.
-const LARGEST_SIDE: f32 = 4096.0;
+const LARGEST_SIDE: u32 = 4096;
 /// The palette entry that stands for the color of the text; painted black.
 const FOREGROUND: u16 = 0xFFFF;
 
@@ -36,7 +37,8 @@ pub(crate) fn paint(data: &[u8], face: u32, glyph: u16, size: f32) -> Option<Pai
         None => {
             let mut extent = Extent {
                 font: &font,
-                transforms: vec![Affine::IDENTITY],
+                rasterizer: Rasterizer::default(),
+                transforms: vec![Affine::default()],
                 bounds: None,
             };
             color.paint(location, &mut extent).ok()?;
@@ -47,7 +49,7 @@ pub(crate) fn paint(data: &[u8], face: u32, glyph: u16, size: f32) -> Option<Pai
     let top = (bounds.y_max * scale).ceil();
     let width = (bounds.x_max * scale).ceil() - left;
     let height = top - (bounds.y_min * scale).floor();
-    let sides = 1.0..=LARGEST_SIDE;
+    let sides = 1.0..=LARGEST_SIDE as f32;
     if !sides.contains(&width) || !sides.contains(&height) {
         return None;
     }
@@ -56,6 +58,7 @@ pub(crate) fn paint(data: &[u8], face: u32, glyph: u16, size: f32) -> Option<Pai
     let palette = palettes.get(0);
     let mut painter = Painter {
         font: &font,
+        rasterizer: Rasterizer::default(),
         palette: palette
             .as_ref()
             .map(|palette| palette.colors().iter().map(straight).collect())
@@ -95,165 +98,47 @@ fn quantized(texel: Rgba) -> [u8; 4] {
     ]
 }
 
-/// The map `(x, y)` to `(a x + c y + e, b x + d y + f)`, as `[a, b, c, d, e, f]`.
-#[derive(Clone, Copy, Debug)]
-struct Affine([f32; 6]);
-
-impl Affine {
-    const IDENTITY: Self = Self([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-
-    fn apply(&self, x: f32, y: f32) -> [f32; 2] {
-        let [a, b, c, d, e, f] = self.0;
-        [a * x + c * y + e, b * x + d * y + f]
-    }
-
-    /// `inner` first, then `self`.
-    fn after(&self, inner: &Transform) -> Self {
-        let [a, b, c, d, ..] = self.0;
-        let [ia, ib, ic, id] = [inner.xx, inner.yx, inner.xy, inner.yy];
-        let [x, y] = self.apply(inner.dx, inner.dy);
-        Self([
-            a * ia + c * ib,
-            b * ia + d * ib,
-            a * ic + c * id,
-            b * ic + d * id,
-            x,
-            y,
-        ])
-    }
-
-    fn inverse(&self) -> Option<Self> {
-        let [a, b, c, d, e, f] = self.0;
-        let determinant = a * d - b * c;
-        if determinant.abs() <= f32::EPSILON {
-            return None;
-        }
-        let [ia, ib, ic, id] = [d, -b, -c, a].map(|value| value / determinant);
-        Some(Self([
-            ia,
-            ib,
-            ic,
-            id,
-            -(ia * e + ic * f),
-            -(ib * e + id * f),
-        ]))
-    }
+/// Has a rasterizer take the outline of a glyph in font units, each point mapped to a pixel.
+fn outline(font: &FontRef<'_>, glyph: GlyphId, map: &Affine, rasterizer: &mut Rasterizer) {
+    let pen = rasterizer.begin(*map);
+    raster::outline(font, LocationRef::default(), glyph, Size::unscaled(), pen);
 }
 
-/// Collects an outline as path commands, each point mapped through an affine.
-struct Pen<'a> {
-    map: &'a Affine,
-    commands: Vec<Command>,
-}
-
-impl Pen<'_> {
-    fn at(&self, x: f32, y: f32) -> Vector {
-        let [x, y] = self.map.apply(x, y);
-        Vector::new(x, y)
-    }
-}
-
-impl OutlinePen for Pen<'_> {
-    fn move_to(&mut self, x: f32, y: f32) {
-        let point = self.at(x, y);
-        self.commands.push(Command::MoveTo(point));
-    }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        let point = self.at(x, y);
-        self.commands.push(Command::LineTo(point));
-    }
-
-    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
-        let (control, point) = (self.at(cx, cy), self.at(x, y));
-        self.commands.push(Command::QuadTo(control, point));
-    }
-
-    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        let controls = (self.at(cx0, cy0), self.at(cx1, cy1));
-        let point = self.at(x, y);
-        self.commands
-            .push(Command::CurveTo(controls.0, controls.1, point));
-    }
-
-    fn close(&mut self) {
-        self.commands.push(Command::Close);
-    }
-}
-
-fn outline(font: &FontRef<'_>, glyph: GlyphId, map: &Affine) -> Vec<Command> {
-    let mut pen = Pen {
-        map,
-        commands: Vec::new(),
-    };
-    if let Some(outline) = font.outline_glyphs().get(glyph) {
-        let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
-        let _ = outline.draw(settings, &mut pen);
-    }
-    pen.commands
-}
-
-fn box_path(area: &BoundingBox<f32>, map: &Affine) -> Vec<Command> {
-    let corners = [
-        (area.x_min, area.y_min),
-        (area.x_min, area.y_max),
-        (area.x_max, area.y_max),
-        (area.x_max, area.y_min),
-    ];
-    let mut path = Vec::with_capacity(5);
-    for (index, (x, y)) in corners.into_iter().enumerate() {
-        let [x, y] = map.apply(x, y);
-        let point = Vector::new(x, y);
-        path.push(match index {
-            0 => Command::MoveTo(point),
-            _ => Command::LineTo(point),
-        });
-    }
-    path.push(Command::Close);
-    path
+fn outline_box(area: &BoundingBox<f32>, map: &Affine, rasterizer: &mut Rasterizer) {
+    let pen = rasterizer.begin(*map);
+    pen.move_to(area.x_min, area.y_min);
+    pen.line_to(area.x_min, area.y_max);
+    pen.line_to(area.x_max, area.y_max);
+    pen.line_to(area.x_max, area.y_min);
+    pen.close();
 }
 
 /// The bounds in font units of everything a glyph paints, for one with no clip box.
 struct Extent<'a> {
     font: &'a FontRef<'a>,
+    rasterizer: Rasterizer,
     transforms: Vec<Affine>,
     bounds: Option<BoundingBox<f32>>,
 }
 
 impl Extent<'_> {
-    fn include(&mut self, path: &[Command]) {
-        let mut add = |point: Vector| {
-            let grown = match self.bounds {
-                Some(area) => BoundingBox {
-                    x_min: area.x_min.min(point.x),
-                    y_min: area.y_min.min(point.y),
-                    x_max: area.x_max.max(point.x),
-                    y_max: area.y_max.max(point.y),
-                },
-                None => BoundingBox {
-                    x_min: point.x,
-                    y_min: point.y,
-                    x_max: point.x,
-                    y_max: point.y,
-                },
-            };
-            self.bounds = Some(grown);
+    /// Takes in what the outline drawn last goes over.
+    fn include(&mut self) {
+        let Some([low, high]) = self.rasterizer.bounds() else {
+            return;
         };
-        for command in path {
-            match *command {
-                Command::MoveTo(point) | Command::LineTo(point) => add(point),
-                Command::QuadTo(control, point) => {
-                    add(control);
-                    add(point);
-                }
-                Command::CurveTo(first, second, point) => {
-                    add(first);
-                    add(second);
-                    add(point);
-                }
-                Command::Close => {}
-            }
-        }
+        let area = self.bounds.unwrap_or(BoundingBox {
+            x_min: low[0],
+            y_min: low[1],
+            x_max: high[0],
+            y_max: high[1],
+        });
+        self.bounds = Some(BoundingBox {
+            x_min: area.x_min.min(low[0]),
+            y_min: area.y_min.min(low[1]),
+            x_max: area.x_max.max(high[0]),
+            y_max: area.y_max.max(high[1]),
+        });
     }
 
     fn transform(&self) -> Affine {
@@ -272,13 +157,15 @@ impl ColorPainter for Extent<'_> {
     }
 
     fn push_clip_glyph(&mut self, glyph: GlyphId) {
-        let path = outline(self.font, glyph, &self.transform());
-        self.include(&path);
+        let map = self.transform();
+        outline(self.font, glyph, &map, &mut self.rasterizer);
+        self.include();
     }
 
     fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
-        let path = box_path(&clip_box, &self.transform());
-        self.include(&path);
+        let map = self.transform();
+        outline_box(&clip_box, &map, &mut self.rasterizer);
+        self.include();
     }
 
     fn pop_clip(&mut self) {}
@@ -317,6 +204,7 @@ struct Clip {
 
 struct Painter<'a> {
     font: &'a FontRef<'a>,
+    rasterizer: Rasterizer,
     palette: Vec<Rgba>,
     transforms: Vec<Affine>,
     clips: Vec<Clip>,
@@ -343,16 +231,28 @@ impl Painter<'_> {
         }
     }
 
-    fn cut(&mut self, path: &[Command]) {
-        let (mask, placed) = Mask::new(path).render();
+    /// Lets through only what is inside of the outline drawn last, too.
+    fn cut(&mut self) {
         let outer = self.area();
+        let nothing = Area {
+            right: outer.left,
+            bottom: outer.top,
+            ..outer
+        };
+        let Some(mask) = self.rasterizer.mask(LARGEST_SIDE) else {
+            self.clips.push(Clip {
+                area: nothing,
+                coverage: Vec::new(),
+            });
+            return;
+        };
         let side = |from: i32, size: u32, low: usize, high: usize| {
             let from = i64::from(from);
             let to = (from + i64::from(size)).clamp(low as i64, high as i64) as usize;
             (from.clamp(low as i64, high as i64) as usize, to)
         };
-        let (left, right) = side(placed.left, placed.width, outer.left, outer.right);
-        let (top, bottom) = side(placed.top, placed.height, outer.top, outer.bottom);
+        let (left, right) = side(mask.left, mask.width, outer.left, outer.right);
+        let (top, bottom) = side(mask.top, mask.height, outer.top, outer.bottom);
         let area = Area {
             left,
             top,
@@ -361,9 +261,9 @@ impl Painter<'_> {
         };
         let mut coverage = Vec::with_capacity(area.width() * area.height());
         for row in top..bottom {
-            let start = (row as i64 - i64::from(placed.top)) as usize * placed.width as usize;
-            let from = start + (left as i64 - i64::from(placed.left)) as usize;
-            let drawn = &mask[from..from + area.width()];
+            let start = (row as i64 - i64::from(mask.top)) as usize * mask.width as usize;
+            let from = start + (left as i64 - i64::from(mask.left)) as usize;
+            let drawn = &mask.texels[from..from + area.width()];
             match self.clips.last() {
                 Some(clip) => {
                     let at = (row - outer.top) * outer.width() + left - outer.left;
@@ -429,13 +329,15 @@ impl ColorPainter for Painter<'_> {
     }
 
     fn push_clip_glyph(&mut self, glyph: GlyphId) {
-        let path = outline(self.font, glyph, &self.transform());
-        self.cut(&path);
+        let map = self.transform();
+        outline(self.font, glyph, &map, &mut self.rasterizer);
+        self.cut();
     }
 
     fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
-        let path = box_path(&clip_box, &self.transform());
-        self.cut(&path);
+        let map = self.transform();
+        outline_box(&clip_box, &map, &mut self.rasterizer);
+        self.cut();
     }
 
     fn pop_clip(&mut self) {

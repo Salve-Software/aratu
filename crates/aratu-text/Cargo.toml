@@ -8,14 +8,16 @@ publish.workspace = true
 
 [dependencies]
 aratu-scene.workspace = true
-cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
+cosmic-text = { version = "0.19.0", default-features = false, features = ["std"] }
 rustc-hash.workspace = true
 skrifa.workspace = true
 sys-locale = "0.3.2"
 unicode-bidi.workspace = true
 unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true
-zeno.workspace = true
+
+[dev-dependencies]
+aratu-image.workspace = true
 
 [lints]
 workspace = true

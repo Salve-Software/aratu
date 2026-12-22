@@ -2,18 +2,16 @@
 
 use std::sync::Arc;
 
-use cosmic_text::{Font, FontSystem, SwashContent, SwashImage, fontdb, harfrust};
+use cosmic_text::{Font, FontSystem, fontdb, harfrust};
 use skrifa::instance::{Location, Size};
-use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::Fixed;
 use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
-use zeno::{Angle, Command, Mask, Origin, PathBuilder, Transform, Vector};
+
+use crate::raster::{Rasterizer, outline};
 
 const OPTICAL_SIZE: Tag = Tag::new(b"opsz");
 const WEIGHT: Tag = Tag::new(b"wght");
-/// How far cosmic-text leans a face that has no italic, in degrees.
-const LEAN: f32 = 14.0;
 /// Letters whose spacing stands for that of any text.
 const SAMPLE: &str = "etaoinshrdlu";
 
@@ -185,37 +183,11 @@ impl Optical {
         (across(&cut.drawing) - across(&plain)) / SAMPLE.len() as f32
     }
 
-    /// The coverage of a glyph at a size in pixels, `[x, y]` of a pixel from the pen.
-    pub fn draw(
-        &self,
-        cut: u16,
-        glyph: u16,
-        size: f32,
-        [x, y]: [f32; 2],
-        leaning: bool,
-    ) -> Option<SwashImage> {
+    /// Draws the outline of a glyph at a size in pixels.
+    pub fn draw(&self, cut: u16, glyph: u16, size: f32, pen: &mut Rasterizer) -> Option<()> {
         let read = FontRef::from_index(self.font.data(), self.face).ok()?;
-        let outline = read.outline_glyphs().get(GlyphId::from(glyph))?;
-        let location = &self.cuts[usize::from(cut)].drawing;
-        let settings = DrawSettings::unhinted(Size::new(size), location);
-        let mut path = Path(Vec::new());
-        outline.draw(settings, &mut path).ok()?;
-        let offset = Vector::new(x, y);
-        let lean = Transform::skew(Angle::from_degrees(LEAN), Angle::from_degrees(0.0));
-        let mut mask = Mask::new(path.0.as_slice());
-        mask.origin(Origin::BottomLeft)
-            .offset(offset)
-            .render_offset(offset);
-        if leaning {
-            mask.transform(Some(lean));
-        }
-        mask.inspect(|_, _, _| {});
-        let (data, placement) = mask.render();
-        let mut image = SwashImage::new();
-        image.content = SwashContent::Mask;
-        image.placement = placement;
-        image.data = data;
-        Some(image)
+        let place = (&self.cuts[usize::from(cut)].drawing).into();
+        outline(&read, place, GlyphId::from(glyph), Size::new(size), pen)
     }
 }
 
@@ -241,29 +213,4 @@ fn tracks(font: &FontRef) -> Option<Vec<[f32; 2]>> {
             .map(|(size, spread)| [size.get().to_f32(), f32::from(spread.get()) / em])
             .collect(),
     )
-}
-
-/// An outline as the rasterizer takes it, up being up.
-struct Path(Vec<Command>);
-
-impl OutlinePen for Path {
-    fn move_to(&mut self, x: f32, y: f32) {
-        PathBuilder::move_to(&mut self.0, [x, y]);
-    }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        PathBuilder::line_to(&mut self.0, [x, y]);
-    }
-
-    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
-        PathBuilder::quad_to(&mut self.0, [cx, cy], [x, y]);
-    }
-
-    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        PathBuilder::curve_to(&mut self.0, [cx0, cy0], [cx1, cy1], [x, y]);
-    }
-
-    fn close(&mut self) {
-        PathBuilder::close(&mut self.0);
-    }
 }

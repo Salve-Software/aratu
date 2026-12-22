@@ -167,6 +167,7 @@ dependencies = [
 name = "aratu-text"
 version = "0.0.1"
 dependencies = [
+ "aratu-image",
  "aratu-scene",
  "cosmic-text",
  "rustc-hash 2.1.5",
@@ -175,7 +176,6 @@ dependencies = [
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
- "zeno",
 ]
 
 [[package]]

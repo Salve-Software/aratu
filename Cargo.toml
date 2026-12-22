@@ -40,7 +40,6 @@ unicode-linebreak = "0.1.5"
 unicode-segmentation = "1.14.0"
 wgpu = "31"
 winit = "0.30"
-zeno = "0.3.3"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
@@ -62,13 +61,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-[profile.ship.package.zeno]
-opt-level = "s"
-
 [profile.ship.package.skrifa]
-opt-level = "s"
-
-[profile.ship.package.swash]
 opt-level = "s"
 
 [profile.ship.package.jni]

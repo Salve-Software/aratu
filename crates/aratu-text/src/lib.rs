@@ -1,9 +1,11 @@
 //! Text: shapes the lines and rasterizes each glyph once into the scene's atlas.
 
+mod bitmap;
 mod breaks;
 mod color;
 mod lines;
 mod optical;
+mod raster;
 mod words;
 
 use aratu_scene::{
@@ -14,14 +16,16 @@ use std::path::{Path, PathBuf};
 
 use cosmic_text::{
     Attrs, AttrsList, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize, EllipsizeHeightLimit,
-    FeatureTag, FontFeatures, FontSystem, Metrics, Shaping, SubpixelBin, SwashCache, SwashContent,
-    SwashImage, fontdb, harfrust,
+    FeatureTag, FontFeatures, FontSystem, Metrics, Shaping, SubpixelBin, fontdb, harfrust,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
+use skrifa::instance::{Location, Size};
+use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 use unicode_bidi::BidiClass;
 
 use lines::{Across, Lines, Row};
 use optical::Optical;
+use raster::{Affine, Mask, Rasterizer};
 use words::{Shaper, Words};
 
 /// Where each system keeps its interface font.
@@ -189,27 +193,23 @@ pub struct Emitted {
     pub ink: Ink,
 }
 
+/// A glyph once drawn, and the box it goes in: right of the pen, up from it, and its size.
 #[derive(Clone, Copy)]
 struct Raster {
     pixels: Pixels,
     left: i32,
     top: i32,
+    size: [u16; 2],
 }
 
+/// Texels in the atlas, or an image of its own, which the box may be larger than.
 #[derive(Clone, Copy)]
 enum Pixels {
     Mask([u16; 4]),
-    Color { image: ImageId, size: [u16; 2] },
+    Color { image: ImageId, texels: [u16; 2] },
 }
 
 impl Raster {
-    fn size(&self) -> [u16; 2] {
-        match self.pixels {
-            Pixels::Mask([_, _, width, height]) => [width, height],
-            Pixels::Color { size, .. } => size,
-        }
-    }
-
     fn ink(&self, color: Rgba) -> Ink {
         match self.pixels {
             Pixels::Mask([x, y, width, height]) => {
@@ -217,7 +217,7 @@ impl Raster {
             }
             Pixels::Color {
                 image,
-                size: [width, height],
+                texels: [width, height],
             } => Ink::Color(ImageStyle::new(image.slot(), [0, 0, width, height])),
         }
     }
@@ -234,35 +234,22 @@ fn load_system_fonts(db: &mut fontdb::Database) {
 /// The size of a glyph the atlas had no room for.
 struct AtlasFull([u32; 2]);
 
-/// Puts a glyph's coverage in the atlas; `None` when it draws nothing or no atlas could hold it.
-fn masked(image: &SwashImage, atlas: &mut Atlas) -> Result<Option<Raster>, AtlasFull> {
-    let (width, height) = (image.placement.width, image.placement.height);
-    if image.content != SwashContent::Mask
-        || width.min(height) == 0
-        || width.max(height) > Atlas::LARGEST
-    {
+/// Puts what a glyph covers in the atlas; `None` when that is nothing, or more than fits in one.
+fn masked(mask: Option<Mask<'_>>, atlas: &mut Atlas) -> Result<Option<Raster>, AtlasFull> {
+    let Some(mask) = mask else {
         return Ok(None);
-    }
+    };
     let region = atlas
-        .allocate(width, height)
-        .ok_or(AtlasFull([width, height]))?;
-    atlas.write(region, &image.data);
+        .allocate(mask.width, mask.height)
+        .ok_or(AtlasFull([mask.width, mask.height]))?;
+    atlas.write(region, mask.texels);
+    let [.., width, height] = region;
     Ok(Some(Raster {
         pixels: Pixels::Mask(region),
-        left: image.placement.left,
-        top: image.placement.top,
+        left: mask.left,
+        top: -mask.top,
+        size: [width, height],
     }))
-}
-
-/// Puts a color glyph the text system rasterized among the scene's images.
-fn pictured(image: &SwashImage, images: &mut Images) -> Option<Raster> {
-    let (width, height) = (image.placement.width, image.placement.height);
-    let picture = Image::new(width, height, premultiplied(&image.data))?;
-    Some(Raster {
-        pixels: colored(picture, images)?,
-        left: image.placement.left,
-        top: image.placement.top,
-    })
 }
 
 /// Paints a color glyph from the layers its font keeps.
@@ -272,11 +259,23 @@ fn painted(fonts: &mut FontSystem, key: CacheKey, images: &mut Images) -> Option
     let size = f32::from_bits(key.font_size_bits);
     let glyph = color::paint(font.data(), face, key.glyph_id, size)?;
     let image = Image::new(glyph.width, glyph.height, glyph.texels)?;
-    Some(Raster {
-        pixels: colored(image, images)?,
-        left: glyph.left,
-        top: glyph.top,
-    })
+    colored(image, [glyph.left, glyph.top], None, images)
+}
+
+/// Decodes the picture a font keeps of a color glyph, nearest to its size.
+fn pictured(
+    decode: PictureDecoder,
+    fonts: &mut FontSystem,
+    key: CacheKey,
+    images: &mut Images,
+) -> Option<Raster> {
+    let face = fonts.db().face(key.font_id)?.index;
+    let font = fonts.get_font(key.font_id, key.font_weight)?;
+    let font = FontRef::from_index(font.data(), face).ok()?;
+    let picture = bitmap::find(&font, key.glyph_id, f32::from_bits(key.font_size_bits))?;
+    let size = [picture.width, picture.height];
+    let image = decode(picture.png, size.map(u32::from))?;
+    colored(image, [picture.left, picture.top], Some(size), images)
 }
 
 /// Draws a color glyph with the platform's rasterizer, from the file its font was loaded from.
@@ -291,35 +290,28 @@ fn drawn(
         return None;
     };
     let size = f32::from_bits(key.font_size_bits);
-    let (image, [left, top]) = draw(file, face.index, key.glyph_id, size)?;
-    Some(Raster {
-        pixels: colored(image, images)?,
-        left,
-        top,
-    })
+    let (image, place) = draw(file, face.index, key.glyph_id, size)?;
+    colored(image, place, None, images)
 }
 
-fn colored(image: Image, images: &mut Images) -> Option<Pixels> {
-    let size = [
+/// Puts a color glyph among the scene's images, in a box of its size unless another is told.
+fn colored(
+    image: Image,
+    [left, top]: [i32; 2],
+    size: Option<[u16; 2]>,
+    images: &mut Images,
+) -> Option<Raster> {
+    let texels = [
         u16::try_from(image.width()).ok()?,
         u16::try_from(image.height()).ok()?,
     ];
-    Some(Pixels::Color {
-        image: images.insert(image),
-        size,
+    let image = images.insert(image);
+    Some(Raster {
+        pixels: Pixels::Color { image, texels },
+        left,
+        top,
+        size: size.unwrap_or(texels),
     })
-}
-
-/// Straight-alpha RGBA, as color glyphs come, multiplied through by its alpha.
-fn premultiplied(straight: &[u8]) -> Vec<u8> {
-    let mut texels = straight.to_vec();
-    for texel in texels.chunks_exact_mut(4) {
-        let alpha = u16::from(texel[3]);
-        for channel in &mut texel[..3] {
-            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
-        }
-    }
-    texels
 }
 
 /// Bytes of color glyphs under which none is dropped.
@@ -327,36 +319,49 @@ const COLOR_BUDGET: usize = 4 << 20;
 
 /// Glyphs already in the atlas or among the scene's images; `None` for one that draws nothing.
 struct Rasters {
-    rasterizer: SwashCache,
+    rasterizer: Rasterizer,
     known: FxHashMap<GlyphKey, Option<Raster>>,
+    places: FxHashMap<(fontdb::ID, fontdb::Weight), Location>,
     draw: Option<ColorRasterizer>,
+    decode: Option<PictureDecoder>,
     colors: FxHashMap<fontdb::ID, Colors>,
     color_bytes: usize,
     color_budget: usize,
 }
 
-/// How a font keeps color glyphs whose bitmaps the rasterizer cannot read.
+/// How a font keeps its color glyphs, if it has any.
 #[derive(Clone, Copy, PartialEq)]
 enum Colors {
     None,
     Layers,
-    Drawings,
+    Pictures,
 }
 
-const LAYERS_TABLE: u32 = u32::from_be_bytes(*b"COLR");
-/// Tables of color bitmaps or vector drawings, which the platform draws if it can.
-const DRAWING_TABLES: [u32; 3] = [
-    u32::from_be_bytes(*b"sbix"),
-    u32::from_be_bytes(*b"CBDT"),
-    u32::from_be_bytes(*b"SVG "),
-];
+const LAYERS: Tag = Tag::new(b"COLR");
+/// Tables of pictures or vector drawings, which the platform draws if it can.
+const PICTURES: [Tag; 3] = [Tag::new(b"sbix"), Tag::new(b"CBDT"), Tag::new(b"SVG ")];
+const WEIGHT: Tag = Tag::new(b"wght");
+/// How much a face that has no italic is leaned: the tangent of 14 degrees, as cosmic-text does.
+const LEAN: f32 = 0.249_328;
+
+/// From an outline to pixels: leaning if it is to, off its pixel as told, and with rows down.
+fn placed(key: CacheKey) -> Affine {
+    let lean = match key.flags.contains(CacheKeyFlags::FAKE_ITALIC) {
+        true => LEAN,
+        false => 0.0,
+    };
+    let [x, y] = [key.x_bin, key.y_bin].map(|bin| bin.as_float());
+    Affine([1.0, 0.0, lean, -1.0, x, -y])
+}
 
 impl Rasters {
     fn new() -> Self {
         Self {
-            rasterizer: SwashCache::new(),
+            rasterizer: Rasterizer::default(),
             known: FxHashMap::default(),
+            places: FxHashMap::default(),
             draw: None,
+            decode: None,
             colors: FxHashMap::default(),
             color_bytes: 0,
             color_budget: COLOR_BUDGET,
@@ -374,17 +379,11 @@ impl Rasters {
             return Ok(*known);
         }
         let key = glyph.key;
+        let size = f32::from_bits(key.font_size_bits);
         if let Some((optical, cut)) = optical.zip(glyph.cut) {
-            let size = f32::from_bits(key.font_size_bits);
-            let offset = [key.x_bin, key.y_bin].map(|bin| bin.as_float());
-            let leaning = key.flags.contains(CacheKeyFlags::FAKE_ITALIC);
-            let image = optical.draw(cut, key.glyph_id, size, offset, leaning);
-            let raster = match image {
-                Some(image) => masked(&image, &mut scene.atlas)?,
-                None => None,
-            };
-            self.known.insert(glyph, raster);
-            return Ok(raster);
+            let pen = self.rasterizer.begin(placed(key));
+            optical.draw(cut, key.glyph_id, size, pen);
+            return self.keep(glyph, &mut scene.atlas);
         }
         let upright = GlyphKey {
             key: CacheKey {
@@ -401,29 +400,47 @@ impl Rasters {
             self.known.insert(glyph, Some(raster));
             return Ok(Some(raster));
         }
-        let (atlas, images) = (&mut scene.atlas, &mut scene.images);
-        let image = self.rasterizer.get_image_uncached(fonts, key);
-        let read = image
-            .as_ref()
-            .is_some_and(|image| image.content == SwashContent::Color);
-        let colored = match (self.colors(fonts, key), &image) {
-            (_, Some(image)) if read => pictured(image, images),
-            (Colors::Layers, _) => painted(fonts, key, images),
-            (Colors::Drawings, _) => self.draw.and_then(|draw| drawn(draw, fonts, key, images)),
-            (Colors::None, _) => None,
-        };
-        let raster = match (colored, image) {
-            (Some(color), _) => {
-                let [width, height] = color.size().map(usize::from);
-                self.color_bytes += width * height * 4;
-                self.known.insert(upright, Some(color));
-                Some(color)
+        let images = &mut scene.images;
+        let color = match self.colors(fonts, key) {
+            Colors::Layers => painted(fonts, key, images),
+            Colors::Pictures => {
+                let read = self
+                    .decode
+                    .and_then(|decode| pictured(decode, fonts, key, images));
+                read.or_else(|| self.draw.and_then(|draw| drawn(draw, fonts, key, images)))
             }
-            (None, Some(image)) => masked(&image, atlas)?,
-            (None, None) => None,
+            Colors::None => None,
         };
+        if let Some(raster) = color {
+            if let Pixels::Color { image, .. } = raster.pixels {
+                self.color_bytes += images.get(image).map_or(0, |image| image.pixels().len());
+            }
+            self.known.insert(upright, Some(raster));
+            self.known.insert(glyph, Some(raster));
+            return Ok(Some(raster));
+        }
+        self.outline(fonts, key, size);
+        self.keep(glyph, &mut scene.atlas)
+    }
+
+    /// Puts the outline drawn last in the atlas as a glyph.
+    fn keep(&mut self, glyph: GlyphKey, atlas: &mut Atlas) -> Result<Option<Raster>, AtlasFull> {
+        let raster = masked(self.rasterizer.mask(Atlas::LARGEST), atlas)?;
         self.known.insert(glyph, raster);
         Ok(raster)
+    }
+
+    /// Draws the outline of a glyph of any font, at its weight if the font has it on an axis.
+    fn outline(&mut self, fonts: &mut FontSystem, key: CacheKey, size: f32) -> Option<()> {
+        let pen = self.rasterizer.begin(placed(key));
+        let face = fonts.db().face(key.font_id)?.index;
+        let font = fonts.get_font(key.font_id, key.font_weight)?;
+        let font = FontRef::from_index(font.data(), face).ok()?;
+        let place = self.places.entry((key.font_id, key.font_weight));
+        let weight = f32::from(key.font_weight.0);
+        let place = place.or_insert_with(|| font.axes().location([(WEIGHT, weight)]));
+        let (glyph, size) = (GlyphId::from(key.glyph_id), Size::new(size));
+        raster::outline(&font, (&*place).into(), glyph, size, pen)
     }
 
     /// Takes the masks to where the atlas moved them, and forgets the ones it dropped.
@@ -474,14 +491,17 @@ impl Rasters {
     /// How the font of a glyph keeps colors, looked up once per font.
     fn colors(&mut self, fonts: &mut FontSystem, key: CacheKey) -> Colors {
         *self.colors.entry(key.font_id).or_insert_with(|| {
+            let face = fonts.db().face(key.font_id).map_or(0, |face| face.index);
             let Some(font) = fonts.get_font(key.font_id, key.font_weight) else {
                 return Colors::None;
             };
-            let font = font.as_swash();
-            let has = |tag: &u32| font.table(*tag).is_some();
-            match has(&LAYERS_TABLE) {
+            let Ok(font) = FontRef::from_index(font.data(), face) else {
+                return Colors::None;
+            };
+            let has = |tag: &Tag| font.table_data(*tag).is_some();
+            match has(&LAYERS) {
                 true => Colors::Layers,
-                false if DRAWING_TABLES.iter().any(has) => Colors::Drawings,
+                false if PICTURES.iter().any(has) => Colors::Pictures,
                 false => Colors::None,
             }
         })
@@ -506,6 +526,9 @@ pub type FontLocator = fn(&str) -> Vec<PathBuf>;
 
 /// Draws a glyph from its font file, face, index and size, with its left and top from the pen.
 pub type ColorRasterizer = fn(&Path, u32, u16, f32) -> Option<(Image, [i32; 2])>;
+
+/// Decodes the PNG of a color glyph, no larger than it takes to show it so wide and so tall.
+pub type PictureDecoder = fn(&[u8], [u32; 2]) -> Option<Image>;
 
 impl Default for TextSystem {
     fn default() -> Self {
@@ -544,9 +567,15 @@ impl TextSystem {
         }
     }
 
-    /// Draws with `draw` the color glyphs whose bitmaps the text system does not read.
+    /// Draws with `draw` the color glyphs whose pictures the text system does not read.
     pub fn with_color_rasterizer(mut self, draw: ColorRasterizer) -> Self {
         self.rasters.draw = Some(draw);
+        self
+    }
+
+    /// Shows the color glyphs a font keeps as PNG, which `decode` reads.
+    pub fn with_picture_decoder(mut self, decode: PictureDecoder) -> Self {
+        self.rasters.decode = Some(decode);
         self
     }
 
@@ -870,7 +899,7 @@ impl TextSystem {
             }
             match rasters.get(fonts, optical.as_ref(), key, scene) {
                 Ok(Some(raster)) => {
-                    let [width, height] = raster.size();
+                    let [width, height] = raster.size;
                     let rect = Rect::new(
                         (left + raster.left) as f32 / scale,
                         (baseline + down - raster.top) as f32 / scale,
@@ -1419,6 +1448,15 @@ mod tests {
             .collect()
     }
 
+    /// A text system that reads the pictures of color glyphs.
+    #[cfg(target_vendor = "apple")]
+    fn with_pictures() -> TextSystem {
+        TextSystem::new().with_picture_decoder(|png, [width, height]| {
+            let size = aratu_image::Size::Covering(width, height);
+            aratu_image::decode(png, size, None).ok()
+        })
+    }
+
     fn sized(size: f32, weight: Weight) -> TextStyle {
         TextStyle {
             weight,
@@ -1550,7 +1588,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn color_glyphs_no_layer_shows_leave_past_their_budget() {
-        let mut system = TextSystem::new();
+        let mut system = with_pictures();
         let mut scene = Scene::new();
         let kept = system.paragraph("🦀", STYLE);
         let kept = inks(&mut system, &kept, &mut scene);
@@ -2457,7 +2495,7 @@ mod tests {
     #[cfg(target_vendor = "apple")]
     #[test]
     fn an_emoji_is_a_picture_in_its_own_colors() {
-        let mut system = TextSystem::new();
+        let mut system = with_pictures();
         let mut scene = Scene::new();
         let paragraph = system.paragraph("a🎉🎉", STYLE);
         let inks = inks(&mut system, &paragraph, &mut scene);
@@ -2488,7 +2526,7 @@ mod tests {
         fn emoji(_: &str) -> Vec<PathBuf> {
             vec![PathBuf::from("/System/Library/Fonts/Apple Color Emoji.ttc")]
         }
-        let mut system = TextSystem::new().with_locator(emoji);
+        let mut system = with_pictures().with_locator(emoji);
         let paragraph = system.paragraph("go 🎉", STYLE);
         let inks = inks(&mut system, &paragraph, &mut Scene::new());
 
@@ -2539,11 +2577,11 @@ mod tests {
         let (latin, emoji) = (keys[0], keys[1]);
 
         assert!(system.rasters.colors(&mut system.fonts, latin) == Colors::None);
-        assert!(system.rasters.colors(&mut system.fonts, emoji) == Colors::Drawings);
+        assert!(system.rasters.colors(&mut system.fonts, emoji) == Colors::Pictures);
 
         let mut images = Images::default();
         let raster = drawn(draw, &system.fonts, emoji, &mut images).expect("a picture");
-        assert_eq!((raster.size(), raster.left, raster.top), ([4, 2], -1, 3));
+        assert_eq!((raster.size, raster.left, raster.top), ([4, 2], -1, 3));
         assert_eq!(images.len(), 1);
     }
 }

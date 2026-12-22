@@ -2210,7 +2210,9 @@ impl Host {
 
 /// A text system that asks the platform for fallback fonts and for color glyphs it cannot read.
 fn text_system() -> TextSystem {
-    let mut text = TextSystem::new();
+    let mut text = TextSystem::new().with_picture_decoder(|png, [width, height]| {
+        aratu_image::decode(png, aratu_image::Size::Covering(width, height), None).ok()
+    });
     if let Some(locate) = aratu_shell::font_locator() {
         text = text.with_locator(locate);
     }

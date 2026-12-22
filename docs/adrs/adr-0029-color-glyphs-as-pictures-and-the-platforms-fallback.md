@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -30,13 +30,15 @@ through the image path (ADR-0025) with no new shader, atlas or conformance case.
 - Images of color glyphs no layer shows leave once there are 4 MB of them (version 1.1, ADR-0031).
 
 **Vector layers are painted here.** `aratu-text/src/color.rs` implements skrifa's `ColorPainter`:
-skrifa walks the paint graph, zeno rasterizes each clipped outline, and the painter fills solids
-and linear, radial and sweep gradients and composites layers with the W3C modes, in f32 premultiplied
-sRGB. Clips keep only the rectangle they cover. It is portable and needs nothing from the system.
+skrifa walks the paint graph, each clipped outline is rasterized, by the crate itself since version
+1.3 (ADR-0058), and the painter fills solids and linear, radial and sweep gradients and composites
+layers with the W3C modes, in f32 premultiplied sRGB. Clips keep only the rectangle they cover. It
+is portable and needs nothing from the system.
 
-**Bitmaps the text system cannot read go to the platform.** When a font has color bitmaps but
-swash gives no color, as with `emjc`, Core Text draws the glyph into a premultiplied bitmap, from
-a font opened once per file, face and size.
+**Bitmaps the text system cannot read go to the platform.** A PNG is found by the crate and decoded
+by `aratu-image`, and by swash before version 1.3; the emoji of macOS are such, and those of Android
+were up to version 12. For any other bitmap, as `emjc`, Core Text draws the glyph into a
+premultiplied one, from a font opened once per file, face and size.
 
 **Missing glyphs load the font Core Text falls back to.** For text the loaded fonts miss,
 `aratu_metal::fonts::covering` finds the parts the system font has no glyph for, asks Core Text
