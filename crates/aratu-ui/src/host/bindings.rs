@@ -62,7 +62,7 @@ pub(super) fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
         match binding {
             Binding::Layout(node, restyle) => effect(move || {
-                let mut style = with(|host| *host.tree.style(node));
+                let mut style = with(|host| *host.nodes.tree.style(node));
                 restyle(&mut style);
                 with(|host| host.set_layout_style(node, style));
             }),

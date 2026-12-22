@@ -40,13 +40,13 @@ impl Host {
             && lag.by != by
         {
             lag.by = by;
-            self.scroll_dirty = true;
+            self.due.scroll = true;
         }
     }
 
     /// Notes that an element goes on a spring in the scroll element around it, if there is one.
     pub(super) fn note_spring(&mut self, node: usize, model: Spring) {
-        let own = self.moved_of[node].unwrap_or(0);
+        let own = self.panes.moved[node].unwrap_or(0);
         let outward = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut around = std::iter::successors(Some(own), outward);
         if let Some(pane) = around.find(|pane| self.panes[*pane].node.is_some()) {
@@ -56,8 +56,8 @@ impl Host {
 
     /// Notes that something goes on a spring in a scroll element.
     pub(super) fn note_spring_in(&mut self, pane: usize, model: Spring) {
-        if self.sprung.iter().all(|sprung| sprung.pane != pane) {
-            self.sprung.push(Sprung {
+        if self.passing.sprung.iter().all(|sprung| sprung.pane != pane) {
+            self.passing.sprung.push(Sprung {
                 pane,
                 model,
                 nearer: 0.0,
@@ -67,7 +67,7 @@ impl Host {
 
     /// By how much the end of a scroll element came nearer than where it had scrolled to.
     pub(super) fn nearer(&self, pane: usize) -> f64 {
-        let mut sprung = self.sprung.iter();
+        let mut sprung = self.passing.sprung.iter();
         let sprung = sprung.find(|sprung| sprung.pane == pane);
         sprung.map_or(0.0, |sprung| f64::from(sprung.nearer))
     }
@@ -75,7 +75,7 @@ impl Host {
     /// Has a scroll element that nothing else moves lag behind an end that came nearer.
     pub(super) fn fall_behind(&mut self, pane: usize, by: f64) {
         let moves = self.is_dragging() || self.coasts(pane);
-        let mut sprung = self.sprung.iter_mut();
+        let mut sprung = self.passing.sprung.iter_mut();
         if let Some(sprung) = sprung.find(|sprung| sprung.pane == pane && !moves) {
             sprung.nearer = by as f32;
         }
@@ -84,7 +84,7 @@ impl Host {
 
 /// What has scroll elements go to their ends as what is in them goes to its place.
 pub(super) fn laggards() -> Vec<Aside> {
-    let sprung = with(|host| std::mem::take(&mut host.sprung));
+    let sprung = with(|host| std::mem::take(&mut host.passing.sprung));
     let lags = sprung.into_iter().filter(|sprung| sprung.nearer > 0.0);
     lags.map(|sprung| (lag_of(sprung.pane), sprung.nearer, sprung.model))
         .collect()

@@ -16,14 +16,14 @@ impl Host {
         let reset = pane.elastic.as_mut().is_some_and(Elastic::reset);
         let moved = reset || scrolled != pane.scrolled;
         pane.scrolled = scrolled;
-        self.scroll_dirty |= moved;
+        self.due.scroll |= moved;
         moved
     }
 
     pub(super) fn viewport_axis(&self, index: usize) -> f32 {
         let pane = &self.panes[index];
         pane.node.map_or(0.0, |node| {
-            let frame = self.frames[node];
+            let frame = self.nodes.frames[node];
             pane.axis.component(frame.w, frame.h)
         })
     }
@@ -39,7 +39,7 @@ impl Host {
         let scrolled = elastic.drag(pane.scrolled, by, pane.extent, viewport);
         let moved = scrolled != pane.scrolled || elastic.offset() != before;
         pane.scrolled = scrolled;
-        self.scroll_dirty |= moved;
+        self.due.scroll |= moved;
         moved
     }
 
@@ -55,12 +55,12 @@ impl Host {
             elastic.reset();
         }
         pane.scrolled = to.max(0.0);
-        self.scroll_dirty = true;
+        self.due.scroll = true;
     }
 
     /// The panes whose position moved since their signal was last written.
     fn moved(&mut self) -> Vec<(Signal<f64>, f64)> {
-        let glides = &self.glides;
+        let glides = &self.motions.glides;
         let moved = |(index, pane): (usize, &mut Pane)| {
             let position = pane.position.filter(|_| pane.published != pane.scrolled)?;
             if glides.iter().any(|glide| glide.pane == index) {
@@ -69,7 +69,7 @@ impl Host {
             pane.published = pane.scrolled;
             Some((position, pane.scrolled))
         };
-        let panes = self.panes.iter_mut().enumerate();
+        let panes = self.panes.all.iter_mut().enumerate();
         panes.filter_map(moved).collect()
     }
 
@@ -127,7 +127,7 @@ pub fn fling(position: Signal<f64>, speed: f32) {
     thaw();
     with(|host| {
         let tied = |pane: &&mut Pane| pane.position == Some(position);
-        if let Some(pane) = host.panes.iter_mut().find(tied) {
+        if let Some(pane) = host.panes.all.iter_mut().find(tied) {
             pane.momentum.start(speed);
             pane.released_at = Some(f64::INFINITY);
         }

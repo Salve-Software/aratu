@@ -90,7 +90,7 @@ impl Host {
     pub(super) fn want(&mut self, pane: usize, wanted: bool) {
         if let Some(region) = &mut self.panes[pane].region {
             region.settled |= !wanted;
-            self.regions_dirty |= region.wanted != wanted;
+            self.due.regions |= region.wanted != wanted;
             region.wanted = wanted;
         }
     }
@@ -109,9 +109,9 @@ impl Host {
         }
         let wrapper = region.wrapper;
         let mut bindings = Vec::new();
-        self.mounting = Some(scope);
+        self.panes.mounting = Some(scope);
         let child = self.add(scene, pane, content, Some(wrapper), &mut bindings);
-        self.mounting = None;
+        self.panes.mounting = None;
         if let Some(region) = &mut self.panes[pane].region {
             region.mounted = Some((child, scope));
         }
@@ -129,12 +129,12 @@ impl Host {
             return;
         };
         let wrapper = region.wrapper;
-        let container = self.tree.parent(wrapper).unwrap_or(wrapper);
+        let container = self.nodes.tree.parent(wrapper).unwrap_or(wrapper);
         self.part_with(scene, (child, scope), container, wanted);
         self.hide(wrapper, true);
         self.touch(wrapper);
         for layer in self.panes[pane].layers.take_rest() {
-            self.pane_of_layer.remove(&layer);
+            self.panes.of_layer.remove(&layer);
             scene.remove_layer(layer);
         }
         self.panes[pane].sealed = false;
@@ -153,7 +153,7 @@ impl Host {
             }
         }
         keyed.wanted = Some(wanted);
-        self.regions_dirty = true;
+        self.due.regions = true;
     }
 
     /// Mounts a child of a keyed list, built in `scope`, as the container's last for now.
@@ -169,14 +169,14 @@ impl Host {
         let Some(container) = self.panes[pane].keyed.as_ref().map(|keyed| keyed.container) else {
             return bindings;
         };
-        self.mounting = Some(scope);
+        self.panes.mounting = Some(scope);
         let node = self.add(scene, pane, child, Some(container), &mut bindings);
-        self.mounting = None;
+        self.panes.mounting = None;
         if let Some(keyed) = &mut self.panes[pane].keyed {
             keyed.mounted.insert(id, (node, scope));
         }
         self.touch(node);
-        self.layout_dirty = true;
+        self.due.layout = true;
         bindings
     }
 
@@ -192,10 +192,10 @@ impl Host {
         let listed = wanted.iter().filter_map(|id| keyed.mounted.get(id));
         let listed = listed.map(|(node, _)| *node);
         let nodes = keyed.fixed.iter().copied().chain(listed);
-        self.tree.arrange(container, nodes);
+        self.nodes.tree.arrange(container, nodes);
         keyed.builders.clear();
         self.touch(container);
-        self.layout_dirty = true;
+        self.due.layout = true;
     }
 
     /// Unmounts the children whose keys left a keyed list, and asks for the ones that are new.
@@ -243,9 +243,10 @@ impl Host {
 
     /// Trims lists that got shorter, and finds what `show` and `each` have to mount and unmount.
     pub(super) fn settle_regions(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
-        self.regions_dirty = false;
+        self.due.regions = false;
         let shrinking: Vec<_> = self
-            .pane_order
+            .panes
+            .order
             .iter()
             .copied()
             .filter(|&pane| self.panes[pane].rows.as_ref().is_some_and(|rows| rows.trim))
@@ -255,7 +256,7 @@ impl Host {
         }
         self.settle_keys(scene, wanted);
         let mut leaving = Vec::new();
-        for &index in &self.pane_order {
+        for &index in &self.panes.order {
             let Some(region) = &self.panes[index].region else {
                 continue;
             };
@@ -271,17 +272,18 @@ impl Host {
             }
         }
         for pane in leaving {
-            if self.pane_order.contains(&pane) {
+            if self.panes.order.contains(&pane) {
                 self.leave(scene, pane, wanted);
             }
         }
-        for pane in &mut self.panes {
+        for pane in &mut self.panes.all {
             if let Some(region) = &mut pane.region {
                 region.settled = true;
             }
         }
         let listed: Vec<usize> = self
-            .pane_order
+            .panes
+            .order
             .iter()
             .copied()
             .filter(|index| {
@@ -302,7 +304,7 @@ pub(super) fn mount_wanted(
     find: impl FnOnce(&mut Host, &mut Scene, &mut Vec<Wanted>),
 ) -> bool {
     let mut wanted = with(|host| {
-        let mut wanted = std::mem::take(&mut host.row_scratch.wanted);
+        let mut wanted = std::mem::take(&mut host.lists.scratch.wanted);
         find(host, scene, &mut wanted);
         wanted
     });
@@ -374,8 +376,8 @@ pub(super) fn mount_wanted(
         }
     }
     with(|host| {
-        if wanted.capacity() > host.row_scratch.wanted.capacity() {
-            host.row_scratch.wanted = wanted;
+        if wanted.capacity() > host.lists.scratch.wanted.capacity() {
+            host.lists.scratch.wanted = wanted;
         }
     });
     changed

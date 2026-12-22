@@ -14,12 +14,12 @@ impl Host {
     /// Gives the slots back once most have been free for a while; notes when they became so.
     pub(super) fn compact_if_due(&mut self, now: Instant) {
         if !self.is_sparse() {
-            self.sparse_since = None;
+            self.nodes.sparse_since = None;
             return;
         }
-        let since = *self.sparse_since.get_or_insert_with(|| {
-            last_to_first(self.frames.len(), &mut self.free_nodes);
-            last_to_first(self.labels.len(), &mut self.free_labels);
+        let since = *self.nodes.sparse_since.get_or_insert_with(|| {
+            last_to_first(self.nodes.frames.len(), &mut self.nodes.free);
+            last_to_first(self.labels.all.len(), &mut self.labels.free);
             now
         });
         if now >= since + SPARSE_FOR {
@@ -29,46 +29,46 @@ impl Host {
 
     /// When most slots will have been free for long enough to be given back.
     pub(super) fn compact_due(&self) -> Option<Instant> {
-        self.sparse_since.map(|since| since + SPARSE_FOR)
+        self.nodes.sparse_since.map(|since| since + SPARSE_FOR)
     }
 
     /// Whether most node slots are free, with enough freed since they were last given back, and
     /// no finger holds what may be gone.
     fn is_sparse(&self) -> bool {
-        let free = self.free_nodes.len();
-        let held = !self.fingers.is_empty() || self.pinch.is_some();
-        !held && self.freed >= MANY_FREE && free > 2 * (self.frames.len() - free)
+        let free = self.nodes.free.len();
+        let held = !self.pointers.fingers.is_empty() || self.pointers.pinch.is_some();
+        !held && self.nodes.freed >= MANY_FREE && free > 2 * (self.nodes.frames.len() - free)
     }
 
     /// Drops the slots past the last node and label in use.
     fn compact(&mut self) {
-        self.freed = 0;
-        self.sparse_since = None;
-        let end = past_last_in_use(&vacancies(self.frames.len(), &self.free_nodes));
-        if let Some(gone) = self.generations[end..].iter().copied().max() {
-            self.generation_floor = self.generation_floor.max(gone.wrapping_add(1));
+        self.nodes.freed = 0;
+        self.nodes.sparse_since = None;
+        let end = past_last_in_use(&vacancies(self.nodes.frames.len(), &self.nodes.free));
+        if let Some(gone) = self.nodes.generations[end..].iter().copied().max() {
+            self.nodes.floor = self.nodes.floor.max(gone.wrapping_add(1));
         }
-        self.tree.truncate(end);
-        cut(&mut self.frames, end);
-        cut(&mut self.lifts, end);
-        cut(&mut self.noted, end);
-        cut(&mut self.touched, end);
-        cut(&mut self.resized, end);
-        cut(&mut self.styles, end);
-        cut(&mut self.quads, end);
-        cut(&mut self.label_of, end);
-        cut(&mut self.picture_of, end);
-        cut(&mut self.pane_of, end);
-        cut(&mut self.moved_of, end);
-        cut(&mut self.generations, end);
-        self.free_nodes.retain(|node| *node < end);
-        self.free_nodes.shrink_to_fit();
-        let labels = past_last_in_use(&vacancies(self.labels.len(), &self.free_labels));
-        cut(&mut self.labels, labels);
-        self.free_labels.retain(|label| *label < labels);
-        self.free_labels.shrink_to_fit();
+        self.nodes.tree.truncate(end);
+        cut(&mut self.nodes.frames, end);
+        cut(&mut self.nodes.lifts, end);
+        cut(&mut self.nodes.noted, end);
+        cut(&mut self.nodes.touched, end);
+        cut(&mut self.nodes.resized, end);
+        cut(&mut self.boxes.styles, end);
+        cut(&mut self.boxes.quads, end);
+        cut(&mut self.labels.of_node, end);
+        cut(&mut self.pictures.of_node, end);
+        cut(&mut self.panes.of_node, end);
+        cut(&mut self.panes.moved, end);
+        cut(&mut self.nodes.generations, end);
+        self.nodes.free.retain(|node| *node < end);
+        self.nodes.free.shrink_to_fit();
+        let labels = past_last_in_use(&vacancies(self.labels.all.len(), &self.labels.free));
+        cut(&mut self.labels.all, labels);
+        self.labels.free.retain(|label| *label < labels);
+        self.labels.free.shrink_to_fit();
         self.forget_past(end, labels);
-        self.layout_dirty = true;
+        self.due.layout = true;
     }
 
     /// Drops what still names a node or a label past the ones kept: all of them are gone.
@@ -77,13 +77,13 @@ impl Host {
             Thing::Text(label) => label < labels,
             Thing::Image(node) => node < nodes,
         };
-        self.restyled.retain(|node| *node < nodes);
-        self.retrimmed.retain(|node| *node < nodes);
-        self.reimaged.retain(|node| *node < nodes);
-        self.renewed.retain(|node| *node < nodes);
-        self.recolored.retain(|label| *label < labels);
-        self.unlit.retain(|thing| kept(*thing));
-        for pane in &mut self.panes {
+        self.boxes.restyled.retain(|node| *node < nodes);
+        self.boxes.retrimmed.retain(|node| *node < nodes);
+        self.pictures.changed.retain(|node| *node < nodes);
+        self.lists.renewed.retain(|node| *node < nodes);
+        self.labels.recolored.retain(|label| *label < labels);
+        self.due.unlit.retain(|thing| kept(*thing));
+        for pane in &mut self.panes.all {
             pane.holds.retain(|held| kept((*held).into()));
         }
     }

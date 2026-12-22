@@ -59,8 +59,8 @@ impl Host {
         let Some(guest) = self.guests.by_node.get(&node) else {
             return;
         };
-        let [left, top, right, bottom] = self.tree.style(node).padding;
-        let frame = self.frames[node];
+        let [left, top, right, bottom] = self.nodes.tree.style(node).padding;
+        let frame = self.nodes.frames[node];
         let (w, h) = (frame.w - left - right, frame.h - top - bottom);
         let content = Rect::new(frame.x + left, frame.y + top, w.max(0.0), h.max(0.0));
         let quads = &mut scene[guest.layer].quads;
@@ -74,7 +74,7 @@ impl Host {
         };
         guests.news.push((guest.number, None));
         guests.free.push(guest.number);
-        self.by_quad.remove(&(guest.layer, guest.place));
+        self.boxes.by_quad.remove(&(guest.layer, guest.place));
         let layer = &mut scene[guest.layer];
         if layer.quads.remove(guest.place).is_some() {
             layer.set_guest(None);
@@ -89,7 +89,7 @@ impl Host {
 
     /// The pane a view is in, unless it is on its way somewhere, which a touch stops.
     fn pane_at_rest(&self, scene: &Scene, guest: &Guest) -> Option<usize> {
-        let pane = *self.pane_of_layer.get(&guest.layer)?;
+        let pane = *self.panes.of_layer.get(&guest.layer)?;
         let around = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut around = std::iter::successors(Some(pane), around);
         let goes = scene[guest.layer].track().is_some() || around.any(|pane| self.coasts(pane));
@@ -100,7 +100,7 @@ impl Host {
     /// there, at rest.
     pub(super) fn guest_at(&self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         let hit = scene.hit_test(x, y)?;
-        let node = self.by_quad.get(&(hit.layer, hit.quad))?;
+        let node = self.boxes.by_quad.get(&(hit.layer, hit.quad))?;
         let guest = self.guests.by_node.get(node);
         let guest = guest.filter(|guest| guest.place == hit.quad)?;
         let pane = self.pane_at_rest(scene, guest)?;

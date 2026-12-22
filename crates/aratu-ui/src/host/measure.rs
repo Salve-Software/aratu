@@ -4,8 +4,8 @@ use super::Host;
 
 impl Host {
     pub(super) fn measure_rows(&mut self) {
-        for at in 0..self.measured_panes.len() {
-            let index = self.measured_panes[at];
+        for at in 0..self.panes.measured.len() {
+            let index = self.panes.measured[at];
             let pane = &mut self.panes[index];
             let Some(rows) = &mut pane.rows else {
                 continue;
@@ -13,7 +13,7 @@ impl Host {
             let Heights::Measured(heights) = &mut rows.heights else {
                 continue;
             };
-            let [_, above, width, _] = self.tree.place(rows.spacer);
+            let [_, above, width, _] = self.nodes.tree.place(rows.spacer);
             if width <= 0.0 {
                 continue;
             }
@@ -27,7 +27,7 @@ impl Host {
             }
             for row in &rows.mounted {
                 if row.shows < heights.count() {
-                    let [_, _, _, height] = self.tree.place(row.node);
+                    let [_, _, _, height] = self.nodes.tree.place(row.node);
                     if height.is_finite() {
                         changed |= heights.set(row.shows, height.max(1.0));
                     }
@@ -49,9 +49,9 @@ impl Host {
         if !matches!(rows.heights, Heights::Measured(_)) {
             return None;
         }
-        let [_, above, ..] = self.tree.place(rows.spacer);
-        let [.., height] = self.tree.place(node);
-        let insets = f64::from(above) + f64::from(self.tree.style(node).padding[3]);
+        let [_, above, ..] = self.nodes.tree.place(rows.spacer);
+        let [.., height] = self.nodes.tree.place(node);
+        let insets = f64::from(above) + f64::from(self.nodes.tree.style(node).padding[3]);
         Some((insets + rows.heights.extent(rows.gap) - f64::from(height)).max(0.0))
     }
 }

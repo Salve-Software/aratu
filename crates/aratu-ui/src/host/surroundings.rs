@@ -42,7 +42,7 @@ pub(super) fn scale_now() -> f32 {
 
 /// The fonts of the texts that ask for none, told before the first of them is mounted.
 pub(crate) fn set_font(font: Option<&'static FontFamily>) {
-    with(|host| host.font = font);
+    with(|host| host.labels.font = font);
 }
 
 pub(crate) fn set_text_scale(now: f32) {
@@ -84,8 +84,8 @@ pub(crate) fn set_safe_area(insets: Insets) {
         if untrack(|| area.get()) != insets {
             area.set(insets);
             with(|host| {
-                (host.covered, host.revealing) = (insets.bottom, true);
-                host.blink_from = clock::now();
+                (host.fields.covered, host.fields.revealing) = (insets.bottom, true);
+                host.fields.blink_from = clock::now();
             });
         }
     });

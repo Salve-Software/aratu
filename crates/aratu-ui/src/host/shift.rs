@@ -35,12 +35,14 @@ pub(crate) type Aside = (Signal<f32>, f32, Spring);
 
 impl Host {
     pub(super) fn add_shift(&mut self, node: usize, shift: Shift) {
-        self.shifts.insert(node, Shifting { shift, place: None });
+        self.passing
+            .shifts
+            .insert(node, Shifting { shift, place: None });
     }
 
     /// Has an element be wherever it is put next at once.
     pub(super) fn forget_place(&mut self, node: usize) {
-        if let Some(shifting) = self.shifts.get_mut(&node) {
+        if let Some(shifting) = self.passing.shifts.get_mut(&node) {
             shifting.place = None;
         }
     }
@@ -54,16 +56,16 @@ impl Host {
         place: [f32; 2],
         frame: Rect,
     ) {
-        let Some(shifting) = self.shifts.get_mut(&node) else {
+        let Some(shifting) = self.passing.shifts.get_mut(&node) else {
             return;
         };
         let shift = shifting.shift;
         let place_now = (frame.w.max(frame.h) > 0.0).then_some(place);
         let before = std::mem::replace(&mut shifting.place, place_now);
-        let Some((before, _)) = before.zip(place_now).filter(|_| !self.still) else {
+        let Some((before, _)) = before.zip(place_now).filter(|_| !self.passing.still) else {
             return;
         };
-        let was = self.frames[node];
+        let was = self.nodes.frames[node];
         let moved = [place[0] - before[0], place[1] - before[1]];
         let grown = match self.has_box(node) {
             true => [frame.w - was.w, frame.h - was.h],
@@ -82,21 +84,23 @@ impl Host {
             let ways = shift.aside.into_iter().zip(moved);
             let ways = ways.chain(shift.stretch.into_iter().zip(grown));
             let ways = ways.filter(|(_, by)| *by != 0.0);
-            self.shifted
+            self.passing
+                .shifted
                 .extend(ways.map(|(aside, by)| (aside, -by, shift.model)));
         }
     }
 
     /// Whether an element is in a row of a list that shows another index since the last layout.
     fn shows_another_row(&self, node: usize) -> bool {
-        let outward = |node: &usize| self.tree.parent(*node);
-        !self.renewed.is_empty()
-            && std::iter::successors(Some(node), outward).any(|node| self.renewed.contains(&node))
+        let outward = |node: &usize| self.nodes.tree.parent(*node);
+        !self.lists.renewed.is_empty()
+            && std::iter::successors(Some(node), outward)
+                .any(|node| self.lists.renewed.contains(&node))
     }
 
     /// Whether any of a box, laid out next to an element that moves by itself, shows now.
     pub(super) fn is_in_sight(&self, node: usize, frame: Rect) -> bool {
-        let Some(own) = self.moved_of[node] else {
+        let Some(own) = self.panes.moved[node] else {
             return false;
         };
         let around = &self.panes[self.panes[own].parent];

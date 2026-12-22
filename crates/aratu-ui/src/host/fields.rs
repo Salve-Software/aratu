@@ -1,4 +1,3 @@
-use super::bindings::Binding;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -10,6 +9,8 @@ use rustc_hash::FxHashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::Host;
+use super::bindings::Binding;
+use super::handles::Handles;
 use super::labels::Label;
 use super::nodes::NodeRef;
 use super::placing::{intersection, snap};
@@ -378,6 +379,41 @@ fn follow(
     }
 }
 
+/// The text fields, the one that is written in, and what follows from that.
+pub(super) struct Fields {
+    pub(super) by_node: FxHashMap<usize, Field>,
+    pub(super) focused: Option<usize>,
+    pub(super) told: Option<Option<usize>>,
+    pub(super) abandoned: Option<Signal<bool>>,
+    pub(super) summons: bool,
+    pub(super) blink_from: Instant,
+    pub(super) stale: bool,
+    pub(super) revision: u64,
+    pub(super) selecting: Option<usize>,
+    pub(super) revealing: bool,
+    pub(super) covered: f32,
+    pub(super) handles: Handles,
+}
+
+impl Default for Fields {
+    fn default() -> Self {
+        Self {
+            by_node: FxHashMap::default(),
+            focused: None,
+            told: Some(None),
+            abandoned: None,
+            summons: false,
+            blink_from: clock::now(),
+            stale: false,
+            revision: 0,
+            selecting: None,
+            revealing: false,
+            covered: 0.0,
+            handles: Handles::default(),
+        }
+    }
+}
+
 impl Host {
     /// Makes a field of a node whose only child is its text, or a scroll element with it inside.
     pub(super) fn add_field(&mut self, node: usize, spec: FieldSpec, bindings: &mut Vec<Binding>) {
@@ -386,14 +422,21 @@ impl Host {
         bindings.extend(read.map(|read| Binding::Field(node, read)));
         bindings.extend(spec.inks.map(|inks| Binding::FieldInk(node, inks)));
         bindings.extend(spec.focused.map(|focused| Binding::Focus(node, focused)));
-        let child = self.tree.children(node).next().expect("a field has text");
-        let inside = self.label_of[child].is_none().then_some(child);
-        let words = inside.map_or(Some(child), |inside| self.tree.children(inside).next());
+        let child = self
+            .nodes
+            .tree
+            .children(node)
+            .next()
+            .expect("a field has text");
+        let inside = self.labels.of_node[child].is_none().then_some(child);
+        let words = inside.map_or(Some(child), |inside| {
+            self.nodes.tree.children(inside).next()
+        });
         let words = words.expect("a field scrolls its text");
-        let label = self.label_of[words].and_then(|label| self.labels[label].as_ref());
+        let label = self.labels.of_node[words].and_then(|label| self.labels.all[label].as_ref());
         let tint = spec.tint.unwrap_or(spec.ink);
         let Rgba([red, green, blue, _]) = tint;
-        self.fields.insert(
+        self.fields.by_node.insert(
             node,
             Field {
                 value: spec.writes,
@@ -424,29 +467,36 @@ impl Host {
     }
 
     pub(super) fn remove_field(&mut self, scene: &mut Scene, node: usize) {
-        let Some(field) = self.fields.remove(&node) else {
+        let Some(field) = self.fields.by_node.remove(&node) else {
             return;
         };
         for marks in [field.selection, field.caret, field.mark] {
-            marks.remove(scene, &mut self.by_quad, field.layer);
+            marks.remove(scene, &mut self.boxes.by_quad, field.layer);
         }
-        self.selecting.take_if(|selecting| *selecting == node);
-        if self.focused == Some(node) {
+        self.fields
+            .selecting
+            .take_if(|selecting| *selecting == node);
+        if self.fields.focused == Some(node) {
             self.leave_field();
-            self.abandoned = field.focused;
+            self.fields.abandoned = field.focused;
         }
     }
 
     /// A field and its text as it is laid out.
     pub(super) fn field_and_label(&self, node: usize) -> Option<(&Field, &Label)> {
-        let field = self.fields.get(&node)?;
-        let label = self.label_of[field.words]?;
-        Some((field, self.labels[label].as_ref()?))
+        let field = self.fields.by_node.get(&node)?;
+        let label = self.labels.of_node[field.words]?;
+        Some((field, self.labels.all[label].as_ref()?))
     }
 
     /// The color of a field's text changed, and with it those of the marks that take after it.
     pub(super) fn field_ink(&mut self, node: usize, ink: Rgba) {
-        let Some(field) = self.fields.get_mut(&node).filter(|field| field.ink != ink) else {
+        let Some(field) = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .filter(|field| field.ink != ink)
+        else {
             return;
         };
         field.ink = ink;
@@ -460,7 +510,7 @@ impl Host {
 
     /// The value the field edits changed; from outside it replaces the edit in progress.
     pub(super) fn field_value(&mut self, node: usize, text: String) {
-        let Some(field) = self.fields.get_mut(&node) else {
+        let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
         };
         if field.editing.text != text {
@@ -471,7 +521,7 @@ impl Host {
     }
 
     fn show_field(&mut self, node: usize) {
-        let Some(field) = self.fields.get(&node) else {
+        let Some(field) = self.fields.by_node.get(&node) else {
             return;
         };
         let (shown, words) = (field.shown(), field.words);
@@ -486,23 +536,23 @@ impl Host {
 
     /// Shows the focused field as it was just edited, with its caret on and in sight.
     pub(super) fn show_edited(&mut self, node: usize) {
-        self.blink_from = clock::now();
-        self.revealing = true;
+        self.fields.blink_from = clock::now();
+        self.fields.revealing = true;
         self.show_field(node);
     }
 
     /// Something about the fields or their focus changed.
     pub(super) fn touch_fields(&mut self) {
-        self.fields_stale = true;
-        self.fields_revision = self.fields_revision.wrapping_add(1);
+        self.fields.stale = true;
+        self.fields.revision = self.fields.revision.wrapping_add(1);
     }
 
     /// The field under a point, if any.
     pub(super) fn field_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
         let hit = scene.hit_test(x, y)?;
-        let node = self.by_quad.get(&(hit.layer, hit.quad)).copied();
+        let node = self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied();
         let mut nodes = self.ancestors(node);
-        nodes.find(|node| self.fields.contains_key(node))
+        nodes.find(|node| self.fields.by_node.contains_key(node))
     }
 
     /// The place in a field's text nearest to a point of the window.
@@ -510,7 +560,7 @@ impl Host {
         let Some((field, label)) = self.field_and_label(node) else {
             return Position::default();
         };
-        let pane = self.pane_of_layer.get(&field.layer);
+        let pane = self.panes.of_layer.get(&field.layer);
         let point = pane.and_then(|pane| self.content_at(*pane, [x, y]));
         let [x, y] = point.unwrap_or([x, y]);
         let [left, top] = label.origin;
@@ -534,11 +584,11 @@ impl Host {
             return false;
         };
         let at = self.position_under(node, at);
-        let field = self.fields.get_mut(&node).expect("a field");
+        let field = self.fields.by_node.get_mut(&node).expect("a field");
         field.settle();
         if touch && presses == 1 && !field.writes() {
             field.editing.place(at.byte, false);
-            if self.focused == Some(node) {
+            if self.fields.focused == Some(node) {
                 self.leave_field();
             }
             return false;
@@ -557,14 +607,14 @@ impl Host {
                 field.upstream = at.upstream;
             }
         }
-        self.focused = Some(node);
+        self.fields.focused = Some(node);
         self.show_edited(node);
         true
     }
 
     /// Takes the end of a selection to a place, as the pointer that began it moves.
     pub(super) fn select_to(&mut self, node: usize, to: Position) {
-        let Some(field) = self.fields.get_mut(&node) else {
+        let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
         };
         if field.extend(field.editing.anchor, to) {
@@ -574,47 +624,47 @@ impl Host {
 
     pub(super) fn leave_field(&mut self) {
         self.put_handles_away();
-        if self.focused.take().is_some() {
+        if self.fields.focused.take().is_some() {
             self.touch_fields();
         }
     }
 
     /// Has a field focused or not, as its signal says.
     pub(super) fn want_focus(&mut self, node: usize, wanted: bool) {
-        match (wanted, self.focused == Some(node)) {
+        match (wanted, self.fields.focused == Some(node)) {
             (true, false) => self.focus_field(node),
             (false, true) => self.leave_field(),
             _ => {}
         }
-        self.focus_told = None;
+        self.fields.told = None;
     }
 
     /// The signals of the fields with what to say, if another has the focus than was told.
     pub(super) fn refocused(&mut self) -> Vec<(Signal<bool>, bool)> {
-        if self.focus_told.replace(self.focused) == Some(self.focused) {
+        if self.fields.told.replace(self.fields.focused) == Some(self.fields.focused) {
             return Vec::new();
         }
-        let left = self.abandoned.take().map(|signal| (signal, false));
-        let fields = self.fields.iter();
+        let left = self.fields.abandoned.take().map(|signal| (signal, false));
+        let fields = self.fields.by_node.iter();
         let told = fields.filter_map(|(node, field)| {
             let signal = field.focused?;
-            Some((signal, self.focused == Some(*node)))
+            Some((signal, self.fields.focused == Some(*node)))
         });
         told.chain(left).collect()
     }
 
     /// Focuses a field with its cursor at the end, as its signal or an assistive technology asks.
     pub(super) fn focus_field(&mut self, node: usize) {
-        let Some(field) = self.fields.get_mut(&node) else {
+        let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
         };
         field.settle();
         self.put_handles_away();
-        let field = self.fields.get_mut(&node).expect("a field");
+        let field = self.fields.by_node.get_mut(&node).expect("a field");
         let end = field.editing.text.len();
         field.editing.place(end, false);
-        self.focused = Some(node);
-        self.summons = field.writes();
+        self.fields.focused = Some(node);
+        self.fields.summons = field.writes();
         self.show_edited(node);
     }
 
@@ -630,16 +680,20 @@ impl Host {
     /// Applies a key to the focused field; one that takes no writing only moves and copies.
     pub(super) fn key_field(&mut self, key: Key, modifiers: Modifiers) -> Edited {
         let mut edited = Edited::default();
-        let Some(node) = self.focused else {
+        let Some(node) = self.fields.focused else {
             return edited;
         };
         let writes = matches!(key, Key::Backspace | Key::Delete | Key::Enter)
             || (modifiers.command && key == Key::Character('x'));
-        if writes && !self.fields[&node].writes() {
+        if writes && !self.fields.by_node[&node].writes() {
             return edited;
         }
         self.put_handles_away();
-        let field = self.fields.get_mut(&node).expect("the focused field");
+        let field = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .expect("the focused field");
         let goal = field.goal;
         if !field.composing.is_empty() || field.marked.is_some() {
             field.settle();
@@ -650,14 +704,18 @@ impl Host {
             (Some((start, _)), Some((end, _))) => start.byte..end.byte,
             _ => 0..0,
         };
-        let (many, extend) = (self.fields[&node].multiline, modifiers.shift);
+        let (many, extend) = (self.fields.by_node[&node].multiline, modifiers.shift);
         let rows = match (many && !modifiers.command, key) {
             (true, Key::Up) => Some(Way::Up),
             (true, Key::Down) => Some(Way::Down),
             _ => None,
         };
         let way = rows.and_then(|way| self.way_from(node, way));
-        let field = self.fields.get_mut(&node).expect("the focused field");
+        let field = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .expect("the focused field");
         let before = field.editing.text.clone();
         let whole = Unit::Line(0..before.len());
         let row_end = end.is_some_and(|(end, _)| end.upstream);
@@ -709,7 +767,9 @@ impl Host {
 
     /// The focused field, if it takes writing.
     pub(super) fn writing(&self) -> Option<usize> {
-        self.focused.filter(|node| self.fields[node].writes())
+        self.fields
+            .focused
+            .filter(|node| self.fields.by_node[node].writes())
     }
 
     /// Puts typed or committed text in the focused field.
@@ -718,7 +778,11 @@ impl Host {
             return Edited::default();
         };
         self.put_handles_away();
-        let field = self.fields.get_mut(&node).expect("the focused field");
+        let field = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .expect("the focused field");
         field.settle();
         let text = field.accepted(text);
         field.editing.insert(&text);
@@ -735,6 +799,7 @@ impl Host {
         let (node, holds) = (target.node, self.holds(target));
         let field = self
             .fields
+            .by_node
             .get_mut(&node)
             .filter(|field| holds && field.writes());
         let Some(field) = field else {
@@ -745,7 +810,7 @@ impl Host {
         field.editing.select(0..field.editing.text.len());
         field.editing.insert(&text);
         let write = field.written();
-        match self.focused == Some(node) {
+        match self.fields.focused == Some(node) {
             true => {
                 self.put_handles_away();
                 self.show_edited(node);
@@ -764,7 +829,11 @@ impl Host {
             return Edited::default();
         };
         self.put_handles_away();
-        let field = self.fields.get_mut(&node).expect("the focused field");
+        let field = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .expect("the focused field");
         let mut write = None;
         if !text.is_empty() && !field.editing.selection().is_empty() {
             field.editing.insert("");
@@ -780,10 +849,14 @@ impl Host {
 
     /// Takes what an input method says the focused field holds; of a read-only one, the selection.
     pub(super) fn restore_field(&mut self, state: EditState) -> Edited {
-        let Some(node) = self.focused else {
+        let Some(node) = self.fields.focused else {
             return Edited::default();
         };
-        let field = self.fields.get_mut(&node).expect("the focused field");
+        let field = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .expect("the focused field");
         let text = match field.multiline {
             true => state.text,
             false => state.text.replace(['\r', '\n'], " "),
@@ -815,9 +888,13 @@ impl Host {
 
     #[cfg(test)]
     pub(super) fn rewind_fields(&mut self) {
-        let fields = self.fields.values().filter_map(|field| field.inside);
+        let fields = self
+            .fields
+            .by_node
+            .values()
+            .filter_map(|field| field.inside);
         for inside in fields.collect::<Vec<_>>() {
-            if let Some(pane) = self.pane_of[inside] {
+            if let Some(pane) = self.panes.of_node[inside] {
                 self.scroll_to(pane, 0.0);
             }
         }
@@ -825,13 +902,13 @@ impl Host {
 
     /// The focused field for the platform's input method: where its caret is and what it holds.
     pub(super) fn text_input(&self) -> Option<TextInput> {
-        let node = self.focused?;
+        let node = self.fields.focused?;
         let (field, label) = self.field_and_label(node)?;
         let (outer, around) = match field.inside {
-            Some(inside) => (self.panes[self.pane_of[inside]?].parent, inside),
-            None => (*self.pane_of_layer.get(&field.layer)?, field.words),
+            Some(inside) => (self.panes[self.panes.of_node[inside]?].parent, inside),
+            None => (*self.panes.of_layer.get(&field.layer)?, field.words),
         };
-        let text = self.shown_rect(outer, self.frames[around]);
+        let text = self.shown_rect(outer, self.nodes.frames[around]);
         Some(TextInput {
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],
@@ -847,34 +924,39 @@ impl Host {
     }
 
     pub(super) fn take_submit(&mut self, node: usize) -> Option<(Submit, String)> {
-        let field = self.fields.get_mut(&node)?;
+        let field = self.fields.by_node.get_mut(&node)?;
         let handler = field.on_submit.take()?;
         Some((handler, field.editing.text.clone()))
     }
 
     pub(super) fn give_back_submit(&mut self, node: usize, handler: Submit) {
-        if let Some(field) = self.fields.get_mut(&node) {
+        if let Some(field) = self.fields.by_node.get_mut(&node) {
             field.on_submit = Some(handler);
         }
     }
 
     fn caret_shows(&self, now: Instant) -> bool {
-        let phase = now.saturating_duration_since(self.blink_from).as_millis() / BLINK.as_millis();
+        let phase = now
+            .saturating_duration_since(self.fields.blink_from)
+            .as_millis()
+            / BLINK.as_millis();
         phase.is_multiple_of(2)
     }
 
     /// When the caret next shows or hides, while a field that takes writing has the focus.
     pub(super) fn next_blink(&self, now: Instant) -> Option<Instant> {
         self.writing()?;
-        let since = now.saturating_duration_since(self.blink_from).as_millis();
+        let since = now
+            .saturating_duration_since(self.fields.blink_from)
+            .as_millis();
         let phases = since / BLINK.as_millis() + 1;
         let next = BLINK.as_millis() * phases;
-        Some(self.blink_from + Duration::from_millis(next as u64))
+        Some(self.fields.blink_from + Duration::from_millis(next as u64))
     }
 
     /// The caret of the focused field, where its text is laid out, and the layer of that.
     pub(super) fn caret_rect(&self) -> Option<(LayerId, Rect)> {
-        let node = self.focused?;
+        let node = self.fields.focused?;
         let (field, label) = self.field_and_label(node)?;
         let (_, at) = self.line_shown_at(node, field.shown_cursor())?;
         let x = (at.x - CARET_WIDTH / 2.0).max(label.origin[0]);
@@ -883,19 +965,19 @@ impl Host {
 
     /// Where a field shows its text in the window: its scroll element, or its text within its pane.
     pub(super) fn field_shown(&self, node: usize) -> Option<Rect> {
-        let field = self.fields.get(&node)?;
-        let pane = *self.pane_of_layer.get(&field.layer)?;
+        let field = self.fields.by_node.get(&node)?;
+        let pane = *self.panes.of_layer.get(&field.layer)?;
         let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
         let clip = self.panes[pane].clip.unwrap_or(window);
         Some(match field.inside {
             Some(_) => clip,
-            None => intersection(clip, self.shown_rect(pane, self.frames[field.words])),
+            None => intersection(clip, self.shown_rect(pane, self.nodes.frames[field.words])),
         })
     }
 
     /// The line, with no width, a caret at a place in the text of a field stands on.
     pub(super) fn line_at(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
-        let byte = self.fields.get(&node)?.shown_index(at.byte);
+        let byte = self.fields.by_node.get(&node)?.shown_index(at.byte);
         self.line_shown_at(node, Position { byte, ..at })
     }
 
@@ -909,7 +991,7 @@ impl Host {
     /// The caret of the focused field in the window, for the input method's window.
     pub(super) fn caret_area(&self) -> Option<[f32; 4]> {
         let (layer, caret) = self.caret_rect()?;
-        let caret = match self.pane_of_layer.get(&layer) {
+        let caret = match self.panes.of_layer.get(&layer) {
             Some(pane) => self.shown_rect(*pane, caret),
             None => caret,
         };
@@ -918,16 +1000,20 @@ impl Host {
 
     /// Puts each field's caret and selection where its text is now, or hides them.
     pub(super) fn place_fields(&mut self, scene: &mut Scene, scale: f32) {
-        if !self.fields_stale && self.focused.is_none() {
+        if !self.fields.stale && self.fields.focused.is_none() {
             return;
         }
-        self.fields_stale = false;
+        self.fields.stale = false;
         let blinking_on = self.caret_shows(clock::now());
         let caret = self.writing().and_then(|_| self.caret_rect());
         let caret = caret.map(|(_, caret)| caret);
         let mut selection = Vec::new();
         let mut mark = Vec::new();
-        if let Some((field, label)) = self.focused.and_then(|node| self.field_and_label(node)) {
+        if let Some((field, label)) = self
+            .fields
+            .focused
+            .and_then(|node| self.field_and_label(node))
+        {
             let [left, top] = label.origin;
             let text = label.content.as_str();
             label.paragraph.highlight(text, field.selected(), |rect| {
@@ -939,13 +1025,16 @@ impl Host {
             });
         }
         let caret = caret.filter(|_| blinking_on && selection.is_empty());
-        for (node, field) in &mut self.fields {
-            let (text, focused) = ((field.layer, field.words), self.focused == Some(*node));
+        for (node, field) in &mut self.fields.by_node {
+            let (text, focused) = (
+                (field.layer, field.words),
+                self.fields.focused == Some(*node),
+            );
             let [selection, mark, caret] = match focused {
                 true => [&selection[..], &mark[..], caret.as_slice()],
                 false => [&[][..]; 3],
             };
-            let nodes = &mut self.by_quad;
+            let nodes = &mut self.boxes.by_quad;
             field.selection.place(scene, nodes, text, selection, scale);
             field.mark.place(scene, nodes, text, mark, scale);
             field.caret.place(scene, nodes, text, caret, scale);

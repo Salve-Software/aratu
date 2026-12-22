@@ -63,12 +63,12 @@ pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
 
 /// Whether a field was focused by other than a touch, which wants the keyboard then.
 pub(crate) fn take_summons() -> bool {
-    with(|host| std::mem::take(&mut host.summons))
+    with(|host| std::mem::take(&mut host.fields.summons))
 }
 
 /// Moves on whenever a field, or which one has the focus, may have changed.
 pub(crate) fn fields_revision() -> u64 {
-    with(|host| host.fields_revision)
+    with(|host| host.fields.revision)
 }
 
 pub(crate) fn text_input() -> Option<TextInput> {

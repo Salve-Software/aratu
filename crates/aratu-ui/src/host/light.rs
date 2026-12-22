@@ -194,7 +194,7 @@ impl Host {
 
     pub(super) fn pane_with(&self, thing: Thing) -> Option<usize> {
         match thing {
-            Thing::Text(label) => self.labels[label].as_ref()?.pane,
+            Thing::Text(label) => self.labels.all[label].as_ref()?.pane,
             Thing::Image(node) => self.pane_of_image(node),
         }
     }
@@ -207,7 +207,9 @@ impl Host {
     /// The part of a scroll element's box that may be in sight: near it, for one inside another.
     fn box_near_sight(&self, index: usize) -> Rect {
         let pane = &self.panes[index];
-        let frame = pane.node.map_or(Rect::default(), |node| self.frames[node]);
+        let frame = pane
+            .node
+            .map_or(Rect::default(), |node| self.nodes.frames[node]);
         let outer = &self.panes[pane.parent];
         match outer.lit.filter(|_| outer.culls) {
             Some(lit) => intersection(frame, lit),
@@ -271,7 +273,7 @@ impl Host {
 
     /// All that an element that turns, grows or slides holds while a box thrice its own is near.
     fn whole_or_none(&self, turn: Turn, near: Rect) -> Rect {
-        let Rect { x, y, w, h } = self.frames[turn.node];
+        let Rect { x, y, w, h } = self.nodes.frames[turn.node];
         let around = Rect::new(x - w, y - h, 3.0 * w, 3.0 * h);
         match overlap(around, near) {
             true => EVERYWHERE,
@@ -281,8 +283,8 @@ impl Host {
 
     /// Puts in the scene what came near sight and what was placed there, and takes out the rest.
     pub(super) fn light(&mut self, scene: &mut Scene, scale: f32) {
-        for at in 0..self.pane_order.len() {
-            let index = self.pane_order[at];
+        for at in 0..self.panes.order.len() {
+            let index = self.panes.order[at];
             if self.panes[index].culls
                 && let Some(lit) = self.wanted_light(index)
             {
@@ -292,11 +294,11 @@ impl Host {
                 }
             }
         }
-        let mut placed = std::mem::take(&mut self.unlit);
+        let mut placed = std::mem::take(&mut self.due.unlit);
         for thing in placed.drain(..) {
             self.light_thing(scene, thing, scale);
         }
-        self.unlit = placed;
+        self.due.unlit = placed;
     }
 
     /// Goes over all of a pane, first what leaves the scene so that what comes takes its slots.
@@ -317,13 +319,13 @@ impl Host {
         let lit = pane.lit.unwrap_or_default();
         match thing {
             Thing::Text(label) => {
-                let label = self.labels[label].as_ref();
+                let label = self.labels.all[label].as_ref();
                 label.is_some_and(|label| overlap(label.reach(), lit))
             }
             Thing::Image(node) => {
                 let sooner = SOONER * pane.axis.component(lit.w, lit.h);
                 let lit = stretched(lit, pane.axis, sooner, sooner);
-                overlap(self.frames[node], lit)
+                overlap(self.nodes.frames[node], lit)
             }
         }
     }
@@ -336,7 +338,7 @@ impl Host {
         match thing {
             Thing::Text(label) => {
                 let lit = pane.culls.then(|| pane.lit.unwrap_or_default());
-                let size = self.labels[label]
+                let size = self.labels.all[label]
                     .as_ref()
                     .map_or(0.0, |label| label.paragraph.style().size);
                 let detail = pane.detail.min((LARGEST_EM / (size * scale)).max(1.0));
@@ -352,10 +354,10 @@ impl Host {
 
     /// Puts the rows of a text that are in `lit` where they go in the scene, or all without one.
     fn light_text(&mut self, scene: &mut Scene, label: usize, lit: Option<Rect>, scale: f32) {
-        let Some(text) = self.text.as_mut() else {
+        let Some(text) = self.labels.system.as_mut() else {
             return;
         };
-        let label = self.labels[label].as_mut().expect("mounted label");
+        let label = self.labels.all[label].as_mut().expect("mounted label");
         let rows = match is_empty(label.frame) {
             true => 0..0,
             false => label.rows_in(lit),
@@ -367,7 +369,7 @@ impl Host {
             true => rows.start.max(label.rows.start)..rows.end.min(label.rows.end),
             false => 0..0,
         };
-        let emitted = &mut self.emitted;
+        let emitted = &mut self.labels.emitted;
         let at = label.origin;
         if rows.is_empty() {
             label.leave(&mut scene[label.layer]);

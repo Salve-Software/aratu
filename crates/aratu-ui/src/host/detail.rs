@@ -22,25 +22,25 @@ fn detail_for(by: f32) -> f32 {
 impl Host {
     /// Starts the wait anew when a pane grew or shrank past the detail its images have.
     pub(super) fn note_growth(&mut self, index: usize) {
-        let pane = &mut self.panes[index];
+        let pane = &mut self.panes.all[index];
         let by = pane.transform.scale();
         if std::mem::replace(&mut pane.grown, by) != by && detail_for(by) != pane.detail {
-            self.sharpen_at = Some(clock::now() + STILL);
+            self.motions.sharpen_at = Some(clock::now() + STILL);
         }
     }
 
     /// Whether the wait is over, with nothing on its way that the scene was told of.
     pub(super) fn is_due_to_sharpen(&self, now: Instant) -> bool {
-        let still = !animation::is_baked() && self.glides.is_empty();
-        still && self.sharpen_at.is_some_and(|at| at <= now)
+        let still = !animation::is_baked() && self.motions.glides.is_empty();
+        still && self.motions.sharpen_at.is_some_and(|at| at <= now)
     }
 
     /// Makes what each pane shows for the size it shows at, where that is not what it had.
     pub(super) fn sharpen(&mut self, scene: &mut Scene, scale: f32) {
-        self.sharpen_at = None;
+        self.motions.sharpen_at = None;
         let mut changed = Vec::new();
-        for &index in &self.pane_order {
-            let pane = &mut self.panes[index];
+        for &index in &self.panes.order {
+            let pane = &mut self.panes.all[index];
             let detail = detail_for(pane.grown);
             if std::mem::replace(&mut pane.detail, detail) != detail {
                 changed.push(index);
@@ -49,14 +49,14 @@ impl Host {
         if changed.is_empty() {
             return;
         }
-        for node in 0..self.picture_of.len() {
+        for node in 0..self.pictures.of_node.len() {
             let pane = self.pane_of_image(node);
             if pane.is_some_and(|pane| changed.contains(&pane)) {
                 self.light_thing(scene, Thing::Image(node), scale);
             }
         }
-        for label in 0..self.labels.len() {
-            let label_pane = self.labels[label].as_ref().and_then(|label| label.pane);
+        for label in 0..self.labels.all.len() {
+            let label_pane = self.labels.all[label].as_ref().and_then(|label| label.pane);
             if label_pane.is_some_and(|pane| changed.contains(&pane)) {
                 self.light_thing(scene, Thing::Text(label), scale);
             }
@@ -66,7 +66,7 @@ impl Host {
 
 /// When the images of an element that came to rest grown, or back, are made for its size.
 pub(crate) fn sharpen_due() -> Option<Instant> {
-    let at = with(|host| host.sharpen_at)?;
+    let at = with(|host| host.motions.sharpen_at)?;
     Some(animation::baked_until().map_or(at, |until| at.max(until)))
 }
 

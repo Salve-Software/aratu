@@ -1,10 +1,12 @@
 use aratu_reactive::untrack;
 use aratu_scene::{Rect, Transform};
 use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, AccessState, Role};
+use rustc_hash::FxHashMap;
 
 use super::fields::Field;
 use super::gestures::tap;
 use super::links::{LinkRef, tap_link};
+use super::mark::Mark;
 use super::nodes::NodeRef;
 use super::placing::intersection;
 use super::writing::finish;
@@ -26,11 +28,19 @@ struct Placement {
 /// How much of what shows a turned page leaves behind.
 const PAGE: f32 = 0.85;
 
+/// What assistive technologies are told that is not in the scene.
+#[derive(Default)]
+pub(super) struct Reading {
+    pub(super) specs: FxHashMap<usize, AccessSpec>,
+    pub(super) mark: Mark,
+    pub(super) came: bool,
+}
+
 impl Host {
     /// What assistive technologies may read, in the order of the tree.
     pub(super) fn access(&self) -> Vec<Access> {
         let mut read = Vec::new();
-        if !self.panes.is_empty() && !self.frames.is_empty() {
+        if !self.panes.all.is_empty() && !self.nodes.frames.is_empty() {
             let screen = Placement {
                 shift: [0.0, 0.0],
                 clip: None,
@@ -45,17 +55,17 @@ impl Host {
     }
 
     fn visit_access(&self, node: usize, mut placement: Placement, read: &mut Vec<Access>) {
-        let spec = self.access_specs.get(&node);
+        let spec = self.reading.specs.get(&node);
         if spec.is_some_and(|spec| spec.hidden) || self.parents_free(node) {
             return;
         }
-        if let Some(pane) = self.moved_of[node] {
+        if let Some(pane) = self.panes.moved[node] {
             if self.panes[pane].fade <= 0.0 {
                 return;
             }
             placement = self.placement(pane, placement);
         }
-        let frame = self.frames[node];
+        let frame = self.nodes.frames[node];
         if frame.w <= 0.0 || frame.h <= 0.0 {
             return;
         }
@@ -87,7 +97,11 @@ impl Host {
             .or_else(|| self.natural_role(node));
         if let Some(role) = role {
             let label = spec.and_then(|spec| spec.label.clone());
-            let field = self.fields.get(&node).filter(|field| field.writes());
+            let field = self
+                .fields
+                .by_node
+                .get(&node)
+                .filter(|field| field.writes());
             let (label, value) = match field.filter(|_| role == Role::TextField) {
                 Some(field) => {
                     let label = label.unwrap_or_else(|| field.placeholder().to_owned());
@@ -104,7 +118,8 @@ impl Host {
                     label,
                     value,
                     field: field.map(|field| AccessField {
-                        selection: (self.focused == Some(node)).then(|| field.selected_in_utf16()),
+                        selection: (self.fields.focused == Some(node))
+                            .then(|| field.selected_in_utf16()),
                         secure: field.is_secure(),
                         multiline: field.is_multiline(),
                     }),
@@ -126,7 +141,7 @@ impl Host {
             }
             return;
         }
-        if let Some(index) = self.pane_of[node] {
+        if let Some(index) = self.panes.of_node[node] {
             let pane = &self.panes[index];
             let mut within = self.placement(index, placement);
             if pane.node.is_some() && pane.extent > 0.0 {
@@ -168,7 +183,7 @@ impl Host {
                 return;
             }
         }
-        for child in self.tree.children(node) {
+        for child in self.nodes.tree.children(node) {
             self.visit_access(child, placement, read);
         }
     }
@@ -176,13 +191,13 @@ impl Host {
     /// Takes a scroll element most of what it shows on or back.
     pub(super) fn turn_page(&mut self, target: NodeRef, on: bool) {
         let pane = match self.holds(target) && !self.parents_free(target.node) {
-            true => self.pane_of[target.node],
+            true => self.panes.of_node[target.node],
             false => None,
         };
         let Some(index) = pane.filter(|pane| self.panes[*pane].node.is_some()) else {
             return;
         };
-        let frame = self.frames[target.node];
+        let frame = self.nodes.frames[target.node];
         let pane = &self.panes[index];
         let page = f64::from(pane.axis.component(frame.w, frame.h) * PAGE);
         let to = if on {
@@ -193,7 +208,7 @@ impl Host {
         let to = to.clamp(0.0, pane.extent);
         self.panes[index].momentum.stop();
         self.panes[index].scrolled = to;
-        self.scroll_dirty = true;
+        self.due.scroll = true;
     }
 
     /// Scrolls what an element is in, as little as shows it whole, or its start when it is larger.
@@ -201,15 +216,18 @@ impl Host {
         if !self.holds(target) || self.parents_free(target.node) {
             return;
         }
-        self.reveal_in(self.pane_around(target.node), self.frames[target.node]);
+        self.reveal_in(
+            self.pane_around(target.node),
+            self.nodes.frames[target.node],
+        );
     }
 
     /// The pane an element is drawn in, which is its own when it moves by itself.
     pub(super) fn pane_around(&self, node: usize) -> usize {
-        let outward = |node: &usize| self.tree.parent(*node);
+        let outward = |node: &usize| self.nodes.tree.parent(*node);
         let around = std::iter::successors(outward(&node), outward)
-            .find_map(|node| self.pane_of[node].or(self.moved_of[node]));
-        self.moved_of[node].or(around).unwrap_or(0)
+            .find_map(|node| self.panes.of_node[node].or(self.panes.moved[node]));
+        self.panes.moved[node].or(around).unwrap_or(0)
     }
 
     fn placement(&self, pane: usize, around: Placement) -> Placement {
@@ -224,37 +242,39 @@ impl Host {
 
     /// A node whose slot was freed: removed nodes have no parent and are not the root.
     pub(super) fn parents_free(&self, node: usize) -> bool {
-        node != 0 && self.tree.parent(node).is_none()
+        node != 0 && self.nodes.tree.parent(node).is_none()
     }
 
     /// Whether an element is checked, off, picked or stepped, as its spec and its handlers say.
     fn state_of(&self, node: usize) -> AccessState {
-        let spec = self.access_specs.get(&node);
+        let spec = self.reading.specs.get(&node);
         let read =
             |of: fn(&AccessSpec) -> Option<&dyn Fn() -> bool>| spec.and_then(of).map(untrack);
         AccessState {
             checked: read(|spec| spec.checked.as_deref()),
             off: read(|spec| spec.off.as_deref()).unwrap_or(false),
             picked: read(|spec| spec.picked.as_deref()).unwrap_or(false),
-            steps: self.steps.contains_key(&node),
+            steps: self.listeners.steps.contains_key(&node),
         }
     }
 
     /// Whether an element does nothing for now, as assistive technologies are told.
     pub(super) fn is_off(&self, node: usize) -> bool {
-        let spec = self.access_specs.get(&node);
+        let spec = self.reading.specs.get(&node);
         spec.and_then(|spec| spec.off.as_ref()).is_some_and(untrack)
     }
 
     fn natural_role(&self, node: usize) -> Option<Role> {
-        let field = self.fields.get(&node);
+        let field = self.fields.by_node.get(&node);
         if let Some(number) = self.guests.number(node) {
             Some(Role::Guest(number))
         } else if field.is_some_and(Field::writes) {
             Some(Role::TextField)
-        } else if self.taps.contains_key(&node) || self.steps.contains_key(&node) {
+        } else if self.listeners.taps.contains_key(&node)
+            || self.listeners.steps.contains_key(&node)
+        {
             Some(Role::Button)
-        } else if field.is_some() || self.label_of[node].is_some() {
+        } else if field.is_some() || self.labels.of_node[node].is_some() {
             Some(Role::Text)
         } else {
             None
@@ -266,7 +286,8 @@ impl Host {
         let mut texts = Vec::new();
         let mut pending = vec![node];
         while let Some(at) = pending.pop() {
-            if let Some(label) = self.label_of[at].and_then(|label| self.labels[label].as_ref())
+            if let Some(label) =
+                self.labels.of_node[at].and_then(|label| self.labels.all[label].as_ref())
                 && !label.content.is_empty()
             {
                 texts.push(match label.paragraph.has_spans() {
@@ -275,7 +296,7 @@ impl Host {
                 });
             }
             let first = pending.len();
-            pending.extend(self.tree.children(at));
+            pending.extend(self.nodes.tree.children(at));
             pending[first..].reverse();
         }
         texts.join(", ")
@@ -287,13 +308,13 @@ impl Host {
         if !self.holds(target) || self.parents_free(node) {
             return false;
         }
-        if let Some(field) = self.fields.get(&node) {
+        if let Some(field) = self.fields.by_node.get(&node) {
             if field.writes() {
                 self.focus_field(node);
             }
             return false;
         }
-        self.taps.contains_key(&node) && !self.is_off(node)
+        self.listeners.taps.contains_key(&node) && !self.is_off(node)
     }
 }
 
@@ -317,7 +338,7 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Step(up) => {
             if with(|host| host.holds(target) && !host.is_off(target.node)) {
-                gestures::call(target, |host| &mut host.steps, |step| step(up));
+                gestures::call(target, |host| &mut host.listeners.steps, |step| step(up));
             }
         }
         AccessAction::Mark { color, width } => with(|host| host.mark(target, color, width)),
@@ -330,10 +351,10 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
 
 /// Says that another screen came in, for assistive technologies to go to.
 pub(crate) fn screen_came() {
-    with(|host| host.came = true);
+    with(|host| host.reading.came = true);
 }
 
 /// Whether another screen came in since the last time this was asked.
 pub(crate) fn take_screen() -> bool {
-    with(|host| std::mem::take(&mut host.came))
+    with(|host| std::mem::take(&mut host.reading.came))
 }

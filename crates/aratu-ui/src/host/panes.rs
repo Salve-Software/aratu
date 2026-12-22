@@ -2,6 +2,7 @@
 
 use aratu_reactive::{Effect, Scope, Signal};
 use aratu_scene::{LayerId, Placement, Rect, Scene, Transform};
+use rustc_hash::FxHashMap;
 
 use super::elastic::Elastic;
 use super::ending::Lag;
@@ -152,6 +153,34 @@ impl Pane {
     }
 }
 
+/// The panes, in the order they paint, and which one each node and layer is in.
+#[derive(Default)]
+pub(super) struct Panes {
+    pub(super) all: Vec<Pane>,
+    pub(super) free: Vec<usize>,
+    pub(super) order: Vec<usize>,
+    pub(super) measured: Vec<usize>,
+    pub(super) of_node: Vec<Option<usize>>,
+    pub(super) moved: Vec<Option<usize>>,
+    pub(super) of_layer: FxHashMap<LayerId, usize>,
+    pub(super) painted: Vec<u32>,
+    pub(super) mounting: Option<Scope>,
+}
+
+impl std::ops::Index<usize> for Panes {
+    type Output = Pane;
+
+    fn index(&self, pane: usize) -> &Pane {
+        &self.all[pane]
+    }
+}
+
+impl std::ops::IndexMut<usize> for Panes {
+    fn index_mut(&mut self, pane: usize) -> &mut Pane {
+        &mut self.all[pane]
+    }
+}
+
 impl Host {
     /// The layer that what paints next in `pane` goes into, until `leave_layer` is told that it left.
     pub(super) fn layer_in(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
@@ -166,42 +195,42 @@ impl Host {
                 layer
             }
         };
-        self.painted[layer.index()] += 1;
+        self.panes.painted[layer.index()] += 1;
         layer
     }
 
     /// Gives a pane one more layer, with nothing painted in it yet.
     fn give_layer(&mut self, layer: LayerId, pane: usize) {
         let at = layer.index();
-        if at >= self.painted.len() {
-            self.painted.resize(at + 1, 0);
+        if at >= self.panes.painted.len() {
+            self.panes.painted.resize(at + 1, 0);
         }
-        self.painted[at] = 0;
-        self.pane_of_layer.insert(layer, pane);
+        self.panes.painted[at] = 0;
+        self.panes.of_layer.insert(layer, pane);
         self.panes[pane].layers.push(layer);
-        self.scroll_dirty = true;
+        self.due.scroll = true;
     }
 
     /// Notes that something painted in a layer left it. With nothing in it any more the layer goes,
     /// but for the first of its pane, or each pane between others would leave one behind.
     pub(super) fn leave_layer(&mut self, scene: &mut Scene, layer: LayerId) {
-        let Some(painted) = self.painted.get_mut(layer.index()) else {
+        let Some(painted) = self.panes.painted.get_mut(layer.index()) else {
             return;
         };
         *painted = painted.saturating_sub(1);
         if *painted > 0 {
             return;
         }
-        let Some(pane) = self.pane_of_layer.get(&layer) else {
+        let Some(pane) = self.panes.of_layer.get(&layer) else {
             return;
         };
-        let Pane { layers, sealed, .. } = &mut self.panes[*pane];
+        let Pane { layers, sealed, .. } = &mut self.panes.all[*pane];
         let Some(at) = layers.rest.iter().position(|one| *one == layer) else {
             return;
         };
         *sealed |= at + 1 == layers.rest.len();
         layers.rest.remove(at);
-        self.pane_of_layer.remove(&layer);
+        self.panes.of_layer.remove(&layer);
         scene.remove_layer(layer);
     }
 
@@ -216,7 +245,7 @@ impl Host {
             {
                 return false;
             }
-            let mut owner = self.pane_of_layer.get(layer).copied();
+            let mut owner = self.panes.of_layer.get(layer).copied();
             while let Some(index) = owner {
                 if index == pane {
                     return true;
@@ -251,31 +280,31 @@ impl Host {
         node: Option<usize>,
         parent: usize,
     ) -> usize {
-        let below = match self.panes.is_empty() {
+        let below = match self.panes.all.is_empty() {
             true => None,
             false => self.top_of(scene, parent),
         };
         let mut pane = Pane::new(node, parent);
-        let within = self.panes.get(parent).is_some_and(|outer| outer.culls);
+        let within = self.panes.all.get(parent).is_some_and(|outer| outer.culls);
         pane.culls = light::may_cull() && (node.is_some() || within);
-        pane.owner = match self.panes.is_empty() {
+        pane.owner = match self.panes.all.is_empty() {
             true => None,
-            false => self.mounting.or(self.panes[parent].owner),
+            false => self.panes.mounting.or(self.panes[parent].owner),
         };
-        let index = match self.free_panes.pop() {
+        let index = match self.panes.free.pop() {
             Some(index) => {
                 self.panes[index] = pane;
                 index
             }
             None => {
-                self.panes.push(pane);
-                self.panes.len() - 1
+                self.panes.all.push(pane);
+                self.panes.all.len() - 1
             }
         };
         if index != parent {
             self.panes[parent].sealed = true;
         }
-        self.pane_order.push(index);
+        self.panes.order.push(index);
         let layer = scene.insert_layer(below);
         self.give_layer(layer, index);
         index
@@ -284,14 +313,14 @@ impl Host {
     pub(super) fn set_offset(&mut self, pane: usize, by: [f32; 2]) {
         if self.panes[pane].offset != by {
             self.panes[pane].offset = by;
-            self.scroll_dirty = true;
+            self.due.scroll = true;
         }
     }
 
     pub(super) fn set_opacity(&mut self, pane: usize, opacity: f32) {
         if self.panes[pane].opacity != opacity {
             self.panes[pane].opacity = opacity;
-            self.scroll_dirty = true;
+            self.due.scroll = true;
         }
     }
 
@@ -300,7 +329,7 @@ impl Host {
             && turn.scale != by
         {
             turn.scale = by;
-            self.scroll_dirty = true;
+            self.due.scroll = true;
         }
     }
 
@@ -309,7 +338,7 @@ impl Host {
             && turn.radians != radians
         {
             turn.radians = radians;
-            self.scroll_dirty = true;
+            self.due.scroll = true;
         }
     }
 
@@ -318,7 +347,7 @@ impl Host {
             && turn.slide != by
         {
             turn.slide = by;
-            self.scroll_dirty = true;
+            self.due.scroll = true;
         }
     }
 
@@ -328,24 +357,24 @@ impl Host {
             self.close_pane(scene, overlay);
         }
         if let Some(thumb) = self.panes[pane].indicator.take() {
-            self.pane_of_layer.remove(&thumb.layer);
+            self.panes.of_layer.remove(&thumb.layer);
             scene.remove_layer(thumb.layer);
         }
         let layers = std::mem::take(&mut self.panes[pane].layers);
         let stretch = self.panes[pane].stretch.take();
         let stretched = stretch.map(|stretch| stretch.layer);
         for layer in layers.iter().chain(stretched) {
-            self.pane_of_layer.remove(&layer);
+            self.panes.of_layer.remove(&layer);
             scene.remove_layer(layer);
         }
-        self.pane_order.retain(|listed| *listed != pane);
-        self.glides.retain(|glide| glide.pane != pane);
-        self.measured_panes.retain(|listed| *listed != pane);
+        self.panes.order.retain(|listed| *listed != pane);
+        self.motions.glides.retain(|glide| glide.pane != pane);
+        self.panes.measured.retain(|listed| *listed != pane);
         self.panes[pane] = Pane::new(None, 0);
-        if let Some(motion) = self.motions.get_mut(pane) {
+        if let Some(motion) = self.motions.by_pane.get_mut(pane) {
             *motion = None;
         }
-        self.free_panes.push(pane);
+        self.panes.free.push(pane);
         self.drop_drags_over(pane);
     }
 }

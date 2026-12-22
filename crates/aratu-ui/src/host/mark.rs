@@ -17,21 +17,22 @@ pub(super) struct Mark {
 impl Host {
     /// Has a line of this width drawn around an element, and no other; of no width, around none.
     pub(super) fn mark(&mut self, target: NodeRef, color: Rgba, width: f32) {
-        self.mark.around = (width > 0.0).then_some((target, color, width));
+        self.reading.mark.around = (width > 0.0).then_some((target, color, width));
     }
 
     /// Puts the line around its element, above everything, on the way the element's pane goes.
     pub(super) fn place_mark(&mut self, scene: &mut Scene, scale: f32) {
-        if self.mark.around.is_none() && self.mark.drawn.is_none() {
+        if self.reading.mark.around.is_none() && self.reading.mark.drawn.is_none() {
             return;
         }
-        let (layer, quad) = *self.mark.drawn.get_or_insert_with(|| {
+        let (layer, quad) = *self.reading.mark.drawn.get_or_insert_with(|| {
             let layer = scene.push_layer();
             scene[layer].set_hit_testable(false);
             let hidden = QuadStyle::fill(Rgba::TRANSPARENT);
             (layer, scene[layer].quads.insert(Rect::default(), hidden))
         });
         let around = self
+            .reading
             .mark
             .around
             .filter(|(target, ..)| self.holds(*target) && !self.parents_free(target.node));
@@ -40,7 +41,7 @@ impl Host {
             return;
         };
         let line = QuadStyle::fill(Rgba::TRANSPARENT).radius(RADIUS);
-        let frame = snap(self.frames[target.node], scale);
+        let frame = snap(self.nodes.frames[target.node], scale);
         scene[layer].quads.set_rect(quad, frame);
         scene[layer]
             .quads

@@ -11,7 +11,7 @@ const MARGIN: [f32; 2] = [0.0, 8.0];
 impl Host {
     pub(super) fn reveal_caret(&mut self) {
         if let Some((layer, caret)) = self.caret_rect() {
-            let pane = self.pane_of_layer.get(&layer).copied().unwrap_or(0);
+            let pane = self.panes.of_layer.get(&layer).copied().unwrap_or(0);
             self.reveal_in(pane, caret);
         }
     }
@@ -22,10 +22,10 @@ impl Host {
         while index != 0 {
             self.refresh_extent(index);
             let outer = self.panes[index].parent;
-            let covered = self.view.1 - self.covered - self.panes[outer].shift[1];
+            let covered = self.view.1 - self.fields.covered - self.panes[outer].shift[1];
             let pane = &mut self.panes[index];
             if let Some(node) = pane.node {
-                let view = self.frames[node];
+                let view = self.nodes.frames[node];
                 let axis = pane.axis;
                 let part = |rect: Rect| match axis {
                     Axis::Horizontal => (rect.x, rect.w),
@@ -46,7 +46,7 @@ impl Host {
                 if scrolled != pane.scrolled {
                     pane.scrolled = scrolled;
                     pane.momentum.stop();
-                    self.scroll_dirty = true;
+                    self.due.scroll = true;
                 }
                 let gone = (scrolled - pane.base) as f32;
                 match axis {

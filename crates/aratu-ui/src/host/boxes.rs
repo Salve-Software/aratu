@@ -2,6 +2,7 @@
 
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
+use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::bindings::Binding;
@@ -147,6 +148,17 @@ impl Look {
     }
 }
 
+/// The box of each node, and which of them the scene has to be told of again.
+#[derive(Default)]
+pub(super) struct Boxes {
+    pub(super) styles: Vec<QuadStyle>,
+    pub(super) quads: Vec<Option<(LayerId, QuadId)>>,
+    pub(super) by_quad: FxHashMap<(LayerId, QuadId), usize>,
+    pub(super) trims: FxHashMap<usize, Trim>,
+    pub(super) restyled: Vec<usize>,
+    pub(super) retrimmed: Vec<usize>,
+}
+
 impl Host {
     /// Puts what an element looks like in the scene, and has it follow what tells of that.
     pub(super) fn add_look(
@@ -165,7 +177,7 @@ impl Host {
             let shadow = shadow.map(|shadow| add_shadow(scene, layer, node, shadow, bindings));
             if look.has_box {
                 let quad = self.insert_quad(scene, layer, node, look.style);
-                self.quads[node] = Some((layer, quad));
+                self.boxes.quads[node] = Some((layer, quad));
             }
             if let Some(edges) = edges {
                 let border = look.line;
@@ -177,7 +189,7 @@ impl Host {
                     border,
                     edges,
                 };
-                self.trims.insert(node, trim);
+                self.boxes.trims.insert(node, trim);
             }
         }
         bindings.extend(look.gradients.map(|read| Binding::Gradient(node, read)));
@@ -187,12 +199,12 @@ impl Host {
 
     /// Takes the box of a node out of the scene; gives the layer that it and its trim were in.
     pub(super) fn remove_box(&mut self, scene: &mut Scene, node: usize) -> Option<LayerId> {
-        let trim = self.trims.get(&node).map(|trim| trim.layer);
-        let Some((layer, quad)) = self.quads[node].take() else {
+        let trim = self.boxes.trims.get(&node).map(|trim| trim.layer);
+        let Some((layer, quad)) = self.boxes.quads[node].take() else {
             return trim;
         };
         scene[layer].quads.remove(quad);
-        self.by_quad.remove(&(layer, quad));
+        self.boxes.by_quad.remove(&(layer, quad));
         Some(layer)
     }
 
@@ -205,7 +217,7 @@ impl Host {
         style: QuadStyle,
     ) -> QuadId {
         let quad = scene[layer].quads.insert(Rect::default(), style);
-        self.by_quad.insert((layer, quad), node);
+        self.boxes.by_quad.insert((layer, quad), node);
         quad
     }
 
@@ -238,13 +250,13 @@ impl Host {
 
     /// Puts the quads around an element's own where its box is, in the colors they have now.
     pub(super) fn place_trim(&self, scene: &mut Scene, node: usize, rect: Rect, scale: f32) {
-        let Some(trim) = self.trims.get(&node) else {
+        let Some(trim) = self.boxes.trims.get(&node) else {
             return;
         };
         let quads = &mut scene[trim.layer].quads;
         if let Some((quad, shadow)) = trim.shadow {
             quads.set_rect(quad, shadow_rect(shadow, rect));
-            quads.set_style(quad, shadow_style(shadow, &self.styles[node]));
+            quads.set_style(quad, shadow_style(shadow, &self.boxes.styles[node]));
         }
         if let Some((quad, style)) = trim.border {
             quads.set_rect(quad, rect);
@@ -261,7 +273,7 @@ impl Host {
     }
 
     pub(super) fn remove_trim(&mut self, scene: &mut Scene, node: usize) {
-        let Some(trim) = self.trims.remove(&node) else {
+        let Some(trim) = self.boxes.trims.remove(&node) else {
             return;
         };
         let shadow = trim.shadow.map(|(quad, _)| quad);
@@ -269,64 +281,64 @@ impl Host {
         let edges = trim.edges.iter().flat_map(|edge| edge.sides).flatten();
         for quad in shadow.into_iter().chain(border).chain(edges) {
             scene[trim.layer].quads.remove(quad);
-            self.by_quad.remove(&(trim.layer, quad));
+            self.boxes.by_quad.remove(&(trim.layer, quad));
         }
     }
 
     pub(super) fn set_gradient(&mut self, node: usize, gradient: Gradient) {
-        let style = &mut self.styles[node];
+        let style = &mut self.boxes.styles[node];
         let next = gradient_style(gradient);
         let next = next.radius(style.corner_radius()).corners(style.rounded());
         if *style != next {
             *style = next;
-            self.restyled.push(node);
+            self.boxes.restyled.push(node);
         }
     }
 
     pub(super) fn set_shadow(&mut self, node: usize, shadow: Shadow) {
-        let trim = self.trims.get_mut(&node);
+        let trim = self.boxes.trims.get_mut(&node);
         if let Some((_, shown)) = trim.and_then(|trim| trim.shadow.as_mut())
             && *shown != shadow
         {
             *shown = shadow;
-            self.retrimmed.push(node);
+            self.boxes.retrimmed.push(node);
         }
     }
 
     pub(super) fn set_edge(&mut self, node: usize, at: usize, color: Rgba) {
-        let trim = self.trims.get_mut(&node);
+        let trim = self.boxes.trims.get_mut(&node);
         if let Some(edge) = trim.and_then(|trim| trim.edges.get_mut(at))
             && edge.color != color
         {
             edge.color = color;
-            self.retrimmed.push(node);
+            self.boxes.retrimmed.push(node);
         }
     }
 
     /// Colors a border that is a quad apart from the element's own, if it has one.
     pub(super) fn set_outer_border(&mut self, node: usize, color: Rgba) -> bool {
-        let trim = self.trims.get_mut(&node);
+        let trim = self.boxes.trims.get_mut(&node);
         let Some((_, style)) = trim.and_then(|trim| trim.border.as_mut()) else {
             return false;
         };
         if style.border_color != color {
             style.border_color = color;
-            self.retrimmed.push(node);
+            self.boxes.retrimmed.push(node);
         }
         true
     }
 
     pub(super) fn set_fill(&mut self, node: usize, color: Rgba) {
-        if self.styles[node].fill != color {
-            self.styles[node].fill = color;
-            self.restyled.push(node);
+        if self.boxes.styles[node].fill != color {
+            self.boxes.styles[node].fill = color;
+            self.boxes.restyled.push(node);
         }
     }
 
     pub(super) fn set_border(&mut self, node: usize, color: Rgba) {
-        if !self.set_outer_border(node, color) && self.styles[node].border_color != color {
-            self.styles[node].border_color = color;
-            self.restyled.push(node);
+        if !self.set_outer_border(node, color) && self.boxes.styles[node].border_color != color {
+            self.boxes.styles[node].border_color = color;
+            self.boxes.restyled.push(node);
         }
     }
 }

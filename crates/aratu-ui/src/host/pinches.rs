@@ -76,7 +76,8 @@ impl Pinching {
 
 impl Host {
     pub(super) fn is_pinching(&self) -> bool {
-        self.pinch
+        self.pointers
+            .pinch
             .as_ref()
             .is_some_and(|pinch| pinch.began.is_some())
     }
@@ -84,13 +85,15 @@ impl Host {
     /// Gives the last two fingers the innermost element under both that takes them, if any.
     pub(super) fn meet(&mut self) {
         let touches = |finger: &&Finger| finger.pointer != Pointer::Mouse;
-        let mut fingers = self.fingers.iter().rev().filter(touches);
-        let (Some(last), Some(other), None) = (fingers.next(), fingers.next(), &self.pinch) else {
+        let mut fingers = self.pointers.fingers.iter().rev().filter(touches);
+        let (Some(last), Some(other), None) =
+            (fingers.next(), fingers.next(), &self.pointers.pinch)
+        else {
             return;
         };
         let takes = |node: &usize| {
             let mut under = self.ancestors(other.hit);
-            self.pinches.contains_key(node)
+            self.listeners.pinches.contains_key(node)
                 && under.any(|under| under == *node)
                 && self.moves_within(other, *node)
         };
@@ -98,7 +101,7 @@ impl Host {
             return;
         };
         let at = [other.at, last.at];
-        self.pinch = Some(Pinching {
+        self.pointers.pinch = Some(Pinching {
             target: self.node_ref(target),
             fingers: Some([other.pointer, last.pointer]),
             from: at,
@@ -116,7 +119,7 @@ impl Host {
             Some(Follower::Pan(moved)) => Some(moved.node),
             Some(Follower::Pane(pane)) => {
                 let mut under = self.ancestors(finger.hit);
-                under.find(|node| self.pane_of[*node] == Some(pane))
+                under.find(|node| self.panes.of_node[*node] == Some(pane))
             }
         };
         self.ancestors(moved).any(|node| node == target)
@@ -124,7 +127,10 @@ impl Host {
 
     /// Goes on with a pinch, and begins it when it is meant; `None` if the finger is not in one yet.
     pub(super) fn pinch_moved(&mut self, finger: &mut Finger, now: f64) -> Option<Told> {
-        let mut pinch = self.pinch.take_if(|pinch| pinch.has(finger.pointer))?;
+        let mut pinch = self
+            .pointers
+            .pinch
+            .take_if(|pinch| pinch.has(finger.pointer))?;
         let before = between(pinch.at);
         let second = pinch.fingers.is_some_and(|[_, it]| it == finger.pointer);
         pinch.at[usize::from(second)] = finger.at;
@@ -132,17 +138,17 @@ impl Host {
         let mut told = Told::default();
         if pinch.began.is_none() {
             if !pinch.strays() {
-                self.pinch = Some(pinch);
+                self.pointers.pinch = Some(pinch);
                 return None;
             }
             pinch.began = Some(now);
             self.let_go_alone(finger, &mut told, now);
-            let mut fingers = self.fingers.iter();
+            let mut fingers = self.pointers.fingers.iter();
             let other = fingers.position(|other| pinch.has(other.pointer));
             if let Some(index) = other {
-                let mut other = self.fingers.remove(index);
+                let mut other = self.pointers.fingers.remove(index);
                 self.let_go_alone(&mut other, &mut told, now);
-                self.fingers.insert(index, other);
+                self.pointers.fingers.insert(index, other);
             }
         }
         if pinch.began.is_some_and(|began| now - began < TOGETHER) {
@@ -151,7 +157,7 @@ impl Host {
         (pinch.trail).retain(|(then, _)| (TOGETHER..=TRAIL).contains(&(now - then)));
         pinch.trail.push((now, middle(pinch.at)));
         told.pinched = self.pinched(&pinch, PanPhase::Moved, now);
-        self.pinch = Some(pinch);
+        self.pointers.pinch = Some(pinch);
         Some(told)
     }
 
@@ -160,8 +166,8 @@ impl Host {
         let went = |pinch: &Pinching| {
             pinch.has(finger.pointer) && !self.moves_within(finger, pinch.target.node)
         };
-        if self.pinch.as_ref().is_some_and(went) {
-            self.pinch = None;
+        if self.pointers.pinch.as_ref().is_some_and(went) {
+            self.pointers.pinch = None;
         }
     }
 
@@ -172,7 +178,7 @@ impl Host {
         pointer: Pointer,
         now: f64,
     ) -> Option<Told> {
-        let pinch = self.pinch.take_if(|pinch| pinch.has(pointer))?;
+        let pinch = self.pointers.pinch.take_if(|pinch| pinch.has(pointer))?;
         pinch.began?;
         let mut fingers = pinch.fingers.into_iter().flatten();
         if let Some(left) = fingers.find(|finger| *finger != pointer) {
@@ -185,12 +191,12 @@ impl Host {
 
     /// Goes on with what a trackpad enlarges and turns: the innermost under a point that takes it.
     fn spread(&mut self, scene: &Scene, at: [f32; 2], by: f32, turn: f32, now: f64) -> Told {
-        if self.pinch.is_none() {
+        if self.pointers.pinch.is_none() {
             let hit = self.node_at(scene, at[0], at[1]);
-            let takes = |node: &usize| self.pinches.contains_key(node);
+            let takes = |node: &usize| self.listeners.pinches.contains_key(node);
             let target = self.ancestors(hit).find(takes);
             let aside = [-SPREAD / 2.0, SPREAD / 2.0].map(|aside| [at[0] + aside, at[1]]);
-            self.pinch = target.map(|target| Pinching {
+            self.pointers.pinch = target.map(|target| Pinching {
                 target: self.node_ref(target),
                 fingers: None,
                 from: aside,
@@ -201,26 +207,30 @@ impl Host {
             });
         }
         let mut told = Told::default();
-        if let Some(mut pinch) = self.pinch.take_if(|pinch| pinch.fingers.is_none()) {
+        if let Some(mut pinch) = self.pointers.pinch.take_if(|pinch| pinch.fingers.is_none()) {
             let spread = Transform::around(middle(pinch.at), by, turn);
             pinch.at = pinch.at.map(|point| spread.apply(point));
             pinch.turn += turn;
             told.pinched = self.pinched(&pinch, PanPhase::Moved, now);
-            self.pinch = Some(pinch);
+            self.pointers.pinch = Some(pinch);
         }
         told
     }
 
     /// The trackpad's fingers lifted.
     fn spread_ended(&mut self, now: f64) -> Told {
-        let pinch = self.pinch.take_if(|pinch| pinch.fingers.is_none());
+        let pinch = self.pointers.pinch.take_if(|pinch| pinch.fingers.is_none());
         let mut told = Told::default();
         told.pinched = pinch.and_then(|pinch| self.pinched(&pinch, PanPhase::Released, now));
         told
     }
 
     pub(super) fn pinch_cancelled(&mut self) -> Option<(NodeRef, Pinch)> {
-        let pinch = self.pinch.take().filter(|pinch| pinch.began.is_some())?;
+        let pinch = self
+            .pointers
+            .pinch
+            .take()
+            .filter(|pinch| pinch.began.is_some())?;
         self.pinched(&pinch, PanPhase::Cancelled, 0.0)
     }
 
@@ -234,7 +244,7 @@ impl Host {
         let placed = |points: [[f32; 2]; 2]| points.map(|point| self.unturned(space, point));
         let (from, at) = (placed(pinch.from), placed(pinch.at));
         let (before, shift) = (middle(from), self.panes[space].shift);
-        let frame = self.frames[node];
+        let frame = self.nodes.frames[node];
         let speed = match phase {
             PanPhase::Cancelled => [0.0, 0.0],
             _ => self.speed_along(space, &pinch.trail, now),

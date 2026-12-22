@@ -57,6 +57,15 @@ pub(super) struct RowScratch {
     pub(super) unpinned: Vec<usize>,
 }
 
+/// What is to be done to the rows of the lists.
+#[derive(Default)]
+pub(super) struct Lists {
+    pub(super) scratch: RowScratch,
+    pub(super) rekeyed: Vec<usize>,
+    pub(super) unnamed: Vec<(usize, usize, usize)>,
+    pub(super) renewed: Vec<usize>,
+}
+
 impl Host {
     /// Has a scroll element show the rows of a list, which are mounted as they come near its box.
     pub(super) fn add_rows(
@@ -72,7 +81,7 @@ impl Host {
             bindings.push(Binding::Rows(pane, read, spec.keys.clone()));
         }
         if matches!(heights, Heights::Measured(_)) {
-            self.measured_panes.push(pane);
+            self.panes.measured.push(pane);
         }
         let spacer = column().height(heights.extent(gap) as f32);
         let spacer = self.add(scene, pane, spacer, Some(node), bindings);
@@ -122,11 +131,11 @@ impl Host {
             Some(height)
         };
 
-        self.mounting = Some(scope);
+        self.panes.mounting = Some(scope);
         let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
-        self.mounting = None;
-        self.lifts[node] = lift;
-        self.layout_dirty = true;
+        self.panes.mounting = None;
+        self.nodes.lifts[node] = lift;
+        self.due.layout = true;
         self.touch(node);
         if let Some(rows) = &mut self.panes[pane].rows {
             rows.mounted.push(Row {
@@ -139,14 +148,14 @@ impl Host {
                 was: None,
             });
             if rows.keys.is_some() {
-                self.unnamed.push((pane, node, shows));
+                self.lists.unnamed.push((pane, node, shows));
             }
         }
         bindings
     }
 
     pub(super) fn set_heights(&mut self, pane: usize, heights: Heights) {
-        let Some(rows) = &mut self.panes[pane].rows else {
+        let Some(rows) = &mut self.panes.all[pane].rows else {
             return;
         };
         let count = heights.count();
@@ -161,13 +170,13 @@ impl Host {
             live.resize(count);
         } else {
             if matches!(heights, Heights::Measured(_)) {
-                self.measured_panes.push(pane);
+                self.panes.measured.push(pane);
             }
             rows.heights = heights;
         }
         if count < old_count {
             rows.trim = true;
-            self.regions_dirty = true;
+            self.due.regions = true;
         }
         self.resize_spacer(pane);
     }
@@ -178,7 +187,7 @@ impl Host {
             return;
         };
         pane.stale = true;
-        self.scroll_dirty = true;
+        self.due.scroll = true;
         rows.window = (0, 0);
         rows.pinned_for = None;
         let spacer = rows.spacer;
@@ -211,12 +220,12 @@ impl Host {
 
     /// Finds the rows that lists have to show, and gives them the ones that went out of sight.
     fn settle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
-        for at in 0..self.pane_order.len() {
-            let index = self.pane_order[at];
+        for at in 0..self.panes.order.len() {
+            let index = self.panes.order[at];
             let Some(node) = self.panes[index].node else {
                 continue;
             };
-            let frame = self.frames[node];
+            let frame = self.nodes.frames[node];
             let (least, most) = self.reach_of(index, glide::REACH);
             let pane = &mut self.panes[index];
             let Some(rows) = &mut pane.rows else {
@@ -226,7 +235,7 @@ impl Host {
             if frame.h <= 0.0 || rows.heights.count() == 0 {
                 continue;
             }
-            let above = f64::from(self.frames[rows.spacer].y - frame.y);
+            let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
             let (top, bottom) = (least - above, most - above + f64::from(frame.h));
             let (start, end) = rows.heights.visible(top, bottom, rows.gap);
             let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
@@ -238,7 +247,7 @@ impl Host {
             rows.window = (first, last);
             if rebase {
                 pane.base = rows.heights.offset(first, rows.gap);
-                self.scroll_dirty = true;
+                self.due.scroll = true;
             }
             self.settle_pins(index, topmost, wanted);
             if settled {
@@ -250,7 +259,7 @@ impl Host {
             };
 
             let inside = |shows: usize| (first..last).contains(&shows);
-            let scratch = &mut self.row_scratch;
+            let scratch = &mut self.lists.scratch;
             scratch.covered.clear();
             scratch.covered.resize(last - first, false);
             scratch.free.clear();
@@ -266,12 +275,12 @@ impl Host {
                     Some(slot) => {
                         let row = &mut rows.mounted[slot];
                         (row.shows, row.key, row.was) = (shows, None, None);
-                        self.renewed.push(row.node);
+                        self.lists.renewed.push(row.node);
                         if rows.keys.is_some() {
-                            self.unnamed.push((index, row.node, shows));
+                            self.lists.unnamed.push((index, row.node, shows));
                         }
                         wanted.push(Wanted::Index(row.index, shows));
-                        self.layout_dirty |= measured;
+                        self.due.layout |= measured;
                     }
                     None => wanted.push(Wanted::Row {
                         pane: index,
@@ -289,28 +298,28 @@ impl Host {
                     row.height = Some(height);
                     (height != before).then_some(height)
                 });
-                if self.lifts[row.node] != lift || resize.is_some() {
+                if self.nodes.lifts[row.node] != lift || resize.is_some() {
                     scratch.placements.push((row.node, lift, resize));
                 }
             }
         }
-        let mut placements = std::mem::take(&mut self.row_scratch.placements);
+        let mut placements = std::mem::take(&mut self.lists.scratch.placements);
         for (node, lift, resize) in placements.drain(..) {
             if let Some(height) = resize {
                 self.set_layout_height(node, height);
             }
-            if self.lifts[node] != lift {
-                self.lifts[node] = lift;
+            if self.nodes.lifts[node] != lift {
+                self.nodes.lifts[node] = lift;
                 self.touch(node);
-                self.lifted = true;
+                self.due.lifted = true;
             }
         }
-        self.row_scratch.placements = placements;
-        let mut unpinned = std::mem::take(&mut self.row_scratch.unpinned);
+        self.lists.scratch.placements = placements;
+        let mut unpinned = std::mem::take(&mut self.lists.scratch.unpinned);
         for node in unpinned.drain(..) {
             self.remove(scene, node);
         }
-        self.row_scratch.unpinned = unpinned;
+        self.lists.scratch.unpinned = unpinned;
     }
 }
 
@@ -326,6 +335,6 @@ pub(super) fn hang(layout: &mut Style) {
 /// Gives the lists the rows their boxes show now; `true` when something is still to be placed.
 pub(super) fn recycle(scene: &mut Scene) -> bool {
     let changed = mount_wanted(scene, |host, scene, wanted| host.settle_rows(scene, wanted));
-    let unsettled = |host: &mut Host| host.lifted || host.layout_dirty || host.regions_dirty;
+    let unsettled = |host: &mut Host| host.due.lifted || host.due.layout || host.due.regions;
     changed || with(unsettled)
 }

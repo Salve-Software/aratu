@@ -72,8 +72,8 @@ impl Host {
     /// Moves what is coasting by `dt` seconds of it; `true` while something still moves.
     pub(super) fn coast(&mut self, dt: f32, now: Option<f64>) -> bool {
         let mut coasting = false;
-        for at in 0..self.pane_order.len() {
-            let index = self.pane_order[at];
+        for at in 0..self.panes.order.len() {
+            let index = self.panes.order[at];
             let released = self.panes[index].released_at.take();
             let idle = released.zip(now).map(|(then, now)| (now - then) as f32);
             let dt = idle.map_or(dt, |idle| dt.min(idle)).max(0.0);
@@ -89,7 +89,7 @@ impl Host {
         if let Some(elastic) = &mut pane.elastic
             && elastic.offset() != 0.0
         {
-            self.scroll_dirty |= !dragged;
+            self.due.scroll |= !dragged;
             return !dragged && elastic.advance(dt);
         }
         let Some(step) = pane.momentum.advance(dt) else {
@@ -124,12 +124,12 @@ impl Host {
 
     /// Whether some scroll element needs a frame each time the display takes one.
     pub(super) fn is_coasting(&self) -> bool {
-        self.pane_order.iter().any(|pane| self.coasts(*pane))
+        self.panes.order.iter().any(|pane| self.coasts(*pane))
     }
 
     /// The scroll elements that coast; `None` when one learns its rows' heights as it goes.
     pub(super) fn coasting(&self) -> Option<Vec<usize>> {
-        let panes = self.pane_order.iter().copied();
+        let panes = self.panes.order.iter().copied();
         let coasting: Vec<usize> = panes.filter(|pane| self.coasts(*pane)).collect();
         let learns = |pane: &usize| {
             let rows = self.panes[*pane].rows.as_ref();
@@ -140,8 +140,8 @@ impl Host {
 
     /// Whether nothing holds the motion back: no finger moves anything, and nothing just changed.
     pub(super) fn is_calm(&mut self) -> bool {
-        let calm = self.restless == 0;
-        self.restless = self.restless.saturating_sub(1);
+        let calm = self.motions.restless == 0;
+        self.motions.restless = self.motions.restless.saturating_sub(1);
         calm && !self.is_dragging()
     }
 
@@ -157,7 +157,7 @@ impl Host {
                     break;
                 }
             }
-            self.glides.push(Glide {
+            self.motions.glides.push(Glide {
                 pane,
                 since,
                 start,
@@ -166,7 +166,7 @@ impl Host {
         }
         let settled = !coasting.iter().any(|pane| self.coasts(*pane));
         if !settled {
-            for glide in std::mem::take(&mut self.glides) {
+            for glide in std::mem::take(&mut self.motions.glides) {
                 self.set_off(glide.pane, glide.start);
             }
         }
@@ -216,14 +216,14 @@ impl Host {
     /// Takes the gliding elements back: each where it is at an instant, going on from there.
     pub(super) fn take_back_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
         let mut positions = Vec::new();
-        for glide in std::mem::take(&mut self.glides) {
+        for glide in std::mem::take(&mut self.motions.glides) {
             let step = BAKE_STEP.as_secs_f32();
             let mut left = now.saturating_duration_since(glide.since).as_secs_f32();
             self.set_off(glide.pane, glide.start);
             while left > 0.0 && self.coast_pane(glide.pane, left.min(step)) {
                 left -= step;
             }
-            self.scroll_dirty = true;
+            self.due.scroll = true;
             let pane = &mut self.panes[glide.pane];
             pane.published = pane.scrolled;
             positions.extend(pane.position.map(|position| (position, pane.scrolled)));
@@ -233,9 +233,9 @@ impl Host {
 
     /// Lets go of the elements that came to rest, and tells how far the others are scrolled now.
     pub(super) fn catch_up_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
-        self.glides.retain(|glide| now < glide.end());
+        self.motions.glides.retain(|glide| now < glide.end());
         let mut scrolled = Vec::new();
-        for glide in &self.glides {
+        for glide in &self.motions.glides {
             let pane = &mut self.panes[glide.pane];
             let spot = glide.spots[glide.step_at(now)];
             pane.published = spot.scrolled;
@@ -246,14 +246,14 @@ impl Host {
 
     /// Stops an element the scene was taking along, wherever it is.
     pub(super) fn end_glide(&mut self, pane: usize) {
-        let before = self.glides.len();
-        self.glides.retain(|glide| glide.pane != pane);
-        self.scroll_dirty |= self.glides.len() != before;
+        let before = self.motions.glides.len();
+        self.motions.glides.retain(|glide| glide.pane != pane);
+        self.due.scroll |= self.motions.glides.len() != before;
     }
 
     /// The least and the most a pane is scrolled by, now or soon.
     pub(super) fn reach_of(&self, pane: usize, reach: Duration) -> (f64, f64) {
-        let glide = self.glides.iter().find(|glide| glide.pane == pane);
+        let glide = self.motions.glides.iter().find(|glide| glide.pane == pane);
         glide.map_or_else(
             || (self.panes[pane].scrolled, self.panes[pane].scrolled),
             |glide| glide.span(clock::now(), reach),
@@ -273,13 +273,13 @@ impl Host {
                 None => glide.end(),
             }
         };
-        self.glides.iter().map(due).min()
+        self.motions.glides.iter().map(due).min()
     }
 
     /// Makes what the scene was told older, as if the time had passed.
     #[cfg(test)]
     pub(super) fn pass(&mut self, by: Duration) {
-        for glide in &mut self.glides {
+        for glide in &mut self.motions.glides {
             glide.since -= by;
         }
     }
@@ -297,7 +297,7 @@ impl Host {
                 .filter(|shown| !self.is_ready_at(glide.pane, *shown))
                 .count()
         };
-        self.glides.iter().map(bare).sum()
+        self.motions.glides.iter().map(bare).sum()
     }
 
     /// Whether all that an element shows when it is scrolled this far is in the scene.
@@ -311,8 +311,8 @@ impl Host {
         let (Some(rows), Some(node)) = (&pane.rows, pane.node) else {
             return true;
         };
-        let frame = self.frames[node];
-        let top = scrolled - f64::from(self.frames[rows.spacer].y - frame.y);
+        let frame = self.nodes.frames[node];
+        let top = scrolled - f64::from(self.nodes.frames[rows.spacer].y - frame.y);
         let (first, last) = rows
             .heights
             .visible(top, top + f64::from(frame.h), rows.gap);

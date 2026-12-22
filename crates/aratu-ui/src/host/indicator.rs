@@ -94,12 +94,12 @@ impl Host {
     /// Has a scroll element show how far it went, over all that is in it.
     pub(super) fn add_indicator(&mut self, scene: &mut Scene, pane: usize, color: Rgba) {
         let layer = scene.insert_layer(self.top_of(scene, pane));
-        self.pane_of_layer.insert(layer, pane);
+        self.panes.of_layer.insert(layer, pane);
         self.panes[pane].indicator = Some(Indicator::new(scene, layer, color));
     }
 
     fn thumbs(&self) -> impl Iterator<Item = &Indicator> {
-        let panes = self.pane_order.iter();
+        let panes = self.panes.order.iter();
         panes.filter_map(|pane| self.panes[*pane].indicator.as_ref())
     }
 
@@ -116,7 +116,7 @@ impl Host {
     #[cfg(test)]
     pub(super) fn show_thumbs(&mut self) {
         self.thumbs().for_each(|thumb| thumb.scrolled.set(None));
-        self.scroll_dirty = true;
+        self.due.scroll = true;
     }
 }
 

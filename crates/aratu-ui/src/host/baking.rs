@@ -60,6 +60,17 @@ struct Path {
     thumb: Vec<Placement>,
 }
 
+/// What moves with no layout, and how much of that the scene was told ahead.
+#[derive(Default)]
+pub(super) struct Motions {
+    pub(super) by_pane: Vec<Option<(Effect, Rc<Motion>)>>,
+    pub(super) baked: Vec<(usize, Rc<Motion>)>,
+    pub(super) glides: Vec<Glide>,
+    pub(super) strayed: bool,
+    pub(super) restless: u8,
+    pub(super) sharpen_at: Option<Instant>,
+}
+
 impl Host {
     pub(super) fn pose(&mut self, pane: usize, pose: &Pose) {
         if let Some(by) = pose.offset {
@@ -87,14 +98,14 @@ impl Host {
 
     /// Keeps what moves a pane next to the effect that does it.
     pub(super) fn keep_motion(&mut self, pane: usize, effect: Effect, motion: Rc<Motion>) {
-        if self.motions.len() <= pane {
-            self.motions.resize_with(pane + 1, || None);
+        if self.motions.by_pane.len() <= pane {
+            self.motions.by_pane.resize_with(pane + 1, || None);
         }
-        self.motions[pane] = Some((effect, motion));
+        self.motions.by_pane[pane] = Some((effect, motion));
     }
 
     fn mover(&self, reader: Effect) -> Option<Mover> {
-        let mut motions = self.motions.iter().enumerate();
+        let mut motions = self.motions.by_pane.iter().enumerate();
         motions.find_map(|(pane, kept)| {
             let (effect, motion) = kept.as_ref()?;
             (*effect == reader).then(|| (pane, Rc::clone(motion)))
@@ -103,9 +114,9 @@ impl Host {
 
     /// The panes that go where `moved` ones do, each after the one it is in; `None` for too many.
     fn paths(&self, moved: &[usize]) -> Option<Vec<Path>> {
-        let mut goes = vec![false; self.panes.len()];
+        let mut goes = vec![false; self.panes.all.len()];
         let mut paths = Vec::new();
-        for &pane in &self.pane_order {
+        for &pane in &self.panes.order {
             goes[pane] = moved.contains(&pane) || (pane != 0 && goes[self.panes[pane].parent]);
             if goes[pane] {
                 paths.push(Path {
@@ -166,13 +177,13 @@ impl Host {
                 send(thumb.layer, &path.thumb);
             }
         }
-        self.scroll_dirty = false;
+        self.due.scroll = false;
     }
 }
 
 /// Whether the scene was told where something that still moves will be.
 pub(crate) fn is_told() -> bool {
-    animation::is_baked() || with(|host| !host.glides.is_empty())
+    animation::is_baked() || with(|host| !host.motions.glides.is_empty())
 }
 
 /// What reads the signals that move by themselves, if all of it is the motion of some element.
@@ -228,10 +239,10 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         });
     let Some((rest, mut paths, movers)) = told else {
         thaw();
-        with(|host| host.restless = HOPELESS);
+        with(|host| host.motions.restless = HOPELESS);
         return false;
     };
-    let glides = with(|host| std::mem::take(&mut host.glides));
+    let glides = with(|host| std::mem::take(&mut host.motions.glides));
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
     let mut responses = Responses::default();
     let mut lasts = vec![last; courses.len()];
@@ -259,8 +270,8 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
             host.note_growth(path.pane);
         }
         host.play(scene, paths, start);
-        host.baked = movers;
-        host.glides = glides;
+        host.motions.baked = movers;
+        host.motions.glides = glides;
         host.light(scene, host.view.2);
     });
     animation::set_baked(start, lasts.into_iter().map(|steps| BAKE_STEP * steps));
@@ -275,7 +286,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
 /// Mounts the rows that gliding lists are about to show, before the scene is told of the glide.
 fn mount_ahead(scene: &mut Scene) {
     let (width, height, scale) = with(|host| {
-        host.scroll_dirty = false;
+        host.due.scroll = false;
         host.view
     });
     flush(scene, width, height, scale);
@@ -302,12 +313,12 @@ pub(crate) fn thaw_at(now: Instant) {
     for (position, scrolled) in with(|host| host.take_back_glides(now)) {
         position.set_unseen(scrolled);
     }
-    for (pane, motion) in with(|host| std::mem::take(&mut host.baked)) {
+    for (pane, motion) in with(|host| std::mem::take(&mut host.motions.baked)) {
         let pose = untrack(|| motion.read());
         with(|host| {
-            if host.motions.get(pane).is_some_and(Option::is_some) {
+            if host.motions.by_pane.get(pane).is_some_and(Option::is_some) {
                 host.pose(pane, &pose);
-                host.scroll_dirty = true;
+                host.due.scroll = true;
             }
         });
     }

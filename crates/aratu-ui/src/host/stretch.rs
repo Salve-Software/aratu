@@ -39,10 +39,10 @@ impl Pane {
 impl Host {
     /// Whether an element has a box or something in it, which a text alone does not.
     pub(super) fn has_box(&self, node: usize) -> bool {
-        self.quads[node].is_some()
-            || self.picture_of[node].is_some()
-            || self.trims.contains_key(&node)
-            || self.tree.children(node).next().is_some()
+        self.boxes.quads[node].is_some()
+            || self.pictures.of_node[node].is_some()
+            || self.boxes.trims.contains_key(&node)
+            || self.nodes.tree.children(node).next().is_some()
     }
 
     pub(super) fn set_stretch(&mut self, pane: usize, by: [f32; 2]) {
@@ -50,13 +50,13 @@ impl Host {
             && stretch.by != by
         {
             stretch.by = by;
-            self.scroll_dirty = true;
+            self.due.scroll = true;
         }
     }
 
     /// Takes what an element paints itself to a layer under the rest of it, the first time.
     pub(super) fn part_box(&mut self, scene: &mut Scene, node: usize) {
-        let Some(own) = self.moved_of[node] else {
+        let Some(own) = self.panes.moved[node] else {
             return;
         };
         let pane = &self.panes[own];
@@ -64,22 +64,22 @@ impl Host {
             return;
         };
         let layer = scene.insert_layer_under(rest);
-        self.pane_of_layer.insert(layer, own);
+        self.panes.of_layer.insert(layer, own);
         let mut take = |from: LayerId, quad: QuadId| {
             let (rect, style) = scene[from].quads.remove(quad).unwrap_or_default();
             let taken = scene[layer].quads.insert(rect, style);
-            if let Some(node) = self.by_quad.remove(&(from, quad)) {
-                self.by_quad.insert((layer, taken), node);
+            if let Some(node) = self.boxes.by_quad.remove(&(from, quad)) {
+                self.boxes.by_quad.insert((layer, taken), node);
             }
             taken
         };
-        let mut trim = self.trims.get_mut(&node);
+        let mut trim = self.boxes.trims.get_mut(&node);
         if let Some(trim) = trim.as_deref_mut()
             && let Some((shadow, _)) = &mut trim.shadow
         {
             *shadow = take(trim.layer, *shadow);
         }
-        if let Some((from, quad)) = &mut self.quads[node] {
+        if let Some((from, quad)) = &mut self.boxes.quads[node] {
             (*from, *quad) = (layer, take(*from, *quad));
         }
         if let Some(trim) = trim {
@@ -96,14 +96,14 @@ impl Host {
             drawn: [0.0, 0.0],
             clip: None,
         }));
-        self.scroll_dirty = true;
+        self.due.scroll = true;
     }
 
     /// The box of a node as large as it is drawn now.
     pub(super) fn stretched_box(&self, node: usize, scale: f32) -> Rect {
-        let own = self.moved_of[node].and_then(|own| self.panes[own].stretch.as_ref());
+        let own = self.panes.moved[node].and_then(|own| self.panes[own].stretch.as_ref());
         let [wider, taller] = own.map_or([0.0, 0.0], |stretch| stretch.drawn);
-        let frame = snap(self.frames[node], scale);
+        let frame = snap(self.nodes.frames[node], scale);
         Rect {
             w: (frame.w + wider).max(0.0),
             h: (frame.h + taller).max(0.0),

@@ -17,14 +17,14 @@ pub(crate) fn press(scene: &mut Scene, x: f32, y: f32) -> bool {
 /// Where a caret at a byte of the only field is, in the window.
 pub(crate) fn caret_at(byte: usize) -> Rect {
     with(|host| {
-        let node = *host.fields.keys().next().expect("a field");
+        let node = *host.fields.by_node.keys().next().expect("a field");
         let (layer, line) = host.line_at(node, byte.into()).expect("its text");
-        host.shown_rect(host.pane_of_layer[&layer], line)
+        host.shown_rect(host.panes.of_layer[&layer], line)
     })
 }
 
 pub(crate) fn set_manner(manner: Manner) {
-    with(|host| host.handles.manner = manner);
+    with(|host| host.fields.handles.manner = manner);
 }
 
 /// Whether elements mounted from now on, on this thread, leave what is out of sight out of the scene.
@@ -44,7 +44,7 @@ pub(crate) fn show_thumbs() {
 /// Makes what grown panes show for their size now, as it is once they have rested a while.
 pub(crate) fn sharpen_now(scene: &mut Scene) {
     with(|host| {
-        if host.sharpen_at.is_some() {
+        if host.motions.sharpen_at.is_some() {
             host.sharpen(scene, host.view.2);
         }
     });

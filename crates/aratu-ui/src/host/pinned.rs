@@ -38,7 +38,7 @@ impl Host {
         if list.axis != Axis::Vertical {
             return None;
         }
-        let above = f64::from(self.frames[rows.spacer].y - self.frames[node].y);
+        let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
         let pulled = list.pull();
         let top = list.scrolled + pulled - above;
         let stuck = (top - stick.top).clamp(0.0, stick.room);
@@ -125,13 +125,13 @@ impl Host {
             })
             .collect();
         for pin in gone {
-            self.row_scratch.unpinned.push(pin.node);
+            self.lists.scratch.unpinned.push(pin.node);
             wanted.push(Wanted::Leave(pin.scope));
         }
         for (node, own, stick, lift, height) in places {
             if self.panes[own].stick != Some(stick) {
                 self.panes[own].stick = Some(stick);
-                self.scroll_dirty = true;
+                self.due.scroll = true;
             }
             self.lift_to(node, lift, height);
         }
@@ -140,10 +140,10 @@ impl Host {
     /// Puts a node of a list at a height down it, with a height of its own.
     fn lift_to(&mut self, node: usize, lift: f32, height: f32) {
         self.set_layout_height(node, height);
-        if self.lifts[node] != lift {
-            self.lifts[node] = lift;
+        if self.nodes.lifts[node] != lift {
+            self.nodes.lifts[node] = lift;
             self.touch(node);
-            self.lifted = true;
+            self.due.lifted = true;
         }
     }
 
@@ -168,10 +168,10 @@ impl Host {
         copy.overlay = true;
         hang(&mut copy.layout);
         copy.layout.set(Side::Height, height);
-        self.mounting = Some(scope);
+        self.panes.mounting = Some(scope);
         let node = self.add(scene, pane, copy, Some(spacer), &mut bindings);
-        self.mounting = None;
-        let own = self.moved_of[node].expect("a copy moves in a pane of its own");
+        self.panes.mounting = None;
+        let own = self.panes.moved[node].expect("a copy moves in a pane of its own");
         if let Some(rows) = &mut self.panes[pane].rows {
             rows.pinned.push(Pinned {
                 node,
@@ -182,7 +182,7 @@ impl Host {
             });
             rows.pinned_for = None;
         }
-        self.layout_dirty = true;
+        self.due.layout = true;
         self.touch(node);
         bindings
     }

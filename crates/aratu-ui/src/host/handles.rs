@@ -157,13 +157,13 @@ impl Handles {
 impl Host {
     /// Whether the scene takes content along, so that where it is now is not known here.
     fn plays_by_itself(&self) -> bool {
-        !self.glides.is_empty() || crate::animation::is_baked()
+        !self.motions.glides.is_empty() || crate::animation::is_baked()
     }
 
     /// The selected part of the focused field, and the field.
     pub(super) fn selection_now(&self) -> Option<(usize, Range<usize>)> {
-        let node = self.focused?;
-        Some((node, self.fields.get(&node)?.selection()))
+        let node = self.fields.focused?;
+        Some((node, self.fields.by_node.get(&node)?.selection()))
     }
 
     fn selects(&self) -> bool {
@@ -174,8 +174,8 @@ impl Host {
     /// A finger tapped the text and left it so: what is selected gets handles and the menu.
     pub(super) fn finger_left_text(&mut self, before: Option<(usize, Range<usize>)>) {
         let (now, selects) = (self.selection_now(), self.selects());
-        let again = now.is_some() && now == before && self.handles.shown;
-        let handles = &mut self.handles;
+        let again = now.is_some() && now == before && self.fields.handles.shown;
+        let handles = &mut self.fields.handles;
         handles.menu = selects || (again && !handles.menu);
         handles.shown = true;
         handles.touched = clock::now();
@@ -184,26 +184,30 @@ impl Host {
 
     /// The text changed under the handles, or a key or a mouse took over.
     pub(super) fn put_handles_away(&mut self) {
-        if self.handles.shown {
-            (self.handles.shown, self.handles.menu, self.handles.grip) = (false, false, None);
+        if self.fields.handles.shown {
+            (
+                self.fields.handles.shown,
+                self.fields.handles.menu,
+                self.fields.handles.grip,
+            ) = (false, false, None);
             self.touch_fields();
         }
     }
 
     /// The platform put its menu away.
     pub(super) fn close_menu(&mut self) {
-        self.handles.menu = false;
+        self.fields.handles.menu = false;
     }
 
     /// The input method selected something else, as the menu does to select all.
     pub(super) fn selected_elsewhere(&mut self) {
-        self.handles.menu = self.handles.shown && self.selects();
+        self.fields.handles.menu = self.fields.handles.shown && self.selects();
     }
 
     /// The row a caret at a place would be on, in the window, and what the field shows there.
     fn row_at(&self, node: usize, at: Position) -> Option<(Rect, Rect)> {
         let (layer, line) = self.line_at(node, at)?;
-        let pane = *self.pane_of_layer.get(&layer)?;
+        let pane = *self.panes.of_layer.get(&layer)?;
         Some((self.shown_rect(pane, line), self.field_shown(node)?))
     }
 
@@ -222,7 +226,7 @@ impl Host {
             return [None, None];
         };
         if selection.is_empty() {
-            let writes = self.fields.get(&node).is_some_and(Field::writes);
+            let writes = self.fields.by_node.get(&node).is_some_and(Field::writes);
             let caret = writes.then(|| self.end_at(node, selection.end.into(), Kind::Caret));
             return [caret.flatten(), None];
         }
@@ -238,7 +242,7 @@ impl Host {
 
     /// The handles to show now: a caret has one only on Android, and only for a while.
     fn handles_now(&self) -> [Option<End>; 2] {
-        let handles = &self.handles;
+        let handles = &self.fields.handles;
         if !handles.shown || self.plays_by_itself() {
             return [None, None];
         }
@@ -250,7 +254,7 @@ impl Host {
 
     /// Gives a finger that went down the handle under it, if there is one.
     pub(super) fn grab_handle(&mut self, [x, y]: [f32; 2]) -> bool {
-        let manner = self.handles.manner;
+        let manner = self.fields.handles.manner;
         let away = |end: &End| {
             let [across, down] = end.middle(manner);
             let reach = if end.kind == Kind::Caret {
@@ -268,13 +272,17 @@ impl Host {
         let Some((node, selection)) = self.selection_now() else {
             return false;
         };
-        let field = self.fields.get_mut(&node).expect("the focused field");
+        let field = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .expect("the focused field");
         match end.kind {
             Kind::Start => field.select(selection.end, selection.start),
             Kind::End => field.select(selection.start, selection.end),
             Kind::Caret => {}
         }
-        self.handles.grip = Some(Grip {
+        self.fields.handles.grip = Some(Grip {
             by: [end.row.x - x, end.row.y + end.row.h / 2.0 - y],
             word: None,
             moved: false,
@@ -286,7 +294,7 @@ impl Host {
 
     /// Takes what a pointer selects with to where it is now; `false` when it selects with nothing.
     pub(super) fn select_along(&mut self, [x, y]: [f32; 2]) -> bool {
-        let [across, down] = match (&mut self.handles.grip, self.selecting) {
+        let [across, down] = match (&mut self.fields.handles.grip, self.fields.selecting) {
             (Some(grip), _) => {
                 grip.moved = true;
                 grip.by
@@ -295,24 +303,24 @@ impl Host {
             (None, None) => return false,
         };
         let at = [x + across, y + down];
-        self.handles.pulled = Some((at, clock::now() + PACE));
+        self.fields.handles.pulled = Some((at, clock::now() + PACE));
         self.select_up_to(at);
         true
     }
 
     /// The pointer that was selecting lifted, or was taken away.
     pub(super) fn stop_selecting(&mut self) {
-        self.selecting = None;
-        self.handles.pulled = None;
+        self.fields.selecting = None;
+        self.fields.handles.pulled = None;
     }
 
     /// The point just past the edge a pointer that selects rests at, in what the field shows.
     fn past_the_edge(&self) -> Option<[f32; 2]> {
-        let ([x, y], _) = self.handles.pulled?;
-        let node = self.focused?;
+        let ([x, y], _) = self.fields.handles.pulled?;
+        let node = self.fields.focused?;
         let (field, _) = self.field_and_label(node)?;
         let (row, shown) = self.row_at(node, field.cursor())?;
-        let bottom = (shown.y + shown.h).min(self.view.1 - self.covered);
+        let bottom = (shown.y + shown.h).min(self.view.1 - self.fields.covered);
         let right = shown.x + shown.w;
         let (step, half) = (row.h / 2.0, EDGE.min(shown.w / 4.0));
         let edge = EDGE.min((bottom - shown.y) / 4.0);
@@ -328,13 +336,13 @@ impl Host {
     /// When a pointer resting at an edge next selects a row further on.
     pub(super) fn pull_due(&self) -> Option<Instant> {
         self.past_the_edge()?;
-        self.handles.pulled.map(|(_, next)| next)
+        self.fields.handles.pulled.map(|(_, next)| next)
     }
 
     /// Selects a row further on, if a pointer rests at an edge and it is time to.
     pub(super) fn pull_on(&mut self, now: Instant) {
         if let Some(to) = self.past_the_edge()
-            && let Some((_, next)) = &mut self.handles.pulled
+            && let Some((_, next)) = &mut self.fields.handles.pulled
             && now >= *next
         {
             *next = now + PACE;
@@ -347,11 +355,15 @@ impl Host {
             return;
         };
         let to = self.position_under(node, at);
-        let Some(grip) = &self.handles.grip else {
+        let Some(grip) = &self.fields.handles.grip else {
             return self.select_to(node, to);
         };
         let word = grip.word.clone();
-        let field = self.fields.get_mut(&node).expect("the focused field");
+        let field = self
+            .fields
+            .by_node
+            .get_mut(&node)
+            .expect("the focused field");
         let pulled = match word {
             Some(word) if to.byte > word.end => field.extend(word.start, to),
             Some(word) if to.byte < word.start => field.extend(word.end, to),
@@ -366,11 +378,11 @@ impl Host {
 
     /// The finger lifted: `None` when it had hold of nothing, else whether it was a long press.
     pub(super) fn let_go_of_handle(&mut self) -> Option<bool> {
-        self.handles.pulled = None;
-        let grip = self.handles.grip.take()?;
-        let tapped = !grip.moved && !self.handles.menu;
-        self.handles.menu = self.selects() || grip.from_hold || tapped;
-        self.handles.touched = clock::now();
+        self.fields.handles.pulled = None;
+        let grip = self.fields.handles.grip.take()?;
+        let tapped = !grip.moved && !self.fields.handles.menu;
+        self.fields.handles.menu = self.selects() || grip.from_hold || tapped;
+        self.fields.handles.touched = clock::now();
         self.touch_fields();
         Some(grip.from_hold)
     }
@@ -378,8 +390,8 @@ impl Host {
     /// A finger stayed on the text: it takes the caret along, or a word and what comes after it.
     pub(super) fn hold_text(&mut self, node: usize, at: [f32; 2]) {
         let to = self.position_under(node, at);
-        let manner = self.handles.manner;
-        let Some(field) = self.fields.get_mut(&node) else {
+        let manner = self.fields.handles.manner;
+        let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
         };
         field.settle();
@@ -393,10 +405,10 @@ impl Host {
                 field.move_to(to);
             }
         }
-        self.focused = Some(node);
-        self.handles.shown = true;
-        self.handles.menu = false;
-        self.handles.grip = Some(Grip {
+        self.fields.focused = Some(node);
+        self.fields.handles.shown = true;
+        self.fields.handles.menu = false;
+        self.fields.handles.grip = Some(Grip {
             by: [0.0, 0.0],
             word,
             moved: false,
@@ -407,8 +419,8 @@ impl Host {
 
     /// What the platform's menu goes next to, handles included, while one is wanted and all rests.
     pub(super) fn menu_area(&self) -> Option<[f32; 4]> {
-        let moves = self.handles.is_held() || self.plays_by_itself() || self.is_coasting();
-        if !self.handles.menu || moves || self.is_dragging() {
+        let moves = self.fields.handles.is_held() || self.plays_by_itself() || self.is_coasting();
+        if !self.fields.handles.menu || moves || self.is_dragging() {
             return None;
         }
         let (node, selection) = self.selection_now()?;
@@ -425,7 +437,7 @@ impl Host {
         let bottom = last.y + last.h;
         let area = Rect::new(left, first.y, (right - left).max(BAR), bottom - first.y);
         let Rect { x, y, w, h } = intersection(area, shown);
-        let [above, below] = match self.handles.manner {
+        let [above, below] = match self.fields.handles.manner {
             Manner::Drops => [0.0, DROP],
             Manner::Pins if selection.is_empty() => [0.0, 0.0],
             Manner::Pins => [BALL, BALL],
@@ -435,20 +447,27 @@ impl Host {
 
     /// The caret under the finger that has hold of it, in the window, which a loupe shows.
     pub(super) fn loupe_area(&self) -> Option<[f32; 4]> {
-        let grip = self.handles.grip.as_ref()?;
+        let grip = self.fields.handles.grip.as_ref()?;
         (grip.moved || grip.from_hold).then(|| self.caret_area())?
     }
 
     /// Puts the handles where the ends of the selection are now, above everything.
     pub(super) fn place_handles(&mut self, scene: &mut Scene, scale: f32) {
-        let manner = self.handles.manner;
+        let manner = self.fields.handles.manner;
         let ends = self.handles_now();
-        if self.handles.drawn.is_none() && ends.iter().all(Option::is_none) {
+        if self.fields.handles.drawn.is_none() && ends.iter().all(Option::is_none) {
             return;
         }
-        let ink = self.focused.and_then(|node| self.fields.get(&node));
+        let ink = self
+            .fields
+            .focused
+            .and_then(|node| self.fields.by_node.get(&node));
         let ink = ink.map_or(Rgba::TRANSPARENT, |field| field.tint());
-        let drawn = self.handles.drawn.get_or_insert_with(|| Drawn::new(scene));
+        let drawn = self
+            .fields
+            .handles
+            .drawn
+            .get_or_insert_with(|| Drawn::new(scene));
         let layer = &mut scene[drawn.layer];
         let caret = ends[0].filter(|end| end.kind == Kind::Caret);
         layer.set_transform(caret.map_or(Transform::IDENTITY, |caret| {

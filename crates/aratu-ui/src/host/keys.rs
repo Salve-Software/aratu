@@ -106,14 +106,14 @@ fn find(
 
 /// Asks for the keys of the rows that show another index since the last time.
 pub(super) fn name_rows() {
-    let mut unnamed = with(|host| std::mem::take(&mut host.unnamed));
+    let mut unnamed = with(|host| std::mem::take(&mut host.lists.unnamed));
     for (pane, node, shows) in unnamed.drain(..) {
         if let Some(keys) = with(|host| host.keys_of(pane)) {
             let key = untrack(|| keys(shows));
             with(|host| host.name_row(pane, node, key));
         }
     }
-    with(|host| host.unnamed = unnamed);
+    with(|host| host.lists.unnamed = unnamed);
 }
 
 /// The most rows that are in the same order before and after, by their places in `rows`, which are
@@ -162,7 +162,7 @@ impl Host {
     ) -> Followed {
         let mut followed = Followed::default();
         let base = self.panes[pane].base;
-        let Some(rows) = &mut self.panes[pane].rows else {
+        let Some(rows) = &mut self.panes.all[pane].rows else {
             return followed;
         };
         let before = rows.heights.count();
@@ -179,9 +179,9 @@ impl Host {
             let mounted = std::mem::take(&mut rows.mounted);
             for (mut row, found) in mounted.into_iter().zip(found) {
                 let Some(shows) = *found else {
-                    let own =
-                        self.moved_of[row.node].filter(|_| self.passages.contains_key(&row.node));
-                    let motion = own.and_then(|own| self.motions.get(own)?.as_ref());
+                    let own = self.panes.moved[row.node]
+                        .filter(|_| self.passing.passages.contains_key(&row.node));
+                    let motion = own.and_then(|own| self.motions.by_pane.get(own)?.as_ref());
                     let kept = motion.map(|(effect, _)| *effect);
                     followed.ended.push((row.scope, kept));
                     changed.gone.push(row);
@@ -189,7 +189,7 @@ impl Host {
                 };
                 row.was.get_or_insert(Was {
                     shows: row.shows,
-                    at: f64::from(self.lifts[row.node]) + base,
+                    at: f64::from(self.nodes.lifts[row.node]) + base,
                 });
                 if row.shows != shows {
                     followed.moved.push((row.index, shows));
@@ -205,9 +205,9 @@ impl Host {
                 rows.heights = Heights::Measured(measured.carried(count, &kept));
                 rows.trim = true;
             }
-            self.regions_dirty = true;
-            if !self.rekeyed.contains(&pane) {
-                self.rekeyed.push(pane);
+            self.due.regions = true;
+            if !self.lists.rekeyed.contains(&pane) {
+                self.lists.rekeyed.push(pane);
             }
             self.resize_spacer(pane);
         }
@@ -235,8 +235,8 @@ impl Host {
     /// Scrolls the lists that changed for what was at their top to stay there, and has the rows
     /// that left them go.
     pub(super) fn settle_keys(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
-        for at in 0..self.rekeyed.len() {
-            let pane = self.rekeyed[at];
+        for at in 0..self.lists.rekeyed.len() {
+            let pane = self.lists.rekeyed[at];
             let scrolled = self.panes[pane].scrolled;
             let Some(rows) = &mut self.panes[pane].rows else {
                 continue;
@@ -250,10 +250,10 @@ impl Host {
             let to = self.anchored(pane, from).max(0.0);
             if to != scrolled {
                 self.panes[pane].scrolled = to;
-                self.scroll_dirty = true;
+                self.due.scroll = true;
             }
             let mut rows = self.panes[pane].rows.iter().flat_map(|rows| &rows.mounted);
-            let model = rows.find_map(|row| Some(self.shifts.get(&row.node)?.model()));
+            let model = rows.find_map(|row| Some(self.passing.shifts.get(&row.node)?.model()));
             if let Some(model) = model {
                 self.note_spring_in(pane, model);
             }
@@ -271,7 +271,7 @@ impl Host {
         let (Some(rows), Some(node), true) = (&list.rows, list.node, from > 0.0) else {
             return list.scrolled;
         };
-        let above = f64::from(self.frames[rows.spacer].y - self.frames[node].y);
+        let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
         let top = from - above;
         let kept = self.kept(pane);
         let steady: Vec<Kept> = steady(&kept).into_iter().map(|at| kept[at]).collect();
@@ -285,7 +285,7 @@ impl Host {
     /// Has the rows of the lists that changed set off to their places from where they were, along
     /// with the ones that come in at either end, and the ones that are new come.
     pub(super) fn set_off_rows(&mut self) {
-        for pane in std::mem::take(&mut self.rekeyed) {
+        for pane in std::mem::take(&mut self.lists.rekeyed) {
             let kept = self.kept(pane);
             let to = self.panes[pane].scrolled + self.nearer(pane);
             let Some(rows) = &mut self.panes[pane].rows else {
@@ -304,7 +304,12 @@ impl Host {
             };
             let ways: Vec<f32> = kept.iter().map(way).collect();
             let steady = steady(&kept);
-            let aside = |row: &Kept| self.shifts.get(&row.node).map_or(0.0, |shift| shift.down());
+            let aside = |row: &Kept| {
+                self.passing
+                    .shifts
+                    .get(&row.node)
+                    .map_or(0.0, |shift| shift.down())
+            };
             let along = |shows: usize| {
                 let after = steady.partition_point(|at| kept[*at].shows < shows);
                 let next = match (after.checked_sub(1), steady.get(after)) {
@@ -327,7 +332,11 @@ impl Host {
                 match own.map(|at| ways[at]) {
                     Some(way) => going.push((row.node, Some(way))),
                     None => {
-                        let own = self.shifts.get(&row.node).map_or(0.0, |shift| shift.down());
+                        let own = self
+                            .passing
+                            .shifts
+                            .get(&row.node)
+                            .map_or(0.0, |shift| shift.down());
                         going.push((row.node, along(row.shows).map(|way| way - own)));
                     }
                 }
@@ -343,21 +352,21 @@ impl Host {
 
     /// Has a row go from so far down from its place, or come if it was not there before.
     fn set_off_row(&mut self, node: usize, way: Option<f32>) {
-        let frame = self.frames[node];
+        let frame = self.nodes.frames[node];
         let Some(way) = way else {
-            let passage = self.passages.get(&node).copied();
+            let passage = self.passing.passages.get(&node).copied();
             if let Some(passage) = passage.filter(|_| self.is_in_sight(node, frame)) {
-                self.coming.push(passage);
+                self.passing.coming.push(passage);
             }
             return;
         };
-        let Some(shift) = self.shifts.get(&node).filter(|_| way != 0.0) else {
+        let Some(shift) = self.passing.shifts.get(&node).filter(|_| way != 0.0) else {
             return;
         };
         let was = frame.at(frame.x, frame.y + way + shift.down());
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
             let aside = shift.lowered(way);
-            self.shifted.push(aside);
+            self.passing.shifted.push(aside);
         }
     }
 }

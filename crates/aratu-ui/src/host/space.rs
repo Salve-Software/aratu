@@ -26,21 +26,21 @@ impl Axis {
 impl Host {
     fn extent(&self, node: usize, axis: Axis) -> f64 {
         let end = |child| {
-            let [x, y, width, height] = self.tree.place(child);
+            let [x, y, width, height] = self.nodes.tree.place(child);
             axis.component(x + width, y + height)
         };
-        let end = self.tree.children(node).map(end).fold(0.0, f32::max);
-        let [_, _, width, height] = self.tree.place(node);
-        let [_, _, right, bottom] = self.tree.style(node).padding;
+        let end = self.nodes.tree.children(node).map(end).fold(0.0, f32::max);
+        let [_, _, width, height] = self.nodes.tree.place(node);
+        let [_, _, right, bottom] = self.nodes.tree.style(node).padding;
         let (padding, size) = (axis.component(right, bottom), axis.component(width, height));
         f64::from((end + padding - size).max(0.0))
     }
 
     /// Gives every pane's layers their offset, their clip, their fade and their transform.
     pub(super) fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
-        let told = !self.baked.is_empty() || !self.glides.is_empty();
-        for at in 0..self.pane_order.len() {
-            let index = self.pane_order[at];
+        let told = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
+        for at in 0..self.panes.order.len() {
+            let index = self.panes.order[at];
             if index == 0 {
                 continue;
             }
@@ -60,7 +60,7 @@ impl Host {
                 }
                 there.place(place);
             }
-            self.strayed |= strayed;
+            self.motions.strayed |= strayed;
             if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
                 thumb.place(scene, pane, viewport, scale);
             }
@@ -80,7 +80,7 @@ impl Host {
         let Some(node) = self.panes[index].node else {
             let turned = self.panes[index]
                 .turn
-                .map(|turn| (turn, self.frames[turn.node]));
+                .map(|turn| (turn, self.nodes.frames[turn.node]));
             let stuck = self.panes[index].stick.and_then(|stick| self.stuck(stick));
             let pane = &mut self.panes[index];
             let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
@@ -174,12 +174,12 @@ impl Host {
             let seen = pane.fade > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
             seen && pane.extent > 0.0 && !pane.departing
         };
-        let mut panes = self.pane_order.iter().rev().copied().filter(scrolls);
+        let mut panes = self.panes.order.iter().rev().copied().filter(scrolls);
         let Some(hit) = scene.hit_test(x, y) else {
             return panes.next();
         };
-        let node = self.by_quad.get(&(hit.layer, hit.quad)).copied();
-        let inside = |node: usize| self.pane_of[node].filter(scrolls);
+        let node = self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied();
+        let inside = |node: usize| self.panes.of_node[node].filter(scrolls);
         if let Some(pane) = self.ancestors(node).find_map(inside) {
             return Some(pane);
         }

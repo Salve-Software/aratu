@@ -1,6 +1,8 @@
 //! The slots of the mounted elements, and how a change in one reaches the ones it is in.
 
-use aratu_layout::{Length, Side, Style};
+use std::time::Instant;
+
+use aratu_layout::{Length, Side, Style, Tree};
 use aratu_scene::{QuadStyle, Rect};
 
 use super::Host;
@@ -26,50 +28,67 @@ impl NodeRef {
     }
 }
 
+/// The mounted elements by slot, a column for each thing known of all of them.
+#[derive(Default)]
+pub(super) struct Nodes {
+    pub(super) tree: Tree,
+    pub(super) pending: Vec<usize>,
+    pub(super) frames: Vec<Rect>,
+    pub(super) lifts: Vec<f32>,
+    pub(super) noted: Vec<bool>,
+    pub(super) touched: Vec<bool>,
+    pub(super) resized: Vec<bool>,
+    pub(super) generations: Vec<u32>,
+    pub(super) floor: u32,
+    pub(super) free: Vec<usize>,
+    pub(super) freed: usize,
+    pub(super) sparse_since: Option<Instant>,
+}
+
 impl Host {
     /// Gives back the slot of a node that is no more, whose references reach nothing from now on.
     pub(super) fn free(&mut self, node: usize) {
-        self.generations[node] = self.generations[node].wrapping_add(1);
-        self.tree.remove(node);
-        self.lifts[node] = 0.0;
-        self.touched[node] = false;
-        self.resized[node] = false;
-        self.free_nodes.push(node);
-        self.freed += 1;
+        self.nodes.generations[node] = self.nodes.generations[node].wrapping_add(1);
+        self.nodes.tree.remove(node);
+        self.nodes.lifts[node] = 0.0;
+        self.nodes.touched[node] = false;
+        self.nodes.resized[node] = false;
+        self.nodes.free.push(node);
+        self.nodes.freed += 1;
     }
 
     /// A slot that is free or new, for a node with nothing in it yet.
     pub(super) fn alloc(&mut self, style: QuadStyle) -> usize {
-        if let Some(node) = self.free_nodes.pop() {
-            self.frames[node] = Rect::default();
-            self.styles[node] = style;
+        if let Some(node) = self.nodes.free.pop() {
+            self.nodes.frames[node] = Rect::default();
+            self.boxes.styles[node] = style;
             return node;
         }
-        self.frames.push(Rect::default());
-        self.lifts.push(0.0);
-        self.noted.push(false);
-        self.touched.push(false);
-        self.resized.push(false);
-        self.styles.push(style);
-        self.quads.push(None);
-        self.label_of.push(None);
-        self.picture_of.push(None);
-        self.pane_of.push(None);
-        self.moved_of.push(None);
-        self.generations.push(self.generation_floor);
-        self.frames.len() - 1
+        self.nodes.frames.push(Rect::default());
+        self.nodes.lifts.push(0.0);
+        self.nodes.noted.push(false);
+        self.nodes.touched.push(false);
+        self.nodes.resized.push(false);
+        self.boxes.styles.push(style);
+        self.boxes.quads.push(None);
+        self.labels.of_node.push(None);
+        self.pictures.of_node.push(None);
+        self.panes.of_node.push(None);
+        self.panes.moved.push(None);
+        self.nodes.generations.push(self.nodes.floor);
+        self.nodes.frames.len() - 1
     }
 
     /// Takes a node and what is in it out of the layout, or puts it back.
     pub(super) fn hide(&mut self, node: usize, hidden: bool) {
-        let style = *self.tree.style(node);
+        let style = *self.nodes.tree.style(node);
         self.set_layout_style(node, Style { hidden, ..style });
     }
 
     pub(super) fn touch(&mut self, mut node: usize) {
-        while !self.touched[node] {
-            self.touched[node] = true;
-            match self.tree.parent(node) {
+        while !self.nodes.touched[node] {
+            self.nodes.touched[node] = true;
+            match self.nodes.tree.parent(node) {
                 Some(parent) => node = parent,
                 None => break,
             }
@@ -77,22 +96,22 @@ impl Host {
     }
 
     pub(super) fn set_layout_style(&mut self, node: usize, style: Style) {
-        if *self.tree.style(node) != style {
-            if let Some(pane) = self.pane_of[node]
+        if *self.nodes.tree.style(node) != style {
+            if let Some(pane) = self.panes.of_node[node]
                 && let Some(rows) = &mut self.panes[pane].rows
                 && rows.gap != style.gap.max(0.0)
             {
                 rows.gap = style.gap.max(0.0);
                 self.resize_spacer(pane);
             }
-            self.tree.restyle(node, style);
-            self.layout_dirty = true;
+            self.nodes.tree.restyle(node, style);
+            self.due.layout = true;
             self.touch(node);
         }
     }
 
     pub(super) fn set_layout_height(&mut self, node: usize, height: f32) {
-        let mut style = *self.tree.style(node);
+        let mut style = *self.nodes.tree.style(node);
         style.set(Side::Height, Length::Points(height));
         self.set_layout_style(node, style);
     }
@@ -100,11 +119,11 @@ impl Host {
     pub(super) fn node_ref(&self, node: usize) -> NodeRef {
         NodeRef {
             node,
-            generation: self.generations[node],
+            generation: self.nodes.generations[node],
         }
     }
 
     pub(super) fn holds(&self, target: NodeRef) -> bool {
-        self.generations.get(target.node) == Some(&target.generation)
+        self.nodes.generations.get(target.node) == Some(&target.generation)
     }
 }

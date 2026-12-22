@@ -67,6 +67,8 @@ pub(super) struct Shown {
 /// The images elements show, shared by origin and size, with spares up to `SPARE_BYTES`.
 #[derive(Default)]
 pub(super) struct Pictures {
+    pub(super) of_node: Vec<Option<usize>>,
+    pub(super) changed: Vec<usize>,
     pub(super) shown: Vec<Option<Shown>>,
     pub(super) free: Vec<usize>,
     entries: FxHashMap<Key, Entry>,
@@ -133,13 +135,13 @@ impl Host {
                 pictures.shown.len() - 1
             }
         };
-        self.picture_of[node] = Some(index);
+        self.pictures.of_node[node] = Some(index);
         self.hold(pane, Thing::Image(node));
     }
 
     /// Has the picture of an element go in another layer the next time it is shown.
     pub(super) fn part_picture(&mut self, scene: &mut Scene, node: usize, layer: LayerId) {
-        let shown = self.picture_of[node].and_then(|at| self.pictures.shown[at].as_mut());
+        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
         if let Some(shown) = shown {
             if let Some(picture) = shown.picture.take() {
                 scene[shown.layer].pictures.remove(picture);
@@ -149,18 +151,18 @@ impl Host {
     }
 
     pub(super) fn pane_of_image(&self, node: usize) -> Option<usize> {
-        let shown = self.pictures.shown[self.picture_of[node]?].as_ref()?;
+        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_ref()?;
         Some(shown.pane)
     }
 
     pub(super) fn set_image(&mut self, node: usize, source: ImageSource) {
-        let Some(index) = self.picture_of[node] else {
+        let Some(index) = self.pictures.of_node[node] else {
             return;
         };
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         if shown.source != source {
             shown.source = source;
-            self.reimaged.push(node);
+            self.pictures.changed.push(node);
         }
     }
 
@@ -173,10 +175,10 @@ impl Host {
         scale: f32,
         detail: f32,
     ) {
-        let Some(index) = self.picture_of[node] else {
+        let Some(index) = self.pictures.of_node[node] else {
             return;
         };
-        let frame = self.frames[node];
+        let frame = self.nodes.frames[node];
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let wanted = (near && frame.w > 0.0 && frame.h > 0.0).then(|| {
             let pixels = |length: f32| {
@@ -216,10 +218,10 @@ impl Host {
 
     /// Puts the element's picture where its fit says, or takes it out while there is no image.
     fn show_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
-        let Some(index) = self.picture_of[node] else {
+        let Some(index) = self.pictures.of_node[node] else {
             return;
         };
-        let frame = self.frames[node];
+        let frame = self.nodes.frames[node];
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let made = shown.key.as_ref().and_then(|key| self.ready(key));
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
@@ -279,7 +281,7 @@ impl Host {
             }
             return;
         }
-        let index = self.picture_of[node].expect("a shown image");
+        let index = self.pictures.of_node[node].expect("a shown image");
         let source = self.pictures.shown[index]
             .as_ref()
             .expect("a shown image")
@@ -434,7 +436,7 @@ impl Host {
     }
 
     pub(super) fn remove_picture(&mut self, scene: &mut Scene, node: usize) {
-        let Some(index) = self.picture_of[node].take() else {
+        let Some(index) = self.pictures.of_node[node].take() else {
             return;
         };
         let Some(shown) = self.pictures.shown[index].take() else {

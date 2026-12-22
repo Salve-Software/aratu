@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use aratu_layout::{Contents, Room};
 use aratu_scene::{GlyphStyle, ImageStyle, LayerId, Rect, Rgba, Scene};
-use aratu_text::{Icon, Paragraph, TextStyle, TextSystem};
+use aratu_text::{Emitted, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 
 use super::Host;
 use super::bindings::Binding;
@@ -77,6 +77,18 @@ pub(super) struct Label {
     pub(super) pane: Option<usize>,
 }
 
+/// The texts that are mounted, and what shapes and measures them.
+#[derive(Default)]
+pub(super) struct Labels {
+    pub(super) of_node: Vec<Option<usize>>,
+    pub(super) all: Vec<Option<Label>>,
+    pub(super) free: Vec<usize>,
+    pub(super) system: Option<TextSystem>,
+    pub(super) font: Option<&'static FontFamily>,
+    pub(super) emitted: Vec<Emitted>,
+    pub(super) recolored: Vec<usize>,
+}
+
 impl Host {
     /// Gives a node the text its spec tells of, in a slot that is free or new.
     pub(super) fn add_label(
@@ -122,13 +134,13 @@ impl Host {
             ..scaled(TextStyle::new(spec.size, color), written, scale_now())
         };
         let layer = self.layer_in(scene, pane);
-        let font = self.font;
-        let text = (self.text).get_or_insert_with(|| text_system().with_family(font));
-        let index = self.free_labels.pop().unwrap_or_else(|| {
-            self.labels.push(None);
-            self.labels.len() - 1
+        let font = self.labels.font;
+        let text = (self.labels.system).get_or_insert_with(|| text_system().with_family(font));
+        let index = self.labels.free.pop().unwrap_or_else(|| {
+            self.labels.all.push(None);
+            self.labels.all.len() - 1
         });
-        let label = self.labels[index].get_or_insert_with(|| Label {
+        let label = self.labels.all[index].get_or_insert_with(|| Label {
             paragraph: Paragraph::new(style),
             content: String::new(),
             written,
@@ -151,7 +163,7 @@ impl Host {
         (label.layer, label.pane) = (layer, Some(pane));
         label.shown_for = None;
         self.hold(pane, Thing::Text(index));
-        self.label_of[node] = Some(index);
+        self.labels.of_node[node] = Some(index);
         if let Some(spans) = spans {
             self.show_spans(node, spans, bindings);
         }
@@ -159,12 +171,12 @@ impl Host {
 
     /// Lays every text out again as much larger than written as `scale` says.
     pub(super) fn rescale_text(&mut self, scale: f32) {
-        let Some(text) = self.text.as_mut() else {
+        let Some(text) = self.labels.system.as_mut() else {
             return;
         };
         let mut laid = Vec::new();
-        for (node, label) in self.label_of.iter().enumerate() {
-            let Some(label) = label.and_then(|label| self.labels[label].as_mut()) else {
+        for (node, label) in self.labels.of_node.iter().enumerate() {
+            let Some(label) = label.and_then(|label| self.labels.all[label].as_mut()) else {
                 continue;
             };
             let style = scaled(label.paragraph.style(), label.written, scale);
@@ -173,88 +185,88 @@ impl Host {
             laid.push(node);
         }
         for node in laid {
-            self.tree.mark(node);
+            self.nodes.tree.mark(node);
             self.touch(node);
         }
-        self.layout_dirty = true;
+        self.due.layout = true;
     }
 
     /// Takes the text of a node out of the scene, and keeps its slot for another.
     pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
-        let Some(index) = self.label_of[node].take() else {
+        let Some(index) = self.labels.of_node[node].take() else {
             return;
         };
-        let label = self.labels[index].as_mut().expect("mounted label");
+        let label = self.labels.all[index].as_mut().expect("mounted label");
         let layer = label.layer;
         label.leave(&mut scene[layer]);
         label.pane = None;
         if label.bytes() > VACANT_LABEL_BYTES {
-            self.labels[index] = None;
+            self.labels.all[index] = None;
         }
-        self.free_labels.push(index);
+        self.labels.free.push(index);
         self.leave_layer(scene, layer);
     }
 
     pub(super) fn set_ink(&mut self, node: usize, color: Rgba) {
-        let Some(label) = self.label_of[node] else {
+        let Some(label) = self.labels.of_node[node] else {
             return;
         };
-        let mounted = self.labels[label].as_mut().expect("mounted label");
+        let mounted = self.labels.all[label].as_mut().expect("mounted label");
         if mounted.paragraph.color() != color {
             mounted.paragraph.set_color(color);
             if mounted.paragraph.has_spans() {
                 mounted.shown_for = None;
-                return self.unlit.push(Thing::Text(label));
+                return self.due.unlit.push(Thing::Text(label));
             }
-            self.recolored.push(label);
+            self.labels.recolored.push(label);
         }
     }
 
     pub(super) fn set_text(&mut self, node: usize, content: String) {
-        let Some(label) = self.label_of[node] else {
+        let Some(label) = self.labels.of_node[node] else {
             return;
         };
-        let label = self.labels[label].as_mut().expect("mounted label");
+        let label = self.labels.all[label].as_mut().expect("mounted label");
         if label.content != content {
-            if let Some(text) = self.text.as_mut() {
+            if let Some(text) = self.labels.system.as_mut() {
                 text.set_text(&mut label.paragraph, &label.content, &content);
             }
             label.content = content;
-            self.layout_dirty = true;
-            self.tree.mark(node);
+            self.due.layout = true;
+            self.nodes.tree.mark(node);
             self.touch(node);
         }
     }
 
     pub(super) fn set_icon(&mut self, node: usize, icon: Icon) {
-        let label = self.label_of[node].and_then(|label| self.labels[label].as_mut());
-        let (Some(label), Some(text)) = (label, self.text.as_mut()) else {
+        let label = self.labels.of_node[node].and_then(|label| self.labels.all[label].as_mut());
+        let (Some(label), Some(text)) = (label, self.labels.system.as_mut()) else {
             return;
         };
         if label.paragraph.icon() != Some(icon) {
             let style = label.paragraph.style();
             text.set_icon(&mut label.paragraph, icon, style);
-            self.layout_dirty = true;
-            self.tree.mark(node);
+            self.due.layout = true;
+            self.nodes.tree.mark(node);
             self.touch(node);
         }
     }
 
     pub(super) fn lay_out(&mut self, width: f32, height: f32) {
         let mut texts = Texts {
-            label_of: &self.label_of,
-            labels: &mut self.labels,
-            text: self.text.as_mut(),
+            label_of: &self.labels.of_node,
+            labels: &mut self.labels.all,
+            text: self.labels.system.as_mut(),
         };
-        self.tree.compute(0, [width, height], &mut texts);
+        self.nodes.tree.compute(0, [width, height], &mut texts);
     }
 
     /// Gives a text its box, on whole pixels, and breaks it into rows there.
     pub(super) fn place_label(&mut self, label: usize, frame: Rect, scale: f32) {
-        let label = self.labels[label].as_mut().expect("mounted label");
+        let label = self.labels.all[label].as_mut().expect("mounted label");
         label.origin = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
         label.frame = frame;
-        if let Some(text) = &mut self.text
+        if let Some(text) = &mut self.labels.system
             && frame.w > 0.0
             && frame.h > 0.0
         {
