@@ -47,6 +47,8 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Magnifier;
+import android.window.BackEvent;
+import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.text.BreakIterator;
@@ -106,7 +108,11 @@ public final class AratuActivity extends NativeActivity {
             int over = OnBackInvokedDispatcher.PRIORITY_OVERLAY;
             ofKeyboard = new BackGesture(this, over, () -> lead(false));
             int plain = OnBackInvokedDispatcher.PRIORITY_DEFAULT;
-            inside = new BackGesture(this, plain, AratuActivity::wentBack);
+            OnBackInvokedCallback back = AratuActivity::wentBack;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                back = new Previewed();
+            }
+            inside = new BackGesture(this, plain, back);
         }
         getWindow().setDecorFitsSystemWindows(false);
         WindowManager.LayoutParams window = getWindow().getAttributes();
@@ -538,9 +544,9 @@ public final class AratuActivity extends NativeActivity {
         private final int priority;
         private boolean hears;
 
-        BackGesture(Activity activity, int priority, Runnable heard) {
+        BackGesture(Activity activity, int priority, OnBackInvokedCallback heard) {
             this.gestures = activity.getOnBackInvokedDispatcher();
-            this.heard = heard::run;
+            this.heard = heard;
             this.priority = priority;
         }
 
@@ -551,6 +557,32 @@ public final class AratuActivity extends NativeActivity {
                 gestures.unregisterOnBackInvokedCallback(heard);
             }
             hears = on;
+        }
+    }
+
+    /**
+     * Tells the app how far the back gesture went before it goes back, for it to show where it
+     * leads; from 34, which tells its progress.
+     */
+    private static final class Previewed implements OnBackAnimationCallback {
+        @Override
+        public void onBackStarted(BackEvent event) {
+            backStarted();
+        }
+
+        @Override
+        public void onBackProgressed(BackEvent event) {
+            backMoved(event.getProgress());
+        }
+
+        @Override
+        public void onBackCancelled() {
+            backCancelled();
+        }
+
+        @Override
+        public void onBackInvoked() {
+            wentBack();
         }
     }
 
@@ -568,6 +600,12 @@ public final class AratuActivity extends NativeActivity {
     private static native void submitted();
 
     private static native void wentBack();
+
+    private static native void backStarted();
+
+    private static native void backMoved(float progress);
+
+    private static native void backCancelled();
 
     private static native void shortOfMemory();
 

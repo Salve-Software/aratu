@@ -6,7 +6,7 @@ use jni::objects::{
     JClass, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JString, JValue,
 };
 use jni::refs::Global;
-use jni::sys::{jboolean, jint, jlong, jobject};
+use jni::sys::{jboolean, jfloat, jint, jlong, jobject};
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
 use crate::choreographer::instant;
@@ -27,6 +27,9 @@ pub enum Event {
     Edited(Edit),
     Submitted,
     Back,
+    BackStarted,
+    BackMoved(f32),
+    BackCancelled,
     MenuClosed,
     Reading(bool),
     ShortOfMemory,
@@ -99,7 +102,7 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 11] = [
+const NATIVES: [NativeMethod; 14] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
@@ -117,6 +120,15 @@ const NATIVES: [NativeMethod; 11] = [
     },
     native_method! {
         static fn went_back(),
+    },
+    native_method! {
+        static fn back_started(),
+    },
+    native_method! {
+        static fn back_moved(progress: jfloat),
+    },
+    native_method! {
+        static fn back_cancelled(),
     },
     native_method! {
         static fn short_of_memory(),
@@ -209,6 +221,28 @@ fn submitted<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::err
 
 fn went_back<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
     hear(Event::Back);
+    Ok(())
+}
+
+fn back_started<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    hear(Event::BackStarted);
+    Ok(())
+}
+
+fn back_moved<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    progress: jfloat,
+) -> jni::errors::Result<()> {
+    hear(Event::BackMoved(progress));
+    Ok(())
+}
+
+fn back_cancelled<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+) -> jni::errors::Result<()> {
+    hear(Event::BackCancelled);
     Ok(())
 }
 

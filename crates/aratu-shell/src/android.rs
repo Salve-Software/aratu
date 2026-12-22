@@ -23,8 +23,8 @@ use crate::session::{Session, Step};
 use crate::slide::Slide;
 use crate::stats::Report;
 use crate::{
-    Access, AccessAction, App, Appearance, Config, EditState, Error, Input, Insets, Key, Keyboard,
-    Life, Modifiers, Pointer, Role, TextInput, View, Waker,
+    Access, AccessAction, App, Appearance, BackPreview, Config, EditState, Error, Input, Insets,
+    Key, Keyboard, Life, Modifiers, Pointer, Role, TextInput, View, Waker,
 };
 
 const WHEEL_LINE: f32 = 40.0;
@@ -609,6 +609,9 @@ impl<A: App> Runner<A> {
                     },
                 },
                 Event::Back => Input::Back,
+                Event::BackStarted => Input::BackPreview(BackPreview::Began),
+                Event::BackMoved(progress) => Input::BackPreview(BackPreview::Moved(progress)),
+                Event::BackCancelled => Input::BackPreview(BackPreview::Cancelled),
                 Event::ShortOfMemory => Input::LowMemory,
                 Event::MenuClosed => {
                     self.mirror.menu_closed();
