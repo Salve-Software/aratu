@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.xplatbench.aratu"
+    android:versionCode="1"
+    android:versionName="0.0.1">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
+    <application
+        android:label="Aratu bench"
+        android:enableOnBackInvokedCallback="true">
+        <activity
+            android:name="dev.aratu.AratuActivity"
+            android:exported="true"
+            android:hardwareAccelerated="false"
+            android:windowSoftInputMode="stateUnspecified|adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|uiMode|fontScale">
+            <meta-data android:name="android.app.lib_name" android:value="xplat_bench" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="xplatbench" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
