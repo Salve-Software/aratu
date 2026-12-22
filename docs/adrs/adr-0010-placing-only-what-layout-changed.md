@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -11,6 +11,8 @@
 **Current Situation:**
 `aratu-ui` uses taffy for flexbox. taffy already redoes only the dirty nodes and their ancestors;
 the problem was in what ran after it.
+
+ADR-0054 replaced taffy; what `place` skips, and why, is still this.
 
 **Problem:**
 After every layout, two passes walked the whole tree:

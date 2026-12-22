@@ -8,6 +8,7 @@ crates/aratu-scene     what is on screen, in columns, and what changed
 crates/aratu-reactive  signals, memos, effects
 crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene's atlas
 crates/aratu-image     PNG and JPEG decoded to premultiplied RGBA on worker threads
+crates/aratu-layout    flexbox: boxes, their styles and their answers in columns; no dependency
 crates/aratu-ui        elements, layout, reactive properties on top of the scene
 crates/aratu-render    the backend contract and its conformance tests; no GPU code
 crates/aratu-metal     Apple backends: Metal, IOSurface, compositor layers; UIKit host; `unsafe`
@@ -22,8 +23,8 @@ docs/benchmarks/       measured numbers
 ```
 
 Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← backends and `aratu-android`
-← `aratu-shell` ← `aratu-ui` ← app. `aratu-reactive`, `aratu-text` and `aratu-image` depend on
-nothing above the scene.
+← `aratu-shell` ← `aratu-ui` ← app. `aratu-reactive`, `aratu-text`, `aratu-image` and
+`aratu-layout` depend on nothing above the scene.
 
 ## Where each thing lives
 
@@ -71,6 +72,10 @@ nothing above the scene.
   `place_thing`; it does not put it in the scene itself.
 - **An edit costs what it changed.** A paragraph names the rows that are others, and the rest keeps
   its slots (ADR-0023).
+- **A change of layout goes up only while the answers change.** A box that changed is asked again
+  what its parent had asked; if it says the same, only it is laid out (ADR-0054).
+- **The layout tree has the only links between nodes.** The host asks it for parents and children,
+  and keeps no copy (ADR-0054).
 - **What moves ahead of time moves by itself.** An animation whose signals only motion reads, or a
   list that coasts, goes to the scene as tracks, and the app sleeps until it ends or needs rows
   (ADR-0034, ADR-0036). Whatever changes a pane thaws them first.

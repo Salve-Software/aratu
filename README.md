@@ -210,7 +210,8 @@ small scenes and in the list, by 0.03 to 0.44 ms.
 | ---------------- | ---------------------------------------------------------- |
 | `aratu-scene`    | what is on screen, in columns, and what changed            |
 | `aratu-reactive` | signals, memos and effects                                 |
-| `aratu-ui`       | elements, layout, scrolling, lists and reactive properties |
+| `aratu-ui`       | elements, scrolling, lists and reactive properties         |
+| `aratu-layout`   | flexbox, laying out again only what a change reaches       |
 | `aratu-text`     | shaping and rasterization of glyphs into the scene's atlas |
 | `aratu-render`   | the contract of a GPU backend and the pixel tests          |
 | `aratu-metal`    | Apple backends (Metal, compositor layers) and the iOS host |

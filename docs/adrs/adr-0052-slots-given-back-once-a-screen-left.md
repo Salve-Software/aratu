@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -31,7 +31,8 @@ ones, and the slots past the last in use are all free.
 
 **Cut, then rebuild the layout tree.** The columns and the text slots past the last in use are
 cut and shrunk. taffy's tree cannot shrink, so a new one is made with the nodes in use alone,
-each with its style, its measure and its children in order, and laid out in the same flush.
+each with its style, its measure and its children in order, and laid out in the same flush. Since
+ADR-0054 the tree is two columns more, cut like the others, and nothing is laid out again.
 
 **What left is named by nothing that comes after it.** New slots take a generation past every one
 cut, so an assistive technology's id for a node that left never reaches the node in its slot. The
@@ -71,6 +72,7 @@ too. The layout tree's cache is lost when it is rebuilt: the nodes in use are la
 
 - [ADR-0010](adr-0010-placing-only-what-layout-changed.md),
   [ADR-0027](adr-0027-an-accessibility-tree-from-the-elements.md),
-  [ADR-0032](adr-0032-screens-stacked-by-one-position.md)
+  [ADR-0032](adr-0032-screens-stacked-by-one-position.md),
+  [ADR-0054](adr-0054-a-layout-engine-in-columns.md)
 - `crates/aratu-ui/src/host/compact.rs`, `crates/aratu-ui/src/host/held.rs`,
   `crates/aratu-ui/src/memory_tests.rs`, `crates/aratu-scene/src/layer.rs`
