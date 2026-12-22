@@ -32,9 +32,23 @@ pub struct Decoded {
     pub image: Result<Image, Error>,
 }
 
+/// Hands requests to a decoder from any thread, for as long as it is there.
+#[derive(Clone)]
+pub struct Submitter(Arc<Mutex<Option<Sender<Request>>>>);
+
+impl Submitter {
+    pub fn submit(&self, request: Request) {
+        if let Ok(requests) = self.0.lock()
+            && let Some(requests) = &*requests
+        {
+            let _ = requests.send(request);
+        }
+    }
+}
+
 /// A pool of threads taking requests in order; `done` runs on a worker after each result.
 pub struct Decoder {
-    requests: Option<Sender<Request>>,
+    requests: Submitter,
     results: Receiver<Decoded>,
     cancelled: Arc<Mutex<HashSet<u64>>>,
     workers: Vec<JoinHandle<()>>,
@@ -64,7 +78,7 @@ impl Decoder {
             })
             .collect();
         Self {
-            requests: Some(requests),
+            requests: Submitter(Arc::new(Mutex::new(Some(requests)))),
             results,
             cancelled,
             workers,
@@ -79,9 +93,11 @@ impl Decoder {
     }
 
     pub fn submit(&self, request: Request) {
-        if let Some(requests) = &self.requests {
-            let _ = requests.send(request);
-        }
+        self.requests.submit(request);
+    }
+
+    pub fn submitter(&self) -> Submitter {
+        self.requests.clone()
     }
 
     /// The results ready now, without waiting for the others, less the cancelled ones.
@@ -96,7 +112,9 @@ impl Decoder {
 
 impl Drop for Decoder {
     fn drop(&mut self) {
-        self.requests = None;
+        if let Ok(mut requests) = self.requests.0.lock() {
+            *requests = None;
+        }
         for worker in self.workers.drain(..) {
             let _ = worker.join();
         }
@@ -177,6 +195,14 @@ mod tests {
             cancelled.lock().expect("unpoisoned").is_empty(),
             "the mark is spent"
         );
+    }
+
+    #[test]
+    fn a_decoder_that_is_gone_does_not_wait_for_who_may_still_ask() {
+        let decoder = Decoder::new(2, None, || {});
+        let submitter = decoder.submitter();
+        drop(decoder);
+        submitter.submit(request(1));
     }
 
     #[test]

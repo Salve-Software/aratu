@@ -9,7 +9,7 @@ use std::io::Cursor;
 
 use aratu_scene::Image;
 
-pub use decoder::{Decoded, Decoder, Request, Source};
+pub use decoder::{Decoded, Decoder, Request, Source, Submitter};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
