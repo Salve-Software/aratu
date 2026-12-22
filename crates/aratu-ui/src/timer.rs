@@ -19,8 +19,11 @@ struct Waiting {
     run: Box<dyn FnOnce()>,
 }
 
+/// The number of the last one asked for, and the ones not done yet, the earliest first.
+type Timers = (u64, Vec<Waiting>);
+
 thread_local! {
-    static WAITING: RefCell<(u64, Vec<Waiting>)> = const { RefCell::new((0, Vec::new())) };
+    static WAITING: RefCell<Timers> = const { RefCell::new((0, Vec::new())) };
 }
 
 /// Something `after` will do; dropping it changes nothing.
@@ -40,14 +43,13 @@ impl Timer {
 
 /// Calls `run` once `delay` has passed, unless the scope it was asked in ends first.
 pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
-    let timer = WAITING.with_borrow_mut(|(next, waiting)| {
-        *next += 1;
-        waiting.push(Waiting {
-            id: *next,
-            at: Instant::now() + delay,
-            run: Box::new(run),
-        });
-        Timer(*next)
+    let at = Instant::now() + delay;
+    let run = Box::new(run);
+    let timer = WAITING.with_borrow_mut(|(last, waiting)| {
+        *last += 1;
+        let place = waiting.partition_point(|timer| timer.at <= at);
+        waiting.insert(place, Waiting { id: *last, at, run });
+        Timer(*last)
     });
     on_cleanup(move || {
         timer.cancel();
@@ -57,16 +59,15 @@ pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
 
 /// When the next one is due.
 pub(crate) fn next() -> Option<Instant> {
-    WAITING.with_borrow(|(_, waiting)| waiting.iter().map(|timer| timer.at).min())
+    WAITING.with_borrow(|(_, waiting)| waiting.first().map(|timer| timer.at))
 }
 
 /// Runs the ones due, the earliest first.
 pub(crate) fn run_due(now: Instant) {
-    let mut due = WAITING.with_borrow_mut(|(_, waiting)| {
-        let due = waiting.extract_if(.., |timer| timer.at <= now);
-        due.collect::<Vec<Waiting>>()
+    let due: Vec<Waiting> = WAITING.with_borrow_mut(|(_, waiting)| {
+        let due = waiting.partition_point(|timer| timer.at <= now);
+        waiting.drain(..due).collect()
     });
-    due.sort_by_key(|timer| (timer.at, timer.id));
     for timer in due {
         (timer.run)();
     }
