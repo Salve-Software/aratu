@@ -8,7 +8,7 @@ use objc2::runtime::AnyObject;
 use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_foundation::NSArray;
-use objc2_quartz_core::{CACornerMask, CAGradientLayer, CALayer};
+use objc2_quartz_core::{CACornerMask, CAGradientLayer, CALayer, kCACornerCurveCircular};
 
 use crate::tracks::{self, Timing};
 
@@ -38,6 +38,7 @@ fn clamp_radius(radius: f32, rect: Rect) -> f64 {
     f64::from(radius.min(rect.w.min(rect.h) * 0.5))
 }
 
+// Circles, as the other backends draw them. The default of the system changed in iOS 27.
 pub(crate) fn set_corners(
     node: &CALayer,
     radius: f32,
@@ -46,6 +47,10 @@ pub(crate) fn set_corners(
     rect: Rect,
 ) {
     node.setCornerRadius(clamp_radius(radius, rect));
+    if radius > 0.0 {
+        // SAFETY: a constant string of QuartzCore.
+        node.setCornerCurve(unsafe { kCACornerCurveCircular });
+    }
     if before != corners {
         node.setMaskedCorners(CACornerMask(usize::from(corners.bits())));
     }
