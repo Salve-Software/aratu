@@ -47,7 +47,7 @@ pub(crate) use handles::Manner;
 #[cfg(test)]
 pub(crate) use held::held;
 use indicator::Indicator;
-use light::{Kept, Thing};
+use light::{Held, Kept, Thing};
 use mark::Mark;
 use momentum::Momentum;
 use passage::Departing;
@@ -346,7 +346,7 @@ struct Pane {
     culls: bool,
     lit: Option<Rect>,
     strays: [f32; 2],
-    holds: Vec<Thing>,
+    holds: Vec<Held>,
     grown: f32,
     detail: f32,
     paged: bool,

@@ -1,6 +1,5 @@
 //! Slots of nodes and labels given back once most are free, as after a large screen left.
 
-use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
 use super::Host;
@@ -19,9 +18,8 @@ impl Host {
             return;
         }
         let since = *self.sparse_since.get_or_insert_with(|| {
-            self.free_nodes.sort_unstable_by_key(|node| Reverse(*node));
-            self.free_labels
-                .sort_unstable_by_key(|label| Reverse(*label));
+            last_to_first(self.frames.len(), &mut self.free_nodes);
+            last_to_first(self.labels.len(), &mut self.free_labels);
             now
         });
         if now >= since + SPARSE_FOR {
@@ -75,7 +73,7 @@ impl Host {
 
     /// Drops what still names a node or a label past the ones kept: all of them are gone.
     fn forget_past(&mut self, nodes: usize, labels: usize) {
-        let kept = |thing: &Thing| match *thing {
+        let kept = |thing: Thing| match thing {
             Thing::Text(label) => label < labels,
             Thing::Image(node) => node < nodes,
         };
@@ -84,9 +82,9 @@ impl Host {
         self.reimaged.retain(|node| *node < nodes);
         self.renewed.retain(|node| *node < nodes);
         self.recolored.retain(|label| *label < labels);
-        self.unlit.retain(kept);
+        self.unlit.retain(|thing| kept(*thing));
         for pane in &mut self.panes {
-            pane.holds.retain(kept);
+            pane.holds.retain(|held| kept((*held).into()));
         }
     }
 }
@@ -98,6 +96,13 @@ fn vacancies(len: usize, free: &[usize]) -> Vec<bool> {
         vacant[*slot] = true;
     }
     vacant
+}
+
+/// Puts the free slots in the order in which the first ones are the next to be taken.
+fn last_to_first(len: usize, free: &mut Vec<usize>) {
+    let vacant = vacancies(len, free);
+    free.clear();
+    free.extend((0..len).rev().filter(|slot| vacant[*slot]));
 }
 
 /// One past the last slot in use.

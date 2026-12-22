@@ -39,10 +39,32 @@ pub(super) fn may_cull() -> bool {
 }
 
 /// A text, by its label, or an image, by its node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Thing {
     Text(usize),
     Image(usize),
+}
+
+/// A thing as a number, for long lists of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Held(usize);
+
+impl From<Thing> for Held {
+    fn from(thing: Thing) -> Self {
+        Self(match thing {
+            Thing::Text(label) => 2 * label,
+            Thing::Image(node) => 2 * node + 1,
+        })
+    }
+}
+
+impl From<Held> for Thing {
+    fn from(Held(number): Held) -> Self {
+        match number % 2 {
+            0 => Self::Text(number / 2),
+            _ => Self::Image(number / 2),
+        }
+    }
 }
 
 fn is_empty(rect: Rect) -> bool {
@@ -155,14 +177,14 @@ impl Host {
         if holds.len() >= CROWD && holds.len() == holds.capacity() {
             self.forget_the_gone(pane);
         }
-        self.panes[pane].holds.push(thing);
+        self.panes[pane].holds.push(thing.into());
     }
 
     fn forget_the_gone(&mut self, pane: usize) {
         let mut holds = std::mem::take(&mut self.panes[pane].holds);
         holds.sort_unstable();
         holds.dedup();
-        holds.retain(|thing| self.pane_with(*thing) == Some(pane));
+        holds.retain(|held| self.pane_with((*held).into()) == Some(pane));
         self.panes[pane].holds = holds;
     }
 
@@ -278,10 +300,10 @@ impl Host {
         self.forget_the_gone(index);
         let holds = std::mem::take(&mut self.panes[index].holds);
         let pane = &self.panes[index];
-        let (near, far): (Vec<Thing>, Vec<Thing>) =
-            holds.iter().partition(|thing| self.is_near(pane, **thing));
-        for thing in far.into_iter().chain(near) {
-            self.light_thing(scene, thing, scale);
+        let is_near = |held: &&Held| self.is_near(pane, (**held).into());
+        let (near, far): (Vec<Held>, Vec<Held>) = holds.iter().partition(is_near);
+        for held in far.into_iter().chain(near) {
+            self.light_thing(scene, held.into(), scale);
         }
         self.panes[index].holds = holds;
     }
