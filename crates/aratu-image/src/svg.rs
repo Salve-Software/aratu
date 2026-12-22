@@ -1,12 +1,11 @@
-//! Drawings, which are made as large as they are shown and not shrunk from what they are.
+//! Rasterizes SVG at the size it is shown.
 
 use aratu_scene::Image;
 use aratu_vector::Drawing;
 
 use crate::{Error, LARGEST, Size};
 
-/// Whether these are the bytes of a text of tags, as no other image starts.
-pub(crate) fn is_one(bytes: &[u8]) -> bool {
+pub(crate) fn is_svg(bytes: &[u8]) -> bool {
     let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     text.trim_ascii_start().starts_with(b"<")
 }
@@ -14,13 +13,12 @@ pub(crate) fn is_one(bytes: &[u8]) -> bool {
 pub(crate) fn decode(bytes: &[u8], size: Size) -> Result<Image, Error> {
     let svg = str::from_utf8(bytes).map_err(|_| Error::Unknown)?;
     let drawing = Drawing::read(svg).ok_or(Error::Unknown)?;
-    let [width, height] = side_of(drawing.size, size);
+    let [width, height] = rendered_size(drawing.size, size);
     let map = drawing.fitted([width, height].map(|side| side as f32));
     Image::new(width, height, drawing.paint(map, [width, height])).ok_or(Error::Empty)
 }
 
-/// How large a drawing is made: in its shape, as large as is wanted and not past `LARGEST`.
-fn side_of([width, height]: [f32; 2], size: Size) -> [u32; 2] {
+fn rendered_size([width, height]: [f32; 2], size: Size) -> [u32; 2] {
     let part = |across: u32, down: u32| [across as f32 / width, down as f32 / height];
     let scale = match size {
         Size::Whole => 1.0,
@@ -41,7 +39,7 @@ mod tests {
 
     #[test]
     fn a_drawing_is_made_as_large_as_it_shows() {
-        assert!(is_one(HALVES) && !is_one(b"\x89PNG") && !is_one(b""));
+        assert!(is_svg(HALVES) && !is_svg(b"\x89PNG") && !is_svg(b""));
         for (size, width, height) in [
             (Size::Whole, 20, 10),
             (Size::Covering(100, 100), 200, 100),

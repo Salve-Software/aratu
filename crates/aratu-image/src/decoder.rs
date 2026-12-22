@@ -1,4 +1,4 @@
-//! Worker threads that decode images and report each one as it is done.
+//! Decodes images on worker threads.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use aratu_scene::Image;
 
 use crate::{Error, Size, System, decode};
 
-/// Where encoded bytes come from.
+/// Where the encoded bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Static(&'static [u8]),
@@ -18,7 +18,7 @@ pub enum Source {
     File(PathBuf),
 }
 
-/// An image to decode at a size, under the caller's `id`.
+/// An image to decode, identified by an `id` that the caller chooses.
 #[derive(Clone, Debug)]
 pub struct Request {
     pub id: u64,
@@ -32,7 +32,7 @@ pub struct Decoded {
     pub image: Result<Image, Error>,
 }
 
-/// Hands requests to a decoder from any thread, for as long as it is there.
+/// Sends requests to a decoder from any thread.
 #[derive(Clone)]
 pub struct Submitter(Arc<Mutex<Option<Sender<Request>>>>);
 
@@ -46,7 +46,7 @@ impl Submitter {
     }
 }
 
-/// A pool of threads taking requests in order; `done` runs on a worker after each result.
+/// A pool of decoding threads; `done` runs on a worker after each result.
 pub struct Decoder {
     requests: Submitter,
     results: Receiver<Decoded>,
@@ -85,7 +85,7 @@ impl Decoder {
         }
     }
 
-    /// Asks that request `id` be skipped; if a worker took it already, its result is left out.
+    /// Cancels a request; a result already in progress is discarded.
     pub fn cancel(&self, id: u64) {
         if let Ok(mut cancelled) = self.cancelled.lock() {
             cancelled.insert(id);
@@ -100,7 +100,7 @@ impl Decoder {
         self.requests.clone()
     }
 
-    /// The results ready now, without waiting for the others, less the cancelled ones.
+    /// Returns the results that are ready, without blocking.
     pub fn finished(&self) -> impl Iterator<Item = Decoded> + '_ {
         self.results.try_iter().filter(|decoded| {
             self.cancelled

@@ -27,10 +27,10 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
-/// The most pixels a side of an image is made with: what every GPU takes as a texture.
+/// The largest side of a decoded image, which every GPU accepts as a texture.
 pub const LARGEST: u32 = 4096;
 
-/// How large an image is wanted, in pixels: whole, or as small as covers a box or fits in one.
+/// The size to decode to, in pixels: the original, one that covers a box, or one that fits in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Size {
     Whole,
@@ -39,7 +39,8 @@ pub enum Size {
 }
 
 impl Size {
-    /// How large an image that is `width` by `height` is made: in its shape, never larger or past `LARGEST`.
+    /// Returns the decoded size of a `width` by `height` image; it keeps the aspect ratio and never
+    /// upscales.
     pub fn of(self, width: u32, height: u32) -> (u32, u32) {
         let part = |to: u32, of: u32| f64::from(to) / f64::from(of);
         let scale = match self {
@@ -56,12 +57,12 @@ impl Size {
     }
 }
 
-/// A system's own decoder: takes how large to make an image by how large it is; `None` if it cannot.
+/// A platform decoder; it receives a function from the original size to the decoded one.
 pub type System = fn(&[u8], &dyn Fn(u32, u32) -> (u32, u32)) -> Option<Image>;
 
-/// Decodes a PNG or an SVG here, and anything else with the system's decoder where there is one.
+/// Decodes PNG and SVG, and delegates every other format to `system`.
 pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
-    if svg::is_one(bytes) {
+    if svg::is_svg(bytes) {
         return svg::decode(bytes, size);
     }
     let (width, height, mut rgba) = match system {

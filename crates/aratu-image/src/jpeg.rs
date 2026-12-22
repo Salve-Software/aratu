@@ -1,8 +1,5 @@
-//! JPEG, where the system has no decoder of its own for us to call.
-
 use crate::Error;
 
-/// Reads nothing: the system's decoder is asked for all that is no PNG.
 #[cfg(all(not(test), any(target_vendor = "apple", target_os = "android")))]
 pub(crate) fn decode(_: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
     Err(Error::Unknown)

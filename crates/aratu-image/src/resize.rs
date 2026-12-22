@@ -1,27 +1,24 @@
-//! Area averaging: each texel of the smaller image is the mean of the source area it covers.
+//! Downscales by area averaging.
 
-/// Red and blue, or green and alpha once shifted, of a texel read as one number.
-const PAIR: u32 = 0x00FF_00FF;
-/// The most texels of which a pair of channels adds up in 16 bits each.
-const MANY: usize = 256;
+// Selects two of the four channels of a texel, so that both are summed in one operation.
+const CHANNEL_PAIR: u32 = 0x00FF_00FF;
+// The most texels whose 8-bit channels add up in 16 bits without overflow.
+const MAX_BATCH: usize = 256;
 
-/// The source texels one output texel covers: some whole, and a share of the one at each end.
-struct Span {
+struct Coverage {
     from: usize,
     first: u32,
     whole: usize,
     last: u32,
-    /// What makes the sum of all that is covered a mean.
     scale: f32,
 }
 
-/// How the source texels of a side go to fewer, and the share that a whole one has.
-struct Spans {
-    spans: Vec<Span>,
+struct CoverageTable {
+    spans: Vec<Coverage>,
     one: u32,
 }
 
-impl Spans {
+impl CoverageTable {
     fn new(from: u32, to: u32) -> Self {
         let ratio = f64::from(from) / f64::from(to);
         let one = (1 << 24) / (ratio.ceil() as u32 + 1);
@@ -34,7 +31,7 @@ impl Spans {
             let first = share((texel + 1.0).min(end) - start);
             let last = share(if past > texel { end - past } else { 0.0 });
             let total = first + whole as u32 * one + last;
-            Span {
+            Coverage {
                 from: texel as usize,
                 first,
                 whole,
@@ -49,40 +46,37 @@ impl Spans {
     }
 }
 
-/// A pair of sums of 16 bits as one of 32.
-fn apart(pair: u32) -> u64 {
+fn widen(pair: u32) -> u64 {
     u64::from(pair & 0xFFFF) | u64::from(pair >> 16) << 32
 }
 
-/// Makes each texel of a smaller row the mean of what it covers of a source row.
-fn squeeze(source: &[[u8; 4]], across: &Spans, row: &mut [[f32; 4]]) {
+fn shrink_row(source: &[[u8; 4]], across: &CoverageTable, row: &mut [[f32; 4]]) {
     for (out, span) in row.iter_mut().zip(&across.spans) {
         let whole = &source[span.from + 1..][..span.whole];
         let (mut even, mut odd) = (0, 0);
-        for some in whole.chunks(MANY) {
+        for some in whole.chunks(MAX_BATCH) {
             let (mut evens, mut odds) = (0, 0);
             for texel in some {
                 let texel = u32::from_le_bytes(*texel);
-                evens += texel & PAIR;
-                odds += texel >> 8 & PAIR;
+                evens += texel & CHANNEL_PAIR;
+                odds += texel >> 8 & CHANNEL_PAIR;
             }
-            even += apart(evens);
-            odd += apart(odds);
+            even += widen(evens);
+            odd += widen(odds);
         }
         even *= u64::from(across.one);
         odd *= u64::from(across.one);
         let end = (span.from + 1 + span.whole).min(source.len() - 1);
         for (texel, share) in [(span.from, span.first), (end, span.last)] {
             let texel = u32::from_le_bytes(source[texel]);
-            even += apart(texel & PAIR) * u64::from(share);
-            odd += apart(texel >> 8 & PAIR) * u64::from(share);
+            even += widen(texel & CHANNEL_PAIR) * u64::from(share);
+            odd += widen(texel >> 8 & CHANNEL_PAIR) * u64::from(share);
         }
         let sums = [even, odd, even >> 32, odd >> 32];
         *out = sums.map(|sum| sum as u32 as f32 * span.scale);
     }
 }
 
-/// Shrinks premultiplied RGBA from `width` x `height` to `to_width` x `to_height`, a row at a time.
 pub(crate) fn shrink(
     rgba: &[u8],
     width: u32,
@@ -90,7 +84,10 @@ pub(crate) fn shrink(
     to_width: u32,
     to_height: u32,
 ) -> Vec<u8> {
-    let (across, down) = (Spans::new(width, to_width), Spans::new(height, to_height));
+    let (across, down) = (
+        CoverageTable::new(width, to_width),
+        CoverageTable::new(height, to_height),
+    );
     let (texels, _) = rgba.as_chunks::<4>();
     let (width, to_width) = (width as usize, to_width as usize);
     let mut squeezed = (usize::MAX, vec![[0.0; 4]; to_width]);
@@ -109,7 +106,7 @@ pub(crate) fn shrink(
             }
             let row = span.from + at;
             if squeezed.0 != row {
-                squeeze(&texels[row * width..][..width], &across, &mut squeezed.1);
+                shrink_row(&texels[row * width..][..width], &across, &mut squeezed.1);
                 squeezed.0 = row;
             }
             let share = share as f32 * span.scale;
@@ -169,7 +166,7 @@ mod tests {
     #[test]
     fn every_source_texel_is_counted_once() {
         for (from, to) in [(7, 3), (100, 33), (1000, 999), (5, 1), (4096, 1), (6, 6)] {
-            let Spans { spans, one } = Spans::new(from, to);
+            let CoverageTable { spans, one } = CoverageTable::new(from, to);
             let mut counted = vec![0_u64; from as usize + 1];
             for span in &spans {
                 counted[span.from] += u64::from(span.first);
