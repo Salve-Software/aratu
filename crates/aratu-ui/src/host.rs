@@ -100,6 +100,8 @@ const VACANT_LABEL_BYTES: usize = 4096;
 const OVERSCAN: usize = 2;
 /// How far a list scrolls before its rows get a nearer origin: `f32` is exact enough to here.
 const REBASE: f64 = 65_536.0;
+/// How many pixels thick a box is taken for a line up to.
+const LINE: f32 = 8.0;
 /// Frames told one by one after a change took the motion back, in case more changes follow.
 const RESTLESS: u8 = 2;
 
@@ -1904,7 +1906,7 @@ impl Host {
             }
         }
         for node in std::mem::take(&mut self.retrimmed) {
-            self.place_trim(scene, node, snap(self.frames[node], scale));
+            self.place_trim(scene, node, snap(self.frames[node], scale), scale);
         }
         for at in 0..self.reimaged.len() {
             self.light_thing(scene, Thing::Image(self.reimaged[at]), scale);
@@ -2224,7 +2226,7 @@ impl Host {
                 scene[layer].quads.set_rect(quad, rect);
             }
             if self.noted[node] {
-                self.place_trim(scene, node, rect);
+                self.place_trim(scene, node, rect, scale);
             }
             if let Some(label) = self.label_of[node] {
                 let [left, top, right, bottom] = self.tree.style(node).padding;
@@ -2257,8 +2259,7 @@ impl Host {
     /// Gives a text its box, on whole pixels, and breaks it into rows there.
     fn place_label(&mut self, label: usize, frame: Rect, scale: f32) {
         let label = self.labels[label].as_mut().expect("mounted label");
-        let at = snap(frame, scale);
-        label.origin = [at.x, at.y];
+        label.origin = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
         label.frame = frame;
         if let Some(text) = &mut self.text
             && frame.w > 0.0
@@ -2313,16 +2314,22 @@ fn intersection(a: Rect, b: Rect) -> Rect {
     Rect::new(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
 }
 
-/// Rounds the edges of the box to the nearest physical pixel.
+/// Rounds the edges of the box to the nearest physical pixel, but for one as thin as a line, which
+/// is as thick wherever it ends.
 fn snap(frame: Rect, scale: f32) -> Rect {
     let edge = |value: f32| (value * scale).round() / scale;
-    let (x, y) = (edge(frame.x), edge(frame.y));
-    Rect::new(
-        x,
-        y,
-        edge(frame.x + frame.w) - x,
-        edge(frame.y + frame.h) - y,
-    )
+    let side = |from: f32, length: f32| {
+        let (start, end, pixels) = (edge(from), edge(from + length), length * scale);
+        match pixels > 0.0 && pixels < LINE {
+            true => {
+                let thick = pixels.round().max(1.0) / scale;
+                (end - thick, thick)
+            }
+            false => (start, end - start),
+        }
+    };
+    let ((x, w), (y, h)) = (side(frame.x, frame.w), side(frame.y, frame.h));
+    Rect { x, y, w, h }
 }
 
 pub(crate) fn mount(scene: &mut Scene, root: Element) {

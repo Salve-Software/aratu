@@ -31,14 +31,20 @@ pub(super) struct Edge {
 }
 
 impl Edge {
-    /// The boxes of the lines at the top, right, bottom and left, that meet and do not overlap.
-    fn boxes(&self, rect: Rect) -> [Rect; 4] {
+    /// The boxes of the lines at the top, right, bottom and left, that meet and do not overlap, each
+    /// whole pixels thick.
+    fn boxes(&self, rect: Rect, scale: f32) -> [Rect; 4] {
+        let thick = |width: f32| match width > 0.0 {
+            true => (width * scale).round().max(1.0) / scale,
+            false => 0.0,
+        };
         let Insets {
             top,
             right,
             bottom,
             left,
         } = self.widths;
+        let [top, right, bottom, left] = [top, right, bottom, left].map(thick);
         let between = (rect.h - top - bottom).max(0.0);
         [
             Rect::new(rect.x, rect.y, rect.w, top.min(rect.h)),
@@ -140,7 +146,7 @@ impl Host {
     }
 
     /// Puts the quads around an element's own where its box is, in the colors they have now.
-    pub(super) fn place_trim(&self, scene: &mut Scene, node: usize, rect: Rect) {
+    pub(super) fn place_trim(&self, scene: &mut Scene, node: usize, rect: Rect, scale: f32) {
         let Some(trim) = self.trims.get(&node) else {
             return;
         };
@@ -154,7 +160,7 @@ impl Host {
             quads.set_style(quad, style);
         }
         for edge in &trim.edges {
-            for (side, rect) in edge.sides.iter().zip(edge.boxes(rect)) {
+            for (side, rect) in edge.sides.iter().zip(edge.boxes(rect, scale)) {
                 if let Some(quad) = *side {
                     quads.set_rect(quad, rect);
                     quads.set_style(quad, QuadStyle::fill(edge.color));

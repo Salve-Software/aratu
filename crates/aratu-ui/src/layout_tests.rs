@@ -182,3 +182,26 @@ fn a_text_with_no_letters_yet_already_stands_on_the_line() {
     assert_eq!(boxes(&scene)[1][1], before);
     assert_eq!(feet(&scene), [30.0]);
 }
+
+#[test]
+fn a_line_is_as_thick_wherever_it_is_and_is_never_lost() {
+    for (scale, thick, pixels) in [(2.625, 1.0, 3.0), (3.5, 1.0, 4.0), (2.625, 0.1, 1.0)] {
+        let line = Rgba::rgb(1, 2, 3);
+        let rows = (0..30).map(|_| {
+            column()
+                .shrink(0.0)
+                .child(row().height(17.3))
+                .child(row().height(thick).shrink(0.0).background(line))
+        });
+        let mut scene = Scene::new();
+        mount(&mut scene, column().children(rows), 100.0, 900.0, scale);
+        let quads = scene.layers().iter().flat_map(|layer| {
+            let quads = layer.quads.rects().iter().zip(layer.quads.styles());
+            quads.filter(|(_, style)| style.fill == line)
+        });
+        let lines: Vec<f32> = quads.map(|(rect, _)| rect.h * scale).collect();
+        assert_eq!(lines.len(), 30);
+        let same = lines.iter().all(|line| (line - pixels).abs() < 1e-3);
+        assert!(same, "{scale}: {lines:?}");
+    }
+}
