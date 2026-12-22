@@ -5,6 +5,7 @@ use std::ops::Range;
 use cosmic_text::{CacheKey, LineEnding, LineIter};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::breaks::{self, Part};
 use crate::words::{Glyph, Shaper, Words};
 use crate::{Align, Change, GlyphKey, Position, runs_left_to_right, snapped};
 
@@ -27,12 +28,13 @@ struct Word {
     blank: bool,
 }
 
-/// A line the text has by itself: its first byte, where its words end, and how wide it and they are.
+/// A line the text has by itself; `whole` is the least limit at which it is all in one row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Line {
     start: u32,
     end: u32,
     width: f32,
+    whole: f32,
     widest_word: f32,
     holds: Holds,
 }
@@ -115,6 +117,7 @@ pub(crate) struct Lines {
     unwrapped_width: f32,
     widest_word: f32,
     plain: bool,
+    misses: bool,
     measured: [Option<Measured>; 2],
 }
 
@@ -129,20 +132,38 @@ impl Lines {
         self.measured = [None; 2];
         self.size = size;
         self.max_lines = max_lines;
-        self.plain = true;
-        let mut open = true;
-        for (range, ending) in LineIter::new(text) {
-            self.add_line(range.start, &text[range], shaper);
-            open = ending != LineEnding::None;
-            self.plain &= matches!(ending, LineEnding::None | LineEnding::Lf);
-        }
-        if open {
-            self.end_line(text.len());
+        self.plain = !text.contains('\r');
+        self.glyphs.reserve_exact(text.chars().count());
+        let spaces = text.bytes().filter(|byte| *byte == b' ').count();
+        self.words.reserve_exact(2 * spaces + 1);
+        if self.plain {
+            self.add_lines(0, text, shaper);
+        } else {
+            self.add_lines_by_ending(text, shaper);
         }
         if max_lines.is_some() {
             shaper.append(ELLIPSIS, false, &mut self.ellipsis);
         }
+        self.misses = shaper.misses;
         self.measure_lines();
+    }
+
+    fn add_lines(&mut self, mut from: usize, text: &str, shaper: &mut Shaper) {
+        for line in text.split('\n') {
+            self.add_line(from, line, shaper);
+            from += line.len() + 1;
+        }
+    }
+
+    fn add_lines_by_ending(&mut self, text: &str, shaper: &mut Shaper) {
+        let mut open = true;
+        for (range, ending) in LineIter::new(text) {
+            self.add_line(range.start, &text[range], shaper);
+            open = ending != LineEnding::None;
+        }
+        if open {
+            self.end_line(text.len());
+        }
     }
 
     fn measure_lines(&mut self) {
@@ -175,12 +196,8 @@ impl Lines {
         if !runs_left_to_right(changed) {
             return None;
         }
-        let mut from = start;
-        for line in changed.split('\n') {
-            fresh.add_line(from, line, shaper);
-            from += line.len() + 1;
-        }
-        if fresh.has_missing_glyph() {
+        fresh.add_lines(start, changed, shaper);
+        if shaper.misses {
             return None;
         }
         Some(self.put(first..last + 1, start..end, fresh, grown))
@@ -276,8 +293,9 @@ impl Lines {
         self.rows.iter().any(|row| row.ellipsis)
     }
 
-    pub fn has_missing_glyph(&self) -> bool {
-        self.glyphs.iter().any(|glyph| glyph.id == 0)
+    /// Whether no font so far has some of its characters.
+    pub fn misses_glyphs(&self) -> bool {
+        self.misses
     }
 
     /// Breaks the lines into rows at `width`; `false` when they are broken into the same already.
@@ -519,51 +537,48 @@ impl Lines {
 
     /// Makes a line, whose first byte is `start`, of the words since the line before.
     fn end_line(&mut self, start: usize) {
-        let words = self.words[self.words_before(self.lines.len())..].iter();
-        let solid = words.clone().filter(|word| !word.blank);
+        let (mut width, mut whole, mut widest_word) = (0.0, 0.0, 0.0_f32);
+        for word in &self.words[self.words_before(self.lines.len())..] {
+            let before = width;
+            width += word.width;
+            whole = if word.blank { before } else { width };
+            widest_word = widest_word.max(if word.blank { 0.0 } else { word.width });
+        }
         self.lines.push(Line {
             start: start as u32,
             end: self.words.len() as u32,
-            width: words.fold(0.0, |sum, word| sum + word.width),
-            widest_word: solid.fold(0.0, |widest, word| word.width.max(widest)),
+            width,
+            whole,
+            widest_word,
             holds: Holds::default(),
         });
     }
 
     fn add_line(&mut self, from: usize, line: &str, shaper: &mut Shaper) {
-        let mut start = 0;
-        for (end, _) in unicode_linebreak::linebreaks(line) {
-            if joins_punctuation(line, end) {
-                continue;
+        breaks::parts(line, |Part { start, blank, end }| {
+            if start < blank {
+                let width = shaper.append(&line[start..blank], false, &mut self.glyphs);
+                self.end_word(from + blank, width, false);
             }
-            let trimmed = start + line[start..end].trim_end_matches(char::is_whitespace).len();
-            if start < trimmed {
-                self.add_word(from, line, start..trimmed, false, shaper);
+            let mut at = from + blank;
+            for space in line[blank..end].chars() {
+                let width = match space {
+                    ' ' => shaper.append_space(&mut self.glyphs),
+                    _ => shaper.append(space.encode_utf8(&mut [0; 4]), true, &mut self.glyphs),
+                };
+                at += space.len_utf8();
+                self.end_word(at, width, true);
             }
-            for (offset, blank) in line[trimmed..end].char_indices() {
-                let at = trimmed + offset;
-                self.add_word(from, line, at..at + blank.len_utf8(), true, shaper);
-            }
-            start = end;
-        }
+        });
         self.end_line(from);
     }
 
-    fn add_word(
-        &mut self,
-        from: usize,
-        line: &str,
-        word: Range<usize>,
-        blank: bool,
-        shaper: &mut Shaper,
-    ) {
-        let first = self.glyphs.len();
-        shaper.append(&line[word.clone()], blank, &mut self.glyphs);
-        let glyphs = self.glyphs[first..].iter();
+    /// Makes a word of the glyphs since the one before.
+    fn end_word(&mut self, byte: usize, width: f32, blank: bool) {
         self.words.push(Word {
             end: self.glyphs.len() as u32,
-            byte: (from + word.end) as u32,
-            width: glyphs.fold(0.0, |sum, glyph| sum + self.size * glyph.advance),
+            byte: byte as u32,
+            width,
             blank,
         });
     }
@@ -583,7 +598,25 @@ impl Lines {
     /// Breaks a line greedily between words, and between glyphs in a word wider than the limit.
     fn break_line(&self, line: usize, limit: f32, rows: &mut Vec<Row>) -> Holds {
         let first = self.words_before(line);
-        let Line { start, end, .. } = self.lines[line];
+        let Line {
+            start,
+            end,
+            width,
+            whole,
+            ..
+        } = self.lines[line];
+        if whole <= limit {
+            rows.push(Row {
+                start,
+                glyphs: self.glyph_start(first)..self.glyph_start(end as usize),
+                width,
+                ellipsis: false,
+            });
+            return Holds {
+                from: whole,
+                ..Holds::default()
+            };
+        }
         let before = rows.len();
         let mut end_row = |(from, start): (usize, u32), to: usize, width: f32| {
             if from < to {
@@ -752,16 +785,6 @@ impl Shift {
 
 fn widest(rows: &[Row]) -> f32 {
     rows.iter().fold(0.0, |widest, row| widest.max(row.width))
-}
-
-/// Whether a break would split two punctuation marks a font may draw as one glyph, as in `->`.
-fn joins_punctuation(line: &str, at: usize) -> bool {
-    if at == 0 || at >= line.len() {
-        return false;
-    }
-    let before = line[..at].chars().next_back();
-    let after = line[at..].chars().next();
-    matches!((before, after), (Some(a), Some(b)) if a.is_ascii_punctuation() && b.is_ascii_punctuation())
 }
 
 /// How much of a cluster's width comes before a byte of it: its letters share it alike.

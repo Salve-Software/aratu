@@ -1,5 +1,6 @@
 //! Text: shapes the lines and rasterizes each glyph once into the scene's atlas.
 
+mod breaks;
 mod color;
 mod lines;
 mod optical;
@@ -631,7 +632,10 @@ impl TextSystem {
             words: &mut self.words,
             style: &self.styles[usize::from(number)],
             number,
+            size: style.size,
             tracking: tracking + style.spread(),
+            space: None,
+            misses: false,
         }
     }
 
@@ -643,7 +647,7 @@ impl TextSystem {
         loop {
             let shaper = &mut self.shaper(style, number);
             lines.fill(text, style.size, style.max_lines, shaper);
-            if self.every_font || !lines.has_missing_glyph() {
+            if self.every_font || !lines.misses_glyphs() {
                 break;
             }
             self.widen(text, &mut located);
@@ -771,9 +775,12 @@ impl TextSystem {
         }
     }
 
-    /// The width and height the paragraph would have in `width`, without breaking it there.
+    /// The width and height the paragraph would have in `width`; a new one is broken there at once.
     pub fn size_in(&mut self, paragraph: &mut Paragraph, width: Option<f32>) -> (f32, f32) {
-        if let Layout::Lines(lines) = &mut paragraph.layout {
+        let is_new = paragraph.change == Change::All;
+        if let Layout::Lines(lines) = &mut paragraph.layout
+            && !is_new
+        {
             let (width, rows) = lines.size_in(width, &mut self.rows);
             return (width, rows as f32 * paragraph.style.line_height);
         }
@@ -947,6 +954,12 @@ fn font_system(mut db: fontdb::Database) -> FontSystem {
 
 /// Whether no character runs right to left or controls the direction, and none is a tab.
 fn runs_left_to_right(text: &str) -> bool {
+    let may_control = |byte: u8| (byte < b' ') & (byte != b'\n') & (byte != b'\r');
+    let may_not = |byte: u8| may_control(byte) | (byte == 0xc2) | (byte >= 0xd6);
+    let any = |bytes: &[u8]| bytes.iter().fold(false, |any, byte| any | may_not(*byte));
+    if !text.as_bytes().chunks(32).any(any) {
+        return true;
+    }
     text.chars().all(|c| match c {
         '\n' | '\r' => true,
         '\t' | '\u{0b}' | '\u{1c}'..='\u{1f}' => false,
@@ -2105,7 +2118,7 @@ mod tests {
         let Layout::Lines(lines) = &edited.layout else {
             panic!("left-to-right text is laid out from words");
         };
-        assert!(!lines.has_missing_glyph());
+        assert!(!lines.misses_glyphs());
     }
 
     #[test]
@@ -2128,6 +2141,7 @@ mod tests {
             let style = TextStyle { max_lines, ..STYLE };
             let mut asked = system.paragraph(text, style);
             system.set_width(&mut asked, Some(120.0));
+            asked.take_change();
             let rows = asked.rows();
             for width in [None, Some(60.0), Some(200.0), None, Some(60.0), Some(120.0)] {
                 let mut broken = system.paragraph(text, style);

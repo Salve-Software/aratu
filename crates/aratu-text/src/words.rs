@@ -1,16 +1,16 @@
 //! Words shaped once and kept in a cache of bounded size, and the faces their glyphs use.
 
+use std::hash::Hasher;
+
 use cosmic_text::{CacheKeyFlags, FontSystem, ShapeWord, Shaping, fontdb};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHasher};
 use unicode_bidi::Level;
 
 use crate::FontStyle;
 use crate::optical::Optical;
 
-/// Words one generation of the cache holds; reaching it drops the generation before.
+/// Words one generation of the cache learns; reaching it drops the generation before.
 const GENERATION: usize = 2048;
-/// The character a cache key starts with for the first font style: one per style after it.
-const STYLE_KEYS: u32 = 0xF_0000;
 
 /// Parts of an em that a glyph's offset is told in.
 const FINE: f32 = 4096.0;
@@ -29,6 +29,15 @@ impl Glyph {
     /// How far from the pen it is drawn, in ems.
     pub fn offset(&self) -> [f32; 2] {
         self.shift.map(|shift| f32::from(shift) / FINE)
+    }
+
+    /// With more space after it, unless it is one that takes none.
+    fn followed_by(self, tracking: f32) -> Self {
+        let more = if self.advance > 0.0 { tracking } else { 0.0 };
+        Self {
+            advance: self.advance + more,
+            ..self
+        }
     }
 }
 
@@ -63,53 +72,68 @@ pub(crate) struct Face {
     pub descent: f32,
 }
 
-/// What shapes a word: the fonts, the cache, the style of the word, and the space after glyphs.
+/// What shapes a word: the fonts, the cache, the style and size of it, and the space after glyphs.
 pub(crate) struct Shaper<'a> {
     pub fonts: &'a mut FontSystem,
     pub optical: Option<&'a mut Optical>,
     pub words: &'a mut Words,
     pub style: &'a FontStyle,
     pub number: u16,
+    pub size: f32,
     pub tracking: f32,
+    pub space: Option<Glyph>,
+    pub misses: bool,
 }
 
 impl Shaper<'_> {
-    /// Appends the glyphs of `word`, shaping it only if the cache does not have it.
-    pub fn append(&mut self, word: &str, blank: bool, out: &mut Vec<Glyph>) {
-        let before = out.len();
-        let words = &mut *self.words;
-        words.key.clear();
-        let style = char::from_u32(STYLE_KEYS + u32::from(self.number));
-        words.key.push(style.expect("a private use character"));
-        words.key.push_str(word);
-        if let Some(glyphs) = words.young.get(words.key.as_str()) {
-            out.extend_from_slice(glyphs);
-        } else {
-            let (key, glyphs) = match words.old.remove_entry(words.key.as_str()) {
-                Some(entry) => entry,
-                None => (Box::from(words.key.as_str()), self.shape(word, blank)),
-            };
-            out.extend_from_slice(&glyphs);
-            let words = &mut *self.words;
-            if words.young.len() >= GENERATION {
-                words.old = std::mem::take(&mut words.young);
-            }
-            words.young.insert(key, glyphs);
-        }
-        if self.tracking != 0.0 {
-            for glyph in out[before..].iter_mut().filter(|glyph| glyph.advance > 0.0) {
-                glyph.advance += self.tracking;
-            }
-        }
+    /// Appends the glyphs of `word`, shaping it only if the cache does not have it; says how wide.
+    pub fn append(&mut self, word: &str, blank: bool, out: &mut Vec<Glyph>) -> f32 {
+        let hash = hash(self.number, word);
+        let known = self.words.young.find(hash, self.number, word);
+        let known = known.unwrap_or_else(|| self.learn(hash, word, blank));
+        self.misses |= known.misses;
+        let glyphs = self.words.young.glyphs(known);
+        let mut width = 0.0;
+        out.extend(glyphs.iter().map(|glyph| {
+            let glyph = glyph.followed_by(self.tracking);
+            width += self.size * glyph.advance;
+            glyph
+        }));
+        width
     }
 
-    fn shape(&mut self, word: &str, blank: bool) -> Box<[Glyph]> {
+    /// Appends the space there is between most words, looked for once.
+    pub fn append_space(&mut self, out: &mut Vec<Glyph>) -> f32 {
+        if let Some(space) = self.space {
+            out.push(space);
+            return self.size * space.advance;
+        }
+        let before = out.len();
+        let width = self.append(" ", true, out);
+        if let [space] = out[before..] {
+            self.space = Some(space);
+        }
+        width
+    }
+
+    /// Has the younger generation know a word, from the older one if that does.
+    fn learn(&mut self, hash: u64, word: &str, blank: bool) -> Known {
+        self.words.make_room();
+        if let Some(known) = self.words.old.find(hash, self.number, word) {
+            let Words { young, old, .. } = &mut *self.words;
+            return young.insert(hash, self.number, word, old.glyphs(known));
+        }
+        let glyphs = self.shape(word, blank);
+        self.words.young.insert(hash, self.number, word, &glyphs)
+    }
+
+    fn shape(&mut self, word: &str, blank: bool) -> Vec<Glyph> {
         self.shape_cut(word)
             .unwrap_or_else(|| self.shape_with_fallback(word, blank))
     }
 
     /// Shapes with the interface font at its optical size, when it has all of the word.
-    fn shape_cut(&mut self, word: &str) -> Option<Box<[Glyph]>> {
+    fn shape_cut(&mut self, word: &str) -> Option<Vec<Glyph>> {
         let (optical, cut) = (self.optical.as_mut()?, self.style.cut?);
         let shaped = optical.shape(cut, word, &self.style.features)?;
         let (font, metrics) = (optical.font(), optical.font().metrics());
@@ -136,7 +160,7 @@ impl Shaper<'_> {
         Some(glyphs.collect())
     }
 
-    fn shape_with_fallback(&mut self, word: &str, blank: bool) -> Box<[Glyph]> {
+    fn shape_with_fallback(&mut self, word: &str, blank: bool) -> Vec<Glyph> {
         let shaped = ShapeWord::new(
             self.fonts,
             word,
@@ -165,13 +189,74 @@ impl Shaper<'_> {
     }
 }
 
-/// Shaped words by style and text, in two generations: a hit in the older moves to the younger.
+fn hash(style: u16, word: &str) -> u64 {
+    let mut hasher = FxHasher::default();
+    hasher.write(word.as_bytes());
+    hasher.write_u16(style);
+    hasher.finish()
+}
+
+/// Where the letters and the glyphs of a word are kept, and whether its font misses any.
+#[derive(Clone, Copy)]
+struct Known {
+    letters: [u32; 2],
+    glyphs: [u32; 2],
+    style: u16,
+    misses: bool,
+}
+
+/// Shaped words by the hash of their style and text, all their letters and glyphs together.
+#[derive(Default)]
+struct Generation {
+    words: FxHashMap<u64, Known>,
+    letters: Vec<u8>,
+    glyphs: Vec<Glyph>,
+    learned: usize,
+}
+
+impl Generation {
+    fn find(&self, hash: u64, style: u16, word: &str) -> Option<Known> {
+        let known = *self.words.get(&hash)?;
+        let [from, to] = known.letters.map(|at| at as usize);
+        let is_same = known.style == style && self.letters[from..to] == *word.as_bytes();
+        is_same.then_some(known)
+    }
+
+    fn glyphs(&self, known: Known) -> &[Glyph] {
+        let [from, to] = known.glyphs.map(|at| at as usize);
+        &self.glyphs[from..to]
+    }
+
+    /// Keeps a word, in the place of one with the same hash if there is any.
+    fn insert(&mut self, hash: u64, style: u16, word: &str, glyphs: &[Glyph]) -> Known {
+        let (letter, glyph) = (self.letters.len(), self.glyphs.len());
+        self.letters.extend_from_slice(word.as_bytes());
+        self.glyphs.extend_from_slice(glyphs);
+        let known = Known {
+            letters: [letter, self.letters.len()].map(|at| at as u32),
+            glyphs: [glyph, self.glyphs.len()].map(|at| at as u32),
+            style,
+            misses: glyphs.iter().any(|glyph| glyph.id == 0),
+        };
+        self.words.insert(hash, known);
+        self.learned += 1;
+        known
+    }
+
+    fn clear(&mut self) {
+        self.words.clear();
+        self.letters.clear();
+        self.glyphs.clear();
+        self.learned = 0;
+    }
+}
+
+/// The words in use, in two generations: one found in the older moves to the younger.
 #[derive(Default)]
 pub(crate) struct Words {
-    young: FxHashMap<Box<str>, Box<[Glyph]>>,
-    old: FxHashMap<Box<str>, Box<[Glyph]>>,
+    young: Generation,
+    old: Generation,
     faces: Vec<Face>,
-    key: String,
 }
 
 impl Words {
@@ -187,7 +272,15 @@ impl Words {
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.young.len() + self.old.len()
+        self.young.words.len() + self.old.words.len()
+    }
+
+    /// Drops the older generation once the younger is full, which is the older one from then on.
+    fn make_room(&mut self) {
+        if self.young.learned >= GENERATION {
+            std::mem::swap(&mut self.young, &mut self.old);
+            self.young.clear();
+        }
     }
 
     fn face_of(&mut self, face: Face) -> u16 {
