@@ -11,7 +11,8 @@ cannot say. There are three kinds, and anything else is deleted:
 
 Nothing inside a function but `// SAFETY:`. Nothing on struct fields or enum variants. Nothing in
 tests: their names and their `assert!` messages say it. The same goes for Java, WGSL, shell and
-Python.
+Python; in Java, one `/** */` above the class says what the file is for. `scripts/check_source.py`
+refuses the rest (`lint.md`).
 
 ## No `///` on private items
 

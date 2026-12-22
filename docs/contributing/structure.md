@@ -1,7 +1,7 @@
 # Structure of the code
 
-This repository once had files of more than 2,000 lines, a struct with a hundred fields and modules
-that opened with a wall of re-exports. Undoing it took a day. These limits keep it from coming back.
+Files that can be read in one go, structs whose fields belong together, and modules that say where
+things live. `scripts/check_source.py` refuses what breaks these limits (`lint.md`).
 
 ## Files
 
