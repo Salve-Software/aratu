@@ -68,6 +68,11 @@ mod mac {
         ));
     }
 
+    /// Whether that is where the click was: AppKit adds the fraction of where the mouse really is.
+    fn near([x, y]: [f32; 2]) -> bool {
+        (x - 30.0).abs() < 1.0 && (y - 20.0).abs() < 1.0
+    }
+
     /// Keeps what it hears, and posts its next event with each frame.
     struct Listener(Rc<RefCell<Vec<Input>>>);
 
@@ -152,9 +157,13 @@ mod mac {
         ];
         assert_eq!(keys.collect::<Vec<_>>(), expected);
 
-        let (x, y, pointer) = (30.0, 20.0, Pointer::Mouse);
-        assert!(heard.contains(&Input::Down { x, y, pointer }));
-        assert!(heard.contains(&Input::Up { x, y, pointer }));
+        let clicks = heard.iter().filter_map(|input| match *input {
+            Input::Down { x, y, pointer } => Some(("down", near([x, y]), pointer)),
+            Input::Up { x, y, pointer } => Some(("up", near([x, y]), pointer)),
+            _ => None,
+        });
+        let expected = ["down", "up"].map(|which| (which, true, Pointer::Mouse));
+        assert_eq!(clicks.collect::<Vec<_>>(), expected, "{heard:?}");
         assert!(heard.contains(&Input::Resize), "the window grew");
     }
 }
