@@ -7,7 +7,8 @@ use aratu_render::WindowRenderer;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{
-    ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent,
+    ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, StartCause, Touch, TouchPhase,
+    WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as Logical, ModifiersState, NamedKey};
@@ -137,6 +138,18 @@ fn modifiers_of(state: ModifiersState) -> Modifiers {
     }
 }
 
+fn touch_input(touch: &Touch, scale: f32) -> Input {
+    let x = touch.location.x as f32 / scale;
+    let y = touch.location.y as f32 / scale;
+    let pointer = Pointer::Touch(touch.id as u32);
+    match touch.phase {
+        TouchPhase::Started => Input::Down { x, y, pointer },
+        TouchPhase::Moved => Input::Move { x, y, pointer },
+        TouchPhase::Ended => Input::Up { x, y, pointer },
+        TouchPhase::Cancelled => Input::Cancel,
+    }
+}
+
 impl<A: App> Runner<A> {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<WindowGraphics, Error> {
         let config = self.session.config();
@@ -167,6 +180,32 @@ impl<A: App> Runner<A> {
             (false, true) => AppState::Active,
             (false, false) => AppState::Inactive,
         }));
+    }
+
+    fn mouse_input(&mut self, state: ElementState, button: MouseButton) {
+        let (x, y) = self.cursor;
+        let pointer = Pointer::Mouse;
+        match (button, state) {
+            (MouseButton::Left, ElementState::Pressed) => {
+                self.dispatch(Input::Down { x, y, pointer });
+            }
+            (MouseButton::Left, ElementState::Released) => {
+                self.dispatch(Input::Up { x, y, pointer });
+            }
+            (MouseButton::Back, ElementState::Pressed) => self.dispatch(Input::Back),
+            _ => {}
+        }
+    }
+
+    fn key_pressed(&mut self, event: &KeyEvent) {
+        let modifiers = self.modifiers;
+        if event.logical_key == Logical::Named(NamedKey::BrowserBack) {
+            self.dispatch(Input::Back);
+        } else if let Some(text) = typed_text(event, modifiers) {
+            self.dispatch(Input::Text(text));
+        } else if let Some(key) = key_of(event, modifiers) {
+            self.dispatch(Input::Key { key, modifiers });
+        }
     }
 
     fn pinch(&mut self, phase: TouchPhase, scale: f32, turn: f32) {
@@ -287,42 +326,12 @@ impl<A: App> ApplicationHandler<WakeEvent> for Runner<A> {
                     pointer: Pointer::Mouse,
                 });
             }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
-                let (x, y) = self.cursor;
-                self.dispatch(match state {
-                    ElementState::Pressed => Input::Down {
-                        x,
-                        y,
-                        pointer: Pointer::Mouse,
-                    },
-                    ElementState::Released => Input::Up {
-                        x,
-                        y,
-                        pointer: Pointer::Mouse,
-                    },
-                });
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Back,
-                ..
-            } => self.dispatch(Input::Back),
+            WindowEvent::MouseInput { state, button, .. } => self.mouse_input(state, button),
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers_of(modifiers.state());
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let modifiers = self.modifiers;
-                if event.logical_key == Logical::Named(NamedKey::BrowserBack) {
-                    self.dispatch(Input::Back);
-                } else if let Some(text) = typed_text(&event, modifiers) {
-                    self.dispatch(Input::Text(text));
-                } else if let Some(key) = key_of(&event, modifiers) {
-                    self.dispatch(Input::Key { key, modifiers });
-                }
+                self.key_pressed(&event);
             }
             WindowEvent::Ime(Ime::Commit(text)) => self.dispatch(Input::Text(text)),
             WindowEvent::Ime(Ime::Preedit(text, _)) => self.dispatch(Input::Compose(text)),
@@ -354,19 +363,7 @@ impl<A: App> ApplicationHandler<WakeEvent> for Runner<A> {
             WindowEvent::RotationGesture { delta, phase, .. } => {
                 self.pinch(phase, 1.0, -delta.to_radians());
             }
-            WindowEvent::Touch(touch) => {
-                let (x, y) = (
-                    touch.location.x as f32 / scale,
-                    touch.location.y as f32 / scale,
-                );
-                let pointer = Pointer::Touch(touch.id as u32);
-                self.dispatch(match touch.phase {
-                    TouchPhase::Started => Input::Down { x, y, pointer },
-                    TouchPhase::Moved => Input::Move { x, y, pointer },
-                    TouchPhase::Ended => Input::Up { x, y, pointer },
-                    TouchPhase::Cancelled => Input::Cancel,
-                });
-            }
+            WindowEvent::Touch(touch) => self.dispatch(touch_input(&touch, scale)),
             _ => {}
         }
     }
