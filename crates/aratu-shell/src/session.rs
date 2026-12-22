@@ -27,7 +27,7 @@ pub(crate) struct Session<A> {
     waker: Waker,
     epoch: Option<Instant>,
     last_frame: Option<Instant>,
-    last_work: Duration,
+    last: Option<FrameSample>,
     frames: u64,
     samples: Vec<FrameSample>,
     told: Option<Vec<Access>>,
@@ -44,7 +44,7 @@ impl<A: App> Session<A> {
             waker,
             epoch: None,
             last_frame: None,
-            last_work: Duration::ZERO,
+            last: None,
             frames: 0,
             samples: Vec::new(),
             told: None,
@@ -222,8 +222,7 @@ impl<A: App> Session<A> {
             frame: self.frames,
             time: start - *self.epoch.get_or_insert(start),
             delta: self.last_frame.map_or(Duration::ZERO, |last| start - last),
-            work: self.last_work,
-            previous: self.samples.last().copied(),
+            previous: self.last,
         };
         self.last_frame = Some(start);
 
@@ -246,7 +245,18 @@ impl<A: App> Session<A> {
 
         within(c"present", || renderer.present());
         let presented = Instant::now();
-        self.last_work = presented - start;
+        let sample = FrameSample {
+            at: start,
+            acquire: start - before_acquire,
+            update: updated - start,
+            upload: uploaded - updated,
+            encode: encoded - uploaded,
+            present: presented - encoded,
+            bytes_uploaded: sync.bytes,
+            buffer_writes: sync.writes,
+            draw_calls,
+        };
+        self.last = Some(sample);
 
         if self.frames == 0
             && let Some(announce) = self.config.on_first_frame
@@ -255,17 +265,7 @@ impl<A: App> Session<A> {
         }
 
         if self.config.max_frames.is_some() {
-            self.samples.push(FrameSample {
-                at: start,
-                acquire: start - before_acquire,
-                update: updated - start,
-                upload: uploaded - updated,
-                encode: encoded - uploaded,
-                present: presented - encoded,
-                bytes_uploaded: sync.bytes,
-                buffer_writes: sync.writes,
-                draw_calls,
-            });
+            self.samples.push(sample);
         }
 
         self.frames += 1;
@@ -379,7 +379,6 @@ mod tests {
         let tick = session.app.0[1];
         assert_eq!(tick.frame, 1);
         let sample = tick.previous.expect("the first frame was drawn");
-        assert_eq!(sample.work(), tick.work);
         assert_eq!(sample.bytes_uploaded, 32);
         assert_eq!(sample.draw_calls, 3);
     }
@@ -578,7 +577,7 @@ mod tests {
         let mut renderer = Renderer(FrameStart::Ready);
         session.frame(&mut renderer, VIEW);
         session.frame(&mut renderer, VIEW);
-        assert!(session.app.0[1].previous.is_none());
+        assert!(session.app.0[1].previous.is_some());
         assert!(session.samples.is_empty());
     }
 }

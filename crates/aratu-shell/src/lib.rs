@@ -466,7 +466,6 @@ pub struct Tick {
     pub frame: u64,
     pub time: Duration,
     pub delta: Duration,
-    pub work: Duration,
     pub previous: Option<FrameSample>,
 }
 
