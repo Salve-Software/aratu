@@ -18,6 +18,7 @@ mod quads;
 mod runs;
 mod slide;
 mod surface;
+pub mod trace;
 mod tracks;
 #[cfg(target_os = "ios")]
 pub mod uikit;
