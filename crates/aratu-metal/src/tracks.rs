@@ -2,11 +2,12 @@
 
 use std::time::Instant;
 
-use aratu_scene::Track;
-use objc2::Encode;
+use aratu_scene::{Rect, Track};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_core_foundation::{CGPoint, CGRect};
+use objc2::{Encode, Message};
+use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect};
+use objc2_core_graphics::CGPath;
 use objc2_foundation::{NSArray, NSNumber, NSString, NSValue};
 use objc2_quartz_core::{
     CACurrentMediaTime, CAFrameRateRange, CAKeyframeAnimation, CALayer, CAMediaTiming,
@@ -17,6 +18,8 @@ const POSITION: &str = "position";
 const BOUNDS: &str = "bounds";
 const TRANSFORM: &str = "transform";
 const OPACITY: &str = "opacity";
+const RADIUS: &str = "cornerRadius";
+const SHADOW: &str = "shadowPath";
 /// The display rates a track asks for: the highest there is, on displays that vary theirs.
 const RATE: CAFrameRateRange = CAFrameRateRange {
     minimum: 60.0,
@@ -190,19 +193,52 @@ pub(crate) fn play_transforms(node: &CALayer, transforms: &[CATransform3D], timi
     play(node, TRANSFORM, transforms, numbers, stray, boxed, timing);
 }
 
+fn number(value: f64) -> Retained<AnyObject> {
+    let number: Retained<NSValue> = Retained::into_super(NSNumber::new_f64(value));
+    Retained::into_super(Retained::into_super(number))
+}
+
 pub(crate) fn play_opacities(node: &CALayer, opacities: &[f32], timing: Timing) {
-    let boxed = |opacity| -> Retained<AnyObject> {
-        let number: Retained<NSValue> = Retained::into_super(NSNumber::new_f32(opacity));
-        Retained::into_super(Retained::into_super(number))
-    };
+    let boxed = |opacity| number(f64::from(opacity));
     let numbers = |opacity| [f64::from(opacity)];
     let stray = [OPACITY_STRAY];
     play(node, OPACITY, opacities, numbers, stray, boxed, timing);
 }
 
+pub(crate) fn play_radii(node: &CALayer, radii: &[f64], timing: Timing) {
+    let stray = [timing.stray()];
+    play(
+        node,
+        RADIUS,
+        radii,
+        |radius| [radius],
+        stray,
+        number,
+        timing,
+    );
+}
+
+/// Has a shadow follow the edge of a box of some sizes, which `path` tells for each.
+pub(crate) fn play_shadows(
+    node: &CALayer,
+    sizes: &[Rect],
+    path: impl Fn(Rect) -> CFRetained<CGPath>,
+    timing: Timing,
+) {
+    let numbers = |size: Rect| [size.w, size.h].map(f64::from);
+    let boxed = |size: Rect| {
+        let path = path(size);
+        let path: &CFType = &path;
+        let path: &AnyObject = path.as_ref();
+        path.retain()
+    };
+    let stray = [timing.stray(); 2];
+    play(node, SHADOW, sizes, numbers, stray, boxed, timing);
+}
+
 /// Leaves a node where its own properties put it.
 pub(crate) fn stop(node: &CALayer) {
-    for property in [POSITION, BOUNDS, TRANSFORM, OPACITY] {
+    for property in [POSITION, BOUNDS, TRANSFORM, OPACITY, RADIUS, SHADOW] {
         node.removeAnimationForKey(&NSString::from_str(property));
     }
 }

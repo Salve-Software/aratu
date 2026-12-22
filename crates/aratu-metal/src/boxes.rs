@@ -10,6 +10,8 @@ use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_foundation::NSArray;
 use objc2_quartz_core::{CACornerMask, CAGradientLayer, CALayer};
 
+use crate::tracks::{self, Timing};
+
 /// Colors kept made; past it they start over, as an animated color goes through any number.
 const MOST: usize = 1024;
 
@@ -62,6 +64,21 @@ pub(crate) fn resize(node: &CALayer, style: &QuadStyle, before: Rect, now: Rect)
         QuadKind::Gradient { radians } => aim(node, radians, now),
         QuadKind::Shadow { .. } => cast(node, style, now),
     }
+}
+
+/// Has what depends on a quad's size follow it through some sizes, but for the ends of a gradient.
+pub(crate) fn resize_along(node: &CALayer, style: &QuadStyle, sizes: &[Rect], timing: Timing) {
+    let radius = style.corner_radius();
+    if style.is_shadow() {
+        let edge = |rect| outline(radius, style.rounded(), rect);
+        return tracks::play_shadows(node, sizes, edge, timing);
+    }
+    round_along(node, radius, sizes, timing);
+}
+
+pub(crate) fn round_along(node: &CALayer, radius: f32, sizes: &[Rect], timing: Timing) {
+    let radii: Vec<f64> = sizes.iter().map(|size| limited(radius, *size)).collect();
+    tracks::play_radii(node, &radii, timing);
 }
 
 /// Has a node show a quad, whatever it showed before; only a `CAGradientLayer` shows a gradient.

@@ -53,6 +53,15 @@ fn place(node: &CALayer, rect: Rect) {
     node.setBounds(sized(rect));
 }
 
+/// A box as much larger as its layer is stretched, but for one of a slot that is free.
+fn larger(rect: Rect, [wider, taller]: [f32; 2]) -> Rect {
+    let (w, h) = ((rect.w + wider).max(0.0), (rect.h + taller).max(0.0));
+    match rect.w.max(rect.h) > 0.0 {
+        true => Rect { w, h, ..rect },
+        false => rect,
+    }
+}
+
 /// `CALayer`s that show what is in the slots of a `Store`, and what each shows now.
 pub(crate) struct Nodes<S> {
     parent: Retained<CALayer>,
@@ -155,6 +164,34 @@ impl<S: Copy + PartialEq> Nodes<S> {
     }
 }
 
+impl<S: Copy + PartialEq> Nodes<S> {
+    /// Has the compositor stretch the nodes along a track by itself, or leaves them as they are.
+    fn stretch_along(
+        &self,
+        rects: &[Rect],
+        along: Option<(&Track, Timing)>,
+        follow: impl Fn(&CALayer, &S, &[Rect], Timing),
+    ) {
+        for (slot, node) in self.nodes.iter().enumerate() {
+            let (shown, style) = &self.shown[slot];
+            let rect = rects.get(slot).copied().unwrap_or_default();
+            let (Some((track, timing)), Some(style), true) =
+                (along, style, rect.w.max(rect.h) > 0.0)
+            else {
+                tracks::stop(node);
+                node.setHidden(shown.w <= 0.0 || shown.h <= 0.0);
+                continue;
+            };
+            let places = track.places().iter();
+            let sizes: Vec<Rect> = places.map(|place| larger(rect, place.stretch)).collect();
+            let bounds: Vec<CGRect> = sizes.iter().map(|size| sized(*size)).collect();
+            node.setHidden(false);
+            tracks::play_bounds(node, &bounds, timing);
+            follow(node, style, &sizes, timing);
+        }
+    }
+}
+
 impl Nodes<QuadStyle> {
     /// Gives a quad's node its place, and what it shows by its size.
     fn place_box(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
@@ -208,6 +245,8 @@ struct Group {
     pictures: Nodes<ImageStyle>,
     runs: Runs,
     opacity: f32,
+    stretch: [f32; 2],
+    stretching: bool,
     placed: Placed,
     stale: bool,
 }
@@ -523,6 +562,8 @@ impl LayerTree {
                     clipper: None,
                     clip: Rect::default(),
                     opacity: 1.0,
+                    stretch: [0.0, 0.0],
+                    stretching: false,
                     placed: Placed::ORIGIN,
                     stale: false,
                 });
@@ -549,11 +590,14 @@ impl LayerTree {
                 group.opacity = layer.opacity();
                 group.top().setOpacity(group.opacity);
             }
+            let stretch = layer.stretch();
+            let resized = std::mem::replace(&mut group.stretch, stretch) != stretch;
             let Group {
                 container,
                 quads,
                 pictures,
                 runs,
+                stretching,
                 placed,
                 stale,
                 ..
@@ -581,7 +625,8 @@ impl LayerTree {
             if moved && !bare {
                 stats.add(0);
             }
-            if layer.take_track_change() {
+            let tracked = layer.take_track_change();
+            if tracked {
                 follow(container, group.clipper.as_deref(), layer.track(), scale);
                 stats.add(0);
             }
@@ -592,11 +637,15 @@ impl LayerTree {
             quads.trim(layer.quads.slots());
             pictures.trim(layer.pictures.slots());
             quads.grow(layer.quads.slots());
-            layer.quads.flush_rects(|first, rects| {
+            let mut place_boxes = |first: usize, rects: &[Rect]| {
                 for (slot, rect) in (first..).zip(rects) {
-                    quads.place_box(slot, *rect, &mut stats);
+                    quads.place_box(slot, larger(*rect, stretch), &mut stats);
                 }
-            });
+            };
+            if resized {
+                place_boxes(0, layer.quads.rects());
+            }
+            layer.quads.flush_rects(place_boxes);
             let colors = &mut self.colors;
             layer.quads.flush_styles(|first, styles| {
                 for (slot, style) in (first..).zip(styles) {
@@ -608,11 +657,15 @@ impl LayerTree {
             });
 
             pictures.grow(layer.pictures.slots());
-            layer.pictures.flush_rects(|first, rects| {
+            let mut place_pictures = |first: usize, rects: &[Rect]| {
                 for (slot, rect) in (first..).zip(rects) {
-                    pictures.place_picture(slot, *rect, &mut stats);
+                    pictures.place_picture(slot, larger(*rect, stretch), &mut stats);
                 }
-            });
+            };
+            if resized {
+                place_pictures(0, layer.pictures.rects());
+            }
+            layer.pictures.flush_rects(place_pictures);
             let surfaces = &mut self.pictures;
             layer.pictures.flush_styles(|first, styles| {
                 for (slot, style) in (first..).zip(styles) {
@@ -624,6 +677,22 @@ impl LayerTree {
                     }
                 }
             });
+
+            if tracked {
+                let track = layer.track().filter(|track| {
+                    let changes = |pair: &[Placement]| pair[0].stretch != pair[1].stretch;
+                    Instant::now() < track.end() && track.places().windows(2).any(changes)
+                });
+                if track.is_some() || *stretching {
+                    let along = track.map(|track| (track, Timing::of(track, scale)));
+                    quads.stretch_along(layer.quads.rects(), along, boxes::resize_along);
+                    let round = |node: &CALayer, style: &ImageStyle, sizes: &[Rect], timing| {
+                        boxes::round_along(node, style.corner_radius(), sizes, timing);
+                    };
+                    pictures.stretch_along(layer.pictures.rects(), along, round);
+                }
+                *stretching = track.is_some();
+            }
 
             ahead += runs.plan(&mut layer.glyphs, &mut self.pages, scale);
         }
