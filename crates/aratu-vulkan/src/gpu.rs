@@ -1,3 +1,4 @@
+use std::ffi::CStr;
 use std::sync::Arc;
 
 use ash::{khr, vk};
@@ -16,6 +17,9 @@ pub enum Error {
     Driver(#[from] vk::Result),
 }
 
+/// What the shaders read the columns with, and part of Vulkan itself since 1.1.
+const STORAGE: &CStr = khr::storage_buffer_storage_class::NAME;
+
 struct Instance {
     handle: ash::Instance,
     entry: ash::Entry,
@@ -31,7 +35,7 @@ impl Instance {
         let extensions = [khr::surface::NAME, khr::android_surface::NAME];
         let shows = (extensions.iter()).all(|name| has_extension(&offered, name));
         let extensions = extensions.map(|name| name.as_ptr());
-        let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_0);
+        let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_1);
         let info = vk::InstanceCreateInfo::default()
             .application_info(&app)
             .enabled_extension_names(if shows { &extensions } else { &[] });
@@ -52,7 +56,7 @@ impl Drop for Instance {
     }
 }
 
-fn has_extension(offered: &[vk::ExtensionProperties], name: &std::ffi::CStr) -> bool {
+fn has_extension(offered: &[vk::ExtensionProperties], name: &CStr) -> bool {
     (offered.iter()).any(|extension| extension.extension_name_as_c_str() == Ok(name))
 }
 
@@ -74,14 +78,20 @@ impl Device {
         // SAFETY: the physical device comes from this instance.
         let offered = unsafe { (instance.handle).enumerate_device_extension_properties(physical)? };
         let shows = instance.shows && has_extension(&offered, khr::swapchain::NAME);
-        let swapchain = [khr::swapchain::NAME.as_ptr()];
+        let wanted = [
+            (khr::swapchain::NAME, shows),
+            (STORAGE, has_extension(&offered, STORAGE)),
+        ];
+        let extensions: Vec<_> = (wanted.iter().filter(|(_, offered)| *offered))
+            .map(|(name, _)| name.as_ptr())
+            .collect();
         let queues = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(family)
             .queue_priorities(&[1.0])];
         let info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queues)
-            .enabled_extension_names(if shows { &swapchain } else { &[] });
-        // SAFETY: the family and the extension are among what the physical device offers.
+            .enabled_extension_names(&extensions);
+        // SAFETY: the family and the extensions are among what the physical device offers.
         let handle = unsafe { instance.handle.create_device(physical, &info, None)? };
         // SAFETY: the device was made with one queue of this family.
         let queue = unsafe { handle.get_device_queue(family, 0) };

@@ -1,4 +1,4 @@
-// The layer being drawn, and the atlas or image sampled for it.
+// The layer being drawn, its columns, and the atlas or image sampled for it.
 
 struct Layer {
     scale: vec2<f32>,
@@ -10,8 +10,10 @@ struct Layer {
 }
 
 @group(0) @binding(0) var<uniform> layer: Layer;
-@group(1) @binding(0) var sheet: texture_2d<f32>;
-@group(1) @binding(1) var sheet_sampler: sampler;
+@group(1) @binding(0) var<storage, read> rects: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read> styles: array<vec4<u32>>;
+@group(2) @binding(0) var sheet: texture_2d<f32>;
+@group(2) @binding(1) var sheet_sampler: sampler;
 
 fn clip_of(point: vec2<f32>) -> vec4<f32> {
     let at = point + layer.offset;

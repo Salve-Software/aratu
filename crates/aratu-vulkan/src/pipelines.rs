@@ -1,10 +1,9 @@
-//! How each kind of instance is drawn, and the passes it is drawn in.
+//! How each kind of slot is drawn, and the passes it is drawn in.
 
 use std::sync::Arc;
 
 use ash::vk;
 
-use crate::columns::SLOT;
 use crate::gpu::{Device, Error};
 use crate::quads::LayerConstants;
 
@@ -69,28 +68,12 @@ pub(crate) struct Pipelines {
     format: vk::Format,
     pub(crate) sampler: vk::Sampler,
     pub(crate) image: vk::DescriptorSetLayout,
+    pub(crate) columns: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) quad: vk::Pipeline,
     pub(crate) picture: vk::Pipeline,
     pub(crate) glyph: vk::Pipeline,
 }
-
-/// The style of a slot, by the shader's location, format and place in its sixteen bytes.
-type Style<'a> = &'a [(u32, vk::Format, u32)];
-
-const QUAD: Style<'static> = &[
-    (1, vk::Format::R8G8B8A8_UNORM, 0),
-    (2, vk::Format::R8G8B8A8_UNORM, 4),
-    (3, vk::Format::R16G16B16A16_UINT, 8),
-];
-const PICTURE: Style<'static> = &[
-    (1, vk::Format::R16G16B16A16_UINT, 0),
-    (2, vk::Format::R16G16_UINT, 12),
-];
-const GLYPH: Style<'static> = &[
-    (1, vk::Format::R16G16B16A16_UINT, 0),
-    (2, vk::Format::R8G8B8A8_UNORM, 8),
-];
 
 impl Pipelines {
     /// Compiles everything a frame needs, for passes that draw in images of `format`.
@@ -100,6 +83,7 @@ impl Pipelines {
             format: vk::Format::UNDEFINED,
             sampler: vk::Sampler::null(),
             image: vk::DescriptorSetLayout::null(),
+            columns: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
             quad: vk::Pipeline::null(),
             picture: vk::Pipeline::null(),
@@ -134,14 +118,25 @@ impl Pipelines {
         // SAFETY: the sampler is alive, and lives as long as the layout.
         pipelines.image = unsafe { handle.create_descriptor_set_layout(&info, None)? };
 
-        let sets = [pipelines.image];
+        let bindings = [0, 1].map(|binding| {
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(binding)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::VERTEX)
+        });
+        let info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
+        // SAFETY: `pipelines` destroys the layout, before the device it holds.
+        pipelines.columns = unsafe { handle.create_descriptor_set_layout(&info, None)? };
+
+        let sets = [pipelines.image, pipelines.columns];
         let constants = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::VERTEX)
             .size(size_of::<LayerConstants>() as u32)];
         let info = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&sets)
             .push_constant_ranges(&constants);
-        // SAFETY: the set's layout was just made on this device.
+        // SAFETY: the layouts of the sets were just made on this device.
         pipelines.layout = unsafe { handle.create_pipeline_layout(&info, None)? };
         pipelines.draw_in(format)?;
         Ok(pipelines)
@@ -159,21 +154,12 @@ impl Pipelines {
             let words = bytes.chunks_exact(size_of::<u32>());
             words.map(bytemuck::pod_read_unaligned).collect()
         };
-        self.quad = self.pipeline(
-            &pass,
-            &spirv(include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv"))),
-            QUAD,
-        )?;
-        self.picture = self.pipeline(
-            &pass,
-            &spirv(include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv"))),
-            PICTURE,
-        )?;
-        self.glyph = self.pipeline(
-            &pass,
-            &spirv(include_bytes!(concat!(env!("OUT_DIR"), "/glyph.spv"))),
-            GLYPH,
-        )?;
+        let quad = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv")));
+        self.quad = self.pipeline(&pass, &quad)?;
+        let picture = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv")));
+        self.picture = self.pipeline(&pass, &picture)?;
+        let glyph = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/glyph.spv")));
+        self.glyph = self.pipeline(&pass, &glyph)?;
         self.format = format;
         Ok(())
     }
@@ -188,13 +174,8 @@ impl Pipelines {
         }
     }
 
-    /// One instance of a strip of four vertices per slot, blended over what is below it.
-    fn pipeline(
-        &self,
-        pass: &Pass,
-        spirv: &[u32],
-        style: Style<'_>,
-    ) -> Result<vk::Pipeline, Error> {
+    /// Draws the triangles of slots that its shader reads itself, blended over what is below.
+    fn pipeline(&self, pass: &Pass, spirv: &[u32]) -> Result<vk::Pipeline, Error> {
         let handle = &self.device.handle;
         let info = vk::ShaderModuleCreateInfo::default().code(spirv);
         // SAFETY: the build script wrote valid SPIR-V.
@@ -209,28 +190,9 @@ impl Pipelines {
                 .module(module)
                 .name(name)
         });
-        let bindings = [0, 1].map(|binding| {
-            vk::VertexInputBindingDescription::default()
-                .binding(binding)
-                .stride(SLOT as u32)
-                .input_rate(vk::VertexInputRate::INSTANCE)
-        });
-        let attribute = |binding: u32, (location, format, offset): (u32, vk::Format, u32)| {
-            vk::VertexInputAttributeDescription::default()
-                .location(location)
-                .binding(binding)
-                .format(format)
-                .offset(offset)
-        };
-        let rect = attribute(0, (0, vk::Format::R32G32B32A32_SFLOAT, 0));
-        let attributes: Vec<_> = std::iter::once(rect)
-            .chain(style.iter().map(|part| attribute(1, *part)))
-            .collect();
-        let input = vk::PipelineVertexInputStateCreateInfo::default()
-            .vertex_binding_descriptions(&bindings)
-            .vertex_attribute_descriptions(&attributes);
+        let input = vk::PipelineVertexInputStateCreateInfo::default();
         let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
-            .topology(vk::PrimitiveTopology::TRIANGLE_STRIP);
+            .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
         let viewport = vk::PipelineViewportStateCreateInfo::default()
             .viewport_count(1)
             .scissor_count(1);
@@ -284,6 +246,7 @@ impl Drop for Pipelines {
         unsafe {
             handle.destroy_pipeline_layout(self.layout, None);
             handle.destroy_descriptor_set_layout(self.image, None);
+            handle.destroy_descriptor_set_layout(self.columns, None);
             handle.destroy_sampler(self.sampler, None);
         }
     }

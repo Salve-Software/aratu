@@ -1,13 +1,14 @@
 use std::time::Instant;
 
-use aratu_render::{SyncStats, Viewport};
+use aratu_render::{SLOTS_A_DRAW, SyncStats, Viewport, triangles};
 use aratu_scene::{PictureRun, Placement, Rgba, Scene, Track, Transform};
 use ash::vk;
 use bytemuck::{Pod, Zeroable};
 
-use crate::columns::{ColumnHeap, Columns, Span};
+use crate::columns::{ColumnHeap, Span};
 use crate::frames::{self, Frames};
 use crate::gpu::{Error, Gpu};
+use crate::memory::Buffer;
 use crate::pipelines::Pipelines;
 use crate::surface::Frame;
 use crate::textures::Textures;
@@ -60,6 +61,7 @@ pub struct QuadRenderer {
     frames: Frames,
     layers: Vec<GpuLayer>,
     order: Vec<usize>,
+    triangles: Buffer,
     columns: ColumnHeap,
     textures: Textures,
     pipelines: Pipelines,
@@ -74,11 +76,19 @@ impl QuadRenderer {
     /// Makes the pipelines, ahead of any window; it is slow, and any thread may do it.
     pub fn new(gpu: &Gpu) -> Result<Self, Error> {
         let pipelines = Pipelines::new(&gpu.0, Self::LIKELY)?;
+        let indices: Vec<u16> = triangles().collect();
+        let (bytes, usage) = (
+            bytemuck::cast_slice(&indices),
+            vk::BufferUsageFlags::INDEX_BUFFER,
+        );
+        let triangles = Buffer::new(&gpu.0, bytes.len() as u64, usage, false)?;
+        triangles.write(0, bytes);
         Ok(Self {
             frames: Frames::new(&gpu.0)?,
             layers: Vec::new(),
             order: Vec::new(),
-            columns: ColumnHeap::new(&gpu.0),
+            triangles,
+            columns: ColumnHeap::new(&gpu.0, pipelines.columns),
             textures: Textures::new(&gpu.0, pipelines.image),
             pipelines,
             viewport: None,
@@ -98,7 +108,7 @@ impl QuadRenderer {
         self.columns.release();
     }
 
-    /// Bytes of the GPU's memory held for the scene's instances, images and glyphs.
+    /// Bytes of the GPU's memory held for the scene's slots, images and glyphs.
     pub fn held_bytes(&self) -> u64 {
         self.columns.bytes() + self.textures.bytes()
     }
@@ -224,6 +234,8 @@ impl QuadRenderer {
             device.cmd_begin_render_pass(commands, &info, vk::SubpassContents::INLINE);
             device.cmd_set_viewport(commands, 0, &[viewport]);
             device.cmd_set_scissor(commands, 0, &[area]);
+            let (triangles, kind) = (self.triangles.handle, vk::IndexType::UINT16);
+            device.cmd_bind_index_buffer(commands, triangles, 0, kind);
         }
         let draw_calls = self.draw(commands, frame.turn);
         // SAFETY: the pass was begun above in the same buffer.
@@ -243,8 +255,8 @@ impl QuadRenderer {
             commands,
             layout: self.pipelines.layout,
             pipeline: vk::Pipeline::null(),
-            columns: vk::Buffer::null(),
-            set: vk::DescriptorSet::null(),
+            image: vk::DescriptorSet::null(),
+            columns: vk::DescriptorSet::null(),
             draw_calls: 0,
         };
         let mut scissor = whole;
@@ -330,8 +342,8 @@ struct Pen<'a> {
     commands: vk::CommandBuffer,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
-    columns: vk::Buffer,
-    set: vk::DescriptorSet,
+    image: vk::DescriptorSet,
+    columns: vk::DescriptorSet,
     draw_calls: u32,
 }
 
@@ -365,43 +377,42 @@ impl Pen<'_> {
         }
     }
 
-    fn sample(&mut self, set: vk::DescriptorSet) {
-        if self.set != set {
-            self.set = set;
-            let graphics = vk::PipelineBindPoint::GRAPHICS;
-            // SAFETY: the set is of the layout's only kind, and `Frames` keeps its texture.
-            unsafe {
-                (self.device).cmd_bind_descriptor_sets(
-                    self.commands,
-                    graphics,
-                    self.layout,
-                    0,
-                    &[set],
-                    &[],
-                );
-            }
+    fn sample(&mut self, image: vk::DescriptorSet) {
+        if self.image != image {
+            self.image = image;
+            self.bind(0, image);
+        }
+    }
+
+    fn bind(&self, at: u32, set: vk::DescriptorSet) {
+        let graphics = vk::PipelineBindPoint::GRAPHICS;
+        // SAFETY: the set is of the kind the layout has there, and `Frames` keeps what it binds.
+        unsafe {
+            (self.device).cmd_bind_descriptor_sets(
+                self.commands,
+                graphics,
+                self.layout,
+                at,
+                &[set],
+                &[],
+            );
         }
     }
 
     fn draw(&mut self, span: &Span, first: u32, count: u32) {
-        let columns: &Columns = span.columns();
-        let buffer = columns.buffer.handle;
-        // SAFETY: the buffer is recording a pass with a pipeline that takes both columns, the
-        // slots are inside the span, and `Frames` keeps it until the frame is done.
-        unsafe {
-            if self.columns != buffer {
-                self.columns = buffer;
-                let offsets = [0, columns.styles() as u64];
-                (self.device).cmd_bind_vertex_buffers(
-                    self.commands,
-                    0,
-                    &[buffer, buffer],
-                    &offsets,
-                );
-            }
-            (self.device).cmd_draw(self.commands, 4, count, 0, span.first() + first);
+        if self.columns != span.set() {
+            self.columns = span.set();
+            self.bind(1, self.columns);
         }
-        self.draw_calls += 1;
+        let first = span.first() + first;
+        for start in (first..first + count).step_by(SLOTS_A_DRAW as usize) {
+            let slots = (first + count - start).min(SLOTS_A_DRAW);
+            let vertex = (4 * start) as i32;
+            // SAFETY: the buffer is recording a pass with a pipeline and what it reads bound, and
+            // both the slots and the indices are inside their buffers.
+            unsafe { (self.device).cmd_draw_indexed(self.commands, 6 * slots, 1, 0, vertex, 0) };
+            self.draw_calls += 1;
+        }
     }
 }
 
@@ -421,7 +432,6 @@ mod tests {
     use super::*;
     use crate::Offscreen;
     use crate::frames::Retired;
-    use crate::memory::Buffer;
 
     const VIEWPORT: Viewport = Viewport {
         width: 48,

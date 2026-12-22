@@ -1,5 +1,5 @@
-// Each quad is one instance of four vertices; corners, border and antialiasing come from an SDF,
-// and a shadow from the integral of a normal distribution over its box, all of it in pixels.
+// Corners, border and antialiasing come from an SDF, and a shadow from the integral of a normal
+// distribution over its box, all of it in pixels.
 // Only what most boxes need comes before the one branch they take.
 
 const TURN: f32 = 6.2831853 / 65536.0;
@@ -23,13 +23,9 @@ struct Box {
 }
 
 @vertex
-fn vs_main(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4<f32>,
-    @location(1) first: vec4<f32>,
-    @location(2) second: vec4<f32>,
-    @location(3) shape: vec4<u32>,
-) -> Box {
+fn vs_main(@builtin(vertex_index) vertex: u32) -> Box {
+    let rect = rects[vertex / 4u];
+    let style = styles[vertex / 4u];
     var out: Box;
     let half_size = rect.zw * 0.5;
     if half_size.x <= 0.0 || half_size.y <= 0.0 {
@@ -37,9 +33,10 @@ fn vs_main(
         return out;
     }
 
-    let corner = corner_of(index) * 2.0 - 1.0;
-    let end = premultiplied(second);
-    var fill = premultiplied(first) * layer.opacity;
+    let corner = corner_of(vertex) * 2.0 - 1.0;
+    let shape = vec4<u32>(halves(style.z), halves(style.w));
+    let end = premultiplied(unpack4x8unorm(style.y));
+    var fill = premultiplied(unpack4x8unorm(style.x)) * layer.opacity;
     var extent = f32(shape.w) / PARTS / layer.pixel;
     var outset = 1.0;
     var looks = shape.y;

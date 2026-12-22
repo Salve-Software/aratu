@@ -7,7 +7,7 @@ use aratu_scene::{
     PictureId, Placement, QuadId, QuadStyle, Rect, Rgba, Room, Scene, Track, Transform,
 };
 
-use crate::SyncStats;
+use crate::{SLOTS_A_DRAW, SyncStats};
 
 const WHITE: Rgba = Rgba::WHITE;
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -75,9 +75,10 @@ fn expect_bytes<S: Stage>(actual: SyncStats, expected: u64, what: &str) {
     }
 }
 
-fn expect_draw_calls<S: Stage>(shot: &Shot, expected: u32) {
+fn expect_draw_calls<S: Stage>(shot: &Shot, most: u32) {
     if S::COUNTS_UPLOADS {
-        assert_eq!(shot.draw_calls, expected, "draw calls");
+        let calls = shot.draw_calls;
+        assert!((1..=most).contains(&calls), "{calls} draws, not {most}");
     }
 }
 
@@ -434,7 +435,7 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
     expect_upload::<S>(moved, one_page, "one page of rects");
 
     let shot = stage.shoot(WHITE);
-    expect_draw_calls::<S>(&shot, 1);
+    expect_draw_calls::<S>(&shot, 10_000_u32.div_ceil(SLOTS_A_DRAW));
     assert_eq!(shot.at(0, 200), WHITE, "where it was");
     assert_eq!(shot.at(2, 200), RED, "where it is");
     assert_eq!(shot.at(4, 200), RED, "its neighbour did not move");

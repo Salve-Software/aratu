@@ -1,6 +1,6 @@
 [package]
 name = "aratu-wgpu"
-description = "wgpu backend: persistent instance buffers, one draw call per layer, uploads only what changed."
+description = "wgpu backend: persistent buffers, few draw calls per layer, uploads only what changed."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

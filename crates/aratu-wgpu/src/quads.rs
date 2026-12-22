@@ -1,11 +1,8 @@
 use std::num::NonZeroU64;
 use std::time::Instant;
 
-use aratu_render::{SyncStats, Viewport};
-use aratu_scene::{
-    Atlas, GlyphStyle, Image, ImageStyle, Images, PictureRun, Placement, QuadStyle, Rect, Rgba,
-    Scene, Store, Track,
-};
+use aratu_render::{SLOTS_A_DRAW, SyncStats, Viewport, triangles};
+use aratu_scene::{Atlas, Image, Images, PictureRun, Placement, Rect, Rgba, Scene, Store, Track};
 use bytemuck::{Pod, Zeroable};
 
 use crate::Gpu;
@@ -22,7 +19,8 @@ struct LayerUniform {
 }
 
 const UNIFORM_SIZE: u64 = size_of::<LayerUniform>() as u64;
-const RECT_SIZE: u64 = size_of::<Rect>() as u64;
+/// Bytes of a slot in either column.
+const SLOT: u64 = size_of::<Rect>() as u64;
 const MIN_SLOTS: usize = 16;
 const MIN_LAYERS: usize = 8;
 
@@ -40,11 +38,11 @@ macro_rules! shader {
     };
 }
 
-/// The two columns of a `Store` on the GPU.
+/// The two columns of a `Store` on the GPU, and what binds them.
 struct GpuStore {
     rects: wgpu::Buffer,
     styles: wgpu::Buffer,
-    style_size: u64,
+    columns: wgpu::BindGroup,
     capacity: usize,
     slots: u32,
 }
@@ -53,31 +51,47 @@ impl GpuStore {
     fn sync<S: Pod + Default + PartialEq>(
         slot: &mut Option<Self>,
         gpu: &Gpu,
+        layout: &wgpu::BindGroupLayout,
         store: &mut Store<S>,
         stats: &mut SyncStats,
     ) {
+        const {
+            assert!(
+                size_of::<S>() as u64 == SLOT,
+                "a slot is as long in both columns"
+            )
+        };
         if store.slots() == 0 {
             *slot = None;
             return;
         }
-        let style_size = size_of::<S>() as u64;
         if slot
             .as_ref()
             .is_none_or(|target| store.slots() > target.capacity)
         {
             let capacity = store.slots().next_power_of_two().max(MIN_SLOTS);
-            let column = |label, stride: u64| {
+            let column = |label| {
                 gpu.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(label),
-                    size: capacity as u64 * stride,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    size: capacity as u64 * SLOT,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 })
             };
+            let [rects, styles] = ["aratu rects", "aratu styles"].map(column);
+            let entries = [(0, &rects), (1, &styles)].map(|(binding, column)| {
+                let resource = column.as_entire_binding();
+                wgpu::BindGroupEntry { binding, resource }
+            });
+            let columns = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aratu columns"),
+                layout,
+                entries: &entries,
+            });
             *slot = Some(Self {
-                rects: column("aratu rects", RECT_SIZE),
-                styles: column("aratu styles", style_size),
-                style_size,
+                rects,
+                styles,
+                columns,
                 capacity,
                 slots: 0,
             });
@@ -90,28 +104,29 @@ impl GpuStore {
         store.flush_rects(|first, rects| {
             let bytes: &[u8] = bytemuck::cast_slice(rects);
             gpu.queue
-                .write_buffer(&target.rects, first as u64 * RECT_SIZE, bytes);
+                .write_buffer(&target.rects, first as u64 * SLOT, bytes);
             stats.add(bytes.len() as u64);
         });
         store.flush_styles(|first, styles| {
             let bytes: &[u8] = bytemuck::cast_slice(styles);
             gpu.queue
-                .write_buffer(&target.styles, first as u64 * style_size, bytes);
+                .write_buffer(&target.styles, first as u64 * SLOT, bytes);
             stats.add(bytes.len() as u64);
         });
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_range(pass, 0, self.slots);
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
+        self.draw_range(pass, 0, self.slots)
     }
 
-    fn draw_range(&self, pass: &mut wgpu::RenderPass<'_>, first: u32, count: u32) {
-        pass.set_vertex_buffer(0, self.rects.slice(..u64::from(self.slots) * RECT_SIZE));
-        pass.set_vertex_buffer(
-            1,
-            self.styles.slice(..u64::from(self.slots) * self.style_size),
-        );
-        pass.draw(0..4, first..first + count);
+    /// Draws some of the slots, and returns how many draw calls it took.
+    fn draw_range(&self, pass: &mut wgpu::RenderPass<'_>, first: u32, count: u32) -> u32 {
+        pass.set_bind_group(1, &self.columns, &[]);
+        for start in (first..first + count).step_by(SLOTS_A_DRAW as usize) {
+            let slots = (first + count - start).min(SLOTS_A_DRAW);
+            pass.draw_indexed(0..6 * slots, (4 * start) as i32, 0..1);
+        }
+        count.div_ceil(SLOTS_A_DRAW)
     }
 }
 
@@ -145,7 +160,9 @@ pub struct QuadRenderer {
     glyph_pipeline: wgpu::RenderPipeline,
     images: Vec<Option<GpuImage>>,
     removals: u64,
+    triangles: wgpu::Buffer,
     layer_layout: wgpu::BindGroupLayout,
+    columns_layout: wgpu::BindGroupLayout,
     atlas_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
@@ -175,6 +192,20 @@ impl QuadRenderer {
                 count: None,
             }],
         });
+        let column = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: NonZeroU64::new(SLOT),
+            },
+            count: None,
+        };
+        let columns_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aratu columns"),
+            entries: &[column(0), column(1)],
+        });
         let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aratu atlas"),
             entries: &[
@@ -197,15 +228,9 @@ impl QuadRenderer {
             ],
         });
 
-        let rects = wgpu::VertexBufferLayout {
-            array_stride: RECT_SIZE,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x4],
-        };
         let pipeline = |label,
                         shader: wgpu::ShaderModuleDescriptor<'_>,
-                        groups: &[Option<&wgpu::BindGroupLayout>],
-                        styles: wgpu::VertexBufferLayout<'_>| {
+                        groups: &[Option<&wgpu::BindGroupLayout>]| {
             let shader = device.create_shader_module(shader);
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -219,12 +244,9 @@ impl QuadRenderer {
                     module: &shader,
                     entry_point: Some("vs_main"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[Some(rects.clone()), Some(styles)],
+                    buffers: &[],
                 },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    ..Default::default()
-                },
+                primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
@@ -242,51 +264,20 @@ impl QuadRenderer {
             })
         };
 
-        let quad_pipeline = pipeline(
-            "aratu quads",
-            shader!("quad.wgsl"),
-            &[Some(&layer_layout)],
-            wgpu::VertexBufferLayout {
-                array_stride: size_of::<QuadStyle>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![
-                    1 => Unorm8x4,
-                    2 => Unorm8x4,
-                    3 => Uint16x4,
-                ],
-            },
-        );
-        let picture_pipeline = pipeline(
-            "aratu pictures",
-            shader!("picture.wgsl"),
-            &[Some(&layer_layout), Some(&atlas_layout)],
-            wgpu::VertexBufferLayout {
-                array_stride: size_of::<ImageStyle>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &[
-                    wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Uint16x4,
-                        offset: 0,
-                        shader_location: 1,
-                    },
-                    wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Uint16x2,
-                        offset: 12,
-                        shader_location: 2,
-                    },
-                ],
-            },
-        );
-        let glyph_pipeline = pipeline(
-            "aratu glyphs",
-            shader!("glyph.wgsl"),
-            &[Some(&layer_layout), Some(&atlas_layout)],
-            wgpu::VertexBufferLayout {
-                array_stride: size_of::<GlyphStyle>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![1 => Uint16x4, 2 => Unorm8x4],
-            },
-        );
+        let groups = [&layer_layout, &columns_layout, &atlas_layout].map(Some);
+        let quad_pipeline = pipeline("aratu quads", shader!("quad.wgsl"), &groups[..2]);
+        let picture_pipeline = pipeline("aratu pictures", shader!("picture.wgsl"), &groups);
+        let glyph_pipeline = pipeline("aratu glyphs", shader!("glyph.wgsl"), &groups);
+
+        let indices: Vec<u16> = triangles().collect();
+        let indices: &[u8] = bytemuck::cast_slice(&indices);
+        let triangles = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aratu triangles"),
+            size: indices.len() as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        gpu.queue.write_buffer(&triangles, 0, indices);
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("aratu atlas"),
@@ -306,7 +297,9 @@ impl QuadRenderer {
             glyph_pipeline,
             images: Vec::new(),
             removals: 0,
+            triangles,
             layer_layout,
+            columns_layout,
             atlas_layout,
             sampler,
             uniforms,
@@ -349,14 +342,21 @@ impl QuadRenderer {
                 self.layers.push(GpuLayer::default());
                 layer.invalidate();
             }
-            let target = &mut self.layers[index];
-            GpuStore::sync(&mut target.quads, gpu, &mut layer.quads, &mut stats);
+            let (target, layout) = (&mut self.layers[index], &self.columns_layout);
+            GpuStore::sync(&mut target.quads, gpu, layout, &mut layer.quads, &mut stats);
             if layer.pictures.is_dirty() {
                 layer.pictures.runs(&mut target.runs);
                 pictures_changed = true;
             }
-            GpuStore::sync(&mut target.pictures, gpu, &mut layer.pictures, &mut stats);
-            GpuStore::sync(&mut target.glyphs, gpu, &mut layer.glyphs, &mut stats);
+            let pictures = &mut layer.pictures;
+            GpuStore::sync(&mut target.pictures, gpu, layout, pictures, &mut stats);
+            GpuStore::sync(
+                &mut target.glyphs,
+                gpu,
+                layout,
+                &mut layer.glyphs,
+                &mut stats,
+            );
             let left_track = layer.take_track_change();
             if left_track {
                 target.track = layer.track().cloned();
@@ -606,6 +606,7 @@ impl QuadRenderer {
             return 0;
         };
         let whole = [0, 0, bounds.width, bounds.height];
+        pass.set_index_buffer(self.triangles.slice(..), wgpu::IndexFormat::Uint16);
         let mut scissor = whole;
         let mut draw_calls = 0;
         for &index in &self.order {
@@ -626,8 +627,7 @@ impl QuadRenderer {
             if let Some(quads) = &layer.quads {
                 pass.set_pipeline(&self.quad_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
-                quads.draw(pass);
-                draw_calls += 1;
+                draw_calls += quads.draw(pass);
             }
             if let Some(pictures) = &layer.pictures {
                 let mut bound = false;
@@ -640,17 +640,15 @@ impl QuadRenderer {
                         pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
                         bound = true;
                     }
-                    pass.set_bind_group(1, &image.bind_group, &[]);
-                    pictures.draw_range(pass, run.first as u32, run.count as u32);
-                    draw_calls += 1;
+                    pass.set_bind_group(2, &image.bind_group, &[]);
+                    draw_calls += pictures.draw_range(pass, run.first as u32, run.count as u32);
                 }
             }
             if let (Some(glyphs), Some(atlas)) = (&layer.glyphs, &self.atlas) {
                 pass.set_pipeline(&self.glyph_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
-                pass.set_bind_group(1, &atlas.bind_group, &[]);
-                glyphs.draw(pass);
-                draw_calls += 1;
+                pass.set_bind_group(2, &atlas.bind_group, &[]);
+                draw_calls += glyphs.draw(pass);
             }
         }
         draw_calls

@@ -27,6 +27,15 @@ impl Viewport {
     }
 }
 
+/// The most slots drawn at once, which numbers of sixteen bits are enough for the vertices of.
+pub const SLOTS_A_DRAW: u32 = 4_096;
+
+/// The two triangles of each slot of a draw, for shaders that number four vertices a slot.
+pub fn triangles() -> impl Iterator<Item = u16> {
+    let slots = 0..SLOTS_A_DRAW as u16;
+    slots.flat_map(|slot| [0, 1, 2, 2, 1, 3].map(|corner| 4 * slot + corner))
+}
+
 /// What one `sync` sent to the GPU.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncStats {

@@ -1,4 +1,4 @@
-// Each picture is one instance of four vertices that samples part of an image, with rounded corners.
+// Each picture samples part of an image, with rounded corners.
 
 struct Picture {
     @builtin(position) clip: vec4<f32>,
@@ -12,22 +12,20 @@ struct Picture {
 }
 
 @vertex
-fn vs_main(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4<f32>,
-    @location(1) source: vec4<u32>,
-    @location(2) round: vec2<u32>,
-) -> Picture {
+fn vs_main(@builtin(vertex_index) vertex: u32) -> Picture {
+    let rect = rects[vertex / 4u];
+    let style = styles[vertex / 4u];
     var out: Picture;
     if rect.z <= 0.0 || rect.w <= 0.0 {
         out.clip = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
         return out;
     }
 
-    let corner = corner_of(index);
+    let corner = corner_of(vertex);
+    let round = halves(style.w);
     let texel = 1.0 / vec2<f32>(textureDimensions(sheet));
-    let first = vec2<f32>(source.xy);
-    let size = vec2<f32>(source.zw);
+    let first = vec2<f32>(halves(style.x));
+    let size = vec2<f32>(halves(style.y));
     let low = first + 0.5;
     let high = max(low, first + size - 0.5);
     let box = rect.zw * 0.5 / layer.pixel;
