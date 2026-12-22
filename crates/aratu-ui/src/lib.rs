@@ -64,7 +64,7 @@ use std::time::{Duration, Instant};
 use aratu_shell::{Access, AccessAction, App, Config, Cx, Error, Input, Key, Report, Tick};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
-pub use aratu_shell::{Insets, Life, Role};
+pub use aratu_shell::{Appearance, Insets, Life, Role};
 pub use spring::Spring;
 
 pub use aratu_reactive::{
@@ -80,7 +80,7 @@ pub use element::{
     measured_list, row, scroll, show, text, text_area, text_input, variable_list,
 };
 pub use headless::Headless;
-pub use host::{Pan, PanAxis, PanPhase, Pinch, Tapped, fling, life, safe_area};
+pub use host::{Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
@@ -130,6 +130,7 @@ struct Screen<R, F> {
 
 fn flush(cx: &mut Cx) {
     host::set_safe_area(cx.view.safe_area);
+    host::set_appearance(cx.view.appearance);
     host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
 }
 
@@ -181,6 +182,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     fn start(&mut self, cx: &mut Cx) {
         host::set_waker(cx.waker());
         host::set_safe_area(cx.view.safe_area);
+        host::set_appearance(cx.view.appearance);
         if let Some(root) = self.root.take() {
             host::mount(cx.scene, root());
         }
@@ -331,6 +333,30 @@ mod tests {
                     .children((0..10).map(|_| row().height(30.0).background(RED))),
             )
             .child(row().height(10.0).background(GREEN))
+    }
+
+    #[test]
+    fn a_color_that_reads_the_appearance_follows_it_from_the_first_frame() {
+        let mut scene = Scene::new();
+        let shade = || match appearance() {
+            Appearance::Light => GREEN,
+            Appearance::Dark => BLUE,
+        };
+        let edge = move || match appearance() {
+            Appearance::Light => RED,
+            Appearance::Dark => GREEN,
+        };
+        host::set_appearance(Appearance::Dark);
+        let root = column().fill().background(shade).border(2.0, edge);
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        let style = quad_at(&scene, 50.0, 50.0).1;
+        assert_eq!((style.fill, style.border_color), (BLUE, GREEN));
+
+        host::set_appearance(Appearance::Light);
+        host::flush(&mut scene, 100.0, 100.0, 1.0);
+        let style = quad_at(&scene, 50.0, 50.0).1;
+        assert_eq!((style.fill, style.border_color), (GREEN, RED));
     }
 
     #[test]

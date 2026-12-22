@@ -64,7 +64,7 @@ use aratu_scene::{
 };
 use aratu_shell::trace::within;
 use aratu_shell::{
-    Access, AccessAction, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
+    Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
 };
 use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
@@ -139,6 +139,8 @@ enum Binding {
     Text(usize, Box<dyn Fn() -> String>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     Field(usize, Box<dyn Fn() -> String>),
+    FieldInk(usize, Box<dyn Fn() -> Rgba>),
+    Border(usize, Box<dyn Fn() -> Rgba>),
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
     Shown(usize, Box<dyn Fn() -> bool>),
@@ -562,6 +564,7 @@ impl Default for Host {
 thread_local! {
     static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
     static LIFE: Signal<Life> = unowned(|| signal(Life::Active));
+    static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
     static HOST: RefCell<Host> = RefCell::new(Host::default());
 }
 
@@ -709,9 +712,15 @@ impl Host {
             }
             None => None,
         };
+        let (width, border) =
+            std::mem::replace(&mut element.border, (0.0, Prop::Fixed(Rgba::TRANSPARENT)));
+        let (border, borders) = match border {
+            Prop::Fixed(color) => (color, None),
+            Prop::Reactive(colors) => (Rgba::TRANSPARENT, Some(colors)),
+        };
         let style = QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT))
             .radius(element.radius)
-            .border(element.border.0, element.border.1);
+            .border(width, border);
         let node = self.alloc(parent, style);
         let pane = match element.overlay {
             true => self.overlay_of(scene, pane),
@@ -813,6 +822,9 @@ impl Host {
         }
         if let Some(Prop::Reactive(color)) = element.background {
             bindings.push(Binding::Fill(node, color));
+        }
+        if let Some(colors) = borders {
+            bindings.push(Binding::Border(node, colors));
         }
         for restyle in element.restyles {
             bindings.push(Binding::Layout(node, restyle));
@@ -984,11 +996,13 @@ impl Host {
         if let Some(mut spec) = field {
             let shows = std::mem::replace(&mut spec.shows, Prop::Fixed(String::new()));
             let focus = spec.focused.map(|focused| Binding::Focus(node, focused));
+            let inks = spec.inks.take().map(|inks| Binding::FieldInk(node, inks));
             self.add_field(node, spec);
             match shows {
                 Prop::Fixed(text) => self.field_value(node, text),
                 Prop::Reactive(read) => bindings.push(Binding::Field(node, read)),
             }
+            bindings.extend(inks);
             bindings.extend(focus);
         }
         node
@@ -1644,6 +1658,13 @@ impl Host {
         }
     }
 
+    fn set_border(&mut self, node: usize, color: Rgba) {
+        if self.styles[node].border_color != color {
+            self.styles[node].border_color = color;
+            self.restyled.push(node);
+        }
+    }
+
     fn set_text(&mut self, node: usize, content: String) {
         let Some(label) = self.label_of[node] else {
             return;
@@ -2223,6 +2244,14 @@ fn bind(bindings: Vec<Binding>) {
                 let text = read();
                 with(|host| host.field_value(node, text));
             }),
+            Binding::FieldInk(node, inks) => effect(move || {
+                let ink = inks();
+                with(|host| host.field_ink(node, ink));
+            }),
+            Binding::Border(node, colors) => effect(move || {
+                let color = colors();
+                with(|host| host.set_border(node, color));
+            }),
             Binding::Focus(node, focused) => effect(move || {
                 let wanted = focused.get();
                 with(|host| host.want_focus(node, wanted));
@@ -2272,6 +2301,19 @@ pub fn safe_area() -> Insets {
 /// Where the app stands: in front, in sight but not taking input, or out of sight. Reactive.
 pub fn life() -> Life {
     LIFE.with(|life| life.get())
+}
+
+/// Whether the system shows things light or dark; a property that reads it follows the system.
+pub fn appearance() -> Appearance {
+    APPEARANCE.with(|appearance| appearance.get())
+}
+
+pub(crate) fn set_appearance(now: Appearance) {
+    APPEARANCE.with(|appearance| {
+        if untrack(|| appearance.get()) != now {
+            appearance.set(now);
+        }
+    });
 }
 
 /// The app came to stand somewhere else; out of sight, it lets go of what it can make again.

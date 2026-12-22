@@ -158,7 +158,7 @@ pub struct Element {
     pub(crate) restyles: Vec<Restyle>,
     pub(crate) background: Option<Prop<Rgba>>,
     pub(crate) radius: f32,
-    pub(crate) border: (f32, Rgba),
+    pub(crate) border: (f32, Prop<Rgba>),
     pub(crate) on_tap: Option<Tap>,
     pub(crate) on_press: Option<Press>,
     pub(crate) on_long_press: Option<Tap>,
@@ -246,6 +246,7 @@ pub(crate) struct FieldSpec {
     pub(crate) multiline: bool,
     pub(crate) min_lines: u32,
     pub(crate) ink: Rgba,
+    pub(crate) inks: Option<Box<dyn Fn() -> Rgba>>,
     pub(crate) tint: Option<Rgba>,
 }
 
@@ -262,6 +263,7 @@ impl FieldSpec {
             multiline: false,
             min_lines: 1,
             ink: Rgba::BLACK,
+            inks: None,
             tint: None,
         }
     }
@@ -295,7 +297,7 @@ fn flex(direction: FlexDirection) -> Element {
         restyles: Vec::new(),
         background: None,
         radius: 0.0,
-        border: (0.0, Rgba::TRANSPARENT),
+        border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
         on_tap: None,
         on_press: None,
         on_long_press: None,
@@ -485,8 +487,9 @@ impl Element {
     pub(crate) fn take_field(&mut self) -> Option<FieldSpec> {
         let mut field = self.field.take()?;
         let mut text = self.text.take()?;
-        if let Prop::Fixed(ink) = text.color {
-            field.ink = ink;
+        match std::mem::replace(&mut text.color, Prop::Fixed(field.ink)) {
+            Prop::Fixed(ink) => (field.ink, text.color) = (ink, Prop::Fixed(ink)),
+            Prop::Reactive(inks) => field.inks = Some(inks),
         }
         field.tint = self.tint.take();
         let natural = || TextStyle::new(text.size, field.ink).line_height;
@@ -799,8 +802,8 @@ impl Element {
         self
     }
 
-    pub fn border(mut self, width: f32, color: Rgba) -> Self {
-        self.border = (width, color);
+    pub fn border<Kind>(mut self, width: f32, color: impl IntoProp<Rgba, Kind>) -> Self {
+        self.border = (width, color.into_prop().0);
         self
     }
 

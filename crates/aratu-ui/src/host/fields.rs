@@ -25,6 +25,7 @@ const MARK_LEVEL: f32 = 0.86;
 struct Marks {
     quads: Vec<QuadId>,
     style: QuadStyle,
+    restyled: bool,
 }
 
 impl Marks {
@@ -32,7 +33,14 @@ impl Marks {
         Self {
             quads: Vec::new(),
             style: QuadStyle::fill(color),
+            restyled: false,
         }
+    }
+
+    /// Gives the marks another color, from the next time they are placed.
+    fn recolor(&mut self, color: Rgba) {
+        self.style = QuadStyle::fill(color);
+        self.restyled = true;
     }
 
     /// Puts a quad on each rectangle; a press on one is a press on the text, `words`.
@@ -45,6 +53,11 @@ impl Marks {
         scale: f32,
     ) {
         let quads = &mut scene[layer].quads;
+        if std::mem::take(&mut self.restyled) {
+            for quad in &self.quads {
+                quads.set_style(*quad, self.style);
+            }
+        }
         while self.quads.len() < rects.len() {
             let quad = quads.insert(Rect::default(), self.style);
             nodes.insert((layer, quad), words);
@@ -85,7 +98,7 @@ pub(super) struct Field {
     secure: bool,
     multiline: bool,
     ink: Rgba,
-    tint: Rgba,
+    tint: Option<Rgba>,
     inside: Option<usize>,
     words: usize,
     layer: LayerId,
@@ -110,7 +123,7 @@ impl Field {
     }
 
     pub(super) fn tint(&self) -> Rgba {
-        self.tint
+        self.tint.unwrap_or(self.ink)
     }
 
     pub(super) fn is_secure(&self) -> bool {
@@ -386,7 +399,7 @@ impl Host {
                 secure: spec.secure,
                 multiline: spec.multiline,
                 ink: spec.ink,
-                tint,
+                tint: spec.tint,
                 inside,
                 words,
                 layer: label.expect("mounted label").layer,
@@ -416,6 +429,20 @@ impl Host {
         let field = self.fields.get(&node)?;
         let label = self.label_of[field.words]?;
         Some((field, self.labels[label].as_ref()?))
+    }
+
+    /// The color of a field's text changed, and with it those of the marks that take after it.
+    pub(super) fn field_ink(&mut self, node: usize, ink: Rgba) {
+        let Some(field) = self.fields.get_mut(&node).filter(|field| field.ink != ink) else {
+            return;
+        };
+        field.ink = ink;
+        let tint = field.tint();
+        let Rgba([red, green, blue, _]) = tint;
+        field.selection.recolor(Rgba::new(red, green, blue, 64));
+        field.caret.recolor(tint);
+        field.mark.recolor(ink);
+        self.show_field(node);
     }
 
     /// The value the field edits changed; from outside it replaces the edit in progress.

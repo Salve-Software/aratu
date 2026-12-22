@@ -853,3 +853,34 @@ fn a_text_area_that_only_grows_has_no_scroll_element_of_its_own() {
     assert_eq!(grows, layers(text("Above")), "no layer more than a text");
     assert!(layers(area(signal(String::new())).max_lines(3)) > grows);
 }
+
+#[test]
+fn a_field_whose_color_follows_a_signal_writes_and_hints_in_it() {
+    let (light, value) = (signal(true), signal(String::from("abc")));
+    let ink = move || if light.get() { INK } else { Rgba::WHITE };
+    let field = text_input(value)
+        .placeholder("Name")
+        .color(ink)
+        .width(200.0);
+    let mut scene = open(column().fill().padding(20.0).child(field));
+    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    let colors = |scene: &Scene| {
+        glyphs(scene)
+            .into_iter()
+            .map(|(_, color)| color)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(colors(&scene), [INK; 3]);
+
+    light.set(false);
+    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    assert_eq!(colors(&scene), [Rgba::WHITE; 3]);
+    value.set(String::new());
+    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    let faint = Rgba::new(255, 255, 255, 102);
+    assert!(
+        colors(&scene).iter().all(|color| *color == faint),
+        "{:?}",
+        colors(&scene)
+    );
+}
