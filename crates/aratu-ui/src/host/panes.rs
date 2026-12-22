@@ -240,7 +240,7 @@ impl Host {
                 if index == pane {
                     return true;
                 }
-                if Some(index) == overlay {
+                if Some(index) == overlay || self.overlays.is_pane(index) {
                     return false;
                 }
                 owner = (index != 0).then(|| self.panes[index].parent);

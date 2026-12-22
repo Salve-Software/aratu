@@ -9,7 +9,7 @@ use super::shown;
 use crate::host::{baking, flush, mounting, testing, text_input};
 use crate::{
     Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
-    Spring, Transition, animation, batch, column, fling, list, mount, native, row, scroll,
+    Spring, Transition, animation, batch, column, fling, list, mount, native, overlay, row, scroll,
     section_list, show, signal, text, text_area, variable_list,
 };
 
@@ -99,7 +99,17 @@ fn say(words: usize) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
+fn bubble(id: u32) -> Element {
+    let at = f32::from(u16::try_from(id % 7).unwrap_or(0));
+    let place = row().absolute().left(at * 31.0).top(at * 17.0);
+    place
+        .padding(3.0)
+        .background(COLORS[1])
+        .child(text(format!("over {id}")).font_size(9.0))
+}
+
 fn item(first: Item, page: Signal<Page>) -> Element {
+    let first_id = first.id;
     let now = Rc::new(move || {
         let found = page
             .get()
@@ -146,6 +156,10 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         .scale(of(&now, |item| item.grown))
         .transition(Transition::fade().scale(0.7).slide([0.5, 0.0]))
         .child(show(of(&now, |item| item.words == 5), hosted))
+        .child(overlay(
+            of(&now, |item| item.open && item.color == 2),
+            move || bubble(first_id),
+        ))
         .child(text(of(&now, |item| say(item.words))).font_size(13.0))
         .child(show(of(&now, |item| item.open), mark))
 }

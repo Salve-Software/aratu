@@ -34,6 +34,7 @@ mod momentum;
 pub(crate) mod mounting;
 pub(crate) mod native_views;
 mod nodes;
+mod overlays;
 mod panes;
 pub(crate) mod pictures;
 pub(crate) mod pinches;
@@ -60,6 +61,7 @@ use gestures::handlers::GestureHandlers;
 use labels::Labels;
 use native_views::NativeViews;
 use nodes::Nodes;
+use overlays::AppOverlays;
 use panes::Panes;
 use pictures::Pictures;
 use rows::Lists;
@@ -72,6 +74,7 @@ pub(crate) struct Host {
     pictures: Pictures,
     native_views: NativeViews,
     panes: Panes,
+    overlays: AppOverlays,
     motions: Motions,
     lists: Lists,
     exits: Exits,

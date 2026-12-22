@@ -82,6 +82,17 @@ pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'st
     element
 }
 
+/// Mounts `child` over the whole app while `when` returns true, for sheets, dialogs and menus. It
+/// can be anywhere in the tree, where it takes no space.
+pub fn overlay(
+    when: impl Fn() -> bool + 'static,
+    child: impl Fn() -> Element + 'static,
+) -> Element {
+    let mut element = show(when, child).absolute().inset(0.0);
+    element.is_over_app = true;
+    element
+}
+
 /// A list of `count` rows of the same height. Only the rows near the visible area are mounted.
 pub fn list<Kind>(
     count: impl IntoProp<usize, Kind>,

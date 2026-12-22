@@ -1,0 +1,80 @@
+//! What `overlay` shows over the whole app. It has a layout root of its own, as large as the window.
+
+use aratu_layout::{Axis, Length, Side, Style};
+use aratu_scene::{QuadStyle, Scene};
+use rustc_hash::FxHashMap;
+
+use super::Host;
+
+#[derive(Default)]
+pub(super) struct AppOverlays {
+    root: Option<OverlayRoot>,
+    by_owner: FxHashMap<usize, Vec<usize>>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct OverlayRoot {
+    pub(super) node: usize,
+    pub(super) pane: usize,
+}
+
+impl AppOverlays {
+    pub(super) fn root(&self) -> Option<OverlayRoot> {
+        self.root
+    }
+
+    pub(super) fn root_node(&self) -> Option<usize> {
+        self.root.map(|root| root.node)
+    }
+
+    pub(super) fn is_pane(&self, pane: usize) -> bool {
+        self.root.is_some_and(|root| root.pane == pane)
+    }
+}
+
+impl Host {
+    pub(super) fn overlay_root(&mut self, scene: &mut Scene) -> OverlayRoot {
+        if let Some(root) = self.overlays.root {
+            return root;
+        }
+        let node = self.alloc(QuadStyle::default());
+        let mut style = Style::new(Axis::Vertical);
+        style.set(Side::Width, Length::Fraction(1.0));
+        style.set(Side::Height, Length::Fraction(1.0));
+        self.nodes.tree.insert(node, style, false);
+        let is_sealed = self.panes[0].sealed;
+        let pane = self.open_pane(scene, None, 0);
+        self.panes[0].sealed = is_sealed;
+        let root = OverlayRoot { node, pane };
+        self.overlays.root = Some(root);
+        root
+    }
+
+    pub(super) fn own_overlay(&mut self, owner: usize, overlay: usize) {
+        self.overlays
+            .by_owner
+            .entry(owner)
+            .or_default()
+            .push(overlay);
+        self.nodes.noted[owner] = true;
+    }
+
+    pub(super) fn take_overlays(&mut self, owner: usize) -> Vec<usize> {
+        let overlays = self.overlays.by_owner.remove(&owner).unwrap_or_default();
+        for overlay in &overlays {
+            self.nodes.tree.detach(*overlay);
+        }
+        overlays
+    }
+
+    pub(super) fn modal_node(&self) -> Option<usize> {
+        let root = self.overlays.root_node()?;
+        let overlays = self.nodes.tree.children(root);
+        let contents = overlays.flat_map(|overlay| self.nodes.tree.children(overlay));
+        let is_modal = |node: &usize| {
+            let spec = self.accessibility.specs.get(node);
+            spec.is_some_and(|spec| spec.is_modal)
+        };
+        contents.filter(is_modal).last()
+    }
+}

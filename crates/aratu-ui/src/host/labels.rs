@@ -259,6 +259,9 @@ impl Host {
             text: self.labels.system.as_mut(),
         };
         self.nodes.tree.compute(0, [width, height], &mut texts);
+        if let Some(root) = self.overlays.root_node() {
+            self.nodes.tree.compute(root, [width, height], &mut texts);
+        }
     }
 
     pub(super) fn place_label(&mut self, label: usize, frame: Rect, scale: f32) {

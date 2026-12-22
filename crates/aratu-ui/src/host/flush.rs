@@ -111,6 +111,7 @@ impl Host {
         let mut placed = 0;
         let mut pending = std::mem::take(&mut self.nodes.pending);
         pending.extend(self.exiting_nodes());
+        pending.extend(self.overlays.root_node());
         pending.push(0);
         while let Some(node) = pending.pop() {
             let [x, y, w, h] = self.nodes.tree.rect(node);

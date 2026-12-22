@@ -9,6 +9,7 @@ pub(crate) struct AccessSpec {
     pub(crate) label: Option<String>,
     pub(crate) role: Option<Role>,
     pub(crate) hidden: bool,
+    pub(crate) is_modal: bool,
     pub(crate) checked: Option<Box<dyn Fn() -> bool>>,
     pub(crate) disabled: Option<Box<dyn Fn() -> bool>>,
     pub(crate) selected: Option<Box<dyn Fn() -> bool>>,
@@ -56,6 +57,13 @@ impl Element {
     /// element.
     pub fn on_accessibility_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
         self.handlers.get_or_insert_default().step = Some(Box::new(step));
+        self
+    }
+
+    /// Hides everything but this element from assistive technologies, for the content of an
+    /// `overlay` that has to be closed first.
+    pub fn accessibility_modal(mut self) -> Self {
+        self.access.get_or_insert_default().is_modal = true;
         self
     }
 

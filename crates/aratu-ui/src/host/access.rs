@@ -70,7 +70,18 @@ impl Host {
                 index: None,
                 scroller: None,
             };
+            if let Some(modal) = self.modal_node() {
+                self.collect_access(
+                    modal,
+                    self.context_in(self.pane_of(modal), screen),
+                    &mut read,
+                );
+                return read;
+            }
             self.collect_access(0, screen, &mut read);
+            if let Some(root) = self.overlays.root() {
+                self.collect_access(root.node, self.context_in(root.pane, screen), &mut read);
+            }
         }
         read
     }
@@ -252,7 +263,8 @@ impl Host {
     }
 
     pub(super) fn is_removed(&self, node: usize) -> bool {
-        node != 0 && self.nodes.tree.parent(node).is_none()
+        let is_root = node == 0 || self.overlays.root_node() == Some(node);
+        !is_root && self.nodes.tree.parent(node).is_none()
     }
 
     fn access_state(&self, node: usize) -> AccessState {

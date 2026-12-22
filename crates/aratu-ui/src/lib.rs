@@ -56,7 +56,9 @@ pub use back::on_back;
 pub use background::{Background, background};
 pub use element::decoration::{Gradient, Shadow};
 pub use element::fields::{text_area, text_input};
-pub use element::lists::{horizontal_scroll, list, measured_list, scroll, show, variable_list};
+pub use element::lists::{
+    horizontal_scroll, list, measured_list, overlay, scroll, show, variable_list,
+};
 pub use element::media::{Fit, ImageSource, image};
 pub use element::props::{Fixed, IntoProp, Reactive};
 pub use element::texts::{icon, text};

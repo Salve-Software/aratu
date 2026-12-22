@@ -26,7 +26,7 @@ impl Host {
         scene: &mut Scene,
         mut pane: usize,
         mut element: Element,
-        parent: Option<usize>,
+        mut parent: Option<usize>,
         bindings: &mut Vec<Binding>,
     ) -> usize {
         let field = element.extract_field();
@@ -39,11 +39,17 @@ impl Host {
         self.nodes
             .tree
             .insert(node, element.layout, element.text.is_some());
+        if element.is_over_app {
+            let root = self.overlay_root(scene);
+            if let Some(owner) = parent.replace(root.node) {
+                self.own_overlay(owner, node);
+            }
+            pane = root.pane;
+        } else if element.overlay {
+            pane = self.overlay_pane(scene, pane);
+        }
         if let Some(parent) = parent {
             self.nodes.tree.append(parent, node);
-        }
-        if element.overlay {
-            pane = self.overlay_pane(scene, pane);
         }
         if let Some(motion) = element.motion.take() {
             pane = self.add_motion(scene, pane, node, *motion, bindings);
@@ -236,6 +242,7 @@ impl Host {
             self.remove_picture(scene, node);
             if std::mem::take(&mut self.nodes.noted[node]) {
                 self.remove_rare(scene, node);
+                pending.extend(self.take_overlays(node));
             }
             if let Some(layer) = layer {
                 self.leave_layer(scene, layer);
