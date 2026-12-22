@@ -177,8 +177,8 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(target_os = "ios"),
-        expect(dead_code, reason = "only UIKit asks when it wants")
+        not(any(target_os = "ios", target_os = "macos")),
+        expect(dead_code, reason = "only UIKit and AppKit ask when they want")
     )]
     pub(crate) fn access(&mut self) -> Vec<Access> {
         self.app.access()
@@ -186,8 +186,8 @@ impl<A: App> Session<A> {
 
     /// Hands the app what an assistive technology asks and says whether a frame is wanted.
     #[cfg_attr(
-        not(any(target_os = "ios", target_os = "android")),
-        expect(dead_code, reason = "only phones read the accessibility tree yet")
+        not(any(target_os = "ios", target_os = "android", target_os = "macos")),
+        expect(dead_code, reason = "Linux and Windows read no accessibility tree yet")
     )]
     pub(crate) fn assist(&mut self, view: View, id: u64, action: AccessAction) -> bool {
         let mut cx = Cx {

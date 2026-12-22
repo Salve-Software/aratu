@@ -35,6 +35,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         }
     });
     let mut runner = Runner {
+        waker: waker.clone(),
         session: Session::new(config, app, waker),
         gfx: None,
         started: false,
@@ -95,6 +96,38 @@ fn create_apple_renderer(
     _: Backend,
 ) -> Result<Box<dyn WindowRenderer>, Error> {
     Err(Error::MetalUnavailable)
+}
+
+/// What a reader is told of each element, but scroll elements, which it moves through.
+#[cfg(target_os = "macos")]
+fn reader_nodes(read: Vec<crate::Access>) -> Vec<aratu_metal::appkit::AccessNode> {
+    use aratu_metal::appkit::{AccessNode, Kind};
+
+    let shown = read.into_iter().filter(|access| access.scroll.is_none());
+    shown
+        .map(|access| {
+            let state = access.state;
+            let kind = match access.role {
+                crate::Role::TextField => Kind::Field,
+                _ if state.steps => Kind::Slider,
+                _ if state.checked.is_some() => Kind::Toggle,
+                crate::Role::Button => Kind::Button,
+                crate::Role::Header => Kind::Header,
+                crate::Role::Image => Kind::Image,
+                crate::Role::Text | crate::Role::Scroll => Kind::Text,
+            };
+            AccessNode {
+                id: access.id,
+                frame: access.frame,
+                kind,
+                label: access.label,
+                value: access.value,
+                enabled: !state.off,
+                selected: state.picked,
+                on: state.checked,
+            }
+        })
+        .collect()
 }
 
 /// What paces the frames: the display's vsync when there is one, otherwise the event loop itself.
@@ -178,6 +211,8 @@ struct Gfx {
     window: Arc<Window>,
     renderer: Box<dyn WindowRenderer>,
     pacer: Pacer,
+    #[cfg(target_os = "macos")]
+    access: Option<aratu_metal::appkit::WindowAccess>,
 }
 
 impl Gfx {
@@ -199,6 +234,11 @@ impl Gfx {
 }
 
 struct Runner<A> {
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only macOS readers wake the loop")
+    )]
+    waker: Waker,
     session: Session<A>,
     gfx: Option<Gfx>,
     started: bool,
@@ -268,10 +308,18 @@ impl<A: App> Runner<A> {
             chosen => chosen,
         };
         let renderer = create_renderer(backend, &window, size.width, size.height)?;
+        #[cfg(target_os = "macos")]
+        let access = {
+            let waker = self.waker.clone();
+            let handle = window.window_handle()?.as_raw();
+            aratu_metal::appkit::WindowAccess::attach(handle, Box::new(move || waker.wake()))
+        };
         Ok(Gfx {
             window,
             renderer,
             pacer,
+            #[cfg(target_os = "macos")]
+            access,
         })
     }
 
@@ -327,7 +375,33 @@ impl<A: App> Runner<A> {
             Step::Drawn { more: false } | Step::Skipped => gfx.pacer.rest(),
             Step::Finished => event_loop.exit(),
         }
+        #[cfg(target_os = "macos")]
+        self.tell_readers();
         self.settle();
+    }
+
+    /// Does what readers asked, and tells them what is shown once one has asked.
+    #[cfg(target_os = "macos")]
+    fn tell_readers(&mut self) {
+        use aratu_metal::appkit::Asked;
+
+        let Some(gfx) = &self.gfx else { return };
+        let Some(access) = &gfx.access else { return };
+        let view = gfx.view(self.session.config());
+        let mut wants = false;
+        for asked in access.take_asked() {
+            let (id, action) = match asked {
+                Asked::Press(id) => (id, crate::AccessAction::Activate),
+                Asked::Step(id, up) => (id, crate::AccessAction::Step(up)),
+            };
+            wants |= self.session.assist(view, id, action);
+        }
+        if access.is_read() {
+            access.show(reader_nodes(self.session.access()));
+        }
+        if wants {
+            self.schedule();
+        }
     }
 
     /// Carries out what the app asked during its last call: a later frame and text input.
