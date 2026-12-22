@@ -172,3 +172,37 @@ fn views_that_come_and_go_leave_no_layer_behind() {
         scene.order().len()
     );
 }
+
+#[test]
+fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
+    let (position, sheet) = (signal(0.0), signal(false));
+    let page = scroll()
+        .position(position)
+        .fill()
+        .child(view().size(200.0, 150.0))
+        .child(row().height(400.0));
+    let over = move || {
+        let paper = row().absolute().left(0.0).right(0.0).bottom(0.0);
+        paper.height(80.0).background(WHITE)
+    };
+    let sheet_over = show(move || sheet.get(), over).absolute().inset(0.0);
+    let mut scene = open(column().fill().child(page).child(sheet_over));
+    let reach = |scene: &Scene| host::guest_reaches(scene).pop().map(|(_, reach)| reach);
+
+    let whole = reach(&scene).expect("nothing over it");
+    assert_eq!(whole.rect, Rect::new(0.0, 0.0, 200.0, 150.0));
+    assert!(whole.without.is_empty());
+    sheet.set(true);
+    flush(&mut scene);
+    let part = reach(&scene).expect("above the sheet");
+    assert_eq!(part.without, [Rect::new(0.0, 120.0, 200.0, 30.0)]);
+    for y in [10.0, 119.0, 121.0, 149.0] {
+        let hits = host::guest_at(&scene, 50.0, y).is_some();
+        assert_eq!(part.contains(50.0, y), hits, "at {y}");
+    }
+
+    crate::fling(position, 1_000.0);
+    assert!(host::coast(0.016));
+    flush(&mut scene);
+    assert_eq!(reach(&scene), None, "a touch would stop it");
+}

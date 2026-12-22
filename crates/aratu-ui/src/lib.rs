@@ -97,7 +97,7 @@ mod zoom;
 
 use std::time::{Duration, Instant};
 
-use aratu_scene::Scene;
+use aratu_scene::{Reach, Scene};
 use aratu_shell::{Access, AccessAction, App, Cx, Input};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
@@ -322,6 +322,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         host::guest_at(scene, x, y)
+    }
+
+    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, Reach)> {
+        host::guest_reaches(scene)
     }
 
     fn save(&mut self) -> Vec<u8> {

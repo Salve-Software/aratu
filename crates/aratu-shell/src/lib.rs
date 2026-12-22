@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Rgba, Scene};
+use aratu_scene::{Reach, Rgba, Scene};
 
 #[cfg(target_os = "android")]
 pub use aratu_android::AndroidApp;
@@ -534,6 +534,12 @@ pub trait App {
     fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         let _ = (scene, x, y);
         None
+    }
+
+    /// Where what is done goes to each guest, by their numbers, for a system that hands it to them.
+    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, Reach)> {
+        let _ = scene;
+        Vec::new()
     }
 
     /// An assistive technology asks something of the element `id`.

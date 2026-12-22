@@ -1,7 +1,7 @@
 //! The views of the system's among the elements. Each has a layer, over all else that is in it, and
 //! a number that the backend and the system know it by.
 
-use aratu_scene::{Corners, LayerId, QuadId, QuadStyle, Rect, Scene};
+use aratu_scene::{Corners, Hit, LayerId, QuadId, QuadStyle, Reach, Rect, Scene};
 use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
@@ -86,21 +86,37 @@ impl Host {
         std::mem::take(&mut self.guests.news)
     }
 
+    /// The pane a view is in, unless it is on its way somewhere, which a touch stops.
+    fn pane_at_rest(&self, scene: &Scene, guest: &Guest) -> Option<usize> {
+        let pane = *self.pane_of_layer.get(&guest.layer)?;
+        let around = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
+        let mut around = std::iter::successors(Some(pane), around);
+        let goes = scene[guest.layer].track().is_some() || around.any(|pane| self.coasts(pane));
+        (!goes).then_some(pane)
+    }
+
     /// The view that takes what is done at a point, and the point from its corner: the one that shows
-    /// there, unless it is on its way somewhere, which a touch stops.
+    /// there, at rest.
     pub(super) fn guest_at(&self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         let hit = scene.hit_test(x, y)?;
         let node = self.by_quad.get(&(hit.layer, hit.quad))?;
         let guest = self.guests.by_node.get(node);
         let guest = guest.filter(|guest| guest.place == hit.quad)?;
-        let pane = *self.pane_of_layer.get(&hit.layer)?;
-        let around = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
-        let mut around = std::iter::successors(Some(pane), around);
-        if scene[hit.layer].track().is_some() || around.any(|pane| self.coasts(pane)) {
-            return None;
-        }
+        let pane = self.pane_at_rest(scene, guest)?;
         let [x, y] = self.content_at(pane, [x, y])?;
         let corner = scene[hit.layer].quads.rect(hit.quad)?;
         Some((guest.number, [x - corner.x, y - corner.y]))
+    }
+
+    /// Where `guest_at` gives each view, in the order of their numbers.
+    pub(super) fn guest_reaches(&self, scene: &Scene) -> Vec<(u32, Reach)> {
+        let reach = |guest: &Guest| {
+            self.pane_at_rest(scene, guest)?;
+            let (layer, quad) = (guest.layer, guest.place);
+            Some((guest.number, scene.reach(Hit { layer, quad })?))
+        };
+        let mut reaches: Vec<_> = self.guests.by_node.values().filter_map(reach).collect();
+        reaches.sort_unstable_by_key(|(number, _)| *number);
+        reaches
     }
 }

@@ -75,7 +75,8 @@ use std::time::Instant;
 use aratu_layout::{Contents, Length, Room, Side, Style, Tree};
 use aratu_reactive::{Effect, Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{
-    GlyphStyle, ImageStyle, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
+    GlyphStyle, ImageStyle, LayerId, Placement, QuadId, QuadStyle, Reach, Rect, Rgba, Scene,
+    Transform,
 };
 use aratu_shell::trace::within;
 use aratu_shell::{
@@ -2630,6 +2631,11 @@ pub(crate) fn guest_news() -> Vec<(u32, Option<NativeView>)> {
 /// Whose view takes what is done at a point of the window, and the point from its corner.
 pub(crate) fn guest_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
     with(|host| host.guest_at(scene, x, y))
+}
+
+/// Where what is done goes to each view, by their numbers.
+pub(crate) fn guest_reaches(scene: &Scene) -> Vec<(u32, Reach)> {
+    with(|host| host.guest_reaches(scene))
 }
 
 /// What assistive technologies may read now.
