@@ -72,15 +72,15 @@ use aratu_shell::trace::within;
 use aratu_shell::{
     Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
 };
-use aratu_text::{Emitted, FontFamily, Paragraph, TextStyle, TextSystem};
+use aratu_text::{Emitted, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 use rustc_hash::{FxHashMap, FxHashSet};
 use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
 use crate::clock;
 use crate::element::{
-    AccessSpec, Axis, Element, FaceSpec, Gradient, Handlers, ImageSource, KeyedList, MotionSpec,
-    Prop, Restyle, Shadow, TextSpec,
+    AccessSpec, Axis, Content, Element, FaceSpec, Gradient, Handlers, ImageSource, KeyedList,
+    MotionSpec, Prop, Restyle, Shadow, TextSpec,
 };
 use crate::heights::Heights;
 use crate::transition::Passage;
@@ -184,6 +184,7 @@ enum Binding {
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
+    Icon(usize, Box<dyn Fn() -> Icon>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     Field(usize, Box<dyn Fn() -> String>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
@@ -1063,12 +1064,19 @@ impl Host {
         spec: TextSpec,
         bindings: &mut Vec<Binding>,
     ) {
-        let content = match spec.content {
-            Prop::Fixed(content) => content,
-            Prop::Reactive(content) => {
+        let (content, icon) = match spec.content {
+            Content::Words(Prop::Fixed(content)) => (content, None),
+            Content::Words(Prop::Reactive(content)) => {
                 bindings.push(Binding::Text(node, content));
-                String::new()
+                (String::new(), None)
             }
+            Content::Icon(icon) => match *icon {
+                Prop::Fixed(icon) => (String::new(), Some(icon)),
+                Prop::Reactive(icon) => {
+                    bindings.push(Binding::Icon(node, icon));
+                    (String::new(), Some(Icon::new("")))
+                }
+            },
         };
         let color = match spec.color {
             Prop::Fixed(color) => color,
@@ -1098,30 +1106,28 @@ impl Host {
             self.labels.push(None);
             self.labels.len() - 1
         });
-        if let Some(label) = &mut self.labels[index] {
-            debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
-            text.reset(&mut label.paragraph, &content, style);
-            label.content = content;
-            label.written = written;
-            label.shown_for = None;
-            label.layer = layer;
-            label.pane = Some(pane);
-        } else {
-            self.labels[index] = Some(Label {
-                paragraph: text.paragraph(&content, style),
-                content,
-                written,
-                glyphs: Vec::new(),
-                pictures: Vec::new(),
-                rows: 0..0,
-                shown_for: None,
-                drawn_at: [0.0, 0.0],
-                origin: [0.0, 0.0],
-                frame: Rect::default(),
-                layer,
-                pane: Some(pane),
-            });
+        let label = self.labels[index].get_or_insert_with(|| Label {
+            paragraph: Paragraph::new(style),
+            content: String::new(),
+            written,
+            glyphs: Vec::new(),
+            pictures: Vec::new(),
+            rows: 0..0,
+            shown_for: None,
+            drawn_at: [0.0, 0.0],
+            origin: [0.0, 0.0],
+            frame: Rect::default(),
+            layer,
+            pane: None,
+        });
+        debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
+        match icon {
+            Some(icon) => text.set_icon(&mut label.paragraph, icon, style),
+            None => text.reset(&mut label.paragraph, &content, style),
         }
+        (label.content, label.written) = (content, written);
+        (label.layer, label.pane) = (layer, Some(pane));
+        label.shown_for = None;
         self.hold(pane, Thing::Text(index));
         self.label_of[node] = Some(index);
     }
@@ -1713,7 +1719,7 @@ impl Host {
                 continue;
             };
             let style = scaled(label.paragraph.style(), label.written, scale);
-            text.reset(&mut label.paragraph, &label.content, style);
+            text.restyle(&mut label.paragraph, &label.content, style);
             label.shown_for = None;
             laid.push(node);
         }
@@ -1762,6 +1768,20 @@ impl Host {
                 text.set_text(&mut label.paragraph, &label.content, &content);
             }
             label.content = content;
+            self.layout_dirty = true;
+            self.tree.mark(node);
+            self.touch(node);
+        }
+    }
+
+    fn set_icon(&mut self, node: usize, icon: Icon) {
+        let label = self.label_of[node].and_then(|label| self.labels[label].as_mut());
+        let (Some(label), Some(text)) = (label, self.text.as_mut()) else {
+            return;
+        };
+        if label.paragraph.icon() != Some(icon) {
+            let style = label.paragraph.style();
+            text.set_icon(&mut label.paragraph, icon, style);
             self.layout_dirty = true;
             self.tree.mark(node);
             self.touch(node);
@@ -2275,6 +2295,10 @@ fn bind(bindings: Vec<Binding>) {
             Binding::Text(node, content) => effect(move || {
                 let content = content();
                 with(|host| host.set_text(node, content));
+            }),
+            Binding::Icon(node, icon) => effect(move || {
+                let icon = icon();
+                with(|host| host.set_icon(node, icon));
             }),
             Binding::Image(node, source) => effect(move || {
                 let source = source();

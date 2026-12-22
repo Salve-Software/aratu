@@ -9,7 +9,7 @@ use aratu_reactive::{Signal, signal};
 use aratu_scene::{Corners, Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
-use aratu_text::{Align as TextAlign, FontFamily, TextStyle, Weight};
+use aratu_text::{Align as TextAlign, FontFamily, Icon, TextStyle, Weight};
 use rustc_hash::FxHashMap;
 
 use crate::Spring;
@@ -339,8 +339,14 @@ pub(crate) struct PictureSpec {
     pub(crate) fit: Fit,
 }
 
+/// What a text shows: words, or an icon in their place, which fewer do.
+pub(crate) enum Content {
+    Words(Prop<String>),
+    Icon(Box<Prop<Icon>>),
+}
+
 pub(crate) struct TextSpec {
-    pub(crate) content: Prop<String>,
+    pub(crate) content: Content,
     pub(crate) size: f32,
     pub(crate) line_height: Option<f32>,
     pub(crate) color: Prop<Rgba>,
@@ -504,10 +510,19 @@ pub fn text_area(value: Signal<String>) -> Element {
 }
 
 pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
+    written(Content::Words(content.into_prop().0), 16.0)
+}
+
+/// Shows an icon in one `color`, as wide and as tall as its `font_size`, which is 24 if not set.
+pub fn icon<Kind>(icon: impl IntoProp<Icon, Kind>) -> Element {
+    written(Content::Icon(Box::new(icon.into_prop().0)), 24.0)
+}
+
+fn written(content: Content, size: f32) -> Element {
     let mut element = flex(Across);
     element.text = Some(TextSpec {
-        content: content.into_prop().0,
-        size: 16.0,
+        content,
+        size,
         line_height: None,
         color: Prop::Fixed(Rgba::BLACK),
         weight: Weight::REGULAR,
@@ -784,10 +799,11 @@ impl Element {
 
     /// Lets a `text` be selected and copied, as a `text_area` that is `read_only`.
     pub fn selectable(mut self) -> Self {
-        let Some(text) = self.text.as_mut().filter(|_| self.field.is_none()) else {
+        let text = self.text.as_mut().filter(|_| self.field.is_none());
+        let Some(Content::Words(words)) = text.map(|text| &mut text.content) else {
             return self;
         };
-        let shows = std::mem::replace(&mut text.content, Prop::Fixed(String::new()));
+        let shows = std::mem::replace(words, Prop::Fixed(String::new()));
         self.field = Some(Box::new(FieldSpec {
             multiline: true,
             ..FieldSpec::new(shows, None)

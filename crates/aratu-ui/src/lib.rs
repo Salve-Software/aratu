@@ -32,6 +32,8 @@ mod headless;
 mod heights;
 mod host;
 #[cfg(test)]
+mod icon_tests;
+#[cfg(test)]
 mod image_tests;
 #[cfg(test)]
 mod layout_tests;
@@ -93,13 +95,13 @@ pub use aratu_reactive::{
 };
 pub use aratu_scene::{Corners, Image, Rgba};
 pub use aratu_shell::Keyboard;
-pub use aratu_text::{Align as TextAlign, FontFamily, Weight};
+pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 pub use back::on_back;
 pub use background::{Background, background};
 pub use element::{
     Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Reactive, Shadow, column,
-    horizontal_scroll, image, list, measured_list, row, scroll, show, text, text_area, text_input,
-    variable_list,
+    horizontal_scroll, icon, image, list, measured_list, row, scroll, show, text, text_area,
+    text_input, variable_list,
 };
 pub use headless::Headless;
 pub use host::{
