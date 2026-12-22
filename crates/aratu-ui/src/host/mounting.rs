@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use aratu_reactive::Signal;
+use aratu_reactive::{Signal, owner};
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, ReactiveMotion, bind};
@@ -294,7 +294,9 @@ pub(crate) fn mount_root(scene: &mut Scene, root: Element) {
         let mut bindings = Vec::new();
         host.open_pane(scene, None, 0);
         host.pending.layout = true;
+        host.panes.mounting = owner();
         host.add(scene, ROOT, root, None, &mut bindings);
+        host.panes.mounting = None;
         bindings
     });
     bind(bindings);

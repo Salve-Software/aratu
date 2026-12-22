@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use super::shown;
 use crate::{
-    Element, Headless, Image, ImageSource, NativeView, Rgba, Signal, Stack, after, column, image,
-    list, native, on_back, on_cleanup, row, saved, scroll, signal, stack, text, text_input,
+    Element, Headless, Image, ImageSource, NativeView, Rgba, Signal, Stack, after, column, context,
+    image, list, native, on_back, on_cleanup, provide, row, saved, scroll, show, signal, stack,
+    text, text_input,
 };
 
 fn busy_screen(title: &'static str, name: Signal<String>) -> Element {
@@ -76,6 +77,24 @@ fn saved_values_and_open_screens_survive_a_restart() {
     assert!(running.go_back());
     running.settle();
     assert_eq!(running.read(), ["Screen 1"]);
+}
+
+#[test]
+fn what_the_root_provides_reaches_what_is_mounted_later() {
+    #[derive(Clone, Copy)]
+    struct Name(&'static str);
+    fn app(name: &'static str, is_open: Signal<bool>) -> Element {
+        provide(Name(name));
+        let greeting = || text(context::<Name>().map_or("nobody", |name| name.0));
+        column().child(show(move || is_open.get(), greeting))
+    }
+    let is_open = signal(false);
+    let mut running = app_with(move || app("Ana", is_open));
+    is_open.set(true);
+    running.settle();
+    assert_eq!(running.read(), ["Ana"]);
+    running.restart(move || app("Caio", is_open));
+    assert_eq!(running.read(), ["Caio"]);
 }
 
 #[test]
