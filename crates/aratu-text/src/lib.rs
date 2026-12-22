@@ -1,14 +1,14 @@
-//! Text: shapes the lines and rasterizes each glyph once into the scene's atlas.
+//! Text layout, shaping and rasterization into the atlas of a scene.
 
 mod bitmap;
 mod breaks;
 mod color;
-mod emitting;
+mod emit;
 mod fonts;
+mod glyph_cache;
 mod icons;
 mod lines;
 mod paragraph;
-mod rasters;
 mod spans;
 mod style;
 mod system;
@@ -18,7 +18,7 @@ mod words;
 
 pub use aratu_fonts::FontFamily;
 
-pub use emitting::{Emitted, Ink};
+pub use emit::{EmittedGlyph, Ink};
 pub use icons::Icon;
 pub use paragraph::{Change, Paragraph, Position};
 pub use spans::Span;

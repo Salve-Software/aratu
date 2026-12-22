@@ -300,7 +300,7 @@ impl Host {
         Some(TextInput {
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],
-            size: label.paragraph.size(),
+            size: label.paragraph.font_size(),
             state: field.state(),
             keyboard: field.keyboard,
             secure: field.secure,

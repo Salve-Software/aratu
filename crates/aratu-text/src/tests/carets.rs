@@ -1,5 +1,3 @@
-//! Where a caret stands, and what a highlight covers.
-
 use aratu_scene::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 

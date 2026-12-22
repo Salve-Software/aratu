@@ -1,30 +1,28 @@
-//! Lays texts out, with the fonts opened and the words shaped so far.
-
 use aratu_fonts::{FontFamily, Platform};
 use aratu_scene::Image;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::fonts::{Asked, Fonts};
+use crate::fonts::{FontRequest, Fonts};
+use crate::glyph_cache::GlyphCache;
 use crate::icons::Icon;
 use crate::lines;
 use crate::lines::Row;
 use crate::paragraph::{Change, Paragraph};
-use crate::rasters::Rasters;
 use crate::spans::{Span, Spans};
 use crate::style::{FontStyle, TextStyle};
-use crate::words::{Glyph, Setting, Shaper, Words};
+use crate::words::{Glyph, Shaper, StyleRun, WordCache};
 
-/// The fonts opened so far, the words already shaped and the glyphs already drawn.
+/// Lays out text. Holds the open fonts, the shaped words and the drawn glyphs.
 pub struct TextSystem {
     family: Option<&'static FontFamily>,
     pub(crate) fonts: Fonts,
     pub(crate) styles: Vec<FontStyle>,
-    pub(crate) words: Words,
+    pub(crate) words: WordCache,
     rows: Vec<Row>,
-    pub(crate) rasters: Rasters,
+    pub(crate) glyphs: GlyphCache,
 }
 
-/// Decodes the PNG of a color glyph, no larger than it takes to show it so wide and so tall.
+/// Decodes a PNG to the size, in pixels, at which it is shown.
 pub type PictureDecoder = fn(&[u8], [u32; 2]) -> Option<Image>;
 
 impl Default for TextSystem {
@@ -33,55 +31,56 @@ impl Default for TextSystem {
     }
 }
 
-/// Bytes of a text from which finding what changed in it costs less than laying out all of it.
-const LONG: usize = 512;
+// Shorter texts are shaped again as a whole, which takes less than comparing them.
+const MIN_INCREMENTAL_BYTES: usize = 512;
 
 impl TextSystem {
-    /// Draws with the interface font alone, and only what it has, until it is told of a platform.
+    /// Creates a system that has only the interface font.
     pub fn new() -> Self {
         Self {
             family: None,
             fonts: Fonts::new(),
             styles: Vec::new(),
-            words: Words::default(),
+            words: WordCache::default(),
             rows: Vec::new(),
-            rasters: Rasters::new(),
+            glyphs: GlyphCache::new(),
         }
     }
 
-    /// Asks a platform for the fonts of what the interface font lacks, and for what they do not tell.
+    /// Sets the platform that provides fallback fonts and the glyphs Aratu cannot draw.
     pub fn with_platform(mut self, platform: Platform) -> Self {
         self.fonts.platform = platform;
         self
     }
 
-    /// Sets the texts that ask for no family in one, or in the interface font.
+    /// Sets the default family; `None` is the interface font.
     pub fn with_family(mut self, family: Option<&'static FontFamily>) -> Self {
         self.family = family;
         self
     }
 
-    /// Shows the color glyphs a font keeps as PNG, which `decode` reads.
+    /// Sets the decoder for fonts that store their color glyphs as PNG.
     pub fn with_picture_decoder(mut self, decode: PictureDecoder) -> Self {
-        self.rasters.decode = Some(decode);
+        self.glyphs.decode = Some(decode);
         self
     }
 
-    /// Shapes `text` with no width limit; the paragraph keeps the result to be reused.
+    /// Creates a paragraph with no width limit.
     pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
         let mut paragraph = Paragraph::new(style);
         self.shape(&mut paragraph, text);
         paragraph
     }
 
-    /// Reuses a paragraph for a new label, with no width constraint from the previous layout.
+    /// Replaces the text and the style of a paragraph and removes its width limit.
     pub fn reset(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
         (paragraph.style, paragraph.width) = (style, None);
         (paragraph.icon, paragraph.spans) = (None, Spans::default());
         self.shape(paragraph, text);
     }
 
-    /// Has a paragraph hold a text of several spans, each told with the byte it ends before.
+    /// Replaces the content of a paragraph with styled spans, each with the byte offset where it
+    /// ends.
     pub fn set_spans(
         &mut self,
         paragraph: &mut Paragraph,
@@ -96,18 +95,18 @@ impl TextSystem {
         paragraph.spans.ends = paragraph.lines.glyphs_before(ends);
     }
 
-    /// Has an icon be all there is in a paragraph, as wide and as tall as the text would be large.
+    /// Replaces the content of a paragraph with an icon.
     pub fn set_icon(&mut self, paragraph: &mut Paragraph, icon: Icon, style: TextStyle) {
         (paragraph.style, paragraph.width) = (style, None);
         paragraph.style.line_height = style.size;
         (paragraph.icon, paragraph.spans) = (Some(icon), Spans::default());
-        let glyph = Glyph::square(self.fonts.icon(icon), 0);
-        paragraph.lines.hold(glyph, style.size);
+        let glyph = Glyph::em_wide(self.fonts.icon_glyph(icon), 0);
+        paragraph.lines.set_single_glyph(glyph, style.size);
         paragraph.change = Change::All;
         paragraph.wrap();
     }
 
-    /// Lays what a paragraph has out again in another style: its icon, or its `text` and spans.
+    /// Changes the style of a paragraph, whose content must still be `text`.
     pub fn restyle(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
         let spans = std::mem::take(&mut paragraph.spans.all);
         match paragraph.icon {
@@ -117,49 +116,52 @@ impl TextSystem {
         }
     }
 
-    /// Gives a paragraph whose text was `old` another; of a long one, lays out only what changed.
+    /// Replaces `old` with `text`. In a long text, only the lines that changed are shaped again.
     pub fn set_text(&mut self, paragraph: &mut Paragraph, old: &str, text: &str) {
         (paragraph.icon, paragraph.spans) = (None, Spans::default());
-        if old.len() < LONG || !self.shape_change(paragraph, old, text) {
+        if old.len() < MIN_INCREMENTAL_BYTES || !self.shape_changes(paragraph, old, text) {
             self.shape(paragraph, text);
         }
     }
 
-    /// Lays out the lines of a text that are not as in `old`; `false` when that is not enough.
-    pub(crate) fn shape_change(
+    pub(crate) fn shape_changes(
         &mut self,
         paragraph: &mut Paragraph,
         old: &str,
         text: &str,
     ) -> bool {
-        let number = self.style_of(paragraph.style);
-        let shaper = &mut self.shaper(paragraph.style, number, &[]);
-        let Some(change) = paragraph.lines.refill(old, text, shaper) else {
+        let style_index = self.font_style(paragraph.style);
+        let shaper = &mut self.shaper(paragraph.style, style_index, &[]);
+        let Some(change) = paragraph.lines.update(old, text, shaper) else {
             return false;
         };
-        paragraph.change.join(change);
+        paragraph.change.merge(change);
         paragraph.wrap();
         true
     }
 
-    /// Lays out without a width limit, then wraps if the lines do not fit the paragraph's.
     fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
         let style = paragraph.style;
-        let number = self.style_of(style);
-        let settings = self.settings_of(&paragraph.spans, style);
+        let style_index = self.font_style(style);
+        let runs = self.style_runs(&paragraph.spans, style);
         let mut fill = |system: &mut Self| {
-            let shaper = &mut system.shaper(style, number, &settings);
-            (paragraph.lines).fill(text, style.size, style.max_lines, shaper);
+            let shaper = &mut system.shaper(style, style_index, &runs);
+            (paragraph.lines).build(text, style.size, style.max_lines, shaper);
             paragraph.lines.misses_glyphs()
         };
         if fill(self) {
             let mut from = 0;
-            for Setting { until, number, .. } in &settings {
-                self.widen(&text[from..*until], *number);
-                from = *until;
+            for StyleRun {
+                end,
+                style: style_index,
+                ..
+            } in &runs
+            {
+                self.load_fallbacks(&text[from..*end], *style_index);
+                from = *end;
             }
-            if settings.is_empty() {
-                self.widen(text, number);
+            if runs.is_empty() {
+                self.load_fallbacks(text, style_index);
             }
             fill(self);
         }
@@ -167,60 +169,59 @@ impl TextSystem {
         paragraph.wrap();
     }
 
-    /// The styles of the spans in a text of one, with those that go on in the same as one.
-    fn settings_of(&mut self, spans: &Spans, style: TextStyle) -> Vec<Setting> {
-        let mut settings: Vec<Setting> = Vec::with_capacity(spans.all.len());
-        for (until, span) in &spans.all {
-            let next = Setting {
-                until: *until,
-                number: self.style_of(span.in_text(style)),
-                icon: span.icon.map(|icon| self.fonts.icon(icon)),
+    fn style_runs(&mut self, spans: &Spans, style: TextStyle) -> Vec<StyleRun> {
+        let mut runs: Vec<StyleRun> = Vec::with_capacity(spans.all.len());
+        for (end, span) in &spans.all {
+            let next = StyleRun {
+                end: *end,
+                style: self.font_style(span.apply_to(style)),
+                icon: span.icon.map(|icon| self.fonts.icon_glyph(icon)),
             };
-            let goes_on = |last: &&mut Setting| {
-                last.number == next.number && last.icon.is_none() && next.icon.is_none()
+            let continues = |last: &&mut StyleRun| {
+                last.style == next.style && last.icon.is_none() && next.icon.is_none()
             };
-            match settings.last_mut().filter(goes_on) {
-                Some(last) => last.until = next.until,
-                None => settings.push(next),
+            match runs.last_mut().filter(continues) {
+                Some(last) => last.end = next.end,
+                None => runs.push(next),
             }
         }
-        settings
+        runs
     }
 
-    /// Finds the fonts for what of a text those of a style lack, and has its words shaped again.
-    fn widen(&mut self, text: &str, number: u16) {
-        let style = &mut self.styles[usize::from(number)];
-        let mut letters: Vec<&str> = Vec::new();
+    fn load_fallbacks(&mut self, text: &str, style_index: u16) {
+        let style = &mut self.styles[usize::from(style_index)];
+        let mut missing: Vec<&str> = Vec::new();
         for letter in text.graphemes(true) {
-            let lacks = || self.fonts.choose(&style.cuts, letter).is_none();
-            if !letters.contains(&letter) && lacks() {
-                letters.push(letter);
+            let lacks = || self.fonts.font_for(&style.fonts, letter).is_none();
+            if !missing.contains(&letter) && lacks() {
+                missing.push(letter);
             }
         }
-        (self.fonts).find(&letters, text, style.asked, &mut style.cuts);
-        self.words.forget_missed();
+        (self.fonts).find_fallbacks(&missing, text, style.request, &mut style.fonts);
+        self.words.forget_incomplete();
     }
 
-    pub(crate) fn style_of(&mut self, style: TextStyle) -> u16 {
+    pub(crate) fn font_style(&mut self, style: TextStyle) -> u16 {
         let family = style.family.or(self.family);
         let style = TextStyle { family, ..style };
-        let asked = Asked {
+        let request = FontRequest {
             weight: style.weight.0,
             italic: style.italic,
             size: (self.fonts).optical_size(family, style.italic, style.size),
         };
-        let (apart, tabular) = (style.letter_spacing != 0.0, style.tabular);
-        let alike = |known: &FontStyle| {
-            let same = (known.asked, known.apart, known.tabular) == (asked, apart, tabular);
+        let (is_spaced, tabular) = (style.letter_spacing != 0.0, style.tabular);
+        let is_same = |known: &FontStyle| {
+            let same =
+                (known.request, known.is_spaced, known.is_tabular) == (request, is_spaced, tabular);
             same && known.family == family
         };
-        let known = self.styles.iter().position(alike);
+        let known = self.styles.iter().position(is_same);
         let index = known.unwrap_or_else(|| {
-            let own = family.and_then(|family| self.fonts.of_family(family, asked));
-            let mut cuts: Vec<u16> = own.into_iter().collect();
-            cuts.push(self.fonts.interface(asked));
-            cuts.extend(self.fonts.found(asked));
-            self.styles.push(FontStyle::new(style, asked, cuts));
+            let own = family.and_then(|family| self.fonts.family_font(family, request));
+            let mut fonts: Vec<u16> = own.into_iter().collect();
+            fonts.push(self.fonts.interface_font(request));
+            fonts.extend(self.fonts.known_fallbacks(request));
+            self.styles.push(FontStyle::new(style, request, fonts));
             self.styles.len() - 1
         });
         assert!(index < 1 << 15, "fewer than 32,768 font styles");
@@ -230,25 +231,25 @@ impl TextSystem {
     fn shaper<'a>(
         &'a mut self,
         style: TextStyle,
-        number: u16,
-        settings: &'a [Setting],
+        style_index: u16,
+        runs: &'a [StyleRun],
     ) -> Shaper<'a> {
-        let font = &self.styles[usize::from(number)];
+        let font = &self.styles[usize::from(style_index)];
         Shaper {
-            tracking: self.fonts.tracking(font.cuts[0], style.size) + style.spread(),
+            tracking: self.fonts.tracking(font.fonts[0], style.size) + style.letter_spacing_ems(),
             fonts: &mut self.fonts,
             words: &mut self.words,
             styles: &self.styles,
-            settings,
-            number,
+            style_runs: runs,
+            style_index,
             size: style.size,
-            spread: style.spread(),
+            letter_spacing: style.letter_spacing_ems(),
             space: None,
-            misses: false,
+            misses_glyphs: false,
         }
     }
 
-    /// Wraps the lines at `width`; lays out again only if the lines break differently there.
+    /// Sets the width at which rows wrap.
     pub fn set_width(&mut self, paragraph: &mut Paragraph, width: Option<f32>) {
         if paragraph.width != width {
             paragraph.width = width;
@@ -256,29 +257,31 @@ impl TextSystem {
         }
     }
 
-    /// The width and height the paragraph would have in `width`; a new one is broken there at once.
-    pub fn size_in(&mut self, paragraph: &mut Paragraph, width: Option<f32>) -> (f32, f32) {
+    /// Returns the width and height the paragraph would have at `width`.
+    pub fn size_at(&mut self, paragraph: &mut Paragraph, width: Option<f32>) -> (f32, f32) {
         if paragraph.change != Change::All {
-            let (width, rows) = paragraph.lines.size_in(width, &mut self.rows);
+            let (width, rows) = paragraph.lines.size_at(width, &mut self.rows);
             return (width, rows as f32 * paragraph.style.line_height);
         }
         self.set_width(paragraph, width);
         paragraph.extent()
     }
 
-    /// How far from the top the first row's baseline would be in `width`.
-    pub fn baseline_in(&mut self, paragraph: &mut Paragraph, width: Option<f32>) -> f32 {
+    /// Returns the distance from the top to the first baseline at `width`.
+    pub fn baseline_at(&mut self, paragraph: &mut Paragraph, width: Option<f32>) -> f32 {
         let style = paragraph.style;
-        let first = (paragraph.lines).first_extremes(width, &self.fonts, &mut self.rows);
+        let first = (paragraph.lines).first_row_extremes(width, &self.fonts, &mut self.rows);
         let extremes = first.unwrap_or_else(|| {
-            let number = self.style_of(style);
-            let cut = self.fonts.cut(self.styles[usize::from(number)].cuts[0]);
-            (style.size * cut.ascent, style.size * cut.descent)
+            let style_index = self.font_style(style);
+            let font = self
+                .fonts
+                .instance(self.styles[usize::from(style_index)].fonts[0]);
+            (style.size * font.ascent, style.size * font.descent)
         });
-        lines::placing::baseline_in(style.line_height, extremes)
+        lines::placement::baseline(style.line_height, extremes)
     }
 
-    /// Width and height the text takes up, wrapping lines at `max_width` when given.
+    /// Returns the width and height of a text wrapped at `max_width`.
     pub fn measure(&mut self, text: &str, style: TextStyle, max_width: Option<f32>) -> (f32, f32) {
         let mut paragraph = self.paragraph(text, style);
         self.set_width(&mut paragraph, max_width);

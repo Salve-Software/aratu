@@ -1,5 +1,3 @@
-//! The fonts a platform gives, and what is asked of it for a glyph.
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -17,11 +15,11 @@ fn text_the_interface_font_does_not_cover_brings_in_the_fonts_that_do() {
 
     let latin = glyphs(&mut system, &mut scene, "Aratu");
     assert_eq!(latin.len(), 5);
-    assert_eq!(system.styles[0].cuts.len(), 1, "the interface font alone");
+    assert_eq!(system.styles[0].fonts.len(), 1, "the interface font alone");
 
     let kanji = glyphs(&mut system, &mut scene, "日本");
     assert_eq!(kanji.len(), 2, "drawn with a font that has them");
-    assert_eq!(system.styles[0].cuts.len(), 2, "and only that one");
+    assert_eq!(system.styles[0].fonts.len(), 2, "and only that one");
 }
 
 fn locating(locate: aratu_fonts::FindFallback) -> TextSystem {
@@ -53,8 +51,8 @@ fn the_font_a_platform_names_is_the_instance_of_that_name() {
     let mut system = locating(hebrew);
     let mut width = |weight| {
         let paragraph = system.paragraph("שלום", sized(16.0, weight));
-        let cut = system.styles.last().expect("a style").cuts[1];
-        let coords = system.fonts.cut(cut).font.normalized_coords().to_vec();
+        let cut = system.styles.last().expect("a style").fonts[1];
+        let coords = system.fonts.instance(cut).font.normalized_coords().to_vec();
         (paragraph.extent().0, coords)
     };
     let (regular, plain) = width(Weight::REGULAR);

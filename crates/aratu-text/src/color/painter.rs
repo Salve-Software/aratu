@@ -1,14 +1,11 @@
-//! Paints the layers of a glyph over one another.
-
 use aratu_vector::{Affine, ColorStops, Rasterizer, Shader, Spread};
 use read_fonts::model::Font;
 use read_fonts::model::glyph::color::{Brush, Color, ColorStop, CompositeMode, Extend, PaintSink};
 use read_fonts::types::{BoundingBox, GlyphId, Matrix};
 
 use super::blending::composite;
-use super::{FOREGROUND, LARGEST_SIDE, Rgba, affine, outline, outline_box, place};
+use super::{FOREGROUND, MAX_SIDE, Rgba, draw_box, draw_outline, to_affine, to_point};
 
-/// A rectangle of pixels.
 #[derive(Clone, Copy)]
 struct Area {
     left: usize,
@@ -27,17 +24,15 @@ impl Area {
     }
 }
 
-/// How much of each pixel of an area a clip lets through, cut by the clips around it.
 struct Clip {
     area: Area,
     coverage: Vec<u8>,
 }
 
-fn straight(color: &Color) -> Rgba {
+fn to_rgba(color: &Color) -> Rgba {
     [color.red, color.green, color.blue, color.alpha].map(|channel| f32::from(channel) / 255.0)
 }
 
-/// The layers being painted, the last of them over the ones before it once it ends.
 pub(super) struct Painter<'a> {
     font: &'a Font,
     rasterizer: Rasterizer,
@@ -50,10 +45,9 @@ pub(super) struct Painter<'a> {
 }
 
 impl<'a> Painter<'a> {
-    /// One with nothing painted yet, in the first palette of the font, with a map to its pixels.
     pub(super) fn new(font: &'a Font, pixels: Affine, [width, height]: [usize; 2]) -> Self {
         let palette = font.palettes().get(0);
-        let palette = palette.map(|palette| palette.colors().iter().map(straight).collect());
+        let palette = palette.map(|palette| palette.colors().iter().map(to_rgba).collect());
         Self {
             font,
             rasterizer: Rasterizer::default(),
@@ -66,7 +60,6 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// The colors of its pixels, once all is painted.
     pub(super) fn finish(mut self) -> Vec<Rgba> {
         self.layers.swap_remove(0).0
     }
@@ -75,7 +68,6 @@ impl<'a> Painter<'a> {
         *self.transforms.last().expect("the base transform")
     }
 
-    /// The pixels the current clip may let through.
     fn area(&self) -> Area {
         match self.clips.last() {
             Some(clip) => clip.area,
@@ -88,15 +80,14 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Lets through only what is inside of the outline drawn last, too.
-    fn cut(&mut self) {
+    fn push_clip(&mut self) {
         let outer = self.area();
         let nothing = Area {
             right: outer.left,
             bottom: outer.top,
             ..outer
         };
-        let Some(mask) = self.rasterizer.mask(LARGEST_SIDE) else {
+        let Some(mask) = self.rasterizer.mask(MAX_SIDE) else {
             self.clips.push(Clip {
                 area: nothing,
                 coverage: Vec::new(),
@@ -135,8 +126,12 @@ impl<'a> Painter<'a> {
         self.clips.push(Clip { area, coverage });
     }
 
-    /// Calls `mix` with the index of each pixel the clip lets through and how much of it.
-    fn covered(clip: Option<&Clip>, area: Area, width: usize, mut mix: impl FnMut(usize, f32)) {
+    fn for_each_covered(
+        clip: Option<&Clip>,
+        area: Area,
+        width: usize,
+        mut mix: impl FnMut(usize, f32),
+    ) {
         for row in area.top..area.bottom {
             for column in area.left..area.right {
                 let coverage = clip.map_or(255, |clip| {
@@ -149,8 +144,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// A palette entry times `alpha`, premultiplied.
-    fn color(&self, index: u16, alpha: f32) -> Rgba {
+    fn palette_color(&self, index: u16, alpha: f32) -> Rgba {
         let [red, green, blue, opacity] = match index {
             FOREGROUND => [0.0, 0.0, 0.0, 1.0],
             index => self
@@ -164,7 +158,7 @@ impl<'a> Painter<'a> {
     }
 
     fn color_line(&self, stops: &[ColorStop], extend: Extend) -> ColorStops {
-        let color = |stop: &ColorStop| self.color(stop.palette_index, stop.alpha);
+        let color = |stop: &ColorStop| self.palette_color(stop.palette_index, stop.alpha);
         ColorStops {
             stops: stops
                 .iter()
@@ -181,7 +175,7 @@ impl<'a> Painter<'a> {
 
 impl PaintSink for Painter<'_> {
     fn push_transform(&mut self, transform: Matrix<f32>) {
-        let combined = self.transform().after(&affine(&transform));
+        let combined = self.transform().after(&to_affine(&transform));
         self.transforms.push(combined);
     }
 
@@ -191,14 +185,14 @@ impl PaintSink for Painter<'_> {
 
     fn push_clip_glyph(&mut self, glyph: GlyphId) {
         let map = self.transform();
-        outline(self.font, glyph, &map, &mut self.rasterizer);
-        self.cut();
+        draw_outline(self.font, glyph, &map, &mut self.rasterizer);
+        self.push_clip();
     }
 
     fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
         let map = self.transform();
-        outline_box(&clip_box, &map, &mut self.rasterizer);
-        self.cut();
+        draw_box(&clip_box, &map, &mut self.rasterizer);
+        self.push_clip();
     }
 
     fn pop_clip(&mut self) {
@@ -210,7 +204,7 @@ impl PaintSink for Painter<'_> {
             Brush::Solid {
                 palette_index,
                 alpha,
-            } => Shader::Solid(self.color(palette_index, alpha)),
+            } => Shader::Solid(self.palette_color(palette_index, alpha)),
             Brush::LinearGradient {
                 p0,
                 p1,
@@ -218,7 +212,7 @@ impl PaintSink for Painter<'_> {
                 extend,
             } => {
                 let line = self.color_line(color_stops, extend);
-                match Shader::linear(place(p0), place(p1), line) {
+                match Shader::linear(to_point(p0), to_point(p1), line) {
                     Some(shader) => shader,
                     None => return,
                 }
@@ -231,7 +225,7 @@ impl PaintSink for Painter<'_> {
                 color_stops,
                 extend,
             } => Shader::Radial {
-                circles: [(place(c0), r0), (place(c1), r1)],
+                circles: [(to_point(c0), r0), (to_point(c1), r1)],
                 line: self.color_line(color_stops, extend),
             },
             Brush::SweepGradient {
@@ -241,7 +235,7 @@ impl PaintSink for Painter<'_> {
                 color_stops,
                 extend,
             } => Shader::Sweep {
-                center: place(c0),
+                center: to_point(c0),
                 start: start_angle,
                 turn: end_angle - start_angle,
                 line: self.color_line(color_stops, extend),
@@ -255,7 +249,7 @@ impl PaintSink for Painter<'_> {
         let Some((layer, _)) = self.layers.last_mut() else {
             return;
         };
-        Self::covered(clip, area, width, |index, cover| {
+        Self::for_each_covered(clip, area, width, |index, cover| {
             let (row, column) = (index / width, index % width);
             let color = shader.color_at(inverse.apply([column as f32 + 0.5, row as f32 + 0.5]));
             let keep = 1.0 - color[3] * cover;
@@ -280,7 +274,7 @@ impl PaintSink for Painter<'_> {
         let Some((layer, _)) = self.layers.last_mut() else {
             return;
         };
-        Self::covered(clip, area, width, |index, cover| {
+        Self::for_each_covered(clip, area, width, |index, cover| {
             let below = &mut layer[index];
             let mixed = composite(mode, source[index], *below);
             for channel in 0..4 {

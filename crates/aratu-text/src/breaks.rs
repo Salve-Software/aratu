@@ -1,38 +1,33 @@
-//! Where a line may be broken: by Unicode's rules, which for most text one look at a byte tells.
+//! Line break opportunities (UAX #14), with a fast path for plain ASCII and Latin text.
 
-/// A stretch of a line that no row breaks: where it starts, where the blanks after it do, its end.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Part {
+pub(crate) struct Segment {
     pub start: usize,
-    pub blank: usize,
+    pub blank_start: usize,
     pub end: usize,
 }
 
 const LETTER: u16 = 1;
 const DIGIT: u16 = 2;
-/// A row does not start with it, not even after a space.
-const CLINGS: u16 = 4;
-/// A row does not end with it, nor with spaces after it.
-const OPENS: u16 = 8;
+const NO_BREAK_BEFORE: u16 = 4;
+const NO_BREAK_AFTER: u16 = 8;
 const QUOTES: u16 = 16;
 const OTHER: u16 = 32;
-/// How far the kinds a row may end before are moved in the kind of what it ends with.
-const ENDS_BEFORE: u32 = 8;
+const BREAK_SHIFT: u32 = 8;
 
-/// What a byte of a plain line is; the bytes of a letter such as é are all like letters.
-const KINDS: [u16; 256] = {
+const BYTE_KINDS: [u16; 256] = {
     let mut kinds = [0; 256];
     let mut byte = 0;
     while byte < kinds.len() {
         kinds[byte] = match byte as u8 {
             b'0'..=b'9' => DIGIT,
             b'a'..=b'z' | b'A'..=b'Z' | 0x80..=0xff => LETTER,
-            b'!' | b'?' | b'}' => CLINGS | (LETTER | DIGIT) << ENDS_BEFORE,
-            b'/' => CLINGS | LETTER << ENDS_BEFORE,
-            b')' | b']' | b',' | b'.' | b':' | b';' => CLINGS,
-            b'|' => (LETTER | DIGIT) << ENDS_BEFORE,
-            b'-' => LETTER << ENDS_BEFORE,
-            b'(' | b'[' | b'{' => OPENS,
+            b'!' | b'?' | b'}' => NO_BREAK_BEFORE | (LETTER | DIGIT) << BREAK_SHIFT,
+            b'/' => NO_BREAK_BEFORE | LETTER << BREAK_SHIFT,
+            b')' | b']' | b',' | b'.' | b':' | b';' => NO_BREAK_BEFORE,
+            b'|' => (LETTER | DIGIT) << BREAK_SHIFT,
+            b'-' => LETTER << BREAK_SHIFT,
+            b'(' | b'[' | b'{' => NO_BREAK_AFTER,
             b'"' | b'\'' => QUOTES,
             _ => OTHER,
         };
@@ -41,23 +36,25 @@ const KINDS: [u16; 256] = {
     kinds
 };
 
-/// Whether a byte is a visible one of ASCII, a space, or of a Latin, Greek or Cyrillic letter.
 fn is_plain(byte: u8) -> bool {
     matches!(byte, b' '..=b'~' | 0x80..=0xbf | 0xc3..=0xc9 | 0xce..=0xd1)
 }
 
-/// The parts of a line, from its first byte to its last.
-pub(crate) fn parts(line: &str, mut each: impl FnMut(Part)) {
+pub(crate) fn segments(line: &str, mut each: impl FnMut(Segment)) {
     let all = |bytes: &[u8]| bytes.iter().fold(true, |all, byte| all & is_plain(*byte));
     match line.as_bytes().chunks(32).all(all) {
-        true => plain_parts(line, each),
+        true => plain_segments(line, each),
         false => {
             let mut start = 0;
             for (end, _) in unicode_linebreak::linebreaks(line) {
                 if !joins_punctuation(line, end) {
                     let solid = line[start..end].trim_end_matches(char::is_whitespace);
                     let blank = start + solid.len();
-                    each(Part { start, blank, end });
+                    each(Segment {
+                        start,
+                        blank_start: blank,
+                        end,
+                    });
                     start = end;
                 }
             }
@@ -65,23 +62,25 @@ pub(crate) fn parts(line: &str, mut each: impl FnMut(Part)) {
     }
 }
 
-fn plain_parts(line: &str, mut each: impl FnMut(Part)) {
+fn plain_segments(line: &str, mut each: impl FnMut(Segment)) {
     let (mut start, mut blank, mut last) = (0, 0, 0);
     for (at, byte) in line.bytes().enumerate() {
         if byte == b' ' {
             continue;
         }
-        let kind = KINDS[usize::from(byte)];
+        let kind = BYTE_KINDS[usize::from(byte)];
         let is_joined = match at == blank {
-            true => kind & (last >> ENDS_BEFORE) == 0,
+            true => kind & (last >> BREAK_SHIFT) == 0,
             false => {
-                kind & CLINGS != 0 || last & OPENS != 0 || kind & OPENS != 0 && last & QUOTES != 0
+                kind & NO_BREAK_BEFORE != 0
+                    || last & NO_BREAK_AFTER != 0
+                    || kind & NO_BREAK_AFTER != 0 && last & QUOTES != 0
             }
         };
         if !is_joined {
-            each(Part {
+            each(Segment {
                 start,
-                blank,
+                blank_start: blank,
                 end: at,
             });
             start = at;
@@ -89,15 +88,14 @@ fn plain_parts(line: &str, mut each: impl FnMut(Part)) {
         (blank, last) = (at + 1, kind);
     }
     if start < line.len() {
-        each(Part {
+        each(Segment {
             start,
-            blank,
+            blank_start: blank,
             end: line.len(),
         });
     }
 }
 
-/// Whether a break would split two punctuation marks a font may draw as one glyph, as in `->`.
 fn joins_punctuation(line: &str, at: usize) -> bool {
     if at == 0 || at >= line.len() {
         return false;
@@ -112,22 +110,26 @@ fn joins_punctuation(line: &str, at: usize) -> bool {
 mod tests {
     use super::*;
 
-    fn by_unicode(line: &str) -> Vec<Part> {
+    fn by_unicode(line: &str) -> Vec<Segment> {
         let mut parts = Vec::new();
         let mut start = 0;
         for (end, _) in unicode_linebreak::linebreaks(line) {
             if !joins_punctuation(line, end) {
                 let blank = start + line[start..end].trim_end_matches(' ').len();
-                parts.push(Part { start, blank, end });
+                parts.push(Segment {
+                    start,
+                    blank_start: blank,
+                    end,
+                });
                 start = end;
             }
         }
         parts
     }
 
-    fn quickly(line: &str) -> Vec<Part> {
+    fn quickly(line: &str) -> Vec<Segment> {
         let mut parts = Vec::new();
-        plain_parts(line, |part| parts.push(part));
+        plain_segments(line, |part| parts.push(part));
         parts
     }
 

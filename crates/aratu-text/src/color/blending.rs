@@ -1,4 +1,4 @@
-//! How a color goes over another, as OpenType and CSS name the ways.
+//! The blend modes of OpenType and CSS.
 
 use read_fonts::model::glyph::color::CompositeMode;
 
@@ -6,7 +6,6 @@ use super::Rgba;
 
 type Hue = [f32; 3];
 
-/// Composites premultiplied `source` onto premultiplied `below` as the W3C compositing modes do.
 pub(super) fn composite(mode: CompositeMode, source: Rgba, below: Rgba) -> Rgba {
     let (sa, ba) = (source[3], below[3]);
     let weigh = |ours: f32, theirs: f32| {
@@ -89,7 +88,6 @@ fn soft_light(below: f32, source: f32) -> f32 {
     below + (2.0 * source - 1.0) * (lifted - below)
 }
 
-/// Blends the two colors with a non-separable mode and composites the result over `below`.
 fn hsl(source: Rgba, below: Rgba, mix: fn(Hue, Hue) -> Hue) -> Rgba {
     let (sa, ba) = (source[3], below[3]);
     let color = |of: Rgba, alpha: f32| -> Hue {
@@ -118,7 +116,6 @@ fn saturation(color: Hue) -> f32 {
     high - low
 }
 
-/// `color` with its luminosity set, brought back into range.
 fn lit(color: Hue, luminosity_wanted: f32) -> Hue {
     let shift = luminosity_wanted - luminosity(color);
     let moved = color.map(|channel| channel + shift);
@@ -140,7 +137,6 @@ fn lit(color: Hue, luminosity_wanted: f32) -> Hue {
     })
 }
 
-/// `color` with its saturation set, keeping the order of its channels.
 fn saturated(color: Hue, wanted: f32) -> Hue {
     let low = color.iter().copied().fold(f32::MAX, f32::min);
     let spread = saturation(color);

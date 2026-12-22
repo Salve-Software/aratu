@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use aratu_layout::Axis;
 use aratu_scene::{GlyphStyle, ImageStyle, Layer, Rect, Scene, SlotId, Store};
-use aratu_text::{Change, Emitted, Ink};
+use aratu_text::{Change, EmittedGlyph, Ink};
 
 use super::Host;
 use super::labels::Label;
@@ -112,7 +112,7 @@ impl Label {
     }
 
     /// Puts what was emitted in the place of all the label had, or had of some rows.
-    fn show(&mut self, layer: &mut Layer, rows: Option<&Range<usize>>, emitted: &[Emitted]) {
+    fn show(&mut self, layer: &mut Layer, rows: Option<&Range<usize>>, emitted: &[EmittedGlyph]) {
         let every = [self.glyphs.len(), self.pictures.len()].map(|count| 0..count);
         let [glyphs, pictures] = match rows {
             Some(rows) => [places(&self.glyphs, rows), places(&self.pictures, rows)],
@@ -363,7 +363,7 @@ impl Host {
             false => label.rows_in(lit),
         };
         let change = label.paragraph.take_change();
-        let shape = (label.paragraph.placed_across(), scale);
+        let shape = (label.paragraph.alignment_width(), scale);
         let as_shown = change != Change::All && label.shown_for == Some(shape);
         let stay = match as_shown {
             true => rows.start.max(label.rows.start)..rows.end.min(label.rows.end),
@@ -411,14 +411,14 @@ pub(super) struct Kept<S> {
     row: u32,
 }
 
-fn masks(emitted: &[Emitted]) -> impl Iterator<Item = (&Emitted, GlyphStyle)> {
+fn masks(emitted: &[EmittedGlyph]) -> impl Iterator<Item = (&EmittedGlyph, GlyphStyle)> {
     emitted.iter().filter_map(|one| match one.ink {
         Ink::Mask(style) => Some((one, style)),
         Ink::Color(_) => None,
     })
 }
 
-fn colors(emitted: &[Emitted]) -> impl Iterator<Item = (&Emitted, ImageStyle)> {
+fn colors(emitted: &[EmittedGlyph]) -> impl Iterator<Item = (&EmittedGlyph, ImageStyle)> {
     emitted.iter().filter_map(|one| match one.ink {
         Ink::Mask(_) => None,
         Ink::Color(style) => Some((one, style)),
@@ -436,13 +436,13 @@ fn replace<'a, S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
     kept: &mut Vec<Kept<S>>,
     places: Range<usize>,
-    mut emitted: impl Iterator<Item = (&'a Emitted, S)>,
+    mut emitted: impl Iterator<Item = (&'a EmittedGlyph, S)>,
     [x, y]: [f32; 2],
 ) {
     let mut next = places.start;
     let place = |rect: Rect| rect.at(x + rect.x, y + rect.y);
     for old in &mut kept[places.clone()] {
-        let Some((Emitted { rect, row, .. }, style)) = emitted.next() else {
+        let Some((EmittedGlyph { rect, row, .. }, style)) = emitted.next() else {
             break;
         };
         store.set_rect(old.slot, place(*rect));
@@ -456,7 +456,7 @@ fn replace<'a, S: Copy + Default + PartialEq>(
         }
         return;
     }
-    let more = emitted.map(|(Emitted { rect, row, .. }, style)| Kept {
+    let more = emitted.map(|(EmittedGlyph { rect, row, .. }, style)| Kept {
         slot: store.insert(place(*rect), style),
         at: [rect.x, rect.y],
         row: *row,

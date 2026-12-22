@@ -1,5 +1,3 @@
-//! A text that changes: what is laid out again, and what is kept.
-
 use aratu_scene::{Rgba, Scene};
 
 use super::{STYLE, inks, with_every_font};
@@ -33,14 +31,14 @@ fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {
             let mut new = text.clone();
             new.replace_range(at..to, &typed.collect::<String>());
 
-            match system.shape_change(&mut edited, &text, &new) {
+            match system.shape_changes(&mut edited, &text, &new) {
                 true => kept += 1,
                 false => system.set_text(&mut edited, "", &new),
             }
             let mut written = system.paragraph(&new, STYLE);
             system.set_width(&mut written, edited.width);
             let width = Some(60.0 + next(400) as f32);
-            let sizes = [&mut edited, &mut written].map(|text| system.size_in(text, width));
+            let sizes = [&mut edited, &mut written].map(|text| system.size_at(text, width));
             assert_eq!(sizes[0], sizes[1], "round {round}, step {step}");
             let same = edited.lines.unmeasured() == written.lines.unmeasured();
             assert!(same, "round {round}, step {step}");

@@ -1,5 +1,3 @@
-//! Texts cut to so many lines.
-
 use aratu_scene::Scene;
 
 use super::{STYLE, emitted};

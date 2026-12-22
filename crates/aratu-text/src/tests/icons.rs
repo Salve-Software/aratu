@@ -1,11 +1,8 @@
-//! Icons, which are glyphs.
-
 use aratu_scene::{Rect, Scene};
 
 use super::{STYLE, emitted};
 use crate::{Icon, Paragraph, TextStyle, TextSystem};
 
-/// The left half of its box and a line across the middle, a tenth of the box wide.
 const HALF: Icon = Icon::new(
     "<svg viewBox='0 0 20 20'><path d='M0 0h10v20H0z'/><path d='M0 10h20' stroke='red'
      stroke-width='2'/></svg>",
@@ -25,7 +22,7 @@ fn an_icon_is_a_glyph_as_large_as_its_text() {
     let mut half = icon(&mut system, HALF, 20.0);
     assert_eq!(half.extent(), (20.0, 20.0));
     assert_eq!((half.min_width(), half.rows()), (20.0, 1));
-    assert_eq!(system.baseline_in(&mut half, None), 20.0);
+    assert_eq!(system.baseline_at(&mut half, None), 20.0);
 
     let [(rect, style)] = emitted(&mut system, &half, &mut scene)[..] else {
         panic!("one glyph");

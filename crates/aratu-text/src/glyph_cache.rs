@@ -1,0 +1,318 @@
+//! The glyphs already drawn: masks in the atlas and color glyphs among the images of a scene.
+
+use aratu_scene::{
+    Atlas, GlyphStyle, Image, ImageId, ImageStyle, Images, RegionMoves, Rgba, Scene,
+};
+use aratu_vector::{Affine, Mask, Rasterizer};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::fonts::{ColorFormat, FontInstance, Fonts};
+use crate::words::Glyph;
+use crate::{Ink, PictureDecoder, bitmap, color};
+
+// The tangent of 14 degrees.
+const SLANT: f32 = 0.249_328;
+// On screens of 400 dpi and more, half a pixel is precise enough.
+const HALF_PIXEL_SCALE: f32 = 2.5;
+const SOLID_WIDTH: u16 = 64;
+const COLOR_BUDGET: usize = 4 << 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct GlyphKey {
+    font: u16,
+    glyph: u16,
+    size: u32,
+    subpixel: u8,
+}
+
+impl GlyphKey {
+    pub(crate) fn new(glyph: &Glyph, size: f32, x: f32, scale: f32) -> (Self, i32) {
+        let subpixel = match scale >= HALF_PIXEL_SCALE {
+            true => (x * 2.0).round() as i32 * 2,
+            false => (x * 4.0).round() as i32,
+        };
+        let key = Self {
+            font: glyph.font,
+            glyph: glyph.id,
+            size: size.to_bits(),
+            subpixel: subpixel.rem_euclid(4) as u8,
+        };
+        (key, subpixel.div_euclid(4))
+    }
+
+    fn size(self) -> f32 {
+        f32::from_bits(self.size)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct CachedGlyph {
+    pixels: GlyphPixels,
+    pub left: i32,
+    pub top: i32,
+    pub size: [u16; 2],
+}
+
+#[derive(Clone, Copy)]
+enum GlyphPixels {
+    Mask([u16; 4]),
+    Color { image: ImageId, texels: [u16; 2] },
+}
+
+impl CachedGlyph {
+    pub(crate) fn ink(&self, color: Rgba) -> Ink {
+        match self.pixels {
+            GlyphPixels::Mask([x, y, width, height]) => {
+                Ink::Mask(GlyphStyle::new(x, y, width, height, color))
+            }
+            GlyphPixels::Color {
+                image,
+                texels: [width, height],
+            } => Ink::Color(ImageStyle::new(image.slot(), [0, 0, width, height])),
+        }
+    }
+}
+
+pub(crate) struct AtlasFull(pub [u32; 2]);
+
+pub(crate) struct GlyphCache {
+    rasterizer: Rasterizer,
+    known: FxHashMap<GlyphKey, Option<CachedGlyph>>,
+    pub decode: Option<PictureDecoder>,
+    color_bytes: usize,
+    color_budget: usize,
+}
+
+impl GlyphCache {
+    pub(crate) fn new() -> Self {
+        Self {
+            rasterizer: Rasterizer::default(),
+            known: FxHashMap::default(),
+            decode: None,
+            color_bytes: 0,
+            color_budget: COLOR_BUDGET,
+        }
+    }
+
+    pub(crate) fn contains(&self, key: &GlyphKey) -> bool {
+        self.known.contains_key(key)
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(
+        &mut self,
+        fonts: &Fonts,
+        key: GlyphKey,
+        scene: &mut Scene,
+    ) -> Result<Option<CachedGlyph>, AtlasFull> {
+        match self.known.get(&key) {
+            Some(known) => Ok(*known),
+            None => self.rasterize(fonts, key, scene),
+        }
+    }
+
+    #[inline(never)]
+    fn rasterize(
+        &mut self,
+        fonts: &Fonts,
+        key: GlyphKey,
+        scene: &mut Scene,
+    ) -> Result<Option<CachedGlyph>, AtlasFull> {
+        if fonts.instance(key.font).colors != ColorFormat::None
+            && let Some(cached) = self.color_glyph(fonts, key, &mut scene.images)
+        {
+            self.known.insert(key, Some(cached));
+            return Ok(Some(cached));
+        }
+        if fonts.is_icon_font(key.font) && key.subpixel != 0 {
+            let on_pixel = GlyphKey { subpixel: 0, ..key };
+            let cached = self.get(fonts, on_pixel, scene)?;
+            self.known.insert(key, cached);
+            return Ok(cached);
+        }
+        let lean = if fonts.instance(key.font).fake_italic {
+            SLANT
+        } else {
+            0.0
+        };
+        let across = f32::from(key.subpixel) / 4.0;
+        let map = Affine([1.0, 0.0, lean, -1.0, across, 0.0]);
+        fonts.draw_glyph(key.font, key.glyph, key.size(), map, &mut self.rasterizer);
+        let cached = store_mask(self.rasterizer.mask(Atlas::LARGEST), &mut scene.atlas)?;
+        self.known.insert(key, cached);
+        Ok(cached)
+    }
+
+    pub(crate) fn solid_region(
+        &mut self,
+        thick: u16,
+        scene: &mut Scene,
+    ) -> Result<[u16; 4], AtlasFull> {
+        let key = GlyphKey {
+            font: u16::MAX,
+            glyph: thick,
+            size: 0,
+            subpixel: 0,
+        };
+        if let Some(Some(cached)) = self.known.get(&key)
+            && let GlyphPixels::Mask(region) = cached.pixels
+        {
+            return Ok(region);
+        }
+        let texels = vec![255; usize::from(SOLID_WIDTH) * usize::from(thick)];
+        let mask = Mask {
+            left: 0,
+            top: 0,
+            width: u32::from(SOLID_WIDTH),
+            height: u32::from(thick),
+            texels: &texels,
+        };
+        let cached = store_mask(Some(mask), &mut scene.atlas)?;
+        self.known.insert(key, cached);
+        Ok(cached.map_or([0; 4], |cached| match cached.pixels {
+            GlyphPixels::Mask(region) => region,
+            GlyphPixels::Color { .. } => [0; 4],
+        }))
+    }
+
+    fn color_glyph(
+        &mut self,
+        fonts: &Fonts,
+        key: GlyphKey,
+        images: &mut Images,
+    ) -> Option<CachedGlyph> {
+        let on_pixel = GlyphKey { subpixel: 0, ..key };
+        if let Some(Some(cached)) = self.known.get(&on_pixel)
+            && let GlyphPixels::Color { .. } = cached.pixels
+        {
+            return Some(*cached);
+        }
+        let font = fonts.instance(key.font);
+        let cached = match font.colors {
+            ColorFormat::None => None,
+            ColorFormat::Layers => paint_layers(font, key, images),
+            ColorFormat::Bitmaps => {
+                let read =
+                    (self.decode).and_then(|decode| decode_bitmap(decode, font, key, images));
+                read.or_else(|| {
+                    let (image, place) =
+                        fonts.platform.paint?(&font.source, key.glyph, key.size())?;
+                    store_image(image, place, None, images)
+                })
+            }
+        };
+        let cached = cached?;
+        if let GlyphPixels::Color { image, .. } = cached.pixels {
+            self.color_bytes += images.get(image).map_or(0, |image| image.pixels().len());
+        }
+        self.known.insert(on_pixel, Some(cached));
+        Some(cached)
+    }
+
+    pub(crate) fn move_regions(&mut self, moves: &RegionMoves) {
+        self.known.retain(|_, cached| match cached {
+            Some(CachedGlyph {
+                pixels: GlyphPixels::Mask(region),
+                ..
+            }) => match moves.get(*region) {
+                Some(moved) => {
+                    *region = moved;
+                    true
+                }
+                None => false,
+            },
+            Some(_) => true,
+            None => false,
+        });
+    }
+
+    pub(crate) fn free_unused_colors(&mut self, scene: &mut Scene) {
+        if self.color_bytes <= self.color_budget {
+            return;
+        }
+        let shown: FxHashSet<u32> = scene
+            .layers()
+            .iter()
+            .flat_map(|layer| layer.pictures.rects().iter().zip(layer.pictures.styles()))
+            .filter(|(rect, _)| rect.w > 0.0)
+            .map(|(_, style)| style.image)
+            .collect();
+        self.known.retain(|_, cached| match cached {
+            Some(CachedGlyph {
+                pixels: GlyphPixels::Color { image, .. },
+                ..
+            }) if !shown.contains(&image.slot()) => {
+                if let Some(gone) = scene.images.remove(*image) {
+                    self.color_bytes -= gone.pixels().len();
+                }
+                false
+            }
+            _ => true,
+        });
+        self.color_budget = COLOR_BUDGET.max(2 * self.color_bytes);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.known.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn color_bytes(&self) -> usize {
+        self.color_bytes
+    }
+}
+
+fn store_mask(mask: Option<Mask<'_>>, atlas: &mut Atlas) -> Result<Option<CachedGlyph>, AtlasFull> {
+    let Some(mask) = mask else {
+        return Ok(None);
+    };
+    let region = atlas
+        .allocate(mask.width, mask.height)
+        .ok_or(AtlasFull([mask.width, mask.height]))?;
+    atlas.write(region, mask.texels);
+    let [.., width, height] = region;
+    Ok(Some(CachedGlyph {
+        pixels: GlyphPixels::Mask(region),
+        left: mask.left,
+        top: -mask.top,
+        size: [width, height],
+    }))
+}
+
+fn paint_layers(font: &FontInstance, key: GlyphKey, images: &mut Images) -> Option<CachedGlyph> {
+    let glyph = color::paint(&font.font, key.glyph, key.size())?;
+    let image = Image::new(glyph.width, glyph.height, glyph.texels)?;
+    store_image(image, [glyph.left, glyph.top], None, images)
+}
+
+fn decode_bitmap(
+    decode: PictureDecoder,
+    font: &FontInstance,
+    key: GlyphKey,
+    images: &mut Images,
+) -> Option<CachedGlyph> {
+    let picture = bitmap::find(&font.font, key.glyph, key.size())?;
+    let size = [picture.width, picture.height];
+    let image = decode(picture.png, size.map(u32::from))?;
+    store_image(image, [picture.left, picture.top], Some(size), images)
+}
+
+fn store_image(
+    image: Image,
+    [left, top]: [i32; 2],
+    size: Option<[u16; 2]>,
+    images: &mut Images,
+) -> Option<CachedGlyph> {
+    let texels = [
+        u16::try_from(image.width()).ok()?,
+        u16::try_from(image.height()).ok()?,
+    ];
+    let image = images.insert(image);
+    Some(CachedGlyph {
+        pixels: GlyphPixels::Color { image, texels },
+        left,
+        top,
+        size: size.unwrap_or(texels),
+    })
+}

@@ -1,4 +1,4 @@
-//! How lines are broken into rows at a width, and at which others the rows are the same.
+//! Breaks lines into rows, and tracks for which widths the rows stay the same.
 
 use std::ops::Range;
 
@@ -6,56 +6,53 @@ use super::{Line, Lines, Row, Word};
 use crate::fonts::Fonts;
 use crate::words::Glyph;
 
-/// The limits at which text is broken into the same rows: from the first, and below the second.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Holds {
+pub(super) struct LimitRange {
     from: f32,
-    until: f32,
+    to: f32,
 }
 
-impl Default for Holds {
+impl Default for LimitRange {
     fn default() -> Self {
         Self {
             from: 0.0,
-            until: f32::INFINITY,
+            to: f32::INFINITY,
         }
     }
 }
 
-impl Holds {
-    fn only(limit: f32) -> Self {
+impl LimitRange {
+    fn exactly(limit: f32) -> Self {
         Self {
             from: limit,
-            until: limit.next_up(),
+            to: limit.next_up(),
         }
     }
 
-    pub(super) fn at(self, limit: f32) -> bool {
-        (self.from..self.until).contains(&limit)
+    pub(super) fn contains(self, limit: f32) -> bool {
+        (self.from..self.to).contains(&limit)
     }
 
-    fn and(self, other: Self) -> Self {
+    fn intersect(self, other: Self) -> Self {
         Self {
             from: self.from.max(other.from),
-            until: self.until.min(other.until),
+            to: self.to.min(other.to),
         }
     }
 
-    /// Whether `width` is within `limit`; what is broken on the answer holds where it is the same.
     fn fits(&mut self, width: f32, limit: f32) -> bool {
         let fits = width <= limit;
         match fits {
             true => self.from = self.from.max(width),
-            false => self.until = self.until.min(width),
+            false => self.to = self.to.min(width),
         }
         fits
     }
 }
 
-/// How large a text is when it is broken at some limits: across, and in rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Measured {
-    holds: Holds,
+pub(super) struct Measurement {
+    valid_limits: LimitRange,
     width: f32,
     rows: u32,
 }
@@ -65,55 +62,52 @@ pub(super) fn widest(rows: &[Row]) -> f32 {
 }
 
 impl Lines {
-    /// Breaks the lines into rows at `width`; `false` when they are broken into the same already.
     pub(crate) fn wrap(&mut self, width: Option<f32>) -> bool {
-        self.limit = limit_in(width);
-        let broken = !self.rows.is_empty() && self.holds.at(self.limit);
+        self.limit = limit_for(width);
+        let broken = !self.rows.is_empty() && self.valid_limits.contains(self.limit);
         if !broken {
             let mut rows = std::mem::take(&mut self.rows);
             rows.clear();
-            self.break_own(0..self.lines.len(), &mut rows);
-            if self.cut(self.limit, &mut rows) {
-                self.holds = Holds::only(self.limit);
+            self.rebreak(0..self.lines.len(), &mut rows);
+            if self.ellipsize(self.limit, &mut rows) {
+                self.valid_limits = LimitRange::exactly(self.limit);
             }
             self.rows = rows;
         }
         !broken
     }
 
-    /// Breaks some lines at the limit, and keeps where the rows of each and of all of them hold.
-    pub(super) fn break_own(&mut self, lines: Range<usize>, rows: &mut Vec<Row>) {
+    pub(super) fn rebreak(&mut self, lines: Range<usize>, rows: &mut Vec<Row>) {
         for line in lines {
-            self.lines[line].holds = self.break_line(line, self.limit, rows);
+            self.lines[line].valid_limits = self.break_line(line, self.limit, rows);
         }
-        let held = self.lines.iter().map(|line| line.holds);
-        self.holds = held.fold(Holds::default(), Holds::and);
+        let valid_limits = self.lines.iter().map(|line| line.valid_limits);
+        self.valid_limits = valid_limits.fold(LimitRange::default(), LimitRange::intersect);
     }
 
-    /// The size it would have at `width`, in points and in rows, leaving its rows as they are.
-    pub(crate) fn size_in(&mut self, width: Option<f32>, scratch: &mut Vec<Row>) -> (f32, usize) {
-        let limit = limit_in(width);
+    pub(crate) fn size_at(&mut self, width: Option<f32>, scratch: &mut Vec<Row>) -> (f32, usize) {
+        let limit = limit_for(width);
         let cut = (self.max_lines).is_some_and(|most| self.lines.len() > most.max(1) as usize);
         if self.unwrapped_width <= limit && !cut {
             return (self.unwrapped_width, self.lines.len());
         }
-        if !self.rows.is_empty() && self.holds.at(limit) {
+        if !self.rows.is_empty() && self.valid_limits.contains(limit) {
             return (self.width(), self.rows.len());
         }
         let mut known = self.measured.iter().flatten();
-        if let Some(known) = known.find(|known| known.holds.at(limit)) {
+        if let Some(known) = known.find(|known| known.valid_limits.contains(limit)) {
             return (known.width, known.rows as usize);
         }
         scratch.clear();
-        let mut holds = Holds::default();
+        let mut valid_limits = LimitRange::default();
         for line in 0..self.lines.len() {
-            holds = holds.and(self.break_line(line, limit, scratch));
+            valid_limits = valid_limits.intersect(self.break_line(line, limit, scratch));
         }
-        if self.cut(limit, scratch) {
-            holds = Holds::only(limit);
+        if self.ellipsize(limit, scratch) {
+            valid_limits = LimitRange::exactly(limit);
         }
-        let measured = Measured {
-            holds,
+        let measured = Measurement {
+            valid_limits,
             width: widest(scratch),
             rows: scratch.len() as u32,
         };
@@ -121,29 +115,27 @@ impl Lines {
         (measured.width, scratch.len())
     }
 
-    /// How far the first row goes above and below its baseline at `width`, if it has any glyph.
-    pub(crate) fn first_extremes(
+    pub(crate) fn first_row_extremes(
         &self,
         width: Option<f32>,
         fonts: &Fonts,
         scratch: &mut Vec<Row>,
     ) -> Option<(f32, f32)> {
-        let limit = limit_in(width);
+        let limit = limit_for(width);
         scratch.clear();
-        if self.rows.is_empty() || !self.holds.at(limit) {
+        if self.rows.is_empty() || !self.valid_limits.contains(limit) {
             self.break_line(0, limit, scratch);
         }
         let row = scratch.first().or(self.rows.first())?;
-        (!row.glyphs.is_empty()).then(|| self.extremes(row, fonts))
+        (!row.glyphs.is_empty()).then(|| self.row_extremes(row, fonts))
     }
 
-    /// Breaks a line into rows, one when it is all within the limit.
-    fn break_line(&self, line: usize, limit: f32, rows: &mut Vec<Row>) -> Holds {
+    fn break_line(&self, line: usize, limit: f32, rows: &mut Vec<Row>) -> LimitRange {
         let Line {
             start,
             end,
             width,
-            whole,
+            unbroken_width: whole,
             rtl,
             ..
         } = self.lines[line];
@@ -158,14 +150,13 @@ impl Lines {
             ellipsis: false,
             rtl,
         });
-        Holds {
+        LimitRange {
             from: whole,
-            ..Holds::default()
+            ..LimitRange::default()
         }
     }
 
-    /// Breaks a line greedily between words, and between glyphs in a word wider than the limit.
-    fn break_words(&self, line: usize, limit: f32, rows: &mut Vec<Row>) -> Holds {
+    fn break_words(&self, line: usize, limit: f32, rows: &mut Vec<Row>) -> LimitRange {
         let first = self.words_before(line);
         let Line {
             start, end, rtl, ..
@@ -182,7 +173,7 @@ impl Lines {
                 });
             }
         };
-        let mut holds = Holds::default();
+        let mut valid_limits = LimitRange::default();
         let first_glyph = self.glyph_start(first);
         let mut next = (first_glyph, start);
         let mut row = next;
@@ -192,12 +183,12 @@ impl Lines {
             let Word { width, blank, .. } = *word;
             let at = std::mem::replace(&mut next, (word.end as usize, word.byte));
             let needed = if blank { taken } else { taken + width };
-            if holds.fits(needed, limit) {
+            if valid_limits.fits(needed, limit) {
                 before_blank = blank.then_some((at.0, taken));
                 taken += width;
                 continue;
             }
-            let whole = holds.fits(width, limit);
+            let whole = valid_limits.fits(width, limit);
             if taken > 0.0 {
                 let without_blank = before_blank.filter(|_| whole);
                 let (to, width) = without_blank.unwrap_or((at.0, taken));
@@ -213,7 +204,7 @@ impl Lines {
             let mut byte = at.1;
             for glyph in at.0..next.0 {
                 let advance = self.size * self.glyphs[glyph].advance;
-                if !holds.fits(taken + advance, limit) {
+                if !valid_limits.fits(taken + advance, limit) {
                     end_row(row, glyph, taken);
                     (row, taken) = ((glyph, byte), 0.0);
                 }
@@ -231,11 +222,10 @@ impl Lines {
                 rtl,
             });
         }
-        holds
+        valid_limits
     }
 
-    /// Ends the last of the `max_lines` rows with an ellipsis; `false` when there are no more.
-    fn cut(&self, limit: f32, rows: &mut Vec<Row>) -> bool {
+    fn ellipsize(&self, limit: f32, rows: &mut Vec<Row>) -> bool {
         let Some(keep) = self.max_lines.map(|lines| lines.max(1) as usize) else {
             return false;
         };
@@ -269,7 +259,6 @@ impl Lines {
     }
 }
 
-/// The most a row may take up in `width`, or without one.
-fn limit_in(width: Option<f32>) -> f32 {
+fn limit_for(width: Option<f32>) -> f32 {
     width.map_or(f32::MAX, |width| width.clamp(0.0, f32::MAX))
 }

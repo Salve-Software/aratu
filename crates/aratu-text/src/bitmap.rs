@@ -1,12 +1,11 @@
-//! Color glyphs that a font keeps as pictures of some sizes, as Android's emoji did up to 12.
+//! Color glyphs stored as bitmaps in several sizes, as in Android's emoji font up to version 12.
 
 use read_fonts::model::Font;
 use read_fonts::model::glyph::bitmap::{Origin, Pixels};
 use read_fonts::types::GlyphId;
 
-/// A PNG and the box it goes in at the size asked, in pixels right of the pen and up from it.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Picture<'a> {
+pub(crate) struct GlyphBitmap<'a> {
     pub png: &'a [u8],
     pub left: i32,
     pub top: i32,
@@ -14,8 +13,7 @@ pub(crate) struct Picture<'a> {
     pub height: u16,
 }
 
-/// The picture of a glyph nearest to `size` pixels per em, a larger one if there is any.
-pub(crate) fn find(font: &Font, glyph: u16, size: f32) -> Option<Picture<'_>> {
+pub(crate) fn find(font: &Font, glyph: u16, size: f32) -> Option<GlyphBitmap<'_>> {
     let strikes = font.bitmap_strikes();
     let glyph = strikes.select_bitmap(GlyphId::from(glyph), Some(size))?;
     let Pixels::Png(png) = glyph.pixels() else {
@@ -31,7 +29,7 @@ pub(crate) fn find(font: &Font, glyph: u16, size: f32) -> Option<Picture<'_>> {
         Origin::BottomLeft => base + height,
     };
     let side = |length: f32| length.round().max(1.0) as u16;
-    Some(Picture {
+    Some(GlyphBitmap {
         png,
         left: (glyph.x_bearing() as f32 * em + glyph.inner_x_bearing() as f32 * across).round()
             as i32,
@@ -45,7 +43,6 @@ pub(crate) fn find(font: &Font, glyph: u16, size: f32) -> Option<Picture<'_>> {
 mod tests {
     use super::*;
 
-    /// A font with nothing but pictures of glyph 1, one for each size in pixels per em.
     fn font(sizes: &[(u8, &[u8])]) -> Vec<u8> {
         let mut data = 0x0003_0000_u32.to_be_bytes().to_vec();
         let (mut records, mut indices) = (Vec::new(), Vec::new());
@@ -117,7 +114,7 @@ mod tests {
         let font = font(&[(20, b"small"), (40, b"large")]);
         let font = Font::new(font, 0).expect("a font");
         let found = |size| find(&font, 1, size).expect("a picture");
-        let picture = |png, left, top, side| Picture {
+        let picture = |png, left, top, side| GlyphBitmap {
             png,
             left,
             top,

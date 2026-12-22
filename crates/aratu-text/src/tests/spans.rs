@@ -1,9 +1,7 @@
-//! Texts in parts, each with a look of its own.
-
 use aratu_scene::{Rect, Rgba, Scene};
 
 use super::with_every_font;
-use crate::{Emitted, Icon, Ink, Paragraph, Span, TextStyle, TextSystem, Weight};
+use crate::{EmittedGlyph, Icon, Ink, Paragraph, Span, TextStyle, TextSystem, Weight};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -12,7 +10,6 @@ fn style() -> TextStyle {
     TextStyle::new(16.0, Rgba::BLACK)
 }
 
-/// A paragraph of parts, each set in its own way.
 fn set(system: &mut TextSystem, parts: &[(&str, Span)]) -> (Paragraph, String) {
     let (mut text, mut spans) = (String::new(), Vec::new());
     for (part, span) in parts {
@@ -24,13 +21,13 @@ fn set(system: &mut TextSystem, parts: &[(&str, Span)]) -> (Paragraph, String) {
     (paragraph, text)
 }
 
-fn emitted(system: &mut TextSystem, paragraph: &Paragraph, scale: f32) -> Vec<Emitted> {
+fn emitted(system: &mut TextSystem, paragraph: &Paragraph, scale: f32) -> Vec<EmittedGlyph> {
     let (mut scene, mut out) = (Scene::new(), Vec::new());
     system.emit(paragraph, 0..paragraph.rows(), scale, &mut scene, &mut out);
     out
 }
 
-fn look(glyph: &Emitted) -> (Rect, Rgba) {
+fn look(glyph: &EmittedGlyph) -> (Rect, Rgba) {
     match glyph.ink {
         Ink::Mask(style) => (glyph.rect, style.color),
         Ink::Color(_) => (glyph.rect, Rgba::TRANSPARENT),
@@ -131,7 +128,7 @@ fn letters_of_two_colors_still_join() {
         emitted(&mut system, &whole, 2.0),
         emitted(&mut system, &apart, 2.0),
     );
-    let rects = |glyphs: &[Emitted]| glyphs.iter().map(|one| one.rect).collect::<Vec<_>>();
+    let rects = |glyphs: &[EmittedGlyph]| glyphs.iter().map(|one| one.rect).collect::<Vec<_>>();
     assert_eq!(rects(&whole), rects(&apart));
     assert!(apart.iter().any(|one| look(one).1 == BLUE));
 }

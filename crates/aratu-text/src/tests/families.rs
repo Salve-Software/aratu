@@ -1,5 +1,3 @@
-//! Fonts an app brings, and the designs of the system's.
-
 use std::path::PathBuf;
 
 use aratu_fonts::{Design, FaceId, FontSource, Platform};
@@ -9,7 +7,6 @@ use super::{STYLE, emitted, inks, with_every_font};
 use crate::tests::sized;
 use crate::{FontFamily, TextStyle, TextSystem, Weight};
 
-/// A family of the Mac's, as an app would bring one, with some of its files.
 #[cfg(target_os = "macos")]
 fn georgia_in<const FILES: usize>(kinds: [&str; FILES]) -> &'static FontFamily {
     let files = kinds.map(|kind| {
@@ -115,7 +112,6 @@ fn a_system_with_a_family_sets_every_text_in_it() {
     assert_eq!(system.measure("Low tide", STYLE, None), asked);
 }
 
-/// Menlo for texts of code, in one of its two weights; nothing for others.
 #[cfg(target_os = "macos")]
 fn menlo(design: Design, weight: u16, _: bool, size: Option<f32>) -> Option<FontSource> {
     let name = if weight > 400 {
@@ -152,6 +148,7 @@ fn a_font_of_the_system_is_asked_for_by_its_design() {
         }
     }
     let serif = Some(&FontFamily::SERIF);
-    let [asked, interface] = [serif, None].map(|family| width(family, "Tide", 16.0, Weight::BOLD));
+    let [asked, interface] =
+        [serif, None].map(|family| width(family, "Tide", 16.0, Weight::BOLD));
     assert_eq!(asked, interface, "where there is none");
 }

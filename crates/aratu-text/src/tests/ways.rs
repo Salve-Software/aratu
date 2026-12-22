@@ -1,5 +1,3 @@
-//! Texts that run right to left, and both ways.
-
 use std::ops::Range;
 
 use aratu_scene::{GlyphStyle, Rect, Scene};
@@ -8,7 +6,6 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::{STYLE, emitted, glyphs, with_every_font};
 use crate::{Align, Paragraph, Position, TextStyle, TextSystem};
 
-/// How far across each letter of a text is, by where a caret before it and one after it are.
 fn letters(paragraph: &Paragraph, text: &str) -> Vec<(String, [f32; 2])> {
     let letter = |(at, letter): (usize, &str)| {
         let before = paragraph.caret(text, at.into())[0];
@@ -22,7 +19,6 @@ fn letters(paragraph: &Paragraph, text: &str) -> Vec<(String, [f32; 2])> {
     text.grapheme_indices(true).map(letter).collect()
 }
 
-/// The letters of a text from the left to the right of the row they are on.
 pub(super) fn seen(paragraph: &Paragraph, text: &str) -> String {
     let mut letters = letters(paragraph, text);
     letters.sort_by(|(_, one), (_, other)| one[0].total_cmp(&other[0]));
@@ -81,7 +77,7 @@ fn a_line_starts_where_its_first_letter_runs_from() {
     ] {
         let mut paragraph = system.paragraph(text, TextStyle { align, ..STYLE });
         system.set_width(&mut paragraph, Some(200.0));
-        assert_eq!(paragraph.placed_across(), Some(200.0));
+        assert_eq!(paragraph.alignment_width(), Some(200.0));
         for (line, room) in [("שלום עולם", hebrew), ("abc", latin)] {
             let from = text.find(line).expect("a line of it");
             let width = system.measure(line, STYLE, None).0;

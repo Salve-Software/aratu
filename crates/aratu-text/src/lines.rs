@@ -1,17 +1,16 @@
-//! Text made of cached words, broken into lines at a width, each run placed in its direction.
+//! The words of a text and the rows they are broken into.
 
-mod breaking;
+mod build;
 mod carets;
-mod changes;
-mod filling;
-pub(crate) mod placing;
+pub(crate) mod placement;
+mod update;
+mod wrap;
 
 use std::ops::Range;
 
 use crate::words::Glyph;
-use breaking::{Holds, Measured, widest};
+use wrap::{LimitRange, Measurement, widest};
 
-/// Where a word ends, in glyphs and in the text, how wide it is, and whether it is only blank.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Word {
     end: u32,
@@ -20,27 +19,24 @@ struct Word {
     blank: bool,
 }
 
-/// A line the text has by itself; `whole` is the least limit at which it is all in one row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Line {
     start: u32,
     end: u32,
     width: f32,
-    whole: f32,
+    unbroken_width: f32,
     widest_word: f32,
-    holds: Holds,
+    valid_limits: LimitRange,
     rtl: bool,
 }
 
-/// Glyphs of a line that are at a level other than 0, odd when they run right to left.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Turned {
+struct LevelRun {
     from: u32,
     to: u32,
     level: u8,
 }
 
-/// One line on screen: the byte it starts at, its glyphs, and its width with any ellipsis.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
     start: u32,
@@ -50,24 +46,23 @@ pub(crate) struct Row {
     rtl: bool,
 }
 
-/// The words of a text, where its own lines end, and the rows they are broken into at `limit`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Lines {
     glyphs: Vec<Glyph>,
     words: Vec<Word>,
     lines: Vec<Line>,
-    turned: Vec<Turned>,
+    level_runs: Vec<LevelRun>,
     rows: Vec<Row>,
     ellipsis: Vec<Glyph>,
     size: f32,
     max_lines: Option<u32>,
     limit: f32,
-    holds: Holds,
+    valid_limits: LimitRange,
     unwrapped_width: f32,
     widest_word: f32,
-    plain: bool,
-    misses: bool,
-    measured: [Option<Measured>; 2],
+    has_plain_endings: bool,
+    misses_glyphs: bool,
+    measured: [Option<Measurement>; 2],
 }
 
 impl Lines {
@@ -80,8 +75,8 @@ impl Lines {
     }
 
     #[cfg(test)]
-    pub(crate) fn holds_in(&self, width: f32) -> bool {
-        self.holds.at(width)
+    pub(crate) fn is_valid_at(&self, width: f32) -> bool {
+        self.valid_limits.contains(width)
     }
 
     #[cfg(test)]
@@ -99,12 +94,10 @@ impl Lines {
         self.rows.iter().any(|row| row.ellipsis)
     }
 
-    /// Whether no font so far has some of its characters.
     pub(crate) fn misses_glyphs(&self) -> bool {
-        self.misses
+        self.misses_glyphs
     }
 
-    /// The widest word: no line is narrower than it unless the word is broken.
     pub(crate) fn widest_word(&self) -> f32 {
         self.widest_word
     }
@@ -117,12 +110,10 @@ impl Lines {
         self.rows.len()
     }
 
-    /// Whether some line starts from the right.
     pub(crate) fn has_rtl(&self) -> bool {
         self.lines.iter().any(|line| line.rtl)
     }
 
-    /// How many glyphs are before each of some bytes of the text, which come in order.
     pub(crate) fn glyphs_before(&self, bytes: impl IntoIterator<Item = usize>) -> Vec<u32> {
         let (mut line, mut glyph, mut byte) = (0, 0, 0);
         let before = |wanted: usize| {
@@ -145,7 +136,6 @@ impl Lines {
         bytes.into_iter().map(before).collect()
     }
 
-    /// The words of the lines before one.
     fn words_before(&self, line: usize) -> usize {
         let before = line.checked_sub(1);
         before.map_or(0, |line| self.lines[line].end as usize)

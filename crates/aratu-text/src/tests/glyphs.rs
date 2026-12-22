@@ -1,12 +1,9 @@
-//! Which glyphs are drawn, and with how many pictures of each.
-
 use aratu_fonts::Platform;
 use aratu_scene::{LayerId, Rect, Scene};
 
 use super::{STYLE, emitted, glyphs, inks, inks_at, mask, sized, with_every_font, with_pictures};
 use crate::{Ink, TextSystem, Weight};
 
-/// Puts what a label emitted in a layer of its own, as the host does.
 pub(super) fn shown(scene: &mut Scene, inks: &[(Rect, Ink)]) -> LayerId {
     let layer = scene.push_layer();
     for (rect, ink) in inks {
@@ -18,7 +15,6 @@ pub(super) fn shown(scene: &mut Scene, inks: &[(Rect, Ink)]) -> LayerId {
     layer
 }
 
-/// The texels of every glyph a layer draws.
 fn texels(scene: &Scene, layer: LayerId) -> Vec<Vec<u8>> {
     let across = scene.atlas.size().0 as usize;
     let styles = scene[layer].glyphs.styles().iter();
@@ -66,7 +62,7 @@ fn a_dense_display_takes_two_offsets_of_a_glyph_and_others_four() {
         let paragraph = system.paragraph(text, STYLE);
         let out = inks_at(scale, &mut system, &paragraph, &mut Scene::new());
         assert_eq!(out.len(), text.chars().count());
-        system.rasters.len()
+        system.glyphs.len()
     };
 
     for text in ["i", "ו"].map(|letter| letter.repeat(24)) {
@@ -136,7 +132,7 @@ fn time_a_screen_of_latin_text() {
         }
         println!(
             "{scale}x: {drawn} glyphs from {} rasters, {} rows, {spent:?}",
-            system.rasters.len(),
+            system.glyphs.len(),
             scene.atlas.used_height()
         );
     }
@@ -176,7 +172,7 @@ fn color_glyphs_no_layer_shows_leave_past_their_budget() {
         panic!("a color glyph")
     };
     assert!(scene.images.slot(crab.image).is_some());
-    assert_eq!(system.rasters.color_bytes(), scene.images.bytes());
+    assert_eq!(system.glyphs.color_bytes(), scene.images.bytes());
 }
 
 #[test]

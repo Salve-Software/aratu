@@ -1,5 +1,3 @@
-//! The rows a text wraps into, and how large it is.
-
 use aratu_scene::Scene;
 
 use super::{STYLE, emitted, with_every_font};
@@ -70,13 +68,13 @@ fn rows_are_told_to_hold_at_the_widths_that_give_the_same_ones() {
         let taken = lines.width().ceil();
         if max_lines.is_none() && taken <= width {
             assert!(
-                lines.holds_in(taken),
+                lines.is_valid_at(taken),
                 "{text:?} in {width}, as wide as {taken}"
             );
         }
         for _ in 0..12 {
             let other = next(2_400) as f32 / 8.0;
-            let holds = lines.holds_in(other);
+            let holds = lines.is_valid_at(other);
             let same = broken(other).same_rows(&lines);
             seen[usize::from(holds)] += 1;
             let every_glyph_fits = width.min(other) > 30.0;
@@ -104,7 +102,7 @@ fn a_size_in_a_width_is_told_without_moving_the_rows() {
         for width in [None, Some(60.0), Some(200.0), None, Some(60.0), Some(120.0)] {
             let mut broken = system.paragraph(text, style);
             system.set_width(&mut broken, width);
-            let size = system.size_in(&mut asked, width);
+            let size = system.size_at(&mut asked, width);
             assert_eq!(size, broken.extent(), "{max_lines:?} rows in {width:?}");
         }
         assert_eq!(asked.rows(), rows, "still broken at 120 points");
@@ -122,7 +120,7 @@ fn a_width_the_lines_fit_in_keeps_the_unwrapped_layout() {
     system.set_width(&mut paragraph, Some(unwrapped.ceil()));
 
     let lines = &paragraph.lines;
-    assert!(lines.holds_in(unwrapped.ceil()), "not broken again");
+    assert!(lines.is_valid_at(unwrapped.ceil()), "not broken again");
     assert_eq!(paragraph.extent(), (unwrapped, height));
     assert_eq!(emitted(&mut system, &paragraph, &mut scene), before);
 }

@@ -1,12 +1,10 @@
-//! How a text looks, and what that asks of fonts.
-
 use aratu_fonts::FontFamily;
 use aratu_scene::Rgba;
 use harfrust::{Feature, Tag};
 
-use crate::fonts::Asked;
+use crate::fonts::FontRequest;
 
-/// Stroke thickness from 100 to 900, as CSS and OpenType number it.
+/// A font weight from 100 to 900.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Weight(pub u16);
 
@@ -21,7 +19,7 @@ impl Weight {
     pub const BLACK: Self = Self(900);
 }
 
-/// Where each line sits across the width of its paragraph, in the direction of the text.
+/// Horizontal alignment, in the direction of the text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
     #[default]
@@ -30,7 +28,7 @@ pub enum Align {
     End,
 }
 
-/// How a text looks. With no `family` it is set in the one of the text system, if it has any.
+/// The style of a text. Without a `family`, the default one of the `TextSystem` is used.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub family: Option<&'static FontFamily>,
@@ -61,44 +59,40 @@ impl TextStyle {
         }
     }
 
-    /// What it puts after each letter, in ems.
-    pub(crate) fn spread(&self) -> f32 {
+    pub(crate) fn letter_spacing_ems(&self) -> f32 {
         self.letter_spacing / self.size.max(f32::MIN_POSITIVE)
     }
 }
 
-/// What a style asks of fonts, and the ones it is set in: that of its family first, if it has one,
-/// and then the interface font.
 pub(crate) struct FontStyle {
     pub(crate) family: Option<&'static FontFamily>,
-    pub(crate) asked: Asked,
-    pub(crate) apart: bool,
-    pub(crate) tabular: bool,
-    pub(crate) cuts: Vec<u16>,
+    pub(crate) request: FontRequest,
+    pub(crate) is_spaced: bool,
+    pub(crate) is_tabular: bool,
+    pub(crate) fonts: Vec<u16>,
     pub(crate) features: Vec<Feature>,
 }
 
-/// What every font is told: this crate spreads the glyphs itself.
-const UNTRACKED: (&[u8; 4], u32) = (b"trak", 0);
+// Tracking is applied by this crate.
+const NO_TRACKING: (&[u8; 4], u32) = (b"trak", 0);
 
-/// What a font is told for letters kept apart, which make no ligatures, and for digits of one width.
-const APART: [(&[u8; 4], u32); 2] = [(b"liga", 0), (b"clig", 0)];
+const NO_LIGATURES: [(&[u8; 4], u32); 2] = [(b"liga", 0), (b"clig", 0)];
 
-const TABULAR: (&[u8; 4], u32) = (b"tnum", 1);
+const TABULAR_FIGURES: (&[u8; 4], u32) = (b"tnum", 1);
 
 impl FontStyle {
-    pub(crate) fn new(style: TextStyle, asked: Asked, cuts: Vec<u16>) -> Self {
-        let (apart, tabular) = (style.letter_spacing != 0.0, style.tabular);
-        let apart_from = APART.into_iter().filter(|_| apart);
-        let told = std::iter::once(UNTRACKED).chain(apart_from);
-        let told = told.chain(tabular.then_some(TABULAR));
+    pub(crate) fn new(style: TextStyle, request: FontRequest, fonts: Vec<u16>) -> Self {
+        let (is_spaced, is_tabular) = (style.letter_spacing != 0.0, style.tabular);
+        let no_ligatures = NO_LIGATURES.into_iter().filter(|_| is_spaced);
+        let features = std::iter::once(NO_TRACKING).chain(no_ligatures);
+        let features = features.chain(is_tabular.then_some(TABULAR_FIGURES));
         Self {
             family: style.family,
-            asked,
-            apart,
-            tabular,
-            cuts,
-            features: told
+            request,
+            is_spaced,
+            is_tabular,
+            fonts,
+            features: features
                 .map(|(tag, value)| Feature::new(Tag::new(tag), value, ..))
                 .collect(),
         }

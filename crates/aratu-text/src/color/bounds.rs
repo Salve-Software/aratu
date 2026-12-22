@@ -1,21 +1,20 @@
-//! How far the layers of a glyph go, for one whose font does not say.
+//! The bounds of a color glyph whose font has no clip box for it.
 
 use aratu_vector::{Affine, Rasterizer};
 use read_fonts::model::Font;
 use read_fonts::model::glyph::color::{Brush, CompositeMode, PaintSink};
 use read_fonts::types::{BoundingBox, GlyphId, Matrix};
 
-use super::{affine, outline, outline_box};
+use super::{draw_box, draw_outline, to_affine};
 
-/// The bounds in font units of everything a glyph paints, for one with no clip box.
-pub(super) struct Extent<'a> {
+pub(super) struct BoundsSink<'a> {
     font: &'a Font,
     rasterizer: Rasterizer,
     transforms: Vec<Affine>,
     pub(super) bounds: Option<BoundingBox<f32>>,
 }
 
-impl<'a> Extent<'a> {
+impl<'a> BoundsSink<'a> {
     pub(super) fn new(font: &'a Font) -> Self {
         Self {
             font,
@@ -25,7 +24,6 @@ impl<'a> Extent<'a> {
         }
     }
 
-    /// Takes in what the outline drawn last goes over.
     fn include(&mut self) {
         let Some([low, high]) = self.rasterizer.bounds() else {
             return;
@@ -49,9 +47,9 @@ impl<'a> Extent<'a> {
     }
 }
 
-impl PaintSink for Extent<'_> {
+impl PaintSink for BoundsSink<'_> {
     fn push_transform(&mut self, transform: Matrix<f32>) {
-        let combined = self.transform().after(&affine(&transform));
+        let combined = self.transform().after(&to_affine(&transform));
         self.transforms.push(combined);
     }
 
@@ -61,13 +59,13 @@ impl PaintSink for Extent<'_> {
 
     fn push_clip_glyph(&mut self, glyph: GlyphId) {
         let map = self.transform();
-        outline(self.font, glyph, &map, &mut self.rasterizer);
+        draw_outline(self.font, glyph, &map, &mut self.rasterizer);
         self.include();
     }
 
     fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
         let map = self.transform();
-        outline_box(&clip_box, &map, &mut self.rasterizer);
+        draw_box(&clip_box, &map, &mut self.rasterizer);
         self.include();
     }
 

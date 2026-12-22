@@ -303,7 +303,7 @@ fn an_emoji_is_as_large_and_as_low_as_the_system_draws_it() {
             panic!("one emoji, not {}", out.len());
         };
         assert!(matches!(emoji.ink, Ink::Color(_)));
-        let baseline = system.baseline_in(&mut paragraph, None);
+        let baseline = system.baseline_at(&mut paragraph, None);
         let bottom = emoji.rect.y + emoji.rect.h - baseline;
         let under = match cfg!(target_os = "ios") {
             true => under + size / 40.0,

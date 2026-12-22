@@ -1,4 +1,4 @@
-//! The spacing a font asks for at each size, in its `trak` table.
+//! The size-dependent tracking of a font, from its `trak` table.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -10,12 +10,11 @@ use read_fonts::{FontRef, TableProvider};
 
 use super::Fonts;
 
-const TRACKS: Tag = Tag::new(b"trak");
+const TRAK: Tag = Tag::new(b"trak");
 
-/// The size in points the shaper takes a text to have, when it spreads glyphs as their font asks.
-pub(super) const UNTOLD: f32 = 12.0;
+// The size harfrust assumes when it applies `trak` by itself.
+pub(super) const ASSUMED_SIZE: f32 = 12.0;
 
-/// A table of a font file, which stays mapped as long as the table is used.
 struct Table {
     bytes: Bytes,
     at: Range<usize>,
@@ -27,15 +26,14 @@ impl AsRef<[u8]> for Table {
     }
 }
 
-/// A font the shaper does not see the tracks of: it would spread its glyphs whatever their size.
-pub(super) fn without_tracks(bytes: &Bytes, index: u32) -> Option<Font> {
+pub(super) fn without_trak(bytes: &Bytes, index: u32) -> Option<Font> {
     let font = FontRef::from_index((**bytes).as_ref(), index).ok()?;
     let records = font.table_directory().table_records().iter();
     let tables = records.map(|table| {
         let start = table.offset() as usize;
         (table.tag(), start..start + table.length() as usize)
     });
-    let tables: Vec<_> = tables.filter(|(tag, _)| *tag != TRACKS).collect();
+    let tables: Vec<_> = tables.filter(|(tag, _)| *tag != TRAK).collect();
     let bytes = bytes.clone();
     let table = move |tag: Tag| {
         let (_, at) = tables.iter().find(|(own, _)| *own == tag)?;
@@ -46,19 +44,17 @@ pub(super) fn without_tracks(bytes: &Bytes, index: u32) -> Option<Font> {
     Font::new(TableFunction::new(Arc::new(table)), 0)
 }
 
-/// What some tracks spread glyphs by at a size, between the ones for the sizes around it.
-pub(super) fn spread_at(tracks: &[[f32; 2]], size: f32) -> f32 {
+pub(super) fn tracking_at(tracks: &[[f32; 2]], size: f32) -> f32 {
     let after = tracks.partition_point(|[at, _]| *at < size);
     let below = after.checked_sub(1).map(|at| tracks[at]);
     match (below, tracks.get(after).copied()) {
         (Some([from, low]), Some([to, high])) => low + (high - low) * (size - from) / (to - from),
-        (Some([_, spread]), None) | (None, Some([_, spread])) => spread,
+        (Some([_, value]), None) | (None, Some([_, value])) => value,
         (None, None) => 0.0,
     }
 }
 
-/// How much a font spreads its glyphs at each size it names, in ems, in its normal track.
-pub(super) fn tracks(font: &Font) -> Option<Vec<[f32; 2]>> {
+pub(super) fn read_tracking(font: &Font) -> Option<Vec<[f32; 2]>> {
     let table = font.tables().trak().ok()?;
     let across = table.horiz()?.ok()?;
     let data = table.offset_data();
@@ -66,19 +62,21 @@ pub(super) fn tracks(font: &Font) -> Option<Vec<[f32; 2]>> {
     let tracks = across.track_table();
     let normal = tracks.iter().find(|track| track.track() == Fixed::ZERO);
     let normal = normal.or(tracks.first())?;
-    let spreads = normal.per_size_values(data, across.n_sizes())?;
+    let values = normal.per_size_values(data, across.n_sizes())?;
     let em = f32::from(font.units_per_em());
-    let pairs = sizes.iter().zip(spreads);
+    let pairs = sizes.iter().zip(values);
     Some(
         pairs
-            .map(|(size, spread)| [size.get().to_f32(), f32::from(spread.get()) / em])
+            .map(|(size, value)| [size.get().to_f32(), f32::from(value.get()) / em])
             .collect(),
     )
 }
 
 impl Fonts {
-    /// What a font spreads its glyphs by at a size in points, in ems.
     pub(crate) fn tracking(&self, cut: u16, size: f32) -> f32 {
-        spread_at(&self.faces[usize::from(self.cut(cut).face)].tracks, size)
+        tracking_at(
+            &self.faces[usize::from(self.instance(cut).face)].tracking,
+            size,
+        )
     }
 }

@@ -1,4 +1,4 @@
-//! Words shaped once and kept in a cache of bounded size.
+//! A cache of shaped words, bounded by dropping the older of two generations.
 
 use std::hash::Hasher;
 
@@ -7,116 +7,106 @@ use rustc_hash::{FxHashMap, FxHasher};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::fonts::Fonts;
-use crate::fonts::finding::{is_unseen, script_of};
-use crate::fonts::shaping::{Run, Shaped};
+use crate::fonts::fallback::{is_invisible, script_of};
+use crate::fonts::shaping::{ShapedGlyph, ShapingRun};
 use crate::style::FontStyle;
 
-/// Words one generation of the cache learns; reaching it drops the generation before.
-const GENERATION: usize = 2048;
+const WORDS_PER_GENERATION: usize = 2048;
 
-/// Parts of an em that a glyph's offset is told in.
-const FINE: f32 = 4096.0;
+const OFFSET_UNITS: f32 = 4096.0;
 
-/// A glyph of a shaped word, in ems so that one entry serves every size, and the bytes it is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Glyph {
     pub id: u16,
-    pub cut: u16,
+    pub font: u16,
     pub advance: f32,
-    shift: [i16; 2],
+    offset_units: [i16; 2],
     pub bytes: u16,
 }
 
 impl Glyph {
-    /// One an em wide, for so many bytes of the text.
-    pub(crate) fn square((cut, id): (u16, u16), bytes: usize) -> Self {
+    pub(crate) fn em_wide((font, id): (u16, u16), bytes: usize) -> Self {
         Self {
             id,
-            cut,
+            font,
             advance: 1.0,
-            shift: [0; 2],
+            offset_units: [0; 2],
             bytes: u16::try_from(bytes).unwrap_or(u16::MAX),
         }
     }
 
-    /// How far from the pen it is drawn, in ems.
     pub(crate) fn offset(&self) -> [f32; 2] {
-        self.shift.map(|shift| f32::from(shift) / FINE)
+        self.offset_units
+            .map(|shift| f32::from(shift) / OFFSET_UNITS)
     }
 
-    /// With more space after it, unless it is one that takes none.
-    fn followed_by(self, tracking: f32) -> Self {
-        let more = if self.advance > 0.0 { tracking } else { 0.0 };
+    fn with_spacing(self, tracking: f32) -> Self {
+        let spacing = if self.advance > 0.0 { tracking } else { 0.0 };
         Self {
-            advance: self.advance + more,
+            advance: self.advance + spacing,
             ..self
         }
     }
 
-    /// As its font sets it in text of a size.
-    fn set_at(self, fonts: &Fonts, size: f32) -> Self {
-        let [advance, right, up] = fonts.set(self.cut, self.advance, self.offset(), size);
+    fn positioned(self, fonts: &Fonts, size: f32) -> Self {
+        let [advance, right, up] =
+            fonts.position_glyph(self.font, self.advance, self.offset(), size);
         Self {
             advance,
-            shift: shift([right, up]),
+            offset_units: to_offset_units([right, up]),
             ..self
         }
     }
 }
 
-fn shift(offset: [f32; 2]) -> [i16; 2] {
-    offset.map(|by| (by * FINE).round() as i16)
+fn to_offset_units(offset: [f32; 2]) -> [i16; 2] {
+    offset.map(|by| (by * OFFSET_UNITS).round() as i16)
 }
 
-/// The part of a text set in one style, or shown as an icon: the byte it ends before, and which.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Setting {
-    pub until: usize,
-    pub number: u16,
+pub(crate) struct StyleRun {
+    pub end: usize,
+    pub style: u16,
     pub icon: Option<(u16, u16)>,
 }
 
-/// What shapes a word: the fonts, the cache, the style and size of it, and the space after glyphs.
-/// A text with `settings` of several styles is shaped from its start to its end.
 pub(crate) struct Shaper<'a> {
     pub fonts: &'a mut Fonts,
-    pub words: &'a mut Words,
+    pub words: &'a mut WordCache,
     pub styles: &'a [FontStyle],
-    pub settings: &'a [Setting],
-    pub number: u16,
+    pub style_runs: &'a [StyleRun],
+    pub style_index: u16,
     pub size: f32,
     pub tracking: f32,
-    pub spread: f32,
+    pub letter_spacing: f32,
     pub space: Option<Glyph>,
-    pub misses: bool,
+    pub misses_glyphs: bool,
 }
 
 impl<'a> Shaper<'a> {
     fn style(&self) -> &'a FontStyle {
-        &self.styles[usize::from(self.number)]
+        &self.styles[usize::from(self.style_index)]
     }
 
-    /// Has what comes next be in another style.
-    pub(crate) fn go_on_in(&mut self, number: u16) {
-        if self.number != number {
-            (self.number, self.space) = (number, None);
-            self.tracking = self.fonts.tracking(self.style().cuts[0], self.size) + self.spread;
+    pub(crate) fn set_style(&mut self, style_index: u16) {
+        if self.style_index != style_index {
+            (self.style_index, self.space) = (style_index, None);
+            self.tracking =
+                self.fonts.tracking(self.style().fonts[0], self.size) + self.letter_spacing;
         }
     }
 
-    /// Goes on to the setting a byte of the text is in, if the text has more than one.
-    fn go_to(&mut self, byte: usize) -> Option<Setting> {
-        while let [first, _, ..] = self.settings
-            && first.until <= byte
+    fn enter_run_at(&mut self, byte: usize) -> Option<StyleRun> {
+        while let [first, _, ..] = self.style_runs
+            && first.end <= byte
         {
-            self.settings = &self.settings[1..];
+            self.style_runs = &self.style_runs[1..];
         }
-        let setting = *self.settings.first()?;
-        self.go_on_in(setting.number);
-        Some(setting)
+        let run = *self.style_runs.first()?;
+        self.set_style(run.style);
+        Some(run)
     }
 
-    /// Appends the glyphs of a word that starts at a byte of the text, in the styles of its parts.
     pub(crate) fn append_at(
         &mut self,
         at: usize,
@@ -124,19 +114,19 @@ impl<'a> Shaper<'a> {
         rtl: bool,
         out: &mut Vec<Glyph>,
     ) -> f32 {
-        if self.settings.is_empty() {
+        if self.style_runs.is_empty() {
             return self.append(word, rtl, out);
         }
         let (mut at, mut rest, mut width) = (at, word, 0.0);
         while !rest.is_empty()
-            && let Some(Setting { until, icon, .. }) = self.go_to(at)
+            && let Some(StyleRun { end, icon, .. }) = self.enter_run_at(at)
         {
-            let left = until.checked_sub(at).filter(|left| *left > 0);
+            let left = end.checked_sub(at).filter(|left| *left > 0);
             let left = left.map_or(rest.len(), |left| left.min(rest.len()));
             let (part, after) = rest.split_at(left);
             width += match icon {
                 Some(icon) => {
-                    out.push(Glyph::square(icon, part.len()));
+                    out.push(Glyph::em_wide(icon, part.len()));
                     self.size
                 }
                 None => self.append(part, rtl, out),
@@ -146,40 +136,41 @@ impl<'a> Shaper<'a> {
         width
     }
 
-    /// Appends the space at a byte of the text.
     pub(crate) fn append_space_at(&mut self, at: usize, out: &mut Vec<Glyph>) -> f32 {
-        if !self.settings.is_empty() {
-            self.go_to(at);
+        if !self.style_runs.is_empty() {
+            self.enter_run_at(at);
         }
         self.append_space(out)
     }
 
-    /// Appends the glyphs of `word`, shaping it only if the cache does not have it; says how wide.
     pub(crate) fn append(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
-        let style = 2 * self.number + u16::from(rtl);
-        let hash = hash(style, word);
-        let known = self.words.young.find(hash, style, word);
-        let known = known.unwrap_or_else(|| self.learn(hash, style, word, rtl));
-        self.misses |= known.misses;
-        let glyphs = self.words.young.glyphs(known).iter();
+        let style = 2 * self.style_index + u16::from(rtl);
+        let hash = hash_word(style, word);
+        let cached = self.words.young.find(hash, style, word);
+        let cached = cached.unwrap_or_else(|| self.cache_word(hash, style, word, rtl));
+        self.misses_glyphs |= cached.misses_glyphs;
+        let glyphs = self.words.young.glyphs(cached).iter();
         let mut width = 0.0;
         let mut add = |glyph: Glyph| {
             width += self.size * glyph.advance;
             glyph
         };
-        if known.is_plain {
-            out.extend(glyphs.map(|glyph| add(glyph.followed_by(self.tracking))));
+        if cached.uses_first_font {
+            out.extend(glyphs.map(|glyph| add(glyph.with_spacing(self.tracking))));
             return width;
         }
-        let own = self.styles[usize::from(self.number)].cuts[0];
-        out.extend(glyphs.map(|glyph| match glyph.cut == own {
-            true => add(glyph.followed_by(self.tracking)),
-            false => add(glyph.set_at(self.fonts, self.size).followed_by(self.spread)),
+        let own = self.styles[usize::from(self.style_index)].fonts[0];
+        out.extend(glyphs.map(|glyph| {
+            match glyph.font == own {
+                true => add(glyph.with_spacing(self.tracking)),
+                false => add(glyph
+                    .positioned(self.fonts, self.size)
+                    .with_spacing(self.letter_spacing)),
+            }
         }));
         width
     }
 
-    /// Appends the space there is between most words, looked for once.
     pub(crate) fn append_space(&mut self, out: &mut Vec<Glyph>) -> f32 {
         if let Some(space) = self.space {
             out.push(space);
@@ -193,25 +184,24 @@ impl<'a> Shaper<'a> {
         width
     }
 
-    /// Has the younger generation know a word, from the older one if that does.
-    fn learn(&mut self, hash: u64, style: u16, word: &str, rtl: bool) -> Known {
-        self.words.make_room();
-        if let Some(known) = self.words.old.find(hash, style, word) {
-            let Words { young, old, .. } = &mut *self.words;
-            let glyphs = old.glyphs(known);
-            return young.insert(hash, word, known, |all| all.extend_from_slice(glyphs));
+    fn cache_word(&mut self, hash: u64, style: u16, word: &str, rtl: bool) -> CachedWord {
+        self.words.rotate();
+        if let Some(cached) = self.words.old.find(hash, style, word) {
+            let WordCache { young, old, .. } = &mut *self.words;
+            let glyphs = old.glyphs(cached);
+            return young.insert(hash, word, cached, |all| all.extend_from_slice(glyphs));
         }
         let mut shaped = std::mem::take(&mut self.words.shaped);
         shaped.clear();
-        let misses = self.shape(word, rtl, &mut shaped);
-        let own = self.style().cuts[0];
-        let known = Known {
+        let misses_glyphs = self.shape(word, rtl, &mut shaped);
+        let own = self.style().fonts[0];
+        let cached = CachedWord {
             style,
-            misses,
-            is_plain: shaped.iter().all(|glyph| glyph.cut == own),
-            ..Known::default()
+            misses_glyphs,
+            uses_first_font: shaped.iter().all(|glyph| glyph.font == own),
+            ..CachedWord::default()
         };
-        let known = self.words.young.insert(hash, word, known, |glyphs| {
+        let cached = self.words.young.insert(hash, word, cached, |glyphs| {
             let mut from = 0;
             glyphs.extend(shaped.iter().enumerate().map(|(at, glyph)| {
                 let next = shaped.get(at + 1).map_or(word.len(), |next| next.start);
@@ -219,25 +209,24 @@ impl<'a> Shaper<'a> {
                 from += held;
                 Glyph {
                     id: glyph.id,
-                    cut: glyph.cut,
+                    font: glyph.font,
                     advance: glyph.advance,
-                    shift: shift(glyph.offset),
+                    offset_units: to_offset_units(glyph.offset),
                     bytes: u16::try_from(held).unwrap_or(u16::MAX),
                 }
             }));
         });
         self.words.shaped = shaped;
-        known
+        cached
     }
 
-    /// Shapes a word, whole if the first font has all of it; tells if none had some of its letters.
-    fn shape(&mut self, word: &str, rtl: bool, shaped: &mut Vec<Shaped>) -> bool {
+    fn shape(&mut self, word: &str, rtl: bool, shaped: &mut Vec<ShapedGlyph>) -> bool {
         let style = self.style();
         let features = &style.features;
-        if let Some(script) = script_of_all(word) {
-            let whole = Run {
+        if let Some(script) = single_script(word) {
+            let whole = ShapingRun {
                 bytes: 0..word.len(),
-                cut: style.cuts[0],
+                font: style.fonts[0],
                 script,
             };
             if !self.fonts.shape(word, &whole, rtl, features, shaped) {
@@ -245,42 +234,40 @@ impl<'a> Shaper<'a> {
             }
             shaped.clear();
         }
-        let (runs, misses) = self.runs(word);
+        let (runs, misses_glyphs) = self.split_runs(word);
         for run in runs {
             self.fonts.shape(word, &run, rtl, features, shaped);
         }
-        misses
+        misses_glyphs
     }
 
-    /// Splits a word where its script or the font of its letters changes; tells if any has no font.
-    fn runs(&self, word: &str) -> (Vec<Run>, bool) {
-        let mut runs: Vec<Run> = Vec::new();
-        let mut misses = false;
+    fn split_runs(&self, word: &str) -> (Vec<ShapingRun>, bool) {
+        let mut runs: Vec<ShapingRun> = Vec::new();
+        let mut misses_glyphs = false;
         for (at, letter) in word.grapheme_indices(true) {
-            let cut = self.fonts.choose(&self.style().cuts, letter);
-            misses |= cut.is_none() && !self.fonts.gave_up(letter);
-            let cut = cut.unwrap_or(self.style().cuts[0]);
+            let font = self.fonts.font_for(&self.style().fonts, letter);
+            misses_glyphs |= font.is_none() && !self.fonts.is_missing(letter);
+            let font = font.unwrap_or(self.style().fonts[0]);
             let (script, end) = (script_of(letter), at + letter.len());
             match runs.last_mut() {
-                Some(run) if run.cut == cut && (script.is_none() || run.script == script) => {
+                Some(run) if run.font == font && (script.is_none() || run.script == script) => {
                     run.bytes.end = end;
                 }
-                Some(run) if run.cut == cut && run.script.is_none() => {
+                Some(run) if run.font == font && run.script.is_none() => {
                     (run.bytes.end, run.script) = (end, script);
                 }
-                _ => runs.push(Run {
+                _ => runs.push(ShapingRun {
                     bytes: at..end,
-                    cut,
+                    font,
                     script,
                 }),
             }
         }
-        (runs, misses)
+        (runs, misses_glyphs)
     }
 }
 
-/// The script of a word that has one or none; `None` for one with more, or with unseen letters.
-fn script_of_all(word: &str) -> Option<Option<Script>> {
+fn single_script(word: &str) -> Option<Option<Script>> {
     if word.is_ascii() {
         let is_latin = word.bytes().any(|byte| byte.is_ascii_alphabetic());
         return Some(is_latin.then_some(Script::LATIN));
@@ -288,7 +275,7 @@ fn script_of_all(word: &str) -> Option<Option<Script>> {
     let mut whole = None;
     for (at, part) in word.char_indices() {
         let script = script_of(&word[at..at + part.len_utf8()]);
-        if is_unseen(part) || script.is_some() && whole.is_some() && script != whole {
+        if is_invisible(part) || script.is_some() && whole.is_some() && script != whole {
             return None;
         }
         whole = whole.or(script);
@@ -296,65 +283,61 @@ fn script_of_all(word: &str) -> Option<Option<Script>> {
     Some(whole)
 }
 
-fn hash(style: u16, word: &str) -> u64 {
+fn hash_word(style: u16, word: &str) -> u64 {
     let mut hasher = FxHasher::default();
     hasher.write(word.as_bytes());
     hasher.write_u16(style);
     hasher.finish()
 }
 
-/// Where the letters and the glyphs of a word are kept, whether no font has some of them, and
-/// whether all are of the first font of its style.
 #[derive(Clone, Copy, Default)]
-struct Known {
-    letters: [u32; 2],
+struct CachedWord {
+    text: [u32; 2],
     glyphs: [u32; 2],
     style: u16,
-    misses: bool,
-    is_plain: bool,
+    misses_glyphs: bool,
+    uses_first_font: bool,
 }
 
-/// Shaped words by the hash of their style and text, all their letters and glyphs together.
 #[derive(Default)]
 struct Generation {
-    words: FxHashMap<u64, Known>,
+    words: FxHashMap<u64, CachedWord>,
     letters: Vec<u8>,
     glyphs: Vec<Glyph>,
     learned: usize,
 }
 
 impl Generation {
-    fn find(&self, hash: u64, style: u16, word: &str) -> Option<Known> {
-        let known = *self.words.get(&hash)?;
-        let [from, to] = known.letters.map(|at| at as usize);
-        let is_same = known.style == style && self.letters[from..to] == *word.as_bytes();
-        is_same.then_some(known)
+    fn find(&self, hash: u64, style: u16, word: &str) -> Option<CachedWord> {
+        let cached = *self.words.get(&hash)?;
+        let [from, to] = cached.text.map(|at| at as usize);
+        let is_same = cached.style == style && self.letters[from..to] == *word.as_bytes();
+        is_same.then_some(cached)
     }
 
-    fn glyphs(&self, known: Known) -> &[Glyph] {
-        let [from, to] = known.glyphs.map(|at| at as usize);
+    fn glyphs(&self, cached: CachedWord) -> &[Glyph] {
+        let [from, to] = cached.glyphs.map(|at| at as usize);
         &self.glyphs[from..to]
     }
 
-    /// Keeps a word, with the glyphs `add` adds, in the place of any other with the same hash.
     fn insert(
         &mut self,
         hash: u64,
         word: &str,
-        known: Known,
+        cached: CachedWord,
         add: impl FnOnce(&mut Vec<Glyph>),
-    ) -> Known {
+    ) -> CachedWord {
         let (letter, glyph) = (self.letters.len(), self.glyphs.len());
         self.letters.extend_from_slice(word.as_bytes());
         add(&mut self.glyphs);
-        let known = Known {
-            letters: [letter, self.letters.len()].map(|at| at as u32),
+        let cached = CachedWord {
+            text: [letter, self.letters.len()].map(|at| at as u32),
             glyphs: [glyph, self.glyphs.len()].map(|at| at as u32),
-            ..known
+            ..cached
         };
-        self.words.insert(hash, known);
+        self.words.insert(hash, cached);
         self.learned += 1;
-        known
+        cached
     }
 
     fn clear(&mut self) {
@@ -365,19 +348,17 @@ impl Generation {
     }
 }
 
-/// The words in use, in two generations: one found in the older moves to the younger.
 #[derive(Default)]
-pub(crate) struct Words {
+pub(crate) struct WordCache {
     young: Generation,
     old: Generation,
-    shaped: Vec<Shaped>,
+    shaped: Vec<ShapedGlyph>,
 }
 
-impl Words {
-    /// Forgets the words that no font had some letters of, as once others are open.
-    pub(crate) fn forget_missed(&mut self) {
+impl WordCache {
+    pub(crate) fn forget_incomplete(&mut self) {
         for generation in [&mut self.young, &mut self.old] {
-            generation.words.retain(|_, known| !known.misses);
+            generation.words.retain(|_, cached| !cached.misses_glyphs);
         }
     }
 
@@ -386,9 +367,8 @@ impl Words {
         self.young.words.len() + self.old.words.len()
     }
 
-    /// Drops the older generation once the younger is full, which is the older one from then on.
-    fn make_room(&mut self) {
-        if self.young.learned >= GENERATION {
+    fn rotate(&mut self) {
+        if self.young.learned >= WORDS_PER_GENERATION {
             std::mem::swap(&mut self.young, &mut self.old);
             self.young.clear();
         }

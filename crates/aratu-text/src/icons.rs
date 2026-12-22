@@ -1,9 +1,9 @@
-//! Drawings set as letters are: the glyphs of a font that is made up as they are asked for.
+//! SVG icons, handled as the glyphs of a made-up font.
 
 use aratu_vector::{Affine, Drawing, Rasterizer};
 use rustc_hash::FxHashMap;
 
-/// A drawing an app brings as SVG, for `include_str!`: shown as large as a text, and in its color.
+/// An SVG icon, drawn at the size and in the color of the text around it.
 #[derive(Clone, Copy, Debug)]
 pub struct Icon {
     pub svg: &'static str,
@@ -14,20 +14,17 @@ impl Icon {
         Self { svg }
     }
 
-    /// What tells it from others: where its text is.
-    fn place(self) -> (usize, usize) {
+    fn address(self) -> (usize, usize) {
         (self.svg.as_ptr().addr(), self.svg.len())
     }
 }
 
 impl PartialEq for Icon {
-    /// Whether it is the same one, whatever is drawn.
     fn eq(&self, other: &Self) -> bool {
-        self.place() == other.place()
+        self.address() == other.address()
     }
 }
 
-/// The icons shown so far, by number; one that is no SVG draws nothing.
 #[derive(Default)]
 pub(crate) struct Icons {
     known: FxHashMap<(usize, usize), u16>,
@@ -35,15 +32,14 @@ pub(crate) struct Icons {
 }
 
 impl Icons {
-    pub(crate) fn number(&mut self, icon: Icon) -> u16 {
-        *self.known.entry(icon.place()).or_insert_with(|| {
+    pub(crate) fn index_of(&mut self, icon: Icon) -> u16 {
+        *self.known.entry(icon.address()).or_insert_with(|| {
             self.drawings
                 .push(Drawing::parse(icon.svg).unwrap_or_default());
             u16::try_from(self.drawings.len() - 1).expect("fewer than 65,536 icons")
         })
     }
 
-    /// Draws an icon in a square so many pixels large, which stands on the baseline.
     pub(crate) fn draw(&self, number: u16, size: f32, across: f32, rasterizer: &mut Rasterizer) {
         let drawing = &self.drawings[usize::from(number)];
         let there = Affine::translate([across, -size]);

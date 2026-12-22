@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use aratu_layout::{AvailableWidth, Measure};
 use aratu_scene::{GlyphStyle, ImageStyle, LayerId, Rect, Rgba, Scene};
-use aratu_text::{Emitted, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
+use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 
 use super::Host;
 use super::bindings::Binding;
@@ -45,19 +45,19 @@ impl Measure for Texts<'_> {
                 AvailableWidth::MaxContent => None,
                 AvailableWidth::Definite(width) => Some(width),
             };
-            text.size_in(paragraph, limit).0.ceil()
+            text.size_at(paragraph, limit).0.ceil()
         })
     }
 
     fn height(&mut self, node: usize, width: f32) -> f32 {
         self.measure(node, |text, paragraph| {
-            text.size_in(paragraph, Some(width)).1
+            text.size_at(paragraph, Some(width)).1
         })
     }
 
     fn baseline(&mut self, node: usize, width: f32) -> f32 {
         self.measure(node, |text, paragraph| {
-            text.baseline_in(paragraph, Some(width))
+            text.baseline_at(paragraph, Some(width))
         })
     }
 }
@@ -86,7 +86,7 @@ pub(super) struct Labels {
     pub(super) free: Vec<usize>,
     pub(super) system: Option<TextSystem>,
     pub(super) font: Option<&'static FontFamily>,
-    pub(super) emitted: Vec<Emitted>,
+    pub(super) emitted: Vec<EmittedGlyph>,
     pub(super) recolored: Vec<usize>,
 }
 

@@ -1,67 +1,65 @@
-//! Puts the glyphs of a text where they are drawn.
+//! Places the glyphs of a paragraph in the scene.
 
 use std::ops::Range;
 
 use aratu_scene::{AtlasChange, GlyphStyle, ImageStyle, Rect, Rgba, Scene};
 
 use crate::fonts::Fonts;
-use crate::lines::placing::Placed;
+use crate::glyph_cache::{AtlasFull, GlyphCache};
+use crate::lines::placement::PlacedGlyph;
 use crate::paragraph::Paragraph;
-use crate::rasters::{AtlasFull, Rasters};
-use crate::spans::Bar;
+use crate::spans::Decoration;
 use crate::style::TextStyle;
 use crate::system::TextSystem;
 
-/// What a glyph is drawn with: a mask tinted by the text's color, or a picture in its own colors.
+/// How a glyph is drawn: a mask tinted with the color of the text, or an image in its own colors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ink {
     Mask(GlyphStyle),
     Color(ImageStyle),
 }
 
-/// A glyph of a text to draw: its row, and its rectangle from the text's corner.
+/// A glyph to draw, with its rectangle relative to the corner of the paragraph.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Emitted {
+pub struct EmittedGlyph {
     pub row: u32,
     pub rect: Rect,
     pub ink: Ink,
 }
 
-/// Glyphs on their way to a scene, up to one that the atlas has no room for.
-struct Drawn<'a> {
+struct Emitter<'a> {
     fonts: &'a Fonts,
-    rasters: &'a mut Rasters,
+    glyphs: &'a mut GlyphCache,
     scene: &'a mut Scene,
     scale: f32,
-    out: &'a mut Vec<Emitted>,
-    full: Result<(), AtlasFull>,
+    out: &'a mut Vec<EmittedGlyph>,
+    result: Result<(), AtlasFull>,
 }
 
-impl<'a> Drawn<'a> {
+impl<'a> Emitter<'a> {
     fn new(
         fonts: &'a Fonts,
-        rasters: &'a mut Rasters,
+        glyphs: &'a mut GlyphCache,
         scene: &'a mut Scene,
         scale: f32,
-        out: &'a mut Vec<Emitted>,
+        out: &'a mut Vec<EmittedGlyph>,
     ) -> Self {
         Self {
             fonts,
-            rasters,
+            glyphs,
             scene,
             scale,
             out,
-            full: Ok(()),
+            result: Ok(()),
         }
     }
 
-    /// Adds a glyph where it was placed; after one with no room, only the ones that are known.
     #[inline(always)]
-    fn add(&mut self, placed: Placed, color: Rgba) {
-        if self.full.is_err() && !self.rasters.has(&placed.key) {
+    fn add(&mut self, placed: PlacedGlyph, color: Rgba) {
+        if self.result.is_err() && !self.glyphs.contains(&placed.key) {
             return;
         }
-        match self.rasters.get(self.fonts, placed.key, self.scene) {
+        match self.glyphs.get(self.fonts, placed.key, self.scene) {
             Ok(Some(raster)) => {
                 let [width, height] = raster.size;
                 let rect = Rect::new(
@@ -70,32 +68,32 @@ impl<'a> Drawn<'a> {
                     f32::from(width) / self.scale,
                     f32::from(height) / self.scale,
                 );
-                self.out.push(Emitted {
+                self.out.push(EmittedGlyph {
                     row: placed.row as u32,
                     rect,
                     ink: raster.ink(color),
                 });
             }
             Ok(None) => {}
-            Err(no_room) => self.full = Err(no_room),
+            Err(full) => self.result = Err(full),
         }
     }
 }
 
 impl TextSystem {
-    /// Puts in `out` a glyph per visible character of some rows, from the corner of the paragraph.
+    /// Replaces `out` with the visible glyphs of some rows.
     pub fn emit(
         &mut self,
         paragraph: &Paragraph,
         rows: Range<usize>,
         scale: f32,
         scene: &mut Scene,
-        out: &mut Vec<Emitted>,
+        out: &mut Vec<EmittedGlyph>,
     ) {
-        self.rasters.sweep_colors(scene);
+        self.glyphs.free_unused_colors(scene);
         loop {
             out.clear();
-            let Err(AtlasFull(size)) = self.place(paragraph, rows.clone(), scale, scene, out)
+            let Err(AtlasFull(size)) = self.emit_rows(paragraph, rows.clone(), scale, scene, out)
             else {
                 return;
             };
@@ -105,86 +103,83 @@ impl TextSystem {
             });
             match scene.make_room(size, placed) {
                 Some(AtlasChange::Grown) => {}
-                Some(AtlasChange::Packed(moves)) => self.rasters.follow(&moves),
+                Some(AtlasChange::Packed(moves)) => self.glyphs.move_regions(&moves),
                 None => return,
             }
         }
     }
 
-    /// Places the glyphs of some rows; past one the atlas has no room for, only known ones.
-    fn place(
+    fn emit_rows(
         &mut self,
         paragraph: &Paragraph,
         rows: Range<usize>,
         scale: f32,
         scene: &mut Scene,
-        out: &mut Vec<Emitted>,
+        out: &mut Vec<EmittedGlyph>,
     ) -> Result<(), AtlasFull> {
         if paragraph.has_spans() {
-            return self.place_spans(paragraph, rows, scale, scene, out);
+            return self.emit_spans(paragraph, rows, scale, scene, out);
         }
         let (lines, style) = (&paragraph.lines, &paragraph.style);
-        let mut drawn = Drawn::new(&self.fonts, &mut self.rasters, scene, scale, out);
-        let (across, height) = (paragraph.across(), style.line_height);
-        lines.place(rows, across, height, scale, &self.fonts, |placed| {
-            drawn.add(placed, style.color);
+        let mut emitter = Emitter::new(&self.fonts, &mut self.glyphs, scene, scale, out);
+        let (across, height) = (paragraph.alignment(), style.line_height);
+        lines.place_rows(rows, across, height, scale, &self.fonts, |placed| {
+            emitter.add(placed, style.color);
         });
-        drawn.full
+        emitter.result
     }
 
-    /// As `place`, for a text of several parts, with the lines under and through them.
-    fn place_spans(
+    fn emit_spans(
         &mut self,
         paragraph: &Paragraph,
         rows: Range<usize>,
         scale: f32,
         scene: &mut Scene,
-        out: &mut Vec<Emitted>,
+        out: &mut Vec<EmittedGlyph>,
     ) -> Result<(), AtlasFull> {
         let (lines, style) = (&paragraph.lines, &paragraph.style);
-        let mut drawn = Drawn::new(&self.fonts, &mut self.rasters, scene, scale, out);
-        let (across, height) = (paragraph.across(), style.line_height);
+        let mut emitter = Emitter::new(&self.fonts, &mut self.glyphs, scene, scale, out);
+        let (across, height) = (paragraph.alignment(), style.line_height);
         let mut bars = Vec::new();
-        lines.place(rows, across, height, scale, &self.fonts, |placed| {
-            let span = paragraph.spans.of(placed.glyph);
+        lines.place_rows(rows, across, height, scale, &self.fonts, |placed| {
+            let span = paragraph.spans.at_glyph(placed.glyph);
             let span = span.copied().unwrap_or_default();
             let color = span.color.unwrap_or(style.color);
-            placed.draw_bars(&span, color, &mut bars);
-            drawn.add(placed, color);
+            placed.add_decorations(&span, color, &mut bars);
+            emitter.add(placed, color);
         });
-        drawn.full?;
-        self.place_bars(&bars, *style, scale, scene, out)
+        emitter.result?;
+        self.emit_decorations(&bars, *style, scale, scene, out)
     }
 
-    /// Puts lines under and through letters, of pieces that are glyphs as any other.
-    fn place_bars(
+    fn emit_decorations(
         &mut self,
-        bars: &[Bar],
+        bars: &[Decoration],
         style: TextStyle,
         scale: f32,
         scene: &mut Scene,
-        out: &mut Vec<Emitted>,
+        out: &mut Vec<EmittedGlyph>,
     ) -> Result<(), AtlasFull> {
         if bars.is_empty() {
             return Ok(());
         }
-        let number = self.style_of(style);
-        let cut = self.styles[usize::from(number)].cuts[0];
+        let number = self.font_style(style);
+        let font = self.styles[usize::from(number)].fonts[0];
         let measures = self
             .fonts
-            .bars(cut)
+            .decoration_metrics(font)
             .map(|bar| bar.map(|side| side * style.size * scale));
         for bar in bars {
-            let [top, thick] = measures[usize::from(bar.strikes)];
+            let [top, thick] = measures[usize::from(bar.is_strike)];
             let thick = (thick.round() as u16).max(1);
-            let piece = self.rasters.bar(thick, scene)?;
+            let piece = self.glyphs.solid_region(thick, scene)?;
             let top = bar.baseline - top.round() as i32;
             let [mut left, right] = [bar.from, bar.to].map(|side| (side * scale).round() as i32);
             while left < right {
                 let wide = (right - left).min(i32::from(piece[2]));
                 let [x, y, ..] = piece;
                 let [left_at, top_at] = [left, top].map(|side| side as f32 / scale);
-                out.push(Emitted {
+                out.push(EmittedGlyph {
                     row: bar.row as u32,
                     rect: Rect::new(
                         left_at,

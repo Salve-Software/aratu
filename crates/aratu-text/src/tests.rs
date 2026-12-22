@@ -1,5 +1,3 @@
-//! What the crate promises, by subject.
-
 mod carets;
 mod cut;
 mod edits;
@@ -74,7 +72,6 @@ fn first_glyph_x(system: &mut TextSystem, paragraph: &Paragraph) -> f32 {
         .x
 }
 
-/// A text system that looks in every font of the system for what the interface font lacks.
 fn with_every_font() -> TextSystem {
     TextSystem::new().with_platform(Platform {
         installed_fonts: Some(aratu_fonts::installed),
@@ -82,7 +79,6 @@ fn with_every_font() -> TextSystem {
     })
 }
 
-/// A text system that reads the pictures of color glyphs.
 #[cfg(target_vendor = "apple")]
 fn with_pictures() -> TextSystem {
     with_every_font().with_picture_decoder(|png, [width, height]| {

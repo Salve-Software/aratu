@@ -1,16 +1,14 @@
-//! A text that was laid out: its rows, its size, and the places in it.
-
 use std::ops::Range;
 
 use aratu_scene::{Rect, Rgba};
 
 use crate::icons::Icon;
 use crate::lines::Lines;
-use crate::lines::placing::Across;
+use crate::lines::placement::RowAlignment;
 use crate::spans::Spans;
 use crate::style::{Align, TextStyle};
 
-/// A place for a caret: before a byte, or after what is before it when a row broke right there.
+/// A caret position. At a row break, `upstream` means the end of the row before.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Position {
     pub byte: usize,
@@ -26,7 +24,7 @@ impl From<usize> for Position {
     }
 }
 
-/// An already shaped text, which keeps the lines to measure and emit without shaping again.
+/// A text already shaped, which can be measured and emitted without shaping it again.
 pub struct Paragraph {
     pub(crate) style: TextStyle,
     pub(crate) width: Option<f32>,
@@ -36,7 +34,7 @@ pub struct Paragraph {
     pub(crate) change: Change,
 }
 
-/// What in a paragraph is not where it was, or not as it was: some of its rows, or all of them.
+/// The rows of a paragraph that changed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Change {
     #[default]
@@ -46,8 +44,7 @@ pub enum Change {
 }
 
 impl Change {
-    /// Has this change also be another that came after it.
-    pub(crate) fn join(&mut self, next: Self) {
+    pub(crate) fn merge(&mut self, next: Self) {
         *self = match (std::mem::take(self), next) {
             (Self::None, change) | (change, Self::None) => change,
             (Self::Rows(rows), Self::Rows(more)) => {
@@ -59,7 +56,7 @@ impl Change {
 }
 
 impl Paragraph {
-    /// One with nothing in it, to be given a text or an icon.
+    /// Creates an empty paragraph.
     pub fn new(style: TextStyle) -> Self {
         Self {
             style,
@@ -71,57 +68,53 @@ impl Paragraph {
         }
     }
 
-    /// Whether parts of it are set in other ways than the rest, as in colors of their own.
     pub fn has_spans(&self) -> bool {
         !self.spans.all.is_empty()
     }
 
-    /// The icon that is all there is in it, if one is.
     pub fn icon(&self) -> Option<Icon> {
         self.icon
     }
 
-    /// What changed in its rows since this was last asked, but for a new width to place them in.
+    /// Returns the rows that changed since the last call. A new width alone does not count.
     pub fn take_change(&mut self) -> Change {
         std::mem::take(&mut self.change)
     }
 
-    /// Breaks the lines at its width, if they are not broken into the same rows already.
     pub(crate) fn wrap(&mut self) {
         if self.lines.wrap(self.width) {
             self.change = Change::All;
         }
     }
 
-    /// The width its rows are placed across, when that is not just from the left.
-    pub fn placed_across(&self) -> Option<f32> {
+    /// Returns the width the rows are aligned in, or `None` when they all start at the left.
+    pub fn alignment_width(&self) -> Option<f32> {
         let from_left = self.style.align == Align::Start && !self.lines.has_rtl();
         self.width.filter(|_| !from_left)
     }
 
-    pub(crate) fn across(&self) -> Across {
-        Across {
+    pub(crate) fn alignment(&self) -> RowAlignment {
+        RowAlignment {
             align: self.style.align,
             width: self.width,
         }
     }
 
-    /// The size of its font, in points.
-    pub fn size(&self) -> f32 {
+    /// Returns the font size in points.
+    pub fn font_size(&self) -> f32 {
         self.style.size
     }
 
-    /// How it looks.
     pub fn style(&self) -> TextStyle {
         self.style
     }
 
-    /// How tall each of its rows is, in points.
+    /// Returns the height of a row in points.
     pub fn line_height(&self) -> f32 {
         self.style.line_height
     }
 
-    /// How many rows it was broken into.
+    /// Returns the number of rows.
     pub fn rows(&self) -> usize {
         self.lines.rows()
     }
@@ -130,33 +123,33 @@ impl Paragraph {
         self.style.color
     }
 
-    /// Applies to the glyphs emitted from now on; those already in the scene do not change.
+    /// Sets the color of the glyphs emitted from now on.
     pub fn set_color(&mut self, color: Rgba) {
         self.style.color = color;
     }
 
-    /// The x, top and height of a caret at a place in the paragraph's `text`.
+    /// Returns the x, the top and the height of the caret.
     pub fn caret(&self, text: &str, at: Position) -> [f32; 3] {
         let height = self.style.line_height;
-        let (row, x) = self.lines.caret(text, at, self.across());
+        let (row, x) = self.lines.caret(text, at, self.alignment());
         [x, row as f32 * height, height]
     }
 
-    /// The place in the paragraph's `text` nearest to a point, for a caret put there.
+    /// Returns the caret position nearest to a point.
     pub fn position_at(&self, text: &str, x: f32, y: f32) -> Position {
         let row = (y / self.style.line_height).max(0.0) as usize;
-        self.lines.position_at(text, row, x, self.across())
+        self.lines.position_at(text, row, x, self.alignment())
     }
 
-    /// Calls `each` with the rectangles of each row that has some of a range of the `text`.
+    /// Calls `each` with the rectangles that cover a range of the text, row by row.
     pub fn highlight(&self, text: &str, range: Range<usize>, mut each: impl FnMut(Rect)) {
         let height = self.style.line_height;
-        (self.lines).highlight(text, range, self.across(), |row, from, to| {
+        (self.lines).highlight(text, range, self.alignment(), |row, from, to| {
             each(Rect::new(from, row as f32 * height, to - from, height));
         });
     }
 
-    /// The narrowest the paragraph gets without breaking a word: its widest word.
+    /// Returns the width of the widest word, the least that breaks no word.
     pub fn min_width(&self) -> f32 {
         self.lines.widest_word()
     }

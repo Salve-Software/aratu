@@ -1,5 +1,3 @@
-//! Weight, spacing, figures and alignment.
-
 use aratu_scene::{Rgba, Scene};
 
 use super::{STYLE, emitted, first_glyph_x};
