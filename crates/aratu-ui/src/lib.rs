@@ -48,6 +48,8 @@ mod stack;
 #[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
+mod sticky_tests;
+#[cfg(test)]
 mod text_tests;
 mod timer;
 #[cfg(test)]

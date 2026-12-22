@@ -18,7 +18,7 @@ pub enum SectionRow {
     Item { section: usize, index: usize },
 }
 
-/// Virtualizes a fixed sequence of sections whose headers scroll with their items.
+/// Virtualizes a fixed sequence of sections, whose headers scroll with their items or stick.
 pub fn section_list(
     sections: impl IntoIterator<Item = Section>,
     row: impl Fn(Memo<SectionRow>) -> Element + 'static,
@@ -31,10 +31,15 @@ pub fn section_list(
         heights.extend(section.row_heights);
     }
     let headers: Rc<[usize]> = headers.into();
-    variable_list(heights, move |index| {
+    let heads = Rc::clone(&headers);
+    let mut list = variable_list(heights, move |index| {
         let headers = Rc::clone(&headers);
         row(memo(move || locate(&headers, index.get())))
-    })
+    });
+    if let Some(rows) = &mut list.rows {
+        rows.heads = Some(heads);
+    }
+    list
 }
 
 fn locate(headers: &[usize], flat: usize) -> SectionRow {

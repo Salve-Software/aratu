@@ -127,11 +127,14 @@ impl Host {
             }
             placement = within;
             if let Some(rows) = &pane.rows {
+                let pinned = &rows.pinned;
                 let mut rows: Vec<_> = rows
                     .mounted
                     .iter()
+                    .filter(|row| pinned.iter().all(|pin| pin.shows != row.shows))
                     .map(|row| (row.shows, row.node))
                     .collect();
+                rows.extend(pinned.iter().map(|pin| (pin.shows, pin.node)));
                 rows.sort_unstable();
                 let outer = placement.row.wrapping_mul(1_000_003);
                 for (index, node) in rows {

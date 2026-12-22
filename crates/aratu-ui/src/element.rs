@@ -215,6 +215,8 @@ pub(crate) struct RegionSpec {
 pub(crate) struct RowSpec {
     pub(crate) heights: Prop<Heights>,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
+    pub(crate) heads: Option<Rc<[usize]>>,
+    pub(crate) sticky: bool,
 }
 
 /// What an element tells assistive technologies beyond what it is, or that it is left out.
@@ -414,6 +416,8 @@ fn rows<T: 'static>(
     element.rows = Some(RowSpec {
         heights,
         build: Rc::new(row),
+        heads: None,
+        sticky: false,
     });
     element
 }
@@ -646,6 +650,14 @@ impl Element {
     pub fn secure(mut self) -> Self {
         if let Some(field) = &mut self.field {
             field.secure = true;
+        }
+        self
+    }
+
+    /// Keeps the header of the section at the top of a `section_list` there, until the next pushes it.
+    pub fn sticky_headers(mut self) -> Self {
+        if let Some(rows) = &mut self.rows {
+            rows.sticky = true;
         }
         self
     }

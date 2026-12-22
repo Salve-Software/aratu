@@ -16,6 +16,7 @@ mod momentum;
 mod passage;
 mod pictures;
 mod pinches;
+mod pinned;
 mod reveal;
 mod shift;
 
@@ -48,6 +49,7 @@ use pictures::Pictures;
 pub use pinches::Pinch;
 use pinches::Pinching;
 pub(crate) use pinches::{PinchHandler, spread, spread_ended};
+use pinned::{Pinned, Stick};
 pub(crate) use shift::Aside;
 use shift::Shifting;
 use std::cell::RefCell;
@@ -174,6 +176,9 @@ struct Rows {
     spacer: usize,
     mounted: Vec<Row>,
     window: (usize, usize),
+    heads: Option<Rc<[usize]>>,
+    pinned: Vec<Pinned>,
+    pinned_for: Option<(usize, usize, f64)>,
 }
 
 struct Row {
@@ -192,6 +197,7 @@ enum Wanted {
         index: usize,
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
         owner: Option<Scope>,
+        pinned: bool,
     },
     Enter {
         pane: usize,
@@ -217,6 +223,7 @@ struct RowScratch {
     free: Vec<usize>,
     placements: Vec<(usize, f32, Option<f32>)>,
     wanted: Vec<Wanted>,
+    unpinned: Vec<usize>,
 }
 
 /// The children an `each` keeps, by id, and what is still to be done to them.
@@ -291,6 +298,7 @@ struct Pane {
     grown: f32,
     detail: f32,
     paged: bool,
+    stick: Option<Stick>,
 }
 
 /// What an element's pane does by the element's box: grow and turn about it, and slide by it.
@@ -379,6 +387,7 @@ impl Pane {
             grown: 1.0,
             detail: 1.0,
             paged: false,
+            stick: None,
         }
     }
 }
@@ -937,6 +946,9 @@ impl Host {
                         spacer: index,
                         mounted: Vec::new(),
                         window: (0, 0),
+                        heads: rows.heads.filter(|_| rows.sticky),
+                        pinned: Vec::new(),
+                        pinned_for: None,
                     }));
                 }
                 if element.scrolls.is_some()
@@ -1010,7 +1022,7 @@ impl Host {
         let Some(rows) = &self.panes[pane].rows else {
             return bindings;
         };
-        let (spacer, last) = (rows.spacer, rows.mounted.last().map(|row| row.node));
+        let spacer = rows.spacer;
         let lift = (rows.heights.offset(shows, rows.gap) - self.panes[pane].base) as f32;
         row.layout.position = taffy::Position::Absolute;
         row.layout.inset = taffy::Rect {
@@ -1037,10 +1049,6 @@ impl Host {
         self.tree
             .add_child(self.layout_nodes[spacer], layout)
             .expect("both are nodes of this tree");
-        match last {
-            Some(last) => self.next_sibling[last] = Some(node),
-            None => self.first_child[spacer] = Some(node),
-        }
         self.lifts[node] = lift;
         self.layout_dirty = true;
         self.touch(node);
@@ -1053,6 +1061,7 @@ impl Host {
                 scope,
             });
         }
+        self.relink(pane);
         bindings
     }
 
@@ -1091,6 +1100,7 @@ impl Host {
         pane.stale = true;
         self.scroll_dirty = true;
         rows.window = (0, 0);
+        rows.pinned_for = None;
         let spacer = rows.spacer;
         let height = rows.heights.extent(rows.gap) as f32;
         let mut style = self.layout_style(spacer);
@@ -1115,12 +1125,7 @@ impl Host {
             return;
         }
         rows.window = (0, 0);
-        let mut next = None;
-        for row in rows.mounted.iter().rev() {
-            self.next_sibling[row.node] = next;
-            next = Some(row.node);
-        }
-        self.first_child[rows.spacer] = next;
+        self.relink(pane);
         for (node, scope) in removed {
             self.remove(scene, node);
             wanted.push(Wanted::Leave(scope));
@@ -1484,7 +1489,7 @@ impl Host {
     }
 
     /// Finds the rows that lists have to show, and gives them the ones that went out of sight.
-    fn settle_rows(&mut self, wanted: &mut Vec<Wanted>) {
+    fn settle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
         for at in 0..self.pane_order.len() {
             let index = self.pane_order[at];
             let Some(node) = self.panes[index].node else {
@@ -1502,17 +1507,25 @@ impl Host {
             let above = f64::from(self.frames[rows.spacer].y - frame.y);
             let (top, bottom) = (least - above, most - above + f64::from(frame.h));
             let (start, end) = rows.heights.visible(top, bottom, rows.gap);
+            let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
+            let topmost = (at_top(top), at_top(most - above));
             let last = end.saturating_add(OVERSCAN).min(rows.heights.count());
             let first = start.saturating_sub(OVERSCAN).min(last);
             let rebase = (pane.scrolled - pane.base).abs() > REBASE;
-            if (first, last) == rows.window && !rebase {
-                continue;
-            }
+            let settled = (first, last) == rows.window && !rebase;
             rows.window = (first, last);
             if rebase {
                 pane.base = rows.heights.offset(first, rows.gap);
                 self.scroll_dirty = true;
             }
+            self.settle_pins(index, topmost, wanted);
+            if settled {
+                continue;
+            }
+            let pane = &mut self.panes[index];
+            let Some(rows) = &mut pane.rows else {
+                continue;
+            };
 
             let inside = |shows: usize| (first..last).contains(&shows);
             let scratch = &mut self.row_scratch;
@@ -1539,6 +1552,7 @@ impl Host {
                         index: shows,
                         build: Rc::clone(&rows.build),
                         owner: pane.owner,
+                        pinned: false,
                     }),
                 }
             }
@@ -1568,6 +1582,11 @@ impl Host {
             }
         }
         self.row_scratch.placements = placements;
+        let mut unpinned = std::mem::take(&mut self.row_scratch.unpinned);
+        for node in unpinned.drain(..) {
+            self.remove(scene, node);
+        }
+        self.row_scratch.unpinned = unpinned;
     }
 
     fn touch(&mut self, mut node: usize) {
@@ -1779,14 +1798,18 @@ impl Host {
             let turned = self.panes[index]
                 .turn
                 .map(|turn| (turn, self.frames[turn.node]));
+            let stuck = self.panes[index].stick.and_then(|stick| self.stuck(stick));
             let pane = &mut self.panes[index];
             let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
                 [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
             });
             let by = [pane.offset[0] + wide, pane.offset[1] + tall];
-            pane.stray(by);
+            pane.stray([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
             let [across, down] = by.map(|by| edge(f64::from(by)));
-            pane.shift = [shift[0] + across, shift[1] + down];
+            pane.shift = match stuck {
+                Some((_, from, away)) => [shift[0] + across, from + edge(f64::from(by[1]) + away)],
+                None => [shift[0] + across, shift[1] + down],
+            };
             pane.clip = outer_clip;
             pane.transform = match turned {
                 Some((turn, frame)) => {
@@ -2469,7 +2492,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
 
 /// Gives the lists the rows their boxes show now; `true` when something is still to be placed.
 fn recycle(scene: &mut Scene) -> bool {
-    let changed = mount_wanted(scene, |host, _, wanted| host.settle_rows(wanted));
+    let changed = mount_wanted(scene, |host, scene, wanted| host.settle_rows(scene, wanted));
     let unsettled = |host: &mut Host| host.lifted || host.layout_dirty || host.regions_dirty;
     changed || with(unsettled)
 }
@@ -2493,6 +2516,7 @@ fn mount_wanted(
                 index,
                 build,
                 owner,
+                pinned,
             } => {
                 let build_row = || {
                     scope(|| {
@@ -2504,7 +2528,10 @@ fn mount_wanted(
                     Some(owner) => owner.run(build_row),
                     None => unowned(build_row),
                 };
-                let bindings = with(|host| host.add_row(scene, pane, row, shown, index, scope));
+                let bindings = with(|host| match pinned {
+                    true => host.add_pin(scene, pane, row, shown, index, scope),
+                    false => host.add_row(scene, pane, row, shown, index, scope),
+                });
                 scope.run(|| bind(bindings));
             }
             Wanted::Enter {
