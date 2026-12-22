@@ -1,4 +1,4 @@
-//! `android.webkit.WebView`, on a thread that is not the one of the app.
+//! `android.webkit.WebView`, which lives on the main thread, away from the thread of the app.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -8,186 +8,183 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use aratu_android::ViewHandle;
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use jni::objects::{JClass, JObject, JString, JValue};
+use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::{Desk, Error, News, Order, Source, outcome};
+use crate::{Command, Controller, Error, PageState, Source, parse_result};
+
+type ScriptReply = ReplySender<Result<String, Error>>;
 
 const NATIVES: [NativeMethod; 2] = [
     native_method! {
-        static fn told(
-            number: jlong,
-            address: JString,
+        static fn state_changed(
+            id: jlong,
+            url: JString,
             title: JString,
             progress: jint,
-            goes_back: jboolean,
-            goes_forward: jboolean,
+            can_go_back: jboolean,
+            can_go_forward: jboolean,
         ),
     },
     native_method! {
-        static fn answered(number: jlong, question: jlong, answer: JString),
+        static fn script_finished(id: jlong, script_id: jlong, result: JString),
     },
 ];
 
-/// Who hears of the page of a browser, and who waits for what its scripts give.
-struct Hearing {
-    number: jlong,
-    news: Sender<News>,
-    asked: Vec<(jlong, ReplySender<Result<String, Error>>)>,
+struct Client {
+    id: jlong,
+    state: Sender<PageState>,
+    scripts: Vec<(jlong, ScriptReply)>,
 }
 
-static HEARING: Mutex<Vec<Hearing>> = Mutex::new(Vec::new());
-static NEXT: AtomicI64 = AtomicI64::new(0);
+static CLIENTS: Mutex<Vec<Client>> = Mutex::new(Vec::new());
+static NEXT_ID: AtomicI64 = AtomicI64::new(0);
 
-fn hearing() -> MutexGuard<'static, Vec<Hearing>> {
-    HEARING.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn next() -> jlong {
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
-fn word(env: &mut Env, word: &JString) -> errors::Result<String> {
-    match word.is_null() {
-        true => Ok(String::new()),
-        false => word.try_to_string(env),
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Java hands over what it tells one by one"
-)]
-fn told<'local>(
-    env: &mut Env<'local>,
-    _class: JClass<'local>,
-    number: jlong,
-    address: JString<'local>,
-    title: JString<'local>,
-    progress: jint,
-    goes_back: jboolean,
-    goes_forward: jboolean,
-) -> errors::Result<()> {
-    let news = News {
-        address: word(env, &address)?,
-        title: word(env, &title)?,
-        progress: progress as f32 / 100.0,
-        loads: progress < 100,
-        goes_back,
-        goes_forward,
-    };
-    if let Some(page) = hearing().iter().find(|page| page.number == number) {
-        page.news.send(news);
-    }
-    Ok(())
-}
-
-fn answered<'local>(
-    env: &mut Env<'local>,
-    _class: JClass<'local>,
-    number: jlong,
-    question: jlong,
-    answer: JString<'local>,
-) -> errors::Result<()> {
-    let answer = word(env, &answer)?;
-    let mut hearing = hearing();
-    let page = hearing.iter_mut().find(|page| page.number == number);
-    let asked = page.and_then(|page| {
-        let at = page
-            .asked
-            .iter()
-            .position(|(asked, _)| *asked == question)?;
-        Some(page.asked.swap_remove(at).1)
+pub(crate) fn native_view(
+    controller: Rc<RefCell<Controller>>,
+    state: Sender<PageState>,
+) -> NativeView {
+    let id = next_id();
+    let view = NativeView::new(move |env, activity| create_view(env, activity, id));
+    clients().push(Client {
+        id,
+        state,
+        scripts: Vec::new(),
     });
-    drop(hearing);
-    if let Some(replier) = asked {
-        replier.send(outcome(answer));
-    }
-    Ok(())
+    controller.borrow_mut().attach(WebView {
+        view: view.handle(),
+        id,
+    });
+    on_cleanup(move || controller.borrow_mut().detach());
+    view
 }
 
-/// A browser on the thread of the views, made or yet to be, and the number it tells of itself by.
-pub(crate) struct Browser {
-    view: ViewHandle,
-    number: jlong,
-}
-
-impl Browser {
-    pub(crate) fn obey(&self, order: Order) {
-        let (method, word) = match order {
-            Order::Go(Source::Address(address)) => (jni_str!("load"), Some(address)),
-            Order::Go(Source::Html(html)) => (jni_str!("show"), Some(html)),
-            Order::Back => (jni_str!("back"), None),
-            Order::Forward => (jni_str!("forward"), None),
-            Order::Reload => (jni_str!("reload"), None),
-            Order::Stop => (jni_str!("stop"), None),
-            Order::Run(script, replier) => return self.ask(script, replier),
-        };
-        self.view.run(move |env, view| {
-            match word {
-                Some(word) => {
-                    let word = env.new_string(word)?;
-                    let word = [JValue::Object(&word)];
-                    env.call_method(view, method, jni_sig!("(Ljava/lang/String;)V"), &word)?;
-                }
-                None => {
-                    env.call_method(view, method, jni_sig!("()V"), &[])?;
-                }
-            }
-            Ok(())
-        });
-    }
-
-    fn ask(&self, script: String, replier: ReplySender<Result<String, Error>>) {
-        let question = next();
-        let mut hearing = hearing();
-        if let Some(page) = hearing.iter_mut().find(|page| page.number == self.number) {
-            page.asked.push((question, replier));
-        }
-        drop(hearing);
-        self.view.run(move |env, view| {
-            let script = env.new_string(script)?;
-            let asked = [JValue::Object(&script), JValue::Long(question)];
-            let kind = jni_sig!("(Ljava/lang/String;J)V");
-            env.call_method(view, jni_str!("run"), kind, &asked)?;
-            Ok(())
-        });
-    }
-}
-
-impl Drop for Browser {
-    fn drop(&mut self) {
-        hearing().retain(|page| page.number != self.number);
-        self.obey(Order::Stop);
-    }
-}
-
-fn make<'a>(
+fn create_view<'a>(
     env: &mut Env<'a>,
     activity: &JObject<'a>,
-    number: jlong,
+    id: jlong,
 ) -> errors::Result<JObject<'a>> {
-    let class = env.find_class(jni_str!("dev/aratu/web/Browser"))?;
-    // SAFETY: `native_method!` builds each function from the signature it names, and the class
-    // declares natives with those names and signatures.
+    let class = env.find_class(jni_str!("dev/aratu/web/PageView"))?;
+    // SAFETY: `native_method!` checks each signature, and the class declares these methods.
     unsafe { env.register_native_methods(&class, &NATIVES)? };
-    let made_with = [JValue::Object(activity), JValue::Long(number)];
-    env.new_object(class, jni_sig!("(Landroid/content/Context;J)V"), &made_with)
+    let arguments = [JValue::Object(activity), JValue::Long(id)];
+    env.new_object(class, jni_sig!("(Landroid/content/Context;J)V"), &arguments)
 }
 
-/// A browser that takes the orders of a desk from now on, and has them once it is on the screen.
-pub(crate) fn view(desk: Rc<RefCell<Desk>>, news: Sender<News>) -> NativeView {
-    let number = next();
-    let view = NativeView::new(move |env, activity| make(env, activity, number));
-    hearing().push(Hearing {
-        number,
-        news,
-        asked: Vec::new(),
-    });
-    desk.borrow_mut().open(Browser {
-        view: view.handle(),
-        number,
-    });
-    on_cleanup(move || desk.borrow_mut().close());
-    view
+fn clients() -> MutexGuard<'static, Vec<Client>> {
+    CLIENTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn next_id() -> jlong {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+pub(crate) struct WebView {
+    view: ViewHandle,
+    id: jlong,
+}
+
+impl WebView {
+    pub(crate) fn execute(&self, command: Command) {
+        match command {
+            Command::Load(Source::Url(url)) => self.call_with(jni_str!("load"), url),
+            Command::Load(Source::Html(html)) => self.call_with(jni_str!("loadHtml"), html),
+            Command::Back => self.call(jni_str!("goBack")),
+            Command::Forward => self.call(jni_str!("goForward")),
+            Command::Reload => self.call(jni_str!("reload")),
+            Command::Stop => self.call(jni_str!("stop")),
+            Command::Evaluate(script, reply) => self.evaluate(script, reply),
+        }
+    }
+
+    fn call(&self, method: &'static JNIStr) {
+        self.view.run(move |env, view| {
+            env.call_method(view, method, jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    fn call_with(&self, method: &'static JNIStr, argument: String) {
+        self.view.run(move |env, view| {
+            let argument = env.new_string(argument)?;
+            let arguments = [JValue::Object(&argument)];
+            env.call_method(view, method, jni_sig!("(Ljava/lang/String;)V"), &arguments)?;
+            Ok(())
+        });
+    }
+
+    fn evaluate(&self, script: String, reply: ScriptReply) {
+        let script_id = next_id();
+        if let Some(client) = clients().iter_mut().find(|client| client.id == self.id) {
+            client.scripts.push((script_id, reply));
+        }
+        self.view.run(move |env, view| {
+            let script = env.new_string(script)?;
+            let arguments = [JValue::Object(&script), JValue::Long(script_id)];
+            let signature = jni_sig!("(Ljava/lang/String;J)V");
+            env.call_method(view, jni_str!("evaluate"), signature, &arguments)?;
+            Ok(())
+        });
+    }
+}
+
+impl Drop for WebView {
+    fn drop(&mut self) {
+        clients().retain(|client| client.id != self.id);
+        self.execute(Command::Stop);
+    }
+}
+
+fn to_string(env: &mut Env, text: &JString) -> errors::Result<String> {
+    if text.is_null() {
+        return Ok(String::new());
+    }
+    text.try_to_string(env)
+}
+
+#[expect(clippy::too_many_arguments, reason = "JNI adds two of its own")]
+fn state_changed<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    url: JString<'local>,
+    title: JString<'local>,
+    progress: jint,
+    can_go_back: jboolean,
+    can_go_forward: jboolean,
+) -> errors::Result<()> {
+    let state = PageState {
+        url: to_string(env, &url)?,
+        title: to_string(env, &title)?,
+        progress: progress as f32 / 100.0,
+        is_loading: progress < 100,
+        can_go_back,
+        can_go_forward,
+    };
+    if let Some(client) = clients().iter().find(|client| client.id == id) {
+        client.state.send(state);
+    }
+    Ok(())
+}
+
+fn script_finished<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    script_id: jlong,
+    result: JString<'local>,
+) -> errors::Result<()> {
+    let result = to_string(env, &result)?;
+    if let Some(reply) = take_script(id, script_id) {
+        reply.send(parse_result(result));
+    }
+    Ok(())
+}
+
+fn take_script(id: jlong, script_id: jlong) -> Option<ScriptReply> {
+    let mut clients = clients();
+    let scripts = &mut clients.iter_mut().find(|client| client.id == id)?.scripts;
+    let index = scripts.iter().position(|(id, _)| *id == script_id)?;
+    Some(scripts.swap_remove(index).1)
 }

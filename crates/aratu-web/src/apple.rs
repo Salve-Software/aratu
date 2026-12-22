@@ -1,24 +1,23 @@
-//! `WKWebView`, which iOS and macOS have alike.
+//! `WKWebView`, on iOS and macOS.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
-use aratu_ui::{NativeView, Sender, on_cleanup};
+use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send};
 use objc2_core_foundation::CGRect;
-use objc2_foundation::{NSArray, NSError, NSString, NSURL};
+use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::{Desk, Error, News, Order, Source, outcome};
+use crate::{Command, Controller, Error, PageState, Source, parse_result};
 
 #[link(name = "WebKit", kind = "framework")]
 unsafe extern "C" {}
 
-/// The properties of a browser that tell of its page.
-const TELLING: [&str; 6] = [
+const OBSERVED_KEYS: [&str; 6] = [
     "URL",
     "title",
     "estimatedProgress",
@@ -27,173 +26,209 @@ const TELLING: [&str; 6] = [
     "canGoForward",
 ];
 
-fn news_of(browser: &AnyObject) -> News {
-    // SAFETY: it is a `WKWebView`, which has these, on the main thread.
-    unsafe {
-        let address: Option<Retained<NSURL>> = msg_send![browser, URL];
-        let title: Option<Retained<NSString>> = msg_send![browser, title];
-        let progress: f64 = msg_send![browser, estimatedProgress];
-        let address = address.and_then(|address| address.absoluteString());
-        News {
-            address: address.map_or_else(String::new, |address| address.to_string()),
-            title: title.map_or_else(String::new, |title| title.to_string()),
-            progress: progress as f32,
-            loads: msg_send![browser, isLoading],
-            goes_back: msg_send![browser, canGoBack],
-            goes_forward: msg_send![browser, canGoForward],
-        }
-    }
+pub(crate) fn native_view(
+    controller: Rc<RefCell<Controller>>,
+    state: Sender<PageState>,
+) -> NativeView {
+    NativeView::new(move |main| {
+        let web_view = WebView::new(main, state);
+        let view = web_view.view.clone();
+        controller.borrow_mut().attach(web_view);
+        on_cleanup(move || controller.borrow_mut().detach());
+        view
+    })
 }
 
 define_class!(
-    // SAFETY: `NSObject` asks nothing of its subclasses, and `Watch` has no `Drop`.
+    // SAFETY: `NSObject` has no requirements for subclasses, and `Observer` has no `Drop`.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "AratuPageWatch"]
-    #[ivars = Sender<News>]
-    struct Watch;
+    #[name = "AratuPageObserver"]
+    #[ivars = Sender<PageState>]
+    struct Observer;
 
-    impl Watch {
+    impl Observer {
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
-        fn changed(
+        fn value_changed(
             &self,
-            _property: Option<&NSString>,
-            browser: Option<&AnyObject>,
+            _key: Option<&NSString>,
+            web_view: Option<&AnyObject>,
             _change: Option<&AnyObject>,
             _context: *mut c_void,
         ) {
-            if let Some(browser) = browser {
-                self.ivars().send(news_of(browser));
+            if let Some(web_view) = web_view {
+                self.ivars().send(state_of(web_view));
             }
         }
     }
 );
 
-/// A `WKWebView`, and who watches its page.
-pub(crate) struct Browser {
-    view: Retained<AnyObject>,
-    watch: Retained<Watch>,
+fn state_of(web_view: &AnyObject) -> PageState {
+    // SAFETY: the object is a `WKWebView`, on the main thread, and has these properties.
+    unsafe {
+        let url: Option<Retained<NSURL>> = msg_send![web_view, URL];
+        let title: Option<Retained<NSString>> = msg_send![web_view, title];
+        let progress: f64 = msg_send![web_view, estimatedProgress];
+        let url = url.and_then(|url| url.absoluteString());
+        PageState {
+            url: url.map_or_else(String::new, |url| url.to_string()),
+            title: title.map_or_else(String::new, |title| title.to_string()),
+            progress: progress as f32,
+            is_loading: msg_send![web_view, isLoading],
+            can_go_back: msg_send![web_view, canGoBack],
+            can_go_forward: msg_send![web_view, canGoForward],
+        }
+    }
 }
 
-impl Browser {
-    fn new(main: MainThreadMarker, news: Sender<News>) -> Self {
-        let watch = Watch::alloc(main).set_ivars(news);
-        // SAFETY: the initializers of `NSObject` and `WKWebView`, on the main thread, and a watch
-        // that answers for each property it is given and stays for as long as it has them.
-        unsafe {
-            let watch: Retained<Watch> = msg_send![super(watch), init];
-            let options: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
+pub(crate) struct WebView {
+    view: Retained<AnyObject>,
+    observer: Retained<Observer>,
+}
+
+impl WebView {
+    fn new(main: MainThreadMarker, state: Sender<PageState>) -> Self {
+        let observer = Observer::alloc(main).set_ivars(state);
+        // SAFETY: these are the initializers of the two classes, on the main thread.
+        let (view, observer) = unsafe {
+            let observer: Retained<Observer> = msg_send![super(observer), init];
+            let configuration: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
             let view: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
             let view: Retained<AnyObject> =
-                msg_send![view, initWithFrame: CGRect::ZERO, configuration: &*options];
-            for property in TELLING {
-                let _: () = msg_send![
-                    &*view,
-                    addObserver: &*watch,
-                    forKeyPath: &*NSString::from_str(property),
-                    options: 0_usize,
-                    context: std::ptr::null_mut::<c_void>()
-                ];
-            }
-            Self { view, watch }
-        }
-    }
-
-    pub(crate) fn obey(&self, order: Order) {
-        let view = &*self.view;
-        // SAFETY: methods of `WKWebView`, with what they take, on the main thread; what the ones
-        // that go somewhere return is let go of. A script is answered with what it gave, or with why
-        // it gave nothing, and either may be missing.
-        unsafe {
-            let _: Option<Retained<AnyObject>> = match order {
-                Order::Go(Source::Address(address)) => {
-                    let Some(address) = NSURL::URLWithString(&NSString::from_str(&address)) else {
-                        return;
-                    };
-                    let request: Retained<AnyObject> =
-                        msg_send![class!(NSURLRequest), requestWithURL: &*address];
-                    msg_send![view, loadRequest: &*request]
-                }
-                Order::Go(Source::Html(html)) => {
-                    let nowhere: Option<&NSURL> = None;
-                    msg_send![view, loadHTMLString: &*NSString::from_str(&html), baseURL: nowhere]
-                }
-                Order::Back => msg_send![view, goBack],
-                Order::Forward => msg_send![view, goForward],
-                Order::Reload => msg_send![view, reload],
-                Order::Stop => return msg_send![view, stopLoading],
-                Order::Run(script, replier) => {
-                    let replier = Cell::new(Some(replier));
-                    let done = RcBlock::new(move |given: *mut AnyObject, error: *mut NSError| {
-                        let answer = answer(given.as_ref(), error.as_ref());
-                        if let Some(replier) = replier.take() {
-                            replier.send(answer);
-                        }
-                    });
-                    let script = NSString::from_str(&script);
-                    return msg_send![
-                        view,
-                        evaluateJavaScript: &*script,
-                        completionHandler: &*done
-                    ];
-                }
-            };
-        }
-    }
-}
-
-impl Drop for Browser {
-    fn drop(&mut self) {
-        for property in TELLING {
-            // SAFETY: the watch was given each of these when the browser was made.
+                msg_send![view, initWithFrame: CGRect::ZERO, configuration: &*configuration];
+            (view, observer)
+        };
+        for key in OBSERVED_KEYS {
+            // SAFETY: the observer outlives the observation, which ends in `drop`.
             let _: () = unsafe {
                 msg_send![
-                    &*self.view,
-                    removeObserver: &*self.watch,
-                    forKeyPath: &*NSString::from_str(property)
+                    &*view,
+                    addObserver: &*observer,
+                    forKeyPath: &*NSString::from_str(key),
+                    options: 0_usize,
+                    context: std::ptr::null_mut::<c_void>()
                 ]
             };
         }
-        // SAFETY: a method of `WKWebView`, on the main thread.
-        let _: () = unsafe { msg_send![&*self.view, stopLoading] };
+        Self { view, observer }
+    }
+
+    pub(crate) fn execute(&self, command: Command) {
+        match command {
+            Command::Load(Source::Url(url)) => self.load(&url),
+            Command::Load(Source::Html(html)) => self.load_html(&html),
+            Command::Evaluate(script, reply) => self.evaluate(&script, reply),
+            Command::Back => self.navigate(Navigation::Back),
+            Command::Forward => self.navigate(Navigation::Forward),
+            Command::Reload => self.navigate(Navigation::Reload),
+            Command::Stop => self.stop(),
+        }
+    }
+
+    fn load(&self, url: &str) {
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            return;
+        };
+        // SAFETY: the view is a `WKWebView`, on the main thread.
+        let _: Option<Retained<AnyObject>> = unsafe {
+            let request: Retained<AnyObject> =
+                msg_send![class!(NSURLRequest), requestWithURL: &*url];
+            msg_send![&*self.view, loadRequest: &*request]
+        };
+    }
+
+    fn load_html(&self, html: &str) {
+        let html = NSString::from_str(html);
+        let base_url: Option<&NSURL> = None;
+        // SAFETY: the view is a `WKWebView`, on the main thread.
+        let _: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*self.view, loadHTMLString: &*html, baseURL: base_url] };
+    }
+
+    fn navigate(&self, navigation: Navigation) {
+        // SAFETY: the view is a `WKWebView`, on the main thread.
+        let _: Option<Retained<AnyObject>> = unsafe {
+            match navigation {
+                Navigation::Back => msg_send![&*self.view, goBack],
+                Navigation::Forward => msg_send![&*self.view, goForward],
+                Navigation::Reload => msg_send![&*self.view, reload],
+            }
+        };
+    }
+
+    fn stop(&self) {
+        // SAFETY: the view is a `WKWebView`, on the main thread.
+        unsafe { msg_send![&*self.view, stopLoading] }
+    }
+
+    fn evaluate(&self, script: &str, reply: ReplySender<Result<String, Error>>) {
+        let reply = Cell::new(Some(reply));
+        let completion = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+            // SAFETY: both are null or alive during the call.
+            let result = unsafe { script_result(value.as_ref(), error.as_ref()) };
+            if let Some(reply) = reply.take() {
+                reply.send(result);
+            }
+        });
+        // SAFETY: the view is a `WKWebView`, on the main thread, where it runs the block once.
+        unsafe {
+            msg_send![
+                &*self.view,
+                evaluateJavaScript: &*NSString::from_str(script),
+                completionHandler: &*completion
+            ]
+        }
     }
 }
 
-/// What a script gave, written in JSON, or why it gave nothing.
-fn answer(given: Option<&AnyObject>, error: Option<&NSError>) -> Result<String, Error> {
+enum Navigation {
+    Back,
+    Forward,
+    Reload,
+}
+
+impl Drop for WebView {
+    fn drop(&mut self) {
+        for key in OBSERVED_KEYS {
+            // SAFETY: `new` added the observer for each of these keys.
+            let _: () = unsafe {
+                msg_send![
+                    &*self.view,
+                    removeObserver: &*self.observer,
+                    forKeyPath: &*NSString::from_str(key)
+                ]
+            };
+        }
+        self.stop();
+    }
+}
+
+fn script_result(value: Option<&AnyObject>, error: Option<&NSError>) -> Result<String, Error> {
     if let Some(error) = error {
         return Err(Error::Script(error.localizedDescription().to_string()));
     }
-    let Some(given) = given else {
+    let Some(value) = value else {
         return Ok("null".into());
     };
-    let list = NSArray::from_slice(&[given]);
-    // SAFETY: class methods of `NSJSONSerialization` with what they take: a list is written only if
-    // all that is in it can be.
-    let written: Option<Retained<objc2_foundation::NSData>> = unsafe {
-        let class = class!(NSJSONSerialization);
-        let can_be: bool = msg_send![class, isValidJSONObject: &*list];
-        if !can_be {
-            return Err(Error::Script("it gave what JSON has no word for".into()));
-        }
-        let unwanted: *mut *mut NSError = std::ptr::null_mut();
-        msg_send![class, dataWithJSONObject: &*list, options: 0_usize, error: unwanted]
-    };
-    let written = written.map(|written| written.to_vec()).unwrap_or_default();
-    let written = String::from_utf8(written).unwrap_or_default();
-    let inside = written
-        .strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(']'));
-    outcome(inside.unwrap_or_default().to_owned())
+    let json = to_json(value).ok_or_else(|| Error::Script("the result is not JSON".into()))?;
+    parse_result(json)
 }
 
-/// A browser that takes the orders of a desk while it is on the screen.
-pub(crate) fn view(desk: Rc<RefCell<Desk>>, news: Sender<News>) -> NativeView {
-    NativeView::new(move |main| {
-        let browser = Browser::new(main, news);
-        let view = browser.view.clone();
-        desk.borrow_mut().open(browser);
-        on_cleanup(move || desk.borrow_mut().close());
-        view
-    })
+// `NSJSONSerialization` only takes a collection at the top level.
+fn to_json(value: &AnyObject) -> Option<String> {
+    let array = NSArray::from_slice(&[value]);
+    let serialization = class!(NSJSONSerialization);
+    // SAFETY: both are class methods of `NSJSONSerialization`, and the first one validates the
+    // argument of the second.
+    let data: Option<Retained<NSData>> = unsafe {
+        let is_valid: bool = msg_send![serialization, isValidJSONObject: &*array];
+        if !is_valid {
+            return None;
+        }
+        let error: *mut *mut NSError = std::ptr::null_mut();
+        msg_send![serialization, dataWithJSONObject: &*array, options: 0_usize, error: error]
+    };
+    let json = String::from_utf8(data?.to_vec()).ok()?;
+    let value = json.strip_prefix('[')?.strip_suffix(']')?;
+    Some(value.to_owned())
 }

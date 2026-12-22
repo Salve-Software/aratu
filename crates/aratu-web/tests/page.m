@@ -1,14 +1,14 @@
-// Looks at the `browser` example from inside its own process: where UIKit has the page, who gets the
-// touches on it, and what of the app's own is over it.
+// Tests the `browser` example from inside its process: the position of the web view, who gets the
+// touches over it, and what the app draws on top.
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
-static UIView *find(UIView *view, BOOL (^wanted)(UIView *)) {
-    if (wanted(view)) {
-        return view;
+static UIView *findView(UIView *root, BOOL (^matches)(UIView *)) {
+    if (matches(root)) {
+        return root;
     }
-    for (UIView *inside in view.subviews) {
-        UIView *found = find(inside, wanted);
+    for (UIView *child in root.subviews) {
+        UIView *found = findView(child, matches);
         if (found) {
             return found;
         }
@@ -16,10 +16,10 @@ static UIView *find(UIView *view, BOOL (^wanted)(UIView *)) {
     return nil;
 }
 
-static UIView *surface(void) {
+static UIView *aratuView(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            UIView *found = find(window, ^BOOL(UIView *view) {
+            UIView *found = findView(window, ^BOOL(UIView *view) {
                 return [NSStringFromClass(view.class) isEqualToString:@"AratuView"];
             });
             if (found) {
@@ -30,22 +30,26 @@ static UIView *surface(void) {
     return nil;
 }
 
-static WKWebView *page(void) {
-    return (WKWebView *)find(surface(), ^BOOL(UIView *view) {
+static WKWebView *webView(void) {
+    return (WKWebView *)findView(aratuView(), ^BOOL(UIView *view) {
         return [view isKindOfClass:WKWebView.class];
     });
 }
 
-static CGRect place(void) {
-    return [page() convertRect:page().bounds toView:surface()];
+static CGRect webViewFrame(void) {
+    return [webView() convertRect:webView().bounds toView:aratuView()];
 }
 
-static CGPoint middle(CGRect rect) {
+static CGPoint center(CGRect rect) {
     return CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
 }
 
-static id named(NSString *label) {
-    for (id element in surface().accessibilityElements) {
+static UIView *viewAt(CGPoint point) {
+    return [aratuView() hitTest:point withEvent:nil];
+}
+
+static id elementLabeled(NSString *label) {
+    for (id element in aratuView().accessibilityElements) {
         if (![element isKindOfClass:UIView.class]
             && [[element accessibilityLabel] isEqualToString:label]) {
             return element;
@@ -54,99 +58,102 @@ static id named(NSString *label) {
     return nil;
 }
 
-// How light the screen is at a point, from 0 to 255.
-static int light(CGPoint point) {
+static int brightnessAt(CGPoint point) {
+    CGRect bounds = aratuView().bounds;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
     format.scale = 1;
     UIGraphicsImageRenderer *renderer =
-        [[UIGraphicsImageRenderer alloc] initWithBounds:surface().bounds format:format];
+        [[UIGraphicsImageRenderer alloc] initWithBounds:bounds format:format];
     UIImage *image = [renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
-        [surface() drawViewHierarchyInRect:surface().bounds afterScreenUpdates:YES];
+        [aratuView() drawViewHierarchyInRect:bounds afterScreenUpdates:YES];
     }];
     unsigned char pixel[4] = {0};
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef one = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space,
-                                             (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGContextTranslateCTM(one, -point.x, point.y - surface().bounds.size.height + 1);
-    CGContextDrawImage(one, surface().bounds, image.CGImage);
-    CGContextRelease(one);
+    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space,
+                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGContextTranslateCTM(context, -point.x, point.y - bounds.size.height + 1);
+    CGContextDrawImage(context, bounds, image.CGImage);
+    CGContextRelease(context);
     CGColorSpaceRelease(space);
     return (pixel[0] + pixel[1] + pixel[2]) / 3;
 }
 
-static void fail(NSString *what) {
-    printf("FAILED: %s\nThe page is at %s of %s. On the screen:\n", what.UTF8String,
-           NSStringFromCGRect(place()).UTF8String,
-           NSStringFromCGRect(surface().bounds).UTF8String);
-    for (id element in surface().accessibilityElements) {
+static void fail(NSString *message) {
+    printf("FAILED: %s\nThe web view is at %s in %s. Accessibility elements:\n",
+           message.UTF8String, NSStringFromCGRect(webViewFrame()).UTF8String,
+           NSStringFromCGRect(aratuView().bounds).UTF8String);
+    for (id element in aratuView().accessibilityElements) {
         printf("  %s '%s'\n", NSStringFromClass([element class]).UTF8String,
                [element accessibilityLabel].UTF8String);
     }
     exit(1);
 }
 
-static void check(NSString *what, BOOL (^holds)(void)) {
+static void check(NSString *what, BOOL (^condition)(void)) {
     dispatch_sync(dispatch_get_main_queue(), ^{
-        if (!holds()) {
-            fail([@"not so: " stringByAppendingString:what]);
+        if (!condition()) {
+            fail([@"expected that " stringByAppendingString:what]);
         }
         printf("  %s\n", what.UTF8String);
     });
 }
 
-static void await(NSString *what, BOOL (^look)(void)) {
-    __block BOOL found = NO;
-    for (int tries = 0; tries < 160 && !found; tries++) {
+static void waitUntil(NSString *what, BOOL (^condition)(void)) {
+    __block BOOL holds = NO;
+    for (int attempt = 0; attempt < 160 && !holds; attempt++) {
         usleep(50000);
         dispatch_sync(dispatch_get_main_queue(), ^{
-            found = look();
+            holds = condition();
         });
     }
     dispatch_sync(dispatch_get_main_queue(), ^{
-        if (!found) {
-            fail([@"no sign of " stringByAppendingString:what]);
+        if (!holds) {
+            fail([@"timed out waiting until " stringByAppendingString:what]);
         }
         printf("  %s\n", what.UTF8String);
     });
 }
 
-static void use(void) {
-    await(@"the page, which came", ^BOOL {
-        return [page().title isEqualToString:@"The mangrove"] && !page().isLoading;
+static void testPage(void) {
+    waitUntil(@"the page is loaded", ^BOOL {
+        return [webView().title isEqualToString:@"The mangrove"] && !webView().isLoading;
     });
-    check(@"it has all the room under the bar", ^BOOL {
-        CGRect bounds = surface().bounds;
-        CGRect at = place();
-        return at.origin.x == 0 && at.origin.y > 60 && at.origin.y < 200
-            && at.size.width == bounds.size.width && CGRectGetMaxY(at) == bounds.size.height;
+    check(@"the web view fills the space below the bar", ^BOOL {
+        CGRect bounds = aratuView().bounds;
+        CGRect frame = webViewFrame();
+        return frame.origin.x == 0 && frame.origin.y > 60 && frame.origin.y < 200
+            && frame.size.width == bounds.size.width
+            && CGRectGetMaxY(frame) == bounds.size.height;
     });
-    check(@"a touch on it is its own", ^BOOL {
-        UIView *hit = [surface() hitTest:middle(place()) withEvent:nil];
-        return hit != nil && [hit isDescendantOfView:page()];
+    check(@"the page gets the touches on it", ^BOOL {
+        UIView *hit = viewAt(center(webViewFrame()));
+        return hit != nil && [hit isDescendantOfView:webView()];
     });
-    check(@"one on the bar is the app's", ^BOOL {
-        CGPoint above = CGPointMake(middle(place()).x, place().origin.y - 20);
-        return [surface() hitTest:above withEvent:nil] == surface();
+    check(@"the app gets the touches on the bar", ^BOOL {
+        CGPoint onBar = CGPointMake(center(webViewFrame()).x, webViewFrame().origin.y - 20);
+        return viewAt(onBar) == aratuView();
     });
-    check(@"a reader goes from the bar to what is in the page", ^BOOL {
-        for (id element in surface().accessibilityElements) {
-            if ([element isKindOfClass:UIView.class] && [page() isDescendantOfView:element]) {
-                return named(@"Back") != nil;
+    check(@"VoiceOver finds the bar and the page", ^BOOL {
+        for (id element in aratuView().accessibilityElements) {
+            if ([element isKindOfClass:UIView.class] && [webView() isDescendantOfView:element]) {
+                return elementLabeled(@"Back") != nil;
             }
         }
         return NO;
     });
-    __block int before = 0;
-    __block CGPoint margin;
-    await(@"the page, drawn", ^BOOL {
-        margin = CGPointMake(6, place().origin.y + 300);
-        before = light(margin);
-        return before > 240;
-    });
+}
 
-    check(@"the sheet is asked for", ^BOOL { return [named(@"More") accessibilityActivate]; });
-    await(@"what a script says of the page", ^BOOL {
-        for (id element in surface().accessibilityElements) {
+static void testSheet(void) {
+    __block int brightness = 0;
+    __block CGPoint margin;
+    waitUntil(@"the page is drawn", ^BOOL {
+        margin = CGPointMake(6, webViewFrame().origin.y + 300);
+        brightness = brightnessAt(margin);
+        return brightness > 240;
+    });
+    check(@"the sheet opens", ^BOOL { return [elementLabeled(@"More") accessibilityActivate]; });
+    waitUntil(@"the sheet shows the result of a script", ^BOOL {
+        for (id element in aratuView().accessibilityElements) {
             NSString *label = [element accessibilityLabel];
             if ([label hasSuffix:@" words"] && label.integerValue > 100) {
                 return YES;
@@ -154,23 +161,26 @@ static void use(void) {
         }
         return NO;
     });
-    await(@"the sheet's shade over the page", ^BOOL {
-        int now = light(margin);
-        return now > 100 && now < before - 60;
+    waitUntil(@"the page is dimmed", ^BOOL {
+        int dimmed = brightnessAt(margin);
+        return dimmed > 100 && dimmed < brightness - 60;
     });
-    check(@"which takes the touches there", ^BOOL {
-        return [surface() hitTest:middle(place()) withEvent:nil] == surface();
+    check(@"the sheet gets the touches over the page", ^BOOL {
+        return viewAt(center(webViewFrame())) == aratuView();
     });
-    check(@"the sheet is put away", ^BOOL { return [named(@"Done") accessibilityActivate]; });
-    await(@"the page as it was", ^BOOL {
-        UIView *hit = [surface() hitTest:middle(place()) withEvent:nil];
-        return [hit isDescendantOfView:page()] && light(margin) == before;
+    check(@"the sheet closes", ^BOOL { return [elementLabeled(@"Done") accessibilityActivate]; });
+    waitUntil(@"the page is as it was", ^BOOL {
+        UIView *hit = viewAt(center(webViewFrame()));
+        return [hit isDescendantOfView:webView()] && brightnessAt(margin) == brightness;
     });
-    printf("ok\n");
-    exit(0);
 }
 
-__attribute__((constructor)) static void begin(void) {
+__attribute__((constructor)) static void start(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ use(); });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        testPage();
+        testSheet();
+        printf("ok\n");
+        exit(0);
+    });
 }

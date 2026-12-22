@@ -1,6 +1,5 @@
 #!/bin/sh
-# Opens the `browser` example on the booted iOS simulator and looks at it from inside: where the page
-# is, who gets the touches on it, and what is drawn over it:
+# Tests the `browser` example on the booted iOS simulator, from inside its process.
 #   sh crates/aratu-web/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -14,5 +13,5 @@ xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
     -framework WebKit "$here/tests/page.m" -o "$out/page.dylib"
 xcrun simctl install booted "$app"
 SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$out/page.dylib" xcrun simctl launch --console \
-    --terminate-running-process booted dev.aratu.browser | tee "$out/said.txt"
-grep -q '^ok$' "$out/said.txt"
+    --terminate-running-process booted dev.aratu.browser | tee "$out/output.txt"
+grep -q '^ok$' "$out/output.txt"

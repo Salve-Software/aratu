@@ -1,6 +1,6 @@
 [package]
 name = "aratu-web"
-description = "Pages of the web among the elements of an app, in the browser the system has for apps."
+description = "Web pages as elements, shown by the web view of the system."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

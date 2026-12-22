@@ -34,7 +34,7 @@ impl Browser {
     /// A browser at the page the app has with it.
     pub fn at_home() -> Self {
         let page = Page::new();
-        page.show(HOME);
+        page.load_html(HOME);
         Self {
             page,
             sheet: signal(false),
@@ -46,7 +46,7 @@ impl Browser {
         self.words.set(None);
         self.sheet.set(true);
         spawn(async move {
-            let count = self.page.run(COUNT).await;
+            let count = self.page.evaluate(COUNT).await;
             self.words
                 .set(Some(count.unwrap_or_else(|error| error.to_string())));
         });
@@ -147,13 +147,13 @@ fn bar(browser: Browser) -> Element {
             || BACK,
             "Back",
             move || page.can_go_back(),
-            move || page.back(),
+            move || page.go_back(),
         ))
         .child(button(
             || FORWARD,
             "Forward",
             move || page.can_go_forward(),
-            move || page.forward(),
+            move || page.go_forward(),
         ))
         .child(field)
         .child(button(turn, "Load again", || true, turned))

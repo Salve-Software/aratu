@@ -1,7 +1,7 @@
-//! Pages of the web among the elements of an app, in the browser the system has for apps.
+//! Web pages as elements, shown by the web view of the system.
 #![expect(
     unsafe_code,
-    reason = "the system's web views are Objective-C and Java"
+    reason = "the web views of the system are Objective-C and Java"
 )]
 
 #[cfg(target_os = "android")]
@@ -9,7 +9,7 @@ mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
-mod nowhere;
+mod unsupported;
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -18,13 +18,13 @@ use std::rc::Rc;
 use aratu_ui::{Element, ReplySender, Signal, listen, native, reply, signal, untrack};
 
 #[cfg(target_os = "android")]
-use android as system;
+use android as platform;
 #[cfg(target_vendor = "apple")]
-use apple as system;
+use apple as platform;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
-use nowhere as system;
+use unsupported as platform;
 
-/// Why a script gave nothing back.
+/// Why a script returned no result.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("the page is not on the screen")]
@@ -33,112 +33,89 @@ pub enum Error {
     Script(String),
 }
 
-/// Where a page comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Source {
-    Address(String),
+    Url(String),
     Html(String),
 }
 
-/// What a script that failed gives in place of what it would, before the letters of why.
-const FAILED: &str = "{\"aratu: the script failed\":[";
-
-/// A script that tells why it fails by itself, in the same way in every browser.
-fn guarded(script: &str) -> String {
-    let why = "Array.from(String(error), letter => letter.codePointAt(0))";
-    format!("try {{\n{script}\n}} catch (error) {{ ({FAILED}...{why}]}}) }}")
-}
-
-/// What came of a guarded script by what it gave, written in JSON.
-#[cfg_attr(
-    not(any(target_vendor = "apple", target_os = "android", test)),
-    expect(dead_code, reason = "no script runs where no page is shown")
-)]
-fn outcome(given: String) -> Result<String, Error> {
-    let why = given.strip_prefix(FAILED);
-    let Some(why) = why.and_then(|why| why.strip_suffix("]}")) else {
-        return Ok(given);
-    };
-    let letters = why.split(',').filter_map(|letter| letter.parse().ok());
-    Err(Error::Script(letters.filter_map(char::from_u32).collect()))
-}
-
-/// What is asked of a browser.
 #[derive(Debug)]
-enum Order {
-    Go(Source),
+enum Command {
+    Load(Source),
     Back,
     Forward,
     Reload,
     Stop,
-    Run(String, ReplySender<Result<String, Error>>),
+    Evaluate(String, ReplySender<Result<String, Error>>),
 }
 
-/// What a browser tells of the page it has.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct News {
-    address: String,
+struct PageState {
+    url: String,
     title: String,
     progress: f32,
-    loads: bool,
-    goes_back: bool,
-    goes_forward: bool,
+    is_loading: bool,
+    can_go_back: bool,
+    can_go_forward: bool,
 }
 
-/// The browser while the page is on the screen, what was asked of it while it was not, and what it
-/// goes back to when it comes again.
+// A page has a web view only while it is on the screen. Commands wait for one, and a new one loads
+// what the last one showed.
 #[derive(Default)]
-struct Desk {
-    browser: Option<system::Browser>,
-    orders: Vec<Order>,
-    last: Option<Source>,
+struct Controller {
+    web_view: Option<platform::WebView>,
+    queue: Vec<Command>,
+    source: Option<Source>,
 }
 
-impl Desk {
-    fn ask(&mut self, order: Order) {
-        if let Order::Go(source) = &order {
-            self.last = Some(source.clone());
+impl Controller {
+    fn execute(&mut self, command: Command) {
+        if let Command::Load(source) = &command {
+            self.source = Some(source.clone());
         }
-        match &self.browser {
-            Some(browser) => browser.obey(order),
-            None => self.orders.push(order),
+        match &self.web_view {
+            Some(web_view) => web_view.execute(command),
+            None => self.queue.push(command),
         }
     }
 
     #[cfg_attr(
         not(any(target_vendor = "apple", target_os = "android")),
-        expect(dead_code, reason = "no browser comes where none is shown")
+        expect(dead_code, reason = "this platform has no web view")
     )]
-    fn open(&mut self, browser: system::Browser) {
-        let is_told = |order: &Order| matches!(order, Order::Go(_));
-        if !self.orders.iter().any(is_told)
-            && let Some(last) = self.last.clone()
-        {
-            browser.obey(Order::Go(last));
+    fn attach(&mut self, web_view: platform::WebView) {
+        let has_load = self
+            .queue
+            .iter()
+            .any(|command| matches!(command, Command::Load(_)));
+        if !has_load && let Some(source) = self.source.clone() {
+            web_view.execute(Command::Load(source));
         }
-        self.orders.drain(..).for_each(|order| browser.obey(order));
-        self.browser = Some(browser);
+        for command in self.queue.drain(..) {
+            web_view.execute(command);
+        }
+        self.web_view = Some(web_view);
     }
 
     #[cfg_attr(
         not(any(target_vendor = "apple", target_os = "android")),
-        expect(dead_code, reason = "no browser leaves where none is shown")
+        expect(dead_code, reason = "this platform has no web view")
     )]
-    fn close(&mut self) {
-        self.browser = None;
+    fn detach(&mut self) {
+        self.web_view = None;
     }
 }
 
-/// A page of the web, or what is told of it. It lasts as long as the scope it was made in.
+/// A web page. It lives as long as the scope that created it, and its getters are reactive.
 #[derive(Clone, Copy)]
 pub struct Page {
-    address: Signal<String>,
+    url: Signal<String>,
     title: Signal<String>,
     progress: Signal<f32>,
-    loads: Signal<bool>,
-    goes_back: Signal<bool>,
-    goes_forward: Signal<bool>,
-    desk: Signal<Rc<RefCell<Desk>>>,
+    is_loading: Signal<bool>,
+    can_go_back: Signal<bool>,
+    can_go_forward: Signal<bool>,
+    controller: Signal<Rc<RefCell<Controller>>>,
 }
 
 impl Default for Page {
@@ -148,113 +125,135 @@ impl Default for Page {
 }
 
 impl Page {
-    /// An empty page.
+    /// Creates an empty page.
     pub fn new() -> Self {
         Self {
-            address: signal(String::new()),
+            url: signal(String::new()),
             title: signal(String::new()),
             progress: signal(0.0),
-            loads: signal(false),
-            goes_back: signal(false),
-            goes_forward: signal(false),
-            desk: signal(Rc::default()),
+            is_loading: signal(false),
+            can_go_back: signal(false),
+            can_go_forward: signal(false),
+            controller: signal(Rc::default()),
         }
     }
 
-    /// The page at an address, which both phones want to be of `https`.
-    pub fn at(address: impl Into<String>) -> Self {
+    /// Creates a page and loads a URL. iOS and Android only allow `https` by default.
+    pub fn from_url(url: impl Into<String>) -> Self {
         let page = Self::new();
-        page.load(address);
+        page.load(url);
         page
     }
 
-    /// The element that shows the page, in one place at a time; give it a size, or have it `grow`.
+    /// Returns the element that shows the page. Set its size, and mount only one at a time.
     pub fn element(self) -> Element {
-        let news = listen(move |news: News| self.hear(news));
-        let desk = untrack(|| self.desk.get());
-        native(system::view(desk, news))
+        let state = listen(move |state: PageState| self.update(state));
+        native(platform::native_view(self.controller(), state))
     }
 
-    fn hear(self, news: News) {
-        if news.address.contains("://") {
-            let desk = untrack(|| self.desk.get());
-            desk.borrow_mut().last = Some(Source::Address(news.address.clone()));
-        }
-        self.address.set(news.address);
-        self.title.set(news.title);
-        self.progress.set(news.progress);
-        self.loads.set(news.loads);
-        self.goes_back.set(news.goes_back);
-        self.goes_forward.set(news.goes_forward);
+    pub fn load(self, url: impl Into<String>) {
+        let url = url.into();
+        self.url.set(url.clone());
+        self.execute(Command::Load(Source::Url(url)));
     }
 
-    fn ask(self, order: Order) {
-        let desk = untrack(|| self.desk.get());
-        desk.borrow_mut().ask(order);
+    pub fn load_html(self, html: impl Into<String>) {
+        self.execute(Command::Load(Source::Html(html.into())));
     }
 
-    /// Goes to an address.
-    pub fn load(self, address: impl Into<String>) {
-        let address = address.into();
-        self.address.set(address.clone());
-        self.ask(Order::Go(Source::Address(address)));
+    pub fn go_back(self) {
+        self.execute(Command::Back);
     }
 
-    /// Shows a page written in HTML, which is at no address.
-    pub fn show(self, html: impl Into<String>) {
-        self.ask(Order::Go(Source::Html(html.into())));
-    }
-
-    pub fn back(self) {
-        self.ask(Order::Back);
-    }
-
-    pub fn forward(self) {
-        self.ask(Order::Forward);
+    pub fn go_forward(self) {
+        self.execute(Command::Forward);
     }
 
     pub fn reload(self) {
-        self.ask(Order::Reload);
+        self.execute(Command::Reload);
     }
 
     pub fn stop(self) {
-        self.ask(Order::Stop);
+        self.execute(Command::Stop);
     }
 
-    /// Runs a script in the page, once it is on the screen, and gives what its last expression is,
-    /// written in JSON. What it declares with `let`, `const` or `class` ends with it.
-    pub fn run(self, script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>> {
-        let (replier, came) = reply();
-        self.ask(Order::Run(guarded(script.as_ref()), replier));
-        async move { came.await.unwrap_or(Err(Error::NotShown)) }
+    /// Runs JavaScript in the page and returns the value of its last expression as JSON. It waits
+    /// until the page is on the screen.
+    pub fn evaluate(self, script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>> {
+        let (sender, result) = reply();
+        self.execute(Command::Evaluate(wrap_script(script.as_ref()), sender));
+        async move { result.await.unwrap_or(Err(Error::NotShown)) }
     }
 
-    /// Where the page is: the address it was asked for, until the server says otherwise. Reactive,
-    /// as all that is told of the page.
-    pub fn address(self) -> String {
-        self.address.get()
+    pub fn url(self) -> String {
+        self.url.get()
     }
 
     pub fn title(self) -> String {
         self.title.get()
     }
 
-    /// How much of the page has come, from 0 to 1.
+    /// Returns the loaded part of the page, from 0 to 1.
     pub fn progress(self) -> f32 {
         self.progress.get()
     }
 
     pub fn is_loading(self) -> bool {
-        self.loads.get()
+        self.is_loading.get()
     }
 
     pub fn can_go_back(self) -> bool {
-        self.goes_back.get()
+        self.can_go_back.get()
     }
 
     pub fn can_go_forward(self) -> bool {
-        self.goes_forward.get()
+        self.can_go_forward.get()
     }
+
+    fn controller(self) -> Rc<RefCell<Controller>> {
+        untrack(|| self.controller.get())
+    }
+
+    fn execute(self, command: Command) {
+        self.controller().borrow_mut().execute(command);
+    }
+
+    fn update(self, state: PageState) {
+        if state.url.contains("://") {
+            self.controller().borrow_mut().source = Some(Source::Url(state.url.clone()));
+        }
+        self.url.set(state.url);
+        self.title.set(state.title);
+        self.progress.set(state.progress);
+        self.is_loading.set(state.is_loading);
+        self.can_go_back.set(state.can_go_back);
+        self.can_go_forward.set(state.can_go_forward);
+    }
+}
+
+// Android does not report the errors of a script, so the script returns its own: this prefix and
+// the code points of the message, which need no escaping.
+const ERROR_PREFIX: &str = "{\"aratu: the script failed\":[";
+
+fn wrap_script(script: &str) -> String {
+    let code_points = "Array.from(String(error), letter => letter.codePointAt(0))";
+    format!("try {{\n{script}\n}} catch (error) {{ ({ERROR_PREFIX}...{code_points}]}}) }}")
+}
+
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android", test)),
+    expect(dead_code, reason = "this platform has no web view")
+)]
+fn parse_result(json: String) -> Result<String, Error> {
+    let error = json.strip_prefix(ERROR_PREFIX);
+    let Some(code_points) = error.and_then(|rest| rest.strip_suffix("]}")) else {
+        return Ok(json);
+    };
+    let message = code_points
+        .split(',')
+        .filter_map(|code_point| char::from_u32(code_point.parse().ok()?))
+        .collect();
+    Err(Error::Script(message))
 }
 
 #[cfg(test)]
@@ -262,25 +261,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_a_script_gives_is_left_as_it_is() {
-        for given in [
+    fn the_result_of_a_script_is_not_changed() {
+        for json in [
             "null",
             "[1,2]",
             "{\"a\":[1]}",
             "\"{\\\"aratu: the script failed\"",
         ] {
-            assert_eq!(outcome(given.into()), Ok(given.into()));
+            assert_eq!(parse_result(json.into()), Ok(json.into()));
         }
     }
 
     #[test]
-    fn why_a_script_fails_is_read_whatever_it_is_written_with() {
-        let why = "Error: \"so\"\n\\ caranguejo é 🦀";
-        let letters: Vec<_> = why
+    fn an_error_message_can_have_any_character() {
+        let message = "Error: \"so\"\n\\ caranguejo é 🦀";
+        let code_points: Vec<_> = message
             .chars()
-            .map(|letter| u32::from(letter).to_string())
+            .map(|character| u32::from(character).to_string())
             .collect();
-        let given = format!("{FAILED}{}]}}", letters.join(","));
-        assert_eq!(outcome(given), Err(Error::Script(why.into())));
+        let json = format!("{ERROR_PREFIX}{}]}}", code_points.join(","));
+        assert_eq!(parse_result(json), Err(Error::Script(message.into())));
     }
 }
