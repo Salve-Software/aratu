@@ -5,7 +5,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, Window, after_commit};
-use aratu_render::{FrameStart, SyncStats, Viewport, WindowRenderer};
+use aratu_render::{Changes, FrameStart, SyncStats, Told, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
@@ -39,10 +39,11 @@ pub(super) enum With {
     Followed(Instant),
 }
 
-/// The scene as it was last told, what to paint behind it and what to show it with.
+/// What the app tells the thread: what is new in the scene, what is behind it and shown with it.
 #[derive(Default)]
 struct Canvas {
-    quads: Option<QuadRenderer>,
+    changes: Changes,
+    lost: bool,
     clear: Rgba,
     with: With,
     draw_calls: u32,
@@ -161,9 +162,10 @@ fn collect(shared: Arc<Shared>, sent: u64, times: usize) {
     });
 }
 
-/// The app's side: it tells the scene, and that there is a frame in it.
+/// The app's side: it tells what is new in the scene, and that there is a frame in it.
 pub(super) struct Painter {
     shared: Arc<Shared>,
+    told: Told,
     with: With,
     looper: ForeignLooper,
     thread: Option<JoinHandle<()>>,
@@ -181,9 +183,10 @@ impl Painter {
             };
             let _ = ready.send(looper.as_foreign().clone());
             let made = Gpu::new().and_then(|gpu| QuadRenderer::new(&gpu));
-            lock(&drawing.canvas).quads = made.ok();
             let hand = Hand {
                 shared: drawing,
+                quads: made.ok(),
+                changes: Changes::default(),
                 clock,
                 playing: false,
                 drew: false,
@@ -198,6 +201,7 @@ impl Painter {
         let thread = thread.spawn(paint).map_err(|_| Error::Painter)?;
         Ok(Self {
             shared,
+            told: Told::default(),
             with: With::Nothing,
             looper: started.recv().map_err(|_| Error::Painter)?,
             thread: Some(thread),
@@ -332,20 +336,14 @@ impl WindowRenderer for Painter {
             height,
             scale,
         };
-        let synced = {
-            let mut canvas = lock(&self.shared.canvas);
-            if !matches!(self.with, With::Nothing) {
-                canvas.with = std::mem::take(&mut self.with);
-            }
-            let quads = canvas.quads.as_mut();
-            quads.map_or(Ok(SyncStats::default()), |quads| {
-                quads.sync(scene, viewport)
-            })
-        };
-        synced.unwrap_or_else(|error| {
-            lock(&self.shared.orders).failure = Some(error.into());
-            SyncStats::default()
-        })
+        let canvas = &mut *lock(&self.shared.canvas);
+        if !matches!(self.with, With::Nothing) {
+            canvas.with = std::mem::take(&mut self.with);
+        }
+        if std::mem::take(&mut canvas.lost) {
+            self.told = Told::default();
+        }
+        self.told.tell(scene, viewport, &mut canvas.changes)
     }
 
     fn plays_tracks(&self) -> bool {
@@ -368,9 +366,11 @@ impl WindowRenderer for Painter {
     }
 }
 
-/// The thread's side: the window's surface, and when to draw in it.
+/// The thread's side: all that calls the GPU, but to show a frame with the keyboard, and when.
 struct Hand {
     shared: Arc<Shared>,
+    quads: Option<QuadRenderer>,
+    changes: Changes,
     clock: Choreographer,
     playing: bool,
     drew: bool,
@@ -428,9 +428,10 @@ impl Hand {
             *lock(&self.shared.surface) = None;
             self.playing = false;
             if coming.is_none()
-                && let Some(quads) = &mut lock(&self.shared.canvas).quads
+                && let Some(quads) = &mut self.quads
             {
                 quads.release();
+                self.lose();
             }
             let attached = coming.map(|window| {
                 let surface = self.attach(&window, size)?;
@@ -463,20 +464,27 @@ impl Hand {
 
     /// Draws in `window` with what there is, or starts over with the GPU if that does not work.
     fn attach(
-        &self,
+        &mut self,
         window: &Window,
         (width, height): (u32, u32),
     ) -> Result<RenderSurface, aratu_vulkan::Error> {
-        let quads = &mut lock(&self.shared.canvas).quads;
         let attach =
             |quads: &mut QuadRenderer| RenderSurface::new(quads, window.clone(), width, height);
-        if let Some(Ok(surface)) = quads.as_mut().map(attach) {
+        if let Some(Ok(surface)) = self.quads.as_mut().map(attach) {
             return Ok(surface);
         }
         let mut fresh = QuadRenderer::new(&Gpu::new()?)?;
         let surface = attach(&mut fresh)?;
-        *quads = Some(fresh);
+        self.quads = Some(fresh);
+        self.lose();
         Ok(surface)
+    }
+
+    /// Has the app tell all of the scene again: what it told so far is not here any more.
+    fn lose(&self) {
+        let canvas = &mut *lock(&self.shared.canvas);
+        canvas.changes.clear();
+        canvas.lost = true;
     }
 
     fn draw(&mut self) {
@@ -591,10 +599,7 @@ impl Hand {
     /// Waits until the GPU is through with the last frame, and learns how long one takes.
     fn await_frame(&self) -> Result<(), aratu_vulkan::Error> {
         let _part = trace::part(c"gpu");
-        let last = lock(&self.shared.canvas)
-            .quads
-            .as_ref()
-            .map(QuadRenderer::last_frame);
+        let last = self.quads.as_ref().map(QuadRenderer::last_frame);
         last.map_or(Ok(()), |last| last.wait())?;
         let mut orders = lock(&self.shared.orders);
         if let Some(begun) = orders.begun.take() {
@@ -606,37 +611,42 @@ impl Hand {
     /// Draws the scene, if there is something to draw it in, and tells what to show it with.
     fn draw_scene(&mut self) -> Result<With, aratu_vulkan::Error> {
         let frame = within(c"acquire", || self.next_frame())?;
-        let canvas = &mut *lock(&self.shared.canvas);
-        let with = std::mem::take(&mut canvas.with);
-        if let (Some(frame), Some(quads)) = (frame, &mut canvas.quads) {
+        let (with, clear) = {
+            let canvas = &mut *lock(&self.shared.canvas);
+            if frame.is_some() {
+                std::mem::swap(&mut canvas.changes, &mut self.changes);
+            }
+            (std::mem::take(&mut canvas.with), canvas.clear)
+        };
+        if let (Some(frame), Some(quads)) = (frame, &mut self.quads) {
             let frame = match with {
                 With::Nothing => frame,
                 _ => frame.awaited(),
             };
-            canvas.draw_calls = within(c"record", || quads.render(&frame, canvas.clear))?;
+            let changes = &mut self.changes;
+            let drawn = within(c"record", || quads.render(&frame, clear, changes))?;
             self.playing = quads.is_playing();
+            lock(&self.shared.canvas).draw_calls = drawn;
         }
         Ok(with)
     }
 
     /// An image of the window, unless the scene was told for a window of another size.
     fn next_frame(&mut self) -> Result<Option<Frame>, aratu_vulkan::Error> {
+        let Some(quads) = &self.quads else {
+            return Ok(None);
+        };
+        let told = lock(&self.shared.canvas).changes.viewport();
+        let told = told.or(quads.viewport());
         let mut surface = lock(&self.shared.surface);
-        let Some(surface) = surface.as_mut() else {
+        let size = told.map(|told| (told.width, told.height));
+        let Some(surface) = surface
+            .as_mut()
+            .filter(|surface| size == Some(surface.size()))
+        else {
             return Ok(None);
         };
-        let backlog = {
-            let canvas = lock(&self.shared.canvas);
-            let told = canvas.quads.as_ref().filter(|quads| {
-                let told = quads.viewport().map(|told| (told.width, told.height));
-                told == Some(surface.size())
-            });
-            told.map(QuadRenderer::backlog)
-        };
-        let Some(backlog) = backlog else {
-            return Ok(None);
-        };
-        backlog.wait()?;
+        quads.backlog().wait()?;
         for _ in 0..TRIES {
             match surface.acquire()? {
                 Acquired::Frame(frame) => return Ok(Some(frame)),

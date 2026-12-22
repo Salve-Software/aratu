@@ -1,7 +1,7 @@
 //! Runs the conformance tests on the Vulkan backend, on the real GPU, turned every way.
 
 use aratu_render::conformance::{Shot, Stage};
-use aratu_render::{SyncStats, Viewport, conformance_tests};
+use aratu_render::{Changes, SyncStats, Told, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
 use aratu_vulkan::{Error, Gpu, Offscreen, QuadRenderer, Turn};
 
@@ -9,6 +9,8 @@ struct VulkanStage<const TURN: u8> {
     renderer: QuadRenderer,
     target: Offscreen,
     viewport: Viewport,
+    told: Told,
+    changes: Changes,
 }
 
 impl<const TURN: u8> VulkanStage<TURN> {
@@ -23,6 +25,8 @@ impl<const TURN: u8> VulkanStage<TURN> {
                 height,
                 scale,
             },
+            told: Told::default(),
+            changes: Changes::default(),
         })
     }
 }
@@ -41,13 +45,17 @@ impl<const TURN: u8> Stage for VulkanStage<TURN> {
         }
     }
 
+    /// Draws a frame too, for a message is only taken by one; the next is drawn with nothing new.
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-        let synced = self.renderer.sync(scene, self.viewport);
-        synced.expect("room for the scene")
+        let stats = self.told.tell(scene, self.viewport, &mut self.changes);
+        self.shoot(Rgba::TRANSPARENT);
+        stats
     }
 
     fn shoot(&mut self, clear: Rgba) -> Shot {
-        let drawn = self.target.draw(&mut self.renderer, clear);
+        let drawn = self
+            .target
+            .draw(&mut self.renderer, clear, &mut self.changes);
         let pixels = self.target.read(&mut self.renderer);
         Shot {
             draw_calls: drawn.expect("a frame"),

@@ -1,14 +1,14 @@
 use std::time::Instant;
 
-use aratu_render::{Looks, SLOTS_A_DRAW, Start, SyncStats, Viewport, triangles};
-use aratu_scene::{PictureRun, Placement, Rgba, Scene, Track, Transform};
+use aratu_render::{Changes, Looks, SLOTS_A_DRAW, Start, Viewport, triangles};
+use aratu_scene::{PictureRun, Placement, Rgba, Track, Transform};
 use ash::vk;
 use bytemuck::{Pod, Zeroable};
 
 use crate::columns::{ColumnHeap, Span};
 use crate::frames::{self, Frames};
 use crate::gpu::{Error, Gpu};
-use crate::memory::Buffer;
+use crate::memory::{Buffer, Staging};
 use crate::pipelines::Pipelines;
 use crate::surface::Frame;
 use crate::textures::Textures;
@@ -57,14 +57,15 @@ struct GpuLayer {
     track: Option<Track>,
 }
 
-/// Draws a scene from the columns, with a texture per image the pictures show.
+/// Draws a scene it is told of, from columns and a texture for each image, on any one thread.
 pub struct QuadRenderer {
     frames: Frames,
     layers: Vec<GpuLayer>,
-    order: Vec<usize>,
+    order: Vec<u32>,
     triangles: Buffer,
     columns: ColumnHeap,
     textures: Textures,
+    staging: Staging,
     pipelines: Pipelines,
     viewport: Option<Viewport>,
     gpu: Gpu,
@@ -91,6 +92,7 @@ impl QuadRenderer {
             triangles,
             columns: ColumnHeap::new(&gpu.0, pipelines.columns),
             textures: Textures::new(&gpu.0, pipelines.image),
+            staging: Staging::new(&gpu.0),
             pipelines,
             viewport: None,
             gpu: gpu.clone(),
@@ -101,17 +103,20 @@ impl QuadRenderer {
         &self.gpu
     }
 
-    /// Lets go of what the GPU holds for the scene; the next `sync` brings all of it back.
+    /// Lets go of what the GPU holds for the scene, which has to be told anew from then on.
     pub fn release(&mut self) {
         self.frames.finish();
+        self.viewport = None;
+        self.order.clear();
         self.layers.clear();
         self.textures.release();
         self.columns.release();
+        self.staging.release();
     }
 
     /// Bytes of the GPU's memory held for the scene's slots, images and glyphs.
     pub fn held_bytes(&self) -> u64 {
-        self.columns.bytes() + self.textures.bytes()
+        self.columns.bytes() + self.textures.bytes() + self.staging.bytes()
     }
 
     /// Makes the pipelines again if the ones there are do not draw in images of `format`.
@@ -120,55 +125,45 @@ impl QuadRenderer {
         self.pipelines.draw_in(format)
     }
 
-    /// Writes only the pages that changed where the GPU reads them, and leaves the scene clean.
-    pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> Result<SyncStats, Error> {
-        let now = Instant::now();
-        let mut stats = SyncStats::default();
+    /// Brings the GPU what is new in the scene, and leaves the message empty.
+    fn take(&mut self, changes: &mut Changes) -> Result<(), Error> {
+        let Some(viewport) = changes.viewport() else {
+            return Ok(());
+        };
         self.viewport = Some(viewport);
-        self.frames.follow()?;
-
-        scene.take_reorder();
         self.order.clear();
-        self.order.extend(scene.order().iter().map(|id| id.index()));
-        let frames = &mut self.frames;
-        let mut pictures_changed = self.textures.is_behind(&scene.images);
-        for (index, layer) in scene.layers_mut().iter_mut().enumerate() {
-            if index == self.layers.len() {
-                self.layers.push(GpuLayer::default());
-                layer.invalidate();
+        self.order.extend_from_slice(changes.order());
+        let (columns, textures) = (&mut self.columns, &mut self.textures);
+        let (frames, staging) = (&mut self.frames, &mut self.staging);
+        for change in changes.layers() {
+            if change.index >= self.layers.len() {
+                (self.layers).resize_with(change.index + 1, GpuLayer::default);
             }
-            let target = &mut self.layers[index];
-            let columns = &mut self.columns;
-            target.looks.sync(&layer.quads, viewport);
-            columns.sync(&mut target.quads, &mut layer.quads, frames, &mut stats)?;
-            if layer.pictures.is_dirty() {
-                layer.pictures.runs(&mut target.runs);
-                pictures_changed = true;
+            let layer = &mut self.layers[change.index];
+            layer.place = change.place;
+            layer.track = change.track.cloned();
+            layer.looks.resize(change.quads.slots as usize);
+            for told in change.quads.runs() {
+                let first = told.run.slots.start;
+                (layer.looks).take(first, told.rects, told.styles, viewport);
             }
-            let pictures = &mut layer.pictures;
-            columns.sync(&mut target.pictures, pictures, frames, &mut stats)?;
-            columns.sync(&mut target.glyphs, &mut layer.glyphs, frames, &mut stats)?;
-            if layer.take_track_change() {
-                target.track = layer.track().cloned();
+            columns.take(&mut layer.quads, &change.quads, frames, staging)?;
+            columns.take(&mut layer.pictures, &change.pictures, frames, staging)?;
+            columns.take(&mut layer.glyphs, &change.glyphs, frames, staging)?;
+            if let Some(shown) = change.shown {
+                layer.runs.clear();
+                layer.runs.extend_from_slice(shown);
             }
-            layer.advance(now);
-            layer.take_clip_change();
-            layer.take_offset_change();
-            target.place = layer.placement();
         }
-        self.columns.trim();
-
-        if pictures_changed {
-            let shown = self.layers.iter().flat_map(|layer| &layer.runs);
-            let shown = shown.map(|run| run.image);
-            (self.textures).sync_images(&scene.images, shown, frames, &mut stats)?;
-        }
-        (self.textures).sync_atlas(&mut scene.atlas, frames, &mut stats)?;
-        self.textures.trim();
-        Ok(stats)
+        textures.take(changes, frames, staging)?;
+        columns.trim();
+        textures.trim();
+        staging.trim();
+        changes.clear();
+        Ok(())
     }
 
-    /// The drawing area of the last `sync`.
+    /// The drawing area of the last frame.
     pub fn viewport(&self) -> Option<Viewport> {
         self.viewport
     }
@@ -205,13 +200,32 @@ impl QuadRenderer {
         }
     }
 
-    /// Clears the frame and draws the scene from the last `sync`; returns how many draw calls.
-    pub fn render(&mut self, frame: &Frame, clear: Rgba) -> Result<u32, Error> {
-        self.advance(Instant::now());
+    /// Clears the frame and draws the scene as `changes` leave it; returns how many draw calls.
+    pub fn render(
+        &mut self,
+        frame: &Frame,
+        clear: Rgba,
+        changes: &mut Changes,
+    ) -> Result<u32, Error> {
         let commands = self.frames.begin()?;
+        let draw_calls = self.record(commands, frame, clear, changes)?;
+        self.frames.submit(frame.ready, frame.drawn)?;
+        Ok(draw_calls)
+    }
+
+    fn record(
+        &mut self,
+        commands: vk::CommandBuffer,
+        frame: &Frame,
+        clear: Rgba,
+        changes: &mut Changes,
+    ) -> Result<u32, Error> {
+        self.take(changes)?;
+        self.advance(Instant::now());
+        self.columns.record(commands, &mut self.frames);
         self.textures.record(commands, &mut self.frames);
         let start = self.viewport.map(|viewport| {
-            let layers = self.order.iter().map(|index| &self.layers[*index]);
+            let layers = self.order.iter().map(|index| &self.layers[*index as usize]);
             Start::find(
                 viewport,
                 clear,
@@ -250,7 +264,6 @@ impl QuadRenderer {
         let draw_calls = start.map_or(0, |start| self.draw(commands, frame.turn, start));
         // SAFETY: the pass was begun above in the same buffer.
         unsafe { self.gpu.0.handle.cmd_end_render_pass(commands) };
-        self.frames.submit(frame.ready, frame.drawn)?;
         Ok(draw_calls)
     }
 
@@ -271,7 +284,7 @@ impl QuadRenderer {
         };
         let mut scissor = whole;
         for (at, &index) in self.order.iter().enumerate().skip(start.layer) {
-            let layer = &mut self.layers[index];
+            let layer = &mut self.layers[index as usize];
             let Placement { opacity, clip, .. } = layer.place;
             let empty = layer.quads.is_none() && layer.pictures.is_none() && layer.glyphs.is_none();
             if empty || opacity <= 0.0 {
@@ -331,6 +344,7 @@ impl QuadRenderer {
         self.frames.finish();
         self.columns.trim();
         self.textures.trim();
+        self.staging.trim();
     }
 }
 
@@ -440,11 +454,13 @@ fn clear_value(color: Rgba) -> vk::ClearValue {
 
 #[cfg(test)]
 mod tests {
-    use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, QuadStyle, Rect};
+    use std::time::Duration;
+
+    use aratu_render::Told;
+    use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, QuadStyle, Rect, Scene};
 
     use super::*;
     use crate::Offscreen;
-    use crate::frames::Retired;
 
     const VIEWPORT: Viewport = Viewport {
         width: 48,
@@ -455,52 +471,91 @@ mod tests {
     const BLUE: Rgba = Rgba::rgb(0, 0, 255);
     const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 
-    fn open() -> Option<(Gpu, QuadRenderer)> {
-        let gpu = match Gpu::new() {
-            Ok(gpu) => gpu,
-            Err(error) => {
-                eprintln!("skipping GPU test: {error}");
-                return None;
-            }
-        };
-        let renderer = QuadRenderer::new(&gpu).expect("the pipelines");
-        Some((gpu, renderer))
-    }
-
     /// Bytes that go from one half of a buffer to the other, as many times as it takes to be slow.
     const LOAD: u64 = 16 << 20;
 
-    /// Draws a frame that is still not done when this returns, by giving the GPU copies before it.
-    fn draw_late(gpu: &Gpu, renderer: &mut QuadRenderer, target: &Offscreen) {
-        let usage = vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST;
-        let load = Buffer::new(&gpu.0, 2 * LOAD, usage, false).expect("a buffer");
-        let copy = [vk::BufferCopy::default().dst_offset(LOAD).size(LOAD)];
-        let copied = [vk::MemoryBarrier::default()
-            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)];
-        let all = vk::PipelineStageFlags::ALL_COMMANDS;
-        let none = vk::DependencyFlags::empty();
-        for times in (3..16).map(|power| 1 << power) {
-            let commands = renderer.frames.begin().expect("a frame");
-            for _ in 0..times {
-                // SAFETY: the buffer is recording, and the load outlives the frames below.
+    /// A renderer, what it was told and two images to draw in, one frame in each.
+    struct Rig {
+        renderer: QuadRenderer,
+        targets: [Offscreen; 2],
+        load: Buffer,
+        told: Told,
+        changes: Changes,
+    }
+
+    impl Rig {
+        fn open() -> Option<Self> {
+            let gpu = match Gpu::new() {
+                Ok(gpu) => gpu,
+                Err(error) => {
+                    eprintln!("skipping GPU test: {error}");
+                    return None;
+                }
+            };
+            let [width, height] = [VIEWPORT.width, VIEWPORT.height];
+            let target = || Offscreen::new(&gpu, width, height, Turn::None).expect("a target");
+            let usage = vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST;
+            Some(Self {
+                renderer: QuadRenderer::new(&gpu).expect("the pipelines"),
+                targets: [target(), target()],
+                load: Buffer::new(&gpu.0, 2 * LOAD, usage, false).expect("a buffer"),
+                told: Told::default(),
+                changes: Changes::default(),
+            })
+        }
+
+        fn draw(&mut self, scene: &mut Scene, target: usize) {
+            self.told.tell(scene, VIEWPORT, &mut self.changes);
+            let (renderer, changes) = (&mut self.renderer, &mut self.changes);
+            let drawn = self.targets[target].draw(renderer, Rgba::WHITE, changes);
+            drawn.expect("a frame");
+        }
+
+        fn read(&mut self, target: usize) -> Vec<u8> {
+            let pixels = self.targets[target].read(&mut self.renderer);
+            pixels.expect("the pixels")
+        }
+
+        /// Draws in the first target once the GPU has copied something so many times.
+        fn draw_after(&mut self, scene: &mut Scene, copies: u32) -> u64 {
+            self.told.tell(scene, VIEWPORT, &mut self.changes);
+            let commands = self.renderer.frames.begin().expect("a frame");
+            let copy = [vk::BufferCopy::default().dst_offset(LOAD).size(LOAD)];
+            let copied = [vk::MemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)];
+            let all = vk::PipelineStageFlags::ALL_COMMANDS;
+            let none = vk::DependencyFlags::empty();
+            let (device, load) = (&self.renderer.gpu.0.handle, self.load.handle);
+            for _ in 0..copies {
+                // SAFETY: the buffer is recording, and the load goes after the renderer.
                 unsafe {
-                    let device = &gpu.0.handle;
-                    device.cmd_copy_buffer(commands, load.handle, load.handle, &copy);
+                    device.cmd_copy_buffer(commands, load, load, &copy);
                     device.cmd_pipeline_barrier(commands, all, all, none, &copied, &[], &[]);
                 }
             }
-            renderer.frames.submit(None, None).expect("a submission");
-            let late = renderer.frames.next();
-            target.draw(renderer, Rgba::WHITE).expect("a frame");
-            renderer.frames.follow().expect("a device");
-            if renderer.frames.uses(late) {
-                renderer.frames.retire(late, Retired::Load(load));
-                return;
-            }
-            renderer.finish();
+            let (frame, changes) = (self.targets[0].frame(), &mut self.changes);
+            let drawn = (self.renderer).record(commands, &frame, Rgba::WHITE, changes);
+            drawn.expect("room for the scene");
+            let late = self.renderer.frames.next();
+            (self.renderer.frames.submit(None, None)).expect("a submission");
+            late
         }
-        panic!("the GPU was never late");
+
+        /// Draws in the first target a frame that the GPU takes long to get to, and names it.
+        fn draw_late(&mut self, scene: &mut Scene) -> u64 {
+            for copies in (3..16).map(|power| 1 << power) {
+                self.renderer.finish();
+                let late = self.draw_after(scene, copies);
+                std::thread::sleep(Duration::from_millis(5));
+                self.renderer.frames.follow().expect("a device");
+                if self.renderer.frames.uses(late) {
+                    self.renderer.finish();
+                    return self.draw_after(scene, 4 * copies);
+                }
+            }
+            panic!("the GPU was never late");
+        }
     }
 
     fn at(pixels: &[u8], x: usize, y: usize) -> Rgba {
@@ -560,59 +615,78 @@ mod tests {
     }
 
     #[test]
-    fn what_the_gpu_let_go_of_comes_back_with_the_next_sync() {
-        let Some((gpu, mut renderer)) = open() else {
+    fn what_the_gpu_let_go_of_comes_back_when_it_is_told_anew() {
+        let Some(mut rig) = Rig::open() else {
             return;
         };
-        let target = Offscreen::new(&gpu, 48, 16, Turn::None).expect("a target");
         let mut scene = scene();
-        renderer.sync(&mut scene, VIEWPORT).expect("buffers");
-        target.draw(&mut renderer, Rgba::WHITE).expect("a frame");
-        let before = target.read(&mut renderer).expect("the pixels");
-        let held = renderer.held_bytes();
+        rig.draw(&mut scene, 0);
+        let before = rig.read(0);
+        let held = rig.renderer.held_bytes();
 
-        renderer.release();
-        let released = renderer.held_bytes();
-        renderer.sync(&mut scene, VIEWPORT).expect("buffers");
-        target.draw(&mut renderer, Rgba::WHITE).expect("a frame");
+        rig.renderer.release();
+        let released = rig.renderer.held_bytes();
+        rig.told = Told::default();
+        rig.draw(&mut scene, 0);
 
         assert!(held > 0 && released == 0, "{held} bytes, then {released}");
-        assert_eq!(target.read(&mut renderer).expect("the pixels"), before);
+        assert_eq!(rig.read(0), before);
     }
 
     #[test]
     fn a_frame_on_the_gpu_keeps_the_scene_it_was_drawn_from() {
-        let Some((gpu, mut renderer)) = open() else {
+        let Some(mut rig) = Rig::open() else {
             return;
         };
-        let target = Offscreen::new(&gpu, 48, 16, Turn::None).expect("a target");
         let mut scene = scene();
-        renderer.sync(&mut scene, VIEWPORT).expect("buffers");
-        let mut color = RED;
+        let mut before = RED;
         for round in 0..4 {
-            draw_late(&gpu, &mut renderer, &target);
+            let late = rig.draw_late(&mut scene);
             repaint(&mut scene, round);
-            renderer.sync(&mut scene, VIEWPORT).expect("buffers");
+            rig.draw(&mut scene, 1);
+            assert!(rig.renderer.frames.uses(late), "round {round}: it waited");
 
-            let pixels = target.read(&mut renderer).expect("the pixels");
+            let after = [BLUE, GREEN, RED][round % 3];
+            let shots = [0, 1].map(|target| rig.read(target));
             for (x, what) in [(4, "quad"), (20, "picture"), (36, "glyph")] {
-                assert_eq!(at(&pixels, x, 4), color, "the {what} of round {round}");
+                let shown = shots.each_ref().map(|pixels| at(pixels, x, 4));
+                assert_eq!(shown, [before, after], "the {what} of round {round}");
             }
-            color = [BLUE, GREEN, RED][round % 3];
+            before = after;
         }
-        target.draw(&mut renderer, Rgba::WHITE).expect("a frame");
-        let pixels = target.read(&mut renderer).expect("the pixels");
-        for x in [4, 20, 36] {
-            assert_eq!(at(&pixels, x, 4), color, "the last change, at {x}");
+    }
+
+    #[test]
+    fn a_store_a_frame_reads_changes_where_it_is() {
+        let Some(mut rig) = Rig::open() else {
+            return;
+        };
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let square = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let mut ids = (0..1_000).map(|_| scene[layer].quads.insert(square, QuadStyle::fill(RED)));
+        let last = ids.by_ref().last().expect("a thousand boxes");
+        let mut before = RED;
+        for (round, after) in [BLUE, GREEN, RED, BLUE].into_iter().enumerate() {
+            let late = rig.draw_late(&mut scene);
+            let place = |rig: &Rig| rig.renderer.layers[0].quads.as_ref().map(Span::first);
+            let first = place(&rig);
+            scene[layer].quads.set_style(last, QuadStyle::fill(after));
+            rig.draw(&mut scene, 1);
+            assert!(rig.renderer.frames.uses(late), "round {round}: it waited");
+            assert_eq!(place(&rig), first, "round {round}");
+
+            let shown = [0, 1].map(|target| at(&rig.read(target), 4, 4));
+            assert_eq!(shown, [before, after], "round {round}");
+            before = after;
         }
     }
 
     #[test]
     fn what_is_gone_leaves_its_memory_to_what_comes() {
-        let Some((gpu, mut renderer)) = open() else {
+        let Some(mut rig) = Rig::open() else {
             return;
         };
-        let target = Offscreen::new(&gpu, 48, 16, Turn::None).expect("a target");
         let mut scene = scene();
         for round in 0..400 {
             let layer = scene.order()[0];
@@ -621,13 +695,13 @@ mod tests {
             let ids: Vec<_> = (0..many)
                 .map(|_| scene[layer].quads.insert(rect, QuadStyle::fill(BLUE)))
                 .collect();
-            renderer.sync(&mut scene, VIEWPORT).expect("buffers");
-            target.draw(&mut renderer, Rgba::WHITE).expect("a frame");
+            rig.draw(&mut scene, 0);
             for id in ids {
                 scene[layer].quads.remove(id);
             }
         }
-        renderer.finish();
-        assert_eq!(renderer.columns.blocks(), 1, "one block holds so little");
+        rig.renderer.finish();
+        let blocks = rig.renderer.columns.blocks();
+        assert_eq!(blocks, 1, "one block holds so little");
     }
 }

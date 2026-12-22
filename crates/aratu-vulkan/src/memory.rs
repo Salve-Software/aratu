@@ -10,6 +10,10 @@ use crate::gpu::{Device, Error};
 
 /// The length of the memory small images share; one of a quarter of it or more has its own.
 const IMAGE_BLOCK: u64 = 1 << 20;
+/// Bytes that share a buffer on their way to the GPU's own memory; more than that has its own.
+const STAGING: u64 = 128 << 10;
+/// What the start of each copy is a multiple of, enough for the format of any texel.
+const STAGING_ALIGN: u64 = 16;
 
 pub(crate) struct Memory {
     device: Arc<Device>,
@@ -120,6 +124,48 @@ impl Drop for Buffer {
     fn drop(&mut self) {
         // SAFETY: `Frames` keeps a buffer until no frame uses it.
         unsafe { self.device.handle.destroy_buffer(self.handle, None) };
+    }
+}
+
+/// Buffers for what the GPU copies elsewhere by itself, in the order of its frames.
+pub(crate) struct Staging {
+    device: Arc<Device>,
+    blocks: Blocks<Buffer>,
+}
+
+impl Staging {
+    pub(crate) fn new(device: &Arc<Device>) -> Self {
+        Self {
+            device: Arc::clone(device),
+            blocks: Blocks::sparing(STAGING),
+        }
+    }
+
+    pub(crate) fn part(&mut self, bytes: u64) -> Result<Part<Buffer>, Error> {
+        let device = &self.device;
+        self.blocks.part(
+            bytes,
+            STAGING_ALIGN,
+            |_| true,
+            |_| {
+                let size = bytes.max(STAGING);
+                let usage = vk::BufferUsageFlags::TRANSFER_SRC;
+                Ok((Buffer::new(device, size, usage, false)?, size))
+            },
+        )
+    }
+
+    pub(crate) fn trim(&mut self) {
+        self.blocks.trim();
+    }
+
+    pub(crate) fn release(&mut self) {
+        self.blocks.release();
+    }
+
+    /// Bytes of memory held, in use or not.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.blocks.units()
     }
 }
 

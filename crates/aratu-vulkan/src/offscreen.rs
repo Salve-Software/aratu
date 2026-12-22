@@ -1,3 +1,4 @@
+use aratu_render::Changes;
 use aratu_scene::Rgba;
 use ash::vk;
 
@@ -40,17 +41,25 @@ impl Offscreen {
         })
     }
 
-    /// Gives the GPU a frame of the scene, to be read later.
-    pub fn draw(&self, quads: &mut QuadRenderer, clear: Rgba) -> Result<u32, Error> {
-        let frame = Frame {
+    pub(crate) fn frame(&self) -> Frame {
+        Frame {
             framebuffer: self.framebuffer.handle,
             pass: self.pass.handle,
             size: self.turn.size(self.upright),
             turn: self.turn,
             ready: None,
             drawn: None,
-        };
-        quads.render(&frame, clear)
+        }
+    }
+
+    /// Gives the GPU a frame of the scene with what changed, to be read later.
+    pub fn draw(
+        &self,
+        quads: &mut QuadRenderer,
+        clear: Rgba,
+        changes: &mut Changes,
+    ) -> Result<u32, Error> {
+        quads.render(&self.frame(), clear, changes)
     }
 
     /// The RGBA rows of the last frame drawn, upright and top to bottom, once the GPU is done.

@@ -2,19 +2,14 @@
 
 use std::sync::Arc;
 
-use aratu_render::SyncStats;
-use aratu_scene::{Atlas, Images};
+use aratu_render::Changes;
 use ash::vk;
 
 use crate::blocks::{Blocks, Part};
 use crate::frames::{Frames, Retired};
 use crate::gpu::{Device, Error};
-use crate::memory::{Buffer, Image, ImageHeap, WHOLE};
+use crate::memory::{Buffer, Image, ImageHeap, Staging, WHOLE};
 
-/// Bytes of the memory that texels go through; more than that goes through memory of its own.
-const STAGING: u64 = 128 << 10;
-/// What the start of each copy is a multiple of, enough for the format of any texel.
-const STAGING_ALIGN: u64 = 16;
 /// Images that can be bound with what one pool holds.
 const SETS: u64 = 64;
 
@@ -80,6 +75,28 @@ impl Texture {
     fn retire(self, frames: &mut Frames) {
         frames.retire(self.used, Retired::Texture(self));
     }
+
+    /// Leaves texels, row after row, ready to go to a part of it with the next frame.
+    fn fill(
+        &mut self,
+        at: [u32; 2],
+        size: [u32; 2],
+        texels: &[u8],
+        frames: &Frames,
+        staging: &mut Staging,
+    ) -> Result<Copy, Error> {
+        let from = staging.part(texels.len() as u64)?;
+        from.write(from.start() as usize, texels);
+        self.used = frames.next();
+        Ok(Copy {
+            from,
+            into: self.image.handle,
+            first: !std::mem::replace(&mut self.filled, true),
+            whole: size == self.size,
+            at,
+            size,
+        })
+    }
 }
 
 /// Texels to be copied to all or part of an image, maybe its first, as the next frame starts.
@@ -92,23 +109,15 @@ struct Copy {
     size: [u32; 2],
 }
 
-struct GlyphAtlas {
-    texture: Texture,
-    size: (u32, u32),
-    generation: u32,
-}
-
 pub(crate) struct Textures {
     device: Arc<Device>,
     layout: vk::DescriptorSetLayout,
     heap: ImageHeap,
     sets: Blocks<Sets>,
-    staging: Blocks<Buffer>,
     waiting: Vec<Copy>,
     barriers: Vec<vk::ImageMemoryBarrier<'static>>,
-    atlas: Option<GlyphAtlas>,
-    images: Vec<Option<(u32, Texture)>>,
-    removals: u64,
+    atlas: Option<Texture>,
+    images: Vec<Option<Texture>>,
 }
 
 impl Textures {
@@ -119,28 +128,20 @@ impl Textures {
             layout,
             heap: ImageHeap::new(),
             sets: Blocks::sparing(SETS),
-            staging: Blocks::sparing(STAGING),
             waiting: Vec::new(),
             barriers: Vec::new(),
             atlas: None,
             images: Vec::new(),
-            removals: 0,
         }
     }
 
     pub(crate) fn atlas(&mut self) -> Option<&mut Texture> {
-        self.atlas.as_mut().map(|atlas| &mut atlas.texture)
+        self.atlas.as_mut()
     }
 
-    /// The texture of the image in `slot`, once `sync_images` made it.
+    /// The texture of the image in `slot`, once `take` was told of it.
     pub(crate) fn image(&mut self, slot: u32) -> Option<&mut Texture> {
-        let (_, texture) = self.images.get_mut(slot as usize)?.as_mut()?;
-        Some(texture)
-    }
-
-    /// Whether images were removed that still have a texture.
-    pub(crate) fn is_behind(&self, images: &Images) -> bool {
-        self.removals != images.removals()
+        self.images.get_mut(slot as usize)?.as_mut()
     }
 
     fn make(&mut self, size: [u32; 2], format: vk::Format) -> Result<Texture, Error> {
@@ -169,120 +170,44 @@ impl Textures {
         Ok(texture)
     }
 
-    /// Leaves the texels of part of a texture ready to go with the next frame.
-    fn fill<'a>(
+    /// Lets go of the images that left, and brings the ones that come and the glyphs that changed.
+    pub(crate) fn take(
         &mut self,
-        texture: &mut Texture,
-        at: [u32; 2],
-        size: [u32; 2],
-        rows: impl ExactSizeIterator<Item = &'a [u8]>,
-        frames: &Frames,
-    ) -> Result<u64, Error> {
-        let mut rows = rows.peekable();
-        let row_bytes = rows.peek().map_or(0, |row| row.len());
-        let bytes = (row_bytes * rows.len()) as u64;
-        let device = &self.device;
-        let from = self.staging.part(
-            bytes,
-            STAGING_ALIGN,
-            |_| true,
-            |_| {
-                let size = bytes.max(STAGING);
-                let usage = vk::BufferUsageFlags::TRANSFER_SRC;
-                Ok::<_, Error>((Buffer::new(device, size, usage, false)?, size))
-            },
-        )?;
-        for (index, row) in rows.enumerate() {
-            from.write(from.start() as usize + index * row_bytes, row);
-        }
-        self.waiting.push(Copy {
-            from,
-            into: texture.image.handle,
-            first: !std::mem::replace(&mut texture.filled, true),
-            whole: size == texture.size,
-            at,
-            size,
-        });
-        texture.used = frames.next();
-        Ok(bytes)
-    }
-
-    /// Drops the textures of removed images and makes one for each image `shown` that has none.
-    pub(crate) fn sync_images(
-        &mut self,
-        images: &Images,
-        shown: impl Iterator<Item = u32>,
+        changes: &Changes,
         frames: &mut Frames,
-        stats: &mut SyncStats,
+        staging: &mut Staging,
     ) -> Result<(), Error> {
-        if self.is_behind(images) {
-            self.removals = images.removals();
-            for (slot, made) in self.images.iter_mut().enumerate() {
-                let current = images.slot(slot as u32).map(|(generation, _)| generation);
-                if let Some((_, gone)) = made.take_if(|(made, _)| Some(*made) != current) {
-                    gone.retire(frames);
-                }
+        for slot in changes.gone() {
+            let texture = self.images.get_mut(*slot as usize).and_then(Option::take);
+            if let Some(gone) = texture {
+                gone.retire(frames);
             }
         }
-        for slot in shown {
-            let Some((generation, image)) = images.slot(slot) else {
-                continue;
-            };
-            let at = slot as usize;
+        for (slot, image) in changes.images() {
+            let (at, size) = (*slot as usize, [image.width(), image.height()]);
+            let mut texture = self.make(size, vk::Format::R8G8B8A8_UNORM)?;
+            let copy = texture.fill([0, 0], size, image.pixels(), frames, staging)?;
+            self.waiting.push(copy);
             if at >= self.images.len() {
                 self.images.resize_with(at + 1, || None);
             }
-            if self.images[at].is_some() {
-                continue;
-            }
-            let size = [image.width(), image.height()];
-            let mut texture = self.make(size, vk::Format::R8G8B8A8_UNORM)?;
-            let all = std::iter::once(image.pixels());
-            stats.add(self.fill(&mut texture, [0, 0], size, all, frames)?);
-            self.images[at] = Some((generation, texture));
+            self.images[at] = Some(texture);
         }
-        Ok(())
-    }
-
-    /// Brings the glyphs that changed, to another texture when the atlas grew or was packed.
-    pub(crate) fn sync_atlas(
-        &mut self,
-        atlas: &mut Atlas,
-        frames: &mut Frames,
-        stats: &mut SyncStats,
-    ) -> Result<(), Error> {
-        if atlas.is_empty() {
-            return Ok(());
-        }
-        let (size, generation) = (atlas.size(), atlas.generation());
-        let (width, height) = size;
-        let same = |made: &GlyphAtlas| (made.size, made.generation) == (size, generation);
-        if !self.atlas.as_ref().is_some_and(same) {
-            let texture = self.make([width, height], vk::Format::R8_UNORM)?;
-            let fresh = GlyphAtlas {
-                texture,
-                size,
-                generation,
-            };
-            if let Some(old) = self.atlas.replace(fresh) {
-                old.texture.retire(frames);
-            }
-            atlas.invalidate();
-        }
-        let Some(region) = atlas.take_dirty() else {
+        let Some(part) = changes.atlas() else {
             return Ok(());
         };
-        let Some(mut target) = self.atlas.take() else {
-            return Ok(());
-        };
-        let rows = (region.y..region.y + region.height).map(|y| {
-            let first = (y * width + region.x) as usize;
-            &atlas.pixels()[first..first + region.width as usize]
-        });
-        let (at, size) = ([region.x, region.y], [region.width, region.height]);
-        let filled = self.fill(&mut target.texture, at, size, rows, frames);
-        self.atlas = Some(target);
-        stats.add(filled?);
+        if part.fresh {
+            let texture = self.make(part.size.into(), vk::Format::R8_UNORM)?;
+            if let Some(old) = self.atlas.replace(texture) {
+                old.retire(frames);
+            }
+        }
+        if let Some(atlas) = &mut self.atlas {
+            let region = part.region;
+            let (at, size) = ([region.x, region.y], [region.width, region.height]);
+            let copy = atlas.fill(at, size, part.texels, frames, staging)?;
+            self.waiting.push(copy);
+        }
         Ok(())
     }
 
@@ -377,25 +302,23 @@ impl Textures {
         }
     }
 
-    /// Gives back the memory that no texture nor copy is in.
+    /// Gives back the memory that no texture is in.
     pub(crate) fn trim(&mut self) {
         self.sets.trim();
-        self.staging.trim();
         self.heap.trim();
     }
 
-    /// Lets go of the atlas, the images, the texels on their way and the memory they were in.
+    /// Lets go of the atlas, the images and the memory they were in.
     pub(crate) fn release(&mut self) {
         self.waiting.clear();
         self.atlas = None;
         self.images.clear();
         self.sets.release();
-        self.staging.release();
         self.heap.release();
     }
 
-    /// Bytes of the textures' memory and of the texels on their way, in use or not.
+    /// Bytes of the textures' memory, in use or not.
     pub(crate) fn bytes(&self) -> u64 {
-        self.heap.bytes() + self.staging.units()
+        self.heap.bytes()
     }
 }

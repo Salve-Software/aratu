@@ -1,22 +1,23 @@
 //! The slots of every layer, in two columns that they all share.
 
+use std::ops::Range;
 use std::sync::Arc;
 
-use aratu_render::SyncStats;
-use aratu_scene::{Rect, Store};
+use aratu_render::StoreChange;
+use aratu_scene::Rect;
 use ash::vk;
 use bytemuck::Pod;
 
 use crate::blocks::{Blocks, Part};
 use crate::frames::{Frames, Retired};
 use crate::gpu::{Device, Error};
-use crate::memory::Buffer;
+use crate::memory::{Buffer, Staging};
 
 /// Slots of the first block; each one after it is twice as long, up to the longest.
 const FIRST_BLOCK: u64 = 2_048;
 const LONGEST_BLOCK: u64 = 32_768;
-/// Slots a store takes at least, and the multiple of them it starts at.
-const MIN_SLOTS: u64 = 16;
+/// The multiple of slots a store starts at.
+const ALIGN: u64 = 16;
 /// Bytes of a slot in either column.
 const SLOT: usize = size_of::<Rect>();
 
@@ -38,7 +39,7 @@ impl Columns {
     ) -> Result<Self, Error> {
         let kind = vk::DescriptorType::STORAGE_BUFFER;
         let column = length * SLOT as u64;
-        let usage = vk::BufferUsageFlags::STORAGE_BUFFER;
+        let usage = vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST;
         let mut columns = Self {
             device: Arc::clone(device),
             pool: vk::DescriptorPool::null(),
@@ -111,6 +112,32 @@ impl Span {
     fn retire(self, frames: &mut Frames) {
         frames.retire(self.used, Retired::Columns(self.part));
     }
+
+    /// The bytes that changed, and where in the buffer they go.
+    fn writes<'a, S: Pod>(
+        &self,
+        change: &StoreChange<'a, S>,
+    ) -> impl Iterator<Item = (usize, &'a [u8])> + use<'a, S> {
+        const { assert!(size_of::<S>() == SLOT, "both columns have the same slots") };
+        let (first, styles) = (self.part.start() as usize, self.part.styles());
+        change.runs().flat_map(move |told| {
+            let at = (first + told.run.slots.start) * SLOT;
+            let rects: &[u8] = bytemuck::cast_slice(told.rects);
+            let looks: &[u8] = bytemuck::cast_slice(told.styles);
+            let columns = [
+                (told.run.rects, at, rects),
+                (told.run.styles, styles + at, looks),
+            ];
+            (columns.into_iter()).filter_map(|(changed, at, bytes)| changed.then_some((at, bytes)))
+        })
+    }
+}
+
+/// Slots on their way to where a frame may still read, to get there once it is through with them.
+struct Copy {
+    from: Part<Buffer>,
+    into: vk::Buffer,
+    regions: Range<usize>,
 }
 
 /// Finds room in the columns for each store, and brings what changed to it.
@@ -118,6 +145,8 @@ pub(crate) struct ColumnHeap {
     device: Arc<Device>,
     layout: vk::DescriptorSetLayout,
     blocks: Blocks<Columns>,
+    waiting: Vec<Copy>,
+    regions: Vec<vk::BufferCopy>,
 }
 
 impl ColumnHeap {
@@ -127,70 +156,113 @@ impl ColumnHeap {
             device: Arc::clone(device),
             layout,
             blocks: Blocks::sparing(u64::MAX),
+            waiting: Vec::new(),
+            regions: Vec::new(),
         }
     }
 
     fn part(&mut self, slots: u64) -> Result<Part<Columns>, Error> {
-        let capacity = slots.next_power_of_two().max(MIN_SLOTS);
         self.blocks.part(
-            capacity,
-            MIN_SLOTS,
+            slots,
+            ALIGN,
             |_| true,
             |count| {
                 let usual = (FIRST_BLOCK << count.min(16)).min(LONGEST_BLOCK);
-                let length = usual.max(capacity);
+                let length = usual.max(slots);
                 Ok((Columns::new(&self.device, self.layout, length)?, length))
             },
         )
     }
 
-    /// Writes the pages that changed in place, or all of the store elsewhere if a frame reads them.
-    pub(crate) fn sync<S: Pod + Default + PartialEq>(
+    /// Writes what changed in place, or has it copied there by the next frame if the last reads it.
+    pub(crate) fn take<S: Pod>(
         &mut self,
         span: &mut Option<Span>,
-        store: &mut Store<S>,
+        change: &StoreChange<'_, S>,
         frames: &mut Frames,
-        stats: &mut SyncStats,
+        staging: &mut Staging,
     ) -> Result<(), Error> {
-        const { assert!(size_of::<S>() == SLOT, "both columns have the same slots") };
-        let slots = store.slots() as u64;
-        if slots == 0 {
+        if change.slots == 0 {
             if let Some(gone) = span.take() {
                 gone.retire(frames);
             }
             return Ok(());
         }
-        if span.is_some() && !store.is_dirty() {
-            return Ok(());
-        }
-        let stays = |span: &Span| slots <= span.part.length() && !frames.uses(span.used);
-        if !span.as_ref().is_some_and(stays) {
-            let part = self.part(slots)?;
+        if let Some(room) = change.room {
             let fresh = Span {
-                part,
+                part: self.part(u64::from(room))?,
                 slots: 0,
                 used: 0,
             };
             if let Some(old) = span.replace(fresh) {
                 old.retire(frames);
             }
-            store.invalidate();
         }
         let Some(span) = span else { return Ok(()) };
-        span.slots = slots as u32;
-        let (columns, first) = (&*span.part, span.part.start() as usize);
-        store.flush_rects(|at, rects| {
-            let bytes: &[u8] = bytemuck::cast_slice(rects);
-            columns.buffer.write((first + at) * SLOT, bytes);
-            stats.add(bytes.len() as u64);
+        let fits = u64::from(change.slots) <= span.part.length();
+        assert!(fits, "a store outgrew its room and nobody told");
+        span.slots = change.slots;
+        if !frames.uses(span.used) {
+            for (at, bytes) in span.writes(change) {
+                span.part.buffer.write(at, bytes);
+            }
+            return Ok(());
+        }
+        let bytes = span.writes(change).map(|(_, bytes)| bytes.len() as u64);
+        let bytes = bytes.sum();
+        if bytes == 0 {
+            return Ok(());
+        }
+        let from = staging.part(bytes)?;
+        let (mut next, first) = (from.start(), self.regions.len());
+        for (at, bytes) in span.writes(change) {
+            from.write(next as usize, bytes);
+            let region = vk::BufferCopy {
+                src_offset: next,
+                dst_offset: at as u64,
+                size: bytes.len() as u64,
+            };
+            self.regions.push(region);
+            next += region.size;
+        }
+        self.waiting.push(Copy {
+            from,
+            into: span.part.buffer.handle,
+            regions: first..self.regions.len(),
         });
-        store.flush_styles(|at, styles| {
-            let bytes: &[u8] = bytemuck::cast_slice(styles);
-            let offset = columns.styles() + (first + at) * SLOT;
-            columns.buffer.write(offset, bytes);
-            stats.add(bytes.len() as u64);
-        });
+        span.used = frames.next();
         Ok(())
+    }
+
+    /// Copies what is waiting, outside of any pass, after what the frames before read there.
+    pub(crate) fn record(&mut self, commands: vk::CommandBuffer, frames: &mut Frames) {
+        use vk::{AccessFlags as Access, PipelineStageFlags as Stage};
+
+        if self.waiting.is_empty() {
+            return;
+        }
+        let device = &self.device.handle;
+        let none = vk::DependencyFlags::empty();
+        let (reading, copying) = (Stage::VERTEX_SHADER, Stage::TRANSFER);
+        let written = [vk::MemoryBarrier::default()
+            .src_access_mask(Access::TRANSFER_WRITE)
+            .dst_access_mask(Access::SHADER_READ | Access::HOST_WRITE)];
+        let next = reading | Stage::HOST;
+        // SAFETY: the buffer is recording, and `Frames` keeps both ends of each copy until the
+        // frame is done; the regions of one are inside its part and its span, and apart.
+        unsafe {
+            device.cmd_pipeline_barrier(commands, reading, copying, none, &[], &[], &[]);
+            for copy in &self.waiting {
+                let regions = &self.regions[copy.regions.clone()];
+                device.cmd_copy_buffer(commands, copy.from.handle, copy.into, regions);
+            }
+            device.cmd_pipeline_barrier(commands, copying, next, none, &written, &[], &[]);
+        }
+        let now = frames.next();
+        for copy in self.waiting.drain(..) {
+            frames.retire(now, Retired::Staging(copy.from));
+        }
+        self.regions.clear();
     }
 
     #[cfg(test)]
@@ -204,6 +276,8 @@ impl ColumnHeap {
     }
 
     pub(crate) fn release(&mut self) {
+        self.waiting.clear();
+        self.regions.clear();
         self.blocks.release();
     }
 

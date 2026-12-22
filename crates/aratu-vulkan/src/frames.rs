@@ -19,8 +19,6 @@ pub(crate) enum Retired {
     Columns(Part<Columns>),
     Staging(Part<Buffer>),
     Texture(Texture),
-    #[cfg(test)]
-    Load(Buffer),
 }
 
 struct Slot {
