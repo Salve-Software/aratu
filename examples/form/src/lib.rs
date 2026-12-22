@@ -59,7 +59,7 @@ pub fn run(arguments: Arguments) -> Result<(), Error> {
         let message = signal(String::new());
         options.run_with(config, move || screen(message), type_repeatedly(message))
     } else {
-        options.run(config, || screen(saved("form.message", "")))
+        options.run(config, || screen(saved("form.message", String::new())))
     }
 }
 
@@ -125,7 +125,7 @@ fn sent_messages(messages: Signal<Vec<(String, String)>>) -> Element {
 }
 
 fn screen(message: Signal<String>) -> Element {
-    let name = saved("form.name", "");
+    let name = saved("form.name", String::new());
     let messages = signal(Vec::new());
     let is_message_focused = signal(false);
     let send = move || {

@@ -15,6 +15,8 @@ aratu-scene.workspace = true
 aratu-shell.workspace = true
 aratu-text.workspace = true
 rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

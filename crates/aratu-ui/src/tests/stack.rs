@@ -8,7 +8,8 @@ use aratu_shell::BackPreview;
 use crate::back::{can_go_back, go_back, preview};
 use crate::host::{access, flush, gestures};
 use crate::{
-    Element, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, signal, stack, text,
+    Element, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, saved, signal, stack,
+    text,
 };
 
 const THUMB_WIDTH: f32 = 400.0;
@@ -372,4 +373,31 @@ fn another_screen_is_said_once_it_is_there_and_not_for_one_that_stays() {
     nav.pop();
     settle(&mut scene);
     assert!(access::take_screen_change(), "the one below");
+}
+
+#[test]
+fn the_open_screens_are_restored_without_an_animation() {
+    let nav = Stack::saved("screens", 0);
+    nav.push(1);
+    nav.push(2);
+    nav.push(3);
+    nav.pop();
+    let state = saved::save();
+    animation::reset();
+
+    saved::restore(&state);
+    let nav = Stack::saved("screens", 0);
+    let scene = start(nav);
+    assert_eq!(nav.depth(), 3, "without the screen that was closing");
+    assert_eq!(shown(&scene), [(2, 0.0)]);
+    assert!(!animation::needs_frames());
+
+    assert!(nav.pop());
+    assert_eq!(nav.depth(), 2);
+}
+
+#[test]
+fn a_stack_that_was_not_saved_starts_with_its_first_screen() {
+    saved::restore(&saved::save());
+    assert_eq!(Stack::saved("other screens", 0).depth(), 1);
 }

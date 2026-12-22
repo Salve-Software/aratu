@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn a_long_list_has_a_few_tabs_from_the_first_section_to_the_last() {
-        assert_eq!(tab_sections(0), []);
+        assert!(tab_sections(0).is_empty());
         assert_eq!(tab_sections(3), [0, 1, 2]);
         let tabs = tab_sections(5_000);
         assert_eq!(tabs.len(), MAX_TABS);

@@ -48,15 +48,17 @@ fn in_sight(scene: &Scene) -> Vec<Rect> {
     shown
 }
 
-fn bare_rows(scene: &Scene, top: f32, rows: usize) -> Vec<usize> {
+fn assert_visible_rows_have_text(scene: &Scene, top: f32, rows: usize) {
     let shown = in_sight(scene);
-    let bare = (0..rows).filter(|row| {
-        let middle = top + *row as f32 * 24.0 + 12.0;
-        let seen = (0.0..VIEW.1).contains(&middle);
+    for row in 0..rows {
+        let middle = top + row as f32 * 24.0 + 12.0;
+        let is_visible = (0.0..VIEW.1).contains(&middle);
         let has = |glyph: &Rect| glyph.y < middle + 8.0 && glyph.y + glyph.h > middle - 8.0;
-        seen && !shown.iter().any(has)
-    });
-    bare.collect()
+        assert!(
+            !is_visible || shown.iter().any(has),
+            "row {row} has no text, with the first at {top}"
+        );
+    }
 }
 
 fn lines(rows: usize) -> Element {
@@ -69,7 +71,7 @@ fn a_long_text_has_only_the_rows_near_sight_in_the_scene() {
     let position = signal(0.0);
     let mut scene = open(scroll().fill().position(position).child(lines(2_000)));
     let full = in_sight(&scene).len();
-    assert_eq!(bare_rows(&scene, 0.0, 2_000), []);
+    assert_visible_rows_have_text(&scene, 0.0, 2_000);
     assert!(
         glyphs(&scene) < 2 * full,
         "{} of {full} in sight",
@@ -79,7 +81,7 @@ fn a_long_text_has_only_the_rows_near_sight_in_the_scene() {
     for at in [0.5, 300.0, 1_300.0, 20_000.0, 19_990.0, 47_200.0, 100.0] {
         position.set(at);
         flush(&mut scene);
-        assert_eq!(bare_rows(&scene, -at as f32, 2_000), [], "at {at}");
+        assert_visible_rows_have_text(&scene, -at as f32, 2_000);
         assert!(
             glyphs(&scene) < 3 * full,
             "{} glyphs at {at}",
@@ -159,11 +161,7 @@ fn short_texts_come_and_go_whole() {
     for step in 0..400 {
         position.set(f64::from(step) * 90.0);
         flush(&mut scene);
-        assert_eq!(
-            bare_rows(&scene, step as f32 * -90.0, 2_000),
-            [],
-            "step {step}"
-        );
+        assert_visible_rows_have_text(&scene, step as f32 * -90.0, 2_000);
         slots = scene
             .layers()
             .iter()
@@ -201,7 +199,7 @@ fn a_text_thrown_past_is_in_the_scene_before_it_shows() {
     }
     let at = position.get();
     assert!(at > 4_000.0 && wakes < 20, "{wakes} wakes to {at}");
-    assert_eq!(bare_rows(&scene, -at as f32, 4_000), []);
+    assert_visible_rows_have_text(&scene, -at as f32, 4_000);
 }
 
 #[test]
@@ -254,7 +252,7 @@ fn a_long_area_in_a_page_holds_only_what_is_near_sight() {
     let position = signal(30_000.0);
     let area = text_area(value).font_size(16.0).line_height(24.0);
     let mut scene = open(scroll().fill().position(position).child(area));
-    assert_eq!(bare_rows(&scene, -30_000.0, 3_000), []);
+    assert_visible_rows_have_text(&scene, -30_000.0, 3_000);
     assert!(glyphs(&scene) < 100 * 13, "{} glyphs", glyphs(&scene));
 
     testing::press(&mut scene, 60.0, 300.0);
@@ -262,7 +260,7 @@ fn a_long_area_in_a_page_holds_only_what_is_near_sight() {
     flush(&mut scene);
     let caret = text_input::caret().0.expect("a caret");
     assert!((250.0..350.0).contains(&caret[1]), "{caret:?} did not move");
-    assert_eq!(bare_rows(&scene, -30_000.0, 3_000), []);
+    assert_visible_rows_have_text(&scene, -30_000.0, 3_000);
 }
 
 #[test]

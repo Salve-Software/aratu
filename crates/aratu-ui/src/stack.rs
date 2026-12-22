@@ -2,11 +2,13 @@
 
 use aratu_reactive::{Signal, batch, context, memo, provide, signal};
 use aratu_shell::BackPreview;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::animation::spring_then;
 use crate::back::{Visibility, on_back_previewed};
 use crate::host::{access, text_input};
-use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, row, stop_animation};
+use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, row, saved, stop_animation};
 
 const COVERED_SHIFT: f32 = 0.3;
 const COVERED_SHADE: f32 = 0.12;
@@ -46,15 +48,44 @@ impl<T> Copy for Stack<T> {}
 
 impl<T: 'static> Stack<T> {
     pub fn new(root: T) -> Self {
-        let entries = vec![Entry {
-            id: 0,
-            screen: root,
-        }];
+        Self::open(vec![root])
+    }
+
+    /// Creates a stack whose open screens are restored like the value of a `saved` signal.
+    pub fn saved(key: &str, root: T) -> Self
+    where
+        T: Serialize + DeserializeOwned,
+    {
+        let restored = saved::take_restored(key).filter(|screens: &Vec<T>| !screens.is_empty());
+        let stack = Self::open(restored.unwrap_or_else(|| vec![root]));
+        saved::keep(
+            key,
+            move || stack.screens.is_alive(),
+            move || {
+                let depth = stack.depth.get_untracked();
+                stack.screens.with_untracked(|screens| {
+                    let open = screens.entries.iter().take(depth);
+                    saved::to_json(&open.map(|entry| &entry.screen).collect::<Vec<_>>())
+                })
+            },
+        );
+        stack
+    }
+
+    fn open(screens: Vec<T>) -> Self {
+        let entries: Vec<Entry<T>> = (0..)
+            .zip(screens)
+            .map(|(id, screen)| Entry { id, screen })
+            .collect();
+        let depth = entries.len();
         Self {
-            screens: signal(Screens { entries, next: 1 }),
-            depth: signal(1),
-            shown: signal(1),
-            position: signal(0.0),
+            screens: signal(Screens {
+                entries,
+                next: depth as u32,
+            }),
+            depth: signal(depth),
+            shown: signal(depth),
+            position: signal((depth - 1) as f32),
             grabbed: signal(None),
             swipe_back: signal(cfg!(target_os = "ios")),
         }
