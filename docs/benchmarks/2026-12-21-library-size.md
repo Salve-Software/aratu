@@ -13,6 +13,37 @@ it is, to be mapped and not copied.
 
 The APKs of the examples went from 3.66 to 3.71 MB to 3.29 to 3.33 MB.
 
+On 2026-12-22, with the same tools, `xz -9e` for what a store sends:
+
+| | Bytes | | `xz` |
+| --- | ---: | ---: | ---: |
+| Before | 3,251,560 | | 1,176,128 |
+| A rasterizer of our own, no `swash` and no `zeno` (ADR-0058) | 2,919,936 | -10.2% | 1,076,308 |
+| Numbers sorted instead of structures, or kept in order | 2,867,104 | -1.8% | 1,058,172 |
+| One text engine, no cosmic-text (ADR-0059) | 2,692,024 | -6.1% | 1,006,044 |
+| `aratu-shell` and `aratu-android` built for size | 2,646,392 | -1.7% | 996,796 |
+
+The library also runs from the APK since then (`android:extractNativeLibs="false"`). The manifest did
+not say so, and the system copied it out when installing: `examples/mail` took 5.8 MB of the phone's
+storage and takes the 2.7 MB of its APK.
+
+## Against other toolkits
+
+The app of xplat-benchmarks in each, as the suite builds it, on 2026-12-22. The parts of an APK are
+compressed or not as its maker chose, so the last column has all of them unpacked and then compressed
+alike:
+
+| | APK, bytes | Unpacked, then `xz` |
+| --- | ---: | ---: |
+| Views, with Kotlin | 2,034,992 | 1,424,036 |
+| Aratu | 2,761,232 | 1,053,460 |
+| Compose | 6,532,979 | 4,512,660 |
+| NitroUI, in React Native | 26,852,949 | 9,103,812 |
+
+The suite shrinks none of its Java (R8), which would leave less of Views' and Compose's. Views come
+with the system: the inbox of `bench/android/views-mail`, in plain Java, is an APK of 20,907 bytes.
+An app in Aratu starts at some 2.6 MB, and 1 MB to download, before it has anything of its own.
+
 ## What was built for size, and what was not
 
 `zeno`, `skrifa` and `swash` draw a glyph once, before it stays in the atlas, and the JNI crates run
@@ -30,6 +61,19 @@ that shape, for another 132 KB. The image decoders were left as they are without
 
 The time to start did not change: in turns, thirty starts each, the smaller library was the slower
 one under one package name and the faster one under the other, on an emulator that was busy.
+
+On 2026-12-22 everything was tried for size again, with the scenarios of xplat-benchmarks and lists,
+labels and typing run without a window, in CPU cycles of an M4 (geometric mean of 15):
+
+| | Bytes | Cycles |
+| --- | ---: | ---: |
+| As it was that morning, with the rasterizer | 2,867,104 | 1.000 |
+| Every dependency for size but the ones that work in each frame | 2,820,328 | 1.002 |
+| The same, and functions inlined less when linking (`-inline-threshold=50`) | 2,730,896 | 1.024 |
+| The crates of each frame for speed, the rest and the link for size | 2,617,400 | 1.061 |
+
+With fat LTO the level of the last crate decides how the whole is inlined and vectorized. Once
+cosmic-text left, two crates for size gave what the whole list of dependencies gave.
 
 ## What the rest is
 
