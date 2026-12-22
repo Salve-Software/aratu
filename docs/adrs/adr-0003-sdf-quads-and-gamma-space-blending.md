@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -57,17 +57,17 @@ It is the technique of GPUI, from the Zed editor, adapted to persistent buffers 
 
 **Negative:**
 
-- **A single radius per quad, and no shadow.** Per-corner radius and SDF shadow come in with the
-  node tree; they fit in the same instance with more attributes.
+- **A single radius per quad.** Corners may be left square, and since version 1.1 a quad may be a
+  gradient or a shadow, in the same 16 bytes (ADR-0053).
 - **Translucent over translucent is not physically correct**, as on the platforms. Accepted.
 - **With no depth buffer, paint order is the order of the instances** (ADR-0002).
-- **Every fragment pays for the SDF**, including the interior of a large rectangle. If the profile
-  shows that the GPU is the bottleneck, the interior can become an opaque quad with no SDF.
+- **Every fragment pays for the SDF**, including the interior of a large rectangle: a length and a
+  clamp for a box with no border (ADR-0053). If the profile shows that the GPU is the bottleneck,
+  the interior can become an opaque quad with no SDF.
 
 ---
 
 ## References
 
-- `crates/aratu-render/src/quad.wgsl`, `crates/aratu-render/src/quads.rs`
-- `crates/aratu-render/src/surface.rs` (format choice)
-- ADR-0002
+- `crates/aratu-render/src/shaders/`, `crates/aratu-metal/src/quad.metal`
+- ADR-0002, ADR-0053
