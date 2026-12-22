@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Process CPU and memory of variants that run by themselves, over the same seconds.
+"""Compares the CPU and the memory of variants that run without input, over the same time.
 
 Each variant is `name=command`; the command must not stop by itself.
 
-    python3 bench/coast.py told="target/release/feed --auto --fling 6000" \\
+    python3 bench/coast.py tracks="target/release/feed --auto --fling 6000" \\
                            frames="target/release/feed --auto --fling 6000 --watch"
 """
 

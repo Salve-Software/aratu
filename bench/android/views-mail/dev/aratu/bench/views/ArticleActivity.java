@@ -14,15 +14,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * Native arm of {@code examples/article}: a {@code TextView} with all of the text in a {@code
- * ScrollView}, or one for each title and paragraph with the extra {@code labels}, thrown at the
- * points a second in {@code fling}; with {@code edit}, an {@code EditText} written in on every
- * frame.
+ * The {@code article} example with Android Views: one {@code TextView} with all of the text, or one
+ * per paragraph with the extra {@code labels}. With {@code fling} it scrolls at that speed, and
+ * with {@code edit} it types a character per frame.
  */
 public final class ArticleActivity extends Activity {
     private static final int COUNT = 200;
     private static final int SECTION = 8;
-    private static final String WRITTEN = "At noon the mud is warm and nothing moves. ";
+    private static final String TYPED_TEXT = "At noon the mud is warm and nothing moves. ";
     private static final String[] SENTENCES = {
         "The aratu is a small red crab that lives among the roots of the mangrove.",
         "It climbs.",
@@ -69,7 +68,7 @@ public final class ArticleActivity extends Activity {
             if (edits) {
                 text.setBackground(null);
                 text.setPadding(0, 0, 0, 0);
-                Choreographer.getInstance().postFrameCallback(time -> write(text));
+                Choreographer.getInstance().postFrameCallback(time -> typeRepeatedly(text));
             }
         }
         getWindow().setDecorFitsSystemWindows(false);
@@ -82,22 +81,20 @@ public final class ArticleActivity extends Activity {
         float speed = getIntent().getFloatExtra("fling", 0);
         if (speed != 0) {
             Handler handler = new Handler(Looper.getMainLooper());
-            handler.postDelayed(() -> throwPage(handler, scroll, pixels(speed)), 500);
+            handler.postDelayed(() -> flingRepeatedly(handler, scroll, pixels(speed)), 500);
         }
     }
 
-    /** Writes a character before the first line, on every frame. */
-    private void write(TextView text) {
-        text.getEditableText().insert(typed, WRITTEN, typed % WRITTEN.length(),
-                typed % WRITTEN.length() + 1);
+    private void typeRepeatedly(TextView text) {
+        text.getEditableText().insert(typed, TYPED_TEXT, typed % TYPED_TEXT.length(),
+                typed % TYPED_TEXT.length() + 1);
         typed++;
-        Choreographer.getInstance().postFrameCallback(time -> write(text));
+        Choreographer.getInstance().postFrameCallback(time -> typeRepeatedly(text));
     }
 
-    /** Throws the page at pixels a second, and back four seconds later, over and over. */
-    private static void throwPage(Handler handler, ScrollView page, int speed) {
+    private static void flingRepeatedly(Handler handler, ScrollView page, int speed) {
         page.fling(speed);
-        handler.postDelayed(() -> throwPage(handler, page, -speed), 4_000);
+        handler.postDelayed(() -> flingRepeatedly(handler, page, -speed), 4_000);
     }
 
     private void fill(LinearLayout page) {

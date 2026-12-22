@@ -1,5 +1,4 @@
-/// Process footprint at each step of starting Metal: device, queue, pipeline, a render target of
-/// `--side` pixels, and three frames into it. Prints one line of JSON.
+/// Prints the memory of the process, in JSON, after each step of starting Metal.
 import Foundation
 import Metal
 

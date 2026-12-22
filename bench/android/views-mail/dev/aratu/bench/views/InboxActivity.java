@@ -14,8 +14,8 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 /**
- * Native arm of the inbox of {@code examples/mail}: a {@code ListView} that reuses its rows, thrown
- * at the points a second in the extra {@code fling}.
+ * The inbox of the {@code mail} example with a {@code ListView}. The extra {@code fling} scrolls it
+ * at that speed.
  */
 public final class InboxActivity extends Activity {
     @Override
@@ -74,14 +74,13 @@ public final class InboxActivity extends Activity {
         float speed = getIntent().getFloatExtra("fling", 0);
         if (speed != 0) {
             Handler handler = new Handler(Looper.getMainLooper());
-            handler.postDelayed(() -> throwList(handler, list, pixels(speed)), 500);
+            handler.postDelayed(() -> flingRepeatedly(handler, list, pixels(speed)), 500);
         }
     }
 
-    /** Throws the list at pixels a second, and back four seconds later, over and over. */
-    private static void throwList(Handler handler, ListView list, int speed) {
+    private static void flingRepeatedly(Handler handler, ListView list, int speed) {
         list.fling(speed);
-        handler.postDelayed(() -> throwList(handler, list, -speed), 4_000);
+        handler.postDelayed(() -> flingRepeatedly(handler, list, -speed), 4_000);
     }
 
     private int pixels(float points) {

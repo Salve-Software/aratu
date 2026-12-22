@@ -1,4 +1,4 @@
-//! Mounts, changes and unmounts every scenario of a plan, and tells the harness what each took.
+//! Mounts, changes and unmounts each scenario of the plan, and reports how long each phase took.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -7,23 +7,20 @@ use aratu_shell::Tick;
 use aratu_ui::after;
 
 use crate::data::Data;
-use crate::harness::{Command, Harness, Plan, array, quoted};
-use crate::screen::{Board, Shown};
+use crate::harness::{Command, Harness, Plan, json_array, json_string};
+use crate::screen::{Board, MountedScenario};
 
-/// Frames until the display sets the pace again: after a pause the first ones do not wait for it.
-const RUN_UP: u8 = 4;
+const WARM_UP_FRAMES: u8 = 4;
 
-/// One thing whose time is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Act {
+enum Phase {
     Mount,
     Change,
     Restore,
     Unmount,
 }
 
-impl Act {
-    /// The frames after it before it counts as done, as in the suite's other apps.
+impl Phase {
     fn frames(self) -> u8 {
         match self {
             Self::Unmount => 2,
@@ -32,39 +29,47 @@ impl Act {
     }
 }
 
-/// What goes on from one frame to the next.
-enum Doing {
-    Nothing,
-    Aligning { act: Act, left: u8 },
-    Painting { act: Act, since: Instant, left: u8 },
-    Cooling { until: Instant },
+enum State {
+    Idle,
+    Waiting {
+        phase: Phase,
+        frames_left: u8,
+    },
+    Rendering {
+        phase: Phase,
+        started: Instant,
+        frames_left: u8,
+    },
+    CoolingDown {
+        until: Instant,
+    },
 }
 
-/// What one act took, in milliseconds: until the next frame, laying out alone, and all its work.
 #[derive(Default)]
-struct Taken {
-    painted: Vec<f64>,
+struct Samples {
+    paint: Vec<f64>,
     layout: Vec<f64>,
     work: Vec<f64>,
 }
 
-impl Doing {
-    fn up_to(act: Act) -> Self {
-        Self::Aligning { act, left: RUN_UP }
+impl State {
+    fn waiting_for(phase: Phase) -> Self {
+        Self::Waiting {
+            phase,
+            frames_left: WARM_UP_FRAMES,
+        }
     }
 }
 
-/// A scenario being measured, and what each act took in every iteration.
 struct Case {
     scenario: String,
     size: char,
     data: Rc<Data>,
     iteration: usize,
-    taken: [Taken; 4],
+    samples: [Samples; 4],
 }
 
-/// The fixture a scenario shows, and what the suite calls its change and the way back.
-fn plot(scenario: &str) -> (&str, Option<[&'static str; 2]>) {
+fn fixture_and_changes(scenario: &str) -> (&str, Option<[&'static str; 2]>) {
     match scenario {
         "relayout-resize" => ("tree-fanout", Some(["shrink", "grow"])),
         "relayout-style" => ("tree-fanout", Some(["restyle", "restore"])),
@@ -74,42 +79,42 @@ fn plot(scenario: &str) -> (&str, Option<[&'static str; 2]>) {
 }
 
 impl Case {
-    fn of(scenario: String, size: char) -> Option<Self> {
-        let data = Rc::new(Data::of(plot(&scenario).0, size)?);
+    fn new(scenario: String, size: char) -> Option<Self> {
+        let data = Rc::new(Data::new(fixture_and_changes(&scenario).0, size)?);
         Some(Self {
             scenario,
             size,
             data,
             iteration: 0,
-            taken: Default::default(),
+            samples: Default::default(),
         })
     }
 
-    /// What the harness is told of it, as the fields of a JSON object.
     fn report(&self, app: &str) -> String {
-        let [there, back] = match plot(&self.scenario).1 {
+        let [change, restore] = match fixture_and_changes(&self.scenario).1 {
             Some(names) => names.map(Some),
             None => [None, None],
         };
-        let names = [Some("mount"), there, back, Some("unmount")];
-        let (mut samples, mut phases) = (Vec::new(), Vec::new());
-        for (name, taken) in names.into_iter().zip(&self.taken) {
+        let names = [Some("mount"), change, restore, Some("unmount")];
+        let mut paint_times = Vec::new();
+        let mut stage_times = Vec::new();
+        for (name, samples) in names.into_iter().zip(&self.samples) {
             let Some(name) = name else { continue };
-            samples.push(format!("\"{name}\":{}", array(&taken.painted)));
+            paint_times.push(format!("\"{name}\":{}", json_array(&samples.paint)));
             if name != "unmount" {
-                phases.push(format!("\"{name}.layout\":{}", array(&taken.layout)));
-                phases.push(format!("\"{name}.work\":{}", array(&taken.work)));
+                stage_times.push(format!("\"{name}.layout\":{}", json_array(&samples.layout)));
+                stage_times.push(format!("\"{name}.work\":{}", json_array(&samples.work)));
             }
         }
         format!(
             "\"app\":{},\"scenario\":{},\"size\":\"{}\",\"fixtureHash\":\"{}\",\
              \"samples\":{{{}}},\"phases\":{{{}}}",
-            quoted(app),
-            quoted(&self.scenario),
+            json_string(app),
+            json_string(&self.scenario),
             self.size,
             self.data.fingerprint(),
-            samples.join(","),
-            phases.join(","),
+            paint_times.join(","),
+            stage_times.join(","),
         )
     }
 }
@@ -118,10 +123,10 @@ pub(crate) struct Driver {
     board: Board,
     harness: Option<(Harness, Plan)>,
     started: Instant,
-    next: usize,
+    next_case: usize,
     case: Option<Case>,
     mounts: u32,
-    doing: Doing,
+    state: State,
 }
 
 impl Driver {
@@ -130,29 +135,28 @@ impl Driver {
             board,
             harness: None,
             started: Instant::now(),
-            next: 0,
+            next_case: 0,
             case: None,
             mounts: 0,
-            doing: Doing::Nothing,
+            state: State::Idle,
         }
     }
 
-    fn say(&self, status: String) {
+    fn set_status(&self, status: String) {
         println!("XPLATBENCH {status}");
         self.board.status.set(format!("aratu · {status}"));
     }
 
-    /// Does what a link asks: runs the harness's plan, or shows a scenario.
     pub(crate) fn open(&mut self, link: &str) {
-        match Command::of(link) {
+        match Command::parse(link) {
             Some(Command::Run { host, run }) => self.run(Harness::new(host, run)),
-            Some(Command::Show { scenario, size }) => match Case::of(scenario, size) {
+            Some(Command::Show { scenario, size }) => match Case::new(scenario, size) {
                 Some(case) => {
-                    self.say(format!("{}/{size}", case.scenario));
+                    self.set_status(format!("{}/{size}", case.scenario));
                     self.case = Some(case);
-                    self.perform(Act::Mount);
+                    self.perform(Phase::Mount);
                 }
-                None => self.say("no such scenario".to_owned()),
+                None => self.set_status("unknown scenario".to_owned()),
             },
             None => {}
         }
@@ -162,129 +166,129 @@ impl Driver {
         let platform = std::env::consts::OS;
         let version = env!("CARGO_PKG_VERSION");
         let plan = harness.plan().and_then(|plan| {
-            let hello = format!(
+            let greeting = format!(
                 "\"app\":{},\"platform\":\"{platform}\",\
                  \"framework\":{{\"aratu\":\"{version}\"}},\"startedAt\":0",
-                quoted(&plan.app),
+                json_string(&plan.app),
             );
-            let told = harness.tell("/hello", &hello);
-            told.map(|()| plan).map_err(|error| error.to_string())
+            let sent = harness.post("/hello", &greeting);
+            sent.map(|()| plan).map_err(|error| error.to_string())
         });
         match plan {
             Ok(plan) => {
                 self.started = Instant::now();
-                self.next = 0;
+                self.next_case = 0;
                 self.harness = Some((harness, plan));
-                self.take_case();
+                self.start_next_case();
             }
-            Err(problem) => self.say(format!("failed: {problem}")),
+            Err(error) => self.set_status(format!("failed: {error}")),
         }
     }
 
-    /// Gets the next scenario of the plan ready, or tells the harness that there are no more.
-    fn take_case(&mut self) {
+    fn start_next_case(&mut self) {
         let Some((harness, plan)) = &self.harness else {
             return;
         };
-        let Some((scenario, size)) = plan.cases.get(self.next).cloned() else {
-            let took = self.started.elapsed().as_secs_f64() * 1e3;
-            let app = quoted(&plan.app);
-            let fields = format!("\"app\":{app},\"ok\":true,\"durationMs\":{took:.1}");
-            let status = match harness.tell("/done", &fields) {
+        let Some((scenario, size)) = plan.cases.get(self.next_case).cloned() else {
+            let elapsed = self.started.elapsed().as_secs_f64() * 1e3;
+            let app = json_string(&plan.app);
+            let fields = format!("\"app\":{app},\"ok\":true,\"durationMs\":{elapsed:.1}");
+            let status = match harness.post("/done", &fields) {
                 Ok(()) => "done".to_owned(),
                 Err(error) => format!("failed: {error}"),
             };
             self.harness = None;
-            self.doing = Doing::Nothing;
-            return self.say(status);
+            self.state = State::Idle;
+            return self.set_status(status);
         };
-        self.next += 1;
-        let (at, count) = (self.next, plan.cases.len());
-        self.say(format!("{at}/{count} {scenario}/{size}"));
-        self.case = Case::of(scenario, size);
+        self.next_case += 1;
+        let count = plan.cases.len();
+        self.set_status(format!("{}/{count} {scenario}/{size}", self.next_case));
+        self.case = Case::new(scenario, size);
         match self.case {
-            Some(_) => self.doing = Doing::up_to(Act::Mount),
-            None => self.take_case(),
+            Some(_) => self.state = State::waiting_for(Phase::Mount),
+            None => self.start_next_case(),
         }
     }
 
-    fn perform(&mut self, act: Act) {
+    fn perform(&mut self, phase: Phase) {
         let Some(case) = &self.case else { return };
-        match act {
-            Act::Mount => {
+        match phase {
+            Phase::Mount => {
                 self.mounts += 1;
                 self.board.is_changed.set(false);
-                self.board.shown.set(Some(Rc::new(Shown {
-                    scenario: case.scenario.clone(),
+                self.board.scenario.set(Some(Rc::new(MountedScenario {
+                    name: case.scenario.clone(),
                     data: Rc::clone(&case.data),
-                    number: self.mounts,
+                    id: self.mounts,
                 })));
             }
-            Act::Change => self.board.is_changed.set(true),
-            Act::Restore => self.board.is_changed.set(false),
-            Act::Unmount => self.board.shown.set(None),
+            Phase::Change => self.board.is_changed.set(true),
+            Phase::Restore => self.board.is_changed.set(false),
+            Phase::Unmount => self.board.scenario.set(None),
         }
     }
 
-    /// Notes what `act` took and goes on to what follows it.
-    fn finish(&mut self, act: Act, painted: Duration, tick: Tick) {
+    fn record(&mut self, phase: Phase, paint: Duration, tick: Tick) {
         let (Some(case), Some((harness, plan))) = (&mut self.case, &self.harness) else {
-            self.doing = Doing::Nothing;
+            self.state = State::Idle;
             return;
         };
         if case.iteration >= plan.warmup {
             let ms = |time: Duration| time.as_secs_f64() * 1e3;
-            let taken = &mut case.taken[act as usize];
-            taken.painted.push(ms(painted));
+            let samples = &mut case.samples[phase as usize];
+            samples.paint.push(ms(paint));
             if let Some(frame) = tick.previous {
-                taken.layout.push(ms(frame.update));
-                taken.work.push(ms(frame.work()));
+                samples.layout.push(ms(frame.update));
+                samples.work.push(ms(frame.work()));
             }
         }
-        let next = match act {
-            Act::Mount if plot(&case.scenario).1.is_some() => Act::Change,
-            Act::Mount | Act::Restore => Act::Unmount,
-            Act::Change => Act::Restore,
-            Act::Unmount => {
+        let next = match phase {
+            Phase::Mount if fixture_and_changes(&case.scenario).1.is_some() => Phase::Change,
+            Phase::Mount | Phase::Restore => Phase::Unmount,
+            Phase::Change => Phase::Restore,
+            Phase::Unmount => {
                 case.iteration += 1;
-                self.doing = Doing::Cooling {
+                self.state = State::CoolingDown {
                     until: Instant::now() + plan.cooldown,
                 };
                 after(plan.cooldown, || {});
                 if case.iteration == plan.warmup + plan.iterations {
-                    let told = harness.tell("/case", &case.report(&plan.app));
-                    match told {
-                        Ok(()) => self.take_case(),
-                        Err(error) => self.say(format!("failed: {error}")),
+                    let sent = harness.post("/case", &case.report(&plan.app));
+                    match sent {
+                        Ok(()) => self.start_next_case(),
+                        Err(error) => self.set_status(format!("failed: {error}")),
                     }
                 }
                 return;
             }
         };
-        self.doing = Doing::Aligning { act: next, left: 1 };
+        self.state = State::Waiting {
+            phase: next,
+            frames_left: 1,
+        };
     }
 
-    /// Runs before each frame; `true` when the next one is to follow it.
     pub(crate) fn frame(&mut self, tick: Tick) -> bool {
         let now = Instant::now();
-        match &mut self.doing {
-            Doing::Nothing => return false,
-            Doing::Cooling { until } if now < *until => return false,
-            Doing::Cooling { .. } => self.doing = Doing::up_to(Act::Mount),
-            Doing::Aligning { left, .. } if *left > 1 => *left -= 1,
-            Doing::Aligning { act, .. } => {
-                let act = *act;
-                self.perform(act);
-                self.doing = Doing::Painting {
-                    act,
-                    since: now,
-                    left: act.frames(),
+        match &mut self.state {
+            State::Idle => return false,
+            State::CoolingDown { until } if now < *until => return false,
+            State::CoolingDown { .. } => self.state = State::waiting_for(Phase::Mount),
+            State::Waiting { frames_left, .. } if *frames_left > 1 => *frames_left -= 1,
+            State::Waiting { phase, .. } => {
+                let phase = *phase;
+                self.perform(phase);
+                self.state = State::Rendering {
+                    phase,
+                    started: now,
+                    frames_left: phase.frames(),
                 };
             }
-            Doing::Painting { left, .. } if *left > 1 => *left -= 1,
-            Doing::Painting { act, since, .. } => {
-                let (act, painted) = (*act, now - *since);
-                self.finish(act, painted, tick);
+            State::Rendering { frames_left, .. } if *frames_left > 1 => *frames_left -= 1,
+            State::Rendering { phase, started, .. } => {
+                let (phase, paint) = (*phase, now - *started);
+                self.record(phase, paint, tick);
             }
         }
         true
@@ -296,18 +300,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_report_names_what_was_measured() {
-        let mut case = Case::of("relayout-resize".to_owned(), 'S').expect("a scenario");
-        let took = |painted: &[f64], layout: &[f64]| Taken {
-            painted: painted.to_vec(),
+    fn a_report_has_the_samples_of_each_phase() {
+        let mut case = Case::new("relayout-resize".to_owned(), 'S').expect("a scenario");
+        let elapsed = |paint: &[f64], layout: &[f64]| Samples {
+            paint: paint.to_vec(),
             layout: layout.to_vec(),
             work: Vec::new(),
         };
-        case.taken = [
-            took(&[8.0], &[1.0]),
-            took(&[2.0, 3.5], &[]),
-            took(&[], &[]),
-            took(&[4.0], &[0.5]),
+        case.samples = [
+            elapsed(&[8.0], &[1.0]),
+            elapsed(&[2.0, 3.5], &[]),
+            elapsed(&[], &[]),
+            elapsed(&[4.0], &[0.5]),
         ];
         assert_eq!(
             case.report("aratu"),

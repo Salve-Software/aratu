@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tells a clone of xplat-benchmarks about the Aratu arm, so its harness can run it.
+"""Registers the Aratu app in a clone of xplat-benchmarks.
 
     python3 bench/rivals/xplat/join.py bench/build/rivals/xplat-benchmarks
 """
@@ -24,7 +24,7 @@ APP = """  {
 
 
 def insert(path: pathlib.Path, text: str, before: str, after: str) -> None:
-    """Puts `text` before the first `before` that follows `after`, unless it is there already."""
+    """Inserts `text` before the first `before` that follows `after`, once."""
     source = path.read_text()
     if text in source:
         return

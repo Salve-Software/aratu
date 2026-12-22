@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the app of an example for the iOS simulator, or for another target, and prints where it is:
+# Builds the app of an example, for the iOS simulator by default, and prints its path:
 #   sh examples/ios.sh <package> <Name> [<target>]
 set -eu
 package="$1"

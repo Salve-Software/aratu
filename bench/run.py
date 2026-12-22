@@ -93,7 +93,6 @@ SUITES = {
         "scenarios": {"flip": 8},
         "counts": "180,1800",
     },
-    # Every tile turns and pulses each frame: one transform per element.
     "spin": {
         "arms": {
             "aratu": tiles("--spin"),
@@ -104,7 +103,6 @@ SUITES = {
         "counts": "180,1800",
         "heading": "tiles, all turning",
     },
-    # The scenario's value is the points scrolled per frame.
     "list": {
         "arms": {
             "aratu": listing(),
@@ -115,7 +113,6 @@ SUITES = {
         "counts": "1000,100000",
         "heading": "rows ({moving} points scrolled per frame)",
     },
-    # The scenario's value is the points scrolled per frame.
     "feed": {
         "arms": {
             "aratu": feed(),
@@ -126,7 +123,6 @@ SUITES = {
         "counts": "1000,100000",
         "heading": "posts ({moving} points scrolled per frame)",
     },
-    # The scenario's value is the points scrolled per frame.
     "article": {
         "arms": {
             "aratu": article(),
@@ -138,7 +134,6 @@ SUITES = {
         "counts": "200,2000",
         "heading": "paragraphs ({moving} points scrolled per frame)",
     },
-    # A character written on the first line each frame.
     "draft": {
         "arms": {
             "aratu": article("--edit"),
@@ -187,7 +182,7 @@ def parse_time_l(stderr):
 
 
 def measure(command):
-    """Runs a command that prints `first-frame` and one line of JSON, and measures the process from outside."""
+    """Runs a command that prints `first-frame` and one line of JSON, and measures its process."""
     server_before = window_server_cpu_seconds()
     started = time.perf_counter()
     process = subprocess.Popen(
@@ -224,7 +219,7 @@ def measure(command):
 
 FASTEST_FPS = 0.0
 ATTEMPTS = 3
-# A run shorter than this is a warm-up: too few intervals to tell a frame rate.
+# Shorter runs only warm up the system: they have too few frames for a frame rate.
 SETTLED_FRAMES = 60
 
 

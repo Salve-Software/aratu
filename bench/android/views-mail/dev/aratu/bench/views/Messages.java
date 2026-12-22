@@ -1,6 +1,6 @@
 package dev.aratu.bench.views;
 
-/** The messages of {@code examples/mail}, made up from their index. */
+/** The sample messages of the {@code mail} example, generated from their index. */
 final class Messages {
     static final int COUNT = 1_000;
 

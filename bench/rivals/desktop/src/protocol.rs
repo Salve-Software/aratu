@@ -1,11 +1,10 @@
-//! What the runner says in the environment, and the lines and files it reads back.
+//! The protocol of the runner: settings in the environment, and events in a file.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::str::FromStr;
 use std::time::Duration;
 
-/// What the runner starts the app for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     Interactive,
@@ -76,18 +75,16 @@ impl Settings {
     }
 }
 
-/// Nanoseconds on the clock the runner reads.
-#[expect(unsafe_code, reason = "the C library alone has this clock")]
+#[expect(unsafe_code, reason = "the clock is a C function")]
 pub(crate) fn now() -> u64 {
     const CLOCK_MONOTONIC_RAW: u32 = 4;
     unsafe extern "C" {
         fn clock_gettime_nsec_np(clock: u32) -> u64;
     }
-    // SAFETY: it takes the number of a clock by value and touches no memory of ours.
+    // SAFETY: it only takes a clock number.
     unsafe { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
 }
 
-/// The events file, and where the numbers of a run go.
 pub(crate) struct Reporter {
     events: Option<File>,
     output: Option<String>,
@@ -104,10 +101,9 @@ impl Reporter {
         }
     }
 
-    /// Writes an event with the time it is at, and `fields` as they come in JSON.
-    pub(crate) fn tell(&mut self, event: &str, at: u64, fields: &str) {
+    pub(crate) fn event(&mut self, name: &str, at: u64, fields: &str) {
         let comma = if fields.is_empty() { "" } else { "," };
-        let line = format!("{{\"event\":\"{event}\",\"ts_ns\":{at}{comma}{fields}}}\n");
+        let line = format!("{{\"event\":\"{name}\",\"ts_ns\":{at}{comma}{fields}}}\n");
         if let Some(file) = &mut self.events {
             let _ = file.write_all(line.as_bytes());
         }
@@ -121,7 +117,6 @@ impl Reporter {
     }
 }
 
-/// Numbers as a JSON array.
 pub(crate) fn array(numbers: &[f64]) -> String {
     let mut out = String::from("[");
     for (at, number) in numbers.iter().enumerate() {

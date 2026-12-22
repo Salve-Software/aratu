@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Aratu arm of xplat-benchmarks with the profile apps ship with, and prints the package:
+# Builds the Aratu app of xplat-benchmarks with the `ship` profile and prints its path:
 #   XPLAT_BENCHMARKS=<clone> sh bench/rivals/xplat/bundle.sh ios|android
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"

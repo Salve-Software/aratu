@@ -1,29 +1,27 @@
-//! What the suite's harness says and is told: a link to start with, and JSON over HTTP.
+//! The protocol of the harness: a link to start with, and JSON over HTTP.
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-const SPOKEN: f64 = 1.0;
-const PATIENCE: Duration = Duration::from_secs(5);
+const PROTOCOL: f64 = 1.0;
+const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What a link asks of the app.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Command {
     Run { host: String, run: String },
     Show { scenario: String, size: char },
 }
 
-/// Text with every `%` and two digits in it as the byte they stand for.
-fn decoded(text: &str) -> String {
+fn percent_decode(text: &str) -> String {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
     while let Some((byte, after)) = rest.split_first() {
         let digits = after.get(..2).filter(|_| *byte == b'%');
         let digits = digits.and_then(|digits| std::str::from_utf8(digits).ok());
         match digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
-            Some(coded) => {
-                bytes.push(coded);
+            Some(decoded_byte) => {
+                bytes.push(decoded_byte);
                 rest = &after[2..];
             }
             None => {
@@ -36,13 +34,13 @@ fn decoded(text: &str) -> String {
 }
 
 impl Command {
-    pub(crate) fn of(link: &str) -> Option<Self> {
-        let (_, said) = link.trim().split_once("://")?;
-        let (verb, query) = said.split_once('?')?;
+    pub(crate) fn parse(link: &str) -> Option<Self> {
+        let (_, command) = link.trim().split_once("://")?;
+        let (verb, query) = command.split_once('?')?;
         let value = |name: &str| {
             let pairs = query.split('&').filter_map(|pair| pair.split_once('='));
             let mut named = pairs.filter(|(known, _)| *known == name);
-            named.next().map(|(_, value)| decoded(value))
+            named.next().map(|(_, value)| percent_decode(value))
         };
         match verb.trim_end_matches('/') {
             "run" => Some(Self::Run {
@@ -60,7 +58,6 @@ impl Command {
     }
 }
 
-/// A value of JSON.
 #[derive(Clone, Debug, PartialEq)]
 enum Json {
     Null,
@@ -74,11 +71,11 @@ enum Json {
 impl Json {
     fn parse(text: &str) -> Option<Self> {
         let mut rest = text;
-        let value = Self::value(&mut rest)?;
+        let value = Self::parse_value(&mut rest)?;
         rest.trim_start().is_empty().then_some(value)
     }
 
-    fn value(rest: &mut &str) -> Option<Self> {
+    fn parse_value(rest: &mut &str) -> Option<Self> {
         *rest = rest.trim_start();
         let first = rest.chars().next()?;
         for (word, value) in [
@@ -92,21 +89,21 @@ impl Json {
             }
         }
         match first {
-            '"' => Self::text(rest).map(Self::Text),
+            '"' => Self::parse_string(rest).map(Self::Text),
             '[' => {
                 let mut items = Vec::new();
-                Self::list(rest, ']', |rest| {
-                    items.push(Self::value(rest)?);
+                Self::parse_items(rest, ']', |rest| {
+                    items.push(Self::parse_value(rest)?);
                     Some(())
                 })?;
                 Some(Self::Array(items))
             }
             '{' => {
                 let mut fields = Vec::new();
-                Self::list(rest, '}', |rest| {
-                    let name = Self::text(rest)?;
+                Self::parse_items(rest, '}', |rest| {
+                    let name = Self::parse_string(rest)?;
                     *rest = rest.trim_start().strip_prefix(':')?;
-                    fields.push((name, Self::value(rest)?));
+                    fields.push((name, Self::parse_value(rest)?));
                     Some(())
                 })?;
                 Some(Self::Object(fields))
@@ -120,8 +117,7 @@ impl Json {
         }
     }
 
-    /// Reads what is between brackets, an item at a time.
-    fn list(
+    fn parse_items(
         rest: &mut &str,
         end: char,
         mut item: impl FnMut(&mut &str) -> Option<()>,
@@ -143,7 +139,7 @@ impl Json {
         }
     }
 
-    fn text(rest: &mut &str) -> Option<String> {
+    fn parse_string(rest: &mut &str) -> Option<String> {
         let mut text = String::new();
         let mut chars = rest.trim_start().strip_prefix('"')?.chars();
         loop {
@@ -192,7 +188,6 @@ impl Json {
     }
 }
 
-/// What the harness wants measured.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Plan {
     pub app: String,
@@ -203,8 +198,8 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    fn read(text: &str) -> Option<Self> {
-        let plan = Json::parse(text).filter(|plan| plan.number("protocol") == Some(SPOKEN))?;
+    fn parse(text: &str) -> Option<Self> {
+        let plan = Json::parse(text).filter(|plan| plan.number("protocol") == Some(PROTOCOL))?;
         let count = |name: &str| plan.number(name).map(|count| count as usize);
         let Json::Array(cases) = plan.get("cases")? else {
             return None;
@@ -225,7 +220,6 @@ impl Plan {
     }
 }
 
-/// The harness, on the other side of a socket.
 pub(crate) struct Harness {
     host: String,
     pub run: String,
@@ -236,10 +230,10 @@ impl Harness {
         Self { host, run }
     }
 
-    fn ask(&self, method: &str, path: &str, body: &str) -> io::Result<String> {
+    fn request(&self, method: &str, path: &str, body: &str) -> io::Result<String> {
         let mut stream = TcpStream::connect(&self.host)?;
-        stream.set_read_timeout(Some(PATIENCE))?;
-        stream.set_write_timeout(Some(PATIENCE))?;
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        stream.set_write_timeout(Some(TIMEOUT))?;
         let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\
              Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
@@ -247,17 +241,17 @@ impl Harness {
             body.len(),
         );
         stream.write_all(request.as_bytes())?;
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer)?;
-        let (head, body) = answer
+        let mut response = String::new();
+        stream.read_to_string(&mut response)?;
+        let (head, body) = response
             .split_once("\r\n\r\n")
             .ok_or(io::ErrorKind::UnexpectedEof)?;
-        let is_fine = head
+        let is_success = head
             .split(' ')
             .nth(1)
             .is_some_and(|code| code.starts_with('2'));
-        match is_fine {
-            true => Ok(unchunked(head, body)),
+        match is_success {
+            true => Ok(decode_chunks(head, body)),
             false => Err(io::Error::other(
                 head.lines().next().unwrap_or("").to_owned(),
             )),
@@ -267,27 +261,25 @@ impl Harness {
     pub(crate) fn plan(&self) -> Result<Plan, String> {
         let path = format!("/plan?run={}", self.run);
         let plan = self
-            .ask("GET", &path, "")
+            .request("GET", &path, "")
             .map_err(|error| error.to_string())?;
-        Plan::read(&plan).ok_or_else(|| "a plan this app cannot follow".to_owned())
+        Plan::parse(&plan).ok_or_else(|| "unsupported plan".to_owned())
     }
 
-    /// Tells the harness something, as the fields of a JSON object after the name of the run.
-    pub(crate) fn tell(&self, path: &str, fields: &str) -> io::Result<()> {
+    pub(crate) fn post(&self, path: &str, fields: &str) -> io::Result<()> {
         let body = format!("{{\"runId\":\"{}\",{fields}}}", self.run);
-        self.ask("POST", path, &body).map(drop)
+        self.request("POST", path, &body).map(drop)
     }
 }
 
-/// The body of an answer, put together when it came in chunks.
-fn unchunked(head: &str, body: &str) -> String {
+fn decode_chunks(head: &str, body: &str) -> String {
     if !head
         .to_ascii_lowercase()
         .contains("transfer-encoding: chunked")
     {
         return body.to_owned();
     }
-    let mut whole = String::new();
+    let mut decoded = String::new();
     let mut rest = body;
     while let Some((length, after)) = rest.split_once("\r\n") {
         let Ok(length @ 1..) = usize::from_str_radix(length.trim(), 16) else {
@@ -296,29 +288,27 @@ fn unchunked(head: &str, body: &str) -> String {
         let Some((chunk, after)) = after.split_at_checked(length) else {
             break;
         };
-        whole.push_str(chunk);
+        decoded.push_str(chunk);
         rest = after.trim_start_matches("\r\n");
     }
-    whole
+    decoded
 }
 
-/// Numbers as a JSON array.
-pub(crate) fn array(numbers: &[f64]) -> String {
+pub(crate) fn json_array(numbers: &[f64]) -> String {
     let numbers = numbers.iter().map(|number| format!("{number:.4}"));
     format!("[{}]", numbers.collect::<Vec<_>>().join(","))
 }
 
-/// Text as JSON has it between quotes.
-pub(crate) fn quoted(text: &str) -> String {
-    let mut quoted = String::from("\"");
+pub(crate) fn json_string(text: &str) -> String {
+    let mut json = String::from("\"");
     for letter in text.chars() {
         match letter {
-            '"' | '\\' => quoted.extend(['\\', letter]),
-            control if control.is_control() => quoted.push(' '),
-            plain => quoted.push(plain),
+            '"' | '\\' => json.extend(['\\', letter]),
+            control if control.is_control() => json.push(' '),
+            plain => json.push(plain),
         }
     }
-    quoted + "\""
+    json + "\""
 }
 
 #[cfg(test)]
@@ -326,11 +316,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_link_says_what_to_run_or_to_show() {
-        let run = Command::of("xplatbench-aratu://run?host=127.0.0.1%3A9797&run=a%20b");
+    fn a_link_runs_a_plan_or_shows_a_scenario() {
+        let run = Command::parse("xplatbench-aratu://run?host=127.0.0.1%3A9797&run=a%20b");
         let (host, name) = ("127.0.0.1:9797".to_owned(), "a b".to_owned());
         assert_eq!(run, Some(Command::Run { host, run: name }));
-        let show = Command::of("xplatbench://show?scenario=text-flow&size=L\n");
+        let show = Command::parse("xplatbench://show?scenario=text-flow&size=L\n");
         let scenario = "text-flow".to_owned();
         assert_eq!(
             show,
@@ -339,31 +329,31 @@ mod tests {
                 size: 'L'
             })
         );
-        assert_eq!(Command::of("xplatbench://run?host=here"), None);
-        assert_eq!(Command::of("nothing"), None);
+        assert_eq!(Command::parse("xplatbench://run?host=here"), None);
+        assert_eq!(Command::parse("nothing"), None);
     }
 
     #[test]
-    fn a_plan_is_read_from_json() {
+    fn a_plan_is_parsed_from_json() {
         let text = r#" {"protocol":1, "runId":"r\u0031", "app":"aratu", "warmup":2,
             "iterations":10, "cooldownMs":250, "timeoutMs":3e4, "profile":false,
             "cases":[{"scenario":"nested-chain","size":"S"},{"scenario":"text-flow","size":"L"}]} "#;
-        let plan = Plan::read(text).expect("a plan");
+        let plan = Plan::parse(text).expect("a plan");
         assert_eq!((plan.warmup, plan.iterations), (2, 10));
         assert_eq!(plan.cooldown, Duration::from_millis(250));
         assert_eq!(plan.cases[1], ("text-flow".to_owned(), 'L'));
         let other = text.replace("\"protocol\":1", "\"protocol\":2");
-        assert_eq!(Plan::read(&other), None, "a protocol it does not speak");
-        assert_eq!(Plan::read("{\"protocol\":1"), None);
+        assert_eq!(Plan::parse(&other), None, "another protocol");
+        assert_eq!(Plan::parse("{\"protocol\":1"), None);
     }
 
     #[test]
-    fn an_answer_in_chunks_is_put_together() {
+    fn a_chunked_body_is_decoded() {
         let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked";
         assert_eq!(
-            unchunked(head, "4\r\nab\r\n\r\n2\r\ncd\r\n0\r\n\r\n"),
+            decode_chunks(head, "4\r\nab\r\n\r\n2\r\ncd\r\n0\r\n\r\n"),
             "ab\r\ncd"
         );
-        assert_eq!(unchunked("HTTP/1.1 200 OK", "4\r\nab"), "4\r\nab");
+        assert_eq!(decode_chunks("HTTP/1.1 200 OK", "4\r\nab"), "4\r\nab");
     }
 }

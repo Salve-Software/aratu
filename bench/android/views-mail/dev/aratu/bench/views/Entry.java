@@ -10,7 +10,7 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
-/** A row of the inbox, laid out by hand: one level of views, and shapes drawn on its canvas. */
+/** A row of the inbox, with a manual layout and no nested views. */
 final class Entry extends ViewGroup {
     private static final int INK = 0xff0f172a;
     private static final int MUTED = 0xff64748b;

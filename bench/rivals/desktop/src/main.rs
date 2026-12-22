@@ -1,4 +1,4 @@
-//! The app every framework builds in `nitro-ui-desktop-bench`, in Aratu.
+//! The Aratu app of nitro-ui-desktop-bench, driven by the runner of that benchmark.
 
 mod driver;
 mod protocol;
@@ -30,8 +30,8 @@ fn main() -> ExitCode {
         background: Rgba::WHITE,
         ..Config::default()
     };
-    let shown = move || screen::screen(rows, board);
-    match aratu_ui::run_with(config, shown, move |_| driver.frame()) {
+    let root = move || screen::screen(rows, board);
+    match aratu_ui::run_with(config, root, move |_| driver.frame()) {
         Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("desktop-bench: {error}");

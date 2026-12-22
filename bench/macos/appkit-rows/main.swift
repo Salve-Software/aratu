@@ -1,4 +1,4 @@
-/// Measures edits to fully mounted rows with views or Core Animation layers.
+/// The `rows` example in AppKit, with views or with Core Animation layers.
 import AppKit
 import QuartzCore
 
@@ -116,7 +116,6 @@ final class Rows: NSObject {
     var rows: [Row] = []
     var nextId = 0
     var frame = 0
-    /// The operation whose cost is still being paid, and when it began.
     var pending: (step: Int, start: Double)?
     var spent: [[Double]] = Array(repeating: [], count: steps.count)
     var link: CADisplayLink?
@@ -138,7 +137,6 @@ final class Rows: NSObject {
         return made
     }
 
-    /// Puts every row from `first` on at its place and sizes the document to hold them all.
     func place(from first: Int) {
         for index in first..<rows.count {
             rows[index].move(to: CGFloat(index) * rowHeight)

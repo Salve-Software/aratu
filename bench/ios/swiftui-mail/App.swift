@@ -1,4 +1,4 @@
-/// SwiftUI arm of `examples/mail`: a `List` in a `NavigationStack`.
+/// The `mail` example in SwiftUI: a `List` in a `NavigationStack`.
 import SwiftUI
 
 struct Face: View {
@@ -100,7 +100,6 @@ struct Reading: View {
     }
 }
 
-/// The scroll view that backs a `List`, once it is in a window.
 struct Backing: UIViewRepresentable {
     let found: (UIScrollView) -> Void
 
@@ -122,7 +121,6 @@ struct Inbox: View {
     @State private var path: [Int] = []
     @State private var thrower: Thrower?
 
-    /// Opens a message or goes back from it, over and over.
     private func turn(_ every: Double, _ step: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + every) {
             path = step % 2 == 0 ? [step / 2] : []

@@ -29,7 +29,7 @@ def native(name):
     return (f"dev.aratu.bench.{name}", f"{name}.app/{name}")
 
 
-# Each arm of a scenario is the app, and what it is told to do by itself.
+# For each scenario: the apps and their options.
 SUITES = {
     "mail": {
         "example": "mail",
@@ -47,7 +47,6 @@ SUITES = {
             },
         },
     },
-    # 100 KB of text: all in one, a label for each paragraph, and written in on every frame.
     "article": {
         "example": "article",
         "native": ["uikit-article"],
@@ -66,7 +65,6 @@ SUITES = {
             },
         },
     },
-    # Sixty cards shuffled, four taken, four brought and all sorted, one of these every 0.8 s.
     "cards": {
         "example": "cards",
         "native": ["uikit-cards", "swiftui-cards"],
@@ -110,13 +108,13 @@ def peak_mb(pid):
 
 
 def sample(arm, seconds):
-    (bundle, pattern), told = arm
+    (bundle, pattern), options = arm
     simctl("terminate", "booted", bundle)
     time.sleep(0.8)
     began = time.monotonic()
     command = ["xcrun", "simctl", "launch", "--console-pty", "booted", bundle]
     app = subprocess.Popen(
-        [*command, *told],
+        [*command, *options],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -142,7 +140,7 @@ def sample(arm, seconds):
 
 
 def is_automated():
-    """Whether a test driver left accessibility on, which each app then loads and serves."""
+    """Returns whether accessibility is on, which costs every app CPU and memory."""
     domain = ["defaults", "read", "com.apple.Accessibility", "AutomationEnabled"]
     return simctl("spawn", "booted", *domain).stdout.strip() == "1"
 

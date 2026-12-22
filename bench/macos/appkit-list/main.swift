@@ -1,5 +1,5 @@
-/// Native arm of the `list` scenario: an `NSTableView` that reuses its row views, scrolled by a
-/// fixed step on every display-link tick.
+/// The `list` example in AppKit: an `NSTableView` that reuses its row views, scrolled in every
+/// frame.
 import AppKit
 import QuartzCore
 
@@ -65,7 +65,6 @@ final class Flipped: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// One row: a rounded panel, a round badge and two lines of text.
 final class RowView: NSView {
     static let identifier = NSUserInterfaceItemIdentifier("row")
     let badge = CALayer()

@@ -1,5 +1,5 @@
-/// Native arm of `examples/mail`: a `UITableView` with reused cells laid out by hand and a fixed row
-/// height, and a message pushed by a `UINavigationController`.
+/// The `mail` example in UIKit: a `UITableView` with a fixed row height and manual layout, in a
+/// `UINavigationController`.
 import UIKit
 
 func label(_ size: CGFloat, _ color: UIColor, _ weight: UIFont.Weight = .regular) -> UILabel {
@@ -104,7 +104,6 @@ final class Inbox: UIViewController, UITableViewDataSource, UITableViewDelegate 
         if let every = option("--pages") { turn(every / 1_000, 0) }
     }
 
-    /// Opens a message or goes back from it, over and over.
     func turn(_ every: Double, _ step: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + every) { [self] in
             if step % 2 == 0 {

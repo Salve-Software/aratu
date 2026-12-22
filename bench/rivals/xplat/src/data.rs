@@ -1,13 +1,10 @@
-//! What each scenario shows, made up from a seed as the suite says, and its fingerprint.
+//! The fixtures of the suite, generated from its seed, and their fingerprints.
 
 use std::fmt::{self, Write};
 
-/// The words every text is made of, empty when the suite was not there to read them from.
 const WORDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/words.rs"));
-/// Colors the palettes have.
 pub(crate) const COLORS: usize = 8;
 
-/// A node of a tree with three children under each but the last.
 pub(crate) struct Node {
     pub id: u32,
     pub depth: u32,
@@ -53,14 +50,14 @@ pub(crate) struct Card {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Look {
+pub(crate) enum ItemKind {
     Row,
     Media,
     Card,
 }
 
 pub(crate) struct Item {
-    pub look: Look,
+    pub kind: ItemKind,
     pub title: String,
     pub subtitle: String,
     pub body: String,
@@ -76,7 +73,7 @@ pub(crate) enum Data {
     Tree(Node),
     Tiles {
         tiles: Vec<Tile>,
-        more: Vec<Tile>,
+        inserted: Vec<Tile>,
     },
     Dashboard {
         nav: Vec<String>,
@@ -95,7 +92,6 @@ const STATES: [&str; 4] = ["Active", "Paused", "Draft", "Done"];
 const LEVELS: [u32; 3] = [5, 6, 7];
 const MORE_TILES: usize = 100;
 
-/// The 32-bit FNV-1a hash of what is written to it.
 struct Fingerprint(u32);
 
 impl Fingerprint {
@@ -111,11 +107,10 @@ impl Write for Fingerprint {
     }
 }
 
-/// The generator of the suite, mulberry32, which every app draws the same numbers from.
 struct Random(u32);
 
 impl Random {
-    fn of(fixture: &str, size: char) -> Self {
+    fn new(fixture: &str, size: char) -> Self {
         let mut seed = Fingerprint::EMPTY;
         let _ = write!(seed, "{fixture}:{size}");
         Self(seed.0)
@@ -129,8 +124,8 @@ impl Random {
         f64::from(mixed ^ (mixed >> 14)) / 4_294_967_296.0
     }
 
-    fn between(&mut self, least: u32, most: u32) -> u32 {
-        least + (self.next() * f64::from(most - least + 1)) as u32
+    fn between(&mut self, min: u32, max: u32) -> u32 {
+        min + (self.next() * f64::from(max - min + 1)) as u32
     }
 
     fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
@@ -147,8 +142,8 @@ impl Random {
         words.join(" ")
     }
 
-    fn title(&mut self, least: u32, most: u32) -> String {
-        let count = self.between(least, most);
+    fn title(&mut self, min: u32, max: u32) -> String {
+        let count = self.between(min, max);
         let mut title = self.words(count);
         if let Some(first) = title.get_mut(..1) {
             first.make_ascii_uppercase();
@@ -156,12 +151,12 @@ impl Random {
         title
     }
 
-    fn sentence(&mut self, least: u32, most: u32) -> String {
-        self.title(least, most) + "."
+    fn sentence(&mut self, min: u32, max: u32) -> String {
+        self.title(min, max) + "."
     }
 
-    fn paragraph(&mut self, least: u32, most: u32) -> String {
-        let total = self.between(least, most);
+    fn paragraph(&mut self, min: u32, max: u32) -> String {
+        let total = self.between(min, max);
         let mut sentences = Vec::new();
         let mut count = 0;
         while count < total {
@@ -229,25 +224,25 @@ impl Random {
     }
 
     fn item(&mut self, id: usize) -> Item {
-        let look = match self.next() {
-            part if part < 0.5 => Look::Row,
-            part if part < 0.8 => Look::Media,
-            _ => Look::Card,
+        let kind = match self.next() {
+            part if part < 0.5 => ItemKind::Row,
+            part if part < 0.8 => ItemKind::Media,
+            _ => ItemKind::Card,
         };
-        let badges = match look {
-            Look::Row => 0,
-            Look::Media | Look::Card => self.between(1, 3),
+        let badges = match kind {
+            ItemKind::Row => 0,
+            ItemKind::Media | ItemKind::Card => self.between(1, 3),
         };
         let badges = (0..badges).map(|_| self.title(1, 1)).collect();
         let title = self.title(2, 5);
         let words = self.between(3, 8);
         Item {
-            look,
+            kind,
             title,
             subtitle: self.words(words),
-            body: match look {
-                Look::Card => self.paragraph(15, 40),
-                Look::Row | Look::Media => String::new(),
+            body: match kind {
+                ItemKind::Card => self.paragraph(15, 40),
+                ItemKind::Row | ItemKind::Media => String::new(),
             },
             badges,
             meta: format!("{}m", self.between(1, 59)),
@@ -271,10 +266,9 @@ fn tree(depth: u32, last: u32, next: &mut u32) -> Node {
 }
 
 impl Data {
-    /// What the suite shows in one of its fixtures at a size, or `None` for a name it does not have.
-    pub(crate) fn of(fixture: &str, size: char) -> Option<Self> {
+    pub(crate) fn new(fixture: &str, size: char) -> Option<Self> {
         let at = ['S', 'M', 'L'].iter().position(|known| *known == size)?;
-        let random = &mut Random::of(fixture, size);
+        let random = &mut Random::new(fixture, size);
         Some(match fixture {
             "nested-chain" => Self::Chain {
                 depth: [32, 64, 128][at],
@@ -284,7 +278,7 @@ impl Data {
                 let count = [250, 1_000, 2_500][at];
                 Self::Tiles {
                     tiles: (0..count).map(|id| random.tile(id)).collect(),
-                    more: (count..count + MORE_TILES)
+                    inserted: (count..count + MORE_TILES)
                         .map(|id| random.tile(id))
                         .collect(),
                 }
@@ -312,7 +306,6 @@ impl Data {
         })
     }
 
-    /// The hash of the data as JSON, which has to be the one every other app has.
     pub(crate) fn fingerprint(&self) -> String {
         let mut hash = Fingerprint::EMPTY;
         let _ = self.write(&mut hash);
@@ -329,11 +322,11 @@ impl Data {
                 let (nodes, leaves) = root.write(out)?;
                 write!(out, r#","nodeCount":{nodes},"leafCount":{leaves}}}"#)
             }
-            Self::Tiles { tiles, more } => {
+            Self::Tiles { tiles, inserted } => {
                 out.write_str(r#"{"tiles":"#)?;
                 array(out, tiles, |out, tile| tile.write(out))?;
                 out.write_str(r#","insert":"#)?;
-                array(out, more, |out, tile| tile.write(out))?;
+                array(out, inserted, |out, tile| tile.write(out))?;
                 out.write_char('}')
             }
             Self::Dashboard { nav, stats, rows } => dashboard(out, nav, stats, rows),
@@ -365,7 +358,6 @@ impl Data {
     }
 }
 
-/// Writes a JSON array of what `each` writes of every item.
 fn array<W: Write, T>(
     out: &mut W,
     items: &[T],
@@ -381,7 +373,6 @@ fn array<W: Write, T>(
     out.write_char(']')
 }
 
-/// Writes strings with nothing to escape in them, as all of the suite's are.
 fn strings<W: Write>(out: &mut W, items: &[impl fmt::Display]) -> fmt::Result {
     array(out, items, |out, item| write!(out, r#""{item}""#))
 }
@@ -434,7 +425,6 @@ fn dashboard(
 }
 
 impl Node {
-    /// Writes the node, and returns how many nodes and how many leaves there are from it down.
     fn write<W: Write>(&self, out: &mut W) -> Result<(u32, u32), fmt::Error> {
         let Self {
             id, depth, color, ..
@@ -522,12 +512,12 @@ impl Item {
             color,
             ..
         } = self;
-        let look = match self.look {
-            Look::Row => 'a',
-            Look::Media => 'b',
-            Look::Card => 'c',
+        let kind = match self.kind {
+            ItemKind::Row => 'a',
+            ItemKind::Media => 'b',
+            ItemKind::Card => 'c',
         };
-        write!(out, r#"{{"id":{id},"type":"{look}","title":"{title}","#)?;
+        write!(out, r#"{{"id":{id},"type":"{kind}","title":"{title}","#)?;
         write!(out, r#""subtitle":"{subtitle}","body":"{body}","badges":"#)?;
         strings(out, &self.badges)?;
         write!(out, r#","meta":"{meta}","color":{color}}}"#)
@@ -538,7 +528,6 @@ impl Item {
 mod tests {
     use super::*;
 
-    /// The hashes the suite publishes for small, medium and large.
     const HASHES: &[(&str, [&str; 3])] = &[
         ("nested-chain", ["23a2666d", "ef595819", "27a1fe6d"]),
         ("tree-fanout", ["633cc86c", "9b5e5f28", "43ff134a"]),
@@ -551,14 +540,14 @@ mod tests {
     ];
 
     #[test]
-    fn data_is_what_every_other_app_shows() {
+    fn the_fixtures_have_the_hashes_of_the_suite() {
         for (fixture, hashes) in HASHES {
-            let is_worded = !matches!(*fixture, "nested-chain" | "tree-fanout");
-            if WORDS.is_empty() && is_worded {
+            let needs_words = !matches!(*fixture, "nested-chain" | "tree-fanout");
+            if WORDS.is_empty() && needs_words {
                 continue;
             }
             for (size, hash) in ['S', 'M', 'L'].into_iter().zip(hashes) {
-                let data = Data::of(fixture, size).expect("a fixture of the suite");
+                let data = Data::new(fixture, size).expect("a fixture of the suite");
                 assert_eq!(data.fingerprint(), *hash, "{fixture} {size}");
             }
         }

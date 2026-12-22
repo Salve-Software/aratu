@@ -1,4 +1,4 @@
-//! The window the specification draws: a header over a list, and two thousand texts on demand.
+//! The window of the benchmark: a header over a list, and an overlay with 2,000 texts.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -15,35 +15,33 @@ pub(crate) const HEIGHT: f32 = 700.0;
 pub(crate) const VIEWPORT: f32 = HEIGHT - HEADER;
 pub(crate) const ROW: f32 = 64.0;
 const HEADER: f32 = 56.0;
-const MOUNTED: usize = 2_000;
-const MOUNTED_ROW: f32 = 28.0;
-const FACE: f32 = 36.0;
+const OVERLAY_ROWS: usize = 2_000;
+const OVERLAY_ROW_HEIGHT: f32 = 28.0;
+const AVATAR_SIZE: f32 = 36.0;
 
-const BAR: Rgba = Rgba::hex(0xf4f5f7);
-const BAR_LINE: Rgba = Rgba::hex(0xe2e5ea);
-const LINE: Rgba = Rgba::hex(0xe5e7eb);
-const INK: Rgba = Rgba::hex(0x111827);
-const MUTED: Rgba = Rgba::hex(0x6b7280);
+const HEADER_COLOR: Rgba = Rgba::hex(0xf4f5f7);
+const HEADER_LINE_COLOR: Rgba = Rgba::hex(0xe2e5ea);
+const LINE_COLOR: Rgba = Rgba::hex(0xe5e7eb);
+const TEXT_COLOR: Rgba = Rgba::hex(0x111827);
+const MUTED_COLOR: Rgba = Rgba::hex(0x6b7280);
 
-/// The rows there are elements for, each by the signal that says which one it shows.
 #[derive(Clone, Default)]
-struct Shown(Rc<RefCell<Vec<Signal<usize>>>>);
+struct MountedRows(Rc<RefCell<Vec<Signal<usize>>>>);
 
-impl Shown {
-    fn note(&self, index: Signal<usize>) {
+impl MountedRows {
+    fn add(&self, index: Signal<usize>) {
         self.0.borrow_mut().push(index);
-        let shown = self.clone();
-        on_cleanup(move || shown.0.borrow_mut().retain(|known| *known != index));
+        let mounted_rows = self.clone();
+        on_cleanup(move || mounted_rows.0.borrow_mut().retain(|known| *known != index));
     }
 }
 
-/// What the driver changes on the screen, and what it asks of it.
 #[derive(Clone)]
 pub(crate) struct Board {
     pub counter: Signal<u64>,
     pub mounted: Signal<bool>,
-    pub scrolled: Signal<f64>,
-    shown: Shown,
+    pub position: Signal<f64>,
+    mounted_rows: MountedRows,
 }
 
 impl Board {
@@ -51,8 +49,8 @@ impl Board {
         Self {
             counter: signal(0),
             mounted: signal(false),
-            scrolled: signal(0.0),
-            shown: Shown::default(),
+            position: signal(0.0),
+            mounted_rows: MountedRows::default(),
         }
     }
 
@@ -60,10 +58,13 @@ impl Board {
         self.mounted.update(|mounted| *mounted = !*mounted);
     }
 
-    /// How many of `rows` no element shows.
-    pub(crate) fn missing(&self, rows: Range<usize>) -> usize {
-        let shown = self.shown.0.borrow();
-        let shows = |row: usize| shown.iter().any(|index| index.get_untracked() == row);
+    pub(crate) fn unmounted_count(&self, rows: Range<usize>) -> usize {
+        let mounted_rows = self.mounted_rows.0.borrow();
+        let shows = |row: usize| {
+            mounted_rows
+                .iter()
+                .any(|index| index.get_untracked() == row)
+        };
         rows.filter(|row| !shows(*row)).count()
     }
 }
@@ -76,7 +77,7 @@ fn header(board: &Board) -> Element {
     let button = row()
         .size(104.0, 30.0)
         .radius(6.0)
-        .background(LINE)
+        .background(LINE_COLOR)
         .center()
         .on_tap(move || toggled.toggle())
         .accessibility_role(Role::Button)
@@ -87,11 +88,11 @@ fn header(board: &Board) -> Element {
             })
             .font_size(12.0)
             .weight(Weight::MEDIUM)
-            .color(INK),
+            .color(TEXT_COLOR),
         );
     column()
         .height(HEADER)
-        .background(BAR)
+        .background(HEADER_COLOR)
         .child(
             row()
                 .grow(1.0)
@@ -106,25 +107,25 @@ fn header(board: &Board) -> Element {
                     text("100,000 Rows")
                         .font_size(16.0)
                         .bold()
-                        .color(INK)
+                        .color(TEXT_COLOR)
                         .accessibility_role(Role::Header),
                 )
                 .child(row().width(8.0))
-                .child(text("aratu").font_size(12.0).color(MUTED))
+                .child(text("aratu").font_size(12.0).color(MUTED_COLOR))
                 .child(row().grow(1.0))
                 .child(
                     text(move || format!("Counter: {}", counter.get()))
                         .font_size(13.0)
                         .weight(Weight::SEMIBOLD)
-                        .color(INK),
+                        .color(TEXT_COLOR),
                 )
                 .child(row().width(12.0))
                 .child(button),
         )
-        .child(row().height(1.0).background(BAR_LINE))
+        .child(row().height(1.0).background(HEADER_LINE_COLOR))
 }
 
-fn entry(rows: &Rc<Vec<Row>>, index: Signal<usize>) -> Element {
+fn list_row(rows: &Rc<Vec<Row>>, index: Signal<usize>) -> Element {
     let shows = |part: fn(&Row) -> &str| {
         let rows = Rc::clone(rows);
         text(move || part(&rows[index.get()]).to_owned())
@@ -139,13 +140,13 @@ fn entry(rows: &Rc<Vec<Row>>, index: Signal<usize>) -> Element {
                 .font_size(14.0)
                 .bold()
                 .max_lines(1)
-                .color(INK),
+                .color(TEXT_COLOR),
         )
         .child(
             shows(|row| &row.subtitle)
                 .font_size(12.0)
                 .max_lines(1)
-                .color(MUTED),
+                .color(MUTED_COLOR),
         );
     column()
         .height(ROW)
@@ -162,12 +163,12 @@ fn entry(rows: &Rc<Vec<Row>>, index: Signal<usize>) -> Element {
                 .center()
                 .child(
                     row()
-                        .size(FACE, FACE)
-                        .radius(FACE / 2.0)
+                        .size(AVATAR_SIZE, AVATAR_SIZE)
+                        .radius(AVATAR_SIZE / 2.0)
                         .background(move || colors[index.get()].color),
                 )
                 .child(words)
-                .child(shows(|row| &row.time).font_size(12.0).color(MUTED)),
+                .child(shows(|row| &row.time).font_size(12.0).color(MUTED_COLOR)),
         )
         .child(
             row()
@@ -176,15 +177,14 @@ fn entry(rows: &Rc<Vec<Row>>, index: Signal<usize>) -> Element {
                     left: 64.0,
                     ..aratu_ui::Insets::default()
                 })
-                .child(row().grow(1.0).background(LINE)),
+                .child(row().grow(1.0).background(LINE_COLOR)),
         )
 }
 
-/// Two thousand rows of text over the list, every one an element.
 fn overlay() -> Element {
     let label = |index| {
         row()
-            .height(MOUNTED_ROW)
+            .height(OVERLAY_ROW_HEIGHT)
             .padding_edges(aratu_ui::Insets {
                 left: 16.0,
                 right: 16.0,
@@ -194,29 +194,29 @@ fn overlay() -> Element {
             .child(
                 text(format!("Mounted row {index}"))
                     .font_size(13.0)
-                    .color(INK),
+                    .color(TEXT_COLOR),
             )
     };
     scroll()
         .grow(1.0)
         .shrink(1.0)
         .background(Rgba::WHITE)
-        .children((0..MOUNTED).map(label))
+        .children((0..OVERLAY_ROWS).map(label))
 }
 
 pub(crate) fn screen(rows: Rc<Vec<Row>>, board: Board) -> Element {
-    let (scrolled, mounted) = (board.scrolled, board.mounted);
+    let (position, mounted) = (board.position, board.mounted);
     let header = header(&board);
     let count = rows.len();
     let entries = list(count, ROW, move |index| {
-        board.shown.note(index);
-        entry(&rows, index)
+        board.mounted_rows.add(index);
+        list_row(&rows, index)
     });
     column()
         .fill()
         .background(Rgba::WHITE)
         .child(header)
-        .child(entries.grow(1.0).shrink(1.0).position(scrolled))
+        .child(entries.grow(1.0).shrink(1.0).position(position))
         .child(
             show(move || mounted.get(), overlay)
                 .absolute()

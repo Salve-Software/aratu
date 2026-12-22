@@ -1,4 +1,4 @@
-//! Takes the screen through what the runner measures, one step after another.
+//! Runs the steps that the runner measures.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -8,12 +8,11 @@ use aratu_ui::{AppState, after, app_state};
 use crate::protocol::{Mode, Reporter, Settings, array, now};
 use crate::screen::{Board, ROW, VIEWPORT};
 
-const SETTLE: Duration = Duration::from_millis(500);
+const SETTLE_TIME: Duration = Duration::from_millis(500);
 
-/// A thing to do; each starts in the frame where the one before it ended.
 enum Step {
     Wait(Duration),
-    Tell(&'static str),
+    Report(&'static str),
     Scroll,
     Update,
     Mount,
@@ -22,8 +21,7 @@ enum Step {
     Quit,
 }
 
-/// What goes on from one frame to the next.
-enum Doing {
+enum State {
     Opening { drawn: bool },
     Next,
     Waiting(u64),
@@ -32,13 +30,12 @@ enum Doing {
     Toggling { since: u64 },
 }
 
-/// Frames in a row: when they started, the time between them, and the rows that were missing.
 #[derive(Default)]
 struct Run {
     started: u64,
     last: u64,
     frames: u64,
-    gaps: Vec<f64>,
+    intervals: Vec<f64>,
     offset: f64,
     blank_frames: u64,
     blanks: usize,
@@ -53,29 +50,27 @@ fn is_occluded() -> bool {
 }
 
 impl Run {
-    fn over(length: Duration) -> Self {
+    fn lasting(length: Duration) -> Self {
         Self {
-            gaps: Vec::with_capacity((length.as_secs_f64() * 125.0) as usize),
+            intervals: Vec::with_capacity((length.as_secs_f64() * 125.0) as usize),
             ..Self::default()
         }
     }
 
-    /// Notes a frame that starts `at`; returns the seconds since the first one.
-    fn frame(&mut self, at: u64) -> f64 {
+    fn add_frame(&mut self, at: u64) -> f64 {
         match self.frames {
             0 => self.started = at,
-            _ => self.gaps.push(milliseconds(at - self.last)),
+            _ => self.intervals.push(milliseconds(at - self.last)),
         }
         self.last = at;
         self.frames += 1;
         milliseconds(at - self.started) / 1e3
     }
 
-    /// Counts the rows that should have been there in the frame before this one.
-    fn check(&mut self, board: &Board, rows: usize) {
+    fn count_blank_rows(&mut self, board: &Board, rows: usize) {
         let first = (self.offset / f64::from(ROW)) as usize;
         let last = ((self.offset + f64::from(VIEWPORT) - 1.0) / f64::from(ROW)) as usize;
-        let missing = board.missing(first..last.min(rows - 1) + 1);
+        let missing = board.unmounted_count(first..last.min(rows - 1) + 1);
         self.blanks += missing;
         self.blank_frames += u64::from(missing > 0);
     }
@@ -88,7 +83,7 @@ pub(crate) struct Driver {
     first_title: String,
     rows: usize,
     steps: VecDeque<Step>,
-    doing: Doing,
+    state: State,
     mounts: [Vec<f64>; 2],
 }
 
@@ -97,22 +92,22 @@ fn steps(settings: &Settings) -> VecDeque<Step> {
     match settings.mode {
         Mode::Interactive => {}
         Mode::Startup => steps.push_back(Step::Wait(settings.hold)),
-        Mode::Scroll => steps.extend([Step::Wait(SETTLE), Step::Scroll]),
-        Mode::Update => steps.extend([Step::Wait(SETTLE), Step::Update]),
+        Mode::Scroll => steps.extend([Step::Wait(SETTLE_TIME), Step::Scroll]),
+        Mode::Update => steps.extend([Step::Wait(SETTLE_TIME), Step::Update]),
         Mode::Lifecycle => steps.extend([
             Step::Wait(settings.warmup),
-            Step::Tell("mem_baseline_ready"),
+            Step::Report("mem_baseline_ready"),
             Step::Wait(Duration::from_millis(300)),
-            Step::Tell("idle_start"),
+            Step::Report("idle_start"),
             Step::Wait(settings.idle),
-            Step::Tell("idle_end"),
+            Step::Report("idle_end"),
             Step::Scroll,
             Step::Wait(settings.cooldown),
-            Step::Tell("mem_cooldown_ready"),
+            Step::Report("mem_cooldown_ready"),
             Step::Wait(Duration::from_millis(400)),
         ]),
         Mode::Mount => {
-            steps.push_back(Step::Wait(SETTLE));
+            steps.push_back(Step::Wait(SETTLE_TIME));
             for _ in 0..settings.mounts {
                 let pause = || Step::Wait(settings.pause);
                 steps.extend([Step::Mount, pause(), Step::Unmount, pause()]);
@@ -121,7 +116,7 @@ fn steps(settings: &Settings) -> VecDeque<Step> {
         }
     }
     if settings.mode != Mode::Interactive {
-        steps.extend([Step::Tell("done"), Step::Quit]);
+        steps.extend([Step::Report("done"), Step::Quit]);
     }
     steps
 }
@@ -141,69 +136,68 @@ impl Driver {
             board,
             first_title,
             rows,
-            doing: Doing::Opening { drawn: false },
+            state: State::Opening { drawn: false },
             mounts: [Vec::new(), Vec::new()],
         }
     }
 
-    /// Runs before each frame; `true` when the next one is to follow it at once.
     pub(crate) fn frame(&mut self) -> bool {
         let at = now();
-        match &mut self.doing {
-            Doing::Opening {
+        match &mut self.state {
+            State::Opening {
                 drawn: drawn @ false,
             } => {
                 *drawn = true;
                 return true;
             }
-            Doing::Opening { .. } => {
+            State::Opening { .. } => {
                 let title = &self.first_title;
                 let rows = self.rows;
                 let visible = (VIEWPORT / ROW).ceil();
                 let fields = format!(
                     "\"row_count\":{rows},\"visible_rows\":{visible},\"row0_title\":\"{title}\""
                 );
-                self.reporter.tell("first_frame", at, &fields);
+                self.reporter.event("first_frame", at, &fields);
             }
-            Doing::Next => {}
-            Doing::Waiting(until) if at < *until => return false,
-            Doing::Waiting(_) => {}
-            Doing::Toggling { since } => {
-                let taken = milliseconds(at - *since);
+            State::Next => {}
+            State::Waiting(until) if at < *until => return false,
+            State::Waiting(_) => {}
+            State::Toggling { since } => {
+                let elapsed_ms = milliseconds(at - *since);
                 let mounted = self.board.mounted.get_untracked();
-                self.mounts[usize::from(!mounted)].push(taken);
+                self.mounts[usize::from(!mounted)].push(elapsed_ms);
             }
-            Doing::Scrolling(run) => {
+            State::Scrolling(run) => {
                 if run.frames > 0 {
-                    run.check(&self.board, self.rows);
+                    run.count_blank_rows(&self.board, self.rows);
                 }
-                let elapsed = run.frame(at);
-                let longest = f64::from(ROW) * self.rows as f64 - f64::from(VIEWPORT);
+                let elapsed = run.add_frame(at);
+                let max_offset = f64::from(ROW) * self.rows as f64 - f64::from(VIEWPORT);
                 let length = self.settings.scroll.as_secs_f64();
-                let target = (length * self.settings.speed).min(longest);
+                let target = (length * self.settings.speed).min(max_offset);
                 run.offset = (elapsed * self.settings.speed).min(target);
-                self.board.scrolled.set(run.offset);
-                let burnt = now() + self.settings.burn.as_nanos() as u64;
-                while !self.settings.burn.is_zero() && now() < burnt {}
+                self.board.position.set(run.offset);
+                let busy_until = now() + self.settings.burn.as_nanos() as u64;
+                while !self.settings.burn.is_zero() && now() < busy_until {}
                 if elapsed < length {
                     return true;
                 }
-                self.scrolled(target);
+                self.finish_scroll(target);
             }
-            Doing::Updating(run) => {
-                let elapsed = run.frame(at);
+            State::Updating(run) => {
+                let elapsed = run.add_frame(at);
                 self.board.counter.update(|counter| *counter += 1);
                 if elapsed < self.settings.update.as_secs_f64() {
                     return true;
                 }
-                self.updated();
+                self.finish_update();
             }
         }
         self.advance()
     }
 
-    fn scrolled(&mut self, target: f64) {
-        let Doing::Scrolling(run) = std::mem::replace(&mut self.doing, Doing::Next) else {
+    fn finish_scroll(&mut self, target: f64) {
+        let State::Scrolling(run) = std::mem::replace(&mut self.state, State::Next) else {
             return;
         };
         let end = now();
@@ -218,65 +212,67 @@ impl Driver {
             milliseconds(end - run.started),
         );
         let occluded = is_occluded();
-        let told = format!("{fields},\"occluded\":{occluded}");
-        self.reporter.tell("scroll_end", end, &told);
-        let gaps = array(&run.gaps);
-        let saved = format!("\"mode\":\"scroll\",\"scroll_intervals_ms\":{gaps},{fields}");
+        let fields_with_visibility = format!("{fields},\"occluded\":{occluded}");
+        self.reporter
+            .event("scroll_end", end, &fields_with_visibility);
+        let intervals = array(&run.intervals);
+        let saved = format!("\"mode\":\"scroll\",\"scroll_intervals_ms\":{intervals},{fields}");
         self.reporter.save(&saved);
     }
 
-    fn updated(&mut self) {
-        let Doing::Updating(run) = std::mem::replace(&mut self.doing, Doing::Next) else {
+    fn finish_update(&mut self) {
+        let State::Updating(run) = std::mem::replace(&mut self.state, State::Next) else {
             return;
         };
         let end = now();
         let duration = milliseconds(end - run.started);
         let fields = format!("\"updates\":{},\"duration_ms\":{duration}", run.frames);
         let occluded = is_occluded();
-        let told = format!("{fields},\"occluded\":{occluded}");
-        self.reporter.tell("update_end", end, &told);
-        let gaps = array(&run.gaps);
-        let saved = format!("\"mode\":\"update\",\"update_intervals_ms\":{gaps},{fields}");
+        let fields_with_visibility = format!("{fields},\"occluded\":{occluded}");
+        self.reporter
+            .event("update_end", end, &fields_with_visibility);
+        let intervals = array(&run.intervals);
+        let saved = format!("\"mode\":\"update\",\"update_intervals_ms\":{intervals},{fields}");
         self.reporter.save(&saved);
     }
 
-    /// Starts the steps that follow, up to one that takes time; `true` when it needs frames.
     fn advance(&mut self) -> bool {
-        self.doing = Doing::Next;
+        self.state = State::Next;
         while let Some(step) = self.steps.pop_front() {
             match step {
                 Step::Wait(time) => {
-                    self.doing = Doing::Waiting(now() + time.as_nanos() as u64);
+                    self.state = State::Waiting(now() + time.as_nanos() as u64);
                     after(time, || {});
                     return false;
                 }
-                Step::Tell(event) => self.reporter.tell(event, now(), ""),
+                Step::Report(event) => self.reporter.event(event, now(), ""),
                 Step::Scroll => {
                     let target = self.settings.scroll.as_secs_f64() * self.settings.speed;
                     let fields = format!("\"target_distance\":{target}");
-                    self.reporter.tell("scroll_start", now(), &fields);
-                    self.doing = Doing::Scrolling(Run::over(self.settings.scroll));
+                    self.reporter.event("scroll_start", now(), &fields);
+                    self.state = State::Scrolling(Run::lasting(self.settings.scroll));
                     return true;
                 }
                 Step::Update => {
-                    self.reporter.tell("update_start", now(), "");
-                    self.doing = Doing::Updating(Run::over(self.settings.update));
+                    self.reporter.event("update_start", now(), "");
+                    self.state = State::Updating(Run::lasting(self.settings.update));
                     return true;
                 }
                 Step::Mount | Step::Unmount => {
-                    self.doing = Doing::Toggling { since: now() };
+                    self.state = State::Toggling { since: now() };
                     self.board.toggle();
                     return true;
                 }
                 Step::SaveMounts => {
                     let reps = self.settings.mounts;
-                    let [mounts, unmounts] = self.mounts.each_ref().map(|taken| array(taken));
+                    let [mounts, unmounts] =
+                        self.mounts.each_ref().map(|elapsed_ms| array(elapsed_ms));
                     self.reporter.save(&format!(
                         "\"mode\":\"mount\",\"reps\":{reps},\"mount_ms\":{mounts},\
                          \"unmount_ms\":{unmounts}"
                     ));
                     let fields = format!("\"reps\":{reps}");
-                    self.reporter.tell("mount_done", now(), &fields);
+                    self.reporter.event("mount_done", now(), &fields);
                 }
                 Step::Quit => std::process::exit(0),
             }

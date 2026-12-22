@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs the tests on the Vulkan drivers that come with the Android emulator, under the validation
-# layer, or on a connected device:
+# Runs the tests on the Vulkan drivers of the Android emulator, with the validation layer, or on a
+# connected device:
 #   sh crates/aratu-vulkan/test.sh
 #   sh crates/aratu-vulkan/test.sh device
 set -eu

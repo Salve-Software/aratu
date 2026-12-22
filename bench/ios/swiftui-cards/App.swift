@@ -1,4 +1,4 @@
-/// SwiftUI arm of `examples/cards`: a `LazyVGrid` changed inside `withAnimation`.
+/// The `cards` example in SwiftUI: a `LazyVGrid` that changes inside `withAnimation`.
 import SwiftUI
 
 struct Card: View {

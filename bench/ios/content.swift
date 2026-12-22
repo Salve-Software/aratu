@@ -1,4 +1,4 @@
-/// The messages of `examples/mail`, made up from their index, for the native arms.
+/// The sample messages of the `mail` example, for the native apps.
 import UIKit
 
 func color(_ hex: Int) -> UIColor {
@@ -58,7 +58,6 @@ enum Message {
     }
 }
 
-/// Says on the standard output that the first frame was committed.
 func announceFirstFrame() {
     CATransaction.setCompletionBlock {
         print("first-frame")
@@ -66,15 +65,13 @@ func announceFirstFrame() {
     }
 }
 
-/// The number after an option on the command line.
 func option(_ name: String) -> Double? {
     let words = CommandLine.arguments
     guard let at = words.firstIndex(of: name), at + 1 < words.count else { return nil }
     return Double(words[at + 1])
 }
 
-/// Throws a scroll view down and back up, every four seconds, moving it on each refresh along the
-/// curve of `UIScrollView.DecelerationRate.normal`, as its own deceleration does.
+/// Flings a scroll view down and up every four seconds, with the deceleration of UIKit.
 final class Thrower: NSObject {
     private let speed: Double
     private let view: UIScrollView

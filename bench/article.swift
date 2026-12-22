@@ -1,4 +1,4 @@
-/// The text of `examples/article`, for the native arms.
+/// The text of the `article` example, for the native apps.
 let sentences = [
     "The aratu is a small red crab that lives among the roots of the mangrove.",
     "It climbs.",
@@ -17,7 +17,6 @@ let sentences = [
 ]
 let section = 8
 
-/// A paragraph of four to nine sentences, always the same for its number.
 func paragraph(_ index: Int) -> String {
     let count = 4 + index * 7 % 6
     return (0..<count).map { sentences[(index * 5 + $0 * 3) % sentences.count] }

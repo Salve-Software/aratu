@@ -1,5 +1,5 @@
-/// Native arm of the `feed` scenario: an `NSTableView` that reuses its row views, each with an
-/// avatar layer and three labels, scrolled by a fixed step on every display-link tick.
+/// The `feed` example in AppKit: an `NSTableView` that reuses its row views, scrolled in every
+/// frame.
 import AppKit
 import QuartzCore
 
@@ -89,8 +89,6 @@ final class Flipped: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// One post: a rounded panel, a round avatar, a bold name with a time beside it and up to
-/// two lines of text that end in an ellipsis.
 final class RowView: NSView {
     static let identifier = NSUserInterfaceItemIdentifier("post")
     let avatar = CALayer()

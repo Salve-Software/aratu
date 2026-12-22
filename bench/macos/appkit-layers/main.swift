@@ -1,4 +1,4 @@
-/// Native arm of the `rects` scenario: one CALayer per quad, moved by Core Animation.
+/// The `rects` example in AppKit: one `CALayer` per rectangle.
 import AppKit
 import QuartzCore
 

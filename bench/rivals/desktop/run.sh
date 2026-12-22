@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Measures the Aratu arm with the runner of nitro-ui-desktop-bench, beside its AppKit and SwiftUI apps.
+# Runs nitro-ui-desktop-bench with the Aratu, AppKit and SwiftUI apps.
 # Usage: run.sh <directory for the results> [the runner's options]
-# Others of its apps take part once built with its own scripts, in bench/build/rivals/desktop-bench.
+# Its other apps can take part once they are built, in bench/build/rivals/desktop-bench.
 set -euo pipefail
 
 repository="https://github.com/imranbarbhuiya/nitro-ui-desktop-bench.git"

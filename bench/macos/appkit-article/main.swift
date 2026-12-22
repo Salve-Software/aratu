@@ -1,5 +1,5 @@
-/// Native arm of the `article` scenario: one `NSTextView` with all of the text, or a label per
-/// paragraph, scrolled by a fixed step or written in on every display-link tick.
+/// The `article` example in AppKit: an `NSTextView` with all of the text, or a label per paragraph,
+/// scrolled or edited in every frame.
 import AppKit
 import QuartzCore
 
@@ -58,7 +58,6 @@ final class Flipped: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// All of the text in one view, laid out by TextKit 2 where it shows.
 func wholeText(width: CGFloat) -> NSTextView {
     let view = NSTextView(usingTextLayoutManager: true)
     view.frame = NSRect(x: 0, y: 0, width: width, height: 0)
@@ -77,7 +76,6 @@ func wholeText(width: CGFloat) -> NSTextView {
     return view
 }
 
-/// A label for each title and each paragraph, one under the other.
 func labels(width: CGFloat) -> NSView {
     let page = Flipped()
     var top = margin

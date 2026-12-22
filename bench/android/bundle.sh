@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the native Android arm and prints the APK:
+# Builds the native Android app and prints the path of its APK:
 #   sh bench/android/bundle.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -1,8 +1,7 @@
 #!/bin/sh
-# Builds an APK around an example's shared library, Aratu's activity and the Java of whatever else
-# it depends on, which is in the `java` folder of each crate:
+# Builds the APK of an example, with the Java sources of the crates that it depends on:
 #   sh examples/android.sh <package> <Name> [<AndroidManifest.xml>]
-# PROFILE=release builds it faster, for a library about twice as large.
+# PROFILE=release builds faster, but the library is about twice as large.
 set -eu
 package="$1"
 name="$2"

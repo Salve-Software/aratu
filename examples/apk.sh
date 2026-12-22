@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs an APK with the SDK's own tools and no Gradle, and prints where it is:
+# Packs an APK with the tools of the SDK, without Gradle, and prints its path:
 #   sh examples/apk.sh <out.apk> <AndroidManifest.xml> (<library.so> | <Java file or folder>)...
 set -eu
 out="$1"

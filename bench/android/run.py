@@ -2,7 +2,7 @@
 """Runs the same screens in Aratu and in Android Views on a device and compares the processes.
 
 Each app throws its own page every four seconds, or writes in it, so nothing has to touch the screen.
-The one of Aratu is built with its script inside; the native one gets it from the intent.
+Aratu's app is built with its options; the native one gets them from the intent.
 
     python3 bench/android/run.py --reps 5 --seconds 10
     python3 bench/android/run.py --suite article
@@ -21,13 +21,12 @@ SDK = pathlib.Path(os.environ.get("ANDROID_HOME", pathlib.Path.home() / "Library
 ADB = str(SDK / "platform-tools" / "adb")
 SPEED = 3000
 FLING = ["--ef", "fling", str(SPEED)]
-# For each scenario, the script Aratu's app is built with, and the native activity and its extras.
+# For each scenario: the options of Aratu's app, and the native activity with its extras.
 SUITES = {
     "mail": {
         "example": "mail",
         "scenarios": {"fling": (f"--auto --fling {SPEED}", ".InboxActivity", FLING)},
     },
-    # 100 KB of text: all in one, a label for each paragraph, and written in on every frame.
     "article": {
         "example": "article",
         "scenarios": {
@@ -40,7 +39,6 @@ SUITES = {
             "written": ("--auto --edit", ".ArticleActivity", ["--ez", "edit", "true"]),
         },
     },
-    # Sixty cards shuffled, four taken, four brought and all sorted, one of these every 0.8 s.
     "cards": {
         "example": "cards",
         "scenarios": {"dealt": ("--auto", ".CardsActivity", [])},
@@ -105,7 +103,7 @@ def sample(arm, seconds):
 
 
 def install(command, script=""):
-    """Builds an app and puts it on the device; returns the size of its APK, in MB."""
+    """Builds and installs an app, and returns the size of its APK in MB."""
     environment = {**os.environ, "ARATU_SCRIPT": script}
     out = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
     apk = out.stdout.strip().split("\n")[-1]

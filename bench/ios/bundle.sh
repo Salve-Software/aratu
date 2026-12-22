@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds a native arm for the iOS simulator with `swiftc` and prints the bundle:
+# Builds a native app for the iOS simulator with `swiftc` and prints its path:
 #   sh bench/ios/bundle.sh uikit-mail
 set -eu
 name="$1"

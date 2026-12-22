@@ -1,5 +1,5 @@
-/// Native arm of `examples/article`: a `UITextView` with all of the text, laid out by TextKit 2
-/// where it shows, or with `--labels` a `UILabel` for each title and paragraph in a scroll view.
+/// The `article` example in UIKit: a `UITextView` with all of the text, or with `--labels` one
+/// `UILabel` per paragraph in a scroll view.
 import UIKit
 
 let margin: CGFloat = 20
@@ -47,7 +47,6 @@ final class Article: UIViewController {
         }
     }
 
-    /// A label for each title and each paragraph, one under the other.
     func fill() {
         for index in 0..<count {
             if index % section == 0 {
@@ -65,7 +64,6 @@ final class Article: UIViewController {
         labels.forEach(page.addSubview)
     }
 
-    /// Writes a character before the first line, on every refresh.
     @objc func write() {
         guard let text = page as? UITextView else { return }
         let next = String(written[typed % written.count])

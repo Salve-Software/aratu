@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Aratu arm with the profile apps ship with, as the bundle the runner expects.
+# Builds the Aratu app with the `ship` profile, as the bundle that the runner expects.
 # Usage: bundle.sh <directory for BenchAratu.app>
 set -euo pipefail
 

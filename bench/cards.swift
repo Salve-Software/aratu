@@ -1,7 +1,6 @@
-/// The cards of `examples/cards` for the native arms, dealt in the same order.
+/// The cards of the `cards` example for the native apps, which change in the same order.
 import Foundation
 
-/// How long from one thing done to the cards to the next, and how many come and go at a time.
 let pace = 0.8
 let hand = 4
 
@@ -21,7 +20,6 @@ struct Table {
         return Int(chance >> 16) % max(limit, 1)
     }
 
-    /// Shuffles, takes some cards, brings others and sorts them, one of these at a time.
     mutating func deal() {
         switch turn % 4 {
         case 0:

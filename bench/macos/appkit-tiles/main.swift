@@ -1,5 +1,4 @@
-/// Native arm of the `tiles` scenario: one CALayer per tile and CATextLayer for the labels;
-/// `--spin` turns and pulses every tile each frame instead of flipping some.
+/// The `tiles` example in AppKit: one `CALayer` per tile, and `CATextLayer` for the labels.
 import AppKit
 import QuartzCore
 

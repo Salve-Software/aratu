@@ -1,5 +1,4 @@
-/// UIKit arm of `examples/cards`: a `UICollectionView` whose diffable data source animates the
-/// changes, as `UICollectionViewDiffableDataSource` does by itself.
+/// The `cards` example in UIKit: a `UICollectionView` animated by its diffable data source.
 import UIKit
 
 final class Card: UICollectionViewCell {

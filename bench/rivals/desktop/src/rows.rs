@@ -1,4 +1,4 @@
-//! The rows every app of the benchmark shows, made from the same seed.
+//! The rows of the benchmark, generated from its seed.
 
 use aratu_ui::Rgba;
 
@@ -82,7 +82,6 @@ const CHANNEL: [&str; 16] = [
     "#docs",
 ];
 
-/// What a row shows.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
     pub color: Rgba,
@@ -122,7 +121,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_row_is_the_one_the_runner_checks() {
+    fn the_first_row_matches_the_other_apps() {
         let first = row(0);
         assert_eq!(&*first.title, "Elena Meyer — Event Loop #0");
         assert_eq!(&*first.subtitle, "Tagged build in #desktop · rev 1");
