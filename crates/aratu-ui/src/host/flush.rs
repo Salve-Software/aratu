@@ -24,7 +24,7 @@ pub(super) struct PendingWork {
     pub(super) scroll: bool,
     pub(super) regions: bool,
     pub(super) lifted: bool,
-    pub(super) unlit: Vec<CulledItem>,
+    pub(super) unculled: Vec<CulledItem>,
 }
 
 impl Host {
@@ -63,7 +63,7 @@ impl Host {
         if moved {
             self.apply_panes(scene, scale);
         }
-        if moved || !self.pending.unlit.is_empty() || !self.motions.glides.is_empty() {
+        if moved || !self.pending.unculled.is_empty() || !self.motions.glides.is_empty() {
             within(c"light", || self.update_culling(scene, scale));
         }
         for label in self.labels.recolored.drain(..) {
@@ -121,7 +121,7 @@ impl Host {
             };
             let origin = parent.map_or(Rect::default(), |parent| self.nodes.frames[parent]);
             let frame = Rect::new(origin.x + x, origin.y + y + self.nodes.lifts[node], w, h);
-            if !self.exits.shifts.is_empty() {
+            if !self.exits.layout_animations.is_empty() {
                 self.animate_from_last(scene, node, [x, y], frame);
             }
             let before = self.nodes.frames[node];
@@ -160,7 +160,7 @@ impl Host {
                 self.place_item(scene, CulledItem::Image(node), scale);
             }
             if let Some(pane) = self.panes.of_node[node] {
-                self.panes[pane].stale = true;
+                self.panes[pane].needs_extent = true;
             }
             if let Some(pane) = self.panes.moved[node]
                 && self.panes[pane].transform_values.is_some()
@@ -176,7 +176,7 @@ impl Host {
     fn place_item(&mut self, scene: &mut Scene, thing: CulledItem, scale: f32) {
         match self.is_never_culled(self.pane_with(thing)) {
             true => self.cull_item(scene, thing, scale),
-            false => self.pending.unlit.push(thing),
+            false => self.pending.unculled.push(thing),
         }
     }
 }
@@ -225,8 +225,8 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     refresh_keys();
     let (mut shifted, coming) = with(|host| {
         host.animate_rows();
-        let shifted = std::mem::take(&mut host.exits.shifted);
-        (shifted, std::mem::take(&mut host.exits.coming))
+        let shifted = std::mem::take(&mut host.exits.moved);
+        (shifted, std::mem::take(&mut host.exits.entering))
     });
     shifted.extend(laggards());
     if !(shifted.is_empty() && coming.is_empty()) {

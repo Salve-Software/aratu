@@ -21,7 +21,7 @@ fn flush(scene: &mut Scene) {
 fn open(root: Element, manner: HandleStyle) -> Scene {
     let mut scene = Scene::new();
     mount(&mut scene, root, VIEW.0, VIEW.1, 1.0);
-    testing::set_manner(manner);
+    testing::set_handle_style(manner);
     scene
 }
 

@@ -32,7 +32,7 @@ pub(super) struct Rows {
     pub(super) spacer: usize,
     pub(super) mounted: Vec<Row>,
     pub(super) window: (usize, usize),
-    pub(super) heads: Option<Rc<[usize]>>,
+    pub(super) headers: Option<Rc<[usize]>>,
     pub(super) pinned: Vec<PinnedHeader>,
     pub(super) pinned_for: Option<(usize, usize, f64)>,
 }
@@ -41,10 +41,10 @@ pub(super) struct Row {
     height: Option<f32>,
     pub(super) scope: Scope,
     pub(super) node: usize,
-    pub(super) index: Signal<usize>,
+    pub(super) index_signal: Signal<usize>,
     pub(super) shown_index: usize,
     pub(super) key: Option<u64>,
-    pub(super) was: Option<RowOrigin>,
+    pub(super) origin: Option<RowOrigin>,
 }
 
 #[derive(Default)]
@@ -52,7 +52,7 @@ pub(super) struct RowScratch {
     covered: Vec<bool>,
     free: Vec<usize>,
     placements: Vec<(usize, f32, Option<f32>)>,
-    pub(super) wanted: Vec<DeferredWork>,
+    pub(super) deferred: Vec<DeferredWork>,
     pub(super) unpinned: Vec<usize>,
 }
 
@@ -60,7 +60,7 @@ pub(super) struct RowScratch {
 pub(super) struct Lists {
     pub(super) scratch: RowScratch,
     pub(super) rekeyed: Vec<usize>,
-    pub(super) unnamed: Vec<(usize, usize, usize)>,
+    pub(super) without_key: Vec<(usize, usize, usize)>,
     pub(super) renewed: Vec<usize>,
 }
 
@@ -94,7 +94,7 @@ impl Host {
             spacer,
             mounted: Vec::new(),
             window: (0, 0),
-            heads: spec.headers.filter(|_| spec.sticky),
+            headers: spec.headers.filter(|_| spec.sticky),
             pinned: Vec::new(),
             pinned_for: None,
         }));
@@ -137,14 +137,14 @@ impl Host {
             rows.mounted.push(Row {
                 height,
                 node,
-                index,
+                index_signal: index,
                 shown_index: shows,
                 scope,
                 key: None,
-                was: None,
+                origin: None,
             });
             if rows.keys.is_some() {
-                self.lists.unnamed.push((pane, node, shows));
+                self.lists.without_key.push((pane, node, shows));
             }
         }
         bindings
@@ -182,7 +182,7 @@ impl Host {
         let Some(rows) = &mut pane.rows else {
             return;
         };
-        pane.stale = true;
+        pane.needs_extent = true;
         self.pending.scroll = true;
         rows.window = (0, 0);
         rows.pinned_for = None;
@@ -215,7 +215,7 @@ impl Host {
         rows.window = (0, 0);
         for (node, scope) in removed {
             self.remove(scene, node);
-            wanted.push(DeferredWork::Leave(scope));
+            wanted.push(DeferredWork::Dispose(scope));
         }
     }
 
@@ -274,17 +274,17 @@ impl Host {
                 match scratch.free.pop() {
                     Some(slot) => {
                         let row = &mut rows.mounted[slot];
-                        (row.shown_index, row.key, row.was) = (shows, None, None);
+                        (row.shown_index, row.key, row.origin) = (shows, None, None);
                         self.lists.renewed.push(row.node);
                         if rows.keys.is_some() {
-                            self.lists.unnamed.push((index, row.node, shows));
+                            self.lists.without_key.push((index, row.node, shows));
                         }
-                        wanted.push(DeferredWork::Index(row.index, shows));
+                        wanted.push(DeferredWork::Index(row.index_signal, shows));
                         self.pending.layout |= measured;
                     }
                     None => wanted.push(DeferredWork::Row {
                         pane: index,
-                        index: shows,
+                        index_signal: shows,
                         build: Rc::clone(&rows.build),
                         owner: pane.owner,
                         pinned: false,

@@ -186,7 +186,7 @@ fn a_text_thrown_past_is_in_the_scene_before_it_shows() {
 
     let mut wakes = 0;
     while baking::is_baked() {
-        let due = glide::glide_due().expect("something is on its way");
+        let due = glide::next_glide_event().expect("something is on its way");
         let wait = due.saturating_duration_since(Instant::now());
         assert_eq!(
             testing::bare_for(wait),

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_ui::{NativeView, Teller};
+use aratu_ui::{NativeView, Sender};
 
 use crate::{Desk, News, Order};
 
@@ -15,6 +15,6 @@ impl Browser {
     }
 }
 
-pub(crate) fn view(_desk: Rc<RefCell<Desk>>, _news: Teller<News>) -> NativeView {
+pub(crate) fn view(_desk: Rc<RefCell<Desk>>, _news: Sender<News>) -> NativeView {
     NativeView::default()
 }

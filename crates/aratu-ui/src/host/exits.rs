@@ -21,11 +21,11 @@ pub(super) struct ExitingContent {
 
 #[derive(Default)]
 pub(super) struct Exits {
-    pub(super) passages: FxHashMap<usize, TransitionState>,
+    pub(super) transitions: FxHashMap<usize, TransitionState>,
     pub(super) departing: Vec<ExitingContent>,
-    pub(super) coming: Vec<TransitionState>,
-    pub(super) shifts: FxHashMap<usize, AnimatedLayout>,
-    pub(super) shifted: Vec<SpringStart>,
+    pub(super) entering: Vec<TransitionState>,
+    pub(super) layout_animations: FxHashMap<usize, AnimatedLayout>,
+    pub(super) moved: Vec<SpringStart>,
     pub(super) sprung: Vec<SpringingContent>,
     pub(super) still: bool,
 }
@@ -40,9 +40,9 @@ impl Host {
     ) {
         let frame = self.nodes.frames[node];
         let seen = frame.w > 0.0 && frame.h > 0.0 && self.is_in_sight(node, frame);
-        let Some(passage) = self.exits.passages.remove(&node).filter(|_| seen) else {
+        let Some(passage) = self.exits.transitions.remove(&node).filter(|_| seen) else {
             self.remove(scene, node);
-            wanted.push(DeferredWork::Leave(scope));
+            wanted.push(DeferredWork::Dispose(scope));
             return;
         };
         let inside = self.nodes.frames[container];
@@ -57,7 +57,7 @@ impl Host {
             over: false,
         });
         self.disable_input(scene, node);
-        wanted.push(DeferredWork::Depart(passage, node));
+        wanted.push(DeferredWork::Exit(passage, node));
     }
 
     pub(super) fn shift_exiting(&mut self, node: usize, by: f32) {
@@ -85,7 +85,7 @@ impl Host {
             let own = self.panes.moved[root] == Some(pane);
             within[pane] = own || (pane != 0 && within[self.panes[pane].parent]);
             if within[pane] {
-                self.panes.all[pane].departing = true;
+                self.panes.all[pane].is_exiting = true;
                 for (layer, _) in self.panes[pane].layer_placements() {
                     scene[layer].set_hit_testable(false);
                 }
@@ -109,7 +109,7 @@ impl Host {
         {
             let departing = self.exits.departing.swap_remove(at);
             self.remove(scene, departing.node);
-            wanted.push(DeferredWork::Leave(departing.scope));
+            wanted.push(DeferredWork::Dispose(departing.scope));
         }
     }
 

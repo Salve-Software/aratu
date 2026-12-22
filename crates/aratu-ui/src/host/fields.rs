@@ -32,7 +32,7 @@ pub(super) struct Fields {
     pub(super) revision: u64,
     pub(super) selecting: Option<usize>,
     pub(super) revealing: bool,
-    pub(super) covered: f32,
+    pub(super) keyboard_height: f32,
     pub(super) handles: Handles,
 }
 
@@ -49,7 +49,7 @@ impl Default for Fields {
             revision: 0,
             selecting: None,
             revealing: false,
-            covered: 0.0,
+            keyboard_height: 0.0,
             handles: Handles::default(),
         }
     }

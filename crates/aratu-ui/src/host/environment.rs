@@ -81,7 +81,7 @@ pub(crate) fn set_safe_area(insets: Insets) {
         if untrack(|| area.get()) != insets {
             area.set(insets);
             with(|host| {
-                (host.fields.covered, host.fields.revealing) = (insets.bottom, true);
+                (host.fields.keyboard_height, host.fields.revealing) = (insets.bottom, true);
                 host.fields.blink_from = clock::now();
             });
         }

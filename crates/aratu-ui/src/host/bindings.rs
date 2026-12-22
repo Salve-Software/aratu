@@ -135,12 +135,12 @@ pub(super) fn bind(bindings: Vec<Binding>) {
                         host.scroll_to(pane, to);
                     });
                 });
-                with(|host| host.panes[pane].tie = Some(tie));
+                with(|host| host.panes[pane].position_effect = Some(tie));
                 tie
             }
             Binding::Shown(pane, when) => effect(move || {
                 let wanted = when();
-                with(|host| host.set_wanted(pane, wanted));
+                with(|host| host.set_shown(pane, wanted));
             }),
             Binding::Each(pane, mut list) => effect(move || {
                 let list = list();

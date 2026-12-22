@@ -21,8 +21,8 @@ pub(crate) fn caret_at(byte: usize) -> Rect {
     })
 }
 
-pub(crate) fn set_manner(manner: HandleStyle) {
-    with(|host| host.fields.handles.manner = manner);
+pub(crate) fn set_handle_style(manner: HandleStyle) {
+    with(|host| host.fields.handles.style = manner);
 }
 
 pub(crate) fn set_culling(on: bool) {

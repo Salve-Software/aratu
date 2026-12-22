@@ -21,7 +21,7 @@ impl Host {
     pub(super) fn note_scale(&mut self, index: usize) {
         let pane = &mut self.panes.all[index];
         let by = pane.transform.scale();
-        if std::mem::replace(&mut pane.grown, by) != by && detail_for(by) != pane.detail {
+        if std::mem::replace(&mut pane.scale, by) != by && detail_for(by) != pane.detail {
             self.motions.sharpen_at = Some(clock::now() + SHARPEN_DELAY);
         }
     }
@@ -36,7 +36,7 @@ impl Host {
         let mut changed = Vec::new();
         for &index in &self.panes.order {
             let pane = &mut self.panes.all[index];
-            let detail = detail_for(pane.grown);
+            let detail = detail_for(pane.scale);
             if std::mem::replace(&mut pane.detail, detail) != detail {
                 changed.push(index);
             }

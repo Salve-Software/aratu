@@ -32,12 +32,12 @@ pub(crate) type SpringStart = (Signal<f32>, f32, Spring);
 impl Host {
     pub(super) fn add_layout_animation(&mut self, node: usize, shift: LayoutAnimation) {
         self.exits
-            .shifts
+            .layout_animations
             .insert(node, AnimatedLayout { shift, place: None });
     }
 
     pub(super) fn reset_layout_animation(&mut self, node: usize) {
-        if let Some(shifting) = self.exits.shifts.get_mut(&node) {
+        if let Some(shifting) = self.exits.layout_animations.get_mut(&node) {
             shifting.place = None;
         }
     }
@@ -49,7 +49,7 @@ impl Host {
         place: [f32; 2],
         frame: Rect,
     ) {
-        let Some(shifting) = self.exits.shifts.get_mut(&node) else {
+        let Some(shifting) = self.exits.layout_animations.get_mut(&node) else {
             return;
         };
         let shift = shifting.shift;
@@ -78,7 +78,7 @@ impl Host {
             let ways = ways.chain(shift.stretch.into_iter().zip(grown));
             let ways = ways.filter(|(_, by)| *by != 0.0);
             self.exits
-                .shifted
+                .moved
                 .extend(ways.map(|(aside, by)| (aside, -by, shift.spring)));
         }
     }

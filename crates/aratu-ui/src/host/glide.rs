@@ -24,39 +24,39 @@ struct InertiaSource {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct GlidePosition {
     scrolled: f64,
-    pull: f64,
+    overscroll: f64,
 }
 
 pub(super) struct Glide {
     pub(super) pane: usize,
-    since: Instant,
-    start: InertiaSource,
-    spots: Vec<GlidePosition>,
+    start: Instant,
+    source: InertiaSource,
+    positions: Vec<GlidePosition>,
 }
 
 impl Glide {
     fn step_at(&self, now: Instant) -> usize {
-        let gone = now.saturating_duration_since(self.since).as_nanos();
-        ((gone / BAKE_STEP.as_nanos()) as usize).min(self.spots.len() - 1)
+        let elapsed = now.saturating_duration_since(self.start).as_nanos();
+        ((elapsed / BAKE_STEP.as_nanos()) as usize).min(self.positions.len() - 1)
     }
 
     fn at_step(&self, step: usize) -> Instant {
-        self.since + BAKE_STEP * step as u32
+        self.start + BAKE_STEP * step as u32
     }
 
     pub(super) fn steps(&self) -> u32 {
-        self.spots.len() as u32 - 1
+        self.positions.len() as u32 - 1
     }
 
     fn end(&self) -> Instant {
-        self.at_step(self.spots.len() - 1)
+        self.at_step(self.positions.len() - 1)
     }
 
     fn span(&self, now: Instant, reach: Duration) -> (f64, f64) {
         let steps = self.step_at(now)..=self.step_at(now + reach);
-        let spots = self.spots[steps].iter();
-        spots.fold((f64::MAX, f64::MIN), |(least, most), spot| {
-            let shown = spot.scrolled + spot.pull;
+        let positions = self.positions[steps].iter();
+        positions.fold((f64::MAX, f64::MIN), |(least, most), position| {
+            let shown = position.scrolled + position.overscroll;
             (least.min(shown), most.max(shown))
         })
     }
@@ -64,15 +64,17 @@ impl Glide {
 
 impl Host {
     pub(super) fn advance_inertia(&mut self, dt: f32, now: Option<f64>) -> bool {
-        let mut coasting = false;
+        let mut scrolling = false;
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             let released = self.panes[index].released_at.take();
-            let idle = released.zip(now).map(|(then, now)| (now - then) as f32);
-            let dt = idle.map_or(dt, |idle| dt.min(idle)).max(0.0);
-            coasting |= self.advance_pane_inertia(index, dt);
+            let since_release = released.zip(now).map(|(then, now)| (now - then) as f32);
+            let dt = since_release
+                .map_or(dt, |since_release| dt.min(since_release))
+                .max(0.0);
+            scrolling |= self.advance_pane_inertia(index, dt);
         }
-        coasting
+        scrolling
     }
 
     fn advance_pane_inertia(&mut self, index: usize, dt: f32) -> bool {
@@ -120,48 +122,48 @@ impl Host {
 
     pub(super) fn panes_with_inertia(&self) -> Option<Vec<usize>> {
         let panes = self.panes.order.iter().copied();
-        let coasting: Vec<usize> = panes.filter(|pane| self.has_inertia(*pane)).collect();
-        let learns = |pane: &usize| {
+        let scrolling: Vec<usize> = panes.filter(|pane| self.has_inertia(*pane)).collect();
+        let is_measured = |pane: &usize| {
             let rows = self.panes[*pane].rows.as_ref();
             rows.is_some_and(|rows| matches!(rows.heights, Heights::Measured(_)))
         };
-        (!coasting.iter().any(learns)).then_some(coasting)
+        (!scrolling.iter().any(is_measured)).then_some(scrolling)
     }
 
     pub(super) fn can_bake(&mut self) -> bool {
-        let calm = self.motions.skip_frames == 0;
+        let is_calm = self.motions.skip_frames == 0;
         self.motions.skip_frames = self.motions.skip_frames.saturating_sub(1);
-        calm && !self.is_dragging()
+        is_calm && !self.is_dragging()
     }
 
-    pub(super) fn compute_glides(&mut self, coasting: &[usize], since: Instant) -> bool {
-        for &pane in coasting {
-            let start = self.drift(pane);
-            let mut spots = vec![self.spot(pane)];
-            while spots.len() <= MAX_BAKED_STEPS as usize {
+    pub(super) fn compute_glides(&mut self, scrolling: &[usize], start: Instant) -> bool {
+        for &pane in scrolling {
+            let source = self.inertia_source(pane);
+            let mut positions = vec![self.glide_position(pane)];
+            while positions.len() <= MAX_BAKED_STEPS as usize {
                 let moving = self.advance_pane_inertia(pane, BAKE_STEP.as_secs_f32());
-                spots.push(self.spot(pane));
+                positions.push(self.glide_position(pane));
                 if !moving {
                     break;
                 }
             }
             self.motions.glides.push(Glide {
                 pane,
-                since,
                 start,
-                spots,
+                source,
+                positions,
             });
         }
-        let settled = !coasting.iter().any(|pane| self.has_inertia(*pane));
+        let settled = !scrolling.iter().any(|pane| self.has_inertia(*pane));
         if !settled {
             for glide in std::mem::take(&mut self.motions.glides) {
-                self.start_glide(glide.pane, glide.start);
+                self.start_glide(glide.pane, glide.source);
             }
         }
         settled
     }
 
-    fn drift(&self, index: usize) -> InertiaSource {
+    fn inertia_source(&self, index: usize) -> InertiaSource {
         let pane = &self.panes[index];
         InertiaSource {
             scrolled: pane.scrolled,
@@ -170,11 +172,11 @@ impl Host {
         }
     }
 
-    fn spot(&self, index: usize) -> GlidePosition {
+    fn glide_position(&self, index: usize) -> GlidePosition {
         let pane = &self.panes[index];
         GlidePosition {
             scrolled: pane.scrolled,
-            pull: pane.elastic.as_ref().map_or(0.0, Elastic::offset),
+            overscroll: pane.elastic.as_ref().map_or(0.0, Elastic::offset),
         }
     }
 
@@ -188,12 +190,15 @@ impl Host {
     pub(super) fn place_glides(&mut self, glides: &[Glide], step: u32) -> Vec<(Signal<f64>, f64)> {
         let mut positions = Vec::new();
         for glide in glides {
-            let last = glide.spots.len() - 1;
-            let GlidePosition { scrolled, pull } = glide.spots[last.min(step as usize)];
+            let last = glide.positions.len() - 1;
+            let GlidePosition {
+                scrolled,
+                overscroll,
+            } = glide.positions[last.min(step as usize)];
             let pane = &mut self.panes[glide.pane];
             pane.scrolled = scrolled;
             if let Some(elastic) = &mut pane.elastic {
-                elastic.hold(pull);
+                elastic.hold(overscroll);
             }
             positions.extend(pane.position.map(|position| (position, scrolled)));
         }
@@ -204,14 +209,14 @@ impl Host {
         let mut positions = Vec::new();
         for glide in std::mem::take(&mut self.motions.glides) {
             let step = BAKE_STEP.as_secs_f32();
-            let mut left = now.saturating_duration_since(glide.since).as_secs_f32();
-            self.start_glide(glide.pane, glide.start);
+            let mut left = now.saturating_duration_since(glide.start).as_secs_f32();
+            self.start_glide(glide.pane, glide.source);
             while left > 0.0 && self.advance_pane_inertia(glide.pane, left.min(step)) {
                 left -= step;
             }
             self.pending.scroll = true;
             let pane = &mut self.panes[glide.pane];
-            pane.published = pane.scrolled;
+            pane.published_offset = pane.scrolled;
             positions.extend(pane.position.map(|position| (position, pane.scrolled)));
         }
         positions
@@ -222,9 +227,9 @@ impl Host {
         let mut scrolled = Vec::new();
         for glide in &self.motions.glides {
             let pane = &mut self.panes[glide.pane];
-            let spot = glide.spots[glide.step_at(now)];
-            pane.published = spot.scrolled;
-            scrolled.extend(pane.position.map(|position| (position, spot.scrolled)));
+            let position = glide.positions[glide.step_at(now)];
+            pane.published_offset = position.scrolled;
+            scrolled.extend(pane.position.map(|signal| (signal, position.scrolled)));
         }
         scrolled
     }
@@ -243,14 +248,17 @@ impl Host {
         )
     }
 
-    pub(super) fn glide_due(&self, now: Instant) -> Option<Instant> {
+    pub(super) fn next_glide_event(&self, now: Instant) -> Option<Instant> {
         let due = |glide: &Glide| {
-            let steps = glide.step_at(now)..glide.spots.len();
-            let bare = steps.into_iter().find(|step| {
-                let GlidePosition { scrolled, pull } = glide.spots[*step];
-                !self.is_ready_at(glide.pane, scrolled + pull)
+            let steps = glide.step_at(now)..glide.positions.len();
+            let unready = steps.into_iter().find(|step| {
+                let GlidePosition {
+                    scrolled,
+                    overscroll,
+                } = glide.positions[*step];
+                !self.is_ready_at(glide.pane, scrolled + overscroll)
             });
-            match bare {
+            match unready {
                 Some(step) => (glide.at_step(step) - MOUNT_LEAD).max(now),
                 None => glide.end(),
             }
@@ -261,23 +269,23 @@ impl Host {
     #[cfg(test)]
     pub(super) fn age_glides(&mut self, by: Duration) {
         for glide in &mut self.motions.glides {
-            glide.since -= by;
+            glide.start -= by;
         }
     }
 
     #[cfg(test)]
     pub(super) fn empty_steps(&self, wait: Duration) -> usize {
         let now = clock::now();
-        let bare = |glide: &Glide| {
+        let unready = |glide: &Glide| {
             let steps = glide.step_at(now)..=glide.step_at(now + wait);
-            let shown = glide.spots[steps]
+            let shown = glide.positions[steps]
                 .iter()
-                .map(|spot| spot.scrolled + spot.pull);
+                .map(|position| position.scrolled + position.overscroll);
             shown
                 .filter(|shown| !self.is_ready_at(glide.pane, *shown))
                 .count()
         };
-        self.motions.glides.iter().map(bare).sum()
+        self.motions.glides.iter().map(unready).sum()
     }
 
     fn is_ready_at(&self, index: usize, scrolled: f64) -> bool {
@@ -298,6 +306,6 @@ impl Host {
     }
 }
 
-pub(crate) fn glide_due() -> Option<Instant> {
-    with(|host| host.glide_due(clock::now()))
+pub(crate) fn next_glide_event() -> Option<Instant> {
+    with(|host| host.next_glide_event(clock::now()))
 }

@@ -27,54 +27,54 @@ pub(crate) enum HandleStyle {
 }
 
 struct Grab {
-    by: [f32; 2],
+    offset: [f32; 2],
     word: Option<Range<usize>>,
     moved: bool,
-    from_hold: bool,
+    from_long_press: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SelectionEnd {
     row: Rect,
-    kind: Kind,
+    kind: EndKind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+enum EndKind {
     Start,
     End,
     Caret,
 }
 
 impl SelectionEnd {
-    fn foot(&self) -> [f32; 2] {
+    fn bottom(&self) -> [f32; 2] {
         [self.row.x, self.row.y + self.row.h]
     }
 
-    fn middle(&self, manner: HandleStyle) -> [f32; 2] {
-        let [x, foot] = self.foot();
-        match (manner, self.kind) {
-            (HandleStyle::Drops, Kind::Start) => [x - DROP_SIZE / 2.0, foot + DROP_SIZE / 2.0],
-            (HandleStyle::Drops, Kind::End) => [x + DROP_SIZE / 2.0, foot + DROP_SIZE / 2.0],
-            (HandleStyle::Drops, Kind::Caret) => {
+    fn middle(&self, style: HandleStyle) -> [f32; 2] {
+        let [x, foot] = self.bottom();
+        match (style, self.kind) {
+            (HandleStyle::Drops, EndKind::Start) => [x - DROP_SIZE / 2.0, foot + DROP_SIZE / 2.0],
+            (HandleStyle::Drops, EndKind::End) => [x + DROP_SIZE / 2.0, foot + DROP_SIZE / 2.0],
+            (HandleStyle::Drops, EndKind::Caret) => {
                 [x, foot + DROP_SIZE * std::f32::consts::FRAC_1_SQRT_2]
             }
-            (HandleStyle::Pins, Kind::Start) => [x, self.row.y - PIN_BALL_SIZE / 2.0],
+            (HandleStyle::Pins, EndKind::Start) => [x, self.row.y - PIN_BALL_SIZE / 2.0],
             (HandleStyle::Pins, _) => [x, foot + PIN_BALL_SIZE / 2.0],
         }
     }
 
-    fn shape(&self, manner: HandleStyle) -> [(Rect, f32); 2] {
-        let [x, foot] = self.foot();
-        let [across, down] = self.middle(manner);
-        match manner {
+    fn shape(&self, style: HandleStyle) -> [(Rect, f32); 2] {
+        let [x, foot] = self.bottom();
+        let [x_offset, y_offset] = self.middle(style);
+        match style {
             HandleStyle::Drops => {
-                let left = if self.kind == Kind::Start {
+                let left = if self.kind == EndKind::Start {
                     x - DROP_SIZE
                 } else {
                     x
                 };
-                let corner = if self.kind == Kind::Start {
+                let corner = if self.kind == EndKind::Start {
                     x - DROP_SIZE / 2.0
                 } else {
                     x
@@ -88,7 +88,10 @@ impl SelectionEnd {
                 ]
             }
             HandleStyle::Pins => {
-                let ball = [across - PIN_BALL_SIZE / 2.0, down - PIN_BALL_SIZE / 2.0];
+                let ball = [
+                    x_offset - PIN_BALL_SIZE / 2.0,
+                    y_offset - PIN_BALL_SIZE / 2.0,
+                ];
                 [
                     (
                         Rect::new(
@@ -127,35 +130,35 @@ impl HandleLayer {
 }
 
 pub(super) struct Handles {
-    pub(super) manner: HandleStyle,
-    shown: bool,
-    menu: bool,
+    pub(super) style: HandleStyle,
+    is_shown: bool,
+    shows_menu: bool,
     touched: Instant,
-    grip: Option<Grab>,
-    pulled: Option<([f32; 2], Instant)>,
-    drawn: Option<HandleLayer>,
+    grab: Option<Grab>,
+    autoscroll: Option<([f32; 2], Instant)>,
+    layer: Option<HandleLayer>,
 }
 
 impl Default for Handles {
     fn default() -> Self {
         Self {
-            manner: match cfg!(target_os = "ios") {
+            style: match cfg!(target_os = "ios") {
                 true => HandleStyle::Pins,
                 false => HandleStyle::Drops,
             },
-            shown: false,
-            menu: false,
+            is_shown: false,
+            shows_menu: false,
             touched: clock::now(),
-            grip: None,
-            pulled: None,
-            drawn: None,
+            grab: None,
+            autoscroll: None,
+            layer: None,
         }
     }
 }
 
 impl Handles {
     pub(super) fn is_held(&self) -> bool {
-        self.grip.is_some()
+        self.grab.is_some()
     }
 }
 
@@ -169,38 +172,38 @@ impl Host {
         Some((node, self.fields.by_node.get(&node)?.selection()))
     }
 
-    fn selects(&self) -> bool {
+    fn has_selection(&self) -> bool {
         let selection = self.current_selection();
         selection.is_some_and(|(_, selection)| !selection.is_empty())
     }
 
     pub(super) fn show_handles(&mut self, before: Option<(usize, Range<usize>)>) {
-        let (now, selects) = (self.current_selection(), self.selects());
-        let again = now.is_some() && now == before && self.fields.handles.shown;
+        let (now, has_selection) = (self.current_selection(), self.has_selection());
+        let again = now.is_some() && now == before && self.fields.handles.is_shown;
         let handles = &mut self.fields.handles;
-        handles.menu = selects || (again && !handles.menu);
-        handles.shown = true;
+        handles.shows_menu = has_selection || (again && !handles.shows_menu);
+        handles.is_shown = true;
         handles.touched = clock::now();
         self.fields_changed();
     }
 
     pub(super) fn hide_handles(&mut self) {
-        if self.fields.handles.shown {
+        if self.fields.handles.is_shown {
             (
-                self.fields.handles.shown,
-                self.fields.handles.menu,
-                self.fields.handles.grip,
+                self.fields.handles.is_shown,
+                self.fields.handles.shows_menu,
+                self.fields.handles.grab,
             ) = (false, false, None);
             self.fields_changed();
         }
     }
 
     pub(super) fn close_menu(&mut self) {
-        self.fields.handles.menu = false;
+        self.fields.handles.shows_menu = false;
     }
 
     pub(super) fn selection_changed(&mut self) {
-        self.fields.handles.menu = self.fields.handles.shown && self.selects();
+        self.fields.handles.shows_menu = self.fields.handles.is_shown && self.has_selection();
     }
 
     fn caret_row_rect(&self, node: usize, at: Position) -> Option<(Rect, Rect)> {
@@ -209,11 +212,12 @@ impl Host {
         Some((self.to_window_rect(pane, line), self.field_viewport(node)?))
     }
 
-    fn selection_end(&self, node: usize, at: Position, kind: Kind) -> Option<SelectionEnd> {
+    fn selection_end(&self, node: usize, at: Position, kind: EndKind) -> Option<SelectionEnd> {
         let (row, shown) = self.caret_row_rect(node, at)?;
         let middle = row.y + row.h / 2.0;
-        let across = shown.x - PIN_BAR_WIDTH <= row.x && row.x <= shown.x + shown.w + PIN_BAR_WIDTH;
-        let seen = across && shown.y <= middle && middle <= shown.y + shown.h;
+        let x_offset =
+            shown.x - PIN_BAR_WIDTH <= row.x && row.x <= shown.x + shown.w + PIN_BAR_WIDTH;
+        let seen = x_offset && shown.y <= middle && middle <= shown.y + shown.h;
         seen.then_some(SelectionEnd { row, kind })
     }
 
@@ -222,12 +226,13 @@ impl Host {
             return [None, None];
         };
         if selection.is_empty() {
-            let writes = self
+            let editable = self
                 .fields
                 .by_node
                 .get(&node)
                 .is_some_and(Field::is_editable);
-            let caret = writes.then(|| self.selection_end(node, selection.end.into(), Kind::Caret));
+            let caret =
+                editable.then(|| self.selection_end(node, selection.end.into(), EndKind::Caret));
             return [caret.flatten(), None];
         }
         let end = Position {
@@ -235,36 +240,36 @@ impl Host {
             upstream: true,
         };
         [
-            self.selection_end(node, selection.start.into(), Kind::Start),
-            self.selection_end(node, end, Kind::End),
+            self.selection_end(node, selection.start.into(), EndKind::Start),
+            self.selection_end(node, end, EndKind::End),
         ]
     }
 
     fn visible_handles(&self) -> [Option<SelectionEnd>; 2] {
         let handles = &self.fields.handles;
-        if !handles.shown || self.is_playing() {
+        if !handles.is_shown || self.is_playing() {
             return [None, None];
         }
-        let lately = handles.is_held() || handles.touched.elapsed() < CARET_HANDLE_DURATION;
-        let caret_too = handles.manner == HandleStyle::Drops && lately;
+        let recently = handles.is_held() || handles.touched.elapsed() < CARET_HANDLE_DURATION;
+        let caret_too = handles.style == HandleStyle::Drops && recently;
         self.selection_ends()
-            .map(|end| end.filter(|end| end.kind != Kind::Caret || caret_too))
+            .map(|end| end.filter(|end| end.kind != EndKind::Caret || caret_too))
     }
 
     pub(super) fn grab_handle(&mut self, [x, y]: [f32; 2]) -> bool {
-        let manner = self.fields.handles.manner;
-        let away = |end: &SelectionEnd| {
-            let [across, down] = end.middle(manner);
-            let reach = if end.kind == Kind::Caret {
+        let style = self.fields.handles.style;
+        let distance = |end: &SelectionEnd| {
+            let [x_offset, y_offset] = end.middle(style);
+            let reach = if end.kind == EndKind::Caret {
                 CARET_HANDLE_REACH
             } else {
                 HANDLE_REACH
             };
-            (across - x).hypot(down - y) / reach
+            (x_offset - x).hypot(y_offset - y) / reach
         };
         let handles = self.visible_handles().into_iter().flatten();
-        let nearest = handles.min_by(|a, b| away(a).total_cmp(&away(b)));
-        let Some(end) = nearest.filter(|end| away(end) <= 1.0) else {
+        let nearest = handles.min_by(|a, b| distance(a).total_cmp(&distance(b)));
+        let Some(end) = nearest.filter(|end| distance(end) <= 1.0) else {
             return false;
         };
         let Some((node, selection)) = self.current_selection() else {
@@ -276,46 +281,46 @@ impl Host {
             .get_mut(&node)
             .expect("the focused field");
         match end.kind {
-            Kind::Start => field.select(selection.end, selection.start),
-            Kind::End => field.select(selection.start, selection.end),
-            Kind::Caret => {}
+            EndKind::Start => field.select(selection.end, selection.start),
+            EndKind::End => field.select(selection.start, selection.end),
+            EndKind::Caret => {}
         }
-        self.fields.handles.grip = Some(Grab {
-            by: [end.row.x - x, end.row.y + end.row.h / 2.0 - y],
+        self.fields.handles.grab = Some(Grab {
+            offset: [end.row.x - x, end.row.y + end.row.h / 2.0 - y],
             word: None,
             moved: false,
-            from_hold: false,
+            from_long_press: false,
         });
         self.fields_changed();
         true
     }
 
     pub(super) fn extend_selection(&mut self, [x, y]: [f32; 2]) -> bool {
-        let [across, down] = match (&mut self.fields.handles.grip, self.fields.selecting) {
-            (Some(grip), _) => {
-                grip.moved = true;
-                grip.by
+        let [x_offset, y_offset] = match (&mut self.fields.handles.grab, self.fields.selecting) {
+            (Some(grab), _) => {
+                grab.moved = true;
+                grab.offset
             }
             (None, Some(_)) => [0.0, 0.0],
             (None, None) => return false,
         };
-        let at = [x + across, y + down];
-        self.fields.handles.pulled = Some((at, clock::now() + AUTOSCROLL_INTERVAL));
+        let at = [x + x_offset, y + y_offset];
+        self.fields.handles.autoscroll = Some((at, clock::now() + AUTOSCROLL_INTERVAL));
         self.select_to_point(at);
         true
     }
 
     pub(super) fn stop_selecting(&mut self) {
         self.fields.selecting = None;
-        self.fields.handles.pulled = None;
+        self.fields.handles.autoscroll = None;
     }
 
     fn autoscroll_point(&self) -> Option<[f32; 2]> {
-        let ([x, y], _) = self.fields.handles.pulled?;
+        let ([x, y], _) = self.fields.handles.autoscroll?;
         let node = self.fields.focused?;
         let (field, _) = self.field_and_label(node)?;
         let (row, shown) = self.caret_row_rect(node, field.cursor())?;
-        let bottom = (shown.y + shown.h).min(self.view.1 - self.fields.covered);
+        let bottom = (shown.y + shown.h).min(self.view.1 - self.fields.keyboard_height);
         let right = shown.x + shown.w;
         let (step, half) = (row.h / 2.0, AUTOSCROLL_EDGE.min(shown.w / 4.0));
         let edge = AUTOSCROLL_EDGE.min((bottom - shown.y) / 4.0);
@@ -330,12 +335,12 @@ impl Host {
 
     pub(super) fn next_autoscroll(&self) -> Option<Instant> {
         self.autoscroll_point()?;
-        self.fields.handles.pulled.map(|(_, next)| next)
+        self.fields.handles.autoscroll.map(|(_, next)| next)
     }
 
     pub(super) fn autoscroll(&mut self, now: Instant) {
         if let Some(to) = self.autoscroll_point()
-            && let Some((_, next)) = &mut self.fields.handles.pulled
+            && let Some((_, next)) = &mut self.fields.handles.autoscroll
             && now >= *next
         {
             *next = now + AUTOSCROLL_INTERVAL;
@@ -348,45 +353,45 @@ impl Host {
             return;
         };
         let to = self.position_under(node, at);
-        let Some(grip) = &self.fields.handles.grip else {
+        let Some(grab) = &self.fields.handles.grab else {
             return self.select_to(node, to);
         };
-        let word = grip.word.clone();
+        let word = grab.word.clone();
         let field = self
             .fields
             .by_node
             .get_mut(&node)
             .expect("the focused field");
-        let pulled = match word {
+        let moved = match word {
             Some(word) if to.byte > word.end => field.extend(word.start, to),
             Some(word) if to.byte < word.start => field.extend(word.end, to),
             Some(word) => field.extend(word.start, word.end.into()),
             None if selection.is_empty() => field.move_to(to),
             None => field.drag_to(to),
         };
-        if pulled {
+        if moved {
             self.show_edit(node);
         }
     }
 
     pub(super) fn release_handle(&mut self) -> Option<bool> {
-        self.fields.handles.pulled = None;
-        let grip = self.fields.handles.grip.take()?;
-        let tapped = !grip.moved && !self.fields.handles.menu;
-        self.fields.handles.menu = self.selects() || grip.from_hold || tapped;
+        self.fields.handles.autoscroll = None;
+        let grab = self.fields.handles.grab.take()?;
+        let tapped = !grab.moved && !self.fields.handles.shows_menu;
+        self.fields.handles.shows_menu = self.has_selection() || grab.from_long_press || tapped;
         self.fields.handles.touched = clock::now();
         self.fields_changed();
-        Some(grip.from_hold)
+        Some(grab.from_long_press)
     }
 
     pub(super) fn long_press_text(&mut self, node: usize, at: [f32; 2]) {
         let to = self.position_under(node, at);
-        let manner = self.fields.handles.manner;
+        let style = self.fields.handles.style;
         let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
         };
         field.end_composition();
-        let word = match manner == HandleStyle::Drops || !field.is_editable() {
+        let word = match style == HandleStyle::Drops || !field.is_editable() {
             true => Some(field.word_at(to.byte)).filter(|word| !word.is_empty()),
             false => None,
         };
@@ -397,13 +402,13 @@ impl Host {
             }
         }
         self.fields.focused = Some(node);
-        self.fields.handles.shown = true;
-        self.fields.handles.menu = false;
-        self.fields.handles.grip = Some(Grab {
-            by: [0.0, 0.0],
+        self.fields.handles.is_shown = true;
+        self.fields.handles.shows_menu = false;
+        self.fields.handles.grab = Some(Grab {
+            offset: [0.0, 0.0],
             word,
             moved: false,
-            from_hold: true,
+            from_long_press: true,
         });
         self.show_edit(node);
     }
@@ -411,7 +416,7 @@ impl Host {
     pub(super) fn menu_area(&self) -> Option<[f32; 4]> {
         let moves =
             self.fields.handles.is_held() || self.is_playing() || self.needs_inertia_frames();
-        if !self.fields.handles.menu || moves || self.is_dragging() {
+        if !self.fields.handles.shows_menu || moves || self.is_dragging() {
             return None;
         }
         let (node, selection) = self.current_selection()?;
@@ -433,7 +438,7 @@ impl Host {
             bottom - first.y,
         );
         let Rect { x, y, w, h } = intersection(area, shown);
-        let [above, below] = match self.fields.handles.manner {
+        let [above, below] = match self.fields.handles.style {
             HandleStyle::Drops => [0.0, DROP_SIZE],
             HandleStyle::Pins if selection.is_empty() => [0.0, 0.0],
             HandleStyle::Pins => [PIN_BALL_SIZE, PIN_BALL_SIZE],
@@ -442,38 +447,38 @@ impl Host {
     }
 
     pub(super) fn loupe_area(&self) -> Option<[f32; 4]> {
-        let grip = self.fields.handles.grip.as_ref()?;
-        (grip.moved || grip.from_hold).then(|| self.caret_area())?
+        let grab = self.fields.handles.grab.as_ref()?;
+        (grab.moved || grab.from_long_press).then(|| self.caret_area())?
     }
 
     pub(super) fn place_handles(&mut self, scene: &mut Scene, scale: f32) {
-        let manner = self.fields.handles.manner;
+        let style = self.fields.handles.style;
         let ends = self.visible_handles();
-        if self.fields.handles.drawn.is_none() && ends.iter().all(Option::is_none) {
+        if self.fields.handles.layer.is_none() && ends.iter().all(Option::is_none) {
             return;
         }
-        let ink = self
+        let color = self
             .fields
             .focused
             .and_then(|node| self.fields.by_node.get(&node));
-        let ink = ink.map_or(Rgba::TRANSPARENT, |field| field.tint());
-        let drawn = self
+        let color = color.map_or(Rgba::TRANSPARENT, |field| field.tint());
+        let handles = self
             .fields
             .handles
-            .drawn
+            .layer
             .get_or_insert_with(|| HandleLayer::new(scene));
-        let layer = &mut scene[drawn.layer];
-        let caret = ends[0].filter(|end| end.kind == Kind::Caret);
+        let layer = &mut scene[handles.layer];
+        let caret = ends[0].filter(|end| end.kind == EndKind::Caret);
         layer.set_transform(caret.map_or(Transform::IDENTITY, |caret| {
-            Transform::around(caret.foot(), 1.0, std::f32::consts::FRAC_PI_4)
+            Transform::around(caret.bottom(), 1.0, std::f32::consts::FRAC_PI_4)
         }));
         let shapes =
-            ends.map(|end| end.map_or([(Rect::default(), 0.0); 2], |end| end.shape(manner)));
-        for (quad, (rect, radius)) in drawn.quads.iter().zip(shapes.into_iter().flatten()) {
+            ends.map(|end| end.map_or([(Rect::default(), 0.0); 2], |end| end.shape(style)));
+        for (quad, (rect, radius)) in handles.quads.iter().zip(shapes.into_iter().flatten()) {
             layer.quads.set_rect(*quad, snap(rect, scale));
             layer
                 .quads
-                .set_style(*quad, QuadStyle::fill(ink).radius(radius));
+                .set_style(*quad, QuadStyle::fill(color).radius(radius));
         }
     }
 }

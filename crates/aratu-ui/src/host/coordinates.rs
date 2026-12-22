@@ -122,7 +122,7 @@ impl Host {
 
     pub(super) fn refresh_extent(&mut self, index: usize) {
         if let Some(node) = self.panes[index].node
-            && std::mem::take(&mut self.panes[index].stale)
+            && std::mem::take(&mut self.panes[index].needs_extent)
         {
             self.panes[index].extent = self
                 .measured_extent(index, node)
@@ -151,7 +151,7 @@ impl Host {
             let pane = &self.panes[*index];
             let seen =
                 pane.total_opacity > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
-            seen && pane.extent > 0.0 && !pane.departing
+            seen && pane.extent > 0.0 && !pane.is_exiting
         };
         let mut panes = self.panes.order.iter().rev().copied().filter(scrolls);
         let Some(hit) = scene.hit_test(x, y) else {

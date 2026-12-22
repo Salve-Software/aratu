@@ -43,8 +43,8 @@ pub(super) enum CulledItem {
 pub(super) struct PackedItem(usize);
 
 impl From<CulledItem> for PackedItem {
-    fn from(thing: CulledItem) -> Self {
-        Self(match thing {
+    fn from(item: CulledItem) -> Self {
+        Self(match item {
             CulledItem::Text(label) => 2 * label,
             CulledItem::Image(node) => 2 * node + 1,
         })
@@ -83,7 +83,7 @@ fn stretched(rect: Rect, axis: Axis, back: f32, on: f32) -> Rect {
 
 impl Pane {
     pub(super) fn widen_stride(&mut self, by: [f32; 2]) {
-        for (stray, by) in self.strays.iter_mut().zip(by) {
+        for (stray, by) in self.strides.iter_mut().zip(by) {
             if self.culls && by.abs() > *stray {
                 *stray = by.abs().max(MIN_STRIDE).log2().ceil().exp2();
             }
@@ -141,10 +141,10 @@ impl Label {
         }
     }
 
-    fn visible_rows(&self, lit: Option<Rect>) -> Range<usize> {
+    fn visible_rows(&self, area: Option<Rect>) -> Range<usize> {
         let rows = self.paragraph.rows();
-        let Some(lit) = lit else { return 0..rows };
-        if !overlap(self.bounds(), lit) {
+        let Some(area) = area else { return 0..rows };
+        if !overlap(self.bounds(), area) {
             return 0..0;
         }
         if rows <= MAX_WHOLE_ROWS {
@@ -152,34 +152,34 @@ impl Label {
         }
         let height = self.paragraph.line_height();
         let row = |y: f32| ((y - self.origin[1]) / height).max(0.0);
-        let first = row(lit.y).floor() as usize;
-        let last = row(lit.y + lit.h).ceil() as usize;
+        let first = row(area.y).floor() as usize;
+        let last = row(area.y + area.h).ceil() as usize;
         first.min(rows)..last.min(rows)
     }
 }
 
 impl Host {
-    pub(super) fn track_item(&mut self, pane: usize, thing: CulledItem) {
+    pub(super) fn track_item(&mut self, pane: usize, item: CulledItem) {
         if !self.panes[pane].culls {
             return;
         }
-        let holds = &self.panes[pane].culled_items;
-        if holds.len() >= SWEEP_THRESHOLD && holds.len() == holds.capacity() {
+        let items = &self.panes[pane].culled_items;
+        if items.len() >= SWEEP_THRESHOLD && items.len() == items.capacity() {
             self.drop_removed_items(pane);
         }
-        self.panes[pane].culled_items.push(thing.into());
+        self.panes[pane].culled_items.push(item.into());
     }
 
     fn drop_removed_items(&mut self, pane: usize) {
-        let mut holds = std::mem::take(&mut self.panes[pane].culled_items);
-        holds.sort_unstable();
-        holds.dedup();
-        holds.retain(|held| self.pane_with((*held).into()) == Some(pane));
-        self.panes[pane].culled_items = holds;
+        let mut items = std::mem::take(&mut self.panes[pane].culled_items);
+        items.sort_unstable();
+        items.dedup();
+        items.retain(|item| self.pane_with((*item).into()) == Some(pane));
+        self.panes[pane].culled_items = items;
     }
 
-    pub(super) fn pane_with(&self, thing: CulledItem) -> Option<usize> {
-        match thing {
+    pub(super) fn pane_with(&self, item: CulledItem) -> Option<usize> {
+        match item {
             CulledItem::Text(label) => self.labels.all[label].as_ref()?.pane,
             CulledItem::Image(node) => self.pane_of_image(node),
         }
@@ -195,47 +195,47 @@ impl Host {
             .node
             .map_or(Rect::default(), |node| self.nodes.frames[node]);
         let outer = &self.panes[pane.parent];
-        match outer.lit.filter(|_| outer.culls) {
-            Some(lit) => intersection(frame, lit),
+        match outer.drawn_area.filter(|_| outer.culls) {
+            Some(area) => intersection(frame, area),
             None => frame,
         }
     }
 
     fn visible_content(&self, index: usize, scrolled: f64) -> Rect {
         let pane = &self.panes[index];
-        let seen = self.visible_box(index);
+        let visible = self.visible_box(index);
         let by = (scrolled - pane.base) as f32;
-        stretched(seen, pane.axis, -by, by)
+        stretched(visible, pane.axis, -by, by)
     }
 
     pub(super) fn is_drawn_at(&self, index: usize, scrolled: f64) -> bool {
         let pane = &self.panes[index];
-        let lit = pane
-            .lit
+        let area = pane
+            .drawn_area
             .filter(|_| pane.culls && !pane.culled_items.is_empty());
-        lit.is_none_or(|lit| {
-            let seen = self.visible_content(index, scrolled);
-            is_empty(seen) || covers(lit, seen)
+        area.is_none_or(|area| {
+            let visible = self.visible_content(index, scrolled);
+            is_empty(visible) || covers(area, visible)
         })
     }
 
     fn cull_rect(&self, index: usize) -> Option<Rect> {
         let pane = &self.panes[index];
         if pane.node.is_none() {
-            let outer = self.panes[pane.parent].lit.unwrap_or_default();
+            let outer = self.panes[pane.parent].drawn_area.unwrap_or_default();
             let wanted = match is_empty(outer) {
                 true => outer,
                 false => {
-                    let [across, down] = pane.strays;
+                    let [across, down] = pane.strides;
                     let wide = stretched(outer, Axis::Horizontal, across, across);
                     stretched(wide, Axis::Vertical, down, down)
                 }
             };
             let wanted = match pane.transform_values {
-                Some(turn) if !is_empty(wanted) => self.all_or_nothing(turn, wanted),
+                Some(transform) if !is_empty(wanted) => self.all_or_nothing(transform, wanted),
                 _ => wanted,
             };
-            return (pane.lit != Some(wanted)).then_some(wanted);
+            return (pane.drawn_area != Some(wanted)).then_some(wanted);
         }
         let (least, most) = self.scroll_range(index, GLIDE_LEAD);
         let (from, to) = (
@@ -243,22 +243,22 @@ impl Host {
             self.visible_content(index, most),
         );
         let ahead = pane.axis.component(to.x - from.x, to.y - from.y);
-        let seen = stretched(from, pane.axis, 0.0, ahead);
-        if is_empty(seen) {
-            return (pane.lit != Some(Rect::default())).then(Rect::default);
+        let visible = stretched(from, pane.axis, 0.0, ahead);
+        if is_empty(visible) {
+            return (pane.drawn_area != Some(Rect::default())).then(Rect::default);
         }
-        if pane.lit.is_some_and(|lit| covers(lit, seen)) {
+        if pane.drawn_area.is_some_and(|area| covers(area, visible)) {
             return None;
         }
         let margin = match pane.extent > 0.0 {
             true => CULL_MARGIN * pane.axis.component(from.w, from.h),
             false => 0.0,
         };
-        Some(stretched(seen, pane.axis, margin, margin))
+        Some(stretched(visible, pane.axis, margin, margin))
     }
 
-    fn all_or_nothing(&self, turn: BoxTransform, near: Rect) -> Rect {
-        let Rect { x, y, w, h } = self.nodes.frames[turn.node];
+    fn all_or_nothing(&self, transform: BoxTransform, near: Rect) -> Rect {
+        let Rect { x, y, w, h } = self.nodes.frames[transform.node];
         let around = Rect::new(x - w, y - h, 3.0 * w, 3.0 * h);
         match overlap(around, near) {
             true => EVERYWHERE,
@@ -270,80 +270,80 @@ impl Host {
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             if self.panes[index].culls
-                && let Some(lit) = self.cull_rect(index)
+                && let Some(area) = self.cull_rect(index)
             {
-                self.panes[index].lit = Some(lit);
+                self.panes[index].drawn_area = Some(area);
                 if !self.panes[index].culled_items.is_empty() {
                     self.recull(scene, index, scale);
                 }
             }
         }
-        let mut placed = std::mem::take(&mut self.pending.unlit);
-        for thing in placed.drain(..) {
-            self.cull_item(scene, thing, scale);
+        let mut unculled = std::mem::take(&mut self.pending.unculled);
+        for item in unculled.drain(..) {
+            self.cull_item(scene, item, scale);
         }
-        self.pending.unlit = placed;
+        self.pending.unculled = unculled;
     }
 
     fn recull(&mut self, scene: &mut Scene, index: usize, scale: f32) {
         self.drop_removed_items(index);
-        let holds = std::mem::take(&mut self.panes[index].culled_items);
+        let items = std::mem::take(&mut self.panes[index].culled_items);
         let pane = &self.panes[index];
-        let is_near = |held: &&PackedItem| self.is_near(pane, (**held).into());
-        let (near, far): (Vec<PackedItem>, Vec<PackedItem>) = holds.iter().partition(is_near);
-        for held in far.into_iter().chain(near) {
-            self.cull_item(scene, held.into(), scale);
+        let is_near = |item: &&PackedItem| self.is_near(pane, (**item).into());
+        let (near, far): (Vec<PackedItem>, Vec<PackedItem>) = items.iter().partition(is_near);
+        for item in far.into_iter().chain(near) {
+            self.cull_item(scene, item.into(), scale);
         }
-        self.panes[index].culled_items = holds;
+        self.panes[index].culled_items = items;
     }
 
-    fn is_near(&self, pane: &Pane, thing: CulledItem) -> bool {
-        let lit = pane.lit.unwrap_or_default();
-        match thing {
+    fn is_near(&self, pane: &Pane, item: CulledItem) -> bool {
+        let area = pane.drawn_area.unwrap_or_default();
+        match item {
             CulledItem::Text(label) => {
                 let label = self.labels.all[label].as_ref();
-                label.is_some_and(|label| overlap(label.bounds(), lit))
+                label.is_some_and(|label| overlap(label.bounds(), area))
             }
             CulledItem::Image(node) => {
-                let sooner = IMAGE_MARGIN * pane.axis.component(lit.w, lit.h);
-                let lit = stretched(lit, pane.axis, sooner, sooner);
-                overlap(self.nodes.frames[node], lit)
+                let margin = IMAGE_MARGIN * pane.axis.component(area.w, area.h);
+                let area = stretched(area, pane.axis, margin, margin);
+                overlap(self.nodes.frames[node], area)
             }
         }
     }
 
-    pub(super) fn cull_item(&mut self, scene: &mut Scene, thing: CulledItem, scale: f32) {
-        let Some(pane) = self.pane_with(thing) else {
+    pub(super) fn cull_item(&mut self, scene: &mut Scene, item: CulledItem, scale: f32) {
+        let Some(pane) = self.pane_with(item) else {
             return;
         };
         let pane = &self.panes[pane];
-        match thing {
+        match item {
             CulledItem::Text(label) => {
-                let lit = pane.culls.then(|| pane.lit.unwrap_or_default());
+                let area = pane.culls.then(|| pane.drawn_area.unwrap_or_default());
                 let size = self.labels.all[label]
                     .as_ref()
                     .map_or(0.0, |label| label.paragraph.style().size);
                 let detail = pane
                     .detail
                     .min((MAX_PIXELS_PER_EM / (size * scale)).max(1.0));
-                self.cull_text(scene, label, lit, scale * detail);
+                self.cull_text(scene, label, area, scale * detail);
             }
             CulledItem::Image(node) => {
-                let near = !pane.culls || self.is_near(pane, thing);
+                let near = !pane.culls || self.is_near(pane, item);
                 let detail = pane.detail;
                 self.place_picture(scene, node, near, scale, detail);
             }
         }
     }
 
-    fn cull_text(&mut self, scene: &mut Scene, label: usize, lit: Option<Rect>, scale: f32) {
+    fn cull_text(&mut self, scene: &mut Scene, label: usize, area: Option<Rect>, scale: f32) {
         let Some(text) = self.labels.system.as_mut() else {
             return;
         };
         let label = self.labels.all[label].as_mut().expect("mounted label");
         let rows = match is_empty(label.frame) {
             true => 0..0,
-            false => label.visible_rows(lit),
+            false => label.visible_rows(area),
         };
         let change = label.paragraph.take_change();
         let shape = (label.paragraph.alignment_width(), scale);
@@ -389,81 +389,85 @@ impl Host {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Instance<S> {
     pub(super) slot: SlotId<S>,
-    at: [f32; 2],
+    offset: [f32; 2],
     row: u32,
 }
 
 fn masks(emitted: &[EmittedGlyph]) -> impl Iterator<Item = (&EmittedGlyph, GlyphStyle)> {
-    emitted.iter().filter_map(|one| match one.ink {
-        Ink::Mask(style) => Some((one, style)),
+    emitted.iter().filter_map(|instance| match instance.ink {
+        Ink::Mask(style) => Some((instance, style)),
         Ink::Color(_) => None,
     })
 }
 
 fn colors(emitted: &[EmittedGlyph]) -> impl Iterator<Item = (&EmittedGlyph, ImageStyle)> {
-    emitted.iter().filter_map(|one| match one.ink {
+    emitted.iter().filter_map(|instance| match instance.ink {
         Ink::Mask(_) => None,
-        Ink::Color(style) => Some((one, style)),
+        Ink::Color(style) => Some((instance, style)),
     })
 }
 
-fn places<S>(kept: &[Instance<S>], rows: &Range<usize>) -> Range<usize> {
-    let before = |end: usize| kept.partition_point(|one| (one.row as usize) < end);
+fn places<S>(instances: &[Instance<S>], rows: &Range<usize>) -> Range<usize> {
+    let before = |end: usize| instances.partition_point(|instance| (instance.row as usize) < end);
     before(rows.start)..before(rows.end)
 }
 
 fn replace_instances<'a, S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
-    kept: &mut Vec<Instance<S>>,
+    instances: &mut Vec<Instance<S>>,
     places: Range<usize>,
     mut emitted: impl Iterator<Item = (&'a EmittedGlyph, S)>,
     [x, y]: [f32; 2],
 ) {
     let mut next = places.start;
     let place = |rect: Rect| rect.at(x + rect.x, y + rect.y);
-    for old in &mut kept[places.clone()] {
+    for old in &mut instances[places.clone()] {
         let Some((EmittedGlyph { rect, row, .. }, style)) = emitted.next() else {
             break;
         };
         store.set_rect(old.slot, place(*rect));
         store.set_style(old.slot, style);
-        (old.at, old.row) = ([rect.x, rect.y], *row);
+        (old.offset, old.row) = ([rect.x, rect.y], *row);
         next += 1;
     }
     if next < places.end {
-        for gone in kept.drain(next..places.end) {
-            store.remove(gone.slot);
+        for removed in instances.drain(next..places.end) {
+            store.remove(removed.slot);
         }
         return;
     }
-    let more = emitted.map(|(EmittedGlyph { rect, row, .. }, style)| Instance {
+    let added = emitted.map(|(EmittedGlyph { rect, row, .. }, style)| Instance {
         slot: store.insert(place(*rect), style),
-        at: [rect.x, rect.y],
+        offset: [rect.x, rect.y],
         row: *row,
     });
-    kept.splice(next..next, more);
+    instances.splice(next..next, added);
 }
 
 fn retain_rows<S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
-    kept: &mut Vec<Instance<S>>,
+    instances: &mut Vec<Instance<S>>,
     rows: &Range<usize>,
 ) {
-    let Range { start, end } = places(kept, rows);
-    for gone in kept.drain(end..) {
-        store.remove(gone.slot);
+    let Range { start, end } = places(instances, rows);
+    for removed in instances.drain(end..) {
+        store.remove(removed.slot);
     }
-    for gone in kept.drain(..start) {
-        store.remove(gone.slot);
+    for removed in instances.drain(..start) {
+        store.remove(removed.slot);
     }
 }
 
 fn move_instances<S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
-    kept: &[Instance<S>],
+    instances: &[Instance<S>],
     [x, y]: [f32; 2],
 ) {
-    for one in kept {
-        store.set_position(one.slot, x + one.at[0], y + one.at[1]);
+    for instance in instances {
+        store.set_position(
+            instance.slot,
+            x + instance.offset[0],
+            y + instance.offset[1],
+        );
     }
 }

@@ -76,7 +76,7 @@ impl Host {
         self.pictures.changed.retain(|node| *node < nodes);
         self.lists.renewed.retain(|node| *node < nodes);
         self.labels.recolored.retain(|label| *label < labels);
-        self.pending.unlit.retain(|thing| kept(*thing));
+        self.pending.unculled.retain(|thing| kept(*thing));
         for pane in &mut self.panes.all {
             pane.culled_items.retain(|held| kept((*held).into()));
         }

@@ -140,7 +140,7 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) -> usize {
         if let Some(passage) = spec.transition {
-            self.exits.passages.insert(node, passage);
+            self.exits.transitions.insert(node, passage);
         }
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
         let stays = !turned && spec.offset.is_none() && spec.opacity.is_none();
@@ -254,8 +254,8 @@ impl Host {
         self.handlers.steps.remove(&node);
         self.handlers.pans.remove(&node);
         self.handlers.pinches.remove(&node);
-        self.exits.shifts.remove(&node);
-        self.exits.passages.remove(&node);
+        self.exits.layout_animations.remove(&node);
+        self.exits.transitions.remove(&node);
     }
 }
 

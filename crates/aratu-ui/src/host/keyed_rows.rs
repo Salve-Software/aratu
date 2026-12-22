@@ -15,44 +15,47 @@ const KEY_SEARCH_WINDOW: usize = 512;
 
 #[derive(Clone, Copy)]
 pub(super) struct RowOrigin {
-    shows: usize,
-    at: f64,
+    index: usize,
+    offset: f64,
 }
 
 pub(super) struct ListChange {
     count: usize,
     scrolled: Option<f64>,
-    gone: Vec<Row>,
+    removed: Vec<Row>,
 }
 
 #[derive(Clone, Copy)]
 struct MatchedRow {
     node: usize,
-    was: RowOrigin,
-    shows: usize,
+    origin: RowOrigin,
+    index: usize,
 }
 
 #[derive(Default)]
 struct KeyUpdate {
     moved: Vec<(Signal<usize>, usize)>,
-    ended: Vec<(Scope, Option<Effect>)>,
+    ended_scopes: Vec<(Scope, Option<Effect>)>,
 }
 
 pub(super) fn update_keys(pane: usize, heights: Option<Heights>, keys: &Keys) {
     let (count, shown) = with(|host| host.mounted_keys(pane));
     let count = heights.as_ref().map_or(count, Heights::count);
     let found = find_keys(&shown, count, &**keys);
-    let KeyUpdate { moved, ended } = with(|host| host.move_rows_by_key(pane, heights, &found));
-    for (scope, kept) in ended {
-        match kept {
-            Some(kept) => scope.freeze(&[kept]),
+    let KeyUpdate {
+        moved,
+        ended_scopes: ended,
+    } = with(|host| host.move_rows_by_key(pane, heights, &found));
+    for (scope, matched) in ended {
+        match matched {
+            Some(matched) => scope.freeze(&[matched]),
             None => scope.dispose(),
         }
     }
     batch(|| {
         moved
             .into_iter()
-            .for_each(|(index, shows)| index.set(shows))
+            .for_each(|(signal, index)| signal.set(index))
     });
 }
 
@@ -61,12 +64,12 @@ fn find_keys(
     count: usize,
     key: &dyn Fn(usize) -> u64,
 ) -> Vec<Option<usize>> {
-    let stays = |(known, shows): &(Option<u64>, usize)| {
-        let stays = *shows < count && Some(key(*shows)) == *known;
-        stays.then_some(*shows)
+    let stays = |(known, index): &(Option<u64>, usize)| {
+        let stays = *index < count && Some(key(*index)) == *known;
+        stays.then_some(*index)
     };
     let mut found: Vec<Option<usize>> = shown.iter().map(stays).collect();
-    let Some(last) = shown.iter().map(|(_, shows)| *shows).max() else {
+    let Some(last) = shown.iter().map(|(_, index)| *index).max() else {
         if count > 0 {
             key(0);
         }
@@ -74,17 +77,17 @@ fn find_keys(
     };
     let missing = shown.iter().zip(&found).enumerate();
     let missing = missing.filter(|(_, (_, found))| found.is_none());
-    let mut sought: FxHashMap<u64, usize> = missing
+    let mut missing_keys: FxHashMap<u64, usize> = missing
         .filter_map(|(row, ((known, _), _))| Some(((*known)?, row)))
         .collect();
-    let first = shown.iter().map(|(_, shows)| *shows).min().unwrap_or(last);
+    let first = shown.iter().map(|(_, index)| *index).min().unwrap_or(last);
     let outward = (1..=KEY_SEARCH_WINDOW).flat_map(|by| [Some(last + by), first.checked_sub(by)]);
     for index in (first..=last).chain(outward.flatten()) {
-        if sought.is_empty() {
+        if missing_keys.is_empty() {
             break;
         }
         if index < count
-            && let Some(row) = sought.remove(&key(index))
+            && let Some(row) = missing_keys.remove(&key(index))
             && !found.contains(&Some(index))
         {
             found[row] = Some(index);
@@ -94,27 +97,27 @@ fn find_keys(
 }
 
 pub(super) fn refresh_keys() {
-    let mut unnamed = with(|host| std::mem::take(&mut host.lists.unnamed));
-    for (pane, node, shows) in unnamed.drain(..) {
+    let mut without_key = with(|host| std::mem::take(&mut host.lists.without_key));
+    for (pane, node, index) in without_key.drain(..) {
         if let Some(keys) = with(|host| host.keys_of(pane)) {
-            let key = untrack(|| keys(shows));
+            let key = untrack(|| keys(index));
             with(|host| host.set_row_key(pane, node, key));
         }
     }
-    with(|host| host.lists.unnamed = unnamed);
+    with(|host| host.lists.without_key = without_key);
 }
 
 fn longest_increasing(rows: &[MatchedRow]) -> Vec<usize> {
     let mut best: Vec<(usize, Option<usize>)> = Vec::with_capacity(rows.len());
     for (at, row) in rows.iter().enumerate() {
-        let before = (0..at).filter(|other| rows[*other].was.shows < row.was.shows);
+        let before = (0..at).filter(|other| rows[*other].origin.index < row.origin.index);
         let before = before.max_by_key(|other| best[*other].0);
         best.push((before.map_or(1, |other| best[other].0 + 1), before));
     }
     let longest = (0..best.len()).rev().max_by_key(|at| best[*at].0);
-    let mut steady: Vec<usize> = std::iter::successors(longest, |at| best[*at].1).collect();
-    steady.reverse();
-    steady
+    let mut anchors: Vec<usize> = std::iter::successors(longest, |at| best[*at].1).collect();
+    anchors.reverse();
+    anchors
 }
 
 impl Host {
@@ -144,10 +147,10 @@ impl Host {
         heights: Option<Heights>,
         found: &[Option<usize>],
     ) -> KeyUpdate {
-        let mut followed = KeyUpdate::default();
+        let mut update = KeyUpdate::default();
         let base = self.panes[pane].base;
         let Some(rows) = &mut self.panes.all[pane].rows else {
-            return followed;
+            return update;
         };
         let before = rows.heights.count();
         let count = heights.as_ref().map_or(before, Heights::count);
@@ -158,35 +161,35 @@ impl Host {
             let changed = rows.changed.get_or_insert_with(|| ListChange {
                 count: before,
                 scrolled: None,
-                gone: Vec::new(),
+                removed: Vec::new(),
             });
             let mounted = std::mem::take(&mut rows.mounted);
             for (mut row, found) in mounted.into_iter().zip(found) {
-                let Some(shows) = *found else {
+                let Some(index) = *found else {
                     let own = self.panes.moved[row.node]
-                        .filter(|_| self.exits.passages.contains_key(&row.node));
+                        .filter(|_| self.exits.transitions.contains_key(&row.node));
                     let motion = own.and_then(|own| self.motions.by_pane.get(own)?.as_ref());
-                    let kept = motion.map(|(effect, _)| *effect);
-                    followed.ended.push((row.scope, kept));
-                    changed.gone.push(row);
+                    let matched = motion.map(|(effect, _)| *effect);
+                    update.ended_scopes.push((row.scope, matched));
+                    changed.removed.push(row);
                     continue;
                 };
-                row.was.get_or_insert(RowOrigin {
-                    shows: row.shown_index,
-                    at: f64::from(self.nodes.lifts[row.node]) + base,
+                row.origin.get_or_insert(RowOrigin {
+                    index: row.shown_index,
+                    offset: f64::from(self.nodes.lifts[row.node]) + base,
                 });
-                if row.shown_index != shows {
-                    followed.moved.push((row.index, shows));
-                    row.shown_index = shows;
+                if row.shown_index != index {
+                    update.moved.push((row.index_signal, index));
+                    row.shown_index = index;
                 }
                 rows.mounted.push(row);
             }
             if let Heights::Measured(measured) = &rows.heights {
-                let mut kept: Vec<(usize, usize)> = (rows.mounted.iter())
-                    .filter_map(|row| Some((row.was?.shows, row.shown_index)))
+                let mut matched: Vec<(usize, usize)> = (rows.mounted.iter())
+                    .filter_map(|row| Some((row.origin?.index, row.shown_index)))
                     .collect();
-                kept.sort_unstable();
-                rows.heights = Heights::Measured(measured.remapped(count, &kept));
+                matched.sort_unstable();
+                rows.heights = Heights::Measured(measured.remapped(count, &matched));
                 rows.trim = true;
             }
             self.pending.regions = true;
@@ -198,21 +201,21 @@ impl Host {
         if let Some(heights) = heights {
             self.set_heights(pane, heights);
         }
-        followed
+        update
     }
 
     fn matched_rows(&self, pane: usize) -> Vec<MatchedRow> {
         let rows = self.panes[pane].rows.iter().flat_map(|rows| &rows.mounted);
-        let kept = rows.filter_map(|row| {
+        let matched = rows.filter_map(|row| {
             Some(MatchedRow {
                 node: row.node,
-                was: row.was?,
-                shows: row.shown_index,
+                origin: row.origin?,
+                index: row.shown_index,
             })
         });
-        let mut kept: Vec<MatchedRow> = kept.collect();
-        kept.sort_unstable_by_key(|row| row.shows);
-        kept
+        let mut matched: Vec<MatchedRow> = matched.collect();
+        matched.sort_unstable_by_key(|row| row.index);
+        matched
     }
 
     pub(super) fn apply_list_changes(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
@@ -227,18 +230,19 @@ impl Host {
                 continue;
             };
             let from = *changed.scrolled.get_or_insert(scrolled);
-            let gone = std::mem::take(&mut changed.gone);
+            let removed = std::mem::take(&mut changed.removed);
             let to = self.anchored_offset(pane, from).max(0.0);
             if to != scrolled {
                 self.panes[pane].scrolled = to;
                 self.pending.scroll = true;
             }
             let mut rows = self.panes[pane].rows.iter().flat_map(|rows| &rows.mounted);
-            let model = rows.find_map(|row| Some(self.exits.shifts.get(&row.node)?.model()));
-            if let Some(model) = model {
-                self.note_spring_in(pane, model);
+            let spring =
+                rows.find_map(|row| Some(self.exits.layout_animations.get(&row.node)?.model()));
+            if let Some(spring) = spring {
+                self.note_spring_in(pane, spring);
             }
-            for row in gone {
+            for row in removed {
                 self.remove_or_exit(scene, (row.node, row.scope), spacer, wanted);
                 self.shift_exiting(row.node, (to - from) as f32);
             }
@@ -252,21 +256,21 @@ impl Host {
         };
         let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
         let top = from - above;
-        let kept = self.matched_rows(pane);
-        let steady: Vec<MatchedRow> = longest_increasing(&kept)
+        let matched = self.matched_rows(pane);
+        let anchors: Vec<MatchedRow> = longest_increasing(&matched)
             .into_iter()
-            .map(|at| kept[at])
+            .map(|at| matched[at])
             .collect();
-        let now = |row: &MatchedRow| rows.heights.offset(row.shows, rows.gap);
-        match steady.iter().rfind(|row| row.was.at <= top) {
-            Some(row) => from + now(row) - row.was.at,
-            None => steady.first().map_or(from, |row| now(row) + above),
+        let now = |row: &MatchedRow| rows.heights.offset(row.index, rows.gap);
+        match anchors.iter().rfind(|row| row.origin.offset <= top) {
+            Some(row) => from + now(row) - row.origin.offset,
+            None => anchors.first().map_or(from, |row| now(row) + above),
         }
     }
 
     pub(super) fn animate_rows(&mut self) {
         for pane in std::mem::take(&mut self.lists.rekeyed) {
-            let kept = self.matched_rows(pane);
+            let matched = self.matched_rows(pane);
             let to = self.panes[pane].scrolled + self.overshoot(pane);
             let Some(rows) = &mut self.panes[pane].rows else {
                 continue;
@@ -278,85 +282,86 @@ impl Host {
                 continue;
             };
             let from = scrolled.unwrap_or(to);
-            let way = |row: &MatchedRow| {
-                let now = rows.heights.offset(row.shows, rows.gap) - to;
-                (row.was.at - from - now) as f32
+            let offset = |row: &MatchedRow| {
+                let now = rows.heights.offset(row.index, rows.gap) - to;
+                (row.origin.offset - from - now) as f32
             };
-            let ways: Vec<f32> = kept.iter().map(way).collect();
-            let steady = longest_increasing(&kept);
-            let aside = |row: &MatchedRow| {
+            let offsets: Vec<f32> = matched.iter().map(offset).collect();
+            let anchors = longest_increasing(&matched);
+            let current = |row: &MatchedRow| {
                 self.exits
-                    .shifts
+                    .layout_animations
                     .get(&row.node)
                     .map_or(0.0, |shift| shift.current_offset())
             };
-            let along = |shows: usize| {
-                let after = steady.partition_point(|at| kept[*at].shows < shows);
-                let next = match (after.checked_sub(1), steady.get(after)) {
+            let along = |index: usize| {
+                let after = anchors.partition_point(|at| matched[*at].index < index);
+                let next = match (after.checked_sub(1), anchors.get(after)) {
                     (Some(last), None) => {
-                        let last = steady[last];
-                        let row = &kept[last];
-                        (row.was.shows + shows - row.shows < count).then_some(last)
+                        let last = anchors[last];
+                        let row = &matched[last];
+                        (row.origin.index + index - row.index < count).then_some(last)
                     }
                     (None, Some(next)) => {
-                        let row = &kept[*next];
-                        (row.was.shows + shows >= row.shows).then_some(*next)
+                        let row = &matched[*next];
+                        (row.origin.index + index >= row.index).then_some(*next)
                     }
                     _ => None,
                 };
-                next.map(|at| ways[at] + aside(&kept[at]))
+                next.map(|at| offsets[at] + current(&matched[at]))
             };
             let mut going = Vec::new();
             for row in &rows.mounted {
-                let own = kept.iter().position(|kept| kept.node == row.node);
-                match own.map(|at| ways[at]) {
-                    Some(way) => going.push((row.node, Some(way))),
+                let own = matched.iter().position(|matched| matched.node == row.node);
+                match own.map(|at| offsets[at]) {
+                    Some(offset) => going.push((row.node, Some(offset))),
                     None => {
                         let own = self
                             .exits
-                            .shifts
+                            .layout_animations
                             .get(&row.node)
                             .map_or(0.0, |shift| shift.current_offset());
-                        going.push((row.node, along(row.shown_index).map(|way| way - own)));
+                        going.push((row.node, along(row.shown_index).map(|offset| offset - own)));
                     }
                 }
             }
             for row in &mut rows.mounted {
-                row.was = None;
+                row.origin = None;
             }
-            for (node, way) in going {
-                self.animate_row(node, way);
+            for (node, offset) in going {
+                self.animate_row(node, offset);
             }
         }
     }
 
-    fn animate_row(&mut self, node: usize, way: Option<f32>) {
+    fn animate_row(&mut self, node: usize, offset: Option<f32>) {
         let frame = self.nodes.frames[node];
-        let Some(way) = way else {
-            let passage = self.exits.passages.get(&node).copied();
-            if let Some(passage) = passage.filter(|_| self.is_in_sight(node, frame)) {
-                self.exits.coming.push(passage);
+        let Some(offset) = offset else {
+            let transition = self.exits.transitions.get(&node).copied();
+            if let Some(transition) = transition.filter(|_| self.is_in_sight(node, frame)) {
+                self.exits.entering.push(transition);
             }
             return;
         };
-        let Some(shift) = self.exits.shifts.get(&node).filter(|_| way != 0.0) else {
+        let Some(shift) = self
+            .exits
+            .layout_animations
+            .get(&node)
+            .filter(|_| offset != 0.0)
+        else {
             return;
         };
-        let was = frame.at(frame.x, frame.y + way + shift.current_offset());
+        let was = frame.at(frame.x, frame.y + offset + shift.current_offset());
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
-            let aside = shift.start_from(way);
-            self.exits.shifted.push(aside);
+            let current = shift.start_from(offset);
+            self.exits.moved.push(current);
         }
     }
 }
 
-pub(super) fn animate_in(coming: Vec<TransitionState>) {
-    for TransitionState {
-        away,
-        spring: model,
-    } in coming
-    {
+pub(super) fn animate_in(entering: Vec<TransitionState>) {
+    for TransitionState { away, spring } in entering {
         away.set(1.0);
-        crate::animation::spring(away, 0.0, model);
+        crate::animation::spring(away, 0.0, spring);
     }
 }

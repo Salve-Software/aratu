@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use aratu_android::ViewHandle;
-use aratu_ui::{NativeView, Replier, Teller, on_cleanup};
+use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
@@ -32,8 +32,8 @@ const NATIVES: [NativeMethod; 2] = [
 /// Who hears of the page of a browser, and who waits for what its scripts give.
 struct Hearing {
     number: jlong,
-    news: Teller<News>,
-    asked: Vec<(jlong, Replier<Result<String, Error>>)>,
+    news: Sender<News>,
+    asked: Vec<(jlong, ReplySender<Result<String, Error>>)>,
 }
 
 static HEARING: Mutex<Vec<Hearing>> = Mutex::new(Vec::new());
@@ -77,7 +77,7 @@ fn told<'local>(
         goes_forward,
     };
     if let Some(page) = hearing().iter().find(|page| page.number == number) {
-        page.news.tell(news);
+        page.news.send(news);
     }
     Ok(())
 }
@@ -101,7 +101,7 @@ fn answered<'local>(
     });
     drop(hearing);
     if let Some(replier) = asked {
-        replier.give(outcome(answer));
+        replier.send(outcome(answer));
     }
     Ok(())
 }
@@ -138,7 +138,7 @@ impl Browser {
         });
     }
 
-    fn ask(&self, script: String, replier: Replier<Result<String, Error>>) {
+    fn ask(&self, script: String, replier: ReplySender<Result<String, Error>>) {
         let question = next();
         let mut hearing = hearing();
         if let Some(page) = hearing.iter_mut().find(|page| page.number == self.number) {
@@ -176,7 +176,7 @@ fn make<'a>(
 }
 
 /// A browser that takes the orders of a desk from now on, and has them once it is on the screen.
-pub(crate) fn view(desk: Rc<RefCell<Desk>>, news: Teller<News>) -> NativeView {
+pub(crate) fn view(desk: Rc<RefCell<Desk>>, news: Sender<News>) -> NativeView {
     let number = next();
     let view = NativeView::new(move |env, activity| make(env, activity, number));
     hearing().push(Hearing {

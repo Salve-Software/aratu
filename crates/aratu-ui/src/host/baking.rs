@@ -64,26 +64,26 @@ pub(super) struct Motions {
 }
 
 impl Host {
-    pub(super) fn apply_motion(&mut self, pane: usize, pose: &MotionValues) {
-        if let Some(by) = pose.offset {
+    pub(super) fn apply_motion(&mut self, pane: usize, values: &MotionValues) {
+        if let Some(by) = values.offset {
             self.set_offset(pane, by);
         }
-        if let Some(opacity) = pose.opacity {
+        if let Some(opacity) = values.opacity {
             self.set_opacity(pane, opacity);
         }
-        if let Some(by) = pose.scale {
+        if let Some(by) = values.scale {
             self.set_scale(pane, by);
         }
-        if let Some(radians) = pose.rotation {
+        if let Some(radians) = values.rotation {
             self.set_rotation(pane, radians);
         }
-        if let Some(by) = pose.slide {
+        if let Some(by) = values.slide {
             self.set_slide(pane, by);
         }
-        if let Some(by) = pose.stretch {
+        if let Some(by) = values.stretch {
             self.set_stretch(pane, by);
         }
-        if let Some(by) = pose.lag {
+        if let Some(by) = values.lag {
             self.set_lag(pane, by);
         }
     }
@@ -104,11 +104,12 @@ impl Host {
     }
 
     fn moving_paths(&self, moved: &[usize]) -> Option<Vec<PanePath>> {
-        let mut goes = vec![false; self.panes.all.len()];
+        let mut is_moving = vec![false; self.panes.all.len()];
         let mut paths = Vec::new();
         for &pane in &self.panes.order {
-            goes[pane] = moved.contains(&pane) || (pane != 0 && goes[self.panes[pane].parent]);
-            if goes[pane] {
+            is_moving[pane] =
+                moved.contains(&pane) || (pane != 0 && is_moving[self.panes[pane].parent]);
+            if is_moving[pane] {
                 paths.push(PanePath {
                     pane,
                     placements: Vec::new(),
@@ -122,15 +123,15 @@ impl Host {
 
     fn record_step(
         &mut self,
-        movers: &[MovingPane],
-        poses: &[MotionValues],
+        moving: &[MovingPane],
+        values: &[MotionValues],
         paths: &mut [PanePath],
         now: Instant,
         at_rest: bool,
     ) {
         let scale = self.view.2;
-        for ((pane, _), pose) in movers.iter().zip(poses) {
-            self.apply_motion(*pane, pose);
+        for ((pane, _), values) in moving.iter().zip(values) {
+            self.apply_motion(*pane, values);
         }
         for path in paths {
             let viewport = self.resolve_pane(path.pane, scale, at_rest);
@@ -138,9 +139,10 @@ impl Host {
             path.placements.push(pane.placement());
             path.stretched
                 .extend(pane.box_placement().map(|(_, place)| place));
-            if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
-                thumb.follow(pane, now);
-                path.indicator.push(thumb.placement(pane, viewport, scale));
+            if let (Some(indicator), Some(viewport)) = (&pane.indicator, viewport) {
+                indicator.follow(pane, now);
+                path.indicator
+                    .push(indicator.placement(pane, viewport, scale));
             }
         }
     }
@@ -161,8 +163,8 @@ impl Host {
             if let Some(stretch) = &pane.stretch {
                 send(stretch.layer, &path.stretched);
             }
-            if let Some(thumb) = &pane.indicator {
-                send(thumb.layer, &path.indicator);
+            if let Some(indicator) = &pane.indicator {
+                send(indicator.layer, &path.indicator);
             }
         }
         self.pending.scroll = false;
@@ -174,61 +176,67 @@ pub(crate) fn is_baked() -> bool {
 }
 
 fn moving_panes(
-    courses: &[(Signal<f32>, Trajectory, f64)],
-    coasting: &[usize],
+    trajectories: &[(Signal<f32>, Trajectory, f64)],
+    scrolling: &[usize],
 ) -> Option<Vec<MovingPane>> {
     let mut readers = Vec::new();
-    for (signal, ..) in courses {
+    for (signal, ..) in trajectories {
         readers.extend(signal.readers()?);
     }
-    for pane in coasting {
-        let (position, tie) = with(|host| (host.panes[*pane].position, host.panes[*pane].tie));
+    for pane in scrolling {
+        let (position, tie) = with(|host| {
+            (
+                host.panes[*pane].position,
+                host.panes[*pane].position_effect,
+            )
+        });
         let Some(position) = position else { continue };
         let others = position.readers()?.into_iter();
         readers.extend(others.filter(|reader| Some(*reader) != tie));
     }
-    let mut movers: Vec<MovingPane> = Vec::new();
+    let mut moving: Vec<MovingPane> = Vec::new();
     for reader in readers {
-        let mover = with(|host| host.moving_pane(reader))?;
-        if movers.iter().all(|(pane, _)| *pane != mover.0) {
-            movers.push(mover);
+        let pane_motion = with(|host| host.moving_pane(reader))?;
+        if moving.iter().all(|(pane, _)| *pane != pane_motion.0) {
+            moving.push(pane_motion);
         }
     }
-    Some(movers)
+    Some(moving)
 }
 
 pub(crate) fn bake(scene: &mut Scene) -> bool {
-    let courses = animation::trajectories();
-    let Some(coasting) = with(|host| host.can_bake().then(|| host.panes_with_inertia()).flatten())
+    let trajectories = animation::trajectories();
+    let Some(scrolling) = with(|host| host.can_bake().then(|| host.panes_with_inertia()).flatten())
     else {
         return false;
     };
-    if (courses.is_empty() && coasting.is_empty()) || is_baked() {
+    if (trajectories.is_empty() && scrolling.is_empty()) || is_baked() {
         return false;
     }
     let after = |step: u32| f64::from(step) * BAKE_STEP.as_secs_f64();
     let over = |step: u32| {
-        let mut courses = courses.iter();
-        courses.all(|(_, course, elapsed)| course.sample(elapsed + after(step)).is_over)
+        let mut trajectories = trajectories.iter();
+        trajectories
+            .all(|(_, trajectory, elapsed)| trajectory.sample(elapsed + after(step)).is_over)
     };
     let start = clock::now();
-    if moving_panes(&courses, &coasting).is_none()
-        || !with(|host| host.compute_glides(&coasting, start))
+    if moving_panes(&trajectories, &scrolling).is_none()
+        || !with(|host| host.compute_glides(&scrolling, start))
     {
         return false;
     }
-    if !coasting.is_empty() {
+    if !scrolling.is_empty() {
         mount_ahead(scene);
     }
     let rest = (1..MAX_BAKED_STEPS).find(|step| over(*step));
-    let told = rest
-        .zip(moving_panes(&courses, &coasting))
-        .and_then(|(rest, movers)| {
-            let moved = movers.iter().map(|(pane, _)| *pane);
-            let moved: Vec<usize> = moved.chain(coasting).collect();
-            Some((rest, with(|host| host.moving_paths(&moved))?, movers))
+    let plan = rest
+        .zip(moving_panes(&trajectories, &scrolling))
+        .and_then(|(rest, moving)| {
+            let moved = moving.iter().map(|(pane, _)| *pane);
+            let moved: Vec<usize> = moved.chain(scrolling).collect();
+            Some((rest, with(|host| host.moving_paths(&moved))?, moving))
         });
-    let Some((rest, mut paths, movers)) = told else {
+    let Some((rest, mut paths, moving)) = plan else {
         unbake();
         with(|host| host.motions.skip_frames = FRAMES_UNTIL_RETRY);
         return false;
@@ -236,36 +244,36 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     let glides = with(|host| std::mem::take(&mut host.motions.glides));
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
     let mut responses = Responses::default();
-    let mut lasts = vec![last; courses.len()];
+    let mut durations = vec![last; trajectories.len()];
     for path in &mut paths {
         path.placements.reserve_exact(last as usize + 1);
     }
     for step in 0..=last {
-        for ((signal, course, elapsed), lasts) in courses.iter().zip(&mut lasts) {
-            let moment = course.sample_shared(elapsed + after(step), &mut responses);
-            signal.set_untracked(moment.value);
-            if moment.is_over {
-                *lasts = step.min(*lasts);
+        for ((signal, trajectory, elapsed), durations) in trajectories.iter().zip(&mut durations) {
+            let sample = trajectory.sample_shared(elapsed + after(step), &mut responses);
+            signal.set_untracked(sample.value);
+            if sample.is_over {
+                *durations = step.min(*durations);
             }
         }
         for (position, scrolled) in with(|host| host.place_glides(&glides, step)) {
             position.set_untracked(scrolled);
         }
         let read = |(_, motion): &MovingPane| untrack(|| motion.read());
-        let poses: Vec<MotionValues> = movers.iter().map(read).collect();
+        let values: Vec<MotionValues> = moving.iter().map(read).collect();
         let now = start + BAKE_STEP * step;
-        with(|host| host.record_step(&movers, &poses, &mut paths, now, step == last));
+        with(|host| host.record_step(&moving, &values, &mut paths, now, step == last));
     }
     with(|host| {
         for path in &paths {
             host.note_scale(path.pane);
         }
         host.play_paths(scene, paths, start);
-        host.motions.baked = movers;
+        host.motions.baked = moving;
         host.motions.glides = glides;
         host.update_culling(scene, host.view.2);
     });
-    animation::set_baked(start, lasts.into_iter().map(|steps| BAKE_STEP * steps));
+    animation::set_baked(start, durations.into_iter().map(|steps| BAKE_STEP * steps));
     with(|host| {
         host.place_handles(scene, host.view.2);
         host.place_focus_ring(scene, host.view.2);
@@ -302,10 +310,10 @@ pub(crate) fn unbake_at(now: Instant) {
         position.set_untracked(scrolled);
     }
     for (pane, motion) in with(|host| std::mem::take(&mut host.motions.baked)) {
-        let pose = untrack(|| motion.read());
+        let values = untrack(|| motion.read());
         with(|host| {
             if host.motions.by_pane.get(pane).is_some_and(Option::is_some) {
-                host.apply_motion(pane, &pose);
+                host.apply_motion(pane, &values);
                 host.pending.scroll = true;
             }
         });

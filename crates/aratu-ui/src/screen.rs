@@ -69,7 +69,7 @@ impl<R, F> ScreenApp<R, F> {
             blink,
             hold,
             rest,
-            glide::glide_due(),
+            glide::next_glide_event(),
             indicator::next_indicator_fade(),
             detail::sharpen_due(),
             compact::compact_due(),

@@ -45,7 +45,7 @@ impl Host {
 
     pub(super) fn scroll_to(&mut self, pane: usize, to: f64) {
         let pane = &mut self.panes[pane];
-        pane.published = to;
+        pane.published_offset = to;
         if to == pane.scrolled {
             return;
         }
@@ -60,11 +60,13 @@ impl Host {
     fn changed_positions(&mut self) -> Vec<(Signal<f64>, f64)> {
         let glides = &self.motions.glides;
         let moved = |(index, pane): (usize, &mut Pane)| {
-            let position = pane.position.filter(|_| pane.published != pane.scrolled)?;
+            let position = pane
+                .position
+                .filter(|_| pane.published_offset != pane.scrolled)?;
             if glides.iter().any(|glide| glide.pane == index) {
                 return None;
             }
-            pane.published = pane.scrolled;
+            pane.published_offset = pane.scrolled;
             Some((position, pane.scrolled))
         };
         let panes = self.panes.all.iter_mut().enumerate();

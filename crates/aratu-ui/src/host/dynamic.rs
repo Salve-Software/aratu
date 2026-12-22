@@ -17,7 +17,7 @@ pub(super) enum DeferredWork {
     Index(Signal<usize>, usize),
     Row {
         pane: usize,
-        index: usize,
+        index_signal: usize,
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
         owner: Option<Scope>,
         pinned: bool,
@@ -26,25 +26,25 @@ pub(super) enum DeferredWork {
         pane: usize,
         build: Rc<dyn Fn() -> Element>,
         owner: Option<Scope>,
-        comes: bool,
+        animates: bool,
     },
-    Leave(Scope),
-    Depart(TransitionState, usize),
+    Dispose(Scope),
+    Exit(TransitionState, usize),
     Insert {
         pane: usize,
         id: u32,
         build: Box<dyn FnOnce() -> Element>,
         owner: Option<Scope>,
-        comes: bool,
+        animates: bool,
     },
-    Arrange(usize),
+    Reorder(usize),
 }
 
 pub(super) struct KeyedChildren {
     container: usize,
-    fixed: Vec<usize>,
+    static_children: Vec<usize>,
     mounted: FxHashMap<u32, (usize, Scope)>,
-    wanted: Option<Vec<u32>>,
+    new_order: Option<Vec<u32>>,
     settled: bool,
     builders: FxHashMap<u32, Box<dyn FnOnce() -> Element>>,
 }
@@ -52,7 +52,7 @@ pub(super) struct KeyedChildren {
 pub(super) struct ShowRegion {
     build: Rc<dyn Fn() -> Element>,
     wrapper: usize,
-    wanted: bool,
+    is_shown: bool,
     settled: bool,
     mounted: Option<(usize, Scope)>,
 }
@@ -61,9 +61,9 @@ impl KeyedChildren {
     pub(super) fn new(container: usize, fixed: Vec<usize>) -> Self {
         Self {
             container,
-            fixed,
+            static_children: fixed,
             mounted: FxHashMap::default(),
-            wanted: None,
+            new_order: None,
             settled: false,
             builders: FxHashMap::default(),
         }
@@ -75,7 +75,7 @@ impl ShowRegion {
         Self {
             build,
             wrapper,
-            wanted: false,
+            is_shown: false,
             settled: false,
             mounted: None,
         }
@@ -83,11 +83,11 @@ impl ShowRegion {
 }
 
 impl Host {
-    pub(super) fn set_wanted(&mut self, pane: usize, wanted: bool) {
+    pub(super) fn set_shown(&mut self, pane: usize, is_shown: bool) {
         if let Some(region) = &mut self.panes[pane].region {
-            region.settled |= !wanted;
-            self.pending.regions |= region.wanted != wanted;
-            region.wanted = wanted;
+            region.settled |= !is_shown;
+            self.pending.regions |= region.is_shown != is_shown;
+            region.is_shown = is_shown;
         }
     }
 
@@ -99,7 +99,7 @@ impl Host {
         scope: Scope,
     ) -> Option<Vec<Binding>> {
         let region = self.panes[pane].region.as_mut()?;
-        if !region.wanted || region.mounted.is_some() {
+        if !region.is_shown || region.mounted.is_some() {
             return None;
         }
         let wrapper = region.wrapper;
@@ -115,7 +115,7 @@ impl Host {
         Some(bindings)
     }
 
-    fn unmount_region(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<DeferredWork>) {
+    fn unmount_region(&mut self, scene: &mut Scene, pane: usize, work: &mut Vec<DeferredWork>) {
         let Some(region) = &mut self.panes[pane].region else {
             return;
         };
@@ -124,7 +124,7 @@ impl Host {
         };
         let wrapper = region.wrapper;
         let container = self.nodes.tree.parent(wrapper).unwrap_or(wrapper);
-        self.remove_or_exit(scene, (child, scope), container, wanted);
+        self.remove_or_exit(scene, (child, scope), container, work);
         self.hide(wrapper, true);
         self.touch(wrapper);
         for layer in self.panes[pane].layers.take_extra() {
@@ -138,14 +138,14 @@ impl Host {
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
         };
-        let mut wanted = Vec::with_capacity(list.len());
+        let mut order = Vec::with_capacity(list.len());
         for (id, build) in list {
-            wanted.push(id);
+            order.push(id);
             if let Some(build) = build {
                 keyed.builders.insert(id, build);
             }
         }
-        keyed.wanted = Some(wanted);
+        keyed.new_order = Some(order);
         self.pending.regions = true;
     }
 
@@ -176,37 +176,37 @@ impl Host {
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
         };
-        let Some(wanted) = keyed.wanted.take() else {
+        let Some(order) = keyed.new_order.take() else {
             return;
         };
         let container = keyed.container;
-        let listed = wanted.iter().filter_map(|id| keyed.mounted.get(id));
+        let listed = order.iter().filter_map(|id| keyed.mounted.get(id));
         let listed = listed.map(|(node, _)| *node);
-        let nodes = keyed.fixed.iter().copied().chain(listed);
+        let nodes = keyed.static_children.iter().copied().chain(listed);
         self.nodes.tree.set_children(container, nodes);
         keyed.builders.clear();
         self.touch(container);
         self.pending.layout = true;
     }
 
-    fn update_list(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<DeferredWork>) {
+    fn update_list(&mut self, scene: &mut Scene, pane: usize, work: &mut Vec<DeferredWork>) {
         let owner = self.panes[pane].owner;
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
         };
-        let Some(list) = &keyed.wanted else {
+        let Some(list) = &keyed.new_order else {
             return;
         };
-        let comes = std::mem::replace(&mut keyed.settled, true);
-        let kept: FxHashSet<u32> = list.iter().copied().collect();
-        let gone: Vec<u32> = keyed
+        let animates = std::mem::replace(&mut keyed.settled, true);
+        let ids: FxHashSet<u32> = list.iter().copied().collect();
+        let removed_ids: Vec<u32> = keyed
             .mounted
             .keys()
             .copied()
-            .filter(|id| !kept.contains(id))
+            .filter(|id| !ids.contains(id))
             .collect();
-        let mut removed = Vec::with_capacity(gone.len());
-        for id in gone {
+        let mut removed = Vec::with_capacity(removed_ids.len());
+        for id in removed_ids {
             if let Some(child) = keyed.mounted.remove(&id) {
                 removed.push(child);
             }
@@ -215,23 +215,23 @@ impl Host {
             if !keyed.mounted.contains_key(id)
                 && let Some(build) = keyed.builders.remove(id)
             {
-                wanted.push(DeferredWork::Insert {
+                work.push(DeferredWork::Insert {
                     pane,
                     id: *id,
                     build,
                     owner,
-                    comes,
+                    animates,
                 });
             }
         }
-        wanted.push(DeferredWork::Arrange(pane));
+        work.push(DeferredWork::Reorder(pane));
         let container = keyed.container;
         for child in removed {
-            self.remove_or_exit(scene, child, container, wanted);
+            self.remove_or_exit(scene, child, container, work);
         }
     }
 
-    pub(super) fn update_regions(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
+    pub(super) fn update_regions(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
         self.pending.regions = false;
         let shrinking: Vec<_> = self
             .panes
@@ -241,20 +241,20 @@ impl Host {
             .filter(|&pane| self.panes[pane].rows.as_ref().is_some_and(|rows| rows.trim))
             .collect();
         for pane in shrinking {
-            self.trim_rows(scene, pane, wanted);
+            self.trim_rows(scene, pane, work);
         }
-        self.apply_list_changes(scene, wanted);
+        self.apply_list_changes(scene, work);
         let mut leaving = Vec::new();
         for &index in &self.panes.order {
             let Some(region) = &self.panes[index].region else {
                 continue;
             };
-            match (region.wanted, region.mounted) {
-                (true, None) => wanted.push(DeferredWork::Enter {
+            match (region.is_shown, region.mounted) {
+                (true, None) => work.push(DeferredWork::Enter {
                     pane: index,
                     build: Rc::clone(&region.build),
                     owner: self.panes[index].owner,
-                    comes: region.settled,
+                    animates: region.settled,
                 }),
                 (false, Some(_)) => leaving.push(index),
                 _ => {}
@@ -262,7 +262,7 @@ impl Host {
         }
         for pane in leaving {
             if self.panes.order.contains(&pane) {
-                self.unmount_region(scene, pane, wanted);
+                self.unmount_region(scene, pane, work);
             }
         }
         for pane in &mut self.panes.all {
@@ -270,20 +270,22 @@ impl Host {
                 region.settled = true;
             }
         }
-        let listed: Vec<usize> = self
+        let changed: Vec<usize> = self
             .panes
             .order
             .iter()
             .copied()
             .filter(|index| {
                 let keyed = &self.panes[*index].keyed;
-                keyed.as_ref().is_some_and(|keyed| keyed.wanted.is_some())
+                keyed
+                    .as_ref()
+                    .is_some_and(|keyed| keyed.new_order.is_some())
             })
             .collect();
-        for pane in listed {
-            self.update_list(scene, pane, wanted);
+        for pane in changed {
+            self.update_list(scene, pane, work);
         }
-        self.remove_exited(scene, wanted);
+        self.remove_exited(scene, work);
     }
 }
 
@@ -291,18 +293,18 @@ pub(super) fn run_deferred(
     scene: &mut Scene,
     find: impl FnOnce(&mut Host, &mut Scene, &mut Vec<DeferredWork>),
 ) -> bool {
-    let mut wanted = with(|host| {
-        let mut wanted = std::mem::take(&mut host.lists.scratch.wanted);
-        find(host, scene, &mut wanted);
-        wanted
+    let mut work = with(|host| {
+        let mut work = std::mem::take(&mut host.lists.scratch.deferred);
+        find(host, scene, &mut work);
+        work
     });
-    let changed = !wanted.is_empty();
-    for wanted in wanted.drain(..) {
-        match wanted {
+    let changed = !work.is_empty();
+    for work in work.drain(..) {
+        match work {
             DeferredWork::Index(index, shows) => index.set(shows),
             DeferredWork::Row {
                 pane,
-                index,
+                index_signal: index,
                 build,
                 owner,
                 pinned,
@@ -327,27 +329,27 @@ pub(super) fn run_deferred(
                 pane,
                 build,
                 owner,
-                comes,
+                animates,
             } => {
                 let (content, element) = match owner {
                     Some(owner) => owner.run(|| scope(|| build())),
                     None => unowned(|| scope(|| build())),
                 };
-                let passage = element.transition_state().filter(|_| comes);
+                let transition = element.transition_state().filter(|_| animates);
                 match with(|host| host.mount_region(scene, pane, element, content)) {
-                    Some(bindings) => mount_entering(passage, || content.run(|| bind(bindings))),
+                    Some(bindings) => mount_entering(transition, || content.run(|| bind(bindings))),
                     None => content.dispose(),
                 }
             }
-            DeferredWork::Leave(content) => content.dispose(),
-            DeferredWork::Depart(
+            DeferredWork::Dispose(content) => content.dispose(),
+            DeferredWork::Exit(
                 TransitionState {
                     away,
-                    spring: model,
+                    spring: spring_model,
                 },
                 node,
             ) => {
-                spring_then(away, 1.0, None, model, move || {
+                spring_then(away, 1.0, None, spring_model, move || {
                     with(|host| host.finish_exit(node));
                 });
             }
@@ -356,37 +358,37 @@ pub(super) fn run_deferred(
                 id,
                 build,
                 owner,
-                comes,
+                animates,
             } => {
                 let (content, element) = match owner {
                     Some(owner) => owner.run(|| scope(build)),
                     None => unowned(|| scope(build)),
                 };
-                let passage = element.transition_state().filter(|_| comes);
+                let transition = element.transition_state().filter(|_| animates);
                 let bindings = with(|host| host.insert_child(scene, pane, id, element, content));
-                mount_entering(passage, || content.run(|| bind(bindings)));
+                mount_entering(transition, || content.run(|| bind(bindings)));
             }
-            DeferredWork::Arrange(pane) => with(|host| host.reorder_children(pane)),
+            DeferredWork::Reorder(pane) => with(|host| host.reorder_children(pane)),
         }
     }
     with(|host| {
-        if wanted.capacity() > host.lists.scratch.wanted.capacity() {
-            host.lists.scratch.wanted = wanted;
+        if work.capacity() > host.lists.scratch.deferred.capacity() {
+            host.lists.scratch.deferred = work;
         }
     });
     changed
 }
 
-fn mount_entering(passage: Option<TransitionState>, mount: impl FnOnce()) {
-    if let Some(TransitionState { away, .. }) = passage {
+fn mount_entering(transition: Option<TransitionState>, mount: impl FnOnce()) {
+    if let Some(TransitionState { away, .. }) = transition {
         away.set(1.0);
     }
     mount();
     if let Some(TransitionState {
         away,
-        spring: model,
-    }) = passage
+        spring: spring_model,
+    }) = transition
     {
-        spring(away, 0.0, model);
+        spring(away, 0.0, spring_model);
     }
 }

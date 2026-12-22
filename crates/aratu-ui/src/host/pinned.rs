@@ -57,7 +57,7 @@ impl Host {
         let Some(rows) = &mut self.panes[pane].rows else {
             return;
         };
-        let Some(heads) = rows.heads.clone() else {
+        let Some(heads) = rows.headers.clone() else {
             return;
         };
         if rows.pinned_for.replace((first, last, base)) == Some((first, last, base)) {
@@ -87,7 +87,7 @@ impl Host {
                 }
                 None => wanted.push(DeferredWork::Row {
                     pane,
-                    index: *head,
+                    index_signal: *head,
                     build: rows.build.clone(),
                     owner,
                     pinned: true,
@@ -121,7 +121,7 @@ impl Host {
             .collect();
         for pin in gone {
             self.lists.scratch.unpinned.push(pin.node);
-            wanted.push(DeferredWork::Leave(pin.scope));
+            wanted.push(DeferredWork::Dispose(pin.scope));
         }
         for (node, own, stick, lift, height) in places {
             if self.panes[own].stick != Some(stick) {

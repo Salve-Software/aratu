@@ -216,7 +216,7 @@ impl Host {
             mounted.paragraph.set_color(color);
             if mounted.paragraph.has_spans() {
                 mounted.shown_for = None;
-                return self.pending.unlit.push(CulledItem::Text(label));
+                return self.pending.unculled.push(CulledItem::Text(label));
             }
             self.labels.recolored.push(label);
         }
