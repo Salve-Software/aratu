@@ -14,6 +14,7 @@ libc = "0.2"
 ndk = "0.9.0"
 ndk-sys = { version = "0.6.0", features = ["bitmap"] }
 raw-window-handle = "0.6"
+sys-locale = "0.3.2"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -4,6 +4,7 @@
 mod bridge;
 mod choreographer;
 mod commit;
+pub mod fonts;
 pub mod images;
 pub mod trace;
 mod window;

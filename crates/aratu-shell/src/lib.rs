@@ -545,7 +545,9 @@ pub mod clipboard {
 pub fn font_locator() -> Option<fn(&str) -> Vec<std::path::PathBuf>> {
     #[cfg(target_vendor = "apple")]
     return Some(aratu_metal::fonts::covering);
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(target_os = "android")]
+    return Some(aratu_android::fonts::covering);
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     None
 }
 
