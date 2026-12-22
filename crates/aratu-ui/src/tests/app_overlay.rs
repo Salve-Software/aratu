@@ -63,6 +63,29 @@ fn what_is_mounted_later_goes_under_the_overlay() {
 }
 
 #[test]
+fn an_overlay_covers_the_absolute_elements_it_comes_from() {
+    let is_open = signal(false);
+    let mut app = app_with(move || {
+        let card = || row().size(400.0, 200.0).shrink(0.0).background(RED);
+        let page = scroll()
+            .fill()
+            .child(card())
+            .child(overlay(move || is_open.get(), || cover(BLUE)))
+            .child(card().opacity(0.9));
+        let later = row().absolute().bottom(0.0).size(400.0, 60.0);
+        column()
+            .fill()
+            .child(column().absolute().inset(0.0).child(page))
+            .child(later.background(GREEN))
+    });
+    is_open.set(true);
+    app.settle();
+    for y in [10.0, 300.0, 790.0] {
+        assert_eq!(fill_at(app.scene(), 10.0, y), BLUE, "at {y}");
+    }
+}
+
+#[test]
 fn an_overlay_is_removed_with_the_element_that_has_it() {
     let has_screen = signal(true);
     let mut app = app_with(move || {

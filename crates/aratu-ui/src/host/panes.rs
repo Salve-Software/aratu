@@ -273,6 +273,16 @@ impl Host {
         } else {
             self.top_layer(scene, parent)
         };
+        self.open_pane_above(scene, node, parent, below)
+    }
+
+    pub(super) fn open_pane_above(
+        &mut self,
+        scene: &mut Scene,
+        node: Option<usize>,
+        parent: usize,
+        below: Option<LayerId>,
+    ) -> usize {
         let mut pane = Pane::new(node, parent);
         let within = self.panes.all.get(parent).is_some_and(|outer| outer.culls);
         pane.culls = culling::may_cull() && (node.is_some() || within);

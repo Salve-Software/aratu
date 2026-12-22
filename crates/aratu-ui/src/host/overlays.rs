@@ -43,7 +43,8 @@ impl Host {
         style.set(Side::Height, Length::Fraction(1.0));
         self.nodes.tree.insert(node, style, false);
         let is_sealed = self.panes[0].sealed;
-        let pane = self.open_pane(scene, None, 0);
+        let top = scene.order().last().copied();
+        let pane = self.open_pane_above(scene, None, 0, top);
         self.panes[0].sealed = is_sealed;
         let root = OverlayRoot { node, pane };
         self.overlays.root = Some(root);
