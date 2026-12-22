@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -36,7 +36,7 @@ a weight and an optical size, and glyphs are known by their cut. HarfRust 0.16 s
 model of `read-fonts`, which it is made on, has the character map, metrics, outlines and color glyphs.
 Mapping a file is the one `unsafe` call, in a crate for it (`aratu-fonts`).
 
-**The platform names the font, and is asked for what the font does not tell.** `Platform` is six
+**The platform names the font, and is asked for what the font does not tell.** `Platform` is seven
 functions, each of which a system may not have:
 
 - `locate` names the fonts for a text in a weight, a slant and a size: the file, which of its fonts
@@ -44,6 +44,7 @@ functions, each of which a system may not have:
 - `outline` tells the outline of a glyph, for a font that has none we read. Core Text does.
 - `paint` draws a color glyph, for the format of iOS.
 - `emoji` tells how large its emoji are in text of a size, and how far under the baseline.
+- `designed` names the system's font of a design, monospaced, serif or rounded, as `locate` does.
 - `weigh` tells where along its axis the interface font has a weight: San Francisco has "medium" at
   510, "semibold" at 590 and "heavy" at 860.
 - `installed` lists the font files, for systems with no such answers. Linux and Windows look through
@@ -54,6 +55,18 @@ which `include_bytes!` has at build time. An app names one for all its texts (`C
 one of them (`Element::font`). They are opened when the first text asks for them. The face nearest in
 slant, width and weight is cut as any other, along its axes if it varies. What it lacks goes to the
 interface font and then to the ones the platform names.
+
+**The system's other fonts are families too**: `FontFamily::MONOSPACED`, `SERIF` and `ROUNDED`. They
+are asked for by what they are, as each system has others: SF Mono, New York and SF Rounded on Apple's,
+Droid Sans Mono and Noto Serif on Android 17, which has none with round ends. Where a system has none
+of a design, the text is in the interface font. Core Text keeps to itself the files of SF Mono and SF
+Rounded. The font of Core Graphics under each tells it.
+
+**A bold that a font does not have is made**, as a slant is. Droid Sans Mono has one weight, and so do
+many fonts of apps. Asked for 600 or more, a font at least 200 lighter that has none so heavy gets a
+line around its outlines, a 34th of an em wide. Its left edge, its baseline and its advances stay.
+That is what Android 17 does, measured on its bitmaps; it is the web's rule for when. A font that Core
+Text named is left as it is.
 
 A word goes to the first font of its style with all of each letter. A letter followed by U+FE0F goes
 to the first one that has it in color. What no font has is remembered, and not looked for again.
@@ -77,6 +90,11 @@ fortieth of the size lower than macOS. Italics are San Francisco's own, no longe
 - **Reading `hvgl`.** The format is described nowhere but in Apple's code.
 - **Families registered under a name, and asked for by it.** A name that nobody registered fails when
   a text shows. A `static` that is not there does not compile, and two are compared by address.
+- **The system's other fonts by their files or their names.** Core Text answers a name that begins
+  with a dot with Times New Roman, and says so in the log. The files have other names on macOS than on
+  iOS, where two folders have them, and are Apple's to move.
+- **Leaving a text that asks for bold as light as its font.** iOS does. A name in bold among others
+  would then say nothing on Android, in the only monospaced font it has.
 - **Asking the platform to draw such glyphs instead of telling their outlines.** It would leave two
   rasterizers with other edges side by side in a line.
 
@@ -90,8 +108,8 @@ simulator. Latin is held to that in nine weights, upright and italic, at eleven 
 of other scripts in three weights at nine sizes (`crates/aratu-metal/tests/text.rs`). Capitals are up
 to 0.8% wider in the thinnest weights, for the font kerns some with the space beside them, and words
 are shaped apart. A Latin text in Georgia, Helvetica Neue or Avenir Next, brought as an app would, is
-held to the same 0.2% on macOS. How far off the 13 were on macOS, at 13, 17 and 32 points, regular
-and bold:
+held to the same 0.2% on macOS, and one in SF Mono, New York and SF Rounded on both. How far off the
+13 were on macOS, at 13, 17 and 32 points, regular and bold:
 
 | | Before | After |
 | --- | ---: | ---: |
