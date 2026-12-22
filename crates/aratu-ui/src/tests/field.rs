@@ -4,7 +4,7 @@ use std::rc::Rc;
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{EditState, Key, Modifiers};
 
-use crate::host::{access, gestures, mounting, placing, surroundings, testing, writing};
+use crate::host::{access, mounting, placing, surroundings, testing, writing};
 use crate::{
     Element, Signal, batch, column, mount, row, scroll, show, signal, text, text_area, text_input,
 };
@@ -347,18 +347,18 @@ fn a_press_on_a_field_says_so() {
     let value = signal(String::new());
     mount(&mut scene, field(value), 400.0, 200.0, 1.0);
 
-    assert!(!gestures::pointer_down(&mut scene, 100.0, 35.0, true, 0.0));
+    assert!(!testing::pointer_down(&mut scene, 100.0, 35.0, true, 0.0));
     assert!(
         writing::text_input().is_none(),
         "the finger may be scrolling"
     );
-    assert!(gestures::pointer_up(&scene, 100.0, 35.0, 0.1).field);
+    assert!(testing::pointer_up(&scene, 100.0, 35.0, 0.1).field);
     assert!(writing::text_input().is_some());
-    gestures::pointer_down(&mut scene, 390.0, 190.0, true, 1.0);
-    assert!(!gestures::pointer_up(&scene, 390.0, 190.0, 1.1).field);
+    testing::pointer_down(&mut scene, 390.0, 190.0, true, 1.0);
+    assert!(!testing::pointer_up(&scene, 390.0, 190.0, 1.1).field);
     assert!(writing::text_input().is_none());
     assert!(
-        gestures::pointer_down(&mut scene, 100.0, 35.0, false, 2.0),
+        testing::pointer_down(&mut scene, 100.0, 35.0, false, 2.0),
         "a mouse"
     );
 }
@@ -616,10 +616,10 @@ fn a_mouse_selects_by_dragging_and_words_and_lines_by_pressing_again() {
     let at = |glyph: usize| shown[glyph].0.x + 0.5;
     let state = || writing::text_input().expect("a focused field").state;
     let mouse = |scene: &mut Scene, from: f32, to: f32, now: f64| {
-        assert!(gestures::pointer_down(scene, from, 35.0, false, now));
-        gestures::pointer_move(to, 35.0, now + 0.05);
+        assert!(testing::pointer_down(scene, from, 35.0, false, now));
+        testing::pointer_move(to, 35.0, now + 0.05);
         placing::flush(scene, 400.0, 200.0, 1.0);
-        gestures::pointer_up(scene, to, 35.0, now + 0.1);
+        testing::pointer_up(scene, to, 35.0, now + 0.1);
     };
 
     mouse(&mut scene, at(0), at(6), 0.0);
@@ -644,9 +644,9 @@ fn a_finger_that_scrolls_from_a_field_does_not_focus_it() {
             .children(rows),
     );
 
-    gestures::pointer_down(&mut scene, 100.0, 20.0, true, 0.0);
-    gestures::pointer_move(100.0, -40.0, 0.05);
-    gestures::pointer_up(&scene, 100.0, -40.0, 0.1);
+    testing::pointer_down(&mut scene, 100.0, 20.0, true, 0.0);
+    testing::pointer_move(100.0, -40.0, 0.05);
+    testing::pointer_up(&scene, 100.0, -40.0, 0.1);
 
     assert!(writing::text_input().is_none());
 }

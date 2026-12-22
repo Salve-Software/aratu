@@ -2,7 +2,8 @@
 
 use aratu_reactive::{Signal, batch, signal};
 
-use crate::host::gestures::{Pan, PanAxis, PanPhase, Tapped};
+use crate::host::gestures::aims::Tapped;
+use crate::host::gestures::pans::{Pan, PanAxis, PanPhase};
 use crate::host::pinches::Pinch;
 use crate::{Element, Spring, spring, spring_from, stop_animation};
 

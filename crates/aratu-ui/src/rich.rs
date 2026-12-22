@@ -6,7 +6,7 @@ use aratu_text::{FontFamily, Icon, Weight};
 use crate::Element;
 use crate::element::props::{Fixed, IntoProp, Prop, PropBox};
 use crate::element::texts::{Content, written};
-use crate::host::gestures::Tap;
+use crate::host::gestures::listeners::Tap;
 
 /// What an icon is in the text it is in: a character that stands for an object.
 pub(crate) const OBJECT: &str = "\u{fffc}";

@@ -5,7 +5,7 @@ use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, AccessState, 
 use rustc_hash::FxHashMap;
 
 use super::fields::field::Field;
-use super::gestures::tap;
+use super::gestures::listeners::tap;
 use super::links::{LinkRef, tap_link};
 use super::mark::Mark;
 use super::nodes::NodeRef;
@@ -339,7 +339,11 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Step(up) => {
             if with(|host| host.holds(target) && !host.is_off(target.node)) {
-                gestures::call(target, |host| &mut host.listeners.steps, |step| step(up));
+                gestures::listeners::call(
+                    target,
+                    |host| &mut host.listeners.steps,
+                    |step| step(up),
+                );
             }
         }
         AccessAction::Mark { color, width } => with(|host| host.mark(target, color, width)),

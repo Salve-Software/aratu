@@ -3,7 +3,10 @@
 use aratu_scene::{Scene, Transform};
 use aratu_shell::Pointer;
 
-use super::gestures::{Finger, Follower, PanPhase, SLOP, TRAIL, Told, tell};
+use super::gestures::Finger;
+use super::gestures::drags::{Follower, SLOP, TRAIL};
+use super::gestures::listeners::{Told, tell};
+use super::gestures::pans::PanPhase;
 use super::nodes::NodeRef;
 use super::{Host, with};
 
@@ -184,9 +187,8 @@ impl Host {
         if let Some(left) = fingers.find(|finger| *finger != pointer) {
             self.go_on_alone(scene, left, now);
         }
-        let mut told = Told::default();
-        told.pinched = self.pinched(&pinch, PanPhase::Released, now);
-        Some(told)
+        let pinched = self.pinched(&pinch, PanPhase::Released, now);
+        Some(Told::of_pinch(pinched))
     }
 
     /// Goes on with what a trackpad enlarges and turns: the innermost under a point that takes it.
@@ -206,23 +208,22 @@ impl Host {
                 trail: Vec::new(),
             });
         }
-        let mut told = Told::default();
-        if let Some(mut pinch) = self.pointers.pinch.take_if(|pinch| pinch.fingers.is_none()) {
-            let spread = Transform::around(middle(pinch.at), by, turn);
-            pinch.at = pinch.at.map(|point| spread.apply(point));
-            pinch.turn += turn;
-            told.pinched = self.pinched(&pinch, PanPhase::Moved, now);
-            self.pointers.pinch = Some(pinch);
-        }
-        told
+        let pinch = self.pointers.pinch.take_if(|pinch| pinch.fingers.is_none());
+        let Some(mut pinch) = pinch else {
+            return Told::default();
+        };
+        let spread = Transform::around(middle(pinch.at), by, turn);
+        pinch.at = pinch.at.map(|point| spread.apply(point));
+        pinch.turn += turn;
+        let pinched = self.pinched(&pinch, PanPhase::Moved, now);
+        self.pointers.pinch = Some(pinch);
+        Told::of_pinch(pinched)
     }
 
     /// The trackpad's fingers lifted.
     fn spread_ended(&mut self, now: f64) -> Told {
         let pinch = self.pointers.pinch.take_if(|pinch| pinch.fingers.is_none());
-        let mut told = Told::default();
-        told.pinched = pinch.and_then(|pinch| self.pinched(&pinch, PanPhase::Released, now));
-        told
+        Told::of_pinch(pinch.and_then(|pinch| self.pinched(&pinch, PanPhase::Released, now)))
     }
 
     pub(super) fn pinch_cancelled(&mut self) -> Option<(NodeRef, Pinch)> {

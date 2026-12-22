@@ -5,7 +5,7 @@ use std::ops::Range;
 use aratu_scene::Rect;
 
 use super::bindings::Binding;
-use super::gestures::Tap;
+use super::gestures::listeners::Tap;
 use super::nodes::NodeRef;
 use super::{Host, with};
 use crate::element::props::Prop;
@@ -15,7 +15,7 @@ use crate::rich::Span;
 const NEAR: f32 = 4.0;
 
 /// The bytes of a text that a link has, and what a tap on them runs.
-pub(super) struct Link {
+pub(crate) struct Link {
     range: Range<usize>,
     tap: Option<Tap>,
 }

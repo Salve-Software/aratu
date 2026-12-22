@@ -110,8 +110,9 @@ mod tests {
                 (25.0, SectionRow::Item { section, index: 0 }),
                 (99.0, SectionRow::Item { section, index: 1 }),
             ] {
-                let hit = gestures::tappable_at(&scene, 50.0, y).expect("a tappable entry");
-                gestures::tap(hit);
+                let hit =
+                    gestures::listeners::tappable_at(&scene, 50.0, y).expect("a tappable entry");
+                gestures::listeners::tap(hit);
                 assert_eq!(tapped.get(), Some(expected));
             }
             assert!(scene.layers()[1].quads.len() <= 7);

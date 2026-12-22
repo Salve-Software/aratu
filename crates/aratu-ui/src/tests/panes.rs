@@ -3,7 +3,7 @@
 use aratu_scene::{Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at, settle};
-use crate::host::{gestures, mounting, placing, scrolling, testing};
+use crate::host::{mounting, placing, scrolling, testing};
 use crate::{Element, column, row, scroll, signal};
 
 /// A 20-point header, ten 30-point rows that scroll, and a 10-point footer.
@@ -98,11 +98,11 @@ fn long_list() -> Element {
 
 /// A touch that goes down at `from`, travels up 80 points in 80 ms and lifts.
 fn fling(scene: &Scene, from: f32) -> bool {
-    gestures::drag_begin(scene, 50.0, from, 0.0);
+    testing::drag_begin(scene, 50.0, from, 0.0);
     for step in 1..=8 {
-        gestures::drag_move(50.0, from - 10.0 * step as f32, 0.01 * f64::from(step));
+        testing::drag_move(50.0, from - 10.0 * step as f32, 0.01 * f64::from(step));
     }
-    gestures::drag_end(0.08)
+    testing::drag_end(0.08)
 }
 
 pub(super) fn scrolled(scene: &mut Scene, layer: usize) -> f32 {
@@ -116,15 +116,15 @@ fn a_touch_scrolls_once_it_travels_past_the_slop() {
     mounting::mount(&mut scene, long_list());
     placing::flush(&mut scene, 100.0, 100.0, 1.0);
 
-    assert!(!gestures::drag_begin(&scene, 50.0, 80.0, 0.0));
+    assert!(!testing::drag_begin(&scene, 50.0, 80.0, 0.0));
     assert!(
-        !gestures::drag_move(50.0, 75.0, 0.01),
+        !testing::drag_move(50.0, 75.0, 0.01),
         "five points is still a tap"
     );
-    assert!(gestures::drag_move(50.0, 60.0, 0.02), "twenty is a scroll");
+    assert!(testing::drag_move(50.0, 60.0, 0.02), "twenty is a scroll");
     assert_eq!(scrolled(&mut scene, 1), 0.0, "which starts from here");
 
-    assert!(gestures::drag_move(50.0, 40.0, 0.03));
+    assert!(testing::drag_move(50.0, 40.0, 0.03));
     assert_eq!(scrolled(&mut scene, 1), 20.0);
 }
 
@@ -164,13 +164,13 @@ fn a_touch_stops_content_that_is_coasting() {
     assert!(testing::coast(1.0 / 120.0));
 
     assert!(
-        gestures::drag_begin(&scene, 50.0, 50.0, 1.0),
+        testing::drag_begin(&scene, 50.0, 50.0, 1.0),
         "the touch caught it"
     );
 
     assert!(!testing::coast(1.0 / 120.0));
     assert!(
-        !gestures::drag_end(1.2),
+        !testing::drag_end(1.2),
         "lifting without moving leaves it at rest"
     );
 }

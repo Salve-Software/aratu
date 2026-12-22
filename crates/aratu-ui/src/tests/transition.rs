@@ -1,3 +1,4 @@
+use crate::host::testing;
 use aratu_scene::Scene;
 use aratu_shell::AccessAction;
 
@@ -206,17 +207,19 @@ fn content_on_its_way_out_is_neither_touched_nor_read() {
     access::assist(field, AccessAction::Activate);
     writing::type_text("a");
     assert_eq!(value.get(), "a");
-    gestures::pointer_down(&mut scene, 10.0, 10.0, true, 0.0);
+    testing::pointer_down(&mut scene, 10.0, 10.0, true, 0.0);
 
     shown.set(false);
     flush(&mut scene);
     assert_eq!(access::access().len(), 0);
     writing::type_text("b");
     assert_eq!(value.get(), "a", "the focus left");
-    gestures::pointer_up(&scene, 10.0, 10.0, 0.1);
+    testing::pointer_up(&scene, 10.0, 10.0, 0.1);
     access::assist(undo, AccessAction::Activate);
     assert_eq!(taps.get(), 0, "the finger and the reader were on what left");
-    gestures::tap(gestures::tappable_at(&scene, 10.0, 10.0).expect("what is under it"));
+    gestures::listeners::tap(
+        gestures::listeners::tappable_at(&scene, 10.0, 10.0).expect("what is under it"),
+    );
     assert_eq!(taps.get(), 100);
 }
 

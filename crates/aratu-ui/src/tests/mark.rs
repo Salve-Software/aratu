@@ -1,3 +1,4 @@
+use crate::host::testing;
 use aratu_scene::{Layer, Rect, Rgba, Scene};
 use aratu_shell::AccessAction;
 
@@ -79,13 +80,13 @@ fn a_line_is_told_the_way_of_a_list_that_glides() {
     mark("Row 8", 3.0);
     flush(&mut scene);
 
-    gestures::drag_begin(&scene, 150.0, 300.0, 0.0);
+    testing::drag_begin(&scene, 150.0, 300.0, 0.0);
     for step in 1..=5 {
         let part = step as f32 / 5.0;
-        gestures::drag_move(150.0, 300.0 - 200.0 * part, 0.01 * f64::from(step));
+        testing::drag_move(150.0, 300.0 - 200.0 * part, 0.01 * f64::from(step));
         flush(&mut scene);
     }
-    assert!(gestures::drag_end(0.05), "it coasts");
+    assert!(testing::drag_end(0.05), "it coasts");
     flush(&mut scene);
     assert!(baking::bake(&mut scene), "the whole way is told");
 
@@ -128,7 +129,9 @@ fn a_finger_reaches_what_is_under_the_line() {
     flush(&mut scene);
     mark("Press", 4.0);
     flush(&mut scene);
-    gestures::tap(gestures::tappable_at(&scene, 1.0, 1.0).expect("the button"));
+    gestures::listeners::tap(
+        gestures::listeners::tappable_at(&scene, 1.0, 1.0).expect("the button"),
+    );
     assert_eq!(taps.get(), 1);
 }
 

@@ -1,3 +1,4 @@
+use crate::host::testing;
 use aratu_scene::{Rect, Scene};
 
 use crate::host::{access, gestures, placing, scrolling};
@@ -129,8 +130,8 @@ fn a_tap_on_an_absolute_element_reaches_it_and_not_what_is_below() {
     );
     mount(&mut scene, root, 200.0, 200.0, 1.0);
 
-    let node = gestures::tappable_at(&scene, 50.0, 50.0).expect("something to tap");
-    gestures::tap(node);
+    let node = gestures::listeners::tappable_at(&scene, 50.0, 50.0).expect("something to tap");
+    gestures::listeners::tap(node);
 
     assert_eq!((above.get(), below.get()), (1, 0));
 }
@@ -142,10 +143,10 @@ fn list_of_rows() -> crate::Element {
 
 fn scrolled_by(scene: &mut Scene, x: f32, y: f32) -> f32 {
     let before: Vec<f32> = scene.layers().iter().map(|l| l.offset()[1]).collect();
-    gestures::pointer_down(scene, x, y, true, 0.0);
-    gestures::pointer_move(x, y - 20.0, 0.01);
-    gestures::pointer_move(x, y - 30.0, 0.02);
-    gestures::pointer_up(scene, x, y - 30.0, 0.5);
+    testing::pointer_down(scene, x, y, true, 0.0);
+    testing::pointer_move(x, y - 20.0, 0.01);
+    testing::pointer_move(x, y - 30.0, 0.02);
+    testing::pointer_up(scene, x, y - 30.0, 0.5);
     placing::flush(scene, 200.0, 200.0, 1.0);
     let after = scene.layers().iter().map(|l| l.offset()[1]);
     before.iter().zip(after).map(|(b, a)| b - a).sum()
@@ -197,8 +198,8 @@ fn what_faded_out_is_neither_touched_nor_read() {
 
     opacity.set(0.0);
     placing::flush(&mut scene, 200.0, 200.0, 1.0);
-    gestures::pointer_down(&mut scene, 50.0, 20.0, true, 0.0);
-    gestures::pointer_up(&scene, 50.0, 20.0, 0.1);
+    testing::pointer_down(&mut scene, 50.0, 20.0, true, 0.0);
+    testing::pointer_up(&scene, 50.0, 20.0, 0.1);
 
     assert_eq!(taps.get(), 0);
     assert!(access::access().is_empty());

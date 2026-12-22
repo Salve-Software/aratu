@@ -63,18 +63,18 @@ fn selected() -> (usize, usize) {
 }
 
 fn tap(scene: &mut Scene, [x, y]: [f32; 2], now: f64) -> bool {
-    gestures::pointer_down(scene, x, y, true, now);
-    let lifted = gestures::pointer_up(scene, x, y, now + 0.1);
+    testing::pointer_down(scene, x, y, true, now);
+    let lifted = testing::pointer_up(scene, x, y, now + 0.1);
     flush(scene);
     lifted.field
 }
 
 /// A finger that goes down and stays for as long as a long press takes, and lifts.
 fn stay(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
-    gestures::pointer_down(scene, x, y, true, 0.0);
+    testing::pointer_down(scene, x, y, true, 0.0);
     gestures::hold(0.5);
     flush(scene);
-    let lifted = gestures::pointer_up(scene, x, y, 0.9);
+    let lifted = testing::pointer_up(scene, x, y, 0.9);
     flush(scene);
     lifted.field
 }
@@ -138,7 +138,7 @@ fn a_mouse_drags_a_selection_and_no_caret_shows() {
     let mut scene = open(page(words()), Manner::Drops);
     let [x, y] = point(4);
     assert!(
-        !gestures::pointer_down(&mut scene, x, y, false, 0.0),
+        !testing::pointer_down(&mut scene, x, y, false, 0.0),
         "no input method"
     );
     flush(&mut scene);
@@ -146,8 +146,8 @@ fn a_mouse_drags_a_selection_and_no_caret_shows() {
     assert_eq!(carets(&scene), []);
 
     let [x, y] = point(15);
-    gestures::pointer_move(x, y, 0.1);
-    gestures::pointer_up(&scene, x, y, 0.2);
+    testing::pointer_move(x, y, 0.1);
+    testing::pointer_up(&scene, x, y, 0.2);
     flush(&mut scene);
     assert_eq!(selected(), (4, 15));
 }
@@ -163,8 +163,8 @@ fn keys_move_and_select_but_write_nothing() {
         .on_submit(move |_| submitted.set(true));
     let mut scene = open(page(area), Manner::Drops);
     let [x, y] = point(4);
-    gestures::pointer_down(&mut scene, x, y, false, 0.0);
-    gestures::pointer_up(&scene, x, y, 0.1);
+    testing::pointer_down(&mut scene, x, y, false, 0.0);
+    testing::pointer_up(&scene, x, y, 0.1);
 
     writing::type_text("x");
     writing::compose("á");

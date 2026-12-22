@@ -210,8 +210,8 @@ fn a_tap_reaches_the_index_a_row_shows_now() {
     scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 300.0);
     placing::flush(&mut scene, 100.0, 100.0, 1.0);
 
-    let node = gestures::tappable_at(&scene, 50.0, 45.0).expect("a row under the point");
-    gestures::tap(node);
+    let node = gestures::listeners::tappable_at(&scene, 50.0, 45.0).expect("a row under the point");
+    gestures::listeners::tap(node);
 
     assert_eq!(tapped.get(), 11);
 }

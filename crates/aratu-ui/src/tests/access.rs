@@ -4,7 +4,7 @@ use std::rc::Rc;
 use aratu_scene::{Image, Scene};
 use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role};
 
-use crate::host::{access, gestures, placing, testing, writing};
+use crate::host::{access, placing, testing, writing};
 use crate::{
     column, horizontal_scroll, image, list, mount, row, scroll, signal, text, text_area, text_input,
 };
@@ -327,13 +327,13 @@ fn a_page_turned_while_a_list_coasts_stops_it_there() {
     flush(&mut scene);
     let page = access::access()[0].id;
 
-    gestures::drag_begin(&scene, 150.0, 300.0, 0.0);
+    testing::drag_begin(&scene, 150.0, 300.0, 0.0);
     for step in 1..=5 {
         let at = 0.01 * f64::from(step);
-        gestures::drag_move(150.0, 300.0 - 40.0 * step as f32, at);
+        testing::drag_move(150.0, 300.0 - 40.0 * step as f32, at);
         flush(&mut scene);
     }
-    assert!(gestures::drag_end(0.05), "it coasts");
+    assert!(testing::drag_end(0.05), "it coasts");
     let let_go = position.get();
     testing::coast(1.0 / 60.0);
     flush(&mut scene);

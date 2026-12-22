@@ -1,8 +1,9 @@
+use crate::host::testing;
 use std::f32::consts::FRAC_PI_2;
 
 use aratu_scene::{Scene, Transform};
 
-use crate::host::{access, gestures, placing};
+use crate::host::{access, placing};
 use crate::{Rgba, column, mount, row, scroll, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -130,9 +131,9 @@ fn a_finger_scrolls_a_scaled_scroll_element_by_what_it_covers() {
     );
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
 
-    assert!(!gestures::drag_begin(&scene, 100.0, 140.0, 0.0));
-    assert!(gestures::drag_move(100.0, 120.0, 0.02));
-    assert!(gestures::drag_move(100.0, 80.0, 0.04));
+    assert!(!testing::drag_begin(&scene, 100.0, 140.0, 0.0));
+    assert!(testing::drag_move(100.0, 120.0, 0.02));
+    assert!(testing::drag_move(100.0, 80.0, 0.04));
     placing::flush(&mut scene, 200.0, 200.0, 1.0);
 
     assert_eq!(position.get(), 20.0, "half the finger's travel");

@@ -1,3 +1,4 @@
+use crate::host::testing;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -166,21 +167,21 @@ fn a_finger_drags_the_screen_away_and_lets_it_go_on() {
     nav.push(1);
     settle(&mut scene);
 
-    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    gestures::pointer_move(40.0, 400.0, 0.1);
-    gestures::pointer_move(140.0, 400.0, 0.2);
+    testing::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    testing::pointer_move(40.0, 400.0, 0.1);
+    testing::pointer_move(140.0, 400.0, 0.2);
     flush(&mut scene);
     assert_eq!(shown(&scene), [(0, -90.0), (1, 100.0)], "under the finger");
 
-    gestures::pointer_up(&scene, 140.0, 400.0, 0.5);
+    testing::pointer_up(&scene, 140.0, 400.0, 0.5);
     assert_eq!(nav.depth(), 2, "a quarter of the way, at rest: it returns");
     settle(&mut scene);
     assert_eq!(shown(&scene), [(1, 0.0)]);
 
-    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 1.0);
-    gestures::pointer_move(40.0, 400.0, 1.01);
-    gestures::pointer_move(140.0, 400.0, 1.05);
-    gestures::pointer_up(&scene, 140.0, 400.0, 1.06);
+    testing::pointer_down(&mut scene, 20.0, 400.0, true, 1.0);
+    testing::pointer_move(40.0, 400.0, 1.01);
+    testing::pointer_move(140.0, 400.0, 1.05);
+    testing::pointer_up(&scene, 140.0, 400.0, 1.06);
     assert_eq!(nav.depth(), 1, "as far, but thrown");
     settle(&mut scene);
     assert_eq!(shown(&scene), [(0, 0.0)]);
@@ -231,9 +232,9 @@ fn a_drag_the_system_takes_puts_the_screen_back() {
     nav.push(1);
     settle(&mut scene);
 
-    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    gestures::pointer_move(40.0, 400.0, 0.01);
-    gestures::pointer_move(340.0, 400.0, 0.05);
+    testing::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    testing::pointer_move(40.0, 400.0, 0.01);
+    testing::pointer_move(340.0, 400.0, 0.05);
     gestures::pointer_cancel();
     settle(&mut scene);
 
@@ -247,10 +248,10 @@ fn a_drag_does_nothing_where_the_platform_goes_back_otherwise() {
     nav.push(1);
     settle(&mut scene);
 
-    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    gestures::pointer_move(200.0, 400.0, 0.01);
-    gestures::pointer_move(300.0, 400.0, 0.02);
-    gestures::pointer_up(&scene, 300.0, 400.0, 0.03);
+    testing::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    testing::pointer_move(200.0, 400.0, 0.01);
+    testing::pointer_move(300.0, 400.0, 0.02);
+    testing::pointer_up(&scene, 300.0, 400.0, 0.03);
     flush(&mut scene);
 
     assert_eq!(shown(&scene), [(1, 0.0)]);
@@ -337,8 +338,8 @@ fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
     });
     mount(&mut scene, root, WIDTH, 800.0, 1.0);
     let tap = |scene: &mut Scene, at: f64| {
-        gestures::pointer_down(scene, 10.0, 50.0, true, at);
-        gestures::pointer_up(scene, 10.0, 50.0, at + 0.05);
+        testing::pointer_down(scene, 10.0, 50.0, true, at);
+        testing::pointer_up(scene, 10.0, 50.0, at + 0.05);
     };
     tap(&mut scene, 0.0);
     assert_eq!(taps.get(), 1);
@@ -362,10 +363,10 @@ fn another_screen_is_said_once_it_is_there_and_not_for_one_that_stays() {
     assert!(access::take_screen(), "once it is there");
     assert!(!access::take_screen(), "and once");
 
-    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    gestures::pointer_move(40.0, 400.0, 0.1);
-    gestures::pointer_move(140.0, 400.0, 0.2);
-    gestures::pointer_up(&scene, 140.0, 400.0, 0.5);
+    testing::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    testing::pointer_move(40.0, 400.0, 0.1);
+    testing::pointer_move(140.0, 400.0, 0.2);
+    testing::pointer_up(&scene, 140.0, 400.0, 0.5);
     settle(&mut scene);
     assert!(!access::take_screen(), "the same screen came back");
 

@@ -1,7 +1,9 @@
 //! What an element does as it is touched.
 
 use super::Element;
-use crate::host::gestures::{DoubleTap, Pan, PanAxis, PanSpec, Press, Step, Tap, Tapped};
+use crate::host::gestures::aims::Tapped;
+use crate::host::gestures::listeners::{DoubleTap, Press, Step, Tap};
+use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
 use crate::host::pinches::{Pinch, PinchHandler};
 
 /// What an element does as it is touched, which few do.

@@ -1,6 +1,7 @@
+use crate::host::testing;
 use aratu_scene::{QuadStyle, Rect, Scene};
 
-use crate::host::{gestures, placing};
+use crate::host::placing;
 use crate::{Corners, Gradient, Insets, Rgba, Shadow, column, mount, row, show, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -119,8 +120,8 @@ fn a_tap_goes_through_a_shadow_and_not_through_a_line() {
     mount(&mut scene, root, 200.0, 200.0, 1.0);
 
     let tap = |scene: &mut Scene, y: f32| {
-        gestures::pointer_down(scene, 50.0, y, false, 0.0);
-        gestures::pointer_up(scene, 50.0, y, 0.1);
+        testing::pointer_down(scene, 50.0, y, false, 0.0);
+        testing::pointer_up(scene, 50.0, y, 0.1);
     };
     tap(&mut scene, 70.0);
     assert_eq!((under.get(), card.get()), (1, 0), "on the shadow");

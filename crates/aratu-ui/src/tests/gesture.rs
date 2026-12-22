@@ -1,3 +1,4 @@
+use crate::host::testing;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -45,12 +46,12 @@ fn a_pan_reports_its_travel_from_where_it_was_recognized() {
     let (seen, card) = card(PanAxis::Any);
     let mut scene = screen(column().fill().child(card));
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
-    gestures::pointer_move(56.0, 30.0, 0.01);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
+    testing::pointer_move(56.0, 30.0, 0.01);
     assert!(seen.borrow().is_empty(), "still within the slop");
-    gestures::pointer_move(65.0, 30.0, 0.02);
-    gestures::pointer_move(85.0, 34.0, 0.04);
-    gestures::pointer_up(&scene, 85.0, 34.0, 0.05);
+    testing::pointer_move(65.0, 30.0, 0.02);
+    testing::pointer_move(85.0, 34.0, 0.04);
+    testing::pointer_up(&scene, 85.0, 34.0, 0.05);
 
     let expected = [
         (PanPhase::Moved, [0.0, 0.0]),
@@ -73,13 +74,13 @@ fn a_mouse_pans_and_a_click_still_taps() {
     let card = card.on_tap(move || taps.update(|taps| *taps += 1));
     let mut scene = screen(column().fill().child(card));
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, false, 0.0);
-    gestures::pointer_up(&scene, 53.0, 30.0, 0.1);
+    testing::pointer_down(&mut scene, 50.0, 30.0, false, 0.0);
+    testing::pointer_up(&scene, 53.0, 30.0, 0.1);
     assert_eq!((taps.get(), seen.borrow().len()), (1, 0));
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, false, 0.2);
-    gestures::pointer_move(80.0, 30.0, 0.3);
-    gestures::pointer_up(&scene, 80.0, 30.0, 0.4);
+    testing::pointer_down(&mut scene, 50.0, 30.0, false, 0.2);
+    testing::pointer_move(80.0, 30.0, 0.3);
+    testing::pointer_up(&scene, 80.0, 30.0, 0.4);
     assert_eq!(taps.get(), 1, "a pan does not tap");
     assert_eq!(seen.borrow().len(), 2);
 }
@@ -89,19 +90,19 @@ fn a_sideways_pan_and_a_scroll_share_a_finger_by_direction() {
     let (seen, card) = card(PanAxis::Horizontal);
     let mut scene = screen(tall(card));
 
-    gestures::pointer_down(&mut scene, 50.0, 50.0, true, 0.0);
-    gestures::pointer_move(52.0, 30.0, 0.01);
-    gestures::pointer_move(90.0, 20.0, 0.02);
-    gestures::pointer_up(&scene, 90.0, 20.0, 0.5);
+    testing::pointer_down(&mut scene, 50.0, 50.0, true, 0.0);
+    testing::pointer_move(52.0, 30.0, 0.01);
+    testing::pointer_move(90.0, 20.0, 0.02);
+    testing::pointer_up(&scene, 90.0, 20.0, 0.5);
     placing::flush(&mut scene, 200.0, 200.0, 1.0);
     let scrolled = scene.layers()[1].offset();
     assert_eq!(scrolled, [0.0, -10.0], "it went up first");
     assert!(seen.borrow().is_empty());
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
-    gestures::pointer_move(70.0, 28.0, 1.01);
-    gestures::pointer_move(90.0, 0.0, 1.02);
-    gestures::pointer_up(&scene, 90.0, 0.0, 1.03);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
+    testing::pointer_move(70.0, 28.0, 1.01);
+    testing::pointer_move(90.0, 0.0, 1.02);
+    testing::pointer_up(&scene, 90.0, 0.0, 1.03);
     placing::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(
         scene.layers()[1].offset(),
@@ -120,10 +121,10 @@ fn a_scroll_at_its_top_gives_the_finger_to_the_sheet_around_it() {
         .child(tall(row().size(200.0, 40.0).background(RED)));
     let mut scene = screen(sheet);
 
-    gestures::pointer_down(&mut scene, 50.0, 50.0, true, 0.0);
-    gestures::pointer_move(50.0, 80.0, 0.01);
-    gestures::pointer_move(50.0, 95.0, 0.02);
-    gestures::pointer_up(&scene, 50.0, 95.0, 0.5);
+    testing::pointer_down(&mut scene, 50.0, 50.0, true, 0.0);
+    testing::pointer_move(50.0, 80.0, 0.01);
+    testing::pointer_move(50.0, 95.0, 0.02);
+    testing::pointer_up(&scene, 50.0, 95.0, 0.5);
     assert_eq!(
         moves(&seen)[1],
         (PanPhase::Moved, [0.0, 15.0]),
@@ -131,10 +132,10 @@ fn a_scroll_at_its_top_gives_the_finger_to_the_sheet_around_it() {
     );
 
     seen.borrow_mut().clear();
-    gestures::pointer_down(&mut scene, 50.0, 95.0, true, 1.0);
-    gestures::pointer_move(50.0, 60.0, 1.01);
-    gestures::pointer_move(50.0, 40.0, 1.02);
-    gestures::pointer_up(&scene, 50.0, 40.0, 1.5);
+    testing::pointer_down(&mut scene, 50.0, 95.0, true, 1.0);
+    testing::pointer_move(50.0, 60.0, 1.01);
+    testing::pointer_move(50.0, 40.0, 1.02);
+    testing::pointer_up(&scene, 50.0, 40.0, 1.5);
     assert!(seen.borrow().is_empty(), "pushed up, the content scrolls");
 }
 
@@ -145,14 +146,14 @@ fn a_pan_inside_another_takes_the_finger_first() {
     let page = column().fill().on_pan(PanAxis::Any, on_outer).child(card);
     let mut scene = screen(page);
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
-    gestures::pointer_move(80.0, 30.0, 0.01);
-    gestures::pointer_up(&scene, 80.0, 30.0, 0.02);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
+    testing::pointer_move(80.0, 30.0, 0.01);
+    testing::pointer_up(&scene, 80.0, 30.0, 0.02);
     assert_eq!((inner.borrow().len(), outer.borrow().len()), (2, 0));
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
-    gestures::pointer_move(50.0, 60.0, 1.01);
-    gestures::pointer_up(&scene, 50.0, 60.0, 1.02);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
+    testing::pointer_move(50.0, 60.0, 1.01);
+    testing::pointer_up(&scene, 50.0, 60.0, 1.02);
     assert_eq!((inner.borrow().len(), outer.borrow().len()), (2, 2));
 }
 
@@ -162,10 +163,10 @@ fn a_pan_measures_in_the_space_the_element_sits_in() {
     let zoomed = column().size(200.0, 200.0).scale(0.5).child(card);
     let mut scene = screen(zoomed);
 
-    gestures::pointer_down(&mut scene, 100.0, 60.0, true, 0.0);
-    gestures::pointer_move(112.0, 60.0, 0.01);
-    gestures::pointer_move(122.0, 60.0, 0.02);
-    gestures::pointer_up(&scene, 122.0, 60.0, 0.03);
+    testing::pointer_down(&mut scene, 100.0, 60.0, true, 0.0);
+    testing::pointer_move(112.0, 60.0, 0.01);
+    testing::pointer_move(122.0, 60.0, 0.02);
+    testing::pointer_up(&scene, 122.0, 60.0, 0.03);
 
     let [x, y] = seen.borrow()[1].by;
     assert!((x - 20.0).abs() < 0.01 && y.abs() < 0.01, "{x}, {y}");
@@ -181,18 +182,18 @@ fn a_cancelled_pointer_neither_taps_nor_throws() {
         .on_tap(move || taps.update(|taps| *taps += 1));
     let mut scene = screen(column().fill().child(card));
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
     gestures::pointer_cancel();
     assert_eq!(
         (taps.get(), presses.borrow().as_slice()),
         (0, &[true, false][..])
     );
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
-    gestures::pointer_move(80.0, 30.0, 1.01);
-    gestures::pointer_move(90.0, 30.0, 1.02);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
+    testing::pointer_move(80.0, 30.0, 1.01);
+    testing::pointer_move(90.0, 30.0, 1.02);
     gestures::pointer_cancel();
-    gestures::pointer_up(&scene, 90.0, 30.0, 1.03);
+    testing::pointer_up(&scene, 90.0, 30.0, 1.03);
     assert_eq!(
         moves(&seen).last(),
         Some(&(PanPhase::Cancelled, [10.0, 0.0]))
@@ -212,8 +213,8 @@ fn a_still_pointer_becomes_a_long_press_and_then_no_tap() {
         .on_tap(move || taps.update(|taps| *taps += 1));
     let mut scene = screen(column().fill().child(card));
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
-    gestures::pointer_move(54.0, 33.0, 1.2);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
+    testing::pointer_move(54.0, 33.0, 1.2);
     assert_eq!(gestures::hold_due(), Some(1.5));
     gestures::hold(1.4);
     assert_eq!(holds.borrow().len(), 0);
@@ -221,7 +222,7 @@ fn a_still_pointer_becomes_a_long_press_and_then_no_tap() {
     gestures::hold(1.6);
     assert_eq!(holds.borrow().len(), 1);
     assert_eq!(*presses.borrow(), [true, false]);
-    gestures::pointer_up(&scene, 54.0, 33.0, 1.7);
+    testing::pointer_up(&scene, 54.0, 33.0, 1.7);
     assert_eq!(taps.get(), 0);
     assert_eq!(gestures::hold_due(), None);
 }
@@ -232,12 +233,12 @@ fn a_pointer_that_moves_or_lifts_is_no_long_press() {
     let card = row().size(200.0, 60.0).on_long_press(move || on_hold(()));
     let mut scene = screen(column().fill().child(card));
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
-    gestures::pointer_move(70.0, 30.0, 0.1);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
+    testing::pointer_move(70.0, 30.0, 0.1);
     gestures::hold(1.0);
-    gestures::pointer_up(&scene, 70.0, 30.0, 1.1);
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 2.0);
-    gestures::pointer_up(&scene, 50.0, 30.0, 2.1);
+    testing::pointer_up(&scene, 70.0, 30.0, 1.1);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 2.0);
+    testing::pointer_up(&scene, 50.0, 30.0, 2.1);
     gestures::hold(3.0);
 
     assert!(holds.borrow().is_empty());
@@ -259,12 +260,12 @@ fn a_panned_element_that_leaves_lets_go_of_the_finger() {
     ));
     let mut scene = screen(page);
 
-    gestures::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
-    gestures::pointer_move(80.0, 30.0, 0.01);
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
+    testing::pointer_move(80.0, 30.0, 0.01);
     shown.set(false);
     placing::flush(&mut scene, 200.0, 200.0, 1.0);
-    gestures::pointer_move(90.0, 30.0, 0.02);
-    gestures::pointer_up(&scene, 90.0, 30.0, 0.03);
+    testing::pointer_move(90.0, 30.0, 0.02);
+    testing::pointer_up(&scene, 90.0, 30.0, 0.03);
 
     assert_eq!(moves(&seen), [(PanPhase::Moved, [0.0, 0.0])]);
 }

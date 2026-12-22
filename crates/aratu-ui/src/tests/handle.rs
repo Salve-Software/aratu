@@ -50,17 +50,17 @@ fn drop_of(byte: usize, side: f32) -> [f32; 2] {
 }
 
 fn down(scene: &mut Scene, [x, y]: [f32; 2]) {
-    gestures::pointer_down(scene, x, y, true, 0.0);
+    testing::pointer_down(scene, x, y, true, 0.0);
     flush(scene);
 }
 
 fn moved(scene: &mut Scene, [x, y]: [f32; 2]) {
-    gestures::pointer_move(x, y, 0.8);
+    testing::pointer_move(x, y, 0.8);
     flush(scene);
 }
 
 fn up(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
-    let lifted = gestures::pointer_up(scene, x, y, 0.9);
+    let lifted = testing::pointer_up(scene, x, y, 0.9);
     flush(scene);
     lifted.field
 }
@@ -264,8 +264,8 @@ fn on_ios_a_finger_that_stays_takes_the_caret_along() {
     up(&mut scene, point(20));
     assert_eq!(writing::menu(), None, "a tap on the caret puts it away");
     let again = point(20);
-    gestures::pointer_down(&mut scene, again[0], again[1], true, 5.0);
-    gestures::pointer_up(&scene, again[0], again[1], 5.1);
+    testing::pointer_down(&mut scene, again[0], again[1], true, 5.0);
+    testing::pointer_up(&scene, again[0], again[1], 5.1);
     assert!(writing::menu().is_some(), "and brings it");
 }
 
@@ -294,8 +294,8 @@ fn keys_edits_and_a_mouse_put_the_handles_away() {
         |_| writing::key(Key::Right, Modifiers::default()),
         |_| writing::compose("á"),
         |scene| {
-            gestures::pointer_down(scene, 60.0, 30.0, false, 3.0);
-            gestures::pointer_up(scene, 60.0, 30.0, 3.1);
+            testing::pointer_down(scene, 60.0, 30.0, false, 3.0);
+            testing::pointer_up(scene, 60.0, 30.0, 3.1);
         },
     ];
     for (at, act) in acts.into_iter().enumerate() {
@@ -450,7 +450,7 @@ fn a_mouse_that_selects_past_the_end_of_a_field_scrolls_it() {
     let value = signal("many crabs in a line ".repeat(8));
     let field = text_input(value).font_size(16.0).width(200.0);
     let mut scene = open(column().fill().padding(20.0).child(field), Manner::Drops);
-    gestures::pointer_down(&mut scene, 40.0, 30.0, false, 0.0);
+    testing::pointer_down(&mut scene, 40.0, 30.0, false, 0.0);
     flush(&mut scene);
     moved(&mut scene, [260.0, 30.0]);
     let (start, before) = selected();
@@ -460,7 +460,7 @@ fn a_mouse_that_selects_past_the_end_of_a_field_scrolls_it() {
     assert!(after >= before + 20, "{before} to {after}");
     let caret = writing::caret().0.expect("a caret");
     assert!((200.0..222.0).contains(&caret[0]), "at its end: {caret:?}");
-    gestures::pointer_up(&scene, 260.0, 30.0, 1.0);
+    testing::pointer_up(&scene, 260.0, 30.0, 1.0);
     assert_eq!(writing::pull_due(), None);
 }
 

@@ -82,21 +82,21 @@ fn a_drag_keeps_its_axis_when_the_finger_changes_direction() {
     let mut scene = Scene::new();
     let (x, y) = (signal(0.0), signal(0.0));
     mount(&mut scene, nested(x, y), 100.0, 100.0, 1.0);
-    assert!(!gestures::drag_begin(&scene, 90.0, 60.0, 0.0));
-    assert!(!gestures::drag_move(89.0, 58.0, 0.01));
-    assert!(gestures::drag_move(70.0, 59.0, 0.02));
-    assert!(gestures::drag_move(50.0, 5.0, 0.04));
+    assert!(!testing::drag_begin(&scene, 90.0, 60.0, 0.0));
+    assert!(!testing::drag_move(89.0, 58.0, 0.01));
+    assert!(testing::drag_move(70.0, 59.0, 0.02));
+    assert!(testing::drag_move(50.0, 5.0, 0.04));
     placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!((x.get(), y.get()), (20.0, 0.0));
-    assert!(gestures::drag_end(0.05));
+    assert!(testing::drag_end(0.05));
     assert!(testing::coast(0.01));
     placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(x.get() > 20.0);
     assert_eq!(y.get(), 0.0);
-    assert!(gestures::drag_begin(&scene, 90.0, 60.0, 1.0));
+    assert!(testing::drag_begin(&scene, 90.0, 60.0, 1.0));
     assert!(!testing::coast(0.01));
-    assert!(gestures::drag_move(89.0, 40.0, 1.02));
-    assert!(gestures::drag_move(89.0, 20.0, 1.04));
+    assert!(testing::drag_move(89.0, 40.0, 1.02));
+    assert!(testing::drag_move(89.0, 20.0, 1.04));
     placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(y.get(), 20.0);
 }
@@ -113,9 +113,9 @@ fn pulling_past_the_start_moves_the_layer_without_changing_the_position() {
     let layer = scene.hit_test(5.0, 5.0).expect("first row").layer;
     scene[layer].quads.flush_rects(|_, _| {});
     scene[layer].quads.flush_styles(|_, _| {});
-    assert!(!gestures::drag_begin(&scene, 50.0, 20.0, 0.0));
-    assert!(gestures::drag_move(50.0, 40.0, 0.02));
-    assert!(gestures::drag_move(50.0, 80.0, 0.06));
+    assert!(!testing::drag_begin(&scene, 50.0, 20.0, 0.0));
+    assert!(testing::drag_move(50.0, 40.0, 0.02));
+    assert!(testing::drag_move(50.0, 80.0, 0.06));
     assert_eq!(placing::flush(&mut scene, 100.0, 100.0, 1.0), 0);
     let offset = scene[layer].offset()[1];
     assert!(offset > 0.0 && offset < 40.0);
@@ -125,7 +125,7 @@ fn pulling_past_the_start_moves_the_layer_without_changing_the_position() {
     assert!(!testing::coast(0.01), "the finger still holds the list");
 
     assert!(
-        gestures::drag_end(0.3),
+        testing::drag_end(0.3),
         "a stationary release also springs back"
     );
     for _ in 0..120 {
@@ -151,10 +151,10 @@ fn a_horizontal_fling_bounces_at_the_end_without_exporting_overscroll() {
         1.0,
     );
     let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
-    assert!(!gestures::drag_begin(&scene, 90.0, 40.0, 0.0));
-    assert!(gestures::drag_move(70.0, 40.0, 0.02));
-    assert!(gestures::drag_move(60.0, 40.0, 0.03));
-    assert!(gestures::drag_end(0.04));
+    assert!(!testing::drag_begin(&scene, 90.0, 40.0, 0.0));
+    assert!(testing::drag_move(70.0, 40.0, 0.02));
+    assert!(testing::drag_move(60.0, 40.0, 0.03));
+    assert!(testing::drag_end(0.04));
     let mut bounced = false;
     for _ in 0..240 {
         let moving = testing::coast(1.0 / 120.0);
@@ -184,10 +184,10 @@ fn a_programmatic_jump_cancels_the_edge_return() {
         1.0,
     );
     let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
-    gestures::drag_begin(&scene, 15.0, 40.0, 0.0);
-    assert!(gestures::drag_move(35.0, 40.0, 0.02));
-    assert!(gestures::drag_move(85.0, 40.0, 0.06));
-    assert!(gestures::drag_end(0.3));
+    testing::drag_begin(&scene, 15.0, 40.0, 0.0);
+    assert!(testing::drag_move(35.0, 40.0, 0.02));
+    assert!(testing::drag_move(85.0, 40.0, 0.06));
+    assert!(testing::drag_end(0.3));
     placing::flush(&mut scene, 100.0, 80.0, 1.0);
     assert!(scene[layer].offset()[0] > 0.0);
 
@@ -216,8 +216,9 @@ fn an_indicator_moves_without_rewriting_its_quad_or_intercepting_taps() {
     let overlay = *scene.order().last().unwrap();
     assert!(!scene[overlay].hit_testable());
     assert_eq!(scene[overlay].offset(), [95.0, 2.0]);
-    let node = gestures::tappable_at(&scene, 96.0, 6.0).expect("content beneath the indicator");
-    gestures::tap(node);
+    let node =
+        gestures::listeners::tappable_at(&scene, 96.0, 6.0).expect("content beneath the indicator");
+    gestures::listeners::tap(node);
     assert!(tapped.get());
     scene[overlay].quads.flush_rects(|_, _| {});
     scene[overlay].quads.flush_styles(|_, _| {});

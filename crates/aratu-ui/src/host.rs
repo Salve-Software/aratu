@@ -54,7 +54,8 @@ use access::Reading;
 use baking::Motions;
 use boxes::Boxes;
 use fields::Fields;
-use gestures::{Listeners, Pointers};
+use gestures::Pointers;
+use gestures::listeners::Listeners;
 use guests::Guests;
 use labels::Labels;
 use nodes::Nodes;
@@ -66,7 +67,7 @@ use rows::Lists;
 
 /// The mounted screen, in the parts that it is made of.
 #[derive(Default)]
-struct Host {
+pub(crate) struct Host {
     nodes: Nodes,
     boxes: Boxes,
     labels: Labels,

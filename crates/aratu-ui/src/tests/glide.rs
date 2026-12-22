@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
 
-use crate::host::{baking, gestures, glide, indicator, placing, scrolling, testing};
+use crate::host::{baking, glide, indicator, placing, scrolling, testing};
 use crate::{
     Element, Rgba, Signal, column, fling, list, measured_list, mount, row, scroll, signal, text,
 };
@@ -23,13 +23,13 @@ fn open(root: Element) -> Scene {
 /// A finger that travels 200 points up, or down, in 50 ms and lifts.
 fn swipe(scene: &mut Scene, by: f32) {
     let from = 400.0 - by / 2.0;
-    gestures::drag_begin(scene, 200.0, from, 0.0);
+    testing::drag_begin(scene, 200.0, from, 0.0);
     for step in 1..=5 {
         let part = step as f32 / 5.0;
-        gestures::drag_move(200.0, from + by * part, 0.01 * f64::from(step));
+        testing::drag_move(200.0, from + by * part, 0.01 * f64::from(step));
         flush(scene);
     }
-    assert!(gestures::drag_end(0.05), "it coasts");
+    assert!(testing::drag_end(0.05), "it coasts");
 }
 
 fn stripe(index: Signal<usize>) -> Element {
@@ -185,7 +185,7 @@ fn a_finger_stops_a_glide_where_it_shows() {
     }
     baking::thaw();
     flush(&mut scene);
-    gestures::drag_begin(&scene, 200.0, 400.0, 0.0);
+    testing::drag_begin(&scene, 200.0, 400.0, 0.0);
 
     assert!(!scrolling::is_coasting(), "the finger holds it");
     assert!((position.get() - shown).abs() < 25.0);
@@ -292,11 +292,11 @@ fn nothing_is_told_while_a_finger_moves_something() {
     let mut scene = open(page);
     fling(position, 1_000.0);
     testing::coast(0.0);
-    gestures::drag_begin(&scene, 200.0, 780.0, 0.0);
-    gestures::drag_move(200.0, 740.0, 0.05);
+    testing::drag_begin(&scene, 200.0, 780.0, 0.0);
+    testing::drag_move(200.0, 740.0, 0.05);
     flush(&mut scene);
 
     assert!(!baking::bake(&mut scene));
-    gestures::drag_end(1.0);
+    testing::drag_end(1.0);
     assert!(baking::bake(&mut scene));
 }
