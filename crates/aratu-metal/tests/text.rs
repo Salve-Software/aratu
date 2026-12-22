@@ -252,8 +252,8 @@ fn the_systems_other_fonts_are_as_wide_as_the_system_sets_them() {
         (&FontFamily::SERIF, "NSCTFontUIFontDesignSerif"),
         (&FontFamily::ROUNDED, "NSCTFontUIFontDesignRounded"),
     ] {
-        for weight in [Weight::REGULAR, Weight::SEMIBOLD, Weight::BOLD] {
-            for size in [11.0, 16.0, 17.0, 24.0, 48.0] {
+        for weight in [100, 300, 400, 500, 600, 700, 800, 900].map(Weight) {
+            for size in [9.0, 11.0, 16.0, 17.0, 24.0, 48.0] {
                 let style = TextStyle {
                     family: Some(family),
                     weight,
@@ -263,7 +263,7 @@ fn the_systems_other_fonts_are_as_wide_as_the_system_sets_them() {
                 let (here, _) = system.measure(words, style, None);
                 let there = width_in(&designed(design, weight, size), words);
                 assert!(
-                    (here - there).abs() <= there * SPACED,
+                    (here - there).abs() <= there * 0.002,
                     "{design} at {size} in {weight:?}: {here} and {there} in the system's"
                 );
             }

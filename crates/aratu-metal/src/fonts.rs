@@ -587,6 +587,21 @@ mod tests {
     }
 
     #[test]
+    fn a_design_has_weights_and_slants_of_its_own() {
+        for (design, slants) in [
+            (Design::Monospaced, true),
+            (Design::Serif, true),
+            (Design::Rounded, false),
+        ] {
+            let of = |weight, italic| designed(design, weight, italic, Some(17.0)).expect("a font");
+            let [regular, bold, slanted] = [of(400, false), of(700, false), of(700, true)];
+            assert_eq!(regular.file, bold.file);
+            assert_ne!(regular.axes, bold.axes, "{design:?}");
+            assert_eq!(slanted.file != bold.file, slants, "{design:?}");
+        }
+    }
+
+    #[test]
     fn an_outline_is_told_in_ems_whatever_its_font_keeps_it_as() {
         let source = &locate("漢", 400, false, Some(34.0))[0];
         let mut drawn = [0];
