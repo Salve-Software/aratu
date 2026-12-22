@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use aratu_fonts::{Source, Step, Which};
+use aratu_fonts::{Design, Source, Step, Which};
 use aratu_scene::LayerId;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -1563,6 +1563,47 @@ fn a_system_with_a_family_sets_every_text_in_it() {
     let asked = with_every_font().measure("Low tide", style, None);
     let mut system = with_every_font().with_family(family);
     assert_eq!(system.measure("Low tide", STYLE, None), asked);
+}
+
+/// Menlo for texts of code, in one of its two weights; nothing for others.
+#[cfg(target_os = "macos")]
+fn menlo(design: Design, weight: u16, _: bool, size: Option<f32>) -> Option<Source> {
+    let name = if weight > 400 {
+        "Menlo-Bold"
+    } else {
+        "Menlo-Regular"
+    };
+    assert!(matches!(size, Some(12.0 | 16.0)), "{size:?}");
+    (design == Design::Monospaced).then(|| Source {
+        which: Which::Name(name.into()),
+        ..Source::from(PathBuf::from("/System/Library/Fonts/Menlo.ttc"))
+    })
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_font_of_the_system_is_asked_for_by_its_design() {
+    let mut system = TextSystem::new().with_platform(Platform {
+        designed: Some(menlo),
+        ..Platform::default()
+    });
+    let mut width = |family, text: &str, size, weight| {
+        let style = TextStyle {
+            family,
+            ..sized(size, weight)
+        };
+        system.measure(text, style, None).0
+    };
+    let code = Some(&FontFamily::MONOSPACED);
+    for size in [12.0, 16.0] {
+        for weight in [Weight::REGULAR, Weight::BOLD] {
+            let [narrow, wide] = ["iiii", "WWWW"].map(|text| width(code, text, size, weight));
+            assert_eq!(narrow, wide, "every letter of Menlo is as wide as others");
+        }
+    }
+    let serif = Some(&FontFamily::SERIF);
+    let [asked, interface] = [serif, None].map(|family| width(family, "Tide", 16.0, Weight::BOLD));
+    assert_eq!(asked, interface, "where there is none");
 }
 
 /// The left half of its box and a line across the middle, a tenth of the box wide.

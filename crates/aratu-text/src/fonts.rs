@@ -31,6 +31,8 @@ const BLANK: &[u8] = &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 /// What follows a letter to have it shown as an emoji.
 const IN_COLOR: char = '\u{fe0f}';
 
+/// The largest size a font of the system is asked for, past which its shapes stay.
+const LARGEST_ASKED: f32 = 256.0;
 /// The part of the space around one of Apple's emoji that is before it.
 const BESIDE_EMOJI: f32 = 0.4;
 
@@ -191,7 +193,7 @@ impl Fonts {
             return faces.clone();
         }
         let first = self.faces.len();
-        for file in family.files {
+        for file in family.files() {
             let bytes: Bytes = Arc::new(*file);
             let name = PathBuf::from(format!(
                 "family {}, font {}",
@@ -208,6 +210,11 @@ impl Fonts {
 
     /// The cut of a family for what a text asks, from the face of it that is the nearest to that.
     pub fn of_family(&mut self, family: &'static FontFamily, asked: Asked) -> Option<u16> {
+        if let Some(design) = family.design() {
+            let size = (asked.size > 0).then(|| f32::from(asked.size));
+            let source = self.platform.designed?(design, asked.weight, asked.italic, size)?;
+            return self.cut_for(&source, asked);
+        }
         let faces = self.family(family);
         let nearest = faces.min_by_key(|face| distance(&self.faces[*face].font, asked))?;
         let source = Source::from(self.faces[nearest].file.clone());
@@ -227,6 +234,9 @@ impl Fonts {
             self.interface_faces[at] = self.open(&source).map(|(face, _)| face);
             self.interface_faces[at]
         });
+        if family.is_some_and(|family| family.design().is_some()) {
+            return size.round().clamp(1.0, LARGEST_ASKED) as u16;
+        }
         let own = family.map_or(0..0, |family| self.family(family));
         let faces = own.chain(face.map(usize::from));
         let sizes = faces.filter_map(|face| self.faces[face].sizes);

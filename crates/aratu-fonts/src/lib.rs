@@ -52,6 +52,9 @@ pub type Emoji = fn(f32) -> [f32; 2];
 /// Tells where along its axis of weights the platform sets its interface font for a weight.
 pub type Weigh = fn(u16) -> f32;
 
+/// Names the system's font of a design, in a weight, upright or italic, at a size if that is told.
+pub type Designed = fn(Design, u16, bool, Option<f32>) -> Option<Source>;
+
 /// What a platform does for text beyond reading fonts, each part a function or nothing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Platform {
@@ -60,27 +63,65 @@ pub struct Platform {
     pub outline: Option<Outline>,
     pub paint: Option<Paint>,
     pub emoji: Option<Emoji>,
+    pub designed: Option<Designed>,
     pub installed: Option<fn() -> Vec<PathBuf>>,
 }
 
-/// Fonts an app brings with it, alike but for their weight, their slant or their width: a file that
-/// varies in those, or one for each there is.
+/// What a font of the system beside that of its interface is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Design {
+    Monospaced,
+    Serif,
+    Rounded,
+}
+
+/// Fonts that are alike but for their weight, their slant or their width: ones an app brings, a file
+/// that varies in those or one for each there is, or the system's of a design.
 #[derive(Debug)]
 pub struct FontFamily {
-    pub files: &'static [&'static [u8]],
+    files: &'static [&'static [u8]],
+    design: Option<Design>,
 }
 
 impl FontFamily {
+    /// The system's font for code and for columns; the interface font where there is none.
+    pub const MONOSPACED: Self = Self::designed(Design::Monospaced);
+    /// The system's font for long texts; the interface font where there is none.
+    pub const SERIF: Self = Self::designed(Design::Serif);
+    /// The system's font with round ends; the interface font where there is none.
+    pub const ROUNDED: Self = Self::designed(Design::Rounded);
+
     /// Takes the files as `include_bytes!` has them.
     pub const fn new(files: &'static [&'static [u8]]) -> Self {
-        Self { files }
+        Self {
+            files,
+            design: None,
+        }
+    }
+
+    const fn designed(design: Design) -> Self {
+        Self {
+            files: &[],
+            design: Some(design),
+        }
+    }
+
+    pub fn files(&self) -> &'static [&'static [u8]] {
+        self.files
+    }
+
+    pub fn design(&self) -> Option<Design> {
+        self.design
     }
 }
 
 impl PartialEq for FontFamily {
     /// Whether it is the same one, whatever it has.
     fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self.files, other.files)
+        match (self.design, other.design) {
+            (None, None) => std::ptr::eq(self.files, other.files),
+            (one, other) => one == other,
+        }
     }
 }
 

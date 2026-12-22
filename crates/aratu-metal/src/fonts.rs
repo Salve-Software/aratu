@@ -42,6 +42,7 @@ pub const PLATFORM: Platform = Platform {
     outline: Some(outline),
     paint: Some(paint),
     emoji: Some(emoji),
+    designed: None,
     weigh: Some(weigh),
     installed: None,
 };
