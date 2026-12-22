@@ -1,11 +1,3 @@
-#![cfg_attr(
-    target_os = "android",
-    allow(
-        clippy::missing_const_for_thread_local,
-        reason = "the macro expands to it where thread locals are not native"
-    )
-)]
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

@@ -1,13 +1,5 @@
 //! Things to do later, on the thread of the UI.
 
-#![cfg_attr(
-    target_os = "android",
-    allow(
-        clippy::missing_const_for_thread_local,
-        reason = "the macro expands to it where thread locals are not native"
-    )
-)]
-
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 

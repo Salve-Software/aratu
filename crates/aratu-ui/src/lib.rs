@@ -1,5 +1,13 @@
 //! Elements, layout and reactive properties on top of the scene.
 
+#![cfg_attr(
+    target_os = "android",
+    allow(
+        clippy::missing_const_for_thread_local,
+        reason = "the macro expands to it where thread locals are not native"
+    )
+)]
+
 #[cfg(test)]
 mod access_tests;
 mod animation;
