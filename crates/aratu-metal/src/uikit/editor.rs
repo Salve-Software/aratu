@@ -11,7 +11,8 @@ use objc2::{
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::NSString;
 
-use super::{EdgeInsets, FieldKind, Responder, Surface, VIEW, View, menu};
+use super::surface::{EdgeInsets, Surface};
+use super::{FieldKind, Responder, VIEW, View, menu};
 use crate::host::{FieldText, tell};
 
 /// The HID usages of the keys that end an edit.

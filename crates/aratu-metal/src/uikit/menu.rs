@@ -8,7 +8,8 @@ use objc2::runtime::AnyObject;
 use objc2::{class, rc::Allocated};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 
-use super::{Surface, VIEW, editor};
+use super::surface::Surface;
+use super::{VIEW, editor};
 use crate::host::tell;
 
 /// `UIEditMenuArrowDirectionDown`: the menu goes above what it is about, if there is room.
