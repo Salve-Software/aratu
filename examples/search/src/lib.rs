@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use aratu_ui::{
-    Appearance, Config, Element, Insets, Rgba, Signal, appearance, background, column, effect,
-    list, row, safe_area, signal, spawn, text, text_input,
+    Appearance, Config, Element, Insets, Rgba, Signal, Span, appearance, background, column,
+    effect, list, rich, row, safe_area, signal, span, spawn, text, text_input,
 };
 
 /// How many names there are.
@@ -63,14 +63,36 @@ impl Names {
             .map_or("", |place| &self.text[place.clone()])
     }
 
-    /// Which names have `words` in them, whatever the case.
-    pub fn having(&self, words: &str) -> Vec<u32> {
+    /// The names that have some words in them, whatever the case.
+    pub fn having(&self, words: &str) -> Found {
         let words = words.trim().to_ascii_lowercase();
         let has = |place: &Range<usize>| self.folded[place.clone()].contains(&words);
         let places = self.places.iter().zip(0..);
-        places
-            .filter_map(|(place, at)| has(place).then_some(at))
-            .collect()
+        let names = places.filter_map(|(place, at)| has(place).then_some(at));
+        Found {
+            names: names.collect(),
+            words,
+        }
+    }
+}
+
+/// Which names have some words in them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub words: String,
+    pub names: Vec<u32>,
+}
+
+impl Found {
+    /// A name with the words found in it set apart.
+    fn mark(&self, name: &str) -> Vec<Span> {
+        let folded = name.to_ascii_lowercase();
+        let Some(at) = folded.find(&self.words).filter(|_| !self.words.is_empty()) else {
+            return vec![span(name)];
+        };
+        let (before, rest) = name.split_at(at);
+        let (words, after) = rest.split_at(self.words.len());
+        vec![span(before), span(words).bold().color(ACCENT), span(after)]
     }
 }
 
@@ -90,7 +112,7 @@ pub fn screen(words: Signal<String>) -> Element {
     let ink = shade(0x0f172a, 0xf1f5f9);
     let muted = shade(0x64748b, 0x94a3b8);
     let names = signal(None::<Arc<Names>>);
-    let found = signal(Vec::new());
+    let found = signal(Found::default());
     spawn(async move {
         let made = background(|| Names::new(NAMES)).await;
         names.update(|names| *names = Some(Arc::new(made)));
@@ -105,15 +127,20 @@ pub fn screen(words: Signal<String>) -> Element {
     });
     let name = move |index: Signal<usize>| {
         let shown = move || {
-            let at = found.with(|found| found.get(index.get()).copied());
-            let name = |names: &Option<Arc<Names>>| Some(names.as_ref()?.get(at? as usize).into());
-            names.with(name).unwrap_or_default()
+            found.with(|found| {
+                let at = found.names.get(index.get()).copied();
+                let name = |names: &Option<Arc<Names>>| {
+                    Some(found.mark(names.as_ref()?.get(at? as usize)))
+                };
+                names.with(name).unwrap_or_default()
+            })
         };
         row()
             .height(44.0)
             .center()
-            .child(text(shown).font_size(16.0).color(ink).grow(1.0))
+            .child(rich(shown).font_size(16.0).color(ink).grow(1.0))
     };
+    let count = move || found.with(|found| found.names.len());
     column()
         .fill()
         .padding_edges(|| safe_area() + Insets::all(20.0))
@@ -129,7 +156,7 @@ pub fn screen(words: Signal<String>) -> Element {
                 .border(1.0, shade(0xcbd5e1, 0x334155)),
         )
         .child(
-            text(move || match found.with(Vec::len) {
+            text(move || match count() {
                 0 if names.with(Option::is_none) => String::from("Making the names up"),
                 1 => String::from("One name"),
                 count => format!("{count} names"),
@@ -137,11 +164,7 @@ pub fn screen(words: Signal<String>) -> Element {
             .font_size(13.0)
             .color(muted),
         )
-        .child(
-            list(move || found.with(Vec::len), 44.0, name)
-                .grow(1.0)
-                .shrink(1.0),
-        )
+        .child(list(count, 44.0, name).grow(1.0).shrink(1.0))
 }
 
 pub fn config() -> Config {
