@@ -1,7 +1,7 @@
 //! Runs the conformance tests on the Vulkan backend, on the real GPU, turned every way.
 
-use aratu_render::conformance::{Shot, Stage};
-use aratu_render::{Changes, SyncStats, Told, Viewport, conformance_tests};
+use aratu_render::conformance::{Screenshot, TestBackend};
+use aratu_render::{ChangeTracker, SceneChanges, SyncStats, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
 use aratu_vulkan::{Error, Gpu, Offscreen, QuadRenderer, Turn};
 
@@ -9,8 +9,8 @@ struct VulkanStage<const TURN: u8> {
     renderer: QuadRenderer,
     target: Offscreen,
     viewport: Viewport,
-    told: Told,
-    changes: Changes,
+    told: ChangeTracker,
+    changes: SceneChanges,
 }
 
 impl<const TURN: u8> VulkanStage<TURN> {
@@ -25,13 +25,13 @@ impl<const TURN: u8> VulkanStage<TURN> {
                 height,
                 scale,
             },
-            told: Told::default(),
-            changes: Changes::default(),
+            told: ChangeTracker::default(),
+            changes: SceneChanges::default(),
         })
     }
 }
 
-impl<const TURN: u8> Stage for VulkanStage<TURN> {
+impl<const TURN: u8> TestBackend for VulkanStage<TURN> {
     fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
         match Self::new(width, height, scale) {
             Ok(stage) => Some(stage),
@@ -44,17 +44,17 @@ impl<const TURN: u8> Stage for VulkanStage<TURN> {
     }
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-        let stats = self.told.tell(scene, self.viewport, &mut self.changes);
-        self.shoot(Rgba::TRANSPARENT);
+        let stats = self.told.collect(scene, self.viewport, &mut self.changes);
+        self.screenshot(Rgba::TRANSPARENT);
         stats
     }
 
-    fn shoot(&mut self, clear: Rgba) -> Shot {
+    fn screenshot(&mut self, clear: Rgba) -> Screenshot {
         let drawn = self
             .target
             .draw(&mut self.renderer, clear, &mut self.changes);
         let pixels = self.target.read(&mut self.renderer);
-        Shot {
+        Screenshot {
             draw_calls: drawn.expect("a frame"),
             pixels: pixels.expect("its pixels"),
             width: self.viewport.width,

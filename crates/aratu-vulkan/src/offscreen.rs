@@ -1,4 +1,4 @@
-use aratu_render::Changes;
+use aratu_render::SceneChanges;
 use aratu_scene::Rgba;
 use ash::vk;
 
@@ -56,7 +56,7 @@ impl Offscreen {
         &self,
         quads: &mut QuadRenderer,
         clear: Rgba,
-        changes: &mut Changes,
+        changes: &mut SceneChanges,
     ) -> Result<u32, Error> {
         quads.render(&self.frame(), clear, changes, |_| true)
     }

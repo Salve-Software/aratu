@@ -33,7 +33,7 @@ mod window;
 pub use adaptive::AdaptiveBackend;
 pub use clock::FrameClock;
 pub use gpu::{Error, Gpu};
-pub use guests::{NativeView, Seated, Stage};
+pub use guests::{NativeView, Seated, TestBackend};
 #[cfg(target_os = "macos")]
 pub use layer_shot::LayerOffscreen;
 pub use layers::{LayerBackend, LayerTree};

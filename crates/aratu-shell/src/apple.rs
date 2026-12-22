@@ -13,7 +13,7 @@ use aratu_metal::host::{
     self, AccessItem, FieldText, Geometry, Host, Kind, Press, Standing, TouchPhase,
 };
 use aratu_metal::{
-    AdaptiveBackend, FrameClock, LayerBackend, Seated, Stage, SurfaceBackend, WindowBackend,
+    AdaptiveBackend, FrameClock, LayerBackend, Seated, SurfaceBackend, TestBackend, WindowBackend,
 };
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
@@ -38,7 +38,7 @@ pub(crate) use system::run;
 struct State<A> {
     session: Session<A>,
     renderer: Option<Box<dyn WindowRenderer>>,
-    stage: Option<Rc<Stage>>,
+    stage: Option<Rc<TestBackend>>,
     clock: Option<FrameClock>,
     view: View,
     mirror: Mirror,
@@ -131,7 +131,7 @@ impl<A: App> State<A> {
         if self
             .renderer
             .as_mut()
-            .is_some_and(|renderer| renderer.rest())
+            .is_some_and(|renderer| renderer.enter_idle())
         {
             self.tick();
         }
@@ -210,7 +210,7 @@ impl<A: App> State<A> {
 }
 
 /// What draws, and where the app's views go, if it can show them.
-type Drawing = (Box<dyn WindowRenderer>, Option<Rc<Stage>>);
+type Drawing = (Box<dyn WindowRenderer>, Option<Rc<TestBackend>>);
 
 fn create_renderer(
     backend: Backend,
@@ -340,7 +340,7 @@ impl<A: App> Host for State<A> {
 
     fn slides(&self) -> bool {
         let renderer = self.renderer.as_ref();
-        renderer.is_some_and(|renderer| renderer.slides())
+        renderer.is_some_and(|renderer| renderer.follows_animations())
     }
 
     fn touch(&mut self, phase: TouchPhase, finger: Option<u32>, x: f32, y: f32) {
@@ -484,7 +484,7 @@ impl<A: App> Host for State<A> {
         match (std::mem::replace(&mut self.hidden, hidden), hidden) {
             (false, true) => {
                 if let Some(renderer) = &mut self.renderer {
-                    renderer.release();
+                    renderer.free_memory();
                 }
             }
             (true, false) => self.schedule(),

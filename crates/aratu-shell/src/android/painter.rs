@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, Window, after_commit};
-use aratu_render::{Changes, FrameStart, SyncStats, Told, Viewport, WindowRenderer};
+use aratu_render::{ChangeTracker, FrameStart, SceneChanges, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Guest, Placement, Rgba, Scene};
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
@@ -44,7 +44,7 @@ pub(super) enum With {
 /// What the app tells the thread: what is new in the scene, what is behind it and shown with it.
 #[derive(Default)]
 struct Canvas {
-    changes: Changes,
+    changes: SceneChanges,
     lost: bool,
     clear: Rgba,
     with: With,
@@ -243,7 +243,7 @@ impl Starting {
                 shared: drawing,
                 quads: made.ok(),
                 hosted: Vec::new(),
-                changes: Changes::default(),
+                changes: SceneChanges::default(),
                 clock,
                 playing: false,
                 drew: false,
@@ -269,7 +269,7 @@ pub(super) struct Painter {
     shared: Arc<Shared>,
     serials: Vec<(u32, i64)>,
     given: i64,
-    told: Told,
+    told: ChangeTracker,
     with: With,
     looper: ForeignLooper,
     thread: Option<JoinHandle<()>>,
@@ -293,7 +293,7 @@ impl Painter {
             shared,
             serials: Vec::new(),
             given: 0,
-            told: Told::default(),
+            told: ChangeTracker::default(),
             with: With::Nothing,
             looper: looper.recv().map_err(|_| Error::Painter)?,
             thread: Some(thread),
@@ -442,7 +442,7 @@ impl WindowRenderer for Painter {
     }
 
     /// Waits for a window that was just handed over, and for no other.
-    fn begin(&mut self) -> FrameStart {
+    fn begin_frame(&mut self) -> FrameStart {
         let orders = lock(&self.shared.orders);
         self.wait_while(orders, |orders| {
             matches!(orders.showing, Showing::Coming(_))
@@ -465,9 +465,9 @@ impl WindowRenderer for Painter {
             canvas.with = std::mem::take(&mut self.with);
         }
         if std::mem::take(&mut canvas.lost) {
-            self.told = Told::default();
+            self.told = ChangeTracker::default();
         }
-        self.told.tell(scene, viewport, &mut canvas.changes)
+        self.told.collect(scene, viewport, &mut canvas.changes)
     }
 
     fn plays_tracks(&self) -> bool {
@@ -495,7 +495,7 @@ struct Hand {
     shared: Arc<Shared>,
     quads: Option<QuadRenderer>,
     hosted: Vec<(u32, bool)>,
-    changes: Changes,
+    changes: SceneChanges,
     clock: Choreographer,
     playing: bool,
     drew: bool,

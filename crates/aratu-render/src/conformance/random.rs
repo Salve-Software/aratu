@@ -1,12 +1,12 @@
-//! Changes at random, frame after frame, against the same scene drawn anew.
+//! Random changes compared with the same scene drawn from scratch.
 
 use aratu_scene::{
     Atlas, GlyphId, GlyphStyle, ImageId, LayerId, PictureId, Placement, QuadId, QuadStyle, Rect,
     Rgba, Scene, Transform,
 };
 
-use super::pictures::{quarters, whole};
-use super::{COMPOSITOR_SLACK, Stage, WHITE};
+use super::pictures::{quadrant_image, whole};
+use super::{COMPOSITOR_SLACK, TestBackend, WHITE};
 
 pub(super) struct Random(pub u32);
 
@@ -30,15 +30,13 @@ impl Random {
     }
 }
 
-/// The ids of what a layer has, for changing it later.
 #[derive(Default)]
-struct Held {
+struct HeldTexture {
     quads: Vec<QuadId>,
     glyphs: Vec<Vec<GlyphId>>,
     pictures: Vec<PictureId>,
 }
 
-/// Letters whose texels tell their place in them.
 fn rasterize_letters(scene: &mut Scene) -> Vec<GlyphStyle> {
     let letter = |at: u32| {
         let (width, height) = (3 + at, 5 + at * 5 % 8);
@@ -53,7 +51,7 @@ fn rasterize_letters(scene: &mut Scene) -> Vec<GlyphStyle> {
 
 fn change_at_random(
     scene: &mut Scene,
-    layers: &mut Vec<(LayerId, Held)>,
+    layers: &mut Vec<(LayerId, HeldTexture)>,
     letters: &mut Vec<GlyphStyle>,
     image: ImageId,
     random: &mut Random,
@@ -63,7 +61,7 @@ fn change_at_random(
         let below = random.below(layers.len() as u32 + 1) as usize;
         let above = below.checked_sub(1).map(|at| layers[at].0);
         let id = scene.insert_layer(above);
-        layers.insert(below, (id, Held::default()));
+        layers.insert(below, (id, HeldTexture::default()));
         return;
     }
     let which = random.below(layers.len() as u32) as usize;
@@ -146,14 +144,13 @@ fn change_at_random(
     }
 }
 
-/// The same scene, as one that never changed and that stretches nothing.
-fn copy_of(scene: &Scene) -> Scene {
+fn rebuild(scene: &Scene) -> Scene {
     let mut copy = Scene::new();
     let (width, height) = scene.atlas.size();
     copy.atlas = Atlas::new(width, height);
     let all = copy.atlas.allocate(width, height).expect("as large");
     copy.atlas.write(all, scene.atlas.pixels());
-    quarters(&mut copy, 255);
+    quadrant_image(&mut copy, 255);
     for id in scene.order() {
         let (from, to) = (&scene[*id], copy.push_layer());
         let to = &mut copy[to];
@@ -178,7 +175,7 @@ fn copy_of(scene: &Scene) -> Scene {
     copy
 }
 
-pub fn random_changes_look_as_if_drawn_anew<S: Stage>() {
+pub fn random_changes_look_as_if_drawn_anew<S: TestBackend>() {
     const WIDTH: u32 = 200;
     const HEIGHT: u32 = 160;
     let slack = match S::COUNTS_UPLOADS {
@@ -193,20 +190,20 @@ pub fn random_changes_look_as_if_drawn_anew<S: Stage>() {
         let mut scene = Scene::new();
         scene.atlas = Atlas::new(256, 64);
         let mut letters = rasterize_letters(&mut scene);
-        let image = quarters(&mut scene, 255);
+        let image = quadrant_image(&mut scene, 255);
         let mut layers = Vec::new();
         for round in 0..60 {
             for _ in 0..1 + random.below(6) {
                 change_at_random(&mut scene, &mut layers, &mut letters, image, &mut random);
             }
             stage.sync(&mut scene);
-            let shot = stage.shoot(WHITE);
+            let shot = stage.screenshot(WHITE);
             if round % 6 != 5 {
                 continue;
             }
             let mut fresh = S::open(WIDTH, HEIGHT, 1.0).expect("it opened before");
-            fresh.sync(&mut copy_of(&scene));
-            let anew = fresh.shoot(WHITE);
+            fresh.sync(&mut rebuild(&scene));
+            let anew = fresh.screenshot(WHITE);
             for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
                 let (Rgba(here), Rgba(there)) = (shot.at(x, y), anew.at(x, y));
                 let mut channels = here.iter().zip(there);

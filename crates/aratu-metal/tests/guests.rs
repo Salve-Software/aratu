@@ -43,7 +43,7 @@ fn main() {
 mod mac {
     use std::rc::Rc;
 
-    use aratu_metal::{LayerOffscreen, LayerTree, NativeView, Stage};
+    use aratu_metal::{LayerOffscreen, LayerTree, NativeView, TestBackend};
     use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
@@ -62,7 +62,7 @@ mod mac {
         scene: Scene,
         middle: LayerId,
         place: QuadId,
-        stage: Rc<Stage>,
+        stage: Rc<TestBackend>,
         tree: LayerTree,
         camera: LayerOffscreen,
     }
@@ -90,7 +90,7 @@ mod mac {
             let corner = Rect::new(25.0, 25.0, 10.0, 10.0);
             scene[above].quads.insert(corner, QuadStyle::fill(BLUE));
 
-            let stage = Stage::alone(main);
+            let stage = TestBackend::alone(main);
             let tree = LayerTree::on(Rc::clone(&stage));
             let camera = LayerOffscreen::new(&tree, SIDE, SIDE, 1.0).expect("a camera");
             stage.follow(5, Some(NativeView::new(green)));

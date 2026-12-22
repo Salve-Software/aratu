@@ -96,7 +96,7 @@ mod mac {
 
         fn frame(&mut self) {
             autoreleasepool(|_| {
-                while self.backend.begin() != FrameStart::Ready {
+                while self.backend.begin_frame() != FrameStart::Ready {
                     sleep(Duration::from_millis(1));
                 }
                 self.backend.sync(&mut self.scene, 1.0);
@@ -134,10 +134,10 @@ mod mac {
             let busy = footprint();
             assert!(busy > calm + 30.0, "round {round}: {calm}, then {busy} MB");
 
-            assert!(rig.backend.rest(), "one more frame, for layers");
+            assert!(rig.backend.enter_idle(), "one more frame, for layers");
             rig.frame();
             assert!(!rig.is_on_metal());
-            assert!(!rig.backend.rest());
+            assert!(!rig.backend.enter_idle());
             let rested = settled();
             println!("{calm:.0} MB, then {busy:.0}, and {rested:.0} at rest");
             let kept = rested - calm;
@@ -149,7 +149,7 @@ mod mac {
         let mut rig = Rig::new(10_000);
         rig.be_busy();
         let busy = footprint();
-        assert!(!rig.backend.rest(), "it stays on Metal");
+        assert!(!rig.backend.enter_idle(), "it stays on Metal");
         let rested = settled();
         println!("{busy:.0} MB, and {rested:.0} at rest");
         assert!(rested < busy - 0.9 * SURFACE, "{busy}, then {rested} MB");

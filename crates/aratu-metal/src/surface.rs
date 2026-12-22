@@ -225,7 +225,7 @@ impl WindowRenderer for SurfaceBackend {
         self.size
     }
 
-    fn begin(&mut self) -> FrameStart {
+    fn begin_frame(&mut self) -> FrameStart {
         let free = (0..self.targets.len())
             .find(|&index| self.shown != Some(index) && !self.targets[index].surface.is_in_use());
         let target = match free {
@@ -258,7 +258,7 @@ impl WindowRenderer for SurfaceBackend {
     }
 
     /// Keeps only the surface that is shown; the ones for the next frames are made again.
-    fn rest(&mut self) -> bool {
+    fn enter_idle(&mut self) -> bool {
         if let Some(shown) = &mut self.shown {
             self.targets.swap(0, std::mem::take(shown));
             self.targets.truncate(1);
@@ -266,7 +266,7 @@ impl WindowRenderer for SurfaceBackend {
         false
     }
 
-    fn release(&mut self) {
+    fn free_memory(&mut self) {
         self.quads.release();
     }
 

@@ -1,6 +1,8 @@
 use std::convert::Infallible;
 
-use aratu_render::{LayerConstants, SceneRenderer, Shader, SyncStats, Texels, Viewport, triangles};
+use aratu_render::{
+    LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
+};
 use aratu_scene::{AtlasRegion, Rgba, Scene};
 
 use crate::Gpu;
@@ -28,7 +30,7 @@ struct WgpuApi {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipelines: [wgpu::RenderPipeline; Shader::ALL.len()],
-    triangles: wgpu::Buffer,
+    index_buffer: wgpu::Buffer,
     sampler: wgpu::Sampler,
     image_layout: wgpu::BindGroupLayout,
     columns_layout: wgpu::BindGroupLayout,
@@ -74,15 +76,15 @@ impl WgpuApi {
         });
         let pipelines = pipelines(&device, &image_layout, &columns_layout, format);
 
-        let indices: Vec<u16> = triangles().collect();
+        let indices: Vec<u16> = quad_indices().collect();
         let indices: &[u8] = bytemuck::cast_slice(&indices);
-        let triangles = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("aratu triangles"),
+        let index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aratu index_buffer"),
             size: indices.len() as u64,
             usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        queue.write_buffer(&triangles, 0, indices);
+        queue.write_buffer(&index_buffer, 0, indices);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("aratu images"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -93,7 +95,7 @@ impl WgpuApi {
             device,
             queue,
             pipelines,
-            triangles,
+            index_buffer,
             sampler,
             image_layout,
             columns_layout,
@@ -131,10 +133,10 @@ fn pipelines(
         })
     });
     Shader::ALL.map(|shader| {
-        let [vertex, fragment] = shader.functions();
+        let [vertex, fragment] = shader.entry_points();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(vertex),
-            layout: Some(&layouts[usize::from(shader.samples())]),
+            layout: Some(&layouts[usize::from(shader.uses_texture())]),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some(vertex),
@@ -150,7 +152,7 @@ fn pipelines(
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(match shader.takes_away() {
+                    blend: Some(match shader.erases() {
                         true => ERASE_BLEND,
                         false => wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
                     }),
@@ -170,11 +172,11 @@ impl aratu_render::Gpu for WgpuApi {
     type Target = wgpu::TextureView;
     type Pass<'a> = PassRecorder<'a>;
 
-    fn next(&self) -> u64 {
+    fn next_frame(&self) -> u64 {
         1
     }
 
-    fn uses(&self, _: u64) -> bool {
+    fn is_in_flight(&self, _: u64) -> bool {
         false
     }
 
@@ -206,7 +208,7 @@ impl aratu_render::Gpu for WgpuApi {
         self.queue.write_buffer(&columns.buffer, at, bytes);
     }
 
-    fn write_next(&mut self, columns: &Columns, at: u64, bytes: &[u8]) -> Result<(), Infallible> {
+    fn stage_write(&mut self, columns: &Columns, at: u64, bytes: &[u8]) -> Result<(), Infallible> {
         self.write(columns, at, bytes);
         Ok(())
     }
@@ -214,11 +216,11 @@ impl aratu_render::Gpu for WgpuApi {
     fn texture(
         &mut self,
         [width, height]: [u32; 2],
-        texels: Texels,
+        texels: TexelFormat,
     ) -> Result<Texture, Infallible> {
         let (format, each) = match texels {
-            Texels::Mask => (wgpu::TextureFormat::R8Unorm, 1),
-            Texels::Color => (wgpu::TextureFormat::Rgba8Unorm, 4),
+            TexelFormat::Mask => (wgpu::TextureFormat::R8Unorm, 1),
+            TexelFormat::Color => (wgpu::TextureFormat::Rgba8Unorm, 4),
         };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("aratu image"),
@@ -257,7 +259,7 @@ impl aratu_render::Gpu for WgpuApi {
         })
     }
 
-    fn fill(
+    fn upload_texels(
         &mut self,
         texture: &mut Texture,
         region: AtlasRegion,
@@ -289,7 +291,7 @@ impl aratu_render::Gpu for WgpuApi {
         Ok(())
     }
 
-    fn pass(
+    fn render_pass(
         &mut self,
         target: &wgpu::TextureView,
         clear: Rgba,
@@ -311,7 +313,7 @@ impl aratu_render::Gpu for WgpuApi {
             })],
             ..Default::default()
         });
-        pass.set_index_buffer(self.triangles.slice(..), wgpu::IndexFormat::Uint16);
+        pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
         let pipelines = &self.pipelines;
         draw(&mut PassRecorder { pass, pipelines });
         self.queue.submit([encoder.finish()]);
@@ -331,7 +333,7 @@ impl aratu_render::Pass<WgpuApi> for PassRecorder<'_> {
 
     fn layer(&mut self, layer: &LayerConstants) {
         self.pass
-            .set_immediates(0, bytemuck::bytes_of(&layer.upwards()));
+            .set_immediates(0, bytemuck::bytes_of(&layer.flip_y()));
     }
 
     fn shader(&mut self, shader: Shader) {

@@ -1,4 +1,4 @@
-//! Pixel tests every backend passes: they draw small scenes and check pixels and bytes.
+//! Pixel tests that every backend must pass.
 
 pub mod blends;
 pub mod boxes;
@@ -22,19 +22,19 @@ const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 const RECT_BYTES: u64 = 16;
 const STYLE_BYTES: u64 = 16;
 const GLYPH_BYTES: u64 = 16;
-/// How much the system's compositor may vary in a round corner, by what else it draws with it.
+// Core Animation antialiases a round corner differently depending on what it draws with it.
 const COMPOSITOR_SLACK: u8 = 24;
-/// How much a gradient, a blur or a corner cut in pieces may vary, by how a GPU rounds positions.
+// GPUs round the interpolated positions of gradients, blurs and split corners differently.
 const SMOOTH_SLACK: u8 = 6;
 
 /// A frame read back from the GPU, in RGBA, top to bottom.
-pub struct Shot {
+pub struct Screenshot {
     pub pixels: Vec<u8>,
     pub width: u32,
     pub draw_calls: u32,
 }
 
-impl Shot {
+impl Screenshot {
     pub fn at(&self, x: u32, y: u32) -> Rgba {
         let start = ((y * self.width + x) * 4) as usize;
         Rgba([
@@ -46,45 +46,45 @@ impl Shot {
     }
 }
 
-/// A backend drawing offscreen; `open` returns `None` on a machine without a GPU.
-pub trait Stage: Sized {
-    /// Whether uploads and draw calls can be counted; a backend with neither is checked by pixels.
+/// An offscreen backend under test; `open` returns `None` when there is no GPU.
+pub trait TestBackend: Sized {
+    /// Set to `false` in a backend that cannot count uploads and draw calls.
     const COUNTS_UPLOADS: bool = true;
 
     fn open(width: u32, height: u32, scale: f32) -> Option<Self>;
 
-    /// Draws a frame too, for a message is taken by one alone; the next is drawn with nothing new.
+    /// Syncs the scene and draws one frame, so that the next one has nothing to upload.
     fn sync(&mut self, scene: &mut Scene) -> SyncStats;
 
-    fn shoot(&mut self, clear: Rgba) -> Shot;
+    fn screenshot(&mut self, clear: Rgba) -> Screenshot;
 
-    /// Has the box of a guest be a hole or not, in a backend that leaves holes.
+    /// Shows or hides the hole of a native view, in the backends that use holes.
     fn open_guest(&mut self, guest: u32, open: bool) {
         let _ = (guest, open);
         unimplemented!("a backend that leaves holes does this");
     }
 }
 
-fn expect_upload<S: Stage>(actual: SyncStats, expected: SyncStats, what: &str) {
+fn expect_upload<S: TestBackend>(actual: SyncStats, expected: SyncStats, what: &str) {
     if S::COUNTS_UPLOADS {
         assert_eq!(actual, expected, "{what}");
     }
 }
 
-fn expect_bytes<S: Stage>(actual: SyncStats, expected: u64, what: &str) {
+fn expect_bytes<S: TestBackend>(actual: SyncStats, expected: u64, what: &str) {
     if S::COUNTS_UPLOADS {
         assert_eq!(actual.bytes, expected, "{what}");
     }
 }
 
-fn expect_draw_calls<S: Stage>(shot: &Shot, most: u32) {
+fn expect_draw_calls<S: TestBackend>(shot: &Screenshot, most: u32) {
     if S::COUNTS_UPLOADS {
         let calls = shot.draw_calls;
         assert!((1..=most).contains(&calls), "{calls} draws, not {most}");
     }
 }
 
-/// Declares one `#[test]` per conformance case, for the given backend.
+/// Declares one `#[test]` per conformance case, for a backend.
 #[macro_export]
 macro_rules! conformance_tests {
     ($stage:ty) => {
@@ -188,7 +188,7 @@ macro_rules! conformance_tests {
     };
 }
 
-fn expect_near(shot: &Shot, (x, y): (u32, u32), expected: Rgba, what: &str) {
+fn expect_near(shot: &Screenshot, (x, y): (u32, u32), expected: Rgba, what: &str) {
     let shown = shot.at(x, y);
     let off = (shown.0.iter().zip(expected.0)).map(|(a, b)| a.abs_diff(b));
     let off = off.max().unwrap_or(0);

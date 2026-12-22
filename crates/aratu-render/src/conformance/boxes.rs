@@ -1,15 +1,13 @@
-//! What a box paints, over which others, and what it hides.
-
 use aratu_scene::{Corners, PAGE_SLOTS, Placement, QuadStyle, Rect, Rgba, Scene, Store};
 
 use super::random::Random;
 use super::{
-    BLUE, COMPOSITOR_SLACK, GREEN, RECT_BYTES, RED, SMOOTH_SLACK, Stage, WHITE, expect_draw_calls,
-    expect_near, expect_upload,
+    BLUE, COMPOSITOR_SLACK, GREEN, RECT_BYTES, RED, SMOOTH_SLACK, TestBackend, WHITE,
+    expect_draw_calls, expect_near, expect_upload,
 };
-use crate::{Looks, SyncStats, Viewport};
+use crate::{BoxPlan, SyncStats, Viewport};
 
-pub fn a_quad_has_a_fill_a_border_and_round_corners<S: Stage>() {
+pub fn a_quad_has_a_fill_a_border_and_round_corners<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 80, 1.0) else {
         return;
     };
@@ -21,7 +19,7 @@ pub fn a_quad_has_a_fill_a_border_and_round_corners<S: Stage>() {
     );
 
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
 
     expect_draw_calls::<S>(&shot, 1);
     assert_eq!(shot.at(30, 30), RED, "center");
@@ -37,8 +35,7 @@ pub fn a_quad_has_a_fill_a_border_and_round_corners<S: Stage>() {
     assert_eq!(shot.at(30, 60), WHITE, "below");
 }
 
-/// Boxes large enough for a shader of their own, each one covering part of the one before it.
-pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: Stage>() {
+pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: TestBackend>() {
     let Some(mut stage) = S::open(400, 400, 1.0) else {
         return;
     };
@@ -58,7 +55,7 @@ pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: Stage>() {
         ids.push(scene[layer].quads.insert(rect, style));
     }
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     for step in 0..12_u32 {
         let (near, color) = (step * 10 + 5, colors[step as usize % 3]);
         expect_near(&shot, (near, near), color, &format!("step {step}"));
@@ -71,7 +68,7 @@ pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: Stage>() {
     }
     scene[layer].quads.remove(ids[6]);
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     for step in (0..12_u32).filter(|step| *step != 6) {
         let (near, color) = (step * 10 + 5, colors[(step as usize + 1) % 3]);
         expect_near(&shot, (near, near), color, &format!("changed step {step}"));
@@ -79,19 +76,17 @@ pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: Stage>() {
     expect_near(&shot, (65, 65), colors[0], "step 5, once 6 is gone");
 }
 
-/// Whether some box of a store would be drawn without the part another hides.
-fn leaves_something_out(boxes: &Store<QuadStyle>, viewport: Viewport) -> bool {
-    let (mut looks, mut found) = (Looks::default(), false);
-    looks.sync(boxes, viewport);
+fn has_split_boxes(boxes: &Store<QuadStyle>, viewport: Viewport) -> bool {
+    let (mut plan, mut found) = (BoxPlan::default(), false);
+    plan.sync(boxes, viewport);
     let all = Rect::new(-1e6, -1e6, 2e6, 2e6);
-    looks.runs(0, all, &Placement::default(), |_, ahead, _| {
+    plan.runs(0, all, &Placement::default(), |_, ahead, _| {
         found |= ahead > 0
     });
     found
 }
 
-/// Large boxes of every kind at any place, in one layer and with a layer for each.
-pub fn boxes_that_hide_others_look_as_if_each_was_drawn_whole<S: Stage>() {
+pub fn boxes_that_hide_others_look_as_if_each_was_drawn_whole<S: TestBackend>() {
     let viewport = Viewport {
         width: 380,
         height: 280,
@@ -133,10 +128,10 @@ pub fn boxes_that_hide_others_look_as_if_each_was_drawn_whole<S: Stage>() {
             apart[alone].quads.insert(rect, style);
             layers.push(alone);
         }
-        left_out += u32::from(leaves_something_out(&together[layer].quads, viewport));
+        left_out += u32::from(has_split_boxes(&together[layer].quads, viewport));
         one.sync(&mut together);
         other.sync(&mut apart);
-        let shots = [one.shoot(WHITE), other.shoot(WHITE)];
+        let shots = [one.screenshot(WHITE), other.screenshot(WHITE)];
         let rows = 0..viewport.height;
         for (x, y) in rows.flat_map(|y| (0..viewport.width).map(move |x| (x, y))) {
             let [Rgba(here), Rgba(there)] = [0, 1].map(|at| shots[at].at(x, y));
@@ -152,7 +147,7 @@ pub fn boxes_that_hide_others_look_as_if_each_was_drawn_whole<S: Stage>() {
     assert!(left_out > 8, "only {left_out} of them leave something out");
 }
 
-pub fn what_a_box_over_everything_hides_shows_once_it_leaves<S: Stage>() {
+pub fn what_a_box_over_everything_hides_shows_once_it_leaves<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -168,7 +163,7 @@ pub fn what_a_box_over_everything_hides_shows_once_it_leaves<S: Stage>() {
         .insert(small(40.0), QuadStyle::fill(GREEN));
     let mut shoot = |scene: &mut Scene| {
         stage.sync(scene);
-        let shot = stage.shoot(WHITE);
+        let shot = stage.screenshot(WHITE);
         [(5, 15), (35, 15), (45, 15), (5, 50)].map(|(x, y)| shot.at(x, y))
     };
     assert_eq!(
@@ -189,7 +184,7 @@ pub fn what_a_box_over_everything_hides_shows_once_it_leaves<S: Stage>() {
     assert_eq!(shoot(&mut scene), [RED, RED, GREEN, WHITE], "removed");
 }
 
-pub fn what_is_hidden_or_out_of_sight_costs_no_draw_call<S: Stage>() {
+pub fn what_is_hidden_or_out_of_sight_costs_no_draw_call<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -199,7 +194,7 @@ pub fn what_is_hidden_or_out_of_sight_costs_no_draw_call<S: Stage>() {
     let whole = Rect::new(0.0, 0.0, 64.0, 64.0);
     let mut calls = |scene: &mut Scene| {
         stage.sync(scene);
-        stage.shoot(WHITE).draw_calls
+        stage.screenshot(WHITE).draw_calls
     };
     for _ in 0..PAGE_SLOTS {
         scene[below].quads.insert(small, QuadStyle::fill(RED));
@@ -221,7 +216,7 @@ pub fn what_is_hidden_or_out_of_sight_costs_no_draw_call<S: Stage>() {
     assert_eq!(calls(&mut scene), 2, "but for its second page");
 }
 
-pub fn only_the_corners_asked_for_are_round<S: Stage>() {
+pub fn only_the_corners_asked_for_are_round<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -232,7 +227,7 @@ pub fn only_the_corners_asked_for_are_round<S: Stage>() {
     let rect = Rect::new(10.0, 10.0, 40.0, 40.0);
     let id = scene[layer].quads.insert(rect, style);
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(11, 11), WHITE, "top left");
     assert_eq!(shot.at(48, 48), WHITE, "bottom right");
     assert_eq!(shot.at(49, 10), RED, "top right");
@@ -242,14 +237,14 @@ pub fn only_the_corners_asked_for_are_round<S: Stage>() {
     let style = QuadStyle::fill(RED).radius(16.0).border(2.0, BLUE);
     scene[layer].quads.set_style(id, style);
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     for corner in [(11, 11), (48, 48), (48, 11), (11, 48)] {
         assert_eq!(shot.at(corner.0, corner.1), WHITE, "all four, {corner:?}");
     }
     assert_eq!(shot.at(30, 10), BLUE, "with a border");
 }
 
-pub fn a_radius_past_half_the_box_makes_a_pill<S: Stage>() {
+pub fn a_radius_past_half_the_box_makes_a_pill<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -259,7 +254,7 @@ pub fn a_radius_past_half_the_box_makes_a_pill<S: Stage>() {
     let rect = Rect::new(4.0, 4.0, 40.0, 20.0);
     let id = scene[layer].quads.insert(rect, pill);
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(5, 5), WHITE, "round to half its height");
     assert_eq!(shot.at(16, 5), RED, "and straight past it");
     assert_eq!(shot.at(5, 14), RED, "to its very end");
@@ -267,13 +262,13 @@ pub fn a_radius_past_half_the_box_makes_a_pill<S: Stage>() {
     let taller = Rect::new(4.0, 4.0, 40.0, 40.0);
     scene[layer].quads.set_rect(id, taller);
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(8, 8), WHITE, "a circle once it is as tall");
     assert_eq!(shot.at(24, 5), RED);
     assert_eq!(shot.at(24, 42), RED);
 }
 
-pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {
+pub fn a_removed_quad_leaves_nothing_behind<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -295,14 +290,14 @@ pub fn a_removed_quad_leaves_nothing_behind<S: Stage>() {
     };
     expect_upload::<S>(removed, two_rects, "the page with the two quads");
 
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     for (x, y) in [(20, 20), (10, 10), (0, 0), (63, 63)] {
         assert_eq!(shot.at(x, y), WHITE, "({x}, {y})");
     }
     assert_eq!(shot.at(50, 20), BLUE);
 }
 
-pub fn later_slots_and_later_layers_paint_on_top<S: Stage>() {
+pub fn later_slots_and_later_layers_paint_on_top<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -321,7 +316,7 @@ pub fn later_slots_and_later_layers_paint_on_top<S: Stage>() {
     );
 
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
 
     expect_draw_calls::<S>(&shot, 2);
     assert_eq!(shot.at(5, 5), RED);
@@ -329,7 +324,7 @@ pub fn later_slots_and_later_layers_paint_on_top<S: Stage>() {
     assert_eq!(shot.at(25, 25), Rgba::BLACK, "the upper layer covers both");
 }
 
-pub fn logical_pixels_scale_with_the_display<S: Stage>() {
+pub fn logical_pixels_scale_with_the_display<S: TestBackend>() {
     let Some(mut stage) = S::open(128, 128, 2.0) else {
         return;
     };
@@ -340,7 +335,7 @@ pub fn logical_pixels_scale_with_the_display<S: Stage>() {
         .insert(Rect::new(10.0, 10.0, 40.0, 40.0), QuadStyle::fill(RED));
 
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
 
     assert_eq!(shot.at(18, 18), WHITE);
     assert_eq!(shot.at(20, 20), RED, "the edge lands on a device pixel");
@@ -348,7 +343,7 @@ pub fn logical_pixels_scale_with_the_display<S: Stage>() {
     assert_eq!(shot.at(100, 100), WHITE);
 }
 
-pub fn a_translucent_fill_blends_with_what_is_below<S: Stage>() {
+pub fn a_translucent_fill_blends_with_what_is_below<S: TestBackend>() {
     let Some(mut stage) = S::open(16, 16, 1.0) else {
         return;
     };
@@ -360,7 +355,7 @@ pub fn a_translucent_fill_blends_with_what_is_below<S: Stage>() {
     );
 
     stage.sync(&mut scene);
-    let Rgba([r, g, b, a]) = stage.shoot(WHITE).at(8, 8);
+    let Rgba([r, g, b, a]) = stage.screenshot(WHITE).at(8, 8);
 
     assert_eq!((r, a), (255, 255));
     assert!(
@@ -369,7 +364,7 @@ pub fn a_translucent_fill_blends_with_what_is_below<S: Stage>() {
     );
 }
 
-pub fn a_translucent_border_shows_the_fill_beneath_it<S: Stage>() {
+pub fn a_translucent_border_shows_the_fill_beneath_it<S: TestBackend>() {
     let Some(mut stage) = S::open(32, 32, 1.0) else {
         return;
     };
@@ -381,7 +376,7 @@ pub fn a_translucent_border_shows_the_fill_beneath_it<S: Stage>() {
     );
 
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
 
     let Rgba([r, g, b, a]) = shot.at(6, 16);
     assert_eq!(

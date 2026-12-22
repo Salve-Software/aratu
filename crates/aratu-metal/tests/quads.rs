@@ -2,7 +2,7 @@
 #![cfg(target_vendor = "apple")]
 
 use aratu_metal::{Gpu, Offscreen, QuadRenderer, SurfaceTarget};
-use aratu_render::conformance::{Shot, Stage};
+use aratu_render::conformance::{Screenshot, TestBackend};
 use aratu_render::{SyncStats, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
 
@@ -13,7 +13,7 @@ struct MetalStage {
     viewport: Viewport,
 }
 
-impl Stage for MetalStage {
+impl TestBackend for MetalStage {
     fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
         let gpu = match Gpu::new() {
             Ok(gpu) => gpu,
@@ -39,13 +39,13 @@ impl Stage for MetalStage {
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
         let stats = self.renderer.sync(scene, self.viewport);
-        self.shoot(Rgba::TRANSPARENT);
+        self.screenshot(Rgba::TRANSPARENT);
         stats
     }
 
-    fn shoot(&mut self, clear: Rgba) -> Shot {
+    fn screenshot(&mut self, clear: Rgba) -> Screenshot {
         let (pixels, draw_calls) = self.target.shoot(&self.gpu, &mut self.renderer, clear);
-        Shot {
+        Screenshot {
             pixels,
             width: self.viewport.width,
             draw_calls,
@@ -73,7 +73,7 @@ mod surface {
         viewport: Viewport,
     }
 
-    impl Stage for SurfaceStage {
+    impl TestBackend for SurfaceStage {
         fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
             let gpu = match Gpu::new() {
                 Ok(gpu) => gpu,
@@ -100,13 +100,13 @@ mod surface {
 
         fn sync(&mut self, scene: &mut Scene) -> SyncStats {
             let stats = self.renderer.sync(scene, self.viewport);
-            self.shoot(Rgba::TRANSPARENT);
+            self.screenshot(Rgba::TRANSPARENT);
             stats
         }
 
-        fn shoot(&mut self, clear: Rgba) -> Shot {
+        fn screenshot(&mut self, clear: Rgba) -> Screenshot {
             let (pixels, draw_calls) = self.target.shoot(&self.gpu, &mut self.renderer, clear);
-            Shot {
+            Screenshot {
                 pixels,
                 width: self.viewport.width,
                 draw_calls,
@@ -133,7 +133,7 @@ mod layers {
         scale: f32,
     }
 
-    impl Stage for LayerStage {
+    impl TestBackend for LayerStage {
         const COUNTS_UPLOADS: bool = false;
 
         fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
@@ -156,8 +156,8 @@ mod layers {
             self.tree.sync(scene, self.scale)
         }
 
-        fn shoot(&mut self, clear: Rgba) -> Shot {
-            Shot {
+        fn screenshot(&mut self, clear: Rgba) -> Screenshot {
+            Screenshot {
                 pixels: self.target.shoot(&mut self.tree, clear),
                 width: self.width,
                 draw_calls: 0,

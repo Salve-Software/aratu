@@ -1,11 +1,13 @@
-//! The renderer on a GPU made up here, whose frames run as late as the test wants.
+//! Tests the renderer on a fake GPU that completes its frames as late as allowed.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::rc::Rc;
 
-use aratu_render::{Changes, Gpu, LayerConstants, Pass, Renderer, Shader, Texels, Told, Viewport};
+use aratu_render::{
+    ChangeTracker, Gpu, LayerConstants, Pass, Renderer, SceneChanges, Shader, TexelFormat, Viewport,
+};
 use aratu_scene::{
     Atlas, AtlasChange, AtlasRegion, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId,
     PictureId, PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, Store, Transform,
@@ -18,7 +20,6 @@ const VIEWPORT: Viewport = Viewport {
 };
 const SIDE: f32 = 100.0;
 const SLOT: u64 = 16;
-/// Frames the GPU has at once, at most.
 const LATE: usize = 3;
 
 type Memory = Rc<RefCell<Vec<u8>>>;
@@ -39,7 +40,6 @@ impl Sheet {
     }
 }
 
-/// What a frame shows, one after the other.
 #[derive(Debug, PartialEq)]
 enum Thing {
     Layer(LayerConstants, [u32; 4]),
@@ -58,7 +58,6 @@ struct Draw {
 }
 
 impl Draw {
-    /// The bytes it reads of the columns, in both halves.
     fn reads(&self) -> [Range<u64>; 2] {
         let half = self.columns.borrow().len() as u64 / 2;
         [0, half].map(|first| first + self.slots.start * SLOT..first + self.slots.end * SLOT)
@@ -104,7 +103,6 @@ struct Write {
     bytes: Vec<u8>,
 }
 
-/// A GPU that runs its frames only when told to.
 #[derive(Default)]
 struct Fake {
     given: u64,
@@ -116,7 +114,6 @@ struct Fake {
 }
 
 impl Fake {
-    /// Does the first of the frames it has.
     fn run(&mut self) {
         let (writes, draws) = self.frames.pop_front().expect("a frame");
         for write in writes {
@@ -148,11 +145,11 @@ impl Gpu for Fake {
     type Target = ();
     type Pass<'a> = FakePass<'a>;
 
-    fn next(&self) -> u64 {
+    fn next_frame(&self) -> u64 {
         self.given + 1
     }
 
-    fn uses(&self, frame: u64) -> bool {
+    fn is_in_flight(&self, frame: u64) -> bool {
         frame > self.done
     }
 
@@ -174,7 +171,7 @@ impl Gpu for Fake {
         columns.borrow_mut()[at as usize..ends.end as usize].copy_from_slice(bytes);
     }
 
-    fn write_next(&mut self, columns: &Memory, at: u64, bytes: &[u8]) -> Result<(), ()> {
+    fn stage_write(&mut self, columns: &Memory, at: u64, bytes: &[u8]) -> Result<(), ()> {
         self.waiting.push(Write {
             columns: Rc::clone(columns),
             at,
@@ -183,8 +180,8 @@ impl Gpu for Fake {
         Ok(())
     }
 
-    fn texture(&mut self, [width, height]: [u32; 2], texels: Texels) -> Result<Sheet, ()> {
-        let each = if texels == Texels::Color { 4 } else { 1 };
+    fn texture(&mut self, [width, height]: [u32; 2], texels: TexelFormat) -> Result<Sheet, ()> {
+        let each = if texels == TexelFormat::Color { 4 } else { 1 };
         let width = width as usize;
         let texels = Rc::new(RefCell::new(vec![9; width * height as usize * each]));
         Ok(Sheet {
@@ -194,7 +191,12 @@ impl Gpu for Fake {
         })
     }
 
-    fn fill(&mut self, sheet: &mut Sheet, region: AtlasRegion, rows: &[u8]) -> Result<(), ()> {
+    fn upload_texels(
+        &mut self,
+        sheet: &mut Sheet,
+        region: AtlasRegion,
+        rows: &[u8],
+    ) -> Result<(), ()> {
         let row = region.width as usize * sheet.each;
         assert_eq!(rows.len(), row * region.height as usize);
         for (y, texels) in (region.y as usize..).zip(rows.chunks_exact(row)) {
@@ -204,7 +206,12 @@ impl Gpu for Fake {
         Ok(())
     }
 
-    fn pass(&mut self, _: &(), _: Rgba, draw: impl FnOnce(&mut FakePass<'_>)) -> Result<(), ()> {
+    fn render_pass(
+        &mut self,
+        _: &(),
+        _: Rgba,
+        draw: impl FnOnce(&mut FakePass<'_>),
+    ) -> Result<(), ()> {
         let mut draws = Vec::new();
         draw(&mut FakePass {
             layer: bytemuck::Zeroable::zeroed(),
@@ -261,14 +268,12 @@ impl Pass<Fake> for FakePass<'_> {
     }
 }
 
-/// A layer placed otherwise than the last one shown.
 fn news(shown: &[Thing], layer: Thing) -> Option<Thing> {
     let mut layers = shown.iter().rev();
     let last = layers.find(|thing| matches!(thing, Thing::Layer(..)));
     (last != Some(&layer)).then_some(layer)
 }
 
-/// What a frame of the scene as it is has to show.
 fn wanted(scene: &Scene) -> Vec<Thing> {
     let mut shown = Vec::new();
     for id in scene.order() {
@@ -369,7 +374,6 @@ impl Random {
     }
 }
 
-/// A scene that changes at random, with what is in it.
 struct Screen {
     random: Random,
     scene: Scene,
@@ -497,13 +501,13 @@ fn a_frame_shows_the_scene_it_was_told_of_however_late_it_runs() {
     for seed in 0..60 {
         let mut screen = Screen::new(seed);
         let mut renderer = Renderer::new(Fake::default());
-        let (mut told, mut changes) = (Told::default(), Changes::default());
+        let (mut told, mut changes) = (ChangeTracker::default(), SceneChanges::default());
         let mut expected = Vec::new();
         for _ in 0..60 {
             for _ in 0..screen.random.below(4) {
                 screen.change();
             }
-            told.tell(&mut screen.scene, VIEWPORT, &mut changes);
+            told.collect(&mut screen.scene, VIEWPORT, &mut changes);
             if screen.random.below(4) == 0 {
                 continue;
             }
@@ -535,7 +539,7 @@ fn a_frame_shows_the_scene_it_was_told_of_however_late_it_runs() {
 #[test]
 fn what_is_gone_leaves_its_memory_to_what_comes() {
     let mut renderer = Renderer::new(Fake::default());
-    let (mut told, mut changes) = (Told::default(), Changes::default());
+    let (mut told, mut changes) = (ChangeTracker::default(), SceneChanges::default());
     let mut scene = Scene::new();
     let layer = scene.push_layer();
     let rect = Rect::new(0.0, 0.0, 8.0, 8.0);
@@ -545,7 +549,7 @@ fn what_is_gone_leaves_its_memory_to_what_comes() {
         let ids: Vec<_> = (0..many)
             .map(|_| scene[layer].quads.insert(rect, style))
             .collect();
-        told.tell(&mut scene, VIEWPORT, &mut changes);
+        told.collect(&mut scene, VIEWPORT, &mut changes);
         assert_eq!(renderer.draw(&(), Rgba::WHITE, &mut changes), Ok(1));
         if round % 3 > 0 {
             renderer.gpu_mut().run();
@@ -567,9 +571,9 @@ fn what_was_let_go_of_comes_back_when_told_anew() {
     for _ in 0..40 {
         screen.change();
     }
-    let mut changes = Changes::default();
+    let mut changes = SceneChanges::default();
     for _ in 0..2 {
-        Told::default().tell(&mut screen.scene, VIEWPORT, &mut changes);
+        ChangeTracker::default().collect(&mut screen.scene, VIEWPORT, &mut changes);
         let drawn = renderer.draw(&(), Rgba::WHITE, &mut changes);
         assert!(drawn.is_ok() && renderer.held_bytes() > 0);
         renderer.gpu_mut().run();

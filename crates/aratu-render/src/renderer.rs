@@ -1,4 +1,4 @@
-//! Draws a scene it is told of, through the API of any GPU.
+//! Draws a scene from its changes, on any GPU API.
 
 use std::ops::Range;
 use std::time::Instant;
@@ -6,94 +6,84 @@ use std::time::Instant;
 use aratu_scene::{AtlasRegion, Guest, Image, PictureRun, Placement, Rect, Rgba, Scene, Track};
 use bytemuck::Pod;
 
-use crate::blocks::{Blocks, Part};
+use crate::blocks::{Allocation, BlockAllocator};
 use crate::{
-    Changes, Gpu, LayerConstants, Looks, Pass, Shader, Start, StoreChange, SyncStats, Texels, Told,
-    Viewport, draws,
+    BoxPlan, ChangeTracker, FrameBackdrop, Gpu, LayerConstants, Pass, SceneChanges, Shader,
+    StoreChange, SyncStats, TexelFormat, Viewport, draw_calls,
 };
 
-/// Slots of the first block; each one after it is twice as long, up to the longest.
 const FIRST_BLOCK: u64 = 2_048;
 const LONGEST_BLOCK: u64 = 32_768;
-/// The multiple of slots a store starts at.
 const ALIGN: u64 = 16;
-/// Bytes of a slot in either column.
-const SLOT: u64 = size_of::<Rect>() as u64;
+const SLOT_BYTES: u64 = size_of::<Rect>() as u64;
 
-/// Where a store is in the columns, and the last frame that was drawn from there.
-struct Span<C> {
-    part: Part<C>,
+struct StoreSpan<C> {
+    part: Allocation<C>,
     slots: u32,
     used: u64,
 }
 
-impl<C> Span<C> {
-    /// The bytes that changed, and where in the memory of the columns they go.
-    fn writes<'a, S: Pod>(
+impl<C> StoreSpan<C> {
+    fn dirty_writes<'a, S: Pod>(
         &self,
         change: &StoreChange<'a, S>,
     ) -> impl Iterator<Item = (u64, &'a [u8])> + use<'a, C, S> {
         const {
             assert!(
-                size_of::<S>() as u64 == SLOT,
+                size_of::<S>() as u64 == SLOT_BYTES,
                 "both columns have the same slots"
             )
         };
-        let (first, styles) = (self.part.start(), self.part.block_length() * SLOT);
+        let (first, styles) = (self.part.start(), self.part.block_length() * SLOT_BYTES);
         change.runs().flat_map(move |told| {
-            let at = (first + told.run.slots.start as u64) * SLOT;
+            let at = (first + told.run.slots.start as u64) * SLOT_BYTES;
             let rects: &[u8] = bytemuck::cast_slice(told.rects);
-            let looks: &[u8] = bytemuck::cast_slice(told.styles);
+            let plan: &[u8] = bytemuck::cast_slice(told.styles);
             let columns = [
                 (told.run.rects, at, rects),
-                (told.run.styles, styles + at, looks),
+                (told.run.styles, styles + at, plan),
             ];
             (columns.into_iter()).filter_map(|(changed, at, bytes)| changed.then_some((at, bytes)))
         })
     }
 }
 
-/// A texture, its bytes and the last frame that sampled it.
-struct Held<T> {
+struct HeldTexture<T> {
     texture: T,
     bytes: u64,
     used: u64,
 }
 
-/// What nothing draws any more but a frame on the GPU may still be using.
 #[expect(dead_code, reason = "held only to be dropped later")]
 enum Retired<G: Gpu> {
-    Columns(Part<G::Columns>),
+    Columns(Allocation<G::Columns>),
     Texture(G::Texture),
 }
 
-/// What there is on the GPU, and what leaves it with the frames.
-struct Memory<G: Gpu> {
+struct GpuMemory<G: Gpu> {
     gpu: G,
-    blocks: Blocks<G::Columns>,
+    blocks: BlockAllocator<G::Columns>,
     retired: Vec<(u64, Retired<G>)>,
 }
 
-impl<G: Gpu> Memory<G> {
-    fn part(&mut self, slots: u64) -> Result<Part<G::Columns>, G::Error> {
+impl<G: Gpu> GpuMemory<G> {
+    fn allocate_columns(&mut self, slots: u64) -> Result<Allocation<G::Columns>, G::Error> {
         let make = |count: usize| {
             let length = (FIRST_BLOCK << count.min(16)).min(LONGEST_BLOCK).max(slots);
-            Ok((self.gpu.columns(2 * length * SLOT)?, length))
+            Ok((self.gpu.columns(2 * length * SLOT_BYTES)?, length))
         };
-        self.blocks.part(slots, ALIGN, |_| true, make)
+        self.blocks.allocate(slots, ALIGN, |_| true, make)
     }
 
-    /// Keeps what frame `used` was the last to use until the GPU is done with it.
     fn retire(&mut self, used: u64, retired: Retired<G>) {
-        if self.gpu.uses(used) {
+        if self.gpu.is_in_flight(used) {
             self.retired.push((used, retired));
         }
     }
 
-    /// Writes what changed in a store, or leaves it to the next frame if another still reads it.
-    fn take<S: Pod>(
+    fn write_store<S: Pod>(
         &mut self,
-        store: &mut Option<Span<G::Columns>>,
+        store: &mut Option<StoreSpan<G::Columns>>,
         change: &StoreChange<'_, S>,
     ) -> Result<(), G::Error> {
         if change.slots == 0 {
@@ -103,8 +93,8 @@ impl<G: Gpu> Memory<G> {
             return Ok(());
         }
         if let Some(room) = change.room {
-            let (part, slots, used) = (self.part(u64::from(room))?, 0, 0);
-            if let Some(old) = store.replace(Span { part, slots, used }) {
+            let (part, slots, used) = (self.allocate_columns(u64::from(room))?, 0, 0);
+            if let Some(old) = store.replace(StoreSpan { part, slots, used }) {
                 self.retire(old.used, Retired::Columns(old.part));
             }
         }
@@ -112,25 +102,29 @@ impl<G: Gpu> Memory<G> {
         let fits = u64::from(change.slots) <= span.part.length();
         assert!(fits, "a store outgrew its room and nobody told");
         span.slots = change.slots;
-        if !self.gpu.uses(span.used) {
-            for (at, bytes) in span.writes(change) {
+        if !self.gpu.is_in_flight(span.used) {
+            for (at, bytes) in span.dirty_writes(change) {
                 self.gpu.write(&span.part, at, bytes);
             }
             return Ok(());
         }
-        for (at, bytes) in span.writes(change) {
-            self.gpu.write_next(&span.part, at, bytes)?;
-            span.used = self.gpu.next();
+        for (at, bytes) in span.dirty_writes(change) {
+            self.gpu.stage_write(&span.part, at, bytes)?;
+            span.used = self.gpu.next_frame();
         }
         Ok(())
     }
 
-    fn texture(&mut self, size: [u32; 2], texels: Texels) -> Result<Held<G::Texture>, G::Error> {
+    fn texture(
+        &mut self,
+        size: [u32; 2],
+        texels: TexelFormat,
+    ) -> Result<HeldTexture<G::Texture>, G::Error> {
         let each = match texels {
-            Texels::Mask => 1,
-            Texels::Color => 4,
+            TexelFormat::Mask => 1,
+            TexelFormat::Color => 4,
         };
-        Ok(Held {
+        Ok(HeldTexture {
             texture: self.gpu.texture(size, texels)?,
             bytes: each * u64::from(size[0]) * u64::from(size[1]),
             used: 0,
@@ -139,36 +133,33 @@ impl<G: Gpu> Memory<G> {
 
     fn fill(
         &mut self,
-        held: &mut Held<G::Texture>,
+        held: &mut HeldTexture<G::Texture>,
         region: AtlasRegion,
         rows: &[u8],
     ) -> Result<(), G::Error> {
-        held.used = self.gpu.next();
-        self.gpu.fill(&mut held.texture, region, rows)
+        held.used = self.gpu.next_frame();
+        self.gpu.upload_texels(&mut held.texture, region, rows)
     }
 
-    /// Lets go of what no frame uses any more, but for one block of columns.
     fn trim(&mut self) {
         let gpu = &self.gpu;
-        self.retired.retain(|(used, _)| gpu.uses(*used));
+        self.retired.retain(|(used, _)| gpu.is_in_flight(*used));
         self.blocks.trim();
     }
 }
 
-/// The atlas and the images that pictures show, by their slots.
 struct Textures<T> {
-    atlas: Option<Held<T>>,
-    images: Vec<Option<Held<T>>>,
+    atlas: Option<HeldTexture<T>>,
+    images: Vec<Option<HeldTexture<T>>>,
 }
 
 impl<T> Textures<T> {
-    /// Lets go of the images that left, and brings the ones that come and the glyphs that changed.
-    fn take<G: Gpu<Texture = T>>(
+    fn update<G: Gpu<Texture = T>>(
         &mut self,
-        memory: &mut Memory<G>,
-        changes: &Changes,
+        memory: &mut GpuMemory<G>,
+        changes: &SceneChanges,
     ) -> Result<(), G::Error> {
-        for slot in changes.gone() {
+        for slot in changes.removed_images() {
             let held = self.images.get_mut(*slot as usize).and_then(Option::take);
             if let Some(gone) = held {
                 memory.retire(gone.used, Retired::Texture(gone.texture));
@@ -179,13 +170,13 @@ impl<T> Textures<T> {
             if at >= self.images.len() {
                 self.images.resize_with(at + 1, || None);
             }
-            self.images[at] = Some(Self::bring(memory, image)?);
+            self.images[at] = Some(Self::upload_image(memory, image)?);
         }
         let Some(part) = changes.atlas() else {
             return Ok(());
         };
         if part.fresh {
-            let atlas = memory.texture(part.size.into(), Texels::Mask)?;
+            let atlas = memory.texture(part.size.into(), TexelFormat::Mask)?;
             if let Some(old) = self.atlas.replace(atlas) {
                 memory.retire(old.used, Retired::Texture(old.texture));
             }
@@ -196,12 +187,12 @@ impl<T> Textures<T> {
         }
     }
 
-    fn bring<G: Gpu<Texture = T>>(
-        memory: &mut Memory<G>,
+    fn upload_image<G: Gpu<Texture = T>>(
+        memory: &mut GpuMemory<G>,
         image: &Image,
-    ) -> Result<Held<T>, G::Error> {
+    ) -> Result<HeldTexture<T>, G::Error> {
         let (width, height) = (image.width(), image.height());
-        let mut held = memory.texture([width, height], Texels::Color)?;
+        let mut held = memory.texture([width, height], TexelFormat::Color)?;
         let whole = AtlasRegion {
             x: 0,
             y: 0,
@@ -212,7 +203,7 @@ impl<T> Textures<T> {
         Ok(held)
     }
 
-    fn image(&mut self, slot: u32) -> Option<&mut Held<T>> {
+    fn image(&mut self, slot: u32) -> Option<&mut HeldTexture<T>> {
         self.images.get_mut(slot as usize)?.as_mut()
     }
 
@@ -223,11 +214,11 @@ impl<T> Textures<T> {
 }
 
 struct DrawnLayer<C> {
-    quads: Option<Span<C>>,
-    looks: Looks,
-    pictures: Option<Span<C>>,
+    quads: Option<StoreSpan<C>>,
+    plan: BoxPlan,
+    pictures: Option<StoreSpan<C>>,
     runs: Vec<PictureRun>,
-    glyphs: Option<Span<C>>,
+    glyphs: Option<StoreSpan<C>>,
     guest: Option<Guest>,
     place: Placement,
     track: Option<Track>,
@@ -237,7 +228,7 @@ impl<C> Default for DrawnLayer<C> {
     fn default() -> Self {
         Self {
             quads: None,
-            looks: Looks::default(),
+            plan: BoxPlan::default(),
             pictures: None,
             runs: Vec::new(),
             glyphs: None,
@@ -248,9 +239,9 @@ impl<C> Default for DrawnLayer<C> {
     }
 }
 
-/// Draws a scene it is told of, from columns that layers share and a texture for each image.
+/// Draws a scene from buffers shared by its layers and a texture per image.
 pub struct Renderer<G: Gpu> {
-    memory: Memory<G>,
+    memory: GpuMemory<G>,
     layers: Vec<DrawnLayer<G::Columns>>,
     order: Vec<u32>,
     textures: Textures<G::Texture>,
@@ -261,9 +252,9 @@ pub struct Renderer<G: Gpu> {
 impl<G: Gpu> Renderer<G> {
     pub fn new(gpu: G) -> Self {
         Self {
-            memory: Memory {
+            memory: GpuMemory {
                 gpu,
-                blocks: Blocks::sparing(u64::MAX),
+                blocks: BlockAllocator::with_spare(u64::MAX),
                 retired: Vec::new(),
             },
             layers: Vec::new(),
@@ -285,13 +276,12 @@ impl<G: Gpu> Renderer<G> {
         &mut self.memory.gpu
     }
 
-    /// The drawing area of the last frame.
+    /// Returns the viewport of the last frame.
     pub fn viewport(&self) -> Option<Viewport> {
         self.viewport
     }
 
-    /// Has the box of a guest be a hole from the next frame on, for what is under the frame to show
-    /// through, or be nothing again.
+    /// Shows or hides the hole for a native view, from the next frame on.
     pub fn open(&mut self, guest: u32, open: bool) {
         self.opened.retain(|opened| *opened != guest);
         if open {
@@ -299,29 +289,28 @@ impl<G: Gpu> Renderer<G> {
         }
     }
 
-    /// The guests there were in the last frame drawn, and where their layers were, from the back.
+    /// Returns the native views of the last frame and the placement of their layers, back to front.
     pub fn guests(&self) -> impl Iterator<Item = (Guest, Placement)> {
         let layers = self.order.iter().map(|index| &self.layers[*index as usize]);
         layers.filter_map(|layer| Some((layer.guest?, layer.place)))
     }
 
-    /// Whether some layer was still on its way along a track in the last frame drawn.
+    /// Returns whether a layer was still moving along a track in the last frame.
     pub fn is_playing(&self) -> bool {
         self.layers.iter().any(|layer| layer.track.is_some())
     }
 
-    /// Bytes of columns and textures held for the scene.
+    /// Returns the bytes of buffers and textures held.
     pub fn held_bytes(&self) -> u64 {
-        self.memory.blocks.units() * 2 * SLOT + self.textures.bytes()
+        self.memory.blocks.capacity() * 2 * SLOT_BYTES + self.textures.bytes()
     }
 
-    /// Lets go of what only frames the GPU is done with were using.
+    /// Frees what only completed frames were using.
     pub fn trim(&mut self) {
         self.memory.trim();
     }
 
-    /// Lets go of what the GPU holds for the scene, which has to be told anew from then on. No
-    /// frame may still be on the GPU.
+    /// Frees everything; the scene must be sent again. No frame may be in flight.
     pub fn release(&mut self) {
         self.viewport = None;
         self.order.clear();
@@ -329,11 +318,10 @@ impl<G: Gpu> Renderer<G> {
         self.textures.atlas = None;
         self.textures.images.clear();
         self.memory.retired.clear();
-        self.memory.blocks.release();
+        self.memory.blocks.free_empty();
     }
 
-    /// Brings the GPU what is new in the scene, and leaves the message empty.
-    fn take(&mut self, changes: &mut Changes) -> Result<(), G::Error> {
+    fn apply(&mut self, changes: &mut SceneChanges) -> Result<(), G::Error> {
         let Some(viewport) = changes.viewport() else {
             return Ok(());
         };
@@ -348,26 +336,26 @@ impl<G: Gpu> Renderer<G> {
             layer.place = change.place;
             layer.track = change.track.cloned();
             layer.guest = change.guest;
-            layer.looks.resize(change.quads.slots as usize);
+            layer.plan.resize(change.quads.slots as usize);
             for told in change.quads.runs() {
                 let first = told.run.slots.start;
-                (layer.looks).take(first, told.rects, told.styles, viewport);
+                (layer.plan).update_pages(first, told.rects, told.styles, viewport);
             }
-            self.memory.take(&mut layer.quads, &change.quads)?;
-            self.memory.take(&mut layer.pictures, &change.pictures)?;
-            self.memory.take(&mut layer.glyphs, &change.glyphs)?;
+            self.memory.write_store(&mut layer.quads, &change.quads)?;
+            self.memory
+                .write_store(&mut layer.pictures, &change.pictures)?;
+            self.memory.write_store(&mut layer.glyphs, &change.glyphs)?;
             if let Some(shown) = change.shown {
                 layer.runs.clear();
                 layer.runs.extend_from_slice(shown);
             }
         }
-        self.textures.take(&mut self.memory, changes)?;
+        self.textures.update(&mut self.memory, changes)?;
         changes.clear();
         Ok(())
     }
 
-    /// Takes the layers that follow tracks to where they are at an instant.
-    fn advance(&mut self, now: Instant) {
+    fn advance_tracks(&mut self, now: Instant) {
         for layer in &mut self.layers {
             let Some(track) = &layer.track else { continue };
             layer.place = track.at(now);
@@ -377,32 +365,32 @@ impl<G: Gpu> Renderer<G> {
         }
     }
 
-    /// Clears the target and draws the scene as `changes` leave it; returns how many draw calls.
+    /// Applies the changes and draws the scene; returns the number of draw calls.
     pub fn draw(
         &mut self,
         target: &G::Target,
         clear: Rgba,
-        changes: &mut Changes,
+        changes: &mut SceneChanges,
     ) -> Result<u32, G::Error> {
         self.memory.trim();
-        self.take(changes)?;
-        self.advance(Instant::now());
+        self.apply(changes)?;
+        self.advance_tracks(Instant::now());
         let Some(viewport) = self.viewport else {
-            self.memory.gpu.pass(target, clear, |_| ())?;
+            self.memory.gpu.render_pass(target, clear, |_| ())?;
             return Ok(0);
         };
         let layers = self.order.iter().map(|index| &self.layers[*index as usize]);
-        let places = layers.map(|layer| (&layer.looks, &layer.place));
-        let start = Start::find(viewport, clear, places);
-        let now = self.memory.gpu.next();
+        let places = layers.map(|layer| (&layer.plan, &layer.place));
+        let start = FrameBackdrop::find(viewport, clear, places);
+        let now = self.memory.gpu.next_frame();
         let (layers, textures, opened) = (&mut self.layers, &mut self.textures, &self.opened);
         let mut draw_calls = 0;
-        self.memory.gpu.pass(target, start.clear, |pass| {
-            let mut pen = Pen::new(pass, viewport);
+        self.memory.gpu.render_pass(target, start.clear, |pass| {
+            let mut pen = LayerPainter::new(pass, viewport);
             for (at, index) in self.order.iter().enumerate().skip(start.layer) {
                 let layer = &mut layers[*index as usize];
-                pen.layer(layer, textures, start.slot(at), now);
-                pen.guest(layer, opened);
+                pen.draw_layer(layer, textures, start.slot(at), now);
+                pen.cut_hole(layer, opened);
             }
             draw_calls = pen.draw_calls;
         })?;
@@ -410,8 +398,7 @@ impl<G: Gpu> Renderer<G> {
     }
 }
 
-/// Draws layers in a pass, and tells it only of the state that changes between draws.
-struct Pen<'a, G: Gpu, P> {
+struct LayerPainter<'a, G: Gpu, P> {
     pass: &'a mut P,
     viewport: Viewport,
     clip: [u32; 4],
@@ -421,7 +408,7 @@ struct Pen<'a, G: Gpu, P> {
     draw_calls: u32,
 }
 
-impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
+impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
     fn new(pass: &'a mut P, viewport: Viewport) -> Self {
         Self {
             pass,
@@ -434,8 +421,7 @@ impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
         }
     }
 
-    /// Draws the boxes of a layer from a slot on, then its pictures and then its glyphs.
-    fn layer(
+    fn draw_layer(
         &mut self,
         layer: &mut DrawnLayer<G::Columns>,
         textures: &mut Textures<G::Texture>,
@@ -458,10 +444,10 @@ impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
         (self.pass).layer(&LayerConstants::new(&layer.place, self.viewport));
         if let Some(quads) = &mut layer.quads {
             quads.used = now;
-            let sight = self.viewport.sight(clip, &layer.place);
-            (layer.looks).runs(from, sight, &layer.place, |look, ahead, slots| {
-                self.take(Shader::of(look, ahead));
-                self.draw(quads, slots, ahead);
+            let sight = self.viewport.visible_rect(clip, &layer.place);
+            (layer.plan).runs(from, sight, &layer.place, |shader, ahead, slots| {
+                self.bind(Shader::for_box(shader, ahead));
+                self.draw_slots(quads, slots, ahead);
             });
         }
         if let Some(pictures) = &mut layer.pictures {
@@ -470,22 +456,21 @@ impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
                     continue;
                 };
                 (image.used, pictures.used) = (now, now);
-                self.take(Shader::Picture);
+                self.bind(Shader::Picture);
                 self.sample(&image.texture);
                 let first = run.first as u32;
-                self.draw(pictures, first..first + run.count as u32, 0);
+                self.draw_slots(pictures, first..first + run.count as u32, 0);
             }
         }
         if let (Some(glyphs), Some(atlas)) = (&mut layer.glyphs, &mut textures.atlas) {
             (atlas.used, glyphs.used) = (now, now);
-            self.take(Shader::Glyph);
+            self.bind(Shader::Glyph);
             self.sample(&atlas.texture);
-            self.draw(glyphs, 0..glyphs.slots, 0);
+            self.draw_slots(glyphs, 0..glyphs.slots, 0);
         }
     }
 
-    /// Leaves a hole where the guest of a layer that was just drawn is, if it is open.
-    fn guest(&mut self, layer: &DrawnLayer<G::Columns>, opened: &[u32]) {
+    fn cut_hole(&mut self, layer: &DrawnLayer<G::Columns>, opened: &[u32]) {
         let guest = layer.guest.filter(|guest| opened.contains(&guest.number));
         let (Some(Guest { slot, .. }), Some(quads)) = (guest, &layer.quads) else {
             return;
@@ -493,12 +478,12 @@ impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
         let clip = layer.place.clip;
         let is_seen = clip.is_none_or(|clip| self.viewport.scissor(clip).is_some());
         if is_seen && layer.place.opacity > 0.0 {
-            self.take(Shader::Hole);
-            self.draw(quads, slot..slot + 1, 0);
+            self.bind(Shader::Hole);
+            self.draw_slots(quads, slot..slot + 1, 0);
         }
     }
 
-    fn take(&mut self, shader: Shader) {
+    fn bind(&mut self, shader: Shader) {
         if self.shader != Some(shader) {
             self.shader = Some(shader);
             self.pass.shader(shader);
@@ -512,8 +497,7 @@ impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
         }
     }
 
-    /// Draws slots, each whole or in the four quads that are left around what one ahead hides.
-    fn draw(&mut self, span: &Span<G::Columns>, slots: Range<u32>, ahead: u32) {
+    fn draw_slots(&mut self, span: &StoreSpan<G::Columns>, slots: Range<u32>, ahead: u32) {
         let columns: &G::Columns = &span.part;
         if !std::ptr::eq(self.columns, columns) {
             self.columns = columns;
@@ -521,26 +505,26 @@ impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
         }
         let first = span.part.start() as u32;
         let quads = if ahead > 0 { 4 } else { 1 };
-        for (vertex, corners) in draws(first + slots.start..first + slots.end, quads) {
+        for (vertex, corners) in draw_calls(first + slots.start..first + slots.end, quads) {
             self.pass.draw(vertex, corners, ahead);
             self.draw_calls += 1;
         }
     }
 }
 
-/// A renderer on the thread that changes the scene, and the message on its way to it.
+/// A renderer that runs on the same thread as the scene.
 pub struct SceneRenderer<G: Gpu> {
     renderer: Renderer<G>,
-    told: Told,
-    changes: Changes,
+    told: ChangeTracker,
+    changes: SceneChanges,
 }
 
 impl<G: Gpu> SceneRenderer<G> {
     pub fn new(gpu: G) -> Self {
         Self {
             renderer: Renderer::new(gpu),
-            told: Told::default(),
-            changes: Changes::default(),
+            told: ChangeTracker::default(),
+            changes: SceneChanges::default(),
         }
     }
 
@@ -552,26 +536,26 @@ impl<G: Gpu> SceneRenderer<G> {
         self.renderer.gpu_mut()
     }
 
-    /// As `Renderer::open`.
+    /// Shows or hides the hole for a native view, from the next frame on.
     pub fn open(&mut self, guest: u32, open: bool) {
         self.renderer.open(guest, open);
     }
 
-    /// Copies what is new in the scene for the next `draw`, and leaves it clean.
+    /// Collects the changes of the scene for the next `draw` and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> SyncStats {
-        self.told.tell(scene, viewport, &mut self.changes)
+        self.told.collect(scene, viewport, &mut self.changes)
     }
 
-    /// Clears the target and draws the scene from the last `sync`; returns how many draw calls.
+    /// Draws the scene from the last `sync` and returns the number of draw calls.
     pub fn draw(&mut self, target: &G::Target, clear: Rgba) -> Result<u32, G::Error> {
         self.renderer.draw(target, clear, &mut self.changes)
     }
 
-    /// Lets go of what the GPU holds for the scene; the next `sync` brings all of it back. No frame
-    /// may still be on the GPU.
+    /// Frees the GPU memory of the scene; the next `sync` sends it again. No frame may be in
+    /// flight.
     pub fn release(&mut self) {
         self.renderer.release();
-        self.told = Told::default();
+        self.told = ChangeTracker::default();
         self.changes.clear();
     }
 }

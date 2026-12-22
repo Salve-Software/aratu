@@ -35,7 +35,7 @@ impl WindowRenderer for WindowBackend {
         self.surface.size()
     }
 
-    fn begin(&mut self) -> FrameStart {
+    fn begin_frame(&mut self) -> FrameStart {
         match self.surface.acquire(&self.gpu) {
             Acquired::Frame(frame) => {
                 self.frame = Some(frame);
@@ -63,7 +63,7 @@ impl WindowRenderer for WindowBackend {
         }
     }
 
-    fn release(&mut self) {
+    fn free_memory(&mut self) {
         self.quads.release();
     }
 

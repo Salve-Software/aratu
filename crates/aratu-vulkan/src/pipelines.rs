@@ -201,7 +201,7 @@ impl Pipelines {
         let cache = Cache::new(&self.device)?;
         let module = Module::new(&self.device, SPIRV)?;
         let names = Shader::ALL.map(|shader| {
-            (shader.functions()).map(|name| CString::new(name).expect("a name has no zeros"))
+            (shader.entry_points()).map(|name| CString::new(name).expect("a name has no zeros"))
         });
         let stages = names.each_ref().map(|[vertex, fragment]| {
             let stage = |stage, name| {
@@ -256,7 +256,7 @@ impl Pipelines {
                 .viewport_state(&viewport)
                 .rasterization_state(&raster)
                 .multisample_state(&samples)
-                .color_blend_state(&blends[usize::from(shader.takes_away())])
+                .color_blend_state(&blends[usize::from(shader.erases())])
                 .dynamic_state(&dynamic)
                 .layout(self.layout)
                 .render_pass(pass.handle)

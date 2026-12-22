@@ -1,5 +1,4 @@
-//! How each box is drawn: by the simplest shader that can, and without what a later box hides of
-//! it, unless changing to that costs more.
+//! Chooses the shader of each box and skips the pixels that later boxes hide.
 
 use std::ops::Range;
 
@@ -7,21 +6,19 @@ use aratu_scene::{PAGE_SLOTS, Placement, QuadStyle, Rect, Rgba, Store};
 
 use crate::Viewport;
 
-/// A shader of boxes, which draws all that the ones before it do: fills with corners all alike,
-/// then borders, gradients and corners that differ, and then shadows.
+/// The shaders for boxes; each one can also draw what the previous ones do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Look {
+pub enum BoxShader {
     #[default]
     Plain,
     Rich,
     Whole,
 }
 
-impl Look {
+impl BoxShader {
     pub const ALL: [Self; 3] = [Self::Plain, Self::Rich, Self::Whole];
 
-    /// The simplest one that draws a style.
-    fn of(style: &QuadStyle) -> Self {
+    fn for_style(style: &QuadStyle) -> Self {
         match style {
             style if style.is_plain() => Self::Plain,
             style if style.is_shadow() => Self::Whole,
@@ -30,36 +27,32 @@ impl Look {
     }
 }
 
-/// What a pixel costs each look: 1, 1.3 and 4.7 on SwiftShader, and 1, 1.9 and 1.6 on an M4.
-const PIXEL: [f32; 3] = [1.0, 1.5, 4.0];
-/// What a change costs, in pixels of the first look: 13,000 on SwiftShader, 21,000 on an M4.
-const CHANGE: f32 = 16_000.0;
-/// What the sixteen corners of a box with a part left out cost, in the same pixels.
-const CORNERS: f32 = 1_000.0;
-/// How many slots after a box the ones that may hide part of it are looked for.
-const AHEAD: usize = 8;
-/// The ways to draw a box: with each look, and with the last two without what another hides.
-const WAYS: [(Look, bool); 5] = [
-    (Look::Plain, false),
-    (Look::Rich, false),
-    (Look::Whole, false),
-    (Look::Rich, true),
-    (Look::Whole, true),
+// Relative cost per pixel: 1, 1.3 and 4.7 on SwiftShader; 1, 1.9 and 1.6 on an Apple M4.
+const PIXEL_COST: [f32; 3] = [1.0, 1.5, 4.0];
+// Cost of a pipeline change in pixels of the first shader: 13,000 on SwiftShader, 21,000 on an M4.
+const SWITCH_COST: f32 = 16_000.0;
+const SPLIT_COST: f32 = 1_000.0;
+const MAX_LOOKAHEAD: usize = 8;
+const VARIANTS: [(BoxShader, bool); 5] = [
+    (BoxShader::Plain, false),
+    (BoxShader::Rich, false),
+    (BoxShader::Whole, false),
+    (BoxShader::Rich, true),
+    (BoxShader::Whole, true),
 ];
 
-/// How far from whole pixels a box may be and still go over the whole viewport.
-const SLACK: f32 = 0.01;
+const EDGE_TOLERANCE: f32 = 0.01;
 
-/// The runs of slots each look draws in a layer, kept up with the pages that change.
+/// The runs of slots that each shader draws in a layer, updated with the pages that change.
 #[derive(Default)]
-pub struct Looks {
-    pages: Vec<Page>,
+pub struct BoxPlan {
+    pages: Vec<PagePlan>,
     covers: Vec<(u32, Rect, Rgba)>,
     slots: usize,
 }
 
-impl Looks {
-    /// Takes in the pages that changed, before they are flushed.
+impl BoxPlan {
+    /// Updates the pages that changed; must run before they are flushed.
     pub fn sync(&mut self, boxes: &Store<QuadStyle>, viewport: Viewport) {
         self.resize(boxes.slots());
         let pages = self.pages.len();
@@ -67,39 +60,45 @@ impl Looks {
             let first = page * PAGE_SLOTS;
             let slots = first..self.slots.min(first + PAGE_SLOTS);
             let (rects, styles) = (&boxes.rects()[slots.clone()], &boxes.styles()[slots]);
-            self.take(first, rects, styles, viewport);
+            self.update_pages(first, rects, styles, viewport);
         }
     }
 
-    /// Makes room for so many slots, with nothing yet in the ones there were not.
+    /// Sets the number of slots.
     pub fn resize(&mut self, slots: usize) {
         self.slots = slots;
-        self.pages.resize(slots.div_ceil(PAGE_SLOTS), Page::EMPTY);
+        self.pages
+            .resize(slots.div_ceil(PAGE_SLOTS), PagePlan::EMPTY);
         self.covers.retain(|(slot, ..)| (*slot as usize) < slots);
     }
 
-    /// Takes in whole pages as they are now, from the first slot of one of them on.
-    pub fn take(&mut self, first: usize, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) {
+    /// Updates whole pages with their current content, starting at slot `first`.
+    pub fn update_pages(
+        &mut self,
+        first: usize,
+        rects: &[Rect],
+        styles: &[QuadStyle],
+        viewport: Viewport,
+    ) {
         let pages = rects.chunks(PAGE_SLOTS).zip(styles.chunks(PAGE_SLOTS));
         for (page, (rects, styles)) in (first / PAGE_SLOTS..).zip(pages) {
-            let sketch = Sketch::new(rects, styles);
-            self.pages[page] = Page::new(&sketch, rects, styles, viewport);
-            self.cover(page, &sketch, rects, styles, viewport);
+            let sketch = PageSummary::new(rects, styles);
+            self.pages[page] = PagePlan::new(&sketch, rects, styles, viewport);
+            self.find_backdrops(page, &sketch, rects, styles, viewport);
         }
     }
 
-    /// Notes the boxes of a page that can hide everything before them.
-    fn cover(
+    fn find_backdrops(
         &mut self,
         page: usize,
-        sketch: &Sketch,
+        sketch: &PageSummary,
         rects: &[Rect],
         styles: &[QuadStyle],
         viewport: Viewport,
     ) {
         (self.covers).retain(|(slot, ..)| *slot as usize / PAGE_SLOTS != page);
-        let slack = SLACK / viewport.scale;
-        let [width, height] = viewport.points().map(|side| side - slack);
+        let slack = EDGE_TOLERANCE / viewport.scale;
+        let [width, height] = viewport.logical_size().map(|side| side - slack);
         if sketch.widest < width || sketch.tallest < height {
             return;
         }
@@ -112,16 +111,15 @@ impl Looks {
         }
     }
 
-    /// The last box that goes over the whole viewport from a place, and the color it paints it.
     fn backdrop(&self, viewport: Viewport, place: &Placement) -> Option<(u32, Rgba)> {
         let whole = [0, 0, viewport.width, viewport.height];
         let clip = place
             .clip
             .map_or(Some(whole), |clip| viewport.scissor(clip));
-        if clip != Some(whole) || !is_solid(place) {
+        if clip != Some(whole) || !keeps_occlusion(place) {
             return None;
         }
-        let ([width, height], slack) = (viewport.points(), SLACK / viewport.scale);
+        let ([width, height], slack) = (viewport.logical_size(), EDGE_TOLERANCE / viewport.scale);
         let is_whole = |rect: &Rect| {
             let [x, y] = [rect.x + place.offset[0], rect.y + place.offset[1]];
             let [w, h] = [rect.w + place.stretch[0], rect.h + place.stretch[1]];
@@ -134,16 +132,16 @@ impl Looks {
         Some((last.0, last.2))
     }
 
-    /// Goes over the runs from a slot on, in order, but for the pages with nothing in `sight`: the
-    /// look, how far ahead of each box is one that may hide part of it, or zero, and the slots.
+    /// Visits the runs from slot `from` on that are in `sight`, with their shader and the distance
+    /// to the box that hides part of each one.
     pub fn runs(
         &self,
         from: u32,
         sight: Rect,
         place: &Placement,
-        mut draw: impl FnMut(Look, u32, Range<u32>),
+        mut draw: impl FnMut(BoxShader, u32, Range<u32>),
     ) {
-        let hides = is_solid(place);
+        let hides = keeps_occlusion(place);
         let [wider, taller] = place.stretch.map(|by| by.max(0.0));
         let sight = Rect {
             x: sight.x - wider,
@@ -151,7 +149,7 @@ impl Looks {
             w: sight.w + wider,
             h: sight.h + taller,
         };
-        let (mut last, mut run) = ((Look::Plain, 0), 0..0);
+        let (mut last, mut run) = ((BoxShader::Plain, 0), 0..0);
         let from = from as usize;
         for (at, page) in self.pages.iter().enumerate().skip(from / PAGE_SLOTS) {
             if !page.is_in(sight) {
@@ -163,19 +161,19 @@ impl Looks {
             let reaches = self.slots.saturating_sub(first + ahead);
             let mut slot = from.saturating_sub(first);
             while slot < count {
-                let (look, is_cut, length) = page.run(slot);
+                let (shader, is_cut, length) = page.run_at(slot);
                 let is_cut = is_cut && hides && slot < reaches;
                 let most = if is_cut { count.min(reaches) } else { count };
                 let end = (slot + length).min(most);
                 let slots = (first + slot) as u32..(first + end) as u32;
-                let way = (look, if is_cut { ahead as u32 } else { 0 });
+                let way = (shader, if is_cut { ahead as u32 } else { 0 });
                 if (way, slots.start) == (last, run.end) {
                     run.end = slots.end;
                 } else {
                     let before = std::mem::replace(&mut run, slots);
-                    let (look, ahead) = std::mem::replace(&mut last, way);
+                    let (shader, ahead) = std::mem::replace(&mut last, way);
                     if !before.is_empty() {
-                        draw(look, ahead, before);
+                        draw(shader, ahead, before);
                     }
                 }
                 slot = end;
@@ -187,29 +185,29 @@ impl Looks {
     }
 }
 
-/// Whether what a box hides of another is the same from this place: whole, and not turned.
-fn is_solid(place: &Placement) -> bool {
+fn keeps_occlusion(place: &Placement) -> bool {
     let [_, b, c, _] = place.transform.matrix;
     place.opacity >= 1.0 && [b, c] == [0.0; 2]
 }
 
-/// Where a frame starts: after the last box that hides all before it, and cleared to its color.
+/// Where a frame starts: after the last box that covers the viewport, whose color becomes the clear
+/// color.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Start {
+pub struct FrameBackdrop {
     pub layer: usize,
     slot: u32,
     pub clear: Rgba,
 }
 
-impl Start {
-    /// Goes over the layers from the last one painted; with no such box all of them are drawn.
+impl FrameBackdrop {
+    /// Finds the topmost box that covers the viewport.
     pub fn find<'a, L>(viewport: Viewport, clear: Rgba, layers: L) -> Self
     where
-        L: DoubleEndedIterator<Item = (&'a Looks, &'a Placement)> + ExactSizeIterator,
+        L: DoubleEndedIterator<Item = (&'a BoxPlan, &'a Placement)> + ExactSizeIterator,
     {
         let mut layers = layers.enumerate().rev();
-        let found = layers.find_map(|(layer, (looks, place))| {
-            let (slot, clear) = looks.backdrop(viewport, place)?;
+        let found = layers.find_map(|(layer, (plan, place))| {
+            let (slot, clear) = plan.backdrop(viewport, place)?;
             let slot = slot + 1;
             Some(Self { layer, slot, clear })
         });
@@ -217,16 +215,14 @@ impl Start {
         found.unwrap_or(Self { layer, slot, clear })
     }
 
-    /// The first slot of a layer to draw.
+    /// Returns the first slot of a layer to draw.
     pub fn slot(&self, layer: usize) -> u32 {
         if layer == self.layer { self.slot } else { 0 }
     }
 }
 
-/// The slots of a page that the second and the third look draw, the ones without what the box so
-/// many slots ahead hides, and what all of them cover.
 #[derive(Clone, Copy)]
-struct Page {
+struct PagePlan {
     rich: u64,
     whole: u64,
     cut: u64,
@@ -235,31 +231,29 @@ struct Page {
     high: [f32; 2],
 }
 
-/// What has to be drawn of a slot: the look it takes at least, its pixels, how many of them
-/// another box hides, and whether that one would be in the next page.
 #[derive(Clone, Copy, Default)]
-struct Need {
-    look: Look,
+struct BoxCost {
+    shader: BoxShader,
     pixels: f32,
     hidden: f32,
     is_beyond: bool,
 }
 
-impl Need {
+impl BoxCost {
     fn cost(&self, way: usize) -> f32 {
-        let (look, is_cut) = WAYS[way];
-        if look < self.look {
+        let (shader, is_cut) = VARIANTS[way];
+        if shader < self.shader {
             return f32::INFINITY;
         }
         match is_cut && self.pixels > 0.0 {
-            false => self.pixels * PIXEL[look as usize],
-            true if self.is_beyond => self.pixels * PIXEL[self.look as usize],
-            true => (self.pixels - self.hidden) * PIXEL[look as usize] + CORNERS,
+            false => self.pixels * PIXEL_COST[shader as usize],
+            true if self.is_beyond => self.pixels * PIXEL_COST[self.shader as usize],
+            true => (self.pixels - self.hidden) * PIXEL_COST[shader as usize] + SPLIT_COST,
         }
     }
 }
 
-impl Page {
+impl PagePlan {
     const EMPTY: Self = Self {
         rich: 0,
         whole: 0,
@@ -269,76 +263,74 @@ impl Page {
         high: [f32::NEG_INFINITY; 2],
     };
 
-    fn new(sketch: &Sketch, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) -> Self {
+    fn new(sketch: &PageSummary, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) -> Self {
         let density = viewport.scale * viewport.scale;
         let page = Self {
             low: sketch.low,
             high: sketch.high,
             ..Self::EMPTY
         };
-        let is_simple = !sketch.has_others && sketch.largest * density <= CHANGE;
+        let is_simple = !sketch.has_others && sketch.largest * density <= SWITCH_COST;
         match is_simple {
             true => page,
-            false => page.divided(rects, styles, density),
+            false => page.with_shaders(rects, styles, density),
         }
     }
 
-    /// The page with a look for each of its boxes, of which some are large or more than a fill.
-    fn divided(mut self, rects: &[Rect], styles: &[QuadStyle], density: f32) -> Self {
-        let mut boxes = [Need::default(); PAGE_SLOTS];
-        let (mut most, mut least, mut largest) = (Look::Plain, Look::Whole, 0.0_f32);
+    fn with_shaders(mut self, rects: &[Rect], styles: &[QuadStyle], density: f32) -> Self {
+        let mut boxes = [BoxCost::default(); PAGE_SLOTS];
+        let (mut most, mut least, mut largest) = (BoxShader::Plain, BoxShader::Whole, 0.0_f32);
         for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
             if rect.w.max(rect.h) <= 0.0 || style.is_transparent() {
                 continue;
             }
-            let [low, high] = painted(rect, style);
-            let look = Look::of(style);
+            let [low, high] = painted_bounds(rect, style);
+            let shader = BoxShader::for_style(style);
             for side in 0..2 {
                 self.low[side] = self.low[side].min(low[side]);
                 self.high[side] = self.high[side].max(high[side]);
             }
             let pixels = (high[0] - low[0]) * (high[1] - low[1]) * density;
-            boxes[slot] = Need {
-                look,
+            boxes[slot] = BoxCost {
+                shader,
                 pixels,
-                ..Need::default()
+                ..BoxCost::default()
             };
-            (most, least) = (most.max(look), least.min(look));
+            (most, least) = (most.max(shader), least.min(shader));
             largest = largest.max(pixels);
         }
-        if largest > CHANGE {
-            self.ahead = hide(rects, styles, density, &mut boxes);
+        if largest > SWITCH_COST {
+            self.ahead = find_occluders(rects, styles, density, &mut boxes);
         }
         if most == least && self.ahead == 0 {
             match most {
-                Look::Plain => {}
-                Look::Rich => self.rich = u64::MAX,
-                Look::Whole => self.whole = u64::MAX,
+                BoxShader::Plain => {}
+                BoxShader::Rich => self.rich = u64::MAX,
+                BoxShader::Whole => self.whole = u64::MAX,
             }
-        } else if most > Look::Plain || self.ahead > 0 {
-            let ways = if self.ahead > 0 { WAYS.len() } else { 3 };
-            for (slot, way) in cheapest(&boxes, ways).into_iter().enumerate() {
-                let (look, is_cut) = WAYS[way];
-                self.rich |= u64::from(look == Look::Rich) << slot;
-                self.whole |= u64::from(look == Look::Whole) << slot;
+        } else if most > BoxShader::Plain || self.ahead > 0 {
+            let ways = if self.ahead > 0 { VARIANTS.len() } else { 3 };
+            for (slot, way) in cheapest_variants(&boxes, ways).into_iter().enumerate() {
+                let (shader, is_cut) = VARIANTS[way];
+                self.rich |= u64::from(shader == BoxShader::Rich) << slot;
+                self.whole |= u64::from(shader == BoxShader::Whole) << slot;
                 self.cut |= u64::from(is_cut) << slot;
             }
         }
         self
     }
 
-    /// The look of a slot, whether part of it may be left out, and how many from it on are alike.
-    fn run(&self, slot: usize) -> (Look, bool, usize) {
+    fn run_at(&self, slot: usize) -> (BoxShader, bool, usize) {
         let masks = [self.rich, self.whole, self.cut].map(|mask| mask >> slot);
         let [is_rich, is_whole, is_cut] = masks.map(|mask| mask & 1 == 1);
         let alike = masks.map(|mask| if mask & 1 == 1 { mask } else { !mask });
-        let look = match (is_rich, is_whole) {
-            (true, _) => Look::Rich,
-            (_, true) => Look::Whole,
-            _ => Look::Plain,
+        let shader = match (is_rich, is_whole) {
+            (true, _) => BoxShader::Rich,
+            (_, true) => BoxShader::Whole,
+            _ => BoxShader::Plain,
         };
         let length = (alike[0] & alike[1] & alike[2]).trailing_ones();
-        (look, is_cut, length as usize)
+        (shader, is_cut, length as usize)
     }
 
     fn is_in(&self, sight: Rect) -> bool {
@@ -349,9 +341,7 @@ impl Page {
     }
 }
 
-/// A page at a glance: what its boxes cover, but for the blur of shadows, how large they get, and
-/// whether some have more than a fill.
-struct Sketch {
+struct PageSummary {
     low: [f32; 2],
     high: [f32; 2],
     widest: f32,
@@ -360,8 +350,7 @@ struct Sketch {
     has_others: bool,
 }
 
-impl Sketch {
-    /// Has no branches, to be done for several slots at once.
+impl PageSummary {
     fn new(rects: &[Rect], styles: &[QuadStyle]) -> Self {
         let mut ends = [f32::INFINITY; 4];
         let (mut sizes, mut has_others) = ([0.0_f32; 4], false);
@@ -389,15 +378,18 @@ impl Sketch {
     }
 }
 
-/// The ends of what a box paints, the blur of a shadow included.
-fn painted(rect: &Rect, style: &QuadStyle) -> [[f32; 2]; 2] {
+fn painted_bounds(rect: &Rect, style: &QuadStyle) -> [[f32; 2]; 2] {
     let reach = style.shadow_margin();
     let low = [rect.x - reach, rect.y - reach];
     [low, [rect.x + rect.w + reach, rect.y + rect.h + reach]]
 }
 
-/// How far ahead are the boxes that hide the most of others, or zero, noting what they hide.
-fn hide(rects: &[Rect], styles: &[QuadStyle], density: f32, boxes: &mut [Need; PAGE_SLOTS]) -> u8 {
+fn find_occluders(
+    rects: &[Rect],
+    styles: &[QuadStyle],
+    density: f32,
+    boxes: &mut [BoxCost; PAGE_SLOTS],
+) -> u8 {
     let mut parts = [None; PAGE_SLOTS];
     for (part, (rect, style)) in parts.iter_mut().zip(rects.iter().zip(styles)) {
         *part = style.opaque_rect(*rect);
@@ -406,22 +398,22 @@ fn hide(rects: &[Rect], styles: &[QuadStyle], density: f32, boxes: &mut [Need; P
         let Some(Rect { x, y, w, h }) = parts.get(by).copied().flatten() else {
             return 0.0;
         };
-        let [low, high] = painted(&rects[slot], &styles[slot]);
+        let [low, high] = painted_bounds(&rects[slot], &styles[slot]);
         let across = high[0].min(x + w) - low[0].max(x);
         let down = high[1].min(y + h) - low[1].max(y);
         across.max(0.0) * down.max(0.0) * density
     };
-    let mut saved = [0.0_f32; AHEAD + 1];
+    let mut saved = [0.0_f32; MAX_LOOKAHEAD + 1];
     for (slot, need) in boxes.iter().enumerate() {
-        if need.pixels > CHANGE {
+        if need.pixels > SWITCH_COST {
             for (ahead, saved) in saved.iter_mut().enumerate().skip(1) {
-                *saved += hidden(slot, slot + ahead) * PIXEL[need.look as usize];
+                *saved += hidden(slot, slot + ahead) * PIXEL_COST[need.shader as usize];
             }
         }
     }
     let mut ahead = 0;
     for (at, by) in saved.iter().enumerate() {
-        if *by > saved[ahead].max(CHANGE) {
+        if *by > saved[ahead].max(SWITCH_COST) {
             ahead = at;
         }
     }
@@ -436,8 +428,7 @@ fn hide(rects: &[Rect], styles: &[QuadStyle], density: f32, boxes: &mut [Need; P
     ahead as u8
 }
 
-/// The ways of the first so many that cost the least for boxes one after the other.
-fn cheapest(boxes: &[Need; PAGE_SLOTS], ways: usize) -> [usize; PAGE_SLOTS] {
+fn cheapest_variants(boxes: &[BoxCost; PAGE_SLOTS], ways: usize) -> [usize; PAGE_SLOTS] {
     let least = |costs: &[f32]| {
         let mut least = 0;
         for way in 1..costs.len() {
@@ -447,11 +438,11 @@ fn cheapest(boxes: &[Need; PAGE_SLOTS], ways: usize) -> [usize; PAGE_SLOTS] {
         }
         least
     };
-    let mut costs = [0.0; WAYS.len()];
-    let mut before = [[0; WAYS.len()]; PAGE_SLOTS];
+    let mut costs = [0.0; VARIANTS.len()];
+    let mut before = [[0; VARIANTS.len()]; PAGE_SLOTS];
     for (from, need) in before.iter_mut().zip(boxes) {
         let other = least(&costs[..ways]);
-        let changed = costs[other] + CHANGE;
+        let changed = costs[other] + SWITCH_COST;
         for (way, cost) in costs[..ways].iter_mut().enumerate() {
             from[way] = if *cost <= changed { way } else { other };
             *cost = cost.min(changed) + need.cost(way);
@@ -470,10 +461,10 @@ fn cheapest(boxes: &[Need; PAGE_SLOTS], ways: usize) -> [usize; PAGE_SLOTS] {
 mod tests {
     use super::*;
 
-    fn cost(boxes: &[Need], ways: &[usize]) -> f32 {
+    fn cost(boxes: &[BoxCost], ways: &[usize]) -> f32 {
         let pixels = (boxes.iter().zip(ways)).map(|(need, way)| need.cost(*way));
         let changes = ways.windows(2).filter(|pair| pair[0] != pair[1]).count();
-        pixels.sum::<f32>() + changes as f32 * CHANGE
+        pixels.sum::<f32>() + changes as f32 * SWITCH_COST
     }
 
     #[test]
@@ -485,12 +476,12 @@ mod tests {
             (seed >> 16) % end
         };
         for round in 0..300 {
-            let ways = [3, WAYS.len()][round % 2];
-            let mut boxes = [Need::default(); PAGE_SLOTS];
+            let ways = [3, VARIANTS.len()][round % 2];
+            let mut boxes = [BoxCost::default(); PAGE_SLOTS];
             for need in &mut boxes[..BOXES] {
                 let pixels = below(40_000) as f32;
-                *need = Need {
-                    look: Look::ALL[below(3) as usize],
+                *need = BoxCost {
+                    shader: BoxShader::ALL[below(3) as usize],
                     pixels,
                     hidden: pixels * below(3) as f32 / 2.0,
                     is_beyond: below(5) == 0,
@@ -507,7 +498,7 @@ mod tests {
                     cost(taken, &each)
                 })
                 .fold(f32::INFINITY, f32::min);
-            let found = cost(taken, &cheapest(&boxes, ways)[..BOXES]);
+            let found = cost(taken, &cheapest_variants(&boxes, ways)[..BOXES]);
             assert!(
                 (found - least).abs() < 1.0,
                 "round {round}: {found}, {least}"

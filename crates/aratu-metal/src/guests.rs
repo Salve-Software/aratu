@@ -261,13 +261,13 @@ impl Drop for Seat {
 }
 
 /// The view with the layers of the scene, and with the app's views among them by their numbers.
-pub struct Stage {
+pub struct TestBackend {
     view: Retained<View>,
     seats: RefCell<HashMap<u32, Seat>>,
     main: MainThreadMarker,
 }
 
-impl Stage {
+impl TestBackend {
     /// A stage in no window, for tests and screenshots.
     pub fn alone(main: MainThreadMarker) -> Rc<Self> {
         Rc::new(Self {

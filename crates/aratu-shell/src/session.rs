@@ -236,7 +236,7 @@ impl<A: App> Session<A> {
     ) -> Step {
         let _part = trace::part(c"frame");
         let before_acquire = Instant::now();
-        match renderer.begin() {
+        match renderer.begin_frame() {
             FrameStart::Ready => {}
             FrameStart::Retry => return Step::Retry,
             FrameStart::Skip => return Step::Skipped,
@@ -333,7 +333,7 @@ mod tests {
             (8, 8)
         }
 
-        fn begin(&mut self) -> FrameStart {
+        fn begin_frame(&mut self) -> FrameStart {
             std::mem::replace(&mut self.0, FrameStart::Ready)
         }
 

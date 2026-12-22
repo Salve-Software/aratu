@@ -1,13 +1,10 @@
-//! Holes for what others show under the window.
-
 use aratu_scene::{Corners, LayerId, QuadStyle, Rect, Rgba, Scene};
 
-use super::{BLUE, GREEN, RED, Stage, WHITE};
+use super::{BLUE, GREEN, RED, TestBackend, WHITE};
 
 const CLEAR: Rgba = Rgba::TRANSPARENT;
 
-/// A red box all over, under a layer with a guest of number 3 in the box given.
-fn hosting(place: Rect, style: QuadStyle) -> (Scene, LayerId) {
+fn scene_with_native_view(place: Rect, style: QuadStyle) -> (Scene, LayerId) {
     let mut scene = Scene::new();
     let [below, middle] = [(); 2].map(|()| scene.push_layer());
     let whole = Rect::new(0.0, 0.0, 40.0, 40.0);
@@ -17,20 +14,20 @@ fn hosting(place: Rect, style: QuadStyle) -> (Scene, LayerId) {
     (scene, middle)
 }
 
-pub fn a_guest_that_is_open_leaves_a_hole_as_round_as_its_box<S: Stage>() {
+pub fn a_guest_that_is_open_leaves_a_hole_as_round_as_its_box<S: TestBackend>() {
     let Some(mut stage) = S::open(40, 40, 1.0) else {
         return;
     };
     let style = QuadStyle::default().radius(8.0).corners(Corners::TOP);
-    let (mut scene, middle) = hosting(Rect::new(10.0, 10.0, 20.0, 20.0), style);
+    let (mut scene, middle) = scene_with_native_view(Rect::new(10.0, 10.0, 20.0, 20.0), style);
     let own = Rect::new(8.0, 8.0, 10.0, 10.0);
     scene[middle].quads.insert(own, QuadStyle::fill(BLUE));
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!([shot.at(20, 20), shot.at(12, 12)], [RED, BLUE], "not yet");
 
     stage.open_guest(3, true);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(20, 20), CLEAR);
     assert_eq!(shot.at(15, 15), CLEAR, "over what is the layer's own");
     assert_eq!(shot.at(9, 9), BLUE, "beside it");
@@ -39,14 +36,15 @@ pub fn a_guest_that_is_open_leaves_a_hole_as_round_as_its_box<S: Stage>() {
     assert_eq!(shot.at(31, 20), RED);
 
     stage.open_guest(3, false);
-    assert_eq!(stage.shoot(WHITE).at(20, 20), RED, "closed again");
+    assert_eq!(stage.screenshot(WHITE).at(20, 20), RED, "closed again");
 }
 
-pub fn what_is_over_a_guest_is_over_its_hole<S: Stage>() {
+pub fn what_is_over_a_guest_is_over_its_hole<S: TestBackend>() {
     let Some(mut stage) = S::open(40, 40, 1.0) else {
         return;
     };
-    let (mut scene, _) = hosting(Rect::new(10.0, 10.0, 20.0, 20.0), QuadStyle::default());
+    let (mut scene, _) =
+        scene_with_native_view(Rect::new(10.0, 10.0, 20.0, 20.0), QuadStyle::default());
     let above = scene.push_layer();
     let half = QuadStyle::fill(Rgba::new(0, 0, 255, 128));
     scene[above]
@@ -57,22 +55,23 @@ pub fn what_is_over_a_guest_is_over_its_hole<S: Stage>() {
         .insert(Rect::new(0.0, 12.0, 14.0, 4.0), half);
     stage.sync(&mut scene);
     stage.open_guest(3, true);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!([shot.at(15, 25), shot.at(25, 25)], [CLEAR, GREEN]);
     assert_eq!(shot.at(35, 35), GREEN);
     let Rgba([red, _, blue, alpha]) = shot.at(12, 14);
     assert_eq!([red, blue, alpha], [0, 128, 128], "half over nothing");
 }
 
-pub fn a_hole_fades_moves_and_is_cut_with_its_layer<S: Stage>() {
+pub fn a_hole_fades_moves_and_is_cut_with_its_layer<S: TestBackend>() {
     let Some(mut stage) = S::open(40, 40, 1.0) else {
         return;
     };
-    let (mut scene, middle) = hosting(Rect::new(10.0, 10.0, 20.0, 20.0), QuadStyle::default());
+    let (mut scene, middle) =
+        scene_with_native_view(Rect::new(10.0, 10.0, 20.0, 20.0), QuadStyle::default());
     stage.open_guest(3, true);
     scene[middle].set_opacity(0.5);
     stage.sync(&mut scene);
-    let Rgba([red, _, _, alpha]) = stage.shoot(WHITE).at(20, 20);
+    let Rgba([red, _, _, alpha]) = stage.screenshot(WHITE).at(20, 20);
     assert!(
         red.abs_diff(128) < 2 && alpha.abs_diff(128) < 2,
         "{red} {alpha}"
@@ -82,11 +81,11 @@ pub fn a_hole_fades_moves_and_is_cut_with_its_layer<S: Stage>() {
     scene[middle].set_offset([5.0, -10.0]);
     scene[middle].set_clip(Some(Rect::new(0.0, 0.0, 40.0, 8.0)));
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!([shot.at(16, 2), shot.at(34, 7)], [CLEAR, CLEAR]);
     assert_eq!([shot.at(13, 2), shot.at(20, 9)], [RED, RED]);
 
     scene[middle].set_opacity(0.0);
     stage.sync(&mut scene);
-    assert_eq!(stage.shoot(WHITE).at(16, 2), RED, "nothing of it");
+    assert_eq!(stage.screenshot(WHITE).at(16, 2), RED, "nothing of it");
 }

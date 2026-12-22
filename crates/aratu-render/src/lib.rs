@@ -1,12 +1,11 @@
-//! The renderer every GPU backend shares, what it asks of the GPU's API, the contract with the
-//! shell and the pixel tests that all of them pass.
+//! The renderer shared by every GPU backend, and the interface with the shell.
 
 mod blocks;
+mod box_plan;
 mod changes;
 #[cfg(feature = "conformance")]
 pub mod conformance;
 mod gpu;
-mod looks;
 mod renderer;
 mod staging;
 
@@ -14,14 +13,14 @@ use std::ops::Range;
 
 use aratu_scene::{Placement, Rect, Rgba, Scene};
 
-pub use blocks::{Blocks, Part};
-pub use changes::{AtlasChange, Changes, LayerChange, RunChange, StoreChange, Told};
-pub use gpu::{Gpu, LayerConstants, Pass, Shader, Texels};
-pub use looks::{Look, Looks, Start};
+pub use blocks::{Allocation, BlockAllocator};
+pub use box_plan::{BoxPlan, BoxShader, FrameBackdrop};
+pub use changes::{AtlasChange, ChangeTracker, LayerChange, RunChange, SceneChanges, StoreChange};
+pub use gpu::{Gpu, LayerConstants, Pass, Shader, TexelFormat};
 pub use renderer::{Renderer, SceneRenderer};
 pub use staging::Staging;
 
-/// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.
+/// The drawing area in physical pixels; `scale` is the number of them per logical pixel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
     pub width: u32,
@@ -30,12 +29,12 @@ pub struct Viewport {
 }
 
 impl Viewport {
-    /// How wide and tall it is in logical pixels.
-    pub fn points(&self) -> [f32; 2] {
+    /// Returns the size in logical pixels.
+    pub fn logical_size(&self) -> [f32; 2] {
         [self.width, self.height].map(|side| side as f32 / self.scale)
     }
 
-    /// `clip` in whole pixels and cut to the viewport; `None` when none of it is inside.
+    /// Converts a clip to whole pixels inside the viewport; `None` when nothing is left.
     pub fn scissor(&self, clip: Rect) -> Option<[u32; 4]> {
         let edge =
             |value: f32, limit: u32| ((value * self.scale).round().max(0.0) as u32).min(limit);
@@ -47,8 +46,9 @@ impl Viewport {
         (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
     }
 
-    /// What a layer placed there shows inside a scissor, and a pixel around, in its own points.
-    pub fn sight(&self, scissor: [u32; 4], place: &Placement) -> Rect {
+    /// Returns the part of a layer visible through a scissor, one pixel larger, in the layer's
+    /// coordinates.
+    pub fn visible_rect(&self, scissor: [u32; 4], place: &Placement) -> Rect {
         let [x, y, width, height] = scissor.map(|side| side as f32);
         let seen = [x - 1.0, y - 1.0, width + 2.0, height + 2.0].map(|side| side / self.scale);
         let [x, y, w, h] = seen;
@@ -57,18 +57,19 @@ impl Viewport {
     }
 }
 
-/// The most quads drawn at once, which numbers of sixteen bits are enough for the vertices of.
-pub const QUADS_A_DRAW: u32 = 4_096;
+/// The most quads whose vertices a 16-bit index can address.
+pub const MAX_QUADS_PER_DRAW: u32 = 4_096;
 
-/// The two triangles of each quad of a draw, for shaders that number four vertices a quad.
-pub fn triangles() -> impl Iterator<Item = u16> {
-    let quads = 0..QUADS_A_DRAW as u16;
+/// Returns the indices of two triangles per quad, for one draw call.
+pub fn quad_indices() -> impl Iterator<Item = u16> {
+    let quads = 0..MAX_QUADS_PER_DRAW as u16;
     quads.flat_map(|quad| [0, 1, 2, 2, 1, 3].map(|corner| 4 * quad + corner))
 }
 
-/// The draws a run of slots takes, of so many quads each: the first vertex and how many indices.
-pub fn draws(slots: Range<u32>, quads: u32) -> impl Iterator<Item = (i32, u32)> {
-    let most = QUADS_A_DRAW / quads;
+/// Splits a run of slots into draw calls of up to `quads`; returns the base vertex and index count
+/// of each.
+pub fn draw_calls(slots: Range<u32>, quads: u32) -> impl Iterator<Item = (i32, u32)> {
+    let most = MAX_QUADS_PER_DRAW / quads;
     let end = slots.end;
     slots.step_by(most as usize).map(move |first| {
         let count = (end - first).min(most);
@@ -76,7 +77,7 @@ pub fn draws(slots: Range<u32>, quads: u32) -> impl Iterator<Item = (i32, u32)> 
     })
 }
 
-/// What one `sync` sent to the GPU.
+/// What a `sync` uploaded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncStats {
     pub bytes: u64,
@@ -90,7 +91,7 @@ impl SyncStats {
     }
 }
 
-/// Result of asking for the next frame: draw, ask again or wait for the next event.
+/// The result of asking for the next frame: draw, ask again, or wait for the next event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameStart {
     Ready,
@@ -98,39 +99,39 @@ pub enum FrameStart {
     Skip,
 }
 
-/// A backend drawing into a window; the shell calls the steps of a frame in this order.
+/// A backend that draws in a window. The shell calls the steps of a frame in this order.
 pub trait WindowRenderer {
     fn resize(&mut self, width: u32, height: u32);
 
     fn size(&self) -> (u32, u32);
 
-    /// Waits for the next drawable; with vsync, this is where an early frame sleeps.
-    fn begin(&mut self) -> FrameStart;
+    /// Waits for the next drawable; with vsync, an early frame blocks here.
+    fn begin_frame(&mut self) -> FrameStart;
 
-    /// Sends to the GPU only what changed in the scene and leaves it clean.
+    /// Uploads what changed in the scene and marks it clean.
     fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats;
 
-    /// Whether layers on a track go on by themselves between frames, once synced.
+    /// Returns whether layers on a track keep moving between frames.
     fn plays_tracks(&self) -> bool {
         false
     }
 
-    /// Whether what changes place while the platform moves something can go along with it.
-    fn slides(&self) -> bool {
+    /// Returns whether layout changes can be animated along with the platform's keyboard.
+    fn follows_animations(&self) -> bool {
         false
     }
 
     /// Draws into the drawable from `begin` and returns the number of draw calls.
     fn render(&mut self, clear: Rgba) -> u32;
 
-    /// Lets go of what only frames in a row need, as none came for a while. Asks for one more, by
-    /// `true`, when the scene can be shown from then on with less.
-    fn rest(&mut self) -> bool {
+    /// Frees what only consecutive frames need. Returns `true` to ask for one more frame, after
+    /// which the scene is shown with less memory.
+    fn enter_idle(&mut self) -> bool {
         false
     }
 
-    /// Lets go of what the GPU holds for the scene, out of sight; the next frame brings it back.
-    fn release(&mut self) {}
+    /// Frees the GPU memory of a scene that is out of sight; the next frame uploads it again.
+    fn free_memory(&mut self) {}
 
     fn present(&mut self);
 }
@@ -154,27 +155,34 @@ mod tests {
         };
         let whole = [0, 0, 100, 200];
         assert_eq!(
-            viewport.sight(whole, &place),
+            viewport.visible_rect(whole, &place),
             Rect::new(-0.5, 299.5, 51.0, 101.0)
         );
         place.transform = Transform::around([0.0, 0.0], 0.5, 0.0);
         assert_eq!(
-            viewport.sight(whole, &place),
+            viewport.visible_rect(whole, &place),
             Rect::new(-1.0, 299.0, 102.0, 202.0)
         );
         place.transform = Transform::around([0.0, 0.0], 0.0, 0.0);
-        assert_eq!(viewport.sight(whole, &place).w, 0.0, "it shows nothing");
+        assert_eq!(
+            viewport.visible_rect(whole, &place).w,
+            0.0,
+            "it shows nothing"
+        );
     }
 
     #[test]
     fn a_long_run_takes_a_draw_for_as_many_quads_as_there_are_indices_for() {
-        let of = |slots, quads| draws(slots, quads).collect::<Vec<_>>();
+        let of = |slots, quads| draw_calls(slots, quads).collect::<Vec<_>>();
         assert_eq!(of(3..10, 1), [(12, 42)]);
         assert_eq!(of(0..5_000, 1), [(0, 24_576), (16_384, 904 * 6)]);
         assert_eq!(of(2..1_030, 4), [(32, 24_576), (16_416, 4 * 24)]);
         assert_eq!(of(7..7, 1), []);
-        assert_eq!(triangles().count(), 24_576);
-        assert_eq!(triangles().max(), Some(4 * QUADS_A_DRAW as u16 - 1));
+        assert_eq!(quad_indices().count(), 24_576);
+        assert_eq!(
+            quad_indices().max(),
+            Some(4 * MAX_QUADS_PER_DRAW as u16 - 1)
+        );
     }
 
     #[test]

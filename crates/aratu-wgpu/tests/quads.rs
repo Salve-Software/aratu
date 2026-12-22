@@ -1,6 +1,6 @@
 //! Runs the conformance tests on the wgpu backend.
 
-use aratu_render::conformance::{Shot, Stage};
+use aratu_render::conformance::{Screenshot, TestBackend};
 use aratu_render::{SyncStats, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
 use aratu_wgpu::{Gpu, OFFSCREEN_FORMAT, Offscreen, QuadRenderer};
@@ -12,7 +12,7 @@ struct WgpuStage {
     viewport: Viewport,
 }
 
-impl Stage for WgpuStage {
+impl TestBackend for WgpuStage {
     fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
         let gpu = match Gpu::headless() {
             Ok(gpu) => gpu,
@@ -38,13 +38,13 @@ impl Stage for WgpuStage {
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
         let stats = self.renderer.sync(scene, self.viewport);
-        self.shoot(Rgba::TRANSPARENT);
+        self.screenshot(Rgba::TRANSPARENT);
         stats
     }
 
-    fn shoot(&mut self, clear: Rgba) -> Shot {
+    fn screenshot(&mut self, clear: Rgba) -> Screenshot {
         let draw_calls = self.renderer.render(self.target.view(), clear);
-        Shot {
+        Screenshot {
             pixels: self.target.read(&self.gpu),
             width: self.viewport.width,
             draw_calls,

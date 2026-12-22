@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use aratu_render::{Blocks, Part};
+use aratu_render::{Allocation, BlockAllocator};
 use aratu_scene::AtlasRegion;
 use ash::vk;
 
@@ -60,7 +60,7 @@ impl Drop for Sets {
 /// An image that shaders sample, and whether texels were sent to it.
 pub(crate) struct Texture {
     image: Image,
-    set: Part<Sets>,
+    set: Allocation<Sets>,
     size: [u32; 2],
     filled: bool,
 }
@@ -85,7 +85,7 @@ pub(crate) struct Textures {
     device: Arc<Device>,
     layout: vk::DescriptorSetLayout,
     heap: ImageHeap,
-    sets: Blocks<Sets>,
+    sets: BlockAllocator<Sets>,
     waiting: Vec<Fill>,
     barriers: Vec<vk::ImageMemoryBarrier<'static>>,
 }
@@ -97,7 +97,7 @@ impl Textures {
             device: Arc::clone(device),
             layout,
             heap: ImageHeap::new(),
-            sets: Blocks::sparing(SETS),
+            sets: BlockAllocator::with_spare(SETS),
             waiting: Vec::new(),
             barriers: Vec::new(),
         }
@@ -108,7 +108,7 @@ impl Textures {
         let image = Image::new(&self.device, &mut self.heap, size, format, usage)?;
         let (device, layout) = (&self.device, self.layout);
         let more = |_| Ok::<_, Error>((Sets::new(device, layout)?, SETS));
-        let set = self.sets.part(1, 1, |_| true, more)?;
+        let set = self.sets.allocate(1, 1, |_| true, more)?;
         let texture = Texture {
             image,
             set,
@@ -250,7 +250,7 @@ impl Textures {
     /// Lets go of the memory of textures that are gone, and of what was on its way to them.
     pub(crate) fn release(&mut self) {
         self.waiting.clear();
-        self.sets.release();
+        self.sets.free_empty();
         self.heap.release();
     }
 }

@@ -1,13 +1,11 @@
-//! What the renderer asks of a GPU's API: memory to write to, and a pass to draw in.
+//! The interface a GPU API implements for the renderer.
 
 use aratu_scene::{AtlasRegion, Placement, Rgba, Transform};
 use bytemuck::{Pod, Zeroable};
 
-use crate::{Look, Viewport};
+use crate::{BoxShader, Viewport};
 
-/// A pair of functions of the shared module, for boxes of a look, whole or without what others
-/// hide, for pictures, for glyphs and for the holes that guests show through. All are blended over
-/// what is below but the last, which takes that away.
+/// The shaders of the renderer. All blend over the frame except `Hole`, which erases it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shader {
     Plain,
@@ -21,7 +19,7 @@ pub enum Shader {
 }
 
 impl Shader {
-    /// Each at the place its number says.
+    /// Every shader, at the index of its number.
     pub const ALL: [Self; 8] = [
         Self::Plain,
         Self::Rich,
@@ -33,8 +31,8 @@ impl Shader {
         Self::Hole,
     ];
 
-    /// The names of the functions for vertices and for pixels.
-    pub const fn functions(self) -> [&'static str; 2] {
+    /// Returns the names of the vertex and the fragment entry points.
+    pub const fn entry_points(self) -> [&'static str; 2] {
         match self {
             Self::Plain => ["vs_plain", "fs_plain"],
             Self::Rich => ["vs_box", "fs_rich"],
@@ -47,30 +45,28 @@ impl Shader {
         }
     }
 
-    /// Whether it takes away what is below by as much as it covers, and leaves nothing of its own.
-    pub const fn takes_away(self) -> bool {
+    /// Returns whether it erases the frame instead of painting it.
+    pub const fn erases(self) -> bool {
         matches!(self, Self::Hole)
     }
 
-    /// Whether it samples a texture.
-    pub const fn samples(self) -> bool {
+    /// Returns whether it samples a texture.
+    pub const fn uses_texture(self) -> bool {
         matches!(self, Self::Picture | Self::Glyph)
     }
 
-    /// What draws boxes of a look, with another so many slots `ahead` hiding part of each, or zero.
-    pub(crate) fn of(look: Look, ahead: u32) -> Self {
-        match (look, ahead) {
-            (Look::Rich, 1..) => Self::RichCut,
-            (Look::Whole, 1..) => Self::WholeCut,
-            (Look::Plain, _) => Self::Plain,
-            (Look::Rich, 0) => Self::Rich,
-            (Look::Whole, 0) => Self::Whole,
+    pub(crate) fn for_box(shader: BoxShader, ahead: u32) -> Self {
+        match (shader, ahead) {
+            (BoxShader::Rich, 1..) => Self::RichCut,
+            (BoxShader::Whole, 1..) => Self::WholeCut,
+            (BoxShader::Plain, _) => Self::Plain,
+            (BoxShader::Rich, 0) => Self::Rich,
+            (BoxShader::Whole, 0) => Self::Whole,
         }
     }
 }
 
-/// What the shaders take of a layer: the map from its points to the frame, how much it shows, and
-/// how much larger its boxes are.
+/// The constants of a layer: its transform to clip space, its opacity and its stretch.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct LayerConstants {
@@ -84,7 +80,6 @@ pub struct LayerConstants {
 }
 
 impl LayerConstants {
-    /// For a frame that goes from -1 at the left and at the top to 1.
     pub(crate) fn new(place: &Placement, viewport: Viewport) -> Self {
         let clip = |side: u32| 2.0 * viewport.scale / side as f32;
         let (width, height) = (clip(viewport.width), clip(viewport.height));
@@ -104,8 +99,8 @@ impl LayerConstants {
         }
     }
 
-    /// The same for a frame laid out otherwise, by what is done to a vector from its center.
-    pub fn mapped(self, map: impl Fn([f32; 2]) -> [f32; 2]) -> Self {
+    /// Returns the constants with `map` applied to the axes, for rotated displays.
+    pub fn map_axes(self, map: impl Fn([f32; 2]) -> [f32; 2]) -> Self {
         Self {
             across: map(self.across),
             down: map(self.down),
@@ -114,63 +109,65 @@ impl LayerConstants {
         }
     }
 
-    /// The same for a frame that has 1 at the top.
-    pub fn upwards(self) -> Self {
-        self.mapped(|[x, y]| [x, -y])
+    /// Returns the constants for APIs whose clip space has y up.
+    pub fn flip_y(self) -> Self {
+        self.map_axes(|[x, y]| [x, -y])
     }
 }
 
-/// What a texture holds: coverage in a byte, or premultiplied colors in four.
+/// The format of a texture: one byte of coverage, or four of premultiplied color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Texels {
+pub enum TexelFormat {
     Mask,
     Color,
 }
 
-/// A GPU's API. Frames are numbered from 1 on, in the order the GPU gets them.
+/// A GPU API. Frames are numbered from 1, in submission order.
 pub trait Gpu {
     type Error;
-    /// Memory that shaders read slots from: rectangles in its first half, styles in the other.
+    /// A buffer with the rectangles of some slots in its first half and their styles in the second.
     type Columns;
-    /// An image that shaders sample.
     type Texture;
-    /// What a frame is drawn in.
     type Target;
     type Pass<'a>: Pass<Self>
     where
         Self: 'a;
 
-    /// The number of the frame that will be drawn next.
-    fn next(&self) -> u64;
+    /// Returns the number of the next frame.
+    fn next_frame(&self) -> u64;
 
-    /// Whether the GPU may still be drawing a frame.
-    fn uses(&self, frame: u64) -> bool;
+    /// Returns whether the GPU may still be drawing a frame.
+    fn is_in_flight(&self, frame: u64) -> bool;
 
     fn columns(&mut self, bytes: u64) -> Result<Self::Columns, Self::Error>;
 
-    /// Writes where no frame on the GPU reads.
+    /// Writes to memory that no frame in flight reads.
     fn write(&mut self, columns: &Self::Columns, at: u64, bytes: &[u8]);
 
-    /// Has the next frame write as it starts, once those before it are through with the memory.
-    fn write_next(
+    /// Writes to memory from the next frame, after the frames that still read it.
+    fn stage_write(
         &mut self,
         columns: &Self::Columns,
         at: u64,
         bytes: &[u8],
     ) -> Result<(), Self::Error>;
 
-    fn texture(&mut self, size: [u32; 2], texels: Texels) -> Result<Self::Texture, Self::Error>;
+    fn texture(
+        &mut self,
+        size: [u32; 2],
+        texels: TexelFormat,
+    ) -> Result<Self::Texture, Self::Error>;
 
-    /// Brings texels, row after row, to a part of a texture that no frame on the GPU samples.
-    fn fill(
+    /// Uploads texels to a region that no frame in flight samples.
+    fn upload_texels(
         &mut self,
         texture: &mut Self::Texture,
         region: AtlasRegion,
         rows: &[u8],
     ) -> Result<(), Self::Error>;
 
-    /// Draws in a target cleared to a color, after what was left for the next frame.
-    fn pass(
+    /// Runs a render pass that clears the target, after the writes left for this frame.
+    fn render_pass(
         &mut self,
         target: &Self::Target,
         clear: Rgba,
@@ -178,9 +175,9 @@ pub trait Gpu {
     ) -> Result<(), Self::Error>;
 }
 
-/// The draws of a frame, and the state between them, of which only what changes is told.
+/// The commands of a render pass; state is set only when it changes.
 pub trait Pass<G: Gpu + ?Sized> {
-    /// Keeps the draws inside a part of the frame, which is all of it before.
+    /// Sets the scissor; it starts as the whole target.
     fn clip(&mut self, area: [u32; 4]);
 
     fn layer(&mut self, layer: &LayerConstants);
@@ -191,7 +188,7 @@ pub trait Pass<G: Gpu + ?Sized> {
 
     fn texture(&mut self, texture: &G::Texture);
 
-    /// Draws the first so many corners of `triangles`, counted from a vertex on, as the instance of
-    /// number `ahead`.
+    /// Draws `corners` indices of `triangles` from a base vertex; `ahead` is passed as the
+    /// instance.
     fn draw(&mut self, vertex: i32, corners: u32, ahead: u32);
 }

@@ -1,4 +1,4 @@
-//! What changed in a scene, copied for a renderer on a thread of its own.
+//! The changes of a scene, collected into a message for a renderer on another thread.
 
 use std::marker::PhantomData;
 use std::ops::Range;
@@ -12,34 +12,30 @@ use bytemuck::Pod;
 
 use crate::{SyncStats, Viewport};
 
-/// Sixteen bytes of a column: a rectangle or a style.
 type Cell = [u32; 4];
 
-/// Slots a store is given room for at least.
-const LEAST_ROOM: u32 = 16;
-/// Bytes of a column of the message that are kept for the next one, once this one was taken.
-const KEPT: usize = 64 << 10;
+const MIN_CAPACITY: u32 = 16;
+const MAX_KEPT_BYTES: usize = 64 << 10;
 
-/// What a renderer was told of a scene so far, for whoever tells it.
+/// Remembers what a renderer already received from a scene.
 #[derive(Default)]
-pub struct Told {
-    layers: Vec<ToldLayer>,
+pub struct ChangeTracker {
+    layers: Vec<TrackedLayer>,
     images: Vec<Option<u32>>,
     removals: u64,
     atlas: Option<((u32, u32), u32)>,
     runs: Vec<PictureRun>,
 }
 
-/// The room each store of a layer was given, and whether the last that was told is told again.
 #[derive(Clone, Copy, Default)]
-struct ToldLayer {
+struct TrackedLayer {
     rooms: [u32; 3],
     owed: bool,
 }
 
-/// A message with what is new in a scene, to be drawn from without the scene.
+/// The changes of a scene since the last message; a frame is drawn from it without the scene.
 #[derive(Default)]
-pub struct Changes {
+pub struct SceneChanges {
     viewport: Option<Viewport>,
     order: Vec<u32>,
     layers: Vec<LayerPart>,
@@ -67,7 +63,6 @@ struct StorePart {
     runs: Range<usize>,
 }
 
-/// A run of slots, and where the columns that are told of it start among the cells.
 struct RunPart {
     run: SlotRun,
     rects: Option<usize>,
@@ -80,7 +75,7 @@ struct AtlasPart {
     region: AtlasRegion,
 }
 
-/// The place a layer has now, and what is new in its stores.
+/// The new placement of a layer and the changes of its stores.
 pub struct LayerChange<'a> {
     pub index: usize,
     pub place: Placement,
@@ -92,7 +87,7 @@ pub struct LayerChange<'a> {
     pub shown: Option<&'a [PictureRun]>,
 }
 
-/// How many slots a store has, and the room it needs if what it had is too little for them.
+/// The number of slots of a store, and its new capacity when it outgrew the last one.
 pub struct StoreChange<'a, S> {
     pub slots: u32,
     pub room: Option<u32>,
@@ -101,14 +96,14 @@ pub struct StoreChange<'a, S> {
     style: PhantomData<S>,
 }
 
-/// A run of slots with its columns; the one that did not change is empty, but for boxes.
+/// A run of changed slots. The column that did not change is empty, except for quads.
 pub struct RunChange<'a, S> {
     pub run: &'a SlotRun,
     pub rects: &'a [Rect],
     pub styles: &'a [S],
 }
 
-/// A part of the glyph atlas, row after row, of an atlas unlike the one before if it is fresh.
+/// A changed region of the glyph atlas; `fresh` when the atlas was replaced.
 pub struct AtlasChange<'a> {
     pub size: (u32, u32),
     pub fresh: bool,
@@ -116,33 +111,35 @@ pub struct AtlasChange<'a> {
     pub texels: &'a [u8],
 }
 
-impl Told {
-    /// Puts what is new in the message, along with what is still in it, and leaves the scene clean.
-    pub fn tell(
+impl ChangeTracker {
+    /// Collects the changes into the message, on top of any not yet taken, and marks the scene
+    /// clean.
+    pub fn collect(
         &mut self,
         scene: &mut Scene,
         viewport: Viewport,
-        changes: &mut Changes,
+        changes: &mut SceneChanges,
     ) -> SyncStats {
         let mut stats = SyncStats::default();
-        self.take_back(scene, changes);
+        self.restore_uncollected(scene, changes);
         scene.take_reorder();
         changes.viewport = Some(viewport);
         (changes.order).extend(scene.order().iter().map(|id| id.index() as u32));
 
-        let removed = self.leave_images(&scene.images, changes);
+        let removed = self.collect_removed_images(&scene.images, changes);
         let now = Instant::now();
         let (layers, _, images) = scene.split_mut();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {
-                self.layers.push(ToldLayer::default());
+                self.layers.push(TrackedLayer::default());
                 layer.invalidate();
             }
             let told = &mut self.layers[index];
             let [quads, pictures, glyphs] = told.rooms;
             let owed = std::mem::take(&mut told.owed);
-            let listed = owed || layer.pictures.is_dirty() || left(pictures, &layer.pictures);
-            let is_news = listed || left(quads, &layer.quads) || left(glyphs, &layer.glyphs);
+            let listed = owed || layer.pictures.is_dirty() || is_emptied(pictures, &layer.pictures);
+            let is_news =
+                listed || is_emptied(quads, &layer.quads) || is_emptied(glyphs, &layer.glyphs);
             let is_news = is_news || layer.is_dirty();
             layer.advance(now);
             let first = changes.shown.len();
@@ -158,15 +155,14 @@ impl Told {
                 part.shown = Some(first..changes.shown.len());
             }
             if listed || removed {
-                self.bring_images(images, changes, &mut stats);
+                self.collect_new_images(images, changes, &mut stats);
             }
         }
-        self.tell_atlas(&mut scene.atlas, changes, &mut stats);
+        self.collect_atlas(&mut scene.atlas, changes, &mut stats);
         stats
     }
 
-    /// Takes what nobody came for as new once more, but for the images, which wait in the message.
-    fn take_back(&mut self, scene: &mut Scene, changes: &mut Changes) {
+    fn restore_uncollected(&mut self, scene: &mut Scene, changes: &mut SceneChanges) {
         for part in changes.layers.drain(..) {
             let (told, layer) = (
                 &mut self.layers[part.index],
@@ -197,8 +193,7 @@ impl Told {
         changes.texels.clear();
     }
 
-    /// Tells which images left the scene since the last time, and whether any did.
-    fn leave_images(&mut self, images: &Images, changes: &mut Changes) -> bool {
+    fn collect_removed_images(&mut self, images: &Images, changes: &mut SceneChanges) -> bool {
         let removals = images.removals();
         if std::mem::replace(&mut self.removals, removals) == removals {
             return false;
@@ -220,8 +215,12 @@ impl Told {
         true
     }
 
-    /// Sends along the images of the last runs listed that were not told before.
-    fn bring_images(&mut self, images: &Images, changes: &mut Changes, stats: &mut SyncStats) {
+    fn collect_new_images(
+        &mut self,
+        images: &Images,
+        changes: &mut SceneChanges,
+        stats: &mut SyncStats,
+    ) {
         for slot in self.runs.iter().map(|run| run.image) {
             let Some((generation, image)) = images.slot(slot) else {
                 continue;
@@ -238,8 +237,12 @@ impl Told {
         }
     }
 
-    /// Tells the glyphs that changed, or all of them when the atlas grew or was packed.
-    fn tell_atlas(&mut self, atlas: &mut Atlas, changes: &mut Changes, stats: &mut SyncStats) {
+    fn collect_atlas(
+        &mut self,
+        atlas: &mut Atlas,
+        changes: &mut SceneChanges,
+        stats: &mut SyncStats,
+    ) {
         let (size, generation) = (atlas.size(), atlas.generation());
         let fresh = self.atlas != Some((size, generation));
         if fresh {
@@ -267,21 +270,19 @@ impl Told {
     }
 }
 
-/// Whether a store that was given room has nothing in it any more.
-fn left<S: Copy + Default + PartialEq>(room: u32, store: &Store<S>) -> bool {
+fn is_emptied<S: Copy + Default + PartialEq>(room: u32, store: &Store<S>) -> bool {
     room > 0 && store.slots() == 0
 }
 
-/// The column without what was in it, and without its memory if that is a lot.
-fn emptied<T>(mut column: Vec<T>) -> Vec<T> {
+fn cleared<T>(mut column: Vec<T>) -> Vec<T> {
     column.clear();
-    match column.capacity() * size_of::<T>() > KEPT {
+    match column.capacity() * size_of::<T>() > MAX_KEPT_BYTES {
         true => Vec::new(),
         false => column,
     }
 }
 
-impl Changes {
+impl SceneChanges {
     fn layer(
         &mut self,
         index: usize,
@@ -306,7 +307,6 @@ impl Changes {
         }
     }
 
-    /// What changed in a store, or all of it in a larger room; `whole` runs have both columns.
     fn store<S: Pod + Default + PartialEq>(
         &mut self,
         store: &mut Store<S>,
@@ -318,7 +318,7 @@ impl Changes {
         let slots = store.slots() as u32;
         let outgrown = slots > *room;
         if outgrown {
-            *room = slots.next_power_of_two().max(LEAST_ROOM);
+            *room = slots.next_power_of_two().max(MIN_CAPACITY);
             store.invalidate();
         } else if slots == 0 {
             *room = 0;
@@ -348,17 +348,17 @@ impl Changes {
         }
     }
 
-    /// The drawing area the scene was told for; `None` when there is nothing in the message.
+    /// Returns the viewport of the scene, or `None` when the message is empty.
     pub fn viewport(&self) -> Option<Viewport> {
         self.viewport
     }
 
-    /// The numbers of the layers in paint order, back to front.
+    /// Returns the layer indices in paint order, back to front.
     pub fn order(&self) -> &[u32] {
         &self.order
     }
 
-    /// The layers with something new, by their numbers.
+    /// Iterates over the changed layers and their indices.
     pub fn layers(&self) -> impl Iterator<Item = LayerChange<'_>> {
         self.layers.iter().map(|part| {
             let [quads, pictures, glyphs] = &part.stores;
@@ -385,12 +385,12 @@ impl Changes {
         }
     }
 
-    /// The slots of the images that left, before any that `images` brings to the same ones.
-    pub fn gone(&self) -> &[u32] {
+    /// Returns the slots of the images removed, which `images` may reuse.
+    pub fn removed_images(&self) -> &[u32] {
         &self.gone
     }
 
-    /// Images that are shown for the first time, by their slots.
+    /// Returns the images shown for the first time, by slot.
     pub fn images(&self) -> &[(u32, Image)] {
         &self.images
     }
@@ -404,26 +404,26 @@ impl Changes {
         })
     }
 
-    /// Empties the message, for who drew from it.
+    /// Clears the message, once it was drawn.
     pub fn clear(&mut self) {
         let old = std::mem::take(self);
         *self = Self {
             viewport: None,
-            order: emptied(old.order),
-            layers: emptied(old.layers),
-            runs: emptied(old.runs),
-            cells: emptied(old.cells),
-            shown: emptied(old.shown),
-            gone: emptied(old.gone),
-            images: emptied(old.images),
+            order: cleared(old.order),
+            layers: cleared(old.layers),
+            runs: cleared(old.runs),
+            cells: cleared(old.cells),
+            shown: cleared(old.shown),
+            gone: cleared(old.gone),
+            images: cleared(old.images),
             atlas: None,
-            texels: emptied(old.texels),
+            texels: cleared(old.texels),
         };
     }
 }
 
 impl<'a, S: Pod> StoreChange<'a, S> {
-    /// The runs of slots that changed, in order.
+    /// Iterates over the changed runs, in order.
     pub fn runs(&self) -> impl Iterator<Item = RunChange<'a, S>> + use<'a, S> {
         let cells = self.cells;
         self.runs.iter().map(move |part| {

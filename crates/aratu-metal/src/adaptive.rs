@@ -9,7 +9,7 @@ use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::{Error, Gpu};
-use crate::guests::Stage;
+use crate::guests::TestBackend;
 use crate::host::host_layer;
 use crate::layers::LayerTree;
 use crate::quads::Pipelines;
@@ -146,7 +146,7 @@ impl AdaptiveBackend {
     /// The caller must pace the frames: nothing here waits for vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
-        let tree = LayerTree::on(Stage::new(window)?);
+        let tree = LayerTree::on(TestBackend::new(window)?);
         let mut backend = Self {
             host,
             tree,
@@ -164,7 +164,7 @@ impl AdaptiveBackend {
     }
 
     /// Where the app's views go.
-    pub fn stage(&self) -> Option<Rc<Stage>> {
+    pub fn stage(&self) -> Option<Rc<TestBackend>> {
         self.tree.stage().cloned()
     }
 
@@ -205,7 +205,7 @@ impl AdaptiveBackend {
         let Some(surface) = &mut self.surface else {
             return false;
         };
-        if surface.begin() != FrameStart::Ready {
+        if surface.begin_frame() != FrameStart::Ready {
             return false;
         }
         surface.hide_when_shown(self.tree.root());
@@ -255,9 +255,9 @@ impl WindowRenderer for AdaptiveBackend {
         self.size
     }
 
-    fn begin(&mut self) -> FrameStart {
+    fn begin_frame(&mut self) -> FrameStart {
         match (self.active, &mut self.surface) {
-            (Path::Surface, Some(surface)) => surface.begin(),
+            (Path::Surface, Some(surface)) => surface.begin_frame(),
             _ => FrameStart::Ready,
         }
     }
@@ -266,7 +266,7 @@ impl WindowRenderer for AdaptiveBackend {
         self.active == Path::Layers
     }
 
-    fn slides(&self) -> bool {
+    fn follows_animations(&self) -> bool {
         self.active == Path::Layers
     }
 
@@ -343,10 +343,10 @@ impl WindowRenderer for AdaptiveBackend {
     }
 
     /// A small scene goes back to layers, and Metal goes once nothing is shown through it.
-    fn rest(&mut self) -> bool {
+    fn enter_idle(&mut self) -> bool {
         match (self.active, &mut self.surface) {
             (Path::Surface, _) if self.policy.rest() => true,
-            (Path::Surface, Some(surface)) => surface.rest(),
+            (Path::Surface, Some(surface)) => surface.enter_idle(),
             _ => {
                 self.surface = None;
                 self.warmup = None;
@@ -356,9 +356,9 @@ impl WindowRenderer for AdaptiveBackend {
     }
 
     /// Metal lets go of the scene when it shows it, and goes altogether when it does not.
-    fn release(&mut self) {
+    fn free_memory(&mut self) {
         match (self.active, &mut self.surface) {
-            (Path::Surface, Some(surface)) => surface.release(),
+            (Path::Surface, Some(surface)) => surface.free_memory(),
             _ => {
                 self.surface = None;
                 self.warmup = None;

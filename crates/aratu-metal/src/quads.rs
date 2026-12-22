@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ptr::NonNull;
 
 use aratu_render::{
-    LayerConstants, SceneRenderer, Shader, Staging, SyncStats, Texels, Viewport, triangles,
+    LayerConstants, SceneRenderer, Shader, Staging, SyncStats, TexelFormat, Viewport, quad_indices,
 };
 use aratu_scene::{AtlasRegion, Rgba, Scene};
 use objc2::Message;
@@ -60,7 +60,7 @@ impl Pipelines {
                     .newFunctionWithName(&NSString::from_str(name))
                     .ok_or_else(|| Error::Shader(format!("missing function {name}")))
             };
-            let [vertex, fragment] = shader.functions().map(function);
+            let [vertex, fragment] = shader.entry_points().map(function);
             let descriptor = MTLRenderPipelineDescriptor::new();
             descriptor.setVertexFunction(Some(&*vertex?));
             descriptor.setFragmentFunction(Some(&*fragment?));
@@ -68,7 +68,7 @@ impl Pipelines {
             let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
             attachment.setPixelFormat(format);
             attachment.setBlendingEnabled(true);
-            let own = match shader.takes_away() {
+            let own = match shader.erases() {
                 true => MTLBlendFactor::Zero,
                 false => MTLBlendFactor::One,
             };
@@ -203,7 +203,7 @@ pub(crate) struct Texture {
 pub(crate) struct Api {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     pipelines: Pipelines,
-    triangles: Buffer,
+    index_buffer: Buffer,
     frames: Frames,
     staging: Staging<Buffer>,
     copies: Vec<Copy>,
@@ -211,14 +211,14 @@ pub(crate) struct Api {
 
 impl Api {
     fn new(gpu: &Gpu, pipelines: Pipelines) -> Result<Self, Error> {
-        let indices: Vec<u16> = triangles().collect();
+        let indices: Vec<u16> = quad_indices().collect();
         let indices: &[u8] = bytemuck::cast_slice(&indices);
-        let triangles = gpu.shared_buffer(indices.len())?;
-        write(&triangles, 0, indices);
+        let index_buffer = gpu.shared_buffer(indices.len())?;
+        write(&index_buffer, 0, indices);
         Ok(Self {
             device: gpu.device.clone(),
             pipelines,
-            triangles,
+            index_buffer,
             frames: Frames::default(),
             staging: Staging::default(),
             copies: Vec::new(),
@@ -229,7 +229,7 @@ impl Api {
     fn follow(&mut self) {
         self.frames.follow();
         let done = self.frames.done;
-        self.staging.follow(|frame| frame > done);
+        self.staging.reclaim(|frame| frame > done);
     }
 }
 
@@ -246,11 +246,11 @@ impl aratu_render::Gpu for Api {
     type Target = Target;
     type Pass<'a> = Pen<'a>;
 
-    fn next(&self) -> u64 {
+    fn next_frame(&self) -> u64 {
         self.frames.next()
     }
 
-    fn uses(&self, frame: u64) -> bool {
+    fn is_in_flight(&self, frame: u64) -> bool {
         frame > self.frames.done
     }
 
@@ -262,9 +262,9 @@ impl aratu_render::Gpu for Api {
         write(columns, at as usize, bytes);
     }
 
-    fn write_next(&mut self, columns: &Buffer, at: u64, bytes: &[u8]) -> Result<(), Error> {
+    fn stage_write(&mut self, columns: &Buffer, at: u64, bytes: &[u8]) -> Result<(), Error> {
         let make = |size: u64| shared_buffer(&self.device, size as usize);
-        let (buffer, start) = self.staging.room(bytes.len() as u64, make)?;
+        let (buffer, start) = self.staging.reserve(bytes.len() as u64, make)?;
         write(buffer, start as usize, bytes);
         self.copies.push(Copy {
             from: (buffer.clone(), start as usize),
@@ -274,16 +274,16 @@ impl aratu_render::Gpu for Api {
         Ok(())
     }
 
-    fn texture(&mut self, size: [u32; 2], texels: Texels) -> Result<Texture, Error> {
+    fn texture(&mut self, size: [u32; 2], texels: TexelFormat) -> Result<Texture, Error> {
         let (format, each) = match texels {
-            Texels::Mask => (MTLPixelFormat::R8Unorm, 1),
-            Texels::Color => (MTLPixelFormat::RGBA8Unorm, 4),
+            TexelFormat::Mask => (MTLPixelFormat::R8Unorm, 1),
+            TexelFormat::Color => (MTLPixelFormat::RGBA8Unorm, 4),
         };
         let texture = texture(&self.device, format, size, MTLTextureUsage::ShaderRead)?;
         Ok(Texture { texture, each })
     }
 
-    fn fill(
+    fn upload_texels(
         &mut self,
         texture: &mut Texture,
         region: AtlasRegion,
@@ -310,7 +310,7 @@ impl aratu_render::Gpu for Api {
         Ok(())
     }
 
-    fn pass(
+    fn render_pass(
         &mut self,
         target: &Target,
         clear: Rgba,
@@ -340,7 +340,7 @@ impl aratu_render::Gpu for Api {
         draw(&mut Pen {
             encoder: &encoder,
             pipelines: &self.pipelines,
-            triangles: &self.triangles,
+            index_buffer: &self.index_buffer,
         });
         encoder.endEncoding();
         Ok(())
@@ -351,7 +351,7 @@ impl aratu_render::Gpu for Api {
 pub(crate) struct Pen<'a> {
     encoder: &'a Encoder,
     pipelines: &'a Pipelines,
-    triangles: &'a Buffer,
+    index_buffer: &'a Buffer,
 }
 
 impl aratu_render::Pass<Api> for Pen<'_> {
@@ -366,7 +366,7 @@ impl aratu_render::Pass<Api> for Pen<'_> {
     }
 
     fn layer(&mut self, layer: &LayerConstants) {
-        let layer = layer.upwards();
+        let layer = layer.flip_y();
         let (bytes, length) = (NonNull::from(&layer).cast(), size_of::<LayerConstants>());
         // SAFETY: the bytes are read before the call returns, and are what the shaders take there.
         unsafe { (self.encoder).setVertexBytes_length_atIndex(bytes, length, LAYER) };
@@ -403,7 +403,7 @@ impl aratu_render::Pass<Api> for Pen<'_> {
                     MTLPrimitiveType::Triangle,
                     corners as usize,
                     MTLIndexType::UInt16,
-                    self.triangles,
+                    self.index_buffer,
                     0,
                     1,
                     vertex as isize,
@@ -430,7 +430,7 @@ impl QuadRenderer {
         let api = self.0.gpu_mut();
         api.frames.finish();
         api.copies.clear();
-        api.staging.release();
+        api.staging.free();
         self.0.release();
     }
 
@@ -487,7 +487,7 @@ mod tests {
             return;
         };
         let library = built_library(&gpu).expect("the library loads on the machine that built it");
-        for name in Shader::ALL.iter().flat_map(|shader| shader.functions()) {
+        for name in Shader::ALL.iter().flat_map(|shader| shader.entry_points()) {
             let found = library.newFunctionWithName(&NSString::from_str(name));
             assert!(found.is_some(), "{name} is missing");
         }

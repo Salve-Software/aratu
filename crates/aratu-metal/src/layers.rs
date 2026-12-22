@@ -14,7 +14,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::boxes::{self, Colors};
 use crate::gpu::Error;
-use crate::guests::Stage;
+use crate::guests::TestBackend;
 use crate::host::host_layer;
 use crate::pages::Pages;
 use crate::runs::Runs;
@@ -477,7 +477,7 @@ fn show_picture(
 /// The scene as `CALayer`s, a node per quad, picture and run, drawn by the system compositor.
 pub struct LayerTree {
     root: Retained<CALayer>,
-    stage: Option<Rc<Stage>>,
+    stage: Option<Rc<TestBackend>>,
     groups: Vec<Group>,
     order: Vec<usize>,
     colors: Colors,
@@ -503,11 +503,11 @@ impl LayerTree {
     }
 
     /// The tree of a stage, with the app's views among its layers.
-    pub fn on(stage: Rc<Stage>) -> Self {
+    pub fn on(stage: Rc<TestBackend>) -> Self {
         Self::from_root(stage.layer(), Some(stage))
     }
 
-    fn from_root(root: Retained<CALayer>, stage: Option<Rc<Stage>>) -> Self {
+    fn from_root(root: Retained<CALayer>, stage: Option<Rc<TestBackend>>) -> Self {
         root.setMasksToBounds(true);
         let pages = Pages::new(&root);
         Self {
@@ -533,7 +533,7 @@ impl LayerTree {
     }
 
     /// Where the app's views go.
-    pub(crate) fn stage(&self) -> Option<&Rc<Stage>> {
+    pub(crate) fn stage(&self) -> Option<&Rc<TestBackend>> {
         self.stage.as_ref()
     }
 
@@ -779,7 +779,7 @@ pub struct LayerBackend {
 impl LayerBackend {
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
-        let tree = LayerTree::on(Stage::new(window)?);
+        let tree = LayerTree::on(TestBackend::new(window)?);
         let mut backend = Self {
             host,
             tree,
@@ -791,7 +791,7 @@ impl LayerBackend {
     }
 
     /// Where the app's views go.
-    pub fn stage(&self) -> Option<Rc<Stage>> {
+    pub fn stage(&self) -> Option<Rc<TestBackend>> {
         self.tree.stage().cloned()
     }
 }
@@ -812,7 +812,7 @@ impl WindowRenderer for LayerBackend {
         self.size
     }
 
-    fn begin(&mut self) -> FrameStart {
+    fn begin_frame(&mut self) -> FrameStart {
         FrameStart::Ready
     }
 
@@ -824,7 +824,7 @@ impl WindowRenderer for LayerBackend {
         true
     }
 
-    fn slides(&self) -> bool {
+    fn follows_animations(&self) -> bool {
         true
     }
 

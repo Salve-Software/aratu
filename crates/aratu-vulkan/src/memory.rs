@@ -3,7 +3,7 @@
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use aratu_render::{Blocks, Part};
+use aratu_render::{Allocation, BlockAllocator};
 use ash::vk;
 
 use crate::gpu::{Device, Error};
@@ -125,11 +125,11 @@ impl Drop for Buffer {
 }
 
 /// The memory images are made in.
-pub(crate) struct ImageHeap(Blocks<Memory>);
+pub(crate) struct ImageHeap(BlockAllocator<Memory>);
 
 impl ImageHeap {
     pub(crate) fn new() -> Self {
-        Self(Blocks::sparing(0))
+        Self(BlockAllocator::with_spare(0))
     }
 
     pub(crate) fn trim(&mut self) {
@@ -137,18 +137,18 @@ impl ImageHeap {
     }
 
     pub(crate) fn release(&mut self) {
-        self.0.release();
+        self.0.free_empty();
     }
 
     fn part(
         &mut self,
         device: &Arc<Device>,
         needs: vk::MemoryRequirements,
-    ) -> Result<Part<Memory>, Error> {
+    ) -> Result<Allocation<Memory>, Error> {
         let local = vk::MemoryPropertyFlags::DEVICE_LOCAL;
         let kind = (device.memory_kind(needs.memory_type_bits, local, local))
             .ok_or(Error::Memory("an image"))?;
-        self.0.part(
+        self.0.allocate(
             needs.size,
             needs.alignment,
             |memory| memory.kind == kind,
@@ -168,7 +168,7 @@ pub(crate) struct Image {
     device: Arc<Device>,
     pub(crate) handle: vk::Image,
     pub(crate) view: vk::ImageView,
-    memory: Option<Part<Memory>>,
+    memory: Option<Allocation<Memory>>,
 }
 
 impl Image {

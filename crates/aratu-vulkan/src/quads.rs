@@ -1,5 +1,5 @@
 use aratu_render::{
-    Changes, LayerConstants, Renderer, Shader, Staging, Texels, Viewport, triangles,
+    LayerConstants, Renderer, SceneChanges, Shader, Staging, TexelFormat, Viewport, quad_indices,
 };
 use aratu_scene::{AtlasRegion, Guest, Placement, Rgba};
 use ash::vk;
@@ -20,7 +20,7 @@ struct Api {
     copies: Copies,
     textures: Textures,
     staging: Staging<Buffer>,
-    triangles: Buffer,
+    index_buffer: Buffer,
     pipelines: Pipelines,
     gpu: Gpu,
 }
@@ -28,20 +28,20 @@ struct Api {
 impl Api {
     fn new(gpu: &Gpu) -> Result<Self, Error> {
         let pipelines = Pipelines::new(&gpu.0, QuadRenderer::FORMAT)?;
-        let indices: Vec<u16> = triangles().collect();
+        let indices: Vec<u16> = quad_indices().collect();
         let (bytes, usage) = (
             bytemuck::cast_slice(&indices),
             vk::BufferUsageFlags::INDEX_BUFFER,
         );
-        let triangles = Buffer::new(&gpu.0, bytes.len() as u64, usage, false)?;
-        triangles.write(0, bytes);
+        let index_buffer = Buffer::new(&gpu.0, bytes.len() as u64, usage, false)?;
+        index_buffer.write(0, bytes);
         Ok(Self {
             frames: Frames::new(&gpu.0)?,
             commands: vk::CommandBuffer::null(),
             copies: Copies::default(),
             textures: Textures::new(&gpu.0, pipelines.image),
             staging: Staging::default(),
-            triangles,
+            index_buffer,
             pipelines,
             gpu: gpu.clone(),
         })
@@ -57,7 +57,7 @@ impl Api {
     /// Lets go of what only frames that are done were using.
     fn trim(&mut self) {
         let frames = &self.frames;
-        self.staging.follow(|frame| frames.uses(frame));
+        self.staging.reclaim(|frame| frames.uses(frame));
         self.textures.trim();
     }
 
@@ -65,7 +65,7 @@ impl Api {
     fn stage(&mut self, bytes: &[u8]) -> Result<(vk::Buffer, u64), Error> {
         let usage = vk::BufferUsageFlags::TRANSFER_SRC;
         let make = |size| Buffer::new(&self.gpu.0, size, usage, false);
-        let (buffer, at) = self.staging.room(bytes.len() as u64, make)?;
+        let (buffer, at) = self.staging.reserve(bytes.len() as u64, make)?;
         buffer.write(at, bytes);
         Ok((buffer.handle, at))
     }
@@ -78,11 +78,11 @@ impl aratu_render::Gpu for Api {
     type Target = Frame;
     type Pass<'a> = Pen<'a>;
 
-    fn next(&self) -> u64 {
+    fn next_frame(&self) -> u64 {
         self.frames.next()
     }
 
-    fn uses(&self, frame: u64) -> bool {
+    fn is_in_flight(&self, frame: u64) -> bool {
         self.frames.uses(frame)
     }
 
@@ -94,21 +94,21 @@ impl aratu_render::Gpu for Api {
         columns.buffer.write(at, bytes);
     }
 
-    fn write_next(&mut self, columns: &Columns, at: u64, bytes: &[u8]) -> Result<(), Error> {
+    fn stage_write(&mut self, columns: &Columns, at: u64, bytes: &[u8]) -> Result<(), Error> {
         let (from, into) = (self.stage(bytes)?, (columns.buffer.handle, at));
         self.copies.add(from, into, bytes.len() as u64);
         Ok(())
     }
 
-    fn texture(&mut self, size: [u32; 2], texels: Texels) -> Result<Texture, Error> {
+    fn texture(&mut self, size: [u32; 2], texels: TexelFormat) -> Result<Texture, Error> {
         let format = match texels {
-            Texels::Mask => vk::Format::R8_UNORM,
-            Texels::Color => vk::Format::R8G8B8A8_UNORM,
+            TexelFormat::Mask => vk::Format::R8_UNORM,
+            TexelFormat::Color => vk::Format::R8G8B8A8_UNORM,
         };
         self.textures.make(size, format)
     }
 
-    fn fill(
+    fn upload_texels(
         &mut self,
         texture: &mut Texture,
         region: AtlasRegion,
@@ -119,7 +119,7 @@ impl aratu_render::Gpu for Api {
         Ok(())
     }
 
-    fn pass(
+    fn render_pass(
         &mut self,
         frame: &Frame,
         clear: Rgba,
@@ -153,8 +153,8 @@ impl aratu_render::Gpu for Api {
             device.cmd_begin_render_pass(commands, &info, vk::SubpassContents::INLINE);
             device.cmd_set_viewport(commands, 0, &[viewport]);
             device.cmd_set_scissor(commands, 0, &[area]);
-            let (triangles, kind) = (self.triangles.handle, vk::IndexType::UINT16);
-            device.cmd_bind_index_buffer(commands, triangles, 0, kind);
+            let (index_buffer, kind) = (self.index_buffer.handle, vk::IndexType::UINT16);
+            device.cmd_bind_index_buffer(commands, index_buffer, 0, kind);
         }
         draw(&mut Pen {
             device,
@@ -203,7 +203,7 @@ impl aratu_render::Pass<Api> for Pen<'_> {
     }
 
     fn layer(&mut self, layer: &LayerConstants) {
-        let turned = layer.mapped(|vector| self.turn.vector(vector));
+        let turned = layer.map_axes(|vector| self.turn.vector(vector));
         let (stage, bytes) = (vk::ShaderStageFlags::VERTEX, bytemuck::bytes_of(&turned));
         let layout = self.pipelines.layout;
         // SAFETY: the buffer is recording, and the layout has one range, of these constants.
@@ -253,7 +253,7 @@ impl QuadRenderer {
         self.0.release();
         let api = self.0.gpu_mut();
         api.copies.clear();
-        api.staging.release();
+        api.staging.free();
         api.textures.release();
     }
 
@@ -304,7 +304,7 @@ impl QuadRenderer {
         &mut self,
         frame: &Frame,
         clear: Rgba,
-        changes: &mut Changes,
+        changes: &mut SceneChanges,
         awaited: impl FnOnce(&Self) -> bool,
     ) -> Result<u32, Error> {
         self.0.gpu_mut().begin()?;
@@ -364,7 +364,7 @@ fn clear_value(color: Rgba) -> vk::ClearValue {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use aratu_render::Told;
+    use aratu_render::ChangeTracker;
     use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, QuadStyle, Rect, Scene};
 
     use super::*;
@@ -387,8 +387,8 @@ mod tests {
         renderer: QuadRenderer,
         targets: [Offscreen; 2],
         load: Buffer,
-        told: Told,
-        changes: Changes,
+        told: ChangeTracker,
+        changes: SceneChanges,
     }
 
     impl Rig {
@@ -407,8 +407,8 @@ mod tests {
                 renderer: QuadRenderer::new(&gpu).expect("the pipelines"),
                 targets: [target(), target()],
                 load: Buffer::new(&gpu.0, 2 * LOAD, usage, false).expect("a buffer"),
-                told: Told::default(),
-                changes: Changes::default(),
+                told: ChangeTracker::default(),
+                changes: SceneChanges::default(),
             })
         }
 
@@ -417,7 +417,7 @@ mod tests {
         }
 
         fn draw(&mut self, scene: &mut Scene, target: usize) {
-            self.told.tell(scene, VIEWPORT, &mut self.changes);
+            self.told.collect(scene, VIEWPORT, &mut self.changes);
             let (renderer, changes) = (&mut self.renderer, &mut self.changes);
             let drawn = self.targets[target].draw(renderer, Rgba::WHITE, changes);
             drawn.expect("a frame");
@@ -430,7 +430,7 @@ mod tests {
 
         /// Draws in the first target once the GPU has copied something so many times.
         fn draw_after(&mut self, scene: &mut Scene, copies: u32) -> u64 {
-            self.told.tell(scene, VIEWPORT, &mut self.changes);
+            self.told.collect(scene, VIEWPORT, &mut self.changes);
             let api = self.renderer.0.gpu_mut();
             api.begin().expect("a frame");
             let commands = api.commands;
@@ -558,7 +558,7 @@ mod tests {
 
         rig.renderer.release();
         let released = rig.renderer.held_bytes();
-        rig.told = Told::default();
+        rig.told = ChangeTracker::default();
         rig.draw(&mut scene, 0);
 
         assert!(held > 0 && released == 0, "{held} bytes, then {released}");

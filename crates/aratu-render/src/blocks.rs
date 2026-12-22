@@ -1,18 +1,16 @@
-//! Parts of large blocks, each back in its block once dropped.
+//! Suballocates large GPU buffers.
 
 use std::ops::{Deref, Range};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// What is free of a length, as ranges in order that never touch.
-struct Free(Vec<Range<u64>>);
+struct FreeRanges(Vec<Range<u64>>);
 
-impl Free {
+impl FreeRanges {
     fn new(length: u64) -> Self {
         Self(std::iter::once(0..length).collect())
     }
 
-    /// Takes `length` units from a multiple of `align`, out of the smallest range they fit in.
-    fn take(&mut self, length: u64, align: u64) -> Option<u64> {
+    fn allocate(&mut self, length: u64, align: u64) -> Option<u64> {
         let fits = |range: &Range<u64>| range.start.next_multiple_of(align) + length <= range.end;
         let (at, _) = (self.0.iter().enumerate())
             .filter(|(_, range)| fits(range))
@@ -25,8 +23,7 @@ impl Free {
         Some(taken)
     }
 
-    /// Gives back what `take` gave, joined with what is free on either side.
-    fn give(&mut self, given: Range<u64>) {
+    fn free(&mut self, given: Range<u64>) {
         let at = self.0.partition_point(|range| range.end < given.start);
         let after = self.0.partition_point(|range| range.start <= given.end);
         let joined = self.0[at..after].iter().fold(given, |all, range| {
@@ -39,23 +36,23 @@ impl Free {
 struct Block<T> {
     whole: T,
     length: u64,
-    free: Mutex<Free>,
+    free: Mutex<FreeRanges>,
 }
 
 impl<T> Block<T> {
-    fn free(&self) -> MutexGuard<'_, Free> {
+    fn free(&self) -> MutexGuard<'_, FreeRanges> {
         self.free.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// A run of units of a block, which goes back to it when dropped.
-pub struct Part<T> {
+/// A range of a block, returned to it when dropped.
+pub struct Allocation<T> {
     block: Arc<Block<T>>,
     start: u64,
     length: u64,
 }
 
-impl<T> Part<T> {
+impl<T> Allocation<T> {
     pub fn start(&self) -> u64 {
         self.start
     }
@@ -64,13 +61,13 @@ impl<T> Part<T> {
         self.length
     }
 
-    /// Units of the whole block it is in.
+    /// Returns the length of the whole block.
     pub fn block_length(&self) -> u64 {
         self.block.length
     }
 }
 
-impl<T> Deref for Part<T> {
+impl<T> Deref for Allocation<T> {
     type Target = T;
 
     fn deref(&self) -> &T {
@@ -78,41 +75,42 @@ impl<T> Deref for Part<T> {
     }
 }
 
-impl<T> Drop for Part<T> {
+impl<T> Drop for Allocation<T> {
     fn drop(&mut self) {
         let given = self.start..self.start + self.length;
-        self.block.free().give(given);
+        self.block.free().free(given);
     }
 }
 
-/// Blocks made as parts are asked for, and gone with their parts but for one to spare.
-pub struct Blocks<T> {
+/// Allocates ranges from blocks that are created on demand and freed once empty.
+pub struct BlockAllocator<T> {
     blocks: Vec<Arc<Block<T>>>,
     spared: u64,
 }
 
-impl<T> Blocks<T> {
-    /// Keeps an empty block for the next part, if it is no longer than `spared`.
-    pub fn sparing(spared: u64) -> Self {
+impl<T> BlockAllocator<T> {
+    /// Creates an allocator that keeps one empty block, if it is no longer than `spared`.
+    pub fn with_spare(spared: u64) -> Self {
         Self {
             blocks: Vec::new(),
             spared,
         }
     }
 
-    /// `length` units of a block that `suits`, or of a new one: what `make` gives, and its length.
-    pub fn part<E>(
+    /// Allocates `length` units from a block that `suits`, or from a new one that `make` returns
+    /// with its length.
+    pub fn allocate<E>(
         &mut self,
         length: u64,
         align: u64,
         suits: impl Fn(&T) -> bool,
         make: impl FnOnce(usize) -> Result<(T, u64), E>,
-    ) -> Result<Part<T>, E> {
+    ) -> Result<Allocation<T>, E> {
         for block in &self.blocks {
             if suits(&block.whole)
-                && let Some(start) = block.free().take(length, align)
+                && let Some(start) = block.free().allocate(length, align)
             {
-                return Ok(Part {
+                return Ok(Allocation {
                     block: Arc::clone(block),
                     start,
                     length,
@@ -121,37 +119,37 @@ impl<T> Blocks<T> {
         }
         self.trim();
         let (whole, whole_length) = make(self.blocks.len())?;
-        let mut free = Free::new(whole_length);
-        let start = free.take(length, align);
+        let mut free = FreeRanges::new(whole_length);
+        let start = free.allocate(length, align);
         let block = Arc::new(Block {
             whole,
             length: whole_length,
             free: Mutex::new(free),
         });
         self.blocks.push(Arc::clone(&block));
-        Ok(Part {
+        Ok(Allocation {
             block,
             start: start.expect("a new block holds what it was made for"),
             length,
         })
     }
 
-    /// How many blocks there are, in use or not.
-    pub fn count(&self) -> usize {
+    /// Returns the number of blocks, used or not.
+    pub fn block_count(&self) -> usize {
         self.blocks.len()
     }
 
-    /// Units of every block held, in use or not.
-    pub fn units(&self) -> u64 {
+    /// Returns the units held, used or not.
+    pub fn capacity(&self) -> u64 {
         self.blocks.iter().map(|block| block.length).sum()
     }
 
-    /// Lets go of every block no part is left of.
-    pub fn release(&mut self) {
+    /// Frees every empty block.
+    pub fn free_empty(&mut self) {
         self.blocks.retain(|block| Arc::strong_count(block) > 1);
     }
 
-    /// Lets go of the blocks no part is left of, but for one to spare.
+    /// Frees every empty block except the spare one.
     pub fn trim(&mut self) {
         let mut spare = true;
         self.blocks.retain(|block| {
@@ -165,8 +163,8 @@ impl<T> Blocks<T> {
 mod tests {
     use super::*;
 
-    fn part(blocks: &mut Blocks<u64>, length: u64) -> Part<u64> {
-        let made = blocks.part(
+    fn part(blocks: &mut BlockAllocator<u64>, length: u64) -> Allocation<u64> {
+        let made = blocks.allocate(
             length,
             1,
             |_| true,
@@ -177,7 +175,7 @@ mod tests {
 
     #[test]
     fn parts_share_a_block_until_it_is_full() {
-        let mut blocks = Blocks::sparing(0);
+        let mut blocks = BlockAllocator::with_spare(0);
         let first = part(&mut blocks, 60);
         let second = part(&mut blocks, 40);
         let third = part(&mut blocks, 1);
@@ -193,7 +191,7 @@ mod tests {
 
     #[test]
     fn a_dropped_part_is_given_out_again() {
-        let mut blocks = Blocks::sparing(0);
+        let mut blocks = BlockAllocator::with_spare(0);
         let _low = part(&mut blocks, 30);
         let middle = part(&mut blocks, 40);
         let _high = part(&mut blocks, 30);
@@ -205,9 +203,9 @@ mod tests {
 
     #[test]
     fn a_part_starts_on_a_multiple_of_its_alignment() {
-        let mut blocks = Blocks::sparing(0);
+        let mut blocks = BlockAllocator::with_spare(0);
         let _odd = part(&mut blocks, 3);
-        let aligned = blocks.part(8, 16, |_| true, |_| Err("the first block has room"));
+        let aligned = blocks.allocate(8, 16, |_| true, |_| Err("the first block has room"));
         assert_eq!(aligned.map(|part| part.start()), Ok(16));
 
         let between = part(&mut blocks, 13);
@@ -216,31 +214,31 @@ mod tests {
 
     #[test]
     fn a_block_that_does_not_suit_is_left_alone() {
-        let mut blocks = Blocks::sparing(0);
+        let mut blocks = BlockAllocator::with_spare(0);
         let _one = part(&mut blocks, 10);
-        let other = blocks.part(10, 1, |whole| *whole == 7, |_| Ok::<_, ()>((7, 50)));
+        let other = blocks.allocate(10, 1, |whole| *whole == 7, |_| Ok::<_, ()>((7, 50)));
         assert_eq!(other.map(|part| *part), Ok(7));
     }
 
     #[test]
     fn empty_blocks_go_but_for_one_to_spare() {
-        let mut blocks = Blocks::sparing(100);
+        let mut blocks = BlockAllocator::with_spare(100);
         let parts = [90, 90, 90].map(|length| part(&mut blocks, length));
-        assert_eq!(blocks.count(), 3);
+        assert_eq!(blocks.block_count(), 3);
 
         drop(parts);
         blocks.trim();
-        assert_eq!(blocks.count(), 1);
+        assert_eq!(blocks.block_count(), 1);
 
-        let mut strict = Blocks::sparing(99);
+        let mut strict = BlockAllocator::with_spare(99);
         drop(part(&mut strict, 1));
         strict.trim();
-        assert_eq!(strict.count(), 0, "the block is longer than spared");
+        assert_eq!(strict.block_count(), 0, "the block is longer than spared");
     }
 
     #[test]
     fn random_parts_never_overlap_and_leave_everything_free() {
-        const LENGTH: u64 = 1_000;
+        const MIN_BUFFER_BYTES: u64 = 1_000;
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
         let mut random = move |below: u64| {
             seed ^= seed << 13;
@@ -248,14 +246,14 @@ mod tests {
             seed ^= seed << 17;
             seed % below
         };
-        let mut free = Free::new(LENGTH);
+        let mut free = FreeRanges::new(MIN_BUFFER_BYTES);
         let mut taken: Vec<Range<u64>> = Vec::new();
         for step in 0..20_000 {
             if random(5) < 3 {
                 let (length, align) = (1 + random(60), 1 << random(5));
-                if let Some(start) = free.take(length, align) {
+                if let Some(start) = free.allocate(length, align) {
                     let range = start..start + length;
-                    assert!(start.is_multiple_of(align) && range.end <= LENGTH);
+                    assert!(start.is_multiple_of(align) && range.end <= MIN_BUFFER_BYTES);
                     let apart =
                         |other: &Range<u64>| other.end <= range.start || range.end <= other.start;
                     assert!(taken.iter().all(apart), "step {step}: {range:?} is taken");
@@ -263,15 +261,18 @@ mod tests {
                 }
             } else if !taken.is_empty() {
                 let at = random(taken.len() as u64) as usize;
-                free.give(taken.swap_remove(at));
+                free.free(taken.swap_remove(at));
             }
             let left: u64 = free.0.iter().map(|range| range.end - range.start).sum();
             let held: u64 = taken.iter().map(|range| range.end - range.start).sum();
-            assert_eq!(left + held, LENGTH, "step {step}");
+            assert_eq!(left + held, MIN_BUFFER_BYTES, "step {step}");
             let touching = free.0.windows(2).any(|pair| pair[0].end >= pair[1].start);
             assert!(!touching, "step {step}: free ranges touch");
         }
-        taken.drain(..).for_each(|range| free.give(range));
-        assert_eq!(free.0, std::iter::once(0..LENGTH).collect::<Vec<_>>());
+        taken.drain(..).for_each(|range| free.free(range));
+        assert_eq!(
+            free.0,
+            std::iter::once(0..MIN_BUFFER_BYTES).collect::<Vec<_>>()
+        );
     }
 }

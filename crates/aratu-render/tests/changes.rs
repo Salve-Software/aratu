@@ -1,8 +1,8 @@
-//! What a renderer is told of a scene, against the scene itself.
+//! Compares a scene with a mirror built only from its messages.
 
 use std::time::{Duration, Instant};
 
-use aratu_render::{Changes, StoreChange, SyncStats, Told, Viewport};
+use aratu_render::{ChangeTracker, SceneChanges, StoreChange, SyncStats, Viewport};
 use aratu_scene::{
     Atlas, GlyphStyle, Guest, Image, ImageStyle, Layer, LayerId, PAGE_SLOTS, PictureRun, Placement,
     QuadStyle, Rect, Rgba, Scene, Store, Track,
@@ -11,7 +11,6 @@ use bytemuck::Pod;
 
 const RED: QuadStyle = QuadStyle::fill(Rgba::rgb(255, 0, 0));
 const BLUE: QuadStyle = QuadStyle::fill(Rgba::rgb(0, 0, 255));
-/// What a mirror has where nothing was told.
 const UNTOLD: f32 = -7.0;
 const PAGE_BYTES: u64 = 16 * PAGE_SLOTS as u64;
 const VIEWPORT: Viewport = Viewport {
@@ -46,7 +45,6 @@ impl<S: Pod + PartialEq + std::fmt::Debug> Columns<S> {
         }
     }
 
-    /// A slot that was left keeps the look it had, which nothing shows.
     fn check(&self, (rects, styles): (&[Rect], &[S]), what: &str) {
         assert_eq!(&self.rects[..self.slots], rects, "{what}: places");
         for (slot, rect) in rects.iter().enumerate() {
@@ -68,7 +66,6 @@ struct MirrorLayer {
     shown: Vec<PictureRun>,
 }
 
-/// A renderer that keeps what it is told and draws nothing.
 #[derive(Default)]
 struct Mirror {
     order: Vec<u32>,
@@ -78,7 +75,7 @@ struct Mirror {
 }
 
 impl Mirror {
-    fn take(&mut self, changes: &mut Changes) {
+    fn take(&mut self, changes: &mut SceneChanges) {
         self.order = changes.order().to_vec();
         for change in changes.layers() {
             if change.index >= self.layers.len() {
@@ -99,7 +96,7 @@ impl Mirror {
                 assert_eq!(lengths, (told.run.slots.len(), told.run.slots.len()));
             }
         }
-        for slot in changes.gone() {
+        for slot in changes.removed_images() {
             self.images[*slot as usize] = None;
         }
         for (slot, image) in changes.images() {
@@ -188,7 +185,6 @@ impl Random {
         (many > 0).then(|| from[self.below(many) as usize])
     }
 
-    /// Adds, takes out, moves and restyles things of a store.
     fn change<S: Copy + Default + PartialEq>(
         &mut self,
         store: &mut Store<S>,
@@ -304,20 +300,19 @@ fn change_at_random(
     }
 }
 
-/// Some of the messages are never taken, as when the thread that draws waits for the GPU.
 #[test]
 fn what_is_told_bit_by_bit_adds_up_to_the_scene() {
     for seed in 1..=60 {
         let mut random = Random(seed);
         let (mut scene, mut layers, mut images) = (Scene::new(), Vec::new(), Vec::new());
         scene.atlas = Atlas::new(64, 32);
-        let (mut told, mut changes) = (Told::default(), Changes::default());
+        let (mut told, mut changes) = (ChangeTracker::default(), SceneChanges::default());
         let mut mirror = Mirror::default();
         for round in 0..120 {
             for _ in 0..random.below(6) {
                 change_at_random(&mut scene, &mut layers, &mut images, &mut random);
             }
-            told.tell(&mut scene, VIEWPORT, &mut changes);
+            told.collect(&mut scene, VIEWPORT, &mut changes);
             assert!(!scene.is_dirty(), "seed {seed}, round {round}");
             if random.below(3) > 0 {
                 mirror.take(&mut changes);
@@ -327,15 +322,14 @@ fn what_is_told_bit_by_bit_adds_up_to_the_scene() {
     }
 }
 
-/// A scene with a layer of a thousand boxes, told once.
-fn thousand() -> (Scene, Vec<aratu_scene::QuadId>, Told, Changes) {
+fn thousand() -> (Scene, Vec<aratu_scene::QuadId>, ChangeTracker, SceneChanges) {
     let mut scene = Scene::new();
     let layer = scene.push_layer();
     let place = |at: usize| Rect::new(at as f32, 0.0, 1.0, 1.0);
     let ids = (0..1_000).map(|at| scene[layer].quads.insert(place(at), RED));
     let ids = ids.collect();
-    let (mut told, mut changes) = (Told::default(), Changes::default());
-    told.tell(&mut scene, VIEWPORT, &mut changes);
+    let (mut told, mut changes) = (ChangeTracker::default(), SceneChanges::default());
+    told.collect(&mut scene, VIEWPORT, &mut changes);
     changes.clear();
     (scene, ids, told, changes)
 }
@@ -345,7 +339,7 @@ fn a_change_is_told_as_a_page_of_its_column() {
     let (mut scene, ids, mut told, mut changes) = thousand();
     let layer = scene.order()[0];
     scene[layer].quads.set_position(ids[500], 0.0, 7.0);
-    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    let stats = told.collect(&mut scene, VIEWPORT, &mut changes);
 
     let page = SyncStats {
         bytes: PAGE_BYTES,
@@ -368,7 +362,7 @@ fn a_change_is_told_as_a_page_of_its_column() {
 #[test]
 fn nothing_new_is_told_in_no_bytes() {
     let (mut scene, _, mut told, mut changes) = thousand();
-    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    let stats = told.collect(&mut scene, VIEWPORT, &mut changes);
     assert_eq!(stats, SyncStats::default());
     assert_eq!(changes.layers().count(), 0);
     assert_eq!(changes.order(), [0]);
@@ -380,7 +374,7 @@ fn a_layer_that_moves_is_told_by_its_place_alone() {
     let (mut scene, _, mut told, mut changes) = thousand();
     let layer = scene.order()[0];
     scene[layer].set_offset([0.0, -40.0]);
-    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    let stats = told.collect(&mut scene, VIEWPORT, &mut changes);
     assert_eq!(stats, SyncStats::default());
     let places: Vec<_> = changes.layers().map(|layer| layer.place.offset).collect();
     assert_eq!(places, [[0.0, -40.0]]);
@@ -391,13 +385,13 @@ fn what_nobody_took_costs_its_own_pages_again_and_no_more() {
     let (mut scene, ids, mut told, mut changes) = thousand();
     let layer = scene.order()[0];
     scene[layer].quads.set_position(ids[0], 0.0, 7.0);
-    told.tell(&mut scene, VIEWPORT, &mut changes);
+    told.collect(&mut scene, VIEWPORT, &mut changes);
     scene[layer].quads.set_style(ids[999], BLUE);
-    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    let stats = told.collect(&mut scene, VIEWPORT, &mut changes);
     let last = 16 * (1_000 % PAGE_SLOTS as u64);
     assert_eq!(stats.bytes, PAGE_BYTES + last);
     scene[layer].quads.set_position(ids[1], 0.0, 7.0);
-    let stats = told.tell(&mut scene, VIEWPORT, &mut changes);
+    let stats = told.collect(&mut scene, VIEWPORT, &mut changes);
     assert_eq!(stats.bytes, PAGE_BYTES + last, "the page is told once");
 }
 
@@ -408,8 +402,8 @@ fn an_image_is_told_the_first_time_it_shows_and_not_copied() {
     let image = Image::new(2, 2, [9; 16]).expect("four texels");
     let pixels = image.pixels().as_ptr();
     let id = scene.images.insert(image);
-    let (mut told, mut changes) = (Told::default(), Changes::default());
-    told.tell(&mut scene, VIEWPORT, &mut changes);
+    let (mut told, mut changes) = (ChangeTracker::default(), SceneChanges::default());
+    told.collect(&mut scene, VIEWPORT, &mut changes);
     assert_eq!(changes.images().len(), 0, "nothing shows it yet");
     changes.clear();
 
@@ -417,7 +411,7 @@ fn an_image_is_told_the_first_time_it_shows_and_not_copied() {
     for x in [0.0, 5.0] {
         let rect = Rect::new(x, 0.0, 2.0, 2.0);
         scene[layer].pictures.insert(rect, style);
-        told.tell(&mut scene, VIEWPORT, &mut changes);
+        told.collect(&mut scene, VIEWPORT, &mut changes);
     }
     let told_images: Vec<_> = (changes.images().iter())
         .map(|(slot, image)| (*slot, image.pixels().as_ptr()))
@@ -426,8 +420,8 @@ fn an_image_is_told_the_first_time_it_shows_and_not_copied() {
     changes.clear();
 
     scene.images.remove(id);
-    told.tell(&mut scene, VIEWPORT, &mut changes);
-    assert_eq!(changes.gone(), [id.slot()]);
+    told.collect(&mut scene, VIEWPORT, &mut changes);
+    assert_eq!(changes.removed_images(), [id.slot()]);
 }
 
 #[test]
@@ -436,7 +430,7 @@ fn a_renderer_that_lost_everything_is_told_everything() {
     let layer = scene.order()[0];
     scene[layer].quads.remove(ids[3]);
     let mut mirror = Mirror::default();
-    Told::default().tell(&mut scene, VIEWPORT, &mut changes);
+    ChangeTracker::default().collect(&mut scene, VIEWPORT, &mut changes);
     mirror.take(&mut changes);
     mirror.check(&scene, "told anew");
 }

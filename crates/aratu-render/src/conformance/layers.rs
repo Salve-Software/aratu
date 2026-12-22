@@ -1,11 +1,9 @@
-//! What a layer does to all that is in it.
-
 use aratu_scene::{QuadStyle, Rect, Rgba, Scene, Transform};
 
-use super::{BLUE, GREEN, RED, Stage, WHITE, expect_draw_calls, expect_upload};
+use super::{BLUE, GREEN, RED, TestBackend, WHITE, expect_draw_calls, expect_upload};
 use crate::SyncStats;
 
-pub fn a_clipped_layer_paints_only_inside_its_clip<S: Stage>() {
+pub fn a_clipped_layer_paints_only_inside_its_clip<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 2.0) else {
         return;
     };
@@ -18,7 +16,7 @@ pub fn a_clipped_layer_paints_only_inside_its_clip<S: Stage>() {
     scene[above].set_clip(Some(Rect::new(8.0, 8.0, 16.0, 16.0)));
     stage.sync(&mut scene);
 
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(16, 16), RED, "the clip's first pixel");
     assert_eq!(shot.at(47, 47), RED, "and its last");
     assert_eq!(shot.at(15, 15), BLUE, "outside it the layer below shows");
@@ -27,10 +25,10 @@ pub fn a_clipped_layer_paints_only_inside_its_clip<S: Stage>() {
     scene[above].set_clip(None);
     let unclipped = stage.sync(&mut scene);
     expect_upload::<S>(unclipped, SyncStats::default(), "a clip sends nothing");
-    assert_eq!(stage.shoot(WHITE).at(2, 2), RED);
+    assert_eq!(stage.screenshot(WHITE).at(2, 2), RED);
 }
 
-pub fn the_clip_stays_put_when_its_layer_moves<S: Stage>() {
+pub fn the_clip_stays_put_when_its_layer_moves<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -42,14 +40,14 @@ pub fn the_clip_stays_put_when_its_layer_moves<S: Stage>() {
     scene[layer].set_clip(Some(Rect::new(16.0, 16.0, 32.0, 32.0)));
     scene[layer].set_offset([16.0, 16.0]);
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(20, 20), RED);
     assert_eq!(shot.at(40, 20), WHITE);
 
     scene[layer].set_offset([40.0, 16.0]);
     stage.sync(&mut scene);
 
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(20, 20), WHITE, "the quad left");
     assert_eq!(shot.at(44, 20), RED, "to where the offset took it");
     assert_eq!(
@@ -59,7 +57,7 @@ pub fn the_clip_stays_put_when_its_layer_moves<S: Stage>() {
     );
 }
 
-pub fn layers_paint_in_the_scene_order_and_leave_when_removed<S: Stage>() {
+pub fn layers_paint_in_the_scene_order_and_leave_when_removed<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -73,33 +71,37 @@ pub fn layers_paint_in_the_scene_order_and_leave_when_removed<S: Stage>() {
         .quads
         .insert(Rect::new(32.0, 32.0, 32.0, 32.0), QuadStyle::fill(BLUE));
     stage.sync(&mut scene);
-    assert_eq!(stage.shoot(WHITE).at(40, 40), BLUE);
+    assert_eq!(stage.screenshot(WHITE).at(40, 40), BLUE);
 
     let middle = scene.insert_layer(Some(bottom));
     scene[middle]
         .quads
         .insert(Rect::new(16.0, 16.0, 32.0, 32.0), QuadStyle::fill(GREEN));
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(20, 20), GREEN, "above the layer it was put on");
     assert_eq!(shot.at(40, 40), BLUE, "and below the one made before it");
 
     scene.remove_layer(top);
     stage.sync(&mut scene);
-    assert_eq!(stage.shoot(WHITE).at(40, 40), GREEN, "the top layer left");
+    assert_eq!(
+        stage.screenshot(WHITE).at(40, 40),
+        GREEN,
+        "the top layer left"
+    );
 
     let again = scene.insert_layer(None);
     scene[again]
         .quads
         .insert(Rect::new(0.0, 0.0, 64.0, 64.0), QuadStyle::fill(BLUE));
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(60, 60), BLUE, "its slot came back under the others");
     assert_eq!(shot.at(40, 40), GREEN);
     assert_eq!(shot.at(4, 4), RED);
 }
 
-pub fn a_layer_fades_everything_in_it<S: Stage>() {
+pub fn a_layer_fades_everything_in_it<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -113,7 +115,7 @@ pub fn a_layer_fades_everything_in_it<S: Stage>() {
     stage.sync(&mut scene);
 
     let half = |channel: u8| (126..=129).contains(&channel);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     let Rgba([r, g, b, a]) = shot.at(16, 16);
     assert!(
         r == 255 && half(g) && half(b) && a == 255,
@@ -127,10 +129,10 @@ pub fn a_layer_fades_everything_in_it<S: Stage>() {
 
     scene[layer].set_opacity(1.0);
     stage.sync(&mut scene);
-    assert_eq!(stage.shoot(WHITE).at(16, 16), RED);
+    assert_eq!(stage.screenshot(WHITE).at(16, 16), RED);
 }
 
-pub fn a_layer_faded_out_costs_no_draw_call<S: Stage>() {
+pub fn a_layer_faded_out_costs_no_draw_call<S: TestBackend>() {
     let Some(mut stage) = S::open(32, 32, 1.0) else {
         return;
     };
@@ -143,18 +145,18 @@ pub fn a_layer_faded_out_costs_no_draw_call<S: Stage>() {
     scene[above].set_opacity(0.0);
 
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     expect_draw_calls::<S>(&shot, 1);
     assert_eq!(shot.at(16, 16), RED);
 
     scene[above].set_opacity(1.0);
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
     expect_draw_calls::<S>(&shot, 2);
     assert_eq!(shot.at(16, 16), BLUE, "back as it was");
 }
 
-pub fn a_scaled_layer_grows_around_its_pivot<S: Stage>() {
+pub fn a_scaled_layer_grows_around_its_pivot<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -167,7 +169,7 @@ pub fn a_scaled_layer_grows_around_its_pivot<S: Stage>() {
     scene[layer].set_transform(Transform::around([29.0, 25.0], 2.0, 0.0));
 
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
 
     assert_eq!(shot.at(20, 16), RED, "the grown top left");
     assert_eq!(shot.at(38, 34), RED, "the grown bottom right");
@@ -175,7 +177,7 @@ pub fn a_scaled_layer_grows_around_its_pivot<S: Stage>() {
     assert_eq!(shot.at(40, 36), WHITE, "outside");
 }
 
-pub fn a_turned_layer_turns_its_quads<S: Stage>() {
+pub fn a_turned_layer_turns_its_quads<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
     };
@@ -191,7 +193,7 @@ pub fn a_turned_layer_turns_its_quads<S: Stage>() {
     ));
 
     stage.sync(&mut scene);
-    let shot = stage.shoot(WHITE);
+    let shot = stage.screenshot(WHITE);
 
     assert_eq!(shot.at(32, 14), BLUE, "the bar now stands upright");
     assert_eq!(shot.at(32, 49), BLUE);

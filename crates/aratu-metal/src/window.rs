@@ -83,7 +83,7 @@ impl WindowRenderer for WindowBackend {
         self.size
     }
 
-    fn begin(&mut self) -> FrameStart {
+    fn begin_frame(&mut self) -> FrameStart {
         match self.layer.nextDrawable() {
             Some(drawable) => {
                 self.pending = Some(Pending {
@@ -106,7 +106,7 @@ impl WindowRenderer for WindowBackend {
         self.quads.sync(scene, viewport)
     }
 
-    fn release(&mut self) {
+    fn free_memory(&mut self) {
         self.quads.release();
     }
 
