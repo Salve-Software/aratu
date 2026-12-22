@@ -86,6 +86,14 @@ impl<A: App> Session<A> {
         self.app.restore(saved);
     }
 
+    #[cfg_attr(
+        not(any(target_os = "android", target_os = "ios")),
+        expect(dead_code, reason = "only phones say which link opened the app yet")
+    )]
+    pub(crate) fn open(&mut self, link: &str) {
+        self.app.open(link);
+    }
+
     /// Hands the input to the app and says whether a frame is now wanted.
     pub(crate) fn input(&mut self, view: View, input: Input) -> bool {
         let _part = trace::part(c"input");

@@ -426,6 +426,11 @@ impl<A: App> Host for State<A> {
     fn restore(&mut self, saved: &[u8]) {
         self.session.restore(saved);
     }
+
+    fn opened(&mut self, link: &str) {
+        self.session.open(link);
+        self.schedule();
+    }
 }
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {

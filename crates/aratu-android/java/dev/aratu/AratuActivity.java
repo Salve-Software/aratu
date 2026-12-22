@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Build;
@@ -93,11 +94,14 @@ public final class AratuActivity extends NativeActivity {
     /** What tells the system the window was drawn, held until its first frame is on the screen. */
     private Runnable drawn;
     private boolean shown;
+    /** The link the app was started with, read by the native code as it starts. */
+    private volatile String link;
 
     /** Targets below 35 keep the window off the system bars and the cutout unless told not to. */
     @SuppressWarnings("deprecation")
     @Override
     protected void onCreate(Bundle state) {
+        link = state == null ? linkIn(getIntent()) : null;
         super.onCreate(state);
         editor = new Editor(this);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
@@ -135,6 +139,22 @@ public final class AratuActivity extends NativeActivity {
                 hand.hearControls();
             }
         });
+    }
+
+    /** The link an intent opens the app with, or null when it is for something else. */
+    private static String linkIn(Intent intent) {
+        boolean opens = intent != null && Intent.ACTION_VIEW.equals(intent.getAction());
+        return opens ? intent.getDataString() : null;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String next = linkIn(intent);
+        if (next != null && connected) {
+            opened(next);
+        }
     }
 
     /** The system wants memory back, from an app out of sight or from all as it runs short. */
@@ -496,6 +516,11 @@ public final class AratuActivity extends NativeActivity {
                 .performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
     }
 
+    /** The link the app was started with, or null. */
+    String link() {
+        return link;
+    }
+
     /** How much larger than written the user asks text to be. */
     float fontScale() {
         return getResources().getConfiguration().fontScale;
@@ -616,6 +641,8 @@ public final class AratuActivity extends NativeActivity {
     private static native void asked(int number, int action, String text);
 
     private static native void marked(int number, int color, int width);
+
+    private static native void opened(String link);
 
     /**
      * An invisible text field the input method writes into. The native field the user sees

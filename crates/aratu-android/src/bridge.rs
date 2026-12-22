@@ -35,6 +35,7 @@ pub enum Event {
     ShortOfMemory,
     Asked(i32, i32, String),
     Marked(i32, i32, i32),
+    Opened(String),
 }
 
 /// The way of the keyboard, in pixels it covers: to nowhere if it halts, and led if it did not begin.
@@ -102,7 +103,7 @@ fn hear(event: Event) {
     }
 }
 
-const NATIVES: [NativeMethod; 14] = [
+const NATIVES: [NativeMethod; 15] = [
     native_method! {
         static fn edges_changed(left: jint, top: jint, right: jint, bottom: jint),
     },
@@ -144,6 +145,9 @@ const NATIVES: [NativeMethod; 14] = [
     },
     native_method! {
         static fn marked(number: jint, color: jint, width: jint),
+    },
+    native_method! {
+        static fn opened(link: JString),
     },
 ];
 
@@ -287,6 +291,15 @@ fn marked<'local>(
     width: jint,
 ) -> jni::errors::Result<()> {
     hear(Event::Marked(number, color, width));
+    Ok(())
+}
+
+fn opened<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    link: JString<'local>,
+) -> jni::errors::Result<()> {
+    hear(Event::Opened(link.try_to_string(env)?));
     Ok(())
 }
 
@@ -521,6 +534,25 @@ impl Bridge {
             Ok(())
         });
         scale
+    }
+
+    /// The link the activity was started with, if that is what started it.
+    pub fn link(&self) -> Option<String> {
+        let mut link = None;
+        self.call(|env, activity| {
+            let asked = env.call_method(
+                activity,
+                jni_str!("link"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let asked = env.cast_local::<JString>(asked.l()?)?;
+            if !asked.is_null() {
+                link = Some(asked.try_to_string(env)?);
+            }
+            Ok(())
+        });
+        link
     }
 
     /// Calls into the activity; it can only fail once the activity is gone, with nothing to do.

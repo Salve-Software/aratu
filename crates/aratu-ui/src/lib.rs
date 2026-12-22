@@ -25,6 +25,7 @@ mod host;
 mod image_tests;
 #[cfg(test)]
 mod layout_tests;
+mod link;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]
@@ -89,6 +90,7 @@ pub use headless::Headless;
 pub use host::{
     Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area, text_scale,
 };
+pub use link::on_link;
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
@@ -270,6 +272,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn restore(&mut self, saved: &[u8]) {
         saved::restore(saved);
+    }
+
+    fn open(&mut self, link: &str) {
+        link::open(link);
     }
 
     fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {

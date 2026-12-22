@@ -165,6 +165,10 @@ pub trait Host {
     fn restore(&mut self, saved: &[u8]) {
         let _ = saved;
     }
+    /// The system opens the app with a link, maybe before `attached`.
+    fn opened(&mut self, link: &str) {
+        let _ = link;
+    }
 }
 
 /// `RTLD_DEFAULT` on Apple systems: look in every image loaded.
@@ -897,6 +901,27 @@ fn kept_state(session: &AnyObject) -> Option<Vec<u8>> {
     }
 }
 
+/// The links in a set of `UIOpenURLContext`s, or of `NSUserActivity`s that are of web pages.
+fn links_in(set: Option<&AnyObject>, are_activities: bool) -> Vec<String> {
+    let Some(set) = set else {
+        return Vec::new();
+    };
+    // SAFETY: the set is an `NSSet`, whose `allObjects` is an array of its members; the URL is in
+    // the property of each kind of member that is named here, and may be missing in an activity.
+    unsafe {
+        let members: Retained<NSArray<AnyObject>> = msg_send![set, allObjects];
+        let link = |member: Retained<AnyObject>| {
+            let url: Option<Retained<AnyObject>> = match are_activities {
+                true => msg_send![&*member, webpageURL],
+                false => msg_send![&*member, URL],
+            };
+            let text: Option<Retained<NSString>> = msg_send![&*url?, absoluteString];
+            text.map(|text| text.to_string())
+        };
+        members.iter().filter_map(link).collect()
+    }
+}
+
 /// Calls the host now, or soon when a call of the host itself is what led here.
 fn tell(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
     let busy = HOST.with(|host| host.try_borrow_mut().is_err());
@@ -927,10 +952,18 @@ define_class!(
 
     unsafe impl UISceneDelegate for SceneDelegate {
         #[unsafe(method(scene:willConnectToSession:options:))]
-        fn will_connect(&self, scene: &AnyObject, session: &AnyObject, _options: &AnyObject) {
+        fn will_connect(&self, scene: &AnyObject, session: &AnyObject, options: &AnyObject) {
             let mtm = MainThreadMarker::from(self);
             if let Some(saved) = kept_state(session) {
                 with_host(|host| host.restore(&saved));
+            }
+            // SAFETY: `options` is a `UISceneConnectionOptions`, which has these sets.
+            let (contexts, activities): (Option<Retained<AnyObject>>, Option<Retained<AnyObject>>) =
+                unsafe { (msg_send![options, URLContexts], msg_send![options, userActivities]) };
+            let mut links = links_in(contexts.as_deref(), false);
+            links.extend(links_in(activities.as_deref(), true));
+            for link in links {
+                with_host(|host| host.opened(&link));
             }
             // SAFETY: UIKit connects a `UIWindowScene` here, which is what
             // `initWithWindowScene:` takes; the other calls are plain UIKit setters and
@@ -982,6 +1015,23 @@ define_class!(
         #[unsafe(method(sceneWillEnterForeground:))]
         fn comes_back(&self, _scene: &AnyObject) {
             tell(|host| host.stands(Standing::Inactive));
+        }
+
+        #[unsafe(method(scene:openURLContexts:))]
+        fn opens(&self, _scene: &AnyObject, contexts: &AnyObject) {
+            for link in links_in(Some(contexts), false) {
+                tell(move |host| host.opened(&link));
+            }
+        }
+
+        #[unsafe(method(scene:continueUserActivity:))]
+        fn goes_on(&self, _scene: &AnyObject, activity: &AnyObject) {
+            // SAFETY: a set of one object, which is what `links_in` takes.
+            let one: Option<Retained<AnyObject>> =
+                unsafe { msg_send![class!(NSSet), setWithObject: activity] };
+            for link in links_in(one.as_deref(), true) {
+                tell(move |host| host.opened(&link));
+            }
         }
 
         #[unsafe(method_id(stateRestorationActivityForScene:))]

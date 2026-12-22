@@ -59,10 +59,13 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
             looper.wake();
         })
     };
-    let session = Session::new(config, app, waker);
+    let mut session = Session::new(config, app, waker);
     let (looper, cue) = (activity.create_waker(), painter.cue());
     let show = move |refresh| cue.give(refresh);
     let bridge = Bridge::connect(&activity, move || looper.wake(), show);
+    if let Some(link) = bridge.as_ref().and_then(Bridge::link) {
+        session.open(&link);
+    }
     let bridge = bridge.map(Arc::new);
     let mut runner = Runner {
         activity: activity.clone(),
@@ -634,6 +637,11 @@ impl<A: App> Runner<A> {
                         _ => AccessAction::Write(text),
                     };
                     self.assist(number, action);
+                    continue;
+                }
+                Event::Opened(link) => {
+                    self.session.open(&link);
+                    self.ask_for_frame();
                     continue;
                 }
                 Event::Marked(number, color, width) => {

@@ -503,6 +503,11 @@ pub trait App {
     fn restore(&mut self, saved: &[u8]) {
         let _ = saved;
     }
+
+    /// The system opens the app with a link, before `start` when it is what the app starts for.
+    fn open(&mut self, link: &str) {
+        let _ = link;
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
