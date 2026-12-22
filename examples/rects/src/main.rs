@@ -150,12 +150,11 @@ fn main() -> ExitCode {
     let config = Config {
         title: format!("Aratu: {} quads", args.options.count),
         background: BACKGROUND,
-        dark_background: None,
-        largest_text: 2.0,
         size: args.size,
         backend: args.backend,
         max_frames: args.frames,
         on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
+        ..Config::default()
     };
     match aratu_shell::run(config, Rects::new(args.options)) {
         Ok(report) => {

@@ -117,11 +117,9 @@ pub fn run(rows: u32, rounds: u64, frames: Option<u64>, backend: Backend) -> Exi
         title: format!("Aratu: {rows} rows at a time"),
         size: (432.0, 900.0),
         background: BACKGROUND,
-        dark_background: None,
-        largest_text: 2.0,
         max_frames: Some(frames.unwrap_or(rounds * steps * REST + REST)),
-        on_first_frame: None,
         backend,
+        ..Config::default()
     };
 
     let items = signal(Vec::<Item>::new());

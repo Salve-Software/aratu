@@ -53,6 +53,7 @@ pub enum Backend {
 pub struct Config {
     pub title: String,
     pub size: (f32, f32),
+    pub resizable: bool,
     pub background: Rgba,
     pub dark_background: Option<Rgba>,
     pub largest_text: f32,
@@ -66,6 +67,7 @@ impl Default for Config {
         Self {
             title: "Aratu".into(),
             size: (1200.0, 800.0),
+            resizable: true,
             background: Rgba::WHITE,
             dark_background: None,
             largest_text: 2.0,

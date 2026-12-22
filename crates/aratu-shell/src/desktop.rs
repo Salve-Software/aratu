@@ -295,6 +295,7 @@ impl<A: App> Runner<A> {
         let (width, height) = config.size;
         let attributes = Window::default_attributes()
             .with_title(config.title.clone())
+            .with_resizable(config.resizable)
             .with_inner_size(LogicalSize::new(f64::from(width), f64::from(height)));
         let window = Arc::new(event_loop.create_window(attributes)?);
 

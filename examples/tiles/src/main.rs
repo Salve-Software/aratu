@@ -206,11 +206,10 @@ fn main() -> ExitCode {
         title: format!("Aratu: {} tiles", args.count),
         size: (432.0, 900.0),
         background: BACKGROUND,
-        dark_background: None,
-        largest_text: 2.0,
         max_frames: args.frames,
         on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
         backend: args.backend,
+        ..Config::default()
     };
 
     let tiles: Vec<Signal<bool>> = (0..args.count).map(|_| signal(false)).collect();
