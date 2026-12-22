@@ -193,6 +193,22 @@ fn fs_rich(in: Box) -> @location(0) vec4<f32> {
     return painted(in);
 }
 
+// The box of a guest, for what was painted there to be taken away by as much as it covers.
+@vertex
+fn vs_hole(@builtin(vertex_index) vertex: u32) -> Box {
+    let rect = rect_of(vertex / 4u);
+    let round = styles[vertex / 4u].z;
+    var out: Box;
+    if rect.z <= 0.0 || rect.w <= 0.0 {
+        out.clip = NOWHERE;
+        return out;
+    }
+    out = box_of(rect, vec4<u32>(0xff000000u, 0u, round, 0u));
+    out.local *= corner_of(vertex) * 2.0 - 1.0;
+    out.clip = clip_of(rect.xy + rect.zw * 0.5 + out.local * layer.pixel);
+    return out;
+}
+
 // The part of a normal distribution below each point, in standard deviations.
 fn below(x: vec4<f32>) -> vec4<f32> {
     let a = abs(x) * 0.70710678;

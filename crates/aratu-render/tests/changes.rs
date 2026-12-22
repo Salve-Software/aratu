@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use aratu_render::{Changes, StoreChange, SyncStats, Told, Viewport};
 use aratu_scene::{
-    Atlas, GlyphStyle, Image, ImageStyle, Layer, LayerId, PAGE_SLOTS, PictureRun, Placement,
+    Atlas, GlyphStyle, Guest, Image, ImageStyle, Layer, LayerId, PAGE_SLOTS, PictureRun, Placement,
     QuadStyle, Rect, Rgba, Scene, Store, Track,
 };
 use bytemuck::Pod;
@@ -64,6 +64,7 @@ struct MirrorLayer {
     quads: Columns<QuadStyle>,
     pictures: Columns<ImageStyle>,
     glyphs: Columns<GlyphStyle>,
+    guest: Option<Guest>,
     shown: Vec<PictureRun>,
 }
 
@@ -89,6 +90,7 @@ impl Mirror {
             layer.quads.take(&change.quads);
             layer.pictures.take(&change.pictures);
             layer.glyphs.take(&change.glyphs);
+            layer.guest = change.guest;
             if let Some(shown) = change.shown {
                 layer.shown = shown.to_vec();
             }
@@ -135,6 +137,7 @@ impl Mirror {
                 &scene.layers()[index as usize],
             );
             assert_eq!(mirror.place, layer.placement(), "{what}");
+            assert_eq!(mirror.guest, layer.guest(), "{what}");
             assert_eq!(mirror.track.is_some(), layer.track().is_some(), "{what}");
             let Layer {
                 quads,
@@ -228,7 +231,7 @@ fn change_at_random(
 ) {
     let many = layers.len() as u32;
     let at = random.below(many.max(1)) as usize;
-    match random.below(16) {
+    match random.below(17) {
         0 | 1 if many < 9 => {
             let below = random.pick(scene.order());
             let id = scene.insert_layer(below);
@@ -271,6 +274,11 @@ fn change_at_random(
         _ if many == 0 || images.is_empty() => {}
         7 => scene[layers[at].0].set_offset([random.below(9) as f32, 0.0]),
         8 => scene[layers[at].0].set_opacity(random.below(2) as f32),
+        16 => {
+            let (id, quads, ..) = &layers[at];
+            let place = random.pick(quads).map(|place| (random.below(3), place));
+            scene[*id].set_guest(place);
+        }
         9 => {
             let place = Placement {
                 opacity: 0.5,

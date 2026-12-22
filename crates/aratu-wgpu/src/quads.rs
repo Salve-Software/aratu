@@ -104,7 +104,20 @@ impl Api {
     }
 }
 
-/// A pipeline for each shader, blended over what is below.
+/// Takes away what is below by as much as is covered.
+const TAKING_AWAY: wgpu::BlendState = {
+    let part = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: part,
+        alpha: part,
+    }
+};
+
+/// A pipeline for each shader.
 fn pipelines(
     device: &wgpu::Device,
     image: &wgpu::BindGroupLayout,
@@ -142,7 +155,10 @@ fn pipelines(
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    blend: Some(match shader.takes_away() {
+                        true => TAKING_AWAY,
+                        false => wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                    }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -352,6 +368,11 @@ impl QuadRenderer {
     /// Takes in only what changed and leaves the scene clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> SyncStats {
         self.0.sync(scene, viewport)
+    }
+
+    /// Has the box of a guest be a hole from the next frame on, or be nothing again.
+    pub fn open(&mut self, guest: u32, open: bool) {
+        self.0.open(guest, open);
     }
 
     /// Clears `target` and draws the scene from the last `sync`; returns the number of draw calls.

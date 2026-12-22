@@ -51,12 +51,17 @@ impl Stage for MetalStage {
             draw_calls,
         }
     }
+
+    fn open_guest(&mut self, guest: u32, open: bool) {
+        self.renderer.open(guest, open);
+    }
 }
 
 conformance_tests!(MetalStage);
 conformance_tests!(glyphs MetalStage);
 conformance_tests!(images MetalStage);
 conformance_tests!(looks MetalStage);
+conformance_tests!(guests MetalStage);
 
 mod surface {
     use super::*;

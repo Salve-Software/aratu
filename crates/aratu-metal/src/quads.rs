@@ -68,8 +68,12 @@ impl Pipelines {
             let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
             attachment.setPixelFormat(format);
             attachment.setBlendingEnabled(true);
-            attachment.setSourceRGBBlendFactor(MTLBlendFactor::One);
-            attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+            let own = match shader.takes_away() {
+                true => MTLBlendFactor::Zero,
+                false => MTLBlendFactor::One,
+            };
+            attachment.setSourceRGBBlendFactor(own);
+            attachment.setSourceAlphaBlendFactor(own);
             attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
             attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
             gpu.device
@@ -438,6 +442,11 @@ impl QuadRenderer {
     /// Takes in only what changed and leaves the scene clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> SyncStats {
         self.0.sync(scene, viewport)
+    }
+
+    /// Has the box of a guest be a hole from the next frame on, or be nothing again.
+    pub fn open(&mut self, guest: u32, open: bool) {
+        self.0.open(guest, open);
     }
 
     /// Clears `target` and encodes the scene into `commands`, which are committed before the next

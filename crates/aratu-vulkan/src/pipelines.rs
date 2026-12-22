@@ -196,8 +196,7 @@ impl Pipelines {
         self.made[shader as usize]
     }
 
-    /// All of them at once: each draws triangles whose corners it reads itself, blended over what
-    /// is below.
+    /// All of them at once: each draws triangles whose corners it reads itself.
     fn make(&mut self, pass: &Pass) -> Result<(), Error> {
         let cache = Cache::new(&self.device)?;
         let module = Module::new(&self.device, SPIRV)?;
@@ -228,28 +227,36 @@ impl Pipelines {
             .line_width(1.0);
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
-        let (one, rest) = (vk::BlendFactor::ONE, vk::BlendFactor::ONE_MINUS_SRC_ALPHA);
-        let blends = [vk::PipelineColorBlendAttachmentState::default()
-            .blend_enable(true)
-            .src_color_blend_factor(one)
-            .dst_color_blend_factor(rest)
-            .color_blend_op(vk::BlendOp::ADD)
-            .src_alpha_blend_factor(one)
-            .dst_alpha_blend_factor(rest)
-            .alpha_blend_op(vk::BlendOp::ADD)
-            .color_write_mask(vk::ColorComponentFlags::RGBA)];
-        let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blends);
+        let blends = [false, true].map(|takes_away| {
+            let own = match takes_away {
+                true => vk::BlendFactor::ZERO,
+                false => vk::BlendFactor::ONE,
+            };
+            let below = vk::BlendFactor::ONE_MINUS_SRC_ALPHA;
+            [vk::PipelineColorBlendAttachmentState::default()
+                .blend_enable(true)
+                .src_color_blend_factor(own)
+                .dst_color_blend_factor(below)
+                .color_blend_op(vk::BlendOp::ADD)
+                .src_alpha_blend_factor(own)
+                .dst_alpha_blend_factor(below)
+                .alpha_blend_op(vk::BlendOp::ADD)
+                .color_write_mask(vk::ColorComponentFlags::RGBA)]
+        });
+        let blends = blends
+            .each_ref()
+            .map(|blends| vk::PipelineColorBlendStateCreateInfo::default().attachments(blends));
         let set_later = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&set_later);
-        let infos = stages.each_ref().map(|stages| {
+        let infos = Shader::ALL.map(|shader| {
             vk::GraphicsPipelineCreateInfo::default()
-                .stages(stages)
+                .stages(&stages[shader as usize])
                 .vertex_input_state(&input)
                 .input_assembly_state(&assembly)
                 .viewport_state(&viewport)
                 .rasterization_state(&raster)
                 .multisample_state(&samples)
-                .color_blend_state(&blend)
+                .color_blend_state(&blends[usize::from(shader.takes_away())])
                 .dynamic_state(&dynamic)
                 .layout(self.layout)
                 .render_pass(pass.handle)

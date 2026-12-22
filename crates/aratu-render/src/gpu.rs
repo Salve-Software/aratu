@@ -6,7 +6,8 @@ use bytemuck::{Pod, Zeroable};
 use crate::{Look, Viewport};
 
 /// A pair of functions of the shared module, for boxes of a look, whole or without what others
-/// hide, for pictures and for glyphs.
+/// hide, for pictures, for glyphs and for the holes that guests show through. All are blended over
+/// what is below but the last, which takes that away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shader {
     Plain,
@@ -16,11 +17,12 @@ pub enum Shader {
     WholeCut,
     Picture,
     Glyph,
+    Hole,
 }
 
 impl Shader {
     /// Each at the place its number says.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Plain,
         Self::Rich,
         Self::Whole,
@@ -28,6 +30,7 @@ impl Shader {
         Self::WholeCut,
         Self::Picture,
         Self::Glyph,
+        Self::Hole,
     ];
 
     /// The names of the functions for vertices and for pixels.
@@ -40,7 +43,13 @@ impl Shader {
             Self::WholeCut => ["vs_cut", "fs_whole"],
             Self::Picture => ["vs_picture", "fs_picture"],
             Self::Glyph => ["vs_glyph", "fs_glyph"],
+            Self::Hole => ["vs_hole", "fs_rich"],
         }
+    }
+
+    /// Whether it takes away what is below by as much as it covers, and leaves nothing of its own.
+    pub const fn takes_away(self) -> bool {
+        matches!(self, Self::Hole)
     }
 
     /// Whether it samples a texture.

@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use aratu_scene::{AtlasRegion, Image, PictureRun, Placement, Rect, Rgba, Scene, Track};
+use aratu_scene::{AtlasRegion, Guest, Image, PictureRun, Placement, Rect, Rgba, Scene, Track};
 use bytemuck::Pod;
 
 use crate::blocks::{Blocks, Part};
@@ -228,6 +228,7 @@ struct DrawnLayer<C> {
     pictures: Option<Span<C>>,
     runs: Vec<PictureRun>,
     glyphs: Option<Span<C>>,
+    guest: Option<Guest>,
     place: Placement,
     track: Option<Track>,
 }
@@ -240,6 +241,7 @@ impl<C> Default for DrawnLayer<C> {
             pictures: None,
             runs: Vec::new(),
             glyphs: None,
+            guest: None,
             place: Placement::default(),
             track: None,
         }
@@ -253,6 +255,7 @@ pub struct Renderer<G: Gpu> {
     order: Vec<u32>,
     textures: Textures<G::Texture>,
     viewport: Option<Viewport>,
+    opened: Vec<u32>,
 }
 
 impl<G: Gpu> Renderer<G> {
@@ -270,6 +273,7 @@ impl<G: Gpu> Renderer<G> {
                 images: Vec::new(),
             },
             viewport: None,
+            opened: Vec::new(),
         }
     }
 
@@ -284,6 +288,21 @@ impl<G: Gpu> Renderer<G> {
     /// The drawing area of the last frame.
     pub fn viewport(&self) -> Option<Viewport> {
         self.viewport
+    }
+
+    /// Has the box of a guest be a hole from the next frame on, for what is under the frame to show
+    /// through, or be nothing again.
+    pub fn open(&mut self, guest: u32, open: bool) {
+        self.opened.retain(|opened| *opened != guest);
+        if open {
+            self.opened.push(guest);
+        }
+    }
+
+    /// The guests there were in the last frame drawn, and where their layers were, from the back.
+    pub fn guests(&self) -> impl Iterator<Item = (Guest, Placement)> {
+        let layers = self.order.iter().map(|index| &self.layers[*index as usize]);
+        layers.filter_map(|layer| Some((layer.guest?, layer.place)))
     }
 
     /// Whether some layer was still on its way along a track in the last frame drawn.
@@ -328,6 +347,7 @@ impl<G: Gpu> Renderer<G> {
             let layer = &mut self.layers[change.index];
             layer.place = change.place;
             layer.track = change.track.cloned();
+            layer.guest = change.guest;
             layer.looks.resize(change.quads.slots as usize);
             for told in change.quads.runs() {
                 let first = told.run.slots.start;
@@ -375,13 +395,14 @@ impl<G: Gpu> Renderer<G> {
         let places = layers.map(|layer| (&layer.looks, &layer.place));
         let start = Start::find(viewport, clear, places);
         let now = self.memory.gpu.next();
-        let (layers, textures) = (&mut self.layers, &mut self.textures);
+        let (layers, textures, opened) = (&mut self.layers, &mut self.textures, &self.opened);
         let mut draw_calls = 0;
         self.memory.gpu.pass(target, start.clear, |pass| {
             let mut pen = Pen::new(pass, viewport);
             for (at, index) in self.order.iter().enumerate().skip(start.layer) {
                 let layer = &mut layers[*index as usize];
                 pen.layer(layer, textures, start.slot(at), now);
+                pen.guest(layer, opened);
             }
             draw_calls = pen.draw_calls;
         })?;
@@ -463,6 +484,20 @@ impl<'a, G: Gpu, P: Pass<G>> Pen<'a, G, P> {
         }
     }
 
+    /// Leaves a hole where the guest of a layer that was just drawn is, if it is open.
+    fn guest(&mut self, layer: &DrawnLayer<G::Columns>, opened: &[u32]) {
+        let guest = layer.guest.filter(|guest| opened.contains(&guest.number));
+        let (Some(Guest { slot, .. }), Some(quads)) = (guest, &layer.quads) else {
+            return;
+        };
+        let clip = layer.place.clip;
+        let is_seen = clip.is_none_or(|clip| self.viewport.scissor(clip).is_some());
+        if is_seen && layer.place.opacity > 0.0 {
+            self.take(Shader::Hole);
+            self.draw(quads, slot..slot + 1, 0);
+        }
+    }
+
     fn take(&mut self, shader: Shader) {
         if self.shader != Some(shader) {
             self.shader = Some(shader);
@@ -515,6 +550,11 @@ impl<G: Gpu> SceneRenderer<G> {
 
     pub fn gpu_mut(&mut self) -> &mut G {
         self.renderer.gpu_mut()
+    }
+
+    /// As `Renderer::open`.
+    pub fn open(&mut self, guest: u32, open: bool) {
+        self.renderer.open(guest, open);
     }
 
     /// Copies what is new in the scene for the next `draw`, and leaves it clean.

@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{
-    Atlas, AtlasRegion, GlyphStyle, Image, ImageStyle, Images, Layer, PictureRun, Placement,
+    Atlas, AtlasRegion, GlyphStyle, Guest, Image, ImageStyle, Images, Layer, PictureRun, Placement,
     QuadStyle, Rect, Scene, SlotRun, Store, Track,
 };
 use bytemuck::Pod;
@@ -57,6 +57,7 @@ struct LayerPart {
     place: Placement,
     track: Option<Track>,
     stores: [StorePart; 3],
+    guest: Option<Guest>,
     shown: Option<Range<usize>>,
 }
 
@@ -87,6 +88,7 @@ pub struct LayerChange<'a> {
     pub quads: StoreChange<'a, QuadStyle>,
     pub pictures: StoreChange<'a, ImageStyle>,
     pub glyphs: StoreChange<'a, GlyphStyle>,
+    pub guest: Option<Guest>,
     pub shown: Option<&'a [PictureRun]>,
 }
 
@@ -299,6 +301,7 @@ impl Changes {
                 self.store(&mut layer.pictures, pictures, false, stats),
                 self.store(&mut layer.glyphs, glyphs, false, stats),
             ],
+            guest: layer.guest(),
             shown: None,
         }
     }
@@ -366,6 +369,7 @@ impl Changes {
                 quads: self.store_change(quads),
                 pictures: self.store_change(pictures),
                 glyphs: self.store_change(glyphs),
+                guest: part.guest,
                 shown: part.shown.clone().map(|shown| &self.shown[shown]),
             }
         })

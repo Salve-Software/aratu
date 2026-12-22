@@ -1,7 +1,7 @@
 use aratu_render::{
     Changes, LayerConstants, Renderer, Shader, Staging, Texels, Viewport, triangles,
 };
-use aratu_scene::{AtlasRegion, Rgba};
+use aratu_scene::{AtlasRegion, Guest, Placement, Rgba};
 use ash::vk;
 
 use crate::columns::{Columns, Copies};
@@ -265,6 +265,16 @@ impl QuadRenderer {
     /// The drawing area of the last frame.
     pub fn viewport(&self) -> Option<Viewport> {
         self.0.viewport()
+    }
+
+    /// Has the box of a guest be a hole from the next frame on, or be nothing again.
+    pub fn open(&mut self, guest: u32, open: bool) {
+        self.0.open(guest, open);
+    }
+
+    /// The guests there were in the last frame drawn, and where their layers were, from the back.
+    pub fn guests(&self) -> impl Iterator<Item = (Guest, Placement)> {
+        self.0.guests()
     }
 
     /// Whether some layer was still on its way along a track in the last frame drawn.
