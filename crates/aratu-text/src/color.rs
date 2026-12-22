@@ -1,12 +1,11 @@
 //! Paints color glyphs kept as layers of outlines (`COLR`), as in current Android's emoji font.
 
-use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode, Extend, Transform};
-use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::OutlinePen;
-use skrifa::raw::types::{BoundingBox, GlyphId, Point};
-use skrifa::{FontRef, MetadataProvider};
+use read_fonts::model::Font;
+use read_fonts::model::glyph::color::{Brush, Color, ColorStop, CompositeMode, Extend, PaintSink};
+use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
+use read_fonts::types::{BoundingBox, GlyphId, Matrix, Point};
 
-use crate::raster::{self, Affine, Rasterizer};
+use crate::raster::{Affine, Rasterizer};
 
 /// The largest side of a painted glyph, in pixels.
 const LARGEST_SIDE: u32 = 4096;
@@ -26,22 +25,19 @@ pub(crate) struct Painted {
 }
 
 /// Paints `glyph` at `size` pixels per em; `None` when the font keeps no layers for it.
-pub(crate) fn paint(data: &[u8], face: u32, glyph: u16, size: f32) -> Option<Painted> {
-    let font = FontRef::from_index(data, face).ok()?;
+pub(crate) fn paint(font: &Font, glyph: u16, size: f32) -> Option<Painted> {
     let color = font.color_glyphs().get(GlyphId::from(glyph))?;
-    let location = LocationRef::default();
-    let units = font.metrics(Size::unscaled(), location).units_per_em;
-    let scale = size / f32::from(units.max(1));
-    let bounds = match color.bounding_box(location, Size::unscaled()) {
+    let scale = size / f32::from(font.units_per_em().max(1));
+    let bounds = match color.clip_box() {
         Some(bounds) => bounds,
         None => {
             let mut extent = Extent {
-                font: &font,
+                font,
                 rasterizer: Rasterizer::default(),
                 transforms: vec![Affine::default()],
                 bounds: None,
             };
-            color.paint(location, &mut extent).ok()?;
+            color.paint(&mut extent).ok()?;
             extent.bounds?
         }
     };
@@ -54,15 +50,12 @@ pub(crate) fn paint(data: &[u8], face: u32, glyph: u16, size: f32) -> Option<Pai
         return None;
     }
 
-    let palettes = font.color_palettes();
-    let palette = palettes.get(0);
+    let palette = font.palettes().get(0);
+    let palette = palette.map(|palette| palette.colors().iter().map(straight).collect());
     let mut painter = Painter {
-        font: &font,
+        font,
         rasterizer: Rasterizer::default(),
-        palette: palette
-            .as_ref()
-            .map(|palette| palette.colors().iter().map(straight).collect())
-            .unwrap_or_default(),
+        palette: palette.unwrap_or_default(),
         transforms: vec![Affine([scale, 0.0, 0.0, -scale, -left, top])],
         clips: Vec::new(),
         layers: vec![(
@@ -72,7 +65,7 @@ pub(crate) fn paint(data: &[u8], face: u32, glyph: u16, size: f32) -> Option<Pai
         width: width as usize,
         height: height as usize,
     };
-    color.paint(location, &mut painter).ok()?;
+    color.paint(&mut painter).ok()?;
     let (texels, _) = painter.layers.swap_remove(0);
     Some(Painted {
         width: width as u32,
@@ -83,7 +76,7 @@ pub(crate) fn paint(data: &[u8], face: u32, glyph: u16, size: f32) -> Option<Pai
     })
 }
 
-fn straight(color: &skrifa::color::Color) -> Rgba {
+fn straight(color: &Color) -> Rgba {
     [color.red, color.green, color.blue, color.alpha].map(|channel| f32::from(channel) / 255.0)
 }
 
@@ -99,9 +92,11 @@ fn quantized(texel: Rgba) -> [u8; 4] {
 }
 
 /// Has a rasterizer take the outline of a glyph in font units, each point mapped to a pixel.
-fn outline(font: &FontRef<'_>, glyph: GlyphId, map: &Affine, rasterizer: &mut Rasterizer) {
+fn outline(font: &Font, glyph: GlyphId, map: &Affine, rasterizer: &mut Rasterizer) {
     let pen = rasterizer.begin(*map);
-    raster::outline(font, LocationRef::default(), glyph, Size::unscaled(), pen);
+    if let Some(outline) = font.outline_glyphs().get(glyph) {
+        let _ = outline.draw(&DrawOptions::new(), DrawMemory::Scratch, pen);
+    }
 }
 
 fn outline_box(area: &BoundingBox<f32>, map: &Affine, rasterizer: &mut Rasterizer) {
@@ -115,7 +110,7 @@ fn outline_box(area: &BoundingBox<f32>, map: &Affine, rasterizer: &mut Rasterize
 
 /// The bounds in font units of everything a glyph paints, for one with no clip box.
 struct Extent<'a> {
-    font: &'a FontRef<'a>,
+    font: &'a Font,
     rasterizer: Rasterizer,
     transforms: Vec<Affine>,
     bounds: Option<BoundingBox<f32>>,
@@ -146,8 +141,8 @@ impl Extent<'_> {
     }
 }
 
-impl ColorPainter for Extent<'_> {
-    fn push_transform(&mut self, transform: Transform) {
+impl PaintSink for Extent<'_> {
+    fn push_transform(&mut self, transform: Matrix<f32>) {
         let combined = self.transform().after(&transform);
         self.transforms.push(combined);
     }
@@ -203,7 +198,7 @@ struct Clip {
 }
 
 struct Painter<'a> {
-    font: &'a FontRef<'a>,
+    font: &'a Font,
     rasterizer: Rasterizer,
     palette: Vec<Rgba>,
     transforms: Vec<Affine>,
@@ -318,8 +313,8 @@ impl Painter<'_> {
     }
 }
 
-impl ColorPainter for Painter<'_> {
-    fn push_transform(&mut self, transform: Transform) {
+impl PaintSink for Painter<'_> {
+    fn push_transform(&mut self, transform: Matrix<f32>) {
         let combined = self.transform().after(&transform);
         self.transforms.push(combined);
     }
@@ -700,7 +695,8 @@ mod tests {
     const UNBOXED: u16 = 11;
 
     fn drawn(glyph: u16) -> Painted {
-        paint(LAYERS, 0, glyph, SIDE as f32).expect("a color glyph")
+        let font = Font::new(LAYERS, 0).expect("a font");
+        paint(&font, glyph, SIDE as f32).expect("a color glyph")
     }
 
     /// The texel `x` columns from the left and `y` rows from the top, in parts of the side.
@@ -809,7 +805,8 @@ mod tests {
 
     #[test]
     fn a_glyph_the_font_does_not_color_paints_nothing() {
-        assert_eq!(paint(LAYERS, 0, 1, 40.0), None);
+        let font = Font::new(LAYERS, 0).expect("a font");
+        assert_eq!(paint(&font, 1, 40.0), None);
     }
 
     #[test]

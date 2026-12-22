@@ -567,26 +567,17 @@ pub mod clipboard {
     }
 }
 
-/// The platform's own font fallback: the files of the fonts for what the system font lacks.
-pub fn font_locator() -> Option<fn(&str) -> Vec<std::path::PathBuf>> {
+/// What the platform does for text: the fonts for what the interface font lacks, and the like.
+pub fn text_platform() -> aratu_fonts::Platform {
     #[cfg(target_vendor = "apple")]
-    return Some(aratu_metal::fonts::covering);
+    return aratu_metal::fonts::PLATFORM;
     #[cfg(target_os = "android")]
-    return Some(aratu_android::fonts::covering);
+    return aratu_android::fonts::PLATFORM;
     #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
-    None
-}
-
-/// Draws a color glyph from a font file, its face, its glyph and its size in pixels.
-pub type ColorGlyphRasterizer =
-    fn(&std::path::Path, u32, u16, f32) -> Option<(aratu_scene::Image, [i32; 2])>;
-
-/// The platform's own rasterizer for color glyphs, for formats only it reads.
-pub fn color_glyph_rasterizer() -> Option<ColorGlyphRasterizer> {
-    #[cfg(target_vendor = "apple")]
-    return Some(aratu_metal::fonts::draw_color_glyph);
-    #[cfg(not(target_vendor = "apple"))]
-    None
+    aratu_fonts::Platform {
+        installed: Some(aratu_fonts::installed),
+        ..aratu_fonts::Platform::default()
+    }
 }
 
 /// Decodes an image, made as large as it answers to how large the image is; `None` if it cannot.

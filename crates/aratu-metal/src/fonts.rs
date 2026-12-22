@@ -1,26 +1,42 @@
-//! What Core Text knows that the text system does not: fallback fonts, and glyphs only it draws.
+//! What Core Text does for text: names the fonts it falls back to, and draws what only it reads.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::ffi::c_void;
+use std::path::PathBuf;
 use std::ptr::NonNull;
 
+use aratu_fonts::{Platform, Source, Step, Which};
 use aratu_scene::Image;
 use objc2_core_foundation::{
-    CFArray, CFIndex, CFRange, CFRetained, CFString, CFType, CFURL, CGAffineTransform, CGFloat,
-    CGPoint, CGRect,
+    CFArray, CFDictionary, CFIndex, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL,
+    CGAffineTransform, CGFloat, CGPoint, CGRect,
 };
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo,
-    CGInterpolationQuality, kCGColorSpaceSRGB,
+    CGInterpolationQuality, CGPath, CGPathElement, CGPathElementType, kCGColorSpaceSRGB,
 };
 
 /// `kCTFontUIFontSystem` among Core Text's interface font kinds.
 const SYSTEM_FONT: u32 = 2;
 /// `kCTFontOrientationDefault`.
 const DEFAULT_ORIENTATION: u32 = 0;
+/// `kCTFontTraitItalic`.
+const ITALIC: i32 = 1;
+/// How heavy Core Text takes each weight to be, from 100 to 900.
+const WEIGHTS: [f64; 9] = [-0.8, -0.6, -0.4, 0.0, 0.23, 0.3, 0.4, 0.56, 0.62];
 /// The most pixels a side of a color glyph may have: an emoji at 1,000 points on a 3x screen.
 const LARGEST_SIDE: f64 = 4096.0;
+/// The size outlines are asked for at, for them to be as fine as fonts have them.
+const FINE: f32 = 2048.0;
+
+/// What the text system asks of an Apple system.
+pub const PLATFORM: Platform = Platform {
+    locate: Some(locate),
+    outline: Some(outline),
+    paint: Some(paint),
+    installed: None,
+};
 
 #[link(name = "CoreText", kind = "framework")]
 unsafe extern "C" {
@@ -41,12 +57,27 @@ unsafe extern "C" {
         count: CFIndex,
     ) -> bool;
     fn CTFontCopyAttribute(font: &CFType, attribute: &CFString) -> Option<NonNull<CFType>>;
+    fn CTFontCopyFontDescriptor(font: &CFType) -> NonNull<CFType>;
+    fn CTFontCopyVariation(font: &CFType) -> Option<NonNull<CFDictionary>>;
+    fn CTFontDescriptorCopyAttribute(
+        descriptor: &CFType,
+        attribute: &CFString,
+    ) -> Option<NonNull<CFType>>;
+    fn CTFontDescriptorCreateCopyWithAttributes(
+        descriptor: &CFType,
+        attributes: &CFDictionary,
+    ) -> Option<NonNull<CFType>>;
     fn CTFontManagerCreateFontDescriptorsFromURL(url: &CFURL) -> Option<NonNull<CFArray>>;
     fn CTFontCreateWithFontDescriptor(
         descriptor: &CFType,
         size: CGFloat,
         matrix: *const CGAffineTransform,
     ) -> Option<NonNull<CFType>>;
+    fn CTFontCreatePathForGlyph(
+        font: &CFType,
+        glyph: u16,
+        matrix: *const CGAffineTransform,
+    ) -> Option<NonNull<CGPath>>;
     fn CTFontGetBoundingRectsForGlyphs(
         font: &CFType,
         orientation: u32,
@@ -62,52 +93,141 @@ unsafe extern "C" {
         context: &CGContext,
     );
     static kCTFontURLAttribute: &'static CFString;
+    static kCTFontNameAttribute: &'static CFString;
+    static kCTFontTraitsAttribute: &'static CFString;
+    static kCTFontVariationAttribute: &'static CFString;
+    static kCTFontWeightTrait: &'static CFString;
+    static kCTFontSymbolicTrait: &'static CFString;
 }
 
-/// A file, the face in it and the bits of a size in pixels.
-type ColorFont = (PathBuf, u32, u32);
+/// A file, which font of it, the bits of where along its axes and those of a size in pixels.
+type Opened = (PathBuf, Which, Vec<([u8; 4], u32)>, u32);
 
 thread_local! {
-    /// The fonts color glyphs are drawn with, as opening one reads a very large file.
-    static COLOR_FONTS: RefCell<HashMap<ColorFont, Option<CFRetained<CFType>>>> =
-        RefCell::default();
+    /// The fonts glyphs are drawn with, as opening one reads a very large file.
+    static FONTS: RefCell<HashMap<Opened, Option<CFRetained<CFType>>>> = RefCell::default();
 }
 
-/// Draws a color glyph as the system does, with its left and top edges from the pen.
-pub fn draw_color_glyph(
-    file: &Path,
-    face: u32,
-    glyph: u16,
-    size: f32,
-) -> Option<(Image, [i32; 2])> {
-    COLOR_FONTS.with_borrow_mut(|fonts| {
+/// Does something with the font a source names at a size in pixels, opened the first time.
+fn with_font<T>(source: &Source, size: f32, done: impl FnOnce(&CFType) -> Option<T>) -> Option<T> {
+    let axes = source.axes.iter().map(|(tag, at)| (*tag, at.to_bits()));
+    let (file, which) = (source.file.clone(), source.which.clone());
+    FONTS.with_borrow_mut(|fonts| {
         let font = fonts
-            .entry((file.to_owned(), face, size.to_bits()))
-            .or_insert_with(|| open(file, face, size))
-            .as_ref()?;
-        draw(font, glyph)
+            .entry((file, which, axes.collect(), size.to_bits()))
+            .or_insert_with(|| open(source, size));
+        done(font.as_ref()?)
     })
 }
 
-fn open(file: &Path, face: u32, size: f32) -> Option<CFRetained<CFType>> {
-    let url = CFURL::from_file_path(file)?;
+fn open(source: &Source, size: f32) -> Option<CFRetained<CFType>> {
+    let url = CFURL::from_file_path(&source.file)?;
     // SAFETY: the URL is valid for the call.
     let descriptors = unsafe { CTFontManagerCreateFontDescriptorsFromURL(&url) }?;
     // SAFETY: a Core Text `Create` function returns its result retained once.
     let descriptors = unsafe { CFRetained::from_raw(descriptors) };
-    let index = CFIndex::try_from(face).ok()?;
+    let at = |index: CFIndex| {
+        // SAFETY: the index is in bounds, and the array holds font descriptors, which are Core
+        // Foundation objects it keeps alive while the reference lives.
+        unsafe { &*descriptors.value_at_index(index).cast::<CFType>() }
+    };
+    let index = match &source.which {
+        Which::Index(index) => CFIndex::try_from(*index).ok()?,
+        Which::Name(name) => (0..descriptors.count()).find(|index| {
+            // SAFETY: the descriptor is valid and the attribute key is a Core Text constant.
+            let own = unsafe { CTFontDescriptorCopyAttribute(at(*index), kCTFontNameAttribute) };
+            own.and_then(text).as_ref() == Some(name)
+        })?,
+    };
     if index >= descriptors.count() {
         return None;
     }
-    // SAFETY: the index is in bounds, and the array holds font descriptors, which are Core
-    // Foundation objects it keeps alive while the reference lives.
-    let descriptor = unsafe { &*descriptors.value_at_index(index).cast::<CFType>() };
+    let axes = source.axes.iter();
+    let numbers = axes.map(|(tag, at)| {
+        let tag = i64::from(u32::from_be_bytes(*tag));
+        (CFNumber::new_i64(tag), CFNumber::new_f64(f64::from(*at)))
+    });
+    let (tags, places): (Vec<_>, Vec<_>) = numbers.unzip();
+    let [tags, places] = [&tags, &places].map(|of| of.iter().map(|one| &**one).collect::<Vec<_>>());
+    let variation = CFDictionary::from_slices(&tags, &places);
+    // SAFETY: the attribute key is a Core Text constant, and takes numbers by the tag of an axis.
+    let descriptor = unsafe { with_attribute(at(index), kCTFontVariationAttribute, variation) }?;
+    font_of(&descriptor, size)
+}
+
+/// A copy of a descriptor with an attribute that is a dictionary.
+///
+/// # Safety
+/// `key` has to be a Core Text attribute that takes what the dictionary holds.
+unsafe fn with_attribute<K, V>(
+    descriptor: &CFType,
+    key: &CFString,
+    value: CFRetained<CFDictionary<K, V>>,
+) -> Option<CFRetained<CFType>> {
+    let attributes = CFDictionary::from_slices(&[key], &[value.as_opaque()]);
+    // SAFETY: both objects are valid for the call, and the caller answers for the attribute.
+    let copy =
+        unsafe { CTFontDescriptorCreateCopyWithAttributes(descriptor, attributes.as_opaque()) };
+    // SAFETY: a Core Text `Create` function returns its result retained once.
+    copy.map(|copy| unsafe { CFRetained::from_raw(copy) })
+}
+
+fn font_of(descriptor: &CFType, size: f32) -> Option<CFRetained<CFType>> {
     // SAFETY: the descriptor is valid for the call, and a null matrix is the identity.
     let font = unsafe {
         CTFontCreateWithFontDescriptor(descriptor, CGFloat::from(size), std::ptr::null())
     }?;
     // SAFETY: a Core Text `Create` function returns its result retained once.
     Some(unsafe { CFRetained::from_raw(font) })
+}
+
+/// The text of an attribute that was copied, which this takes.
+fn text(copied: NonNull<CFType>) -> Option<String> {
+    // SAFETY: a Core Text `Copy` function returns its result retained once.
+    let copied = unsafe { CFRetained::from_raw(copied) };
+    copied.downcast_ref::<CFString>().map(ToString::to_string)
+}
+
+/// Tells the outline of a glyph, for fonts whose outlines only Core Text reads.
+fn outline(source: &Source, glyph: u16, each: &mut dyn FnMut(Step)) -> bool {
+    let told = with_font(source, FINE, |font| {
+        // SAFETY: the font is valid for the call, and a null matrix is the identity.
+        let path = unsafe { CTFontCreatePathForGlyph(font, glyph, std::ptr::null()) }?;
+        // SAFETY: a Core Text `Create` function returns its result retained once.
+        let path = unsafe { CFRetained::from_raw(path) };
+        let mut each: &mut dyn FnMut(Step) = each;
+        let info = (&raw mut each).cast::<c_void>();
+        // SAFETY: `info` is what `step` takes it for, and outlives the call, which is over once
+        // every element was gone through.
+        unsafe { CGPath::apply(Some(&path), info, Some(step)) };
+        Some(())
+    });
+    told.is_some()
+}
+
+/// Passes an element of a path on as a step, in ems.
+unsafe extern "C-unwind" fn step(info: *mut c_void, element: NonNull<CGPathElement>) {
+    // SAFETY: `outline` passes a pointer to a closure that lives while the path is gone through.
+    let each = unsafe { &mut *info.cast::<&mut dyn FnMut(Step)>() };
+    // SAFETY: the element is valid during the call.
+    let element = unsafe { element.as_ref() };
+    let point = |at: usize| {
+        // SAFETY: each kind of element has as many points as are asked for below.
+        let point = unsafe { *element.points.as_ptr().add(at) };
+        [point.x, point.y].map(|side| side as f32 / FINE)
+    };
+    each(match element.r#type {
+        CGPathElementType::MoveToPoint => Step::Move(point(0)),
+        CGPathElementType::AddLineToPoint => Step::Line(point(0)),
+        CGPathElementType::AddQuadCurveToPoint => Step::Quad([point(0), point(1)]),
+        CGPathElementType::AddCurveToPoint => Step::Cubic([point(0), point(1), point(2)]),
+        _ => Step::Close,
+    });
+}
+
+/// Draws a color glyph as the system does, with its left and top edges from the pen.
+fn paint(source: &Source, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
+    with_font(source, size, |font| draw(font, glyph))
 }
 
 fn draw(font: &CFType, glyph: u16) -> Option<(Image, [i32; 2])> {
@@ -154,12 +274,12 @@ fn draw(font: &CFType, glyph: u16) -> Option<(Image, [i32; 2])> {
     Some((image, [left as i32, top as i32]))
 }
 
-/// The files of the fonts Core Text falls back to for a text, each once, in the order needed.
-pub fn covering(text: &str) -> Vec<PathBuf> {
+/// The fonts Core Text falls back to for a text in a weight, each once, in the order needed.
+fn locate(text: &str, weight: u16, italic: bool, size: Option<f32>) -> Vec<Source> {
     let units: Vec<u16> = text.encode_utf16().collect();
-    let mut files = Vec::new();
-    let Some(system) = system_font() else {
-        return files;
+    let mut found = Vec::new();
+    let Some(system) = system_font(weight, italic, size.unwrap_or(0.0)) else {
+        return found;
     };
     let mut drawn = vec![0_u16; units.len()];
     glyphs(&system, &units, &mut drawn);
@@ -189,21 +309,37 @@ pub fn covering(text: &str) -> Vec<PathBuf> {
             .zip(&units[at..])
             .take_while(|(glyph, unit)| **glyph != 0 || is_low_surrogate(**unit))
             .count();
-        if let Some(file) = file_of(&fallback)
-            && !files.contains(&file)
+        if let Some(source) = source_of(&fallback)
+            && !found.contains(&source)
         {
-            files.push(file);
+            found.push(source);
         }
         at += run.max(1);
     }
-    files
+    found
 }
 
-fn system_font() -> Option<CFRetained<CFType>> {
+/// The interface font of the system in a weight, upright or italic, at a size or at its own for 0.
+fn system_font(weight: u16, italic: bool, size: f32) -> Option<CFRetained<CFType>> {
+    let points = CGFloat::from(size);
     // SAFETY: no language is passed, which asks for the user's; the result is retained once.
-    let font = unsafe { CTFontCreateUIFontForLanguage(SYSTEM_FONT, 0.0, std::ptr::null()) }?;
+    let font = unsafe { CTFontCreateUIFontForLanguage(SYSTEM_FONT, points, std::ptr::null()) }?;
     // SAFETY: a Core Text `Create` function returns its result retained once.
-    Some(unsafe { CFRetained::from_raw(font) })
+    let font = unsafe { CFRetained::from_raw(font) };
+    if weight == 400 && !italic {
+        return Some(font);
+    }
+    let step = (usize::from(weight) + 50) / 100;
+    let weight = CFNumber::new_f64(WEIGHTS[step.clamp(1, WEIGHTS.len()) - 1]);
+    let slant = CFNumber::new_i32(if italic { ITALIC } else { 0 });
+    // SAFETY: the keys are Core Text constants, and take numbers.
+    let keys = unsafe { [kCTFontWeightTrait, kCTFontSymbolicTrait] };
+    let traits = CFDictionary::from_slices(&keys, &[&*weight, &*slant]);
+    // SAFETY: the font is valid for the call, whose result is retained once.
+    let descriptor = unsafe { CFRetained::from_raw(CTFontCopyFontDescriptor(&font)) };
+    // SAFETY: the attribute key is a Core Text constant, and takes a dictionary of traits.
+    let descriptor = unsafe { with_attribute(&descriptor, kCTFontTraitsAttribute, traits) }?;
+    font_of(&descriptor, size)
 }
 
 /// Writes each UTF-16 unit's glyph: 0 for none, and after a surrogate pair's first unit.
@@ -220,12 +356,33 @@ fn glyphs(font: &CFType, units: &[u16], out: &mut [u16]) {
     };
 }
 
-fn file_of(font: &CFType) -> Option<PathBuf> {
-    // SAFETY: the font is valid and the attribute key is a Core Text constant.
-    let url = unsafe { CTFontCopyAttribute(font, kCTFontURLAttribute) }?;
+/// The file of a font, which of it by its PostScript name, and where along its axes.
+fn source_of(font: &CFType) -> Option<Source> {
+    // SAFETY: the font is valid and the attribute keys are Core Text constants.
+    let (url, name, variation) = unsafe {
+        let url = CTFontCopyAttribute(font, kCTFontURLAttribute)?;
+        let name = CTFontCopyAttribute(font, kCTFontNameAttribute);
+        (url, name, CTFontCopyVariation(font))
+    };
     // SAFETY: a Core Text `Copy` function returns its result retained once.
     let url = unsafe { CFRetained::from_raw(url) };
-    url.downcast_ref::<CFURL>()?.to_file_path()
+    // SAFETY: as above, and the dictionary has numbers by the numbers of the axes' tags.
+    let variation = variation.map(|axes| unsafe {
+        CFRetained::from_raw(axes.cast::<CFDictionary<CFNumber, CFNumber>>())
+    });
+    let axes = variation.map(|variation| {
+        let (tags, places) = variation.to_vecs();
+        let axis = |(tag, at): (CFRetained<CFNumber>, CFRetained<CFNumber>)| {
+            let tag = u32::try_from(tag.as_i64()?).ok()?;
+            Some((tag.to_be_bytes(), at.as_f64()? as f32))
+        };
+        tags.into_iter().zip(places).filter_map(axis).collect()
+    });
+    Some(Source {
+        file: url.downcast_ref::<CFURL>()?.to_file_path()?,
+        which: Which::Name(name.and_then(text)?),
+        axes: axes.unwrap_or_default(),
+    })
 }
 
 fn is_low_surrogate(unit: u16) -> bool {
@@ -234,34 +391,40 @@ fn is_low_surrogate(unit: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+
+    fn name(file: &Path) -> &str {
+        file.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+    }
 
     #[test]
     fn latin_needs_no_other_font() {
-        assert!(covering("Hello, world").is_empty());
+        assert!(locate("Hello, world", 400, false, None).is_empty());
+        assert!(locate("Hello, world", 700, true, Some(34.0)).is_empty());
     }
 
     #[test]
     fn an_emoji_brings_the_emoji_font_alone() {
-        let files = covering("Party 🎉🎉 now");
-        assert_eq!(files.len(), 1, "{files:?}");
-        let name = files[0]
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("");
-        assert!(name.contains("Emoji"), "{files:?}");
+        let found = locate("Party 🎉🎉 now", 400, false, None);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(name(&found[0].file).contains("Emoji"), "{found:?}");
     }
 
     #[test]
     fn a_color_glyph_is_drawn_premultiplied_where_it_sits() {
-        let file = &covering("🎉")[0];
-        let font = open(file, 0, 32.0).expect("the emoji font");
+        let source = &locate("🎉", 400, false, None)[0];
         let units: Vec<u16> = "🎉".encode_utf16().collect();
         let mut drawn = vec![0; units.len()];
-        glyphs(&font, &units, &mut drawn);
+        with_font(source, 32.0, |font| {
+            glyphs(font, &units, &mut drawn);
+            Some(())
+        });
 
-        let (image, [left, top]) =
-            draw_color_glyph(file, 0, drawn[0], 32.0).expect("the emoji's picture");
+        let (image, [left, top]) = paint(source, drawn[0], 32.0).expect("the emoji's picture");
 
         assert!((28..=40).contains(&image.width()), "{} wide", image.width());
         assert!(
@@ -294,7 +457,45 @@ mod tests {
 
     #[test]
     fn two_scripts_bring_a_font_each() {
-        let files = covering("日本 and مرحبا");
-        assert_eq!(files.len(), 2, "{files:?}");
+        let found = locate("日本 and مرحبا", 400, false, None);
+        assert_eq!(found.len(), 2, "{found:?}");
+    }
+
+    #[test]
+    fn a_heavier_text_brings_a_heavier_font() {
+        let [regular, bold] = [400, 700].map(|weight| locate("שלום", weight, false, None));
+        assert_eq!(regular.len(), 1);
+        assert_ne!(regular, bold);
+    }
+
+    #[test]
+    fn an_outline_is_told_in_ems_whatever_its_font_keeps_it_as() {
+        let source = &locate("漢", 400, false, Some(34.0))[0];
+        let mut drawn = [0];
+        with_font(source, 32.0, |font| {
+            glyphs(font, &['漢' as u16], &mut drawn);
+            Some(())
+        });
+        let (mut starts, mut ends) = (0, 0);
+        let mut within = true;
+        let told = outline(source, drawn[0], &mut |step| {
+            let points = match step {
+                Step::Move(point) => {
+                    starts += 1;
+                    vec![point]
+                }
+                Step::Line(point) => vec![point],
+                Step::Quad(points) => points.to_vec(),
+                Step::Cubic(points) => points.to_vec(),
+                Step::Close => {
+                    ends += 1;
+                    Vec::new()
+                }
+            };
+            let mut sides = points.iter().flatten();
+            within &= sides.all(|side| (-0.5..1.5).contains(side));
+        });
+        assert!(told && within);
+        assert!(starts > 1 && starts == ends, "{starts} and {ends}");
     }
 }

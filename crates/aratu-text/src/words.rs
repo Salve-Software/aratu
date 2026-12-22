@@ -1,13 +1,13 @@
-//! Words shaped once and kept in a cache of bounded size, and the faces their glyphs use.
+//! Words shaped once and kept in a cache of bounded size.
 
 use std::hash::Hasher;
 
-use cosmic_text::{CacheKeyFlags, FontSystem, ShapeWord, Shaping, fontdb};
+use harfrust::Script;
 use rustc_hash::{FxHashMap, FxHasher};
-use unicode_bidi::Level;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::FontStyle;
-use crate::optical::Optical;
+use crate::fonts::{Fonts, Run, Shaped, is_unseen, script_of};
 
 /// Words one generation of the cache learns; reaching it drops the generation before.
 const GENERATION: usize = 2048;
@@ -19,7 +19,7 @@ const FINE: f32 = 4096.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Glyph {
     pub id: u16,
-    pub face: u16,
+    pub cut: u16,
     pub advance: f32,
     shift: [i16; 2],
     pub bytes: u16,
@@ -39,65 +39,56 @@ impl Glyph {
             ..self
         }
     }
-}
 
-/// The bytes each glyph is for, from where in the word it starts: the last of a cluster has them.
-fn bytes_from(starts: impl Iterator<Item = usize> + Clone, length: usize) -> Vec<u16> {
-    let mut bytes = Vec::new();
-    let mut from = 0;
-    let after = starts.clone().skip(1).chain([length]);
-    for (start, next) in starts.zip(after) {
-        let is_last = next != start;
-        let held = if is_last { next - from } else { 0 };
-        bytes.push(u16::try_from(held).unwrap_or(u16::MAX));
-        if is_last {
-            from = next;
+    /// As its font sets it in text of a size.
+    fn set_at(self, fonts: &Fonts, size: f32) -> Self {
+        let [advance, right, up] = fonts.set(self.cut, self.advance, self.offset(), size);
+        Self {
+            advance,
+            shift: shift([right, up]),
+            ..self
         }
     }
-    bytes
 }
 
-fn shift([x, y]: [f32; 2]) -> [i16; 2] {
-    [x, y].map(|by| (by * FINE).round() as i16)
-}
-
-/// The font a glyph comes from, and its cut if that has any, with ascent and descent in ems.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Face {
-    pub id: fontdb::ID,
-    pub weight: fontdb::Weight,
-    pub flags: CacheKeyFlags,
-    pub cut: Option<u16>,
-    pub ascent: f32,
-    pub descent: f32,
+fn shift(offset: [f32; 2]) -> [i16; 2] {
+    offset.map(|by| (by * FINE).round() as i16)
 }
 
 /// What shapes a word: the fonts, the cache, the style and size of it, and the space after glyphs.
 pub(crate) struct Shaper<'a> {
-    pub fonts: &'a mut FontSystem,
-    pub optical: Option<&'a mut Optical>,
+    pub fonts: &'a mut Fonts,
     pub words: &'a mut Words,
     pub style: &'a FontStyle,
     pub number: u16,
     pub size: f32,
     pub tracking: f32,
+    pub spread: f32,
     pub space: Option<Glyph>,
     pub misses: bool,
 }
 
 impl Shaper<'_> {
     /// Appends the glyphs of `word`, shaping it only if the cache does not have it; says how wide.
-    pub fn append(&mut self, word: &str, blank: bool, out: &mut Vec<Glyph>) -> f32 {
-        let hash = hash(self.number, word);
-        let known = self.words.young.find(hash, self.number, word);
-        let known = known.unwrap_or_else(|| self.learn(hash, word, blank));
+    pub fn append(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
+        let style = 2 * self.number + u16::from(rtl);
+        let hash = hash(style, word);
+        let known = self.words.young.find(hash, style, word);
+        let known = known.unwrap_or_else(|| self.learn(hash, style, word, rtl));
         self.misses |= known.misses;
-        let glyphs = self.words.young.glyphs(known);
+        let glyphs = self.words.young.glyphs(known).iter();
         let mut width = 0.0;
-        out.extend(glyphs.iter().map(|glyph| {
-            let glyph = glyph.followed_by(self.tracking);
+        let mut add = |glyph: Glyph| {
             width += self.size * glyph.advance;
             glyph
+        };
+        if known.is_plain {
+            out.extend(glyphs.map(|glyph| add(glyph.followed_by(self.tracking))));
+            return width;
+        }
+        out.extend(glyphs.map(|glyph| match glyph.cut == self.style.cuts[0] {
+            true => add(glyph.followed_by(self.tracking)),
+            false => add(glyph.set_at(self.fonts, self.size).followed_by(self.spread)),
         }));
         width
     }
@@ -109,7 +100,7 @@ impl Shaper<'_> {
             return self.size * space.advance;
         }
         let before = out.len();
-        let width = self.append(" ", true, out);
+        let width = self.append(" ", false, out);
         if let [space] = out[before..] {
             self.space = Some(space);
         }
@@ -117,76 +108,105 @@ impl Shaper<'_> {
     }
 
     /// Has the younger generation know a word, from the older one if that does.
-    fn learn(&mut self, hash: u64, word: &str, blank: bool) -> Known {
+    fn learn(&mut self, hash: u64, style: u16, word: &str, rtl: bool) -> Known {
         self.words.make_room();
-        if let Some(known) = self.words.old.find(hash, self.number, word) {
+        if let Some(known) = self.words.old.find(hash, style, word) {
             let Words { young, old, .. } = &mut *self.words;
-            return young.insert(hash, self.number, word, old.glyphs(known));
+            let glyphs = old.glyphs(known);
+            return young.insert(hash, word, known, |all| all.extend_from_slice(glyphs));
         }
-        let glyphs = self.shape(word, blank);
-        self.words.young.insert(hash, self.number, word, &glyphs)
-    }
-
-    fn shape(&mut self, word: &str, blank: bool) -> Vec<Glyph> {
-        self.shape_cut(word)
-            .unwrap_or_else(|| self.shape_with_fallback(word, blank))
-    }
-
-    /// Shapes with the interface font at its optical size, when it has all of the word.
-    fn shape_cut(&mut self, word: &str) -> Option<Vec<Glyph>> {
-        let (optical, cut) = (self.optical.as_mut()?, self.style.cut?);
-        let shaped = optical.shape(cut, word, &self.style.features)?;
-        let (font, metrics) = (optical.font(), optical.font().metrics());
-        let em = f32::from(metrics.units_per_em);
-        let face = self.words.face_of(Face {
-            id: font.id(),
-            weight: fontdb::Weight(self.style.asked.weight.0),
-            flags: match self.style.asked.italic {
-                true => CacheKeyFlags::FAKE_ITALIC,
-                false => CacheKeyFlags::empty(),
-            },
-            cut: Some(cut),
-            ascent: metrics.ascent / em,
-            descent: -metrics.descent / em,
-        });
-        let bytes = bytes_from(shaped.iter().map(|glyph| glyph.start), word.len());
-        let glyphs = shaped.into_iter().zip(bytes).map(|(glyph, bytes)| Glyph {
-            id: glyph.id,
-            face,
-            advance: glyph.advance,
-            shift: shift(glyph.offset),
-            bytes,
-        });
-        Some(glyphs.collect())
-    }
-
-    fn shape_with_fallback(&mut self, word: &str, blank: bool) -> Vec<Glyph> {
-        let shaped = ShapeWord::new(
-            self.fonts,
-            word,
-            &self.style.list,
-            0..word.len(),
-            Level::ltr(),
-            blank,
-            Shaping::Advanced,
-        );
-        let bytes = bytes_from(shaped.glyphs.iter().map(|glyph| glyph.start), word.len());
-        let glyph = |(glyph, bytes): (&cosmic_text::ShapeGlyph, u16)| Glyph {
-            id: glyph.glyph_id,
-            face: self.words.face_of(Face {
-                id: glyph.font_id,
-                weight: glyph.font_weight,
-                flags: glyph.cache_key_flags,
-                cut: None,
-                ascent: glyph.ascent,
-                descent: glyph.descent,
-            }),
-            advance: glyph.x_advance,
-            shift: shift([glyph.x_offset, glyph.y_offset]),
-            bytes,
+        let mut shaped = std::mem::take(&mut self.words.shaped);
+        shaped.clear();
+        let misses = self.shape(word, rtl, &mut shaped);
+        let own = self.style.cuts[0];
+        let known = Known {
+            style,
+            misses,
+            is_plain: shaped.iter().all(|glyph| glyph.cut == own),
+            ..Known::default()
         };
-        shaped.glyphs.iter().zip(bytes).map(glyph).collect()
+        let known = self.words.young.insert(hash, word, known, |glyphs| {
+            let mut from = 0;
+            glyphs.extend(shaped.iter().enumerate().map(|(at, glyph)| {
+                let next = shaped.get(at + 1).map_or(word.len(), |next| next.start);
+                let held = if next == glyph.start { 0 } else { next - from };
+                from += held;
+                Glyph {
+                    id: glyph.id,
+                    cut: glyph.cut,
+                    advance: glyph.advance,
+                    shift: shift(glyph.offset),
+                    bytes: u16::try_from(held).unwrap_or(u16::MAX),
+                }
+            }));
+        });
+        self.words.shaped = shaped;
+        known
     }
+
+    /// Shapes a word, whole if the first font has all of it; tells if none had some of its letters.
+    fn shape(&mut self, word: &str, rtl: bool, shaped: &mut Vec<Shaped>) -> bool {
+        let features = &self.style.features;
+        if let Some(script) = script_of_all(word) {
+            let whole = Run {
+                bytes: 0..word.len(),
+                cut: self.style.cuts[0],
+                script,
+            };
+            if !self.fonts.shape(word, &whole, rtl, features, shaped) {
+                return false;
+            }
+            shaped.clear();
+        }
+        let (runs, misses) = self.runs(word);
+        for run in runs {
+            self.fonts.shape(word, &run, rtl, features, shaped);
+        }
+        misses
+    }
+
+    /// Splits a word where its script or the font of its letters changes; tells if any has no font.
+    fn runs(&self, word: &str) -> (Vec<Run>, bool) {
+        let mut runs: Vec<Run> = Vec::new();
+        let mut misses = false;
+        for (at, letter) in word.grapheme_indices(true) {
+            let cut = self.fonts.choose(&self.style.cuts, letter);
+            misses |= cut.is_none() && !self.fonts.gave_up(letter);
+            let cut = cut.unwrap_or(self.style.cuts[0]);
+            let (script, end) = (script_of(letter), at + letter.len());
+            match runs.last_mut() {
+                Some(run) if run.cut == cut && (script.is_none() || run.script == script) => {
+                    run.bytes.end = end;
+                }
+                Some(run) if run.cut == cut && run.script.is_none() => {
+                    (run.bytes.end, run.script) = (end, script);
+                }
+                _ => runs.push(Run {
+                    bytes: at..end,
+                    cut,
+                    script,
+                }),
+            }
+        }
+        (runs, misses)
+    }
+}
+
+/// The script of a word that has one or none; `None` for one with more, or with unseen letters.
+fn script_of_all(word: &str) -> Option<Option<Script>> {
+    if word.is_ascii() {
+        let is_latin = word.bytes().any(|byte| byte.is_ascii_alphabetic());
+        return Some(is_latin.then_some(Script::LATIN));
+    }
+    let mut whole = None;
+    for (at, part) in word.char_indices() {
+        let script = script_of(&word[at..at + part.len_utf8()]);
+        if is_unseen(part) || script.is_some() && whole.is_some() && script != whole {
+            return None;
+        }
+        whole = whole.or(script);
+    }
+    Some(whole)
 }
 
 fn hash(style: u16, word: &str) -> u64 {
@@ -196,13 +216,15 @@ fn hash(style: u16, word: &str) -> u64 {
     hasher.finish()
 }
 
-/// Where the letters and the glyphs of a word are kept, and whether its font misses any.
-#[derive(Clone, Copy)]
+/// Where the letters and the glyphs of a word are kept, whether no font has some of them, and
+/// whether all are of the first font of its style.
+#[derive(Clone, Copy, Default)]
 struct Known {
     letters: [u32; 2],
     glyphs: [u32; 2],
     style: u16,
     misses: bool,
+    is_plain: bool,
 }
 
 /// Shaped words by the hash of their style and text, all their letters and glyphs together.
@@ -227,16 +249,21 @@ impl Generation {
         &self.glyphs[from..to]
     }
 
-    /// Keeps a word, in the place of one with the same hash if there is any.
-    fn insert(&mut self, hash: u64, style: u16, word: &str, glyphs: &[Glyph]) -> Known {
+    /// Keeps a word, with the glyphs `add` adds, in the place of any other with the same hash.
+    fn insert(
+        &mut self,
+        hash: u64,
+        word: &str,
+        known: Known,
+        add: impl FnOnce(&mut Vec<Glyph>),
+    ) -> Known {
         let (letter, glyph) = (self.letters.len(), self.glyphs.len());
         self.letters.extend_from_slice(word.as_bytes());
-        self.glyphs.extend_from_slice(glyphs);
+        add(&mut self.glyphs);
         let known = Known {
             letters: [letter, self.letters.len()].map(|at| at as u32),
             glyphs: [glyph, self.glyphs.len()].map(|at| at as u32),
-            style,
-            misses: glyphs.iter().any(|glyph| glyph.id == 0),
+            ..known
         };
         self.words.insert(hash, known);
         self.learned += 1;
@@ -256,18 +283,15 @@ impl Generation {
 pub(crate) struct Words {
     young: Generation,
     old: Generation,
-    faces: Vec<Face>,
+    shaped: Vec<Shaped>,
 }
 
 impl Words {
-    pub fn face(&self, index: u16) -> &Face {
-        &self.faces[usize::from(index)]
-    }
-
-    /// Forgets every word, as after more fonts were loaded; the faces stay valid.
-    pub fn clear(&mut self) {
-        self.young.clear();
-        self.old.clear();
+    /// Forgets the words that no font had some letters of, as once others are open.
+    pub fn forget_missed(&mut self) {
+        for generation in [&mut self.young, &mut self.old] {
+            generation.words.retain(|_, known| !known.misses);
+        }
     }
 
     #[cfg(test)]
@@ -281,16 +305,5 @@ impl Words {
             std::mem::swap(&mut self.young, &mut self.old);
             self.young.clear();
         }
-    }
-
-    fn face_of(&mut self, face: Face) -> u16 {
-        let index = match self.faces.iter().position(|known| *known == face) {
-            Some(index) => index,
-            None => {
-                self.faces.push(face);
-                self.faces.len() - 1
-            }
-        };
-        u16::try_from(index).expect("fewer than 65,536 faces in use")
     }
 }

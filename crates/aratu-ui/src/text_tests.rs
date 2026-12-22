@@ -645,7 +645,7 @@ fn an_emoji_in_a_label_is_a_picture_beside_its_glyphs() {
         party.x > 10.0 && party.y >= 10.0,
         "after the text, inside the padding"
     );
-    assert_eq!([party.w, party.h], [16.0, 16.0]);
+    assert_eq!([party.w, party.h], [20.0, 20.0]);
 
     content.set(String::from("🎉🎉 and 🌊"));
     host::flush(&mut scene, 300.0, 100.0, 2.0);

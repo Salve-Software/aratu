@@ -1,10 +1,7 @@
 //! Draws outlines: how much of each pixel is inside, from what every edge covers to its right.
 
-use skrifa::color::Transform;
-use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::{DrawSettings, OutlinePen};
-use skrifa::raw::types::GlyphId;
-use skrifa::{FontRef, MetadataProvider};
+use read_fonts::model::glyph::outline::PathSink;
+use read_fonts::types::Matrix;
 
 /// How far the lines that stand for a curve may be from it, in pixels.
 const TOLERANCE: f32 = 0.02;
@@ -30,7 +27,7 @@ impl Affine {
     }
 
     /// `inner` first, then `self`.
-    pub fn after(&self, inner: &Transform) -> Self {
+    pub fn after(&self, inner: &Matrix<f32>) -> Self {
         let [a, b, c, d, ..] = self.0;
         let [ia, ib, ic, id] = [inner.xx, inner.yx, inner.xy, inner.yy];
         let [x, y] = self.apply(inner.dx, inner.dy);
@@ -146,7 +143,7 @@ impl Rasterizer {
     }
 }
 
-impl OutlinePen for Rasterizer {
+impl PathSink for Rasterizer {
     fn move_to(&mut self, x: f32, y: f32) {
         self.close();
         self.start = self.map.apply(x, y);
@@ -194,19 +191,6 @@ impl OutlinePen for Rasterizer {
     fn close(&mut self) {
         self.line(self.start);
     }
-}
-
-/// Draws the outline of a glyph as the font has it at a place along its axes, not fit to pixels.
-pub(crate) fn outline(
-    font: &FontRef,
-    place: LocationRef,
-    glyph: GlyphId,
-    size: Size,
-    pen: &mut Rasterizer,
-) -> Option<()> {
-    let outline = font.outline_glyphs().get(glyph)?;
-    let settings = DrawSettings::unhinted(size, place);
-    outline.draw(settings, pen).ok().map(|_| ())
 }
 
 /// How much a point between two others pulls away from the middle of them.

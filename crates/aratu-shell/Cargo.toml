@@ -11,6 +11,7 @@ publish.workspace = true
 wgpu = ["dep:aratu-wgpu", "dep:winit"]
 
 [dependencies]
+aratu-fonts.workspace = true
 aratu-render.workspace = true
 aratu-scene.workspace = true
 thiserror.workspace = true

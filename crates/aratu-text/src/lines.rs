@@ -1,16 +1,20 @@
-//! Left-to-right text made of cached words, broken into lines at a width.
+//! Text made of cached words, broken into lines at a width, each run placed in its direction.
 
 use std::ops::Range;
 
-use cosmic_text::{CacheKey, LineEnding, LineIter};
+use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::breaks::{self, Part};
-use crate::words::{Glyph, Shaper, Words};
-use crate::{Align, Change, GlyphKey, Position, runs_left_to_right, snapped};
+use crate::fonts::Fonts;
+use crate::rasters::GlyphKey;
+use crate::words::{Glyph, Shaper};
+use crate::{Align, Change, Position};
 
 /// What ends a line cut short by a limit on lines.
 const ELLIPSIS: &str = "\u{2026}";
+/// How far apart tab stops are, in spaces.
+const TAB: f32 = 8.0;
 
 /// How rows sit across a width, or across the widest of them without one.
 #[derive(Clone, Copy, Debug)]
@@ -37,6 +41,46 @@ struct Line {
     whole: f32,
     widest_word: f32,
     holds: Holds,
+    rtl: bool,
+}
+
+/// Glyphs of a line that are at a level other than 0, odd when they run right to left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Turned {
+    from: u32,
+    to: u32,
+    level: u8,
+}
+
+/// Glyphs of a row that run one way, and the byte the first of them in the text is for.
+#[derive(Clone, Debug, PartialEq)]
+struct Stretch {
+    glyphs: Range<usize>,
+    byte: usize,
+    level: u8,
+}
+
+impl Stretch {
+    fn is_rtl(&self) -> bool {
+        self.level % 2 == 1
+    }
+}
+
+/// Letters drawn as one: their bytes, from where across the row, how wide, and which way they run.
+#[derive(Clone, Debug, PartialEq)]
+struct Cluster {
+    bytes: Range<usize>,
+    left: f32,
+    width: f32,
+    rtl: bool,
+}
+
+impl Cluster {
+    /// Where across the row a caret before a byte of it is.
+    fn caret(&self, text: &str, byte: usize) -> f32 {
+        let part = share(&text[self.bytes.clone()], byte - self.bytes.start);
+        self.left + self.width * if self.rtl { 1.0 - part } else { part }
+    }
 }
 
 /// The limits at which text is broken into the same rows: from the first, and below the second.
@@ -92,6 +136,7 @@ pub(crate) struct Row {
     glyphs: Range<usize>,
     width: f32,
     ellipsis: bool,
+    rtl: bool,
 }
 
 /// How large a text is when it is broken at some limits: across, and in rows.
@@ -108,6 +153,7 @@ pub(crate) struct Lines {
     glyphs: Vec<Glyph>,
     words: Vec<Word>,
     lines: Vec<Line>,
+    turned: Vec<Turned>,
     rows: Vec<Row>,
     ellipsis: Vec<Glyph>,
     size: f32,
@@ -127,15 +173,14 @@ impl Lines {
         self.glyphs.clear();
         self.words.clear();
         self.lines.clear();
+        self.turned.clear();
         self.ellipsis.clear();
         self.rows.clear();
         self.measured = [None; 2];
         self.size = size;
         self.max_lines = max_lines;
         self.plain = !text.contains('\r');
-        self.glyphs.reserve_exact(text.chars().count());
-        let spaces = text.bytes().filter(|byte| *byte == b' ').count();
-        self.words.reserve_exact(2 * spaces + 1);
+        self.make_room(text);
         if self.plain {
             self.add_lines(0, text, shaper);
         } else {
@@ -148,22 +193,33 @@ impl Lines {
         self.measure_lines();
     }
 
+    /// Has room for the glyphs and the words of a text, for most of them to find it.
+    fn make_room(&mut self, text: &str) {
+        self.glyphs.reserve_exact(text.chars().count());
+        let spaces = text.bytes().filter(|byte| *byte == b' ').count();
+        self.words.reserve_exact(2 * spaces + 1);
+    }
+
     fn add_lines(&mut self, mut from: usize, text: &str, shaper: &mut Shaper) {
+        let one_way = runs_left_to_right(text);
         for line in text.split('\n') {
-            self.add_line(from, line, shaper);
+            self.add_line(from, line, one_way, shaper);
             from += line.len() + 1;
         }
     }
 
+    /// Splits a text at any of the ways to end a line: `\n`, `\r\n` and `\r`.
     fn add_lines_by_ending(&mut self, text: &str, shaper: &mut Shaper) {
-        let mut open = true;
-        for (range, ending) in LineIter::new(text) {
-            self.add_line(range.start, &text[range], shaper);
-            open = ending != LineEnding::None;
+        let one_way = runs_left_to_right(text);
+        let mut from = 0;
+        for (at, ending) in text.match_indices(['\n', '\r']) {
+            let is_second = ending == "\n" && text[..at].ends_with('\r');
+            if !is_second {
+                self.add_line(from, &text[from..at], one_way, shaper);
+            }
+            from = at + 1;
         }
-        if open {
-            self.end_line(text.len());
-        }
+        self.add_line(from, &text[from..], one_way, shaper);
     }
 
     fn measure_lines(&mut self) {
@@ -188,14 +244,12 @@ impl Lines {
         let next = self.lines.get(last + 1);
         let end = next.map_or(old.len(), |line| line.start as usize - 1);
         let grown = Shift::between(old.len(), text.len());
+        let changed = &text[start..grown.of(end)];
         let mut fresh = Self {
             size: self.size,
             ..Self::default()
         };
-        let changed = &text[start..grown.of(end)];
-        if !runs_left_to_right(changed) {
-            return None;
-        }
+        fresh.make_room(changed);
         fresh.add_lines(start, changed, shaper);
         if shaper.misses {
             return None;
@@ -227,6 +281,18 @@ impl Lines {
         for line in &mut self.lines[lines.end..] {
             (line.end, line.start) = (more_words.on(line.end), grown.on(line.start));
         }
+        for turned in &mut fresh.turned {
+            turned.from += glyphs.start as u32;
+            turned.to += glyphs.start as u32;
+        }
+        let turned = [glyphs.start, glyphs.end].map(|glyph| {
+            let before = |turned: &Turned| (turned.from as usize) < glyph;
+            self.turned.partition_point(before)
+        });
+        for turned in &mut self.turned[turned[1]..] {
+            (turned.from, turned.to) = (more_glyphs.on(turned.from), more_glyphs.on(turned.to));
+        }
+        self.turned.splice(turned[0]..turned[1], fresh.turned);
         let count = fresh.lines.len();
         let from = glyphs.start;
         let old_glyphs: Vec<Glyph> = self.glyphs.splice(glyphs, fresh.glyphs).collect();
@@ -252,7 +318,8 @@ impl Lines {
         }
         let same = |(old, new): (&Row, &Row)| {
             let glyphs = &old_glyphs[old.glyphs.start - from..old.glyphs.end - from];
-            old.width == new.width && *glyphs == self.glyphs[new.glyphs.clone()]
+            let alike = old.width == new.width && old.rtl == new.rtl;
+            alike && self.turned.is_empty() && *glyphs == self.glyphs[new.glyphs.clone()]
         };
         let ahead = old_rows.iter().zip(rows).take_while(|pair| same(*pair));
         let ahead = ahead.count();
@@ -358,7 +425,7 @@ impl Lines {
     pub fn first_extremes(
         &self,
         width: Option<f32>,
-        words: &Words,
+        fonts: &Fonts,
         scratch: &mut Vec<Row>,
     ) -> Option<(f32, f32)> {
         let limit = limit_in(width);
@@ -367,7 +434,7 @@ impl Lines {
             self.break_line(0, limit, scratch);
         }
         let row = scratch.first().or(self.rows.first())?;
-        (!row.glyphs.is_empty()).then(|| self.extremes(row, words))
+        (!row.glyphs.is_empty()).then(|| self.extremes(row, fonts))
     }
 
     /// The widest word: no line is narrower than it unless the word is broken.
@@ -383,6 +450,11 @@ impl Lines {
         self.rows.len()
     }
 
+    /// Whether some line starts from the right.
+    pub fn has_rtl(&self) -> bool {
+        self.lines.iter().any(|line| line.rtl)
+    }
+
     /// The raster key and position in pixels of each glyph of some rows.
     pub fn place(
         &self,
@@ -390,38 +462,129 @@ impl Lines {
         across: Across,
         line_height: f32,
         scale: f32,
-        words: &Words,
+        fonts: &Fonts,
         mut place: impl FnMut(usize, i32, GlyphKey, i32, i32),
     ) {
         let size = self.size;
         let first = rows.start;
         for (at, row) in (first..).zip(&self.rows[rows]) {
             let top = at as f32 * line_height;
-            let baseline = baseline_in(line_height, self.extremes(row, words));
+            let baseline = baseline_in(line_height, self.extremes(row, fonts));
             let baseline = ((top + baseline) * scale).round() as i32;
             let mut x = self.left(row, across);
+            let mut put = |glyph: &Glyph| {
+                let [right, up] = glyph.offset();
+                let drawn = fonts.drawn_size(glyph.cut, size) * scale;
+                let (key, left) = GlyphKey::at(glyph, drawn, (x + size * right) * scale, scale);
+                let down = (-size * up * scale).round() as i32;
+                place(at, baseline, key, left, down);
+                x += size * glyph.advance;
+            };
             let ellipsis = match row.ellipsis {
                 true => self.ellipsis.as_slice(),
                 false => &[],
             };
-            for glyph in self.glyphs[row.glyphs.clone()].iter().chain(ellipsis) {
-                let face = words.face(glyph.face);
-                let (key, left, down) = CacheKey::new(
-                    face.id,
-                    glyph.id,
-                    size * scale,
-                    (
-                        snapped((x + size * glyph.offset()[0]) * scale, scale),
-                        ((0.0 - size * glyph.offset()[1]) * scale).trunc(),
-                    ),
-                    face.weight,
-                    face.flags,
-                );
-                let key = GlyphKey { key, cut: face.cut };
-                place(at, baseline, key, left, down);
-                x += size * glyph.advance;
+            if self.turned.is_empty() {
+                let glyphs = self.glyphs[row.glyphs.clone()].iter();
+                glyphs.chain(ellipsis).for_each(put);
+                continue;
+            }
+            if row.rtl {
+                ellipsis.iter().for_each(&mut put);
+            }
+            for stretch in self.stretches(row) {
+                let glyphs = self.glyphs[stretch.glyphs.clone()].iter();
+                match stretch.is_rtl() {
+                    true => glyphs.rev().for_each(&mut put),
+                    false => glyphs.for_each(&mut put),
+                }
+            }
+            if !row.rtl {
+                ellipsis.iter().for_each(&mut put);
             }
         }
+    }
+
+    /// The stretches of a row that run one way, from the left to the right of it.
+    fn stretches(&self, row: &Row) -> Vec<Stretch> {
+        let Range { start, end } = row.glyphs;
+        let mut solid = end;
+        while solid > start && self.is_blank(solid - 1) {
+            solid -= 1;
+        }
+        let mut stretches: Vec<Stretch> = Vec::new();
+        let mut byte = row.start as usize;
+        let mut add = |glyphs: Range<usize>, level: u8| {
+            if glyphs.is_empty() {
+                return;
+            }
+            let bytes = self.glyphs[glyphs.clone()].iter();
+            let from = byte;
+            byte += bytes.map(|glyph| usize::from(glyph.bytes)).sum::<usize>();
+            match stretches.last_mut() {
+                Some(last) if last.level == level => last.glyphs.end = glyphs.end,
+                _ => stretches.push(Stretch {
+                    glyphs,
+                    byte: from,
+                    level,
+                }),
+            }
+        };
+        let mut at = start;
+        let first = self
+            .turned
+            .partition_point(|turned| turned.to as usize <= at);
+        for turned in &self.turned[first..] {
+            let [from, to] = [turned.from, turned.to].map(|glyph| glyph as usize);
+            if from >= solid {
+                break;
+            }
+            let (from, to) = (from.max(at), to.min(solid));
+            add(at..from, 0);
+            add(from..to, turned.level);
+            at = to;
+        }
+        add(at..solid, 0);
+        add(solid..end, u8::from(row.rtl));
+        in_sight(&mut stretches);
+        stretches
+    }
+
+    /// The clusters of a row, from the left to the right of it.
+    fn clusters(&self, row: &Row, across: Across) -> Vec<Cluster> {
+        let mut x = self.left(row, across);
+        if row.rtl && row.ellipsis {
+            let ellipsis = self.ellipsis.iter().map(|glyph| self.size * glyph.advance);
+            x += ellipsis.sum::<f32>();
+        }
+        let mut clusters: Vec<Cluster> = Vec::new();
+        for stretch in self.stretches(row) {
+            let rtl = stretch.is_rtl();
+            let first = clusters.len();
+            let (mut byte, mut width) = (stretch.byte, 0.0);
+            for glyph in &self.glyphs[stretch.glyphs] {
+                width += self.size * glyph.advance;
+                if glyph.bytes > 0 {
+                    let bytes = byte..byte + usize::from(glyph.bytes);
+                    byte = bytes.end;
+                    clusters.push(Cluster {
+                        bytes,
+                        left: 0.0,
+                        width,
+                        rtl,
+                    });
+                    width = 0.0;
+                }
+            }
+            if rtl {
+                clusters[first..].reverse();
+            }
+            for cluster in &mut clusters[first..] {
+                cluster.left = x;
+                x += cluster.width;
+            }
+        }
+        clusters
     }
 
     /// How far across a row starts.
@@ -430,10 +593,10 @@ impl Lines {
             let width = width.map_or_else(|| self.width(), |width| width.max(0.0));
             (width - row.width).max(0.0)
         };
-        match align {
-            Align::Start => 0.0,
-            Align::Center => left() / 2.0,
-            Align::End => left(),
+        match (align, row.rtl) {
+            (Align::Start, false) | (Align::End, true) => 0.0,
+            (Align::Center, _) => left() / 2.0,
+            (Align::Start, true) | (Align::End, false) => left(),
         }
     }
 
@@ -441,6 +604,10 @@ impl Lines {
     pub fn caret(&self, text: &str, at: Position, across: Across) -> (usize, f32) {
         let row = self.row_of(at);
         let shown = &self.rows[row];
+        if !self.turned.is_empty() {
+            let caret = caret_among(&self.clusters(shown, across), text, at);
+            return (row, caret.unwrap_or_else(|| self.left(shown, across)));
+        }
         let mut x = self.left(shown, across);
         let mut byte = shown.start as usize;
         for glyph in &self.glyphs[shown.glyphs.clone()] {
@@ -458,6 +625,11 @@ impl Lines {
     pub fn position_at(&self, text: &str, row: usize, x: f32, across: Across) -> Position {
         let row = row.min(self.rows.len() - 1);
         let shown = &self.rows[row];
+        let next = self.rows.get(row + 1).map(|next| next.start as usize);
+        if !self.turned.is_empty() {
+            let place = position_among(&self.clusters(shown, across), text, x, next);
+            return place.unwrap_or_else(|| (shown.start as usize).into());
+        }
         let mut x = x - self.left(shown, across);
         let mut byte = shown.start as usize;
         let mut wide = 0.0;
@@ -474,7 +646,6 @@ impl Lines {
             x -= wide;
             (wide, byte) = (0.0, next);
         }
-        let next = self.rows.get(row + 1).map(|next| next.start as usize);
         Position {
             byte,
             upstream: next == Some(byte),
@@ -499,12 +670,28 @@ impl Lines {
                 break;
             }
             let next = self.rows.get(row + 1).map(|next| next.start as usize);
+            let goes_on = next.is_some_and(|next| range.end >= next);
+            let edge = || across.width.unwrap_or_else(|| self.width());
+            if !self.turned.is_empty() {
+                let clusters = self.clusters(shown, across);
+                let taken = taken(&clusters, text, &range);
+                let end = shown.width + self.left(shown, across);
+                let past = match (goes_on, shown.rtl) {
+                    (false, _) => None,
+                    (true, true) => Some([0.0, self.left(shown, across)]),
+                    (true, false) => Some([end, edge().max(end)]),
+                };
+                for [from, to] in joined(taken, past) {
+                    each(row, from, to);
+                }
+                continue;
+            }
             let from = match row == first {
                 true => self.caret(text, range.start.into(), across).1,
                 false => self.left(shown, across),
             };
-            let to = match next.is_some_and(|next| range.end >= next) {
-                true => across.width.unwrap_or_else(|| self.width()).max(from),
+            let to = match goes_on {
+                true => edge().max(from),
                 false => self.caret(text, range.end.into(), across).1,
             };
             each(row, from, to);
@@ -536,7 +723,7 @@ impl Lines {
     }
 
     /// Makes a line, whose first byte is `start`, of the words since the line before.
-    fn end_line(&mut self, start: usize) {
+    fn end_line(&mut self, start: usize, rtl: bool) {
         let (mut width, mut whole, mut widest_word) = (0.0, 0.0, 0.0_f32);
         for word in &self.words[self.words_before(self.lines.len())..] {
             let before = width;
@@ -551,26 +738,94 @@ impl Lines {
             whole,
             widest_word,
             holds: Holds::default(),
+            rtl,
         });
     }
 
-    fn add_line(&mut self, from: usize, line: &str, shaper: &mut Shaper) {
+    fn add_line(&mut self, from: usize, line: &str, one_way: bool, shaper: &mut Shaper) {
+        let one_way = one_way || runs_left_to_right(line);
+        let bidi = (!one_way).then(|| BidiInfo::new(line, None));
+        let first = [self.words.len(), self.glyphs.len()];
         breaks::parts(line, |Part { start, blank, end }| {
             if start < blank {
-                let width = shaper.append(&line[start..blank], false, &mut self.glyphs);
+                let width = match &bidi {
+                    None => shaper.append(&line[start..blank], false, &mut self.glyphs),
+                    Some(bidi) => self.add_runs(line, start..blank, &bidi.levels, first[1], shaper),
+                };
                 self.end_word(from + blank, width, false);
             }
-            let mut at = from + blank;
+            let mut at = blank;
             for space in line[blank..end].chars() {
+                let glyph = self.glyphs.len();
                 let width = match space {
                     ' ' => shaper.append_space(&mut self.glyphs),
-                    _ => shaper.append(space.encode_utf8(&mut [0; 4]), true, &mut self.glyphs),
+                    _ => self.add_blank(space, first[0], shaper),
                 };
+                if let Some(bidi) = &bidi {
+                    self.turn(glyph, bidi.levels[at].number(), first[1]);
+                }
                 at += space.len_utf8();
-                self.end_word(at, width, true);
+                self.end_word(from + at, width, true);
             }
         });
-        self.end_line(from);
+        let base = bidi.and_then(|bidi| bidi.paragraphs.first().map(|line| line.level.is_rtl()));
+        self.end_line(from, base.unwrap_or(false));
+    }
+
+    /// Adds the runs of a word, whose letters are at some levels, and tells how wide it is.
+    fn add_runs(
+        &mut self,
+        line: &str,
+        word: Range<usize>,
+        levels: &[Level],
+        line_start: usize,
+        shaper: &mut Shaper,
+    ) -> f32 {
+        let mut width = 0.0;
+        let mut at = word.start;
+        for run in levels[word].chunk_by(|one, next| one == next) {
+            let (first, level) = (self.glyphs.len(), run[0]);
+            let letters = &line[at..at + run.len()];
+            width += shaper.append(letters, level.is_rtl(), &mut self.glyphs);
+            self.turn(first, level.number(), line_start);
+            at += run.len();
+        }
+        width
+    }
+
+    /// Adds a blank other than a space to a line, whose first word is told: a tab goes to the next
+    /// stop, and what only controls takes no room.
+    fn add_blank(&mut self, blank: char, first: usize, shaper: &mut Shaper) -> f32 {
+        if !blank.is_control() {
+            return shaper.append(blank.encode_utf8(&mut [0; 4]), false, &mut self.glyphs);
+        }
+        let stop = TAB * shaper.append_space(&mut self.glyphs);
+        let width = match blank == '\t' && stop > 0.0 {
+            true => {
+                let before = self.words[first..].iter().map(|word| word.width);
+                let x = before.fold(0.0, |sum, width| sum + width);
+                ((x / stop).floor() + 1.0) * stop - x
+            }
+            false => 0.0,
+        };
+        if let Some(space) = self.glyphs.last_mut() {
+            space.advance = width / self.size;
+            space.bytes = blank.len_utf8() as u16;
+        }
+        width
+    }
+
+    /// Keeps the level of the glyphs from one on, when it is not that of plain text, line by line.
+    fn turn(&mut self, first: usize, level: u8, line_start: usize) {
+        let [from, to] = [first, self.glyphs.len()].map(|glyph| glyph as u32);
+        if level == 0 || from == to {
+            return;
+        }
+        let goes_on = |last: &Turned| last.level == level && last.to == from;
+        match self.turned.last_mut() {
+            Some(last) if first > line_start && goes_on(last) => last.to = to,
+            _ => self.turned.push(Turned { from, to, level }),
+        }
     }
 
     /// Makes a word of the glyphs since the one before.
@@ -603,6 +858,7 @@ impl Lines {
             end,
             width,
             whole,
+            rtl,
             ..
         } = self.lines[line];
         if whole <= limit {
@@ -611,6 +867,7 @@ impl Lines {
                 glyphs: self.glyph_start(first)..self.glyph_start(end as usize),
                 width,
                 ellipsis: false,
+                rtl,
             });
             return Holds {
                 from: whole,
@@ -625,11 +882,13 @@ impl Lines {
                     glyphs: from..to,
                     width,
                     ellipsis: false,
+                    rtl,
                 });
             }
         };
         let mut holds = Holds::default();
-        let mut next = (self.glyph_start(first), start);
+        let first_glyph = self.glyph_start(first);
+        let mut next = (first_glyph, start);
         let mut row = next;
         let mut taken = 0.0_f32;
         let mut before_blank = None;
@@ -646,6 +905,7 @@ impl Lines {
             if taken > 0.0 {
                 let without_blank = before_blank.filter(|_| whole);
                 let (to, width) = without_blank.unwrap_or((at.0, taken));
+                let to = if to == first_glyph { at.0 } else { to };
                 end_row(row, to, width);
                 (row, taken) = (at, 0.0);
             }
@@ -666,14 +926,14 @@ impl Lines {
             }
         }
         end_row(row, next.0, taken);
-        match rows.get_mut(before) {
-            Some(first) => first.start = start,
-            None => rows.push(Row {
+        if rows.len() == before {
+            rows.push(Row {
                 start,
                 glyphs: row.0..row.0,
                 width: 0.0,
                 ellipsis: false,
-            }),
+                rtl,
+            });
         }
         holds
     }
@@ -713,21 +973,121 @@ impl Lines {
     }
 
     /// How far a row goes above and below its baseline.
-    fn extremes(&self, row: &Row, words: &Words) -> (f32, f32) {
+    fn extremes(&self, row: &Row, fonts: &Fonts) -> (f32, f32) {
         let ellipsis = match row.ellipsis {
             true => self.ellipsis.as_slice(),
             false => &[],
         };
         let glyphs = self.glyphs[row.glyphs.clone()].iter().chain(ellipsis);
-        let size = self.size;
-        glyphs.fold((0.0_f32, 0.0_f32), |(ascent, descent), glyph| {
-            let face = words.face(glyph.face);
-            (
-                ascent.max(size * face.ascent),
-                descent.max(size * face.descent),
-            )
-        })
+        let (mut extremes, mut last) = ((0.0_f32, 0.0_f32), None);
+        for glyph in glyphs {
+            if last.replace(glyph.cut) != Some(glyph.cut) {
+                let cut = fonts.cut(glyph.cut);
+                extremes.0 = extremes.0.max(self.size * cut.ascent);
+                extremes.1 = extremes.1.max(self.size * cut.descent);
+            }
+        }
+        extremes
     }
+}
+
+/// Puts stretches in the order they are seen in: from the highest level down, each level turns.
+fn in_sight(stretches: &mut [Stretch]) {
+    let highest = stretches.iter().map(|stretch| stretch.level).max();
+    for level in (1..=highest.unwrap_or(0)).rev() {
+        for stretches in
+            stretches.chunk_by_mut(|one, next| (one.level >= level) == (next.level >= level))
+        {
+            if stretches[0].level >= level {
+                stretches.reverse();
+            }
+        }
+    }
+}
+
+/// How far across a row a caret is, at the edge of the letter it is beside; `None` with none.
+fn caret_among(clusters: &[Cluster], text: &str, at: Position) -> Option<f32> {
+    let ends_here = |cluster: &&Cluster| cluster.bytes.end == at.byte;
+    let before = clusters.iter().find(ends_here);
+    let after = (clusters.iter()).find(|cluster| cluster.bytes.contains(&at.byte));
+    let beside = match at.upstream {
+        true => before.or(after),
+        false => after.or(before),
+    };
+    let last = || clusters.iter().max_by_key(|cluster| cluster.bytes.end);
+    let beside = beside.or_else(last)?;
+    Some(beside.caret(text, at.byte.min(beside.bytes.end)))
+}
+
+/// The place of a caret nearest to a point across a row, before which byte the next one starts.
+fn position_among(
+    clusters: &[Cluster],
+    text: &str,
+    x: f32,
+    next: Option<usize>,
+) -> Option<Position> {
+    let past = |cluster: &&Cluster| x < cluster.left + cluster.width;
+    let under = clusters.iter().find(past).or(clusters.last())?;
+    let part = (x - under.left) / under.width.max(f32::MIN_POSITIVE);
+    let part = if under.rtl { 1.0 - part } else { part };
+    let byte = under.bytes.start + letters_before(&text[under.bytes.clone()], part.min(1.0));
+    let after = (clusters.iter()).find(|cluster| cluster.bytes.contains(&byte));
+    let is_elsewhere = match after {
+        Some(after) => (after.caret(text, byte) - under.caret(text, byte)).abs() > 0.01,
+        None => next == Some(byte),
+    };
+    Some(Position {
+        byte,
+        upstream: byte == under.bytes.end && is_elsewhere,
+    })
+}
+
+/// From where to where across a row the letters of a range are.
+fn taken(clusters: &[Cluster], text: &str, range: &Range<usize>) -> Vec<[f32; 2]> {
+    let within =
+        |cluster: &&Cluster| cluster.bytes.start < range.end && range.start < cluster.bytes.end;
+    let part = |cluster: &Cluster| {
+        let ends = [
+            range.start.max(cluster.bytes.start),
+            range.end.min(cluster.bytes.end),
+        ];
+        let [one, other] = ends.map(|byte| cluster.caret(text, byte));
+        [one.min(other), one.max(other)]
+    };
+    clusters.iter().filter(within).map(part).collect()
+}
+
+/// Joins the parts of a row that touch, along with what is past its end.
+fn joined(parts: Vec<[f32; 2]>, past: Option<[f32; 2]>) -> Vec<[f32; 2]> {
+    let (before, after) = match past {
+        Some(past) if past[0] == 0.0 => (Some(past), None),
+        past => (None, past),
+    };
+    let mut joined: Vec<[f32; 2]> = Vec::new();
+    for part in before.into_iter().chain(parts).chain(after) {
+        match joined.last_mut() {
+            Some(last) if (part[0] - last[1]).abs() < 0.01 => last[1] = part[1],
+            _ => joined.push(part),
+        }
+    }
+    joined
+}
+
+/// The least byte that starts a letter of a script that runs right to left, or a control of that.
+const TURNS: u8 = 0xd6;
+
+/// Whether no character runs right to left or controls the direction.
+fn runs_left_to_right(text: &str) -> bool {
+    let any = |bytes: &[u8]| bytes.iter().fold(false, |any, byte| any | (*byte >= TURNS));
+    if !text.as_bytes().chunks(32).any(any) {
+        return true;
+    }
+    let turns = |part: char| {
+        use BidiClass::{AL, AN, FSI, LRE, LRI, LRO, PDF, PDI, R, RLE, RLI, RLO};
+        let turns = [R, AL, AN, LRE, LRO, RLE, RLO, PDF, LRI, RLI, FSI, PDI];
+        part.len_utf8() > 1 && turns.contains(&bidi_class(part))
+    };
+    !text.chars().any(turns)
 }
 
 /// Where the baseline is in a row, which has its glyphs' ascent and descent in the middle.

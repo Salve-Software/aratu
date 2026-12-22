@@ -1,12 +1,8 @@
 //! Color glyphs that a font keeps as pictures of some sizes, as Android's emoji did up to 12.
 
-use skrifa::bitmap::{BitmapData, BitmapStrikes, Origin};
-use skrifa::instance::{LocationRef, Size};
-use skrifa::raw::types::GlyphId;
-use skrifa::{FontRef, MetadataProvider};
-
-/// How far under the baseline Apple's emoji stand, in ems, which their font says nowhere.
-const SUNK: f32 = 0.125;
+use read_fonts::model::Font;
+use read_fonts::model::glyph::bitmap::{Origin, Pixels};
+use read_fonts::types::GlyphId;
 
 /// A PNG and the box it goes in at the size asked, in pixels right of the pen and up from it.
 #[derive(Debug, PartialEq)]
@@ -19,28 +15,28 @@ pub(crate) struct Picture<'a> {
 }
 
 /// The picture of a glyph nearest to `size` pixels per em, a larger one if there is any.
-pub(crate) fn find<'a>(font: &FontRef<'a>, glyph: u16, size: f32) -> Option<Picture<'a>> {
-    let strikes = BitmapStrikes::new(font);
-    let glyph = strikes.glyph_for_size(Size::new(size), GlyphId::from(glyph))?;
-    let BitmapData::Png(png) = glyph.data else {
+pub(crate) fn find(font: &Font, glyph: u16, size: f32) -> Option<Picture<'_>> {
+    let strikes = font.bitmap_strikes();
+    let glyph = strikes.select_bitmap(GlyphId::from(glyph), Some(size))?;
+    let Pixels::Png(png) = glyph.pixels() else {
         return None;
     };
-    let units = font.metrics(Size::unscaled(), LocationRef::default());
-    let em = size / f32::from(units.units_per_em.max(1));
-    let (across, down) = (size / glyph.ppem_x, size / glyph.ppem_y);
-    let height = glyph.height as f32 * down;
-    let base = glyph.bearing_y * em + glyph.inner_bearing_y * down;
-    let top = match glyph.placement_origin {
+    let em = size / f32::from(font.units_per_em().max(1));
+    let across = size / f32::from(glyph.ppem_x());
+    let down = size / f32::from(glyph.ppem_y());
+    let height = glyph.height() as f32 * down;
+    let base = glyph.y_bearing() as f32 * em + glyph.inner_y_bearing() as f32 * down;
+    let top = match glyph.origin() {
         Origin::TopLeft => base,
-        Origin::BottomLeft if base == 0.0 => height - SUNK * size,
         Origin::BottomLeft => base + height,
     };
     let side = |length: f32| length.round().max(1.0) as u16;
     Some(Picture {
         png,
-        left: (glyph.bearing_x * em + glyph.inner_bearing_x * across).round() as i32,
+        left: (glyph.x_bearing() as f32 * em + glyph.inner_x_bearing() as f32 * across).round()
+            as i32,
         top: top.round() as i32,
-        width: side(glyph.width as f32 * across),
+        width: side(glyph.width() as f32 * across),
         height: side(height),
     })
 }
@@ -106,21 +102,20 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn an_emoji_of_the_system_stands_a_little_under_the_baseline() {
+    fn an_emoji_of_the_system_is_a_picture_on_the_baseline() {
         let file = std::fs::read("/System/Library/Fonts/Apple Color Emoji.ttc");
-        let file = file.expect("the emoji of the system");
-        let font = FontRef::from_index(&file, 0).expect("a font");
-        let glyph = font.charmap().map('🎉').expect("a party");
+        let font = Font::new(file.expect("the emoji of the system"), 0).expect("a font");
+        let glyph = font.charmap().map_unicode('🎉').expect("a party");
         let glyph = u16::try_from(glyph.to_u32()).expect("a glyph");
         let picture = find(&font, glyph, 48.0).expect("a picture");
-        assert_eq!((picture.left, picture.top), (0, 42));
+        assert_eq!((picture.left, picture.top), (0, 48));
         assert_eq!((picture.width, picture.height), (48, 48));
     }
 
     #[test]
     fn the_picture_nearest_to_the_size_is_fit_to_it() {
         let font = font(&[(20, b"small"), (40, b"large")]);
-        let font = FontRef::new(&font).expect("a font");
+        let font = Font::new(font, 0).expect("a font");
         let found = |size| find(&font, 1, size).expect("a picture");
         let picture = |png, left, top, side| Picture {
             png,

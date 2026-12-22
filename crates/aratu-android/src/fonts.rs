@@ -3,18 +3,30 @@
 use std::ffi::{CStr, CString};
 use std::path::PathBuf;
 
+use aratu_fonts::{Platform, Source, Which};
+
 /// The family a text starts from, as the system's views have it.
 const FAMILY: &CStr = c"sans-serif";
 
-/// The files of the fonts the system draws a text with, each once, in the order needed.
-pub fn covering(text: &str) -> Vec<PathBuf> {
+/// What the text system asks of Android.
+pub const PLATFORM: Platform = Platform {
+    locate: Some(locate),
+    outline: None,
+    paint: None,
+    installed: None,
+};
+
+/// The fonts the system draws a text with in a weight, each once, in the order needed.
+fn locate(text: &str, weight: u16, italic: bool, _size: Option<f32>) -> Vec<Source> {
     let units: Vec<u16> = text.encode_utf16().collect();
-    let mut files = Vec::new();
+    let mut found = Vec::new();
     // SAFETY: the matcher is made here, used only below, and destroyed at the end.
     let matcher = unsafe { ndk_sys::AFontMatcher_create() };
     if matcher.is_null() {
-        return files;
+        return found;
     }
+    // SAFETY: the matcher is alive, and the system takes weights up to 1,000.
+    unsafe { ndk_sys::AFontMatcher_setStyle(matcher, weight.clamp(1, 1_000), italic) };
     let tags: Vec<String> = sys_locale::get_locales().collect();
     if let Ok(tags) = CString::new(tags.join(",")) {
         // SAFETY: the matcher is alive and the tags end in a zero byte; it copies them.
@@ -31,11 +43,10 @@ pub fn covering(text: &str) -> Vec<PathBuf> {
             ndk_sys::AFontMatcher_match(matcher, FAMILY.as_ptr(), rest.as_ptr(), length, &mut run)
         };
         if !font.is_null() {
-            // SAFETY: the font is alive until it is closed, and so is the path it gives.
-            let path = unsafe { CStr::from_ptr(ndk_sys::AFont_getFontFilePath(font)) };
-            let file = PathBuf::from(path.to_string_lossy().as_ref());
-            if !files.contains(&file) {
-                files.push(file);
+            // SAFETY: the font is alive until it is closed below.
+            let source = unsafe { source_of(font) };
+            if !found.contains(&source) {
+                found.push(source);
             }
             // SAFETY: the font came from the matcher, and is closed once.
             unsafe { ndk_sys::AFont_close(font) };
@@ -44,5 +55,28 @@ pub fn covering(text: &str) -> Vec<PathBuf> {
     }
     // SAFETY: the matcher was made above, and is destroyed once.
     unsafe { ndk_sys::AFontMatcher_destroy(matcher) };
-    files
+    found
+}
+
+/// The file of a font, which one of it, and where along its axes.
+///
+/// # Safety
+/// The font has to be alive during the call.
+unsafe fn source_of(font: *const ndk_sys::AFont) -> Source {
+    // SAFETY: the font is alive, and so is the path it gives until it is closed; the axes asked
+    // for are the ones there are.
+    unsafe {
+        let path = CStr::from_ptr(ndk_sys::AFont_getFontFilePath(font));
+        let index = ndk_sys::AFont_getCollectionIndex(font);
+        let axes = 0..ndk_sys::AFont_getAxisCount(font) as u32;
+        let axis = |at: u32| {
+            let tag = ndk_sys::AFont_getAxisTag(font, at);
+            (tag.to_be_bytes(), ndk_sys::AFont_getAxisValue(font, at))
+        };
+        Source {
+            file: PathBuf::from(path.to_string_lossy().as_ref()),
+            which: Which::Index(u32::try_from(index).unwrap_or(0)),
+            axes: axes.map(axis).collect(),
+        }
+    }
 }

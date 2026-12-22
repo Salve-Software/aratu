@@ -32,7 +32,6 @@ png = "0.18"
 pollster = "1"
 raw-window-handle = "0.6"
 rustc-hash = "2.1.5"
-skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 thiserror = "2.0.21"
 unicode-bidi = { version = "0.3.18", default-features = false, features = [
     "hardcoded-data",
@@ -61,9 +60,6 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
-
-[profile.ship.package.skrifa]
-opt-level = "s"
 
 [profile.ship.package.jni]
 opt-level = "s"
