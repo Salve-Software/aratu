@@ -1,0 +1,118 @@
+//! The command line tool: creates, runs and builds apps.
+
+mod android;
+mod apple;
+mod build;
+mod cargo;
+mod command;
+mod desktop;
+mod device;
+mod doctor;
+mod new;
+mod output;
+mod project;
+mod run;
+mod session;
+mod watch;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand, ValueEnum};
+
+use crate::project::Project;
+
+#[derive(Parser)]
+#[command(
+    name = "aratu",
+    version,
+    about = "Creates, runs and builds apps made with Aratu"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    #[command(about = "Creates a project")]
+    New {
+        #[arg(help = "The directory to create, with the name of the package")]
+        path: PathBuf,
+        #[arg(
+            long,
+            help = "The identifier of the app in the stores, like com.example.notes"
+        )]
+        identifier: Option<String>,
+    },
+    #[command(about = "Runs the app, and reloads it when a file is saved")]
+    Run {
+        #[arg(help = "`desktop`, `ios`, `android`, or the name of a device [default: desktop]")]
+        devices: Vec<String>,
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+        #[arg(long, help = "Start the app and exit, without reloading")]
+        once: bool,
+    },
+    #[command(about = "Builds the app for release, and prints the path of the result")]
+    Build {
+        platform: Platform,
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+        #[arg(long, default_value = "release", help = "The profile of cargo")]
+        profile: String,
+    },
+    #[command(about = "Lists the devices, simulators and emulators")]
+    Devices,
+    #[command(about = "Checks the tools that each platform needs")]
+    Doctor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Platform {
+    Desktop,
+    Ios,
+    Android,
+}
+
+fn main() -> ExitCode {
+    let command = Cli::parse().command;
+    match execute(command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            output::error(format!("{error:#}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn execute(command: Command) -> Result<()> {
+    match command {
+        Command::New { path, identifier } => new::create(&path, identifier),
+        Command::Run {
+            devices,
+            package,
+            once,
+        } => run::run(Project::load(package.as_deref())?, &devices, once),
+        Command::Build {
+            platform,
+            package,
+            profile,
+        } => {
+            let path = build::build(&Project::load(package.as_deref())?, platform, &profile)?;
+            println!("{}", path.display());
+            Ok(())
+        }
+        Command::Devices => {
+            for device in device::all() {
+                println!("{device:#}");
+            }
+            Ok(())
+        }
+        Command::Doctor => {
+            doctor::check();
+            Ok(())
+        }
+    }
+}

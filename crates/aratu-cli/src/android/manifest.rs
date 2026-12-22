@@ -1,0 +1,74 @@
+//! The `AndroidManifest.xml` of an app.
+
+use std::collections::BTreeSet;
+
+use super::{MIN_SDK, TARGET_SDK};
+use crate::project::Project;
+
+const TEMPLATE: &str = include_str!("../../templates/AndroidManifest.xml");
+const INTERNET: &str = "android.permission.INTERNET";
+pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
+    let mut permissions = project.permissions.clone();
+    if is_debuggable {
+        permissions.insert(INTERNET.into());
+    }
+    TEMPLATE
+        .replace("{identifier}", &project.identifier)
+        .replace("{build}", &project.build_number().to_string())
+        .replace("{version}", &project.version.to_string())
+        .replace("{min_sdk}", &MIN_SDK.to_string())
+        .replace("{target_sdk}", &TARGET_SDK.to_string())
+        .replace("{permissions}", &permission_elements(&permissions))
+        .replace("{name}", &escaped(&project.name))
+        .replace("{debuggable}", &is_debuggable.to_string())
+        .replace("{library}", &project.library())
+}
+
+fn permission_elements(permissions: &BTreeSet<String>) -> String {
+    let element = |name: &String| {
+        format!(
+            "    <uses-permission android:name=\"{}\" />\n",
+            escaped(name)
+        )
+    };
+    permissions.iter().map(element).collect()
+}
+
+// aapt2 also reads references and escapes in an attribute, which start with `@`, `?` and `\`.
+fn escaped(text: &str) -> String {
+    let mut result = String::new();
+    for (at, letter) in text.chars().enumerate() {
+        match letter {
+            '&' => result.push_str("&amp;"),
+            '<' => result.push_str("&lt;"),
+            '"' => result.push_str("&quot;"),
+            '\\' => result.push_str("\\\\"),
+            '@' | '?' if at == 0 => result.extend(['\\', letter]),
+            _ => result.push(letter),
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_can_have_any_character() {
+        assert_eq!(
+            escaped("Peixe & \"Cia\" <3"),
+            "Peixe &amp; &quot;Cia&quot; &lt;3"
+        );
+        assert_eq!(escaped("@home"), "\\@home");
+        assert_eq!(escaped("me@home"), "me@home");
+    }
+
+    #[test]
+    fn each_permission_has_an_element() {
+        let permissions = BTreeSet::from(["a.B".into(), "a.C".into()]);
+        let elements = permission_elements(&permissions);
+        assert_eq!(elements.lines().count(), 2);
+        assert!(elements.contains("<uses-permission android:name=\"a.C\" />"));
+    }
+}

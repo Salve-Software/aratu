@@ -1,0 +1,158 @@
+//! Builds the app with cargo.
+
+use std::fs;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+use cargo_metadata::{Artifact, Message, TargetKind};
+
+use crate::command;
+use crate::project::Project;
+
+const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Toolchain {
+    pub(crate) target: Option<&'static str>,
+    pub(crate) config: Vec<String>,
+    pub(crate) environment: Vec<(String, PathBuf)>,
+    pub(crate) link_arguments: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Output {
+    Executable,
+    Library,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Progress {
+    Shown,
+    Hidden,
+}
+
+pub(crate) struct Built {
+    pub(crate) file: PathBuf,
+    pub(crate) framework: Option<PathBuf>,
+}
+
+impl Toolchain {
+    pub(crate) fn build_for_development(
+        &self,
+        project: &Project,
+        output: Output,
+        progress: Progress,
+    ) -> Result<Built> {
+        let mut command = self.command(project, output);
+        if progress == Progress::Hidden {
+            command.arg("--quiet");
+        }
+        command.args(["--features", "aratu/dynamic", "--target-dir"]);
+        command.arg(project.development_directory());
+        self.build(command, project, output)
+    }
+
+    pub(crate) fn build_for_release(
+        &self,
+        project: &Project,
+        output: Output,
+        profile: &str,
+    ) -> Result<PathBuf> {
+        let mut command = self.command(project, output);
+        command.args(["--profile", profile]);
+        Ok(self.build(command, project, output)?.file)
+    }
+
+    pub(crate) fn standard_library_directory(&self) -> Result<PathBuf> {
+        let mut command = Command::new("rustc");
+        command.args(["--print", "target-libdir"]);
+        if let Some(target) = self.target {
+            command.args(["--target", target]);
+        }
+        Ok(command::run(&mut command)?.trim().into())
+    }
+
+    pub(crate) fn standard_library(&self) -> Result<PathBuf> {
+        let directory = self.standard_library_directory()?;
+        let mut files = fs::read_dir(&directory)?
+            .flatten()
+            .map(|entry| entry.path());
+        let is_std = |file: &PathBuf| {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            name.contains("std-") && is_dynamic_library(file)
+        };
+        files
+            .find(is_std)
+            .with_context(|| format!("no dynamic standard library in {}", directory.display()))
+    }
+
+    fn command(&self, project: &Project, output: Output) -> Command {
+        let mut command = Command::new("cargo");
+        command.args(["rustc", "--message-format", "json-render-diagnostics"]);
+        command.args(["--package", &project.package]);
+        match output {
+            Output::Executable => command.args(["--bin", &project.package]),
+            Output::Library => command.args(["--lib", "--crate-type", "cdylib"]),
+        };
+        if let Some(target) = self.target {
+            command.args(["--target", target]);
+        }
+        for config in &self.config {
+            command.args(["--config", config]);
+        }
+        let environment = self.environment.iter();
+        command.envs(environment.map(|(name, value)| (name, value)));
+        command
+    }
+
+    fn build(&self, mut command: Command, project: &Project, output: Output) -> Result<Built> {
+        if !self.link_arguments.is_empty() {
+            command.arg("--");
+        }
+        for argument in &self.link_arguments {
+            command.args(["-C", &format!("link-arg={argument}")]);
+        }
+        let mut cargo = command
+            .stdout(Stdio::piped())
+            .spawn()
+            .context("cannot run `cargo`")?;
+        let messages = BufReader::new(cargo.stdout.take().expect("the output is piped"));
+        let (mut file, mut framework) = (None, None);
+        for message in Message::parse_stream(messages) {
+            let Message::CompilerArtifact(artifact) = message? else {
+                continue;
+            };
+            if artifact.target.name == FRAMEWORK_LIBRARY {
+                framework = dynamic_library(&artifact);
+            } else if artifact.package_id == project.id {
+                file = file.or_else(|| output.file_of(&artifact));
+            }
+        }
+        if !cargo.wait()?.success() {
+            bail!("the app does not build");
+        }
+        let file = file.with_context(|| format!("cargo built no {output:?}"))?;
+        Ok(Built { file, framework })
+    }
+}
+
+impl Output {
+    fn file_of(self, artifact: &Artifact) -> Option<PathBuf> {
+        match self {
+            Self::Executable => artifact.executable.clone().map(Into::into),
+            Self::Library if artifact.target.kind.contains(&TargetKind::Bin) => None,
+            Self::Library => dynamic_library(artifact),
+        }
+    }
+}
+
+fn dynamic_library(artifact: &Artifact) -> Option<PathBuf> {
+    let mut files = artifact.filenames.iter().map(|file| file.as_std_path());
+    files.find(|file| is_dynamic_library(file)).map(Into::into)
+}
+
+fn is_dynamic_library(file: &Path) -> bool {
+    let extension = file.extension().and_then(|extension| extension.to_str());
+    matches!(extension, Some("dylib" | "so" | "dll"))
+}

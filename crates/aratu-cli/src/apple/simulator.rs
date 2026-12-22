@@ -1,0 +1,139 @@
+//! The iOS simulators of Xcode.
+
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::process::{Child, Command};
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+
+use super::bundle;
+use crate::Platform;
+use crate::cargo::Built;
+use crate::command::run;
+use crate::output::status;
+use crate::project::Project;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Simulator {
+    pub(crate) udid: String,
+    pub(crate) name: String,
+    pub(crate) system: String,
+    pub(crate) is_booted: bool,
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    devices: HashMap<String, Vec<ListedDevice>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedDevice {
+    udid: String,
+    name: String,
+    state: String,
+    #[serde(default)]
+    last_used_at: String,
+}
+
+fn simctl() -> Command {
+    let mut command = Command::new("xcrun");
+    command.arg("simctl");
+    command
+}
+
+pub(crate) fn all() -> Result<Vec<Simulator>> {
+    let listed = run(simctl().args(["list", "devices", "available", "--json"]))
+        .context("simulators need a Mac with Xcode")?;
+    simulators_in(&listed)
+}
+
+fn simulators_in(json: &str) -> Result<Vec<Simulator>> {
+    let listed: Listed = serde_json::from_str(json)?;
+    let mut found = Vec::new();
+    for (runtime, devices) in listed.devices {
+        let Some((_, version)) = runtime.split_once("SimRuntime.iOS-") else {
+            continue;
+        };
+        let system = format!("iOS {}", version.replace('-', "."));
+        found.extend(devices.into_iter().map(|device| (system.clone(), device)));
+    }
+    found.sort_by_cached_key(|(_, device)| {
+        let is_booted = device.state == "Booted";
+        Reverse((is_booted, device.last_used_at.clone(), device.udid.clone()))
+    });
+    let simulators = found.into_iter().map(|(system, device)| Simulator {
+        is_booted: device.state == "Booted",
+        udid: device.udid,
+        name: device.name,
+        system,
+    });
+    Ok(simulators.collect())
+}
+
+impl Simulator {
+    pub(crate) fn start(&mut self) -> Result<()> {
+        if !self.is_booted {
+            status("Starting", &self.name);
+            run(simctl().args(["boot", &self.udid]))?;
+            run(Command::new("open").args(["-a", "Simulator"]))?;
+            run(simctl().args(["bootstatus", &self.udid]))?;
+            self.is_booted = true;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn launch(
+        &self,
+        project: &Project,
+        built: &Built,
+        tool: SocketAddr,
+    ) -> Result<Child> {
+        let directory = built
+            .file
+            .parent()
+            .context("an executable is in a directory")?;
+        let bundle = bundle::create(project, &built.file, Platform::Ios, directory)?;
+        status(
+            "Installing",
+            format!("{} on {}", project.identifier, self.name),
+        );
+        run(simctl().args(["install", &self.udid]).arg(bundle))?;
+        let mut launch = simctl();
+        launch.args(["launch", "--console-pty", "--terminate-running-process"]);
+        launch.args([&self.udid, &project.identifier]);
+        let address = format!("SIMCTL_CHILD_{}", aratu_dev::ADDRESS_VARIABLE);
+        Ok(launch.env(address, tool.to_string()).spawn()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_and_recent_simulators_come_first() {
+        let json = r#"{ "devices": {
+            "com.apple.CoreSimulator.SimRuntime.iOS-18-3": [
+                { "udid": "A", "name": "iPhone 16", "state": "Shutdown", "lastUsedAt": "2026-01-02" }
+            ],
+            "com.apple.CoreSimulator.SimRuntime.watchOS-11-0": [
+                { "udid": "W", "name": "Watch", "state": "Booted" }
+            ],
+            "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
+                { "udid": "B", "name": "iPad", "state": "Shutdown" },
+                { "udid": "C", "name": "iPhone 18", "state": "Booted" }
+            ]
+        } }"#;
+        let simulators = simulators_in(json).expect("a list");
+        let names: Vec<_> = simulators
+            .iter()
+            .map(|simulator| &*simulator.name)
+            .collect();
+        assert_eq!(names, ["iPhone 18", "iPhone 16", "iPad"]);
+        assert_eq!(simulators[0].system, "iOS 27.0");
+        assert!(simulators[0].is_booted && !simulators[1].is_booted);
+    }
+}

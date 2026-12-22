@@ -1,0 +1,19 @@
+//! Builds the app for release.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+
+use crate::cargo::{Output, Toolchain};
+use crate::project::Project;
+use crate::{Platform, android, apple};
+
+pub(crate) fn build(project: &Project, platform: Platform, profile: &str) -> Result<PathBuf> {
+    match platform {
+        Platform::Android => android::build(project, profile),
+        Platform::Desktop if !cfg!(target_os = "macos") => {
+            Toolchain::default().build_for_release(project, Output::Executable, profile)
+        }
+        Platform::Desktop | Platform::Ios => apple::build(project, platform, profile),
+    }
+}
