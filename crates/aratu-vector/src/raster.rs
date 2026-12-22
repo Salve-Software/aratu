@@ -30,6 +30,7 @@ struct Outline {
 #[derive(Default)]
 pub struct Rasterizer {
     map: Affine,
+    area: Option<[Point; 2]>,
     start: Point,
     at: Point,
     edges: Vec<[Point; 2]>,
@@ -41,9 +42,15 @@ pub struct Rasterizer {
 impl Rasterizer {
     /// Starts over, for an outline whose points `map` takes to pixels.
     pub fn begin(&mut self, map: Affine) -> &mut Self {
-        self.map = map;
+        (self.map, self.area) = (map, None);
         self.edges.clear();
         self.outlines.clear();
+        self
+    }
+
+    /// Starts over for what shows in an area, from its left top corner to its right bottom one.
+    pub fn begin_in(&mut self, map: Affine, area: [Point; 2]) -> &mut Self {
+        self.begin(map).area = Some(area);
         self
     }
 
@@ -141,10 +148,43 @@ impl Rasterizer {
 
     fn line(&mut self, to: Point) {
         let from = std::mem::replace(&mut self.at, to);
-        if from[1] != to[1] {
-            self.edges.push([from, to]);
+        let edges = &mut self.edges;
+        let mut push = |from: Point, to: Point| {
+            if from[1] != to[1] {
+                edges.push([from, to]);
+            }
+        };
+        match self.area {
+            None => push(from, to),
+            Some(area) => cut(from, to, area, push),
         }
     }
+}
+
+/// Cuts a line to the rows of an area, and has what is beside the area go along its side instead.
+fn cut(from: Point, to: Point, [low, high]: [Point; 2], mut push: impl FnMut(Point, Point)) {
+    let within = |[_, y]: Point| y.clamp(low[1], high[1]);
+    let (top, bottom) = (within(from), within(to));
+    if top == bottom {
+        return;
+    }
+    let slope = (to[0] - from[0]) / (to[1] - from[1]);
+    let at = |y: f32| from[0] + (y - from[1]) * slope;
+    let ends = [[at(top), top], [at(bottom), bottom]];
+    let mut last = ends[0];
+    let mut sides = [low[0], high[0]];
+    if ends[0][0] > ends[1][0] {
+        sides.reverse();
+    }
+    let beside = |[x, y]: Point| [x.clamp(low[0], high[0]), y];
+    for side in sides {
+        if (ends[0][0] < side) != (ends[1][0] < side) {
+            let y = (from[1] + (side - from[0]) / slope).clamp(top.min(bottom), top.max(bottom));
+            push(beside(last), [side, y]);
+            last = [side, y];
+        }
+    }
+    push(beside(last), beside(ends[1]));
 }
 
 impl Outline {
@@ -426,6 +466,37 @@ mod tests {
         }
         let mask = rasterizer.mask(LONGEST).expect("squares");
         assert_eq!(mask.texels, [192], "half, and half of what is left");
+    }
+
+    #[test]
+    fn what_shows_in_an_area_is_what_would_show_there_without_one() {
+        let points = [
+            [-9.0, 3.0],
+            [14.5, -7.0],
+            [31.0, 12.2],
+            [6.3, 40.0],
+            [2.0, 9.0],
+        ];
+        let mut rasterizer = Rasterizer::default();
+        contour(rasterizer.begin(Affine::default()), &points);
+        let whole = rasterizer.mask(LONGEST).expect("a shape");
+        let (left, top, width) = (whole.left, whole.top, whole.width as i32);
+        let texels = whole.texels.to_vec();
+        for [low, high] in [[[2.0, 1.0], [20.0, 25.0]], [[-20.0; 2], [5.0; 2]]] {
+            contour(rasterizer.begin_in(Affine::default(), [low, high]), &points);
+            let part = rasterizer.mask(LONGEST).expect("some of it");
+            assert!(part.left as f32 >= low[0] && part.top as f32 >= low[1]);
+            assert!((part.left + part.width as i32) as f32 <= high[0]);
+            for (at, texel) in part.texels.iter().enumerate() {
+                let (row, column) = (at / part.width as usize, at % part.width as usize);
+                let (x, y) = (part.left + column as i32, part.top + row as i32);
+                let there = ((y - top) * width + x - left) as usize;
+                assert!(texel.abs_diff(texels[there]) <= 1, "at {x}, {y}");
+            }
+        }
+        let away = [[90.0, 90.0], [99.0, 99.0]];
+        contour(rasterizer.begin_in(Affine::default(), away), &points);
+        assert_eq!(rasterizer.mask(LONGEST), None);
     }
 
     #[test]
