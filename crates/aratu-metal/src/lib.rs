@@ -2,6 +2,8 @@
 #![cfg(target_vendor = "apple")]
 
 mod adaptive;
+#[cfg(target_os = "macos")]
+pub mod appkit;
 mod clock;
 mod fence;
 pub mod fonts;
