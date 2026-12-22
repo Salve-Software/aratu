@@ -15,7 +15,7 @@ use std::time::Instant;
 
 pub use atlas::{Atlas, AtlasRegion, Moves, Room};
 pub use color::Rgba;
-pub use dirty::{DirtyPages, PAGE_SLOTS};
+pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
 pub use images::{Image, ImageId, Images};
 pub use layer::{
     GlyphId, GlyphStyle, ImageStyle, Layer, PictureId, PictureRun, QuadId, Rect, SlotId, Store,

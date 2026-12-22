@@ -7,7 +7,9 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::atlas::Moves;
 use crate::quad::Round;
-use crate::{Corners, DirtyPages, Placement, QuadStyle, Rgba, Track, Transform};
+use crate::{
+    Corners, DirtyPages, PAGE_SLOTS, Placement, QuadStyle, Rgba, SlotRun, Track, Transform,
+};
 
 /// Position and size in logical pixels, relative to the layer.
 #[repr(C)]
@@ -307,6 +309,28 @@ impl<S: Copy + Default + PartialEq> Store<S> {
             .drain(styles.len(), |run| upload(run.start, &styles[run]));
     }
 
+    /// Hands over both columns at the runs of slots that changed, and leaves them clean.
+    pub fn flush(&mut self, mut take: impl FnMut(SlotRun, &[Rect], &[S])) {
+        let (rects, styles) = (&self.rects, &self.styles);
+        let (moved, restyled) = (&mut self.dirty_rects, &mut self.dirty_styles);
+        DirtyPages::drain_both(moved, restyled, rects.len(), |run| {
+            let slots = run.slots.clone();
+            take(run, &rects[slots.clone()], &styles[slots]);
+        });
+    }
+
+    /// Takes a run as changed once more, when what `flush` handed over went nowhere.
+    pub fn unflush(&mut self, run: &SlotRun) {
+        for slot in run.slots.clone().step_by(PAGE_SLOTS) {
+            if run.rects {
+                self.dirty_rects.mark(slot);
+            }
+            if run.styles {
+                self.dirty_styles.mark(slot);
+            }
+        }
+    }
+
     fn id(&self, slot: usize) -> SlotId<S> {
         SlotId {
             slot: slot as u32,
@@ -557,7 +581,6 @@ impl Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::PAGE_SLOTS;
 
     const RED: QuadStyle = QuadStyle::fill(Rgba::rgb(255, 0, 0));
 
@@ -672,6 +695,38 @@ mod tests {
         let mut runs = Vec::new();
         store.flush_styles(|first, data| runs.push((first, data.len())));
         assert_eq!(runs, [(960, 40)]);
+    }
+
+    #[test]
+    fn what_was_flushed_to_no_use_is_flushed_again_with_the_rest() {
+        let mut store = Store::default();
+        let ids: Vec<_> = (0..1_000)
+            .map(|i| store.insert(Rect::new(i as f32, 0.0, 1.0, 1.0), RED))
+            .collect();
+        store.flush(|_, _, _| {});
+        store.set_position(ids[70], 5.0, 5.0);
+        let mut lost = Vec::new();
+        store.flush(|run, _, _| lost.push(run));
+        store.set_style(ids[999], RED.radius(3.0));
+
+        lost.iter().for_each(|run| store.unflush(run));
+        let mut runs = Vec::new();
+        store.flush(|run, rects, styles| {
+            assert_eq!(
+                (rects.len(), styles.len()),
+                (run.slots.len(), run.slots.len())
+            );
+            runs.push((run.slots, run.rects, run.styles, rects[0].x));
+        });
+
+        assert_eq!(
+            runs,
+            [
+                (64..128, true, false, 64.0),
+                (960..1_000, false, true, 960.0)
+            ]
+        );
+        assert!(!store.is_dirty());
     }
 
     #[test]

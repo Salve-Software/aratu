@@ -226,7 +226,8 @@ impl Atlas {
         Some(Moves(moves))
     }
 
-    fn mark(&mut self, region: AtlasRegion) {
+    /// Takes a region as changed, along with what already is.
+    pub fn mark(&mut self, region: AtlasRegion) {
         self.dirty = Some(match self.dirty {
             None => region,
             Some(old) => {

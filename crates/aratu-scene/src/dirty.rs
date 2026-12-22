@@ -3,6 +3,14 @@ use std::ops::Range;
 /// Slots per dirty page: changing one quad resends at most one page (1 KiB of rects).
 pub const PAGE_SLOTS: usize = 64;
 
+/// Slots in a row that changed in the same columns.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SlotRun {
+    pub slots: Range<usize>,
+    pub rects: bool,
+    pub styles: bool,
+}
+
 /// One bit per page of a column that changed since the last flush.
 #[derive(Clone, Debug, Default)]
 pub struct DirtyPages {
@@ -55,6 +63,48 @@ impl DirtyPages {
                 Some(at * 64 + bit)
             })
         })
+    }
+
+    /// Hands over the pages marked in either of two columns, in runs marked alike, and clears both.
+    pub fn drain_both(
+        rects: &mut Self,
+        styles: &mut Self,
+        slots: usize,
+        mut visit: impl FnMut(SlotRun),
+    ) {
+        let mut emit = |mut run: SlotRun| {
+            run.slots.end = run.slots.end.min(slots);
+            if !run.slots.is_empty() {
+                visit(run);
+            }
+        };
+        let mut run = SlotRun::default();
+        for at in 0..rects.words.len().max(styles.words.len()) {
+            let word = |pages: &mut Self| pages.words.get_mut(at).map_or(0, std::mem::take);
+            let (moved, restyled) = (word(rects), word(styles));
+            let mut bits = moved | restyled;
+            while bits != 0 {
+                let bit = bits.trailing_zeros();
+                bits &= bits - 1;
+                let start = (at * 64 + bit as usize) * PAGE_SLOTS;
+                let (rects, styles) = (moved >> bit & 1 == 1, restyled >> bit & 1 == 1);
+                if (run.slots.end, run.rects, run.styles) == (start, rects, styles) {
+                    run.slots.end += PAGE_SLOTS;
+                } else {
+                    let slots = start..start + PAGE_SLOTS;
+                    emit(std::mem::replace(
+                        &mut run,
+                        SlotRun {
+                            slots,
+                            rects,
+                            styles,
+                        },
+                    ));
+                }
+            }
+        }
+        emit(run);
+        (rects.any, styles.any) = (false, false);
     }
 
     pub fn drain(&mut self, slots: usize, mut visit: impl FnMut(Range<usize>)) {
@@ -164,6 +214,37 @@ mod tests {
         }
         let pages: Vec<_> = some.union(&others).collect();
         assert_eq!(pages, [0, 5, 6, 63, 64, 200, 1_000]);
+    }
+
+    #[test]
+    fn two_columns_are_drained_in_runs_that_changed_alike() {
+        let (mut rects, mut styles) = (DirtyPages::default(), DirtyPages::default());
+        for page in [0, 1, 2, 63, 64, 65] {
+            rects.mark(page * PAGE_SLOTS);
+        }
+        for page in [2, 3, 64, 65, 200] {
+            styles.mark(page * PAGE_SLOTS + 9);
+        }
+        let mut runs = Vec::new();
+        DirtyPages::drain_both(&mut rects, &mut styles, 200 * PAGE_SLOTS + 10, |run| {
+            let SlotRun { slots, .. } = run;
+            runs.push((slots.start / PAGE_SLOTS, slots.len(), run.rects, run.styles));
+        });
+
+        let pages = |count: usize| count * PAGE_SLOTS;
+        assert_eq!(
+            runs,
+            [
+                (0, pages(2), true, false),
+                (2, pages(1), true, true),
+                (3, pages(1), false, true),
+                (63, pages(1), true, false),
+                (64, pages(2), true, true),
+                (200, 10, false, true),
+            ]
+        );
+        assert!(rects.is_empty() && styles.is_empty());
+        DirtyPages::drain_both(&mut rects, &mut styles, 100_000, |run| panic!("{run:?}"));
     }
 
     #[test]
