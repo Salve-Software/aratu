@@ -54,8 +54,8 @@ What works today:
 - **Life.** Whether the app is in front, behind or out of sight, as a signal; out of sight it gives
   memory back, and texts it keeps come back if the system ends it there.
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
-  finger's. Elements spring to where layout moves them, and content comes and leaves. What only
-  moves is worked out ahead and needs no frames from the app.
+  finger's. Elements spring to the place and the size layout gives them, and content comes and
+  leaves. What only moves is worked out ahead and needs no frames from the app.
 - **Accessibility.** VoiceOver, on phones and on macOS, and TalkBack read what the elements say, in
   order, and whether they are checked, off, picked or a value to adjust; they turn pages, activate,
   step and write, and so do tools that test apps. It costs nothing while nobody reads.

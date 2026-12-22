@@ -1,8 +1,8 @@
 # ADR-0042: Layout animated as an offset
 
 **Status:** Accepted
-**Date:** 2026-12-21
-**Version:** 1.0
+**Date:** 2026-12-22
+**Version:** 1.1
 
 ---
 
@@ -25,6 +25,19 @@ moves is the offset of the element's pane, like that of `.offset`, which it adds
 played by the compositor, touched where it is drawn and read where it is. An element sent elsewhere
 on its way goes on from where it is at the speed it has.
 
+**A size is a stretch.** `animate_layout` has two signals more, how much wider and taller the element
+is than layout made it, which the same spring takes to zero from the size it had. The first time,
+what the element paints itself, its box, shadow, borders or image, goes to a layer of its own under
+the rest of it. The placement of a layer has a stretch, so much wider and taller are its boxes drawn.
+What is in the element is laid out once, where it will be, and cut where the box ends on the way,
+along the sides that stretch. A text with no box is as large as it is at once. The way of a stretch is
+baked as any other: Core Animation gets the bounds, the radius and the path of the shadow of each
+box; the shaders add it to the size of a box, eight bytes more in what they take for a layer.
+
+**A page goes along with its end.** A scroll element whose content ends sooner than it had scrolled
+to is at the new end at once, and shows as far as before by a lag that goes to zero on the spring of
+what moved in it. What is under a box that closes stands still, and what is above comes down.
+
 **Within what it is in.** An element springs when its place in its parent changes, not when the
 parent moves: it goes along with that, at once or on a spring if the parent has one.
 
@@ -37,7 +50,7 @@ sight.
 place. What is there when its parent is first shown does not come; what is mounted later does.
 Content that leaves is out of the layout at once, so what is around it can move; it is drawn where
 it was in its container, is no longer touched, scrolled, written in or read, and its scope is
-disposed of when it is gone. If it is wanted again before, new content comes while the old one
+disposed of when it is gone. `Transition::still()` leaves it as it is, for a box that closes over it. If it is wanted again before, new content comes while the old one
 leaves.
 
 **One waking.** The app wakes when all the courses told to the scene are over, or 250 ms after one
@@ -55,8 +68,13 @@ whose end something waits for. It used to wake for the first, and tell the scene
 - **Keeping the room of content until it is gone.** What is below would wait, then jump.
 - **Bringing leaving content back** when it is wanted again. Whether a `show` keeps the state of its
   content would depend on how fast it is asked for.
-- **Animating sizes.** It takes a layout a frame for the content, or a scale that distorts it. A
-  size changes at once.
+- **A size by a layout for each frame**, as in Compose. Texts break elsewhere on the way, and the
+  app is awake for all of it.
+- **A size by a scale** of the element from what it was, as FLIP does on the web. Its corners, its
+  borders and what is written in it are distorted.
+- **The box's rectangle written anew for each frame.** Nothing new in the backends, and the app awake
+  again.
+- **A box and its content always in two layers.** Sixty cards that only change places would have 120.
 
 ## Consequences
 
@@ -70,20 +88,31 @@ sixty elements takes 300 µs with the caches warm, from 485: a signal's value is
 springs that set off together share their answer at each step, as a spring is linear in what it sets
 off from.
 
-The random screens (`random_tests.rs`) move, bring and take away their items, and are changed again
-on the way; at rest they are the same as a screen mounted anew. 2,000 of them with 40 rounds each
-were.
+Opening one of the seven questions of `examples/questions` and closing another, with a shadow each,
+takes the app's thread 1.2 to 1.3 ms on the Android 17 emulator, for all of the way (`--auto`, one
+every 0.8 s, two runs of 8 s, `--release`). The drawing thread has the rest.
+
+The random screens (`random_tests.rs`) move, resize, bring and take away their items, and are changed
+again on the way; at rest they are the same as a screen mounted anew. 1,700 of them with 40 rounds
+each were. In the pixel tests a stretched layer is one with larger boxes: byte by byte on Metal,
+Vulkan and wgpu, and within the slack of its other tests on Core Animation.
 
 Every element with `animate_layout` or `transition` has a pane of its own, with its layers, like one
 with an offset. Past 64 that move at once they are told frame by frame (ADR-0034).
 
-Not there: sizes, the rows of a list whose neighbors grow or go, and an element that goes from one
-parent to another.
+What is in the middle or at the end of a box that changes size is in its last place from the start:
+it needs `animate_layout` too to go along. A gradient aslant has the ends of the last size on the way,
+and an image is stretched, not cut anew, if its box changes shape. Once a box was stretched, its
+element keeps the second layer and a clip.
+
+Not there: the rows of a list whose neighbors grow or go, and an element that goes from one parent to
+another.
 
 ## References
 
 - [ADR-0021](adr-0021-spring-motion.md),
   [ADR-0028](adr-0028-scale-and-rotation-as-a-layer-transform.md),
   [ADR-0034](adr-0034-animations-baked-into-the-scene.md)
-- `crates/aratu-ui/src/host/shift.rs`, `crates/aratu-ui/src/host/passage.rs`,
-  `crates/aratu-ui/src/transition.rs`, `examples/cards`
+- `crates/aratu-ui/src/host/shift.rs`, `crates/aratu-ui/src/host/stretch.rs`,
+  `crates/aratu-ui/src/host/ending.rs`, `crates/aratu-ui/src/host/passage.rs`,
+  `crates/aratu-ui/src/transition.rs`, `examples/cards`, `examples/questions`

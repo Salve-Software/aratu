@@ -127,7 +127,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Retargetable damped springs and cancellation (ADR-0021)
 - [x] Scale and rotation of a subtree through its layers' transform (ADR-0028)
 - [x] Animations of layout, and content that comes and leaves (ADR-0042)
-- [ ] Animations of sizes, of the rows of a list, and of an element that changes parents
+- [x] Animations of sizes, and of a page whose end comes nearer (ADR-0042)
+- [ ] Animations of the rows of a list, and of an element that changes parents
 - [x] Animations worked out ahead and played by Core Animation (ADR-0034)
 - [x] The same tracks played by a render thread on Android (ADR-0037)
 - [ ] And on the Metal path
