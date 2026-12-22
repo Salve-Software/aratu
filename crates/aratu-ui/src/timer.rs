@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::on_cleanup;
 
+use crate::clock;
+
 struct Waiting {
     id: u64,
     at: Instant,
@@ -43,7 +45,7 @@ impl Timer {
 
 /// Calls `run` once `delay` has passed, unless the scope it was asked in ends first.
 pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
-    let at = Instant::now() + delay;
+    let at = clock::now() + delay;
     let run = Box::new(run);
     let timer = WAITING.with_borrow_mut(|(last, waiting)| {
         *last += 1;

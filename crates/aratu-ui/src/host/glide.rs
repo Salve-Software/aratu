@@ -8,6 +8,7 @@ use super::baking::{BAKE_STEP, MOST_STEPS};
 use super::elastic::Elastic;
 use super::momentum::Momentum;
 use super::{Heights, Host};
+use crate::clock;
 
 /// How long a row is mounted before it comes into sight, at least.
 const LEAD: Duration = Duration::from_millis(50);
@@ -254,7 +255,7 @@ impl Host {
         let glide = self.glides.iter().find(|glide| glide.pane == pane);
         glide.map_or_else(
             || (self.panes[pane].scrolled, self.panes[pane].scrolled),
-            |glide| glide.span(Instant::now(), reach),
+            |glide| glide.span(clock::now(), reach),
         )
     }
 
@@ -285,7 +286,7 @@ impl Host {
     /// The steps, until some time from now, at which something gliding shows what is not there.
     #[cfg(test)]
     pub(super) fn bare_for(&self, wait: Duration) -> usize {
-        let now = Instant::now();
+        let now = clock::now();
         let bare = |glide: &Glide| {
             let steps = glide.step_at(now)..=glide.step_at(now + wait);
             let shown = glide.spots[steps]

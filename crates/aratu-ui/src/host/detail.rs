@@ -7,6 +7,7 @@ use aratu_scene::Scene;
 use super::Host;
 use super::light::Thing;
 use crate::animation;
+use crate::clock;
 
 /// How long an element stays as large as it is before its images are made for that size.
 const STILL: Duration = Duration::from_millis(120);
@@ -25,7 +26,7 @@ impl Host {
         let pane = &mut self.panes[index];
         let by = pane.transform.scale();
         if std::mem::replace(&mut pane.grown, by) != by && detail_for(by) != pane.detail {
-            self.sharpen_at = Some(Instant::now() + STILL);
+            self.sharpen_at = Some(clock::now() + STILL);
         }
     }
 

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::Scene;
 use aratu_shell::{Access, Key, Modifiers, Pointer};
 
-use crate::{Element, animation, back, host, timer};
+use crate::{Element, animation, back, clock, host, timer};
 
 const FRAME: f64 = 1.0 / 120.0;
 const FINGER: Pointer = Pointer::Touch(0);
@@ -23,13 +23,15 @@ pub struct Headless {
 impl Headless {
     /// Mounts what `root` builds in a view of this size, in place of what the thread had mounted.
     pub fn new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element) -> Self {
+        let epoch = Instant::now();
+        clock::tell(Some(epoch));
         host::reset();
         animation::reset();
         let mut app = Self {
             scene: Scene::new(),
             size: (width, height, scale),
             clock: 0.0,
-            epoch: Instant::now(),
+            epoch,
         };
         host::mount(&mut app.scene, root());
         app.flush();
@@ -178,8 +180,9 @@ impl Headless {
     /// One frame of the clock; `true` while something moves.
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
+        clock::tell(Some(self.epoch + Duration::from_secs_f64(self.clock)));
         host::hold(self.clock);
-        timer::run_due(self.epoch + Duration::from_secs_f64(self.clock));
+        timer::run_due(clock::now());
         let coasting = host::coast_for(dt as f32);
         animation::pass(dt as f32);
         self.flush();
@@ -189,6 +192,12 @@ impl Headless {
     fn flush(&mut self) {
         let (width, height, scale) = self.size;
         host::flush(&mut self.scene, width, height, scale);
+    }
+}
+
+impl Drop for Headless {
+    fn drop(&mut self) {
+        clock::tell(None);
     }
 }
 
@@ -246,6 +255,23 @@ mod tests {
         assert_eq!(app.read(), ["waiting"], "it is not motion");
         app.advance(4.5);
         assert_eq!(app.read(), ["done"]);
+    }
+
+    #[test]
+    fn a_timer_asked_for_by_another_waits_its_own_time() {
+        let steps = signal(0);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let second = Duration::from_secs(1);
+            after(second, move || {
+                steps.set(1);
+                after(second, move || steps.set(2));
+            });
+            column()
+        });
+        app.advance(1.5);
+        assert_eq!(steps.get(), 1);
+        app.advance(1.0);
+        assert_eq!(steps.get(), 2);
     }
 
     #[test]

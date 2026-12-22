@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Signal, batch};
 
 use crate::Spring;
+use crate::clock;
 use crate::host::{self, Aside};
 use crate::spring::{Response, Responses};
 
@@ -108,7 +109,7 @@ impl Animation {
         Self {
             signal,
             course: Course { from, to, motion },
-            as_of: Instant::now(),
+            as_of: clock::now(),
             elapsed: 0.0,
             velocity: match motion {
                 Motion::Spring { velocity, .. } => velocity,
@@ -307,7 +308,7 @@ pub(crate) fn baked_until() -> Option<Instant> {
 /// Publish one frame after releasing the queue so effects can schedule the next frame.
 pub(crate) fn advance_frame(dt: f32) {
     if RUNNING.with_borrow(|running| !running.is_empty()) {
-        advance_at(dt, Some(Instant::now()));
+        advance_at(dt, Some(clock::now()));
     }
 }
 

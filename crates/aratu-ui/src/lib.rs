@@ -6,6 +6,7 @@ mod animation;
 mod back;
 #[cfg(test)]
 mod baking_tests;
+mod clock;
 mod editing;
 mod element;
 #[cfg(test)]
@@ -122,7 +123,7 @@ pub fn run_with(
             root: Some(root),
             font,
             on_frame,
-            started: Instant::now(),
+            started: clock::now(),
             caret: None,
             menu: None,
             revision: 0,
@@ -209,7 +210,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
         let now = self.started.elapsed().as_secs_f64();
-        host::catch_up(Instant::now());
+        host::catch_up(clock::now());
         let moves = matches!(
             input,
             Input::Down { .. } | Input::Scroll { .. } | Input::Pinch { .. }
@@ -284,7 +285,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
-        host::catch_up(Instant::now());
+        host::catch_up(clock::now());
         host::thaw();
         host::assist(id, action);
         flush(cx);
@@ -292,12 +293,12 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
-        host::catch_up(Instant::now());
+        host::catch_up(clock::now());
         if host::hold(self.started.elapsed().as_secs_f64()) {
             cx.long_pressed();
         }
-        host::pull_on(Instant::now());
-        timer::run_due(Instant::now());
+        host::pull_on(clock::now());
+        timer::run_due(clock::now());
         let animating = (self.on_frame)(tick);
         host::coast_at(
             tick.delta.as_secs_f32(),

@@ -7,6 +7,7 @@ use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
 use aratu_text::Position;
 
 use super::{Field, Host, intersection, snap};
+use crate::clock;
 
 /// How far from the middle of a handle a finger takes hold of it; less for one that just appears.
 const REACH: f32 = 26.0;
@@ -137,7 +138,7 @@ impl Default for Handles {
             },
             shown: false,
             menu: false,
-            touched: Instant::now(),
+            touched: clock::now(),
             grip: None,
             pulled: None,
             drawn: None,
@@ -175,7 +176,7 @@ impl Host {
         let handles = &mut self.handles;
         handles.menu = selects || (again && !handles.menu);
         handles.shown = true;
-        handles.touched = Instant::now();
+        handles.touched = clock::now();
         self.touch_fields();
     }
 
@@ -292,7 +293,7 @@ impl Host {
             (None, None) => return false,
         };
         let at = [x + across, y + down];
-        self.handles.pulled = Some((at, Instant::now() + PACE));
+        self.handles.pulled = Some((at, clock::now() + PACE));
         self.select_up_to(at);
         true
     }
@@ -367,7 +368,7 @@ impl Host {
         let grip = self.handles.grip.take()?;
         let tapped = !grip.moved && !self.handles.menu;
         self.handles.menu = self.selects() || grip.from_hold || tapped;
-        self.handles.touched = Instant::now();
+        self.handles.touched = clock::now();
         self.touch_fields();
         Some(grip.from_hold)
     }

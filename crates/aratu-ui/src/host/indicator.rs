@@ -7,6 +7,8 @@ use super::elastic::Elastic;
 use super::{Axis, Host, Pane, snap};
 use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Track};
 
+use crate::clock;
+
 const INSET: f32 = 2.0;
 const WIDTH: f32 = 3.0;
 const MIN_LENGTH: f32 = 18.0;
@@ -62,7 +64,7 @@ impl Indicator {
     }
 
     pub(super) fn place(&self, scene: &mut Scene, pane: &Pane, viewport: Rect, scale: f32) {
-        self.follow(pane, Instant::now());
+        self.follow(pane, clock::now());
         let place = self.placement(pane, viewport, scale);
         let layer = &mut scene[self.layer];
         if layer.track().is_none() || layer.placement() != place {

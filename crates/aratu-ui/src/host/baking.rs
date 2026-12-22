@@ -8,6 +8,7 @@ use aratu_scene::{LayerId, Placement, Scene, Track};
 
 use super::{Glide, Host, Motion, flush, with};
 use crate::animation::{self, Course};
+use crate::clock;
 use crate::spring::Responses;
 
 /// Time between the placements worked out ahead: a frame at 120 Hz.
@@ -190,7 +191,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         let mut courses = courses.iter();
         courses.all(|(_, course, elapsed)| course.at(elapsed + after(step)).over)
     };
-    let start = Instant::now();
+    let start = clock::now();
     if movers(&courses, &coasting).is_none() || !with(|host| host.foresee(&coasting, start)) {
         return false;
     }
@@ -270,7 +271,7 @@ pub(crate) fn catch_up(now: Instant) {
 
 /// Takes the motion back from the scene: panes are again where they show, told by frames.
 pub(crate) fn thaw() {
-    thaw_at(Instant::now());
+    thaw_at(clock::now());
 }
 
 pub(crate) fn thaw_at(now: Instant) {

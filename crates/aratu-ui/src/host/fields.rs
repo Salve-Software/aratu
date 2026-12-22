@@ -9,6 +9,7 @@ use rustc_hash::FxHashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Host, Label, NodeRef, intersection, snap};
+use crate::clock;
 use crate::editing::{Editing, Unit};
 use crate::element::{FieldSpec, Submit};
 
@@ -473,7 +474,7 @@ impl Host {
 
     /// Shows the focused field as it was just edited, with its caret on and in sight.
     pub(super) fn show_edited(&mut self, node: usize) {
-        self.blink_from = Instant::now();
+        self.blink_from = clock::now();
         self.revealing = true;
         self.show_field(node);
     }
@@ -909,7 +910,7 @@ impl Host {
             return;
         }
         self.fields_stale = false;
-        let blinking_on = self.caret_shows(Instant::now());
+        let blinking_on = self.caret_shows(clock::now());
         let caret = self.writing().and_then(|_| self.caret_rect());
         let caret = caret.map(|(_, caret)| caret);
         let mut selection = Vec::new();

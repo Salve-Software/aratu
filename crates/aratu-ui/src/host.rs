@@ -77,6 +77,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
+use crate::clock;
 use crate::element::{
     AccessSpec, Axis, Element, FaceSpec, Gradient, Handlers, ImageSource, KeyedList, MotionSpec,
     Prop, Restyle, Shadow, TextSpec,
@@ -561,7 +562,7 @@ impl Default for Host {
             shifted: Vec::new(),
             renewed: Vec::new(),
             still: false,
-            blink_from: Instant::now(),
+            blink_from: clock::now(),
             fields_stale: false,
             fields_revision: 0,
             selecting: None,
@@ -1771,7 +1772,7 @@ impl Host {
         if self.panes.is_empty() {
             return 0;
         }
-        self.compact_if_due(Instant::now());
+        self.compact_if_due(clock::now());
         let mut placed = 0;
         if self.layout_dirty || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
@@ -1829,7 +1830,7 @@ impl Host {
             self.light_thing(scene, Thing::Image(self.reimaged[at]), scale);
         }
         self.reimaged.clear();
-        if self.is_due_to_sharpen(Instant::now()) {
+        if self.is_due_to_sharpen(clock::now()) {
             self.sharpen(scene, scale);
         }
         self.take_decoded(scene, scale);
@@ -2494,7 +2495,7 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
 
 /// The caret of the focused field, in the window, and when it next blinks.
 pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
-    with(|host| (host.caret_area(), host.next_blink(Instant::now())))
+    with(|host| (host.caret_area(), host.next_blink(clock::now())))
 }
 
 /// Whether a field was focused by other than a touch, which wants the keyboard then.
@@ -2565,7 +2566,7 @@ pub(crate) fn set_safe_area(insets: Insets) {
             area.set(insets);
             with(|host| {
                 (host.covered, host.revealing) = (insets.bottom, true);
-                host.blink_from = Instant::now();
+                host.blink_from = clock::now();
             });
         }
     });
@@ -2602,7 +2603,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     if publish() {
         placed += with(|host| host.flush(scene, width, height, scale));
     }
-    with(|host| host.fade_thumbs(scene, Instant::now()));
+    with(|host| host.fade_thumbs(scene, clock::now()));
     placed
 }
 
@@ -2744,7 +2745,7 @@ pub(crate) fn is_coasting() -> bool {
 
 /// When a scroll element the scene takes along needs rows mounted, or comes to rest.
 pub(crate) fn glide_due() -> Option<Instant> {
-    with(|host| host.glide_due(Instant::now()))
+    with(|host| host.glide_due(clock::now()))
 }
 
 /// When a scroll indicator has been in sight for long enough.
@@ -2793,7 +2794,7 @@ pub(crate) fn sharpen_now(scene: &mut Scene) {
 /// Fades the scroll indicators as if some time had passed since the last flush.
 #[cfg(test)]
 pub(crate) fn fade_thumbs_after(scene: &mut Scene, wait: std::time::Duration) {
-    with(|host| host.fade_thumbs(scene, Instant::now() + wait));
+    with(|host| host.fade_thumbs(scene, clock::now() + wait));
 }
 
 /// Throws the scroll element tied to `position`, at points a second, as a finger would.
