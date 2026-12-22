@@ -99,3 +99,7 @@ pub fn run_with(
     let font = config.font;
     aratu_shell::run(config, ScreenApp::new(root, font, on_frame))
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct ReadmeExamples;
