@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -17,8 +17,9 @@ only what Views tell it of, and a `RecyclerView` or a `LazyColumn` scrolls on th
 ## Decision
 
 **The app tells the scene, and another thread draws it.** `Painter`, in `aratu-shell`, is the
-`WindowRenderer` the app's session sees. Its `sync` copies what changed into the GPU's buffers,
-under a lock that the drawing thread holds only while it encodes. Its `present` wakes that thread.
+`WindowRenderer` the app's session sees. Its `sync` puts what changed in a message, and its
+`present` wakes the thread, which alone calls the GPU (ADR-0057). Until version 1.2 `sync` wrote the
+changes into the GPU's buffers itself, under a lock that the drawing thread held while it encoded.
 The surface belongs to the thread, so waiting for a free buffer never holds the app.
 
 **The renderer keeps the tracks.** A sync leaves each layer's place and track in `QuadRenderer`,
@@ -42,7 +43,8 @@ sizes of the surface and of the last sync differ nothing is drawn.
 
 - **A copy of what changed, sent to the thread.** The drawing thread would own every buffer and no
   lock would be needed, at the cost of a second copy of each change and of the memory to hold it.
-  The lock is taken once a frame by each side, for as long as it takes to encode.
+  The lock is taken once a frame by each side, for as long as it takes to encode. Done since
+  version 1.2: what the app spent in the driver was not the lock but the calls (ADR-0057).
 - **`SurfaceControl` transactions**, a system layer for each scene layer, moved by the compositor.
   The app would still have to send the position on every frame: `ASurfaceTransaction` has no
   animations.
@@ -70,9 +72,8 @@ let go: the glide is worked out by the app.
 With nothing holding the app, the two are alike: 2,220 (2,170 to 2,270) against 2,260 (2,240 to
 2,280) ms of process CPU for six flings, and starts within the same range.
 
-Memory grew by 4 MB (34.5 against 30.4 MB of PSS), in the native heap. It was not broken down. The
-emulator's Vulkan driver keeps a stream to the host for each thread that calls it, so it may not be
-the same on a phone.
+Memory grew by 4 MB (34.5 against 30.4 MB of PSS), in the native heap: the emulator's Vulkan driver
+keeps a stream to the host for each thread that calls it. Since version 1.2 only one does.
 
 Leaving and coming back in the middle of a fling, three times, turning to landscape and back, and
 going back out of the app and opening it again went well in the same process.
@@ -85,5 +86,6 @@ waits for the app: only what is known ahead is free of it.
 - [ADR-0033](adr-0033-an-android-shell-of-our-own.md),
   [ADR-0034](adr-0034-animations-baked-into-the-scene.md),
   [ADR-0036](adr-0036-coasting-told-ahead.md)
-- [ADR-0039](adr-0039-vulkan-by-hand-on-android.md)
+- [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),
+  [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md)
 - `crates/aratu-shell/src/android/painter.rs`, `crates/aratu-vulkan/src/quads.rs`

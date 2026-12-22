@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -40,6 +40,10 @@ winit used underneath.
   screen. Vulkan alone is asked for; OpenGL is started only when there is no Vulkan. When the
   system takes the surface back, the device stays, with the scene's buffers and textures, and the
   next window takes only a new surface. A device the system took back is noticed and made again.
+- **The GPU opens with the process** (version 1.4). `AratuApplication`, which the manifest names and
+  the system makes before any activity, loads the library and starts the thread that draws, and the
+  first activity takes it. Nothing is started in a process that is not for something to show. An
+  app with an application of its own calls the same from there, or goes without.
 
 Since version 1.1 the loop's thread no longer draws: it hands the scene to another (ADR-0037). Since
 version 1.2 that thread also gets the GPU ready, with a Vulkan backend of our own (ADR-0039).
@@ -61,6 +65,8 @@ winit stays on the desktop and is no longer built for Android.
   before there is a surface. Mounting left the way to the first frame, and making the swapchain,
   30 to 50 ms on the emulator, took its place: 30 cold starts of each in turns gave 226 ms with it
   and 218 without. A phone, whose swapchain comes sooner and whose mount takes longer, is untried.
+- **The GPU opened as the class of the activity loads** (version 1.4), with no line in the manifest.
+  The system makes the application 25 to 60 ms before that.
 
 ## Consequences
 
@@ -87,6 +93,12 @@ Since version 1.3 the window tells the system it was drawn once the compositor t
 40 to 135 ms before Aratu's frame, so what the system shows while an app starts went away early, and
 `am start -W` stopped short of the frame. What the system offers to save and its warning that memory
 is low reach the app (ADR-0047); a process in the background keeps its GPU memory.
+
+With the GPU opened with the process (version 1.4) the inbox starts in 213 ms where it took 258, and
+in 184 where it took 220, medians of 16 starts of each build in turns on the same emulator, `am start
+-W`. In the second run the same inbox in Views took 218. The surface is made without asking which
+formats it takes, for every window of Android takes the one it is drawn in (`swapchain.cpp`, from
+Android 11 to `main`); the two calls took 20 ms of the 67 that getting the window ready did.
 
 ## References
 

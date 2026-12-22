@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -21,7 +21,9 @@ devices of 64 bits have had to come with Vulkan 1.1 since version 10.
 ## Decision
 
 `crates/aratu-vulkan` calls Vulkan through `ash`, which is the bindings and nothing else. It uses
-what is in version 1.0 and the extensions that show images in a window.
+what is in version 1.0, the extensions that show images in a window and, since version 1.1 of this
+record, storage buffers in the vertex stage, which are in Vulkan 1.1 or in
+`VK_KHR_storage_buffer_storage_class` (ADR-0056).
 
 **All layers share two columns.** A block is a buffer the CPU sees, with the rectangles of a run of
 slots and, after them all, their styles. A store of a layer is a range of those slots, and a draw
@@ -33,7 +35,8 @@ blocks as well, by the same code (`blocks.rs`), and a part goes back when it is 
 reads them, with no copy in between. When a frame that is not done yet reads the store, all of it is
 written to another range and the old one is given back once that frame is done. Metal keeps a second
 set of every buffer instead (ADR-0005), and then a change made while the GPU is busy sends the whole
-scene again.
+scene again. Since version 1.1 a store that is being read stays where it is, and the next frame
+copies the pages that changed over it (ADR-0057).
 
 **A layer's place goes along with its draws**, as 40 bytes of push constants. There is no uniform
 buffer, moving a layer uploads nothing, and the thread that draws takes layers along their tracks
@@ -45,7 +48,8 @@ hands them to the display as they are.
 
 **The shaders are WGSL, compiled to SPIR-V by the build script** with `naga`, which stays on the
 machine that builds. What is the same for a whole quad, such as its border over its fill, its
-opacity and its size in pixels, is worked out per vertex, and no branch is left in its fragments.
+opacity and its size in pixels, is worked out per vertex. The simplest shader that draws a box draws
+it, and none is drawn where another hides it (ADR-0056).
 
 **One thread draws for as long as the process lives.** It gets the GPU ready while there is no
 window, takes each window that comes and leaves it when it goes. There was one thread to prepare and
@@ -59,7 +63,7 @@ wgpu is no longer built for Android. It stays on Linux and Windows, and on macOS
   every version, and buffers, uniforms and rotation still decided there.
 - **Instances copied by the GPU** from a small buffer to one it alone sees, which is what wgpu does.
   There would be no second range, and every change would cost a copy and a barrier. The memory of a
-  phone is the same for both.
+  phone is the same for both. Done since version 1.1, but only for a store a frame is still reading.
 - **OpenGL for devices without Vulkan**, through wgpu. It would double the APK for devices the
   examples do not run on. The manifest asks for Vulkan, and a store does not offer the app without
   it.
@@ -112,5 +116,7 @@ got stuck when four tests made a device each at the same time, and there they ru
 - [ADR-0005](adr-0005-direct-metal-backend-on-apple-platforms.md),
   [ADR-0014](adr-0014-android-through-the-portable-path.md),
   [ADR-0033](adr-0033-an-android-shell-of-our-own.md),
-  [ADR-0037](adr-0037-drawing-on-a-thread-apart-on-android.md)
+  [ADR-0037](adr-0037-drawing-on-a-thread-apart-on-android.md),
+  [ADR-0056](adr-0056-boxes-drawn-by-what-shows-of-them.md),
+  [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md)
 - `crates/aratu-vulkan`, `crates/aratu-shell/src/android/painter.rs`
