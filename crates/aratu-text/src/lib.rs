@@ -745,6 +745,36 @@ impl TextSystem {
         paragraph.extent()
     }
 
+    /// How far from the top the first row's baseline would be in `width`.
+    pub fn baseline_in(&mut self, paragraph: &mut Paragraph, width: Option<f32>) -> f32 {
+        let style = paragraph.style;
+        if let Layout::Shaped(_) = paragraph.layout {
+            self.set_width(paragraph, width);
+        }
+        match &paragraph.layout {
+            Layout::Lines(lines) => {
+                let first = lines.first_extremes(width, &self.words, &mut self.rows);
+                let extremes = first.unwrap_or_else(|| self.extremes_of(style));
+                lines::baseline_in(style.line_height, extremes)
+            }
+            Layout::Shaped(shaped) => {
+                let first = shaped.buffer.layout_runs().next();
+                first.map_or(style.line_height, |run| run.line_y)
+            }
+        }
+    }
+
+    /// How far the font of a style goes above and below the baseline, for a text with no glyphs.
+    fn extremes_of(&mut self, style: TextStyle) -> (f32, f32) {
+        let number = self.style_of(style);
+        let mut blank = Vec::new();
+        self.shaper(style, number).append(" ", true, &mut blank);
+        let face = blank.first().map(|glyph| self.words.face(glyph.face));
+        face.map_or((0.0, 0.0), |face| {
+            (style.size * face.ascent, style.size * face.descent)
+        })
+    }
+
     /// Puts in `out` a glyph per visible character of some rows, from the corner of the paragraph.
     pub fn emit(
         &mut self,

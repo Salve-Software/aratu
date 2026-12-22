@@ -336,6 +336,22 @@ impl Lines {
         (measured.width, scratch.len())
     }
 
+    /// How far the first row goes above and below its baseline at `width`, if it has any glyph.
+    pub fn first_extremes(
+        &self,
+        width: Option<f32>,
+        words: &Words,
+        scratch: &mut Vec<Row>,
+    ) -> Option<(f32, f32)> {
+        let limit = limit_in(width);
+        scratch.clear();
+        if self.rows.is_empty() || !self.holds.at(limit) {
+            self.break_line(0, limit, scratch);
+        }
+        let row = scratch.first().or(self.rows.first())?;
+        (!row.glyphs.is_empty()).then(|| self.extremes(row, words))
+    }
+
     /// The widest word: no line is narrower than it unless the word is broken.
     pub fn widest_word(&self) -> f32 {
         self.widest_word
@@ -363,9 +379,8 @@ impl Lines {
         let first = rows.start;
         for (at, row) in (first..).zip(&self.rows[rows]) {
             let top = at as f32 * line_height;
-            let (ascent, descent) = self.extremes(row, words);
-            let centering = (line_height - (ascent + descent)) / 2.0;
-            let baseline = ((top + centering + ascent) * scale).round() as i32;
+            let baseline = baseline_in(line_height, self.extremes(row, words));
+            let baseline = ((top + baseline) * scale).round() as i32;
             let mut x = self.left(row, across);
             let ellipsis = match row.ellipsis {
                 true => self.ellipsis.as_slice(),
@@ -680,6 +695,11 @@ impl Lines {
             )
         })
     }
+}
+
+/// Where the baseline is in a row, which has its glyphs' ascent and descent in the middle.
+pub(crate) fn baseline_in(line_height: f32, (ascent, descent): (f32, f32)) -> f32 {
+    (line_height - (ascent + descent)) / 2.0 + ascent
 }
 
 /// The bytes one text has where another has others, in the one and in the other.
