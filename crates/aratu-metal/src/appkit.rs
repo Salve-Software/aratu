@@ -4,11 +4,14 @@ mod access;
 mod menu;
 
 use std::cell::{Cell, RefCell};
+use std::os::unix::process::parent_id;
 use std::ptr::NonNull;
 
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
@@ -18,8 +21,8 @@ use objc2_app_kit::{
     NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSAttributedStringKey, NSBundle, NSNotFound, NSNotification,
-    NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSURL,
+    NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSNotification, NSPoint,
+    NSRange, NSRangePointer, NSRect, NSSize, NSString, NSURL,
 };
 use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 
@@ -34,6 +37,10 @@ pub use access::{access_changed, is_read_aloud, read_again, screen_changed};
 const WHEEL_LINE: f64 = 40.0;
 /// The number of the mouse's button that goes back.
 const BACK_BUTTON: isize = 3;
+/// The process that starts what is opened through the system, which brings it to the front itself.
+const LAUNCHD: u32 = 1;
+/// When the window is first looked at, in seconds after it opens: only changes are told.
+const FIRST_LOOK: f64 = 1.0;
 
 /// The window an app opens with.
 #[derive(Clone, Debug, PartialEq)]
@@ -582,12 +589,19 @@ define_class!(
 
         #[unsafe(method(windowDidChangeOcclusionState:))]
         fn occlusion_changed(&self, _: &NSNotification) {
-            let window = self.ivars().window.borrow();
-            let state = window.as_ref().map(|window| window.occlusionState());
-            let seen = state.is_none_or(|state| state.contains(NSWindowOcclusionState::Visible));
-            drop(window);
-            self.ivars().seen.set(seen);
-            self.look_around();
+            if let Some(window) = self.window() {
+                self.see(&window);
+            }
+        }
+    }
+
+    impl Delegate {
+        #[unsafe(method(firstLook))]
+        fn first_look(&self) {
+            if let Some(window) = self.window() {
+                self.ivars().keyed.set(window.isKeyWindow());
+                self.see(&window);
+            }
         }
     }
 );
@@ -650,14 +664,30 @@ impl Delegate {
         self.ivars().window.replace(Some(window.clone()));
 
         view.attach();
-        if NSBundle::mainBundle().bundleIdentifier().is_none() {
+        if parent_id() != LAUNCHD {
             #[expect(
                 deprecated,
-                reason = "a process without a bundle comes to the front no other way"
+                reason = "what another process started comes to the front no other way"
             )]
             app.activateIgnoringOtherApps(true);
         }
         window.makeKeyAndOrderFront(None);
+        let nothing: Option<&AnyObject> = None;
+        // SAFETY: `firstLook` takes nothing, and the run loop keeps the delegate until it is over.
+        unsafe {
+            msg_send![self, performSelector: sel!(firstLook), withObject: nothing, afterDelay: FIRST_LOOK]
+        }
+    }
+
+    fn window(&self) -> Option<Retained<NSWindow>> {
+        self.ivars().window.borrow().clone()
+    }
+
+    fn see(&self, window: &NSWindow) {
+        let seen = window.occlusionState();
+        let seen = seen.contains(NSWindowOcclusionState::Visible);
+        self.ivars().seen.set(seen);
+        self.look_around();
     }
 
     /// Tells where the app stands, from whether its window has the keys and can be seen.
