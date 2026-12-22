@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -15,7 +15,7 @@ On iOS and Android that found nothing: the font database looks in no folder of e
 text beyond the interface font showed blank.
 
 Each platform keeps emoji its own way: PNG bitmaps in `sbix` on macOS, bitmaps in a format of
-Apple's (`emjc`) on iOS, vector layers (`COLR` version 1) on Android 17. swash reads the first.
+Apple's (`emjc`) on iOS, vector layers (`COLR` version 1) on Android 17.
 
 ## Decision
 
@@ -29,30 +29,32 @@ through the image path (ADR-0025) with no new shader, atlas or conformance case.
   same as if it were a glyph.
 - Images of color glyphs no layer shows leave once there are 4 MB of them (version 1.1, ADR-0031).
 
-**Vector layers are painted here.** `aratu-text/src/color.rs` implements skrifa's `ColorPainter`:
-skrifa walks the paint graph, each clipped outline is rasterized, by the crate itself since version
-1.3 (ADR-0058), and the painter fills solids and linear, radial and sweep gradients and composites
-layers with the W3C modes, in f32 premultiplied sRGB. Clips keep only the rectangle they cover. It
-is portable and needs nothing from the system.
+**Vector layers are painted here.** `aratu-text/src/color.rs` implements the `ColorPainter` of
+`read-fonts`, which walks the paint graph; each clipped outline is rasterized, by the crate itself
+since version 1.3 (ADR-0058), and the painter fills solids and linear, radial and sweep gradients
+and composites layers with the W3C modes, in f32 premultiplied sRGB. Clips keep only the rectangle
+they cover. It is portable and needs nothing from the system.
 
 **Bitmaps the text system cannot read go to the platform.** A PNG is found by the crate and decoded
 by `aratu-image`, and by swash before version 1.3; the emoji of macOS are such, and those of Android
 were up to version 12. For any other bitmap, as `emjc`, Core Text draws the glyph into a
 premultiplied one, from a font opened once per file, face and size.
 
-**Missing glyphs load the font Core Text falls back to.** For text the loaded fonts miss,
-`aratu_metal::fonts::covering` finds the parts the system font has no glyph for, asks Core Text
-which font it would use for each, and returns their files; the text system loads those alone.
-Every font on the system is loaded only if a glyph is still missing after that, and always where
-the platform names no fonts.
+**Missing glyphs load the font Core Text falls back to.** `aratu_metal::fonts` finds the parts of a
+text that the system font has no glyph for and asks Core Text which font it would use for each; the
+text system loads those alone. Every font on the system is loaded only where the platform names none.
 
-**On Android the system's matcher names them, since version 1.2.** `aratu_android::fonts::covering`
-asks `AFontMatcher` (API 29), for the family `sans-serif` and the user's languages, which font
-covers each run of the text: the order of `fonts.xml`, and the Japanese, Korean or Chinese cut of
-Han for the language. A file already loaded, as the interface font is, is not loaded again.
+**On Android the system's matcher names them, since version 1.2.** `aratu_android::fonts` asks
+`AFontMatcher` (API 29), for the family `sans-serif` and the user's languages, which font covers each
+run of the text: the order of `fonts.xml`, and the Japanese, Korean or Chinese cut of Han for the
+language. A file already loaded, as the interface font is, is not loaded again.
 
-The text crate receives both as function pointers (`FontLocator`, `ColorRasterizer`), set by the
-UI host from what the shell offers, so it stays free of platform code and of `unsafe`.
+**The weight, the slant and the size are part of the question, since version 1.4,** and the axes the
+system would set part of the answer (ADR-0059). Core Text also tells the outlines of the fonts that
+have none we can read.
+
+The text crate receives these as the functions of an `aratu_fonts::Platform`, set by the UI host from
+what the shell offers, so it stays free of platform code and of `unsafe`.
 
 ## Alternatives Considered
 
@@ -110,5 +112,6 @@ Each distinct emoji and size keeps an image and, on Metal, a texture while it is
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md)
 - [ADR-0023](adr-0023-text-from-cached-words.md)
 - [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md)
+- [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
 - `crates/aratu-text/src/color.rs`
-- `crates/aratu-metal/src/fonts.rs`
+- `crates/aratu-metal/src/fonts.rs`, `crates/aratu-android/src/fonts.rs`

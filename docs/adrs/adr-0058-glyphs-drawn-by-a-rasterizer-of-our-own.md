@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -19,8 +19,8 @@ come with the system.
 
 ## Decision
 
-**`raster.rs`, some 200 lines, draws every outline.** `skrifa` walks the font's outline and calls the
-rasterizer with each point, which it maps to pixels, leaning and off its pixel as the glyph is to
+**`raster.rs`, some 200 lines, draws every outline.** `read-fonts` walks the font's outline and calls
+the rasterizer with each point, which it maps to pixels, leaning and off its pixel as the glyph is to
 be. Curves become lines never further than 0.02 pixels from them. Each edge adds, in every row it
 crosses, how much more the pixels to its right are covered than the ones before; one sum along each
 row then gives the coverage of every pixel. The area is exact for straight edges, contours that lie
@@ -34,7 +34,8 @@ instructions, as swash did for fonts with no optical size. Phones have not done 
 says it goes. Whoever makes the `TextSystem` tells it how to decode one, and `aratu-ui` gives it
 `aratu-image`. Core Text still draws the ones in Apple's own format.
 
-cosmic-text is built without its `swash` feature. It still shapes what is not left to right.
+The crate that read the outlines was `skrifa` until version 1.1, when cosmic-text left (ADR-0059). Its
+code to run the instructions of fonts, some 80 KB, went with it.
 
 ## Alternatives Considered
 
@@ -46,7 +47,7 @@ cosmic-text is built without its `swash` feature. It still shapes what is not le
   JNI for each glyph, a copy of its pixels, and `drawGlyphs` only from API 31.
 - **Outlines drawn by the GPU.** Every glyph on every frame, or an atlas all the same. A glyph takes
   a microsecond here, once.
-- **Keeping the instructions of fonts**, which `skrifa` can run. It would matter on desktop displays
+- **Keeping the instructions of fonts**, which `skrifa` could run. It would matter on desktop displays
   of one pixel to the point, which only Linux and Windows still have.
 
 ## Consequences
@@ -69,11 +70,11 @@ The library of `examples/mail` went from 3,251,560 to 2,919,936 bytes, and compr
 sends it, from 1.18 to 1.08 MB (`xz`).
 
 Text on a display of one pixel to the point has softer stems than with the font's instructions.
-`skrifa` still brings the code that runs them, some 80 KB, for it chooses at run time.
 
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md),
   [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
-  [ADR-0038](adr-0038-the-interface-font-at-its-size.md)
+  [ADR-0038](adr-0038-the-interface-font-at-its-size.md),
+  [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
 - `crates/aratu-text/src/raster.rs`, `crates/aratu-text/src/bitmap.rs`

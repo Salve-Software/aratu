@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -20,22 +20,19 @@ looked tight.
 
 ## Decision
 
-**The crate shapes and draws the interface font itself, when the font has an optical size.**
-`optical.rs` holds the font at each weight and size it is asked for, its *cuts*: a size under 17
-takes the cut of 17, and one over it the nearest whole number. A word all of whose letters the font
-has is shaped with HarfRust in its cut, and its glyphs are outlined with `skrifa` and filled with
-`zeno`, which color glyphs already used (ADR-0029). Everything else, such as another script or an
-emoji, goes through cosmic-text as before.
+**A font with an optical size is held at each weight and size it is asked for,** its *cuts*: a size
+under 17 takes the cut of 17, and one over it the nearest whole number. A word is shaped, and its
+glyphs drawn, in its cut. This was done for the interface font alone, and is what every font has since
+version 1.2 (ADR-0059).
 
 **Spacing is added when a word is laid out, not when it is shaped.** The cache keeps a word once for
 each cut (ADR-0023), so all of the text up to 17 points shares its words, and each size adds the
 spacing it has.
 
-**Text that cosmic-text lays out gets spacing to match.** Text with right-to-left runs, and fields
-until version 1.1 (ADR-0026), keep the font's plain shapes. Each glyph gets the size's spacing plus
-how much wider letters are in the cut, on average, so that a field is as wide as a label.
+**An italic is the system's own,** SF Italic, since version 1.2. It was the upright leaned by 14
+degrees.
 
-Roboto, on Android, has no such axis, and nothing changes there.
+Roboto, on Android, has no such axis. Its italic is an axis of its own, `ital`.
 
 ## Alternatives Considered
 
@@ -61,11 +58,10 @@ the first label 0.15 ms against 0.26.
 
 A size over 17 points has words of its own in the cache, where every size used to share them.
 
-An italic is still the upright leaned by 14 degrees, in its cut. The system has another font for it.
-
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md),
   [ADR-0023](adr-0023-text-from-cached-words.md),
-  [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md)
-- `crates/aratu-text/src/optical.rs`, `crates/aratu-metal/tests/text.rs`
+  [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
+  [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
+- `crates/aratu-text/src/fonts.rs`, `crates/aratu-metal/tests/text.rs`

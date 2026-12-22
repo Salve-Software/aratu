@@ -1,0 +1,134 @@
+# ADR-0059: One text engine, over HarfRust
+
+**Status:** Accepted
+**Date:** 2026-12-22
+**Version:** 1.0
+
+---
+
+## Context
+
+Text that runs left to right was already laid out from cached words (ADR-0023), and the interface
+font of Apple systems shaped and drawn here (ADR-0038). cosmic-text still did three things: shape
+what the interface font lacks, lay out any text with a right-to-left run or a tab, and keep the
+database of fonts. It cost more than it did:
+
+- Its last version, 0.19.0, takes HarfRust 0.5.2 and `read-fonts` 0.37. The color glyphs and the
+  outlines used `skrifa` 0.50, with `read-fonts` 0.47. An app had both copies.
+- A label in Hebrew took 16 µs to give another number, and one in Latin 0.7: nothing it laid out
+  was cached, and every width broke the lines again from the start.
+- Its fallback chose a font by family, and set none of what the system sets in it. On Apple systems
+  a word in Arabic was 4 to 10% too wide, one in Georgian 9% too narrow, and an emoji in text of 13
+  points a third too small.
+- Chinese was not drawn at all on macOS 26 and iOS 27. The system's font for it, PingFang UI, keeps
+  its outlines in a table of Apple's own, `hvgl`, that no library reads.
+
+## Decision
+
+**Every text is made of cached words** (`lines.rs`). A line with a letter that runs right to left is
+analyzed by `unicode-bidi`, and its words are shaped one by one in their direction. The glyphs of a
+paragraph stay in the order of the text, whichever way they run. The ones at a level other than 0
+are kept aside, as ranges, so a text that runs one way pays for one look at its bytes. A row is put
+in the order it is seen in only when it is placed, or asked about a caret or a selection.
+
+**Fonts are files, opened here** (`fonts.rs`). A font is mapped once. A style takes a *cut* of it, at
+a weight and an optical size, and glyphs are known by their cut. HarfRust 0.16 shapes, and the font
+model of `read-fonts`, which it is made on, has the character map, metrics, outlines and color glyphs.
+Mapping a file is the one `unsafe` call, in a crate for it (`aratu-fonts`).
+
+**The platform names the font, and is asked for what the font does not tell.** `Platform` is four
+functions, each of which a system may not have:
+
+- `locate` names the fonts for a text in a weight, a slant and a size: the file, which of its fonts
+  by index or PostScript name, and where along its axes. Core Text and `AFontMatcher` answer it.
+- `outline` tells the outline of a glyph, for a font that has none we read. Core Text does.
+- `paint` draws a color glyph, for the format of iOS.
+- `installed` lists the font files, for systems with no such answers. Linux and Windows look through
+  them for the font with the most of what is missing, nearest in weight.
+
+A word goes to the first font of its style with all of each letter. A letter followed by U+FE0F goes
+to the first one that has it in color. What no font has is remembered, and not looked for again.
+
+**Core Text's habits are followed**, as the ones read from its answers: each font's own tracks
+(`trak`), the text and the display cut of PingFang to either side of 20 points, and Apple's emoji,
+which below 24 points are drawn up to a quarter larger, lower, and on whole points. Italics are San
+Francisco's own, no longer the upright leaned.
+
+## Alternatives Considered
+
+- **A newer cosmic-text.** There is none. Moving it to HarfRust 0.16 means its font cache, shaping
+  and layout, for a layout that would still not be cached.
+- **Core Text on Apple systems for all text.** Exact by definition. It would be a second engine with
+  its own line breaking and metrics, and a slower one: making a line of a new label takes it 5 µs in
+  Latin, 39 in Arabic and 72 to 83 in Hebrew (macOS 26.6.2, M4), where the table below has 0.4 to 1.5.
+- **parley with fontique.** It lays out rich text, with styles by range, and shapes a paragraph
+  whole. Words would not be shared between labels, which is where the time is (ADR-0023).
+- **`fontdb` for the files.** It reads the names of every font it loads, and its choice by family is
+  what the platforms answer better.
+- **Reading `hvgl`.** The format is described nowhere but in Apple's code.
+- **Asking the platform to draw such glyphs instead of telling their outlines.** It would leave two
+  rasterizers with other edges side by side in a line.
+
+## Consequences
+
+The glyphs, sizes and texels of 198 lines of English, Greek, Russian and signs, in six sizes, three
+weights and five widths, 17,820 layouts, are the same as before, byte by byte.
+
+Of any other script, the width is now the one Core Text gives, to 0.2%. 13 strings are held to that
+at nine sizes and two weights (`crates/aratu-metal/tests/text.rs`). How far off they were on macOS
+26.6.2, at 13, 17 and 32 points, regular and bold:
+
+| | Before | After |
+| --- | ---: | ---: |
+| 漢字 | −15.3 to +9.0% | 0.00% |
+| かなカナ | −11.5 to −0.6% | 0.00% |
+| 한국어 텍스트 | −2.8 to +1.4% | 0.00% |
+| مرحبا بالعالم | +3.3 to +10.5% | up to 0.02% |
+| שלום עולם | 0 to +4.5% | up to 0.04% |
+| हिन्दी में | −2.7 to +9.6% | up to 0.14% |
+| ภาษาไทย | −4.4 to +2.2% | 0.00% |
+| ქართული | −8.7 to 0% | up to 0.03% |
+| ❤️ | −32.0 to −10.0% | 0.00% |
+
+MacBook M4, `--release`, before (9c98d35) and after (1d86dc9), in µs but where it says:
+
+| | Before | After |
+| --- | ---: | ---: |
+| A Latin label of five words given another number, laid out and placed | 0.66 | 0.43 |
+| The same in Hebrew | 16.1 | 1.5 |
+| In Arabic | 22.4 | 1.4 |
+| English and Hebrew in one line | 10.3 | 1.0 |
+| 60,000 labels with two new words each, ms | 288 to 305 | 138 to 141 |
+| The text system and its first label, ms | 2.2 | 0.25 |
+
+Without a window, creating and clearing 1,000 rows of words not seen before takes 43% fewer cycles,
+and scrolling a list with a number in each row 19% (ship build).
+
+The library of `examples/mail` went from 2,867,104 to 2,692,536 bytes, and `aratu-text` has 25 crates
+of others under it, where it had 43. HarfRust 0.16 is 55 KB more than 0.5.
+
+There is a layout engine to keep here that others kept: the rules of bidirectional text, and carets
+in it. 400 random texts of Latin, Hebrew, Arabic and Han check that a point finds the caret it came
+from.
+
+An analysis for each line that runs both ways is made anew on every change of it. A long text with a
+right-to-left letter anywhere asks for carets the longer way in all of its rows.
+
+Text in Thai, Lao or Khmer breaks only at spaces, as before, for want of a dictionary. A letter
+spacing is added inside joined Arabic letters too.
+
+`outline` and `paint` open the font from its file. A name in a file with 268 instances takes Core
+Text 3 ms, once.
+
+HarfRust 0.16 spreads the glyphs of a font with a `trak` and a `STAT` table for a text of 12 points,
+with no way to ask it not to. Such a font is shown to it without its `trak` table.
+
+## References
+
+- [ADR-0023](adr-0023-text-from-cached-words.md),
+  [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
+  [ADR-0038](adr-0038-the-interface-font-at-its-size.md),
+  [ADR-0058](adr-0058-glyphs-drawn-by-a-rasterizer-of-our-own.md)
+- `crates/aratu-text/src/fonts.rs`, `crates/aratu-text/src/lines.rs`, `crates/aratu-fonts/src/lib.rs`,
+  `crates/aratu-metal/src/fonts.rs`
+- [UAX #9](https://www.unicode.org/reports/tr9/), the Unicode bidirectional algorithm

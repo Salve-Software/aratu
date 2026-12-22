@@ -1,8 +1,8 @@
-# ADR-0023: Lay out left-to-right text from cached words
+# ADR-0023: Lay out text from cached words
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -21,28 +21,28 @@ for that reason.
 
 ## Decision
 
-Text with no right-to-left run, tab, bidi control or separator inside a line is laid out by
-`aratu-text` itself (`lines.rs`):
+Text is laid out by `aratu-text` itself (`lines.rs`):
 
-- The text is split at line endings as cosmic-text's `LineIter` does, and each line into words at
-  the break opportunities of `unicode-linebreak`, with each white space character a word of its own.
-- A word is shaped by cosmic-text's `ShapeWord` with the default attributes and kept in a
-  cache keyed by its text (`words.rs`). A glyph is 16 bytes: glyph id, face index, and advance and
-  offsets in ems, so one entry serves every font size.
+- The text is split at line endings, and each line into words at the break opportunities of
+  `unicode-linebreak`, with each white space character a word of its own.
+- A word is shaped alone and kept in a cache keyed by its text (`words.rs`). A glyph is 16 bytes:
+  glyph id, the font it is of, and advance and offsets in ems, so one entry serves every font size.
 - The cache has two generations of up to 2,048 words. A word found in the older one moves to
   the younger; when the younger is full it becomes the older and the previous older one is
-  dropped. Loading every system font clears the cache.
-- A paragraph copies its words' glyphs. Lines are broken greedily with the same additions and
-  comparisons as cosmic-text's `layout_to_buffer`: word by word, glyph by glyph for a word wider
-  than the line, and the white space before a break left out of both lines. Baselines, subpixel
-  bins and raster keys are computed as cosmic-text computes them.
+  dropped. When a font is added, the words that had a letter in none are forgotten.
+- A paragraph copies its words' glyphs. Lines are broken greedily: word by word, glyph by glyph for a
+  word wider than the line, and the white space before a break left out of both lines.
 - A width that every unwrapped line fits in keeps the unwrapped lines.
+
+Until version 1.3, text with a right-to-left run, a tab, a bidi control or a separator inside a line
+was laid out by cosmic-text, which also shaped the words. Now every text comes this way, and HarfRust
+is called directly (ADR-0059).
 
 ### Styles (version 1.1)
 
 A cache key is one private-use character for the font style, then the word: the same word in
 regular and bold is two entries. A weight sets the `wght` axis of the system font, which is
-variable; a face with no italic is skewed by cosmic-text. Lines are aligned across the
+variable; a font with no italic is leaned as it is drawn. Lines are aligned across the
 paragraph's width, or across its widest line when it has none. `max_lines` keeps that many lines
 of the whole paragraph, line endings included; the last one keeps the glyphs that fit before an
 ellipsis, without trailing white space. The ellipsis is shaped as a word of the same style.
@@ -61,15 +61,7 @@ that range. The layout asks for the size of a text in the room there is and then
 it takes up, which is another limit with the same rows, and nothing is broken again. A size asked
 at a width that gives other rows is worked out aside and kept, for the last two of them.
 
-A text with a limit on its rows, with line endings other than `\n` or with anything that
-cosmic-text lays out goes the whole way.
-
-Any other text goes through a cosmic-text `Buffer` as before. Its paragraphs are also laid out
-once without a limit and keep that layout at any width that fits their left-to-right lines.
-
-A test lays out 17 texts, with line endings, CJK, emoji, accents and words wider than the line,
-at nine widths and two sizes both ways, and requires the same extent, glyph rectangles and atlas
-regions.
+A text with a limit on its rows or with line endings other than `\n` goes the whole way.
 
 Random edits of random texts are compared with laying the result out from nothing, and random widths
 with breaking the lines there: words, lines, rows, sizes and the ranges themselves.
@@ -83,8 +75,9 @@ with breaking the lines there: words, lines, rows, sizes and the ranges themselv
   footprint from 28.5 to 43.2 MB and from 32.8 to 86.4 MB.
 - **A cache of whole paragraphs.** It only helps strings repeated exactly, and each entry would
   still hold a cosmic-text buffer.
-- **Shaping with harfrust directly.** It would also replace cosmic-text's font fallback, which
-  `ShapeWord` keeps for free. Nothing measured points at `ShapeWord` itself.
+- **Shaping with HarfRust directly.** It would also replace cosmic-text's font fallback, which
+  `ShapeWord` keeps for free. Nothing measured points at `ShapeWord` itself. Chosen later, for text
+  that was not laid out here and for the fonts (ADR-0059).
 - **Shaping on worker threads.** It shortens the wall time of a large mount and spends more CPU
   in total. Process CPU is one of the numbers compared against native arms.
 - **Probing the font before keeping two punctuation marks together.** cosmic-text shapes the pair
@@ -115,26 +108,16 @@ A character written near the start of a text area, on a MacBook M4 (`--release`,
 What is left grows with the text: comparing the two, and moving the glyphs and words that come after
 the edit, 16 bytes each.
 
-There are two layout paths. Text gains or loses a right-to-left character and changes path,
-and a feature has to be built in both or the fast path has to send such text to cosmic-text.
-The fast path covers only what labels use today: one font size, the default family and weight,
-left alignment and no ellipsis. Attributes per run will need a key per style in the cache.
-
-The two paths differ where the fast one keeps two punctuation marks in one word: cosmic-text
-breaks there unless the font forms a ligature, and it shapes the marks apart, without kerning
-between them. A word that shapes to no glyph makes no line of its own in the fast path. With no
-width, cosmic-text aligns each line of the text across its own widest line, and its line limit
-counts the lines of each line of the text separately; the fast path does both for the whole
-paragraph. The comparison test covers weights and alignment only at a given width, and not
-ellipses.
+Words are shaped apart, so nothing is kerned across a space, and a text has one style: attributes per
+run will need a key per style in the cache.
 
 The cache holds at most 4,096 words, each with its key and a boxed glyph slice. Dropping a full
-generation frees 2,048 entries in one call. Shaping still depends on cosmic-text's `ShapeWord`
-and on its glyph fields being public.
+generation frees 2,048 entries in one call.
 
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md)
 - [ADR-0017](adr-0017-reusing-paragraphs.md)
+- [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
 - [Word layout benchmark](../benchmarks/2026-12-20-word-layout.md)
 - Android's `LayoutCache` and Blink's word shape cache, which cache shaping per word
