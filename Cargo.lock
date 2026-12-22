@@ -97,6 +97,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-layout"
+version = "0.0.1"
+dependencies = [
+ "taffy",
+]
+
+[[package]]
 name = "aratu-metal"
 version = "0.0.1"
 dependencies = [

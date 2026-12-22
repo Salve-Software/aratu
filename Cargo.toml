@@ -13,6 +13,7 @@ publish = false
 aratu-android = { path = "crates/aratu-android" }
 aratu-scene = { path = "crates/aratu-scene" }
 aratu-image = { path = "crates/aratu-image" }
+aratu-layout = { path = "crates/aratu-layout" }
 aratu-metal = { path = "crates/aratu-metal" }
 aratu-reactive = { path = "crates/aratu-reactive" }
 aratu-render = { path = "crates/aratu-render" }
