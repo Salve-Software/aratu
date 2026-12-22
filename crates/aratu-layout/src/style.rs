@@ -9,6 +9,24 @@ pub enum Axis {
     Down,
 }
 
+impl Axis {
+    /// The one that a movement is mostly along, down when it is as much along both.
+    pub fn dominant(x: f32, y: f32) -> Self {
+        match x.abs() > y.abs() {
+            true => Self::Across,
+            false => Self::Down,
+        }
+    }
+
+    /// What is along it of something that goes `x` across and `y` down.
+    pub fn component(self, x: f32, y: f32) -> f32 {
+        match self {
+            Self::Across => x,
+            Self::Down => y,
+        }
+    }
+}
+
 /// A length as it was asked for: whatever the content takes, points, or a part of the parent's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Length {
