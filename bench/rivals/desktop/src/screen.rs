@@ -10,10 +10,10 @@ use aratu_ui::{
 
 use crate::rows::Row;
 
-pub const WIDTH: f32 = 1100.0;
-pub const HEIGHT: f32 = 700.0;
-pub const VIEWPORT: f32 = HEIGHT - HEADER;
-pub const ROW: f32 = 64.0;
+pub(crate) const WIDTH: f32 = 1100.0;
+pub(crate) const HEIGHT: f32 = 700.0;
+pub(crate) const VIEWPORT: f32 = HEIGHT - HEADER;
+pub(crate) const ROW: f32 = 64.0;
 const HEADER: f32 = 56.0;
 const MOUNTED: usize = 2_000;
 const MOUNTED_ROW: f32 = 28.0;
@@ -39,7 +39,7 @@ impl Shown {
 
 /// What the driver changes on the screen, and what it asks of it.
 #[derive(Clone)]
-pub struct Board {
+pub(crate) struct Board {
     pub counter: Signal<u64>,
     pub mounted: Signal<bool>,
     pub scrolled: Signal<f64>,
@@ -47,7 +47,7 @@ pub struct Board {
 }
 
 impl Board {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             counter: signal(0),
             mounted: signal(false),
@@ -56,12 +56,12 @@ impl Board {
         }
     }
 
-    pub fn toggle(&self) {
+    pub(crate) fn toggle(&self) {
         self.mounted.update(|mounted| *mounted = !*mounted);
     }
 
     /// How many of `rows` no element shows.
-    pub fn missing(&self, rows: Range<usize>) -> usize {
+    pub(crate) fn missing(&self, rows: Range<usize>) -> usize {
         let shown = self.shown.0.borrow();
         let shows = |row: usize| shown.iter().any(|index| index.get_untracked() == row);
         rows.filter(|row| !shows(*row)).count()
@@ -204,7 +204,7 @@ fn overlay() -> Element {
         .children((0..MOUNTED).map(label))
 }
 
-pub fn screen(rows: Rc<Vec<Row>>, board: Board) -> Element {
+pub(crate) fn screen(rows: Rc<Vec<Row>>, board: Board) -> Element {
     let (scrolled, mounted) = (board.scrolled, board.mounted);
     let header = header(&board);
     let count = rows.len();

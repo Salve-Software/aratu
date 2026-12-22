@@ -10,7 +10,7 @@ pub(crate) struct Outline<'a> {
 }
 
 impl<'a> Outline<'a> {
-    pub fn new(pen: &'a mut Rasterizer) -> Self {
+    pub(crate) fn new(pen: &'a mut Rasterizer) -> Self {
         Self { pen, kept: None }
     }
 

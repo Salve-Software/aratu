@@ -20,8 +20,5 @@ objc2.workspace = true
 objc2-core-foundation = "0.3"
 objc2-foundation.workspace = true
 
-[lints.rust]
-unsafe_op_in_unsafe_fn = "deny"
-
-[lints.clippy]
-undocumented_unsafe_blocks = "deny"
+[lints]
+workspace = true

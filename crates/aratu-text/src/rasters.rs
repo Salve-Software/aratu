@@ -28,7 +28,7 @@ pub(crate) struct GlyphKey {
 
 impl GlyphKey {
     /// The key of a glyph so many pixels large and across, and the pixel it is drawn from.
-    pub fn at(glyph: &Glyph, size: f32, x: f32, scale: f32) -> (Self, i32) {
+    pub(crate) fn at(glyph: &Glyph, size: f32, x: f32, scale: f32) -> (Self, i32) {
         let quarters = match scale >= DENSE {
             true => (x * 2.0).round() as i32 * 2,
             false => (x * 4.0).round() as i32,
@@ -64,7 +64,7 @@ enum Pixels {
 }
 
 impl Raster {
-    pub fn ink(&self, color: Rgba) -> Ink {
+    pub(crate) fn ink(&self, color: Rgba) -> Ink {
         match self.pixels {
             Pixels::Mask([x, y, width, height]) => {
                 Ink::Mask(GlyphStyle::new(x, y, width, height, color))
@@ -90,7 +90,7 @@ pub(crate) struct Rasters {
 }
 
 impl Rasters {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             rasterizer: Rasterizer::default(),
             known: FxHashMap::default(),
@@ -100,13 +100,13 @@ impl Rasters {
         }
     }
 
-    pub fn has(&self, key: &GlyphKey) -> bool {
+    pub(crate) fn has(&self, key: &GlyphKey) -> bool {
         self.known.contains_key(key)
     }
 
     /// The box and the texels of a glyph, which is drawn the first time it is asked for.
     #[inline(always)]
-    pub fn get(
+    pub(crate) fn get(
         &mut self,
         fonts: &Fonts,
         key: GlyphKey,
@@ -148,7 +148,7 @@ impl Rasters {
     }
 
     /// A region that is all covered, so many pixels thick, to draw lines with parts of.
-    pub fn bar(&mut self, thick: u16, scene: &mut Scene) -> Result<[u16; 4], AtlasFull> {
+    pub(crate) fn bar(&mut self, thick: u16, scene: &mut Scene) -> Result<[u16; 4], AtlasFull> {
         let key = GlyphKey {
             cut: u16::MAX,
             glyph: thick,
@@ -205,7 +205,7 @@ impl Rasters {
     }
 
     /// Takes the masks to where the atlas moved them, and forgets the ones it dropped.
-    pub fn follow(&mut self, moves: &Moves) {
+    pub(crate) fn follow(&mut self, moves: &Moves) {
         self.known.retain(|_, raster| match raster {
             Some(Raster {
                 pixels: Pixels::Mask(region),
@@ -223,7 +223,7 @@ impl Rasters {
     }
 
     /// Drops the color glyphs no layer shows once there are twice as many as the last time.
-    pub fn sweep_colors(&mut self, scene: &mut Scene) {
+    pub(crate) fn sweep_colors(&mut self, scene: &mut Scene) {
         if self.color_bytes <= self.color_budget {
             return;
         }
@@ -250,12 +250,12 @@ impl Rasters {
     }
 
     #[cfg(test)]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.known.len()
     }
 
     #[cfg(test)]
-    pub fn color_bytes(&self) -> usize {
+    pub(crate) fn color_bytes(&self) -> usize {
         self.color_bytes
     }
 }

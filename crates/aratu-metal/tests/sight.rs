@@ -1,4 +1,5 @@
 //! Whether a window of the Mac's can be seen: run with `-- --ignored`, as it opens one.
+#![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -75,7 +76,7 @@ mod mac {
         }
     }
 
-    pub fn a_window_that_opens_behind_another_is_out_of_sight() {
+    pub(crate) fn a_window_that_opens_behind_another_is_out_of_sight() {
         let covered = Covered::default();
         let told = Rc::clone(&covered.told);
         let opening = Opening {

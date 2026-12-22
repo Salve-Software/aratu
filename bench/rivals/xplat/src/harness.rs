@@ -9,7 +9,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// What a link asks of the app.
 #[derive(Debug, PartialEq)]
-pub enum Command {
+pub(crate) enum Command {
     Run { host: String, run: String },
     Show { scenario: String, size: char },
 }
@@ -36,7 +36,7 @@ fn decoded(text: &str) -> String {
 }
 
 impl Command {
-    pub fn of(link: &str) -> Option<Self> {
+    pub(crate) fn of(link: &str) -> Option<Self> {
         let (_, said) = link.trim().split_once("://")?;
         let (verb, query) = said.split_once('?')?;
         let value = |name: &str| {
@@ -194,7 +194,7 @@ impl Json {
 
 /// What the harness wants measured.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Plan {
+pub(crate) struct Plan {
     pub app: String,
     pub warmup: usize,
     pub iterations: usize,
@@ -226,13 +226,13 @@ impl Plan {
 }
 
 /// The harness, on the other side of a socket.
-pub struct Harness {
+pub(crate) struct Harness {
     host: String,
     pub run: String,
 }
 
 impl Harness {
-    pub fn new(host: String, run: String) -> Self {
+    pub(crate) fn new(host: String, run: String) -> Self {
         Self { host, run }
     }
 
@@ -264,7 +264,7 @@ impl Harness {
         }
     }
 
-    pub fn plan(&self) -> Result<Plan, String> {
+    pub(crate) fn plan(&self) -> Result<Plan, String> {
         let path = format!("/plan?run={}", self.run);
         let plan = self
             .ask("GET", &path, "")
@@ -273,7 +273,7 @@ impl Harness {
     }
 
     /// Tells the harness something, as the fields of a JSON object after the name of the run.
-    pub fn tell(&self, path: &str, fields: &str) -> io::Result<()> {
+    pub(crate) fn tell(&self, path: &str, fields: &str) -> io::Result<()> {
         let body = format!("{{\"runId\":\"{}\",{fields}}}", self.run);
         self.ask("POST", path, &body).map(drop)
     }
@@ -303,13 +303,13 @@ fn unchunked(head: &str, body: &str) -> String {
 }
 
 /// Numbers as a JSON array.
-pub fn array(numbers: &[f64]) -> String {
+pub(crate) fn array(numbers: &[f64]) -> String {
     let numbers = numbers.iter().map(|number| format!("{number:.4}"));
     format!("[{}]", numbers.collect::<Vec<_>>().join(","))
 }
 
 /// Text as JSON has it between quotes.
-pub fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut quoted = String::from("\"");
     for letter in text.chars() {
         match letter {

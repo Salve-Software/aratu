@@ -14,5 +14,6 @@ aratu-wgpu.workspace = true
 png.workspace = true
 
 # The Android entry point is an exported symbol, which `unsafe_code` covers.
-[lints.rust]
-unsafe_code = "deny"
+
+[lints]
+workspace = true

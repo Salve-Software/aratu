@@ -1,5 +1,6 @@
 //! Apple systems: what draws on them, and the view an app has in UIKit or AppKit.
 #![cfg(target_vendor = "apple")]
+#![expect(unsafe_code, reason = "Metal, UIKit and AppKit are Objective-C")]
 
 mod adaptive;
 #[cfg(target_os = "macos")]

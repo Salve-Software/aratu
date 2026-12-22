@@ -84,7 +84,7 @@ const CHANNEL: [&str; 16] = [
 
 /// What a row shows.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Row {
+pub(crate) struct Row {
     pub color: Rgba,
     pub title: Box<str>,
     pub subtitle: Box<str>,
@@ -113,7 +113,7 @@ fn row(index: u32) -> Row {
     }
 }
 
-pub fn rows(count: u32) -> Vec<Row> {
+pub(crate) fn rows(count: u32) -> Vec<Row> {
     (0..count).map(row).collect()
 }
 

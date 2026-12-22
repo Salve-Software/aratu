@@ -5,24 +5,24 @@ use std::fmt::{self, Write};
 /// The words every text is made of, empty when the suite was not there to read them from.
 const WORDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/words.rs"));
 /// Colors the palettes have.
-pub const COLORS: usize = 8;
+pub(crate) const COLORS: usize = 8;
 
 /// A node of a tree with three children under each but the last.
-pub struct Node {
+pub(crate) struct Node {
     pub id: u32,
     pub depth: u32,
     pub color: usize,
     pub children: Vec<Node>,
 }
 
-pub struct Tile {
+pub(crate) struct Tile {
     pub id: usize,
     pub title: String,
     pub subtitle: String,
     pub color: usize,
 }
 
-pub struct Stat {
+pub(crate) struct Stat {
     pub label: String,
     pub value: String,
     pub delta: String,
@@ -30,13 +30,13 @@ pub struct Stat {
     pub bars: Vec<u32>,
 }
 
-pub struct TableRow {
+pub(crate) struct TableRow {
     pub name: String,
     pub cells: [String; 3],
     pub color: usize,
 }
 
-pub struct Paragraph {
+pub(crate) struct Paragraph {
     pub size: usize,
     pub is_bold: bool,
     pub is_spaced: bool,
@@ -44,7 +44,7 @@ pub struct Paragraph {
     pub text: String,
 }
 
-pub struct Card {
+pub(crate) struct Card {
     pub variant: usize,
     pub title: String,
     pub body: String,
@@ -53,13 +53,13 @@ pub struct Card {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Look {
+pub(crate) enum Look {
     Row,
     Media,
     Card,
 }
 
-pub struct Item {
+pub(crate) struct Item {
     pub look: Look,
     pub title: String,
     pub subtitle: String,
@@ -69,7 +69,7 @@ pub struct Item {
     pub color: usize,
 }
 
-pub enum Data {
+pub(crate) enum Data {
     Chain {
         depth: usize,
     },
@@ -88,9 +88,9 @@ pub enum Data {
     List(Vec<Item>),
 }
 
-pub const TITLE: &str = "Layout dashboard";
-pub const PILLS: [&str; 3] = ["Today", "Week", "Month"];
-pub const COLUMNS: [&str; 4] = ["Name", "Count", "Share", "Status"];
+pub(crate) const TITLE: &str = "Layout dashboard";
+pub(crate) const PILLS: [&str; 3] = ["Today", "Week", "Month"];
+pub(crate) const COLUMNS: [&str; 4] = ["Name", "Count", "Share", "Status"];
 const STATES: [&str; 4] = ["Active", "Paused", "Draft", "Done"];
 const LEVELS: [u32; 3] = [5, 6, 7];
 const MORE_TILES: usize = 100;
@@ -272,7 +272,7 @@ fn tree(depth: u32, last: u32, next: &mut u32) -> Node {
 
 impl Data {
     /// What the suite shows in one of its fixtures at a size, or `None` for a name it does not have.
-    pub fn of(fixture: &str, size: char) -> Option<Self> {
+    pub(crate) fn of(fixture: &str, size: char) -> Option<Self> {
         let at = ['S', 'M', 'L'].iter().position(|known| *known == size)?;
         let random = &mut Random::of(fixture, size);
         Some(match fixture {
@@ -313,7 +313,7 @@ impl Data {
     }
 
     /// The hash of the data as JSON, which has to be the one every other app has.
-    pub fn fingerprint(&self) -> String {
+    pub(crate) fn fingerprint(&self) -> String {
         let mut hash = Fingerprint::EMPTY;
         let _ = self.write(&mut hash);
         format!("{:08x}", hash.0)
@@ -455,7 +455,7 @@ impl Node {
         Ok((nodes, leaves))
     }
 
-    pub fn is_row(&self) -> bool {
+    pub(crate) fn is_row(&self) -> bool {
         self.depth.is_multiple_of(2)
     }
 }

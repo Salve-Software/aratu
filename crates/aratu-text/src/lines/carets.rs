@@ -79,7 +79,7 @@ impl Lines {
     }
 
     /// The row a caret is on, and how far across it.
-    pub fn caret(&self, text: &str, at: Position, across: Across) -> (usize, f32) {
+    pub(crate) fn caret(&self, text: &str, at: Position, across: Across) -> (usize, f32) {
         let row = self.row_of(at);
         let shown = &self.rows[row];
         if !self.turned.is_empty() {
@@ -100,7 +100,7 @@ impl Lines {
     }
 
     /// The place of a caret nearest to a point across a row, the nearest there is.
-    pub fn position_at(&self, text: &str, row: usize, x: f32, across: Across) -> Position {
+    pub(crate) fn position_at(&self, text: &str, row: usize, x: f32, across: Across) -> Position {
         let row = row.min(self.rows.len() - 1);
         let shown = &self.rows[row];
         let next = self.rows.get(row + 1).map(|next| next.start as usize);
@@ -131,7 +131,7 @@ impl Lines {
     }
 
     /// Calls `each` with every row that has some of a range, and from where to where across it.
-    pub fn highlight(
+    pub(crate) fn highlight(
         &self,
         text: &str,
         range: Range<usize>,

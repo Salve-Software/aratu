@@ -26,7 +26,7 @@ pub(crate) struct Placed {
 
 impl Placed {
     /// Has the lines a span has under and through it go on by the room of the glyph.
-    pub fn draw_bars(&self, span: &Span, color: Rgba, bars: &mut Vec<Bar>) {
+    pub(crate) fn draw_bars(&self, span: &Span, color: Rgba, bars: &mut Vec<Bar>) {
         for (strikes, _) in [(false, span.underline), (true, span.strike)]
             .into_iter()
             .filter(|(_, drawn)| *drawn)
@@ -72,7 +72,7 @@ pub(crate) fn baseline_in(line_height: f32, (ascent, descent): (f32, f32)) -> f3
 
 impl Lines {
     /// Where each glyph of some rows is, and the raster key of it.
-    pub fn place(
+    pub(crate) fn place(
         &self,
         rows: Range<usize>,
         across: Across,

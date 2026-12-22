@@ -114,7 +114,7 @@ impl Case {
     }
 }
 
-pub struct Driver {
+pub(crate) struct Driver {
     board: Board,
     harness: Option<(Harness, Plan)>,
     started: Instant,
@@ -125,7 +125,7 @@ pub struct Driver {
 }
 
 impl Driver {
-    pub fn new(board: Board) -> Self {
+    pub(crate) fn new(board: Board) -> Self {
         Self {
             board,
             harness: None,
@@ -143,7 +143,7 @@ impl Driver {
     }
 
     /// Does what a link asks: runs the harness's plan, or shows a scenario.
-    pub fn open(&mut self, link: &str) {
+    pub(crate) fn open(&mut self, link: &str) {
         match Command::of(link) {
             Some(Command::Run { host, run }) => self.run(Harness::new(host, run)),
             Some(Command::Show { scenario, size }) => match Case::of(scenario, size) {
@@ -265,7 +265,7 @@ impl Driver {
     }
 
     /// Runs before each frame; `true` when the next one is to follow it.
-    pub fn frame(&mut self, tick: Tick) -> bool {
+    pub(crate) fn frame(&mut self, tick: Tick) -> bool {
         let now = Instant::now();
         match &mut self.doing {
             Doing::Nothing => return false,

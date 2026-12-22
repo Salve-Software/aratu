@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// What the runner starts the app for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
     Interactive,
     Startup,
     Lifecycle,
@@ -17,7 +17,7 @@ pub enum Mode {
 }
 
 #[derive(Clone, Debug)]
-pub struct Settings {
+pub(crate) struct Settings {
     pub mode: Mode,
     pub warmup: Duration,
     pub idle: Duration,
@@ -51,7 +51,7 @@ fn seconds_of(seconds: f64) -> Duration {
 }
 
 impl Settings {
-    pub fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let mode = match std::env::var("BENCH_MODE").as_deref() {
             Ok("startup") => Mode::Startup,
             Ok("lifecycle") => Mode::Lifecycle,
@@ -78,7 +78,7 @@ impl Settings {
 
 /// Nanoseconds on the clock the runner reads.
 #[expect(unsafe_code, reason = "the C library alone has this clock")]
-pub fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     const CLOCK_MONOTONIC_RAW: u32 = 4;
     unsafe extern "C" {
         fn clock_gettime_nsec_np(clock: u32) -> u64;
@@ -88,13 +88,13 @@ pub fn now() -> u64 {
 }
 
 /// The events file, and where the numbers of a run go.
-pub struct Reporter {
+pub(crate) struct Reporter {
     events: Option<File>,
     output: Option<String>,
 }
 
 impl Reporter {
-    pub fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let path = |name| std::env::var(name).ok().filter(|path| !path.is_empty());
         let events = path("BENCH_EVENTS_FILE");
         Self {
@@ -105,7 +105,7 @@ impl Reporter {
     }
 
     /// Writes an event with the time it is at, and `fields` as they come in JSON.
-    pub fn tell(&mut self, event: &str, at: u64, fields: &str) {
+    pub(crate) fn tell(&mut self, event: &str, at: u64, fields: &str) {
         let comma = if fields.is_empty() { "" } else { "," };
         let line = format!("{{\"event\":\"{event}\",\"ts_ns\":{at}{comma}{fields}}}\n");
         if let Some(file) = &mut self.events {
@@ -114,7 +114,7 @@ impl Reporter {
         let _ = std::io::stdout().write_all(line.as_bytes());
     }
 
-    pub fn save(&self, fields: &str) {
+    pub(crate) fn save(&self, fields: &str) {
         if let Some(path) = &self.output {
             let _ = std::fs::write(path, format!("{{\"framework\":\"aratu\",{fields}}}"));
         }
@@ -122,7 +122,7 @@ impl Reporter {
 }
 
 /// Numbers as a JSON array.
-pub fn array(numbers: &[f64]) -> String {
+pub(crate) fn array(numbers: &[f64]) -> String {
     let mut out = String::from("[");
     for (at, number) in numbers.iter().enumerate() {
         let comma = if at == 0 { "" } else { "," };

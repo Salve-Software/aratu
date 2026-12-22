@@ -45,7 +45,7 @@ fn limit(size: f32, least: f32, most: f32) -> f32 {
 
 impl<C: Contents> Flow<'_, C> {
     /// Gives the box everything hangs from its size in a window, and lays it out.
-    pub fn fill(&mut self, root: usize, window: [f32; 2]) {
+    pub(crate) fn fill(&mut self, root: usize, window: [f32; 2]) {
         let style = &self.styles[root];
         if style.hidden {
             return self.vanish(root);
@@ -77,7 +77,7 @@ impl<C: Contents> Flow<'_, C> {
     }
 
     /// Lays a box out again in the size it has, if nothing did since what is in it changed.
-    pub fn again(&mut self, node: usize) {
+    pub(crate) fn again(&mut self, node: usize) {
         let it = &self.nodes[node];
         if it.unplaced && !it.fresh {
             let [x, y, width, height] = it.place;
@@ -86,7 +86,7 @@ impl<C: Contents> Flow<'_, C> {
     }
 
     /// Whether a box that changed says all it had said to its parent, asked again.
-    pub fn answers_as_before(&mut self, node: usize) -> bool {
+    pub(crate) fn answers_as_before(&mut self, node: usize) -> bool {
         let it = &mut self.nodes[node];
         let old = std::mem::replace(&mut it.answers, Answers::NONE);
         let looked = std::mem::take(&mut it.looks);

@@ -11,5 +11,6 @@ aratu-shell.workspace = true
 aratu-ui.workspace = true
 
 # The clock the runner compares with is read from the C library.
-[lints.rust]
-unsafe_code = "deny"
+
+[lints]
+workspace = true

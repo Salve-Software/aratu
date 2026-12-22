@@ -12,8 +12,6 @@ aratu-vector.workspace = true
 memmap2 = "0.9.12"
 
 # The one call that maps a file.
-[lints.rust]
-unsafe_code = "deny"
 
-[lints.clippy]
-undocumented_unsafe_blocks = "deny"
+[lints]
+workspace = true

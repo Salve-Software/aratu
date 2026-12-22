@@ -39,7 +39,7 @@ pub(crate) struct Spans {
 
 impl Spans {
     /// The span a glyph is in; past the last, as an ellipsis may be, that.
-    pub fn of(&self, glyph: usize) -> Option<&Span> {
+    pub(crate) fn of(&self, glyph: usize) -> Option<&Span> {
         let at = self.ends.partition_point(|end| *end as usize <= glyph);
         let (_, span) = self.all.get(at).or(self.all.last())?;
         Some(span)
@@ -59,7 +59,7 @@ pub(crate) struct Bar {
 
 impl Bar {
     /// Goes on with a bar of the row that ends where another begins, or starts that one.
-    pub fn join(self, bars: &mut Vec<Self>) {
+    pub(crate) fn join(self, bars: &mut Vec<Self>) {
         let goes_on = |last: &&mut Self| {
             let same = (last.row, last.strikes, last.color) == (self.row, self.strikes, self.color);
             same && (last.to - self.from).abs() < 0.5

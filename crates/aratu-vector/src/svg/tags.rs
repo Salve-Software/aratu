@@ -17,7 +17,7 @@ pub(super) struct Tag<'a> {
 
 impl<'a> Tag<'a> {
     /// The names, less what is before a colon, and the values.
-    pub fn attributes(&self) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
+    pub(super) fn attributes(&self) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
         let mut rest = self.inside;
         std::iter::from_fn(move || {
             let (name, after) = rest.split_once('=')?;
@@ -30,13 +30,13 @@ impl<'a> Tag<'a> {
         })
     }
 
-    pub fn get(&self, name: &str) -> Option<&'a str> {
+    pub(super) fn get(&self, name: &str) -> Option<&'a str> {
         let mut attributes = self.attributes();
         attributes.find_map(|(known, value)| (known == name).then_some(value))
     }
 
     /// Goes over what is in it, up to where it closes.
-    pub fn skip(&self, rest: &mut Tags<'a>) {
+    pub(super) fn skip(&self, rest: &mut Tags<'a>) {
         let mut open = u32::from(self.kind == Kind::Open);
         while open > 0 {
             match rest.next().map(|tag| tag.kind) {
@@ -48,7 +48,7 @@ impl<'a> Tag<'a> {
         }
     }
 
-    pub fn classes(&self) -> impl Iterator<Item = &'a str> + use<'a> {
+    pub(super) fn classes(&self) -> impl Iterator<Item = &'a str> + use<'a> {
         self.get("class")
             .into_iter()
             .flat_map(str::split_whitespace)

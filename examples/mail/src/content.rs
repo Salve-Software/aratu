@@ -37,27 +37,27 @@ const PARAGRAPHS: [&str; 6] = [
 
 const TIMES: [&str; 6] = ["9:41", "8:15", "Yesterday", "Sunday", "Friday", "Dec 12"];
 
-pub fn sender(index: usize) -> &'static str {
+pub(crate) fn sender(index: usize) -> &'static str {
     NAMES[index * 5 % NAMES.len()]
 }
 
-pub fn initials(index: usize) -> String {
+pub(crate) fn initials(index: usize) -> String {
     let words = sender(index).split(' ');
     words.filter_map(|word| word.chars().next()).collect()
 }
 
-pub fn subject(index: usize) -> &'static str {
+pub(crate) fn subject(index: usize) -> &'static str {
     SUBJECTS[index * 3 % SUBJECTS.len()]
 }
 
-pub fn time(index: usize) -> &'static str {
+pub(crate) fn time(index: usize) -> &'static str {
     TIMES[(index / 4).min(TIMES.len() - 1)]
 }
 
-pub fn preview(index: usize) -> &'static str {
+pub(crate) fn preview(index: usize) -> &'static str {
     PARAGRAPHS[index % PARAGRAPHS.len()]
 }
 
-pub fn body(index: usize) -> impl Iterator<Item = &'static str> {
+pub(crate) fn body(index: usize) -> impl Iterator<Item = &'static str> {
     (0..4 + index % 3).map(move |at| PARAGRAPHS[(index + at) % PARAGRAPHS.len()])
 }

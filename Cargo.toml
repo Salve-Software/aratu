@@ -48,7 +48,12 @@ winit = "0.30"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unreachable_pub = "warn"
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
 
 [profile.dev]
 opt-level = 1

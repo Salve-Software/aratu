@@ -12,7 +12,7 @@ use crate::data::{
     COLUMNS, Card, Data, Item, Look, Node, PILLS, Paragraph, Stat, TITLE, TableRow, Tile,
 };
 
-pub const BACKGROUND: Rgba = Rgba::hex(0xf5f6fa);
+pub(crate) const BACKGROUND: Rgba = Rgba::hex(0xf5f6fa);
 const SURFACE: Rgba = Rgba::WHITE;
 const LINE: Rgba = Rgba::hex(0xd0d4e0);
 const INK: Rgba = Rgba::hex(0x1f2330);
@@ -46,7 +46,7 @@ const PILL: f32 = 999.0;
 const ITEM: f32 = 80.0;
 
 /// A scenario on the screen; two with other numbers are other screens.
-pub struct Shown {
+pub(crate) struct Shown {
     pub scenario: String,
     pub data: Rc<Data>,
     pub number: u32,
@@ -60,14 +60,14 @@ impl PartialEq for Shown {
 
 /// What the driver changes on the screen.
 #[derive(Clone, Copy)]
-pub struct Board {
+pub(crate) struct Board {
     pub shown: Signal<Option<Rc<Shown>>>,
     pub is_changed: Signal<bool>,
     pub status: Signal<String>,
 }
 
 impl Board {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             shown: signal(None),
             is_changed: signal(false),
@@ -438,7 +438,7 @@ fn whole(shown: &Rc<Shown>, is_changed: Signal<bool>) -> Element {
     scroll().grow(1.0).child(root).child(sentinel)
 }
 
-pub fn screen(board: Board) -> Element {
+pub(crate) fn screen(board: Board) -> Element {
     let status = words(move || board.status.get(), 11.0, MUTED);
     let bar = row().height(24.0).padding_edges(sides(4.0, 8.0));
     column()

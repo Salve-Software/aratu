@@ -29,7 +29,7 @@ pub(crate) struct Glyph {
 
 impl Glyph {
     /// One an em wide, for so many bytes of the text.
-    pub fn square((cut, id): (u16, u16), bytes: usize) -> Self {
+    pub(crate) fn square((cut, id): (u16, u16), bytes: usize) -> Self {
         Self {
             id,
             cut,
@@ -40,7 +40,7 @@ impl Glyph {
     }
 
     /// How far from the pen it is drawn, in ems.
-    pub fn offset(&self) -> [f32; 2] {
+    pub(crate) fn offset(&self) -> [f32; 2] {
         self.shift.map(|shift| f32::from(shift) / FINE)
     }
 
@@ -97,7 +97,7 @@ impl<'a> Shaper<'a> {
     }
 
     /// Has what comes next be in another style.
-    pub fn go_on_in(&mut self, number: u16) {
+    pub(crate) fn go_on_in(&mut self, number: u16) {
         if self.number != number {
             (self.number, self.space) = (number, None);
             self.tracking = self.fonts.tracking(self.style().cuts[0], self.size) + self.spread;
@@ -117,7 +117,13 @@ impl<'a> Shaper<'a> {
     }
 
     /// Appends the glyphs of a word that starts at a byte of the text, in the styles of its parts.
-    pub fn append_at(&mut self, at: usize, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
+    pub(crate) fn append_at(
+        &mut self,
+        at: usize,
+        word: &str,
+        rtl: bool,
+        out: &mut Vec<Glyph>,
+    ) -> f32 {
         if self.settings.is_empty() {
             return self.append(word, rtl, out);
         }
@@ -141,7 +147,7 @@ impl<'a> Shaper<'a> {
     }
 
     /// Appends the space at a byte of the text.
-    pub fn append_space_at(&mut self, at: usize, out: &mut Vec<Glyph>) -> f32 {
+    pub(crate) fn append_space_at(&mut self, at: usize, out: &mut Vec<Glyph>) -> f32 {
         if !self.settings.is_empty() {
             self.go_to(at);
         }
@@ -149,7 +155,7 @@ impl<'a> Shaper<'a> {
     }
 
     /// Appends the glyphs of `word`, shaping it only if the cache does not have it; says how wide.
-    pub fn append(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
+    pub(crate) fn append(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
         let style = 2 * self.number + u16::from(rtl);
         let hash = hash(style, word);
         let known = self.words.young.find(hash, style, word);
@@ -174,7 +180,7 @@ impl<'a> Shaper<'a> {
     }
 
     /// Appends the space there is between most words, looked for once.
-    pub fn append_space(&mut self, out: &mut Vec<Glyph>) -> f32 {
+    pub(crate) fn append_space(&mut self, out: &mut Vec<Glyph>) -> f32 {
         if let Some(space) = self.space {
             out.push(space);
             return self.size * space.advance;
@@ -369,14 +375,14 @@ pub(crate) struct Words {
 
 impl Words {
     /// Forgets the words that no font had some letters of, as once others are open.
-    pub fn forget_missed(&mut self) {
+    pub(crate) fn forget_missed(&mut self) {
         for generation in [&mut self.young, &mut self.old] {
             generation.words.retain(|_, known| !known.misses);
         }
     }
 
     #[cfg(test)]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.young.words.len() + self.old.words.len()
     }
 

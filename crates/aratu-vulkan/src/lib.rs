@@ -1,4 +1,5 @@
 //! Vulkan backend: what the renderer draws with, and the window it shows frames in.
+#![expect(unsafe_code, reason = "Vulkan is a C API")]
 
 mod columns;
 mod frames;

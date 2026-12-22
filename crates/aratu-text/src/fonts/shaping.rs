@@ -45,7 +45,7 @@ pub(crate) struct Shaped {
 impl Fonts {
     /// The top above the baseline and the thickness, in ems, of a line under letters and of one
     /// through them, as the font has them.
-    pub fn bars(&self, cut: u16) -> [[f32; 2]; 2] {
+    pub(crate) fn bars(&self, cut: u16) -> [[f32; 2]; 2] {
         let font = &self.cut(cut).font;
         let (metrics, em) = (font.style_metrics(), f32::from(font.units_per_em().max(1)));
         let bars = [
@@ -59,7 +59,7 @@ impl Fonts {
     }
 
     /// The size in points a glyph is drawn at in text of another.
-    pub fn drawn_size(&self, cut: u16, size: f32) -> f32 {
+    pub(crate) fn drawn_size(&self, cut: u16, size: f32) -> f32 {
         self.emoji_at(cut, size).map_or(size, |[drawn, _]| drawn)
     }
 
@@ -70,7 +70,7 @@ impl Fonts {
     }
 
     /// How a font sets a glyph in text of a size in points: its advance and its offset, in ems.
-    pub fn set(&self, cut: u16, advance: f32, [right, up]: [f32; 2], size: f32) -> [f32; 3] {
+    pub(crate) fn set(&self, cut: u16, advance: f32, [right, up]: [f32; 2], size: f32) -> [f32; 3] {
         let tracking = if advance > 0.0 {
             self.tracking(cut, size)
         } else {
@@ -87,7 +87,7 @@ impl Fonts {
     }
 
     /// Sets a run of a word, whose glyphs come in the order of the text; tells if any is missing.
-    pub fn shape(
+    pub(crate) fn shape(
         &mut self,
         word: &str,
         run: &Run,
@@ -143,7 +143,7 @@ impl Fonts {
     }
 
     /// Draws the outline of a glyph at a size in pixels; what the font alone cannot, the platform.
-    pub fn draw(&self, cut: u16, glyph: u16, size: f32, map: Affine, pen: &mut Rasterizer) {
+    pub(crate) fn draw(&self, cut: u16, glyph: u16, size: f32, map: Affine, pen: &mut Rasterizer) {
         if self.is_of_icons(cut) {
             let [across, _] = map.apply([0.0; 2]);
             return self.icons.draw(glyph, size, across, pen);

@@ -91,7 +91,7 @@ impl Fonts {
     }
 
     /// The cut of a family for what a text asks, from the face of it that is the nearest to that.
-    pub fn of_family(&mut self, family: &'static FontFamily, asked: Asked) -> Option<u16> {
+    pub(crate) fn of_family(&mut self, family: &'static FontFamily, asked: Asked) -> Option<u16> {
         if let Some(design) = family.design() {
             let size = (asked.size > 0).then(|| f32::from(asked.size));
             let source = self.platform.designed?(design, asked.weight, asked.italic, size)?;
@@ -104,7 +104,7 @@ impl Fonts {
     }
 
     /// The size to ask the fonts of a text of one for: 0 when none has other shapes at others.
-    pub fn optical_size(
+    pub(crate) fn optical_size(
         &mut self,
         family: Option<&'static FontFamily>,
         italic: bool,
@@ -127,7 +127,7 @@ impl Fonts {
     }
 
     /// The cut of the interface font for what a text asks.
-    pub fn interface(&mut self, asked: Asked) -> u16 {
+    pub(crate) fn interface(&mut self, asked: Asked) -> u16 {
         let source = Source::from(self.interface[usize::from(asked.italic)].clone());
         let mut source = self.relative(&source, asked).unwrap_or(source);
         if let Some(weigh) = self.platform.weigh {

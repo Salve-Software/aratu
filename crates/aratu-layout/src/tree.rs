@@ -19,7 +19,7 @@ pub(crate) struct Answers {
 }
 
 impl Answers {
-    pub const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         widest: [f32::NAN; 2],
         narrowest: [f32::NAN; 2],
         within: [f32::NAN; 3],
@@ -27,7 +27,7 @@ impl Answers {
         lost: false,
     };
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         let first = [
             self.widest[0],
             self.narrowest[0],

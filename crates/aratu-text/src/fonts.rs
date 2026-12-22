@@ -67,7 +67,7 @@ pub(crate) struct Fonts {
 
 impl Fonts {
     /// Knows where the interface font is; opens each only once a text needs it.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             platform: Platform::default(),
             interface: aratu_fonts::interface().unwrap_or_default(),
@@ -83,17 +83,17 @@ impl Fonts {
         }
     }
 
-    pub fn cut(&self, cut: u16) -> &Cut {
+    pub(crate) fn cut(&self, cut: u16) -> &Cut {
         &self.cuts[usize::from(cut)]
     }
 
     /// Whether a cut has the icons.
-    pub fn is_of_icons(&self, cut: u16) -> bool {
+    pub(crate) fn is_of_icons(&self, cut: u16) -> bool {
         self.icon_cut == Some(cut)
     }
 
     /// The cut that has the icons, which stand on the baseline an em tall, and the glyph of one.
-    pub fn icon(&mut self, icon: Icon) -> (u16, u16) {
+    pub(crate) fn icon(&mut self, icon: Icon) -> (u16, u16) {
         let cut = self.icon_cut.unwrap_or_else(|| {
             let cut = self.blank_cut(Asked::default());
             self.cuts[usize::from(cut)].ascent = 1.0;

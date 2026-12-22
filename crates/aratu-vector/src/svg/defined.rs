@@ -19,7 +19,7 @@ struct Named<'a> {
 }
 
 impl<'a> Defined<'a> {
-    pub fn read(svg: &'a str) -> Self {
+    pub(super) fn read(svg: &'a str) -> Self {
         let mut defined = Self {
             svg,
             gradients: Vec::new(),
@@ -51,14 +51,14 @@ impl<'a> Defined<'a> {
     }
 
     /// The tag that has a name, and the ones after it.
-    pub fn tag(&self, id: &str) -> Option<(Tag<'a>, Tags<'a>)> {
+    pub(super) fn tag(&self, id: &str) -> Option<(Tag<'a>, Tags<'a>)> {
         let mut tags = Tags(self.svg);
         let tag = tags.find(|tag| tag.kind != Kind::Close && tag.get("id") == Some(id))?;
         Some((tag, tags))
     }
 
     /// The names and the values that a tag's classes and its own style give it, in this order.
-    pub fn styles(&self, tag: &Tag<'a>) -> impl Iterator<Item = (&'a str, &'a str)> {
+    pub(super) fn styles(&self, tag: &Tag<'a>) -> impl Iterator<Item = (&'a str, &'a str)> {
         let of_class = |class| {
             let rules = self.rules.iter().filter(move |(name, _)| *name == class);
             rules.flat_map(|(_, looks)| declarations(looks))
@@ -68,7 +68,7 @@ impl<'a> Defined<'a> {
     }
 
     /// Changes a paint to what is written; one we do not know is left as it is.
-    pub fn paint(&self, value: &str, paint: &mut Option<Paint>) {
+    pub(super) fn paint(&self, value: &str, paint: &mut Option<Paint>) {
         *paint = match value {
             "none" | "transparent" => None,
             "currentColor" | "currentcolor" => Some(Paint::Ink),
@@ -90,7 +90,7 @@ impl<'a> Defined<'a> {
     }
 
     /// The gradients, by number, for a drawing so large.
-    pub fn gradients(&self, size: Point) -> Vec<Gradient> {
+    pub(super) fn gradients(&self, size: Point) -> Vec<Gradient> {
         let gradients = self.gradients.iter();
         gradients.map(|named| self.gradient(named, size)).collect()
     }

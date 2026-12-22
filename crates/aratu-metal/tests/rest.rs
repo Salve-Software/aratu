@@ -1,4 +1,5 @@
 //! What the adaptive backend keeps of Metal once no more frames come, in a view that nothing shows.
+#![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -123,7 +124,7 @@ mod mac {
         }
     }
 
-    pub fn a_scene_that_was_busy_rests_on_layers_with_no_metal() {
+    pub(crate) fn a_scene_that_was_busy_rests_on_layers_with_no_metal() {
         let mut rig = Rig::new(1_000);
         rig.frame();
         assert!(!rig.is_on_metal());
@@ -144,7 +145,7 @@ mod mac {
         }
     }
 
-    pub fn a_large_scene_at_rest_keeps_only_what_it_shows() {
+    pub(crate) fn a_large_scene_at_rest_keeps_only_what_it_shows() {
         let mut rig = Rig::new(10_000);
         rig.be_busy();
         let busy = footprint();

@@ -81,7 +81,7 @@ impl Run {
     }
 }
 
-pub struct Driver {
+pub(crate) struct Driver {
     settings: Settings,
     reporter: Reporter,
     board: Board,
@@ -127,7 +127,7 @@ fn steps(settings: &Settings) -> VecDeque<Step> {
 }
 
 impl Driver {
-    pub fn new(
+    pub(crate) fn new(
         settings: Settings,
         reporter: Reporter,
         board: Board,
@@ -147,7 +147,7 @@ impl Driver {
     }
 
     /// Runs before each frame; `true` when the next one is to follow it at once.
-    pub fn frame(&mut self) -> bool {
+    pub(crate) fn frame(&mut self) -> bool {
         let at = now();
         match &mut self.doing {
             Doing::Opening {

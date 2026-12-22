@@ -78,7 +78,7 @@ pub(super) fn tracks(font: &Font) -> Option<Vec<[f32; 2]>> {
 
 impl Fonts {
     /// What a font spreads its glyphs by at a size in points, in ems.
-    pub fn tracking(&self, cut: u16, size: f32) -> f32 {
+    pub(crate) fn tracking(&self, cut: u16, size: f32) -> f32 {
         spread_at(&self.faces[usize::from(self.cut(cut).face)].tracks, size)
     }
 }

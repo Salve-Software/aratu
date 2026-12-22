@@ -35,7 +35,7 @@ pub(crate) struct Icons {
 }
 
 impl Icons {
-    pub fn number(&mut self, icon: Icon) -> u16 {
+    pub(crate) fn number(&mut self, icon: Icon) -> u16 {
         *self.known.entry(icon.place()).or_insert_with(|| {
             self.drawings
                 .push(Drawing::read(icon.svg).unwrap_or_default());
@@ -44,7 +44,7 @@ impl Icons {
     }
 
     /// Draws an icon in a square so many pixels large, which stands on the baseline.
-    pub fn draw(&self, number: u16, size: f32, across: f32, rasterizer: &mut Rasterizer) {
+    pub(crate) fn draw(&self, number: u16, size: f32, across: f32, rasterizer: &mut Rasterizer) {
         let drawing = &self.drawings[usize::from(number)];
         let there = Affine::translate([across, -size]);
         drawing.outline(there.after(&drawing.fitted([size; 2])), rasterizer);

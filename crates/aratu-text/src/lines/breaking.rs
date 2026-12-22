@@ -66,7 +66,7 @@ pub(super) fn widest(rows: &[Row]) -> f32 {
 
 impl Lines {
     /// Breaks the lines into rows at `width`; `false` when they are broken into the same already.
-    pub fn wrap(&mut self, width: Option<f32>) -> bool {
+    pub(crate) fn wrap(&mut self, width: Option<f32>) -> bool {
         self.limit = limit_in(width);
         let broken = !self.rows.is_empty() && self.holds.at(self.limit);
         if !broken {
@@ -91,7 +91,7 @@ impl Lines {
     }
 
     /// The size it would have at `width`, in points and in rows, leaving its rows as they are.
-    pub fn size_in(&mut self, width: Option<f32>, scratch: &mut Vec<Row>) -> (f32, usize) {
+    pub(crate) fn size_in(&mut self, width: Option<f32>, scratch: &mut Vec<Row>) -> (f32, usize) {
         let limit = limit_in(width);
         let cut = (self.max_lines).is_some_and(|most| self.lines.len() > most.max(1) as usize);
         if self.unwrapped_width <= limit && !cut {
@@ -122,7 +122,7 @@ impl Lines {
     }
 
     /// How far the first row goes above and below its baseline at `width`, if it has any glyph.
-    pub fn first_extremes(
+    pub(crate) fn first_extremes(
         &self,
         width: Option<f32>,
         fonts: &Fonts,

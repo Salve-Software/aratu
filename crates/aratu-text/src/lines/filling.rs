@@ -30,7 +30,13 @@ impl Lines {
     }
 
     /// Splits `text` at its line endings and into words; there are no rows until `wrap`.
-    pub fn fill(&mut self, text: &str, size: f32, max_lines: Option<u32>, shaper: &mut Shaper) {
+    pub(crate) fn fill(
+        &mut self,
+        text: &str,
+        size: f32,
+        max_lines: Option<u32>,
+        shaper: &mut Shaper,
+    ) {
         self.clear(size, max_lines);
         let first_style = shaper.number;
         self.plain = !text.contains('\r');
@@ -49,7 +55,7 @@ impl Lines {
     }
 
     /// Holds one glyph an em wide, and nothing of a text; there are no rows until `wrap`.
-    pub fn hold(&mut self, glyph: Glyph, size: f32) {
+    pub(crate) fn hold(&mut self, glyph: Glyph, size: f32) {
         self.clear(size, None);
         self.glyphs.push(glyph);
         self.end_word(0, size, false);

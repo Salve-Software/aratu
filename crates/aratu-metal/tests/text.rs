@@ -1,5 +1,6 @@
 //! Compares text with Core Text's: the same string has to be as wide in Aratu as in UIKit.
 #![cfg(target_vendor = "apple")]
+#![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
 use std::ptr::NonNull;
 

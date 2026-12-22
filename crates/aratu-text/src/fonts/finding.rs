@@ -65,7 +65,7 @@ pub(crate) fn is_unseen(part: char) -> bool {
 
 impl Fonts {
     /// The cuts for what a text asks of the fonts found so far for others like it.
-    pub fn found(&mut self, asked: Asked) -> Vec<u16> {
+    pub(crate) fn found(&mut self, asked: Asked) -> Vec<u16> {
         let sources = self.found.iter().filter(|found| found.asked == asked);
         let sources: Vec<Source> = sources.map(|found| found.source.clone()).collect();
         let cuts = sources
@@ -75,7 +75,7 @@ impl Fonts {
     }
 
     /// Finds the fonts for what of a text none of some cuts has, and gives up on what no font has.
-    pub fn find(&mut self, letters: &[&str], text: &str, asked: Asked, cuts: &mut Vec<u16>) {
+    pub(crate) fn find(&mut self, letters: &[&str], text: &str, asked: Asked, cuts: &mut Vec<u16>) {
         if let Some(locate) = self.platform.locate {
             let size = (asked.size > 0).then(|| f32::from(asked.size));
             for source in locate(text, asked.weight, asked.italic, size) {
@@ -112,7 +112,7 @@ impl Fonts {
     }
 
     /// The first of some cuts to have all of a letter, or to have it in color when it asks for it.
-    pub fn choose(&self, cuts: &[u16], letter: &str) -> Option<u16> {
+    pub(crate) fn choose(&self, cuts: &[u16], letter: &str) -> Option<u16> {
         let has = |cut: &&u16| has(&self.cut(**cut).font, letter);
         let in_color = letter.contains(IN_COLOR);
         let colored = |cut: &&u16| !in_color || self.cut(**cut).colors != Colors::None;
@@ -120,7 +120,7 @@ impl Fonts {
     }
 
     /// Whether no font has a letter, as was found out before.
-    pub fn gave_up(&self, letter: &str) -> bool {
+    pub(crate) fn gave_up(&self, letter: &str) -> bool {
         self.given_up.contains(letter)
     }
 }

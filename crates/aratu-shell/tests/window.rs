@@ -127,7 +127,7 @@ mod mac {
         }
     }
 
-    pub fn events_reach_the_app() {
+    pub(crate) fn events_reach_the_app() {
         let heard = Rc::new(RefCell::new(Vec::new()));
         let config = Config {
             title: "Window test".into(),

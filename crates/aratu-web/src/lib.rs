@@ -1,4 +1,8 @@
 //! Pages of the web among the elements of an app, in the browser the system has for apps.
+#![expect(
+    unsafe_code,
+    reason = "the system's web views are Objective-C and Java"
+)]
 
 #[cfg(target_os = "android")]
 mod android;

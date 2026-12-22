@@ -26,7 +26,7 @@ impl Shift {
 
 impl Lines {
     /// Goes over only the lines in which `text` is not `old`; `None` when it has to go over all.
-    pub fn refill(&mut self, old: &str, text: &str, shaper: &mut Shaper) -> Option<Change> {
+    pub(crate) fn refill(&mut self, old: &str, text: &str, shaper: &mut Shaper) -> Option<Change> {
         let [before, after] = difference(old.as_bytes(), text.as_bytes());
         let plain = self.plain && !text.as_bytes()[after].contains(&b'\r');
         if !plain || self.max_lines.is_some() || self.rows.is_empty() {

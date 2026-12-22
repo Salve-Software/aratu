@@ -1,5 +1,6 @@
 //! The Android host: the activity's window, its vsync, and what only its Java side hears.
 #![cfg(target_os = "android")]
+#![expect(unsafe_code, reason = "the NDK and JNI are C")]
 
 mod bridge;
 mod choreographer;

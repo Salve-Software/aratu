@@ -1,5 +1,6 @@
 //! Views of AppKit's among the layers of a scene, as the system's compositor draws both. It has no
 //! harness, since views are made on the main thread.
+#![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}

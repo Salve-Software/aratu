@@ -7,7 +7,7 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(text: &'a str) -> Self {
+    pub(crate) fn new(text: &'a str) -> Self {
         Self {
             bytes: text.as_bytes(),
             at: 0,
@@ -25,32 +25,32 @@ impl<'a> Reader<'a> {
     }
 
     /// Goes over what may be between two numbers.
-    pub fn skip(&mut self) {
+    pub(crate) fn skip(&mut self) {
         while self
             .take_if(|byte| byte.is_ascii_whitespace() || byte == b',')
             .is_some()
         {}
     }
 
-    pub fn is_over(&mut self) -> bool {
+    pub(crate) fn is_over(&mut self) -> bool {
         self.skip();
         self.peek().is_none()
     }
 
     /// The next letter, unless something else comes first.
-    pub fn letter(&mut self) -> Option<u8> {
+    pub(crate) fn letter(&mut self) -> Option<u8> {
         self.skip();
         self.take_if(|byte| byte.is_ascii_alphabetic())
     }
 
     /// A 0 or a 1, which may have a number right after it.
-    pub fn flag(&mut self) -> Option<bool> {
+    pub(crate) fn flag(&mut self) -> Option<bool> {
         self.skip();
         self.take_if(|byte| matches!(byte, b'0' | b'1'))
             .map(|byte| byte == b'1')
     }
 
-    pub fn number(&mut self) -> Option<f32> {
+    pub(crate) fn number(&mut self) -> Option<f32> {
         self.skip();
         let start = self.at;
         let negative = self.take_if(|byte| matches!(byte, b'+' | b'-')) == Some(b'-');
@@ -94,7 +94,7 @@ impl<'a> Reader<'a> {
     }
 
     /// So many numbers, or nothing when there are fewer.
-    pub fn numbers<const N: usize>(&mut self) -> Option<[f32; N]> {
+    pub(crate) fn numbers<const N: usize>(&mut self) -> Option<[f32; N]> {
         let mut numbers = [0.0; N];
         for number in &mut numbers {
             *number = self.number()?;

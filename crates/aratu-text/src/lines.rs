@@ -72,7 +72,7 @@ pub(crate) struct Lines {
 
 impl Lines {
     #[cfg(test)]
-    pub fn unmeasured(&self) -> Self {
+    pub(crate) fn unmeasured(&self) -> Self {
         Self {
             measured: [None; 2],
             ..self.clone()
@@ -80,50 +80,50 @@ impl Lines {
     }
 
     #[cfg(test)]
-    pub fn holds_in(&self, width: f32) -> bool {
+    pub(crate) fn holds_in(&self, width: f32) -> bool {
         self.holds.at(width)
     }
 
     #[cfg(test)]
-    pub fn same_rows(&self, other: &Self) -> bool {
+    pub(crate) fn same_rows(&self, other: &Self) -> bool {
         self.rows == other.rows
     }
 
     #[cfg(test)]
-    pub fn row_lengths(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn row_lengths(&self) -> impl Iterator<Item = usize> + '_ {
         self.rows.iter().map(|row| row.glyphs.len())
     }
 
     #[cfg(test)]
-    pub fn ellipsized(&self) -> bool {
+    pub(crate) fn ellipsized(&self) -> bool {
         self.rows.iter().any(|row| row.ellipsis)
     }
 
     /// Whether no font so far has some of its characters.
-    pub fn misses_glyphs(&self) -> bool {
+    pub(crate) fn misses_glyphs(&self) -> bool {
         self.misses
     }
 
     /// The widest word: no line is narrower than it unless the word is broken.
-    pub fn widest_word(&self) -> f32 {
+    pub(crate) fn widest_word(&self) -> f32 {
         self.widest_word
     }
 
-    pub fn width(&self) -> f32 {
+    pub(crate) fn width(&self) -> f32 {
         widest(&self.rows)
     }
 
-    pub fn rows(&self) -> usize {
+    pub(crate) fn rows(&self) -> usize {
         self.rows.len()
     }
 
     /// Whether some line starts from the right.
-    pub fn has_rtl(&self) -> bool {
+    pub(crate) fn has_rtl(&self) -> bool {
         self.lines.iter().any(|line| line.rtl)
     }
 
     /// How many glyphs are before each of some bytes of the text, which come in order.
-    pub fn glyphs_before(&self, bytes: impl IntoIterator<Item = usize>) -> Vec<u32> {
+    pub(crate) fn glyphs_before(&self, bytes: impl IntoIterator<Item = usize>) -> Vec<u32> {
         let (mut line, mut glyph, mut byte) = (0, 0, 0);
         let before = |wanted: usize| {
             while line < self.lines.len() {
