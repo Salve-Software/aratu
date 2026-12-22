@@ -5,7 +5,6 @@ mod breaks;
 mod color;
 mod fonts;
 mod lines;
-mod raster;
 mod rasters;
 #[cfg(test)]
 mod tests;

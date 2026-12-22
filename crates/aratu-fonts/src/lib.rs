@@ -8,6 +8,8 @@ use std::sync::Arc;
 use aratu_scene::Image;
 use memmap2::Mmap;
 
+pub use aratu_vector::Step;
+
 /// Which font of a file, as one may hold many: by its place, or by its PostScript name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Which {
@@ -34,21 +36,11 @@ impl From<PathBuf> for Source {
     }
 }
 
-/// A step of the outline of a glyph, in ems from the pen, with y going up.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Step {
-    Move([f32; 2]),
-    Line([f32; 2]),
-    Quad([[f32; 2]; 2]),
-    Cubic([[f32; 2]; 3]),
-    Close,
-}
-
 /// Names the fonts for a text in a weight, upright or italic and at a size in points, if that is
 /// told: the ones the platform falls back to, in the order they are needed.
 pub type Locate = fn(&str, u16, bool, Option<f32>) -> Vec<Source>;
 
-/// Tells the outline of a glyph step by step; `false` when the platform has none either.
+/// Tells the outline of a glyph, in ems from the pen with y going up; `false` when it has none.
 pub type Outline = fn(&Source, u16, &mut dyn FnMut(Step)) -> bool;
 
 /// Draws a color glyph at a size in pixels, and tells its left and its top from the pen.

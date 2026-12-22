@@ -2,10 +2,12 @@
 
 use read_fonts::model::Font;
 use read_fonts::model::glyph::color::{Brush, Color, ColorStop, CompositeMode, Extend, PaintSink};
-use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
+use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions};
 use read_fonts::types::{BoundingBox, GlyphId, Matrix, Point};
 
-use crate::raster::{Affine, Rasterizer};
+use aratu_vector::{Affine, Rasterizer, Step};
+
+use crate::fonts::Outline;
 
 /// The largest side of a painted glyph, in pixels.
 const LARGEST_SIDE: u32 = 4096;
@@ -93,19 +95,35 @@ fn quantized(texel: Rgba) -> [u8; 4] {
 
 /// Has a rasterizer take the outline of a glyph in font units, each point mapped to a pixel.
 fn outline(font: &Font, glyph: GlyphId, map: &Affine, rasterizer: &mut Rasterizer) {
-    let pen = rasterizer.begin(*map);
+    let mut pen = Outline(rasterizer.begin(*map));
     if let Some(outline) = font.outline_glyphs().get(glyph) {
-        let _ = outline.draw(&DrawOptions::new(), DrawMemory::Scratch, pen);
+        let _ = outline.draw(&DrawOptions::new(), DrawMemory::Scratch, &mut pen);
     }
 }
 
 fn outline_box(area: &BoundingBox<f32>, map: &Affine, rasterizer: &mut Rasterizer) {
-    let pen = rasterizer.begin(*map);
-    pen.move_to(area.x_min, area.y_min);
-    pen.line_to(area.x_min, area.y_max);
-    pen.line_to(area.x_max, area.y_max);
-    pen.line_to(area.x_max, area.y_min);
-    pen.close();
+    rasterizer.begin(*map);
+    rasterizer.take(Step::Move([area.x_min, area.y_min]));
+    for corner in [
+        [area.x_min, area.y_max],
+        [area.x_max, area.y_max],
+        [area.x_max, area.y_min],
+    ] {
+        rasterizer.take(Step::Line(corner));
+    }
+    rasterizer.take(Step::Close);
+}
+
+fn affine(matrix: &Matrix<f32>) -> Affine {
+    let Matrix {
+        xx,
+        yx,
+        xy,
+        yy,
+        dx,
+        dy,
+    } = *matrix;
+    Affine([xx, yx, xy, yy, dx, dy])
 }
 
 /// The bounds in font units of everything a glyph paints, for one with no clip box.
@@ -143,7 +161,7 @@ impl Extent<'_> {
 
 impl PaintSink for Extent<'_> {
     fn push_transform(&mut self, transform: Matrix<f32>) {
-        let combined = self.transform().after(&transform);
+        let combined = self.transform().after(&affine(&transform));
         self.transforms.push(combined);
     }
 
@@ -315,7 +333,7 @@ impl Painter<'_> {
 
 impl PaintSink for Painter<'_> {
     fn push_transform(&mut self, transform: Matrix<f32>) {
-        let combined = self.transform().after(&transform);
+        let combined = self.transform().after(&affine(&transform));
         self.transforms.push(combined);
     }
 
@@ -396,7 +414,7 @@ impl PaintSink for Painter<'_> {
         };
         Self::covered(clip, area, width, |index, cover| {
             let (row, column) = (index / width, index % width);
-            let color = shader.at(inverse.apply(column as f32 + 0.5, row as f32 + 0.5));
+            let color = shader.at(inverse.apply([column as f32 + 0.5, row as f32 + 0.5]));
             let keep = 1.0 - color[3] * cover;
             let below = &mut layer[index];
             for channel in 0..4 {

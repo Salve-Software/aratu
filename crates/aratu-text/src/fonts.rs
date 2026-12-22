@@ -4,7 +4,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use aratu_fonts::{Bytes, FontFamily, Platform, Source, Step, Which};
+use aratu_fonts::{Bytes, FontFamily, Platform, Source, Which};
+use aratu_vector::{Affine, Rasterizer, Step};
 use harfrust::{
     Buffer, Direction, Feature, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont,
 };
@@ -16,8 +17,6 @@ use read_fonts::model::{Blob, Font, TableFunction};
 use read_fonts::types::{Fixed, GlyphId, NameId, Tag};
 use read_fonts::{FontRef, TableProvider};
 use rustc_hash::FxHashSet;
-
-use crate::raster::{Affine, Rasterizer};
 
 const WEIGHT: Tag = Tag::new(b"wght");
 const OPTICAL_SIZE: Tag = Tag::new(b"opsz");
@@ -108,6 +107,31 @@ pub(crate) struct Fonts {
     families: Vec<(&'static FontFamily, Range<usize>)>,
     given_up: FxHashSet<Box<str>>,
     buffer: Buffer,
+}
+
+/// Hands a rasterizer the outline of a glyph as fonts tell it.
+pub(crate) struct Outline<'a>(pub &'a mut Rasterizer);
+
+impl PathSink for Outline<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.take(Step::Move([x, y]));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.take(Step::Line([x, y]));
+    }
+
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0.take(Step::Quad([[cx, cy], [x, y]]));
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.0.take(Step::Cubic([[cx0, cy0], [cx1, cy1], [x, y]]));
+    }
+
+    fn close(&mut self) {
+        self.0.take(Step::Close);
+    }
 }
 
 impl Face {
@@ -374,30 +398,13 @@ impl Fonts {
         pen.begin(map);
         if let Some(outline) = cut.font.outline_glyphs().get(GlyphId::from(glyph)) {
             let options = DrawOptions::new().with_ppem(Some(size));
-            if outline.draw(&options, DrawMemory::Scratch, pen).is_err() {
+            let drawn = outline.draw(&options, DrawMemory::Scratch, &mut Outline(pen));
+            if drawn.is_err() {
                 pen.begin(map);
             }
         } else if let Some(outline) = self.platform.outline {
-            let at = |[x, y]: [f32; 2]| [x * size, y * size];
-            outline(&cut.source, glyph, &mut |step| match step {
-                Step::Move(to) => {
-                    let [x, y] = at(to);
-                    pen.move_to(x, y);
-                }
-                Step::Line(to) => {
-                    let [x, y] = at(to);
-                    pen.line_to(x, y);
-                }
-                Step::Quad(points) => {
-                    let [[cx, cy], [x, y]] = points.map(at);
-                    pen.quad_to(cx, cy, x, y);
-                }
-                Step::Cubic(points) => {
-                    let [[ax, ay], [bx, by], [x, y]] = points.map(at);
-                    pen.curve_to(ax, ay, bx, by, x, y);
-                }
-                Step::Close => pen.close(),
-            });
+            pen.begin(map.after(&Affine::scale(size)));
+            outline(&cut.source, glyph, &mut |step| pen.take(step));
         }
     }
 

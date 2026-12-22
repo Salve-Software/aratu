@@ -1,10 +1,10 @@
 //! Glyphs drawn once: masks in the scene's atlas, and color ones among its images.
 
 use aratu_scene::{Atlas, GlyphStyle, Image, ImageId, ImageStyle, Images, Moves, Rgba, Scene};
+use aratu_vector::{Affine, Mask, Rasterizer};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::fonts::{Colors, Cut, Fonts};
-use crate::raster::{Affine, Mask, Rasterizer};
 use crate::words::Glyph;
 use crate::{Ink, PictureDecoder, bitmap, color};
 

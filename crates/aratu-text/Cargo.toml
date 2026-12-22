@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 aratu-fonts.workspace = true
 aratu-scene.workspace = true
+aratu-vector.workspace = true
 harfrust = "0.16.2"
 read-fonts = "0.47.0"
 rustc-hash.workspace = true

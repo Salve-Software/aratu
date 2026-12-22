@@ -92,6 +92,7 @@ name = "aratu-fonts"
 version = "0.0.1"
 dependencies = [
  "aratu-scene",
+ "aratu-vector",
  "memmap2",
 ]
 
@@ -182,6 +183,7 @@ dependencies = [
  "aratu-fonts",
  "aratu-image",
  "aratu-scene",
+ "aratu-vector",
  "harfrust",
  "read-fonts",
  "rustc-hash 2.1.5",
@@ -204,6 +206,10 @@ dependencies = [
  "rustc-hash 2.1.5",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "aratu-vector"
+version = "0.0.1"
 
 [[package]]
 name = "aratu-vulkan"
