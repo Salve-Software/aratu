@@ -191,7 +191,7 @@ impl<A: App> Runner<A> {
     fn draw(&mut self, event_loop: &ActiveEventLoop) {
         let Some(gfx) = self.gfx.as_mut() else { return };
         let view = gfx.view(self.session.config());
-        let step = self.session.frame(gfx.renderer.as_mut(), view);
+        let step = self.session.frame(gfx.renderer.as_mut(), view, &mut |_| {});
         match step {
             Step::Drawn { more: true } | Step::Retry => gfx.window.request_redraw(),
             Step::Drawn { more: false } | Step::Skipped => {}

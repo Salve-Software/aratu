@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::Scene;
 
+use crate::native::News;
 use crate::stats::{FrameSample, Report};
 use crate::trace::{self, within};
 use crate::{Access, AccessAction, App, Config, Cx, Input, TextInput, Tick, View, Waker, Wants};
@@ -208,7 +209,25 @@ impl<A: App> Session<A> {
         self.wants.frame || self.scene.is_dirty()
     }
 
-    pub(crate) fn frame(&mut self, renderer: &mut dyn WindowRenderer, view: View) -> Step {
+    /// The number of the guest that takes what is done at a point, and the point from its corner.
+    #[cfg_attr(
+        not(target_vendor = "apple"),
+        expect(
+            dead_code,
+            reason = "only UIKit and AppKit show views among the layers yet"
+        )
+    )]
+    pub(crate) fn guest_at(&mut self, [x, y]: [f32; 2]) -> Option<(u32, [f32; 2])> {
+        self.app.guest_at(&self.scene, x, y)
+    }
+
+    /// Draws a frame, with the views that came and left since the last one told to `views` first.
+    pub(crate) fn frame(
+        &mut self,
+        renderer: &mut dyn WindowRenderer,
+        view: View,
+        views: &mut dyn FnMut(News),
+    ) -> Step {
         let _part = trace::part(c"frame");
         let before_acquire = Instant::now();
         match renderer.begin() {
@@ -234,6 +253,7 @@ impl<A: App> Session<A> {
             waker: &self.waker,
         };
         let animating = within(c"update", || self.app.frame(&mut cx, tick));
+        self.wants.views.drain(..).for_each(views);
         let updated = Instant::now();
 
         let sync = within(c"upload", || renderer.sync(&mut self.scene, view.scale));
@@ -369,13 +389,14 @@ mod tests {
         };
         let mut session = Session::new(config, Recorder::default(), Waker::new(|| {}));
         let mut renderer = Renderer(FrameStart::Ready);
-        session.frame(&mut renderer, VIEW);
-        assert!(session.app.0[0].previous.is_none());
+        let mut frame = |renderer: &mut Renderer| session.frame(renderer, VIEW, &mut |_| {});
+        assert!(matches!(frame(&mut renderer), Step::Drawn { more: true }));
         renderer.0 = FrameStart::Retry;
-        assert!(matches!(session.frame(&mut renderer, VIEW), Step::Retry));
+        assert!(matches!(frame(&mut renderer), Step::Retry));
         renderer.0 = FrameStart::Skip;
-        assert!(matches!(session.frame(&mut renderer, VIEW), Step::Skipped));
-        assert!(matches!(session.frame(&mut renderer, VIEW), Step::Finished));
+        assert!(matches!(frame(&mut renderer), Step::Skipped));
+        assert!(matches!(frame(&mut renderer), Step::Finished));
+        assert!(session.app.0[0].previous.is_none());
         let tick = session.app.0[1];
         assert_eq!(tick.frame, 1);
         let sample = tick.previous.expect("the first frame was drawn");
@@ -597,8 +618,8 @@ mod tests {
     fn unbounded_runs_keep_no_frame_samples() {
         let mut session = Session::new(Config::default(), Recorder::default(), Waker::new(|| {}));
         let mut renderer = Renderer(FrameStart::Ready);
-        session.frame(&mut renderer, VIEW);
-        session.frame(&mut renderer, VIEW);
+        session.frame(&mut renderer, VIEW, &mut |_| {});
+        session.frame(&mut renderer, VIEW, &mut |_| {});
         assert!(session.app.0[1].previous.is_some());
         assert!(session.samples.is_empty());
     }

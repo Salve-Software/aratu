@@ -6,12 +6,15 @@ mod keys;
 #[cfg(target_os = "macos")]
 mod macos;
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_metal::host::{
     self, AccessItem, FieldText, Geometry, Host, Kind, Press, Standing, TouchPhase,
 };
-use aratu_metal::{AdaptiveBackend, FrameClock, LayerBackend, SurfaceBackend, WindowBackend};
+use aratu_metal::{
+    AdaptiveBackend, FrameClock, LayerBackend, Seated, Stage, SurfaceBackend, WindowBackend,
+};
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
 
@@ -35,6 +38,7 @@ pub(crate) use system::run;
 struct State<A> {
     session: Session<A>,
     renderer: Option<Box<dyn WindowRenderer>>,
+    stage: Option<Rc<Stage>>,
     clock: Option<FrameClock>,
     view: View,
     mirror: Mirror,
@@ -60,6 +64,7 @@ impl<A: App> State<A> {
         Self {
             session: Session::new(config, app, Waker::new(host::wake)),
             renderer: None,
+            stage: None,
             clock: None,
             view: View {
                 width: 0.0,
@@ -187,7 +192,12 @@ impl<A: App> State<A> {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        let step = self.session.frame(renderer.as_mut(), self.view);
+        let stage = self.stage.as_ref();
+        let step = (self.session).frame(renderer.as_mut(), self.view, &mut |(number, view)| {
+            if let Some(stage) = stage {
+                stage.follow(number, view);
+            }
+        });
         (self.drawn_at, self.owed_at) = (Some(Instant::now()), None);
         self.settle();
         match step {
@@ -199,17 +209,28 @@ impl<A: App> State<A> {
     }
 }
 
+/// What draws, and where the app's views go, if it can show them.
+type Drawing = (Box<dyn WindowRenderer>, Option<Rc<Stage>>);
+
 fn create_renderer(
     backend: Backend,
     view: RawWindowHandle,
     width: u32,
     height: u32,
-) -> Result<Box<dyn WindowRenderer>, Error> {
+) -> Result<Drawing, Error> {
     Ok(match backend {
-        Backend::Metal => Box::new(WindowBackend::new(view, width, height)?),
-        Backend::Surface => Box::new(SurfaceBackend::new(view, width, height)?),
-        Backend::Layers => Box::new(LayerBackend::new(view, width, height)?),
-        Backend::Auto | Backend::Adaptive => Box::new(AdaptiveBackend::new(view, width, height)?),
+        Backend::Metal => (Box::new(WindowBackend::new(view, width, height)?), None),
+        Backend::Surface => (Box::new(SurfaceBackend::new(view, width, height)?), None),
+        Backend::Layers => {
+            let backend = LayerBackend::new(view, width, height)?;
+            let stage = backend.stage();
+            (Box::new(backend), stage)
+        }
+        Backend::Auto | Backend::Adaptive => {
+            let backend = AdaptiveBackend::new(view, width, height)?;
+            let stage = backend.stage();
+            (Box::new(backend), stage)
+        }
         Backend::Wgpu => return Err(Error::WgpuUnavailable),
     })
 }
@@ -255,6 +276,7 @@ fn kind_of(access: &Access) -> Kind {
         Role::Header => Kind::Header,
         Role::Image => Kind::Image,
         Role::Text | Role::Scroll => Kind::Text,
+        Role::Guest(number) => Kind::Guest(number),
     }
 }
 
@@ -270,10 +292,10 @@ impl<A: App> Host for State<A> {
             _ if self.clock.is_none() => Backend::Metal,
             chosen => chosen,
         };
-        self.renderer = match create_renderer(backend, view, geometry.width, geometry.height) {
-            Ok(renderer) => Some(renderer),
+        match create_renderer(backend, view, geometry.width, geometry.height) {
+            Ok((renderer, stage)) => (self.renderer, self.stage) = (Some(renderer), stage),
             Err(error) => return system::end(Err(error)),
-        };
+        }
         self.view = view_of(geometry, self.session.config());
         let view = self.view;
         self.session.start(view);
@@ -329,6 +351,15 @@ impl<A: App> Host for State<A> {
             TouchPhase::Ended => Input::Up { x, y, pointer },
             TouchPhase::Cancelled => Input::Cancel,
         });
+    }
+
+    fn guest_at(&mut self, at: [f32; 2]) -> Option<(Seated, [f32; 2])> {
+        let (number, at) = self.session.guest_at(at)?;
+        Some((self.guest(number)?, at))
+    }
+
+    fn guest(&mut self, number: u32) -> Option<Seated> {
+        self.stage.as_ref()?.view_of(number)
     }
 
     fn scrolled(&mut self, [x, y]: [f32; 2], [dx, dy]: [f32; 2]) {

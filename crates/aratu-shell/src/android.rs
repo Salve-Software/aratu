@@ -153,7 +153,7 @@ fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
             number: *number,
             frame: [x, y, x + width, y + height].map(pixels),
             role: match access.role {
-                Role::Text => 0,
+                Role::Text | Role::Guest(_) => 0,
                 Role::Header => 1,
                 Role::Button => 2,
                 Role::Image => 3,
@@ -435,7 +435,7 @@ impl<A: App> Runner<A> {
         let Some(window) = &self.window else { return };
         self.begun_at = Some(Instant::now());
         let view = self.view(window);
-        let step = self.session.frame(&mut self.painter, view);
+        let step = self.session.frame(&mut self.painter, view, &mut |_| {});
         if let Some(error) = self.painter.failure() {
             self.failure = Some(error);
             self.running = false;

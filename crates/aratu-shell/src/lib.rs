@@ -17,6 +17,7 @@ mod desktop;
     )
 )]
 mod mirror;
+mod native;
 #[cfg(any(target_os = "android", test))]
 mod numbers;
 mod session;
@@ -34,6 +35,7 @@ use aratu_scene::{Rgba, Scene};
 #[cfg(target_os = "android")]
 pub use aratu_android::AndroidApp;
 pub use aratu_fonts::FontFamily;
+pub use native::NativeView;
 pub use stats::{FrameSample, Report};
 
 /// Gives the shell the activity it runs in; an Android entry point calls it before `run`.
@@ -331,7 +333,7 @@ impl std::fmt::Debug for Waker {
     }
 }
 
-/// What an element is to an assistive technology.
+/// What an element is to an assistive technology; a guest, by its number, tells for itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Text,
@@ -340,6 +342,7 @@ pub enum Role {
     Image,
     TextField,
     Scroll,
+    Guest(u32),
 }
 
 /// An element as it is read: `row` tells apart what it shows in turns, `inside` is what scrolls it.
@@ -433,6 +436,7 @@ pub(crate) struct Wants {
     pub(crate) screen: bool,
     pub(crate) back: Option<bool>,
     pub(crate) long_press: bool,
+    pub(crate) views: Vec<native::News>,
 }
 
 pub struct Cx<'a> {
@@ -466,6 +470,16 @@ impl Cx<'_> {
     /// Whether going back leads somewhere `inside` the app; when not, the system leaves it.
     pub fn set_back(&mut self, inside: bool) {
         self.wants.back = Some(inside);
+    }
+
+    /// Has a view of the system's show wherever the scene has the guest of this number.
+    pub fn show_view(&mut self, number: u32, view: NativeView) {
+        self.wants.views.push((number, Some(view)));
+    }
+
+    /// Lets go of the view that the guest of this number had, as it left the scene.
+    pub fn drop_view(&mut self, number: u32) {
+        self.wants.views.push((number, None));
     }
 
     /// Something took a long press, which the user feels on Android.
@@ -514,6 +528,12 @@ pub trait App {
     /// What an assistive technology may read, in reading order.
     fn access(&mut self) -> Vec<Access> {
         Vec::new()
+    }
+
+    /// The number of the guest that takes what is done at a point, and the point from its corner.
+    fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+        let _ = (scene, x, y);
+        None
     }
 
     /// An assistive technology asks something of the element `id`.
