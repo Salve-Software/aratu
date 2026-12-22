@@ -250,6 +250,7 @@ struct Region {
 /// A block of text: its content and box, and the glyphs some rows of it have in the scene.
 struct Label {
     content: String,
+    written: [f32; 2],
     paragraph: Paragraph,
     glyphs: Vec<Kept<GlyphStyle>>,
     pictures: Vec<Kept<ImageStyle>>,
@@ -565,11 +566,21 @@ thread_local! {
     static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
     static LIFE: Signal<Life> = unowned(|| signal(Life::Active));
     static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
+    static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static HOST: RefCell<Host> = RefCell::new(Host::default());
 }
 
 fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {
     HOST.with_borrow_mut(f)
+}
+
+/// A text's style at `scale` times the size and the line height it was written with.
+fn scaled(style: TextStyle, [size, line_height]: [f32; 2], scale: f32) -> TextStyle {
+    TextStyle {
+        size: size * scale,
+        line_height: (line_height * scale).round(),
+        ..style
+    }
 }
 
 impl Host {
@@ -846,15 +857,16 @@ impl Host {
                         Rgba::TRANSPARENT
                     }
                 };
+                let line_height = spec
+                    .line_height
+                    .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
+                let written = [spec.size, line_height];
                 let style = TextStyle {
-                    line_height: spec
-                        .line_height
-                        .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height),
                     weight: spec.weight,
                     italic: spec.italic,
                     align: spec.align,
                     max_lines: spec.max_lines,
-                    ..TextStyle::new(spec.size, color)
+                    ..scaled(TextStyle::new(spec.size, color), written, scale_now())
                 };
                 let layer = self.layer_in(scene, pane);
                 let text = self.text.get_or_insert_with(text_system);
@@ -866,6 +878,7 @@ impl Host {
                     debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
                     text.reset(&mut label.paragraph, &content, style);
                     label.content = content;
+                    label.written = written;
                     label.shown_for = None;
                     label.layer = layer;
                     label.pane = Some(pane);
@@ -873,6 +886,7 @@ impl Host {
                     self.labels[index] = Some(Label {
                         paragraph: text.paragraph(&content, style),
                         content,
+                        written,
                         glyphs: Vec::new(),
                         pictures: Vec::new(),
                         rows: 0..0,
@@ -1637,6 +1651,30 @@ impl Host {
         }
     }
 
+    /// Lays every text out again as much larger than written as `scale` says.
+    fn rescale_text(&mut self, scale: f32) {
+        let Some(text) = self.text.as_mut() else {
+            return;
+        };
+        let mut laid = Vec::new();
+        for (node, label) in self.label_of.iter().enumerate() {
+            let Some(label) = label.and_then(|label| self.labels[label].as_mut()) else {
+                continue;
+            };
+            let style = scaled(label.paragraph.style(), label.written, scale);
+            text.reset(&mut label.paragraph, &label.content, style);
+            label.shown_for = None;
+            laid.push(node);
+        }
+        for node in laid {
+            self.tree
+                .mark_dirty(self.layout_nodes[node])
+                .expect("every node was created in this tree");
+            self.touch(node);
+        }
+        self.layout_dirty = true;
+    }
+
     fn set_ink(&mut self, node: usize, color: Rgba) {
         let Some(label) = self.label_of[node] else {
             return;
@@ -2306,6 +2344,25 @@ pub fn life() -> Life {
 /// Whether the system shows things light or dark; a property that reads it follows the system.
 pub fn appearance() -> Appearance {
     APPEARANCE.with(|appearance| appearance.get())
+}
+
+/// How much larger than written text is, as the user asks the system; texts follow by themselves.
+pub fn text_scale() -> f32 {
+    TEXT_SCALE.with(|scale| scale.get())
+}
+
+/// The scale texts are made at now, which nothing that makes them follows by reading it.
+fn scale_now() -> f32 {
+    TEXT_SCALE.with(|scale| untrack(|| scale.get()))
+}
+
+pub(crate) fn set_text_scale(now: f32) {
+    TEXT_SCALE.with(|scale| {
+        if untrack(|| scale.get()) != now {
+            with(|host| host.rescale_text(now));
+            scale.set(now);
+        }
+    });
 }
 
 pub(crate) fn set_appearance(now: Appearance) {

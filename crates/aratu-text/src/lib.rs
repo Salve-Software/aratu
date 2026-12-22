@@ -1057,6 +1057,11 @@ impl Paragraph {
         self.style.size
     }
 
+    /// How it looks.
+    pub fn style(&self) -> TextStyle {
+        self.style
+    }
+
     /// How tall each of its rows is, in points.
     pub fn line_height(&self) -> f32 {
         self.style.line_height

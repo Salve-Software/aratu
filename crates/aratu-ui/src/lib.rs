@@ -80,7 +80,9 @@ pub use element::{
     measured_list, row, scroll, show, text, text_area, text_input, variable_list,
 };
 pub use headless::Headless;
-pub use host::{Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area};
+pub use host::{
+    Pan, PanAxis, PanPhase, Pinch, Tapped, appearance, fling, life, safe_area, text_scale,
+};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use stack::{Stack, stack};
@@ -131,6 +133,7 @@ struct Screen<R, F> {
 fn flush(cx: &mut Cx) {
     host::set_safe_area(cx.view.safe_area);
     host::set_appearance(cx.view.appearance);
+    host::set_text_scale(cx.view.text_scale);
     host::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
 }
 
@@ -183,6 +186,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         host::set_waker(cx.waker());
         host::set_safe_area(cx.view.safe_area);
         host::set_appearance(cx.view.appearance);
+        host::set_text_scale(cx.view.text_scale);
         if let Some(root) = self.root.take() {
             host::mount(cx.scene, root());
         }
@@ -357,6 +361,36 @@ mod tests {
         host::flush(&mut scene, 100.0, 100.0, 1.0);
         let style = quad_at(&scene, 50.0, 50.0).1;
         assert_eq!((style.fill, style.border_color), (GREEN, RED));
+    }
+
+    /// The heights of the texts read on the screen, and of the field.
+    fn heights() -> Vec<f32> {
+        host::access().iter().map(|read| read.frame[3]).collect()
+    }
+
+    #[test]
+    fn texts_are_as_large_as_the_user_asks_from_the_first_frame() {
+        let mut scene = Scene::new();
+        let written = signal(String::new());
+        let root = column().child(text("Crab").font_size(20.0)).child(
+            text_area(written)
+                .line_height(20.0)
+                .min_lines(3)
+                .placeholder("Notes"),
+        );
+        host::set_text_scale(1.5);
+        host::mount(&mut scene, root);
+        host::flush(&mut scene, 300.0, 400.0, 1.0);
+        assert_eq!(
+            heights(),
+            [38.0, 90.0],
+            "25 and 20 points a line, half again"
+        );
+
+        host::set_text_scale(1.0);
+        host::flush(&mut scene, 300.0, 400.0, 1.0);
+        assert_eq!(heights(), [25.0, 60.0]);
+        assert_eq!(text_scale(), 1.0);
     }
 
     #[test]

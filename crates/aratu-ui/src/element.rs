@@ -494,7 +494,8 @@ impl Element {
         field.tint = self.tint.take();
         let natural = || TextStyle::new(text.size, field.ink).line_height;
         let line = text.line_height.unwrap_or_else(natural);
-        let most = text.max_lines.take();
+        let rows = move |count: u32| length((line * crate::text_scale()).round() * count as f32);
+        let (least, most) = (field.min_lines, text.max_lines.take());
         let mut words = flex(FlexDirection::Row);
         words.text = Some(text);
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
@@ -505,7 +506,8 @@ impl Element {
             let layout = &mut words.layout;
             (layout.flex_grow, layout.flex_shrink) = (1.0, 1.0);
             layout.min_size.width = length(0.0);
-            layout.min_size.height = length(line * field.min_lines as f32);
+            let lines = move |style: &mut Style| style.min_size.height = rows(least);
+            words.restyles.push(Box::new(lines));
             self.children.push(words);
             return Some(field);
         }
@@ -517,10 +519,13 @@ impl Element {
         layout.flex_grow = 1.0;
         if field.multiline {
             layout.min_size.width = length(0.0);
-            layout.min_size.height = length(line * field.min_lines as f32);
-            if let Some(most) = most {
-                layout.max_size.height = length(line * most.max(field.min_lines) as f32);
-            }
+            let most = most.map(|most| most.max(least));
+            inside.restyles.push(Box::new(move |style: &mut Style| {
+                style.min_size.height = rows(least);
+                if let Some(most) = most {
+                    style.max_size.height = rows(most);
+                }
+            }));
         } else {
             layout.align_items = AlignItems::CENTER;
             words.layout.min_size.width = percent(1.0);
