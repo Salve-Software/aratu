@@ -105,8 +105,8 @@ it needs `animate_layout` too to go along. A gradient aslant has the ends of the
 and an image is stretched, not cut anew, if its box changes shape. Once a box was stretched, its
 element keeps the second layer and a clip.
 
-Not there: the rows of a list whose neighbors grow or go, and an element that goes from one parent to
-another.
+The rows of a list do all of this once it has keys (ADR-0064). Not there: an element that goes from
+one parent to another.
 
 ## References
 

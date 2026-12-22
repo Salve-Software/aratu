@@ -54,7 +54,8 @@ nothing, and `aratu-fonts`, `aratu-text` and `aratu-image` on it.
   cross threads and run in tests without a GPU (ADR-0002).
 - **Slots are stable, and slot order is paint order within the layer.** A quad never changes slots,
   and the free one nearest the start is taken first (ADR-0002, ADR-0013).
-- **A free slot is an empty rect.** The vertex shader collapses any quad with zero width or height.
+- **A free slot is an empty rect.** The vertex shader collapses a quad with zero width or height, but
+  for one with either in a layer that is stretched (ADR-0042).
   Do not use an empty rect to hide a live element and expect it to still respond to touch.
 - **A backend follows the size of the change.** It reads dirty pages and touches only what they
   name, whether that means uploading 64 rects or updating one compositor layer (ADR-0002, ADR-0009).

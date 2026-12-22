@@ -38,8 +38,9 @@ What works today:
   the line it changed.
 - **Lists.** Virtualized, with fixed, supplied or measured row heights and sections whose headers
   may stay at the top; coasting and elastic edges as each platform has them; pages to swipe
-  through. Once the finger lets go, Core Animation or a drawing thread takes the list along: a fling
-  needs the app about ten times instead of four hundred, and goes on if the app is busy.
+  through. With a key for each row, rows close the gap one leaves and make room for one that comes.
+  Once the finger lets go, Core Animation or a drawing thread takes the list along: a fling needs the
+  app about ten times instead of four hundred, and goes on if the app is busy.
 - **Images.** Whatever the system reads, HEIC and WebP among them, upright and in sRGB, made as
   large as they show and finer when an element grows. SVG too, in its own colors.
 - **Icons.** An SVG, filled or stroked, set as a letter is: in the color of the text, at any size, in
