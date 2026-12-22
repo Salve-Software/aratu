@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use aratu_reactive::{Signal, signal};
-use aratu_scene::{Image, Rgba};
+use aratu_scene::{Corners, Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
 use aratu_text::{Align, TextStyle, Weight};
@@ -143,6 +143,23 @@ pub enum Fit {
     Fill,
 }
 
+/// The shape of an element's box in one color, blurred, spread and moved from under it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shadow {
+    pub color: Rgba,
+    pub blur: f32,
+    pub offset: [f32; 2],
+    pub spread: f32,
+}
+
+/// A fill from one color to another along a line at `radians` from upwards, clockwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gradient {
+    pub from: Rgba,
+    pub to: Rgba,
+    pub radians: f32,
+}
+
 impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     fn into_prop(self) -> PropBox<T> {
         PropBox(Prop::Reactive(Box::new(self)))
@@ -157,8 +174,9 @@ pub struct Element {
     pub(crate) layout: Style,
     pub(crate) restyles: Vec<Restyle>,
     pub(crate) background: Option<Prop<Rgba>>,
-    pub(crate) radius: f32,
+    pub(crate) round: (f32, Corners),
     pub(crate) border: (f32, Prop<Rgba>),
+    pub(crate) trim: Option<Box<TrimSpec>>,
     pub(crate) on_tap: Option<Tap>,
     pub(crate) on_press: Option<Press>,
     pub(crate) on_long_press: Option<Tap>,
@@ -188,6 +206,14 @@ pub struct Element {
     pub(crate) region: Option<RegionSpec>,
     pub(crate) keyed: Option<KeyedSpec>,
     pub(crate) children: Vec<Element>,
+}
+
+/// What an element paints beyond a fill and a border all around, which few do.
+#[derive(Default)]
+pub(crate) struct TrimSpec {
+    pub(crate) gradient: Option<Prop<Gradient>>,
+    pub(crate) shadow: Option<Prop<Shadow>>,
+    pub(crate) edges: Vec<(Insets, Prop<Rgba>)>,
 }
 
 /// How far across and down an element is from the place layout gave it, and how it springs there.
@@ -296,8 +322,9 @@ fn flex(direction: FlexDirection) -> Element {
         },
         restyles: Vec::new(),
         background: None,
-        radius: 0.0,
+        round: (0.0, Corners::ALL),
         border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
+        trim: None,
         on_tap: None,
         on_press: None,
         on_long_press: None,
@@ -802,13 +829,38 @@ impl Element {
         self
     }
 
+    /// Fills the element with a gradient, in place of a background.
+    pub fn gradient<Kind>(mut self, gradient: impl IntoProp<Gradient, Kind>) -> Self {
+        self.trim.get_or_insert_default().gradient = Some(gradient.into_prop().0);
+        self
+    }
+
+    /// Paints a shadow of the element's box under it, which taps go through.
+    pub fn shadow<Kind>(mut self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
+        self.trim.get_or_insert_default().shadow = Some(shadow.into_prop().0);
+        self
+    }
+
     pub fn radius(mut self, radius: f32) -> Self {
-        self.radius = radius;
+        self.round.0 = radius;
+        self
+    }
+
+    /// Rounds only `corners` by the radius, and leaves the others square.
+    pub fn corners(mut self, corners: Corners) -> Self {
+        self.round.1 = corners;
         self
     }
 
     pub fn border<Kind>(mut self, width: f32, color: impl IntoProp<Rgba, Kind>) -> Self {
         self.border = (width, color.into_prop().0);
+        self
+    }
+
+    /// Paints a line inside each side as wide as `widths` say, besides the ones it already has.
+    pub fn border_edges<Kind>(mut self, widths: Insets, color: impl IntoProp<Rgba, Kind>) -> Self {
+        let edges = &mut self.trim.get_or_insert_default().edges;
+        edges.push((widths, color.into_prop().0));
         self
     }
 

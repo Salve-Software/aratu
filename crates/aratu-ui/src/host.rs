@@ -22,6 +22,7 @@ mod pinches;
 mod pinned;
 mod reveal;
 mod shift;
+mod trim;
 
 #[cfg(test)]
 pub(crate) use baking::thaw_at;
@@ -74,9 +75,12 @@ use aratu_shell::{
 use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
 use taffy::prelude::{AvailableSpace, Display, Size, Style, TaffyAuto, TaffyTree, length};
 use taffy::style::CompactLength;
+use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
-use crate::element::{AccessSpec, Axis, Element, ImageSource, KeyedList, Prop, Restyle};
+use crate::element::{
+    AccessSpec, Axis, Element, Gradient, ImageSource, KeyedList, Prop, Restyle, Shadow,
+};
 use crate::heights::Heights;
 use crate::transition::Passage;
 
@@ -146,6 +150,9 @@ enum Binding {
     Field(usize, Box<dyn Fn() -> String>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
     Border(usize, Box<dyn Fn() -> Rgba>),
+    Edge(usize, usize, Box<dyn Fn() -> Rgba>),
+    Gradient(usize, Box<dyn Fn() -> Gradient>),
+    Shadow(usize, Box<dyn Fn() -> Shadow>),
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
     Shown(usize, Box<dyn Fn() -> bool>),
@@ -414,6 +421,7 @@ struct Host {
     resized: Vec<bool>,
     styles: Vec<QuadStyle>,
     quads: Vec<Option<(LayerId, QuadId)>>,
+    trims: HashMap<usize, Trim>,
     label_of: Vec<Option<usize>>,
     labels: Vec<Option<Label>>,
     picture_of: Vec<Option<usize>>,
@@ -481,6 +489,7 @@ struct Host {
     view: (f32, f32, f32),
     layout_dirty: bool,
     restyled: Vec<usize>,
+    retrimmed: Vec<usize>,
     recolored: Vec<usize>,
 }
 
@@ -501,6 +510,7 @@ impl Default for Host {
             resized: Vec::new(),
             styles: Vec::new(),
             quads: Vec::new(),
+            trims: HashMap::new(),
             label_of: Vec::new(),
             labels: Vec::new(),
             picture_of: Vec::new(),
@@ -568,6 +578,7 @@ impl Default for Host {
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
             restyled: Vec::new(),
+            retrimmed: Vec::new(),
             recolored: Vec::new(),
         }
     }
@@ -721,7 +732,10 @@ impl Host {
     ) -> usize {
         let field = element.take_field();
         let shift = element.take_shift();
+        let mut trim = element.trim.take();
+        let gradient = trim.as_mut().and_then(|trim| trim.gradient.take());
         let fill = match &element.background {
+            _ if gradient.is_some() => Some(Rgba::TRANSPARENT),
             Some(Prop::Fixed(color)) => Some(*color),
             Some(Prop::Reactive(_)) => Some(Rgba::TRANSPARENT),
             None if element.on_tap.is_some()
@@ -736,13 +750,17 @@ impl Host {
         };
         let (width, border) =
             std::mem::replace(&mut element.border, (0.0, Prop::Fixed(Rgba::TRANSPARENT)));
-        let (border, borders) = match border {
+        let (border_color, borders) = match border {
             Prop::Fixed(color) => (color, None),
             Prop::Reactive(colors) => (Rgba::TRANSPARENT, Some(colors)),
         };
-        let style = QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT))
-            .radius(element.radius)
-            .border(width, border);
+        let (radius, corners) = element.round;
+        let style = match &gradient {
+            Some(Prop::Fixed(gradient)) => gradient_style(*gradient),
+            Some(Prop::Reactive(_)) => gradient_style(Gradient::default()),
+            None => QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT)).border(width, border_color),
+        };
+        let style = style.radius(radius).corners(corners);
         let node = self.alloc(parent, style);
         let pane = match element.overlay {
             true => self.overlay_of(scene, pane),
@@ -801,11 +819,29 @@ impl Host {
         if let Some(passage) = element.passage {
             self.passages.insert(node, passage);
         }
-        if fill.is_some() {
+        if trim.is_some() || fill.is_some() {
             let layer = self.layer_in(scene, pane);
-            let quad = (layer, scene[layer].quads.insert(Rect::default(), style));
-            self.quads[node] = Some(quad);
-            self.by_quad.insert(quad, node);
+            let shadow = trim.as_mut().and_then(|trim| trim.shadow.take());
+            let shadow = shadow.map(|shadow| add_shadow(scene, layer, node, shadow, bindings));
+            if fill.is_some() {
+                let quad = self.insert_quad(scene, layer, node, style);
+                self.quads[node] = Some((layer, quad));
+            }
+            if let Some(trim) = trim {
+                let border = (gradient.is_some() && width > 0.0).then(|| {
+                    let line = QuadStyle::fill(Rgba::TRANSPARENT).border(width, border_color);
+                    let line = line.radius(radius).corners(corners);
+                    (self.insert_quad(scene, layer, node, line), line)
+                });
+                let edges = self.add_edges(scene, layer, node, trim.edges, bindings);
+                let trim = Trim {
+                    layer,
+                    shadow,
+                    border,
+                    edges,
+                };
+                self.trims.insert(node, trim);
+            }
         }
         if let Some(tap) = element.on_tap {
             self.taps.insert(node, tap);
@@ -840,10 +876,12 @@ impl Host {
                     first
                 }
             };
-            self.add_picture(scene, pane, node, source, spec.fit, element.radius);
+            self.add_picture(scene, pane, node, source, spec.fit, element.round);
         }
-        if let Some(Prop::Reactive(color)) = element.background {
-            bindings.push(Binding::Fill(node, color));
+        match (gradient, element.background) {
+            (Some(Prop::Reactive(read)), _) => bindings.push(Binding::Gradient(node, read)),
+            (None, Some(Prop::Reactive(color))) => bindings.push(Binding::Fill(node, color)),
+            _ => {}
         }
         if let Some(colors) = borders {
             bindings.push(Binding::Border(node, colors));
@@ -1373,6 +1411,7 @@ impl Host {
                 scene[layer].quads.remove(quad);
                 self.by_quad.remove(&(layer, quad));
             }
+            self.remove_trim(scene, node);
             self.remove_picture(scene, node);
             self.remove_field(scene, node);
             self.access_specs.remove(&node);
@@ -1709,7 +1748,7 @@ impl Host {
     }
 
     fn set_border(&mut self, node: usize, color: Rgba) {
-        if self.styles[node].border_color != color {
+        if !self.set_outer_border(node, color) && self.styles[node].border_color != color {
             self.styles[node].border_color = color;
             self.restyled.push(node);
         }
@@ -1787,6 +1826,9 @@ impl Host {
             if let Some((layer, quad)) = self.quads[node] {
                 scene[layer].quads.set_style(quad, self.styles[node]);
             }
+        }
+        for node in std::mem::take(&mut self.retrimmed) {
+            self.place_trim(scene, node, snap(self.frames[node], scale));
         }
         for at in 0..self.reimaged.len() {
             self.light_thing(scene, Thing::Image(self.reimaged[at]), scale);
@@ -2147,6 +2189,9 @@ impl Host {
             if let Some((layer, quad)) = self.quads[node] {
                 scene[layer].quads.set_rect(quad, rect);
             }
+            if !self.trims.is_empty() {
+                self.place_trim(scene, node, rect);
+            }
             if let Some(label) = self.label_of[node] {
                 let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
                 let (inset, outset) = (layout.padding, layout.border);
@@ -2302,6 +2347,18 @@ fn bind(bindings: Vec<Binding>) {
             Binding::Border(node, colors) => effect(move || {
                 let color = colors();
                 with(|host| host.set_border(node, color));
+            }),
+            Binding::Edge(node, at, colors) => effect(move || {
+                let color = colors();
+                with(|host| host.set_edge(node, at, color));
+            }),
+            Binding::Gradient(node, read) => effect(move || {
+                let gradient = read();
+                with(|host| host.set_gradient(node, gradient));
+            }),
+            Binding::Shadow(node, read) => effect(move || {
+                let shadow = read();
+                with(|host| host.set_shadow(node, shadow));
             }),
             Binding::Focus(node, focused) => effect(move || {
                 let wanted = focused.get();

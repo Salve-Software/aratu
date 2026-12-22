@@ -8,8 +8,9 @@ use aratu_scene::{QuadKind, Rect, Scene};
 use aratu_shell::{Key, Modifiers};
 
 use crate::{
-    Element, Rgba, Section, SectionRow, Signal, Spring, Transition, animation, batch, column,
-    fling, host, list, mount, row, scroll, section_list, show, signal, text, text_area,
+    Corners, Element, Gradient, Insets, Rgba, Section, SectionRow, Shadow, Signal, Spring,
+    Transition, animation, batch, column, fling, host, list, mount, row, scroll, section_list,
+    show, signal, text, text_area,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -29,6 +30,7 @@ struct Item {
     height: f32,
     hidden: bool,
     open: bool,
+    lifted: f32,
     faded: f32,
     moved: [f32; 2],
     grown: f32,
@@ -86,6 +88,7 @@ impl Random {
             height: self.pick(&[20.0, 33.5, 48.0]),
             hidden: self.below(6) == 0,
             open: self.below(3) == 0,
+            lifted: self.pick(&[0.0, 2.0, 5.5]),
             faded: self.pick(&[1.0, 1.0, 0.5, 0.0]),
             moved: self.pick(&[[0.0, 0.0], [0.0, 0.0], [12.0, -3.0]]),
             grown: self.pick(&[1.0, 1.0, 1.0, 0.8, 2.5]),
@@ -124,7 +127,21 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         .animate_layout(Spring::default())
         .shrink(0.0)
         .height(of(&now, |item| item.height))
-        .background(of(&now, |item| COLORS[item.color]))
+        .radius(6.0)
+        .corners(Corners::BOTTOM)
+        .shadow(of(&now, |item| Shadow {
+            color: COLORS[item.color],
+            blur: item.lifted * 2.0,
+            offset: [0.0, item.lifted],
+            spread: 1.0,
+        }))
+        .gradient(of(&now, |item| Gradient {
+            from: COLORS[item.color],
+            to: COLORS[3],
+            radians: item.lifted,
+        }))
+        .border(1.5, COLORS[0])
+        .border_edges(Insets::all(1.0), of(&now, |item| COLORS[item.color]))
         .hidden(of(&now, |item| item.hidden))
         .opacity(of(&now, |item| item.faded))
         .offset(of(&now, |item| item.moved))
@@ -383,13 +400,14 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             let index = at(random, page);
             let new = random.item(page.items[index].id);
             let old = &mut page.items[index];
-            match random.below(8) {
+            match random.below(9) {
                 0 => old.words = new.words,
                 1 => old.color = new.color,
                 2 => old.height = new.height,
                 3 => old.hidden = !old.hidden,
                 4 => old.open = !old.open,
                 5 => old.faded = new.faded,
+                7 => old.lifted = new.lifted,
                 6 => old.moved = new.moved,
                 _ => old.grown = new.grown,
             }

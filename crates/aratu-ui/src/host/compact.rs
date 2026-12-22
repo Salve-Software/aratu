@@ -87,6 +87,7 @@ impl Host {
             Thing::Image(node) => node < nodes,
         };
         self.restyled.retain(|node| *node < nodes);
+        self.retrimmed.retain(|node| *node < nodes);
         self.reimaged.retain(|node| *node < nodes);
         self.renewed.retain(|node| *node < nodes);
         self.recolored.retain(|label| *label < labels);

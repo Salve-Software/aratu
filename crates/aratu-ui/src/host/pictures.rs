@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use aratu_image::{Decoder, Request, Size, Source};
-use aratu_scene::{ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
+use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
@@ -45,7 +45,7 @@ struct Entry {
 pub(super) struct Shown {
     source: ImageSource,
     fit: Fit,
-    radius: f32,
+    round: (f32, Corners),
     layer: LayerId,
     pane: usize,
     key: Option<Key>,
@@ -90,13 +90,13 @@ impl Host {
         node: usize,
         source: ImageSource,
         fit: Fit,
-        radius: f32,
+        round: (f32, Corners),
     ) {
         let layer = self.layer_in(scene, pane);
         let shown = Shown {
             source,
             fit,
-            radius,
+            round,
             layer,
             pane,
             key: None,
@@ -202,7 +202,7 @@ impl Host {
             let image = scene.images.get(id)?;
             let size = (image.width(), image.height());
             (frame.w > 0.0 && frame.h > 0.0)
-                .then(|| fitted(frame, size, shown.fit, shown.radius, id, scale))
+                .then(|| fitted(frame, size, shown.fit, shown.round, id, scale))
         });
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let pictures = &mut scene[shown.layer].pictures;
@@ -412,7 +412,7 @@ fn fitted(
     frame: Rect,
     (width, height): (u32, u32),
     fit: Fit,
-    radius: f32,
+    (radius, corners): (f32, Corners),
     image: ImageId,
     scale: f32,
 ) -> (Rect, ImageStyle) {
@@ -439,5 +439,5 @@ fn fitted(
         }
     };
     let style = ImageStyle::new(image.slot(), source);
-    (snap(rect, scale), style.radius(radius))
+    (snap(rect, scale), style.radius(radius).corners(corners))
 }

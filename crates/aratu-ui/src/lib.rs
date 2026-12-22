@@ -59,6 +59,8 @@ mod transform_tests;
 mod transition;
 #[cfg(test)]
 mod transition_tests;
+#[cfg(test)]
+mod trim_tests;
 mod zoom;
 
 use std::time::{Duration, Instant};
@@ -72,14 +74,14 @@ pub use spring::Spring;
 pub use aratu_reactive::{
     Memo, Signal, batch, context, effect, memo, on_cleanup, provide, signal, untrack,
 };
-pub use aratu_scene::Image;
-pub use aratu_scene::Rgba;
+pub use aratu_scene::{Corners, Image, Rgba};
 pub use aratu_shell::Keyboard;
 pub use aratu_text::{Align as TextAlign, Weight};
 pub use back::on_back;
 pub use element::{
-    Element, Fit, Fixed, ImageSource, IntoProp, Reactive, column, horizontal_scroll, image, list,
-    measured_list, row, scroll, show, text, text_area, text_input, variable_list,
+    Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Reactive, Shadow, column,
+    horizontal_scroll, image, list, measured_list, row, scroll, show, text, text_area, text_input,
+    variable_list,
 };
 pub use headless::Headless;
 pub use host::{
