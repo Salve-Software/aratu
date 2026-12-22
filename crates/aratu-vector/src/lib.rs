@@ -4,12 +4,14 @@ mod affine;
 mod numbers;
 mod path;
 mod raster;
+mod shader;
 mod stroke;
 mod svg;
 
 pub use affine::Affine;
 pub use path::{Step, read_path};
 pub use raster::{Mask, Rasterizer};
+pub use shader::{Color, ColorLine, Shader, Spread};
 pub use stroke::{Cap, Join, Stroke, stroke};
 pub use svg::{Drawing, Paint, Shape};
 

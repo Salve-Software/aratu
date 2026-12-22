@@ -5,7 +5,7 @@ use read_fonts::model::glyph::color::{Brush, Color, ColorStop, CompositeMode, Ex
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions};
 use read_fonts::types::{BoundingBox, GlyphId, Matrix, Point};
 
-use aratu_vector::{Affine, Rasterizer, Step};
+use aratu_vector::{Affine, ColorLine, Rasterizer, Shader, Spread, Step};
 
 use crate::fonts::Outline;
 
@@ -112,6 +112,10 @@ fn outline_box(area: &BoundingBox<f32>, map: &Affine, rasterizer: &mut Rasterize
         rasterizer.take(Step::Line(corner));
     }
     rasterizer.take(Step::Close);
+}
+
+fn place(point: Point<f32>) -> aratu_vector::Point {
+    [point.x, point.y]
 }
 
 fn affine(matrix: &Matrix<f32>) -> Affine {
@@ -319,14 +323,18 @@ impl Painter<'_> {
         [red * alpha, green * alpha, blue * alpha, alpha]
     }
 
-    fn color_line<'s>(&self, stops: &'s [ColorStop], extend: Extend) -> ColorLine<'s> {
+    fn color_line(&self, stops: &[ColorStop], extend: Extend) -> ColorLine {
+        let color = |stop: &ColorStop| self.color(stop.palette_index, stop.alpha);
         ColorLine {
-            colors: stops
+            stops: stops
                 .iter()
-                .map(|stop| self.color(stop.palette_index, stop.alpha))
+                .map(|stop| (stop.offset, color(stop)))
                 .collect(),
-            stops,
-            extend,
+            spread: match extend {
+                Extend::Repeat => Spread::Repeat,
+                Extend::Reflect => Spread::Reflect,
+                _ => Spread::Pad,
+            },
         }
     }
 }
@@ -369,15 +377,10 @@ impl PaintSink for Painter<'_> {
                 color_stops,
                 extend,
             } => {
-                let (x, y) = (p1.x - p0.x, p1.y - p0.y);
-                let length = x * x + y * y;
-                if length == 0.0 {
-                    return;
-                }
-                Shader::Linear {
-                    from: p0,
-                    slope: [x / length, y / length],
-                    line: self.color_line(color_stops, extend),
+                let line = self.color_line(color_stops, extend);
+                match Shader::linear(place(p0), place(p1), line) {
+                    Some(shader) => shader,
+                    None => return,
                 }
             }
             Brush::RadialGradient {
@@ -388,7 +391,7 @@ impl PaintSink for Painter<'_> {
                 color_stops,
                 extend,
             } => Shader::Radial {
-                circles: [(c0, r0), (c1, r1)],
+                circles: [(place(c0), r0), (place(c1), r1)],
                 line: self.color_line(color_stops, extend),
             },
             Brush::SweepGradient {
@@ -398,7 +401,7 @@ impl PaintSink for Painter<'_> {
                 color_stops,
                 extend,
             } => Shader::Sweep {
-                center: c0,
+                center: place(c0),
                 start: start_angle,
                 turn: end_angle - start_angle,
                 line: self.color_line(color_stops, extend),
@@ -444,109 +447,6 @@ impl PaintSink for Painter<'_> {
                 below[channel] += (mixed[channel] - below[channel]) * cover;
             }
         });
-    }
-}
-
-/// A brush in the space its coordinates are in.
-enum Shader<'s> {
-    Solid(Rgba),
-    Linear {
-        from: Point<f32>,
-        slope: [f32; 2],
-        line: ColorLine<'s>,
-    },
-    Radial {
-        circles: [(Point<f32>, f32); 2],
-        line: ColorLine<'s>,
-    },
-    Sweep {
-        center: Point<f32>,
-        start: f32,
-        turn: f32,
-        line: ColorLine<'s>,
-    },
-}
-
-impl Shader<'_> {
-    fn at(&self, [x, y]: [f32; 2]) -> Rgba {
-        match self {
-            Self::Solid(color) => *color,
-            Self::Linear { from, slope, line } => {
-                line.at((x - from.x) * slope[0] + (y - from.y) * slope[1])
-            }
-            Self::Radial { circles, line } => {
-                radius(circles, x, y).map_or([0.0; 4], |at| line.at(at))
-            }
-            Self::Sweep {
-                center,
-                start,
-                turn,
-                line,
-            } => {
-                let angle = (center.y - y)
-                    .atan2(x - center.x)
-                    .to_degrees()
-                    .rem_euclid(360.0);
-                match *turn {
-                    0.0 => line.at(if angle < *start { 0.0 } else { 1.0 }),
-                    turn => line.at((angle - start) / turn),
-                }
-            }
-        }
-    }
-}
-
-/// Where along a two-circle gradient the larger circle through a point is; `None` for no circle.
-fn radius([(c0, r0), (c1, r1)]: &[(Point<f32>, f32); 2], x: f32, y: f32) -> Option<f32> {
-    let (dx, dy, dr) = (c1.x - c0.x, c1.y - c0.y, r1 - r0);
-    let (px, py) = (x - c0.x, y - c0.y);
-    let a = dx * dx + dy * dy - dr * dr;
-    let b = px * dx + py * dy + r0 * dr;
-    let c = px * px + py * py - r0 * r0;
-    let fits = |at: f32| (r0 + at * dr >= 0.0).then_some(at);
-    if a.abs() <= f32::EPSILON * dr * dr {
-        return (b != 0.0).then(|| c / (2.0 * b)).and_then(fits);
-    }
-    let root = b * b - a * c;
-    if root < 0.0 {
-        return None;
-    }
-    let root = root.sqrt();
-    let (first, second) = ((b + root) / a, (b - root) / a);
-    fits(first.max(second)).or_else(|| fits(first.min(second)))
-}
-
-/// The colors along a gradient, premultiplied, with their positions from 0 to 1.
-struct ColorLine<'s> {
-    stops: &'s [ColorStop],
-    colors: Vec<Rgba>,
-    extend: Extend,
-}
-
-impl ColorLine<'_> {
-    fn at(&self, at: f32) -> Rgba {
-        let at = match self.extend {
-            Extend::Repeat => at.rem_euclid(1.0),
-            Extend::Reflect => 1.0 - (at.rem_euclid(2.0) - 1.0).abs(),
-            _ => at.clamp(0.0, 1.0),
-        };
-        let after = self.stops.partition_point(|stop| stop.offset <= at);
-        let (Some(low), Some(high)) = (
-            after
-                .checked_sub(1)
-                .or(Some(0))
-                .filter(|_| !self.stops.is_empty()),
-            Some(after).filter(|after| *after < self.stops.len()),
-        ) else {
-            return self.colors.last().copied().unwrap_or_default();
-        };
-        let (from, to) = (self.stops[low].offset, self.stops[high].offset);
-        let part = match to > from {
-            true => ((at - from) / (to - from)).clamp(0.0, 1.0),
-            false => 1.0,
-        };
-        let (from, to) = (self.colors[low], self.colors[high]);
-        std::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * part)
     }
 }
 
@@ -875,42 +775,5 @@ mod tests {
             let lift = luminosity([0.5, 0.2, 1.0]) - luminosity([0.4, 0.8, 0.5]);
             [0.4 + lift, 0.8 + lift, 0.5 + lift]
         });
-    }
-
-    #[test]
-    fn a_repeated_and_a_reflected_line_wrap_past_their_ends() {
-        let stops = [
-            ColorStop {
-                offset: 0.0,
-                palette_index: 0,
-                alpha: 1.0,
-            },
-            ColorStop {
-                offset: 1.0,
-                palette_index: 1,
-                alpha: 1.0,
-            },
-        ];
-        let line = |extend| ColorLine {
-            stops: &stops,
-            colors: vec![[1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]],
-            extend,
-        };
-        let close = |found: Rgba, wanted: [f32; 4]| {
-            found
-                .iter()
-                .zip(wanted)
-                .all(|(found, wanted)| (found - wanted).abs() < 1e-4)
-        };
-        assert!(close(line(Extend::Pad).at(1.25), [0.0, 0.0, 1.0, 1.0]));
-        assert!(close(line(Extend::Repeat).at(1.25), [0.75, 0.0, 0.25, 1.0]));
-        assert!(close(
-            line(Extend::Reflect).at(1.25),
-            [0.25, 0.0, 0.75, 1.0]
-        ));
-        assert!(close(
-            line(Extend::Reflect).at(-0.25),
-            [0.75, 0.0, 0.25, 1.0]
-        ));
     }
 }
