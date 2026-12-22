@@ -73,12 +73,12 @@ pub struct QuadRenderer {
 }
 
 impl QuadRenderer {
-    /// The format of nearly every window, for pipelines made before there is one.
-    pub(crate) const LIKELY: vk::Format = vk::Format::R8G8B8A8_UNORM;
+    /// What the images it draws in are made of.
+    pub(crate) const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
     /// Makes the pipelines, ahead of any window; it is slow, and any thread may do it.
     pub fn new(gpu: &Gpu) -> Result<Self, Error> {
-        let pipelines = Pipelines::new(&gpu.0, Self::LIKELY)?;
+        let pipelines = Pipelines::new(&gpu.0, Self::FORMAT)?;
         let indices: Vec<u16> = triangles().collect();
         let (bytes, usage) = (
             bytemuck::cast_slice(&indices),
@@ -118,12 +118,6 @@ impl QuadRenderer {
     /// Bytes of the GPU's memory held for the scene's slots, images and glyphs.
     pub fn held_bytes(&self) -> u64 {
         self.columns.bytes() + self.textures.bytes() + self.staging.bytes()
-    }
-
-    /// Makes the pipelines again if the ones there are do not draw in images of `format`.
-    pub(crate) fn draw_in(&mut self, format: vk::Format) -> Result<(), Error> {
-        self.frames.finish();
-        self.pipelines.draw_in(format)
     }
 
     /// Brings the GPU what is new in the scene, and leaves the message empty.

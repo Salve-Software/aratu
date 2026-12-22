@@ -141,7 +141,6 @@ const GLYPHS: usize = 6;
 /// The ways to draw a slot, on one layout, so that what is bound for one stays for the rest.
 pub(crate) struct Pipelines {
     device: Arc<Device>,
-    format: vk::Format,
     pub(crate) sampler: vk::Sampler,
     pub(crate) image: vk::DescriptorSetLayout,
     pub(crate) columns: vk::DescriptorSetLayout,
@@ -154,7 +153,6 @@ impl Pipelines {
     pub(crate) fn new(device: &Arc<Device>, format: vk::Format) -> Result<Self, Error> {
         let mut pipelines = Self {
             device: Arc::clone(device),
-            format: vk::Format::UNDEFINED,
             sampler: vk::Sampler::null(),
             image: vk::DescriptorSetLayout::null(),
             columns: vk::DescriptorSetLayout::null(),
@@ -210,21 +208,9 @@ impl Pipelines {
             .push_constant_ranges(&constants);
         // SAFETY: the layouts of the sets were just made on this device.
         pipelines.layout = unsafe { handle.create_pipeline_layout(&info, None)? };
-        pipelines.draw_in(format)?;
-        Ok(pipelines)
-    }
-
-    /// Makes the pipelines for passes that draw in images of `format`, if they are for others.
-    pub(crate) fn draw_in(&mut self, format: vk::Format) -> Result<(), Error> {
-        if self.format == format {
-            return Ok(());
-        }
-        self.drop_pipelines();
         let layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
-        let pass = Pass::new(&self.device, format, layout)?;
-        self.make(&pass)?;
-        self.format = format;
-        Ok(())
+        pipelines.make(&Pass::new(device, format, layout)?)?;
+        Ok(pipelines)
     }
 
     /// What draws boxes with a look, whole or without the part that others hide.
@@ -238,15 +224,6 @@ impl Pipelines {
 
     pub(crate) fn glyphs(&self) -> vk::Pipeline {
         self.made[GLYPHS]
-    }
-
-    fn drop_pipelines(&mut self) {
-        self.format = vk::Format::UNDEFINED;
-        for gone in self.made.drain(..) {
-            // SAFETY: the renderer waits for its frames before letting go of its pipelines, and
-            // a null handle is ignored.
-            unsafe { self.device.handle.destroy_pipeline(gone, None) };
-        }
     }
 
     /// All of them at once: each draws triangles whose corners it reads itself, blended over what
@@ -319,10 +296,13 @@ impl Pipelines {
 
 impl Drop for Pipelines {
     fn drop(&mut self) {
-        self.drop_pipelines();
         let handle = &self.device.handle;
-        // SAFETY: the pipelines and the sets made with these are gone, and null ones are ignored.
+        // SAFETY: the renderer waits for its frames before letting go of its pipelines, the sets
+        // made with the layouts are gone, and null handles are ignored.
         unsafe {
+            for pipeline in &self.made {
+                handle.destroy_pipeline(*pipeline, None);
+            }
             handle.destroy_pipeline_layout(self.layout, None);
             handle.destroy_descriptor_set_layout(self.image, None);
             handle.destroy_descriptor_set_layout(self.columns, None);

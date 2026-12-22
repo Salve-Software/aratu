@@ -9,8 +9,7 @@ use crate::quads::QuadRenderer;
 use crate::surface::{Frame, Framebuffer};
 use crate::turn::Turn;
 
-/// The one of most windows, so that both show the same pixels.
-const FORMAT: vk::Format = QuadRenderer::LIKELY;
+const FORMAT: vk::Format = QuadRenderer::FORMAT;
 
 /// An image to draw in and read back, in tests and screenshots, turned as a window's may be.
 pub struct Offscreen {

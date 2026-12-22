@@ -13,6 +13,12 @@ use crate::turn::Turn;
 
 /// Images a window has at least: one shown, one waiting its turn and one to draw in.
 const IMAGES: u32 = 3;
+/// What every window of Android takes (`swapchain.cpp`), with no sRGB curve in the format, since
+/// blending is done on the values as they are shown. Asking which there are takes it 20 ms.
+const COLORS: vk::SurfaceFormatKHR = vk::SurfaceFormatKHR {
+    format: QuadRenderer::FORMAT,
+    color_space: vk::ColorSpaceKHR::SRGB_NONLINEAR,
+};
 /// How long to wait for an image that the system has not given back yet, in nanoseconds.
 const PATIENCE: u64 = 1_000_000_000;
 
@@ -169,19 +175,6 @@ impl Surface {
             (self.functions).get_physical_device_surface_capabilities(physical, self.handle)?
         })
     }
-
-    /// A format with no sRGB curve, since blending is done on the values as they are shown.
-    fn format(&self) -> Result<vk::SurfaceFormatKHR, Error> {
-        let physical = self.device.physical;
-        // SAFETY: the surface and the physical device come from the same instance.
-        let formats =
-            unsafe { (self.functions).get_physical_device_surface_formats(physical, self.handle)? };
-        let find = |wanted| formats.iter().find(move |offered| offered.format == wanted);
-        find(QuadRenderer::LIKELY)
-            .or_else(|| find(vk::Format::B8G8R8A8_UNORM))
-            .copied()
-            .ok_or(Error::UnsupportedWindow)
-    }
 }
 
 impl Drop for Surface {
@@ -210,7 +203,6 @@ pub struct RenderSurface {
     size: [u32; 2],
     stale: bool,
     doubted: bool,
-    format: vk::SurfaceFormatKHR,
     pass: Pass,
     surface: Surface,
     device: Arc<Device>,
@@ -218,24 +210,21 @@ pub struct RenderSurface {
 }
 
 impl RenderSurface {
-    /// Makes `quads` draw in a window of this size, with the pipelines it takes.
+    /// Has `quads` draw in a window of this size.
     pub fn new(
-        quads: &mut QuadRenderer,
+        quads: &QuadRenderer,
         window: impl HasWindowHandle + Send + 'static,
         width: u32,
         height: u32,
     ) -> Result<Self, Error> {
         let device = Arc::clone(&quads.gpu().0);
         let surface = Surface::new(&device, &window)?;
-        let format = surface.format()?;
-        quads.draw_in(format.format)?;
         let mut made = Self {
             chain: None,
             size: [width, height],
             stale: true,
             doubted: false,
-            format,
-            pass: Pass::new(&device, format.format, vk::ImageLayout::PRESENT_SRC_KHR)?,
+            pass: Pass::new(&device, COLORS.format, vk::ImageLayout::PRESENT_SRC_KHR)?,
             surface,
             device,
             _window: Box::new(window),
@@ -294,8 +283,8 @@ impl RenderSurface {
         let info = vk::SwapchainCreateInfoKHR::default()
             .surface(self.surface.handle)
             .min_image_count(IMAGES.max(offered.min_image_count).min(most))
-            .image_format(self.format.format)
-            .image_color_space(self.format.color_space)
+            .image_format(COLORS.format)
+            .image_color_space(COLORS.color_space)
             .image_extent(vk::Extent2D {
                 width: size[0],
                 height: size[1],
@@ -326,7 +315,7 @@ impl RenderSurface {
         // SAFETY: the chain was just made.
         for image in unsafe { chain.functions.get_swapchain_images(handle)? } {
             let (ready, drawn) = (Semaphore::new(device)?, Semaphore::new(device)?);
-            let view = view(device, image, self.format.format)?;
+            let view = view(device, image, COLORS.format)?;
             chain.images.push(ChainImage {
                 framebuffer: Framebuffer::new(device, &self.pass, view, size)?,
                 view,

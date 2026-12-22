@@ -471,12 +471,12 @@ impl Hand {
         (width, height): (u32, u32),
     ) -> Result<RenderSurface, aratu_vulkan::Error> {
         let attach =
-            |quads: &mut QuadRenderer| RenderSurface::new(quads, window.clone(), width, height);
-        if let Some(Ok(surface)) = self.quads.as_mut().map(attach) {
+            |quads: &QuadRenderer| RenderSurface::new(quads, window.clone(), width, height);
+        if let Some(Ok(surface)) = self.quads.as_ref().map(attach) {
             return Ok(surface);
         }
-        let mut fresh = QuadRenderer::new(&Gpu::new()?)?;
-        let surface = attach(&mut fresh)?;
+        let fresh = QuadRenderer::new(&Gpu::new()?)?;
+        let surface = attach(&fresh)?;
         self.quads = Some(fresh);
         self.lose();
         Ok(surface)
