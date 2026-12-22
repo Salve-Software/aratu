@@ -1,2 +1,3 @@
 #!/bin/sh
-exec sh "$(dirname "$0")/../../android.sh" browser Browser
+here="$(cd "$(dirname "$0")" && pwd)"
+exec sh "$here/../../android.sh" browser Browser "$here/AndroidManifest.xml"

@@ -1,8 +1,10 @@
 //! Pages of the web among the elements of an app, in the browser the system has for apps.
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod nowhere;
 
 use std::cell::RefCell;
@@ -11,9 +13,11 @@ use std::rc::Rc;
 
 use aratu_ui::{Element, Replier, Signal, listen, native, reply, signal, untrack};
 
+#[cfg(target_os = "android")]
+use android as system;
 #[cfg(target_vendor = "apple")]
 use apple as system;
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use nowhere as system;
 
 /// Why a script gave nothing back.
@@ -43,7 +47,7 @@ fn guarded(script: &str) -> String {
 
 /// What came of a guarded script by what it gave, written in JSON.
 #[cfg_attr(
-    not(any(target_vendor = "apple", test)),
+    not(any(target_vendor = "apple", target_os = "android", test)),
     expect(dead_code, reason = "no script runs where no page is shown")
 )]
 fn outcome(given: String) -> Result<String, Error> {
@@ -98,7 +102,7 @@ impl Desk {
     }
 
     #[cfg_attr(
-        not(target_vendor = "apple"),
+        not(any(target_vendor = "apple", target_os = "android")),
         expect(dead_code, reason = "no browser comes where none is shown")
     )]
     fn open(&mut self, browser: system::Browser) {
@@ -113,7 +117,7 @@ impl Desk {
     }
 
     #[cfg_attr(
-        not(target_vendor = "apple"),
+        not(any(target_vendor = "apple", target_os = "android")),
         expect(dead_code, reason = "no browser leaves where none is shown")
     )]
     fn close(&mut self) {

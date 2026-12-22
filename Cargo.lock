@@ -240,8 +240,10 @@ dependencies = [
 name = "aratu-web"
 version = "0.0.1"
 dependencies = [
+ "aratu-android",
  "aratu-ui",
  "block2 0.6.2",
+ "jni",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
