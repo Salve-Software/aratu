@@ -104,8 +104,8 @@ fn screenshot(args: &Args, path: &Path) -> Result<(), Box<dyn std::error::Error>
     let gpu = Gpu::headless()?;
     let target = Offscreen::new(&gpu, viewport.width, viewport.height);
     let mut renderer = QuadRenderer::new(&gpu, OFFSCREEN_FORMAT);
-    renderer.sync(&gpu, &mut scene, viewport);
-    renderer.render(&gpu, target.view(), BACKGROUND);
+    renderer.sync(&mut scene, viewport);
+    renderer.render(target.view(), BACKGROUND);
 
     let mut encoder = png::Encoder::new(
         BufWriter::new(File::create(path)?),

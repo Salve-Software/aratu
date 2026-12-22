@@ -1,13 +1,12 @@
 //! How each kind of slot is drawn, and the passes it is drawn in.
 
-use std::ffi::CStr;
+use std::ffi::CString;
 use std::sync::Arc;
 
-use aratu_render::Look;
+use aratu_render::{LayerConstants, Shader};
 use ash::vk;
 
 use crate::gpu::{Device, Error};
-use crate::quads::LayerConstants;
 
 /// What is done with a color image from its clear to where it ends up.
 pub(crate) struct Pass {
@@ -89,7 +88,7 @@ impl Drop for Cache {
     }
 }
 
-/// The shaders of one file, which the build script made SPIR-V of.
+/// The shaders, which the build script made SPIR-V of.
 struct Module {
     device: Arc<Device>,
     handle: vk::ShaderModule,
@@ -116,27 +115,7 @@ impl Drop for Module {
     }
 }
 
-/// The shaders of boxes, of pictures and of glyphs, in this order.
-const MODULES: [&[u8]; 3] = [
-    include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv")),
-    include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv")),
-    include_bytes!(concat!(env!("OUT_DIR"), "/glyph.spv")),
-];
-/// The module of each pipeline and its entry points: the looks of whole boxes, two of cut ones,
-/// pictures and glyphs.
-const SHADERS: [(usize, [&CStr; 2]); 7] = [
-    (0, [c"vs_plain", c"fs_plain"]),
-    (0, [c"vs_box", c"fs_rich"]),
-    (0, [c"vs_box", c"fs_whole"]),
-    (0, [c"vs_cut", c"fs_rich"]),
-    (0, [c"vs_cut", c"fs_whole"]),
-    (1, [c"vs_main", c"fs_main"]),
-    (2, [c"vs_main", c"fs_main"]),
-];
-/// How far after the pipeline of a look is the one of the same look for cut boxes.
-const CUT: usize = 2;
-const PICTURES: usize = 5;
-const GLYPHS: usize = 6;
+const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.spv"));
 
 /// The ways to draw a slot, on one layout, so that what is bound for one stays for the rest.
 pub(crate) struct Pipelines {
@@ -213,32 +192,23 @@ impl Pipelines {
         Ok(pipelines)
     }
 
-    /// What draws boxes with a look, whole or without the part that others hide.
-    pub(crate) fn boxes(&self, look: Look, is_cut: bool) -> vk::Pipeline {
-        self.made[look as usize + if is_cut { CUT } else { 0 }]
-    }
-
-    pub(crate) fn pictures(&self) -> vk::Pipeline {
-        self.made[PICTURES]
-    }
-
-    pub(crate) fn glyphs(&self) -> vk::Pipeline {
-        self.made[GLYPHS]
+    pub(crate) fn of(&self, shader: Shader) -> vk::Pipeline {
+        self.made[shader as usize]
     }
 
     /// All of them at once: each draws triangles whose corners it reads itself, blended over what
     /// is below.
     fn make(&mut self, pass: &Pass) -> Result<(), Error> {
         let cache = Cache::new(&self.device)?;
-        let mut modules = Vec::with_capacity(MODULES.len());
-        for spirv in MODULES {
-            modules.push(Module::new(&self.device, spirv)?);
-        }
-        let stages = SHADERS.map(|(module, [vertex, fragment])| {
+        let module = Module::new(&self.device, SPIRV)?;
+        let names = Shader::ALL.map(|shader| {
+            (shader.functions()).map(|name| CString::new(name).expect("a name has no zeros"))
+        });
+        let stages = names.each_ref().map(|[vertex, fragment]| {
             let stage = |stage, name| {
                 vk::PipelineShaderStageCreateInfo::default()
                     .stage(stage)
-                    .module(modules[module].handle)
+                    .module(module.handle)
                     .name(name)
             };
             [

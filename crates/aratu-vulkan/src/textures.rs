@@ -2,13 +2,12 @@
 
 use std::sync::Arc;
 
-use aratu_render::Changes;
+use aratu_render::{Blocks, Part};
+use aratu_scene::AtlasRegion;
 use ash::vk;
 
-use crate::blocks::{Blocks, Part};
-use crate::frames::{Frames, Retired};
 use crate::gpu::{Device, Error};
-use crate::memory::{Buffer, Image, ImageHeap, Staging, WHOLE};
+use crate::memory::{Image, ImageHeap, WHOLE};
 
 /// Images that can be bound with what one pool holds.
 const SETS: u64 = 64;
@@ -58,12 +57,11 @@ impl Drop for Sets {
     }
 }
 
-/// An image that shaders sample, the last frame that did, and whether texels were sent to it.
+/// An image that shaders sample, and whether texels were sent to it.
 pub(crate) struct Texture {
     image: Image,
     set: Part<Sets>,
     size: [u32; 2],
-    pub(crate) used: u64,
     filled: bool,
 }
 
@@ -71,53 +69,25 @@ impl Texture {
     pub(crate) fn set(&self) -> vk::DescriptorSet {
         self.set.sets[self.set.start() as usize]
     }
-
-    fn retire(self, frames: &mut Frames) {
-        frames.retire(self.used, Retired::Texture(self));
-    }
-
-    /// Leaves texels, row after row, ready to go to a part of it with the next frame.
-    fn fill(
-        &mut self,
-        at: [u32; 2],
-        size: [u32; 2],
-        texels: &[u8],
-        frames: &Frames,
-        staging: &mut Staging,
-    ) -> Result<Copy, Error> {
-        let from = staging.part(texels.len() as u64)?;
-        from.write(from.start() as usize, texels);
-        self.used = frames.next();
-        Ok(Copy {
-            from,
-            into: self.image.handle,
-            first: !std::mem::replace(&mut self.filled, true),
-            whole: size == self.size,
-            at,
-            size,
-        })
-    }
 }
 
 /// Texels to be copied to all or part of an image, maybe its first, as the next frame starts.
-struct Copy {
-    from: Part<Buffer>,
+struct Fill {
+    from: (vk::Buffer, u64),
     into: vk::Image,
     first: bool,
     whole: bool,
-    at: [u32; 2],
-    size: [u32; 2],
+    region: AtlasRegion,
 }
 
+/// Where textures are made, and the texels that the next frame copies to them.
 pub(crate) struct Textures {
     device: Arc<Device>,
     layout: vk::DescriptorSetLayout,
     heap: ImageHeap,
     sets: Blocks<Sets>,
-    waiting: Vec<Copy>,
+    waiting: Vec<Fill>,
     barriers: Vec<vk::ImageMemoryBarrier<'static>>,
-    atlas: Option<Texture>,
-    images: Vec<Option<Texture>>,
 }
 
 impl Textures {
@@ -130,21 +100,10 @@ impl Textures {
             sets: Blocks::sparing(SETS),
             waiting: Vec::new(),
             barriers: Vec::new(),
-            atlas: None,
-            images: Vec::new(),
         }
     }
 
-    pub(crate) fn atlas(&mut self) -> Option<&mut Texture> {
-        self.atlas.as_mut()
-    }
-
-    /// The texture of the image in `slot`, once `take` was told of it.
-    pub(crate) fn image(&mut self, slot: u32) -> Option<&mut Texture> {
-        self.images.get_mut(slot as usize)?.as_mut()
-    }
-
-    fn make(&mut self, size: [u32; 2], format: vk::Format) -> Result<Texture, Error> {
+    pub(crate) fn make(&mut self, size: [u32; 2], format: vk::Format) -> Result<Texture, Error> {
         let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
         let image = Image::new(&self.device, &mut self.heap, size, format, usage)?;
         let (device, layout) = (&self.device, self.layout);
@@ -154,7 +113,6 @@ impl Textures {
             image,
             set,
             size,
-            used: 0,
             filled: false,
         };
         let infos = [vk::DescriptorImageInfo::default()
@@ -170,49 +128,24 @@ impl Textures {
         Ok(texture)
     }
 
-    /// Lets go of the images that left, and brings the ones that come and the glyphs that changed.
-    pub(crate) fn take(
+    /// Has the next frame copy rows of texels from a buffer to a part of a texture.
+    pub(crate) fn fill(
         &mut self,
-        changes: &Changes,
-        frames: &mut Frames,
-        staging: &mut Staging,
-    ) -> Result<(), Error> {
-        for slot in changes.gone() {
-            let texture = self.images.get_mut(*slot as usize).and_then(Option::take);
-            if let Some(gone) = texture {
-                gone.retire(frames);
-            }
-        }
-        for (slot, image) in changes.images() {
-            let (at, size) = (*slot as usize, [image.width(), image.height()]);
-            let mut texture = self.make(size, vk::Format::R8G8B8A8_UNORM)?;
-            let copy = texture.fill([0, 0], size, image.pixels(), frames, staging)?;
-            self.waiting.push(copy);
-            if at >= self.images.len() {
-                self.images.resize_with(at + 1, || None);
-            }
-            self.images[at] = Some(texture);
-        }
-        let Some(part) = changes.atlas() else {
-            return Ok(());
-        };
-        if part.fresh {
-            let texture = self.make(part.size.into(), vk::Format::R8_UNORM)?;
-            if let Some(old) = self.atlas.replace(texture) {
-                old.retire(frames);
-            }
-        }
-        if let Some(atlas) = &mut self.atlas {
-            let region = part.region;
-            let (at, size) = ([region.x, region.y], [region.width, region.height]);
-            let copy = atlas.fill(at, size, part.texels, frames, staging)?;
-            self.waiting.push(copy);
-        }
-        Ok(())
+        texture: &mut Texture,
+        region: AtlasRegion,
+        from: (vk::Buffer, u64),
+    ) {
+        self.waiting.push(Fill {
+            from,
+            into: texture.image.handle,
+            first: !std::mem::replace(&mut texture.filled, true),
+            whole: [region.width, region.height] == texture.size,
+            region,
+        });
     }
 
     /// Copies what is waiting, outside of any pass, and leaves it ready to be sampled.
-    pub(crate) fn record(&mut self, commands: vk::CommandBuffer, frames: &mut Frames) {
+    pub(crate) fn record(&mut self, commands: vk::CommandBuffer) {
         use vk::PipelineStageFlags as Stage;
 
         if self.waiting.is_empty() {
@@ -240,7 +173,7 @@ impl Textures {
             self.barriers.push(barrier);
         }
         let (sampling, copying) = (Stage::FRAGMENT_SHADER, Stage::TRANSFER);
-        // SAFETY: the buffer is recording, and `Frames` keeps the images until the frame is done.
+        // SAFETY: the buffer is recording, and the images stay until the frame is done.
         unsafe {
             handle.cmd_pipeline_barrier(commands, sampling, copying, none, &[], &[], &self.barriers)
         };
@@ -264,27 +197,36 @@ impl Textures {
                     handle.cmd_pipeline_barrier(commands, copying, copying, none, &again, &[], &[])
                 };
             }
-            let ([x, y], [width, height]) = (copy.at.map(|side| side as i32), copy.size);
+            let AtlasRegion {
+                x,
+                y,
+                width,
+                height,
+            } = copy.region;
+            let (from, start) = copy.from;
             let region = vk::BufferImageCopy::default()
-                .buffer_offset(copy.from.start())
+                .buffer_offset(start)
                 .image_subresource(vk::ImageSubresourceLayers {
                     aspect_mask: vk::ImageAspectFlags::COLOR,
                     mip_level: 0,
                     base_array_layer: 0,
                     layer_count: 1,
                 })
-                .image_offset(vk::Offset3D { x, y, z: 0 })
+                .image_offset(vk::Offset3D {
+                    x: x as i32,
+                    y: y as i32,
+                    z: 0,
+                })
                 .image_extent(vk::Extent3D {
                     width,
                     height,
                     depth: 1,
                 });
-            // SAFETY: the rows are packed in the part and the region is inside the image, which
+            // SAFETY: the rows are packed in the buffer and the region is inside the image, which
             // the barriers above left in this layout.
             unsafe {
-                let from = copy.from.handle;
-                handle.cmd_copy_buffer_to_image(commands, from, copy.into, layout, &[region]);
-            }
+                handle.cmd_copy_buffer_to_image(commands, from, copy.into, layout, &[region])
+            };
         }
         for barrier in &mut self.barriers {
             barrier.old_layout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
@@ -296,10 +238,7 @@ impl Textures {
         unsafe {
             handle.cmd_pipeline_barrier(commands, copying, sampling, none, &[], &[], &self.barriers)
         };
-        let now = frames.next();
-        for copy in self.waiting.drain(..) {
-            frames.retire(now, Retired::Staging(copy.from));
-        }
+        self.waiting.clear();
     }
 
     /// Gives back the memory that no texture is in.
@@ -308,17 +247,10 @@ impl Textures {
         self.heap.trim();
     }
 
-    /// Lets go of the atlas, the images and the memory they were in.
+    /// Lets go of the memory of textures that are gone, and of what was on its way to them.
     pub(crate) fn release(&mut self) {
         self.waiting.clear();
-        self.atlas = None;
-        self.images.clear();
         self.sets.release();
         self.heap.release();
-    }
-
-    /// Bytes of the textures' memory, in use or not.
-    pub(crate) fn bytes(&self) -> u64 {
-        self.heap.bytes()
     }
 }

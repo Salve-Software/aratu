@@ -13,6 +13,8 @@ struct WgpuStage {
 }
 
 impl Stage for WgpuStage {
+    const LAYER_BYTES: u64 = 0;
+
     fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
         let gpu = match Gpu::headless() {
             Ok(gpu) => gpu,
@@ -37,11 +39,13 @@ impl Stage for WgpuStage {
     }
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-        self.renderer.sync(&self.gpu, scene, self.viewport)
+        let stats = self.renderer.sync(scene, self.viewport);
+        self.shoot(Rgba::TRANSPARENT);
+        stats
     }
 
     fn shoot(&mut self, clear: Rgba) -> Shot {
-        let draw_calls = self.renderer.render(&self.gpu, self.target.view(), clear);
+        let draw_calls = self.renderer.render(self.target.view(), clear);
         Shot {
             pixels: self.target.read(&self.gpu),
             width: self.viewport.width,

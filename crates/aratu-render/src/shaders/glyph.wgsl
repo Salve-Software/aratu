@@ -7,12 +7,12 @@ struct Glyph {
 }
 
 @vertex
-fn vs_main(@builtin(vertex_index) vertex: u32) -> Glyph {
+fn vs_glyph(@builtin(vertex_index) vertex: u32) -> Glyph {
     let rect = rects[vertex / 4u];
     let style = styles[vertex / 4u];
     var out: Glyph;
     if rect.z <= 0.0 || rect.w <= 0.0 {
-        out.clip = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        out.clip = NOWHERE;
         return out;
     }
 
@@ -25,6 +25,6 @@ fn vs_main(@builtin(vertex_index) vertex: u32) -> Glyph {
 }
 
 @fragment
-fn fs_main(in: Glyph) -> @location(0) vec4<f32> {
+fn fs_glyph(in: Glyph) -> @location(0) vec4<f32> {
     return in.color * textureSample(sheet, sheet_sampler, in.uv).r;
 }

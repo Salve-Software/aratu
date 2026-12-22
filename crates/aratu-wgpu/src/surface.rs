@@ -24,16 +24,6 @@ impl Frame {
 }
 
 impl RenderSurface {
-    pub fn create(
-        gpu: &Gpu,
-        target: impl Into<wgpu::SurfaceTarget<'static>>,
-        width: u32,
-        height: u32,
-    ) -> Result<Self, Error> {
-        let surface = gpu.instance.create_surface(target)?;
-        Self::configure_new(gpu, surface, width, height)
-    }
-
     pub(crate) fn configure_new(
         gpu: &Gpu,
         surface: wgpu::Surface<'static>,

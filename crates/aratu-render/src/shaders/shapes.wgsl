@@ -1,9 +1,11 @@
-// What the shaders of quads, pictures and glyphs share. A backend puts before them how it tells
-// them of the layer they draw, of its columns `rects` and `styles`, and of the texture they sample.
+// What the shaders of quads, pictures and glyphs share. All the files make one module, in the order
+// layer, shapes, quad, picture and glyph.
 // Each of them draws a slot as four vertices, numbered after it: the first of slot 3 is 12.
 
 // Parts of a point that a radius, a border and a blur are kept in.
 const PARTS: f32 = 64.0;
+// Where the vertices of a slot that draws nothing go.
+const NOWHERE: vec4<f32> = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
 
 fn premultiplied(color: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(color.rgb * color.a, color.a);

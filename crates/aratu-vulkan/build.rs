@@ -15,16 +15,14 @@ fn main() {
         println!("cargo::rerun-if-changed={path}");
         fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"))
     };
-    let shaders = "../aratu-render/src/shaders";
-    let shared = read("src/layer.wgsl") + &read(&format!("{shaders}/shapes.wgsl"));
-    for name in ["quad", "picture", "glyph"] {
-        let source = format!("{shared}{}", read(&format!("{shaders}/{name}.wgsl")));
-        let bytes: Vec<u8> = compile(&source).flat_map(u32::to_ne_bytes).collect();
-        fs::write(Path::new(&out).join(format!("{name}.spv")), bytes).expect("a writable OUT_DIR");
-    }
+    let files = ["layer", "shapes", "quad", "picture", "glyph"];
+    let files = files.map(|name| read(&format!("../aratu-render/src/shaders/{name}.wgsl")));
+    let source = files.concat();
+    let bytes: Vec<u8> = compile(&source).flat_map(u32::to_ne_bytes).collect();
+    fs::write(Path::new(&out).join("shaders.spv"), bytes).expect("a writable OUT_DIR");
 }
 
-/// The SPIR-V 1.0 words of a WGSL module, with what its two entry points use and no names.
+/// The SPIR-V 1.0 words of a WGSL module, with what its entry points use and no names.
 fn compile(source: &str) -> impl Iterator<Item = u32> {
     let mut module =
         wgsl::parse_str(source).unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));

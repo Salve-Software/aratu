@@ -25,6 +25,7 @@ aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
+naga = { version = "31", features = ["wgsl-in"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std"] }
 objc2-foundation = "0.3"

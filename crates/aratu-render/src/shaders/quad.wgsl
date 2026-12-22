@@ -12,7 +12,6 @@ const BLURRED: u32 = 16u;
 const REACH: f32 = 0.499;
 // How far inside a box the center of a pixel has to be for nothing to show through it.
 const INSIDE: f32 = 0.55;
-const NOWHERE: vec4<f32> = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
 
 // Whether a slot is free, or paints nothing in either of its colors.
 fn is_clear(rect: vec4<f32>, style: vec4<u32>) -> bool {

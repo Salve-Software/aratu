@@ -12,12 +12,12 @@ struct Picture {
 }
 
 @vertex
-fn vs_main(@builtin(vertex_index) vertex: u32) -> Picture {
+fn vs_picture(@builtin(vertex_index) vertex: u32) -> Picture {
     let rect = rects[vertex / 4u];
     let style = styles[vertex / 4u];
     var out: Picture;
     if rect.z <= 0.0 || rect.w <= 0.0 {
-        out.clip = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        out.clip = NOWHERE;
         return out;
     }
 
@@ -43,7 +43,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32) -> Picture {
 }
 
 @fragment
-fn fs_main(in: Picture) -> @location(0) vec4<f32> {
+fn fs_picture(in: Picture) -> @location(0) vec4<f32> {
     let uv = clamp(in.uv, in.bounds.xy, in.bounds.zw);
     let color = textureSample(sheet, sheet_sampler, uv) * in.opacity;
     if in.reach == 0.0 || is_square(in.square, in.local) {

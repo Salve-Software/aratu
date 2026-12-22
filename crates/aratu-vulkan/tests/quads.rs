@@ -45,7 +45,6 @@ impl<const TURN: u8> Stage for VulkanStage<TURN> {
         }
     }
 
-    /// Draws a frame too, for a message is only taken by one; the next is drawn with nothing new.
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
         let stats = self.told.tell(scene, self.viewport, &mut self.changes);
         self.shoot(Rgba::TRANSPARENT);

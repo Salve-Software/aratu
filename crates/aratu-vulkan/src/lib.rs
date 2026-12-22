@@ -1,6 +1,5 @@
-//! Vulkan backend: the scene in columns that layers share, and a layer as constants of its draws.
+//! Vulkan backend: what the renderer draws with, and the window it shows frames in.
 
-mod blocks;
 mod columns;
 mod frames;
 mod gpu;

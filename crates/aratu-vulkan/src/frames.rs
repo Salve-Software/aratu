@@ -1,25 +1,13 @@
-//! The frames given to the GPU, and what each of them still needs.
+//! The frames given to the GPU, and how far it is with them.
 
 use std::sync::Arc;
 
 use ash::vk;
 
-use crate::blocks::Part;
-use crate::columns::Columns;
 use crate::gpu::{Device, Error};
-use crate::memory::Buffer;
-use crate::textures::Texture;
 
 /// How many frames the GPU may be given before the first of them is done.
 const IN_FLIGHT: usize = 2;
-
-/// What nothing draws any more but a frame on the GPU may still be using.
-#[expect(dead_code, reason = "held only to be dropped later")]
-pub(crate) enum Retired {
-    Columns(Part<Columns>),
-    Staging(Part<Buffer>),
-    Texture(Texture),
-}
 
 struct Slot {
     pool: vk::CommandPool,
@@ -33,7 +21,6 @@ pub(crate) struct Frames {
     slots: Vec<Slot>,
     submitted: u64,
     done: u64,
-    retired: Vec<(u64, Retired)>,
 }
 
 impl Frames {
@@ -43,7 +30,6 @@ impl Frames {
             slots: Vec::with_capacity(IN_FLIGHT),
             submitted: 0,
             done: 0,
-            retired: Vec::new(),
         };
         let handle = &device.handle;
         for _ in 0..IN_FLIGHT {
@@ -85,7 +71,7 @@ impl Frames {
         &self.slots[frame as usize % IN_FLIGHT]
     }
 
-    /// Asks how far the GPU is, and drops what no frame uses any more.
+    /// Asks how far the GPU is.
     pub(crate) fn follow(&mut self) -> Result<(), Error> {
         while self.done < self.submitted {
             let fence = self.slot(self.done + 1).done;
@@ -95,16 +81,7 @@ impl Frames {
             }
             self.done += 1;
         }
-        let done = self.done;
-        self.retired.retain(|(used, _)| *used > done);
         Ok(())
-    }
-
-    /// Keeps what frame `used` was the last to use until the GPU is done with it.
-    pub(crate) fn retire(&mut self, used: u64, retired: Retired) {
-        if self.uses(used) {
-            self.retired.push((used, retired));
-        }
     }
 
     /// The fence that `begin` would wait for, to be waited for without holding anything.
@@ -161,11 +138,10 @@ impl Frames {
         Ok(())
     }
 
-    /// Waits for every frame, and drops all that was retired.
+    /// Waits for every frame.
     pub(crate) fn finish(&mut self) {
         self.device.wait_idle();
         self.done = self.submitted;
-        self.retired.clear();
     }
 }
 
