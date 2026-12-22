@@ -26,6 +26,8 @@ targets goes back to the drawing board before the next one starts.
 - [ ] Android: on a device; a Compose arm
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
+- [x] The suites xplat-benchmarks, on both phones and macOS, and nitro-ui-desktop-bench, with NitroUI,
+  GPUI, SwiftUI and the native toolkits beside (`bench/rivals`)
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
 - [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
 - [x] Frames paced by display link
@@ -37,14 +39,14 @@ targets goes back to the drawing board before the next one starts.
 
 ## Phase 2 — Text
 
-- [x] Shaping and line breaking (`aratu-text`, on top of cosmic-text)
+- [x] Shaping and line breaking (`aratu-text`, on top of HarfRust; ADR-0059)
 - [x] Glyph atlas in the scene, uploaded to the GPU only in the region that changed
 - [x] Glyphs as instances, one draw call per layer (Metal backend)
 - [x] `text` element, with fixed or reactive content (`aratu-ui`)
 - [x] Glyphs in the wgpu backend, with the same conformance tests
 - [x] Keep the already shaped text per label, instead of shaping twice per change
 - [x] Read only the interface font at startup; the others, when a text asks for them
-- [x] Left-to-right text from a bounded cache of shaped words (ADR-0023)
+- [x] Text from a bounded cache of shaped words (ADR-0023)
 - [x] Weights, italic, alignment and a line limit with an ellipsis (ADR-0023)
 - [x] Letter spacing, digits of one width, and texts that stand on one baseline
 - [x] The interface font of Apple systems at its optical size, as wide as Core Text sets it
@@ -54,7 +56,11 @@ targets goes back to the drawing board before the next one starts.
   them on Apple systems (ADR-0029)
 - [x] Atlas that grows, and drops what no layer draws when it fills up (ADR-0031)
 - [x] Android's fallback order from `fonts.xml`, by its matcher (ADR-0029)
-- [ ] Right to left in the word cache
+- [x] Right to left in the word cache, and one engine for every script (ADR-0059)
+- [x] Every script as wide as Core Text sets it, and drawn also where no library reads the font
+  (ADR-0059)
+- [ ] Line breaks inside Thai, Lao and Khmer, from a dictionary
+- [ ] Fonts an app brings with it
 - [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
 - [x] Only the text and the images near sight in the scene (ADR-0040)
 - [x] Benchmark: a long text, read and written in, against `NSTextView` and labels
@@ -107,6 +113,8 @@ targets goes back to the drawing board before the next one starts.
 ## Phase 5 — Threads and animation
 
 - [x] Render thread separate from the UI thread, on Android (ADR-0037)
+- [x] The scene told to it by messages, with no call to the driver from the app's thread (ADR-0057)
+- [ ] The same on the Metal path
 - [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
 - [x] Retargetable damped springs and cancellation (ADR-0021)
 - [x] Scale and rotation of a subtree through its layers' transform (ADR-0028)
@@ -125,6 +133,8 @@ targets goes back to the drawing board before the next one starts.
 
 ## Phase 7 — GPU-driven UI
 
+- [x] Boxes drawn by the simplest shader that draws them, without what others hide (ADR-0056)
+- [ ] The same on the Metal path
 - [ ] Culling and draw call assembly on the GPU
 - [ ] Alternative path for bad Vulkan drivers
 
@@ -138,8 +148,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
 - [x] The system's light or dark appearance, on every platform (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)
-- [x] Links the system opens the app with, on both phones
-- [ ] The same on macOS
+- [x] Links the system opens the app with, on both phones and macOS
+- [x] A macOS window of our own on AppKit (ADR-0055)
 - [x] Custom Android shell, paced by the display's vsync (ADR-0033)
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
 - [x] Keyboard and input method on iOS and Android (ADR-0026, ADR-0030)
