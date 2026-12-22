@@ -1,34 +1,8 @@
 // Tests the `browser` example from inside its process: the position of the web view, who gets the
 // touches over it, and what the app draws on top.
-#import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
-static UIView *findView(UIView *root, BOOL (^matches)(UIView *)) {
-    if (matches(root)) {
-        return root;
-    }
-    for (UIView *child in root.subviews) {
-        UIView *found = findView(child, matches);
-        if (found) {
-            return found;
-        }
-    }
-    return nil;
-}
-
-static UIView *aratuView(void) {
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            UIView *found = findView(window, ^BOOL(UIView *view) {
-                return [NSStringFromClass(view.class) isEqualToString:@"AratuView"];
-            });
-            if (found) {
-                return found;
-            }
-        }
-    }
-    return nil;
-}
+#import "../../aratu-metal/tests/app_test.h"
 
 static WKWebView *webView(void) {
     return (WKWebView *)findView(aratuView(), ^BOOL(UIView *view) {
@@ -46,16 +20,6 @@ static CGPoint center(CGRect rect) {
 
 static UIView *viewAt(CGPoint point) {
     return [aratuView() hitTest:point withEvent:nil];
-}
-
-static id elementLabeled(NSString *label) {
-    for (id element in aratuView().accessibilityElements) {
-        if (![element isKindOfClass:UIView.class]
-            && [[element accessibilityLabel] isEqualToString:label]) {
-            return element;
-        }
-    }
-    return nil;
 }
 
 static int brightnessAt(CGPoint point) {
@@ -76,42 +40,6 @@ static int brightnessAt(CGPoint point) {
     CGContextRelease(context);
     CGColorSpaceRelease(space);
     return (pixel[0] + pixel[1] + pixel[2]) / 3;
-}
-
-static void fail(NSString *message) {
-    printf("FAILED: %s\nThe web view is at %s in %s. Accessibility elements:\n",
-           message.UTF8String, NSStringFromCGRect(webViewFrame()).UTF8String,
-           NSStringFromCGRect(aratuView().bounds).UTF8String);
-    for (id element in aratuView().accessibilityElements) {
-        printf("  %s '%s'\n", NSStringFromClass([element class]).UTF8String,
-               [element accessibilityLabel].UTF8String);
-    }
-    exit(1);
-}
-
-static void check(NSString *what, BOOL (^condition)(void)) {
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        if (!condition()) {
-            fail([@"expected that " stringByAppendingString:what]);
-        }
-        printf("  %s\n", what.UTF8String);
-    });
-}
-
-static void waitUntil(NSString *what, BOOL (^condition)(void)) {
-    __block BOOL holds = NO;
-    for (int attempt = 0; attempt < 160 && !holds; attempt++) {
-        usleep(50000);
-        dispatch_sync(dispatch_get_main_queue(), ^{
-            holds = condition();
-        });
-    }
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        if (!holds) {
-            fail([@"timed out waiting until " stringByAppendingString:what]);
-        }
-        printf("  %s\n", what.UTF8String);
-    });
 }
 
 static void testPage(void) {
@@ -175,12 +103,7 @@ static void testSheet(void) {
     });
 }
 
-__attribute__((constructor)) static void start(void) {
-    setvbuf(stdout, NULL, _IONBF, 0);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
-        testPage();
-        testSheet();
-        printf("ok\n");
-        exit(0);
-    });
+static void runTests(void) {
+    testPage();
+    testSheet();
 }
