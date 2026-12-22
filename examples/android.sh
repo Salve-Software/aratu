@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds an APK around an example's shared library and Aratu's activity:
+# Builds an APK around an example's shared library, Aratu's activity and the Java of whatever else
+# it depends on, which is in the `java` folder of each crate:
 #   sh examples/android.sh <package> <Name> [<AndroidManifest.xml>]
 # PROFILE=release builds it faster, for a library about twice as large.
 set -eu
@@ -21,9 +22,12 @@ cargo rustc --profile "$profile" -p "$package" --lib --crate-type cdylib --targe
     -C link-arg=-Wl,--pack-dyn-relocs=relr -C link-arg=-Wl,--icf=all \
     -C link-arg=-Wl,-z,max-page-size=16384
 
+java="$(cargo tree -p "$package" -e normal --target "$target" --prefix none --format '{p}' \
+    --manifest-path "$root/Cargo.toml" | sed -n 's/.*(\(\/.*\)).*/\1/p' | sort -u | \
+    while read -r crate; do [ ! -d "$crate/java" ] || echo "$crate/java"; done)"
 built="${CARGO_TARGET_DIR:-$root/target}/$target/$profile"
 out="$built/$package-apk"
 mkdir -p "$out"
 sed -e "s/@PACKAGE@/$package/g" -e "s/@NAME@/$name/g" "$manifest" > "$out/AndroidManifest.xml"
 sh "$root/examples/apk.sh" "$out/$name.apk" "$out/AndroidManifest.xml" \
-    "$root/crates/aratu-android/java" "$built/lib$library.so"
+    "$built/lib$library.so" $java
