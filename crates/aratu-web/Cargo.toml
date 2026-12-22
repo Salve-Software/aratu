@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[package.metadata.aratu.android]
+java = "java"
+
 [dependencies]
 aratu-ui.workspace = true
 thiserror.workspace = true

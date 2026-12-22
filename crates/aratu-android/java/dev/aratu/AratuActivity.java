@@ -2,12 +2,15 @@ package dev.aratu;
 
 import android.app.NativeActivity;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.view.HapticFeedbackConstants;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -23,6 +26,7 @@ import android.view.WindowManager;
  */
 public final class AratuActivity extends NativeActivity {
     private static final long FIRST_FRAME_TIMEOUT_MILLIS = 2000;
+    private static final String ENVIRONMENT_EXTRA = "aratu.environment";
 
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private InsetsController insets;
@@ -39,6 +43,7 @@ public final class AratuActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle state) {
         launchLink = state == null ? linkOf(getIntent()) : null;
+        setDevelopmentEnvironment(getIntent());
         super.onCreate(state);
         drawEdgeToEdge();
         insets = new InsetsController(this, asyncHandler);
@@ -51,6 +56,22 @@ public final class AratuActivity extends NativeActivity {
         loupe = new Loupe(getWindow().getDecorView());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backGesture = BackGesture.forNavigation(this);
+        }
+    }
+
+    private void setDevelopmentEnvironment(Intent intent) {
+        boolean isDebuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        String[] variables = isDebuggable ? intent.getStringArrayExtra(ENVIRONMENT_EXTRA) : null;
+        if (variables == null) {
+            return;
+        }
+        for (String variable : variables) {
+            String[] parts = variable.split("=", 2);
+            try {
+                Os.setenv(parts[0], parts[1], true);
+            } catch (ErrnoException invalid) {
+                throw new IllegalArgumentException(variable, invalid);
+            }
         }
     }
 
