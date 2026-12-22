@@ -251,6 +251,7 @@ pub enum Input {
     Compose(String),
     Edit(EditState),
     MenuClosed,
+    Woken,
 }
 
 /// What a text field holds: its text, and its selection and composition in bytes.
@@ -289,7 +290,7 @@ pub struct TextInput {
     pub loupe: Option<[f32; 4]>,
 }
 
-/// Asks the shell for a frame from any thread, when work done elsewhere has finished.
+/// Has the shell come back to the app from any thread, by `Input::Woken`: what it waits for came.
 #[derive(Clone)]
 pub struct Waker(Arc<dyn Fn() + Send + Sync>);
 

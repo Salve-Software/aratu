@@ -262,6 +262,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Compose(text) => host::compose(&text),
             Input::Edit(state) => host::restore(state),
             Input::MenuClosed => host::close_menu(),
+            Input::Woken => timer::run_due(clock::now()),
             Input::Resize => {}
         }
         flush(cx);

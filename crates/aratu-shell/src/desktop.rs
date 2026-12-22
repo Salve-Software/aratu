@@ -225,7 +225,7 @@ impl<A: App> Runner<A> {
 
 impl<A: App> ApplicationHandler<Wake> for Runner<A> {
     fn user_event(&mut self, _: &ActiveEventLoop, _: Wake) {
-        self.schedule();
+        self.dispatch(Input::Woken);
     }
 
     fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {

@@ -108,8 +108,11 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         });
         runner.take_input();
         runner.hear();
-        if woken.swap(false, Ordering::Acquire) || runner.is_due() {
-            runner.ask_for_frame();
+        if woken.swap(false, Ordering::Acquire) {
+            runner.dispatch(Input::Woken);
+        }
+        if runner.is_due() {
+            runner.go_on();
         }
         if std::mem::take(&mut runner.at_once) {
             runner.tick(Instant::now());
@@ -251,6 +254,14 @@ impl<A: App> Runner<A> {
 
     fn is_due(&mut self) -> bool {
         self.wake_at.take_if(|at| *at <= Instant::now()).is_some()
+    }
+
+    /// Has the app do what was due by now: in a frame, or without one while nothing shows it.
+    fn go_on(&mut self) {
+        match self.window {
+            Some(_) => self.ask_for_frame(),
+            None => self.dispatch(Input::Woken),
+        }
     }
 
     fn scale(&self) -> f32 {

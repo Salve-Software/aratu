@@ -317,7 +317,8 @@ impl App for Rects {
             | Input::Text(_)
             | Input::Compose(_)
             | Input::Edit(_)
-            | Input::MenuClosed => {}
+            | Input::MenuClosed
+            | Input::Woken => {}
         }
     }
 

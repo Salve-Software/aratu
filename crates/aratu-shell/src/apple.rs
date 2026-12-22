@@ -295,7 +295,7 @@ impl<A: App> Host for State<A> {
     }
 
     fn woken(&mut self) {
-        self.schedule();
+        self.deliver(Input::Woken);
     }
 
     fn due(&mut self) {
@@ -310,6 +310,7 @@ impl<A: App> Host for State<A> {
         }
         match owed && self.clock.is_none() {
             true => self.tick(),
+            false if woken && self.hidden => self.deliver(Input::Woken),
             false if owed || woken => self.schedule(),
             false => {}
         }

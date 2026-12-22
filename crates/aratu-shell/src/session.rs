@@ -532,6 +532,28 @@ mod tests {
     }
 
     #[test]
+    fn an_app_that_is_woken_asks_for_a_frame_only_if_something_changed() {
+        struct Waits(bool);
+
+        impl App for Waits {
+            fn start(&mut self, _: &mut Cx) {}
+
+            fn input(&mut self, cx: &mut Cx, input: Input) {
+                assert_eq!(input, Input::Woken);
+                if self.0 {
+                    cx.scene.push_layer();
+                }
+            }
+        }
+
+        for changes in [false, true] {
+            let mut session = Session::new(Config::default(), Waits(changes), Waker::new(|| {}));
+            session.start(VIEW);
+            assert_eq!(session.input(VIEW, Input::Woken), changes);
+        }
+    }
+
+    #[test]
     fn the_earliest_frame_asked_for_and_the_last_text_input_are_taken_once() {
         struct Asker(Instant);
 
