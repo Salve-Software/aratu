@@ -101,7 +101,16 @@ impl<A: App> Session<A> {
             waker: &self.waker,
         };
         self.app.input(&mut cx, input);
+        self.apply_config();
         self.requests.frame || self.scene.is_dirty()
+    }
+
+    fn apply_config(&mut self) {
+        if let Some(new) = self.requests.config.take() {
+            self.config.background = new.background;
+            self.config.dark_background = new.dark_background;
+            self.config.largest_text = new.largest_text;
+        }
     }
 
     pub(crate) fn take_frame_at(&mut self) -> Option<Instant> {
@@ -253,6 +262,7 @@ impl<A: App> Session<A> {
         };
         let animating = in_span(c"update", || self.app.frame(&mut cx, tick));
         self.requests.views.drain(..).for_each(views);
+        self.apply_config();
         let updated = Instant::now();
 
         let sync = in_span(c"upload", || renderer.sync(&mut self.scene, view.scale));

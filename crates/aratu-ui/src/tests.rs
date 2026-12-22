@@ -24,6 +24,7 @@ mod page;
 mod panes;
 mod press;
 mod random;
+mod reload;
 mod rich;
 mod rows;
 mod scroll;
@@ -37,7 +38,7 @@ mod transform;
 mod transition;
 mod trim;
 
-use aratu_scene::{QuadStyle, Rect, Scene};
+use aratu_scene::{Atlas, QuadKind, QuadStyle, Rect, Scene};
 
 use crate::Rgba;
 
@@ -62,4 +63,63 @@ fn settle(scene: &mut Scene) {
         layer.take_clip_change();
     }
     scene.take_reorder();
+}
+
+fn shown(scene: &Scene) -> Vec<[i64; 11]> {
+    let mut marks = Vec::new();
+    for id in scene.order() {
+        let layer = &scene[*id];
+        let place = layer.placement();
+        let mut mark = |rect: Rect, kind: i64, style: [f32; 4]| {
+            if rect.w <= 0.0 || rect.h <= 0.0 || place.opacity <= 0.0 {
+                return;
+            }
+            let [x, y] = place.offset;
+            let there = place.transform.bounds(rect.at(rect.x + x, rect.y + y));
+            let clip = place.clip.unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
+            let across = there.x < clip.x + clip.w && clip.x < there.x + there.w;
+            let down = there.y < clip.y + clip.h && clip.y < there.y + there.h;
+            if !(across && down && clip.w > 0.0 && clip.h > 0.0) {
+                return;
+            }
+            let round = |value: f32| (f64::from(value) * 32.0).round() as i64;
+            let [a, b, c, d] = style.map(round);
+            let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
+            let cut = [clip.x, clip.y, clip.w, clip.h].map(round);
+            let cut = cut.iter().fold(0_i64, |sum, side| {
+                sum.wrapping_mul(1_000_003).wrapping_add(*side)
+            });
+            marks.push([kind, x, y, w, h, a, b, c, d, round(place.opacity), cut]);
+        };
+        for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
+            let color = u32::from_le_bytes(style.fill.0) as f32;
+            let other = u32::from_le_bytes(style.border_color.0) as f32;
+            let round = style.corner_radius() + f32::from(style.rounded().bits()) / 32.0;
+            let extent = match style.kind() {
+                QuadKind::Box => style.border_width(),
+                QuadKind::Gradient { radians } => 1_000.0 + radians,
+                QuadKind::Shadow { blur } => 2_000.0 + blur,
+            };
+            mark(*rect, 0, [color, other, round, extent]);
+        }
+        for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
+            let color = u32::from_le_bytes(style.color.0) as f32;
+            let ink = ink(&scene.atlas, style.atlas) as f32;
+            mark(*rect, 1, [color, ink, 0.0, 0.0]);
+        }
+        if let Some(view) = layer.native_view() {
+            mark(view.rect, 2, [view.style.corner_radius(), 0.0, 0.0, 0.0]);
+        }
+    }
+    marks.sort_unstable();
+    marks
+}
+
+fn ink(atlas: &Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
+    let across = atlas.size().0 as usize;
+    let row = |row: u16| &atlas.pixels()[usize::from(row) * across + usize::from(x)..];
+    let texels = (y..y + height).flat_map(|at| &row(at)[..usize::from(width)]);
+    texels.fold(0, |sum: u16, texel| {
+        sum.rotate_left(3).wrapping_add(u16::from(*texel))
+    })
 }

@@ -18,6 +18,8 @@ use crate::element::media::Media;
 use crate::element::motion::MotionSpec;
 use crate::element::props::Prop;
 
+const ROOT: usize = 0;
+
 impl Host {
     pub(super) fn add(
         &mut self,
@@ -244,6 +246,22 @@ impl Host {
         self.pending.layout = true;
     }
 
+    fn clear(&mut self, scene: &mut Scene) {
+        if !self.panes.all.is_empty() {
+            self.remove(scene, ROOT);
+        }
+        let old = std::mem::take(self);
+        self.labels.system = old.labels.system;
+        self.labels.font = old.labels.font;
+        self.pictures = old.pictures;
+        self.pictures.of_node.clear();
+        self.native_views = old.native_views;
+        self.fields.revision = old.fields.revision;
+        self.fields.keyboard_height = old.fields.keyboard_height;
+        self.nodes.floor = old.nodes.generations.into_iter().max().unwrap_or(0);
+        self.view = old.view;
+    }
+
     fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
         self.remove_decoration(scene, node);
         self.remove_field(scene, node);
@@ -263,17 +281,30 @@ impl Host {
 }
 
 pub(crate) fn mount(scene: &mut Scene, root: Element) {
-    let bindings = with(|host| {
-        let mut bindings = Vec::new();
+    with(|host| {
         let (font, waker) = (host.labels.font, host.pictures.waker.take());
         *host = Host::default();
         (host.labels.font, host.pictures.waker) = (font, waker);
+    });
+    mount_root(scene, root);
+}
+
+pub(crate) fn mount_root(scene: &mut Scene, root: Element) {
+    let bindings = with(|host| {
+        let mut bindings = Vec::new();
         host.open_pane(scene, None, 0);
         host.pending.layout = true;
-        host.add(scene, 0, root, None, &mut bindings);
+        host.add(scene, ROOT, root, None, &mut bindings);
         bindings
     });
     bind(bindings);
+}
+
+pub(crate) fn clear(scene: &mut Scene) {
+    with(|host| host.clear(scene));
+    for layer in scene.order().to_vec() {
+        scene.remove_layer(layer);
+    }
 }
 
 pub(crate) fn reset() {

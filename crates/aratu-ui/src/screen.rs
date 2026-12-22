@@ -5,13 +5,15 @@ use aratu_shell::{Access, AccessAction, App, Cx, Input, Key, Tick};
 use aratu_text::FontFamily;
 
 use crate::host::{
-    access, baking, compact, detail, environment, flush, gestures, glide, indicator, mounting,
-    native_views, pictures, pinches, scrolling, text_input,
+    access, baking, compact, detail, environment, flush, gestures, glide, indicator, native_views,
+    pictures, pinches, scrolling, text_input,
 };
-use crate::{Element, animation, back, clock, link, saved, task, timer};
+use crate::root::{Build, NewVersion, Root, take_new_version};
+use crate::{animation, back, clock, link, saved, task, timer};
 
-pub(crate) struct ScreenApp<R, F> {
-    root: Option<R>,
+pub(crate) struct ScreenApp<F> {
+    build: Option<Build>,
+    root: Option<Root>,
     font: Option<&'static FontFamily>,
     on_frame: F,
     started: Instant,
@@ -21,10 +23,11 @@ pub(crate) struct ScreenApp<R, F> {
     back: bool,
 }
 
-impl<R, F> ScreenApp<R, F> {
-    pub(crate) fn new(root: R, font: Option<&'static FontFamily>, on_frame: F) -> Self {
+impl<F> ScreenApp<F> {
+    pub(crate) fn new(build: Build, font: Option<&'static FontFamily>, on_frame: F) -> Self {
         Self {
-            root: Some(root),
+            build: Some(build),
+            root: None,
             font,
             on_frame,
             started: clock::now(),
@@ -33,6 +36,23 @@ impl<R, F> ScreenApp<R, F> {
             revision: 0,
             back: false,
         }
+    }
+
+    fn flush(&mut self, cx: &mut Cx) {
+        flush(cx);
+        if let Some(version) = take_new_version() {
+            self.replace_root(cx, version);
+            flush(cx);
+        }
+    }
+
+    fn replace_root(&mut self, cx: &mut Cx, version: NewVersion) {
+        let Some(root) = &mut self.root else { return };
+        environment::set_font(version.config.font);
+        root.replace(cx.scene, version.build);
+        cx.set_config(version.config);
+        cx.set_text_input(None);
+        (self.caret, self.menu) = (None, None);
     }
 
     fn update_shell(&mut self, cx: &mut Cx) {
@@ -85,7 +105,7 @@ impl<R, F> ScreenApp<R, F> {
     }
 }
 
-impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
+impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     fn start(&mut self, cx: &mut Cx) {
         pictures::set_waker(cx.waker());
         task::set_waker(cx.waker());
@@ -93,8 +113,9 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
         environment::set_safe_area(cx.view.safe_area);
         environment::set_appearance(cx.view.appearance);
         environment::set_text_scale(cx.view.text_scale);
-        if let Some(root) = self.root.take() {
-            aratu_shell::trace::in_span(c"mount", || mounting::mount(cx.scene, root()));
+        if let Some(build) = self.build.take() {
+            let mount = || Root::mount(cx.scene, build);
+            self.root = Some(aratu_shell::trace::in_span(c"mount", mount));
         }
         flush(cx);
     }
@@ -156,7 +177,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
             Input::Woken => timer::run_due(clock::now()),
             Input::Resize => {}
         }
-        flush(cx);
+        self.flush(cx);
         self.update_shell(cx);
     }
 
@@ -188,7 +209,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
         baking::update_signals(clock::now());
         baking::unbake();
         access::perform(id, action);
-        flush(cx);
+        self.flush(cx);
         self.update_shell(cx);
     }
 
@@ -205,7 +226,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
             self.started.elapsed().as_secs_f64(),
         );
         animation::advance_frame(tick.delta.as_secs_f32());
-        flush(cx);
+        self.flush(cx);
         if !animating {
             aratu_shell::trace::in_span(c"bake", || baking::bake(cx.scene));
         }
@@ -214,7 +235,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
     }
 }
 
-pub(crate) fn flush(cx: &mut Cx) {
+fn flush(cx: &mut Cx) {
     task::run_ready();
     environment::set_safe_area(cx.view.safe_area);
     environment::set_appearance(cx.view.appearance);

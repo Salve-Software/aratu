@@ -472,7 +472,7 @@ pub enum AccessAction {
     SetFocusRing { color: Rgba, width: f32 },
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Requests {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
@@ -483,6 +483,7 @@ pub(crate) struct Requests {
     pub(crate) back: Option<bool>,
     pub(crate) long_press: bool,
     pub(crate) views: Vec<native::NativeViewChange>,
+    pub(crate) config: Option<Config>,
 }
 
 pub struct Cx<'a> {
@@ -501,6 +502,11 @@ impl Cx<'_> {
     pub fn request_frame_at(&mut self, at: Instant) {
         let requested = self.requests.frame_at;
         self.requests.frame_at = Some(requested.map_or(at, |earlier| earlier.min(at)));
+    }
+
+    /// Changes the background and the largest text of the config. The rest is read only once.
+    pub fn set_config(&mut self, config: Config) {
+        self.requests.config = Some(config);
     }
 
     /// Sets the focused text field, or `None`.

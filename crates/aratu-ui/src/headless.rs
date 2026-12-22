@@ -6,6 +6,7 @@ use aratu_scene::Scene;
 use aratu_shell::{Access, Key, Modifiers, Pointer, Role};
 
 use crate::host::{access, flush, gestures, mounting, scrolling, text_input};
+use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -15,6 +16,7 @@ const MAX_SETTLE_SECONDS: f64 = 20.0;
 /// An app without a window, with a clock moved by its methods, for tests. There is one per thread.
 pub struct Headless {
     scene: Scene,
+    root: Root,
     size: (f32, f32, f32),
     clock: f64,
     epoch: Instant,
@@ -27,15 +29,23 @@ impl Headless {
         clock::set_override(Some(epoch));
         mounting::reset();
         animation::reset();
+        let mut scene = Scene::new();
         let mut app = Self {
-            scene: Scene::new(),
+            root: Root::mount(&mut scene, root),
+            scene,
             size: (width, height, scale),
             clock: 0.0,
             epoch,
         };
-        mounting::mount(&mut app.scene, root());
         app.flush();
         app
+    }
+
+    /// Mounts `root` again with the values that `saved` signals and stacks had, as when the system
+    /// ends the app in the background and the user comes back to it.
+    pub fn restart(&mut self, root: impl FnOnce() -> Element + 'static) {
+        self.root.replace(&mut self.scene, Box::new(root));
+        self.flush();
     }
 
     pub fn scene(&self) -> &Scene {

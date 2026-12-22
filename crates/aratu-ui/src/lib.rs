@@ -22,6 +22,7 @@ mod listen;
 mod native;
 pub mod net;
 mod rich;
+mod root;
 mod saved;
 mod screen;
 mod sections;
@@ -71,6 +72,8 @@ pub use listen::{Reply, ReplySender, Sender, listen, reply};
 pub use native::native;
 pub use net::fetch;
 pub use rich::{Span, rich, span};
+#[doc(hidden)]
+pub use root::reload;
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use spring::Spring;
@@ -86,8 +89,8 @@ pub fn mount(scene: &mut Scene, root: Element, width: f32, height: f32, scale: f
 }
 
 /// Mounts the element returned by `root` in a window and runs until it closes.
-pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<Report, Error> {
-    run_with(config, root, |_| false)
+pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
+    run_with(config, root, |_| false).map(drop)
 }
 
 /// Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
@@ -96,8 +99,12 @@ pub fn run_with(
     root: impl FnOnce() -> Element + 'static,
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
+    if root::is_reloading() {
+        root::set_new_version(config, Box::new(root));
+        return Ok(Report::default());
+    }
     let font = config.font;
-    aratu_shell::run(config, ScreenApp::new(root, font, on_frame))
+    aratu_shell::run(config, ScreenApp::new(Box::new(root), font, on_frame))
 }
 
 #[cfg(doctest)]
