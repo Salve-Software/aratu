@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -41,9 +41,9 @@ works out the hole itself: the later one's rectangle, without the ends its round
 little over half a pixel in, and nothing if that box lets anything through. So a wrong guess of
 `Looks` costs time and never shows. Layers that are faded or turned are drawn whole.
 
-All of it is shared by the Vulkan and the wgpu backends. The five pipelines of boxes, that of
-pictures and that of glyphs are made in one call, with what the driver compiled for one used in the
-next.
+All of it is shared by the Vulkan and the wgpu backends, and by Metal since version 1.1 (ADR-0060).
+The five pipelines of boxes, that of pictures and that of glyphs are made in one call, with what the
+driver compiled for one used in the next.
 
 ## Alternatives Considered
 
@@ -98,8 +98,6 @@ What it costs:
 - The edge of a round corner may differ by up to 4 of 255 on SwiftShader when its box is drawn in
   pieces, for it places corners to a sixteenth of a pixel. On the M4 and lavapipe, by 2 at most.
 
-The Metal backend of macOS and iOS still draws every box whole with one shader.
-
 `boxes_that_hide_others_look_as_if_each_was_drawn_whole`, a case for every backend, draws boxes of
 every kind over one another in one layer, and with a layer for each, where none is cut.
 
@@ -107,6 +105,7 @@ every kind over one another in one layer, and with a layer for each, where none 
 
 - [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),
   [ADR-0053](adr-0053-shadows-and-gradients-in-the-one-quad.md),
-  [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md)
+  [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md),
+  [ADR-0060](adr-0060-one-renderer-for-every-gpu.md)
 - `crates/aratu-render/src/looks.rs`, `crates/aratu-render/src/shaders/quad.wgsl`,
   `crates/aratu-vulkan/src/pipelines.rs`

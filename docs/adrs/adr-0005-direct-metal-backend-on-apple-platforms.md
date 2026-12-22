@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -117,6 +117,11 @@ It is now behind the feature `wgpu` of `aratu-shell`, off by default there: `Bac
 `Error::WgpuUnavailable` without it, and `bench/run.py` turns it on. The app of
 `bench/rivals/desktop`, built with the `ship` profile, went from 5.83 to 3.11 MB.
 
+### The shared renderer (version 1.4)
+
+The backend draws with the renderer of all of them, with shaders made from the ones in WGSL, and has
+one set of buffers: what a frame still reads is changed by the next one (ADR-0060).
+
 ---
 
 ## Alternatives Considered
@@ -147,8 +152,8 @@ It is now behind the feature `wgpu` of `aratu-shell`, off by default there: `Bac
 - **`unsafe` enters the project.** Calling Metal and Objective-C from Rust requires `unsafe`.
   Mitigation: a small crate of its own, `// SAFETY:` on every block, the rest of the workspace stays
   on `unsafe_code = "forbid"`.
-- **Two backends to maintain**, and two shaders (MSL and WGSL) that have to give the same pixel.
-  Mitigation: the same pixel tests run on both.
+- **Several backends to maintain.** The same pixel tests run on all, and since version 1.4 they share
+  the renderer and the shaders.
 - **The drawables are still ours.** 2 x 15 MB in this window is the floor of any framework that
   draws its own screen; on an iPhone it is about 24 MB.
 

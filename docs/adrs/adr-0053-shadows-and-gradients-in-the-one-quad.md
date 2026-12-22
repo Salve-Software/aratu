@@ -89,6 +89,6 @@ background, is not affected.
   [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
   [ADR-0010](adr-0010-placing-only-what-layout-changed.md)
 - `crates/aratu-scene/src/quad.rs`, `crates/aratu-render/src/shaders/`,
-  `crates/aratu-render/src/conformance.rs`, `crates/aratu-metal/src/quad.metal`,
-  `crates/aratu-metal/src/boxes.rs`, `crates/aratu-ui/src/host/trim.rs`
+  `crates/aratu-render/src/conformance.rs`, `crates/aratu-metal/src/boxes.rs`,
+  `crates/aratu-ui/src/host/trim.rs`
 - Evan Wallace, "Fast Rounded Rectangle Shadows", https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -93,13 +93,15 @@ messages untaken and compares what adds up to the scene; the other keeps the GPU
 changes the scene under the frame and checks both frames. The second fails on KosmicKrisp, lavapipe
 and SwiftShader when the pages are written in place.
 
-Metal and wgpu still write to the GPU from the thread of the app.
+Since version 1.1 Metal and wgpu are told by the same messages (ADR-0060), taken by the thread of the
+app.
 
 ## References
 
 - [ADR-0037](adr-0037-drawing-on-a-thread-apart-on-android.md),
   [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),
   [ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md),
-  [ADR-0056](adr-0056-boxes-drawn-by-what-shows-of-them.md)
-- `crates/aratu-render/src/changes.rs`, `crates/aratu-vulkan/src/columns.rs`,
+  [ADR-0056](adr-0056-boxes-drawn-by-what-shows-of-them.md),
+  [ADR-0060](adr-0060-one-renderer-for-every-gpu.md)
+- `crates/aratu-render/src/changes.rs`, `crates/aratu-render/src/renderer.rs`,
   `crates/aratu-shell/src/android/painter.rs`

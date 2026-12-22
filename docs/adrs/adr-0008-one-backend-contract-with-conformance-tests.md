@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -22,13 +22,12 @@ be remembered twice.
 ## Decision
 
 - **`aratu-render` depends on no GPU at all.** It holds the contract (`WindowRenderer`, `Viewport`,
-  `SyncStats`) and the conformance tests.
+  `SyncStats`), the conformance tests and, since version 1.2, the renderer itself (ADR-0060).
 - **The tests are generic over a `Stage`:** open an offscreen target, sync a scene, read the pixels
   back. The `conformance_tests!` macro declares one `#[test]` per case for the backend that invokes
   it.
 - **Each case checks exact pixels and uploaded bytes.** Every backend has to upload the same number
-  of bytes for the same change. Where a layer's place goes along with its draws it takes none, and
-  the `Stage` says so (ADR-0039).
+  of bytes for the same change. A layer's place takes none, for it goes along with its draws.
 - **The shell picks the backend at run time** (`Backend::Auto`, `Metal`, `Wgpu`), which makes it
   possible to compare the two in the same binary (`--backend`).
 
@@ -56,7 +55,6 @@ Twelve cases today, eight for quads and four for glyphs, passing on both backend
 
 **Negative:**
 
-- **Two hand-written shaders** (MSL and WGSL) for each primitive. Mitigation: the pixel tests.
 - **Dynamic dispatch per frame** (`Box<dyn WindowRenderer>`): five indirect calls, a cost that does
   not show up in the measurement.
 - **The cases use pure colors and edges on whole pixels**, so that the comparison is exact. They do
