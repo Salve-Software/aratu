@@ -87,8 +87,8 @@ text, an image or a text field by its role; a check box with a value of 1 or 0 w
 or not, a slider when it steps; not enabled when off, selected when picked. Each answers for its
 frame in the screen's coordinates when asked, so a window that moves needs no news. A press or a
 step from a reader goes into a queue and wakes the event loop, which does it for the app after the
-next frame. Until a reader first asks for the elements there are none: from then on the shell
-tells them after each frame, when they changed, with `AXLayoutChanged`.
+next frame. The shell tells the elements after the first frame; once a reader has asked for them,
+after each frame, when they changed, with `AXLayoutChanged`.
 
 ## Alternatives Considered
 
@@ -113,7 +113,7 @@ its inbox's heading, its count and a button for each row, named by what the row 
 the first opened the message, whose flag was a check box that a press took from 0 to 1, and whose
 back button was where it shows, 8 points from the window's left and 9 below its title bar. With no
 reader, `list --auto` kept 81 to 116 µs of main thread a frame at its median. A reader's first
-question gets no elements, and the next ones get them, once the shell has had a frame.
+question gets the screen as it was at the first frame, and the next ones what it is.
 
 Two readers check it from outside the app's code. `crates/aratu-android/test.sh` is an
 instrumentation that uses `mail` by its nodes and events alone. `crates/aratu-metal/test.sh` loads a
