@@ -1,6 +1,6 @@
 [package]
 name = "tiles"
-description = "A screen built from elements: tap a tile and only that tile repaints."
+description = "A grid of tiles: tapping one repaints only that tile."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,9 +9,8 @@ publish.workspace = true
 [dependencies]
 aratu-render.workspace = true
 aratu-scene.workspace = true
-aratu-shell.workspace = true
 aratu-ui.workspace = true
-png.workspace = true
+support = { path = "../support" }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 aratu-metal.workspace = true

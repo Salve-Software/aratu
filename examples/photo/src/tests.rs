@@ -1,78 +1,76 @@
-use aratu_ui::Headless;
+use aratu_ui::{Headless, ImageSource};
 
 use super::{chart, screen};
 
-/// How many times as large as it fits the chart is shown.
-fn larger(app: &Headless) -> f32 {
+const CENTER: [f32; 2] = [200.0, 420.0];
+
+fn open(pages: usize) -> Headless {
+    let pictures: Vec<ImageSource> = vec![chart::draw().into(); pages];
+    Headless::new(402.0, 874.0, 3.0, move || screen(pictures, None))
+}
+
+fn zoom_in(app: &mut Headless) {
+    app.pinch(CENTER, [60.0, 180.0], 0.0, 0.3);
+    app.settle();
+}
+
+fn zoom_of(app: &Headless) -> f32 {
     let layers = app.scene().layers().iter();
     let scales = layers.map(|layer| layer.placement().transform.scale());
     scales.fold(1.0, f32::max)
 }
 
 #[test]
-fn the_chart_is_enlarged_moved_and_comes_back() {
-    let mut app = Headless::new(402.0, 874.0, 3.0, || screen(vec![chart().into()], None));
-    app.pinch([200.0, 420.0], [60.0, 180.0], 0.0, 0.3);
+fn the_chart_zooms_pans_and_goes_back_with_a_double_tap() {
+    let mut app = open(1);
+    zoom_in(&mut app);
+    let zoom = zoom_of(&app);
+    assert!((2.0..3.2).contains(&zoom), "zoomed {zoom} times");
+    app.drag(CENTER, [60.0, 420.0], 0.2);
     app.settle();
-    let enlarged = larger(&app);
-    assert!((2.0..3.2).contains(&enlarged), "{enlarged} times");
-    app.drag([200.0, 420.0], [60.0, 420.0], 0.2);
-    app.settle();
-    assert_eq!(larger(&app), enlarged);
+    assert_eq!(zoom_of(&app), zoom);
     app.advance(1.0);
     for _ in 0..2 {
-        app.tap_at(200.0, 420.0);
+        app.tap_at(CENTER[0], CENTER[1]);
     }
     app.settle();
-    assert_eq!(larger(&app), 1.0);
+    assert_eq!(zoom_of(&app), 1.0);
 }
 
-/// The tallest glyph shown in pixels of the atlas, and how many times as large it shows at most.
-fn finest_glyph(app: &Headless) -> (u16, f32) {
-    let scene = app.scene();
-    let mut finest = (0, 1.0_f32);
-    for layer in scene.order().iter().map(|id| &scene[*id]) {
-        let store = &layer.glyphs;
-        let shown = store.rects().iter().zip(store.styles());
-        for (_, style) in shown.filter(|(rect, _)| rect.w > 0.0) {
-            finest.0 = finest.0.max(style.atlas[3]);
-            finest.1 = finest.1.max(layer.placement().transform.scale());
-        }
-    }
-    finest
+fn tallest_glyph_pixels(app: &Headless) -> u16 {
+    let layers = app.scene().layers().iter();
+    let glyphs = layers.flat_map(|layer| {
+        let glyphs = layer.glyphs.rects().iter().zip(layer.glyphs.styles());
+        glyphs.filter(|(rect, _)| rect.w > 0.0)
+    });
+    glyphs.map(|(_, style)| style.atlas[3]).max().unwrap_or(0)
 }
 
 #[test]
-fn the_names_on_the_chart_grow_with_it_and_are_drawn_anew_for_that_size() {
-    let mut app = Headless::new(402.0, 874.0, 3.0, || screen(vec![chart().into()], None));
-    let (tallest, larger) = finest_glyph(&app);
-    assert_eq!(larger, 1.0);
-    app.pinch([200.0, 420.0], [60.0, 180.0], 0.0, 0.3);
-    app.settle();
+fn the_legend_is_rasterized_again_for_the_zoom() {
+    let mut app = open(1);
+    let before = tallest_glyph_pixels(&app);
+    zoom_in(&mut app);
     app.advance(0.15);
-    let (finer, enlarged) = finest_glyph(&app);
-    assert!(enlarged > 2.0, "the names grow with the chart: {enlarged}");
-    let ratio = f32::from(finer) / f32::from(tallest);
+    let after = tallest_glyph_pixels(&app);
+    let zoom = zoom_of(&app);
     assert!(
-        ratio >= enlarged * 0.9,
-        "{tallest} to {finer} pixels at {enlarged} times"
+        f32::from(after) >= f32::from(before) * zoom * 0.9,
+        "{before} to {after} pixels at {zoom} times"
     );
 }
 
 #[test]
-fn the_hint_stays_over_a_photo_enlarged_in_a_gallery() {
-    let mut app = Headless::new(402.0, 874.0, 3.0, || screen(vec![chart().into(); 2], None));
-    let order = |app: &Headless| {
+fn the_hint_stays_above_a_zoomed_photo() {
+    let mut app = open(2);
+    let is_hint_above = |app: &Headless| {
         let scene = app.scene();
         let layers = || scene.order().iter().map(|id| &scene[*id]).enumerate();
         let hint = layers().rfind(|(_, layer)| !layer.glyphs.is_empty());
         let photo = layers().rfind(|(_, layer)| !layer.pictures.is_empty());
-        (hint.expect("the hint").0, photo.expect("a photo").0)
+        hint.expect("the hint").0 > photo.expect("a photo").0
     };
-    let (hint, photo) = order(&app);
-    assert!(hint > photo, "over it at rest: {hint} and {photo}");
-    app.pinch([200.0, 420.0], [60.0, 180.0], 0.0, 0.3);
-    app.settle();
-    let (hint, photo) = order(&app);
-    assert!(hint > photo, "over it enlarged: {hint} and {photo}");
+    assert!(is_hint_above(&app));
+    zoom_in(&mut app);
+    assert!(is_hint_above(&app));
 }

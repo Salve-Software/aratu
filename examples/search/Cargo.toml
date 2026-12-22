@@ -1,6 +1,6 @@
 [package]
 name = "search"
-description = "A hundred thousand names, searched in the background as one types."
+description = "Search among 100,000 names, on another thread."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,8 +8,7 @@ publish.workspace = true
 
 [dependencies]
 aratu-ui.workspace = true
-
-# The Android entry point is an exported symbol, which `unsafe_code` covers.
+support = { path = "../support" }
 
 [lints]
 workspace = true

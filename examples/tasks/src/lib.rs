@@ -1,13 +1,22 @@
-//! Things to do: written at the top, checked with a tap, which sends them under the others, and
-//! taken out by a finger that throws them aside.
+//! A to-do list: tap a task to complete it, and swipe it to the left to delete it.
+
+mod model;
+#[cfg(test)]
+mod tests;
 
 use std::time::Duration;
 
 use aratu_ui::{
-    Align, Appearance, Config, Element, Icon, Insets, Memo, Pan, PanAxis, PanPhase, Rgba, Role,
-    Signal, Spring, Transition, after, appearance, batch, column, icon, measured_list, memo, rich,
-    row, safe_area, signal, sleep, span, spawn, spring, spring_from, text, text_input,
+    Align, Config, Element, Error, Icon, Insets, Memo, Pan, PanAxis, PanPhase, Rgba, Role, Signal,
+    Spring, Transition, batch, column, icon, light_dark, measured_list, memo, rich, row, safe_area,
+    signal, sleep, span, spawn, spring, spring_from, text, text_input,
 };
+use support::{Arguments, script};
+
+use model::{SAMPLES, Task, Tasks};
+
+const USAGE: &str = "\
+  --count N        tasks to start with (default 9, or 1000 with --auto)";
 
 const OPEN: Icon = Icon::new(include_str!("../icons/open.svg"));
 const DONE: Icon = Icon::new(include_str!("../icons/done.svg"));
@@ -15,267 +24,185 @@ const DELETE: Icon = Icon::new(include_str!("../icons/delete.svg"));
 
 const RED: Rgba = Rgba::hex(0xdc2626);
 const ACCENT: Rgba = Rgba::hex(0x0d9488);
-/// The part of its width a task is dragged by to be taken out when it is let go of.
-const FAR: f32 = 0.35;
-/// How fast one has to be thrown for the same, in points a second.
-const FAST: f32 = 700.0;
-/// How long what the app does by itself takes from one thing to the next.
-const PACE: Duration = Duration::from_millis(800);
+const DARK_BACKGROUND: Rgba = Rgba::hex(0x0f172a);
 
-const FIRST: [&str; 9] = [
-    "Look up when the tide is low",
-    "Fill the water bottles",
-    "Find the mask and the snorkel",
-    "Put on sunscreen, twenty minutes before leaving and again every two hours",
-    "Charge the camera",
-    "Ask the neighbors for the big umbrella",
-    "Cut some fruit",
-    "Bring a bag for the trash",
-    "Tell somebody where we are going and when we will be back",
-];
+const SPRING: Spring = Spring::new(2.8, 0.95);
+const DELETE_DISTANCE: f32 = 0.35;
+const DELETE_SPEED: f32 = 700.0;
+const DELETE_DURATION: Duration = Duration::from_millis(160);
+const SCRIPT_INTERVAL: Duration = Duration::from_millis(800);
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Task {
-    id: u32,
-    words: String,
-    done: bool,
-}
-
-/// What there is to do, with what was done under the rest.
-#[derive(Clone, Copy)]
-pub struct Tasks {
-    all: Signal<Vec<Task>>,
-    next: Signal<u32>,
-}
-
-impl Tasks {
-    /// So many tasks, the same few over and over.
-    pub fn new(count: usize) -> Self {
-        let tasks = (0..).zip(FIRST.into_iter().cycle()).take(count);
-        let tasks = tasks.map(|(id, words)| Task {
-            id,
-            words: words.to_owned(),
-            done: false,
-        });
-        Self {
-            all: signal(tasks.collect()),
-            next: signal(u32::try_from(count).unwrap_or(u32::MAX)),
+/// Runs the example with the options of a command line.
+pub fn run(mut arguments: Arguments) -> Result<(), Error> {
+    let count = arguments.option("--count");
+    let options = arguments.finish(USAGE);
+    let is_scripted = options.auto;
+    let count = count.unwrap_or(if is_scripted { 1_000 } else { SAMPLES.len() });
+    let config = Config {
+        title: "Aratu: tasks".into(),
+        size: (420.0, 760.0),
+        dark_background: Some(DARK_BACKGROUND),
+        ..Config::default()
+    };
+    options.run(config, move || {
+        let tasks = Tasks::new(count);
+        if is_scripted {
+            edit_repeatedly(tasks);
         }
-    }
-
-    pub fn add(self, words: &str) {
-        let (id, words) = (self.next.get_untracked(), words.trim().to_owned());
-        if !words.is_empty() {
-            let done = false;
-            self.next.set(id + 1);
-            self.all
-                .update(|all| all.insert(0, Task { id, words, done }));
-        }
-    }
-
-    /// Checks a task, which goes to the top of the ones done, or puts it back at the end of the rest.
-    fn toggle(self, id: u32) {
-        self.all.update(|all| {
-            if let Some(at) = all.iter().position(|task| task.id == id) {
-                let mut task = all.remove(at);
-                task.done = !task.done;
-                let rest = all.iter().take_while(|task| !task.done).count();
-                all.insert(rest, task);
-            }
-        });
-    }
-
-    fn remove(self, id: u32) {
-        self.all.update(|all| all.retain(|task| task.id != id));
-    }
-
-    fn id_at(self, index: usize) -> Option<u32> {
-        self.all.with(|all| all.get(index).map(|task| task.id))
-    }
-
-    fn left(self) -> usize {
-        self.all
-            .with(|all| all.iter().filter(|task| !task.done).count())
-    }
+        screen(tasks)
+    })
 }
 
-/// Checks tasks, adds some and takes others out, over and over.
-pub fn work(tasks: Tasks, turn: usize) {
-    after(PACE, move || {
+fn edit_repeatedly(tasks: Tasks) {
+    script::every(SCRIPT_INTERVAL, move |step| {
         let third = tasks.id_at(2);
-        match (turn % 4, third) {
+        match (step % 4, third) {
             (0 | 2, Some(id)) => tasks.toggle(id),
             (1, Some(id)) => tasks.remove(id),
-            _ => tasks.add(FIRST[turn % FIRST.len()]),
+            _ => tasks.add(SAMPLES[step % SAMPLES.len()]),
         }
-        work(tasks, turn + 1);
     });
 }
 
-/// The spring that all rows go by.
-fn model() -> Spring {
-    Spring::new(2.8, 0.95)
+fn title_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::hex(0x0f172a), Rgba::hex(0xf1f5f9))
 }
 
-fn shade(light: u32, dark: u32) -> impl Fn() -> Rgba + Copy {
-    move || {
-        Rgba::hex(match appearance() {
-            Appearance::Light => light,
-            Appearance::Dark => dark,
-        })
-    }
+fn muted_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::hex(0x94a3b8), Rgba::hex(0x64748b))
 }
 
-/// Follows a finger to the left, and takes the task out when it went far or fast enough.
-fn drag(tasks: Tasks, own: Memo<Task>, aside: Signal<f32>, pan: Pan) {
-    let (by, speed, width) = (pan.by[0].min(0.0), pan.speed[0], pan.size[0]);
-    let goes = by < -FAR * width || (speed < -FAST && by < 0.0);
+fn separator() -> Element {
+    row()
+        .height(1.0)
+        .background(light_dark(Rgba::hex(0xe2e8f0), Rgba::hex(0x1e293b)))
+}
+
+fn swipe(pan: Pan, offset: Signal<f32>, delete: impl FnOnce() + 'static) {
+    let distance = pan.by[0].min(0.0);
+    let speed = pan.speed[0];
+    let width = pan.size[0];
+    let is_far = distance < -DELETE_DISTANCE * width;
+    let is_fast = distance < 0.0 && speed < -DELETE_SPEED;
     match pan.phase {
-        PanPhase::Moved => aside.set(by),
-        PanPhase::Released if goes => {
-            let id = own.with_untracked(|own| own.id);
-            spring_from(aside, -width, speed, model());
+        PanPhase::Moved => offset.set(distance),
+        PanPhase::Released if is_far || is_fast => {
+            spring_from(offset, -width, speed, SPRING);
             spawn(async move {
-                sleep(Duration::from_millis(160)).await;
-                tasks.remove(id);
+                sleep(DELETE_DURATION).await;
+                delete();
             });
         }
-        PanPhase::Released | PanPhase::Cancelled => spring(aside, 0.0, model()),
+        PanPhase::Released | PanPhase::Cancelled => spring(offset, 0.0, SPRING),
     }
 }
 
-fn task(tasks: Tasks, index: Signal<usize>) -> Element {
-    let own = memo(move || {
-        let own = tasks.all.with(|all| all.get(index.get()).cloned());
-        own.unwrap_or_default()
-    });
-    let done = move || own.with(|own| own.done);
-    let ink = shade(0x0f172a, 0xf1f5f9);
-    let muted = shade(0x94a3b8, 0x64748b);
-    let aside = signal(0.0_f32);
-    let words = move || {
-        let words = span(own.with(|own| own.words.clone()));
-        vec![if done() { words.strike() } else { words }]
-    };
-    let paper = row()
-        .align(Align::Center)
-        .gap(12.0)
-        .padding(14.0)
-        .background(shade(0xffffff, 0x0f172a))
-        .offset(move || [aside.get(), 0.0])
-        .on_tap(move || tasks.toggle(own.with_untracked(|own| own.id)))
-        .on_pan(PanAxis::Horizontal, move |pan| drag(tasks, own, aside, pan))
-        .accessibility_role(Role::Button)
-        .accessibility_checked(done)
-        .child(
-            icon(move || if done() { DONE } else { OPEN })
-                .font_size(22.0)
-                .color(move || if done() { ACCENT } else { muted() }),
-        )
-        .child(
-            rich(words)
-                .font_size(16.0)
-                .line_height(22.0)
-                .color(move || if done() { muted() } else { ink() })
-                .grow(1.0)
-                .shrink(1.0),
-        );
-    let beneath = row()
+fn task_row(tasks: Tasks, index: Signal<usize>) -> Element {
+    let task = memo(move || tasks.at(index.get()).unwrap_or_default());
+    let offset = signal(0.0);
+    column()
+        .animate_layout(SPRING)
+        .transition(Transition::fade().spring(SPRING))
+        .child(delete_background(offset))
+        .child(task_content(tasks, task, offset))
+        .child(separator())
+}
+
+fn delete_background(offset: Signal<f32>) -> Element {
+    row()
         .absolute()
         .inset(0.0)
         .align(Align::Center)
         .padding(18.0)
         .background(RED)
-        .opacity(move || f32::from(u8::from(aside.get() < 0.0)))
+        .opacity(move || if offset.get() < 0.0 { 1.0 } else { 0.0 })
         .accessibility_hidden()
         .child(row().grow(1.0))
-        .child(icon(DELETE).font_size(22.0).color(Rgba::WHITE));
-    column()
-        .animate_layout(model())
-        .transition(Transition::fade().spring(model()))
-        .child(beneath)
-        .child(paper)
-        .child(row().height(1.0).background(shade(0xe2e8f0, 0x1e293b)))
+        .child(icon(DELETE).font_size(22.0).color(Rgba::WHITE))
 }
 
-pub fn screen(tasks: Tasks) -> Element {
-    let ink = shade(0x0f172a, 0xf1f5f9);
-    let muted = shade(0x64748b, 0x94a3b8);
+fn task_content(tasks: Tasks, task: Memo<Task>, offset: Signal<f32>) -> Element {
+    let is_done = move || task.with(|task| task.is_done);
+    let id = move || task.with_untracked(|task| task.id);
+    let muted = muted_color();
+    let title = title_color();
+    let check = icon(move || if is_done() { DONE } else { OPEN })
+        .font_size(22.0)
+        .color(move || if is_done() { ACCENT } else { muted() });
+    let label = rich(move || {
+        let label = span(task.with(|task| task.text.clone()));
+        vec![if is_done() { label.strike() } else { label }]
+    });
+    let label = label
+        .font_size(16.0)
+        .line_height(22.0)
+        .color(move || if is_done() { muted() } else { title() })
+        .grow(1.0)
+        .shrink(1.0);
+    row()
+        .align(Align::Center)
+        .gap(12.0)
+        .padding(14.0)
+        .background(light_dark(Rgba::WHITE, DARK_BACKGROUND))
+        .offset(move || [offset.get(), 0.0])
+        .on_tap(move || tasks.toggle(id()))
+        .on_pan(PanAxis::Horizontal, move |pan| {
+            swipe(pan, offset, move || tasks.remove(id()));
+        })
+        .accessibility_role(Role::Button)
+        .accessibility_checked(is_done)
+        .child(check)
+        .child(label)
+}
+
+fn header(tasks: Tasks) -> Element {
+    let title = text("To do")
+        .font_size(30.0)
+        .bold()
+        .color(title_color())
+        .grow(1.0)
+        .accessibility_role(Role::Header);
+    let remaining = text(move || format!("{} left", tasks.remaining()))
+        .font_size(15.0)
+        .color(light_dark(Rgba::hex(0x64748b), Rgba::hex(0x94a3b8)))
+        .tabular_figures();
     let draft = signal(String::new());
     let field = text_input(draft)
         .placeholder("Something to do")
-        .on_submit(move |words| {
+        .on_submit(move |text| {
             batch(|| {
-                tasks.add(words);
+                tasks.add(text);
                 draft.set(String::new());
             });
         })
         .font_size(17.0)
-        .color(ink)
+        .color(title_color())
         .tint(ACCENT)
         .padding(12.0)
         .radius(10.0)
-        .background(shade(0xf1f5f9, 0x1e293b));
-    let title = row()
-        .align(Align::Baseline)
-        .child(
-            text("To do")
-                .font_size(30.0)
-                .bold()
-                .color(ink)
-                .grow(1.0)
-                .accessibility_role(Role::Header),
-        )
-        .child(
-            text(move || format!("{} left", tasks.left()))
-                .font_size(15.0)
-                .color(muted)
-                .tabular_figures(),
-        );
-    let count = move || tasks.all.with(Vec::len);
-    let rows = measured_list(count, 51.0, move |index| task(tasks, index))
-        .keys(move |index| tasks.id_at(index))
-        .grow(1.0)
-        .shrink(1.0)
-        .padding_edges(|| Insets {
-            bottom: safe_area().bottom,
-            ..Insets::default()
-        });
-    let head = column()
+        .background(light_dark(Rgba::hex(0xf1f5f9), Rgba::hex(0x1e293b)));
+    column()
         .gap(12.0)
-        .padding_edges(|| {
-            let top = safe_area().top;
-            Insets::all(16.0)
-                + Insets {
-                    top,
-                    ..Insets::default()
-                }
-        })
-        .child(title)
-        .child(field);
+        .padding_edges(|| Insets::all(16.0) + Insets::top(safe_area().top))
+        .child(row().align(Align::Baseline).child(title).child(remaining))
+        .child(field)
+}
+
+fn screen(tasks: Tasks) -> Element {
+    let rows = measured_list(
+        move || tasks.len(),
+        51.0,
+        move |index| task_row(tasks, index),
+    )
+    .keys(move |index| tasks.id_at(index))
+    .grow(1.0)
+    .shrink(1.0)
+    .padding_edges(|| Insets::bottom(safe_area().bottom));
     column()
         .fill()
-        .child(head)
-        .child(row().height(1.0).background(shade(0xe2e8f0, 0x1e293b)))
+        .child(header(tasks))
+        .child(separator())
         .child(rows)
 }
 
-pub fn config() -> Config {
-    Config {
-        title: "Aratu: tasks".into(),
-        size: (420.0, 760.0),
-        dark_background: Some(Rgba::hex(0x0f172a)),
-        ..Config::default()
-    }
-}
-
-aratu_ui::android_main!(|| aratu_ui::run(config(), || {
-    let tasks = Tasks::new(FIRST.len());
-    if option_env!("ARATU_SCRIPT") == Some("--auto") {
-        work(tasks, 0);
-    }
-    screen(tasks)
-}));
-
-#[cfg(test)]
-mod tests;
+aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

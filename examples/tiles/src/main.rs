@@ -1,266 +1,133 @@
-//! A screen built from elements: tapping a tile repaints only that tile.
+//! A grid of tiles: tapping one repaints only that tile.
 
-use std::io::Write;
+mod screenshot;
+
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use aratu_shell::{Backend, Config, Tick};
-use aratu_ui::{Element, Insets, Rgba, Signal, batch, column, memo, row, safe_area, signal, text};
-
-const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
-const PANEL: Rgba = Rgba::hex(0x1e293b);
-const DIM: Rgba = Rgba::hex(0x334155);
-const LIT: Rgba = Rgba::hex(0x22d3ee);
-const DONE: Rgba = Rgba::hex(0x4ade80);
-const INK: Rgba = Rgba::hex(0xe2e8f0);
-const MUTED: Rgba = Rgba::hex(0x94a3b8);
-const TILE: f32 = 44.0;
+use aratu_ui::{
+    Config, Element, Insets, Rgba, Signal, Tick, batch, column, memo, row, safe_area, signal, text,
+};
+use support::Arguments;
 
 const USAGE: &str = "\
-usage: tiles [options]
-
   --count N        tiles on the screen (default 180)
-  --auto           flip tiles without input
-  --churn N        with --auto, tiles flipped per frame (default 8)
-  --spin           with --auto, turn and pulse every tile each frame instead of flipping
-  --frames N       stop after N frames and print a report
-  --json           print the report as one line of JSON
-  --backend NAME   wgpu, metal, surface, layers or adaptive (the default on macOS)
-  --screenshot P   render one frame offscreen to a PNG and exit (Apple only)";
+  --churn N        with --auto, tiles toggled per frame (default 8)
+  --spin           with --auto, rotate and scale every tile in each frame instead
+  --screenshot P   render one frame to a PNG file, on Apple systems, and exit";
 
-struct Args {
-    count: usize,
-    auto: bool,
-    churn: usize,
-    spin: bool,
-    frames: Option<u64>,
-    json: bool,
-    backend: Backend,
-    screenshot: Option<std::path::PathBuf>,
-}
+const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
+const PANEL_COLOR: Rgba = Rgba::hex(0x1e293b);
+const OFF_COLOR: Rgba = Rgba::hex(0x334155);
+const ON_COLOR: Rgba = Rgba::hex(0x22d3ee);
+const COMPLETE_COLOR: Rgba = Rgba::hex(0x4ade80);
+const TEXT_COLOR: Rgba = Rgba::hex(0xe2e8f0);
+const MUTED_COLOR: Rgba = Rgba::hex(0x94a3b8);
+const TILE_SIZE: f32 = 44.0;
 
-impl Args {
-    fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let mut parsed = Self {
-            count: 180,
-            auto: false,
-            churn: 8,
-            spin: false,
-            frames: None,
-            json: false,
-            backend: Backend::Auto,
-            screenshot: None,
+fn main() -> ExitCode {
+    let mut arguments = Arguments::from_env();
+    let count = arguments.option("--count").unwrap_or(180);
+    let churn = arguments.option("--churn").unwrap_or(8);
+    let is_spinning = arguments.flag("--spin");
+    let screenshot_path: Option<PathBuf> = arguments.option("--screenshot");
+    let options = arguments.finish(USAGE);
+
+    let tiles: Vec<Signal<bool>> = (0..count).map(|_| signal(false)).collect();
+    let clock = is_spinning.then(|| signal(1.0));
+    let result = if let Some(path) = screenshot_path {
+        for tile in tiles.iter().step_by(3) {
+            tile.set(true);
+        }
+        screenshot::save(&path, screen(tiles, clock))
+    } else {
+        let config = Config {
+            title: format!("Aratu: {count} tiles"),
+            size: (432.0, 900.0),
+            background: BACKGROUND,
+            ..Config::default()
         };
-        while let Some(flag) = args.next() {
-            let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));
-            match flag.as_str() {
-                "--count" => parsed.count = number(&flag, &value()?)?,
-                "--churn" => parsed.churn = number(&flag, &value()?)?,
-                "--frames" => parsed.frames = Some(number(&flag, &value()?)?),
-                "--backend" => parsed.backend = backend(&value()?)?,
-                "--screenshot" => parsed.screenshot = Some(value()?.into()),
-                "--auto" => parsed.auto = true,
-                "--spin" => parsed.spin = true,
-                "--json" => parsed.json = true,
-                "--help" | "-h" => return Err(String::new()),
-                _ => return Err(format!("unknown option {flag}")),
+        let on_frame: Box<dyn FnMut(Tick) -> bool> = match clock {
+            _ if !options.auto => Box::new(|_| false),
+            Some(clock) => Box::new(move |tick| {
+                clock.set(tick.time.as_secs_f32());
+                true
+            }),
+            None => Box::new(toggle_repeatedly(tiles.clone(), churn)),
+        };
+        let clock = clock.filter(|_| options.auto);
+        let run = options.run_with(config, move || screen(tiles, clock), on_frame);
+        run.map_err(Into::into)
+    };
+    if let Err(error) = result {
+        eprintln!("tiles: {error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+fn toggle_repeatedly(tiles: Vec<Signal<bool>>, churn: usize) -> impl FnMut(Tick) -> bool {
+    let mut random = 0_usize;
+    move |_| {
+        if tiles.is_empty() {
+            return false;
+        }
+        batch(|| {
+            for _ in 0..churn {
+                random = (random * 1_103_515_245 + 12_345) % 2_147_483_648;
+                tiles[random % tiles.len()].update(|is_on| *is_on = !*is_on);
             }
-        }
-        Ok(parsed)
+        });
+        true
     }
 }
 
-fn number<T: std::str::FromStr>(flag: &str, text: &str) -> Result<T, String> {
-    text.parse()
-        .map_err(|_| format!("{flag} expects a number, got {text:?}"))
-}
-
-fn backend(name: &str) -> Result<Backend, String> {
-    match name {
-        "wgpu" => Ok(Backend::Wgpu),
-        "metal" => Ok(Backend::Metal),
-        "surface" => Ok(Backend::Surface),
-        "layers" => Ok(Backend::Layers),
-        "adaptive" => Ok(Backend::Adaptive),
-        _ => Err(format!(
-            "--backend expects wgpu, metal, surface, layers or adaptive, got {name:?}"
-        )),
-    }
-}
-
-fn tile(on: Signal<bool>, index: usize, clock: Option<Signal<f32>>) -> Element {
+fn tile(is_on: Signal<bool>, index: usize, clock: Option<Signal<f32>>) -> Element {
     let tile = row()
-        .size(TILE, TILE)
+        .size(TILE_SIZE, TILE_SIZE)
         .radius(10.0)
-        .background(move || if on.get() { LIT } else { DIM })
-        .on_tap(move || on.update(|lit| *lit = !*lit));
-    match clock {
-        Some(clock) => {
-            let phase = index as f32;
-            tile.rotation(move || turn(clock.get(), phase))
-                .scale(move || pulse(clock.get(), phase))
-        }
-        None => tile,
-    }
-}
-
-/// The angle of a spinning tile, the same in every arm of the benchmark.
-fn turn(seconds: f32, phase: f32) -> f32 {
-    seconds * 1.5 + phase * 0.07
-}
-
-fn pulse(seconds: f32, phase: f32) -> f32 {
-    0.85 + 0.15 * (seconds * 2.0 + phase * 0.13).sin()
+        .background(move || if is_on.get() { ON_COLOR } else { OFF_COLOR })
+        .on_tap(move || is_on.update(|is_on| *is_on = !*is_on));
+    let Some(clock) = clock else { return tile };
+    let phase = index as f32;
+    tile.rotation(move || clock.get() * 1.5 + phase * 0.07)
+        .scale(move || 0.85 + 0.15 * (clock.get() * 2.0 + phase * 0.13).sin())
 }
 
 fn screen(tiles: Vec<Signal<bool>>, clock: Option<Signal<f32>>) -> Element {
-    let lit = {
-        let tiles = tiles.clone();
-        memo(move || tiles.iter().filter(|tile| tile.get()).count())
-    };
     let total = tiles.len();
+    let counted = tiles.clone();
+    let lit = memo(move || counted.iter().filter(|is_on| is_on.get()).count());
+    let title = text("Aratu").font_size(22.0).color(TEXT_COLOR);
+    let summary = text(move || format!("{} of {total} lit", lit.get()))
+        .font_size(14.0)
+        .color(MUTED_COLOR);
+    let header = column()
+        .padding(14.0)
+        .gap(2.0)
+        .radius(14.0)
+        .background(PANEL_COLOR)
+        .child(title)
+        .child(summary);
+    let status = row().height(10.0).radius(5.0).background(move || {
+        if lit.get() == total {
+            COMPLETE_COLOR
+        } else {
+            PANEL_COLOR
+        }
+    });
+    let grid = row().wrap().gap(8.0).children(
+        tiles
+            .into_iter()
+            .enumerate()
+            .map(move |(index, is_on)| tile(is_on, index, clock)),
+    );
     column()
         .fill()
         .padding_edges(|| safe_area() + Insets::all(16.0))
         .gap(12.0)
         .background(BACKGROUND)
-        .child(
-            column()
-                .padding(14.0)
-                .gap(2.0)
-                .radius(14.0)
-                .background(PANEL)
-                .child(text("Aratu").font_size(22.0).color(INK))
-                .child(
-                    text(move || format!("{} of {total} lit", lit.get()))
-                        .font_size(14.0)
-                        .color(MUTED),
-                ),
-        )
-        .child(
-            row()
-                .height(10.0)
-                .radius(5.0)
-                .background(move || if lit.get() == total { DONE } else { PANEL }),
-        )
-        .child(
-            row().wrap().gap(8.0).children(
-                tiles
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(index, on)| tile(on, index, clock)),
-            ),
-        )
-}
-
-#[cfg(target_vendor = "apple")]
-fn screenshot(path: &std::path::Path, root: Element) -> Result<(), Box<dyn std::error::Error>> {
-    use aratu_metal::{Gpu, Offscreen, QuadRenderer};
-    use aratu_render::Viewport;
-
-    let (width, height, scale) = (432.0, 900.0, 2.0);
-    let viewport = Viewport {
-        width: (width * scale) as u32,
-        height: (height * scale) as u32,
-        scale,
-    };
-    let mut scene = aratu_scene::Scene::new();
-    aratu_ui::mount(&mut scene, root, width, height, scale);
-
-    let gpu = Gpu::new()?;
-    let mut renderer = QuadRenderer::new(&gpu, Offscreen::FORMAT)?;
-    let target = Offscreen::new(&gpu, viewport.width, viewport.height)?;
-    renderer.sync(&mut scene, viewport);
-    let (pixels, _) = target.screenshot(&gpu, &mut renderer, BACKGROUND);
-
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, viewport.width, viewport.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(&pixels)?;
-    Ok(())
-}
-
-#[cfg(not(target_vendor = "apple"))]
-fn screenshot(_: &std::path::Path, _: Element) -> Result<(), Box<dyn std::error::Error>> {
-    Err("--screenshot needs the Metal backend".into())
-}
-
-fn announce_first_frame() {
-    println!("first-frame");
-    let _ = std::io::stdout().flush();
-}
-
-fn main() -> ExitCode {
-    let args = match Args::parse(std::env::args().skip(1)) {
-        Ok(args) => args,
-        Err(problem) => {
-            if !problem.is_empty() {
-                eprintln!("tiles: {problem}\n");
-            }
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
-
-    let config = Config {
-        title: format!("Aratu: {} tiles", args.count),
-        size: (432.0, 900.0),
-        background: BACKGROUND,
-        max_frames: args.frames,
-        on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
-        backend: args.backend,
-        ..Config::default()
-    };
-
-    let tiles: Vec<Signal<bool>> = (0..args.count).map(|_| signal(false)).collect();
-    if let Some(path) = &args.screenshot {
-        for tile in tiles.iter().step_by(3) {
-            tile.set(true);
-        }
-        let clock = args.spin.then(|| signal(1.0_f32));
-        return match screenshot(path, screen(tiles, clock)) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("tiles: {error}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    let flipped = tiles.clone();
-    let (auto, churn) = (args.auto, args.churn);
-    let clock = (args.auto && args.spin).then(|| signal(0.0_f32));
-    let mut cursor = 0usize;
-    let flip_some = move |tick: Tick| {
-        if !auto || flipped.is_empty() {
-            return false;
-        }
-        if let Some(clock) = clock {
-            clock.set(tick.time.as_secs_f32());
-            return true;
-        }
-        batch(|| {
-            for _ in 0..churn {
-                cursor = (cursor * 1_103_515_245 + 12_345) % 2_147_483_648;
-                flipped[cursor % flipped.len()].update(|lit| *lit = !*lit);
-            }
-        });
-        true
-    };
-
-    match aratu_ui::run_with(config, move || screen(tiles, clock), flip_some) {
-        Ok(report) => {
-            if args.frames.is_some() {
-                if args.json {
-                    println!("{}", report.to_json());
-                } else {
-                    println!("{report}");
-                }
-            }
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("tiles: {error}");
-            ExitCode::FAILURE
-        }
-    }
+        .child(header)
+        .child(status)
+        .child(grid)
 }

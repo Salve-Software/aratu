@@ -1,225 +1,249 @@
-//! A small browser. The page is the system's; the bar, the line that says how much of the page came
-//! and the sheet that comes over it are drawn by the app.
+//! A small web browser. The page is a native view, and the app draws the bar and the sheet.
 
 use std::time::Duration;
 
 use aratu_ui::{
-    Appearance, Config, Corners, Element, Icon, Insets, Keyboard, Rgba, Shadow, Signal, Spring,
-    Transition, Weight, after, appearance, column, icon, row, safe_area, show, signal, spawn, text,
+    Config, Corners, Element, Error, Icon, Insets, Justify, Keyboard, Rgba, Shadow, Signal, Spring,
+    Transition, Weight, column, icon, light_dark, row, safe_area, show, signal, spawn, text,
     text_input,
 };
 use aratu_web::Page;
+use support::{Arguments, script};
+
+const USAGE: &str = "\
+  --url URL        page to open first";
 
 const BACK: Icon = Icon::new(include_str!("../icons/back.svg"));
 const FORWARD: Icon = Icon::new(include_str!("../icons/forward.svg"));
 const RELOAD: Icon = Icon::new(include_str!("../icons/reload.svg"));
 const STOP: Icon = Icon::new(include_str!("../icons/stop.svg"));
 const MORE: Icon = Icon::new(include_str!("../icons/more.svg"));
-const HOME: &str = include_str!("../pages/home.html");
-const ACCENT: Rgba = Rgba::hex(0x0d9488);
-/// What the page is asked for the sheet to say.
-const COUNT: &str = "document.body.innerText.trim().split(/\\s+/).length";
-/// How long what the app does by itself takes from one thing to the next.
-const PACE: Duration = Duration::from_millis(1_200);
 
-/// A page, whether the sheet is over it, and how many words the sheet says it has.
+const HOME_PAGE: &str = include_str!("../pages/home.html");
+const COUNT_WORDS: &str = "document.body.innerText.trim().split(/\\s+/).length";
+
+const ACCENT: Rgba = Rgba::hex(0x0d9488);
+const DARK_BACKGROUND: Rgba = Rgba::hex(0x0f172a);
+const SCRIPT_INTERVAL: Duration = Duration::from_millis(1_200);
+
+/// Runs the example with the options of a command line.
+pub fn run(mut arguments: Arguments) -> Result<(), Error> {
+    let url: Option<String> = arguments.option("--url");
+    let options = arguments.finish(USAGE);
+    let is_scripted = options.auto;
+    let config = Config {
+        title: "Aratu: browser".into(),
+        size: (420.0, 760.0),
+        background: Rgba::hex(0xf8fafc),
+        dark_background: Some(DARK_BACKGROUND),
+        ..Config::default()
+    };
+    options.run(config, move || {
+        let browser = Browser::new();
+        if let Some(url) = url {
+            browser.page.load(url);
+        }
+        if is_scripted {
+            script::every(SCRIPT_INTERVAL, move |_| browser.toggle_sheet());
+        }
+        screen(browser)
+    })
+}
+
 #[derive(Clone, Copy)]
-pub struct Browser {
-    pub page: Page,
-    pub sheet: Signal<bool>,
-    pub words: Signal<Option<String>>,
+struct Browser {
+    page: Page,
+    has_sheet: Signal<bool>,
+    word_count: Signal<Option<String>>,
 }
 
 impl Browser {
-    /// A browser at the page the app has with it.
-    pub fn at_home() -> Self {
+    fn new() -> Self {
         let page = Page::new();
-        page.load_html(HOME);
+        page.load_html(HOME_PAGE);
         Self {
             page,
-            sheet: signal(false),
-            words: signal(None),
+            has_sheet: signal(false),
+            word_count: signal(None),
         }
     }
 
     fn open_sheet(self) {
-        self.words.set(None);
-        self.sheet.set(true);
+        self.word_count.set(None);
+        self.has_sheet.set(true);
         spawn(async move {
-            let count = self.page.evaluate(COUNT).await;
-            self.words
-                .set(Some(count.unwrap_or_else(|error| error.to_string())));
+            let count = self.page.evaluate(COUNT_WORDS).await;
+            let count = count.unwrap_or_else(|error| error.to_string());
+            self.word_count.set(Some(count));
         });
     }
-}
 
-/// Opens the sheet and puts it away, over and over.
-pub fn go_through(browser: Browser) {
-    after(PACE, move || {
-        match browser.sheet.get_untracked() {
-            true => browser.sheet.set(false),
-            false => browser.open_sheet(),
+    fn toggle_sheet(self) {
+        if self.has_sheet.get_untracked() {
+            self.has_sheet.set(false);
+        } else {
+            self.open_sheet();
         }
-        go_through(browser);
-    });
-}
-
-fn shade(light: u32, dark: u32) -> impl Fn() -> Rgba + Copy {
-    move || {
-        Rgba::hex(match appearance() {
-            Appearance::Light => light,
-            Appearance::Dark => dark,
-        })
     }
 }
 
-/// An address as it is written by hand, which may lack what says how to get there.
-fn whole(written: &str) -> String {
-    let written = written.trim();
-    match written.contains("://") {
-        true => written.to_owned(),
-        false => format!("https://{written}"),
+fn text_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::hex(0x0f172a), Rgba::hex(0xe2e8f0))
+}
+
+fn muted_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::hex(0x475569), Rgba::hex(0x94a3b8))
+}
+
+fn field_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::hex(0xe2e8f0), Rgba::hex(0x1e293b))
+}
+
+fn with_scheme(address: &str) -> String {
+    let address = address.trim();
+    if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("https://{address}")
     }
 }
 
-fn button(
-    shown: impl Fn() -> Icon + 'static,
-    says: &str,
-    works: impl Fn() -> bool + Copy + 'static,
-    tapped: impl Fn() + 'static,
+fn icon_button(
+    image: impl Fn() -> Icon + 'static,
+    label: &str,
+    is_enabled: impl Fn() -> bool + Copy + 'static,
+    on_tap: impl Fn() + 'static,
 ) -> Element {
     row()
         .size(40.0, 40.0)
         .center()
         .on_tap(move || {
-            if works() {
-                tapped();
+            if is_enabled() {
+                on_tap();
             }
         })
-        .accessibility_label(says)
-        .accessibility_disabled(move || !works())
-        .opacity(move || if works() { 1.0 } else { 0.3 })
-        .child(icon(shown).font_size(22.0).color(shade(0x0f172a, 0xe2e8f0)))
+        .accessibility_label(label)
+        .accessibility_disabled(move || !is_enabled())
+        .opacity(move || if is_enabled() { 1.0 } else { 0.3 })
+        .child(icon(image).font_size(22.0).color(text_color()))
 }
 
-fn bar(browser: Browser) -> Element {
-    let page = browser.page;
-    let written = signal(String::new());
-    let address = text_input(written)
+fn address_field(page: Page) -> Element {
+    let address = text_input(signal(String::new()))
         .placeholder("Search the web by address")
         .keyboard(Keyboard::Url)
-        .on_submit(move |address| page.load(whole(address)))
+        .on_submit(move |address| page.load(with_scheme(address)))
         .font_size(16.0)
-        .color(shade(0x0f172a, 0xe2e8f0))
+        .color(text_color())
         .grow(1.0);
-    let field = row()
+    row()
         .flex(1.0)
         .height(40.0)
         .center()
-        .padding_edges(Insets {
-            left: 12.0,
-            right: 12.0,
-            ..Insets::default()
-        })
+        .padding_edges(Insets::horizontal(12.0))
         .radius(10.0)
-        .background(shade(0xe2e8f0, 0x1e293b))
-        .child(address);
-    let turn = move || if page.is_loading() { STOP } else { RELOAD };
-    let turned = move || match page.is_loading() {
-        true => page.stop(),
-        false => page.reload(),
-    };
+        .background(field_color())
+        .child(address)
+}
+
+fn toolbar(browser: Browser) -> Element {
+    let page = browser.page;
+    let back = icon_button(
+        || BACK,
+        "Back",
+        move || page.can_go_back(),
+        move || page.go_back(),
+    );
+    let forward = icon_button(
+        || FORWARD,
+        "Forward",
+        move || page.can_go_forward(),
+        move || page.go_forward(),
+    );
+    let reload = icon_button(
+        move || if page.is_loading() { STOP } else { RELOAD },
+        "Load again",
+        || true,
+        move || {
+            if page.is_loading() {
+                page.stop();
+            } else {
+                page.reload();
+            }
+        },
+    );
+    let more = icon_button(|| MORE, "More", || true, move || browser.open_sheet());
     row()
         .center()
         .shrink(0.0)
         .padding_edges(|| {
-            let Insets {
-                top, left, right, ..
-            } = safe_area();
-            Insets {
-                top: top + 6.0,
-                right: right + 4.0,
-                bottom: 6.0,
-                left: left + 4.0,
-            }
+            let covered = Insets {
+                bottom: 0.0,
+                ..safe_area()
+            };
+            covered + Insets::vertical(6.0) + Insets::horizontal(4.0)
         })
-        .child(button(
-            || BACK,
-            "Back",
-            move || page.can_go_back(),
-            move || page.go_back(),
-        ))
-        .child(button(
-            || FORWARD,
-            "Forward",
-            move || page.can_go_forward(),
-            move || page.go_forward(),
-        ))
-        .child(field)
-        .child(button(turn, "Load again", || true, turned))
-        .child(button(
-            || MORE,
-            "More",
-            || true,
-            move || browser.open_sheet(),
-        ))
+        .child(back)
+        .child(forward)
+        .child(address_field(page))
+        .child(reload)
+        .child(more)
 }
 
-/// How much of the page came, as a line that is there while it does.
-fn progress(page: Page) -> Element {
-    let part = move || page.progress().clamp(0.0, 1.0);
+fn progress_bar(page: Page) -> Element {
+    let loaded = row()
+        .width_fraction(move || page.progress().clamp(0.0, 1.0))
+        .background(ACCENT)
+        .opacity(move || if page.is_loading() { 1.0 } else { 0.0 });
     row()
         .height(2.0)
         .shrink(0.0)
-        .background(shade(0xe2e8f0, 0x1e293b))
-        .child(
-            row()
-                .width_fraction(part)
-                .background(ACCENT)
-                .opacity(move || if page.is_loading() { 1.0 } else { 0.0 }),
-        )
+        .background(field_color())
+        .child(loaded)
 }
 
 fn sheet(browser: Browser) -> Element {
-    let page = browser.page;
-    let line = |words: Element| words.color(shade(0x475569, 0x94a3b8)).font_size(15.0);
-    let title = text(move || match page.title() {
-        title if title.is_empty() => String::from("A page with no title"),
-        title => title,
+    let title = text(move || {
+        let title = browser.page.title();
+        if title.is_empty() {
+            "Untitled page".to_owned()
+        } else {
+            title
+        }
     });
-    let count = text(move || match browser.words.get() {
+    let word_count = text(move || match browser.word_count.get() {
         Some(count) => format!("{count} words"),
-        None => String::from("Counting its words"),
+        None => "Counting its words".to_owned(),
     });
     let done = row()
         .height(48.0)
         .center()
-        .justify(aratu_ui::Justify::Center)
+        .justify(Justify::Center)
         .radius(12.0)
         .background(ACCENT)
-        .on_tap(move || browser.sheet.set(false))
+        .on_tap(move || browser.has_sheet.set(false))
         .child(
             text("Done")
                 .font_size(17.0)
                 .weight(Weight::SEMIBOLD)
-                .color(Rgba::hex(0xffffff)),
+                .color(Rgba::WHITE),
         );
-    let paper = column()
+    column()
         .absolute()
         .left(0.0)
         .right(0.0)
         .bottom(0.0)
         .gap(8.0)
         .padding_edges(|| {
-            let under_the_top = Insets {
+            let covered = Insets {
                 top: 0.0,
                 ..safe_area()
             };
-            under_the_top + Insets::all(20.0)
+            covered + Insets::all(20.0)
         })
         .radius(22.0)
         .corners(Corners::TOP)
-        .background(shade(0xffffff, 0x1e293b))
+        .background(light_dark(Rgba::WHITE, Rgba::hex(0x1e293b)))
         .shadow(Shadow {
             color: Rgba::new(15, 23, 42, 60),
             blur: 24.0,
@@ -231,87 +255,64 @@ fn sheet(browser: Browser) -> Element {
                 .slide([0.0, 1.0])
                 .spring(Spring::new(3.0, 1.0)),
         )
-        .child(
-            title
-                .font_size(22.0)
-                .bold()
-                .color(shade(0x0f172a, 0xf1f5f9)),
-        )
-        .child(line(count))
+        .child(title.font_size(22.0).bold().color(text_color()))
+        .child(word_count.font_size(15.0).color(muted_color()))
         .child(row().height(8.0))
-        .child(done);
-    let shadow = row()
+        .child(done)
+}
+
+fn sheet_over_scrim(browser: Browser) -> Element {
+    let scrim = row()
         .absolute()
         .inset(0.0)
         .background(Rgba::new(15, 23, 42, 110))
-        .on_tap(move || browser.sheet.set(false))
+        .on_tap(move || browser.has_sheet.set(false))
         .transition(Transition::fade());
-    column().absolute().inset(0.0).child(shadow).child(paper)
+    column()
+        .absolute()
+        .inset(0.0)
+        .child(scrim)
+        .child(sheet(browser))
 }
 
-pub fn screen(browser: Browser) -> Element {
+fn screen(browser: Browser) -> Element {
+    let sheet = show(
+        move || browser.has_sheet.get(),
+        move || sheet_over_scrim(browser),
+    );
     column()
         .fill()
-        .child(bar(browser))
-        .child(progress(browser.page))
+        .child(toolbar(browser))
+        .child(progress_bar(browser.page))
         .child(browser.page.element().flex(1.0))
-        .child(
-            show(move || browser.sheet.get(), move || sheet(browser))
-                .absolute()
-                .inset(0.0),
-        )
+        .child(sheet.absolute().inset(0.0))
 }
 
-pub fn config() -> Config {
-    Config {
-        title: "Aratu: browser".into(),
-        size: (420.0, 760.0),
-        background: Rgba::hex(0xf8fafc),
-        dark_background: Some(Rgba::hex(0x0f172a)),
-        ..Config::default()
-    }
-}
-
-aratu_ui::android_main!(|| aratu_ui::run(config(), || {
-    let browser = Browser::at_home();
-    if option_env!("ARATU_SCRIPT") == Some("--auto") {
-        go_through(browser);
-    }
-    screen(browser)
-}));
+aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
     use aratu_ui::Headless;
 
     use super::*;
 
     #[test]
-    fn an_address_written_by_hand_is_made_whole() {
-        assert_eq!(whole(" aratu.dev "), "https://aratu.dev");
-        assert_eq!(whole("http://localhost:8000"), "http://localhost:8000");
+    fn an_address_gets_a_scheme_if_it_has_none() {
+        assert_eq!(with_scheme(" aratu.dev "), "https://aratu.dev");
+        assert_eq!(
+            with_scheme("http://localhost:8000"),
+            "http://localhost:8000"
+        );
     }
 
     #[test]
-    fn the_sheet_comes_over_the_page_and_is_put_away() {
-        let kept = Rc::new(Cell::new(None));
-        let made = Rc::clone(&kept);
-        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
-            let browser = Browser::at_home();
-            made.set(Some(browser));
-            screen(browser)
-        });
-        let browser = kept.get().expect("a browser");
+    fn the_sheet_opens_over_the_page_and_closes() {
+        let mut app = Headless::new(400.0, 800.0, 1.0, || screen(Browser::new()));
         app.tap("More");
         app.settle();
-        assert!(browser.sheet.get());
-        assert!(app.read().iter().any(|read| read == "Counting its words"));
+        assert!(app.find("Counting its words").is_some());
         app.tap("Done");
         app.settle();
-        assert!(!browser.sheet.get());
-        assert!(!app.read().iter().any(|read| read == "Done"));
+        assert!(app.find("Done").is_none());
     }
 }

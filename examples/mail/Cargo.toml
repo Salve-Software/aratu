@@ -1,16 +1,14 @@
 [package]
 name = "mail"
-description = "An inbox: open a message, answer it and go back, by button, key or finger."
+description = "An inbox: open a message, answer it and go back."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-aratu-shell.workspace = true
 aratu-ui.workspace = true
-
-# The Android entry point is an exported symbol, which `unsafe_code` covers.
+support = { path = "../support" }
 
 [lints]
 workspace = true

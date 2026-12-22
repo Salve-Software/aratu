@@ -1,117 +1,26 @@
-//! A long article: titles and paragraphs, each a text of its own or all of them in one.
+//! A long article: one text per paragraph, or a single text to read or edit.
 
-use std::time::Duration;
-
-use aratu_shell::{Config, Error, Report};
 use aratu_ui::{
-    Element, Insets, Rgba, Signal, after, column, fling, run_with, safe_area, scroll, signal, text,
+    Config, Element, Error, Insets, Rgba, Signal, Tick, column, safe_area, scroll, signal, text,
     text_area,
 };
+use support::{Arguments, script};
 
-pub const BACKGROUND: Rgba = Rgba::WHITE;
-const INK: Rgba = Rgba::hex(0x0f172a);
-const BODY: Rgba = Rgba::hex(0x1e293b);
-const THUMB: Rgba = Rgba::hex(0x94a3b8);
+const USAGE: &str = "\
+  --count N        paragraphs in the article (default 200, about 100 KB)
+  --whole          show them all in one text
+  --edit           edit them all in one text; with --auto, type a character per frame
+  --speed N        with --auto, points scrolled per frame (default 12)
+  --fling N        with --auto, fling at N points per second instead";
+
+const BACKGROUND: Rgba = Rgba::WHITE;
+const TITLE_COLOR: Rgba = Rgba::hex(0x0f172a);
+const TEXT_COLOR: Rgba = Rgba::hex(0x1e293b);
+const INDICATOR_COLOR: Rgba = Rgba::hex(0x94a3b8);
 const ACCENT: Rgba = Rgba::hex(0x2563eb);
 
-/// Paragraphs from one title to the next.
-const SECTION: usize = 8;
-/// What is written with `edit`, over and over, before the rest of the text.
-const WRITTEN: &str = "At noon the mud is warm and nothing moves. ";
-
-/// What the app shows, and what it does without input.
-#[derive(Clone, Copy, Debug)]
-pub struct Options {
-    pub count: usize,
-    pub whole: bool,
-    pub edit: bool,
-    pub auto: bool,
-    pub speed: f32,
-    pub fling: Option<f32>,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            count: 200,
-            whole: false,
-            edit: false,
-            auto: false,
-            speed: 12.0,
-            fling: None,
-        }
-    }
-}
-
-impl Options {
-    /// Takes an option and what comes after it, if it has a value; `false` when it is not one.
-    pub fn take(
-        &mut self,
-        flag: &str,
-        mut value: impl FnMut() -> Option<String>,
-    ) -> Result<bool, String> {
-        match flag {
-            "--count" => self.count = number(flag, value())?,
-            "--speed" => self.speed = number(flag, value())?,
-            "--fling" => self.fling = Some(number(flag, value())?),
-            "--whole" => self.whole = true,
-            "--edit" => self.edit = true,
-            "--auto" => self.auto = true,
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    /// Runs the app until its window closes or it drew the frames it was asked for.
-    pub fn run(self, config: Config) -> Result<Report, Error> {
-        let position = signal(0.0_f64);
-        let content = self.edit.then(|| signal(all(self.count)));
-        let thrown = self.fling.filter(|_| self.auto);
-        let mut step = f64::from(self.speed);
-        let (mut before, mut written) = (f64::NAN, 0);
-        let on_frame = move |_| {
-            if !self.auto || thrown.is_some() {
-                return false;
-            }
-            if let Some(content) = content {
-                let next = written % WRITTEN.len();
-                content.update(|text| text.insert_str(written, &WRITTEN[next..=next]));
-                written += 1;
-                return true;
-            }
-            let now = position.get();
-            if now == before {
-                step = -step;
-            }
-            before = now;
-            position.set(now + step);
-            true
-        };
-        let root = move || {
-            if let Some(speed) = thrown {
-                after(Duration::from_millis(500), move || throw(position, speed));
-            }
-            match content {
-                Some(content) => draft(content, position),
-                None => article(self.count, self.whole, position),
-            }
-        };
-        run_with(config, root, on_frame)
-    }
-}
-
-/// A number after an option.
-pub fn number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T, String> {
-    let value = value.ok_or_else(|| format!("{flag} needs a value"))?;
-    let number = value.parse();
-    number.map_err(|_| format!("{flag} expects a number, got {value:?}"))
-}
-
-/// Throws the article at a speed, and back once it came to rest, over and over.
-fn throw(position: Signal<f64>, speed: f32) {
-    fling(position, speed);
-    after(Duration::from_secs(4), move || throw(position, -speed));
-}
+const PARAGRAPHS_PER_SECTION: usize = 8;
+const TYPED_TEXT: &str = "At noon the mud is warm and nothing moves. ";
 
 const SENTENCES: [&str; 14] = [
     "The aratu is a small red crab that lives among the roots of the mangrove.",
@@ -130,87 +39,120 @@ const SENTENCES: [&str; 14] = [
     "Then the tide turns, and it all begins again.",
 ];
 
-/// A paragraph of four to nine sentences, always the same for its number.
+/// Runs the example with the options of a command line.
+pub fn run(mut arguments: Arguments) -> Result<(), Error> {
+    let count = arguments.option("--count").unwrap_or(200);
+    let is_whole = arguments.flag("--whole");
+    let is_editable = arguments.flag("--edit");
+    let speed = arguments.option("--speed").unwrap_or(12.0);
+    let fling = arguments.option("--fling");
+    let options = arguments.finish(USAGE);
+
+    let position = signal(0.0);
+    let content = is_editable.then(|| signal(whole_text(count)));
+    let auto_fling = fling.filter(|_| options.auto);
+    let root = move || {
+        if let Some(speed) = auto_fling {
+            script::fling_repeatedly(position, speed);
+        }
+        match content {
+            Some(content) => editor(content, position),
+            None => article(count, is_whole, position),
+        }
+    };
+    let on_frame: Box<dyn FnMut(Tick) -> bool> = match content {
+        _ if !options.auto || auto_fling.is_some() => Box::new(|_| false),
+        Some(content) => Box::new(type_repeatedly(content)),
+        None => Box::new(script::scroll(position, speed)),
+    };
+    let config = Config {
+        title: format!("Aratu: {count} paragraphs"),
+        size: (432.0, 900.0),
+        background: BACKGROUND,
+        ..Config::default()
+    };
+    options.run_with(config, root, on_frame)
+}
+
+fn type_repeatedly(content: Signal<String>) -> impl FnMut(Tick) -> bool {
+    let mut typed = 0;
+    move |_| {
+        let next = typed % TYPED_TEXT.len();
+        content.update(|text| text.insert_str(typed, &TYPED_TEXT[next..=next]));
+        typed += 1;
+        true
+    }
+}
+
 fn paragraph(index: usize) -> String {
     let count = 4 + index * 7 % 6;
     let sentences = (0..count).map(|at| SENTENCES[(index * 5 + at * 3) % SENTENCES.len()]);
     sentences.collect::<Vec<_>>().join(" ")
 }
 
+fn whole_text(paragraphs: usize) -> String {
+    let paragraphs: Vec<_> = (0..paragraphs).map(paragraph).collect();
+    paragraphs.join("\n\n")
+}
+
 fn title(section: usize) -> Element {
     text(format!("{}. The tide", section + 1))
         .font_size(24.0)
         .bold()
-        .color(INK)
+        .color(TITLE_COLOR)
 }
 
 fn body(content: String) -> Element {
-    text(content).font_size(17.0).line_height(26.0).color(BODY)
-}
-
-/// All of the paragraphs in one string.
-fn all(paragraphs: usize) -> String {
-    let all: Vec<_> = (0..paragraphs).map(paragraph).collect();
-    all.join("\n\n")
+    text(content)
+        .font_size(17.0)
+        .line_height(26.0)
+        .color(TEXT_COLOR)
 }
 
 fn page(position: Signal<f64>) -> Element {
-    let sides = || Insets {
-        top: 0.0,
-        ..safe_area()
-    };
     scroll()
         .fill()
         .background(BACKGROUND)
-        .scroll_indicator(THUMB)
+        .scroll_indicator(INDICATOR_COLOR)
         .position(position)
-        .padding_edges(move || Insets::all(20.0) + sides())
+        .padding_edges(|| {
+            let sides = Insets {
+                top: 0.0,
+                ..safe_area()
+            };
+            sides + Insets::all(20.0)
+        })
         .gap(16.0)
 }
 
-/// A page under the system's bar at the top, which it does not scroll under.
-fn below_the_bar(page: Element) -> Element {
+fn below_status_bar(page: Element) -> Element {
     column()
         .fill()
         .background(BACKGROUND)
-        .padding_edges(|| Insets {
-            top: safe_area().top,
-            ..Insets::default()
-        })
+        .padding_edges(|| Insets::top(safe_area().top))
         .child(page)
 }
 
-/// A page to write in, which holds what `content` does.
-fn draft(content: Signal<String>, position: Signal<f64>) -> Element {
-    let area = text_area(content).font_size(17.0).line_height(26.0);
-    below_the_bar(page(position).child(area.color(BODY).tint(ACCENT)))
+fn editor(content: Signal<String>, position: Signal<f64>) -> Element {
+    let field = text_area(content)
+        .font_size(17.0)
+        .line_height(26.0)
+        .color(TEXT_COLOR)
+        .tint(ACCENT);
+    below_status_bar(page(position).child(field))
 }
 
-/// The article, in `paragraphs` elements, or all in one when it is `whole`.
-fn article(paragraphs: usize, whole: bool, position: Signal<f64>) -> Element {
+fn article(count: usize, is_whole: bool, position: Signal<f64>) -> Element {
     let page = page(position);
-    if whole {
-        return below_the_bar(page.child(body(all(paragraphs))));
+    if is_whole {
+        return below_status_bar(page.child(body(whole_text(count))));
     }
-    let parts = (0..paragraphs).flat_map(|index| {
-        let title = (index % SECTION == 0).then(|| title(index / SECTION));
+    let paragraphs = (0..count).flat_map(|index| {
+        let starts_section = index % PARAGRAPHS_PER_SECTION == 0;
+        let title = starts_section.then(|| title(index / PARAGRAPHS_PER_SECTION));
         title.into_iter().chain([body(paragraph(index))])
     });
-    below_the_bar(page.children(parts))
+    below_status_bar(page.children(paragraphs))
 }
 
-aratu_shell::android_main!(|| {
-    let config = Config {
-        background: BACKGROUND,
-        ..Config::default()
-    };
-    let mut options = Options::default();
-    let words = option_env!("ARATU_SCRIPT").unwrap_or_default();
-    let mut words = words.split_whitespace().map(str::to_owned);
-    while let Some(word) = words.next() {
-        if let Err(problem) = options.take(&word, || words.next()) {
-            eprintln!("article: {problem}");
-        }
-    }
-    options.run(config)
-});
+aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

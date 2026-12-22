@@ -25,7 +25,7 @@ FLING = ["--ef", "fling", str(SPEED)]
 SUITES = {
     "mail": {
         "example": "mail",
-        "scenarios": {"fling": (f"fling {SPEED}", ".InboxActivity", FLING)},
+        "scenarios": {"fling": (f"--auto --fling {SPEED}", ".InboxActivity", FLING)},
     },
     # 100 KB of text: all in one, a label for each paragraph, and written in on every frame.
     "article": {

@@ -1,25 +1,23 @@
 use std::time::Instant;
 
-use aratu_ui::{Headless, Stack};
+use aratu_ui::{Headless, Role, Stack};
 
 use super::*;
 
-fn open() -> (Nav, Headless) {
-    let nav = Stack::new(Screen::Inbox);
-    (
-        nav,
-        Headless::new(400.0, 860.0, 3.0, move || app(nav, signal(0.0))),
-    )
+fn open() -> (Screens, Headless) {
+    let screens = Stack::new(Screen::Inbox);
+    let root = move || app(screens, signal(0.0));
+    (screens, Headless::new(400.0, 860.0, 3.0, root))
 }
 
 #[test]
-fn a_message_opens_and_closes_as_read() {
-    let (nav, mut app) = open();
+fn a_message_that_was_opened_is_read() {
+    let (screens, mut app) = open();
     assert_eq!(app.read()[..2], ["Inbox", "1000 unread"]);
 
     app.tap("Dinner on Saturday");
     app.settle();
-    assert_eq!(nav.depth(), 2);
+    assert_eq!(screens.depth(), 2);
     assert!(app.find("the engine stays out of the water").is_some());
     assert!(app.find("unread").is_none(), "the inbox is covered");
 
@@ -29,8 +27,8 @@ fn a_message_opens_and_closes_as_read() {
 }
 
 #[test]
-fn an_answer_is_written_over_its_message() {
-    let (nav, mut app) = open();
+fn a_reply_is_written_and_sent() {
+    let (screens, mut app) = open();
     app.tap("Notes from Tuesday");
     app.settle();
     app.tap("Reply");
@@ -46,12 +44,12 @@ fn an_answer_is_written_over_its_message() {
 
     app.tap("Send");
     app.settle();
-    assert_eq!(nav.depth(), 2);
+    assert_eq!(screens.depth(), 2);
     assert!(app.find("Reply").is_some());
 }
 
 #[test]
-fn a_message_is_selected_to_be_copied_and_takes_no_writing() {
+fn the_text_of_a_message_can_be_selected_but_not_edited() {
     let (_, mut app) = open();
     app.tap("Dinner on Saturday");
     app.settle();
@@ -59,7 +57,7 @@ fn a_message_is_selected_to_be_copied_and_takes_no_writing() {
     assert_eq!(app.find(paragraph).map(|read| read.role), Some(Role::Text));
 
     app.hold(paragraph);
-    let word = app.selected().expect("the paragraph has the focus");
+    let word = app.selected().expect("a selection");
     assert!(!word.is_empty() && !word.contains(' '), "{word:?}");
     app.type_text("x");
     assert_eq!(app.selected(), Some(word));
@@ -67,7 +65,7 @@ fn a_message_is_selected_to_be_copied_and_takes_no_writing() {
 }
 
 #[test]
-fn the_message_answered_is_quoted_to_be_copied_from() {
+fn the_text_of_a_quote_can_be_selected_but_not_edited() {
     let (_, mut app) = open();
     app.tap("Dinner on Saturday");
     app.settle();
@@ -78,32 +76,32 @@ fn the_message_answered_is_quoted_to_be_copied_from() {
     app.hold("the engine stays out of the water");
     assert!(app.selected().is_some_and(|word| !word.is_empty()));
     app.type_text("x");
-    let answer = app.find("Your answer").map(|field| field.value);
-    assert_eq!(answer, Some(String::new()), "the answer lost the focus");
+    let reply = app.find("Your answer").map(|field| field.value);
+    assert_eq!(reply, Some(String::new()), "the field is not focused");
 }
 
 #[test]
-fn a_long_press_marks_a_message_without_opening_it() {
-    let (nav, mut app) = open();
+fn a_long_press_toggles_whether_a_message_is_read() {
+    let (screens, mut app) = open();
     app.hold("Tide table");
-    assert_eq!((nav.depth(), app.read()[1].as_str()), (1, "999 unread"));
+    assert_eq!((screens.depth(), app.read()[1].as_str()), (1, "999 unread"));
     app.hold("Tide table");
     assert_eq!(app.read()[1], "1000 unread");
 }
 
 #[test]
-fn going_back_leaves_only_from_the_inbox() {
-    let (nav, mut app) = open();
+fn going_back_from_the_inbox_leaves_the_app() {
+    let (screens, mut app) = open();
     app.tap("Invoice 2047");
     app.settle();
     assert!(app.go_back());
     app.settle();
-    assert_eq!(nav.depth(), 1);
+    assert_eq!(screens.depth(), 1);
     assert!(!app.go_back());
 }
 
 #[test]
-fn a_message_far_down_opens_the_one_it_shows() {
+fn a_row_far_down_the_list_opens_its_own_message() {
     let (_, mut app) = open();
     for _ in 0..5 {
         app.drag([200.0, 700.0], [200.0, 200.0], 0.08);
@@ -124,14 +122,14 @@ fn a_message_far_down_opens_the_one_it_shows() {
 #[test]
 #[ignore = "prints timings: cargo test --release -p mail time_ -- --ignored --nocapture"]
 fn time_opening_messages() {
-    let (nav, mut app) = open();
+    let (screens, mut app) = open();
     for index in 0..12 {
         let start = Instant::now();
-        nav.push(Screen::Message(index));
+        screens.push(Screen::Message(index));
         app.advance(1e-6);
         let shown = start.elapsed();
         app.settle();
-        nav.pop();
+        screens.pop();
         app.settle();
         println!("message {index}: first frame after {shown:?}");
     }

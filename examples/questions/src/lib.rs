@@ -1,17 +1,17 @@
-//! Questions that open to their answers, one at a time, while the others make room.
+//! Questions that expand to show their answers, one at a time.
 
 use std::f32::consts::PI;
 use std::time::Duration;
 
 use aratu_ui::{
-    Appearance, Config, Element, Icon, Insets, Rgba, Role, Shadow, Signal, Spring, Transition,
-    Weight, after, appearance, column, effect, icon, row, safe_area, scroll, show, signal, spring,
-    text,
+    Config, Element, Error, Icon, Insets, Rgba, Role, Shadow, Signal, Spring, Transition, Weight,
+    column, effect, icon, light_dark, row, safe_area, scroll, show, signal, spring, text,
 };
+use support::{Arguments, script};
 
-const DOWN: Icon = Icon::new(include_str!("../icons/down.svg"));
-/// How long a question stays open when the app opens them by itself.
-const PACE: Duration = Duration::from_millis(800);
+const CHEVRON: Icon = Icon::new(include_str!("../icons/down.svg"));
+const SPRING: Spring = Spring::new(2.6, 0.9);
+const SCRIPT_INTERVAL: Duration = Duration::from_millis(800);
 
 const QUESTIONS: [(&str, &str); 7] = [
     (
@@ -46,119 +46,119 @@ const QUESTIONS: [(&str, &str); 7] = [
     ),
 ];
 
-/// The spring that everything on the screen moves by, for all of it to keep together.
-fn model() -> Spring {
-    Spring::new(2.6, 0.9)
+/// Runs the example with the options of a command line.
+pub fn run(arguments: Arguments) -> Result<(), Error> {
+    let options = arguments.finish("");
+    let is_scripted = options.auto;
+    let config = Config {
+        title: "Aratu: questions".into(),
+        size: (420.0, 760.0),
+        background: Rgba::hex(0xf1f5f9),
+        dark_background: Some(Rgba::hex(0x0f172a)),
+        ..Config::default()
+    };
+    options.run(config, move || {
+        let expanded = signal(None);
+        if is_scripted {
+            script::every(SCRIPT_INTERVAL, move |step| {
+                let next = step * 3 % QUESTIONS.len();
+                expanded.set((step % 4 != 3).then_some(next));
+            });
+        }
+        screen(expanded)
+    })
 }
 
-fn shade(light: u32, dark: u32) -> impl Fn() -> Rgba + Copy {
-    move || {
-        Rgba::hex(match appearance() {
-            Appearance::Light => light,
-            Appearance::Dark => dark,
-        })
-    }
+fn title_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::hex(0x0f172a), Rgba::hex(0xf1f5f9))
 }
 
-fn question(
-    at: usize,
-    asked: &str,
-    answer: &'static str,
-    opened: Signal<Option<usize>>,
+fn muted_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::hex(0x475569), Rgba::hex(0x94a3b8))
+}
+
+fn header(
+    question: &str,
+    is_expanded: impl Fn() -> bool + Copy + 'static,
+    on_tap: impl Fn() + 'static,
 ) -> Element {
-    let is_open = move || opened.get() == Some(at);
-    let turned = signal(0.0_f32);
-    effect(move || spring(turned, f32::from(u8::from(is_open())), model()));
-    let ink = shade(0x0f172a, 0xf1f5f9);
-    let muted = shade(0x475569, 0x94a3b8);
-    let head = row()
+    let rotation = signal(0.0);
+    effect(move || {
+        let target = if is_expanded() { PI } else { 0.0 };
+        spring(rotation, target, SPRING);
+    });
+    let label = text(question)
+        .font_size(17.0)
+        .weight(Weight::SEMIBOLD)
+        .color(title_color())
+        .grow(1.0)
+        .shrink(1.0);
+    let chevron = icon(CHEVRON)
+        .font_size(18.0)
+        .color(muted_color())
+        .rotation(move || rotation.get());
+    row()
         .center()
         .gap(12.0)
         .padding(16.0)
-        .on_tap(move || opened.update(|open| *open = (*open != Some(at)).then_some(at)))
+        .on_tap(on_tap)
         .accessibility_role(Role::Button)
-        .accessibility_value(move || (if is_open() { "open" } else { "closed" }).into())
-        .child(
-            text(asked)
-                .font_size(17.0)
-                .weight(Weight::SEMIBOLD)
-                .color(ink)
-                .grow(1.0)
-                .shrink(1.0),
-        )
-        .child(
-            icon(DOWN)
-                .font_size(18.0)
-                .color(muted)
-                .rotation(move || turned.get() * PI),
-        );
-    let answer = move || {
-        let answer = text(answer).font_size(15.0).line_height(22.0).color(muted);
-        let padding = Insets {
-            right: 16.0,
-            bottom: 16.0,
-            left: 16.0,
-            ..Insets::default()
-        };
-        let answer = column().padding_edges(padding).child(answer);
-        answer.transition(Transition::fade().spring(model()))
+        .accessibility_value(move || {
+            let state = if is_expanded() { "open" } else { "closed" };
+            state.to_owned()
+        })
+        .child(label)
+        .child(chevron)
+}
+
+fn answer(answer: &'static str) -> Element {
+    let label = text(answer)
+        .font_size(15.0)
+        .line_height(22.0)
+        .color(muted_color());
+    column()
+        .padding_edges(Insets::horizontal(16.0) + Insets::bottom(16.0))
+        .transition(Transition::fade().spring(SPRING))
+        .child(label)
+}
+
+fn card(index: usize, expanded: Signal<Option<usize>>) -> Element {
+    let (question, answer_text) = QUESTIONS[index];
+    let is_expanded = move || expanded.get() == Some(index);
+    let toggle = move || {
+        let is_open = expanded.get_untracked() == Some(index);
+        expanded.set((!is_open).then_some(index));
     };
     column()
         .shrink(0.0)
         .radius(14.0)
-        .background(shade(0xffffff, 0x1e293b))
+        .background(light_dark(Rgba::WHITE, Rgba::hex(0x1e293b)))
         .shadow(Shadow {
             color: Rgba::new(15, 23, 42, 28),
             blur: 10.0,
             offset: [0.0, 2.0],
             spread: 0.0,
         })
-        .animate_layout(model())
-        .child(head)
-        .child(show(is_open, answer))
+        .animate_layout(SPRING)
+        .child(header(question, is_expanded, toggle))
+        .child(show(is_expanded, move || answer(answer_text)))
 }
 
-/// Opens one question after another, over and over.
-pub fn go_through(opened: Signal<Option<usize>>, turn: usize) {
-    after(PACE, move || {
-        opened.set((!turn.is_multiple_of(4)).then_some(turn * 3 % QUESTIONS.len()));
-        go_through(opened, turn + 1);
-    });
-}
-
-pub fn screen(opened: Signal<Option<usize>>) -> Element {
+fn screen(expanded: Signal<Option<usize>>) -> Element {
     let title = text("Questions")
         .font_size(30.0)
         .bold()
-        .color(shade(0x0f172a, 0xf1f5f9))
+        .color(title_color())
         .accessibility_role(Role::Header);
-    let questions = QUESTIONS.into_iter().enumerate();
-    let questions = questions.map(|(at, (asked, answer))| question(at, asked, answer, opened));
     scroll()
         .fill()
         .gap(12.0)
         .padding_edges(|| safe_area() + Insets::all(16.0))
         .child(title)
-        .children(questions)
+        .children((0..QUESTIONS.len()).map(|index| card(index, expanded)))
 }
 
-pub fn config() -> Config {
-    Config {
-        title: "Aratu: questions".into(),
-        size: (420.0, 760.0),
-        background: Rgba::hex(0xf1f5f9),
-        dark_background: Some(Rgba::hex(0x0f172a)),
-        ..Config::default()
-    }
-}
-
-aratu_ui::android_main!(|| aratu_ui::run(config(), || {
-    let opened = signal(None);
-    if option_env!("ARATU_SCRIPT") == Some("--auto") {
-        go_through(opened, 1);
-    }
-    screen(opened)
-}));
+aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 
 #[cfg(test)]
 mod tests {
@@ -166,23 +166,26 @@ mod tests {
 
     use super::*;
 
+    fn visible_answers(app: &Headless) -> usize {
+        let labels = app.read();
+        let answers = QUESTIONS.iter().map(|(_, answer)| *answer);
+        answers
+            .filter(|answer| labels.iter().any(|label| label == answer))
+            .count()
+    }
+
     #[test]
-    fn a_question_opens_to_its_answer_and_closes_the_one_before() {
-        let opened = signal(None);
-        let mut app = Headless::new(400.0, 800.0, 1.0, move || screen(opened));
-        let answers = |app: &Headless| {
-            let read = app.read();
-            let is_answer = |read: &&String| QUESTIONS.iter().any(|(_, answer)| answer == *read);
-            read.iter().filter(is_answer).count()
-        };
-        assert_eq!(answers(&app), 0);
-        for (at, (asked, _)) in QUESTIONS.iter().enumerate().take(3) {
-            app.tap(asked);
+    fn only_one_question_is_expanded_at_a_time() {
+        let expanded = signal(None);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || screen(expanded));
+        assert_eq!(visible_answers(&app), 0);
+        for (index, (question, _)) in QUESTIONS.iter().enumerate().take(3) {
+            app.tap(question);
             app.advance(5.0);
-            assert_eq!((opened.get(), answers(&app)), (Some(at), 1));
+            assert_eq!((expanded.get(), visible_answers(&app)), (Some(index), 1));
         }
         app.tap(QUESTIONS[2].0);
         app.advance(5.0);
-        assert_eq!((opened.get(), answers(&app)), (None, 0));
+        assert_eq!((expanded.get(), visible_answers(&app)), (None, 0));
     }
 }

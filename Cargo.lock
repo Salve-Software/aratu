@@ -278,8 +278,8 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 name = "article"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -360,6 +360,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-ui",
  "aratu-web",
+ "support",
 ]
 
 [[package]]
@@ -418,8 +419,8 @@ dependencies = [
 name = "cards"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -618,8 +619,8 @@ dependencies = [
 name = "feed"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -685,8 +686,8 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 name = "form"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -988,8 +989,8 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 name = "list"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -1033,8 +1034,8 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 name = "mail"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -1571,6 +1572,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -1694,6 +1696,7 @@ name = "questions"
 version = "0.0.1"
 dependencies = [
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -1766,7 +1769,7 @@ dependencies = [
  "aratu-scene",
  "aratu-shell",
  "aratu-wgpu",
- "png",
+ "support",
 ]
 
 [[package]]
@@ -1809,6 +1812,7 @@ dependencies = [
  "aratu-reactive",
  "aratu-shell",
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -1894,6 +1898,7 @@ name = "search"
 version = "0.0.1"
 dependencies = [
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -2042,6 +2047,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 
 [[package]]
+name = "support"
+version = "0.0.1"
+dependencies = [
+ "aratu-ui",
+ "png",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2099,6 +2112,7 @@ name = "tasks"
 version = "0.0.1"
 dependencies = [
  "aratu-ui",
+ "support",
 ]
 
 [[package]]
@@ -2157,9 +2171,8 @@ dependencies = [
  "aratu-metal",
  "aratu-render",
  "aratu-scene",
- "aratu-shell",
  "aratu-ui",
- "png",
+ "support",
 ]
 
 [[package]]

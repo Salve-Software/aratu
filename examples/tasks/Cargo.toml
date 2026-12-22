@@ -1,6 +1,6 @@
 [package]
 name = "tasks"
-description = "Things to do, which one adds, checks and swipes away."
+description = "A to-do list with drag to delete."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,8 +8,7 @@ publish.workspace = true
 
 [dependencies]
 aratu-ui.workspace = true
-
-# The Android entry point is an exported symbol, which `unsafe_code` covers.
+support = { path = "../support" }
 
 [lints]
 workspace = true

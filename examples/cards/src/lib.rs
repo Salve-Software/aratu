@@ -1,23 +1,26 @@
-//! A grid of cards that are shuffled, sorted, added and taken, each springing to its place.
+//! A grid of cards that animate when they are shuffled, sorted, added and removed.
 
 #[cfg(test)]
 mod tests;
 
 use std::time::Duration;
 
-use aratu_shell::{Config, Error, Report};
 use aratu_ui::{
-    Element, Insets, Rgba, Role, Signal, Spring, Transition, after, batch, column, row, run_with,
+    Config, Element, Error, Insets, Rgba, Role, Signal, Spring, Transition, batch, column, row,
     safe_area, scroll, signal, text,
 };
+use support::{Arguments, script};
 
-pub const BACKGROUND: Rgba = Rgba::WHITE;
-const BAR: Rgba = Rgba::hex(0xf8fafc);
-const LINE: Rgba = Rgba::hex(0xe2e8f0);
-const INK: Rgba = Rgba::hex(0x0f172a);
-const MUTED: Rgba = Rgba::hex(0x64748b);
+const USAGE: &str = "\
+  --count N        cards to start with (default 60)";
+
+const BACKGROUND: Rgba = Rgba::WHITE;
+const BAR_COLOR: Rgba = Rgba::hex(0xf8fafc);
+const LINE_COLOR: Rgba = Rgba::hex(0xe2e8f0);
+const TEXT_COLOR: Rgba = Rgba::hex(0x0f172a);
+const MUTED_COLOR: Rgba = Rgba::hex(0x64748b);
 const ACCENT: Rgba = Rgba::hex(0x2563eb);
-const COLORS: [Rgba; 6] = [
+const CARD_COLORS: [Rgba; 6] = [
     Rgba::hex(0xdc2626),
     Rgba::hex(0xd97706),
     Rgba::hex(0x059669),
@@ -26,244 +29,167 @@ const COLORS: [Rgba; 6] = [
     Rgba::hex(0xdb2777),
 ];
 
-const CARD: f32 = 66.0;
-const GAP: f32 = 10.0;
-/// How long what the app does by itself takes from one thing to the next.
-const PACE: Duration = Duration::from_millis(800);
-/// How many cards come and go at a time with `auto`.
-const HAND: u32 = 4;
+const CARD_SIZE: f32 = 66.0;
+const SCRIPT_INTERVAL: Duration = Duration::from_millis(800);
+const SCRIPT_CARDS: u32 = 4;
 
-/// What the app shows, and whether it moves by itself.
-#[derive(Clone, Copy, Debug)]
-pub struct Options {
-    pub count: u32,
-    pub auto: bool,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            count: 60,
-            auto: false,
+/// Runs the example with the options of a command line.
+pub fn run(mut arguments: Arguments) -> Result<(), Error> {
+    let count = arguments.option("--count").unwrap_or(60);
+    let options = arguments.finish(USAGE);
+    let is_scripted = options.auto;
+    let config = Config {
+        title: format!("Aratu: {count} cards"),
+        size: (432.0, 900.0),
+        background: BACKGROUND,
+        ..Config::default()
+    };
+    options.run(config, move || {
+        let deck = Deck::new(count);
+        if is_scripted {
+            script::every(SCRIPT_INTERVAL, move |step| match step % 4 {
+                0 => deck.shuffle(),
+                1 => deck.remove_random(SCRIPT_CARDS),
+                2 => deck.insert(SCRIPT_CARDS),
+                _ => deck.sort(),
+            });
         }
-    }
+        screen(deck)
+    })
 }
 
-impl Options {
-    /// Takes an option and what comes after it, if it has a value; `false` when it is not one.
-    pub fn take(
-        &mut self,
-        flag: &str,
-        mut value: impl FnMut() -> Option<String>,
-    ) -> Result<bool, String> {
-        match flag {
-            "--count" => self.count = number(flag, value())?,
-            "--auto" => self.auto = true,
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    /// Runs the app until its window closes or it drew the frames it was asked for.
-    pub fn run(self, config: Config) -> Result<Report, Error> {
-        let counted = config.max_frames.is_some();
-        let root = move || {
-            let table = Table::new(self.count);
-            if self.auto {
-                deal(table, 0);
-            }
-            screen(table)
-        };
-        run_with(config, root, move |_| counted)
-    }
-}
-
-/// A number after an option.
-pub fn number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T, String> {
-    let value = value.ok_or_else(|| format!("{flag} needs a value"))?;
-    let number = value.parse();
-    number.map_err(|_| format!("{flag} expects a number, got {value:?}"))
-}
-
-/// The cards on the table, in order, the number of the next one, and what chance is at.
 #[derive(Clone, Copy)]
-pub struct Table {
+struct Deck {
     cards: Signal<Vec<u32>>,
-    next: Signal<u32>,
-    chance: Signal<u32>,
+    next_card: Signal<u32>,
+    seed: Signal<u32>,
 }
 
-impl Table {
-    pub fn new(count: u32) -> Self {
+impl Deck {
+    fn new(count: u32) -> Self {
         Self {
             cards: signal((1..=count).collect()),
-            next: signal(count + 1),
-            chance: signal(7),
+            next_card: signal(count + 1),
+            seed: signal(7),
         }
     }
 
-    fn below(self, limit: usize) -> usize {
-        let next = self.chance.get_untracked();
-        let next = next.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        self.chance.set(next);
-        (next >> 16) as usize % limit.max(1)
+    fn random_below(self, limit: usize) -> usize {
+        let seed = self.seed.get_untracked();
+        let seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        self.seed.set(seed);
+        (seed >> 16) as usize % limit.max(1)
     }
 
-    pub fn shuffle(self) {
+    fn shuffle(self) {
         let mut cards = self.cards.get_untracked();
-        for at in (1..cards.len()).rev() {
-            cards.swap(at, self.below(at + 1));
+        for index in (1..cards.len()).rev() {
+            cards.swap(index, self.random_below(index + 1));
         }
         self.cards.set(cards);
     }
 
-    pub fn sort(self) {
+    fn sort(self) {
         self.cards.update(|cards| cards.sort_unstable());
     }
 
-    /// Puts new cards anywhere between the others.
-    pub fn add(self, count: u32) {
+    fn insert(self, count: u32) {
         let mut cards = self.cards.get_untracked();
         for _ in 0..count {
-            let card = self.next.get_untracked();
-            self.next.set(card + 1);
-            cards.insert(self.below(cards.len() + 1), card);
+            let card = self.next_card.get_untracked();
+            self.next_card.set(card + 1);
+            cards.insert(self.random_below(cards.len() + 1), card);
         }
         self.cards.set(cards);
     }
 
-    pub fn take(self, card: u32) {
+    fn remove(self, card: u32) {
         self.cards
-            .update(|cards| cards.retain(|held| *held != card));
+            .update(|cards| cards.retain(|other| *other != card));
     }
 
-    fn take_any(self, count: u32) {
+    fn remove_random(self, count: u32) {
         batch(|| {
             for _ in 0..count {
                 let cards = self.cards.get_untracked();
-                if let Some(card) = cards.get(self.below(cards.len())) {
-                    self.take(*card);
+                if let Some(card) = cards.get(self.random_below(cards.len())) {
+                    self.remove(*card);
                 }
             }
         });
     }
 }
 
-/// Shuffles, takes some cards, brings others and sorts them, over and over.
-fn deal(table: Table, turn: u32) {
-    after(PACE, move || {
-        match turn % 4 {
-            0 => table.shuffle(),
-            1 => table.take_any(HAND),
-            2 => table.add(HAND),
-            _ => table.sort(),
-        }
-        deal(table, turn + 1);
-    });
-}
-
-fn link(label: &str, act: impl Fn() + 'static) -> Element {
-    let held = signal(false);
+fn button(label: &str, on_tap: impl Fn() + 'static) -> Element {
+    let is_pressed = signal(false);
     row()
         .padding(8.0)
-        .on_press(move |down| held.set(down))
-        .on_tap(act)
-        .opacity(move || if held.get() { 0.4 } else { 1.0 })
-        .child(text(label.to_owned()).font_size(17.0).color(ACCENT))
+        .on_press(move |pressed| is_pressed.set(pressed))
+        .on_tap(on_tap)
+        .opacity(move || if is_pressed.get() { 0.4 } else { 1.0 })
+        .child(text(label).font_size(17.0).color(ACCENT))
 }
 
-fn card(table: Table, number: u32) -> Element {
-    let held = signal(false);
+fn card(deck: Deck, number: u32) -> Element {
+    let is_pressed = signal(false);
+    let label = text(number.to_string())
+        .font_size(22.0)
+        .bold()
+        .color(Rgba::WHITE);
     column()
-        .size(CARD, CARD)
+        .size(CARD_SIZE, CARD_SIZE)
         .shrink(0.0)
         .radius(14.0)
-        .background(COLORS[number as usize % COLORS.len()])
+        .background(CARD_COLORS[number as usize % CARD_COLORS.len()])
         .center()
-        .scale(move || if held.get() { 0.94 } else { 1.0 })
-        .on_press(move |down| held.set(down))
-        .on_tap(move || table.take(number))
+        .scale(move || if is_pressed.get() { 0.94 } else { 1.0 })
+        .on_press(move |pressed| is_pressed.set(pressed))
+        .on_tap(move || deck.remove(number))
         .animate_layout(Spring::new(2.5, 0.8))
         .transition(Transition::fade().scale(0.4))
-        .child(
-            text(number.to_string())
-                .font_size(22.0)
-                .bold()
-                .color(Rgba::WHITE),
-        )
+        .child(label)
 }
 
-pub fn screen(table: Table) -> Element {
-    let Table { cards, .. } = table;
+fn toolbar(deck: Deck) -> Element {
+    let title = text("Cards")
+        .font_size(24.0)
+        .bold()
+        .color(TEXT_COLOR)
+        .accessibility_role(Role::Header);
+    let count = text(move || format!("{} on the table", deck.cards.with(Vec::len)))
+        .font_size(13.0)
+        .color(MUTED_COLOR);
+    row()
+        .background(BAR_COLOR)
+        .center()
+        .gap(4.0)
+        .padding_edges(|| safe_area() + Insets::all(8.0) + Insets::left(8.0))
+        .child(column().grow(1.0).child(title).child(count))
+        .child(button("Shuffle", move || deck.shuffle()))
+        .child(button("Sort", move || deck.sort()))
+        .child(button("Add", move || deck.insert(1)))
+}
+
+fn grid(deck: Deck) -> Element {
+    let cards = row().wrap().gap(10.0).each(
+        move || deck.cards.get(),
+        |number| *number,
+        move |number| card(deck, number),
+    );
+    scroll()
+        .grow(1.0)
+        .shrink(1.0)
+        .padding_edges(|| Insets::all(16.0) + Insets::bottom(safe_area().bottom))
+        .child(cards)
+}
+
+fn screen(deck: Deck) -> Element {
     column()
         .fill()
         .background(BACKGROUND)
-        .child(
-            row()
-                .background(BAR)
-                .center()
-                .gap(4.0)
-                .padding_edges(|| {
-                    safe_area()
-                        + Insets {
-                            top: 8.0,
-                            right: 8.0,
-                            bottom: 8.0,
-                            left: 16.0,
-                        }
-                })
-                .child(
-                    column()
-                        .grow(1.0)
-                        .child(
-                            text("Cards")
-                                .font_size(24.0)
-                                .bold()
-                                .color(INK)
-                                .accessibility_role(Role::Header),
-                        )
-                        .child(
-                            text(move || format!("{} on the table", cards.with(Vec::len)))
-                                .font_size(13.0)
-                                .color(MUTED),
-                        ),
-                )
-                .child(link("Shuffle", move || table.shuffle()))
-                .child(link("Sort", move || table.sort()))
-                .child(link("Add", move || table.add(1))),
-        )
-        .child(row().height(1.0).shrink(0.0).background(LINE))
-        .child(
-            scroll()
-                .grow(1.0)
-                .shrink(1.0)
-                .padding_edges(|| {
-                    Insets::all(16.0)
-                        + Insets {
-                            bottom: safe_area().bottom,
-                            ..Insets::default()
-                        }
-                })
-                .child(row().wrap().gap(GAP).each(
-                    move || cards.get(),
-                    |number| *number,
-                    move |number| card(table, number),
-                )),
-        )
+        .child(toolbar(deck))
+        .child(row().height(1.0).shrink(0.0).background(LINE_COLOR))
+        .child(grid(deck))
 }
 
-aratu_shell::android_main!(|| {
-    let config = Config {
-        background: BACKGROUND,
-        ..Config::default()
-    };
-    let mut options = Options::default();
-    let words = option_env!("ARATU_SCRIPT").unwrap_or_default();
-    let mut words = words.split_whitespace().map(str::to_owned);
-    while let Some(word) = words.next() {
-        if let Err(problem) = options.take(&word, || words.next()) {
-            eprintln!("cards: {problem}");
-        }
-    }
-    options.run(config)
-});
+aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

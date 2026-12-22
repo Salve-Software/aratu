@@ -1,16 +1,18 @@
-//! A form of two text inputs at the bottom, under the list of what was sent.
+//! A form with two text inputs, below the list of the messages sent.
 
 use aratu_ui::{
-    Appearance, Element, Insets, Rgba, Signal, appearance, column, row, safe_area, saved, scroll,
-    signal, text, text_input,
+    Appearance, Config, Element, Error, Insets, Rgba, Signal, Tick, appearance, column, row,
+    safe_area, saved, scroll, signal, text, text_input,
 };
+use support::Arguments;
 
-/// The form's colors in one appearance.
+const TYPED_TEXT: &str = "The crab scuttles sideways across the mangrove roots at low tide. ";
+
 struct Palette {
     background: Rgba,
     field: Rgba,
     border: Rgba,
-    ink: Rgba,
+    text: Rgba,
     muted: Rgba,
     accent: Rgba,
     pressed: Rgba,
@@ -20,7 +22,7 @@ const LIGHT: Palette = Palette {
     background: Rgba::hex(0xf1f5f9),
     field: Rgba::WHITE,
     border: Rgba::hex(0xcbd5e1),
-    ink: Rgba::hex(0x0f172a),
+    text: Rgba::hex(0x0f172a),
     muted: Rgba::hex(0x64748b),
     accent: Rgba::hex(0x2563eb),
     pressed: Rgba::hex(0x1d4ed8),
@@ -30,16 +32,12 @@ const DARK: Palette = Palette {
     background: Rgba::hex(0x0f172a),
     field: Rgba::hex(0x1e293b),
     border: Rgba::hex(0x334155),
-    ink: Rgba::hex(0xf1f5f9),
+    text: Rgba::hex(0xf1f5f9),
     muted: Rgba::hex(0x94a3b8),
     accent: Rgba::hex(0x3b82f6),
     pressed: Rgba::hex(0x2563eb),
 };
 
-pub const BACKGROUND: Rgba = LIGHT.background;
-pub const DARK_BACKGROUND: Rgba = DARK.background;
-
-/// The colors of the appearance the system is in; whatever reads them follows it.
 fn palette() -> &'static Palette {
     match appearance() {
         Appearance::Light => &LIGHT,
@@ -47,94 +45,152 @@ fn palette() -> &'static Palette {
     }
 }
 
-fn field(value: Signal<String>, placeholder: &str, send: impl Fn() + 'static) -> Element {
+/// Runs the example with the options of a command line.
+pub fn run(arguments: Arguments) -> Result<(), Error> {
+    let options = arguments.finish("");
+    let config = Config {
+        title: "Aratu: form".into(),
+        size: (420.0, 640.0),
+        background: LIGHT.background,
+        dark_background: Some(DARK.background),
+        ..Config::default()
+    };
+    if options.auto {
+        let message = signal(String::new());
+        options.run_with(config, move || screen(message), type_repeatedly(message))
+    } else {
+        options.run(config, || screen(saved("form.message", "")))
+    }
+}
+
+fn type_repeatedly(message: Signal<String>) -> impl FnMut(Tick) -> bool {
+    let mut characters = TYPED_TEXT.chars().cycle();
+    move |_| {
+        message.update(|text| {
+            if text.len() >= TYPED_TEXT.len() / 2 {
+                text.clear();
+            }
+            text.extend(characters.next());
+        });
+        true
+    }
+}
+
+fn field(value: Signal<String>, placeholder: &str, on_submit: impl Fn() + 'static) -> Element {
     text_input(value)
         .placeholder(placeholder)
         .font_size(16.0)
-        .color(|| palette().ink)
+        .color(|| palette().text)
         .tint(LIGHT.accent)
         .padding(12.0)
         .radius(10.0)
         .border(1.0, || palette().border)
         .background(|| palette().field)
-        .on_submit(move |_| send())
+        .on_submit(move |_| on_submit())
 }
 
-fn button(label: &str, send: impl FnMut() + 'static) -> Element {
-    let pressed = signal(false);
+fn button(label: &str, on_tap: impl FnMut() + 'static) -> Element {
+    let is_pressed = signal(false);
     row()
         .padding(12.0)
         .radius(10.0)
-        .background(move || match pressed.get() {
-            true => palette().pressed,
-            false => palette().accent,
+        .background(move || {
+            if is_pressed.get() {
+                palette().pressed
+            } else {
+                palette().accent
+            }
         })
         .center()
-        .on_press(move |down| pressed.set(down))
-        .on_tap(send)
+        .on_press(move |pressed| is_pressed.set(pressed))
+        .on_tap(on_tap)
         .child(text(label).font_size(16.0).bold().color(Rgba::WHITE))
 }
 
-/// The form, with what is written in it kept if the system ends the app while it is out of sight.
-pub fn screen(message: Signal<String>) -> Element {
+fn sent_message(author: String, message: String) -> Element {
+    column()
+        .padding(10.0)
+        .radius(8.0)
+        .background(|| palette().field)
+        .child(text(author).font_size(14.0).bold().color(|| palette().text))
+        .child(text(message).font_size(14.0).color(|| palette().text))
+}
+
+fn sent_messages(messages: Signal<Vec<(String, String)>>) -> Element {
+    scroll().grow(1.0).shrink(1.0).gap(6.0).each(
+        move || messages.get().into_iter().enumerate().collect::<Vec<_>>(),
+        |(index, _)| *index,
+        |(_, (author, message))| sent_message(author, message),
+    )
+}
+
+fn screen(message: Signal<String>) -> Element {
     let name = saved("form.name", "");
-    let sent = signal(Vec::<(String, String)>::new());
-    let writing = signal(false);
+    let messages = signal(Vec::new());
+    let is_message_focused = signal(false);
     let send = move || {
-        let (who, what) = (name.get(), message.get());
-        if who.trim().is_empty() && what.trim().is_empty() {
-            return;
+        let is_empty = name.with(|name| name.trim().is_empty())
+            && message.with(|message| message.trim().is_empty());
+        if !is_empty {
+            messages.update(|messages| messages.push((name.get(), message.get())));
+            message.set(String::new());
         }
-        sent.update(|sent| sent.push((who, what)));
-        message.set(String::new());
     };
+    let title = text("Write to the crab 🦀")
+        .font_size(24.0)
+        .bold()
+        .color(|| palette().text);
+    let count = text(move || format!("{} sent", messages.with(Vec::len)))
+        .font_size(13.0)
+        .color(|| palette().muted);
+    let name_field = field(name, "Your name", move || is_message_focused.set(true));
+    let message_field = field(message, "A message", send)
+        .focused(is_message_focused)
+        .grow(1.0)
+        .shrink(1.0);
     column()
         .fill()
         .padding_edges(|| safe_area() + Insets::all(24.0))
         .gap(12.0)
         .background(|| palette().background)
-        .child(
-            text("Write to the crab 🦀")
-                .font_size(24.0)
-                .bold()
-                .color(|| palette().ink),
-        )
-        .child(
-            text(move || format!("{} sent", sent.with(Vec::len)))
-                .font_size(13.0)
-                .color(|| palette().muted),
-        )
-        .child(scroll().grow(1.0).shrink(1.0).gap(6.0).each(
-            move || sent.get().into_iter().enumerate().collect::<Vec<_>>(),
-            |(at, _)| *at,
-            |(_, (who, what))| {
-                column()
-                    .padding(10.0)
-                    .radius(8.0)
-                    .background(|| palette().field)
-                    .child(text(who).font_size(14.0).bold().color(|| palette().ink))
-                    .child(text(what).font_size(14.0).color(|| palette().ink))
-            },
-        ))
-        .child(field(name, "Your name", move || writing.set(true)))
+        .child(title)
+        .child(count)
+        .child(sent_messages(messages))
+        .child(name_field)
         .child(
             row()
                 .gap(8.0)
-                .child(
-                    field(message, "A message", send)
-                        .focused(writing)
-                        .grow(1.0)
-                        .shrink(1.0),
-                )
+                .child(message_field)
                 .child(button("Send", send)),
         )
 }
 
-aratu_shell::android_main!(|| {
-    let config = aratu_shell::Config {
-        background: BACKGROUND,
-        dark_background: Some(DARK_BACKGROUND),
-        ..aratu_shell::Config::default()
-    };
-    aratu_ui::run(config, || screen(saved("form.message", "")))
-});
+aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+
+#[cfg(test)]
+mod tests {
+    use aratu_ui::{Headless, Key, Modifiers};
+
+    use super::*;
+
+    #[test]
+    fn a_message_is_sent_with_the_enter_key() {
+        let mut app = Headless::new(400.0, 640.0, 1.0, || screen(signal(String::new())));
+        app.tap("Your name");
+        app.type_text("Ana");
+        app.press_key(Key::Enter, Modifiers::default());
+        app.type_text("Low tide at six");
+        app.press_key(Key::Enter, Modifiers::default());
+        app.settle();
+        assert!(app.find("1 sent").is_some());
+        assert!(app.find("Low tide at six").is_some());
+    }
+
+    #[test]
+    fn an_empty_form_is_not_sent() {
+        let mut app = Headless::new(400.0, 640.0, 1.0, || screen(signal(String::new())));
+        app.tap("Send");
+        app.settle();
+        assert!(app.find("0 sent").is_some());
+    }
+}

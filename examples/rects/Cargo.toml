@@ -1,6 +1,6 @@
 [package]
 name = "rects"
-description = "Spike 1: a hundred thousand rounded rectangles, one of them under your finger."
+description = "A board of 100,000 rectangles to drag, drawn without elements."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,9 +11,7 @@ aratu-render.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true
 aratu-wgpu.workspace = true
-png.workspace = true
-
-# The Android entry point is an exported symbol, which `unsafe_code` covers.
+support = { path = "../support" }
 
 [lints]
 workspace = true

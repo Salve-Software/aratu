@@ -1,4 +1,4 @@
-//! The messages of the inbox, made up from their index.
+//! Sample messages, generated from their index.
 
 const NAMES: [&str; 12] = [
     "Ana Ribeiro",
