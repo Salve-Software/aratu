@@ -220,6 +220,12 @@ impl QuadStyle {
         self.kind == 0 && self.extent == 0 && alike
     }
 
+    /// Whether nothing shows through it anywhere, not even at its corners.
+    pub fn is_opaque(&self) -> bool {
+        let square = self.round.radius == 0 || self.round.square == Corners::ALL.0 as u16;
+        self.kind == 0 && self.extent == 0 && square && self.fill.0[3] == u8::MAX
+    }
+
     /// Whether it paints nothing, in either of its colors.
     pub fn is_clear(&self) -> bool {
         self.fill.0[3] | self.border_color.0[3] == 0
@@ -286,6 +292,17 @@ mod tests {
         assert!(!plain.border(1.0, BLUE).is_plain());
         assert!(!QuadStyle::gradient(RED, BLUE, 0.0).is_plain());
         assert!(!QuadStyle::shadow(RED, 0.0).is_plain());
+    }
+
+    #[test]
+    fn a_box_is_opaque_when_nothing_shows_through_it() {
+        let whole = QuadStyle::fill(RED);
+        assert!(whole.is_opaque() && whole.corners(Corners::NONE).is_opaque());
+        assert!(whole.radius(8.0).corners(Corners::NONE).is_opaque());
+        assert!(!whole.radius(8.0).is_opaque());
+        assert!(!QuadStyle::fill(Rgba::new(255, 0, 0, 254)).is_opaque());
+        assert!(!QuadStyle::shadow(RED, 0.0).is_opaque());
+        assert!(!QuadStyle::gradient(RED, BLUE, 0.0).is_opaque());
     }
 
     #[test]
