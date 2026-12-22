@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use aratu_fonts::{Platform, Source, Step, Which};
+use aratu_fonts::{FaceId, FontSource, Platform, Step};
 use aratu_scene::{Image, Rgba, Scene};
 
 use super::{STYLE, glyphs, inks, sized, with_every_font, with_pictures};
@@ -24,7 +24,7 @@ fn text_the_interface_font_does_not_cover_brings_in_the_fonts_that_do() {
     assert_eq!(system.styles[0].cuts.len(), 2, "and only that one");
 }
 
-fn locating(locate: aratu_fonts::Locate) -> TextSystem {
+fn locating(locate: aratu_fonts::FindFallback) -> TextSystem {
     TextSystem::new().with_platform(Platform {
         locate: Some(locate),
         ..Platform::default()
@@ -32,17 +32,17 @@ fn locating(locate: aratu_fonts::Locate) -> TextSystem {
 }
 
 #[cfg(target_os = "macos")]
-fn in_file(file: &str, name: &str) -> Vec<Source> {
-    vec![Source {
-        which: Which::Name(name.into()),
-        ..Source::from(PathBuf::from(file))
+fn in_file(file: &str, name: &str) -> Vec<FontSource> {
+    vec![FontSource {
+        which: FaceId::Name(name.into()),
+        ..FontSource::from(PathBuf::from(file))
     }]
 }
 
 #[cfg(target_os = "macos")]
 #[test]
 fn the_font_a_platform_names_is_the_instance_of_that_name() {
-    fn hebrew(_: &str, weight: u16, _: bool, _: Option<f32>) -> Vec<Source> {
+    fn hebrew(_: &str, weight: u16, _: bool, _: Option<f32>) -> Vec<FontSource> {
         let name = if weight > 400 {
             ".SFHebrew-Bold"
         } else {
@@ -67,7 +67,7 @@ fn the_font_a_platform_names_is_the_instance_of_that_name() {
 #[test]
 fn a_font_found_for_a_style_serves_the_ones_that_ask_the_same() {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
-    fn hebrew(_: &str, _: u16, _: bool, _: Option<f32>) -> Vec<Source> {
+    fn hebrew(_: &str, _: u16, _: bool, _: Option<f32>) -> Vec<FontSource> {
         ASKED.fetch_add(1, Ordering::SeqCst);
         in_file("/System/Library/Fonts/SFHebrew.ttf", ".SFHebrew-Regular")
     }
@@ -88,7 +88,7 @@ fn a_font_found_for_a_style_serves_the_ones_that_ask_the_same() {
 #[test]
 fn a_letter_no_font_has_is_looked_for_once() {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
-    fn nothing(_: &str, _: u16, _: bool, _: Option<f32>) -> Vec<Source> {
+    fn nothing(_: &str, _: u16, _: bool, _: Option<f32>) -> Vec<FontSource> {
         ASKED.fetch_add(1, Ordering::SeqCst);
         Vec::new()
     }
@@ -126,13 +126,13 @@ fn the_platform_tells_an_outline_its_font_does_not() {
     if !PathBuf::from(CHINESE).exists() {
         return;
     }
-    fn chinese(_: &str, _: u16, _: bool, _: Option<f32>) -> Vec<Source> {
+    fn chinese(_: &str, _: u16, _: bool, _: Option<f32>) -> Vec<FontSource> {
         in_file(CHINESE, ".PingFangUITextTC-Semibold")
     }
-    fn square(source: &Source, glyph: u16, each: &mut dyn FnMut(Step)) -> bool {
+    fn square(source: &FontSource, glyph: u16, each: &mut dyn FnMut(Step)) -> bool {
         assert_eq!(
             source.which,
-            Which::Name(".PingFangUITextTC-Semibold".into())
+            FaceId::Name(".PingFangUITextTC-Semibold".into())
         );
         assert_ne!(glyph, 0);
         each(Step::Move([0.0, 0.0]));
@@ -157,7 +157,7 @@ fn the_platform_tells_an_outline_its_font_does_not() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_platform_draws_a_color_glyph_whose_picture_is_not_read() {
-    fn draw(source: &Source, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
+    fn draw(source: &FontSource, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
         assert!(source.file.ends_with("Apple Color Emoji.ttc"), "{source:?}");
         assert_eq!(size, 32.0);
         assert_ne!(glyph, 0);

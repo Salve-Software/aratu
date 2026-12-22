@@ -9,7 +9,7 @@ mod tracking;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use aratu_fonts::{FontFamily, Platform, Source};
+use aratu_fonts::{FontFamily, FontSource, Platform};
 use harfrust::{Buffer, ShapePlan};
 use read_fonts::model::Font;
 use rustc_hash::FxHashSet;
@@ -40,7 +40,7 @@ pub(crate) struct Asked {
 /// A font at a weight and an optical size, as far as it has those: what shapes and draws glyphs.
 pub(crate) struct Cut {
     pub font: Font,
-    pub source: Source,
+    pub source: FontSource,
     pub colors: Colors,
     pub leans: bool,
     thickened: bool,

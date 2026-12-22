@@ -3,7 +3,7 @@
 use std::ffi::{CStr, CString};
 use std::path::PathBuf;
 
-use aratu_fonts::{Design, Platform, Source, Which};
+use aratu_fonts::{Design, FaceId, FontSource, Platform};
 
 /// The family a text starts from, as the system's views have it.
 const FAMILY: &CStr = c"sans-serif";
@@ -20,7 +20,7 @@ pub const PLATFORM: Platform = Platform {
 };
 
 /// The first font of a family that Android has for a design; it has none with round ends.
-fn designed(design: Design, weight: u16, italic: bool, _size: Option<f32>) -> Option<Source> {
+fn designed(design: Design, weight: u16, italic: bool, _size: Option<f32>) -> Option<FontSource> {
     let family = match design {
         Design::Monospaced => c"monospace",
         Design::Serif => c"serif",
@@ -30,12 +30,12 @@ fn designed(design: Design, weight: u16, italic: bool, _size: Option<f32>) -> Op
 }
 
 /// The fonts the system draws a text with in a weight, each once, in the order needed.
-fn locate(text: &str, weight: u16, italic: bool, _size: Option<f32>) -> Vec<Source> {
+fn locate(text: &str, weight: u16, italic: bool, _size: Option<f32>) -> Vec<FontSource> {
     matched(FAMILY, text, weight, italic)
 }
 
 /// The fonts a text starting from a family is drawn with, each once, in the order needed.
-fn matched(family: &CStr, text: &str, weight: u16, italic: bool) -> Vec<Source> {
+fn matched(family: &CStr, text: &str, weight: u16, italic: bool) -> Vec<FontSource> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut found = Vec::new();
     // SAFETY: the matcher is made here, used only below, and destroyed at the end.
@@ -80,7 +80,7 @@ fn matched(family: &CStr, text: &str, weight: u16, italic: bool) -> Vec<Source> 
 ///
 /// # Safety
 /// The font has to be alive during the call.
-unsafe fn source_of(font: *const ndk_sys::AFont) -> Source {
+unsafe fn source_of(font: *const ndk_sys::AFont) -> FontSource {
     // SAFETY: the font is alive, and so is the path it gives until it is closed; the axes asked
     // for are the ones there are.
     unsafe {
@@ -91,9 +91,9 @@ unsafe fn source_of(font: *const ndk_sys::AFont) -> Source {
             let tag = ndk_sys::AFont_getAxisTag(font, at);
             (tag.to_be_bytes(), ndk_sys::AFont_getAxisValue(font, at))
         };
-        Source {
+        FontSource {
             file: PathBuf::from(path.to_string_lossy().as_ref()),
-            which: Which::Index(u32::try_from(index).unwrap_or(0)),
+            which: FaceId::Index(u32::try_from(index).unwrap_or(0)),
             axes: axes.map(axis).collect(),
         }
     }

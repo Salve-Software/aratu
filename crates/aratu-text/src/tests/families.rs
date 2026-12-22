@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use aratu_fonts::{Design, Platform, Source, Which};
+use aratu_fonts::{Design, FaceId, FontSource, Platform};
 use aratu_scene::Scene;
 
 use super::{STYLE, emitted, inks, with_every_font};
@@ -117,16 +117,16 @@ fn a_system_with_a_family_sets_every_text_in_it() {
 
 /// Menlo for texts of code, in one of its two weights; nothing for others.
 #[cfg(target_os = "macos")]
-fn menlo(design: Design, weight: u16, _: bool, size: Option<f32>) -> Option<Source> {
+fn menlo(design: Design, weight: u16, _: bool, size: Option<f32>) -> Option<FontSource> {
     let name = if weight > 400 {
         "Menlo-Bold"
     } else {
         "Menlo-Regular"
     };
     assert!(matches!(size, Some(12.0 | 16.0)), "{size:?}");
-    (design == Design::Monospaced).then(|| Source {
-        which: Which::Name(name.into()),
-        ..Source::from(PathBuf::from("/System/Library/Fonts/Menlo.ttc"))
+    (design == Design::Monospaced).then(|| FontSource {
+        which: FaceId::Name(name.into()),
+        ..FontSource::from(PathBuf::from("/System/Library/Fonts/Menlo.ttc"))
     })
 }
 

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use aratu_fonts::{Source, Which};
+use aratu_fonts::{FaceId, FontSource};
 use harfrust::Script;
 use read_fonts::model::Font;
 use read_fonts::model::attribute::Style;
@@ -16,7 +16,7 @@ const IN_COLOR: char = '\u{fe0f}';
 /// A font found for texts that the interface font does not have all of.
 pub(super) struct Found {
     asked: Asked,
-    source: Source,
+    source: FontSource,
 }
 
 /// The script of a letter; `None` for one that many share, as a digit or a mark.
@@ -28,14 +28,14 @@ pub(crate) fn script_of(letter: &str) -> Option<Script> {
 }
 
 /// The fonts of a file, each with where it is.
-pub(super) fn fonts_of(file: &Path) -> Vec<(Source, Font)> {
+pub(super) fn fonts_of(file: &Path) -> Vec<(FontSource, Font)> {
     let Ok(bytes) = aratu_fonts::map(file) else {
         return Vec::new();
     };
     let font = |index: u32| {
-        let source = Source {
-            which: Which::Index(index),
-            ..Source::from(file.to_path_buf())
+        let source = FontSource {
+            which: FaceId::Index(index),
+            ..FontSource::from(file.to_path_buf())
         };
         Font::new(bytes.clone(), index).map(|font| (source, font))
     };
@@ -67,7 +67,7 @@ impl Fonts {
     /// The cuts for what a text asks of the fonts found so far for others like it.
     pub(crate) fn found(&mut self, asked: Asked) -> Vec<u16> {
         let sources = self.found.iter().filter(|found| found.asked == asked);
-        let sources: Vec<Source> = sources.map(|found| found.source.clone()).collect();
+        let sources: Vec<FontSource> = sources.map(|found| found.source.clone()).collect();
         let cuts = sources
             .iter()
             .filter_map(|source| self.cut_for(source, asked));
@@ -101,7 +101,7 @@ impl Fonts {
     }
 
     /// Adds the cut of a font to the ones a style looks in, for others that ask the same as well.
-    fn add(&mut self, source: Source, asked: Asked, cuts: &mut Vec<u16>) {
+    fn add(&mut self, source: FontSource, asked: Asked, cuts: &mut Vec<u16>) {
         let Some(cut) = self.cut_for(&source, asked) else {
             return;
         };
@@ -126,7 +126,7 @@ impl Fonts {
 }
 
 /// The fonts with the most letters of some, the nearest to what is asked, until no other has any.
-fn search(files: &[PathBuf], mut letters: Vec<&str>, asked: Asked) -> Vec<Source> {
+fn search(files: &[PathBuf], mut letters: Vec<&str>, asked: Asked) -> Vec<FontSource> {
     let mut found = Vec::new();
     while !letters.is_empty() {
         let fonts = files

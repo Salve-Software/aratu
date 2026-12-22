@@ -1,4 +1,4 @@
-//! Fonts before one is read: the files they are in, and what the platform does for text.
+//! Font files on disk, and the text functions each platform provides.
 
 use std::fs::{self, File};
 use std::io;
@@ -10,64 +10,63 @@ use memmap2::Mmap;
 
 pub use aratu_vector::Step;
 
-/// Which font of a file, as one may hold many: by its place, or by its PostScript name.
+/// FaceId font of a collection: by index or by PostScript name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Which {
+pub enum FaceId {
     Index(u32),
     Name(String),
 }
 
-/// A font as a platform tells it: its file, which one of those in it, and where along its axes.
+/// A font chosen by the platform: its file, its index and its variation axes.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Source {
+pub struct FontSource {
     pub file: PathBuf,
-    pub which: Which,
+    pub which: FaceId,
     pub axes: Vec<([u8; 4], f32)>,
 }
 
-impl From<PathBuf> for Source {
-    /// The first font of a file, as it is with nothing asked of its axes.
+impl From<PathBuf> for FontSource {
     fn from(file: PathBuf) -> Self {
         Self {
             file,
-            which: Which::Index(0),
+            which: FaceId::Index(0),
             axes: Vec::new(),
         }
     }
 }
 
-/// Names the fonts for a text in a weight, upright or italic and at a size in points, if that is
-/// told: the ones the platform falls back to, in the order they are needed.
-pub type Locate = fn(&str, u16, bool, Option<f32>) -> Vec<Source>;
+/// Returns the fallback fonts for a text, given a weight, italic and an optional size in points.
+pub type FindFallback = fn(&str, u16, bool, Option<f32>) -> Vec<FontSource>;
 
-/// Tells the outline of a glyph, in ems from the pen with y going up; `false` when it has none.
-pub type Outline = fn(&Source, u16, &mut dyn FnMut(Step)) -> bool;
+/// Emits the outline of a glyph, in ems with y up; returns `false` when it has none.
+pub type Outline = fn(&FontSource, u16, &mut dyn FnMut(Step)) -> bool;
 
-/// Draws a color glyph at a size in pixels, and tells its left and its top from the pen.
-pub type Paint = fn(&Source, u16, f32) -> Option<(Image, [i32; 2])>;
+/// Draws a color glyph at a size in pixels; returns the image and its offset from the pen.
+pub type Paint = fn(&FontSource, u16, f32) -> Option<(Image, [i32; 2])>;
 
-/// Tells how large the platform draws its emoji in text of a size, and how far under the baseline.
-pub type Emoji = fn(f32) -> [f32; 2];
+/// Returns the size of the platform's emoji in a text of a given size, and its offset below the
+/// baseline.
+pub type EmojiMetrics = fn(f32) -> [f32; 2];
 
-/// Tells where along its axis of weights the platform sets its interface font for a weight.
-pub type Weigh = fn(u16) -> f32;
+/// Maps a font weight to the value of the interface font's weight axis.
+pub type WeightAxis = fn(u16) -> f32;
 
-/// Names the system's font of a design, in a weight, upright or italic, at a size if that is told.
-pub type Designed = fn(Design, u16, bool, Option<f32>) -> Option<Source>;
+/// Returns the system font of a design, given a weight, italic and an optional size.
+pub type FindDesign = fn(Design, u16, bool, Option<f32>) -> Option<FontSource>;
 
-/// What a platform does for text beyond reading fonts, each part a function or nothing.
+/// The text functions of a platform; each one is optional.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Platform {
-    pub weigh: Option<Weigh>,
-    pub locate: Option<Locate>,
+    pub weigh: Option<WeightAxis>,
+    pub locate: Option<FindFallback>,
     pub outline: Option<Outline>,
     pub paint: Option<Paint>,
-    pub emoji: Option<Emoji>,
-    pub designed: Option<Designed>,
+    pub emoji: Option<EmojiMetrics>,
+    pub designed: Option<FindDesign>,
     pub installed: Option<fn() -> Vec<PathBuf>>,
 }
 
-/// What a font of the system beside that of its interface is for.
+/// The designs of system font other than the default one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Design {
     Monospaced,
@@ -75,8 +74,7 @@ pub enum Design {
     Rounded,
 }
 
-/// Fonts that are alike but for their weight, their slant or their width: ones an app brings, a file
-/// that varies in those or one for each there is, or the system's of a design.
+/// A font family: files bundled with the app, or a design of the system font.
 #[derive(Debug)]
 pub struct FontFamily {
     files: &'static [&'static [u8]],
@@ -84,14 +82,14 @@ pub struct FontFamily {
 }
 
 impl FontFamily {
-    /// The system's font for code and for columns; the interface font where there is none.
+    /// The system's monospaced font, or the interface font where there is none.
     pub const MONOSPACED: Self = Self::designed(Design::Monospaced);
-    /// The system's font for long texts; the interface font where there is none.
+    /// The system's serif font, or the interface font where there is none.
     pub const SERIF: Self = Self::designed(Design::Serif);
-    /// The system's font with round ends; the interface font where there is none.
+    /// The system's rounded font, or the interface font where there is none.
     pub const ROUNDED: Self = Self::designed(Design::Rounded);
 
-    /// Takes the files as `include_bytes!` has them.
+    /// Creates a family from font files, as `include_bytes!` returns them.
     pub const fn new(files: &'static [&'static [u8]]) -> Self {
         Self {
             files,
@@ -116,7 +114,6 @@ impl FontFamily {
 }
 
 impl PartialEq for FontFamily {
-    /// Whether it is the same one, whatever it has.
     fn eq(&self, other: &Self) -> bool {
         match (self.design, other.design) {
             (None, None) => std::ptr::eq(self.files, other.files),
@@ -125,10 +122,10 @@ impl PartialEq for FontFamily {
     }
 }
 
-/// The bytes of a file, from wherever they are.
+/// The bytes of a font file, owned or memory-mapped.
 pub type Bytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
-/// Maps a file in memory, whose pages come from the disk as they are read and go when room is short.
+/// Maps a file into memory.
 #[expect(unsafe_code, reason = "a file is mapped by the system alone")]
 pub fn map(file: &Path) -> io::Result<Bytes> {
     let file = File::open(file)?;
@@ -138,8 +135,7 @@ pub fn map(file: &Path) -> io::Result<Bytes> {
     Ok(Arc::new(bytes))
 }
 
-/// Where systems keep their interface font, upright and italic; the same file when it is both.
-const INTERFACE: [[&str; 2]; 6] = [
+const INTERFACE_PATHS: [[&str; 2]; 6] = [
     [
         "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/SFNSItalic.ttf",
@@ -166,8 +162,7 @@ const INTERFACE: [[&str; 2]; 6] = [
     ],
 ];
 
-/// What desktops name the file of their interface font, from the more to the less wanted.
-const NAMES: [[&str; 2]; 7] = [
+const DESKTOP_NAMES: [[&str; 2]; 7] = [
     ["AdwaitaSans-Regular.ttf", "AdwaitaSans-Italic.ttf"],
     ["Cantarell-VF.otf", "Cantarell-VF.otf"],
     ["Ubuntu[wdth,wght].ttf", "Ubuntu-Italic[wdth,wght].ttf"],
@@ -177,9 +172,9 @@ const NAMES: [[&str; 2]; 7] = [
     ["LiberationSans-Regular.ttf", "LiberationSans-Italic.ttf"],
 ];
 
-/// The files of the interface font, upright and italic, or of any font there is; `None` with none.
+/// Returns the upright and the italic interface font, or any installed font when neither is found.
 pub fn interface() -> Option<[PathBuf; 2]> {
-    let known = INTERFACE.map(|files| files.map(Path::new));
+    let known = INTERFACE_PATHS.map(|files| files.map(Path::new));
     if let Some(files) = known.iter().find(|[upright, _]| upright.exists()) {
         return Some(files.map(Path::to_path_buf));
     }
@@ -188,7 +183,7 @@ pub fn interface() -> Option<[PathBuf; 2]> {
     }
     let installed = installed();
     let find = |name: &str| installed.iter().find(|file| file.ends_with(name)).cloned();
-    let named = NAMES.iter().find_map(|[upright, italic]| {
+    let named = DESKTOP_NAMES.iter().find_map(|[upright, italic]| {
         let upright = find(upright)?;
         let italic = find(italic).unwrap_or_else(|| upright.clone());
         Some([upright, italic])
@@ -196,7 +191,6 @@ pub fn interface() -> Option<[PathBuf; 2]> {
     named.or_else(|| installed.first().map(|file| [file.clone(), file.clone()]))
 }
 
-/// The folders systems and people keep fonts in, a leading `~` for the person's own.
 const FOLDERS: &[&str] = if cfg!(target_os = "macos") {
     &["/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts"]
 } else if cfg!(windows) {
@@ -213,24 +207,23 @@ const FOLDERS: &[&str] = if cfg!(target_os = "macos") {
     ]
 };
 
-/// Every font file of the system and of the person, in the order of their paths.
+/// Lists every installed font file, sorted by path.
 pub fn installed() -> Vec<PathBuf> {
     let mut files = Vec::new();
     for folder in FOLDERS {
         match folder.strip_prefix("~/") {
             Some(own) => {
                 if let Some(home) = std::env::home_dir() {
-                    gather(&home.join(own), &mut files);
+                    collect_font_files(&home.join(own), &mut files);
                 }
             }
-            None => gather(Path::new(folder), &mut files),
+            None => collect_font_files(Path::new(folder), &mut files),
         }
     }
     files
 }
 
-/// Adds the font files of a folder and of those in it.
-fn gather(folder: &Path, files: &mut Vec<PathBuf>) {
+fn collect_font_files(folder: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
@@ -240,7 +233,7 @@ fn gather(folder: &Path, files: &mut Vec<PathBuf>) {
         let kind = entry.extension().and_then(|kind| kind.to_str());
         match kind.map(str::to_ascii_lowercase).as_deref() {
             Some("ttf" | "ttc" | "otf" | "otc") => files.push(entry),
-            _ if entry.is_dir() => gather(&entry, files),
+            _ if entry.is_dir() => collect_font_files(&entry, files),
             _ => {}
         }
     }
@@ -267,7 +260,7 @@ mod tests {
             fs::write(folder.join(name), "").expect("a file");
         }
         let mut found = Vec::new();
-        gather(&folder, &mut found);
+        collect_font_files(&folder, &mut found);
         fs::remove_dir_all(&folder).expect("nothing else uses it");
         assert_eq!(
             found,

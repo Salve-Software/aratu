@@ -6,7 +6,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::NonNull;
 
-use aratu_fonts::{Design, Platform, Source, Step, Which};
+use aratu_fonts::{Design, FaceId, FontSource, Platform, Step};
 use aratu_scene::Image;
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -145,7 +145,7 @@ unsafe extern "C" {
 }
 
 /// A file, which font of it, the bits of where along its axes and those of a size in pixels.
-type Opened = (PathBuf, Which, Vec<([u8; 4], u32)>, u32);
+type Opened = (PathBuf, FaceId, Vec<([u8; 4], u32)>, u32);
 
 thread_local! {
     /// The fonts glyphs are drawn with, as opening one reads a very large file.
@@ -153,7 +153,11 @@ thread_local! {
 }
 
 /// Does something with the font a source names at a size in pixels, opened the first time.
-fn with_font<T>(source: &Source, size: f32, done: impl FnOnce(&CFType) -> Option<T>) -> Option<T> {
+fn with_font<T>(
+    source: &FontSource,
+    size: f32,
+    done: impl FnOnce(&CFType) -> Option<T>,
+) -> Option<T> {
     let axes = source.axes.iter().map(|(tag, at)| (*tag, at.to_bits()));
     let (file, which) = (source.file.clone(), source.which.clone());
     FONTS.with_borrow_mut(|fonts| {
@@ -164,7 +168,7 @@ fn with_font<T>(source: &Source, size: f32, done: impl FnOnce(&CFType) -> Option
     })
 }
 
-fn open(source: &Source, size: f32) -> Option<CFRetained<CFType>> {
+fn open(source: &FontSource, size: f32) -> Option<CFRetained<CFType>> {
     let url = CFURL::from_file_path(&source.file)?;
     // SAFETY: the URL is valid for the call.
     let descriptors = unsafe { CTFontManagerCreateFontDescriptorsFromURL(&url) }?;
@@ -176,8 +180,8 @@ fn open(source: &Source, size: f32) -> Option<CFRetained<CFType>> {
         unsafe { &*descriptors.value_at_index(index).cast::<CFType>() }
     };
     let index = match &source.which {
-        Which::Index(index) => CFIndex::try_from(*index).ok()?,
-        Which::Name(name) => (0..descriptors.count()).find(|index| {
+        FaceId::Index(index) => CFIndex::try_from(*index).ok()?,
+        FaceId::Name(name) => (0..descriptors.count()).find(|index| {
             // SAFETY: the descriptor is valid and the attribute key is a Core Text constant.
             let own = unsafe { CTFontDescriptorCopyAttribute(at(*index), kCTFontNameAttribute) };
             own.and_then(text).as_ref() == Some(name)
@@ -233,7 +237,7 @@ fn text(copied: NonNull<CFType>) -> Option<String> {
 }
 
 /// Tells the outline of a glyph, for fonts whose outlines only Core Text reads.
-fn outline(source: &Source, glyph: u16, each: &mut dyn FnMut(Step)) -> bool {
+fn outline(source: &FontSource, glyph: u16, each: &mut dyn FnMut(Step)) -> bool {
     let told = with_font(source, FINE, |font| {
         // SAFETY: the font is valid for the call, and a null matrix is the identity.
         let path = unsafe { CTFontCreatePathForGlyph(font, glyph, std::ptr::null()) }?;
@@ -293,8 +297,8 @@ fn emoji(size: f32) -> [f32; 2] {
 }
 
 /// Draws a color glyph as the system does, with its left and top edges from the pen.
-fn paint(source: &Source, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
-    let is_emoji = matches!(&source.which, Which::Name(name) if name.contains(EMOJI));
+fn paint(source: &FontSource, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
+    let is_emoji = matches!(&source.which, FaceId::Name(name) if name.contains(EMOJI));
     with_font(source, size, |font| draw(font, glyph, is_emoji))
 }
 
@@ -348,7 +352,7 @@ fn draw(font: &CFType, glyph: u16, is_emoji: bool) -> Option<(Image, [i32; 2])> 
 }
 
 /// The fonts Core Text falls back to for a text in a weight, each once, in the order needed.
-fn locate(text: &str, weight: u16, italic: bool, size: Option<f32>) -> Vec<Source> {
+fn locate(text: &str, weight: u16, italic: bool, size: Option<f32>) -> Vec<FontSource> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut found = Vec::new();
     let Some(system) = system_font(weight, italic, size.unwrap_or(0.0)) else {
@@ -416,7 +420,7 @@ fn system_font(weight: u16, italic: bool, size: f32) -> Option<CFRetained<CFType
 }
 
 /// The system's font of a design, which a descriptor of the interface font is asked for.
-fn designed(design: Design, weight: u16, italic: bool, size: Option<f32>) -> Option<Source> {
+fn designed(design: Design, weight: u16, italic: bool, size: Option<f32>) -> Option<FontSource> {
     let size = size.unwrap_or(0.0);
     let system = system_font(weight, italic, size)?;
     // SAFETY: these are constants of AppKit and of UIKit, which are strings.
@@ -475,7 +479,7 @@ fn glyphs(font: &CFType, units: &[u16], out: &mut [u16]) {
 }
 
 /// The file of a font, which of it by its PostScript name, and where along its axes.
-fn source_of(font: &CFType) -> Option<Source> {
+fn source_of(font: &CFType) -> Option<FontSource> {
     // SAFETY: the font is valid and the attribute keys are Core Text constants.
     let (url, name, variation) = unsafe {
         let url = CTFontCopyAttribute(font, kCTFontURLAttribute)?;
@@ -496,9 +500,9 @@ fn source_of(font: &CFType) -> Option<Source> {
         };
         tags.into_iter().zip(places).filter_map(axis).collect()
     });
-    Some(Source {
+    Some(FontSource {
         file: url.downcast_ref::<CFURL>()?.to_file_path()?,
-        which: Which::Name(name.and_then(text)?),
+        which: FaceId::Name(name.and_then(text)?),
         axes: axes.unwrap_or_default(),
     })
 }

@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use aratu_fonts::{Bytes, FontFamily, Source, Which};
+use aratu_fonts::{Bytes, FaceId, FontFamily, FontSource};
 use read_fonts::TableProvider;
 use read_fonts::model::Font;
 use read_fonts::model::attribute::Style;
@@ -99,7 +99,7 @@ impl Fonts {
         }
         let faces = self.family(family);
         let nearest = faces.min_by_key(|face| distance(&self.faces[*face].font, asked))?;
-        let source = Source::from(self.faces[nearest].file.clone());
+        let source = FontSource::from(self.faces[nearest].file.clone());
         Some(self.cut_of(nearest, source, None, asked))
     }
 
@@ -112,7 +112,7 @@ impl Fonts {
     ) -> u16 {
         let at = usize::from(italic);
         let face = self.interface_faces[at].or_else(|| {
-            let source = Source::from(self.interface[at].clone());
+            let source = FontSource::from(self.interface[at].clone());
             self.interface_faces[at] = self.open(&source).map(|(face, _)| face);
             self.interface_faces[at]
         });
@@ -128,7 +128,7 @@ impl Fonts {
 
     /// The cut of the interface font for what a text asks.
     pub(crate) fn interface(&mut self, asked: Asked) -> u16 {
-        let source = Source::from(self.interface[usize::from(asked.italic)].clone());
+        let source = FontSource::from(self.interface[usize::from(asked.italic)].clone());
         let mut source = self.relative(&source, asked).unwrap_or(source);
         if let Some(weigh) = self.platform.weigh {
             source.axes.push((*b"wght", weigh(asked.weight)));
@@ -145,14 +145,20 @@ impl Fonts {
     }
 
     /// The cut of the font a source names for what a text asks, made the first time.
-    pub(super) fn cut_for(&mut self, source: &Source, asked: Asked) -> Option<u16> {
+    pub(super) fn cut_for(&mut self, source: &FontSource, asked: Asked) -> Option<u16> {
         let (face, instance) = self.open(source)?;
         Some(self.cut_of(usize::from(face), source.clone(), instance, asked))
     }
 
-    fn cut_of(&mut self, at: usize, source: Source, instance: Option<u32>, asked: Asked) -> u16 {
+    fn cut_of(
+        &mut self,
+        at: usize,
+        source: FontSource,
+        instance: Option<u32>,
+        asked: Asked,
+    ) -> u16 {
         let face = &self.faces[at];
-        let is_named = matches!(source.which, Which::Name(_));
+        let is_named = matches!(source.which, FaceId::Name(_));
         let mut axes = Vec::new();
         if !is_named {
             axes.push((*b"wght", f32::from(asked.weight)));
@@ -186,7 +192,7 @@ impl Fonts {
                 [line.ascender, line.descender].map(|edge| (edge.to_f64() / em) as f32)
             });
             self.cuts.push(Cut {
-                source: Source { axes, ..source },
+                source: FontSource { axes, ..source },
                 colors: face.colors,
                 is_apple_emoji: face.is_apple_emoji,
                 leans,
@@ -203,14 +209,14 @@ impl Fonts {
     }
 
     /// The font a source names, opened if it is not yet, and the instance when it names one.
-    fn open(&mut self, source: &Source) -> Option<(u16, Option<u32>)> {
+    fn open(&mut self, source: &FontSource) -> Option<(u16, Option<u32>)> {
         let opened = |faces: &[Face], index: u32| {
             let is_it = |face: &Face| face.index == index && face.file == source.file;
             faces.iter().position(is_it)
         };
         let known = match source.which {
-            Which::Index(index) => opened(&self.faces, index),
-            Which::Name(_) => None,
+            FaceId::Index(index) => opened(&self.faces, index),
+            FaceId::Name(_) => None,
         };
         let (face, instance) = match known {
             Some(face) => (face, None),
@@ -232,7 +238,7 @@ impl Fonts {
     }
 
     /// The font of the same family that is nearest to what is asked, where each weight has a file.
-    fn relative(&mut self, source: &Source, asked: Asked) -> Option<Source> {
+    fn relative(&mut self, source: &FontSource, asked: Asked) -> Option<FontSource> {
         self.platform.installed?;
         let (face, _) = self.open(source)?;
         let face = &self.faces[usize::from(face)];
@@ -261,11 +267,11 @@ fn start_of(file: &Path) -> Option<&[u8]> {
     file.file_name()?.as_encoded_bytes().get(..3)
 }
 
-/// Which font of a file is told, and which of its instances when it is told by the name of one.
-fn named(bytes: &Bytes, which: &Which) -> Option<(u32, Font, Option<u32>)> {
+/// FaceId font of a file is told, and which of its instances when it is told by the name of one.
+fn named(bytes: &Bytes, which: &FaceId) -> Option<(u32, Font, Option<u32>)> {
     let name = match which {
-        Which::Index(index) => return Some((*index, Font::new(bytes.clone(), *index)?, None)),
-        Which::Name(name) => name,
+        FaceId::Index(index) => return Some((*index, Font::new(bytes.clone(), *index)?, None)),
+        FaceId::Name(name) => name,
     };
     let is_it = |font: &Font, id: NameId| {
         let known = font
