@@ -354,7 +354,7 @@ impl Host {
         };
         let was = frame.at(frame.x, frame.y + way + shift.down());
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
-            let aside = shift.from_below(way);
+            let aside = shift.lowered(way);
             self.shifted.push(aside);
         }
     }

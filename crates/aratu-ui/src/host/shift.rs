@@ -24,7 +24,7 @@ impl Shifting {
     }
 
     /// Has the element go to its place from so much further down.
-    pub(super) fn from_below(&self, by: f32) -> Aside {
+    pub(super) fn lowered(&self, by: f32) -> Aside {
         (self.shift.aside[1], by, self.shift.model)
     }
 }
