@@ -10,6 +10,9 @@ use crate::data::Data;
 use crate::harness::{Command, Harness, Plan, array, quoted};
 use crate::screen::{Board, Shown};
 
+/// Frames until the display sets the pace again: after a pause the first ones do not wait for it.
+const RUN_UP: u8 = 4;
+
 /// One thing whose time is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
@@ -32,7 +35,7 @@ impl Act {
 /// What goes on from one frame to the next.
 enum Doing {
     Nothing,
-    Aligning(Act),
+    Aligning { act: Act, left: u8 },
     Painting { act: Act, since: Instant, left: u8 },
     Cooling { until: Instant },
 }
@@ -43,6 +46,12 @@ struct Taken {
     painted: Vec<f64>,
     layout: Vec<f64>,
     work: Vec<f64>,
+}
+
+impl Doing {
+    fn up_to(act: Act) -> Self {
+        Self::Aligning { act, left: RUN_UP }
+    }
 }
 
 /// A scenario being measured, and what each act took in every iteration.
@@ -194,7 +203,7 @@ impl Driver {
         self.say(format!("{at}/{count} {scenario}/{size}"));
         self.case = Case::of(scenario, size);
         match self.case {
-            Some(_) => self.doing = Doing::Aligning(Act::Mount),
+            Some(_) => self.doing = Doing::up_to(Act::Mount),
             None => self.take_case(),
         }
     }
@@ -252,7 +261,7 @@ impl Driver {
                 return;
             }
         };
-        self.doing = Doing::Aligning(next);
+        self.doing = Doing::Aligning { act: next, left: 1 };
     }
 
     /// Runs before each frame; `true` when the next one is to follow it.
@@ -261,8 +270,9 @@ impl Driver {
         match &mut self.doing {
             Doing::Nothing => return false,
             Doing::Cooling { until } if now < *until => return false,
-            Doing::Cooling { .. } => self.doing = Doing::Aligning(Act::Mount),
-            Doing::Aligning(act) => {
+            Doing::Cooling { .. } => self.doing = Doing::up_to(Act::Mount),
+            Doing::Aligning { left, .. } if *left > 1 => *left -= 1,
+            Doing::Aligning { act, .. } => {
                 let act = *act;
                 self.perform(act);
                 self.doing = Doing::Painting {
