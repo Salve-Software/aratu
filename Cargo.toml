@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 aratu-android = { path = "crates/aratu-android" }
+aratu-fonts = { path = "crates/aratu-fonts" }
 aratu-scene = { path = "crates/aratu-scene" }
 aratu-image = { path = "crates/aratu-image" }
 aratu-layout = { path = "crates/aratu-layout" }

@@ -87,6 +87,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-fonts"
+version = "0.0.1"
+dependencies = [
+ "aratu-scene",
+ "memmap2",
+]
+
+[[package]]
 name = "aratu-image"
 version = "0.0.1"
 dependencies = [

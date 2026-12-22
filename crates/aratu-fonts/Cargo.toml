@@ -1,0 +1,18 @@
+[package]
+name = "aratu-fonts"
+description = "The files of fonts, mapped in memory, and what the platform does for text."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-scene.workspace = true
+memmap2 = "0.9.12"
+
+# The one call that maps a file.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
