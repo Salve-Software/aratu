@@ -1,6 +1,7 @@
 //! Gesture handlers.
 
 use super::Element;
+use crate::element_ref::ElementRef;
 use crate::host::gestures::handlers::{DoubleTapHandler, PressHandler, StepHandler, TapHandler};
 use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
 use crate::host::gestures::targets::TapPosition;
@@ -15,6 +16,7 @@ pub(crate) struct Handlers {
     pub(crate) pan: Option<PanSpec>,
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) step: Option<StepHandler>,
+    pub(crate) reference: Option<ElementRef>,
 }
 
 impl Handlers {

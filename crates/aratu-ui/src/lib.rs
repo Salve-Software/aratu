@@ -14,6 +14,7 @@ mod background;
 mod clock;
 mod editing;
 mod element;
+mod element_ref;
 mod headless;
 mod heights;
 mod host;
@@ -44,7 +45,7 @@ pub use aratu_layout::{Align, Justify};
 pub use aratu_reactive::{
     Memo, Signal, batch, context, effect, memo, on_cleanup, provide, signal, untrack,
 };
-pub use aratu_scene::{Corners, Image, Rgba};
+pub use aratu_scene::{Corners, Image, Rect, Rgba};
 pub use aratu_shell::{
     AppState, Appearance, Backend, Config, Error, FrameSample, Insets, Key, Keyboard, Modifiers,
     NativeView, Report, Role, Tick, android_main,
@@ -63,6 +64,7 @@ pub use element::media::{Fit, ImageSource, image};
 pub use element::props::{Fixed, IntoProp, Reactive};
 pub use element::texts::{icon, text};
 pub use element::{Element, column, row};
+pub use element_ref::{ElementRef, element_ref};
 pub use headless::Headless;
 pub use host::environment::{app_state, appearance, light_dark, safe_area, text_scale};
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};

@@ -3,8 +3,9 @@
 use aratu_layout::Axis;
 use aratu_scene::{LayerId, Rect, Scene, Transform};
 
-use super::Host;
 use super::flush::intersection;
+use super::nodes::NodeRef;
+use super::{Host, with};
 
 impl Host {
     fn extent(&self, node: usize, axis: Axis) -> f64 {
@@ -139,6 +140,14 @@ impl Host {
         pane.transform.bounds(rect.at(rect.x + x, rect.y + y))
     }
 
+    fn window_frame(&self, target: NodeRef) -> Option<Rect> {
+        if !self.is_alive(target) || self.is_removed(target.node) {
+            return None;
+        }
+        let pane = self.pane_of(target.node);
+        Some(self.to_window_rect(pane, self.nodes.frames[target.node]))
+    }
+
     pub(super) fn to_content(&self, pane: usize, point: [f32; 2]) -> Option<[f32; 2]> {
         let pane = &self.panes[pane];
         let [x, y] = pane.transform.invert(point)?;
@@ -183,4 +192,8 @@ impl Host {
         }
         None
     }
+}
+
+pub(crate) fn window_frame(target: NodeRef) -> Option<Rect> {
+    with(|host| host.window_frame(target))
 }

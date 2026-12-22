@@ -225,6 +225,9 @@ impl Host {
         if let Some(pinch) = handlers.pinch {
             self.handlers.pinches.insert(node, pinch);
         }
+        if let Some(reference) = handlers.reference {
+            reference.set(self.node_ref(node));
+        }
     }
 
     pub(super) fn remove(&mut self, scene: &mut Scene, root: usize) {
