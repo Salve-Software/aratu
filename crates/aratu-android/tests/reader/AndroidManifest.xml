@@ -3,7 +3,7 @@
     package="dev.aratu.reader"
     android:versionCode="1"
     android:versionName="0.0.1">
-    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
     <queries>
         <package android:name="dev.aratu.mail" />
     </queries>
