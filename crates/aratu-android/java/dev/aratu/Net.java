@@ -71,9 +71,10 @@ final class Net {
         }
     }
 
-    /** Hears an answer, or why there is none; registered by native code. */
-    private static native void answered(
-            long number, int status, String[] headers, byte[] body, int problem, String what);
+    /** Hears an answer; registered by native code, as the next one. */
+    private static native void answered(long number, int status, String[] headers, byte[] body);
+
+    private static native void failed(long number, int problem, String what);
 
     private static synchronized void keepAnswers(Context context) {
         if (HttpResponseCache.getInstalled() == null) {
@@ -124,16 +125,14 @@ final class Net {
                     answer = ask();
                 }
                 byte[] read = read(answer);
-                tell(answer.getResponseCode(), headersOf(answer), read, 0, "");
+                int status = answer.getResponseCode();
+                if (ONGOING.remove(number) != null) {
+                    answered(number, status, headersOf(answer), read);
+                }
             } catch (IOException | IllegalArgumentException | SecurityException problem) {
-                String what = String.valueOf(problem.getMessage());
-                tell(0, new String[0], new byte[0], numberOf(problem), what);
-            }
-        }
-
-        private void tell(int status, String[] headers, byte[] body, int problem, String what) {
-            if (ONGOING.remove(number) != null) {
-                answered(number, status, headers, body, problem, what);
+                if (ONGOING.remove(number) != null) {
+                    failed(number, numberOf(problem), String.valueOf(problem.getMessage()));
+                }
             }
         }
 

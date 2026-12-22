@@ -22,16 +22,14 @@ static NEXT: AtomicI64 = AtomicI64::new(0);
 /// Who hears the answers to the requests on their way, by number.
 static WAITING: Mutex<Option<HashMap<jlong, Hear>>> = Mutex::new(None);
 
-const NATIVES: [NativeMethod; 1] = [native_method! {
-    static fn answered(
-        number: jlong,
-        status: jint,
-        headers: JString[],
-        body: jbyte[],
-        problem: jint,
-        what: JString,
-    ),
-}];
+const NATIVES: [NativeMethod; 2] = [
+    native_method! {
+        static fn answered(number: jlong, status: jint, headers: JString[], body: jbyte[]),
+    },
+    native_method! {
+        static fn failed(number: jlong, problem: jint, what: JString),
+    },
+];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -51,8 +49,8 @@ pub(crate) fn connect(env: &mut Env, vm: &JavaVM, activity: &JObject) -> jni::er
 fn load(env: &mut Env, activity: &JObject) -> jni::errors::Result<Global<JClass<'static>>> {
     let loader = LoaderContext::FromObject(activity);
     let class = loader.load_class(env, jni_str!("dev.aratu.Net"), true)?;
-    // SAFETY: `native_method!` builds the function from the signature it names, and the class
-    // declares a native with that name and signature.
+    // SAFETY: `native_method!` builds each function from the signature it names, and the class
+    // declares natives with those names and signatures.
     unsafe { env.register_native_methods(&class, &NATIVES)? };
     env.new_global_ref(class)
 }
@@ -155,25 +153,10 @@ fn answered<'local>(
     status: jint,
     headers: JObjectArray<'local, JString<'local>>,
     body: JByteArray<'local>,
-    problem: jint,
-    what: JString<'local>,
 ) -> jni::errors::Result<()> {
     let Some(hear) = take(number) else {
         return Ok(());
     };
-    let what = what.try_to_string(env)?;
-    let error = match problem {
-        0 => None,
-        1 => Some(Error::Address(what)),
-        2 => Some(Error::Unreachable),
-        3 => Some(Error::TimedOut),
-        4 => Some(Error::Untrusted),
-        _ => Some(Error::Broken(what)),
-    };
-    if let Some(error) = error {
-        hear(Err(error));
-        return Ok(());
-    }
     let mut words = Vec::new();
     for at in 0..headers.len(env)? {
         let word = headers.get_element(env, at)?;
@@ -186,6 +169,27 @@ fn answered<'local>(
         status: u16::try_from(status).unwrap_or(0),
         headers,
         body: env.convert_byte_array(body)?,
+    }));
+    Ok(())
+}
+
+fn failed<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    number: jlong,
+    problem: jint,
+    what: JString<'local>,
+) -> jni::errors::Result<()> {
+    let Some(hear) = take(number) else {
+        return Ok(());
+    };
+    let what = what.try_to_string(env)?;
+    hear(Err(match problem {
+        1 => Error::Address(what),
+        2 => Error::Unreachable,
+        3 => Error::TimedOut,
+        4 => Error::Untrusted,
+        _ => Error::Broken(what),
     }));
     Ok(())
 }
