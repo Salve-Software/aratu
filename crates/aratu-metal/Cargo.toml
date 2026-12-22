@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 aratu-fonts.workspace = true
+aratu-net.workspace = true
 aratu-render.workspace = true
 aratu-scene.workspace = true
 bytemuck.workspace = true
@@ -55,6 +56,7 @@ features = [
 ]
 
 [dev-dependencies]
+aratu-net = { workspace = true, features = ["conformance"] }
 aratu-render = { workspace = true, features = ["conformance"] }
 aratu-text.workspace = true
 

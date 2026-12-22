@@ -14,6 +14,7 @@ pub mod images;
 #[cfg(target_os = "macos")]
 mod layer_shot;
 mod layers;
+pub mod net;
 mod offscreen;
 mod pages;
 pub mod pasteboard;
