@@ -60,7 +60,8 @@ impl Shader {
     }
 }
 
-/// What the shaders take of a layer: the map from its points to the frame, and how much it shows.
+/// What the shaders take of a layer: the map from its points to the frame, how much it shows, and
+/// how much larger its boxes are.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct LayerConstants {
@@ -70,6 +71,7 @@ pub struct LayerConstants {
     pub translate: [f32; 2],
     pub pixel: f32,
     pub opacity: f32,
+    pub stretch: [f32; 2],
 }
 
 impl LayerConstants {
@@ -89,6 +91,7 @@ impl LayerConstants {
             translate: [x * width - 1.0, y * height - 1.0],
             pixel: 1.0 / scale.max(f32::MIN_POSITIVE),
             opacity: place.opacity,
+            stretch: place.stretch,
         }
     }
 

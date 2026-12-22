@@ -124,7 +124,8 @@ impl Looks {
         let ([width, height], slack) = (viewport.points(), SLACK / viewport.scale);
         let is_whole = |rect: &Rect| {
             let [x, y] = [rect.x + place.offset[0], rect.y + place.offset[1]];
-            let Rect { x, y, w, h } = place.transform.bounds(rect.at(x, y));
+            let [w, h] = [rect.w + place.stretch[0], rect.h + place.stretch[1]];
+            let Rect { x, y, w, h } = place.transform.bounds(Rect { x, y, w, h });
             let starts = x <= slack && y <= slack;
             starts && x + w >= width - slack && y + h >= height - slack
         };
@@ -143,6 +144,13 @@ impl Looks {
         mut draw: impl FnMut(Look, u32, Range<u32>),
     ) {
         let hides = is_solid(place);
+        let [wider, taller] = place.stretch.map(|by| by.max(0.0));
+        let sight = Rect {
+            x: sight.x - wider,
+            y: sight.y - taller,
+            w: sight.w + wider,
+            h: sight.h + taller,
+        };
         let (mut last, mut run) = ((Look::Plain, 0), 0..0);
         let from = from as usize;
         for (at, page) in self.pages.iter().enumerate().skip(from / PAGE_SLOTS) {
@@ -280,7 +288,7 @@ impl Page {
         let mut boxes = [Need::default(); PAGE_SLOTS];
         let (mut most, mut least, mut largest) = (Look::Plain, Look::Whole, 0.0_f32);
         for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
-            if rect.w <= 0.0 || rect.h <= 0.0 || style.is_clear() {
+            if rect.w.max(rect.h) <= 0.0 || style.is_clear() {
                 continue;
             }
             let [low, high] = painted(rect, style);
@@ -358,7 +366,7 @@ impl Sketch {
         let mut ends = [f32::INFINITY; 4];
         let (mut sizes, mut has_others) = ([0.0_f32; 4], false);
         for (Rect { x, y, w, h }, style) in rects.iter().zip(styles) {
-            let is_seen = (*w > 0.0) & (*h > 0.0) & !style.is_clear();
+            let is_seen = ((*w > 0.0) | (*h > 0.0)) & !style.is_clear();
             let own = [*x, *y, -(x + w), -(y + h)];
             for (end, own) in ends.iter_mut().zip(own) {
                 *end = end.min(if is_seen { own } else { f32::INFINITY });

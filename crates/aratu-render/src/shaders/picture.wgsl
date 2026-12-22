@@ -13,7 +13,7 @@ struct Picture {
 
 @vertex
 fn vs_picture(@builtin(vertex_index) vertex: u32) -> Picture {
-    let rect = rects[vertex / 4u];
+    let rect = rect_of(vertex / 4u);
     let style = styles[vertex / 4u];
     var out: Picture;
     if rect.z <= 0.0 || rect.w <= 0.0 {

@@ -7,6 +7,7 @@ struct Layer {
     translate: vec2<f32>,
     pixel: f32,
     opacity: f32,
+    stretch: vec2<f32>,
 }
 
 var<immediate> layer: Layer;
@@ -14,6 +15,13 @@ var<immediate> layer: Layer;
 @group(0) @binding(1) var sheet_sampler: sampler;
 @group(1) @binding(0) var<storage, read> rects: array<vec4<f32>>;
 @group(1) @binding(1) var<storage, read> styles: array<vec4<u32>>;
+
+// The box in a slot, as wide and as tall as the layer makes it; a slot that is free has none.
+fn rect_of(slot: u32) -> vec4<f32> {
+    let rect = rects[slot];
+    let is_free = all(rect.zw <= vec2<f32>(0.0));
+    return vec4<f32>(rect.xy, select(rect.zw + layer.stretch, vec2<f32>(0.0), is_free));
+}
 
 fn clip_of(point: vec2<f32>) -> vec4<f32> {
     let at = point + layer.offset;

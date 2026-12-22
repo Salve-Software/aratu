@@ -299,9 +299,9 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
             let Placement {
                 clip,
                 offset,
+                stretch,
                 transform,
                 opacity,
-                ..
             } = layer.placement();
             let clip = clip.and_then(|clip| VIEWPORT.scissor(clip));
             let Transform { matrix, translate } = transform;
@@ -314,6 +314,7 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
                 translate: [-1.0; 2],
                 pixel: 0.25,
                 opacity,
+                stretch,
             };
             let whole = [0, 0, VIEWPORT.width, VIEWPORT.height];
             let layer = Thing::Layer(constants, clip.unwrap_or(whole));

@@ -13,7 +13,7 @@ const REACH: f32 = 0.499;
 // How far inside a box the center of a pixel has to be for nothing to show through it.
 const INSIDE: f32 = 0.55;
 
-// Whether a slot is free, or paints nothing in either of its colors.
+// Whether a box has no size, or paints nothing in either of its colors.
 fn is_clear(rect: vec4<f32>, style: vec4<u32>) -> bool {
     return rect.z <= 0.0 || rect.w <= 0.0 || ((style.x | style.y) >> 24u) == 0u;
 }
@@ -29,7 +29,7 @@ struct Plain {
 
 @vertex
 fn vs_plain(@builtin(vertex_index) vertex: u32) -> Plain {
-    let rect = rects[vertex / 4u];
+    let rect = rect_of(vertex / 4u);
     let style = styles[vertex / 4u];
     var out: Plain;
     if is_clear(rect, style) {
@@ -108,7 +108,7 @@ fn box_of(rect: vec4<f32>, style: vec4<u32>) -> Box {
 
 @vertex
 fn vs_box(@builtin(vertex_index) vertex: u32) -> Box {
-    let rect = rects[vertex / 4u];
+    let rect = rect_of(vertex / 4u);
     let style = styles[vertex / 4u];
     var out: Box;
     if is_clear(rect, style) {
@@ -137,7 +137,7 @@ fn opaque_part(rect: vec4<f32>, style: vec4<u32>) -> vec4<f32> {
 @vertex
 fn vs_cut(@builtin(vertex_index) vertex: u32, @builtin(instance_index) ahead: u32) -> Box {
     let slot = vertex / 16u;
-    let rect = rects[slot];
+    let rect = rect_of(slot);
     let style = styles[slot];
     var out: Box;
     if is_clear(rect, style) {
@@ -147,7 +147,7 @@ fn vs_cut(@builtin(vertex_index) vertex: u32, @builtin(instance_index) ahead: u3
     out = box_of(rect, style);
     let reach = out.local;
     let center = rect.xy + rect.zw * 0.5;
-    let hidden = opaque_part(rects[slot + ahead], styles[slot + ahead]);
+    let hidden = opaque_part(rect_of(slot + ahead), styles[slot + ahead]);
     var low = clamp((hidden.xy - center) / layer.pixel + INSIDE, -reach, reach);
     var high = clamp((hidden.zw - center) / layer.pixel - INSIDE, -reach, reach);
     if any(high <= low) {
