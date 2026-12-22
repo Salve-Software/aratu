@@ -36,7 +36,7 @@ impl Host {
         view: NativeView,
         (radius, corners): (f32, Corners),
     ) {
-        let layer = self.layer_in(scene, pane);
+        let layer = self.layer_for(scene, pane);
         let style = QuadStyle::default().radius(radius).corners(corners);
         let place = self.insert_quad(scene, layer, node, style);
         let guests = &mut self.guests;
@@ -88,7 +88,8 @@ impl Host {
         let pane = *self.panes.of_layer.get(&guest.layer)?;
         let around = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut around = std::iter::successors(Some(pane), around);
-        let goes = scene[guest.layer].track().is_some() || around.any(|pane| self.coasts(pane));
+        let goes =
+            scene[guest.layer].track().is_some() || around.any(|pane| self.has_inertia(pane));
         (!goes).then_some(pane)
     }
 
@@ -98,7 +99,7 @@ impl Host {
         let guest = self.guests.by_node.get(node);
         let guest = guest.filter(|guest| guest.place == hit.quad)?;
         let pane = self.pane_at_rest(scene, guest)?;
-        let [x, y] = self.content_at(pane, [x, y])?;
+        let [x, y] = self.to_content(pane, [x, y])?;
         let corner = scene[hit.layer].quads.rect(hit.quad)?;
         Some((guest.number, [x - corner.x, y - corner.y]))
     }

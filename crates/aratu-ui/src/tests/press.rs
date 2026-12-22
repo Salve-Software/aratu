@@ -98,7 +98,7 @@ fn a_touch_that_stops_coasting_content_presses_nothing() {
     testing::pointer_move(50.0, 120.0, 0.01);
     testing::pointer_move(50.0, 40.0, 0.02);
     assert!(
-        testing::pointer_up(&scene, 50.0, 40.0, 0.03).coasting,
+        testing::pointer_up(&scene, 50.0, 40.0, 0.03).is_scrolling,
         "the list coasts"
     );
     assert!(testing::coast(0.01));

@@ -5,22 +5,22 @@ use aratu_scene::Rect;
 
 use super::Host;
 
-const MARGIN: [f32; 2] = [0.0, 8.0];
+const REVEAL_MARGIN: [f32; 2] = [0.0, 8.0];
 
 impl Host {
     pub(super) fn reveal_caret(&mut self) {
         if let Some((layer, caret)) = self.caret_rect() {
             let pane = self.panes.of_layer.get(&layer).copied().unwrap_or(0);
-            self.reveal_in(pane, caret);
+            self.reveal_rect(pane, caret);
         }
     }
 
-    pub(super) fn reveal_in(&mut self, pane: usize, mut part_shown: Rect) {
+    pub(super) fn reveal_rect(&mut self, pane: usize, mut part_shown: Rect) {
         let mut index = pane;
         while index != 0 {
             self.refresh_extent(index);
             let outer = self.panes[index].parent;
-            let covered = self.view.1 - self.fields.covered - self.panes[outer].shift[1];
+            let covered = self.view.1 - self.fields.covered - self.panes[outer].origin[1];
             let pane = &mut self.panes[index];
             if let Some(node) = pane.node {
                 let view = self.nodes.frames[node];
@@ -34,7 +34,7 @@ impl Host {
                     Axis::Horizontal => start + room,
                     Axis::Vertical => (start + room).min(covered).max(start + length),
                 };
-                let margin = axis.component(MARGIN[0], MARGIN[1]);
+                let margin = axis.component(REVEAL_MARGIN[0], REVEAL_MARGIN[1]);
                 let margin = margin.min((end - start - length) / 2.0).max(0.0);
                 let from = f64::from(from) + pane.base;
                 let least = from + f64::from(length + margin - end);
@@ -44,7 +44,7 @@ impl Host {
                 if scrolled != pane.scrolled {
                     pane.scrolled = scrolled;
                     pane.momentum.stop();
-                    self.due.scroll = true;
+                    self.pending.scroll = true;
                 }
                 let gone = (scrolled - pane.base) as f32;
                 match axis {

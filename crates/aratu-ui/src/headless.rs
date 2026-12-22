@@ -8,9 +8,9 @@ use aratu_shell::{Access, Key, Modifiers, Pointer, Role};
 use crate::host::{access, gestures, mounting, placing, scrolling, writing};
 use crate::{Element, animation, back, background, clock, task, timer};
 
-const FRAME: f64 = 1.0 / 120.0;
-const FINGER: Pointer = Pointer::Touch(0);
-const PATIENCE: f64 = 20.0;
+const FRAME_SECONDS: f64 = 1.0 / 120.0;
+const TOUCH: Pointer = Pointer::Touch(0);
+const MAX_SETTLE_SECONDS: f64 = 20.0;
 
 /// An app without a window, with a clock moved by its methods, for tests. There is one per thread.
 pub struct Headless {
@@ -24,7 +24,7 @@ impl Headless {
     /// Mounts `root` in a view of this size, replacing what the thread had mounted.
     pub fn new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element) -> Self {
         let epoch = Instant::now();
-        clock::tell(Some(epoch));
+        clock::set_override(Some(epoch));
         mounting::reset();
         animation::reset();
         let mut app = Self {
@@ -44,7 +44,7 @@ impl Headless {
 
     /// Returns the visible elements in reading order, as an assistive technology gets them.
     pub fn elements(&self) -> Vec<Access> {
-        let mut elements = access::access();
+        let mut elements = access::elements();
         elements.retain(|element| element.scroll.is_none());
         elements
     }
@@ -65,7 +65,7 @@ impl Headless {
         Some(elements.swap_remove(at))
     }
 
-    fn middle_of(&self, label: &str) -> [f32; 2] {
+    fn center_of(&self, label: &str) -> [f32; 2] {
         let Some(found) = self.find(label) else {
             panic!("no {label:?} among {:?}", self.read());
         };
@@ -75,57 +75,57 @@ impl Headless {
 
     /// Taps the element with this label.
     pub fn tap(&mut self, label: &str) {
-        let [x, y] = self.middle_of(label);
+        let [x, y] = self.center_of(label);
         self.tap_at(x, y);
     }
 
     pub fn tap_at(&mut self, x: f32, y: f32) {
-        gestures::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
+        gestures::finger_down(&mut self.scene, TOUCH, [x, y], self.clock);
         self.flush();
         self.advance(0.05);
-        gestures::finger_up(&self.scene, FINGER, [x, y], self.clock);
+        gestures::finger_up(&self.scene, TOUCH, [x, y], self.clock);
         self.flush();
     }
 
     /// Long presses the element with this label.
     pub fn hold(&mut self, label: &str) {
-        let [x, y] = self.middle_of(label);
-        gestures::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
+        let [x, y] = self.center_of(label);
+        gestures::finger_down(&mut self.scene, TOUCH, [x, y], self.clock);
         self.advance(0.6);
-        gestures::finger_up(&self.scene, FINGER, [x, y], self.clock);
+        gestures::finger_up(&self.scene, TOUCH, [x, y], self.clock);
         self.flush();
     }
 
     /// Drags a finger from one point to another in `seconds`, and lifts it.
     pub fn drag(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
-        let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
-        gestures::finger_down(&mut self.scene, FINGER, from, self.clock);
+        let steps = (f64::from(seconds) / FRAME_SECONDS).ceil().max(2.0) as u32;
+        gestures::finger_down(&mut self.scene, TOUCH, from, self.clock);
         for step in 1..=steps {
-            self.advance(FRAME);
+            self.advance(FRAME_SECONDS);
             let part = step as f32 / steps as f32;
             let [x, y] = [0, 1].map(|at| from[at] + (to[at] - from[at]) * part);
-            gestures::finger_move(FINGER, [x, y], self.clock);
+            gestures::finger_move(TOUCH, [x, y], self.clock);
             self.flush();
         }
-        gestures::finger_up(&self.scene, FINGER, to, self.clock);
+        gestures::finger_up(&self.scene, TOUCH, to, self.clock);
         self.flush();
     }
 
     /// Pinches with two fingers around a point: `apart` is their distance before and after, `turn`
     /// the rotation in radians.
     pub fn pinch(&mut self, about: [f32; 2], apart: [f32; 2], turn: f32, seconds: f32) {
-        let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
+        let steps = (f64::from(seconds) / FRAME_SECONDS).ceil().max(2.0) as u32;
         let at = |part: f32, side: f32| {
             let reach = side * (apart[0] + (apart[1] - apart[0]) * part) / 2.0;
             let (down, across) = (turn * part).sin_cos();
             [about[0] + reach * across, about[1] + reach * down]
         };
-        let fingers = [(FINGER, -1.0), (Pointer::Touch(1), 1.0)];
+        let fingers = [(TOUCH, -1.0), (Pointer::Touch(1), 1.0)];
         for (finger, side) in fingers {
             gestures::finger_down(&mut self.scene, finger, at(0.0, side), self.clock);
         }
         for step in 1..=steps {
-            self.advance(FRAME);
+            self.advance(FRAME_SECONDS);
             for (finger, side) in fingers {
                 gestures::finger_move(finger, at(step as f32 / steps as f32, side), self.clock);
             }
@@ -167,7 +167,7 @@ impl Headless {
     pub fn advance(&mut self, seconds: f64) {
         let end = self.clock + seconds;
         while self.clock < end {
-            let dt = FRAME.min(end - self.clock);
+            let dt = FRAME_SECONDS.min(end - self.clock);
             self.step(dt);
         }
     }
@@ -175,29 +175,35 @@ impl Headless {
     /// Advances the clock until nothing moves and no `background` work is pending. Timers do not
     /// run.
     pub fn settle(&mut self) {
-        let (end, began) = (self.clock + PATIENCE, Instant::now());
+        let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
         loop {
-            while self.step(FRAME) || task::is_any_ready() {
-                assert!(self.clock < end, "still moving after {PATIENCE} seconds");
+            while self.step(FRAME_SECONDS) || task::is_any_ready() {
+                assert!(
+                    self.clock < end,
+                    "still moving after {MAX_SETTLE_SECONDS} seconds"
+                );
             }
-            if !background::is_under_way() {
+            if !background::is_any_pending() {
                 return;
             }
             let waited = began.elapsed().as_secs_f64();
-            assert!(waited < PATIENCE, "still at work after {PATIENCE} seconds");
+            assert!(
+                waited < MAX_SETTLE_SECONDS,
+                "still at work after {MAX_SETTLE_SECONDS} seconds"
+            );
             std::thread::sleep(Duration::from_millis(1));
         }
     }
 
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
-        clock::tell(Some(self.epoch + Duration::from_secs_f64(self.clock)));
-        gestures::hold(self.clock);
+        clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
+        gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
-        let coasting = scrolling::coast_for(dt as f32);
-        animation::pass(dt as f32);
+        let coasting = scrolling::advance_inertia_by(dt as f32);
+        animation::advance_by(dt as f32);
         self.flush();
-        coasting || animation::running()
+        coasting || animation::needs_frames()
     }
 
     fn flush(&mut self) {
@@ -209,7 +215,7 @@ impl Headless {
 
 impl Drop for Headless {
     fn drop(&mut self) {
-        clock::tell(None);
+        clock::set_override(None);
     }
 }
 

@@ -101,7 +101,7 @@ fn a_box_springs_to_the_size_layout_gives_it_and_what_is_below_goes_along() {
     pass(&mut scene, 5.0);
     assert_eq!(one(&scene, BOX), Rect::new(0.0, 0.0, 300.0, 200.0));
     assert_eq!(one(&scene, BELOW).y, 200.0);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 }
 
 #[test]
@@ -230,7 +230,7 @@ fn a_text_alone_is_as_large_as_it_is_at_once() {
     let mut scene = open(column().fill().align(crate::Align::Start).child(element));
     words.set(String::from("one and another"));
     flush(&mut scene);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
     assert!(scene.layers().iter().all(|layer| layer.clip().is_none()));
 }
 
@@ -254,7 +254,7 @@ fn what_was_hidden_is_in_its_place_at_once() {
         hidden.set(false);
         flush(&mut scene);
         assert_eq!(one(&scene, BOX), Rect::new(0.0, 50.0, 100.0, 40.0));
-        assert!(!animation::running());
+        assert!(!animation::needs_frames());
     }
 }
 
@@ -329,11 +329,11 @@ fn the_way_to_a_size_is_told_to_the_scene_at_once() {
         assert!(cut == 0 || cut == track.places().len(), "cut all the way");
         assert_eq!(track.last().stretch, [0.0; 2]);
     }
-    assert!(!animation::running(), "no frame is needed");
+    assert!(!animation::needs_frames(), "no frame is needed");
 
     height.set(40.0);
     flush(&mut scene);
-    assert!(animation::running(), "it turns back where it is");
+    assert!(animation::needs_frames(), "it turns back where it is");
     pass(&mut scene, 5.0);
     assert_eq!(one(&scene, BOX).h, 40.0);
 }
@@ -383,7 +383,7 @@ fn a_page_at_its_end_goes_along_when_a_box_in_it_closes() {
     }
     pass(&mut scene, 5.0);
     assert_eq!(tops(&scene)[4..], [40.0, 200.0, 300.0]);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 
     height.set(180.0);
     flush(&mut scene);

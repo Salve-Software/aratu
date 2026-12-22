@@ -17,12 +17,12 @@ use crate::clock;
 use crate::timer::{self, Timer};
 
 #[derive(Default)]
-struct Ready {
+struct ReadyQueue {
     tasks: Mutex<Vec<u64>>,
     waker: Mutex<Option<Waker>>,
 }
 
-impl Ready {
+impl ReadyQueue {
     fn push(&self, task: u64) {
         let mut tasks = lock(&self.tasks);
         tasks.push(task);
@@ -34,35 +34,35 @@ impl Ready {
     }
 }
 
-struct Bell {
+struct TaskWaker {
     task: u64,
-    rung: AtomicBool,
-    ready: Arc<Ready>,
+    is_queued: AtomicBool,
+    ready: Arc<ReadyQueue>,
 }
 
-impl Wake for Bell {
+impl Wake for TaskWaker {
     fn wake(self: Arc<Self>) {
         self.wake_by_ref();
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        if !self.rung.swap(true, Ordering::AcqRel) {
+        if !self.is_queued.swap(true, Ordering::AcqRel) {
             self.ready.push(self.task);
         }
     }
 }
 
-struct Running {
+struct RunningTask {
     future: Pin<Box<dyn Future<Output = ()>>>,
-    bell: Arc<Bell>,
+    waker: Arc<TaskWaker>,
     owner: Option<Scope>,
 }
 
 #[derive(Default)]
 struct Tasks {
     last: u64,
-    running: FxHashMap<u64, Option<Running>>,
-    ready: Arc<Ready>,
+    running: FxHashMap<u64, Option<RunningTask>>,
+    ready: Arc<ReadyQueue>,
 }
 
 thread_local! {
@@ -91,14 +91,14 @@ pub fn spawn(future: impl Future<Output = ()> + 'static) -> Task {
     let owner = owner();
     let bell = TASKS.with_borrow_mut(|tasks| {
         tasks.last += 1;
-        let bell = Arc::new(Bell {
+        let bell = Arc::new(TaskWaker {
             task: tasks.last,
-            rung: AtomicBool::new(false),
+            is_queued: AtomicBool::new(false),
             ready: Arc::clone(&tasks.ready),
         });
-        let running = Running {
+        let running = RunningTask {
             future: Box::pin(future),
-            bell: Arc::clone(&bell),
+            waker: Arc::clone(&bell),
             owner,
         };
         tasks.running.insert(bell.task, Some(running));
@@ -130,8 +130,8 @@ pub(crate) fn run_ready() {
         let Some(mut running) = taken else {
             continue;
         };
-        running.bell.rung.store(false, Ordering::Release);
-        let waker = std::task::Waker::from(Arc::clone(&running.bell));
+        running.waker.is_queued.store(false, Ordering::Release);
+        let waker = std::task::Waker::from(Arc::clone(&running.waker));
         let owner = running.owner;
         let future = running.future.as_mut();
         let step = || batch(|| future.poll(&mut Context::from_waker(&waker)));

@@ -6,14 +6,14 @@ use aratu_scene::{LayerId, Placement, Rect, Scene, Transform};
 use rustc_hash::FxHashMap;
 
 use super::elastic::Elastic;
-use super::ending::Lag;
+use super::ending::EndLag;
 use super::indicator::Indicator;
-use super::light::Held;
+use super::light::PackedItem;
 use super::momentum::Momentum;
-use super::pinned::Stick;
-use super::regions::{Keyed, Region};
+use super::pinned::StickyRange;
+use super::regions::{KeyedChildren, ShowRegion};
 use super::rows::Rows;
-use super::stretch::Stretch;
+use super::stretch::BoxStretch;
 use super::{Host, light};
 
 pub(super) struct Pane {
@@ -24,18 +24,18 @@ pub(super) struct Pane {
     pub(super) axis: Axis,
     pub(super) indicator: Option<Indicator>,
     pub(super) elastic: Option<Elastic>,
-    pub(super) lag: Option<Lag>,
+    pub(super) lag: Option<EndLag>,
     pub(super) scrolled: f64,
     pub(super) extent: f64,
     pub(super) base: f64,
     pub(super) rows: Option<Box<Rows>>,
-    pub(super) region: Option<Box<Region>>,
-    pub(super) keyed: Option<Box<Keyed>>,
+    pub(super) region: Option<Box<ShowRegion>>,
+    pub(super) keyed: Option<Box<KeyedChildren>>,
     pub(super) offset: [f32; 2],
     pub(super) opacity: f32,
-    pub(super) fade: f32,
+    pub(super) total_opacity: f32,
     pub(super) owner: Option<Scope>,
-    pub(super) shift: [f32; 2],
+    pub(super) origin: [f32; 2],
     pub(super) clip: Option<Rect>,
     pub(super) stale: bool,
     pub(super) departing: bool,
@@ -45,21 +45,21 @@ pub(super) struct Pane {
     pub(super) tie: Option<Effect>,
     pub(super) published: f64,
     overlay: Option<usize>,
-    pub(super) turn: Option<Turn>,
-    pub(super) stretch: Option<Box<Stretch>>,
+    pub(super) transform_values: Option<BoxTransform>,
+    pub(super) stretch: Option<Box<BoxStretch>>,
     pub(super) transform: Transform,
     pub(super) culls: bool,
     pub(super) lit: Option<Rect>,
     pub(super) strays: [f32; 2],
-    pub(super) holds: Vec<Held>,
+    pub(super) culled_items: Vec<PackedItem>,
     pub(super) grown: f32,
     pub(super) detail: f32,
     pub(super) paged: bool,
-    pub(super) stick: Option<Stick>,
+    pub(super) stick: Option<StickyRange>,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Turn {
+pub(super) struct BoxTransform {
     pub(super) node: usize,
     pub(super) scale: f32,
     pub(super) radians: f32,
@@ -88,7 +88,7 @@ impl PaneLayers {
         self.first.into_iter().chain(self.rest.iter().copied())
     }
 
-    pub(super) fn take_rest(&mut self) -> Vec<LayerId> {
+    pub(super) fn take_extra(&mut self) -> Vec<LayerId> {
         std::mem::take(&mut self.rest)
     }
 }
@@ -96,10 +96,10 @@ impl PaneLayers {
 impl Pane {
     pub(super) fn placement(&self) -> Placement {
         Placement {
-            offset: self.shift,
+            offset: self.origin,
             stretch: [0.0, 0.0],
             transform: self.transform,
-            opacity: self.fade,
+            opacity: self.total_opacity,
             clip: self.clip,
         }
     }
@@ -122,9 +122,9 @@ impl Pane {
             keyed: None,
             offset: [0.0, 0.0],
             opacity: 1.0,
-            fade: 1.0,
+            total_opacity: 1.0,
             owner: None,
-            shift: [0.0, 0.0],
+            origin: [0.0, 0.0],
             clip: None,
             stale: true,
             departing: false,
@@ -134,13 +134,13 @@ impl Pane {
             tie: None,
             published: 0.0,
             overlay: None,
-            turn: None,
+            transform_values: None,
             stretch: None,
             transform: Transform::IDENTITY,
             culls: false,
             lit: None,
             strays: [0.0, 0.0],
-            holds: Vec::new(),
+            culled_items: Vec::new(),
             grown: 1.0,
             detail: 1.0,
             paged: false,
@@ -177,12 +177,12 @@ impl std::ops::IndexMut<usize> for Panes {
 }
 
 impl Host {
-    pub(super) fn layer_in(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
+    pub(super) fn layer_for(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
         let layer = match self.panes[pane].layers.last() {
             Some(layer) if !self.panes[pane].sealed => layer,
             _ => {
-                let layer = scene.insert_layer(self.top_of(scene, pane));
-                self.give_layer(layer, pane);
+                let layer = scene.insert_layer(self.top_layer(scene, pane));
+                self.add_layer(layer, pane);
                 let pane = &mut self.panes[pane];
                 pane.sealed = false;
                 pane.stale = true;
@@ -193,7 +193,7 @@ impl Host {
         layer
     }
 
-    fn give_layer(&mut self, layer: LayerId, pane: usize) {
+    fn add_layer(&mut self, layer: LayerId, pane: usize) {
         let at = layer.index();
         if at >= self.panes.painted.len() {
             self.panes.painted.resize(at + 1, 0);
@@ -201,7 +201,7 @@ impl Host {
         self.panes.painted[at] = 0;
         self.panes.of_layer.insert(layer, pane);
         self.panes[pane].layers.push(layer);
-        self.due.scroll = true;
+        self.pending.scroll = true;
     }
 
     pub(super) fn leave_layer(&mut self, scene: &mut Scene, layer: LayerId) {
@@ -225,7 +225,7 @@ impl Host {
         scene.remove_layer(layer);
     }
 
-    pub(super) fn top_of(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
+    pub(super) fn top_layer(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
         let overlay = self.panes[pane].overlay;
         let inside = |layer: &LayerId| {
             if self.panes[pane]
@@ -250,7 +250,7 @@ impl Host {
         scene.order().iter().rev().copied().find(inside)
     }
 
-    pub(super) fn overlay_of(&mut self, scene: &mut Scene, pane: usize) -> usize {
+    pub(super) fn overlay_pane(&mut self, scene: &mut Scene, pane: usize) -> usize {
         if let Some(overlay) = self.panes[pane].overlay {
             return overlay;
         }
@@ -270,7 +270,7 @@ impl Host {
     ) -> usize {
         let below = match self.panes.all.is_empty() {
             true => None,
-            false => self.top_of(scene, parent),
+            false => self.top_layer(scene, parent),
         };
         let mut pane = Pane::new(node, parent);
         let within = self.panes.all.get(parent).is_some_and(|outer| outer.culls);
@@ -294,48 +294,48 @@ impl Host {
         }
         self.panes.order.push(index);
         let layer = scene.insert_layer(below);
-        self.give_layer(layer, index);
+        self.add_layer(layer, index);
         index
     }
 
     pub(super) fn set_offset(&mut self, pane: usize, by: [f32; 2]) {
         if self.panes[pane].offset != by {
             self.panes[pane].offset = by;
-            self.due.scroll = true;
+            self.pending.scroll = true;
         }
     }
 
     pub(super) fn set_opacity(&mut self, pane: usize, opacity: f32) {
         if self.panes[pane].opacity != opacity {
             self.panes[pane].opacity = opacity;
-            self.due.scroll = true;
+            self.pending.scroll = true;
         }
     }
 
     pub(super) fn set_scale(&mut self, pane: usize, by: f32) {
-        if let Some(turn) = &mut self.panes[pane].turn
+        if let Some(turn) = &mut self.panes[pane].transform_values
             && turn.scale != by
         {
             turn.scale = by;
-            self.due.scroll = true;
+            self.pending.scroll = true;
         }
     }
 
     pub(super) fn set_rotation(&mut self, pane: usize, radians: f32) {
-        if let Some(turn) = &mut self.panes[pane].turn
+        if let Some(turn) = &mut self.panes[pane].transform_values
             && turn.radians != radians
         {
             turn.radians = radians;
-            self.due.scroll = true;
+            self.pending.scroll = true;
         }
     }
 
     pub(super) fn set_slide(&mut self, pane: usize, by: [f32; 2]) {
-        if let Some(turn) = &mut self.panes[pane].turn
+        if let Some(turn) = &mut self.panes[pane].transform_values
             && turn.slide != by
         {
             turn.slide = by;
-            self.due.scroll = true;
+            self.pending.scroll = true;
         }
     }
 
@@ -362,6 +362,6 @@ impl Host {
             *motion = None;
         }
         self.panes.free.push(pane);
-        self.drop_drags_over(pane);
+        self.cancel_drags_in(pane);
     }
 }

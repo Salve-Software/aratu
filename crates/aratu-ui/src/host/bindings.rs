@@ -10,13 +10,13 @@ use super::{keys, with};
 use crate::element::fillings::ImageSource;
 use crate::element::lists::{KeyedList, Keys};
 use crate::element::looks::{Gradient, Shadow};
-use crate::element::sizes::Restyle;
+use crate::element::sizes::LayoutUpdate;
 use crate::heights::Heights;
 use crate::rich::Span;
 
 pub(super) enum Binding {
     Rows(usize, Option<Box<dyn Fn() -> Heights>>, Option<Keys>),
-    Layout(usize, Restyle),
+    Layout(usize, LayoutUpdate),
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
@@ -33,11 +33,11 @@ pub(super) enum Binding {
     Position(usize, Signal<f64>),
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
-    Motion(usize, Rc<Motion>),
+    Motion(usize, Rc<ReactiveMotion>),
 }
 
 #[derive(Default)]
-pub(super) struct Motion {
+pub(super) struct ReactiveMotion {
     pub(super) offset: Option<Box<dyn Fn() -> [f32; 2]>>,
     pub(super) opacity: Option<Box<dyn Fn() -> f32>>,
     pub(super) scale: Option<Box<dyn Fn() -> f32>>,
@@ -47,7 +47,7 @@ pub(super) struct Motion {
     pub(super) lag: Option<Signal<f32>>,
 }
 
-impl Motion {
+impl ReactiveMotion {
     pub(super) fn is_empty(&self) -> bool {
         self.offset.is_none()
             && self.opacity.is_none()
@@ -73,7 +73,7 @@ pub(super) fn bind(bindings: Vec<Binding>) {
             }),
             Binding::Ink(node, color) => effect(move || {
                 let color = color();
-                with(|host| host.set_ink(node, color));
+                with(|host| host.set_text_color(node, color));
             }),
             Binding::Text(node, content) => effect(move || {
                 let content = content();
@@ -93,11 +93,11 @@ pub(super) fn bind(bindings: Vec<Binding>) {
             }),
             Binding::Field(node, read) => effect(move || {
                 let text = read();
-                with(|host| host.field_value(node, text));
+                with(|host| host.set_field_value(node, text));
             }),
             Binding::FieldInk(node, inks) => effect(move || {
                 let ink = inks();
-                with(|host| host.field_ink(node, ink));
+                with(|host| host.set_field_color(node, ink));
             }),
             Binding::Border(node, colors) => effect(move || {
                 let color = colors();
@@ -117,12 +117,12 @@ pub(super) fn bind(bindings: Vec<Binding>) {
             }),
             Binding::Focus(node, focused) => effect(move || {
                 let wanted = focused.get();
-                with(|host| host.want_focus(node, wanted));
+                with(|host| host.request_focus(node, wanted));
             }),
             Binding::Rows(pane, read, keys) => effect(move || {
                 let heights = read.as_ref().map(|read| read());
                 match (&keys, heights) {
-                    (Some(keys), heights) => keys::follow(pane, heights, keys),
+                    (Some(keys), heights) => keys::update_keys(pane, heights, keys),
                     (None, Some(heights)) => with(|host| host.set_heights(pane, heights)),
                     (None, None) => {}
                 }
@@ -140,19 +140,19 @@ pub(super) fn bind(bindings: Vec<Binding>) {
             }
             Binding::Shown(pane, when) => effect(move || {
                 let wanted = when();
-                with(|host| host.want(pane, wanted));
+                with(|host| host.set_wanted(pane, wanted));
             }),
             Binding::Each(pane, mut list) => effect(move || {
                 let list = list();
-                with(|host| host.want_list(pane, list));
+                with(|host| host.set_list(pane, list));
             }),
             Binding::Motion(pane, motion) => {
                 let moving = Rc::clone(&motion);
                 let effect = effect(move || {
                     let pose = moving.read();
-                    with(|host| host.pose(pane, &pose));
+                    with(|host| host.apply_motion(pane, &pose));
                 });
-                with(|host| host.keep_motion(pane, effect, motion));
+                with(|host| host.set_motion(pane, effect, motion));
                 effect
             }
         };

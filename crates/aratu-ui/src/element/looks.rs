@@ -24,7 +24,7 @@ pub struct Gradient {
 }
 
 #[derive(Default)]
-pub(crate) struct TrimSpec {
+pub(crate) struct DecorationSpec {
     pub(crate) gradient: Option<Prop<Gradient>>,
     pub(crate) shadow: Option<Prop<Shadow>>,
     pub(crate) edges: Vec<(Insets, Prop<Rgba>)>,
@@ -38,24 +38,24 @@ impl Element {
 
     /// Sets a gradient, which replaces the background.
     pub fn gradient<Kind>(mut self, gradient: impl IntoProp<Gradient, Kind>) -> Self {
-        self.trim.get_or_insert_default().gradient = Some(gradient.into_prop().0);
+        self.decoration.get_or_insert_default().gradient = Some(gradient.into_prop().0);
         self
     }
 
     /// Adds a shadow, which does not receive taps.
     pub fn shadow<Kind>(mut self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
-        self.trim.get_or_insert_default().shadow = Some(shadow.into_prop().0);
+        self.decoration.get_or_insert_default().shadow = Some(shadow.into_prop().0);
         self
     }
 
     pub fn radius(mut self, radius: f32) -> Self {
-        self.round.0 = radius;
+        self.rounding.0 = radius;
         self
     }
 
     /// Sets which corners `radius` rounds.
     pub fn corners(mut self, corners: Corners) -> Self {
-        self.round.1 = corners;
+        self.rounding.1 = corners;
         self
     }
 
@@ -66,7 +66,7 @@ impl Element {
 
     /// Adds a border with its own width on each side.
     pub fn border_edges<Kind>(mut self, widths: Insets, color: impl IntoProp<Rgba, Kind>) -> Self {
-        let edges = &mut self.trim.get_or_insert_default().edges;
+        let edges = &mut self.decoration.get_or_insert_default().edges;
         edges.push((widths, color.into_prop().0));
         self
     }

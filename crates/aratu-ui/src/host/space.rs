@@ -19,20 +19,20 @@ impl Host {
         f64::from((end + padding - size).max(0.0))
     }
 
-    pub(super) fn place_panes(&mut self, scene: &mut Scene, scale: f32) {
+    pub(super) fn apply_panes(&mut self, scene: &mut Scene, scale: f32) {
         let told = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             if index == 0 {
                 continue;
             }
-            let viewport = self.settle_pane(index, scale, true);
-            self.note_growth(index);
+            let viewport = self.resolve_pane(index, scale, true);
+            self.note_scale(index);
             let pane = &self.panes[index];
             let on_track = |layer: LayerId| scene[layer].track().is_some();
             let outer = self.panes[pane.parent].layers.first;
             let mut strayed = told && outer.is_some_and(on_track);
-            for (layer, place) in pane.placed() {
+            for (layer, place) in pane.layer_placements() {
                 let there = &mut scene[layer];
                 if told && there.track().is_some() {
                     strayed = there.placement() != place;
@@ -42,35 +42,37 @@ impl Host {
                 }
                 there.place(place);
             }
-            self.motions.strayed |= strayed;
+            self.motions.may_retry |= strayed;
             if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
                 thumb.place(scene, pane, viewport, scale);
             }
         }
     }
 
-    pub(super) fn settle_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
+    pub(super) fn resolve_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
         let edge = |value: f64| match at_rest {
             true => ((value * f64::from(scale)).round() / f64::from(scale)) as f32,
             false => value as f32,
         };
         let outer = &self.panes[self.panes[index].parent];
-        let (shift, outer_clip, outer_fade) = (outer.shift, outer.clip, outer.fade);
+        let (shift, outer_clip, outer_fade) = (outer.origin, outer.clip, outer.total_opacity);
         let outer_transform = outer.transform;
-        self.panes[index].fade = outer_fade * self.panes[index].opacity;
+        self.panes[index].total_opacity = outer_fade * self.panes[index].opacity;
         let Some(node) = self.panes[index].node else {
             let turned = self.panes[index]
-                .turn
+                .transform_values
                 .map(|turn| (turn, self.nodes.frames[turn.node]));
-            let stuck = self.panes[index].stick.and_then(|stick| self.stuck(stick));
+            let stuck = self.panes[index]
+                .stick
+                .and_then(|stick| self.sticky_offset(stick));
             let pane = &mut self.panes[index];
             let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
                 [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
             });
             let by = [pane.offset[0] + wide, pane.offset[1] + tall];
-            pane.stray([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
+            pane.widen_stride([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
             let [across, down] = by.map(|by| edge(f64::from(by)));
-            pane.shift = match stuck {
+            pane.origin = match stuck {
                 Some((_, from, away)) => [shift[0] + across, from + edge(f64::from(by[1]) + away)],
                 None => [shift[0] + across, shift[1] + down],
             };
@@ -78,21 +80,21 @@ impl Host {
             pane.transform = match turned {
                 Some((turn, frame)) => {
                     let pivot = [
-                        frame.x + frame.w / 2.0 + pane.shift[0],
-                        frame.y + frame.h / 2.0 + pane.shift[1],
+                        frame.x + frame.w / 2.0 + pane.origin[0],
+                        frame.y + frame.h / 2.0 + pane.origin[1],
                     ];
                     Transform::around(pivot, turn.scale, turn.radians).then(&outer_transform)
                 }
                 None => outer_transform,
             };
-            self.settle_stretch(index, scale, at_rest);
+            self.resolve_stretch(index, scale, at_rest);
             return None;
         };
         let ended = self.panes[index].extent;
         self.refresh_extent(index);
         let past = self.panes[index].scrolled.min(ended) - self.panes[index].extent;
         if past > 0.0 {
-            self.fall_behind(index, past);
+            self.start_lag(index, past);
         }
         let frame = self.stretched_box(node, scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
@@ -107,8 +109,8 @@ impl Host {
                 elastic.reset();
             }
         }
-        let distance = edge(pane.scrolled - pane.base + pane.pull());
-        pane.shift = match pane.axis {
+        let distance = edge(pane.scrolled - pane.base + pane.overscroll());
+        pane.origin = match pane.axis {
             Axis::Horizontal => [shift[0] - distance, shift[1]],
             Axis::Vertical => [shift[0], shift[1] - distance],
         };
@@ -128,26 +130,27 @@ impl Host {
         }
     }
 
-    pub(super) fn shown_rect(&self, pane: usize, rect: Rect) -> Rect {
+    pub(super) fn to_window_rect(&self, pane: usize, rect: Rect) -> Rect {
         let pane = &self.panes[pane];
-        let [x, y] = pane.shift;
+        let [x, y] = pane.origin;
         pane.transform.bounds(rect.at(rect.x + x, rect.y + y))
     }
 
-    pub(super) fn content_at(&self, pane: usize, point: [f32; 2]) -> Option<[f32; 2]> {
+    pub(super) fn to_content(&self, pane: usize, point: [f32; 2]) -> Option<[f32; 2]> {
         let pane = &self.panes[pane];
         let [x, y] = pane.transform.invert(point)?;
-        Some([x - pane.shift[0], y - pane.shift[1]])
+        Some([x - pane.origin[0], y - pane.origin[1]])
     }
 
-    pub(super) fn unturned(&self, pane: usize, point: [f32; 2]) -> [f32; 2] {
+    pub(super) fn to_pane(&self, pane: usize, point: [f32; 2]) -> [f32; 2] {
         self.panes[pane].transform.invert(point).unwrap_or(point)
     }
 
     pub(super) fn pane_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
         let scrolls = |index: &usize| {
             let pane = &self.panes[*index];
-            let seen = pane.fade > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
+            let seen =
+                pane.total_opacity > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
             seen && pane.extent > 0.0 && !pane.departing
         };
         let mut panes = self.panes.order.iter().rev().copied().filter(scrolls);
@@ -167,7 +170,7 @@ impl Host {
         })
     }
 
-    pub(super) fn along(&self, mut pane: usize, axis: Axis) -> Option<usize> {
+    pub(super) fn scrollable_along(&self, mut pane: usize, axis: Axis) -> Option<usize> {
         while pane != 0 {
             let current = &self.panes[pane];
             if current.axis == axis && current.extent > 0.0 {

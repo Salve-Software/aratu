@@ -50,15 +50,15 @@ fn a_baked_transition_goes_where_frames_would_take_it() {
     flush(&mut scene);
 
     assert!(baking::bake(&mut scene));
-    assert!(!animation::running(), "no frame is needed");
+    assert!(!animation::needs_frames(), "no frame is needed");
     let tracks = tracks(&scene);
     assert!(
         tracks.len() >= 6,
         "both screens, their lists and thumbs, the shade"
     );
-    baking::thaw();
+    baking::unbake();
     flush(&mut scene);
-    assert!(animation::running(), "told by frames again");
+    assert!(animation::needs_frames(), "told by frames again");
     assert!(!scene.is_playing());
 
     let steps = tracks[0].1.places().len();
@@ -88,7 +88,7 @@ fn a_baked_animation_is_over_when_its_track_is() {
 
     assert!(baking::bake(&mut scene));
 
-    let until = animation::baked_until().expect("something is baked");
+    let until = animation::next_wake().expect("something is baked");
     let length = until.duration_since(before);
     assert!(
         (Duration::from_millis(495)..Duration::from_millis(530)).contains(&length),
@@ -123,7 +123,7 @@ fn an_animation_that_does_more_than_move_stays_on_frames() {
     animate(progress, 1.0, 0.5);
 
     assert!(!baking::bake(&mut scene));
-    assert!(animation::running());
+    assert!(animation::needs_frames());
     assert!(tracks(&scene).is_empty());
 }
 
@@ -144,7 +144,7 @@ fn a_change_of_layout_takes_the_animation_back_from_where_it_is() {
     tall.set(60.0);
     flush(&mut scene);
 
-    assert!(animation::running());
+    assert!(animation::needs_frames());
     let moved = |scene: &Scene| {
         scene
             .layers()
@@ -205,7 +205,7 @@ fn a_mover_that_left_is_not_moved_again() {
     flush(&mut scene);
     shown.set(true);
     flush(&mut scene);
-    baking::thaw();
+    baking::unbake();
     flush(&mut scene);
 
     while animation::advance(1.0 / 60.0) {}
@@ -230,14 +230,14 @@ fn a_screen_that_slid_away_by_itself_is_unmounted_at_the_end() {
     nav.pop();
     flush(&mut scene);
     assert!(baking::bake(&mut scene));
-    let end = animation::baked_until().expect("on its way out");
+    let end = animation::next_wake().expect("on its way out");
 
     std::thread::sleep(end.saturating_duration_since(Instant::now()));
     animation::advance_frame(1.0);
     flush(&mut scene);
 
     assert!(scene.order().len() < mounted, "its layers are gone");
-    assert!(!animation::is_baked() && !animation::running());
+    assert!(!animation::has_baked() && !animation::needs_frames());
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn time_sixty_cards_dealt() {
         let start = Instant::now();
         assert!(baking::bake(&mut scene));
         baked.push(start.elapsed());
-        baking::thaw();
+        baking::unbake();
         animation::advance(5.0);
         flush(&mut scene);
     }
@@ -294,7 +294,7 @@ fn a_text_grown_by_baked_motion_is_drawn_for_its_size_once_it_is_over() {
     animate(grown, 2.0, 0.2);
     flush(&mut scene);
     assert!(baking::bake(&mut scene));
-    let end = animation::baked_until().expect("on its way");
+    let end = animation::next_wake().expect("on its way");
     std::thread::sleep(end.saturating_duration_since(Instant::now()));
     animation::advance_frame(1.0);
     flush(&mut scene);

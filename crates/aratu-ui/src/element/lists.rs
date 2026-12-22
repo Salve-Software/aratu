@@ -36,11 +36,11 @@ impl ScrollSpec {
 
 pub(crate) type KeyedList = Vec<(u32, Option<Box<dyn FnOnce() -> Element>>)>;
 
-pub(crate) struct KeyedSpec {
+pub(crate) struct EachSpec {
     pub(crate) list: Box<dyn FnMut() -> KeyedList>,
 }
 
-pub(crate) struct RegionSpec {
+pub(crate) struct ShowSpec {
     pub(crate) when: Box<dyn Fn() -> bool>,
     pub(crate) build: Rc<dyn Fn() -> Element>,
 }
@@ -51,7 +51,7 @@ pub(crate) struct RowSpec {
     pub(crate) heights: Prop<Heights>,
     pub(crate) keys: Option<Keys>,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
-    pub(crate) heads: Option<Rc<[usize]>>,
+    pub(crate) headers: Option<Rc<[usize]>>,
     pub(crate) sticky: bool,
 }
 
@@ -75,7 +75,7 @@ pub fn horizontal_scroll() -> Element {
 pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
     let mut element = flex(Axis::Vertical);
     element.layout.hidden = true;
-    element.region = Some(Box::new(RegionSpec {
+    element.show = Some(Box::new(ShowSpec {
         when: Box::new(when),
         build: Rc::new(child),
     }));
@@ -92,7 +92,7 @@ pub fn list<Kind>(
         count,
         height: row_height,
     };
-    rows(count.into_prop().0, uniform, row)
+    virtualized(count.into_prop().0, uniform, row)
 }
 
 /// A list with a height for each row. Every height must be positive and finite.
@@ -100,7 +100,7 @@ pub fn variable_list<Kind>(
     heights: impl IntoProp<Vec<f32>, Kind>,
     row: impl Fn(Signal<usize>) -> Element + 'static,
 ) -> Element {
-    rows(heights.into_prop().0, Heights::variable, row)
+    virtualized(heights.into_prop().0, Heights::variable, row)
 }
 
 /// A list whose rows are measured when they are mounted; until then their height is estimated.
@@ -113,10 +113,10 @@ pub fn measured_list<Kind>(
         estimated_height.is_finite() && estimated_height >= 1.0,
         "estimated row height must be finite and at least one point"
     );
-    rows(
+    virtualized(
         count.into_prop().0,
         move |count| {
-            Heights::Measured(crate::heights::measured::Measured::new(
+            Heights::Measured(crate::heights::measured::MeasuredHeights::new(
                 count,
                 estimated_height,
             ))
@@ -125,7 +125,7 @@ pub fn measured_list<Kind>(
     )
 }
 
-pub(crate) fn rows<T: 'static>(
+pub(crate) fn virtualized<T: 'static>(
     sizes: Prop<T>,
     convert: impl Fn(T) -> Heights + 'static,
     row: impl Fn(Signal<usize>) -> Element + 'static,
@@ -140,7 +140,7 @@ pub(crate) fn rows<T: 'static>(
             heights,
             keys: None,
             build: Rc::new(row),
-            heads: None,
+            headers: None,
             sticky: false,
         });
     }
@@ -233,7 +233,7 @@ impl Element {
             ids = seen;
             list
         };
-        self.keyed = Some(KeyedSpec {
+        self.each = Some(EachSpec {
             list: Box::new(list),
         });
         self

@@ -7,23 +7,23 @@ use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
 use super::bindings::Binding;
-use super::keys::{Changed, Was};
-use super::pinned::Pinned;
-use super::regions::{Wanted, mount_wanted};
+use super::keys::{ListChange, RowOrigin};
+use super::pinned::PinnedHeader;
+use super::regions::{DeferredWork, run_deferred};
 use super::{Host, glide, with};
 use crate::element::lists::{Keys, RowSpec};
 use crate::element::{Element, column};
 use crate::heights::Heights;
 
-const OVERSCAN: usize = 2;
+const OVERSCAN_ROWS: usize = 2;
 
 // Beyond this offset `f32` is not precise enough for the position of a row.
-const REBASE: f64 = 65_536.0;
+const MAX_LOCAL_OFFSET: f64 = 65_536.0;
 
 pub(super) struct Rows {
     pub(super) heights: Heights,
     pub(super) keys: Option<Keys>,
-    pub(super) changed: Option<Changed>,
+    pub(super) changed: Option<ListChange>,
     pub(super) settled: bool,
     pub(super) gap: f32,
     pub(super) measured_width: Option<f32>,
@@ -33,7 +33,7 @@ pub(super) struct Rows {
     pub(super) mounted: Vec<Row>,
     pub(super) window: (usize, usize),
     pub(super) heads: Option<Rc<[usize]>>,
-    pub(super) pinned: Vec<Pinned>,
+    pub(super) pinned: Vec<PinnedHeader>,
     pub(super) pinned_for: Option<(usize, usize, f64)>,
 }
 
@@ -42,9 +42,9 @@ pub(super) struct Row {
     pub(super) scope: Scope,
     pub(super) node: usize,
     pub(super) index: Signal<usize>,
-    pub(super) shows: usize,
+    pub(super) shown_index: usize,
     pub(super) key: Option<u64>,
-    pub(super) was: Option<Was>,
+    pub(super) was: Option<RowOrigin>,
 }
 
 #[derive(Default)]
@@ -52,7 +52,7 @@ pub(super) struct RowScratch {
     covered: Vec<bool>,
     free: Vec<usize>,
     placements: Vec<(usize, f32, Option<f32>)>,
-    pub(super) wanted: Vec<Wanted>,
+    pub(super) wanted: Vec<DeferredWork>,
     pub(super) unpinned: Vec<usize>,
 }
 
@@ -94,7 +94,7 @@ impl Host {
             spacer,
             mounted: Vec::new(),
             window: (0, 0),
-            heads: spec.heads.filter(|_| spec.sticky),
+            heads: spec.headers.filter(|_| spec.sticky),
             pinned: Vec::new(),
             pinned_for: None,
         }));
@@ -115,7 +115,7 @@ impl Host {
         };
         let spacer = rows.spacer;
         let lift = (rows.heights.offset(shows, rows.gap) - self.panes[pane].base) as f32;
-        hang(&mut row.layout);
+        make_absolute(&mut row.layout);
         let height = if matches!(rows.heights, Heights::Measured(_)) {
             if matches!(row.layout.length(Side::Height), Length::Fraction(_)) {
                 row.layout.set(Side::Height, Length::Auto);
@@ -131,14 +131,14 @@ impl Host {
         let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
         self.panes.mounting = None;
         self.nodes.lifts[node] = lift;
-        self.due.layout = true;
+        self.pending.layout = true;
         self.touch(node);
         if let Some(rows) = &mut self.panes[pane].rows {
             rows.mounted.push(Row {
                 height,
                 node,
                 index,
-                shows,
+                shown_index: shows,
                 scope,
                 key: None,
                 was: None,
@@ -172,7 +172,7 @@ impl Host {
         }
         if count < old_count {
             rows.trim = true;
-            self.due.regions = true;
+            self.pending.regions = true;
         }
         self.resize_spacer(pane);
     }
@@ -183,7 +183,7 @@ impl Host {
             return;
         };
         pane.stale = true;
-        self.due.scroll = true;
+        self.pending.scroll = true;
         rows.window = (0, 0);
         rows.pinned_for = None;
         let spacer = rows.spacer;
@@ -191,14 +191,19 @@ impl Host {
         self.set_layout_height(spacer, height);
     }
 
-    pub(super) fn trim_rows(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
+    pub(super) fn trim_rows(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        wanted: &mut Vec<DeferredWork>,
+    ) {
         let Some(rows) = &mut self.panes[pane].rows else {
             return;
         };
         rows.trim = false;
         let mut removed = Vec::new();
         rows.mounted.retain(|row| {
-            if row.shows < rows.heights.count() {
+            if row.shown_index < rows.heights.count() {
                 return true;
             }
             removed.push((row.node, row.scope));
@@ -210,18 +215,18 @@ impl Host {
         rows.window = (0, 0);
         for (node, scope) in removed {
             self.remove(scene, node);
-            wanted.push(Wanted::Leave(scope));
+            wanted.push(DeferredWork::Leave(scope));
         }
     }
 
-    fn settle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
+    fn recycle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             let Some(node) = self.panes[index].node else {
                 continue;
             };
             let frame = self.nodes.frames[node];
-            let (least, most) = self.reach_of(index, glide::REACH);
+            let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
             let pane = &mut self.panes[index];
             let Some(rows) = &mut pane.rows else {
                 continue;
@@ -235,16 +240,16 @@ impl Host {
             let (start, end) = rows.heights.visible(top, bottom, rows.gap);
             let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
             let topmost = (at_top(top), at_top(most - above));
-            let last = end.saturating_add(OVERSCAN).min(rows.heights.count());
-            let first = start.saturating_sub(OVERSCAN).min(last);
-            let rebase = (pane.scrolled - pane.base).abs() > REBASE;
+            let last = end.saturating_add(OVERSCAN_ROWS).min(rows.heights.count());
+            let first = start.saturating_sub(OVERSCAN_ROWS).min(last);
+            let rebase = (pane.scrolled - pane.base).abs() > MAX_LOCAL_OFFSET;
             let settled = (first, last) == rows.window && !rebase;
             rows.window = (first, last);
             if rebase {
                 pane.base = rows.heights.offset(first, rows.gap);
-                self.due.scroll = true;
+                self.pending.scroll = true;
             }
-            self.settle_pins(index, topmost, wanted);
+            self.update_pinned(index, topmost, wanted);
             if settled {
                 continue;
             }
@@ -259,8 +264,8 @@ impl Host {
             scratch.covered.resize(last - first, false);
             scratch.free.clear();
             for (slot, row) in rows.mounted.iter().enumerate() {
-                match inside(row.shows) {
-                    true => scratch.covered[row.shows - first] = true,
+                match inside(row.shown_index) {
+                    true => scratch.covered[row.shown_index - first] = true,
                     false => scratch.free.push(slot),
                 }
             }
@@ -269,15 +274,15 @@ impl Host {
                 match scratch.free.pop() {
                     Some(slot) => {
                         let row = &mut rows.mounted[slot];
-                        (row.shows, row.key, row.was) = (shows, None, None);
+                        (row.shown_index, row.key, row.was) = (shows, None, None);
                         self.lists.renewed.push(row.node);
                         if rows.keys.is_some() {
                             self.lists.unnamed.push((index, row.node, shows));
                         }
-                        wanted.push(Wanted::Index(row.index, shows));
-                        self.due.layout |= measured;
+                        wanted.push(DeferredWork::Index(row.index, shows));
+                        self.pending.layout |= measured;
                     }
-                    None => wanted.push(Wanted::Row {
+                    None => wanted.push(DeferredWork::Row {
                         pane: index,
                         index: shows,
                         build: Rc::clone(&rows.build),
@@ -287,9 +292,9 @@ impl Host {
                 }
             }
             for row in &mut rows.mounted {
-                let lift = (rows.heights.offset(row.shows, rows.gap) - pane.base) as f32;
+                let lift = (rows.heights.offset(row.shown_index, rows.gap) - pane.base) as f32;
                 let resize = row.height.and_then(|before| {
-                    let height = rows.heights.height(row.shows);
+                    let height = rows.heights.height(row.shown_index);
                     row.height = Some(height);
                     (height != before).then_some(height)
                 });
@@ -306,7 +311,7 @@ impl Host {
             if self.nodes.lifts[node] != lift {
                 self.nodes.lifts[node] = lift;
                 self.touch(node);
-                self.due.lifted = true;
+                self.pending.lifted = true;
             }
         }
         self.lists.scratch.placements = placements;
@@ -318,7 +323,7 @@ impl Host {
     }
 }
 
-pub(super) fn hang(layout: &mut Style) {
+pub(super) fn make_absolute(layout: &mut Style) {
     layout.absolute = true;
     for side in [Side::Left, Side::Top, Side::Right] {
         layout.set(side, Length::Points(0.0));
@@ -327,7 +332,10 @@ pub(super) fn hang(layout: &mut Style) {
 }
 
 pub(super) fn recycle(scene: &mut Scene) -> bool {
-    let changed = mount_wanted(scene, |host, scene, wanted| host.settle_rows(scene, wanted));
-    let unsettled = |host: &mut Host| host.due.lifted || host.due.layout || host.due.regions;
+    let changed = run_deferred(scene, |host, scene, wanted| {
+        host.recycle_rows(scene, wanted)
+    });
+    let unsettled =
+        |host: &mut Host| host.pending.lifted || host.pending.layout || host.pending.regions;
     changed || with(unsettled)
 }

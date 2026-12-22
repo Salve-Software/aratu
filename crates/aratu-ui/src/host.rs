@@ -49,19 +49,19 @@ pub(crate) mod writing;
 
 use std::cell::RefCell;
 
-use access::Reading;
+use access::AccessibilityState;
 use baking::Motions;
 use boxes::Boxes;
 use fields::Fields;
 use gestures::Pointers;
-use gestures::listeners::Listeners;
+use gestures::listeners::GestureHandlers;
 use guests::Guests;
 use labels::Labels;
 use nodes::Nodes;
 use panes::Panes;
-use passage::Passing;
+use passage::Exits;
 use pictures::Pictures;
-use placing::Due;
+use placing::PendingWork;
 use rows::Lists;
 
 #[derive(Default)]
@@ -74,12 +74,12 @@ pub(crate) struct Host {
     panes: Panes,
     motions: Motions,
     lists: Lists,
-    passing: Passing,
+    exits: Exits,
     fields: Fields,
-    listeners: Listeners,
+    handlers: GestureHandlers,
     pointers: Pointers,
-    reading: Reading,
-    due: Due,
+    accessibility: AccessibilityState,
+    pending: PendingWork,
     view: (f32, f32, f32),
 }
 

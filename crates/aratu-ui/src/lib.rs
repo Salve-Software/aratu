@@ -37,7 +37,7 @@ mod zoom;
 use aratu_scene::Scene;
 
 use crate::host::{mounting, placing};
-use crate::screen::Screen;
+use crate::screen::ScreenApp;
 
 pub use aratu_layout::{Align, Justify};
 pub use aratu_reactive::{
@@ -61,13 +61,13 @@ pub use element::props::{Fixed, IntoProp, Reactive};
 pub use element::texts::{icon, text};
 pub use element::{Element, column, row};
 pub use headless::Headless;
-pub use host::gestures::aims::Tapped;
+pub use host::gestures::aims::TapPosition;
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};
 pub use host::pinches::Pinch;
 pub use host::scrolling::fling;
-pub use host::surroundings::{appearance, life, safe_area, text_scale};
+pub use host::surroundings::{app_state, appearance, safe_area, text_scale};
 pub use link::on_link;
-pub use listen::{Replier, Reply, Teller, listen, reply};
+pub use listen::{Reply, ReplySender, Sender, listen, reply};
 pub use native::native;
 pub use net::fetch;
 pub use rich::{Span, rich, span};
@@ -97,5 +97,5 @@ pub fn run_with(
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
     let font = config.font;
-    aratu_shell::run(config, Screen::new(root, font, on_frame))
+    aratu_shell::run(config, ScreenApp::new(root, font, on_frame))
 }

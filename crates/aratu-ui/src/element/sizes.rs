@@ -6,7 +6,7 @@ use aratu_shell::Insets;
 use super::Element;
 use super::props::{IntoProp, Prop};
 
-pub(crate) type Restyle = Box<dyn Fn(&mut Style)>;
+pub(crate) type LayoutUpdate = Box<dyn Fn(&mut Style)>;
 
 impl Element {
     fn layout_prop<T: 'static, Kind>(
@@ -17,7 +17,7 @@ impl Element {
         match value.into_prop().0 {
             Prop::Fixed(value) => apply(&mut self.layout, value),
             Prop::Reactive(value) => self
-                .restyles
+                .layout_updates
                 .push(Box::new(move |style| apply(style, value()))),
         }
         self
@@ -32,7 +32,7 @@ impl Element {
         match value.into_prop().0 {
             Prop::Fixed(value) => self.layout.set(side, length(value)),
             Prop::Reactive(value) => self
-                .restyles
+                .layout_updates
                 .push(Box::new(move |style| style.set(side, length(value())))),
         }
         self

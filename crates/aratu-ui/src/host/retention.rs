@@ -11,7 +11,7 @@ use super::*;
 use crate::{scroll, text};
 
 fn capacity() -> usize {
-    with(|host| host.labels.all.iter().flatten().map(Label::bytes).sum())
+    with(|host| host.labels.all.iter().flatten().map(Label::byte_size).sum())
 }
 
 fn mount_labels(scene: &mut Scene, count: usize) -> Signal<Vec<usize>> {

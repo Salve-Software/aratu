@@ -1,24 +1,24 @@
 //! Gesture handlers.
 
 use super::Element;
-use crate::host::gestures::aims::Tapped;
-use crate::host::gestures::listeners::{DoubleTap, Press, Step, Tap};
+use crate::host::gestures::aims::TapPosition;
+use crate::host::gestures::listeners::{DoubleTapHandler, PressHandler, StepHandler, TapHandler};
 use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
 use crate::host::pinches::{Pinch, PinchHandler};
 
 #[derive(Default)]
 pub(crate) struct Handlers {
-    pub(crate) tap: Option<Tap>,
-    pub(crate) press: Option<Press>,
-    pub(crate) long_press: Option<Tap>,
-    pub(crate) double_tap: Option<DoubleTap>,
+    pub(crate) tap: Option<TapHandler>,
+    pub(crate) press: Option<PressHandler>,
+    pub(crate) long_press: Option<TapHandler>,
+    pub(crate) double_tap: Option<DoubleTapHandler>,
     pub(crate) pan: Option<PanSpec>,
     pub(crate) pinch: Option<PinchHandler>,
-    pub(crate) step: Option<Step>,
+    pub(crate) step: Option<StepHandler>,
 }
 
 impl Handlers {
-    pub(crate) fn are_touched(&self) -> bool {
+    pub(crate) fn need_hit_area(&self) -> bool {
         self.tap.is_some()
             || self.press.is_some()
             || self.long_press.is_some()
@@ -35,7 +35,7 @@ impl Element {
     }
 
     /// Called on the second of two quick taps. `on_tap` is called for both.
-    pub fn on_double_tap(mut self, handler: impl FnMut(Tapped) + 'static) -> Self {
+    pub fn on_double_tap(mut self, handler: impl FnMut(TapPosition) + 'static) -> Self {
         self.handlers.get_or_insert_default().double_tap = Some(Box::new(handler));
         self
     }
@@ -55,10 +55,10 @@ impl Element {
 
     /// Called while a pointer drags the element along `axis`. The drag cancels taps and scrolling.
     pub fn on_pan(self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
-        self.on_pan_while(axis, |_| true, handler)
+        self.on_pan_if(axis, |_| true, handler)
     }
 
-    pub(crate) fn on_pan_while(
+    pub(crate) fn on_pan_if(
         mut self,
         axis: PanAxis,
         when: impl Fn([f32; 2]) -> bool + 'static,

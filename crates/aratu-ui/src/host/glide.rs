@@ -4,25 +4,25 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::Signal;
 
-use super::baking::{BAKE_STEP, MOST_STEPS};
+use super::baking::{BAKE_STEP, MAX_BAKED_STEPS};
 use super::elastic::Elastic;
 use super::momentum::Momentum;
 use super::{Host, with};
 use crate::clock;
 use crate::heights::Heights;
 
-const LEAD: Duration = Duration::from_millis(50);
-pub(super) const REACH: Duration = Duration::from_millis(100);
+const MOUNT_LEAD: Duration = Duration::from_millis(50);
+pub(super) const MOUNT_WINDOW: Duration = Duration::from_millis(100);
 
 #[derive(Clone)]
-struct Drift {
+struct InertiaSource {
     scrolled: f64,
     momentum: Momentum,
     elastic: Option<Elastic>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Spot {
+pub(super) struct GlidePosition {
     scrolled: f64,
     pull: f64,
 }
@@ -30,8 +30,8 @@ pub(super) struct Spot {
 pub(super) struct Glide {
     pub(super) pane: usize,
     since: Instant,
-    start: Drift,
-    spots: Vec<Spot>,
+    start: InertiaSource,
+    spots: Vec<GlidePosition>,
 }
 
 impl Glide {
@@ -63,25 +63,25 @@ impl Glide {
 }
 
 impl Host {
-    pub(super) fn coast(&mut self, dt: f32, now: Option<f64>) -> bool {
+    pub(super) fn advance_inertia(&mut self, dt: f32, now: Option<f64>) -> bool {
         let mut coasting = false;
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             let released = self.panes[index].released_at.take();
             let idle = released.zip(now).map(|(then, now)| (now - then) as f32);
             let dt = idle.map_or(dt, |idle| dt.min(idle)).max(0.0);
-            coasting |= self.coast_pane(index, dt);
+            coasting |= self.advance_pane_inertia(index, dt);
         }
         coasting
     }
 
-    fn coast_pane(&mut self, index: usize, dt: f32) -> bool {
+    fn advance_pane_inertia(&mut self, index: usize, dt: f32) -> bool {
         let dragged = self.is_dragged(index);
         let pane = &mut self.panes[index];
         if let Some(elastic) = &mut pane.elastic
             && elastic.offset() != 0.0
         {
-            self.due.scroll |= !dragged;
+            self.pending.scroll |= !dragged;
             return !dragged && elastic.advance(dt);
         }
         let Some(step) = pane.momentum.advance(dt) else {
@@ -104,7 +104,7 @@ impl Host {
         returning || (step.moving && moved && !at_edge)
     }
 
-    pub(super) fn coasts(&self, index: usize) -> bool {
+    pub(super) fn has_inertia(&self, index: usize) -> bool {
         let pane = &self.panes[index];
         let pulled = pane
             .elastic
@@ -114,13 +114,13 @@ impl Host {
         pane.momentum.is_moving() || (pulled && !dragged)
     }
 
-    pub(super) fn is_coasting(&self) -> bool {
-        self.panes.order.iter().any(|pane| self.coasts(*pane))
+    pub(super) fn needs_inertia_frames(&self) -> bool {
+        self.panes.order.iter().any(|pane| self.has_inertia(*pane))
     }
 
-    pub(super) fn coasting(&self) -> Option<Vec<usize>> {
+    pub(super) fn panes_with_inertia(&self) -> Option<Vec<usize>> {
         let panes = self.panes.order.iter().copied();
-        let coasting: Vec<usize> = panes.filter(|pane| self.coasts(*pane)).collect();
+        let coasting: Vec<usize> = panes.filter(|pane| self.has_inertia(*pane)).collect();
         let learns = |pane: &usize| {
             let rows = self.panes[*pane].rows.as_ref();
             rows.is_some_and(|rows| matches!(rows.heights, Heights::Measured(_)))
@@ -128,18 +128,18 @@ impl Host {
         (!coasting.iter().any(learns)).then_some(coasting)
     }
 
-    pub(super) fn is_calm(&mut self) -> bool {
-        let calm = self.motions.restless == 0;
-        self.motions.restless = self.motions.restless.saturating_sub(1);
+    pub(super) fn can_bake(&mut self) -> bool {
+        let calm = self.motions.skip_frames == 0;
+        self.motions.skip_frames = self.motions.skip_frames.saturating_sub(1);
         calm && !self.is_dragging()
     }
 
-    pub(super) fn foresee(&mut self, coasting: &[usize], since: Instant) -> bool {
+    pub(super) fn compute_glides(&mut self, coasting: &[usize], since: Instant) -> bool {
         for &pane in coasting {
             let start = self.drift(pane);
             let mut spots = vec![self.spot(pane)];
-            while spots.len() <= MOST_STEPS as usize {
-                let moving = self.coast_pane(pane, BAKE_STEP.as_secs_f32());
+            while spots.len() <= MAX_BAKED_STEPS as usize {
+                let moving = self.advance_pane_inertia(pane, BAKE_STEP.as_secs_f32());
                 spots.push(self.spot(pane));
                 if !moving {
                     break;
@@ -152,44 +152,44 @@ impl Host {
                 spots,
             });
         }
-        let settled = !coasting.iter().any(|pane| self.coasts(*pane));
+        let settled = !coasting.iter().any(|pane| self.has_inertia(*pane));
         if !settled {
             for glide in std::mem::take(&mut self.motions.glides) {
-                self.set_off(glide.pane, glide.start);
+                self.start_glide(glide.pane, glide.start);
             }
         }
         settled
     }
 
-    fn drift(&self, index: usize) -> Drift {
+    fn drift(&self, index: usize) -> InertiaSource {
         let pane = &self.panes[index];
-        Drift {
+        InertiaSource {
             scrolled: pane.scrolled,
             momentum: pane.momentum.clone(),
             elastic: pane.elastic.clone(),
         }
     }
 
-    fn spot(&self, index: usize) -> Spot {
+    fn spot(&self, index: usize) -> GlidePosition {
         let pane = &self.panes[index];
-        Spot {
+        GlidePosition {
             scrolled: pane.scrolled,
             pull: pane.elastic.as_ref().map_or(0.0, Elastic::offset),
         }
     }
 
-    fn set_off(&mut self, index: usize, start: Drift) {
+    fn start_glide(&mut self, index: usize, start: InertiaSource) {
         let pane = &mut self.panes[index];
         pane.scrolled = start.scrolled;
         pane.momentum = start.momentum;
         pane.elastic = start.elastic;
     }
 
-    pub(super) fn put(&mut self, glides: &[Glide], step: u32) -> Vec<(Signal<f64>, f64)> {
+    pub(super) fn place_glides(&mut self, glides: &[Glide], step: u32) -> Vec<(Signal<f64>, f64)> {
         let mut positions = Vec::new();
         for glide in glides {
             let last = glide.spots.len() - 1;
-            let Spot { scrolled, pull } = glide.spots[last.min(step as usize)];
+            let GlidePosition { scrolled, pull } = glide.spots[last.min(step as usize)];
             let pane = &mut self.panes[glide.pane];
             pane.scrolled = scrolled;
             if let Some(elastic) = &mut pane.elastic {
@@ -200,16 +200,16 @@ impl Host {
         positions
     }
 
-    pub(super) fn take_back_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
+    pub(super) fn unbake_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
         let mut positions = Vec::new();
         for glide in std::mem::take(&mut self.motions.glides) {
             let step = BAKE_STEP.as_secs_f32();
             let mut left = now.saturating_duration_since(glide.since).as_secs_f32();
-            self.set_off(glide.pane, glide.start);
-            while left > 0.0 && self.coast_pane(glide.pane, left.min(step)) {
+            self.start_glide(glide.pane, glide.start);
+            while left > 0.0 && self.advance_pane_inertia(glide.pane, left.min(step)) {
                 left -= step;
             }
-            self.due.scroll = true;
+            self.pending.scroll = true;
             let pane = &mut self.panes[glide.pane];
             pane.published = pane.scrolled;
             positions.extend(pane.position.map(|position| (position, pane.scrolled)));
@@ -217,7 +217,7 @@ impl Host {
         positions
     }
 
-    pub(super) fn catch_up_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
+    pub(super) fn update_glides(&mut self, now: Instant) -> Vec<(Signal<f64>, f64)> {
         self.motions.glides.retain(|glide| now < glide.end());
         let mut scrolled = Vec::new();
         for glide in &self.motions.glides {
@@ -232,10 +232,10 @@ impl Host {
     pub(super) fn end_glide(&mut self, pane: usize) {
         let before = self.motions.glides.len();
         self.motions.glides.retain(|glide| glide.pane != pane);
-        self.due.scroll |= self.motions.glides.len() != before;
+        self.pending.scroll |= self.motions.glides.len() != before;
     }
 
-    pub(super) fn reach_of(&self, pane: usize, reach: Duration) -> (f64, f64) {
+    pub(super) fn scroll_range(&self, pane: usize, reach: Duration) -> (f64, f64) {
         let glide = self.motions.glides.iter().find(|glide| glide.pane == pane);
         glide.map_or_else(
             || (self.panes[pane].scrolled, self.panes[pane].scrolled),
@@ -247,11 +247,11 @@ impl Host {
         let due = |glide: &Glide| {
             let steps = glide.step_at(now)..glide.spots.len();
             let bare = steps.into_iter().find(|step| {
-                let Spot { scrolled, pull } = glide.spots[*step];
+                let GlidePosition { scrolled, pull } = glide.spots[*step];
                 !self.is_ready_at(glide.pane, scrolled + pull)
             });
             match bare {
-                Some(step) => (glide.at_step(step) - LEAD).max(now),
+                Some(step) => (glide.at_step(step) - MOUNT_LEAD).max(now),
                 None => glide.end(),
             }
         };
@@ -259,14 +259,14 @@ impl Host {
     }
 
     #[cfg(test)]
-    pub(super) fn pass(&mut self, by: Duration) {
+    pub(super) fn age_glides(&mut self, by: Duration) {
         for glide in &mut self.motions.glides {
             glide.since -= by;
         }
     }
 
     #[cfg(test)]
-    pub(super) fn bare_for(&self, wait: Duration) -> usize {
+    pub(super) fn empty_steps(&self, wait: Duration) -> usize {
         let now = clock::now();
         let bare = |glide: &Glide| {
             let steps = glide.step_at(now)..=glide.step_at(now + wait);
@@ -281,7 +281,7 @@ impl Host {
     }
 
     fn is_ready_at(&self, index: usize, scrolled: f64) -> bool {
-        self.has_rows_at(index, scrolled) && self.is_lit_at(index, scrolled)
+        self.has_rows_at(index, scrolled) && self.is_drawn_at(index, scrolled)
     }
 
     fn has_rows_at(&self, index: usize, scrolled: f64) -> bool {

@@ -251,7 +251,7 @@ fn a_thumb_fades_a_while_after_its_content_rests() {
     let position = signal(0.0);
     let (mut scene, thumb) = with_thumb(position, 1_000.0);
     assert_eq!(scene[thumb].opacity(), 1.0, "there is more to see");
-    let stay = |after: Instant| indicator::thumb_due().expect("it will fade") - after;
+    let stay = |after: Instant| indicator::next_indicator_fade().expect("it will fade") - after;
     let first = stay(Instant::now()).as_millis();
     assert!((500..=1_200).contains(&first), "{first} ms at first");
 
@@ -267,7 +267,11 @@ fn a_thumb_fades_a_while_after_its_content_rests() {
     let track = scene[thumb].track().expect("on its way out");
     let shown: Vec<f32> = track.places().iter().map(|place| place.opacity).collect();
     assert_eq!(shown, [1.0, 0.0]);
-    assert_eq!(indicator::thumb_due(), None, "nothing else to wake for");
+    assert_eq!(
+        indicator::next_indicator_fade(),
+        None,
+        "nothing else to wake for"
+    );
 
     placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(scene[thumb].track().is_some(), "a flush lets it go on");
@@ -303,7 +307,7 @@ fn a_thumb_that_went_stays_away_while_its_screen_moves() {
 #[test]
 fn a_thumb_with_nothing_to_scroll_asks_for_nothing() {
     let (_scene, _) = with_thumb(signal(0.0), 60.0);
-    assert_eq!(indicator::thumb_due(), None);
+    assert_eq!(indicator::next_indicator_fade(), None);
 }
 
 #[test]

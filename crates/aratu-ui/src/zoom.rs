@@ -1,38 +1,38 @@
 use aratu_reactive::{Signal, batch, signal};
 
-use crate::host::gestures::aims::Tapped;
+use crate::host::gestures::aims::TapPosition;
 use crate::host::gestures::pans::{Pan, PanAxis, PanPhase};
 use crate::host::pinches::Pinch;
 use crate::{Element, Spring, spring, spring_from, stop_animation};
 
-const TWO_TAPS: f32 = 2.5;
-const GIVE: f32 = 0.55;
-const RESISTS: f32 = 0.35;
-const THROWN: f32 = 0.2;
-const EDGE: f32 = 0.5;
+const DOUBLE_TAP_SCALE: f32 = 2.5;
+const OVERPAN_FRACTION: f32 = 0.55;
+const OVERSCALE_POWER: f32 = 0.35;
+const PROJECTION_SECONDS: f32 = 0.2;
+const EDGE_TOLERANCE: f32 = 0.5;
 
 fn motion() -> Spring {
     Spring::new(2.5, 1.0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Pose {
+struct ZoomState {
     offset: [f32; 2],
-    size: f32,
+    scale: f32,
 }
 
-impl Pose {
+impl ZoomState {
     const AT_REST: Self = Self {
         offset: [0.0, 0.0],
-        size: 1.0,
+        scale: 1.0,
     };
 
-    fn enlarged(self, about: [f32; 2], size: f32) -> Self {
-        let by = size / self.size;
+    fn scaled_about(self, about: [f32; 2], size: f32) -> Self {
+        let by = size / self.scale;
         let keep = |axis: usize| about[axis] - (about[axis] - self.offset[axis]) * by;
         Self {
             offset: [keep(0), keep(1)],
-            size,
+            scale: size,
         }
     }
 
@@ -41,129 +41,129 @@ impl Pose {
         Self { offset, ..self }
     }
 
-    fn room(self, place: [f32; 2]) -> [f32; 2] {
-        place.map(|side| (side * (self.size - 1.0) / 2.0).max(0.0))
+    fn overflow(self, place: [f32; 2]) -> [f32; 2] {
+        place.map(|side| (side * (self.scale - 1.0) / 2.0).max(0.0))
     }
 
-    fn goes(self, travel: [f32; 2], place: [f32; 2]) -> bool {
+    fn can_move(self, travel: [f32; 2], place: [f32; 2]) -> bool {
         let axis = usize::from(travel[1].abs() > travel[0].abs());
-        let room = self.room(place)[axis];
+        let room = self.overflow(place)[axis];
         match travel[axis] > 0.0 {
-            true => self.offset[axis] < room - EDGE,
-            false => self.offset[axis] > -room + EDGE,
+            true => self.offset[axis] < room - EDGE_TOLERANCE,
+            false => self.offset[axis] > -room + EDGE_TOLERANCE,
         }
     }
 
-    fn within(self, place: [f32; 2]) -> Self {
-        let room = self.room(place);
+    fn clamped(self, place: [f32; 2]) -> Self {
+        let room = self.overflow(place);
         let offset = [0, 1].map(|axis| self.offset[axis].clamp(-room[axis], room[axis]));
         Self { offset, ..self }
     }
 
-    fn pulled(self, place: [f32; 2]) -> Self {
-        let inside = self.within(place);
+    fn with_resistance(self, place: [f32; 2]) -> Self {
+        let inside = self.clamped(place);
         let offset = [0, 1].map(|axis| {
             let past = self.offset[axis] - inside.offset[axis];
-            let shows = 1.0 - 1.0 / (past.abs() * GIVE / place[axis].max(1.0) + 1.0);
+            let shows = 1.0 - 1.0 / (past.abs() * OVERPAN_FRACTION / place[axis].max(1.0) + 1.0);
             inside.offset[axis] + (shows * place[axis]).copysign(past)
         });
         Self { offset, ..self }
     }
 }
 
-fn resisted(size: f32, most: f32) -> f32 {
+fn resist(size: f32, most: f32) -> f32 {
     let fits = size.clamp(1.0, most);
-    fits * (size / fits).powf(RESISTS)
+    fits * (size / fits).powf(OVERSCALE_POWER)
 }
 
 #[derive(Clone, Copy)]
 struct Zoom {
     offset: [Signal<f32>; 2],
-    size: Signal<f32>,
-    held: Signal<Option<Pose>>,
-    place: Signal<[f32; 2]>,
-    most: f32,
+    scale: Signal<f32>,
+    grabbed: Signal<Option<ZoomState>>,
+    frame_size: Signal<[f32; 2]>,
+    max: f32,
 }
 
 impl Zoom {
-    fn pose(self) -> Pose {
-        Pose {
+    fn state(self) -> ZoomState {
+        ZoomState {
             offset: self.offset.map(Signal::get_untracked),
-            size: self.size.get_untracked(),
+            scale: self.scale.get_untracked(),
         }
     }
 
-    fn hold(self) -> Pose {
-        if let Some(pose) = self.held.get_untracked() {
+    fn grab(self) -> ZoomState {
+        if let Some(pose) = self.grabbed.get_untracked() {
             return pose;
         }
-        for moving in [self.offset[0], self.offset[1], self.size] {
+        for moving in [self.offset[0], self.offset[1], self.scale] {
             stop_animation(moving);
         }
-        let pose = self.pose();
-        self.held.set(Some(pose));
+        let pose = self.state();
+        self.grabbed.set(Some(pose));
         pose
     }
 
-    fn show(self, pose: Pose) {
+    fn show(self, pose: ZoomState) {
         batch(|| {
             self.offset[0].set(pose.offset[0]);
             self.offset[1].set(pose.offset[1]);
-            self.size.set(pose.size);
+            self.scale.set(pose.scale);
         });
     }
 
-    fn let_go(self, pose: Pose, speed: [f32; 2], place: [f32; 2]) {
-        self.held.set(None);
-        let thrown = speed.map(|speed| speed * THROWN);
-        let rest = pose.moved(thrown).within(place);
+    fn release(self, pose: ZoomState, speed: [f32; 2], place: [f32; 2]) {
+        self.grabbed.set(None);
+        let thrown = speed.map(|speed| speed * PROJECTION_SECONDS);
+        let rest = pose.moved(thrown).clamped(place);
         for axis in [0, 1] {
             let to = rest.offset[axis];
             spring_from(self.offset[axis], to, speed[axis], motion());
         }
-        spring(self.size, rest.size, motion());
+        spring(self.scale, rest.scale, motion());
     }
 
-    fn takes(self, travel: [f32; 2]) -> bool {
-        let pose = self.pose();
-        pose.size > 1.01 && pose.goes(travel, self.place.get_untracked())
+    fn can_pan(self, travel: [f32; 2]) -> bool {
+        let pose = self.state();
+        pose.scale > 1.01 && pose.can_move(travel, self.frame_size.get_untracked())
     }
 
     fn pinched(self, pinch: Pinch) {
-        self.place.set(pinch.size);
-        let from = self.hold();
-        let size = resisted(from.size * pinch.scale, self.most);
-        let now = from.enlarged(pinch.about, size).moved(pinch.by);
+        self.frame_size.set(pinch.size);
+        let from = self.grab();
+        let size = resist(from.scale * pinch.scale, self.max);
+        let now = from.scaled_about(pinch.about, size).moved(pinch.by);
         match pinch.phase {
             PanPhase::Moved => self.show(now),
             PanPhase::Released => {
                 let middle = [0, 1].map(|axis| pinch.about[axis] + pinch.by[axis]);
-                let rest = now.enlarged(middle, size.clamp(1.0, self.most));
-                self.let_go(rest, pinch.speed, pinch.size);
+                let rest = now.scaled_about(middle, size.clamp(1.0, self.max));
+                self.release(rest, pinch.speed, pinch.size);
             }
-            PanPhase::Cancelled => self.let_go(from, [0.0, 0.0], pinch.size),
+            PanPhase::Cancelled => self.release(from, [0.0, 0.0], pinch.size),
         }
     }
 
     fn panned(self, pan: Pan) {
-        self.place.set(pan.size);
-        let from = self.hold();
+        self.frame_size.set(pan.size);
+        let from = self.grab();
         let now = from.moved(pan.by);
         match pan.phase {
-            PanPhase::Moved => self.show(now.pulled(pan.size)),
-            PanPhase::Released => self.let_go(now, pan.speed, pan.size),
-            PanPhase::Cancelled => self.let_go(from, [0.0, 0.0], pan.size),
+            PanPhase::Moved => self.show(now.with_resistance(pan.size)),
+            PanPhase::Released => self.release(now, pan.speed, pan.size),
+            PanPhase::Cancelled => self.release(from, [0.0, 0.0], pan.size),
         }
     }
 
-    fn tapped_twice(self, tap: Tapped) {
-        self.place.set(tap.size);
-        let now = self.pose();
-        let to = match now.size > 1.01 {
-            true => Pose::AT_REST,
-            false => now.enlarged(tap.about, TWO_TAPS.min(self.most)),
+    fn double_tapped(self, tap: TapPosition) {
+        self.frame_size.set(tap.size);
+        let now = self.state();
+        let to = match now.scale > 1.01 {
+            true => ZoomState::AT_REST,
+            false => now.scaled_about(tap.about, DOUBLE_TAP_SCALE.min(self.max)),
         };
-        self.let_go(to, [0.0, 0.0], tap.size);
+        self.release(to, [0.0, 0.0], tap.size);
     }
 }
 
@@ -172,18 +172,18 @@ impl Element {
     pub fn zoomable(self, most: f32) -> Self {
         let zoom = Zoom {
             offset: [signal(0.0), signal(0.0)],
-            size: signal(1.0),
-            held: signal(None),
-            place: signal([0.0, 0.0]),
-            most: most.max(1.0),
+            scale: signal(1.0),
+            grabbed: signal(None),
+            frame_size: signal([0.0, 0.0]),
+            max: most.max(1.0),
         };
         self.offset(move || zoom.offset.map(Signal::get))
-            .scale(move || zoom.size.get())
+            .scale(move || zoom.scale.get())
             .on_pinch(move |pinch| zoom.pinched(pinch))
-            .on_double_tap(move |tap| zoom.tapped_twice(tap))
-            .on_pan_while(
+            .on_double_tap(move |tap| zoom.double_tapped(tap))
+            .on_pan_if(
                 PanAxis::Any,
-                move |travel| zoom.takes(travel),
+                move |travel| zoom.can_pan(travel),
                 move |pan| zoom.panned(pan),
             )
     }

@@ -4,7 +4,7 @@ use super::labels::Label;
 use super::with;
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Held {
+pub(crate) struct MemoryUse {
     pub(crate) nodes: usize,
     pub(crate) labels: usize,
     pub(crate) columns: usize,
@@ -16,7 +16,7 @@ fn bytes<T>(column: &Vec<T>) -> usize {
     column.capacity() * size_of::<T>()
 }
 
-pub(crate) fn held(scene: &Scene) -> Held {
+pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
     with(|host| {
         let columns = host.nodes.tree.bytes()
             + bytes(&host.nodes.frames)
@@ -33,11 +33,11 @@ pub(crate) fn held(scene: &Scene) -> Held {
             + bytes(&host.nodes.generations)
             + host.nodes.free.capacity() * size_of::<usize>();
         let labels = host.labels.all.iter().flatten();
-        Held {
+        MemoryUse {
             nodes: host.nodes.frames.len(),
             labels: host.labels.all.len(),
             columns,
-            label_bytes: bytes(&host.labels.all) + labels.map(Label::bytes).sum::<usize>(),
+            label_bytes: bytes(&host.labels.all) + labels.map(Label::byte_size).sum::<usize>(),
             layer_bytes: scene.layers().iter().map(Layer::bytes).sum(),
         }
     })

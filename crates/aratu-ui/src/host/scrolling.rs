@@ -4,7 +4,7 @@ use aratu_layout::Axis;
 use aratu_reactive::Signal;
 use aratu_scene::Scene;
 
-use super::baking::thaw;
+use super::baking::unbake;
 use super::elastic::Elastic;
 use super::panes::Pane;
 use super::{Host, with};
@@ -16,7 +16,7 @@ impl Host {
         let reset = pane.elastic.as_mut().is_some_and(Elastic::reset);
         let moved = reset || scrolled != pane.scrolled;
         pane.scrolled = scrolled;
-        self.due.scroll |= moved;
+        self.pending.scroll |= moved;
         moved
     }
 
@@ -39,7 +39,7 @@ impl Host {
         let scrolled = elastic.drag(pane.scrolled, by, pane.extent, viewport);
         let moved = scrolled != pane.scrolled || elastic.offset() != before;
         pane.scrolled = scrolled;
-        self.due.scroll |= moved;
+        self.pending.scroll |= moved;
         moved
     }
 
@@ -54,10 +54,10 @@ impl Host {
             elastic.reset();
         }
         pane.scrolled = to.max(0.0);
-        self.due.scroll = true;
+        self.pending.scroll = true;
     }
 
-    fn moved(&mut self) -> Vec<(Signal<f64>, f64)> {
+    fn changed_positions(&mut self) -> Vec<(Signal<f64>, f64)> {
         let glides = &self.motions.glides;
         let moved = |(index, pane): (usize, &mut Pane)| {
             let position = pane.position.filter(|_| pane.published != pane.scrolled)?;
@@ -87,8 +87,9 @@ impl Host {
     }
 }
 
-pub(super) fn publish() -> bool {
-    let (moved, mut refocused) = with(|host| (host.moved(), host.refocused()));
+pub(super) fn publish_signals() -> bool {
+    let (moved, mut refocused) =
+        with(|host| (host.changed_positions(), host.changed_focus_signals()));
     for (position, to) in &moved {
         position.set(*to);
     }
@@ -103,24 +104,24 @@ pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool
     let axis = Axis::dominant(dx, dy);
     with(|host| {
         let pane = host.pane_at(scene, x, y);
-        let Some(pane) = pane.and_then(|pane| host.along(pane, axis)) else {
+        let Some(pane) = pane.and_then(|pane| host.scrollable_along(pane, axis)) else {
             return false;
         };
         host.scroll(pane, axis.component(dx, dy))
     })
 }
 
-pub(crate) fn coast_at(dt: f32, now: f64) -> bool {
-    with(|host| host.coast(dt, Some(now)))
+pub(crate) fn advance_inertia(dt: f32, now: f64) -> bool {
+    with(|host| host.advance_inertia(dt, Some(now)))
 }
 
-pub(crate) fn is_coasting() -> bool {
-    with(|host| host.is_coasting())
+pub(crate) fn needs_inertia_frames() -> bool {
+    with(|host| host.needs_inertia_frames())
 }
 
 /// Scrolls the element bound to `position` by inertia, starting at `speed` points per second.
 pub fn fling(position: Signal<f64>, speed: f32) {
-    thaw();
+    unbake();
     with(|host| {
         let tied = |pane: &&mut Pane| pane.position == Some(position);
         if let Some(pane) = host.panes.all.iter_mut().find(tied) {
@@ -130,6 +131,6 @@ pub fn fling(position: Signal<f64>, speed: f32) {
     });
 }
 
-pub(crate) fn coast_for(dt: f32) -> bool {
-    with(|host| host.coast(dt, None))
+pub(crate) fn advance_inertia_by(dt: f32) -> bool {
+    with(|host| host.advance_inertia(dt, None))
 }

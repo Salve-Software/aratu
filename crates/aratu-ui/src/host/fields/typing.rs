@@ -13,13 +13,13 @@ use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
 #[derive(Default)]
-pub(crate) struct Edited {
+pub(crate) struct EditOutcome {
     pub(crate) write: Option<(Signal<String>, String)>,
     pub(crate) submit: Option<usize>,
     pub(crate) copy: Option<String>,
 }
 
-impl Edited {
+impl EditOutcome {
     fn writing(write: Option<(Signal<String>, String)>) -> Self {
         Self {
             write,
@@ -29,29 +29,29 @@ impl Edited {
 }
 
 #[derive(Clone, Copy)]
-enum Way {
+enum CaretMove {
     RowStart,
     RowEnd,
     Up,
     Down,
 }
 
-type Landing = (Position, Option<f32>);
+type CaretTarget = (Position, Option<f32>);
 
-struct Around {
+struct CaretRow {
     row: Range<usize>,
     wraps: bool,
-    beyond: Option<Landing>,
+    beyond: Option<CaretTarget>,
 }
 
-enum Asked {
+enum FieldRequest {
     Nothing,
     Copy(String),
     Submit,
 }
 
 impl Field {
-    fn press(&mut self, key: Key, modifiers: Modifiers, around: Around) -> Option<Asked> {
+    fn press(&mut self, key: Key, modifiers: Modifiers, around: CaretRow) -> Option<FieldRequest> {
         let (command, extend) = (modifiers.command, modifiers.shift);
         let ends = key == Key::End || (key == Key::Right && command);
         (self.goal, self.upstream) = (None, ends && around.wraps);
@@ -78,50 +78,50 @@ impl Field {
                 None => self.editing.right(whole, extend),
             },
             Key::Enter if self.multiline && !command => self.editing.insert("\n"),
-            Key::Enter => return Some(Asked::Submit),
+            Key::Enter => return Some(FieldRequest::Submit),
             Key::Character(letter) if command => return self.command(letter),
             Key::Tab | Key::Escape | Key::Character(_) => return None,
         }
-        Some(Asked::Nothing)
+        Some(FieldRequest::Nothing)
     }
 
-    fn command(&mut self, letter: char) -> Option<Asked> {
+    fn command(&mut self, letter: char) -> Option<FieldRequest> {
         match letter {
             'a' => {
                 self.editing.select(0..self.editing.text.len());
-                Some(Asked::Nothing)
+                Some(FieldRequest::Nothing)
             }
             'c' | 'x' if !self.secure => {
                 let copied = self.editing.selected().to_owned();
                 if letter == 'x' {
                     self.editing.insert("");
                 }
-                Some(Asked::Copy(copied))
+                Some(FieldRequest::Copy(copied))
             }
             _ => None,
         }
     }
 }
 
-fn writes(key: Key, modifiers: Modifiers) -> bool {
+fn edits_text(key: Key, modifiers: Modifiers) -> bool {
     matches!(key, Key::Backspace | Key::Delete | Key::Enter)
         || (modifiers.command && key == Key::Character('x'))
 }
 
-fn follow(
-    way: Way,
+fn caret_target(
+    way: CaretMove,
     paragraph: &Paragraph,
     text: &str,
     from: Position,
     goal: Option<f32>,
-) -> Landing {
+) -> CaretTarget {
     let [x, top, height] = paragraph.caret(text, from);
     let middle = top + height / 2.0;
     let y = match way {
-        Way::RowStart => return (paragraph.position_at(text, f32::MIN, middle), None),
-        Way::RowEnd => return (paragraph.position_at(text, f32::MAX, middle), None),
-        Way::Up => middle - height,
-        Way::Down => middle + height,
+        CaretMove::RowStart => return (paragraph.position_at(text, f32::MIN, middle), None),
+        CaretMove::RowEnd => return (paragraph.position_at(text, f32::MAX, middle), None),
+        CaretMove::Up => middle - height,
+        CaretMove::Down => middle + height,
     };
     let goal = goal.unwrap_or(x);
     let (_, bottom) = paragraph.extent();
@@ -134,116 +134,118 @@ fn follow(
 }
 
 impl Host {
-    fn way_from(&self, node: usize, way: Way) -> Option<Landing> {
+    fn caret_target(&self, node: usize, way: CaretMove) -> Option<CaretTarget> {
         let (field, label) = self.field_and_label(node)?;
         let (paragraph, text) = (&label.paragraph, label.content.as_str());
-        let (to, goal) = follow(way, paragraph, text, field.shown_cursor(), field.goal);
-        let byte = field.typed_index(to.byte);
+        let (to, goal) = caret_target(way, paragraph, text, field.shown_cursor(), field.goal);
+        let byte = field.to_typed(to.byte);
         Some((Position { byte, ..to }, goal))
     }
 
-    fn around(&self, node: usize, beyond: Option<Way>) -> Around {
-        let [start, end] = [Way::RowStart, Way::RowEnd].map(|way| self.way_from(node, way));
+    fn caret_row(&self, node: usize, beyond: Option<CaretMove>) -> CaretRow {
+        let [start, end] =
+            [CaretMove::RowStart, CaretMove::RowEnd].map(|way| self.caret_target(node, way));
         let row = start.zip(end);
         let row = row.map_or(0..0, |((start, _), (end, _))| start.byte..end.byte);
-        Around {
+        CaretRow {
             row,
             wraps: end.is_some_and(|(end, _)| end.upstream),
-            beyond: beyond.and_then(|way| self.way_from(node, way)),
+            beyond: beyond.and_then(|way| self.caret_target(node, way)),
         }
     }
 
-    pub(crate) fn key_field(&mut self, key: Key, modifiers: Modifiers) -> Edited {
+    pub(crate) fn apply_key(&mut self, key: Key, modifiers: Modifiers) -> EditOutcome {
         let Some(node) = self.fields.focused else {
-            return Edited::default();
+            return EditOutcome::default();
         };
-        if writes(key, modifiers) && !self.fields[node].writes() {
-            return Edited::default();
+        if edits_text(key, modifiers) && !self.fields[node].is_editable() {
+            return EditOutcome::default();
         }
-        self.put_handles_away();
+        self.hide_handles();
         if self.fields[node].is_composing() {
-            self.fields[node].settle();
+            self.fields[node].end_composition();
             self.show_field(node);
         }
         if key == Key::Escape {
             self.leave_field();
-            return Edited::default();
+            return EditOutcome::default();
         }
         let beyond = match (self.fields[node].multiline && !modifiers.command, key) {
-            (true, Key::Up) => Some(Way::Up),
-            (true, Key::Down) => Some(Way::Down),
+            (true, Key::Up) => Some(CaretMove::Up),
+            (true, Key::Down) => Some(CaretMove::Down),
             _ => None,
         };
-        let around = self.around(node, beyond);
+        let around = self.caret_row(node, beyond);
         let field = &mut self.fields[node];
         let before = field.editing.text.clone();
         let Some(asked) = field.press(key, modifiers, around) else {
-            return Edited::default();
+            return EditOutcome::default();
         };
-        let mut edited = Edited::writing(field.written().filter(|(_, text)| *text != before));
+        let mut edited =
+            EditOutcome::writing(field.edit_target().filter(|(_, text)| *text != before));
         match asked {
-            Asked::Nothing => {}
-            Asked::Copy(copied) => edited.copy = Some(copied),
-            Asked::Submit => edited.submit = Some(node),
+            FieldRequest::Nothing => {}
+            FieldRequest::Copy(copied) => edited.copy = Some(copied),
+            FieldRequest::Submit => edited.submit = Some(node),
         }
-        self.show_edited(node);
+        self.show_edit(node);
         edited
     }
 
-    pub(crate) fn type_field(&mut self, text: &str) -> Edited {
-        let Some(node) = self.writing() else {
-            return Edited::default();
+    pub(crate) fn insert_text(&mut self, text: &str) -> EditOutcome {
+        let Some(node) = self.editing_field() else {
+            return EditOutcome::default();
         };
-        self.put_handles_away();
+        self.hide_handles();
         let field = &mut self.fields[node];
-        field.settle();
-        let text = field.accepted(text);
+        field.end_composition();
+        let text = field.sanitize(text);
         field.editing.insert(&text);
-        let write = field.written();
-        self.show_edited(node);
-        Edited::writing(write)
+        let write = field.edit_target();
+        self.show_edit(node);
+        EditOutcome::writing(write)
     }
 
-    pub(crate) fn write_field(&mut self, target: NodeRef, text: &str) -> Edited {
-        let (node, holds) = (target.node, self.holds(target));
+    pub(crate) fn replace_text(&mut self, target: NodeRef, text: &str) -> EditOutcome {
+        let (node, holds) = (target.node, self.is_alive(target));
         let field = self.fields.by_node.get_mut(&node);
-        let Some(field) = field.filter(|field| holds && field.writes()) else {
-            return Edited::default();
+        let Some(field) = field.filter(|field| holds && field.is_editable()) else {
+            return EditOutcome::default();
         };
-        field.settle();
-        let text = field.accepted(text);
+        field.end_composition();
+        let text = field.sanitize(text);
         field.editing.select(0..field.editing.text.len());
         field.editing.insert(&text);
-        let write = field.written();
+        let write = field.edit_target();
         match self.fields.focused == Some(node) {
             true => {
-                self.put_handles_away();
-                self.show_edited(node);
+                self.hide_handles();
+                self.show_edit(node);
             }
             false => self.show_field(node),
         }
-        Edited::writing(write)
+        EditOutcome::writing(write)
     }
 
-    pub(crate) fn compose_field(&mut self, text: &str) -> Edited {
-        let Some(node) = self.writing() else {
-            return Edited::default();
+    pub(crate) fn set_composition(&mut self, text: &str) -> EditOutcome {
+        let Some(node) = self.editing_field() else {
+            return EditOutcome::default();
         };
-        self.put_handles_away();
+        self.hide_handles();
         let field = &mut self.fields[node];
         let mut write = None;
         if !text.is_empty() && !field.editing.selection().is_empty() {
             field.editing.insert("");
-            write = field.written();
+            write = field.edit_target();
         }
         field.composing = text.to_owned();
-        self.show_edited(node);
-        Edited::writing(write)
+        self.show_edit(node);
+        EditOutcome::writing(write)
     }
 
-    pub(crate) fn restore_field(&mut self, state: EditState) -> Edited {
+    pub(crate) fn restore_edit_state(&mut self, state: EditState) -> EditOutcome {
         let Some(node) = self.fields.focused else {
-            return Edited::default();
+            return EditOutcome::default();
         };
         let field = &mut self.fields[node];
         let text = match field.multiline {
@@ -251,10 +253,10 @@ impl Host {
             false => state.text.replace(['\r', '\n'], " "),
         };
         let is_other = field.editing.text != text;
-        if is_other && !field.writes() {
-            return Edited::default();
+        if is_other && !field.is_editable() {
+            return EditOutcome::default();
         }
-        field.settle();
+        field.end_composition();
         let before = field.editing.selection();
         field.editing.restore(text, state.anchor, state.cursor);
         let moved = field.editing.selection() != before;
@@ -262,14 +264,14 @@ impl Host {
         let composed =
             |range: &Range<usize>| text.get(range.clone()).is_some_and(|it| !it.is_empty());
         field.marked = state.composing.filter(composed);
-        let write = field.written().filter(|_| is_other);
+        let write = field.edit_target().filter(|_| is_other);
         match (is_other, moved) {
-            (true, _) => self.put_handles_away(),
-            (false, true) => self.selected_elsewhere(),
+            (true, _) => self.hide_handles(),
+            (false, true) => self.selection_changed(),
             (false, false) => {}
         }
-        self.show_edited(node);
-        Edited::writing(write)
+        self.show_edit(node);
+        EditOutcome::writing(write)
     }
 
     pub(crate) fn text_input(&self) -> Option<TextInput> {
@@ -279,16 +281,16 @@ impl Host {
             Some(inside) => (self.panes[self.panes.of_node[inside]?].parent, inside),
             None => (*self.panes.of_layer.get(&field.layer)?, field.words),
         };
-        let text = self.shown_rect(outer, self.nodes.frames[around]);
+        let text = self.to_window_rect(outer, self.nodes.frames[around]);
         Some(TextInput {
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],
             size: label.paragraph.font_size(),
-            state: field.state(),
+            state: field.edit_state(),
             keyboard: field.keyboard,
             secure: field.secure,
             multiline: field.multiline,
-            read_only: !field.writes(),
+            read_only: !field.is_editable(),
             menu: self.menu_area(),
             loupe: self.loupe_area(),
         })
@@ -300,7 +302,7 @@ impl Host {
         Some((handler, field.editing.text.clone()))
     }
 
-    pub(crate) fn give_back_submit(&mut self, node: usize, handler: Submit) {
+    pub(crate) fn restore_submit(&mut self, node: usize, handler: Submit) {
         if let Some(field) = self.fields.by_node.get_mut(&node) {
             field.on_submit = Some(handler);
         }

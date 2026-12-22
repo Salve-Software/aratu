@@ -185,7 +185,7 @@ fn a_text_thrown_past_is_in_the_scene_before_it_shows() {
     assert!(baking::bake(&mut scene));
 
     let mut wakes = 0;
-    while baking::is_told() {
+    while baking::is_baked() {
         let due = glide::glide_due().expect("something is on its way");
         let wait = due.saturating_duration_since(Instant::now());
         assert_eq!(
@@ -194,7 +194,7 @@ fn a_text_thrown_past_is_in_the_scene_before_it_shows() {
             "steps with a row missing, wake {wakes}"
         );
         testing::pass(wait.max(Duration::from_millis(1)));
-        baking::catch_up(Instant::now());
+        baking::update_signals(Instant::now());
         flush(&mut scene);
         wakes += 1;
         assert!(wakes < 200, "it never ends");

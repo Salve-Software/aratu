@@ -3,28 +3,28 @@
 use aratu_scene::{Rect, Scene};
 use aratu_shell::trace::within;
 
-use super::baking::{is_told, thaw};
+use super::baking::{is_baked, unbake};
 use super::ending::laggards;
-use super::keys::{come_in, name_rows};
-use super::light::Thing;
-use super::regions::mount_wanted;
+use super::keys::{animate_in, refresh_keys};
+use super::light::CulledItem;
+use super::regions::run_deferred;
 use super::rows::recycle;
-use super::scrolling::publish;
+use super::scrolling::publish_signals;
 use super::{Host, with};
-use crate::animation::spring_back;
+use crate::animation::spring_to_rest;
 use crate::clock;
 
-const LINE: f32 = 8.0;
+const MAX_LINE_THICKNESS: f32 = 8.0;
 
-const RESTLESS: u8 = 2;
+const SETTLE_FRAMES: u8 = 2;
 
 #[derive(Default)]
-pub(super) struct Due {
+pub(super) struct PendingWork {
     pub(super) layout: bool,
     pub(super) scroll: bool,
     pub(super) regions: bool,
     pub(super) lifted: bool,
-    pub(super) unlit: Vec<Thing>,
+    pub(super) unlit: Vec<CulledItem>,
 }
 
 impl Host {
@@ -34,37 +34,37 @@ impl Host {
         }
         self.compact_if_due(clock::now());
         let mut placed = 0;
-        if self.due.layout || self.view != (width, height, scale) {
+        if self.pending.layout || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
-            self.passing.still = self.view != (width, height, scale);
-            self.fields.revealing |= self.passing.still;
+            self.exits.still = self.view != (width, height, scale);
+            self.fields.revealing |= self.exits.still;
             self.view = (width, height, scale);
-            self.due.lifted = false;
+            self.pending.lifted = false;
             within(c"layout", || {
                 loop {
-                    self.due.layout = false;
+                    self.pending.layout = false;
                     self.lay_out(width, height);
                     self.measure_rows();
-                    if !self.due.layout {
+                    if !self.pending.layout {
                         break;
                     }
                 }
             });
             placed = within(c"place", || self.place(scene, scale, rescaled));
-            self.passing.still = false;
-            self.due.scroll = true;
-        } else if std::mem::take(&mut self.due.lifted) {
+            self.exits.still = false;
+            self.pending.scroll = true;
+        } else if std::mem::take(&mut self.pending.lifted) {
             placed = self.place(scene, scale, false);
         }
         if std::mem::take(&mut self.fields.revealing) && self.fields.focused.is_some() {
             self.reveal_caret();
         }
-        let moved = std::mem::take(&mut self.due.scroll);
+        let moved = std::mem::take(&mut self.pending.scroll);
         if moved {
-            self.place_panes(scene, scale);
+            self.apply_panes(scene, scale);
         }
-        if moved || !self.due.unlit.is_empty() || !self.motions.glides.is_empty() {
-            within(c"light", || self.light(scene, scale));
+        if moved || !self.pending.unlit.is_empty() || !self.motions.glides.is_empty() {
+            within(c"light", || self.update_culling(scene, scale));
         }
         for label in self.labels.recolored.drain(..) {
             let Some(label) = &self.labels.all[label] else {
@@ -78,16 +78,16 @@ impl Host {
                 }
             }
         }
-        for node in self.boxes.restyled.drain(..) {
+        for node in self.boxes.changed_styles.drain(..) {
             if let Some((layer, quad)) = self.boxes.quads[node] {
                 scene[layer].quads.set_style(quad, self.boxes.styles[node]);
             }
         }
-        for node in std::mem::take(&mut self.boxes.retrimmed) {
-            self.place_trim(scene, node, snap(self.nodes.frames[node], scale), scale);
+        for node in std::mem::take(&mut self.boxes.changed_decorations) {
+            self.place_decoration(scene, node, snap(self.nodes.frames[node], scale), scale);
         }
         for at in 0..self.pictures.changed.len() {
-            self.light_thing(scene, Thing::Image(self.pictures.changed[at]), scale);
+            self.cull_item(scene, CulledItem::Image(self.pictures.changed[at]), scale);
         }
         self.pictures.changed.clear();
         if self.is_due_to_sharpen(clock::now()) {
@@ -95,30 +95,34 @@ impl Host {
         }
         self.take_decoded(scene, scale);
         self.place_fields(scene, scale);
-        self.place_mark(scene, scale);
+        self.place_focus_ring(scene, scale);
         placed
     }
 
     fn moves_panes(&self, width: f32, height: f32, scale: f32) -> bool {
         let resized = self.view != (width, height, scale);
-        resized || self.due.layout || self.due.lifted || self.due.scroll || self.due.regions
+        resized
+            || self.pending.layout
+            || self.pending.lifted
+            || self.pending.scroll
+            || self.pending.regions
     }
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
         let mut placed = 0;
         let mut pending = std::mem::take(&mut self.nodes.pending);
-        pending.extend(self.departing_nodes());
+        pending.extend(self.exiting_nodes());
         pending.push(0);
         while let Some(node) = pending.pop() {
             let [x, y, w, h] = self.nodes.tree.rect(node);
-            let (parent, [x, y]) = match self.departing_from(node) {
+            let (parent, [x, y]) = match self.exiting_origin(node) {
                 Some((container, place)) => (Some(container), place),
                 None => (self.nodes.tree.parent(node), [x, y]),
             };
             let origin = parent.map_or(Rect::default(), |parent| self.nodes.frames[parent]);
             let frame = Rect::new(origin.x + x, origin.y + y + self.nodes.lifts[node], w, h);
-            if !self.passing.shifts.is_empty() {
-                self.follow_place(scene, node, [x, y], frame);
+            if !self.exits.shifts.is_empty() {
+                self.animate_from_last(scene, node, [x, y], frame);
             }
             let before = self.nodes.frames[node];
             let inherited = parent.is_some_and(|parent| self.nodes.resized[parent]);
@@ -138,7 +142,7 @@ impl Host {
                 scene[layer].quads.set_rect(quad, rect);
             }
             if self.nodes.noted[node] {
-                self.place_trim(scene, node, rect, scale);
+                self.place_decoration(scene, node, rect, scale);
                 self.place_guest(scene, node, scale);
             }
             if let Some(label) = self.labels.of_node[node] {
@@ -150,18 +154,18 @@ impl Host {
                     (frame.h - top - bottom).max(0.0),
                 );
                 self.place_label(label, content, scale);
-                self.place_thing(scene, Thing::Text(label), scale);
+                self.place_item(scene, CulledItem::Text(label), scale);
             }
             if self.pictures.of_node[node].is_some() {
-                self.place_thing(scene, Thing::Image(node), scale);
+                self.place_item(scene, CulledItem::Image(node), scale);
             }
             if let Some(pane) = self.panes.of_node[node] {
                 self.panes[pane].stale = true;
             }
             if let Some(pane) = self.panes.moved[node]
-                && self.panes[pane].turn.is_some()
+                && self.panes[pane].transform_values.is_some()
             {
-                self.due.scroll = true;
+                self.pending.scroll = true;
             }
         }
         self.nodes.pending = pending;
@@ -169,10 +173,10 @@ impl Host {
         placed
     }
 
-    fn place_thing(&mut self, scene: &mut Scene, thing: Thing, scale: f32) {
-        match self.shows_all(self.pane_with(thing)) {
-            true => self.light_thing(scene, thing, scale),
-            false => self.due.unlit.push(thing),
+    fn place_item(&mut self, scene: &mut Scene, thing: CulledItem, scale: f32) {
+        match self.is_never_culled(self.pane_with(thing)) {
+            true => self.cull_item(scene, thing, scale),
+            false => self.pending.unlit.push(thing),
         }
     }
 }
@@ -188,7 +192,7 @@ pub(super) fn snap(frame: Rect, scale: f32) -> Rect {
     let edge = |value: f32| (value * scale).round() / scale;
     let side = |from: f32, length: f32| {
         let (start, end, pixels) = (edge(from), edge(from + length), length * scale);
-        match pixels > 0.0 && pixels < LINE {
+        match pixels > 0.0 && pixels < MAX_LINE_THICKNESS {
             true => {
                 let thick = pixels.round().max(1.0) / scale;
                 (end - thick, thick)
@@ -201,16 +205,16 @@ pub(super) fn snap(frame: Rect, scale: f32) -> Rect {
 }
 
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
-    publish();
-    if is_told() && with(|host| host.moves_panes(width, height, scale)) {
-        thaw();
-        with(|host| host.motions.restless = RESTLESS);
+    publish_signals();
+    if is_baked() && with(|host| host.moves_panes(width, height, scale)) {
+        unbake();
+        with(|host| host.motions.skip_frames = SETTLE_FRAMES);
     }
     let mut placed = 0;
     loop {
-        while with(|host| host.due.regions) {
-            mount_wanted(scene, |host, scene, wanted| {
-                host.settle_regions(scene, wanted)
+        while with(|host| host.pending.regions) {
+            run_deferred(scene, |host, scene, wanted| {
+                host.update_regions(scene, wanted)
             });
         }
         placed += with(|host| host.flush(scene, width, height, scale));
@@ -218,25 +222,25 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
             break;
         }
     }
-    name_rows();
+    refresh_keys();
     let (mut shifted, coming) = with(|host| {
-        host.set_off_rows();
-        let shifted = std::mem::take(&mut host.passing.shifted);
-        (shifted, std::mem::take(&mut host.passing.coming))
+        host.animate_rows();
+        let shifted = std::mem::take(&mut host.exits.shifted);
+        (shifted, std::mem::take(&mut host.exits.coming))
     });
     shifted.extend(laggards());
     if !(shifted.is_empty() && coming.is_empty()) {
-        spring_back(&shifted);
-        come_in(coming);
+        spring_to_rest(&shifted);
+        animate_in(coming);
         placed += with(|host| host.flush(scene, width, height, scale));
     }
-    if with(|host| std::mem::take(&mut host.motions.strayed)) {
-        thaw();
+    if with(|host| std::mem::take(&mut host.motions.may_retry)) {
+        unbake();
         placed += with(|host| host.flush(scene, width, height, scale));
     }
-    if publish() {
+    if publish_signals() {
         placed += with(|host| host.flush(scene, width, height, scale));
     }
-    with(|host| host.fade_thumbs(scene, clock::now()));
+    with(|host| host.fade_indicators(scene, clock::now()));
     placed
 }

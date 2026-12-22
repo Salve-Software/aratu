@@ -3,48 +3,48 @@
 use aratu_scene::Scene;
 
 use super::Host;
-use crate::host::gestures::drags::strays;
+use crate::host::gestures::drags::is_past_slop;
 use crate::host::links::LinkRef;
 use crate::host::nodes::NodeRef;
 
-const HOLD: f64 = 0.5;
+const LONG_PRESS_SECONDS: f64 = 0.5;
 
-const AGAIN: f64 = 0.4;
+const REPEAT_TAP_SECONDS: f64 = 0.4;
 
 /// A tap, with its position relative to the center of the element, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tapped {
+pub struct TapPosition {
     pub about: [f32; 2],
     pub size: [f32; 2],
 }
 
 #[derive(Default)]
-pub(crate) struct Aim {
+pub(crate) struct PressTargets {
     pub(crate) tap: Option<NodeRef>,
-    pub(crate) twice: Option<NodeRef>,
+    pub(crate) double_tap: Option<NodeRef>,
     pub(crate) press: Option<NodeRef>,
-    pub(crate) hold: Option<(NodeRef, f64)>,
+    pub(crate) long_press: Option<(NodeRef, f64)>,
     pub(crate) text: Option<(NodeRef, f64)>,
     pub(crate) link: Option<LinkRef>,
     pub(crate) start: [f32; 2],
     pub(crate) touch: bool,
 }
 
-impl Aim {
-    pub(crate) fn strays(&self, to: [f32; 2]) -> bool {
-        strays(self.start, to)
+impl PressTargets {
+    pub(crate) fn is_past_slop(&self, to: [f32; 2]) -> bool {
+        is_past_slop(self.start, to)
     }
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Presses {
+pub(crate) struct PressStreak {
     at: f64,
     place: [f32; 2],
     pub(crate) count: u32,
 }
 
 impl Host {
-    pub(crate) fn press_text(
+    pub(crate) fn press_field_at(
         &mut self,
         scene: &Scene,
         [x, y]: [f32; 2],
@@ -52,8 +52,10 @@ impl Host {
         now: f64,
     ) -> bool {
         let last = self.pointers.last_presses;
-        let again = last.count > 0 && now - last.at <= AGAIN && !strays(last.place, [x, y]);
-        self.pointers.last_presses = Presses {
+        let again = last.count > 0
+            && now - last.at <= REPEAT_TAP_SECONDS
+            && !is_past_slop(last.place, [x, y]);
+        self.pointers.last_presses = PressStreak {
             at: now,
             place: [x, y],
             count: if again { last.count + 1 } else { 1 },
@@ -62,48 +64,48 @@ impl Host {
             return true;
         }
         let tapped = self.node_at(scene, x, y);
-        if tapped.is_none_or(|node| self.handling(node, &self.listeners.taps).is_none()) {
+        if tapped.is_none_or(|node| self.handler_node(node, &self.handlers.taps).is_none()) {
             self.leave_field();
         }
         false
     }
 
-    fn is_aimed_at(&self, target: NodeRef) -> bool {
+    fn is_pressed_elsewhere(&self, target: NodeRef) -> bool {
         let mut fingers = self.pointers.fingers.iter();
         fingers.any(|finger| [finger.aim.tap, finger.aim.press].contains(&Some(target)))
     }
 
-    pub(crate) fn aim(
+    pub(crate) fn press_targets(
         &self,
         scene: &Scene,
         hit: usize,
         at: [f32; 2],
         touch: bool,
         now: f64,
-    ) -> Aim {
-        let held = self.handling(hit, &self.listeners.holds);
+    ) -> PressTargets {
+        let held = self.handler_node(hit, &self.handlers.long_presses);
         let text = self.field_at(scene, at[0], at[1]);
         let link = self.link_at(hit, at);
-        let free = |target: &NodeRef| link.is_none() && !self.is_aimed_at(*target);
-        Aim {
-            tap: self.handling(hit, &self.listeners.taps).filter(free),
-            twice: self.handling(hit, &self.listeners.doubles),
-            press: self.handling(hit, &self.listeners.presses).filter(free),
-            hold: held.map(|target| (target, now + HOLD)),
+        let free = |target: &NodeRef| link.is_none() && !self.is_pressed_elsewhere(*target);
+        PressTargets {
+            tap: self.handler_node(hit, &self.handlers.taps).filter(free),
+            double_tap: self.handler_node(hit, &self.handlers.double_taps),
+            press: self.handler_node(hit, &self.handlers.presses).filter(free),
+            long_press: held.map(|target| (target, now + LONG_PRESS_SECONDS)),
             text: text
                 .filter(|_| touch && held.is_none())
-                .map(|field| (self.node_ref(field), now + HOLD)),
+                .map(|field| (self.node_ref(field), now + LONG_PRESS_SECONDS)),
             link,
             start: at,
             touch,
         }
     }
 
-    pub(crate) fn tapped(&self, target: NodeRef, at: [f32; 2]) -> Option<Tapped> {
+    pub(crate) fn tap_position(&self, target: NodeRef, at: [f32; 2]) -> Option<TapPosition> {
         let node = target.node;
-        let [x, y] = self.content_at(self.space_of(node), at)?;
+        let [x, y] = self.to_content(self.containing_pane(node), at)?;
         let frame = self.nodes.frames[node];
-        Some(Tapped {
+        Some(TapPosition {
             about: [x - frame.x - frame.w / 2.0, y - frame.y - frame.h / 2.0],
             size: [frame.w, frame.h],
         })

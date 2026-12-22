@@ -7,7 +7,7 @@ use crate::Element;
 /// the element.
 pub fn native(view: NativeView) -> Element {
     let made_in = owner();
-    Element::of_guest(view.within(move |make| match made_in {
+    Element::from_native_view(view.within(move |make| match made_in {
         Some(scope) => scope.run(make),
         None => make(),
     }))

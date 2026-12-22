@@ -8,15 +8,15 @@ use aratu_text::TextStyle;
 
 use super::lists::{horizontal_scroll, scroll};
 use super::props::Prop;
-use super::texts::{Content, TextSpec, text};
+use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
 use crate::host::fields::marks::CARET_WIDTH;
 
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
 pub(crate) struct FieldSpec {
-    pub(crate) shows: Prop<String>,
-    pub(crate) writes: Option<Signal<String>>,
+    pub(crate) value: Prop<String>,
+    pub(crate) target: Option<Signal<String>>,
     pub(crate) focused: Option<Signal<bool>>,
     pub(crate) placeholder: String,
     pub(crate) on_submit: Option<Submit>,
@@ -24,16 +24,16 @@ pub(crate) struct FieldSpec {
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
     pub(crate) min_lines: u32,
-    pub(crate) ink: Rgba,
-    pub(crate) inks: Option<Box<dyn Fn() -> Rgba>>,
+    pub(crate) color: Rgba,
+    pub(crate) reactive_color: Option<Box<dyn Fn() -> Rgba>>,
     pub(crate) tint: Option<Rgba>,
 }
 
 impl FieldSpec {
     fn new(shows: Prop<String>, writes: Option<Signal<String>>) -> Self {
         Self {
-            shows,
-            writes,
+            value: shows,
+            target: writes,
             focused: None,
             placeholder: String::new(),
             on_submit: None,
@@ -41,22 +41,22 @@ impl FieldSpec {
             secure: false,
             multiline: false,
             min_lines: 1,
-            ink: Rgba::BLACK,
-            inks: None,
+            color: Rgba::BLACK,
+            reactive_color: None,
             tint: None,
         }
     }
 
     fn take_color(&mut self, text: &mut TextSpec) {
-        match std::mem::replace(&mut text.color, Prop::Fixed(self.ink)) {
-            Prop::Fixed(ink) => (self.ink, text.color) = (ink, Prop::Fixed(ink)),
-            Prop::Reactive(inks) => self.inks = Some(inks),
+        match std::mem::replace(&mut text.color, Prop::Fixed(self.color)) {
+            Prop::Fixed(ink) => (self.color, text.color) = (ink, Prop::Fixed(ink)),
+            Prop::Reactive(inks) => self.reactive_color = Some(inks),
         }
-        self.tint = text.face.as_ref().and_then(|face| face.tint);
+        self.tint = text.typeface.as_ref().and_then(|face| face.tint);
     }
 
-    fn rows_of(&self, text: &TextSpec) -> impl Fn(u32) -> Length + Copy + 'static {
-        let natural = || TextStyle::new(text.size, self.ink).line_height;
+    fn lines_height(&self, text: &TextSpec) -> impl Fn(u32) -> Length + Copy + 'static {
+        let natural = || TextStyle::new(text.size, self.color).line_height;
         let line = text.line_height.unwrap_or_else(natural);
         move |count| Length::Points((line * crate::text_scale()).round() * count as f32)
     }
@@ -80,22 +80,22 @@ pub fn text_area(value: Signal<String>) -> Element {
 }
 
 impl Element {
-    pub(crate) fn take_field(&mut self) -> Option<Box<FieldSpec>> {
+    pub(crate) fn extract_field(&mut self) -> Option<Box<FieldSpec>> {
         let mut field = self.field.take()?;
         let mut text = self.text.take()?;
         field.take_color(&mut text);
         let most = text.max_lines.take();
-        let rows = field.rows_of(&text);
+        let rows = field.lines_height(&text);
         let mut words = flex(Axis::Horizontal);
         words.text = Some(text);
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
-        if field.writes.is_some() {
+        if field.target.is_some() {
             words.layout.padding[2] = CARET_WIDTH;
         }
         self.children.push(match (field.multiline, most) {
-            (false, _) => in_one_line(words),
-            (true, None) => as_tall_as_written(words, field.min_lines, rows),
-            (true, Some(most)) => within_lines(words, [field.min_lines, most], rows),
+            (false, _) => single_line(words),
+            (true, None) => auto_height(words, field.min_lines, rows),
+            (true, Some(most)) => scrolling_lines(words, [field.min_lines, most], rows),
         });
         Some(field)
     }
@@ -142,7 +142,7 @@ impl Element {
 
     /// Sets the color of the caret, the selection and its handles. The default is the text color.
     pub fn tint(self, color: Rgba) -> Self {
-        self.face(|face| face.tint = Some(color))
+        self.update_typeface(|face| face.tint = Some(color))
     }
 
     /// Hides the characters of a `text_input`, which can no longer be copied or read aloud.
@@ -156,7 +156,7 @@ impl Element {
     /// Makes the field read-only: its text can still be selected and copied.
     pub fn read_only(mut self) -> Self {
         if let Some(field) = &mut self.field {
-            field.writes = None;
+            field.target = None;
         }
         self
     }
@@ -164,7 +164,7 @@ impl Element {
     /// Allows a `text` to be selected and copied.
     pub fn selectable(mut self) -> Self {
         let text = self.text.as_mut().filter(|_| self.field.is_none());
-        let Some(Content::Words(words)) = text.map(|text| &mut text.content) else {
+        let Some(TextContent::Text(words)) = text.map(|text| &mut text.content) else {
             return self;
         };
         let shows = std::mem::replace(words, Prop::Fixed(String::new()));
@@ -176,7 +176,7 @@ impl Element {
     }
 }
 
-fn in_one_line(mut words: Element) -> Element {
+fn single_line(mut words: Element) -> Element {
     words.layout.set(Side::MinWidth, Length::Fraction(1.0));
     let mut inside = horizontal_scroll().overscroll(false).child(words);
     inside.layout.grow = 1.0;
@@ -184,19 +184,15 @@ fn in_one_line(mut words: Element) -> Element {
     inside
 }
 
-fn as_tall_as_written(
-    mut words: Element,
-    least: u32,
-    rows: impl Fn(u32) -> Length + 'static,
-) -> Element {
+fn auto_height(mut words: Element, least: u32, rows: impl Fn(u32) -> Length + 'static) -> Element {
     (words.layout.grow, words.layout.shrink) = (1.0, 1.0);
     words.layout.set(Side::MinWidth, Length::Points(0.0));
     let lines = move |style: &mut Style| style.set(Side::MinHeight, rows(least));
-    words.restyles.push(Box::new(lines));
+    words.layout_updates.push(Box::new(lines));
     words
 }
 
-fn within_lines(
+fn scrolling_lines(
     words: Element,
     [least, most]: [u32; 2],
     rows: impl Fn(u32) -> Length + 'static,
@@ -204,9 +200,11 @@ fn within_lines(
     let mut inside = scroll().child(words);
     inside.layout.grow = 1.0;
     inside.layout.set(Side::MinWidth, Length::Points(0.0));
-    inside.restyles.push(Box::new(move |style: &mut Style| {
-        style.set(Side::MinHeight, rows(least));
-        style.set(Side::MaxHeight, rows(most.max(least)));
-    }));
+    inside
+        .layout_updates
+        .push(Box::new(move |style: &mut Style| {
+            style.set(Side::MinHeight, rows(least));
+            style.set(Side::MaxHeight, rows(most.max(least)));
+        }));
     inside
 }

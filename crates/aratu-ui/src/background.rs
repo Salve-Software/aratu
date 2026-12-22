@@ -20,16 +20,16 @@ struct Queue {
 
 struct Pool {
     queue: Mutex<Queue>,
-    more: Condvar,
-    most: usize,
-    lingers: Duration,
+    job_added: Condvar,
+    max_threads: usize,
+    idle_timeout: Duration,
 }
 
 // More threads than cores, since most of this work waits for something.
 static POOL: Pool = Pool::new(32, Duration::from_secs(5));
 
 thread_local! {
-    static UNDER_WAY: Cell<usize> = const { Cell::new(0) };
+    static PENDING: Cell<usize> = const { Cell::new(0) };
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -44,17 +44,17 @@ impl Pool {
                 threads: 0,
                 idle: 0,
             }),
-            more: Condvar::new(),
-            most,
-            lingers,
+            job_added: Condvar::new(),
+            max_threads: most,
+            idle_timeout: lingers,
         }
     }
 
     fn submit(&'static self, job: Job) {
         let mut queue = lock(&self.queue);
         queue.jobs.push_back(job);
-        if queue.idle >= queue.jobs.len() || queue.threads == self.most {
-            return self.more.notify_one();
+        if queue.idle >= queue.jobs.len() || queue.threads == self.max_threads {
+            return self.job_added.notify_one();
         }
         queue.threads += 1;
         drop(queue);
@@ -73,7 +73,7 @@ impl Pool {
                 continue;
             }
             queue.idle += 1;
-            let waited = self.more.wait_timeout(queue, self.lingers);
+            let waited = self.job_added.wait_timeout(queue, self.idle_timeout);
             let (after, waited) = waited.unwrap_or_else(PoisonError::into_inner);
             queue = after;
             queue.idle -= 1;
@@ -84,11 +84,11 @@ impl Pool {
         }
     }
 
-    fn start<T: Send + 'static>(
+    fn run<T: Send + 'static>(
         &'static self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Background<T> {
-        let place = Arc::new(Mutex::new(Place::Empty(None)));
+        let place = Arc::new(Mutex::new(Slot::Pending(None)));
         let wanted = Arc::downgrade(&place);
         self.submit(Box::new(move || {
             if wanted.strong_count() == 0 {
@@ -98,40 +98,40 @@ impl Pool {
             let Some(place) = wanted.upgrade() else {
                 return;
             };
-            let before = std::mem::replace(&mut *lock(&place), Place::Full(made));
-            if let Place::Empty(Some(waker)) = before {
+            let before = std::mem::replace(&mut *lock(&place), Slot::Done(made));
+            if let Slot::Pending(Some(waker)) = before {
                 waker.wake();
             }
         }));
-        UNDER_WAY.set(UNDER_WAY.get() + 1);
+        PENDING.set(PENDING.get() + 1);
         Background {
-            place: Some(place),
-            here: PhantomData,
+            slot: Some(place),
+            not_send: PhantomData,
         }
     }
 }
 
-enum Place<T> {
-    Empty(Option<Waker>),
-    Full(std::thread::Result<T>),
+enum Slot<T> {
+    Pending(Option<Waker>),
+    Done(std::thread::Result<T>),
 }
 
 /// Runs `work` on a thread pool. The returned future resolves to its result.
 pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Background<T> {
-    POOL.start(work)
+    POOL.run(work)
 }
 
 /// The future of a `background` call. Dropping it cancels the work if it has not started.
 #[must_use = "what the work returns goes to who awaits it"]
 pub struct Background<T> {
-    place: Option<Arc<Mutex<Place<T>>>>,
-    here: PhantomData<*const ()>,
+    slot: Option<Arc<Mutex<Slot<T>>>>,
+    not_send: PhantomData<*const ()>,
 }
 
 impl<T> Background<T> {
-    fn leave(&mut self) {
-        if self.place.take().is_some() {
-            UNDER_WAY.set(UNDER_WAY.get() - 1);
+    fn finish(&mut self) {
+        if self.slot.take().is_some() {
+            PENDING.set(PENDING.get() - 1);
         }
     }
 }
@@ -140,31 +140,31 @@ impl<T> Future for Background<T> {
     type Output = T;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
-        let place = self.place.as_ref().expect("a result not given yet");
+        let place = self.slot.as_ref().expect("a result not given yet");
         let mut held = lock(place);
-        if let Place::Empty(waiting) = &mut *held {
+        if let Slot::Pending(waiting) = &mut *held {
             *waiting = Some(cx.waker().clone());
             return Poll::Pending;
         }
-        let made = std::mem::replace(&mut *held, Place::Empty(None));
+        let made = std::mem::replace(&mut *held, Slot::Pending(None));
         drop(held);
-        self.leave();
+        self.finish();
         match made {
-            Place::Full(Ok(made)) => Poll::Ready(made),
-            Place::Full(Err(panic)) => resume_unwind(panic),
-            Place::Empty(_) => Poll::Pending,
+            Slot::Done(Ok(made)) => Poll::Ready(made),
+            Slot::Done(Err(panic)) => resume_unwind(panic),
+            Slot::Pending(_) => Poll::Pending,
         }
     }
 }
 
 impl<T> Drop for Background<T> {
     fn drop(&mut self) {
-        self.leave();
+        self.finish();
     }
 }
 
-pub(crate) fn is_under_way() -> bool {
-    UNDER_WAY.get() > 0
+pub(crate) fn is_any_pending() -> bool {
+    PENDING.get() > 0
 }
 
 #[cfg(test)]
@@ -188,17 +188,17 @@ mod tests {
         static ONE: Pool = Pool::new(1, Duration::from_secs(5));
         static BEGUN: AtomicUsize = AtomicUsize::new(0);
         let (go, gate) = channel::<()>();
-        let first = ONE.start(move || gate.recv());
+        let first = ONE.run(move || gate.recv());
         let count = || BEGUN.fetch_add(1, Ordering::Relaxed);
-        let (dropped, kept) = (ONE.start(count), ONE.start(count));
+        let (dropped, kept) = (ONE.run(count), ONE.run(count));
         drop(dropped);
         go.send(()).expect("work that waits");
         wait_until(|| lock(&ONE.queue).idle == 1);
 
         assert_eq!(BEGUN.load(Ordering::Relaxed), 1);
-        assert!(is_under_way());
+        assert!(is_any_pending());
         drop((first, kept));
-        assert!(!is_under_way());
+        assert!(!is_any_pending());
     }
 
     #[test]
@@ -209,7 +209,7 @@ mod tests {
         let threads = || lock(&FEW.queue).threads;
         let start = || {
             let gate = Arc::clone(&gate);
-            FEW.start(move || lock(&gate).recv())
+            FEW.run(move || lock(&gate).recv())
         };
         let mut works = vec![start()];
         assert_eq!(threads(), 1);

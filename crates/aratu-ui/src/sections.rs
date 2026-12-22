@@ -35,7 +35,7 @@ pub fn section_list(
         row(memo(move || locate(&headers, index.get())))
     });
     if let Some(rows) = list.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
-        rows.heads = Some(heads);
+        rows.headers = Some(heads);
     }
     list
 }

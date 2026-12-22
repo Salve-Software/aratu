@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use aratu_ui::{Life, after, life};
+use aratu_ui::{Life, after, app_state};
 
 use crate::protocol::{Mode, Reporter, Settings, array, now};
 use crate::screen::{Board, ROW, VIEWPORT};
@@ -49,7 +49,7 @@ fn milliseconds(nanoseconds: u64) -> f64 {
 }
 
 fn is_occluded() -> bool {
-    life() == Life::Hidden
+    app_state() == Life::Hidden
 }
 
 impl Run {

@@ -8,20 +8,20 @@ use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSyste
 
 use super::Host;
 use super::bindings::Binding;
-use super::light::{Kept, Thing};
-use super::surroundings::scale_now;
+use super::light::{CulledItem, Instance};
+use super::surroundings::current_text_scale;
 use crate::element::props::Prop;
-use crate::element::texts::{Content, FaceSpec, TextSpec};
+use crate::element::texts::{TextContent, TextSpec, TypefaceSpec};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
 
-struct Texts<'a> {
+struct TextMeasurer<'a> {
     label_of: &'a [Option<usize>],
     labels: &'a mut [Option<Label>],
     text: Option<&'a mut TextSystem>,
 }
 
-impl Texts<'_> {
+impl TextMeasurer<'_> {
     fn measure(
         &mut self,
         node: usize,
@@ -35,7 +35,7 @@ impl Texts<'_> {
     }
 }
 
-impl Measure for Texts<'_> {
+impl Measure for TextMeasurer<'_> {
     fn width(&mut self, node: usize, room: AvailableWidth) -> f32 {
         self.measure(node, |text, paragraph| {
             let limit = match room {
@@ -64,8 +64,8 @@ pub(super) struct Label {
     pub(super) content: String,
     written: [f32; 3],
     pub(super) paragraph: Paragraph,
-    pub(super) glyphs: Vec<Kept<GlyphStyle>>,
-    pub(super) pictures: Vec<Kept<ImageStyle>>,
+    pub(super) glyphs: Vec<Instance<GlyphStyle>>,
+    pub(super) pictures: Vec<Instance<ImageStyle>>,
     pub(super) rows: Range<usize>,
     pub(super) shown_for: Option<(Option<f32>, f32)>,
     pub(super) drawn_at: [f32; 2],
@@ -97,16 +97,16 @@ impl Host {
     ) {
         let (mut content, mut icon, mut spans) = (String::new(), None, None);
         match spec.content {
-            Content::Words(Prop::Fixed(words)) => content = words,
-            Content::Words(Prop::Reactive(words)) => bindings.push(Binding::Text(node, words)),
-            Content::Icon(shown) => match *shown {
+            TextContent::Text(Prop::Fixed(words)) => content = words,
+            TextContent::Text(Prop::Reactive(words)) => bindings.push(Binding::Text(node, words)),
+            TextContent::Icon(shown) => match *shown {
                 Prop::Fixed(shown) => icon = Some(shown),
                 Prop::Reactive(shown) => {
                     bindings.push(Binding::Icon(node, shown));
                     icon = Some(Icon::new(""));
                 }
             },
-            Content::Spans(shown) => spans = Some(*shown),
+            TextContent::Spans(shown) => spans = Some(*shown),
         }
         let color = match spec.color {
             Prop::Fixed(color) => color,
@@ -118,7 +118,9 @@ impl Host {
         let line_height = spec
             .line_height
             .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
-        let face = spec.face.map_or_else(FaceSpec::default, |face| *face);
+        let face = spec
+            .typeface
+            .map_or_else(TypefaceSpec::default, |face| *face);
         let written = [spec.size, line_height, face.letter_spacing];
         let style = TextStyle {
             family: face.font,
@@ -127,9 +129,13 @@ impl Host {
             align: spec.align,
             max_lines: spec.max_lines,
             tabular: face.tabular,
-            ..scaled(TextStyle::new(spec.size, color), written, scale_now())
+            ..scaled(
+                TextStyle::new(spec.size, color),
+                written,
+                current_text_scale(),
+            )
         };
-        let layer = self.layer_in(scene, pane);
+        let layer = self.layer_for(scene, pane);
         let font = self.labels.font;
         let text = (self.labels.system).get_or_insert_with(|| text_system().with_family(font));
         let index = self.labels.free.pop().unwrap_or_else(|| {
@@ -158,7 +164,7 @@ impl Host {
         (label.content, label.written) = (content, written);
         (label.layer, label.pane) = (layer, Some(pane));
         label.shown_for = None;
-        self.hold(pane, Thing::Text(index));
+        self.track_item(pane, CulledItem::Text(index));
         self.labels.of_node[node] = Some(index);
         if let Some(spans) = spans {
             self.show_spans(node, spans, bindings);
@@ -183,7 +189,7 @@ impl Host {
             self.nodes.tree.mark_dirty(node);
             self.touch(node);
         }
-        self.due.layout = true;
+        self.pending.layout = true;
     }
 
     pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
@@ -192,16 +198,16 @@ impl Host {
         };
         let label = self.labels.all[index].as_mut().expect("mounted label");
         let layer = label.layer;
-        label.leave(&mut scene[layer]);
+        label.remove_glyphs(&mut scene[layer]);
         label.pane = None;
-        if label.bytes() > VACANT_LABEL_BYTES {
+        if label.byte_size() > VACANT_LABEL_BYTES {
             self.labels.all[index] = None;
         }
         self.labels.free.push(index);
         self.leave_layer(scene, layer);
     }
 
-    pub(super) fn set_ink(&mut self, node: usize, color: Rgba) {
+    pub(super) fn set_text_color(&mut self, node: usize, color: Rgba) {
         let Some(label) = self.labels.of_node[node] else {
             return;
         };
@@ -210,7 +216,7 @@ impl Host {
             mounted.paragraph.set_color(color);
             if mounted.paragraph.has_spans() {
                 mounted.shown_for = None;
-                return self.due.unlit.push(Thing::Text(label));
+                return self.pending.unlit.push(CulledItem::Text(label));
             }
             self.labels.recolored.push(label);
         }
@@ -226,7 +232,7 @@ impl Host {
                 text.set_text(&mut label.paragraph, &label.content, &content);
             }
             label.content = content;
-            self.due.layout = true;
+            self.pending.layout = true;
             self.nodes.tree.mark_dirty(node);
             self.touch(node);
         }
@@ -240,14 +246,14 @@ impl Host {
         if label.paragraph.icon() != Some(icon) {
             let style = label.paragraph.style();
             text.set_icon(&mut label.paragraph, icon, style);
-            self.due.layout = true;
+            self.pending.layout = true;
             self.nodes.tree.mark_dirty(node);
             self.touch(node);
         }
     }
 
     pub(super) fn lay_out(&mut self, width: f32, height: f32) {
-        let mut texts = Texts {
+        let mut texts = TextMeasurer {
             label_of: &self.labels.of_node,
             labels: &mut self.labels.all,
             text: self.labels.system.as_mut(),

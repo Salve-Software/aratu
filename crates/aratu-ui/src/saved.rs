@@ -5,35 +5,35 @@ use std::collections::HashMap;
 
 use aratu_reactive::{Signal, signal};
 
-const LAYOUT: u8 = 1;
+const FORMAT_VERSION: u8 = 1;
 
 #[derive(Default)]
-struct Kept {
+struct SavedTexts {
     restored: HashMap<String, String>,
-    live: Vec<(String, Signal<String>)>,
+    signals: Vec<(String, Signal<String>)>,
 }
 
 thread_local! {
-    static KEPT: RefCell<Kept> = RefCell::default();
+    static SAVED: RefCell<SavedTexts> = RefCell::default();
 }
 
 /// A signal whose text is restored if the system ends the app while it is in the background.
 pub fn saved(key: &str, initial: impl Into<String>) -> Signal<String> {
-    let given = KEPT.with_borrow_mut(|kept| kept.restored.remove(key));
+    let given = SAVED.with_borrow_mut(|kept| kept.restored.remove(key));
     let text = signal(given.unwrap_or_else(|| initial.into()));
-    KEPT.with_borrow_mut(|kept| {
-        kept.live
+    SAVED.with_borrow_mut(|kept| {
+        kept.signals
             .retain(|(old, text)| old != key && text.is_alive());
-        kept.live.push((key.to_owned(), text));
+        kept.signals.push((key.to_owned(), text));
     });
     text
 }
 
 pub(crate) fn save() -> Vec<u8> {
-    KEPT.with_borrow_mut(|kept| {
-        kept.live.retain(|(_, text)| text.is_alive());
-        let mut bytes = vec![LAYOUT];
-        for (key, text) in &kept.live {
+    SAVED.with_borrow_mut(|kept| {
+        kept.signals.retain(|(_, text)| text.is_alive());
+        let mut bytes = vec![FORMAT_VERSION];
+        for (key, text) in &kept.signals {
             for part in [key.as_bytes(), text.get_untracked().as_bytes()] {
                 bytes.extend(u32::try_from(part.len()).unwrap_or(u32::MAX).to_le_bytes());
                 bytes.extend(part);
@@ -45,12 +45,12 @@ pub(crate) fn save() -> Vec<u8> {
 
 pub(crate) fn restore(bytes: &[u8]) {
     let Some(restored) = read(bytes) else { return };
-    KEPT.with_borrow_mut(|kept| kept.restored = restored);
+    SAVED.with_borrow_mut(|kept| kept.restored = restored);
 }
 
 fn read(bytes: &[u8]) -> Option<HashMap<String, String>> {
     let (&layout, mut rest) = bytes.split_first()?;
-    if layout != LAYOUT {
+    if layout != FORMAT_VERSION {
         return None;
     }
     let mut next = || -> Option<String> {
@@ -74,7 +74,7 @@ mod tests {
     use super::*;
 
     fn forget() {
-        KEPT.with_borrow_mut(|kept| *kept = Kept::default());
+        SAVED.with_borrow_mut(|kept| *kept = SavedTexts::default());
     }
 
     #[test]
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn bytes_that_are_not_what_was_saved_change_nothing() {
         forget();
-        for bytes in [&[][..], &[9, 1, 2], &[LAYOUT, 200, 0, 0, 0, b'a']] {
+        for bytes in [&[][..], &[9, 1, 2], &[FORMAT_VERSION, 200, 0, 0, 0, b'a']] {
             restore(bytes);
             assert_eq!(saved("name", "kept").get_untracked(), "kept");
         }

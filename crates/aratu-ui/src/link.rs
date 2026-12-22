@@ -9,9 +9,9 @@ type Handler = Rc<RefCell<dyn FnMut(&str)>>;
 
 #[derive(Default)]
 struct Links {
-    next: u64,
+    last_id: u64,
     handlers: Vec<(u64, Handler)>,
-    waiting: Vec<String>,
+    pending: Vec<String>,
 }
 
 thread_local! {
@@ -23,17 +23,17 @@ thread_local! {
 pub fn on_link(handler: impl FnMut(&str) + 'static) {
     let handler: Handler = Rc::new(RefCell::new(handler));
     let (id, waiting) = LINKS.with_borrow_mut(|links| {
-        links.next += 1;
-        links.handlers.push((links.next, Rc::clone(&handler)));
-        (links.next, std::mem::take(&mut links.waiting))
+        links.last_id += 1;
+        links.handlers.push((links.last_id, Rc::clone(&handler)));
+        (links.last_id, std::mem::take(&mut links.pending))
     });
     on_cleanup(move || LINKS.with_borrow_mut(|links| links.handlers.retain(|(at, _)| *at != id)));
     for link in waiting {
-        take(&handler, &link);
+        handle(&handler, &link);
     }
 }
 
-fn take(handler: &Handler, link: &str) {
+fn handle(handler: &Handler, link: &str) {
     untrack(|| (handler.borrow_mut())(link));
 }
 
@@ -41,12 +41,12 @@ pub(crate) fn open(link: &str) {
     let handler = LINKS.with_borrow_mut(|links| {
         let handler = links.handlers.last().map(|(_, handler)| Rc::clone(handler));
         if handler.is_none() {
-            links.waiting.push(link.to_owned());
+            links.pending.push(link.to_owned());
         }
         handler
     });
     if let Some(handler) = handler {
-        take(&handler, link);
+        handle(&handler, link);
     }
 }
 

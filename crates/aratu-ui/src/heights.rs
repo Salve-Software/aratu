@@ -2,13 +2,13 @@
 
 pub(crate) mod measured;
 
-use measured::Measured;
+use measured::MeasuredHeights;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Heights {
     Uniform { count: usize, height: f32 },
     Variable(Vec<f64>),
-    Measured(Measured),
+    Measured(MeasuredHeights),
 }
 
 impl Heights {

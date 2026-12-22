@@ -13,27 +13,27 @@ use crate::host::placing::{intersection, snap};
 const BLINK: Duration = Duration::from_millis(530);
 pub(crate) const CARET_WIDTH: f32 = 2.0;
 
-const MARK_HEIGHT: f32 = 1.0;
-const MARK_LEVEL: f32 = 0.86;
+const UNDERLINE_HEIGHT: f32 = 1.0;
+const UNDERLINE_LEVEL: f32 = 0.86;
 
-pub(crate) struct Marks {
+pub(crate) struct TextMarks {
     quads: Vec<QuadId>,
     style: QuadStyle,
-    restyled: bool,
+    is_restyled: bool,
 }
 
-impl Marks {
+impl TextMarks {
     pub(crate) fn new(color: Rgba) -> Self {
         Self {
             quads: Vec::new(),
             style: QuadStyle::fill(color),
-            restyled: false,
+            is_restyled: false,
         }
     }
 
     pub(crate) fn recolor(&mut self, color: Rgba) {
         self.style = QuadStyle::fill(color);
-        self.restyled = true;
+        self.is_restyled = true;
     }
 
     fn place(
@@ -45,7 +45,7 @@ impl Marks {
         scale: f32,
     ) {
         let quads = &mut scene[layer].quads;
-        if std::mem::take(&mut self.restyled) {
+        if std::mem::take(&mut self.is_restyled) {
             for quad in &self.quads {
                 quads.set_style(*quad, self.style);
             }
@@ -76,41 +76,44 @@ impl Marks {
 }
 
 impl Host {
-    fn blinks(&self, now: Instant) -> u32 {
+    fn blink_count(&self, now: Instant) -> u32 {
         let since = now.saturating_duration_since(self.fields.blink_from);
         (since.as_millis() / BLINK.as_millis()) as u32
     }
 
     pub(crate) fn next_blink(&self, now: Instant) -> Option<Instant> {
-        self.writing()?;
-        Some(self.fields.blink_from + BLINK * (self.blinks(now) + 1))
+        self.editing_field()?;
+        Some(self.fields.blink_from + BLINK * (self.blink_count(now) + 1))
     }
 
     pub(crate) fn caret_rect(&self) -> Option<(LayerId, Rect)> {
         let node = self.fields.focused?;
         let (field, label) = self.field_and_label(node)?;
-        let (_, at) = self.line_shown_at(node, field.shown_cursor())?;
+        let (_, at) = self.visible_caret_line(node, field.shown_cursor())?;
         let x = (at.x - CARET_WIDTH / 2.0).max(label.origin[0]);
         Some((field.layer, Rect::new(x, at.y, CARET_WIDTH, at.h)))
     }
 
-    pub(crate) fn field_shown(&self, node: usize) -> Option<Rect> {
+    pub(crate) fn field_viewport(&self, node: usize) -> Option<Rect> {
         let field = self.fields.by_node.get(&node)?;
         let pane = *self.panes.of_layer.get(&field.layer)?;
         let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
         let clip = self.panes[pane].clip.unwrap_or(window);
         Some(match field.inside {
             Some(_) => clip,
-            None => intersection(clip, self.shown_rect(pane, self.nodes.frames[field.words])),
+            None => intersection(
+                clip,
+                self.to_window_rect(pane, self.nodes.frames[field.words]),
+            ),
         })
     }
 
-    pub(crate) fn line_at(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
-        let byte = self.fields.by_node.get(&node)?.shown_index(at.byte);
-        self.line_shown_at(node, Position { byte, ..at })
+    pub(crate) fn caret_line(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
+        let byte = self.fields.by_node.get(&node)?.to_shown(at.byte);
+        self.visible_caret_line(node, Position { byte, ..at })
     }
 
-    fn line_shown_at(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
+    fn visible_caret_line(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
         let (field, label) = self.field_and_label(node)?;
         let [left, down] = label.origin;
         let [x, top, height] = label.paragraph.caret(&label.content, at);
@@ -120,7 +123,7 @@ impl Host {
     pub(crate) fn caret_area(&self) -> Option<[f32; 4]> {
         let (layer, caret) = self.caret_rect()?;
         let caret = match self.panes.of_layer.get(&layer) {
-            Some(pane) => self.shown_rect(*pane, caret),
+            Some(pane) => self.to_window_rect(*pane, caret),
             None => caret,
         };
         Some([caret.x, caret.y, caret.w, caret.h])
@@ -132,13 +135,17 @@ impl Host {
         if let Some((field, label)) = focused.and_then(|node| self.field_and_label(node)) {
             let [left, top] = label.origin;
             let text = label.content.as_str();
-            label.paragraph.highlight(text, field.selected(), |rect| {
-                stack(&mut selection, rect.at(left + rect.x, top + rect.y));
-            });
-            label.paragraph.highlight(text, field.composed(), |rect| {
-                let down = top + rect.y + rect.h * MARK_LEVEL;
-                mark.push(Rect::new(left + rect.x, down, rect.w, MARK_HEIGHT));
-            });
+            label
+                .paragraph
+                .highlight(text, field.shown_selection(), |rect| {
+                    push_or_extend(&mut selection, rect.at(left + rect.x, top + rect.y));
+                });
+            label
+                .paragraph
+                .highlight(text, field.shown_composition(), |rect| {
+                    let down = top + rect.y + rect.h * UNDERLINE_LEVEL;
+                    mark.push(Rect::new(left + rect.x, down, rect.w, UNDERLINE_HEIGHT));
+                });
         }
         (selection, mark)
     }
@@ -149,8 +156,8 @@ impl Host {
         }
         self.fields.stale = false;
         let (selection, mark) = self.highlights();
-        let shows = self.blinks(clock::now()).is_multiple_of(2) && selection.is_empty();
-        let caret = self.writing().filter(|_| shows);
+        let shows = self.blink_count(clock::now()).is_multiple_of(2) && selection.is_empty();
+        let caret = self.editing_field().filter(|_| shows);
         let caret = caret.and_then(|_| self.caret_rect());
         let caret = caret.map(|(_, caret)| caret);
         for (node, field) in &mut self.fields.by_node {
@@ -168,7 +175,7 @@ impl Host {
     }
 }
 
-fn stack(rects: &mut Vec<Rect>, rect: Rect) {
+fn push_or_extend(rects: &mut Vec<Rect>, rect: Rect) {
     match rects.last_mut() {
         Some(above)
             if (above.x, above.w) == (rect.x, rect.w)

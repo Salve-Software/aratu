@@ -8,14 +8,14 @@ use super::props::{IntoProp, Prop};
 use super::{Element, flex};
 use crate::rich::Span;
 
-pub(crate) enum Content {
-    Words(Prop<String>),
+pub(crate) enum TextContent {
+    Text(Prop<String>),
     Icon(Box<Prop<Icon>>),
     Spans(Box<Prop<Vec<Span>>>),
 }
 
 pub(crate) struct TextSpec {
-    pub(crate) content: Content,
+    pub(crate) content: TextContent,
     pub(crate) size: f32,
     pub(crate) line_height: Option<f32>,
     pub(crate) color: Prop<Rgba>,
@@ -23,11 +23,11 @@ pub(crate) struct TextSpec {
     pub(crate) italic: bool,
     pub(crate) align: TextAlign,
     pub(crate) max_lines: Option<u32>,
-    pub(crate) face: Option<Box<FaceSpec>>,
+    pub(crate) typeface: Option<Box<TypefaceSpec>>,
 }
 
 #[derive(Default)]
-pub(crate) struct FaceSpec {
+pub(crate) struct TypefaceSpec {
     pub(crate) font: Option<&'static FontFamily>,
     pub(crate) letter_spacing: f32,
     pub(crate) tabular: bool,
@@ -35,15 +35,15 @@ pub(crate) struct FaceSpec {
 }
 
 pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
-    written(Content::Words(content.into_prop().0), 16.0)
+    text_element(TextContent::Text(content.into_prop().0), 16.0)
 }
 
 /// An icon in one `color`. Its side is the `font_size`, 24 by default.
 pub fn icon<Kind>(icon: impl IntoProp<Icon, Kind>) -> Element {
-    written(Content::Icon(Box::new(icon.into_prop().0)), 24.0)
+    text_element(TextContent::Icon(Box::new(icon.into_prop().0)), 24.0)
 }
 
-pub(crate) fn written(content: Content, size: f32) -> Element {
+pub(crate) fn text_element(content: TextContent, size: f32) -> Element {
     let mut element = flex(Axis::Horizontal);
     element.text = Some(TextSpec {
         content,
@@ -54,22 +54,22 @@ pub(crate) fn written(content: Content, size: f32) -> Element {
         italic: false,
         align: TextAlign::Start,
         max_lines: None,
-        face: None,
+        typeface: None,
     });
     element
 }
 
 impl Element {
-    pub(crate) fn face(mut self, change: impl FnOnce(&mut FaceSpec)) -> Self {
+    pub(crate) fn update_typeface(mut self, change: impl FnOnce(&mut TypefaceSpec)) -> Self {
         if let Some(text) = &mut self.text {
-            change(text.face.get_or_insert_default());
+            change(text.typeface.get_or_insert_default());
         }
         self
     }
 
     /// Sets the font family. The system's fonts are used for the characters it lacks.
     pub fn font(self, family: &'static FontFamily) -> Self {
-        self.face(|face| face.font = Some(family))
+        self.update_typeface(|face| face.font = Some(family))
     }
 
     pub fn font_size(mut self, pixels: f32) -> Self {
@@ -114,12 +114,12 @@ impl Element {
 
     /// Adds space between characters, in points; it can be negative.
     pub fn letter_spacing(self, points: f32) -> Self {
-        self.face(|face| face.letter_spacing = points)
+        self.update_typeface(|face| face.letter_spacing = points)
     }
 
     /// Gives all digits the same width, so that a changing number does not move.
     pub fn tabular_figures(self) -> Self {
-        self.face(|face| face.tabular = true)
+        self.update_typeface(|face| face.tabular = true)
     }
 
     /// Aligns the lines inside the width of the element.

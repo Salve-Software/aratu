@@ -4,13 +4,13 @@ use aratu_reactive::{Signal, batch, context, memo, provide, signal};
 use aratu_shell::BackPreview;
 
 use crate::animation::spring_then;
-use crate::back::{InSight, on_back_previewed};
+use crate::back::{Visibility, on_back_previewed};
 use crate::host::{access, writing};
 use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, row, stop_animation};
 
-const ASIDE: f32 = 0.3;
-const SHADE: f32 = 0.12;
-const GLIDE: f32 = 0.2;
+const COVERED_SHIFT: f32 = 0.3;
+const COVERED_SHADE: f32 = 0.12;
+const PROJECTION_SECONDS: f32 = 0.2;
 
 fn motion() -> Spring {
     Spring::new(3.0, 1.0)
@@ -33,7 +33,7 @@ pub struct Stack<T: 'static> {
     shown: Signal<usize>,
     position: Signal<f32>,
     grabbed: Signal<Option<f32>>,
-    swipes: Signal<bool>,
+    swipe_back: Signal<bool>,
 }
 
 impl<T> Clone for Stack<T> {
@@ -56,13 +56,13 @@ impl<T: 'static> Stack<T> {
             shown: signal(1),
             position: signal(0.0),
             grabbed: signal(None),
-            swipes: signal(cfg!(target_os = "ios")),
+            swipe_back: signal(cfg!(target_os = "ios")),
         }
     }
 
     /// Enables going back by dragging the screen to the right. It is on by default on iOS.
     pub fn swipe_back(self, enabled: bool) -> Self {
-        self.swipes.set(enabled);
+        self.swipe_back.set(enabled);
         self
     }
 
@@ -87,7 +87,7 @@ impl<T: 'static> Stack<T> {
                 self.position.set(below);
             }
             self.depth.set(depth + 1);
-            self.head_for(depth as f32, None);
+            self.animate_to(depth as f32, None);
         });
     }
 
@@ -100,7 +100,7 @@ impl<T: 'static> Stack<T> {
         writing::leave_field();
         self.grabbed.set(None);
         self.depth.set(depth - 1);
-        self.head_for((depth - 2) as f32, None);
+        self.animate_to((depth - 2) as f32, None);
         true
     }
 
@@ -120,12 +120,12 @@ impl<T: 'static> Stack<T> {
             let position = (self.position.get_untracked() - skipped).max(0.0);
             self.position.set(position);
             self.depth.set(1);
-            self.head_for(0.0, None);
+            self.animate_to(0.0, None);
         });
         true
     }
 
-    fn drop_gone(self) {
+    fn drop_closed(self) {
         let depth = self.depth.get_untracked();
         let mounted = |screens: &Screens<T>| screens.entries.len();
         if self.screens.with_untracked(mounted) > depth {
@@ -134,13 +134,13 @@ impl<T: 'static> Stack<T> {
         }
     }
 
-    fn head_for(self, position: f32, speed: Option<f32>) {
+    fn animate_to(self, position: f32, speed: Option<f32>) {
         spring_then(self.position, position, speed, motion(), move || {
-            self.drop_gone();
+            self.drop_closed();
             let depth = self.depth.get_untracked();
             if self.shown.get_untracked() != depth {
                 self.shown.set(depth);
-                access::screen_came();
+                access::announce_screen();
             }
         });
     }
@@ -151,7 +151,7 @@ impl<T: 'static> Stack<T> {
             None => {
                 writing::leave_field();
                 stop_animation(self.position);
-                self.drop_gone();
+                self.drop_closed();
                 let from = self.position.get_untracked();
                 self.grabbed.set(Some(from));
                 from
@@ -175,14 +175,14 @@ impl<T: 'static> Stack<T> {
             }
             BackPreview::Cancelled => {
                 self.grabbed.set(None);
-                self.head_for(above, None);
+                self.animate_to(above, None);
             }
         }
     }
 
     fn follow(self, pan: Pan) {
         let top = self.depth.get_untracked() - 1;
-        if top == 0 || !self.swipes.get_untracked() {
+        if top == 0 || !self.swipe_back.get_untracked() {
             return;
         }
         let from = self.grab();
@@ -195,12 +195,12 @@ impl<T: 'static> Stack<T> {
             return;
         }
         self.grabbed.set(None);
-        let going = position - speed * GLIDE;
+        let going = position - speed * PROJECTION_SECONDS;
         let leaves = pan.phase == PanPhase::Released && going < below + 0.5;
         if leaves {
             self.depth.set(top);
         }
-        self.head_for(if leaves { below } else { above }, Some(-speed));
+        self.animate_to(if leaves { below } else { above }, Some(-speed));
     }
 }
 
@@ -248,14 +248,14 @@ fn page<T: 'static>(stack: Stack<T>, id: u32, content: impl FnOnce() -> Element)
     };
     let covered = move || (stack.position.get() - at() as f32).clamp(0.0, 1.0);
 
-    let around = context::<InSight>();
-    provide(InSight(Box::new(move || {
+    let around = context::<Visibility>();
+    provide(Visibility(Box::new(move || {
         let on_top = place.get() == Some(stack.depth.get() - 1);
         on_top && around.as_ref().is_none_or(|around| (around.0)())
     })));
 
     let shade = move || match shown() {
-        shown if shown < 1.0 => SHADE * shown,
+        shown if shown < 1.0 => COVERED_SHADE * shown,
         _ => 0.0,
     };
     let page = column().absolute().inset(0.0);
@@ -273,7 +273,7 @@ fn page<T: 'static>(stack: Stack<T>, id: u32, content: impl FnOnce() -> Element)
         column()
             .absolute()
             .inset(0.0)
-            .slide(move || [1.0 - shown() - ASIDE * covered(), 0.0])
+            .slide(move || [1.0 - shown() - COVERED_SHIFT * covered(), 0.0])
             .opacity(move || if covered() < 1.0 { 1.0 } else { 0.0 })
             .child(content()),
     )

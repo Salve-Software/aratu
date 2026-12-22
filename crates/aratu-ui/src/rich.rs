@@ -5,8 +5,8 @@ use aratu_text::{FontFamily, Icon, Weight};
 
 use crate::Element;
 use crate::element::props::{Fixed, IntoProp, Prop, PropBox};
-use crate::element::texts::{Content, written};
-use crate::host::gestures::listeners::Tap;
+use crate::element::texts::{TextContent, text_element};
+use crate::host::gestures::listeners::TapHandler;
 
 pub(crate) const OBJECT: &str = "\u{fffc}";
 
@@ -14,7 +14,7 @@ pub(crate) const OBJECT: &str = "\u{fffc}";
 pub struct Span {
     pub(crate) words: String,
     pub(crate) look: aratu_text::Span,
-    pub(crate) tap: Option<Tap>,
+    pub(crate) tap: Option<TapHandler>,
 }
 
 /// A `Span` with this text.
@@ -97,5 +97,5 @@ impl<const N: usize> IntoProp<Vec<Span>, Fixed> for [Span; N] {
 
 /// A text made of spans.
 pub fn rich<Kind>(spans: impl IntoProp<Vec<Span>, Kind>) -> Element {
-    written(Content::Spans(Box::new(spans.into_prop().0)), 16.0)
+    text_element(TextContent::Spans(Box::new(spans.into_prop().0)), 16.0)
 }

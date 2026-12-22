@@ -16,54 +16,54 @@ use aratu_scene::{Corners, Rgba};
 
 use access::AccessSpec;
 use fields::FieldSpec;
-use fillings::Filling;
+use fillings::Media;
 use handlers::Handlers;
-use lists::{KeyedSpec, RegionSpec, ScrollSpec};
-use looks::TrimSpec;
+use lists::{EachSpec, ScrollSpec, ShowSpec};
+use looks::DecorationSpec;
 use motion::MotionSpec;
 use props::Prop;
-use sizes::Restyle;
-use texts::{Content, TextSpec};
+use sizes::LayoutUpdate;
+use texts::{TextContent, TextSpec};
 
 /// The description of an element and its children, consumed when it is mounted.
 pub struct Element {
     pub(crate) layout: Style,
-    pub(crate) restyles: Vec<Restyle>,
+    pub(crate) layout_updates: Vec<LayoutUpdate>,
     pub(crate) background: Option<Prop<Rgba>>,
-    pub(crate) round: (f32, Corners),
+    pub(crate) rounding: (f32, Corners),
     pub(crate) border: (f32, Prop<Rgba>),
     pub(crate) text: Option<TextSpec>,
     pub(crate) overlay: bool,
-    pub(crate) trim: Option<Box<TrimSpec>>,
+    pub(crate) decoration: Option<Box<DecorationSpec>>,
     pub(crate) handlers: Option<Box<Handlers>>,
     pub(crate) motion: Option<Box<MotionSpec>>,
     pub(crate) access: Option<Box<AccessSpec>>,
     pub(crate) field: Option<Box<FieldSpec>>,
-    pub(crate) filling: Option<Box<Filling>>,
+    pub(crate) media: Option<Box<Media>>,
     pub(crate) scroll: Option<Box<ScrollSpec>>,
-    pub(crate) region: Option<Box<RegionSpec>>,
-    pub(crate) keyed: Option<KeyedSpec>,
+    pub(crate) show: Option<Box<ShowSpec>>,
+    pub(crate) each: Option<EachSpec>,
     pub(crate) children: Vec<Element>,
 }
 
 fn flex(direction: Axis) -> Element {
     Element {
         layout: Style::new(direction),
-        restyles: Vec::new(),
+        layout_updates: Vec::new(),
         background: None,
-        round: (0.0, Corners::ALL),
+        rounding: (0.0, Corners::ALL),
         border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
         text: None,
         overlay: false,
-        trim: None,
+        decoration: None,
         handlers: None,
         motion: None,
         access: None,
         field: None,
-        filling: None,
+        media: None,
         scroll: None,
-        region: None,
-        keyed: None,
+        show: None,
+        each: None,
         children: Vec::new(),
     }
 }
@@ -77,15 +77,15 @@ pub fn column() -> Element {
 }
 
 impl Element {
-    pub(crate) fn is_hit(&self) -> bool {
+    pub(crate) fn needs_hit_area(&self) -> bool {
         let handlers = self.handlers.as_ref();
         let text = self.text.as_ref();
-        handlers.is_some_and(|handlers| handlers.are_touched())
-            || text.is_some_and(|text| matches!(text.content, Content::Spans(_)))
+        handlers.is_some_and(|handlers| handlers.need_hit_area())
+            || text.is_some_and(|text| matches!(text.content, TextContent::Spans(_)))
     }
 
-    pub(crate) fn is_noted(&self) -> bool {
-        let shows_view = matches!(self.filling.as_deref(), Some(Filling::Guest(_)));
+    pub(crate) fn has_rare_properties(&self) -> bool {
+        let shows_view = matches!(self.media.as_deref(), Some(Media::Guest(_)));
         self.motion.is_some() || self.handlers.is_some() || self.access.is_some() || shows_view
     }
 

@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
 
-use aratu_ui::{Element, Replier, Signal, listen, native, reply, signal, untrack};
+use aratu_ui::{Element, ReplySender, Signal, listen, native, reply, signal, untrack};
 
 #[cfg(target_os = "android")]
 use android as system;
@@ -71,7 +71,7 @@ enum Order {
     Forward,
     Reload,
     Stop,
-    Run(String, Replier<Result<String, Error>>),
+    Run(String, ReplySender<Result<String, Error>>),
 }
 
 /// What a browser tells of the page it has.

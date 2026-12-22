@@ -7,13 +7,13 @@ use aratu_reactive::on_cleanup;
 
 use crate::clock;
 
-struct Waiting {
+struct ScheduledCall {
     id: u64,
     at: Instant,
     run: Box<dyn FnOnce()>,
 }
 
-type Timers = (u64, Vec<Waiting>);
+type Timers = (u64, Vec<ScheduledCall>);
 
 thread_local! {
     static WAITING: RefCell<Timers> = const { RefCell::new((0, Vec::new())) };
@@ -52,7 +52,7 @@ pub(crate) fn at(at: Instant, run: impl FnOnce() + 'static) -> Timer {
     WAITING.with_borrow_mut(|(last, waiting)| {
         *last += 1;
         let place = waiting.partition_point(|timer| timer.at <= at);
-        waiting.insert(place, Waiting { id: *last, at, run });
+        waiting.insert(place, ScheduledCall { id: *last, at, run });
         Timer(*last)
     })
 }
@@ -62,7 +62,7 @@ pub(crate) fn next() -> Option<Instant> {
 }
 
 pub(crate) fn run_due(now: Instant) {
-    let due: Vec<Waiting> = WAITING.with_borrow_mut(|(_, waiting)| {
+    let due: Vec<ScheduledCall> = WAITING.with_borrow_mut(|(_, waiting)| {
         let due = waiting.partition_point(|timer| timer.at <= now);
         waiting.drain(..due).collect()
     });

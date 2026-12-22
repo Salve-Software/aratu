@@ -100,7 +100,7 @@ fn a_row_taken_out_fades_where_it_was_and_the_ones_below_close_the_gap() {
     let mut scene = open(tiles(items).fill());
     assert_eq!(drawn(&scene), in_order(1..=8, 0.0));
     assert!(
-        !animation::running(),
+        !animation::needs_frames(),
         "what is there from the start is there"
     );
 
@@ -125,7 +125,7 @@ fn a_row_taken_out_fades_where_it_was_and_the_ones_below_close_the_gap() {
     pass(&mut scene, 5.0);
     flush(&mut scene);
     assert_eq!(drawn(&scene), in_order([1, 2, 4, 5, 6, 7, 8, 9], 0.0));
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn what_is_in_sight_stays_there_when_rows_come_or_go_above_it() {
     items.update(|items| drop(items.drain(50..105)));
     flush(&mut scene);
     assert_eq!((drawn(&scene), position.get()), (seen.clone(), 4_270.0));
-    assert!(!animation::running(), "nothing moved");
+    assert!(!animation::needs_frames(), "nothing moved");
 
     items.update(|items| items.retain(|id| *id != 43 && *id != 20));
     flush(&mut scene);
@@ -312,7 +312,7 @@ fn a_row_with_no_way_out_is_gone_at_once() {
     take_out(items, 2);
     flush(&mut scene);
     assert_eq!(drawn(&scene), in_order([1, 2, 4, 5, 6, 7, 8, 9], 0.0));
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
     items.set(vec![7]);
     flush(&mut scene);
     assert_eq!(drawn(&scene), in_order([7], 0.0));
@@ -403,8 +403,8 @@ fn the_ways_of_the_rows_are_told_to_the_scene_at_once() {
         .iter()
         .filter(|layer| layer.track().is_some());
     assert!(ways.count() >= 6);
-    assert!(!animation::running(), "no frame is needed");
-    baking::thaw();
+    assert!(!animation::needs_frames(), "no frame is needed");
+    baking::unbake();
     pass(&mut scene, 5.0);
     assert_eq!(drawn(&scene)[2], (4, 100.0, 1.0));
 }
@@ -420,6 +420,6 @@ fn a_list_with_no_keys_is_as_it_was() {
     let mut scene = open(rows.fill());
     take_out(items, 2);
     flush(&mut scene);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
     assert_eq!(drawn(&scene), in_order([1, 2, 4, 5, 6, 7, 8, 9], 0.0));
 }

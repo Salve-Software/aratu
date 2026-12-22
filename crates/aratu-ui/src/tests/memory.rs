@@ -37,7 +37,10 @@ fn page(rows: u32) -> Element {
 }
 
 fn ids() -> HashSet<u64> {
-    access::access().iter().map(|element| element.id).collect()
+    access::elements()
+        .iter()
+        .map(|element| element.id)
+        .collect()
 }
 
 #[test]
@@ -46,13 +49,13 @@ fn a_large_screen_that_left_gives_its_slots_back() {
     let mut scene = Scene::new();
     mount(&mut scene, stack(nav, page), 400.0, 800.0, 2.0);
     settle(&mut scene);
-    let home = held::held(&scene);
+    let home = held::memory_use(&scene);
     nav.push(2_000);
     settle(&mut scene);
-    let large = held::held(&scene);
+    let large = held::memory_use(&scene);
     nav.pop();
     settle(&mut scene);
-    let back = held::held(&scene);
+    let back = held::memory_use(&scene);
 
     assert!(large.nodes > 4_000 && large.labels > 2_000, "{large:?}");
     assert_eq!((back.nodes, back.labels), (home.nodes, home.labels));

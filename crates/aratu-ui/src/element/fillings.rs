@@ -102,12 +102,12 @@ pub enum Fit {
     Fill,
 }
 
-pub(crate) enum Filling {
-    Picture(PictureSpec),
+pub(crate) enum Media {
+    Image(ImageSpec),
     Guest(NativeView),
 }
 
-pub(crate) struct PictureSpec {
+pub(crate) struct ImageSpec {
     pub(crate) source: Prop<ImageSource>,
     pub(crate) fit: Fit,
 }
@@ -115,7 +115,7 @@ pub(crate) struct PictureSpec {
 /// An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(Axis::Horizontal);
-    element.filling = Some(Box::new(Filling::Picture(PictureSpec {
+    element.media = Some(Box::new(Media::Image(ImageSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,
     })));
@@ -123,14 +123,14 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
 }
 
 impl Element {
-    pub(crate) fn of_guest(view: NativeView) -> Self {
+    pub(crate) fn from_native_view(view: NativeView) -> Self {
         let mut element = flex(Axis::Horizontal);
-        element.filling = Some(Box::new(Filling::Guest(view)));
+        element.media = Some(Box::new(Media::Guest(view)));
         element
     }
 
     pub fn fit(mut self, fit: Fit) -> Self {
-        if let Some(Filling::Picture(picture)) = self.filling.as_deref_mut() {
+        if let Some(Media::Image(picture)) = self.media.as_deref_mut() {
             picture.fit = fit;
         }
         self

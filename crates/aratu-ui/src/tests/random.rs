@@ -468,7 +468,7 @@ fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 4], random: &mut Random) -> 
     }
     for _ in 0..random.below(4) {
         testing::pass(Duration::from_millis(u64::from(random.below(400))));
-        baking::catch_up(Instant::now());
+        baking::update_signals(Instant::now());
         flush(scene);
     }
     "glide"
@@ -476,12 +476,12 @@ fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 4], random: &mut Random) -> 
 
 fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
     flush(scene);
-    let moves = animation::running();
+    let moves = animation::needs_frames();
     if random.below(2) == 0 {
         baking::bake(scene);
     }
-    baking::thaw();
-    animation::pass(random.pick(&[0.0, 0.02, 0.1, 0.3, 2.0]));
+    baking::unbake();
+    animation::advance_by(random.pick(&[0.0, 0.02, 0.1, 0.3, 2.0]));
     flush(scene);
     match moves {
         true => "on the way",
@@ -490,13 +490,13 @@ fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
 }
 
 fn rest(scene: &mut Scene) {
-    baking::thaw();
+    baking::unbake();
     flush(scene);
     for _ in 0..200 {
-        if !animation::running() {
+        if !animation::needs_frames() {
             return;
         }
-        animation::pass(0.25);
+        animation::advance_by(0.25);
         flush(scene);
     }
     panic!("it never rests");

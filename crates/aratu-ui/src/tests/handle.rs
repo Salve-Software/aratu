@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{EditState, Key, Modifiers};
 
-use crate::host::handles::Manner;
+use crate::host::handles::HandleStyle;
 use crate::host::{baking, gestures, placing, testing, writing};
 use crate::{
     Element, Signal, column, fling, mount, row, scroll, show, signal, text_area, text_input,
@@ -18,7 +18,7 @@ fn flush(scene: &mut Scene) {
     placing::flush(scene, VIEW.0, VIEW.1, 1.0);
 }
 
-fn open(root: Element, manner: Manner) -> Scene {
+fn open(root: Element, manner: HandleStyle) -> Scene {
     let mut scene = Scene::new();
     mount(&mut scene, root, VIEW.0, VIEW.1, 1.0);
     testing::set_manner(manner);
@@ -30,7 +30,7 @@ fn area(value: Signal<String>) -> Element {
     column().fill().padding(20.0).child(area.tint(TINT))
 }
 
-fn opened(manner: Manner) -> (Scene, Signal<String>) {
+fn opened(manner: HandleStyle) -> (Scene, Signal<String>) {
     let value = signal(TEXT.to_owned());
     (open(area(value), manner), value)
 }
@@ -58,13 +58,13 @@ fn moved(scene: &mut Scene, [x, y]: [f32; 2]) {
 fn up(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
     let lifted = testing::pointer_up(scene, x, y, 0.9);
     flush(scene);
-    lifted.field
+    lifted.focuses_field
 }
 
 fn stay(scene: &mut Scene, at: [f32; 2]) {
     down(scene, at);
-    assert_eq!(gestures::hold_due(), Some(0.5));
-    gestures::hold(0.5);
+    assert_eq!(gestures::next_long_press(), Some(0.5));
+    gestures::fire_long_presses(0.5);
     flush(scene);
 }
 
@@ -91,7 +91,7 @@ fn handles(scene: &Scene) -> Vec<Rect> {
 
 #[test]
 fn a_finger_that_stays_selects_the_word_under_it() {
-    let (mut scene, _) = opened(Manner::Drops);
+    let (mut scene, _) = opened(HandleStyle::Drops);
     let (start, end) = word("crabs");
     stay(&mut scene, point(start + 2));
 
@@ -111,7 +111,7 @@ fn a_finger_that_stays_selects_the_word_under_it() {
 
 #[test]
 fn a_finger_that_stays_and_moves_adds_what_it_passes() {
-    let (mut scene, _) = opened(Manner::Drops);
+    let (mut scene, _) = opened(HandleStyle::Drops);
     let (start, end) = word("climb");
     stay(&mut scene, point(start + 1));
 
@@ -128,7 +128,7 @@ fn a_finger_that_stays_and_moves_adds_what_it_passes() {
 
 #[test]
 fn a_handle_pulls_its_end_and_goes_past_the_other() {
-    let (mut scene, _) = opened(Manner::Drops);
+    let (mut scene, _) = opened(HandleStyle::Drops);
     let (start, end) = word("climb");
     stay(&mut scene, point(start + 1));
     up(&mut scene, point(start + 1));
@@ -160,7 +160,7 @@ fn a_handle_pulls_its_end_and_goes_past_the_other() {
 
 #[test]
 fn the_first_handle_pulls_the_first_end() {
-    let (mut scene, _) = opened(Manner::Drops);
+    let (mut scene, _) = opened(HandleStyle::Drops);
     let (start, end) = word("climb");
     stay(&mut scene, point(start + 1));
     up(&mut scene, point(start + 1));
@@ -176,7 +176,7 @@ fn the_first_handle_pulls_the_first_end() {
 
 #[test]
 fn an_end_where_a_row_breaks_without_a_blank_stays_on_that_row() {
-    let mut scene = open(area(signal("漢字".repeat(40))), Manner::Drops);
+    let mut scene = open(area(signal("漢字".repeat(40))), HandleStyle::Drops);
     stay(&mut scene, point(3));
     up(&mut scene, point(3));
     let last = drop_of(selected().1, 1.0);
@@ -191,7 +191,7 @@ fn an_end_where_a_row_breaks_without_a_blank_stays_on_that_row() {
 
 #[test]
 fn the_ends_of_a_word_are_on_its_row_wherever_it_is() {
-    let (mut scene, _) = opened(Manner::Drops);
+    let (mut scene, _) = opened(HandleStyle::Drops);
     let mut rows = std::collections::BTreeSet::new();
     let words = TEXT.split_whitespace().scan(0, |from, word| {
         let start = *from + TEXT[*from..].find(word).expect("a word of the text");
@@ -211,7 +211,7 @@ fn the_ends_of_a_word_are_on_its_row_wherever_it_is() {
 
 #[test]
 fn a_tap_leaves_a_caret_with_a_handle_that_brings_the_menu() {
-    let (mut scene, _) = opened(Manner::Drops);
+    let (mut scene, _) = opened(HandleStyle::Drops);
     let at = point(12);
     down(&mut scene, at);
     assert!(up(&mut scene, at));
@@ -242,7 +242,7 @@ fn a_tap_leaves_a_caret_with_a_handle_that_brings_the_menu() {
 
 #[test]
 fn on_ios_a_finger_that_stays_takes_the_caret_along() {
-    let (mut scene, _) = opened(Manner::Pins);
+    let (mut scene, _) = opened(HandleStyle::Pins);
     stay(&mut scene, point(6));
     assert_eq!(selected(), (6, 6));
     moved(&mut scene, point(20));
@@ -265,7 +265,7 @@ fn on_ios_a_finger_that_stays_takes_the_caret_along() {
 
 #[test]
 fn two_taps_select_a_word_between_pins() {
-    let (mut scene, _) = opened(Manner::Pins);
+    let (mut scene, _) = opened(HandleStyle::Pins);
     let (start, end) = word("crabs");
     for _ in 0..2 {
         down(&mut scene, point(start + 2));
@@ -293,7 +293,7 @@ fn keys_edits_and_a_mouse_put_the_handles_away() {
         },
     ];
     for (at, act) in acts.into_iter().enumerate() {
-        let (mut scene, _) = opened(Manner::Drops);
+        let (mut scene, _) = opened(HandleStyle::Drops);
         stay(&mut scene, point(6));
         up(&mut scene, point(6));
         assert_eq!(handles(&scene).len(), 4);
@@ -309,7 +309,7 @@ fn keys_edits_and_a_mouse_put_the_handles_away() {
 
 #[test]
 fn what_the_menu_selects_keeps_the_handles_and_the_menu() {
-    let (mut scene, value) = opened(Manner::Drops);
+    let (mut scene, value) = opened(HandleStyle::Drops);
     stay(&mut scene, point(6));
     up(&mut scene, point(6));
     writing::close_menu();
@@ -340,7 +340,7 @@ fn an_end_out_of_sight_has_no_handle_and_a_page_that_moves_no_menu() {
     let position = signal(0.0);
     let area = text_area(value).font_size(16.0).line_height(20.0);
     let page = scroll().fill().position(position).child(area.tint(TINT));
-    let mut scene = open(page.padding(20.0), Manner::Drops);
+    let mut scene = open(page.padding(20.0), HandleStyle::Drops);
     stay(&mut scene, point(6));
     moved(&mut scene, point(TEXT.len() + 10));
     up(&mut scene, point(TEXT.len() + 10));
@@ -372,7 +372,7 @@ fn a_page_that_glides_by_itself_shows_no_handles_until_it_rests() {
     let position = signal(0.0);
     let area = text_area(value).font_size(16.0).line_height(20.0);
     let page = scroll().fill().position(position).child(area.tint(TINT));
-    let mut scene = open(page.padding(20.0), Manner::Pins);
+    let mut scene = open(page.padding(20.0), HandleStyle::Pins);
     let word = point(TEXT.len() + 10);
     for _ in 0..2 {
         down(&mut scene, word);
@@ -385,7 +385,7 @@ fn a_page_that_glides_by_itself_shows_no_handles_until_it_rests() {
     assert!((0..4).any(|_| baking::bake(&mut scene)), "told ahead");
     assert_eq!((handles(&scene).len(), writing::menu()), (0, None));
     testing::pass(Duration::from_secs(20));
-    baking::catch_up(Instant::now());
+    baking::update_signals(Instant::now());
     flush(&mut scene);
     assert!(position.get() > 10.0);
     assert_eq!(handles(&scene).len(), 4);
@@ -395,7 +395,7 @@ fn a_page_that_glides_by_itself_shows_no_handles_until_it_rests() {
 fn rest(scene: &mut Scene, times: u32) {
     let now = Instant::now();
     for time in 1..=times {
-        writing::pull_on(now + Duration::from_millis(100) * time);
+        writing::autoscroll(now + Duration::from_millis(100) * time);
         flush(scene);
     }
 }
@@ -406,20 +406,20 @@ fn a_selection_goes_on_while_the_finger_rests_at_an_edge() {
     let value = signal(lines.collect::<Vec<_>>().join("\n"));
     let field = text_area(value).font_size(16.0).line_height(20.0);
     let area = column().fill().padding(20.0).child(field.max_lines(6));
-    let mut scene = open(area, Manner::Drops);
+    let mut scene = open(area, HandleStyle::Drops);
     let row = |byte: usize| byte / "00 crabs\n".len();
     stay(&mut scene, point(9 + 4));
     assert_eq!(selected(), (12, 17));
 
     moved(&mut scene, [60.0, 70.0]);
     assert_eq!(
-        (row(selected().1), writing::pull_due()),
+        (row(selected().1), writing::next_autoscroll()),
         (2, None),
         "well inside"
     );
     moved(&mut scene, [60.0, 135.0]);
     assert_eq!(row(selected().1), 5, "the last row that shows");
-    assert!(writing::pull_due().is_some());
+    assert!(writing::next_autoscroll().is_some());
     rest(&mut scene, 10);
     assert_eq!((selected().0, row(selected().1)), (12, 15));
     let caret = writing::caret().0.expect("a caret");
@@ -432,17 +432,20 @@ fn a_selection_goes_on_while_the_finger_rests_at_an_edge() {
     rest(&mut scene, 30);
     assert_eq!(row(selected().1), 0, "and back, past where it began");
     moved(&mut scene, [60.0, 80.0]);
-    assert_eq!(writing::pull_due(), None);
+    assert_eq!(writing::next_autoscroll(), None);
     moved(&mut scene, [60.0, 135.0]);
     up(&mut scene, [60.0, 135.0]);
-    assert_eq!(writing::pull_due(), None, "the finger is up");
+    assert_eq!(writing::next_autoscroll(), None, "the finger is up");
 }
 
 #[test]
 fn a_mouse_that_selects_past_the_end_of_a_field_scrolls_it() {
     let value = signal("many crabs in a line ".repeat(8));
     let field = text_input(value).font_size(16.0).width(200.0);
-    let mut scene = open(column().fill().padding(20.0).child(field), Manner::Drops);
+    let mut scene = open(
+        column().fill().padding(20.0).child(field),
+        HandleStyle::Drops,
+    );
     testing::pointer_down(&mut scene, 40.0, 30.0, false, 0.0);
     flush(&mut scene);
     moved(&mut scene, [260.0, 30.0]);
@@ -454,7 +457,7 @@ fn a_mouse_that_selects_past_the_end_of_a_field_scrolls_it() {
     let caret = writing::caret().0.expect("a caret");
     assert!((200.0..222.0).contains(&caret[0]), "at its end: {caret:?}");
     testing::pointer_up(&scene, 260.0, 30.0, 1.0);
-    assert_eq!(writing::pull_due(), None);
+    assert_eq!(writing::next_autoscroll(), None);
 }
 
 #[test]
@@ -462,9 +465,9 @@ fn a_long_press_of_the_app_comes_before_the_text() {
     let value = signal(TEXT.to_owned());
     let held = signal(0);
     let area = area(value).on_long_press(move || held.update(|times| *times += 1));
-    let mut scene = open(area, Manner::Drops);
+    let mut scene = open(area, HandleStyle::Drops);
     down(&mut scene, [60.0, 30.0]);
-    gestures::hold(0.5);
+    gestures::fire_long_presses(0.5);
     assert_eq!(held.get(), 1);
     assert!(writing::text_input().is_none(), "the field did not take it");
 }
@@ -477,7 +480,7 @@ fn a_single_line_field_and_a_secure_one_are_selected_too() {
         let field = if secure { field.secure() } else { field };
         let mut scene = open(
             column().fill().padding(20.0).child(field.width(200.0)),
-            Manner::Drops,
+            HandleStyle::Drops,
         );
         stay(&mut scene, point(6));
         assert_eq!(selected(), (5, 8));
@@ -494,7 +497,7 @@ fn handles_are_above_what_is_mounted_after_them() {
         move || open_now.get(),
         || row().absolute().size(300.0, 400.0).background(Rgba::WHITE),
     );
-    let mut scene = open(area(value).child(cover), Manner::Drops);
+    let mut scene = open(area(value).child(cover), HandleStyle::Drops);
     stay(&mut scene, point(6));
     up(&mut scene, point(6));
     open_now.set(true);

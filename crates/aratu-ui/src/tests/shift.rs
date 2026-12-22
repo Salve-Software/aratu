@@ -61,7 +61,7 @@ fn an_element_springs_to_the_place_layout_gives_it() {
         .child(tile(MOVED));
     let mut scene = open(root);
     assert_eq!(moved(&scene), [0.0, 20.0], "where it is mounted, at once");
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 
     above.set(120.0);
     flush(&mut scene);
@@ -71,7 +71,7 @@ fn an_element_springs_to_the_place_layout_gives_it() {
     assert!(on_way > 25.0 && on_way < 115.0, "{on_way}");
     pass(&mut scene, 5.0);
     assert_eq!(moved(&scene), [0.0, 120.0]);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn an_element_sent_elsewhere_on_its_way_goes_on_from_there_at_its_speed() {
     above.set(300.0);
     flush(&mut scene);
     assert!((moved(&scene)[1] - turned).abs() < 0.01, "no jump");
-    assert_eq!(animation::courses().len(), 1);
+    assert_eq!(animation::trajectories().len(), 1);
     pass(&mut scene, 0.01);
     let next = moved(&scene)[1] - turned;
     assert!(next > step * 0.9 && next < step * 1.6, "{step} then {next}");
@@ -134,7 +134,7 @@ fn a_view_of_another_size_has_everything_in_place_at_once() {
     assert_eq!(moved(&scene), [0.0, 360.0]);
     placing::flush(&mut scene, 300.0, 600.0, 1.0);
     assert_eq!(moved(&scene), [0.0, 560.0]);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn a_row_that_shows_another_index_has_its_parts_in_place_at_once() {
     for scrolled in [150.0, 900.0, 300.0, 5_000.0] {
         position.set(scrolled);
         flush(&mut scene);
-        assert!(!animation::running(), "at {scrolled}");
+        assert!(!animation::needs_frames(), "at {scrolled}");
     }
 }
 
@@ -212,7 +212,7 @@ fn nothing_is_animated_where_nobody_sees_it() {
     let mut scene = open(page);
     above.set(100.0);
     flush(&mut scene);
-    let way = animation::courses().len();
+    let way = animation::trajectories().len();
     assert!((10..=14).contains(&way), "{way} of 100 are seen to move");
     pass(&mut scene, 5.0);
 
@@ -220,7 +220,7 @@ fn nothing_is_animated_where_nobody_sees_it() {
     flush(&mut scene);
     above.set(0.0);
     flush(&mut scene);
-    let way = animation::courses().len();
+    let way = animation::trajectories().len();
     assert!((10..=14).contains(&way), "{way} of 100 are seen to move");
 }
 
@@ -235,7 +235,7 @@ fn an_element_seen_at_either_end_of_its_way_is_seen_to_go() {
     let mut ways = |to: f32| {
         above.set(to);
         flush(&mut scene);
-        let ways = animation::courses().len();
+        let ways = animation::trajectories().len();
         pass(&mut scene, 5.0);
         ways
     };
@@ -273,10 +273,13 @@ fn what_is_in_sight_is_told_through_a_transform() {
     let mut scene = open(column().fill().child(grown));
     above.set(330.0);
     flush(&mut scene);
-    assert!(!animation::running(), "it is drawn under the window's foot");
+    assert!(
+        !animation::needs_frames(),
+        "it is drawn under the window's foot"
+    );
     above.set(200.0);
     flush(&mut scene);
-    assert!(animation::running());
+    assert!(animation::needs_frames());
 }
 
 #[test]
@@ -299,11 +302,11 @@ fn the_way_to_a_place_is_told_to_the_scene_at_once() {
         .iter()
         .filter(|layer| layer.track().is_some());
     assert_eq!(tracks.count(), 6);
-    assert!(!animation::running(), "no frame is needed");
+    assert!(!animation::needs_frames(), "no frame is needed");
 
     opened.set(false);
     flush(&mut scene);
-    assert!(animation::running(), "they turn back where they are");
+    assert!(animation::needs_frames(), "they turn back where they are");
     pass(&mut scene, 5.0);
     assert_eq!(drawn(&scene, OTHER)[0], [0.0, 0.0]);
 }

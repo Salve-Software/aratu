@@ -53,7 +53,7 @@ fn scroll_to(scene: &mut Scene, position: Signal<f64>, to: f64) {
 }
 
 fn read(label: &str) -> Vec<Access> {
-    let read = access::access().into_iter();
+    let read = access::elements().into_iter();
     read.filter(|access| access.label == label).collect()
 }
 
@@ -153,12 +153,12 @@ fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
     );
     assert!(top[top.len() - 1] > 100.0, "it went along: {top:?}");
 
-    baking::thaw_at(start);
+    baking::unbake_at(start);
     flush(&mut scene);
     for step in 1..rows.len() {
         testing::coast(1.0 / 120.0);
         flush(&mut scene);
-        let top = access::access()
+        let top = access::elements()
             .into_iter()
             .find(|access| access.scroll.is_none() && access.frame[1] <= 0.5);
         let top = top.expect("something at the top");

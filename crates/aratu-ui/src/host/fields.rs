@@ -69,7 +69,7 @@ impl IndexMut<usize> for Fields {
     }
 }
 
-fn faint(ink: Rgba) -> Rgba {
+fn placeholder_color(ink: Rgba) -> Rgba {
     let Rgba([red, green, blue, alpha]) = ink;
     Rgba::new(red, green, blue, (u16::from(alpha) * 2 / 5) as u8)
 }
@@ -81,11 +81,15 @@ impl Host {
         mut spec: FieldSpec,
         bindings: &mut Vec<Binding>,
     ) {
-        let shows = std::mem::replace(&mut spec.shows, Prop::Fixed(String::new()));
+        let shows = std::mem::replace(&mut spec.value, Prop::Fixed(String::new()));
         let (text, read) = shows.split(String::new());
         let is_followed = read.is_some();
         bindings.extend(read.map(|read| Binding::Field(node, read)));
-        bindings.extend(spec.inks.take().map(|inks| Binding::FieldInk(node, inks)));
+        bindings.extend(
+            spec.reactive_color
+                .take()
+                .map(|inks| Binding::FieldInk(node, inks)),
+        );
         bindings.extend(spec.focused.map(|focused| Binding::Focus(node, focused)));
         let tree = &self.nodes.tree;
         let child = tree.children(node).next().expect("a field has text");
@@ -97,7 +101,7 @@ impl Host {
         let field = Field::new(spec, inside, words, layer);
         self.fields.by_node.insert(node, field);
         if !is_followed {
-            self.field_value(node, text);
+            self.set_field_value(node, text);
         }
     }
 
@@ -123,7 +127,7 @@ impl Host {
         Some((field, self.labels.all[label].as_ref()?))
     }
 
-    pub(super) fn field_ink(&mut self, node: usize, ink: Rgba) {
+    pub(super) fn set_field_color(&mut self, node: usize, ink: Rgba) {
         let field = self.fields.by_node.get_mut(&node);
         if let Some(field) = field.filter(|field| field.ink != ink) {
             field.recolor(ink);
@@ -131,13 +135,13 @@ impl Host {
         }
     }
 
-    pub(super) fn field_value(&mut self, node: usize, text: String) {
+    pub(super) fn set_field_value(&mut self, node: usize, text: String) {
         let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
         };
         if field.editing.text != text {
             field.editing.replace_text(text);
-            field.settle();
+            field.end_composition();
         }
         self.show_field(node);
     }
@@ -146,23 +150,23 @@ impl Host {
         let Some(field) = self.fields.by_node.get(&node) else {
             return;
         };
-        let (shown, words) = (field.shown(), field.words);
+        let (shown, words) = (field.shown_text(), field.words);
         let ink = match field.shows_placeholder() {
-            true => faint(field.ink),
+            true => placeholder_color(field.ink),
             false => field.ink,
         };
         self.set_text(words, shown);
-        self.set_ink(words, ink);
-        self.touch_fields();
+        self.set_text_color(words, ink);
+        self.fields_changed();
     }
 
-    pub(super) fn show_edited(&mut self, node: usize) {
+    pub(super) fn show_edit(&mut self, node: usize) {
         self.fields.blink_from = clock::now();
         self.fields.revealing = true;
         self.show_field(node);
     }
 
-    pub(super) fn touch_fields(&mut self) {
+    pub(super) fn fields_changed(&mut self) {
         self.fields.stale = true;
         self.fields.revision = self.fields.revision.wrapping_add(1);
     }

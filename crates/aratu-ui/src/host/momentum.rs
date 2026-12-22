@@ -1,25 +1,25 @@
 #[cfg(target_os = "android")]
 use super::fling::Fling;
 
-const PAGE_PULL: f32 = 25.0;
-const THERE: f32 = 0.25;
-const STILL: f32 = 5.0;
+const PAGE_SPRING_RATE: f32 = 25.0;
+const ARRIVAL_DISTANCE: f32 = 0.25;
+const SHARPEN_DELAY: f32 = 5.0;
 
 #[derive(Clone, Copy)]
-struct Toward {
+struct PageSettle {
     from: f32,
     speed: f32,
     elapsed: f32,
 }
 
-impl Toward {
+impl PageSettle {
     fn at(self, elapsed: f32) -> (f32, f32) {
-        let rate = self.speed + PAGE_PULL * self.from;
-        let fade = (-PAGE_PULL * elapsed).exp();
+        let rate = self.speed + PAGE_SPRING_RATE * self.from;
+        let fade = (-PAGE_SPRING_RATE * elapsed).exp();
         let away = (self.from + rate * elapsed) * fade;
         (
             away,
-            (rate - PAGE_PULL * (self.from + rate * elapsed)) * fade,
+            (rate - PAGE_SPRING_RATE * (self.from + rate * elapsed)) * fade,
         )
     }
 }
@@ -30,10 +30,10 @@ pub(super) struct Momentum {
     fling: Option<Fling>,
     #[cfg(not(target_os = "android"))]
     speed: f32,
-    toward: Option<Toward>,
+    toward: Option<PageSettle>,
 }
 
-pub(super) struct Step {
+pub(super) struct MomentumStep {
     pub(super) distance: f32,
     pub(super) velocity: f32,
     pub(super) moving: bool,
@@ -42,12 +42,12 @@ pub(super) struct Step {
 impl Momentum {
     pub(super) fn toward(&mut self, by: f32, velocity: f32) -> bool {
         self.stop();
-        let most = PAGE_PULL * by.abs();
+        let most = PAGE_SPRING_RATE * by.abs();
         let speed = match velocity * by > 0.0 {
             true => velocity.clamp(-most, most),
             false => velocity,
         };
-        self.toward = (by.abs() >= THERE).then_some(Toward {
+        self.toward = (by.abs() >= ARRIVAL_DISTANCE).then_some(PageSettle {
             from: -by,
             speed,
             elapsed: 0.0,
@@ -94,16 +94,16 @@ impl Momentum {
         }
     }
 
-    pub(super) fn advance(&mut self, dt: f32) -> Option<Step> {
+    pub(super) fn advance(&mut self, dt: f32) -> Option<MomentumStep> {
         if let Some(toward) = &mut self.toward {
             let (before, _) = toward.at(toward.elapsed);
             toward.elapsed += dt;
             let (away, velocity) = toward.at(toward.elapsed);
-            let there = away.abs() < THERE && velocity.abs() < STILL;
+            let there = away.abs() < ARRIVAL_DISTANCE && velocity.abs() < SHARPEN_DELAY;
             if there {
                 self.toward = None;
             }
-            return Some(Step {
+            return Some(MomentumStep {
                 distance: if there { -before } else { away - before },
                 velocity: if there { 0.0 } else { velocity },
                 moving: !there,
@@ -115,7 +115,7 @@ impl Momentum {
             if !moving {
                 self.fling = None;
             }
-            Some(Step {
+            Some(MomentumStep {
                 distance,
                 velocity,
                 moving,
@@ -133,7 +133,7 @@ impl Momentum {
             let velocity = speed * kept;
             let moving = velocity.abs() >= SLOWEST;
             self.speed = if moving { velocity } else { 0.0 };
-            Some(Step {
+            Some(MomentumStep {
                 distance: speed * (1.0 - kept) / DECAY,
                 velocity,
                 moving,

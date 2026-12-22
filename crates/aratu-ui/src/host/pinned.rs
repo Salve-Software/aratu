@@ -6,11 +6,11 @@ use aratu_scene::Scene;
 
 use super::Host;
 use super::bindings::Binding;
-use super::regions::Wanted;
-use super::rows::hang;
+use super::regions::DeferredWork;
+use super::rows::make_absolute;
 use crate::element::{Element, column};
 
-pub(super) struct Pinned {
+pub(super) struct PinnedHeader {
     pub(super) node: usize,
     pane: usize,
     index: Signal<usize>,
@@ -19,14 +19,14 @@ pub(super) struct Pinned {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Stick {
+pub(super) struct StickyRange {
     list: usize,
     top: f64,
     room: f64,
 }
 
 impl Host {
-    pub(super) fn stuck(&self, stick: Stick) -> Option<(f32, f32, f64)> {
+    pub(super) fn sticky_offset(&self, stick: StickyRange) -> Option<(f32, f32, f64)> {
         let list = &self.panes[stick.list];
         let (Some(rows), Some(node)) = (&list.rows, list.node) else {
             return None;
@@ -35,10 +35,10 @@ impl Host {
             return None;
         }
         let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
-        let pulled = list.pull();
+        let pulled = list.overscroll();
         let top = list.scrolled + pulled - above;
         let stuck = (top - stick.top).clamp(0.0, stick.room);
-        let from = self.panes[list.parent].shift[1];
+        let from = self.panes[list.parent].origin[1];
         Some((
             stuck as f32,
             from,
@@ -46,11 +46,11 @@ impl Host {
         ))
     }
 
-    pub(super) fn settle_pins(
+    pub(super) fn update_pinned(
         &mut self,
         pane: usize,
         (first, last): (usize, usize),
-        wanted: &mut Vec<Wanted>,
+        wanted: &mut Vec<DeferredWork>,
     ) {
         let owner = self.panes[pane].owner;
         let base = self.panes[pane].base;
@@ -83,9 +83,9 @@ impl Host {
             match free.pop() {
                 Some(slot) => {
                     rows.pinned[slot].shows = *head;
-                    wanted.push(Wanted::Index(rows.pinned[slot].index, *head));
+                    wanted.push(DeferredWork::Index(rows.pinned[slot].index, *head));
                 }
-                None => wanted.push(Wanted::Row {
+                None => wanted.push(DeferredWork::Row {
                     pane,
                     index: *head,
                     build: rows.build.clone(),
@@ -94,13 +94,13 @@ impl Host {
                 }),
             }
         }
-        let gone: Vec<Pinned> = free
+        let gone: Vec<PinnedHeader> = free
             .iter()
             .rev()
             .map(|slot| rows.pinned.remove(*slot))
             .collect();
         let (gap, total) = (rows.gap, rows.heights.extent(rows.gap));
-        let places: Vec<(usize, usize, Stick, f32, f32)> = rows
+        let places: Vec<(usize, usize, StickyRange, f32, f32)> = rows
             .pinned
             .iter()
             .map(|pin| {
@@ -111,7 +111,7 @@ impl Host {
                     .get(next)
                     .map_or(total, |next| rows.heights.offset(*next, gap));
                 let room = (bottom - top - f64::from(height)).max(0.0);
-                let stick = Stick {
+                let stick = StickyRange {
                     list: pane,
                     top,
                     room,
@@ -121,27 +121,27 @@ impl Host {
             .collect();
         for pin in gone {
             self.lists.scratch.unpinned.push(pin.node);
-            wanted.push(Wanted::Leave(pin.scope));
+            wanted.push(DeferredWork::Leave(pin.scope));
         }
         for (node, own, stick, lift, height) in places {
             if self.panes[own].stick != Some(stick) {
                 self.panes[own].stick = Some(stick);
-                self.due.scroll = true;
+                self.pending.scroll = true;
             }
-            self.lift_to(node, lift, height);
+            self.place_row(node, lift, height);
         }
     }
 
-    fn lift_to(&mut self, node: usize, lift: f32, height: f32) {
+    fn place_row(&mut self, node: usize, lift: f32, height: f32) {
         self.set_layout_height(node, height);
         if self.nodes.lifts[node] != lift {
             self.nodes.lifts[node] = lift;
             self.touch(node);
-            self.due.lifted = true;
+            self.pending.lifted = true;
         }
     }
 
-    pub(super) fn add_pin(
+    pub(super) fn add_pinned(
         &mut self,
         scene: &mut Scene,
         pane: usize,
@@ -159,14 +159,14 @@ impl Host {
         head.layout.set(Side::Height, height);
         let mut copy = column().child(head).offset([0.0, 0.0]);
         copy.overlay = true;
-        hang(&mut copy.layout);
+        make_absolute(&mut copy.layout);
         copy.layout.set(Side::Height, height);
         self.panes.mounting = Some(scope);
         let node = self.add(scene, pane, copy, Some(spacer), &mut bindings);
         self.panes.mounting = None;
         let own = self.panes.moved[node].expect("a copy moves in a pane of its own");
         if let Some(rows) = &mut self.panes[pane].rows {
-            rows.pinned.push(Pinned {
+            rows.pinned.push(PinnedHeader {
                 node,
                 pane: own,
                 index,
@@ -175,7 +175,7 @@ impl Host {
             });
             rows.pinned_for = None;
         }
-        self.due.layout = true;
+        self.pending.layout = true;
         self.touch(node);
         bindings
     }

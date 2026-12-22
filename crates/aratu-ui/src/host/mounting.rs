@@ -4,14 +4,14 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
-use super::bindings::{Binding, Motion, bind};
-use super::boxes::Look;
+use super::bindings::{Binding, ReactiveMotion, bind};
+use super::boxes::BoxLook;
 use super::elastic::Elastic;
-use super::panes::Turn;
-use super::regions::{Keyed, Region};
+use super::panes::BoxTransform;
+use super::regions::{KeyedChildren, ShowRegion};
 use super::{Host, with};
 use crate::element::Element;
-use crate::element::fillings::Filling;
+use crate::element::fillings::Media;
 use crate::element::handlers::Handlers;
 use crate::element::lists::ScrollSpec;
 use crate::element::motion::MotionSpec;
@@ -26,12 +26,13 @@ impl Host {
         parent: Option<usize>,
         bindings: &mut Vec<Binding>,
     ) -> usize {
-        let field = element.take_field();
-        let shift = element.take_shift();
-        let is_hit = field.is_some() || element.is_hit();
-        let look = Look::take(&mut element, is_hit);
+        let field = element.extract_field();
+        let shift = element.take_layout_animation();
+        let is_hit = field.is_some() || element.needs_hit_area();
+        let look = BoxLook::take_from(&mut element, is_hit);
         let node = self.alloc(look.style);
-        self.nodes.noted[node] = field.is_some() || look.has_trim() || element.is_noted();
+        self.nodes.noted[node] =
+            field.is_some() || look.has_decoration() || element.has_rare_properties();
         self.nodes
             .tree
             .insert(node, element.layout, element.text.is_some());
@@ -39,29 +40,29 @@ impl Host {
             self.nodes.tree.append(parent, node);
         }
         if element.overlay {
-            pane = self.overlay_of(scene, pane);
+            pane = self.overlay_pane(scene, pane);
         }
         if let Some(motion) = element.motion.take() {
             pane = self.add_motion(scene, pane, node, *motion, bindings);
         }
         if let Some(shift) = shift {
-            self.add_shift(node, shift);
+            self.add_layout_animation(node, shift);
         }
-        self.add_look(scene, pane, node, look, bindings);
+        self.add_box_look(scene, pane, node, look, bindings);
         if let Some(handlers) = element.handlers.take() {
             self.add_handlers(node, *handlers);
         }
         if let Some(access) = element.access.take() {
-            self.reading.specs.insert(node, *access);
+            self.accessibility.specs.insert(node, *access);
         }
-        match element.filling.take().map(|filling| *filling) {
-            Some(Filling::Picture(spec)) => {
-                self.add_picture(scene, (pane, node), spec, element.round, bindings);
+        match element.media.take().map(|filling| *filling) {
+            Some(Media::Image(spec)) => {
+                self.add_picture(scene, (pane, node), spec, element.rounding, bindings);
             }
-            Some(Filling::Guest(view)) => self.add_guest(scene, pane, node, view, element.round),
+            Some(Media::Guest(view)) => self.add_guest(scene, pane, node, view, element.rounding),
             None => {}
         }
-        let restyles = element.restyles.drain(..);
+        let restyles = element.layout_updates.drain(..);
         bindings.extend(restyles.map(|restyle| Binding::Layout(node, restyle)));
         match element.text.take() {
             Some(spec) => self.add_label(scene, pane, node, spec, bindings),
@@ -84,8 +85,8 @@ impl Host {
         let Element {
             layout,
             scroll,
-            region,
-            keyed,
+            show: region,
+            each: keyed,
             children,
             ..
         } = element;
@@ -97,7 +98,7 @@ impl Host {
         if let Some(scroll) = &scroll {
             self.set_scroll(inside, scroll, bindings);
         } else if let Some(region) = region {
-            self.panes[inside].region = Some(Box::new(Region::new(node, region.build)));
+            self.panes[inside].region = Some(Box::new(ShowRegion::new(node, region.build)));
             bindings.push(Binding::Shown(inside, region.when));
         }
         for child in children {
@@ -114,7 +115,7 @@ impl Host {
         }
         if let Some(keyed) = keyed {
             let fixed = self.nodes.tree.children(node).collect();
-            self.panes[inside].keyed = Some(Box::new(Keyed::new(node, fixed)));
+            self.panes[inside].keyed = Some(Box::new(KeyedChildren::new(node, fixed)));
             bindings.push(Binding::Each(inside, keyed.list));
         }
     }
@@ -138,25 +139,25 @@ impl Host {
         spec: MotionSpec,
         bindings: &mut Vec<Binding>,
     ) -> usize {
-        if let Some(passage) = spec.passage {
-            self.passing.passages.insert(node, passage);
+        if let Some(passage) = spec.transition {
+            self.exits.passages.insert(node, passage);
         }
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
         let stays = !turned && spec.offset.is_none() && spec.opacity.is_none();
-        if stays && spec.passage.is_none() {
+        if stays && spec.transition.is_none() {
             return pane;
         }
         let own = self.open_pane(scene, None, pane);
         self.panes.moved[node] = Some(own);
         if turned {
-            self.panes[own].turn = Some(Turn {
+            self.panes[own].transform_values = Some(BoxTransform {
                 node,
                 scale: 1.0,
                 radians: 0.0,
                 slide: [0.0, 0.0],
             });
         }
-        let mut motion = Motion::default();
+        let mut motion = ReactiveMotion::default();
         match spec.offset {
             Some(Prop::Fixed(by)) => self.panes[own].offset = by,
             Some(Prop::Reactive(by)) => motion.offset = Some(by),
@@ -193,25 +194,25 @@ impl Host {
 
     fn add_handlers(&mut self, node: usize, handlers: Handlers) {
         if let Some(tap) = handlers.tap {
-            self.listeners.taps.insert(node, tap);
+            self.handlers.taps.insert(node, tap);
         }
         if let Some(press) = handlers.press {
-            self.listeners.presses.insert(node, press);
+            self.handlers.presses.insert(node, press);
         }
         if let Some(hold) = handlers.long_press {
-            self.listeners.holds.insert(node, hold);
+            self.handlers.long_presses.insert(node, hold);
         }
         if let Some(double) = handlers.double_tap {
-            self.listeners.doubles.insert(node, double);
+            self.handlers.double_taps.insert(node, double);
         }
         if let Some(step) = handlers.step {
-            self.listeners.steps.insert(node, step);
+            self.handlers.steps.insert(node, step);
         }
         if let Some(pan) = handlers.pan {
-            self.listeners.pans.insert(node, pan);
+            self.handlers.pans.insert(node, pan);
         }
         if let Some(pinch) = handlers.pinch {
-            self.listeners.pinches.insert(node, pinch);
+            self.handlers.pinches.insert(node, pinch);
         }
     }
 
@@ -229,7 +230,7 @@ impl Host {
             let layer = self.remove_box(scene, node);
             self.remove_picture(scene, node);
             if std::mem::take(&mut self.nodes.noted[node]) {
-                self.forget(scene, node);
+                self.remove_rare(scene, node);
             }
             if let Some(layer) = layer {
                 self.leave_layer(scene, layer);
@@ -237,24 +238,24 @@ impl Host {
             self.remove_label(scene, node);
             self.free(node);
         }
-        self.due.layout = true;
+        self.pending.layout = true;
     }
 
-    fn forget(&mut self, scene: &mut Scene, node: usize) {
-        self.remove_trim(scene, node);
+    fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
+        self.remove_decoration(scene, node);
         self.remove_field(scene, node);
         self.remove_guest(scene, node);
-        self.reading.specs.remove(&node);
-        self.listeners.taps.remove(&node);
-        self.listeners.presses.remove(&node);
-        self.listeners.links.remove(&node);
-        self.listeners.holds.remove(&node);
-        self.listeners.doubles.remove(&node);
-        self.listeners.steps.remove(&node);
-        self.listeners.pans.remove(&node);
-        self.listeners.pinches.remove(&node);
-        self.passing.shifts.remove(&node);
-        self.passing.passages.remove(&node);
+        self.accessibility.specs.remove(&node);
+        self.handlers.taps.remove(&node);
+        self.handlers.presses.remove(&node);
+        self.handlers.links.remove(&node);
+        self.handlers.long_presses.remove(&node);
+        self.handlers.double_taps.remove(&node);
+        self.handlers.steps.remove(&node);
+        self.handlers.pans.remove(&node);
+        self.handlers.pinches.remove(&node);
+        self.exits.shifts.remove(&node);
+        self.exits.passages.remove(&node);
     }
 }
 
@@ -265,7 +266,7 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
         *host = Host::default();
         (host.labels.font, host.pictures.waker) = (font, waker);
         host.open_pane(scene, None, 0);
-        host.due.layout = true;
+        host.pending.layout = true;
         host.add(scene, 0, root, None, &mut bindings);
         bindings
     });

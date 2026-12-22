@@ -215,16 +215,16 @@ fn a_still_pointer_becomes_a_long_press_and_then_no_tap() {
 
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
     testing::pointer_move(54.0, 33.0, 1.2);
-    assert_eq!(gestures::hold_due(), Some(1.5));
-    gestures::hold(1.4);
+    assert_eq!(gestures::next_long_press(), Some(1.5));
+    gestures::fire_long_presses(1.4);
     assert_eq!(holds.borrow().len(), 0);
-    gestures::hold(1.5);
-    gestures::hold(1.6);
+    gestures::fire_long_presses(1.5);
+    gestures::fire_long_presses(1.6);
     assert_eq!(holds.borrow().len(), 1);
     assert_eq!(*presses.borrow(), [true, false]);
     testing::pointer_up(&scene, 54.0, 33.0, 1.7);
     assert_eq!(taps.get(), 0);
-    assert_eq!(gestures::hold_due(), None);
+    assert_eq!(gestures::next_long_press(), None);
 }
 
 #[test]
@@ -235,11 +235,11 @@ fn a_pointer_that_moves_or_lifts_is_no_long_press() {
 
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
     testing::pointer_move(70.0, 30.0, 0.1);
-    gestures::hold(1.0);
+    gestures::fire_long_presses(1.0);
     testing::pointer_up(&scene, 70.0, 30.0, 1.1);
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 2.0);
     testing::pointer_up(&scene, 50.0, 30.0, 2.1);
-    gestures::hold(3.0);
+    gestures::fire_long_presses(3.0);
 
     assert!(holds.borrow().is_empty());
 }

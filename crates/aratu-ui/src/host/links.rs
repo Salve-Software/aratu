@@ -5,17 +5,17 @@ use std::ops::Range;
 use aratu_scene::Rect;
 
 use super::bindings::Binding;
-use super::gestures::listeners::Tap;
+use super::gestures::listeners::TapHandler;
 use super::nodes::NodeRef;
 use super::{Host, with};
 use crate::element::props::Prop;
 use crate::rich::Span;
 
-const NEAR: f32 = 4.0;
+const LINK_SLOP: f32 = 4.0;
 
 pub(crate) struct Link {
     range: Range<usize>,
-    tap: Option<Tap>,
+    tap: Option<TapHandler>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,16 +24,16 @@ pub(crate) struct LinkRef {
     pub(super) number: usize,
 }
 
-const SLOT: u32 = 24;
+const SLOT_BITS: u32 = 24;
 
 impl LinkRef {
     pub(super) fn id(self) -> u64 {
-        self.text.id() | (self.number as u64 + 1).min(0xff) << SLOT
+        self.text.id() | (self.number as u64 + 1).min(0xff) << SLOT_BITS
     }
 
     pub(super) fn from_id(id: u64) -> (NodeRef, Option<Self>) {
-        let number = (id >> SLOT & 0xff) as usize;
-        let text = NodeRef::from_id(id & !(0xff << SLOT));
+        let number = (id >> SLOT_BITS & 0xff) as usize;
+        let text = NodeRef::from_id(id & !(0xff << SLOT_BITS));
         let link = number.checked_sub(1).map(|number| Self { text, number });
         (text, link)
     }
@@ -75,17 +75,17 @@ impl Host {
         label.content = content;
         self.nodes.noted[node] |= !links.is_empty();
         match links.is_empty() {
-            true => self.listeners.links.remove(&node),
-            false => self.listeners.links.insert(node, links),
+            true => self.handlers.links.remove(&node),
+            false => self.handlers.links.insert(node, links),
         };
-        self.due.layout = true;
+        self.pending.layout = true;
         self.nodes.tree.mark_dirty(node);
         self.touch(node);
     }
 
-    fn boxes_of(&self, link: LinkRef) -> Option<Vec<Rect>> {
+    fn link_boxes(&self, link: LinkRef) -> Option<Vec<Rect>> {
         let node = link.text.node;
-        let range = &self.listeners.links.get(&node)?.get(link.number)?.range;
+        let range = &self.handlers.links.get(&node)?.get(link.number)?.range;
         let label = self.labels.all[self.labels.of_node[node]?].as_ref()?;
         let [left, top] = label.origin;
         let mut boxes = Vec::new();
@@ -95,12 +95,12 @@ impl Host {
         Some(boxes)
     }
 
-    pub(super) fn links_in(&self, node: usize) -> impl Iterator<Item = (LinkRef, Rect, &str)> {
+    pub(super) fn links_of(&self, node: usize) -> impl Iterator<Item = (LinkRef, Rect, &str)> {
         let text = self.node_ref(node);
-        let count = self.listeners.links.get(&node).map_or(0, Vec::len);
+        let count = self.handlers.links.get(&node).map_or(0, Vec::len);
         (0..count).filter_map(move |number| {
             let link = LinkRef { text, number };
-            let boxes = self.boxes_of(link)?.into_iter();
+            let boxes = self.link_boxes(link)?.into_iter();
             let around = boxes.reduce(|one, other| {
                 let (x, y) = (one.x.min(other.x), one.y.min(other.y));
                 let right = (one.x + one.w).max(other.x + other.w);
@@ -108,22 +108,22 @@ impl Host {
                 Rect::new(x, y, right - x, bottom - y)
             })?;
             let label = self.labels.all[self.labels.of_node[node]?].as_ref()?;
-            let range = self.listeners.links.get(&node)?[number].range.clone();
+            let range = self.handlers.links.get(&node)?[number].range.clone();
             Some((link, around, &label.content[range]))
         })
     }
 
     pub(super) fn link_at(&self, node: usize, at: [f32; 2]) -> Option<LinkRef> {
-        let links = self.listeners.links.get(&node)?;
-        let [x, y] = self.content_at(self.space_of(node), at)?;
+        let links = self.handlers.links.get(&node)?;
+        let [x, y] = self.to_content(self.containing_pane(node), at)?;
         let text = self.node_ref(node);
         let away = |link: LinkRef| {
             let of = |rect: Rect| {
                 let across = (rect.x - x).max(x - rect.x - rect.w).max(0.0);
                 across.max(rect.y - y).max(y - rect.y - rect.h)
             };
-            let boxes = self.boxes_of(link)?.into_iter().map(of);
-            boxes.reduce(f32::min).filter(|away| *away <= NEAR)
+            let boxes = self.link_boxes(link)?.into_iter().map(of);
+            boxes.reduce(f32::min).filter(|away| *away <= LINK_SLOP)
         };
         let links = (0..links.len()).map(|number| LinkRef { text, number });
         let near = links.filter_map(|link| Some((link, away(link)?)));
@@ -132,9 +132,9 @@ impl Host {
     }
 
     fn link_mut(&mut self, link: LinkRef) -> Option<&mut Link> {
-        let held = self.holds(link.text);
+        let held = self.is_alive(link.text);
         let links = self
-            .listeners
+            .handlers
             .links
             .get_mut(&link.text.node)
             .filter(|_| held)?;

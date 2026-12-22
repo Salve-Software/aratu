@@ -10,8 +10,8 @@ pub(crate) struct AccessSpec {
     pub(crate) role: Option<Role>,
     pub(crate) hidden: bool,
     pub(crate) checked: Option<Box<dyn Fn() -> bool>>,
-    pub(crate) off: Option<Box<dyn Fn() -> bool>>,
-    pub(crate) picked: Option<Box<dyn Fn() -> bool>>,
+    pub(crate) disabled: Option<Box<dyn Fn() -> bool>>,
+    pub(crate) selected: Option<Box<dyn Fn() -> bool>>,
     pub(crate) value: Option<Box<dyn Fn() -> String>>,
 }
 
@@ -35,14 +35,14 @@ impl Element {
     }
 
     /// Reports the element as disabled while `off` returns true. It cannot be activated then.
-    pub fn accessibility_off(mut self, off: impl Fn() -> bool + 'static) -> Self {
-        self.access.get_or_insert_default().off = Some(Box::new(off));
+    pub fn accessibility_disabled(mut self, off: impl Fn() -> bool + 'static) -> Self {
+        self.access.get_or_insert_default().disabled = Some(Box::new(off));
         self
     }
 
     /// Reports the element as selected while `picked` returns true, as a tab.
-    pub fn accessibility_picked(mut self, picked: impl Fn() -> bool + 'static) -> Self {
-        self.access.get_or_insert_default().picked = Some(Box::new(picked));
+    pub fn accessibility_selected(mut self, picked: impl Fn() -> bool + 'static) -> Self {
+        self.access.get_or_insert_default().selected = Some(Box::new(picked));
         self
     }
 
@@ -54,7 +54,7 @@ impl Element {
 
     /// Called when an assistive technology increases (`true`) or decreases the value of the
     /// element.
-    pub fn on_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
+    pub fn on_accessibility_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
         self.handlers.get_or_insert_default().step = Some(Box::new(step));
         self
     }

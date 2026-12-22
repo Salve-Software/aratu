@@ -5,7 +5,7 @@ use aratu_reactive::{Signal, signal};
 use super::Element;
 use super::props::{IntoProp, Prop};
 use crate::Spring;
-use crate::transition::Passage;
+use crate::transition::TransitionState;
 
 #[derive(Default)]
 pub(crate) struct MotionSpec {
@@ -15,24 +15,24 @@ pub(crate) struct MotionSpec {
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
     pub(crate) stretch: Option<[Signal<f32>; 2]>,
-    pub(crate) shift: Option<Shift>,
-    pub(crate) passage: Option<Passage>,
+    pub(crate) layout_animation: Option<LayoutAnimation>,
+    pub(crate) transition: Option<TransitionState>,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Shift {
-    pub(crate) aside: [Signal<f32>; 2],
+pub(crate) struct LayoutAnimation {
+    pub(crate) offset: [Signal<f32>; 2],
     pub(crate) stretch: [Signal<f32>; 2],
-    pub(crate) model: Spring,
+    pub(crate) spring: Spring,
 }
 
 impl Element {
-    pub(crate) fn take_shift(&mut self) -> Option<Shift> {
+    pub(crate) fn take_layout_animation(&mut self) -> Option<LayoutAnimation> {
         let motion = self.motion.as_mut()?;
-        let shift = motion.shift.take()?;
+        let shift = motion.layout_animation.take()?;
         motion.stretch = Some(shift.stretch);
         let offset = motion.offset.take();
-        let [across, down] = shift.aside;
+        let [across, down] = shift.offset;
         motion.offset = Some(Prop::Reactive(Box::new(move || {
             let [x, y] = match &offset {
                 Some(Prop::Fixed(by)) => *by,
@@ -77,10 +77,10 @@ impl Element {
     /// Animates the element to its new position and size whenever layout changes them.
     pub fn animate_layout(mut self, model: Spring) -> Self {
         let [aside, stretch] = [(); 2].map(|()| [signal(0.0), signal(0.0)]);
-        self.motion.get_or_insert_default().shift = Some(Shift {
-            aside,
+        self.motion.get_or_insert_default().layout_animation = Some(LayoutAnimation {
+            offset: aside,
             stretch,
-            model,
+            spring: model,
         });
         self
     }

@@ -1,7 +1,7 @@
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
 
-use crate::host::handles::Manner;
+use crate::host::handles::HandleStyle;
 use crate::host::{access, gestures, placing, testing, writing};
 use crate::{Element, column, mount, signal, text, text_area};
 
@@ -24,7 +24,7 @@ fn flush(scene: &mut Scene) {
     placing::flush(scene, VIEW.0, VIEW.1, 1.0);
 }
 
-fn open(root: Element, manner: Manner) -> Scene {
+fn open(root: Element, manner: HandleStyle) -> Scene {
     let mut scene = Scene::new();
     mount(&mut scene, root, VIEW.0, VIEW.1, 1.0);
     testing::set_manner(manner);
@@ -63,16 +63,16 @@ fn tap(scene: &mut Scene, [x, y]: [f32; 2], now: f64) -> bool {
     testing::pointer_down(scene, x, y, true, now);
     let lifted = testing::pointer_up(scene, x, y, now + 0.1);
     flush(scene);
-    lifted.field
+    lifted.focuses_field
 }
 
 fn stay(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
     testing::pointer_down(scene, x, y, true, 0.0);
-    gestures::hold(0.5);
+    gestures::fire_long_presses(0.5);
     flush(scene);
     let lifted = testing::pointer_up(scene, x, y, 0.9);
     flush(scene);
-    lifted.field
+    lifted.focuses_field
 }
 
 fn carets(scene: &Scene) -> Vec<Rect> {
@@ -85,7 +85,7 @@ fn carets(scene: &Scene) -> Vec<Rect> {
 
 #[test]
 fn a_finger_that_stays_selects_a_word_and_brings_no_keyboard() {
-    for manner in [Manner::Drops, Manner::Pins] {
+    for manner in [HandleStyle::Drops, HandleStyle::Pins] {
         let mut scene = open(page(words()), manner);
         let (start, end) = word("crabs");
         assert!(
@@ -96,14 +96,14 @@ fn a_finger_that_stays_selects_a_word_and_brings_no_keyboard() {
         assert_eq!(selected(), (start, end), "{manner:?}");
         assert!(writing::menu().is_some(), "copy, for {manner:?}");
         assert!(writing::text_input().is_some_and(|input| input.read_only));
-        assert!(!writing::take_summons());
+        assert!(!writing::take_keyboard_request());
         assert_eq!(writing::caret().1, None, "nothing blinks");
     }
 }
 
 #[test]
 fn two_taps_select_a_word_and_another_takes_it_away() {
-    let mut scene = open(page(words()), Manner::Drops);
+    let mut scene = open(page(words()), HandleStyle::Drops);
     let (start, end) = word("roots");
     assert!(!tap(&mut scene, point(start + 1), 0.0));
     assert_eq!(writing::text_input(), None, "a tap selects nothing");
@@ -122,7 +122,7 @@ fn a_tap_on_it_goes_to_what_it_is_in() {
     let card = column()
         .child(words())
         .on_tap(move || tapped.set(tapped.get() + 1));
-    let mut scene = open(page(card), Manner::Drops);
+    let mut scene = open(page(card), HandleStyle::Drops);
     tap(&mut scene, point(6), 0.0);
     assert_eq!(tapped.get(), 1);
     assert_eq!(writing::text_input(), None);
@@ -130,7 +130,7 @@ fn a_tap_on_it_goes_to_what_it_is_in() {
 
 #[test]
 fn a_mouse_drags_a_selection_and_no_caret_shows() {
-    let mut scene = open(page(words()), Manner::Drops);
+    let mut scene = open(page(words()), HandleStyle::Drops);
     let [x, y] = point(4);
     assert!(
         !testing::pointer_down(&mut scene, x, y, false, 0.0),
@@ -156,7 +156,7 @@ fn keys_move_and_select_but_write_nothing() {
         .line_height(20.0)
         .tint(TINT)
         .on_submit(move |_| submitted.set(true));
-    let mut scene = open(page(area), Manner::Drops);
+    let mut scene = open(page(area), HandleStyle::Drops);
     let [x, y] = point(4);
     testing::pointer_down(&mut scene, x, y, false, 0.0);
     testing::pointer_up(&scene, x, y, 0.1);
@@ -168,7 +168,7 @@ fn keys_move_and_select_but_write_nothing() {
     }
     writing::key(Key::Enter, COMMAND);
     writing::key(Key::Character('x'), COMMAND);
-    access::assist(access::access()[0].id, AccessAction::Write("x".into()));
+    access::perform(access::elements()[0].id, AccessAction::Write("x".into()));
     flush(&mut scene);
     assert_eq!(value.get(), TEXT);
     assert!(!submitted.get());
@@ -185,7 +185,7 @@ fn keys_move_and_select_but_write_nothing() {
 
 #[test]
 fn what_the_system_selects_is_taken_and_what_it_writes_is_not() {
-    let mut scene = open(page(words()), Manner::Drops);
+    let mut scene = open(page(words()), HandleStyle::Drops);
     let (start, end) = word("tide");
     tap(&mut scene, point(start), 0.0);
     tap(&mut scene, point(start), 0.2);
@@ -210,12 +210,12 @@ fn what_the_system_selects_is_taken_and_what_it_writes_is_not() {
 
 #[test]
 fn readers_read_it_as_text_that_nothing_focuses() {
-    let mut scene = open(page(words()), Manner::Drops);
-    let read = access::access();
+    let mut scene = open(page(words()), HandleStyle::Drops);
+    let read = access::elements();
     assert_eq!(read.len(), 1);
     assert_eq!((read[0].role, read[0].label.as_str()), (Role::Text, TEXT));
     assert_eq!(read[0].field, None);
-    access::assist(read[0].id, AccessAction::Activate);
+    access::perform(read[0].id, AccessAction::Activate);
     flush(&mut scene);
     assert_eq!(writing::text_input(), None);
 }
@@ -224,19 +224,19 @@ fn readers_read_it_as_text_that_nothing_focuses() {
 fn it_shows_what_its_content_says() {
     let crabs = signal(1);
     let words = text(move || format!("{} crabs", crabs.get())).selectable();
-    let mut scene = open(page(words), Manner::Drops);
-    assert_eq!(access::access()[0].label, "1 crabs");
+    let mut scene = open(page(words), HandleStyle::Drops);
+    assert_eq!(access::elements()[0].label, "1 crabs");
     crabs.set(2);
     flush(&mut scene);
-    assert_eq!(access::access()[0].label, "2 crabs");
+    assert_eq!(access::elements()[0].label, "2 crabs");
 }
 
 #[test]
 fn it_takes_the_room_the_text_would() {
     let plain = text(TEXT).font_size(16.0).line_height(20.0);
     let root = column().width(VIEW.0).child(plain).child(words());
-    let _scene = open(root, Manner::Drops);
-    let read = access::access();
+    let _scene = open(root, HandleStyle::Drops);
+    let read = access::elements();
     assert_eq!(read.len(), 2);
     assert_eq!(
         read[0].frame[2..],
@@ -259,7 +259,7 @@ fn it_adds_no_layer_to_the_scene() {
         });
         crate::scroll().fill().children(paragraphs)
     };
-    let layers = |root| open(root, Manner::Drops).order().len();
+    let layers = |root| open(root, HandleStyle::Drops).order().len();
     assert_eq!(layers(page(true)), layers(page(false)));
     let scrolls = text_area(signal(TEXT.to_owned())).read_only().max_lines(2);
     assert_eq!(layers(page(false).child(scrolls)), layers(page(false)) + 1);

@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
-use aratu_ui::{NativeView, Teller, on_cleanup};
+use aratu_ui::{NativeView, Sender, on_cleanup};
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject};
@@ -50,7 +50,7 @@ define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuPageWatch"]
-    #[ivars = Teller<News>]
+    #[ivars = Sender<News>]
     struct Watch;
 
     impl Watch {
@@ -63,7 +63,7 @@ define_class!(
             _context: *mut c_void,
         ) {
             if let Some(browser) = browser {
-                self.ivars().tell(news_of(browser));
+                self.ivars().send(news_of(browser));
             }
         }
     }
@@ -76,7 +76,7 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
-    fn new(main: MainThreadMarker, news: Teller<News>) -> Self {
+    fn new(main: MainThreadMarker, news: Sender<News>) -> Self {
         let watch = Watch::alloc(main).set_ivars(news);
         // SAFETY: the initializers of `NSObject` and `WKWebView`, on the main thread, and a watch
         // that answers for each property it is given and stays for as long as it has them.
@@ -127,7 +127,7 @@ impl Browser {
                     let done = RcBlock::new(move |given: *mut AnyObject, error: *mut NSError| {
                         let answer = answer(given.as_ref(), error.as_ref());
                         if let Some(replier) = replier.take() {
-                            replier.give(answer);
+                            replier.send(answer);
                         }
                     });
                     let script = NSString::from_str(&script);
@@ -188,7 +188,7 @@ fn answer(given: Option<&AnyObject>, error: Option<&NSError>) -> Result<String, 
 }
 
 /// A browser that takes the orders of a desk while it is on the screen.
-pub(crate) fn view(desk: Rc<RefCell<Desk>>, news: Teller<News>) -> NativeView {
+pub(crate) fn view(desk: Rc<RefCell<Desk>>, news: Sender<News>) -> NativeView {
     NativeView::new(move |main| {
         let browser = Browser::new(main, news);
         let view = browser.view.clone();

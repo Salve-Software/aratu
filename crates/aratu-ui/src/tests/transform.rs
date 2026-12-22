@@ -174,7 +174,7 @@ fn assistive_technologies_see_the_scaled_box() {
     );
     placing::flush(&mut scene, 300.0, 300.0, 1.0);
 
-    let access = access::access();
+    let access = access::elements();
     let go = access
         .iter()
         .find(|access| access.label == "Go")

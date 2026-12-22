@@ -4,7 +4,7 @@ use aratu_scene::Scene;
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{access, mounting, placing, surroundings};
-use crate::{Appearance, Life, appearance, column, life, signal, text, text_area, text_scale};
+use crate::{Appearance, Life, app_state, appearance, column, signal, text, text_area, text_scale};
 
 #[test]
 fn a_color_that_reads_the_appearance_follows_it_from_the_first_frame() {
@@ -31,7 +31,10 @@ fn a_color_that_reads_the_appearance_follows_it_from_the_first_frame() {
 }
 
 fn heights() -> Vec<f32> {
-    access::access().iter().map(|read| read.frame[3]).collect()
+    access::elements()
+        .iter()
+        .map(|read| read.frame[3])
+        .collect()
 }
 
 #[test]
@@ -65,9 +68,9 @@ fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
     mounting::mount(&mut scene, column());
     let heard = Rc::new(std::cell::RefCell::new(Vec::new()));
     let told = Rc::clone(&heard);
-    let _watch = aratu_reactive::effect(move || told.borrow_mut().push(life()));
+    let _watch = aratu_reactive::effect(move || told.borrow_mut().push(app_state()));
     for now in [Life::Inactive, Life::Inactive, Life::Hidden, Life::Active] {
-        surroundings::set_life(&mut scene, now);
+        surroundings::set_app_state(&mut scene, now);
     }
     assert_eq!(
         *heard.borrow(),

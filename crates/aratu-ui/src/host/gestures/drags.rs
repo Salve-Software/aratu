@@ -10,14 +10,14 @@ use crate::host::nodes::NodeRef;
 
 pub(crate) const SLOP: f32 = 10.0;
 
-pub(crate) const TRAIL: f64 = 0.1;
+pub(crate) const VELOCITY_WINDOW: f64 = 0.1;
 
-const FLING: f32 = 50.0;
+const MIN_FLING_SPEED: f32 = 50.0;
 
-const PAGE_THROW: f32 = 300.0;
+const MIN_PAGE_FLING_SPEED: f32 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Follower {
+pub(crate) enum DragTarget {
     Pane(usize),
     Pan(NodeRef),
 }
@@ -27,42 +27,42 @@ pub(crate) struct Drag {
     pane: Option<usize>,
     pub(crate) origin: [f32; 2],
     pub(crate) last: [f32; 2],
-    pub(crate) follower: Option<Follower>,
+    pub(crate) target: Option<DragTarget>,
     pub(crate) trail: Vec<(f64, [f32; 2])>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Moved {
+pub(crate) enum DragOutcome {
     Nothing,
     Dragged,
     Panned(NodeRef, Pan),
 }
 
-pub(crate) fn strays(from: [f32; 2], to: [f32; 2]) -> bool {
+pub(crate) fn is_past_slop(from: [f32; 2], to: [f32; 2]) -> bool {
     (to[0] - from[0]).abs().max((to[1] - from[1]).abs()) >= SLOP
 }
 
 impl Host {
     pub(crate) fn is_dragged(&self, pane: usize) -> bool {
         let mut fingers = self.pointers.fingers.iter();
-        fingers.any(|finger| finger.scrolls() == Some(pane))
+        fingers.any(|finger| finger.scrolled_pane() == Some(pane))
     }
 
     pub(crate) fn is_dragging(&self) -> bool {
         let mut fingers = self.pointers.fingers.iter();
-        self.is_pinching() || fingers.any(|finger| finger.follower().is_some())
+        self.is_pinching() || fingers.any(|finger| finger.drag_target().is_some())
     }
 
-    pub(crate) fn drop_drags_over(&mut self, pane: usize) {
+    pub(crate) fn cancel_drags_in(&mut self, pane: usize) {
         for finger in &mut self.pointers.fingers {
-            let scrolls = finger.scrolls() == Some(pane);
+            let scrolls = finger.scrolled_pane() == Some(pane);
             finger
                 .drag
                 .take_if(|drag| scrolls || drag.pane == Some(pane));
         }
     }
 
-    fn catch(&mut self, mut pane: usize) -> bool {
+    fn stop_scrolling(&mut self, mut pane: usize) -> bool {
         let mut caught = false;
         while pane != 0 {
             let current = &mut self.panes[pane];
@@ -73,7 +73,7 @@ impl Host {
         caught
     }
 
-    pub(crate) fn drag_from(
+    pub(crate) fn start_drag(
         &mut self,
         scene: &Scene,
         hit: Option<usize>,
@@ -85,20 +85,20 @@ impl Host {
             true => self.pane_at(scene, at[0], at[1]),
             false => None,
         };
-        let pans = &self.listeners.pans;
+        let pans = &self.handlers.pans;
         let pans = self.ancestors(hit).any(|node| pans.contains_key(&node));
         let drag = (pane.is_some() || pans).then(|| Drag {
             hit,
             pane,
             origin: at,
             last: at,
-            follower: None,
+            target: None,
             trail: vec![(now, at)],
         });
-        (drag, pane.is_some_and(|pane| self.catch(pane)))
+        (drag, pane.is_some_and(|pane| self.stop_scrolling(pane)))
     }
 
-    fn gives(&self, pane: usize, travel: f32) -> bool {
+    fn can_scroll(&self, pane: usize, travel: f32) -> bool {
         let pane = &self.panes[pane];
         match travel > 0.0 {
             true => pane.scrolled > 0.0,
@@ -106,79 +106,79 @@ impl Host {
         }
     }
 
-    fn follower(&self, drag: &Drag, to: [f32; 2]) -> Option<Follower> {
+    fn drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
         let space = drag.pane.unwrap_or(0);
-        let (from, to) = (self.unturned(space, drag.origin), self.unturned(space, to));
+        let (from, to) = (self.to_pane(space, drag.origin), self.to_pane(space, to));
         let travel = [to[0] - from[0], to[1] - from[1]];
         let axis = Axis::dominant(travel[0], travel[1]);
         let mut at_its_end = None;
         for node in self.ancestors(drag.hit) {
-            let pan = self.listeners.pans.get(&node);
-            if pan.is_some_and(|pan| pan.takes(axis, travel)) {
-                return Some(Follower::Pan(self.node_ref(node)));
+            let pan = self.handlers.pans.get(&node);
+            if pan.is_some_and(|pan| pan.accepts(axis, travel)) {
+                return Some(DragTarget::Pan(self.node_ref(node)));
             }
             let Some(pane) = self.panes.of_node[node].filter(|_| drag.pane.is_some()) else {
                 continue;
             };
             let scrolls = &self.panes[pane];
             if scrolls.axis == axis && scrolls.extent > 0.0 {
-                if self.gives(pane, axis.component(travel[0], travel[1])) {
-                    return Some(Follower::Pane(at_its_end.unwrap_or(pane)));
+                if self.can_scroll(pane, axis.component(travel[0], travel[1])) {
+                    return Some(DragTarget::Pane(at_its_end.unwrap_or(pane)));
                 }
                 at_its_end = at_its_end.or(Some(pane));
             }
         }
         at_its_end
-            .or_else(|| self.along(drag.pane?, axis))
-            .map(Follower::Pane)
+            .or_else(|| self.scrollable_along(drag.pane?, axis))
+            .map(DragTarget::Pane)
     }
 
-    fn free_follower(&self, drag: &Drag, to: [f32; 2]) -> Option<Follower> {
-        let follower = self.follower(drag, to)?;
+    fn free_drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
+        let follower = self.drag_target(drag, to)?;
         let mut others = self.pointers.fingers.iter();
-        let follows = others.any(|other| other.follower() == Some(follower));
+        let follows = others.any(|other| other.drag_target() == Some(follower));
         (!follows).then_some(follower)
     }
 
-    pub(crate) fn drag_move(&mut self, finger: &mut Finger, now: f64) -> Moved {
+    pub(crate) fn drag_move(&mut self, finger: &mut Finger, now: f64) -> DragOutcome {
         let to = finger.at;
         let Some(mut drag) = finger.drag.take() else {
-            return Moved::Nothing;
+            return DragOutcome::Nothing;
         };
-        if drag.follower.is_none() {
-            if !strays(drag.origin, to) {
+        if drag.target.is_none() {
+            if !is_past_slop(drag.origin, to) {
                 finger.drag = Some(drag);
-                return Moved::Nothing;
+                return DragOutcome::Nothing;
             }
-            let Some(follower) = self.free_follower(&drag, to) else {
+            let Some(follower) = self.free_drag_target(&drag, to) else {
                 return match drag.pane {
-                    Some(_) => Moved::Dragged,
-                    None => Moved::Nothing,
+                    Some(_) => DragOutcome::Dragged,
+                    None => DragOutcome::Nothing,
                 };
             };
-            (drag.follower, drag.origin, drag.last) = (Some(follower), to, to);
+            (drag.target, drag.origin, drag.last) = (Some(follower), to, to);
         }
         let before = std::mem::replace(&mut drag.last, to);
-        drag.trail.retain(|(then, _)| now - then <= TRAIL);
+        drag.trail.retain(|(then, _)| now - then <= VELOCITY_WINDOW);
         drag.trail.push((now, to));
-        let moved = match drag.follower {
-            Some(Follower::Pane(pane)) => {
-                let (from, to) = (self.unturned(pane, before), self.unturned(pane, to));
+        let moved = match drag.target {
+            Some(DragTarget::Pane(pane)) => {
+                let (from, to) = (self.to_pane(pane, before), self.to_pane(pane, to));
                 let axis = self.panes[pane].axis;
                 self.drag_by(pane, axis.component(from[0] - to[0], from[1] - to[1]));
-                Moved::Dragged
+                DragOutcome::Dragged
             }
-            Some(Follower::Pan(target)) if self.holds(target) => {
-                Moved::Panned(target, self.pan(PanPhase::Moved, target, &drag, now))
+            Some(DragTarget::Pan(target)) if self.is_alive(target) => {
+                DragOutcome::Panned(target, self.pan(PanPhase::Moved, target, &drag, now))
             }
-            _ => return Moved::Dragged,
+            _ => return DragOutcome::Dragged,
         };
         finger.drag = Some(drag);
         moved
     }
 
-    fn throw(&mut self, pane: usize, drag: &Drag, now: f64) -> bool {
-        let [across, down] = self.speed_along(pane, &drag.trail, now);
+    fn release_scroll(&mut self, pane: usize, drag: &Drag, now: f64) -> bool {
+        let [across, down] = self.velocity_in(pane, &drag.trail, now);
         let speed = -self.panes[pane].axis.component(across, down);
         let speed = if speed.is_finite() { speed } else { 0.0 };
         let returns = self.release_edge(pane, speed);
@@ -191,7 +191,7 @@ impl Host {
                 let way = to.clamp(0.0, current.extent) - current.scrolled;
                 current.momentum.toward(way as f32, speed)
             }
-            false => speed.abs() >= FLING && current.momentum.start(speed),
+            false => speed.abs() >= MIN_FLING_SPEED && current.momentum.start(speed),
         };
         if goes_on {
             current.released_at = Some(now);
@@ -207,12 +207,12 @@ impl Host {
         let Some(drag) = drag else {
             return (false, None);
         };
-        match drag.follower {
-            Some(Follower::Pan(target)) if self.holds(target) => {
+        match drag.target {
+            Some(DragTarget::Pan(target)) if self.is_alive(target) => {
                 let released = self.pan(PanPhase::Released, target, &drag, now);
                 (false, Some((target, released)))
             }
-            Some(Follower::Pane(pane)) => (self.throw(pane, &drag, now), None),
+            Some(DragTarget::Pane(pane)) => (self.release_scroll(pane, &drag, now), None),
             _ => (false, None),
         }
     }
@@ -221,19 +221,19 @@ impl Host {
         let Some(drag) = drag else {
             return (false, None);
         };
-        match drag.follower {
-            Some(Follower::Pan(target)) if self.holds(target) => {
+        match drag.target {
+            Some(DragTarget::Pan(target)) if self.is_alive(target) => {
                 let cancelled = self.pan(PanPhase::Cancelled, target, &drag, 0.0);
                 (false, Some((target, cancelled)))
             }
-            Some(Follower::Pane(pane)) => (self.release_edge(pane, 0.0), None),
+            Some(DragTarget::Pane(pane)) => (self.release_edge(pane, 0.0), None),
             _ => (false, None),
         }
     }
 }
 
 fn page_after(at: f64, speed: f32) -> f64 {
-    match speed.abs() >= PAGE_THROW {
+    match speed.abs() >= MIN_PAGE_FLING_SPEED {
         true if speed > 0.0 => at.floor() + 1.0,
         true => at.ceil() - 1.0,
         false => at.round(),

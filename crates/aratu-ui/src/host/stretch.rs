@@ -6,7 +6,7 @@ use super::Host;
 use super::panes::Pane;
 use super::placing::{intersection, snap};
 
-pub(super) struct Stretch {
+pub(super) struct BoxStretch {
     node: usize,
     pub(super) layer: LayerId,
     by: [f32; 2],
@@ -15,7 +15,7 @@ pub(super) struct Stretch {
 }
 
 impl Pane {
-    pub(super) fn stretched(&self) -> Option<(LayerId, Placement)> {
+    pub(super) fn box_placement(&self) -> Option<(LayerId, Placement)> {
         let stretch = self.stretch.as_ref()?;
         let place = Placement {
             stretch: stretch.drawn,
@@ -25,10 +25,10 @@ impl Pane {
         Some((stretch.layer, place))
     }
 
-    pub(super) fn placed(&self) -> impl Iterator<Item = (LayerId, Placement)> + '_ {
+    pub(super) fn layer_placements(&self) -> impl Iterator<Item = (LayerId, Placement)> + '_ {
         let place = self.placement();
         let rest = self.layers.iter().map(move |layer| (layer, place));
-        self.stretched().into_iter().chain(rest)
+        self.box_placement().into_iter().chain(rest)
     }
 }
 
@@ -36,7 +36,7 @@ impl Host {
     pub(super) fn has_box(&self, node: usize) -> bool {
         self.boxes.quads[node].is_some()
             || self.pictures.of_node[node].is_some()
-            || self.boxes.trims.contains_key(&node)
+            || self.boxes.decorations.contains_key(&node)
             || self.nodes.tree.children(node).next().is_some()
     }
 
@@ -45,11 +45,11 @@ impl Host {
             && stretch.by != by
         {
             stretch.by = by;
-            self.due.scroll = true;
+            self.pending.scroll = true;
         }
     }
 
-    pub(super) fn part_box(&mut self, scene: &mut Scene, node: usize) {
+    pub(super) fn separate_box(&mut self, scene: &mut Scene, node: usize) {
         let Some(own) = self.panes.moved[node] else {
             return;
         };
@@ -67,7 +67,7 @@ impl Host {
             }
             taken
         };
-        let mut trim = self.boxes.trims.get_mut(&node);
+        let mut trim = self.boxes.decorations.get_mut(&node);
         if let Some(trim) = trim.as_deref_mut()
             && let Some((shadow, _)) = &mut trim.shadow
         {
@@ -78,19 +78,19 @@ impl Host {
         }
         if let Some(trim) = trim {
             let from = std::mem::replace(&mut trim.layer, layer);
-            for quad in trim.lines_mut() {
+            for quad in trim.borders_mut() {
                 *quad = take(from, *quad);
             }
         }
-        self.part_picture(scene, node, layer);
-        self.panes[own].stretch = Some(Box::new(Stretch {
+        self.reset_picture_layer(scene, node, layer);
+        self.panes[own].stretch = Some(Box::new(BoxStretch {
             node,
             layer,
             by: [0.0, 0.0],
             drawn: [0.0, 0.0],
             clip: None,
         }));
-        self.due.scroll = true;
+        self.pending.scroll = true;
     }
 
     pub(super) fn stretched_box(&self, node: usize, scale: f32) -> Rect {
@@ -104,7 +104,7 @@ impl Host {
         }
     }
 
-    pub(super) fn settle_stretch(&mut self, index: usize, scale: f32, at_rest: bool) {
+    pub(super) fn resolve_stretch(&mut self, index: usize, scale: f32, at_rest: bool) {
         let Some(stretch) = &mut self.panes[index].stretch else {
             return;
         };
@@ -113,7 +113,7 @@ impl Host {
             true => (by * scale).round() / scale,
             false => by,
         });
-        let ends = self.shown_rect(index, self.stretched_box(node, scale));
+        let ends = self.to_window_rect(index, self.stretched_box(node, scale));
         let (width, height, _) = self.view;
         let pane = &mut self.panes[index];
         let around = pane.clip.unwrap_or(Rect::new(0.0, 0.0, width, height));

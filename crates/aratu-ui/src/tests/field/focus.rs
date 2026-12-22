@@ -27,13 +27,13 @@ fn a_signal_gives_the_focus_and_follows_it() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     let told = || (first.get(), second.get());
     assert_eq!(focused(), Some(("three".into(), 5)));
-    assert!(writing::take_summons() && !writing::take_summons());
+    assert!(writing::take_keyboard_request() && !writing::take_keyboard_request());
 
     press(&mut scene, 100.0, 20.0);
     assert_eq!(focused().map(|(text, _)| text), Some("one".into()));
     assert_eq!(told(), (true, false));
     assert!(
-        !writing::take_summons(),
+        !writing::take_keyboard_request(),
         "a touch asks for the keyboard itself"
     );
 

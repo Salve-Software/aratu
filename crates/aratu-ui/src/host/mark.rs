@@ -9,31 +9,33 @@ use super::placing::snap;
 const RADIUS: f32 = 2.0;
 
 #[derive(Default)]
-pub(super) struct Mark {
+pub(super) struct FocusRing {
     around: Option<(NodeRef, Rgba, f32)>,
     drawn: Option<(LayerId, QuadId)>,
 }
 
 impl Host {
-    pub(super) fn mark(&mut self, target: NodeRef, color: Rgba, width: f32) {
-        self.reading.mark.around = (width > 0.0).then_some((target, color, width));
+    pub(super) fn set_focus_ring(&mut self, target: NodeRef, color: Rgba, width: f32) {
+        self.accessibility.focus_ring.around = (width > 0.0).then_some((target, color, width));
     }
 
-    pub(super) fn place_mark(&mut self, scene: &mut Scene, scale: f32) {
-        if self.reading.mark.around.is_none() && self.reading.mark.drawn.is_none() {
+    pub(super) fn place_focus_ring(&mut self, scene: &mut Scene, scale: f32) {
+        if self.accessibility.focus_ring.around.is_none()
+            && self.accessibility.focus_ring.drawn.is_none()
+        {
             return;
         }
-        let (layer, quad) = *self.reading.mark.drawn.get_or_insert_with(|| {
+        let (layer, quad) = *self.accessibility.focus_ring.drawn.get_or_insert_with(|| {
             let layer = scene.push_layer();
             scene[layer].set_hit_testable(false);
             let hidden = QuadStyle::fill(Rgba::TRANSPARENT);
             (layer, scene[layer].quads.insert(Rect::default(), hidden))
         });
         let around = self
-            .reading
-            .mark
+            .accessibility
+            .focus_ring
             .around
-            .filter(|(target, ..)| self.holds(*target) && !self.parents_free(target.node));
+            .filter(|(target, ..)| self.is_alive(*target) && !self.is_removed(target.node));
         let Some((target, color, width)) = around else {
             scene[layer].quads.set_rect(quad, Rect::default());
             return;
@@ -44,7 +46,7 @@ impl Host {
         scene[layer]
             .quads
             .set_style(quad, line.border(width, color));
-        let Some(guide) = self.panes[self.pane_around(target.node)].layers.first else {
+        let Some(guide) = self.panes[self.pane_of(target.node)].layers.first else {
             return;
         };
         match scene[guide].track().cloned() {

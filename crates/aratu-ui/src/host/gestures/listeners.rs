@@ -3,30 +3,30 @@
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
 
-use super::aims::Tapped;
+use super::aims::TapPosition;
 use super::pans::{Pan, PanSpec};
 use crate::host::links::Link;
 use crate::host::nodes::NodeRef;
 use crate::host::pinches::{Pinch, PinchHandler};
 use crate::host::{Host, with};
 
-pub(crate) type Tap = Box<dyn FnMut()>;
+pub(crate) type TapHandler = Box<dyn FnMut()>;
 
-pub(crate) type DoubleTap = Box<dyn FnMut(Tapped)>;
+pub(crate) type DoubleTapHandler = Box<dyn FnMut(TapPosition)>;
 
-pub(crate) type Step = Box<dyn FnMut(bool)>;
+pub(crate) type StepHandler = Box<dyn FnMut(bool)>;
 
-pub(crate) type Press = Box<dyn FnMut(bool)>;
+pub(crate) type PressHandler = Box<dyn FnMut(bool)>;
 
 #[derive(Default)]
-pub(crate) struct Told {
+pub(crate) struct GestureEvents {
     pub(crate) released: [Option<NodeRef>; 2],
     pub(crate) panned: [Option<(NodeRef, Pan)>; 2],
     pub(crate) pinched: Option<(NodeRef, Pinch)>,
 }
 
-impl Told {
-    pub(crate) fn of_one(released: Option<NodeRef>, panned: Option<(NodeRef, Pan)>) -> Self {
+impl GestureEvents {
+    pub(crate) fn of_finger(released: Option<NodeRef>, panned: Option<(NodeRef, Pan)>) -> Self {
         Self {
             released: [released, None],
             panned: [panned, None],
@@ -43,13 +43,13 @@ impl Told {
 }
 
 #[derive(Default)]
-pub(crate) struct Listeners {
-    pub(crate) taps: FxHashMap<usize, Tap>,
-    pub(crate) presses: FxHashMap<usize, Press>,
+pub(crate) struct GestureHandlers {
+    pub(crate) taps: FxHashMap<usize, TapHandler>,
+    pub(crate) presses: FxHashMap<usize, PressHandler>,
     pub(crate) links: FxHashMap<usize, Vec<Link>>,
-    pub(crate) holds: FxHashMap<usize, Tap>,
-    pub(crate) doubles: FxHashMap<usize, DoubleTap>,
-    pub(crate) steps: FxHashMap<usize, Step>,
+    pub(crate) long_presses: FxHashMap<usize, TapHandler>,
+    pub(crate) double_taps: FxHashMap<usize, DoubleTapHandler>,
+    pub(crate) steps: FxHashMap<usize, StepHandler>,
     pub(crate) pans: FxHashMap<usize, PanSpec>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
 }
@@ -59,55 +59,55 @@ pub(crate) fn call<H>(
     handlers: fn(&mut Host) -> &mut FxHashMap<usize, H>,
     run: impl FnOnce(&mut H),
 ) {
-    let handler = with(|host| match host.holds(target) {
+    let handler = with(|host| match host.is_alive(target) {
         true => handlers(host).remove(&target.node),
         false => None,
     });
     let Some(mut handler) = handler else { return };
     run(&mut handler);
     with(|host| {
-        if host.holds(target) {
+        if host.is_alive(target) {
             handlers(host).insert(target.node, handler);
         }
     });
 }
 
 pub(crate) fn tap(target: NodeRef) {
-    call(target, |host| &mut host.listeners.taps, |tap| tap());
+    call(target, |host| &mut host.handlers.taps, |tap| tap());
 }
 
 pub(crate) fn set_pressed(target: Option<NodeRef>, down: bool) {
     if let Some(target) = target {
         call(
             target,
-            |host| &mut host.listeners.presses,
+            |host| &mut host.handlers.presses,
             |press| press(down),
         );
     }
 }
 
-pub(crate) fn tell(told: Told) {
+pub(crate) fn dispatch(told: GestureEvents) {
     for released in told.released {
         set_pressed(released, false);
     }
     for (target, pan) in told.panned.into_iter().flatten() {
         call(
             target,
-            |host| &mut host.listeners.pans,
+            |host| &mut host.handlers.pans,
             |spec| (spec.handler)(pan),
         );
     }
     if let Some((target, pinch)) = told.pinched {
         call(
             target,
-            |host| &mut host.listeners.pinches,
+            |host| &mut host.handlers.pinches,
             |handler| handler(pinch),
         );
     }
 }
 
 pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
-    with(|host| host.handling(host.node_at(scene, x, y)?, &host.listeners.taps))
+    with(|host| host.handler_node(host.node_at(scene, x, y)?, &host.handlers.taps))
 }
 
 impl Host {
@@ -120,7 +120,7 @@ impl Host {
         self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied()
     }
 
-    pub(crate) fn handling<H>(
+    pub(crate) fn handler_node<H>(
         &self,
         mut node: usize,
         handlers: &FxHashMap<usize, H>,

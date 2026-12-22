@@ -6,13 +6,13 @@ use aratu_shell::{EditState, Keyboard};
 use aratu_text::Position;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::marks::Marks;
+use super::marks::TextMarks;
 use crate::editing::Editing;
 use crate::element::fields::{FieldSpec, Submit};
 
-const MASK: &str = "\u{2022}";
+const MASK_CHARACTER: &str = "\u{2022}";
 
-fn faded(tint: Rgba) -> Rgba {
+fn selection_color(tint: Rgba) -> Rgba {
     let Rgba([red, green, blue, _]) = tint;
     Rgba::new(red, green, blue, 64)
 }
@@ -35,9 +35,9 @@ pub(crate) struct Field {
     pub(crate) inside: Option<usize>,
     pub(crate) words: usize,
     pub(crate) layer: LayerId,
-    pub(crate) selection: Marks,
-    pub(crate) caret: Marks,
-    pub(crate) mark: Marks,
+    pub(crate) selection: TextMarks,
+    pub(crate) caret: TextMarks,
+    pub(crate) mark: TextMarks,
 }
 
 impl Field {
@@ -47,9 +47,9 @@ impl Field {
         words: usize,
         layer: LayerId,
     ) -> Self {
-        let tint = spec.tint.unwrap_or(spec.ink);
+        let tint = spec.tint.unwrap_or(spec.color);
         Self {
-            value: spec.writes,
+            value: spec.target,
             focused: spec.focused,
             editing: Editing::default(),
             upstream: false,
@@ -61,29 +61,29 @@ impl Field {
             keyboard: spec.keyboard,
             secure: spec.secure,
             multiline: spec.multiline,
-            ink: spec.ink,
+            ink: spec.color,
             tint: spec.tint,
             inside,
             words,
             layer,
-            selection: Marks::new(faded(tint)),
-            caret: Marks::new(tint),
-            mark: Marks::new(spec.ink),
+            selection: TextMarks::new(selection_color(tint)),
+            caret: TextMarks::new(tint),
+            mark: TextMarks::new(spec.color),
         }
     }
 
     pub(crate) fn recolor(&mut self, ink: Rgba) {
         self.ink = ink;
-        self.selection.recolor(faded(self.tint()));
+        self.selection.recolor(selection_color(self.tint()));
         self.caret.recolor(self.tint());
         self.mark.recolor(ink);
     }
 
-    pub(crate) fn writes(&self) -> bool {
+    pub(crate) fn is_editable(&self) -> bool {
         self.value.is_some()
     }
 
-    pub(crate) fn written(&self) -> Option<(Signal<String>, String)> {
+    pub(crate) fn edit_target(&self) -> Option<(Signal<String>, String)> {
         Some((self.value?, self.editing.text.clone()))
     }
 
@@ -138,7 +138,7 @@ impl Field {
         before != (self.editing.cursor, self.upstream)
     }
 
-    pub(crate) fn pull_to(&mut self, to: Position) -> bool {
+    pub(crate) fn drag_to(&mut self, to: Position) -> bool {
         let (before, upstream) = (self.editing.clone(), self.upstream);
         let pulled = self.extend(before.anchor, to);
         if self.editing.selection().is_empty() {
@@ -148,31 +148,31 @@ impl Field {
         pulled
     }
 
-    pub(crate) fn readable(&self) -> String {
+    pub(crate) fn masked_text(&self) -> String {
         self.masked(&self.editing.text)
     }
 
-    pub(crate) fn selected_in_utf16(&self) -> [usize; 2] {
-        let shown = self.readable();
-        let place = |at| shown[..self.shown_index(at)].encode_utf16().count();
+    pub(crate) fn selection_in_utf16(&self) -> [usize; 2] {
+        let shown = self.masked_text();
+        let place = |at| shown[..self.to_shown(at)].encode_utf16().count();
         [self.editing.anchor, self.editing.cursor].map(place)
     }
 
     fn masked(&self, text: &str) -> String {
         match self.secure {
-            true => MASK.repeat(text.graphemes(true).count()),
+            true => MASK_CHARACTER.repeat(text.graphemes(true).count()),
             false => text.to_owned(),
         }
     }
 
-    pub(crate) fn shown_index(&self, at: usize) -> usize {
+    pub(crate) fn to_shown(&self, at: usize) -> usize {
         match self.secure {
-            true => self.editing.text[..at].graphemes(true).count() * MASK.len(),
+            true => self.editing.text[..at].graphemes(true).count() * MASK_CHARACTER.len(),
             false => at,
         }
     }
 
-    pub(crate) fn typed_index(&self, at: usize) -> usize {
+    pub(crate) fn to_typed(&self, at: usize) -> usize {
         if self.editing.text.is_empty() {
             return 0;
         }
@@ -181,7 +181,7 @@ impl Field {
                 .editing
                 .text
                 .grapheme_indices(true)
-                .nth(at / MASK.len())
+                .nth(at / MASK_CHARACTER.len())
                 .map_or(self.editing.text.len(), |(start, _)| start),
             false => at,
         }
@@ -193,7 +193,7 @@ impl Field {
         }
         let composing = self.masked(&self.composing).len();
         Position {
-            byte: self.shown_index(self.editing.cursor) + composing,
+            byte: self.to_shown(self.editing.cursor) + composing,
             upstream: self.upstream,
         }
     }
@@ -202,33 +202,33 @@ impl Field {
         self.editing.text.is_empty() && self.composing.is_empty()
     }
 
-    pub(crate) fn shown(&self) -> String {
+    pub(crate) fn shown_text(&self) -> String {
         if self.shows_placeholder() {
             return self.placeholder.clone();
         }
         let mut shown = self.masked(&self.editing.text);
         let composing = self.masked(&self.composing);
-        shown.insert_str(self.shown_index(self.editing.cursor), &composing);
+        shown.insert_str(self.to_shown(self.editing.cursor), &composing);
         shown
     }
 
-    pub(crate) fn selected(&self) -> Range<usize> {
+    pub(crate) fn shown_selection(&self) -> Range<usize> {
         let selection = self.editing.selection();
         match self.composing.is_empty() {
-            true => self.shown_index(selection.start)..self.shown_index(selection.end),
+            true => self.to_shown(selection.start)..self.to_shown(selection.end),
             false => 0..0,
         }
     }
 
-    pub(crate) fn composed(&self) -> Range<usize> {
+    pub(crate) fn shown_composition(&self) -> Range<usize> {
         match (&self.marked, self.composing.is_empty()) {
             (None, true) => 0..0,
-            (Some(marked), true) => self.shown_index(marked.start)..self.shown_index(marked.end),
-            (_, false) => self.shown_index(self.editing.cursor)..self.shown_cursor().byte,
+            (Some(marked), true) => self.to_shown(marked.start)..self.to_shown(marked.end),
+            (_, false) => self.to_shown(self.editing.cursor)..self.shown_cursor().byte,
         }
     }
 
-    pub(crate) fn state(&self) -> EditState {
+    pub(crate) fn edit_state(&self) -> EditState {
         if self.composing.is_empty() {
             return EditState {
                 text: self.editing.text.clone(),
@@ -249,7 +249,7 @@ impl Field {
         }
     }
 
-    pub(crate) fn accepted(&self, text: &str) -> String {
+    pub(crate) fn sanitize(&self, text: &str) -> String {
         let text = text.replace("\r\n", "\n");
         text.replace(['\r', '\n'], if self.multiline { "\n" } else { " " })
     }
@@ -258,7 +258,7 @@ impl Field {
         !self.composing.is_empty() || self.marked.is_some()
     }
 
-    pub(crate) fn settle(&mut self) {
+    pub(crate) fn end_composition(&mut self) {
         self.composing.clear();
         self.marked = None;
         self.upstream = false;

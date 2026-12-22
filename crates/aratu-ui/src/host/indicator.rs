@@ -11,12 +11,12 @@ use super::placing::snap;
 use super::{Host, with};
 use crate::clock;
 
-const INSET: f32 = 2.0;
-const WIDTH: f32 = 3.0;
-const MIN_LENGTH: f32 = 18.0;
-const STAY: Duration = Duration::from_millis(300);
-const FIRST_STAY: Duration = Duration::from_millis(1_200);
-const FADE: Duration = Duration::from_millis(250);
+const THUMB_INSET: f32 = 2.0;
+const THUMB_WIDTH: f32 = 3.0;
+const MIN_THUMB_LENGTH: f32 = 18.0;
+const VISIBLE_DURATION: Duration = Duration::from_millis(300);
+const INITIAL_DURATION: Duration = Duration::from_millis(1_200);
+const FADE_DURATION: Duration = Duration::from_millis(250);
 
 pub(super) struct Indicator {
     pub(super) layer: LayerId,
@@ -28,7 +28,7 @@ pub(super) struct Indicator {
 impl Indicator {
     pub(super) fn new(scene: &mut Scene, layer: LayerId, color: Rgba) -> Self {
         scene[layer].set_hit_testable(false);
-        let style = QuadStyle::fill(color).radius(WIDTH / 2.0);
+        let style = QuadStyle::fill(color).radius(THUMB_WIDTH / 2.0);
         let quad = scene[layer].quads.insert(Rect::default(), style);
         Self {
             layer,
@@ -39,10 +39,14 @@ impl Indicator {
     }
 
     pub(super) fn follow(&self, pane: &Pane, now: Instant) {
-        let scrolled = Some(pane.scrolled + pane.pull());
+        let scrolled = Some(pane.scrolled + pane.overscroll());
         if pane.extent > 0.0 && self.scrolled.get() != scrolled {
             let first = self.scrolled.replace(scrolled).is_none();
-            let stay = if first { FIRST_STAY } else { STAY };
+            let stay = if first {
+                INITIAL_DURATION
+            } else {
+                VISIBLE_DURATION
+            };
             self.until.set(Some(now + stay));
         }
     }
@@ -57,7 +61,7 @@ impl Indicator {
             opacity: 0.0,
             ..place
         };
-        scene.play_track(self.layer, Track::new(now, FADE, [place, gone]));
+        scene.play_track(self.layer, Track::new(now, FADE_DURATION, [place, gone]));
     }
 
     pub(super) fn place(&self, scene: &mut Scene, pane: &Pane, viewport: Rect, scale: f32) {
@@ -67,14 +71,14 @@ impl Indicator {
         if layer.track().is_none() || layer.placement() != place {
             layer.place(place);
         }
-        let rect = thumb(pane.axis, viewport, pane.scrolled, pane.extent);
+        let rect = thumb_rect(pane.axis, viewport, pane.scrolled, pane.extent);
         layer
             .quads
             .set_rect(self.quad, snap(rect.at(0.0, 0.0), scale));
     }
 
     pub(super) fn placement(&self, pane: &Pane, viewport: Rect, scale: f32) -> Placement {
-        let rect = thumb(pane.axis, viewport, pane.scrolled, pane.extent);
+        let rect = thumb_rect(pane.axis, viewport, pane.scrolled, pane.extent);
         let edge = |value: f32| (value * scale).round() / scale;
         let place = pane.placement();
         Placement {
@@ -87,51 +91,53 @@ impl Indicator {
 
 impl Host {
     pub(super) fn add_indicator(&mut self, scene: &mut Scene, pane: usize, color: Rgba) {
-        let layer = scene.insert_layer(self.top_of(scene, pane));
+        let layer = scene.insert_layer(self.top_layer(scene, pane));
         self.panes.of_layer.insert(layer, pane);
         self.panes[pane].indicator = Some(Indicator::new(scene, layer, color));
     }
 
-    fn thumbs(&self) -> impl Iterator<Item = &Indicator> {
+    fn indicators(&self) -> impl Iterator<Item = &Indicator> {
         let panes = self.panes.order.iter();
         panes.filter_map(|pane| self.panes[*pane].indicator.as_ref())
     }
 
-    pub(super) fn thumb_due(&self) -> Option<Instant> {
-        self.thumbs().filter_map(|thumb| thumb.until.get()).min()
+    pub(super) fn next_indicator_fade(&self) -> Option<Instant> {
+        self.indicators()
+            .filter_map(|thumb| thumb.until.get())
+            .min()
     }
 
-    pub(super) fn fade_thumbs(&self, scene: &mut Scene, now: Instant) {
-        self.thumbs().for_each(|thumb| thumb.fade(scene, now));
+    pub(super) fn fade_indicators(&self, scene: &mut Scene, now: Instant) {
+        self.indicators().for_each(|thumb| thumb.fade(scene, now));
     }
 
     #[cfg(test)]
-    pub(super) fn show_thumbs(&mut self) {
-        self.thumbs().for_each(|thumb| thumb.scrolled.set(None));
-        self.due.scroll = true;
+    pub(super) fn show_indicators(&mut self) {
+        self.indicators().for_each(|thumb| thumb.scrolled.set(None));
+        self.pending.scroll = true;
     }
 }
 
-fn thumb(axis: Axis, viewport: Rect, position: f64, extent: f64) -> Rect {
+fn thumb_rect(axis: Axis, viewport: Rect, position: f64, extent: f64) -> Rect {
     let size = axis.component(viewport.w, viewport.h);
     let breadth = axis.component(viewport.h, viewport.w);
-    let track = size - 2.0 * INSET;
-    if extent <= 0.0 || track <= 0.0 || breadth < WIDTH + 2.0 * INSET {
+    let track = size - 2.0 * THUMB_INSET;
+    if extent <= 0.0 || track <= 0.0 || breadth < THUMB_WIDTH + 2.0 * THUMB_INSET {
         return Rect::default();
     }
     let fraction = f64::from(size) / (f64::from(size) + extent);
-    let length = (track * fraction as f32).max(MIN_LENGTH).min(track);
+    let length = (track * fraction as f32).max(MIN_THUMB_LENGTH).min(track);
     let travel = (track - length) * (position / extent) as f32;
-    let start = INSET + travel;
-    let edge = breadth - WIDTH - INSET;
+    let start = THUMB_INSET + travel;
+    let edge = breadth - THUMB_WIDTH - THUMB_INSET;
     match axis {
-        Axis::Vertical => Rect::new(viewport.x + edge, viewport.y + start, WIDTH, length),
-        Axis::Horizontal => Rect::new(viewport.x + start, viewport.y + edge, length, WIDTH),
+        Axis::Vertical => Rect::new(viewport.x + edge, viewport.y + start, THUMB_WIDTH, length),
+        Axis::Horizontal => Rect::new(viewport.x + start, viewport.y + edge, length, THUMB_WIDTH),
     }
 }
 
-pub(crate) fn thumb_due() -> Option<Instant> {
-    with(|host| host.thumb_due())
+pub(crate) fn next_indicator_fade() -> Option<Instant> {
+    with(|host| host.next_indicator_fade())
 }
 
 #[cfg(test)]
@@ -142,15 +148,15 @@ mod tests {
     fn a_thumb_reaches_both_ends_of_the_inset_track() {
         let view = Rect::new(10.0, 20.0, 80.0, 100.0);
         assert_eq!(
-            thumb(Axis::Vertical, view, 0.0, 100.0),
+            thumb_rect(Axis::Vertical, view, 0.0, 100.0),
             Rect::new(85.0, 22.0, 3.0, 48.0)
         );
         assert_eq!(
-            thumb(Axis::Vertical, view, 100.0, 100.0),
+            thumb_rect(Axis::Vertical, view, 100.0, 100.0),
             Rect::new(85.0, 70.0, 3.0, 48.0)
         );
         assert_eq!(
-            thumb(Axis::Horizontal, view, 5000.0, 5000.0),
+            thumb_rect(Axis::Horizontal, view, 5000.0, 5000.0),
             Rect::new(70.0, 115.0, 18.0, 3.0)
         );
     }
@@ -158,10 +164,10 @@ mod tests {
     #[test]
     fn a_thumb_never_outgrows_a_small_viewport() {
         let view = Rect::new(0.0, 0.0, 50.0, 10.0);
-        assert_eq!(thumb(Axis::Vertical, view, 0.0, 100.0).h, 6.0);
-        assert_eq!(thumb(Axis::Vertical, view, 0.0, 0.0), Rect::default());
+        assert_eq!(thumb_rect(Axis::Vertical, view, 0.0, 100.0).h, 6.0);
+        assert_eq!(thumb_rect(Axis::Vertical, view, 0.0, 0.0), Rect::default());
         assert_eq!(
-            thumb(Axis::Horizontal, Rect::default(), 0.0, 5.0),
+            thumb_rect(Axis::Horizontal, Rect::default(), 0.0, 5.0),
             Rect::default()
         );
     }

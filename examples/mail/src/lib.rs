@@ -344,7 +344,7 @@ fn answer(nav: Nav, index: usize) -> Element {
             }
         },
     )
-    .accessibility_off(empty);
+    .accessibility_disabled(empty);
     let field = text_area(written)
         .focused(signal(true))
         .placeholder("Your answer")

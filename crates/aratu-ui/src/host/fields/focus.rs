@@ -19,13 +19,13 @@ impl Host {
             return Position::default();
         };
         let pane = self.panes.of_layer.get(&field.layer);
-        let point = pane.and_then(|pane| self.content_at(*pane, [x, y]));
+        let point = pane.and_then(|pane| self.to_content(*pane, [x, y]));
         let [x, y] = point.unwrap_or([x, y]);
         let [left, top] = label.origin;
         let paragraph = &label.paragraph;
         let shown = paragraph.position_at(&label.content, x - left, y - top);
         Position {
-            byte: field.typed_index(shown.byte),
+            byte: field.to_typed(shown.byte),
             ..shown
         }
     }
@@ -42,8 +42,8 @@ impl Host {
         };
         let at = self.position_under(node, at);
         let field = &mut self.fields[node];
-        field.settle();
-        if touch && presses == 1 && !field.writes() {
+        field.end_composition();
+        if touch && presses == 1 && !field.is_editable() {
             field.editing.place(at.byte, false);
             if self.fields.focused == Some(node) {
                 self.leave_field();
@@ -65,7 +65,7 @@ impl Host {
             }
         }
         self.fields.focused = Some(node);
-        self.show_edited(node);
+        self.show_edit(node);
         true
     }
 
@@ -74,18 +74,18 @@ impl Host {
             return;
         };
         if field.extend(field.editing.anchor, to) {
-            self.show_edited(node);
+            self.show_edit(node);
         }
     }
 
     pub(crate) fn leave_field(&mut self) {
-        self.put_handles_away();
+        self.hide_handles();
         if self.fields.focused.take().is_some() {
-            self.touch_fields();
+            self.fields_changed();
         }
     }
 
-    pub(crate) fn want_focus(&mut self, node: usize, wanted: bool) {
+    pub(crate) fn request_focus(&mut self, node: usize, wanted: bool) {
         match (wanted, self.fields.focused == Some(node)) {
             (true, false) => self.focus_field(node),
             (false, true) => self.leave_field(),
@@ -94,7 +94,7 @@ impl Host {
         self.fields.told = None;
     }
 
-    pub(crate) fn refocused(&mut self) -> Vec<(Signal<bool>, bool)> {
+    pub(crate) fn changed_focus_signals(&mut self) -> Vec<(Signal<bool>, bool)> {
         if self.fields.told.replace(self.fields.focused) == Some(self.fields.focused) {
             return Vec::new();
         }
@@ -111,17 +111,17 @@ impl Host {
         if !self.fields.by_node.contains_key(&node) {
             return;
         }
-        self.put_handles_away();
+        self.hide_handles();
         let field = &mut self.fields[node];
-        field.settle();
+        field.end_composition();
         let end = field.editing.text.len();
         field.editing.place(end, false);
-        (self.fields.summons, self.fields.focused) = (field.writes(), Some(node));
-        self.show_edited(node);
+        (self.fields.summons, self.fields.focused) = (field.is_editable(), Some(node));
+        self.show_edit(node);
     }
 
-    pub(crate) fn writing(&self) -> Option<usize> {
+    pub(crate) fn editing_field(&self) -> Option<usize> {
         let focused = self.fields.focused;
-        focused.filter(|node| self.fields[*node].writes())
+        focused.filter(|node| self.fields[*node].is_editable())
     }
 }

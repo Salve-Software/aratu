@@ -11,7 +11,7 @@ pub struct Transition {
     scale: f32,
     offset: [f32; 2],
     slide: [f32; 2],
-    model: Spring,
+    spring: Spring,
 }
 
 impl Transition {
@@ -22,7 +22,7 @@ impl Transition {
             scale: 1.0,
             offset: [0.0, 0.0],
             slide: [0.0, 0.0],
-            model: Spring::new(3.0, 1.0),
+            spring: Spring::new(3.0, 1.0),
         }
     }
 
@@ -54,15 +54,15 @@ impl Transition {
 
     /// Sets the spring of the animation.
     pub fn spring(mut self, model: Spring) -> Self {
-        self.model = model;
+        self.spring = model;
         self
     }
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Passage {
+pub(crate) struct TransitionState {
     pub(crate) away: Signal<f32>,
-    pub(crate) model: Spring,
+    pub(crate) spring: Spring,
 }
 
 fn read<T: Copy>(prop: &Option<Prop<T>>, none: T) -> T {
@@ -78,8 +78,8 @@ fn moved(by: [f32; 2], to: [f32; 2], away: f32) -> [f32; 2] {
 }
 
 impl Element {
-    pub(crate) fn passage(&self) -> Option<Passage> {
-        self.motion.as_ref()?.passage
+    pub(crate) fn transition_state(&self) -> Option<TransitionState> {
+        self.motion.as_ref()?.transition
     }
 
     /// Animates the element as it enters and leaves a `show`, an `each` or a list with keys.
@@ -89,7 +89,7 @@ impl Element {
             scale,
             offset,
             slide,
-            model,
+            spring: model,
         } = transition;
         let away = signal(0.0_f32);
         let motion = self.motion.get_or_insert_default();
@@ -118,7 +118,10 @@ impl Element {
                 moved(read(&own, [0.0, 0.0]), slide, away.get())
             })));
         }
-        motion.passage = Some(Passage { away, model });
+        motion.transition = Some(TransitionState {
+            away,
+            spring: model,
+        });
         self
     }
 }

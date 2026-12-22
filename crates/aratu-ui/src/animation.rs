@@ -5,45 +5,45 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Signal, batch};
 
 use crate::host::baking;
-use crate::host::shift::Aside;
+use crate::host::shift::SpringStart;
 use crate::spring::{Response, Responses};
 use crate::{Spring, clock};
 
-const SETTLED: f64 = 1.0 / 4096.0;
+const REST_FRACTION: f64 = 1.0 / 4096.0;
 
 #[derive(Clone, Copy)]
-enum Motion {
+enum Curve {
     Ease { seconds: f32 },
     Spring { model: Spring, velocity: f64 },
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Course {
+pub(crate) struct Trajectory {
     from: f32,
     to: f32,
-    motion: Motion,
+    motion: Curve,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Moment {
+pub(crate) struct Sample {
     pub(crate) value: f32,
     velocity: f64,
-    pub(crate) over: bool,
+    pub(crate) is_over: bool,
 }
 
-impl Course {
-    pub(crate) fn at(&self, elapsed: f64) -> Moment {
-        self.answer(elapsed, |model| model.response(elapsed))
+impl Trajectory {
+    pub(crate) fn sample(&self, elapsed: f64) -> Sample {
+        self.sample_with(elapsed, |model| model.response(elapsed))
     }
 
-    pub(crate) fn at_among(&self, elapsed: f64, responses: &mut Responses) -> Moment {
-        self.answer(elapsed, |model| responses.of(model, elapsed))
+    pub(crate) fn sample_shared(&self, elapsed: f64, responses: &mut Responses) -> Sample {
+        self.sample_with(elapsed, |model| responses.of(model, elapsed))
     }
 
-    fn answer(&self, elapsed: f64, respond: impl FnOnce(Spring) -> Response) -> Moment {
+    fn sample_with(&self, elapsed: f64, respond: impl FnOnce(Spring) -> Response) -> Sample {
         let distance = f64::from(self.from) - f64::from(self.to);
         let (left, velocity, over) = match self.motion {
-            Motion::Ease { seconds } if elapsed < f64::from(seconds) => {
+            Curve::Ease { seconds } if elapsed < f64::from(seconds) => {
                 let left = 1.0 - elapsed / f64::from(seconds);
                 (
                     distance * left.powi(3),
@@ -51,62 +51,62 @@ impl Course {
                     false,
                 )
             }
-            Motion::Ease { .. } => (0.0, 0.0, true),
-            Motion::Spring { model, velocity } => {
+            Curve::Ease { .. } => (0.0, 0.0, true),
+            Curve::Spring { model, velocity } => {
                 let (x, v) = respond(model).from(distance, velocity);
-                let unseen = (distance.abs() * SETTLED).max(0.0001);
+                let unseen = (distance.abs() * REST_FRACTION).max(0.0001);
                 (x, v, x.abs() < unseen && v.abs() < 10.0 * unseen)
             }
         };
-        Moment {
+        Sample {
             value: match over {
                 true => self.to,
                 false => (f64::from(self.to) + left) as f32,
             },
             velocity,
-            over,
+            is_over: over,
         }
     }
 }
 
-const TOGETHER: Duration = Duration::from_millis(250);
+const WAKE_SLACK: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy)]
-struct Told {
-    since: Instant,
-    lasts: Duration,
+struct BakedSpan {
+    start: Instant,
+    duration: Duration,
 }
 
 struct Animation {
     signal: Signal<f32>,
-    course: Course,
-    as_of: Instant,
+    course: Trajectory,
+    updated_at: Instant,
     elapsed: f64,
     velocity: f64,
-    baked: Option<Told>,
-    done: Option<Box<dyn FnOnce()>>,
+    baked: Option<BakedSpan>,
+    on_rest: Option<Box<dyn FnOnce()>>,
 }
 
 impl Animation {
-    fn new(signal: Signal<f32>, to: f32, motion: Motion, velocity: f64) -> Self {
+    fn new(signal: Signal<f32>, to: f32, motion: Curve, velocity: f64) -> Self {
         let from = signal.get_untracked();
         Self {
             signal,
-            course: Course { from, to, motion },
-            as_of: clock::now(),
+            course: Trajectory { from, to, motion },
+            updated_at: clock::now(),
             elapsed: 0.0,
             velocity: match motion {
-                Motion::Spring { velocity, .. } => velocity,
-                Motion::Ease { .. } => velocity,
+                Curve::Spring { velocity, .. } => velocity,
+                Curve::Ease { .. } => velocity,
             },
             baked: None,
-            done: None,
+            on_rest: None,
         }
     }
 
     fn elapsed_at(&self, now: Instant) -> f64 {
         let baked = self.baked.map_or(Duration::ZERO, |told| {
-            now.saturating_duration_since(told.since)
+            now.saturating_duration_since(told.start)
         });
         self.elapsed + baked.as_secs_f64()
     }
@@ -119,7 +119,7 @@ thread_local! {
 /// Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current
 /// animation.
 pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
-    start(signal, to, |_| Motion::Ease { seconds }, None);
+    start(signal, to, |_| Curve::Ease { seconds }, None);
 }
 
 /// Animates a signal with a spring, starting at the speed it already has.
@@ -127,7 +127,7 @@ pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
     start(
         signal,
         to,
-        |velocity| Motion::Spring { model, velocity },
+        |velocity| Curve::Spring { model, velocity },
         None,
     );
 }
@@ -135,7 +135,7 @@ pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
 /// Like `spring`, starting at `speed`, in units per second.
 pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
     let velocity = f64::from(speed);
-    start(signal, to, |_| Motion::Spring { model, velocity }, None);
+    start(signal, to, |_| Curve::Spring { model, velocity }, None);
 }
 
 pub(crate) fn spring_then(
@@ -145,7 +145,7 @@ pub(crate) fn spring_then(
     model: Spring,
     done: impl FnOnce() + 'static,
 ) {
-    let motion = |velocity| Motion::Spring {
+    let motion = |velocity| Curve::Spring {
         model,
         velocity: speed.map_or(velocity, f64::from),
     };
@@ -154,7 +154,7 @@ pub(crate) fn spring_then(
 
 /// Stops the animation of a signal, which keeps its current value. Returns whether there was one.
 pub fn stop_animation(signal: Signal<f32>) -> bool {
-    baking::thaw();
+    baking::unbake();
     RUNNING.with_borrow_mut(|running| {
         let before = running.len();
         running.retain(|animation| animation.signal != signal);
@@ -162,8 +162,8 @@ pub fn stop_animation(signal: Signal<f32>) -> bool {
     })
 }
 
-pub(crate) fn spring_back(aside: &[Aside]) {
-    baking::thaw();
+pub(crate) fn spring_to_rest(aside: &[SpringStart]) {
+    baking::unbake();
     let mut speeds: HashMap<Signal<f32>, f64> =
         aside.iter().map(|(signal, ..)| (*signal, 0.0)).collect();
     RUNNING.with_borrow_mut(|running| {
@@ -182,7 +182,7 @@ pub(crate) fn spring_back(aside: &[Aside]) {
     });
     let back = aside.iter().map(|(signal, _, model)| {
         let velocity = speeds[signal];
-        let motion = Motion::Spring {
+        let motion = Curve::Spring {
             model: *model,
             velocity,
         };
@@ -194,10 +194,10 @@ pub(crate) fn spring_back(aside: &[Aside]) {
 fn start(
     signal: Signal<f32>,
     to: f32,
-    motion: impl FnOnce(f64) -> Motion,
+    motion: impl FnOnce(f64) -> Curve,
     done: Option<Box<dyn FnOnce()>>,
 ) {
-    baking::thaw();
+    baking::unbake();
     RUNNING.with_borrow_mut(|running| {
         let previous = running
             .iter()
@@ -205,21 +205,21 @@ fn start(
         let velocity = previous.map_or(0.0, |index| running.swap_remove(index).velocity);
         let motion = motion(velocity);
         running.push(Animation {
-            done,
+            on_rest: done,
             ..Animation::new(signal, to, motion, velocity)
         });
     });
 }
 
-pub(crate) fn running() -> bool {
+pub(crate) fn needs_frames() -> bool {
     RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_none()))
 }
 
-pub(crate) fn is_baked() -> bool {
+pub(crate) fn has_baked() -> bool {
     RUNNING.with_borrow(|running| running.iter().any(|animation| animation.baked.is_some()))
 }
 
-pub(crate) fn courses() -> Vec<(Signal<f32>, Course, f64)> {
+pub(crate) fn trajectories() -> Vec<(Signal<f32>, Trajectory, f64)> {
     RUNNING.with_borrow(|running| {
         let told = running.iter().filter(|animation| animation.baked.is_none());
         told.map(|animation| (animation.signal, animation.course, animation.elapsed))
@@ -230,21 +230,24 @@ pub(crate) fn courses() -> Vec<(Signal<f32>, Course, f64)> {
 pub(crate) fn set_baked(since: Instant, courses: impl Iterator<Item = Duration>) {
     RUNNING.with_borrow_mut(|running| {
         for (animation, lasts) in running.iter_mut().zip(courses) {
-            animation.baked = Some(Told { since, lasts });
+            animation.baked = Some(BakedSpan {
+                start: since,
+                duration: lasts,
+            });
         }
     });
 }
 
-pub(crate) fn take_back(now: Instant) {
+pub(crate) fn unbake(now: Instant) {
     RUNNING.with_borrow_mut(|running| {
         for animation in running
             .iter_mut()
             .filter(|animation| animation.baked.is_some())
         {
             animation.elapsed = animation.elapsed_at(now);
-            animation.as_of = now;
+            animation.updated_at = now;
             animation.baked = None;
-            let moment = animation.course.at(animation.elapsed);
+            let moment = animation.course.sample(animation.elapsed);
             animation.velocity = moment.velocity;
             if animation.signal.is_alive() {
                 animation.signal.set_untracked(moment.value);
@@ -253,28 +256,31 @@ pub(crate) fn take_back(now: Instant) {
     });
 }
 
-pub(crate) fn catch_up(now: Instant) {
+pub(crate) fn update_baked(now: Instant) {
     RUNNING.with_borrow(|running| {
         for animation in running.iter().filter(|animation| animation.baked.is_some()) {
             if animation.signal.is_alive() {
-                let moment = animation.course.at(animation.elapsed_at(now));
+                let moment = animation.course.sample(animation.elapsed_at(now));
                 animation.signal.set_untracked(moment.value);
             }
         }
     });
 }
 
-pub(crate) fn baked_until() -> Option<Instant> {
+pub(crate) fn next_wake() -> Option<Instant> {
     RUNNING.with_borrow(|running| {
         let told = running.iter().filter_map(|animation| {
-            let Told { since, lasts } = animation.baked?;
-            Some((since + lasts, animation.done.is_some()))
+            let BakedSpan {
+                start: since,
+                duration: lasts,
+            } = animation.baked?;
+            Some((since + lasts, animation.on_rest.is_some()))
         });
         let (mut last, mut awaited) = (None, None);
         for (end, is_awaited) in told {
             last = last.max(Some(end));
             if is_awaited {
-                let soon = end + TOGETHER;
+                let soon = end + WAKE_SLACK;
                 awaited = Some(awaited.map_or(soon, |before: Instant| before.min(soon)));
             }
         }
@@ -299,24 +305,24 @@ fn advance_at(dt: f32, now: Option<Instant>) {
                 let elapsed = match (now, animation.baked) {
                     (Some(now), Some(_)) => animation.elapsed_at(now),
                     (Some(now), None) => {
-                        let waited = now.saturating_duration_since(animation.as_of);
+                        let waited = now.saturating_duration_since(animation.updated_at);
                         animation.elapsed + f64::from(dt).min(waited.as_secs_f64())
                     }
                     _ => animation.elapsed + f64::from(dt),
                 };
-                let moment = animation.course.at(elapsed);
+                let moment = animation.course.sample(elapsed);
                 if animation.baked.is_none() {
                     animation.elapsed = elapsed;
-                    animation.as_of = now.unwrap_or(animation.as_of);
+                    animation.updated_at = now.unwrap_or(animation.updated_at);
                     animation.velocity = moment.velocity;
                     animation.signal.set(moment.value);
-                } else if moment.over {
+                } else if moment.is_over {
                     animation.signal.update(|value| *value = moment.value);
                 }
-                if moment.over {
-                    done.extend(animation.done.take());
+                if moment.is_over {
+                    done.extend(animation.on_rest.take());
                 }
-                !moment.over
+                !moment.is_over
             });
         });
     });
@@ -325,7 +331,7 @@ fn advance_at(dt: f32, now: Option<Instant>) {
     }
 }
 
-pub(crate) fn pass(dt: f32) {
+pub(crate) fn advance_by(dt: f32) {
     advance_at(dt, None);
 }
 
@@ -335,8 +341,8 @@ pub(crate) fn reset() {
 
 #[cfg(test)]
 pub(crate) fn advance(dt: f32) -> bool {
-    pass(dt);
-    running()
+    advance_by(dt);
+    needs_frames()
 }
 
 #[cfg(test)]
@@ -349,9 +355,9 @@ mod tests {
     fn an_animation_started_after_idle_does_not_consume_the_idle_interval() {
         let value = signal(0.0);
         animate(value, 100.0, 1.0);
-        let start = RUNNING.with_borrow(|queue| queue[0].as_of);
+        let start = RUNNING.with_borrow(|queue| queue[0].updated_at);
         advance_at(30.0, Some(start + std::time::Duration::from_millis(500)));
-        assert!(running());
+        assert!(needs_frames());
         assert_eq!(value.get(), 87.5);
         stop_animation(value);
     }
@@ -371,11 +377,11 @@ mod tests {
                 start,
                 [200, 900, 400].map(Duration::from_millis).into_iter(),
             );
-            let until = baked_until();
+            let until = next_wake();
             reset();
             until
         };
-        assert_eq!(baked_until(), None);
+        assert_eq!(next_wake(), None);
         assert_eq!(told(3), Some(after(900)), "when all are over");
         assert_eq!(
             told(0),
@@ -471,7 +477,7 @@ mod tests {
 
         assert!(!advance(0.5), "past its time, it is over");
         assert_eq!(value.get(), 110.0);
-        assert!(!running());
+        assert!(!needs_frames());
     }
 
     #[test]
@@ -486,7 +492,7 @@ mod tests {
 
         assert_eq!(value.get(), 0.0);
         assert!(
-            halfway > 0.0 && !running(),
+            halfway > 0.0 && !needs_frames(),
             "one animation ran to its end, not two"
         );
     }

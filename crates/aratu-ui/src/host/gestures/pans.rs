@@ -1,6 +1,6 @@
 use aratu_layout::Axis;
 
-use super::drags::{Drag, TRAIL};
+use super::drags::{Drag, VELOCITY_WINDOW};
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
@@ -13,7 +13,7 @@ pub enum PanAxis {
 }
 
 impl PanAxis {
-    fn takes(self, axis: Axis) -> bool {
+    fn allows(self, axis: Axis) -> bool {
         match self {
             Self::Horizontal => axis == Axis::Horizontal,
             Self::Vertical => axis == Axis::Vertical,
@@ -47,13 +47,13 @@ pub(crate) struct PanSpec {
 }
 
 impl PanSpec {
-    pub(crate) fn takes(&self, axis: Axis, travel: [f32; 2]) -> bool {
-        self.axis.takes(axis) && (self.when)(travel)
+    pub(crate) fn accepts(&self, axis: Axis, travel: [f32; 2]) -> bool {
+        self.axis.allows(axis) && (self.when)(travel)
     }
 }
 
 impl Host {
-    pub(crate) fn space_of(&self, node: usize) -> usize {
+    pub(crate) fn containing_pane(&self, node: usize) -> usize {
         let Some((layer, _)) = self.boxes.quads[node] else {
             return 0;
         };
@@ -65,35 +65,35 @@ impl Host {
     }
 
     pub(crate) fn pan(&self, phase: PanPhase, target: NodeRef, drag: &Drag, now: f64) -> Pan {
-        let space = self.space_of(target.node);
-        let from = self.unturned(space, drag.origin);
-        let to = self.unturned(space, drag.last);
+        let space = self.containing_pane(target.node);
+        let from = self.to_pane(space, drag.origin);
+        let to = self.to_pane(space, drag.last);
         let frame = self.nodes.frames[target.node];
         Pan {
             phase,
             by: [to[0] - from[0], to[1] - from[1]],
             speed: match phase {
                 PanPhase::Cancelled => [0.0, 0.0],
-                _ => self.speed_along(space, &drag.trail, now),
+                _ => self.velocity_in(space, &drag.trail, now),
             },
             size: [frame.w, frame.h],
         }
     }
 
-    pub(crate) fn speed_along(
+    pub(crate) fn velocity_in(
         &self,
         space: usize,
         trail: &[(f64, [f32; 2])],
         now: f64,
     ) -> [f32; 2] {
-        let recent = trail.iter().find(|(then, _)| now - then <= TRAIL);
+        let recent = trail.iter().find(|(then, _)| now - then <= VELOCITY_WINDOW);
         let (Some(&(then, from)), Some(&(last, to))) = (recent, trail.last()) else {
             return [0.0, 0.0];
         };
         if last <= then {
             return [0.0, 0.0];
         }
-        let (from, to) = (self.unturned(space, from), self.unturned(space, to));
+        let (from, to) = (self.to_pane(space, from), self.to_pane(space, to));
         let seconds = (last - then) as f32;
         [(to[0] - from[0]) / seconds, (to[1] - from[1]) / seconds]
     }

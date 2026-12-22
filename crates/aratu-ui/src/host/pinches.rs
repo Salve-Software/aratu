@@ -2,16 +2,16 @@ use aratu_scene::{Scene, Transform};
 use aratu_shell::Pointer;
 
 use super::gestures::Finger;
-use super::gestures::drags::{Follower, SLOP, TRAIL};
-use super::gestures::listeners::{Told, tell};
+use super::gestures::drags::{DragTarget, SLOP, VELOCITY_WINDOW};
+use super::gestures::listeners::{GestureEvents, dispatch};
 use super::gestures::pans::PanPhase;
 use super::nodes::NodeRef;
 use super::{Host, with};
 
-const CLOSE: f32 = 24.0;
+const MIN_FINGER_DISTANCE: f32 = 24.0;
 // In seconds. Fingers that move together are reported one after the other.
-const TOGETHER: f64 = 0.002;
-const SPREAD: f32 = 100.0;
+const EVENT_PAIR_SECONDS: f64 = 0.002;
+const TRACKPAD_FINGER_DISTANCE: f32 = 100.0;
 
 /// A pinch. `about` is relative to the center of the element, in points; `scale`, `turn` and `by`
 /// are measured from its start.
@@ -28,7 +28,7 @@ pub struct Pinch {
 
 pub(crate) type PinchHandler = Box<dyn FnMut(Pinch)>;
 
-pub(super) struct Pinching {
+pub(super) struct ActivePinch {
     target: NodeRef,
     fingers: Option<[Pointer; 2]>,
     from: [[f32; 2]; 2],
@@ -38,33 +38,33 @@ pub(super) struct Pinching {
     trail: Vec<(f64, [f32; 2])>,
 }
 
-fn middle([one, other]: [[f32; 2]; 2]) -> [f32; 2] {
+fn midpoint([one, other]: [[f32; 2]; 2]) -> [f32; 2] {
     [0, 1].map(|axis| (one[axis] + other[axis]) / 2.0)
 }
 
-fn between([one, other]: [[f32; 2]; 2]) -> [f32; 2] {
+fn vector([one, other]: [[f32; 2]; 2]) -> [f32; 2] {
     [0, 1].map(|axis| other[axis] - one[axis])
 }
 
-fn apart(points: [[f32; 2]; 2]) -> f32 {
-    let [across, down] = between(points);
+fn distance(points: [[f32; 2]; 2]) -> f32 {
+    let [across, down] = vector(points);
     across.hypot(down)
 }
 
-fn turned(from: [f32; 2], to: [f32; 2]) -> f32 {
+fn angle_between(from: [f32; 2], to: [f32; 2]) -> f32 {
     let across = from[0] * to[1] - from[1] * to[0];
     across.atan2(from[0] * to[0] + from[1] * to[1])
 }
 
-impl Pinching {
+impl ActivePinch {
     fn has(&self, pointer: Pointer) -> bool {
         let mut fingers = self.fingers.iter().flatten();
         fingers.any(|finger| *finger == pointer)
     }
 
-    fn strays(&self) -> bool {
-        let (from, at) = (apart(self.from), apart(self.at));
-        let [across, down] = between([middle(self.from), middle(self.at)]);
+    fn is_past_slop(&self) -> bool {
+        let (from, at) = (distance(self.from), distance(self.at));
+        let [across, down] = vector([midpoint(self.from), midpoint(self.at)]);
         (at - from).abs() >= SLOP
             || (self.turn * at / 2.0).abs() >= SLOP
             || across.hypot(down) >= 1.5 * SLOP
@@ -79,7 +79,7 @@ impl Host {
             .is_some_and(|pinch| pinch.began.is_some())
     }
 
-    pub(super) fn meet(&mut self) {
+    pub(super) fn start_pinch(&mut self) {
         let touches = |finger: &&Finger| finger.pointer != Pointer::Mouse;
         let mut fingers = self.pointers.fingers.iter().rev().filter(touches);
         let (Some(last), Some(other), None) =
@@ -89,15 +89,15 @@ impl Host {
         };
         let takes = |node: &usize| {
             let mut under = self.ancestors(other.hit);
-            self.listeners.pinches.contains_key(node)
+            self.handlers.pinches.contains_key(node)
                 && under.any(|under| under == *node)
-                && self.moves_within(other, *node)
+                && self.is_dragging_inside(other, *node)
         };
         let Some(target) = self.ancestors(last.hit).find(takes) else {
             return;
         };
         let at = [other.at, last.at];
-        self.pointers.pinch = Some(Pinching {
+        self.pointers.pinch = Some(ActivePinch {
             target: self.node_ref(target),
             fingers: Some([other.pointer, last.pointer]),
             from: at,
@@ -108,11 +108,11 @@ impl Host {
         });
     }
 
-    fn moves_within(&self, finger: &Finger, target: usize) -> bool {
-        let moved = match finger.follower() {
+    fn is_dragging_inside(&self, finger: &Finger, target: usize) -> bool {
+        let moved = match finger.drag_target() {
             None => return true,
-            Some(Follower::Pan(moved)) => Some(moved.node),
-            Some(Follower::Pane(pane)) => {
+            Some(DragTarget::Pan(moved)) => Some(moved.node),
+            Some(DragTarget::Pane(pane)) => {
                 let mut under = self.ancestors(finger.hit);
                 under.find(|node| self.panes.of_node[*node] == Some(pane))
             }
@@ -120,44 +120,48 @@ impl Host {
         self.ancestors(moved).any(|node| node == target)
     }
 
-    pub(super) fn pinch_moved(&mut self, finger: &mut Finger, now: f64) -> Option<Told> {
+    pub(super) fn pinch_moved(&mut self, finger: &mut Finger, now: f64) -> Option<GestureEvents> {
         let mut pinch = self
             .pointers
             .pinch
             .take_if(|pinch| pinch.has(finger.pointer))?;
-        let before = between(pinch.at);
+        let before = vector(pinch.at);
         let second = pinch.fingers.is_some_and(|[_, it]| it == finger.pointer);
         pinch.at[usize::from(second)] = finger.at;
-        pinch.turn += turned(before, between(pinch.at));
-        let mut told = Told::default();
+        pinch.turn += angle_between(before, vector(pinch.at));
+        let mut told = GestureEvents::default();
         if pinch.began.is_none() {
-            if !pinch.strays() {
+            if !pinch.is_past_slop() {
                 self.pointers.pinch = Some(pinch);
                 return None;
             }
             pinch.began = Some(now);
-            self.let_go_alone(finger, &mut told, now);
+            self.cancel_single_gestures(finger, &mut told, now);
             let mut fingers = self.pointers.fingers.iter();
             let other = fingers.position(|other| pinch.has(other.pointer));
             if let Some(index) = other {
                 let mut other = self.pointers.fingers.remove(index);
-                self.let_go_alone(&mut other, &mut told, now);
+                self.cancel_single_gestures(&mut other, &mut told, now);
                 self.pointers.fingers.insert(index, other);
             }
         }
-        if pinch.began.is_some_and(|began| now - began < TOGETHER) {
+        if pinch
+            .began
+            .is_some_and(|began| now - began < EVENT_PAIR_SECONDS)
+        {
             (pinch.from, pinch.turn) = (pinch.at, 0.0);
         }
-        (pinch.trail).retain(|(then, _)| (TOGETHER..=TRAIL).contains(&(now - then)));
-        pinch.trail.push((now, middle(pinch.at)));
+        (pinch.trail)
+            .retain(|(then, _)| (EVENT_PAIR_SECONDS..=VELOCITY_WINDOW).contains(&(now - then)));
+        pinch.trail.push((now, midpoint(pinch.at)));
         told.pinched = self.pinched(&pinch, PanPhase::Moved, now);
         self.pointers.pinch = Some(pinch);
         Some(told)
     }
 
-    pub(super) fn pinch_lost(&mut self, finger: &Finger) {
-        let went = |pinch: &Pinching| {
-            pinch.has(finger.pointer) && !self.moves_within(finger, pinch.target.node)
+    pub(super) fn cancel_pinch(&mut self, finger: &Finger) {
+        let went = |pinch: &ActivePinch| {
+            pinch.has(finger.pointer) && !self.is_dragging_inside(finger, pinch.target.node)
         };
         if self.pointers.pinch.as_ref().is_some_and(went) {
             self.pointers.pinch = None;
@@ -169,24 +173,35 @@ impl Host {
         scene: &Scene,
         pointer: Pointer,
         now: f64,
-    ) -> Option<Told> {
+    ) -> Option<GestureEvents> {
         let pinch = self.pointers.pinch.take_if(|pinch| pinch.has(pointer))?;
         pinch.began?;
         let mut fingers = pinch.fingers.into_iter().flatten();
         if let Some(left) = fingers.find(|finger| *finger != pointer) {
-            self.go_on_alone(scene, left, now);
+            self.resume_single_gesture(scene, left, now);
         }
         let pinched = self.pinched(&pinch, PanPhase::Released, now);
-        Some(Told::of_pinch(pinched))
+        Some(GestureEvents::of_pinch(pinched))
     }
 
-    fn spread(&mut self, scene: &Scene, at: [f32; 2], by: f32, turn: f32, now: f64) -> Told {
+    fn spread(
+        &mut self,
+        scene: &Scene,
+        at: [f32; 2],
+        by: f32,
+        turn: f32,
+        now: f64,
+    ) -> GestureEvents {
         if self.pointers.pinch.is_none() {
             let hit = self.node_at(scene, at[0], at[1]);
-            let takes = |node: &usize| self.listeners.pinches.contains_key(node);
+            let takes = |node: &usize| self.handlers.pinches.contains_key(node);
             let target = self.ancestors(hit).find(takes);
-            let aside = [-SPREAD / 2.0, SPREAD / 2.0].map(|aside| [at[0] + aside, at[1]]);
-            self.pointers.pinch = target.map(|target| Pinching {
+            let aside = [
+                -TRACKPAD_FINGER_DISTANCE / 2.0,
+                TRACKPAD_FINGER_DISTANCE / 2.0,
+            ]
+            .map(|aside| [at[0] + aside, at[1]]);
+            self.pointers.pinch = target.map(|target| ActivePinch {
                 target: self.node_ref(target),
                 fingers: None,
                 from: aside,
@@ -198,19 +213,21 @@ impl Host {
         }
         let pinch = self.pointers.pinch.take_if(|pinch| pinch.fingers.is_none());
         let Some(mut pinch) = pinch else {
-            return Told::default();
+            return GestureEvents::default();
         };
-        let spread = Transform::around(middle(pinch.at), by, turn);
+        let spread = Transform::around(midpoint(pinch.at), by, turn);
         pinch.at = pinch.at.map(|point| spread.apply(point));
         pinch.turn += turn;
         let pinched = self.pinched(&pinch, PanPhase::Moved, now);
         self.pointers.pinch = Some(pinch);
-        Told::of_pinch(pinched)
+        GestureEvents::of_pinch(pinched)
     }
 
-    fn spread_ended(&mut self, now: f64) -> Told {
+    fn spread_ended(&mut self, now: f64) -> GestureEvents {
         let pinch = self.pointers.pinch.take_if(|pinch| pinch.fingers.is_none());
-        Told::of_pinch(pinch.and_then(|pinch| self.pinched(&pinch, PanPhase::Released, now)))
+        GestureEvents::of_pinch(
+            pinch.and_then(|pinch| self.pinched(&pinch, PanPhase::Released, now)),
+        )
     }
 
     pub(super) fn pinch_cancelled(&mut self) -> Option<(NodeRef, Pinch)> {
@@ -222,19 +239,19 @@ impl Host {
         self.pinched(&pinch, PanPhase::Cancelled, 0.0)
     }
 
-    fn pinched(&self, pinch: &Pinching, phase: PanPhase, now: f64) -> Option<(NodeRef, Pinch)> {
+    fn pinched(&self, pinch: &ActivePinch, phase: PanPhase, now: f64) -> Option<(NodeRef, Pinch)> {
         let node = pinch.target.node;
-        if !self.holds(pinch.target) {
+        if !self.is_alive(pinch.target) {
             return None;
         }
-        let space = self.space_of(node);
-        let placed = |points: [[f32; 2]; 2]| points.map(|point| self.unturned(space, point));
+        let space = self.containing_pane(node);
+        let placed = |points: [[f32; 2]; 2]| points.map(|point| self.to_pane(space, point));
         let (from, at) = (placed(pinch.from), placed(pinch.at));
-        let (before, shift) = (middle(from), self.panes[space].shift);
+        let (before, shift) = (midpoint(from), self.panes[space].origin);
         let frame = self.nodes.frames[node];
         let speed = match phase {
             PanPhase::Cancelled => [0.0, 0.0],
-            _ => self.speed_along(space, &pinch.trail, now),
+            _ => self.velocity_in(space, &pinch.trail, now),
         };
         let pinched = Pinch {
             phase,
@@ -242,8 +259,8 @@ impl Host {
                 before[0] - shift[0] - frame.x - frame.w / 2.0,
                 before[1] - shift[1] - frame.y - frame.h / 2.0,
             ],
-            by: between([before, middle(at)]),
-            scale: apart(at).max(CLOSE) / apart(from).max(CLOSE),
+            by: vector([before, midpoint(at)]),
+            scale: distance(at).max(MIN_FINGER_DISTANCE) / distance(from).max(MIN_FINGER_DISTANCE),
             turn: pinch.turn,
             speed,
             size: [frame.w, frame.h],
@@ -253,9 +270,9 @@ impl Host {
 }
 
 pub(crate) fn spread(scene: &Scene, at: [f32; 2], by: f32, turn: f32, now: f64) {
-    tell(with(|host| host.spread(scene, at, by, turn, now)));
+    dispatch(with(|host| host.spread(scene, at, by, turn, now)));
 }
 
 pub(crate) fn spread_ended(now: f64) {
-    tell(with(|host| host.spread_ended(now)));
+    dispatch(with(|host| host.spread_ended(now)));
 }

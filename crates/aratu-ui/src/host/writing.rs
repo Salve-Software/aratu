@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use aratu_shell::{EditState, Key, Modifiers, TextInput};
 
-use super::fields::typing::Edited;
+use super::fields::typing::EditOutcome;
 use super::{Host, with};
 use crate::clock;
 
@@ -19,26 +19,26 @@ pub(crate) fn key(key: Key, modifiers: Modifiers) {
         }
         return;
     }
-    let edited = with(|host| host.key_field(key, modifiers));
-    finish(edited);
+    let edited = with(|host| host.apply_key(key, modifiers));
+    apply_outcome(edited);
 }
 
 pub(crate) fn type_text(text: &str) {
-    let edited = with(|host| host.type_field(text));
-    finish(edited);
+    let edited = with(|host| host.insert_text(text));
+    apply_outcome(edited);
 }
 
 pub(crate) fn compose(text: &str) {
-    let edited = with(|host| host.compose_field(text));
-    finish(edited);
+    let edited = with(|host| host.set_composition(text));
+    apply_outcome(edited);
 }
 
 pub(crate) fn restore(state: EditState) {
-    let edited = with(|host| host.restore_field(state));
-    finish(edited);
+    let edited = with(|host| host.restore_edit_state(state));
+    apply_outcome(edited);
 }
 
-pub(super) fn finish(edited: Edited) {
+pub(super) fn apply_outcome(edited: EditOutcome) {
     if let Some(copied) = edited.copy.filter(|copied| !copied.is_empty()) {
         aratu_shell::clipboard::write(&copied);
     }
@@ -49,7 +49,7 @@ pub(super) fn finish(edited: Edited) {
         && let Some((mut handler, text)) = with(|host| host.take_submit(node))
     {
         handler(&text);
-        with(|host| host.give_back_submit(node, handler));
+        with(|host| host.restore_submit(node, handler));
     }
 }
 
@@ -57,7 +57,7 @@ pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
     with(|host| (host.caret_area(), host.next_blink(clock::now())))
 }
 
-pub(crate) fn take_summons() -> bool {
+pub(crate) fn take_keyboard_request() -> bool {
     with(|host| std::mem::take(&mut host.fields.summons))
 }
 
@@ -77,10 +77,10 @@ pub(crate) fn close_menu() {
     with(Host::close_menu);
 }
 
-pub(crate) fn pull_due() -> Option<Instant> {
-    with(|host| host.pull_due())
+pub(crate) fn next_autoscroll() -> Option<Instant> {
+    with(|host| host.next_autoscroll())
 }
 
-pub(crate) fn pull_on(now: Instant) {
-    with(|host| host.pull_on(now));
+pub(crate) fn autoscroll(now: Instant) {
+    with(|host| host.autoscroll(now));
 }

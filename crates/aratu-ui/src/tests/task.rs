@@ -10,9 +10,9 @@ use crate::{
     untrack,
 };
 
-struct Told(Rc<Cell<bool>>);
+struct DropFlag(Rc<Cell<bool>>);
 
-impl Drop for Told {
+impl Drop for DropFlag {
     fn drop(&mut self) {
         self.0.set(true);
     }
@@ -63,7 +63,7 @@ fn a_task_is_dropped_with_the_scope_it_was_asked_in() {
         show(
             move || open.get(),
             move || {
-                let told = Told(Rc::clone(&told));
+                let told = DropFlag(Rc::clone(&told));
                 spawn(async move {
                     let _told = told;
                     loop {
@@ -251,16 +251,16 @@ fn what_any_thread_tells_is_heard_in_order_while_someone_listens() {
         column().child(show(move || open.get(), ear))
     });
     let teller = teller.take().expect("it listens");
-    teller.tell(0);
+    teller.send(0);
     let other = teller.clone();
-    let told = std::thread::spawn(move || (1..100).for_each(|news| other.tell(news)));
+    let told = std::thread::spawn(move || (1..100).for_each(|news| other.send(news)));
     told.join().expect("it told all");
     app.settle();
     assert_eq!(heard.get(), (0..100).collect::<Vec<_>>());
 
     open.set(false);
     app.settle();
-    teller.tell(100);
+    teller.send(100);
     app.settle();
     assert_eq!(heard.get().len(), 100, "nobody listens");
 }
@@ -280,7 +280,7 @@ fn a_reply_comes_from_any_thread_or_is_none_once_nobody_can_give_it() {
     wait(other);
     app.settle();
     assert_eq!(came.get(), []);
-    let gave = std::thread::spawn(move || given.give(7));
+    let gave = std::thread::spawn(move || given.send(7));
     gave.join().expect("it gave it");
     app.settle();
     assert_eq!(came.get(), [Some(7)]);

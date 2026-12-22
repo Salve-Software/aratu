@@ -9,16 +9,16 @@ use aratu_text::{Change, EmittedGlyph, Ink};
 
 use super::Host;
 use super::labels::Label;
-use super::panes::{Pane, Turn};
+use super::panes::{BoxTransform, Pane};
 use super::placing::intersection;
 
-const SHORT: usize = 4;
-const STRIDE: f32 = 64.0;
-const MARGIN: f32 = 0.125;
-const SOONER: f32 = 0.3;
-const AHEAD: Duration = Duration::from_millis(200);
-const CROWD: usize = 64;
-const LARGEST_EM: f32 = 256.0;
+const MAX_WHOLE_ROWS: usize = 4;
+const MIN_STRIDE: f32 = 64.0;
+const CULL_MARGIN: f32 = 0.125;
+const IMAGE_MARGIN: f32 = 0.3;
+const GLIDE_LEAD: Duration = Duration::from_millis(200);
+const SWEEP_THRESHOLD: usize = 64;
+const MAX_PIXELS_PER_EM: f32 = 256.0;
 const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 2e9, 2e9);
 
 #[cfg(test)]
@@ -34,25 +34,25 @@ pub(super) fn may_cull() -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Thing {
+pub(super) enum CulledItem {
     Text(usize),
     Image(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Held(usize);
+pub(super) struct PackedItem(usize);
 
-impl From<Thing> for Held {
-    fn from(thing: Thing) -> Self {
+impl From<CulledItem> for PackedItem {
+    fn from(thing: CulledItem) -> Self {
         Self(match thing {
-            Thing::Text(label) => 2 * label,
-            Thing::Image(node) => 2 * node + 1,
+            CulledItem::Text(label) => 2 * label,
+            CulledItem::Image(node) => 2 * node + 1,
         })
     }
 }
 
-impl From<Held> for Thing {
-    fn from(Held(number): Held) -> Self {
+impl From<PackedItem> for CulledItem {
+    fn from(PackedItem(number): PackedItem) -> Self {
         match number % 2 {
             0 => Self::Text(number / 2),
             _ => Self::Image(number / 2),
@@ -82,22 +82,27 @@ fn stretched(rect: Rect, axis: Axis, back: f32, on: f32) -> Rect {
 }
 
 impl Pane {
-    pub(super) fn stray(&mut self, by: [f32; 2]) {
+    pub(super) fn widen_stride(&mut self, by: [f32; 2]) {
         for (stray, by) in self.strays.iter_mut().zip(by) {
             if self.culls && by.abs() > *stray {
-                *stray = by.abs().max(STRIDE).log2().ceil().exp2();
+                *stray = by.abs().max(MIN_STRIDE).log2().ceil().exp2();
             }
         }
     }
 }
 
 impl Label {
-    pub(super) fn leave(&mut self, layer: &mut Layer) {
-        keep(&mut layer.glyphs, &mut self.glyphs, &(0..0));
-        keep(&mut layer.pictures, &mut self.pictures, &(0..0));
+    pub(super) fn remove_glyphs(&mut self, layer: &mut Layer) {
+        retain_rows(&mut layer.glyphs, &mut self.glyphs, &(0..0));
+        retain_rows(&mut layer.pictures, &mut self.pictures, &(0..0));
     }
 
-    fn show(&mut self, layer: &mut Layer, rows: Option<&Range<usize>>, emitted: &[EmittedGlyph]) {
+    fn show_glyphs(
+        &mut self,
+        layer: &mut Layer,
+        rows: Option<&Range<usize>>,
+        emitted: &[EmittedGlyph],
+    ) {
         let every = [self.glyphs.len(), self.pictures.len()].map(|count| 0..count);
         let [glyphs, pictures] = match rows {
             Some(rows) => [places(&self.glyphs, rows), places(&self.pictures, rows)],
@@ -105,8 +110,8 @@ impl Label {
         };
         let at = self.origin;
         let (masks, colors) = (masks(emitted), colors(emitted));
-        replace(&mut layer.glyphs, &mut self.glyphs, glyphs, masks, at);
-        replace(
+        replace_instances(&mut layer.glyphs, &mut self.glyphs, glyphs, masks, at);
+        replace_instances(
             &mut layer.pictures,
             &mut self.pictures,
             pictures,
@@ -115,15 +120,15 @@ impl Label {
         );
     }
 
-    pub(super) fn bytes(&self) -> usize {
+    pub(super) fn byte_size(&self) -> usize {
         self.content.capacity()
-            + self.glyphs.capacity() * size_of::<Kept<GlyphStyle>>()
-            + self.pictures.capacity() * size_of::<Kept<ImageStyle>>()
+            + self.glyphs.capacity() * size_of::<Instance<GlyphStyle>>()
+            + self.pictures.capacity() * size_of::<Instance<ImageStyle>>()
     }
 
-    fn reach(&self) -> Rect {
+    fn bounds(&self) -> Rect {
         let rows = self.paragraph.rows();
-        let across = match rows <= SHORT {
+        let across = match rows <= MAX_WHOLE_ROWS {
             true => self.paragraph.extent().0,
             false => 0.0,
         };
@@ -136,13 +141,13 @@ impl Label {
         }
     }
 
-    fn rows_in(&self, lit: Option<Rect>) -> Range<usize> {
+    fn visible_rows(&self, lit: Option<Rect>) -> Range<usize> {
         let rows = self.paragraph.rows();
         let Some(lit) = lit else { return 0..rows };
-        if !overlap(self.reach(), lit) {
+        if !overlap(self.bounds(), lit) {
             return 0..0;
         }
-        if rows <= SHORT {
+        if rows <= MAX_WHOLE_ROWS {
             return 0..rows;
         }
         let height = self.paragraph.line_height();
@@ -154,37 +159,37 @@ impl Label {
 }
 
 impl Host {
-    pub(super) fn hold(&mut self, pane: usize, thing: Thing) {
+    pub(super) fn track_item(&mut self, pane: usize, thing: CulledItem) {
         if !self.panes[pane].culls {
             return;
         }
-        let holds = &self.panes[pane].holds;
-        if holds.len() >= CROWD && holds.len() == holds.capacity() {
-            self.forget_the_gone(pane);
+        let holds = &self.panes[pane].culled_items;
+        if holds.len() >= SWEEP_THRESHOLD && holds.len() == holds.capacity() {
+            self.drop_removed_items(pane);
         }
-        self.panes[pane].holds.push(thing.into());
+        self.panes[pane].culled_items.push(thing.into());
     }
 
-    fn forget_the_gone(&mut self, pane: usize) {
-        let mut holds = std::mem::take(&mut self.panes[pane].holds);
+    fn drop_removed_items(&mut self, pane: usize) {
+        let mut holds = std::mem::take(&mut self.panes[pane].culled_items);
         holds.sort_unstable();
         holds.dedup();
         holds.retain(|held| self.pane_with((*held).into()) == Some(pane));
-        self.panes[pane].holds = holds;
+        self.panes[pane].culled_items = holds;
     }
 
-    pub(super) fn pane_with(&self, thing: Thing) -> Option<usize> {
+    pub(super) fn pane_with(&self, thing: CulledItem) -> Option<usize> {
         match thing {
-            Thing::Text(label) => self.labels.all[label].as_ref()?.pane,
-            Thing::Image(node) => self.pane_of_image(node),
+            CulledItem::Text(label) => self.labels.all[label].as_ref()?.pane,
+            CulledItem::Image(node) => self.pane_of_image(node),
         }
     }
 
-    pub(super) fn shows_all(&self, pane: Option<usize>) -> bool {
+    pub(super) fn is_never_culled(&self, pane: Option<usize>) -> bool {
         pane.is_none_or(|pane| !self.panes[pane].culls)
     }
 
-    fn box_near_sight(&self, index: usize) -> Rect {
+    fn visible_box(&self, index: usize) -> Rect {
         let pane = &self.panes[index];
         let frame = pane
             .node
@@ -196,23 +201,25 @@ impl Host {
         }
     }
 
-    fn seen_at(&self, index: usize, scrolled: f64) -> Rect {
+    fn visible_content(&self, index: usize, scrolled: f64) -> Rect {
         let pane = &self.panes[index];
-        let seen = self.box_near_sight(index);
+        let seen = self.visible_box(index);
         let by = (scrolled - pane.base) as f32;
         stretched(seen, pane.axis, -by, by)
     }
 
-    pub(super) fn is_lit_at(&self, index: usize, scrolled: f64) -> bool {
+    pub(super) fn is_drawn_at(&self, index: usize, scrolled: f64) -> bool {
         let pane = &self.panes[index];
-        let lit = pane.lit.filter(|_| pane.culls && !pane.holds.is_empty());
+        let lit = pane
+            .lit
+            .filter(|_| pane.culls && !pane.culled_items.is_empty());
         lit.is_none_or(|lit| {
-            let seen = self.seen_at(index, scrolled);
+            let seen = self.visible_content(index, scrolled);
             is_empty(seen) || covers(lit, seen)
         })
     }
 
-    fn wanted_light(&self, index: usize) -> Option<Rect> {
+    fn cull_rect(&self, index: usize) -> Option<Rect> {
         let pane = &self.panes[index];
         if pane.node.is_none() {
             let outer = self.panes[pane.parent].lit.unwrap_or_default();
@@ -224,14 +231,17 @@ impl Host {
                     stretched(wide, Axis::Vertical, down, down)
                 }
             };
-            let wanted = match pane.turn {
-                Some(turn) if !is_empty(wanted) => self.whole_or_none(turn, wanted),
+            let wanted = match pane.transform_values {
+                Some(turn) if !is_empty(wanted) => self.all_or_nothing(turn, wanted),
                 _ => wanted,
             };
             return (pane.lit != Some(wanted)).then_some(wanted);
         }
-        let (least, most) = self.reach_of(index, AHEAD);
-        let (from, to) = (self.seen_at(index, least), self.seen_at(index, most));
+        let (least, most) = self.scroll_range(index, GLIDE_LEAD);
+        let (from, to) = (
+            self.visible_content(index, least),
+            self.visible_content(index, most),
+        );
         let ahead = pane.axis.component(to.x - from.x, to.y - from.y);
         let seen = stretched(from, pane.axis, 0.0, ahead);
         if is_empty(seen) {
@@ -241,13 +251,13 @@ impl Host {
             return None;
         }
         let margin = match pane.extent > 0.0 {
-            true => MARGIN * pane.axis.component(from.w, from.h),
+            true => CULL_MARGIN * pane.axis.component(from.w, from.h),
             false => 0.0,
         };
         Some(stretched(seen, pane.axis, margin, margin))
     }
 
-    fn whole_or_none(&self, turn: Turn, near: Rect) -> Rect {
+    fn all_or_nothing(&self, turn: BoxTransform, near: Rect) -> Rect {
         let Rect { x, y, w, h } = self.nodes.frames[turn.node];
         let around = Rect::new(x - w, y - h, 3.0 * w, 3.0 * h);
         match overlap(around, near) {
@@ -256,67 +266,69 @@ impl Host {
         }
     }
 
-    pub(super) fn light(&mut self, scene: &mut Scene, scale: f32) {
+    pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             if self.panes[index].culls
-                && let Some(lit) = self.wanted_light(index)
+                && let Some(lit) = self.cull_rect(index)
             {
                 self.panes[index].lit = Some(lit);
-                if !self.panes[index].holds.is_empty() {
-                    self.relight(scene, index, scale);
+                if !self.panes[index].culled_items.is_empty() {
+                    self.recull(scene, index, scale);
                 }
             }
         }
-        let mut placed = std::mem::take(&mut self.due.unlit);
+        let mut placed = std::mem::take(&mut self.pending.unlit);
         for thing in placed.drain(..) {
-            self.light_thing(scene, thing, scale);
+            self.cull_item(scene, thing, scale);
         }
-        self.due.unlit = placed;
+        self.pending.unlit = placed;
     }
 
-    fn relight(&mut self, scene: &mut Scene, index: usize, scale: f32) {
-        self.forget_the_gone(index);
-        let holds = std::mem::take(&mut self.panes[index].holds);
+    fn recull(&mut self, scene: &mut Scene, index: usize, scale: f32) {
+        self.drop_removed_items(index);
+        let holds = std::mem::take(&mut self.panes[index].culled_items);
         let pane = &self.panes[index];
-        let is_near = |held: &&Held| self.is_near(pane, (**held).into());
-        let (near, far): (Vec<Held>, Vec<Held>) = holds.iter().partition(is_near);
+        let is_near = |held: &&PackedItem| self.is_near(pane, (**held).into());
+        let (near, far): (Vec<PackedItem>, Vec<PackedItem>) = holds.iter().partition(is_near);
         for held in far.into_iter().chain(near) {
-            self.light_thing(scene, held.into(), scale);
+            self.cull_item(scene, held.into(), scale);
         }
-        self.panes[index].holds = holds;
+        self.panes[index].culled_items = holds;
     }
 
-    fn is_near(&self, pane: &Pane, thing: Thing) -> bool {
+    fn is_near(&self, pane: &Pane, thing: CulledItem) -> bool {
         let lit = pane.lit.unwrap_or_default();
         match thing {
-            Thing::Text(label) => {
+            CulledItem::Text(label) => {
                 let label = self.labels.all[label].as_ref();
-                label.is_some_and(|label| overlap(label.reach(), lit))
+                label.is_some_and(|label| overlap(label.bounds(), lit))
             }
-            Thing::Image(node) => {
-                let sooner = SOONER * pane.axis.component(lit.w, lit.h);
+            CulledItem::Image(node) => {
+                let sooner = IMAGE_MARGIN * pane.axis.component(lit.w, lit.h);
                 let lit = stretched(lit, pane.axis, sooner, sooner);
                 overlap(self.nodes.frames[node], lit)
             }
         }
     }
 
-    pub(super) fn light_thing(&mut self, scene: &mut Scene, thing: Thing, scale: f32) {
+    pub(super) fn cull_item(&mut self, scene: &mut Scene, thing: CulledItem, scale: f32) {
         let Some(pane) = self.pane_with(thing) else {
             return;
         };
         let pane = &self.panes[pane];
         match thing {
-            Thing::Text(label) => {
+            CulledItem::Text(label) => {
                 let lit = pane.culls.then(|| pane.lit.unwrap_or_default());
                 let size = self.labels.all[label]
                     .as_ref()
                     .map_or(0.0, |label| label.paragraph.style().size);
-                let detail = pane.detail.min((LARGEST_EM / (size * scale)).max(1.0));
-                self.light_text(scene, label, lit, scale * detail);
+                let detail = pane
+                    .detail
+                    .min((MAX_PIXELS_PER_EM / (size * scale)).max(1.0));
+                self.cull_text(scene, label, lit, scale * detail);
             }
-            Thing::Image(node) => {
+            CulledItem::Image(node) => {
                 let near = !pane.culls || self.is_near(pane, thing);
                 let detail = pane.detail;
                 self.place_picture(scene, node, near, scale, detail);
@@ -324,14 +336,14 @@ impl Host {
         }
     }
 
-    fn light_text(&mut self, scene: &mut Scene, label: usize, lit: Option<Rect>, scale: f32) {
+    fn cull_text(&mut self, scene: &mut Scene, label: usize, lit: Option<Rect>, scale: f32) {
         let Some(text) = self.labels.system.as_mut() else {
             return;
         };
         let label = self.labels.all[label].as_mut().expect("mounted label");
         let rows = match is_empty(label.frame) {
             true => 0..0,
-            false => label.rows_in(lit),
+            false => label.visible_rows(lit),
         };
         let change = label.paragraph.take_change();
         let shape = (label.paragraph.alignment_width(), scale);
@@ -343,19 +355,19 @@ impl Host {
         let emitted = &mut self.labels.emitted;
         let at = label.origin;
         if rows.is_empty() {
-            label.leave(&mut scene[label.layer]);
+            label.remove_glyphs(&mut scene[label.layer]);
         } else if stay.is_empty() {
             text.emit(&label.paragraph, rows.clone(), scale, scene, emitted);
-            label.show(&mut scene[label.layer], None, emitted);
+            label.show_glyphs(&mut scene[label.layer], None, emitted);
         } else {
             let layer = &mut scene[label.layer];
             if label.rows != rows {
-                keep(&mut layer.glyphs, &mut label.glyphs, &stay);
-                keep(&mut layer.pictures, &mut label.pictures, &stay);
+                retain_rows(&mut layer.glyphs, &mut label.glyphs, &stay);
+                retain_rows(&mut layer.pictures, &mut label.pictures, &stay);
             }
             if label.drawn_at != at {
-                shift(&mut layer.glyphs, &label.glyphs, at);
-                shift(&mut layer.pictures, &label.pictures, at);
+                move_instances(&mut layer.glyphs, &label.glyphs, at);
+                move_instances(&mut layer.pictures, &label.pictures, at);
             }
             let changed = match change {
                 Change::Rows(rows) => rows.start.max(stay.start)..rows.end.min(stay.end),
@@ -364,7 +376,7 @@ impl Host {
             for part in [changed, rows.start..stay.start, stay.end..rows.end] {
                 if !part.is_empty() {
                     text.emit(&label.paragraph, part.clone(), scale, scene, emitted);
-                    label.show(&mut scene[label.layer], Some(&part), emitted);
+                    label.show_glyphs(&mut scene[label.layer], Some(&part), emitted);
                 }
             }
         }
@@ -375,7 +387,7 @@ impl Host {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Kept<S> {
+pub(super) struct Instance<S> {
     pub(super) slot: SlotId<S>,
     at: [f32; 2],
     row: u32,
@@ -395,14 +407,14 @@ fn colors(emitted: &[EmittedGlyph]) -> impl Iterator<Item = (&EmittedGlyph, Imag
     })
 }
 
-fn places<S>(kept: &[Kept<S>], rows: &Range<usize>) -> Range<usize> {
+fn places<S>(kept: &[Instance<S>], rows: &Range<usize>) -> Range<usize> {
     let before = |end: usize| kept.partition_point(|one| (one.row as usize) < end);
     before(rows.start)..before(rows.end)
 }
 
-fn replace<'a, S: Copy + Default + PartialEq>(
+fn replace_instances<'a, S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
-    kept: &mut Vec<Kept<S>>,
+    kept: &mut Vec<Instance<S>>,
     places: Range<usize>,
     mut emitted: impl Iterator<Item = (&'a EmittedGlyph, S)>,
     [x, y]: [f32; 2],
@@ -424,7 +436,7 @@ fn replace<'a, S: Copy + Default + PartialEq>(
         }
         return;
     }
-    let more = emitted.map(|(EmittedGlyph { rect, row, .. }, style)| Kept {
+    let more = emitted.map(|(EmittedGlyph { rect, row, .. }, style)| Instance {
         slot: store.insert(place(*rect), style),
         at: [rect.x, rect.y],
         row: *row,
@@ -432,9 +444,9 @@ fn replace<'a, S: Copy + Default + PartialEq>(
     kept.splice(next..next, more);
 }
 
-fn keep<S: Copy + Default + PartialEq>(
+fn retain_rows<S: Copy + Default + PartialEq>(
     store: &mut Store<S>,
-    kept: &mut Vec<Kept<S>>,
+    kept: &mut Vec<Instance<S>>,
     rows: &Range<usize>,
 ) {
     let Range { start, end } = places(kept, rows);
@@ -446,7 +458,11 @@ fn keep<S: Copy + Default + PartialEq>(
     }
 }
 
-fn shift<S: Copy + Default + PartialEq>(store: &mut Store<S>, kept: &[Kept<S>], [x, y]: [f32; 2]) {
+fn move_instances<S: Copy + Default + PartialEq>(
+    store: &mut Store<S>,
+    kept: &[Instance<S>],
+    [x, y]: [f32; 2],
+) {
     for one in kept {
         store.set_position(one.slot, x + one.at[0], y + one.at[1]);
     }

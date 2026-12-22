@@ -6,21 +6,21 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Scene, Track};
 
-use super::bindings::Motion;
+use super::bindings::ReactiveMotion;
 use super::glide::Glide;
 use super::placing::flush;
 use super::{Host, with};
-use crate::animation::{self, Course};
+use crate::animation::{self, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
 
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
-pub(super) const MOST_STEPS: u32 = 600;
-const HOPELESS: u8 = 30;
-const MOST_PANES: usize = 64;
+pub(super) const MAX_BAKED_STEPS: u32 = 600;
+const FRAMES_UNTIL_RETRY: u8 = 30;
+const MAX_BAKED_PANES: usize = 64;
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct Pose {
+pub(super) struct MotionValues {
     offset: Option<[f32; 2]>,
     opacity: Option<f32>,
     scale: Option<f32>,
@@ -30,9 +30,9 @@ pub(super) struct Pose {
     lag: Option<f32>,
 }
 
-impl Motion {
-    pub(super) fn read(&self) -> Pose {
-        Pose {
+impl ReactiveMotion {
+    pub(super) fn read(&self) -> MotionValues {
+        MotionValues {
             offset: self.offset.as_ref().map(|by| by()),
             opacity: self.opacity.as_ref().map(|opacity| opacity()),
             scale: self.scale.as_ref().map(|by| by()),
@@ -44,27 +44,27 @@ impl Motion {
     }
 }
 
-type Mover = (usize, Rc<Motion>);
+type MovingPane = (usize, Rc<ReactiveMotion>);
 
-struct Path {
+struct PanePath {
     pane: usize,
-    places: Vec<Placement>,
+    placements: Vec<Placement>,
     stretched: Vec<Placement>,
-    thumb: Vec<Placement>,
+    indicator: Vec<Placement>,
 }
 
 #[derive(Default)]
 pub(super) struct Motions {
-    pub(super) by_pane: Vec<Option<(Effect, Rc<Motion>)>>,
-    pub(super) baked: Vec<(usize, Rc<Motion>)>,
+    pub(super) by_pane: Vec<Option<(Effect, Rc<ReactiveMotion>)>>,
+    pub(super) baked: Vec<(usize, Rc<ReactiveMotion>)>,
     pub(super) glides: Vec<Glide>,
-    pub(super) strayed: bool,
-    pub(super) restless: u8,
+    pub(super) may_retry: bool,
+    pub(super) skip_frames: u8,
     pub(super) sharpen_at: Option<Instant>,
 }
 
 impl Host {
-    pub(super) fn pose(&mut self, pane: usize, pose: &Pose) {
+    pub(super) fn apply_motion(&mut self, pane: usize, pose: &MotionValues) {
         if let Some(by) = pose.offset {
             self.set_offset(pane, by);
         }
@@ -88,14 +88,14 @@ impl Host {
         }
     }
 
-    pub(super) fn keep_motion(&mut self, pane: usize, effect: Effect, motion: Rc<Motion>) {
+    pub(super) fn set_motion(&mut self, pane: usize, effect: Effect, motion: Rc<ReactiveMotion>) {
         if self.motions.by_pane.len() <= pane {
             self.motions.by_pane.resize_with(pane + 1, || None);
         }
         self.motions.by_pane[pane] = Some((effect, motion));
     }
 
-    fn mover(&self, reader: Effect) -> Option<Mover> {
+    fn moving_pane(&self, reader: Effect) -> Option<MovingPane> {
         let mut motions = self.motions.by_pane.iter().enumerate();
         motions.find_map(|(pane, kept)| {
             let (effect, motion) = kept.as_ref()?;
@@ -103,49 +103,49 @@ impl Host {
         })
     }
 
-    fn paths(&self, moved: &[usize]) -> Option<Vec<Path>> {
+    fn moving_paths(&self, moved: &[usize]) -> Option<Vec<PanePath>> {
         let mut goes = vec![false; self.panes.all.len()];
         let mut paths = Vec::new();
         for &pane in &self.panes.order {
             goes[pane] = moved.contains(&pane) || (pane != 0 && goes[self.panes[pane].parent]);
             if goes[pane] {
-                paths.push(Path {
+                paths.push(PanePath {
                     pane,
-                    places: Vec::new(),
+                    placements: Vec::new(),
                     stretched: Vec::new(),
-                    thumb: Vec::new(),
+                    indicator: Vec::new(),
                 });
             }
         }
-        (paths.len() <= MOST_PANES).then_some(paths)
+        (paths.len() <= MAX_BAKED_PANES).then_some(paths)
     }
 
-    fn trace(
+    fn record_step(
         &mut self,
-        movers: &[Mover],
-        poses: &[Pose],
-        paths: &mut [Path],
+        movers: &[MovingPane],
+        poses: &[MotionValues],
+        paths: &mut [PanePath],
         now: Instant,
         at_rest: bool,
     ) {
         let scale = self.view.2;
         for ((pane, _), pose) in movers.iter().zip(poses) {
-            self.pose(*pane, pose);
+            self.apply_motion(*pane, pose);
         }
         for path in paths {
-            let viewport = self.settle_pane(path.pane, scale, at_rest);
+            let viewport = self.resolve_pane(path.pane, scale, at_rest);
             let pane = &self.panes[path.pane];
-            path.places.push(pane.placement());
+            path.placements.push(pane.placement());
             path.stretched
-                .extend(pane.stretched().map(|(_, place)| place));
+                .extend(pane.box_placement().map(|(_, place)| place));
             if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
                 thumb.follow(pane, now);
-                path.thumb.push(thumb.placement(pane, viewport, scale));
+                path.indicator.push(thumb.placement(pane, viewport, scale));
             }
         }
     }
 
-    fn play(&mut self, scene: &mut Scene, paths: Vec<Path>, start: Instant) {
+    fn play_paths(&mut self, scene: &mut Scene, paths: Vec<PanePath>, start: Instant) {
         let mut send = |layer: LayerId, places: &[Placement]| match places
             .windows(2)
             .all(|pair| pair[0] == pair[1])
@@ -156,24 +156,27 @@ impl Host {
         for path in paths {
             let pane = &self.panes[path.pane];
             for layer in pane.layers.iter() {
-                send(layer, &path.places);
+                send(layer, &path.placements);
             }
             if let Some(stretch) = &pane.stretch {
                 send(stretch.layer, &path.stretched);
             }
             if let Some(thumb) = &pane.indicator {
-                send(thumb.layer, &path.thumb);
+                send(thumb.layer, &path.indicator);
             }
         }
-        self.due.scroll = false;
+        self.pending.scroll = false;
     }
 }
 
-pub(crate) fn is_told() -> bool {
-    animation::is_baked() || with(|host| !host.motions.glides.is_empty())
+pub(crate) fn is_baked() -> bool {
+    animation::has_baked() || with(|host| !host.motions.glides.is_empty())
 }
 
-fn movers(courses: &[(Signal<f32>, Course, f64)], coasting: &[usize]) -> Option<Vec<Mover>> {
+fn moving_panes(
+    courses: &[(Signal<f32>, Trajectory, f64)],
+    coasting: &[usize],
+) -> Option<Vec<MovingPane>> {
     let mut readers = Vec::new();
     for (signal, ..) in courses {
         readers.extend(signal.readers()?);
@@ -184,9 +187,9 @@ fn movers(courses: &[(Signal<f32>, Course, f64)], coasting: &[usize]) -> Option<
         let others = position.readers()?.into_iter();
         readers.extend(others.filter(|reader| Some(*reader) != tie));
     }
-    let mut movers: Vec<Mover> = Vec::new();
+    let mut movers: Vec<MovingPane> = Vec::new();
     for reader in readers {
-        let mover = with(|host| host.mover(reader))?;
+        let mover = with(|host| host.moving_pane(reader))?;
         if movers.iter().all(|(pane, _)| *pane != mover.0) {
             movers.push(mover);
         }
@@ -195,36 +198,39 @@ fn movers(courses: &[(Signal<f32>, Course, f64)], coasting: &[usize]) -> Option<
 }
 
 pub(crate) fn bake(scene: &mut Scene) -> bool {
-    let courses = animation::courses();
-    let Some(coasting) = with(|host| host.is_calm().then(|| host.coasting()).flatten()) else {
+    let courses = animation::trajectories();
+    let Some(coasting) = with(|host| host.can_bake().then(|| host.panes_with_inertia()).flatten())
+    else {
         return false;
     };
-    if (courses.is_empty() && coasting.is_empty()) || is_told() {
+    if (courses.is_empty() && coasting.is_empty()) || is_baked() {
         return false;
     }
     let after = |step: u32| f64::from(step) * BAKE_STEP.as_secs_f64();
     let over = |step: u32| {
         let mut courses = courses.iter();
-        courses.all(|(_, course, elapsed)| course.at(elapsed + after(step)).over)
+        courses.all(|(_, course, elapsed)| course.sample(elapsed + after(step)).is_over)
     };
     let start = clock::now();
-    if movers(&courses, &coasting).is_none() || !with(|host| host.foresee(&coasting, start)) {
+    if moving_panes(&courses, &coasting).is_none()
+        || !with(|host| host.compute_glides(&coasting, start))
+    {
         return false;
     }
     if !coasting.is_empty() {
         mount_ahead(scene);
     }
-    let rest = (1..MOST_STEPS).find(|step| over(*step));
+    let rest = (1..MAX_BAKED_STEPS).find(|step| over(*step));
     let told = rest
-        .zip(movers(&courses, &coasting))
+        .zip(moving_panes(&courses, &coasting))
         .and_then(|(rest, movers)| {
             let moved = movers.iter().map(|(pane, _)| *pane);
             let moved: Vec<usize> = moved.chain(coasting).collect();
-            Some((rest, with(|host| host.paths(&moved))?, movers))
+            Some((rest, with(|host| host.moving_paths(&moved))?, movers))
         });
     let Some((rest, mut paths, movers)) = told else {
-        thaw();
-        with(|host| host.motions.restless = HOPELESS);
+        unbake();
+        with(|host| host.motions.skip_frames = FRAMES_UNTIL_RETRY);
         return false;
     };
     let glides = with(|host| std::mem::take(&mut host.motions.glides));
@@ -232,75 +238,75 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     let mut responses = Responses::default();
     let mut lasts = vec![last; courses.len()];
     for path in &mut paths {
-        path.places.reserve_exact(last as usize + 1);
+        path.placements.reserve_exact(last as usize + 1);
     }
     for step in 0..=last {
         for ((signal, course, elapsed), lasts) in courses.iter().zip(&mut lasts) {
-            let moment = course.at_among(elapsed + after(step), &mut responses);
+            let moment = course.sample_shared(elapsed + after(step), &mut responses);
             signal.set_untracked(moment.value);
-            if moment.over {
+            if moment.is_over {
                 *lasts = step.min(*lasts);
             }
         }
-        for (position, scrolled) in with(|host| host.put(&glides, step)) {
+        for (position, scrolled) in with(|host| host.place_glides(&glides, step)) {
             position.set_untracked(scrolled);
         }
-        let read = |(_, motion): &Mover| untrack(|| motion.read());
-        let poses: Vec<Pose> = movers.iter().map(read).collect();
+        let read = |(_, motion): &MovingPane| untrack(|| motion.read());
+        let poses: Vec<MotionValues> = movers.iter().map(read).collect();
         let now = start + BAKE_STEP * step;
-        with(|host| host.trace(&movers, &poses, &mut paths, now, step == last));
+        with(|host| host.record_step(&movers, &poses, &mut paths, now, step == last));
     }
     with(|host| {
         for path in &paths {
-            host.note_growth(path.pane);
+            host.note_scale(path.pane);
         }
-        host.play(scene, paths, start);
+        host.play_paths(scene, paths, start);
         host.motions.baked = movers;
         host.motions.glides = glides;
-        host.light(scene, host.view.2);
+        host.update_culling(scene, host.view.2);
     });
     animation::set_baked(start, lasts.into_iter().map(|steps| BAKE_STEP * steps));
     with(|host| {
         host.place_handles(scene, host.view.2);
-        host.place_mark(scene, host.view.2);
+        host.place_focus_ring(scene, host.view.2);
     });
-    catch_up(start);
+    update_signals(start);
     true
 }
 
 fn mount_ahead(scene: &mut Scene) {
     let (width, height, scale) = with(|host| {
-        host.due.scroll = false;
+        host.pending.scroll = false;
         host.view
     });
     flush(scene, width, height, scale);
 }
 
-pub(crate) fn catch_up(now: Instant) {
-    animation::catch_up(now);
-    for (position, scrolled) in with(|host| host.catch_up_glides(now)) {
+pub(crate) fn update_signals(now: Instant) {
+    animation::update_baked(now);
+    for (position, scrolled) in with(|host| host.update_glides(now)) {
         position.set_untracked(scrolled);
     }
 }
 
-pub(crate) fn thaw() {
-    thaw_at(clock::now());
+pub(crate) fn unbake() {
+    unbake_at(clock::now());
 }
 
-pub(crate) fn thaw_at(now: Instant) {
-    if !is_told() {
+pub(crate) fn unbake_at(now: Instant) {
+    if !is_baked() {
         return;
     }
-    animation::take_back(now);
-    for (position, scrolled) in with(|host| host.take_back_glides(now)) {
+    animation::unbake(now);
+    for (position, scrolled) in with(|host| host.unbake_glides(now)) {
         position.set_untracked(scrolled);
     }
     for (pane, motion) in with(|host| std::mem::take(&mut host.motions.baked)) {
         let pose = untrack(|| motion.read());
         with(|host| {
             if host.motions.by_pane.get(pane).is_some_and(Option::is_some) {
-                host.pose(pane, &pose);
-                host.due.scroll = true;
+                host.apply_motion(pane, &pose);
+                host.pending.scroll = true;
             }
         });
     }

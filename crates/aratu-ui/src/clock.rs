@@ -4,17 +4,17 @@ use std::cell::Cell;
 use std::time::Instant;
 
 thread_local! {
-    static TOLD: Cell<Option<Instant>> = const { Cell::new(None) };
+    static OVERRIDE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 pub(crate) fn now() -> Instant {
-    TOLD.get().unwrap_or_else(Instant::now)
+    OVERRIDE.get().unwrap_or_else(Instant::now)
 }
 
-pub(crate) fn is_told() -> bool {
-    TOLD.get().is_some()
+pub(crate) fn is_overridden() -> bool {
+    OVERRIDE.get().is_some()
 }
 
-pub(crate) fn tell(time: Option<Instant>) {
-    TOLD.set(time);
+pub(crate) fn set_override(time: Option<Instant>) {
+    OVERRIDE.set(time);
 }

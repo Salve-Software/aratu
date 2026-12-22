@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
 
-use super::light::Thing;
+use super::light::CulledItem;
 use super::{Host, with};
 use crate::{animation, clock};
 
-const STILL: Duration = Duration::from_millis(120);
+const SHARPEN_DELAY: Duration = Duration::from_millis(120);
 
 fn detail_for(by: f32) -> f32 {
     match by > 1.01 {
@@ -18,16 +18,16 @@ fn detail_for(by: f32) -> f32 {
 }
 
 impl Host {
-    pub(super) fn note_growth(&mut self, index: usize) {
+    pub(super) fn note_scale(&mut self, index: usize) {
         let pane = &mut self.panes.all[index];
         let by = pane.transform.scale();
         if std::mem::replace(&mut pane.grown, by) != by && detail_for(by) != pane.detail {
-            self.motions.sharpen_at = Some(clock::now() + STILL);
+            self.motions.sharpen_at = Some(clock::now() + SHARPEN_DELAY);
         }
     }
 
     pub(super) fn is_due_to_sharpen(&self, now: Instant) -> bool {
-        let still = !animation::is_baked() && self.motions.glides.is_empty();
+        let still = !animation::has_baked() && self.motions.glides.is_empty();
         still && self.motions.sharpen_at.is_some_and(|at| at <= now)
     }
 
@@ -47,13 +47,13 @@ impl Host {
         for node in 0..self.pictures.of_node.len() {
             let pane = self.pane_of_image(node);
             if pane.is_some_and(|pane| changed.contains(&pane)) {
-                self.light_thing(scene, Thing::Image(node), scale);
+                self.cull_item(scene, CulledItem::Image(node), scale);
             }
         }
         for label in 0..self.labels.all.len() {
             let label_pane = self.labels.all[label].as_ref().and_then(|label| label.pane);
             if label_pane.is_some_and(|pane| changed.contains(&pane)) {
-                self.light_thing(scene, Thing::Text(label), scale);
+                self.cull_item(scene, CulledItem::Text(label), scale);
             }
         }
     }
@@ -61,7 +61,7 @@ impl Host {
 
 pub(crate) fn sharpen_due() -> Option<Instant> {
     let at = with(|host| host.motions.sharpen_at)?;
-    Some(animation::baked_until().map_or(at, |until| at.max(until)))
+    Some(animation::next_wake().map_or(at, |until| at.max(until)))
 }
 
 #[cfg(test)]

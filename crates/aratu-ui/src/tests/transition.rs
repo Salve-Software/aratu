@@ -104,7 +104,7 @@ fn content_comes_from_away_and_leaves_there() {
     assert!(down > 0.0 && down < 20.0 && seen > 0.0 && seen < 1.0);
     pass(&mut scene, 5.0);
     assert_eq!(drawn(&scene, NOTE), []);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn what_is_there_from_the_start_does_not_come() {
     let mut scene = open(root);
     assert_eq!(drawn(&scene, NOTE), [(0.0, 1.0)]);
     assert_eq!(drawn(&scene, REST), [(50.0, 1.0), (80.0, 1.0)]);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 
     items.set(vec![1, 2, 3]);
     flush(&mut scene);
@@ -200,21 +200,21 @@ fn content_on_its_way_out_is_neither_touched_nor_read() {
         .child(show(move || shown.get(), content).absolute().top(0.0));
     let mut scene = open(root);
     let [undo, field] = ["Undo", "Name"].map(|label| {
-        let mut read = access::access().into_iter();
+        let mut read = access::elements().into_iter();
         read.find(|one| one.label == label).expect("it is read").id
     });
-    access::assist(field, AccessAction::Activate);
+    access::perform(field, AccessAction::Activate);
     writing::type_text("a");
     assert_eq!(value.get(), "a");
     testing::pointer_down(&mut scene, 10.0, 10.0, true, 0.0);
 
     shown.set(false);
     flush(&mut scene);
-    assert_eq!(access::access().len(), 0);
+    assert_eq!(access::elements().len(), 0);
     writing::type_text("b");
     assert_eq!(value.get(), "a", "the focus left");
     testing::pointer_up(&scene, 10.0, 10.0, 0.1);
-    access::assist(undo, AccessAction::Activate);
+    access::perform(undo, AccessAction::Activate);
     assert_eq!(taps.get(), 0, "the finger and the reader were on what left");
     gestures::listeners::tap(
         gestures::listeners::tappable_at(&scene, 10.0, 10.0).expect("what is under it"),
@@ -306,7 +306,7 @@ fn content_out_of_sight_is_gone_at_once() {
     shown.set(false);
     flush(&mut scene);
     assert_eq!(drawn(&scene, NOTE), []);
-    assert!(!animation::running());
+    assert!(!animation::needs_frames());
 }
 
 #[test]
@@ -319,8 +319,8 @@ fn a_way_in_and_a_way_out_are_told_to_the_scene_at_once() {
         shown.set(want);
         flush(&mut scene);
         assert!(baking::bake(&mut scene));
-        assert!(!animation::running());
-        baking::thaw();
+        assert!(!animation::needs_frames());
+        baking::unbake();
         pass(&mut scene, 5.0);
         assert_eq!(drawn(&scene, NOTE).len(), usize::from(want));
     }

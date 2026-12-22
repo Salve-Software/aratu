@@ -6,56 +6,56 @@ use aratu_scene::{Rect, Scene};
 use super::Host;
 use super::placing::intersection;
 use crate::Spring;
-use crate::element::motion::Shift;
+use crate::element::motion::LayoutAnimation;
 
-pub(super) struct Shifting {
-    shift: Shift,
+pub(super) struct AnimatedLayout {
+    shift: LayoutAnimation,
     place: Option<[f32; 2]>,
 }
 
-impl Shifting {
+impl AnimatedLayout {
     pub(super) fn model(&self) -> Spring {
-        self.shift.model
+        self.shift.spring
     }
 
-    pub(super) fn down(&self) -> f32 {
-        self.shift.aside[1].get_untracked()
+    pub(super) fn current_offset(&self) -> f32 {
+        self.shift.offset[1].get_untracked()
     }
 
-    pub(super) fn lowered(&self, by: f32) -> Aside {
-        (self.shift.aside[1], by, self.shift.model)
+    pub(super) fn start_from(&self, by: f32) -> SpringStart {
+        (self.shift.offset[1], by, self.shift.spring)
     }
 }
 
-pub(crate) type Aside = (Signal<f32>, f32, Spring);
+pub(crate) type SpringStart = (Signal<f32>, f32, Spring);
 
 impl Host {
-    pub(super) fn add_shift(&mut self, node: usize, shift: Shift) {
-        self.passing
+    pub(super) fn add_layout_animation(&mut self, node: usize, shift: LayoutAnimation) {
+        self.exits
             .shifts
-            .insert(node, Shifting { shift, place: None });
+            .insert(node, AnimatedLayout { shift, place: None });
     }
 
-    pub(super) fn forget_place(&mut self, node: usize) {
-        if let Some(shifting) = self.passing.shifts.get_mut(&node) {
+    pub(super) fn reset_layout_animation(&mut self, node: usize) {
+        if let Some(shifting) = self.exits.shifts.get_mut(&node) {
             shifting.place = None;
         }
     }
 
-    pub(super) fn follow_place(
+    pub(super) fn animate_from_last(
         &mut self,
         scene: &mut Scene,
         node: usize,
         place: [f32; 2],
         frame: Rect,
     ) {
-        let Some(shifting) = self.passing.shifts.get_mut(&node) else {
+        let Some(shifting) = self.exits.shifts.get_mut(&node) else {
             return;
         };
         let shift = shifting.shift;
         let place_now = (frame.w.max(frame.h) > 0.0).then_some(place);
         let before = std::mem::replace(&mut shifting.place, place_now);
-        let Some((before, _)) = before.zip(place_now).filter(|_| !self.passing.still) else {
+        let Some((before, _)) = before.zip(place_now).filter(|_| !self.exits.still) else {
             return;
         };
         let was = self.nodes.frames[node];
@@ -67,19 +67,19 @@ impl Host {
         if [moved, grown] == [[0.0; 2]; 2] || self.shows_another_row(node) {
             return;
         }
-        let [x, y] = shift.aside.map(|aside| aside.get_untracked());
+        let [x, y] = shift.offset.map(|aside| aside.get_untracked());
         let was = was.at(frame.x - moved[0] + x, frame.y - moved[1] + y);
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
-            self.note_spring(node, shift.model);
+            self.note_spring(node, shift.spring);
             if grown != [0.0; 2] {
-                self.part_box(scene, node);
+                self.separate_box(scene, node);
             }
-            let ways = shift.aside.into_iter().zip(moved);
+            let ways = shift.offset.into_iter().zip(moved);
             let ways = ways.chain(shift.stretch.into_iter().zip(grown));
             let ways = ways.filter(|(_, by)| *by != 0.0);
-            self.passing
+            self.exits
                 .shifted
-                .extend(ways.map(|(aside, by)| (aside, -by, shift.model)));
+                .extend(ways.map(|(aside, by)| (aside, -by, shift.spring)));
         }
     }
 
@@ -95,7 +95,7 @@ impl Host {
             return false;
         };
         let around = &self.panes[self.panes[own].parent];
-        let [x, y] = around.shift;
+        let [x, y] = around.origin;
         let shown = around.transform.bounds(frame.at(frame.x + x, frame.y + y));
         let (width, height, _) = self.view;
         let window = Rect::new(0.0, 0.0, width, height);

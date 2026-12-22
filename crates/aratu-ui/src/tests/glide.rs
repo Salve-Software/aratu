@@ -64,7 +64,7 @@ fn a_paged_element_is_told_its_way_to_the_page_and_ends_there() {
     assert_eq!(*places.last().expect("a way"), -VIEW.1, "one page on");
     assert!(places.iter().all(|at| *at >= -VIEW.1), "never past it");
 
-    baking::thaw_at(start);
+    baking::unbake_at(start);
     flush(&mut scene);
     for (step, place) in places.iter().enumerate().skip(1) {
         testing::coast(1.0 / 120.0);
@@ -86,13 +86,13 @@ fn a_coasting_element_is_told_to_go_where_frames_would_take_it() {
 
         let start = Instant::now();
         assert!(baking::bake(&mut scene));
-        assert!(!scrolling::is_coasting(), "no frame is needed");
+        assert!(!scrolling::needs_inertia_frames(), "no frame is needed");
         let told = told(&scene);
         assert_eq!(told.len(), 2, "the content and its thumb");
 
-        baking::thaw_at(start);
+        baking::unbake_at(start);
         flush(&mut scene);
-        assert!(scrolling::is_coasting(), "told by frames again");
+        assert!(scrolling::needs_inertia_frames(), "told by frames again");
         for step in 1..told[0].1.len() {
             testing::coast(1.0 / 120.0);
             flush(&mut scene);
@@ -102,7 +102,7 @@ fn a_coasting_element_is_told_to_go_where_frames_would_take_it() {
                 assert!((shown - told).abs() <= 1.0, "{step}: {shown} and {told}");
             }
         }
-        assert!(!scrolling::is_coasting(), "both end at once");
+        assert!(!scrolling::needs_inertia_frames(), "both end at once");
     }
 }
 
@@ -124,7 +124,7 @@ fn a_thumb_is_in_sight_all_along_a_glide() {
     let track = scene[thumb].track().expect("it goes along");
     let shown = track.places().iter().skip(1);
     assert!(shown.clone().count() > 100 && shown.clone().all(|place| place.opacity == 1.0));
-    let stays = indicator::thumb_due().expect("it fades later") - rest;
+    let stays = indicator::next_indicator_fade().expect("it fades later") - rest;
     assert!(
         (280..=300).contains(&stays.as_millis()),
         "{stays:?} at rest"
@@ -146,7 +146,7 @@ fn rows_are_mounted_before_they_show_and_seldom() {
     );
 
     let (mut wakes, mut gone) = (0, Duration::ZERO);
-    while baking::is_told() {
+    while baking::is_baked() {
         let now = Instant::now();
         let due = glide::glide_due().expect("something is on its way");
         let wait = due.saturating_duration_since(now);
@@ -154,7 +154,7 @@ fn rows_are_mounted_before_they_show_and_seldom() {
         assert_eq!(bare, 0, "steps with a row missing, {gone:?} in");
         testing::pass(wait);
         gone += wait;
-        baking::catch_up(Instant::now());
+        baking::update_signals(Instant::now());
         flush(&mut scene);
         wakes += 1;
         assert!(wakes < 200, "it never ends");
@@ -163,7 +163,7 @@ fn rows_are_mounted_before_they_show_and_seldom() {
     assert!((2.5..4.5).contains(&gone.as_secs_f32()), "{gone:?}");
     assert!(wakes < 60, "{wakes} wakes in place of 420 frames");
     assert!(position.get() > 5_900.0, "{}", position.get());
-    assert!(!scrolling::is_coasting());
+    assert!(!scrolling::needs_inertia_frames());
 }
 
 #[test]
@@ -175,17 +175,17 @@ fn a_finger_stops_a_glide_where_it_shows() {
     assert!(baking::bake(&mut scene));
 
     testing::pass(Duration::from_millis(250));
-    baking::catch_up(Instant::now());
+    baking::update_signals(Instant::now());
     let shown = position.get();
     let expected = 2_000.0 * (1.0 - (-2.002_f64 * 0.25).exp()) / 2.002;
     if cfg!(not(target_os = "android")) {
         assert!((shown - expected).abs() < 25.0, "{shown} for {expected}");
     }
-    baking::thaw();
+    baking::unbake();
     flush(&mut scene);
     testing::drag_begin(&scene, 200.0, 400.0, 0.0);
 
-    assert!(!scrolling::is_coasting(), "the finger holds it");
+    assert!(!scrolling::needs_inertia_frames(), "the finger holds it");
     assert!((position.get() - shown).abs() < 25.0);
     let layer = scene.hit_test(200.0, 400.0).expect("a row").layer;
     assert!((f64::from(scene[layer].offset()[1]) + position.get()).abs() <= 1.0);
@@ -202,7 +202,7 @@ fn the_position_written_during_a_glide_ends_it() {
     position.set(500.0);
     flush(&mut scene);
 
-    assert!(!baking::is_told() && !scrolling::is_coasting());
+    assert!(!baking::is_baked() && !scrolling::needs_inertia_frames());
     assert_eq!(position.get(), 500.0);
     let layer = scene.hit_test(200.0, 400.0).expect("a row").layer;
     assert_eq!(scene[layer].offset(), [0.0, -500.0]);
@@ -244,7 +244,7 @@ fn a_glide_whose_position_is_read_stays_on_frames() {
 
     assert!(!baking::bake(&mut scene));
 
-    assert!(scrolling::is_coasting());
+    assert!(scrolling::needs_inertia_frames());
     assert!(told(&scene).is_empty());
 }
 
@@ -256,7 +256,7 @@ fn a_list_that_learns_its_heights_stays_on_frames() {
     testing::coast(0.0);
 
     assert!(!baking::bake(&mut scene));
-    assert!(scrolling::is_coasting());
+    assert!(scrolling::needs_inertia_frames());
 }
 
 #[test]
@@ -270,10 +270,10 @@ fn rows_that_move_parts_of_their_own_are_told_with_the_list() {
     let before = told(&scene).len();
 
     testing::pass(Duration::from_millis(120));
-    baking::catch_up(Instant::now());
+    baking::update_signals(Instant::now());
     flush(&mut scene);
-    assert!(!baking::is_told(), "a new row has a layer nobody told");
-    assert!(scrolling::is_coasting());
+    assert!(!baking::is_baked(), "a new row has a layer nobody told");
+    assert!(scrolling::needs_inertia_frames());
 
     assert!(baking::bake(&mut scene), "told again in the same frame");
     assert!(told(&scene).len() > before);

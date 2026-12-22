@@ -10,7 +10,7 @@ use crate::host::{
 };
 use crate::{Element, animation, back, clock, link, saved, task, timer};
 
-pub(crate) struct Screen<R, F> {
+pub(crate) struct ScreenApp<R, F> {
     root: Option<R>,
     font: Option<&'static FontFamily>,
     on_frame: F,
@@ -21,7 +21,7 @@ pub(crate) struct Screen<R, F> {
     back: bool,
 }
 
-impl<R, F> Screen<R, F> {
+impl<R, F> ScreenApp<R, F> {
     pub(crate) fn new(root: R, font: Option<&'static FontFamily>, on_frame: F) -> Self {
         Self {
             root: Some(root),
@@ -35,7 +35,7 @@ impl<R, F> Screen<R, F> {
         }
     }
 
-    fn follow_caret(&mut self, cx: &mut Cx) {
+    fn update_shell(&mut self, cx: &mut Cx) {
         if cx.scene.is_dirty() {
             cx.access_changed();
         }
@@ -51,40 +51,41 @@ impl<R, F> Screen<R, F> {
                 None => cx.drop_view(number),
             }
         }
-        if writing::take_summons() {
+        if writing::take_keyboard_request() {
             cx.show_keyboard();
         }
-        if access::take_screen() {
+        if access::take_screen_change() {
             cx.screen_changed();
         }
-        let back = back::leads_somewhere();
+        let back = back::can_go_back();
         if back != self.back {
             self.back = back;
             cx.set_back(back);
         }
-        let hold = gestures::hold_due().map(|due| self.started + Duration::from_secs_f64(due));
-        let rest = animation::baked_until();
+        let hold =
+            gestures::next_long_press().map(|due| self.started + Duration::from_secs_f64(due));
+        let rest = animation::next_wake();
         let wakes = [
             blink,
             hold,
             rest,
             glide::glide_due(),
-            indicator::thumb_due(),
+            indicator::next_indicator_fade(),
             detail::sharpen_due(),
             compact::compact_due(),
-            writing::pull_due(),
+            writing::next_autoscroll(),
             timer::next(),
         ];
         for at in wakes.into_iter().flatten() {
             cx.request_frame_at(at);
         }
-        if animation::running() || scrolling::is_coasting() {
+        if animation::needs_frames() || scrolling::needs_inertia_frames() {
             cx.request_frame();
         }
     }
 }
 
-impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
+impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
     fn start(&mut self, cx: &mut Cx) {
         pictures::set_waker(cx.waker());
         task::set_waker(cx.waker());
@@ -100,13 +101,13 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
         let now = self.started.elapsed().as_secs_f64();
-        baking::catch_up(clock::now());
+        baking::update_signals(clock::now());
         let moves = matches!(
             input,
             Input::Down { .. } | Input::Scroll { .. } | Input::Pinch { .. }
         );
-        if moves && baking::is_told() {
-            baking::thaw();
+        if moves && baking::is_baked() {
+            baking::unbake();
             flush(cx);
         }
         match input {
@@ -118,10 +119,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Move { x, y, pointer } => gestures::finger_move(pointer, [x, y], now),
             Input::Up { x, y, pointer } => {
                 let lifted = gestures::finger_up(cx.scene, pointer, [x, y], now);
-                if lifted.coasting {
+                if lifted.is_scrolling {
                     cx.request_frame();
                 }
-                if lifted.field {
+                if lifted.focuses_field {
                     cx.show_keyboard();
                 }
             }
@@ -145,8 +146,8 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
                 pinches::spread(cx.scene, [x, y], scale, turn, now);
             }
             Input::PinchEnd => pinches::spread_ended(now),
-            Input::Life(life) => surroundings::set_life(cx.scene, life),
-            Input::LowMemory => surroundings::let_go(cx.scene),
+            Input::Life(life) => surroundings::set_app_state(cx.scene, life),
+            Input::LowMemory => surroundings::free_memory(cx.scene),
             Input::Key { key, modifiers } => writing::key(key, modifiers),
             Input::Text(text) => writing::type_text(&text),
             Input::Compose(text) => writing::compose(&text),
@@ -156,11 +157,11 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Resize => {}
         }
         flush(cx);
-        self.follow_caret(cx);
+        self.update_shell(cx);
     }
 
     fn access(&mut self) -> Vec<Access> {
-        access::access()
+        access::elements()
     }
 
     fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
@@ -184,22 +185,22 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
     }
 
     fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
-        baking::catch_up(clock::now());
-        baking::thaw();
-        access::assist(id, action);
+        baking::update_signals(clock::now());
+        baking::unbake();
+        access::perform(id, action);
         flush(cx);
-        self.follow_caret(cx);
+        self.update_shell(cx);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
-        baking::catch_up(clock::now());
-        if gestures::hold(self.started.elapsed().as_secs_f64()) {
+        baking::update_signals(clock::now());
+        if gestures::fire_long_presses(self.started.elapsed().as_secs_f64()) {
             cx.long_pressed();
         }
-        writing::pull_on(clock::now());
+        writing::autoscroll(clock::now());
         timer::run_due(clock::now());
         let animating = (self.on_frame)(tick);
-        scrolling::coast_at(
+        scrolling::advance_inertia(
             tick.delta.as_secs_f32(),
             self.started.elapsed().as_secs_f64(),
         );
@@ -208,7 +209,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         if !animating {
             aratu_shell::trace::within(c"bake", || baking::bake(cx.scene));
         }
-        self.follow_caret(cx);
+        self.update_shell(cx);
         animating
     }
 }

@@ -127,10 +127,10 @@ fn a_press_on_a_field_says_so() {
         writing::text_input().is_none(),
         "the finger may be scrolling"
     );
-    assert!(testing::pointer_up(&scene, 100.0, 35.0, 0.1).field);
+    assert!(testing::pointer_up(&scene, 100.0, 35.0, 0.1).focuses_field);
     assert!(writing::text_input().is_some());
     testing::pointer_down(&mut scene, 390.0, 190.0, true, 1.0);
-    assert!(!testing::pointer_up(&scene, 390.0, 190.0, 1.1).field);
+    assert!(!testing::pointer_up(&scene, 390.0, 190.0, 1.1).focuses_field);
     assert!(writing::text_input().is_none());
     assert!(
         testing::pointer_down(&mut scene, 100.0, 35.0, false, 2.0),

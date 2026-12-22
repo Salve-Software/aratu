@@ -7,57 +7,57 @@ use rustc_hash::FxHashMap;
 use super::fields::field::Field;
 use super::gestures::listeners::tap;
 use super::links::{LinkRef, tap_link};
-use super::mark::Mark;
+use super::mark::FocusRing;
 use super::nodes::NodeRef;
 use super::placing::intersection;
-use super::writing::finish;
+use super::writing::apply_outcome;
 use super::{Host, gestures, with};
 use crate::element::access::AccessSpec;
 use crate::rich::OBJECT;
 
 #[derive(Clone, Copy)]
-struct Placement {
-    shift: [f32; 2],
+struct AccessContext {
+    offset: [f32; 2],
     clip: Option<Rect>,
     transform: Transform,
     row: u64,
     index: Option<u32>,
-    inside: Option<usize>,
+    scroller: Option<usize>,
 }
 
-const PAGE: f32 = 0.85;
+const PAGE_FRACTION: f32 = 0.85;
 
 #[derive(Default)]
-pub(super) struct Reading {
+pub(super) struct AccessibilityState {
     pub(super) specs: FxHashMap<usize, AccessSpec>,
-    pub(super) mark: Mark,
-    pub(super) came: bool,
+    pub(super) focus_ring: FocusRing,
+    pub(super) screen_changed: bool,
 }
 
 impl Host {
-    pub(super) fn access(&self) -> Vec<Access> {
+    pub(super) fn access_elements(&self) -> Vec<Access> {
         let mut read = Vec::new();
         if !self.panes.all.is_empty() && !self.nodes.frames.is_empty() {
-            let screen = Placement {
-                shift: [0.0, 0.0],
+            let screen = AccessContext {
+                offset: [0.0, 0.0],
                 clip: None,
                 transform: Transform::IDENTITY,
                 row: 0,
                 index: None,
-                inside: None,
+                scroller: None,
             };
-            self.visit_access(0, screen, &mut read);
+            self.collect_access(0, screen, &mut read);
         }
         read
     }
 
-    fn visit_access(&self, node: usize, mut placement: Placement, read: &mut Vec<Access>) {
-        let spec = self.reading.specs.get(&node);
-        if spec.is_some_and(|spec| spec.hidden) || self.parents_free(node) {
+    fn collect_access(&self, node: usize, mut placement: AccessContext, read: &mut Vec<Access>) {
+        let spec = self.accessibility.specs.get(&node);
+        if spec.is_some_and(|spec| spec.hidden) || self.is_removed(node) {
             return;
         }
         if let Some(pane) = self.panes.moved[node] {
-            if self.panes[pane].fade <= 0.0 {
+            if self.panes[pane].total_opacity <= 0.0 {
                 return;
             }
             placement = self.placement(pane, placement);
@@ -66,7 +66,7 @@ impl Host {
         if frame.w <= 0.0 || frame.h <= 0.0 {
             return;
         }
-        let [x, y] = placement.shift;
+        let [x, y] = placement.offset;
         let whole = placement
             .transform
             .bounds(frame.at(frame.x + x, frame.y + y));
@@ -85,27 +85,27 @@ impl Host {
             value: String::new(),
             field: None,
             scroll: None,
-            inside: placement.inside,
+            inside: placement.scroller,
             state: AccessState::default(),
             index: placement.index,
         };
         let role = spec
             .and_then(|spec| spec.role)
-            .or_else(|| self.natural_role(node));
+            .or_else(|| self.default_role(node));
         if let Some(role) = role {
             let label = spec.and_then(|spec| spec.label.clone());
             let field = self
                 .fields
                 .by_node
                 .get(&node)
-                .filter(|field| field.writes());
+                .filter(|field| field.is_editable());
             let (label, value) = match field.filter(|_| role == Role::TextField) {
                 Some(field) => {
                     let label = label.unwrap_or_else(|| field.placeholder().to_owned());
-                    (label, field.readable())
+                    (label, field.masked_text())
                 }
                 None => (
-                    label.unwrap_or_else(|| self.texts_inside(node)),
+                    label.unwrap_or_else(|| self.inner_text(node)),
                     spec.and_then(|spec| spec.value.as_ref())
                         .map_or_else(String::new, untrack),
                 ),
@@ -116,15 +116,15 @@ impl Host {
                     value,
                     field: field.map(|field| AccessField {
                         selection: (self.fields.focused == Some(node))
-                            .then(|| field.selected_in_utf16()),
+                            .then(|| field.selection_in_utf16()),
                         secure: field.is_secure(),
                         multiline: field.is_multiline(),
                     }),
-                    state: self.state_of(node),
+                    state: self.access_state(node),
                     ..access(role)
                 });
             }
-            for (link, around, words) in self.links_in(node) {
+            for (link, around, words) in self.links_of(node) {
                 let around = around.at(around.x + x, around.y + y);
                 let seen = intersection(placement.transform.bounds(around), seen);
                 if seen.w > 0.0 && seen.h > 0.0 {
@@ -142,7 +142,7 @@ impl Host {
             let pane = &self.panes[index];
             let mut within = self.placement(index, placement);
             if pane.node.is_some() && pane.extent > 0.0 {
-                within.inside = Some(read.len());
+                within.scroller = Some(read.len());
                 read.push(Access {
                     scroll: Some(AccessScroll {
                         across: pane.axis == Axis::Horizontal,
@@ -159,7 +159,7 @@ impl Host {
             placement = within;
             if let Some(rows) = &pane.rows {
                 let pinned = rows.pinned.iter().map(|pin| (pin.shows, pin.node));
-                let mounted = rows.mounted.iter().map(|row| (row.shows, row.node));
+                let mounted = rows.mounted.iter().map(|row| (row.shown_index, row.node));
                 let mut shown: Vec<(usize, usize)> = Vec::new();
                 for (index, node) in pinned.chain(mounted) {
                     if let Err(place) = shown.binary_search_by_key(&index, |(index, _)| *index) {
@@ -170,23 +170,23 @@ impl Host {
                 for (index, node) in shown {
                     let row = outer.wrapping_add(index as u64 + 1);
                     let index = u32::try_from(index).ok();
-                    let placed = Placement {
+                    let placed = AccessContext {
                         row,
                         index,
                         ..placement
                     };
-                    self.visit_access(node, placed, read);
+                    self.collect_access(node, placed, read);
                 }
                 return;
             }
         }
         for child in self.nodes.tree.children(node) {
-            self.visit_access(child, placement, read);
+            self.collect_access(child, placement, read);
         }
     }
 
-    pub(super) fn turn_page(&mut self, target: NodeRef, on: bool) {
-        let pane = match self.holds(target) && !self.parents_free(target.node) {
+    pub(super) fn scroll_page(&mut self, target: NodeRef, on: bool) {
+        let pane = match self.is_alive(target) && !self.is_removed(target.node) {
             true => self.panes.of_node[target.node],
             false => None,
         };
@@ -195,7 +195,7 @@ impl Host {
         };
         let frame = self.nodes.frames[target.node];
         let pane = &self.panes[index];
-        let page = f64::from(pane.axis.component(frame.w, frame.h) * PAGE);
+        let page = f64::from(pane.axis.component(frame.w, frame.h) * PAGE_FRACTION);
         let to = if on {
             pane.scrolled + page
         } else {
@@ -204,65 +204,62 @@ impl Host {
         let to = to.clamp(0.0, pane.extent);
         self.panes[index].momentum.stop();
         self.panes[index].scrolled = to;
-        self.due.scroll = true;
+        self.pending.scroll = true;
     }
 
     pub(super) fn reveal(&mut self, target: NodeRef) {
-        if !self.holds(target) || self.parents_free(target.node) {
+        if !self.is_alive(target) || self.is_removed(target.node) {
             return;
         }
-        self.reveal_in(
-            self.pane_around(target.node),
-            self.nodes.frames[target.node],
-        );
+        self.reveal_rect(self.pane_of(target.node), self.nodes.frames[target.node]);
     }
 
-    pub(super) fn pane_around(&self, node: usize) -> usize {
+    pub(super) fn pane_of(&self, node: usize) -> usize {
         let outward = |node: &usize| self.nodes.tree.parent(*node);
         let around = std::iter::successors(outward(&node), outward)
             .find_map(|node| self.panes.of_node[node].or(self.panes.moved[node]));
         self.panes.moved[node].or(around).unwrap_or(0)
     }
 
-    fn placement(&self, pane: usize, around: Placement) -> Placement {
+    fn placement(&self, pane: usize, around: AccessContext) -> AccessContext {
         let pane = &self.panes[pane];
-        Placement {
-            shift: pane.shift,
+        AccessContext {
+            offset: pane.origin,
             clip: pane.clip,
             transform: pane.transform,
             ..around
         }
     }
 
-    pub(super) fn parents_free(&self, node: usize) -> bool {
+    pub(super) fn is_removed(&self, node: usize) -> bool {
         node != 0 && self.nodes.tree.parent(node).is_none()
     }
 
-    fn state_of(&self, node: usize) -> AccessState {
-        let spec = self.reading.specs.get(&node);
+    fn access_state(&self, node: usize) -> AccessState {
+        let spec = self.accessibility.specs.get(&node);
         let read =
             |of: fn(&AccessSpec) -> Option<&dyn Fn() -> bool>| spec.and_then(of).map(untrack);
         AccessState {
             checked: read(|spec| spec.checked.as_deref()),
-            off: read(|spec| spec.off.as_deref()).unwrap_or(false),
-            picked: read(|spec| spec.picked.as_deref()).unwrap_or(false),
-            steps: self.listeners.steps.contains_key(&node),
+            off: read(|spec| spec.disabled.as_deref()).unwrap_or(false),
+            picked: read(|spec| spec.selected.as_deref()).unwrap_or(false),
+            steps: self.handlers.steps.contains_key(&node),
         }
     }
 
-    pub(super) fn is_off(&self, node: usize) -> bool {
-        let spec = self.reading.specs.get(&node);
-        spec.and_then(|spec| spec.off.as_ref()).is_some_and(untrack)
+    pub(super) fn is_disabled(&self, node: usize) -> bool {
+        let spec = self.accessibility.specs.get(&node);
+        spec.and_then(|spec| spec.disabled.as_ref())
+            .is_some_and(untrack)
     }
 
-    fn natural_role(&self, node: usize) -> Option<Role> {
+    fn default_role(&self, node: usize) -> Option<Role> {
         let field = self.fields.by_node.get(&node);
         if let Some(number) = self.guests.number(node) {
             Some(Role::Guest(number))
-        } else if field.is_some_and(Field::writes) {
+        } else if field.is_some_and(Field::is_editable) {
             Some(Role::TextField)
-        } else if self.listeners.taps.contains_key(&node)
-            || self.listeners.steps.contains_key(&node)
+        } else if self.handlers.taps.contains_key(&node) || self.handlers.steps.contains_key(&node)
         {
             Some(Role::Button)
         } else if field.is_some() || self.labels.of_node[node].is_some() {
@@ -272,7 +269,7 @@ impl Host {
         }
     }
 
-    fn texts_inside(&self, node: usize) -> String {
+    fn inner_text(&self, node: usize) -> String {
         let mut texts = Vec::new();
         let mut pending = vec![node];
         while let Some(at) = pending.pop() {
@@ -294,24 +291,24 @@ impl Host {
 
     pub(super) fn activate(&mut self, target: NodeRef) -> bool {
         let node = target.node;
-        if !self.holds(target) || self.parents_free(node) {
+        if !self.is_alive(target) || self.is_removed(node) {
             return false;
         }
         if let Some(field) = self.fields.by_node.get(&node) {
-            if field.writes() {
+            if field.is_editable() {
                 self.focus_field(node);
             }
             return false;
         }
-        self.listeners.taps.contains_key(&node) && !self.is_off(node)
+        self.handlers.taps.contains_key(&node) && !self.is_disabled(node)
     }
 }
 
-pub(crate) fn access() -> Vec<Access> {
-    with(|host| host.access())
+pub(crate) fn elements() -> Vec<Access> {
+    with(|host| host.access_elements())
 }
 
-pub(crate) fn assist(id: u64, action: AccessAction) {
+pub(crate) fn perform(id: u64, action: AccessAction) {
     let (target, link) = LinkRef::from_id(id);
     match action {
         AccessAction::Activate if link.is_some() => link.into_iter().for_each(tap_link),
@@ -320,30 +317,28 @@ pub(crate) fn assist(id: u64, action: AccessAction) {
                 tap(target);
             }
         }
-        AccessAction::PageBack => with(|host| host.turn_page(target, false)),
-        AccessAction::PageOn => with(|host| host.turn_page(target, true)),
+        AccessAction::PageBack => with(|host| host.scroll_page(target, false)),
+        AccessAction::PageOn => with(|host| host.scroll_page(target, true)),
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Step(up) => {
-            if with(|host| host.holds(target) && !host.is_off(target.node)) {
-                gestures::listeners::call(
-                    target,
-                    |host| &mut host.listeners.steps,
-                    |step| step(up),
-                );
+            if with(|host| host.is_alive(target) && !host.is_disabled(target.node)) {
+                gestures::listeners::call(target, |host| &mut host.handlers.steps, |step| step(up));
             }
         }
-        AccessAction::Mark { color, width } => with(|host| host.mark(target, color, width)),
+        AccessAction::Mark { color, width } => {
+            with(|host| host.set_focus_ring(target, color, width))
+        }
         AccessAction::Write(text) => {
-            let edited = with(|host| host.write_field(target, &text));
-            finish(edited);
+            let edited = with(|host| host.replace_text(target, &text));
+            apply_outcome(edited);
         }
     }
 }
 
-pub(crate) fn screen_came() {
-    with(|host| host.reading.came = true);
+pub(crate) fn announce_screen() {
+    with(|host| host.accessibility.screen_changed = true);
 }
 
-pub(crate) fn take_screen() -> bool {
-    with(|host| std::mem::take(&mut host.reading.came))
+pub(crate) fn take_screen_change() -> bool {
+    with(|host| std::mem::take(&mut host.accessibility.screen_changed))
 }

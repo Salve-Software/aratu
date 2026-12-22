@@ -26,10 +26,10 @@ impl Host {
                 heights.clear();
             }
             for row in &rows.mounted {
-                if row.shows < heights.count() {
+                if row.shown_index < heights.count() {
                     let [_, _, _, height] = self.nodes.tree.rect(row.node);
                     if height.is_finite() {
-                        changed |= heights.set(row.shows, height.max(1.0));
+                        changed |= heights.set(row.shown_index, height.max(1.0));
                     }
                 }
             }

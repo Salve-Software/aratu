@@ -38,7 +38,7 @@ pub(super) struct Nodes {
     pub(super) generations: Vec<u32>,
     pub(super) floor: u32,
     pub(super) free: Vec<usize>,
-    pub(super) freed: usize,
+    pub(super) freed_count: usize,
     pub(super) sparse_since: Option<Instant>,
 }
 
@@ -50,7 +50,7 @@ impl Host {
         self.nodes.touched[node] = false;
         self.nodes.resized[node] = false;
         self.nodes.free.push(node);
-        self.nodes.freed += 1;
+        self.nodes.freed_count += 1;
     }
 
     pub(super) fn alloc(&mut self, style: QuadStyle) -> usize {
@@ -99,7 +99,7 @@ impl Host {
                 self.resize_spacer(pane);
             }
             self.nodes.tree.restyle(node, style);
-            self.due.layout = true;
+            self.pending.layout = true;
             self.touch(node);
         }
     }
@@ -117,7 +117,7 @@ impl Host {
         }
     }
 
-    pub(super) fn holds(&self, target: NodeRef) -> bool {
+    pub(super) fn is_alive(&self, target: NodeRef) -> bool {
         self.nodes.generations.get(target.node) == Some(&target.generation)
     }
 }

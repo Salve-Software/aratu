@@ -115,7 +115,7 @@ fn a_reader_finds_a_link_in_its_text_and_activates_it() {
     assert!(ids[0] != ids[1] && ids[1] != ids[2]);
     let [[x, .., width, _], [next, ..]] = [elements[1].frame, elements[2].frame];
     assert!(x > 10.0 && x + width < next);
-    access::assist(ids[2], AccessAction::Activate);
+    access::perform(ids[2], AccessAction::Activate);
     assert_eq!(taps.get(), 10);
     app.tap("the chart");
     assert_eq!(taps.get(), 11);

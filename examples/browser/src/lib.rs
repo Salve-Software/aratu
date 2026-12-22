@@ -97,7 +97,7 @@ fn button(
             }
         })
         .accessibility_label(says)
-        .accessibility_off(move || !works())
+        .accessibility_disabled(move || !works())
         .opacity(move || if works() { 1.0 } else { 0.3 })
         .child(icon(shown).font_size(22.0).color(shade(0x0f172a, 0xe2e8f0)))
 }

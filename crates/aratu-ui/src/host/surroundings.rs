@@ -22,7 +22,7 @@ pub fn safe_area() -> Insets {
 }
 
 /// Returns whether the app is active, inactive or hidden. Reactive.
-pub fn life() -> Life {
+pub fn app_state() -> Life {
     LIFE.with(|life| life.get())
 }
 
@@ -36,7 +36,7 @@ pub fn text_scale() -> f32 {
     TEXT_SCALE.with(|scale| scale.get())
 }
 
-pub(super) fn scale_now() -> f32 {
+pub(super) fn current_text_scale() -> f32 {
     TEXT_SCALE.with(|scale| untrack(|| scale.get()))
 }
 
@@ -61,19 +61,19 @@ pub(crate) fn set_appearance(now: Appearance) {
     });
 }
 
-pub(crate) fn set_life(scene: &mut Scene, now: Life) {
+pub(crate) fn set_app_state(scene: &mut Scene, now: Life) {
     LIFE.with(|life| {
         if untrack(|| life.get()) != now {
             life.set(now);
         }
     });
     if now == Life::Hidden {
-        let_go(scene);
+        free_memory(scene);
     }
 }
 
-pub(crate) fn let_go(scene: &mut Scene) {
-    with(|host| host.let_go_of_spares(scene));
+pub(crate) fn free_memory(scene: &mut Scene) {
+    with(|host| host.drop_spares(scene));
 }
 
 pub(crate) fn set_safe_area(insets: Insets) {

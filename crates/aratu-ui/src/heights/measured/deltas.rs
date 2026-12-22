@@ -75,7 +75,7 @@ impl Deltas {
         prefix(self.root.as_ref(), self.span, count)
     }
 
-    pub(super) fn each(&self, f: &mut impl FnMut(usize, f64)) {
+    pub(super) fn for_each(&self, f: &mut impl FnMut(usize, f64)) {
         each(self.root.as_ref(), self.span, 0, f);
     }
 
@@ -107,7 +107,7 @@ impl Deltas {
         }
     }
 
-    pub(super) fn bound(&self, point: f64, pitch: f64, inclusive: bool) -> usize {
+    pub(super) fn search(&self, point: f64, pitch: f64, inclusive: bool) -> usize {
         let passes = |rows: usize, delta: f64| {
             let end = rows as f64 * pitch + delta;
             end < point || (inclusive && end == point)
@@ -376,7 +376,7 @@ mod tests {
         assert_eq!(deltas.prefix(count - 1), 0.0);
         assert_eq!(deltas.prefix(count), 23.0);
         assert_eq!(
-            deltas.bound((count - 1) as f64 * 50.0, 50.0, true),
+            deltas.search((count - 1) as f64 * 50.0, 50.0, true),
             count - 1
         );
     }
@@ -399,8 +399,8 @@ mod tests {
         deltas.resize(1_000_000);
         assert!(!deltas.set(500_000, 40.0, 40.0));
         assert_eq!(deltas.span, 1);
-        assert_eq!(deltas.bound(40_000_020.0, 40.0, true), 1_000_000);
-        assert_eq!(deltas.bound(40_000_020.0, 40.0, false), 999_999);
+        assert_eq!(deltas.search(40_000_020.0, 40.0, true), 1_000_000);
+        assert_eq!(deltas.search(40_000_020.0, 40.0, false), 999_999);
 
         assert!(deltas.set(500_000, 80.0, 40.0));
         assert!(deltas.span > 1);
