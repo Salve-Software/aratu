@@ -103,6 +103,11 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The number a text starts with, whatever its unit.
+pub(crate) fn first(text: &str) -> Option<f32> {
+    Reader::new(text).number()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,7 +122,8 @@ mod tests {
         assert_eq!(read, [1.0, -2.5, 0.5, 300.0, -0.025, 7.0]);
         assert_eq!((reader.letter(), reader.letter()), (Some(b'e'), Some(b'm')));
         assert_eq!((reader.number(), reader.is_over()), (Some(4.0), false));
-        assert_eq!(Reader::new("-").number(), None);
+        assert_eq!(first("24px"), Some(24.0));
+        assert_eq!(first("-"), None);
     }
 
     #[test]
@@ -138,7 +144,7 @@ mod tests {
             "98765.4321",
             "3.40e10",
         ] {
-            let (ours, theirs) = (Reader::new(text).number(), text.parse::<f32>().ok());
+            let (ours, theirs) = (first(text), text.parse::<f32>().ok());
             assert_eq!(ours, theirs, "{text}");
         }
     }

@@ -173,6 +173,40 @@ fn arc(
     }
 }
 
+/// Adds an ellipse, clockwise from its right.
+pub(crate) fn ellipse([x, y]: Point, [across, down]: Point, out: &mut Vec<Step>) {
+    let right = [x + across, y];
+    out.push(Step::Move(right));
+    let left = [x - across, y];
+    arc(right, [across, down], 0.0, [false, true], left, out);
+    arc(left, [across, down], 0.0, [false, true], right, out);
+    out.push(Step::Close);
+}
+
+/// Adds a rectangle, clockwise from its left top corner, with its corners so round.
+pub(crate) fn rectangle([x, y]: Point, [width, height]: Point, round: Point, out: &mut Vec<Step>) {
+    let [across, down] = [round[0].min(width / 2.0), round[1].min(height / 2.0)];
+    let (right, bottom) = (x + width, y + height);
+    if across <= 0.0 || down <= 0.0 {
+        out.push(Step::Move([x, y]));
+        out.extend([[right, y], [right, bottom], [x, bottom]].map(Step::Line));
+        return out.push(Step::Close);
+    }
+    let sides = [
+        ([x + across, y], [right - across, y]),
+        ([right, y + down], [right, bottom - down]),
+        ([right - across, bottom], [x + across, bottom]),
+        ([x, bottom - down], [x, y + down]),
+    ];
+    out.push(Step::Move(sides[0].0));
+    for (at, (_, end)) in sides.iter().enumerate() {
+        out.push(Step::Line(*end));
+        let next = sides[(at + 1) % 4].0;
+        arc(*end, [across, down], 0.0, [false, true], next, out);
+    }
+    out.push(Step::Close);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
