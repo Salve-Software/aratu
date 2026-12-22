@@ -1,7 +1,9 @@
 //! The rows a text wraps into, and how large it is.
 
+use aratu_scene::Scene;
+
 use super::{STYLE, emitted, with_every_font};
-use crate::{Scene, TextStyle, TextSystem};
+use crate::{TextStyle, TextSystem};
 
 #[test]
 fn the_narrowest_width_is_the_widest_word() {

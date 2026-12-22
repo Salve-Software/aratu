@@ -1,9 +1,12 @@
 //! Texts that run right to left, and both ways.
 
+use std::ops::Range;
+
+use aratu_scene::{GlyphStyle, Rect, Scene};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{STYLE, emitted, glyphs, with_every_font};
-use crate::{Align, GlyphStyle, Paragraph, Position, Range, Rect, Scene, TextStyle, TextSystem};
+use crate::{Align, Paragraph, Position, TextStyle, TextSystem};
 
 /// How far across each letter of a text is, by where a caret before it and one after it are.
 fn letters(paragraph: &Paragraph, text: &str) -> Vec<(String, [f32; 2])> {

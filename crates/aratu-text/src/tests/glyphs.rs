@@ -1,9 +1,10 @@
 //! Which glyphs are drawn, and with how many pictures of each.
 
-use aratu_scene::LayerId;
+use aratu_fonts::Platform;
+use aratu_scene::{LayerId, Rect, Scene};
 
 use super::{STYLE, emitted, glyphs, inks, inks_at, mask, sized, with_every_font, with_pictures};
-use crate::{Ink, Platform, Rect, Scene, TextSystem, Weight};
+use crate::{Ink, TextSystem, Weight};
 
 /// Puts what a label emitted in a layer of its own, as the host does.
 pub(super) fn shown(scene: &mut Scene, inks: &[(Rect, Ink)]) -> LayerId {

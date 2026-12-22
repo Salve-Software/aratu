@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 
-use aratu_fonts::{Design, Source, Which};
+use aratu_fonts::{Design, Platform, Source, Which};
+use aratu_scene::Scene;
 
 use super::{STYLE, emitted, inks, with_every_font};
 use crate::tests::sized;
-use crate::{FontFamily, Platform, Scene, TextStyle, TextSystem, Weight};
+use crate::{FontFamily, TextStyle, TextSystem, Weight};
 
 /// A family of the Mac's, as an app would bring one, with some of its files.
 #[cfg(target_os = "macos")]

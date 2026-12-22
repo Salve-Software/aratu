@@ -1,7 +1,9 @@
 //! Weight, spacing, figures and alignment.
 
+use aratu_scene::{Rgba, Scene};
+
 use super::{STYLE, emitted, first_glyph_x};
-use crate::{Align, Rgba, Scene, TextStyle, TextSystem, Weight};
+use crate::{Align, TextStyle, TextSystem, Weight};
 
 #[test]
 fn bold_text_is_wider_and_has_rasters_of_its_own() {

@@ -1,7 +1,9 @@
 //! A text that changes: what is laid out again, and what is kept.
 
+use aratu_scene::{Rgba, Scene};
+
 use super::{STYLE, inks, with_every_font};
-use crate::{Change, Paragraph, Rgba, Scene, TextStyle, TextSystem};
+use crate::{Change, Paragraph, TextStyle, TextSystem};
 
 #[test]
 fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {

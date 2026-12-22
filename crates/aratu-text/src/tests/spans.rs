@@ -1,9 +1,9 @@
 //! Texts in parts, each with a look of its own.
 
+use aratu_scene::{Rect, Rgba, Scene};
+
 use super::with_every_font;
-use crate::{
-    Emitted, Icon, Ink, Paragraph, Rect, Rgba, Scene, Span, TextStyle, TextSystem, Weight,
-};
+use crate::{Emitted, Icon, Ink, Paragraph, Span, TextStyle, TextSystem, Weight};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);

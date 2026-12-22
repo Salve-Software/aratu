@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use aratu_fonts::{Source, Step, Which};
+use aratu_fonts::{Platform, Source, Step, Which};
+use aratu_scene::{Image, Rgba, Scene};
 
 use super::{STYLE, glyphs, inks, sized, with_every_font, with_pictures};
-use crate::{Image, Ink, Platform, Rgba, Scene, TextStyle, TextSystem, Weight};
+use crate::{Ink, TextStyle, TextSystem, Weight};
 
 #[test]
 #[cfg(target_os = "macos")]

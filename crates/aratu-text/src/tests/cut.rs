@@ -1,7 +1,9 @@
 //! Texts cut to so many lines.
 
+use aratu_scene::Scene;
+
 use super::{STYLE, emitted};
-use crate::{Scene, TextStyle, TextSystem};
+use crate::{TextStyle, TextSystem};
 
 #[test]
 fn max_lines_cuts_wrapped_text_with_an_ellipsis() {

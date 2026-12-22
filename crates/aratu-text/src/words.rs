@@ -6,8 +6,8 @@ use harfrust::Script;
 use rustc_hash::{FxHashMap, FxHasher};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::FontStyle;
 use crate::fonts::{Fonts, Run, Shaped, is_unseen, script_of};
+use crate::style::FontStyle;
 
 /// Words one generation of the cache learns; reaching it drops the generation before.
 const GENERATION: usize = 2048;

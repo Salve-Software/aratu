@@ -1,7 +1,9 @@
 //! Icons, which are glyphs.
 
+use aratu_scene::{Rect, Scene};
+
 use super::{STYLE, emitted};
-use crate::{Icon, Paragraph, Rect, Scene, TextStyle, TextSystem};
+use crate::{Icon, Paragraph, TextStyle, TextSystem};
 
 /// The left half of its box and a line across the middle, a tenth of the box wide.
 const HALF: Icon = Icon::new(

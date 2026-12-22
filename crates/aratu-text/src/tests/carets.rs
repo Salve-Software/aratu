@@ -1,9 +1,10 @@
 //! Where a caret stands, and what a highlight covers.
 
+use aratu_scene::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{STYLE, with_every_font};
-use crate::{Align, Rect, TextStyle, TextSystem};
+use crate::{Align, TextStyle, TextSystem};
 
 #[test]
 fn a_caret_stands_between_the_glyphs_around_its_byte() {

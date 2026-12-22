@@ -12,9 +12,10 @@ mod style;
 mod ways;
 mod wrap;
 
-use crate::{
-    Align, GlyphStyle, Ink, Paragraph, Platform, Rect, Rgba, Scene, TextStyle, TextSystem, Weight,
-};
+use aratu_fonts::Platform;
+use aratu_scene::{GlyphStyle, Rect, Rgba, Scene};
+
+use crate::{Align, Ink, Paragraph, TextStyle, TextSystem, Weight};
 
 fn mask(ink: Ink) -> GlyphStyle {
     match ink {
