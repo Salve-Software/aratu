@@ -54,12 +54,20 @@ pub type Outline = fn(&Source, u16, &mut dyn FnMut(Step)) -> bool;
 /// Draws a color glyph at a size in pixels, and tells its left and its top from the pen.
 pub type Paint = fn(&Source, u16, f32) -> Option<(Image, [i32; 2])>;
 
-/// What a platform does for text beyond the interface font, each part a function or nothing.
+/// Tells how large the platform draws its emoji in text of a size, and how far under the baseline.
+pub type Emoji = fn(f32) -> [f32; 2];
+
+/// Tells where along its axis of weights the platform sets its interface font for a weight.
+pub type Weigh = fn(u16) -> f32;
+
+/// What a platform does for text beyond reading fonts, each part a function or nothing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Platform {
+    pub weigh: Option<Weigh>,
     pub locate: Option<Locate>,
     pub outline: Option<Outline>,
     pub paint: Option<Paint>,
+    pub emoji: Option<Emoji>,
     pub installed: Option<fn() -> Vec<PathBuf>>,
 }
 

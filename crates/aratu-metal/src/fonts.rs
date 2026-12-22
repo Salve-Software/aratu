@@ -25,8 +25,14 @@ const DEFAULT_ORIENTATION: u32 = 0;
 const ITALIC: i32 = 1;
 /// How heavy Core Text takes each weight to be, from 100 to 900.
 const WEIGHTS: [f64; 9] = [-0.8, -0.6, -0.4, 0.0, 0.23, 0.3, 0.4, 0.56, 0.62];
+/// Where Core Text sets San Francisco along its axis for each of those weights.
+const STOPS: [f32; 9] = [
+    30.925, 110.725, 274.315, 400.0, 510.0, 590.0, 700.0, 860.0, 1_000.0,
+];
 /// The most pixels a side of a color glyph may have: an emoji at 1,000 points on a 3x screen.
 const LARGEST_SIDE: f64 = 4096.0;
+/// What the names of the system's fonts with emoji have in them.
+const EMOJI: &str = "AppleColorEmoji";
 /// The size outlines are asked for at, for them to be as fine as fonts have them.
 const FINE: f32 = 2048.0;
 
@@ -35,6 +41,8 @@ pub const PLATFORM: Platform = Platform {
     locate: Some(locate),
     outline: Some(outline),
     paint: Some(paint),
+    emoji: Some(emoji),
+    weigh: Some(weigh),
     installed: None,
 };
 
@@ -225,15 +233,44 @@ unsafe extern "C-unwind" fn step(info: *mut c_void, element: NonNull<CGPathEleme
     });
 }
 
-/// Draws a color glyph as the system does, with its left and top edges from the pen.
-fn paint(source: &Source, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
-    with_font(source, size, |font| draw(font, glyph))
+/// A weight along the axis of San Francisco, between two of its stops when it is none of them.
+fn weigh(weight: u16) -> f32 {
+    let last = STOPS.len() - 1;
+    let at = (f32::from(weight) / 100.0 - 1.0).clamp(0.0, last as f32);
+    let (before, after) = (STOPS[at as usize], STOPS[(at as usize + 1).min(last)]);
+    before + (after - before) * at.fract()
 }
 
-fn draw(font: &CFType, glyph: u16) -> Option<(Image, [i32; 2])> {
+/// How large Core Text draws Apple's emoji in text of a size, and how far under its baseline.
+fn emoji(size: f32) -> [f32; 2] {
+    let [drawn, sunk] = match size {
+        ..=16.0 => [1.25 * size, size / 4.0],
+        ..24.0 => [12.0 + size / 2.0, 6.0 - size / 8.0],
+        _ => [size, size / 8.0],
+    };
+    let further = if cfg!(target_os = "ios") {
+        size / 40.0
+    } else {
+        0.0
+    };
+    [drawn, sunk + further]
+}
+
+/// Draws a color glyph as the system does, with its left and top edges from the pen.
+fn paint(source: &Source, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
+    let is_emoji = matches!(&source.which, Which::Name(name) if name.contains(EMOJI));
+    with_font(source, size, |font| draw(font, glyph, is_emoji))
+}
+
+/// An emoji stands on the pen, wherever the font has it: only iOS lowers it for a font of a file.
+fn draw(font: &CFType, glyph: u16, is_emoji: bool) -> Option<(Image, [i32; 2])> {
     let mut bounds = CGRect::default();
     // SAFETY: the pointers are to one glyph and one rectangle, the count passed.
     unsafe { CTFontGetBoundingRectsForGlyphs(font, DEFAULT_ORIENTATION, &glyph, &mut bounds, 1) };
+    let stands = match is_emoji {
+        true => std::mem::take(&mut bounds.origin),
+        false => CGPoint::default(),
+    };
     let left = bounds.origin.x.floor();
     let bottom = bounds.origin.y.floor();
     let top = (bounds.origin.y + bounds.size.height).ceil();
@@ -264,8 +301,8 @@ fn draw(font: &CFType, glyph: u16) -> Option<(Image, [i32; 2])> {
     }?;
     CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::High);
     let pen = CGPoint {
-        x: -left,
-        y: -bottom,
+        x: -left - stands.x,
+        y: -bottom - stands.y,
     };
     // SAFETY: the pointers are to one glyph and one position, the count passed.
     unsafe { CTFontDrawGlyphs(font, &glyph, &pen, 1, &context) };

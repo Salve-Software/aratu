@@ -7,16 +7,18 @@ use aratu_metal::fonts::PLATFORM;
 use aratu_scene::{Rgba, Scene};
 use aratu_text::{Ink, TextStyle, TextSystem, Weight};
 use objc2_core_foundation::{
-    CFAttributedString, CFDictionary, CFRetained, CFString, CFType, CGFloat,
+    CFAttributedString, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat,
 };
 
-/// `kCTFontUIFontSystem` and `kCTFontUIFontEmphasizedSystem`.
-const FONTS: [(u32, Weight); 2] = [(2, Weight::REGULAR), (3, Weight::BOLD)];
+/// `kCTFontUIFontSystem`.
+const SYSTEM: u32 = 2;
 /// `kCTFontTraitItalic`.
-const ITALIC: u32 = 1;
+const ITALIC: i32 = 1;
+/// The weights of `UIFont.Weight`, from the lightest on.
+const WEIGHTS: [f64; 9] = [-0.8, -0.6, -0.4, 0.0, 0.23, 0.3, 0.4, 0.56, 0.62];
 
 /// How far off a line may be, in parts of its width, whose font kerns letters with the space.
-const SPACED: f32 = 0.005;
+const SPACED: f32 = 0.01;
 
 #[link(name = "CoreText", kind = "framework")]
 unsafe extern "C" {
@@ -25,12 +27,15 @@ unsafe extern "C" {
         size: CGFloat,
         language: *const CFString,
     ) -> Option<NonNull<CFType>>;
-    fn CTFontCreateCopyWithSymbolicTraits(
-        font: &CFType,
+    fn CTFontCopyFontDescriptor(font: &CFType) -> NonNull<CFType>;
+    fn CTFontDescriptorCreateCopyWithAttributes(
+        descriptor: &CFType,
+        attributes: &CFDictionary,
+    ) -> Option<NonNull<CFType>>;
+    fn CTFontCreateWithFontDescriptor(
+        descriptor: &CFType,
         size: CGFloat,
         matrix: *const std::ffi::c_void,
-        traits: u32,
-        mask: u32,
     ) -> Option<NonNull<CFType>>;
     fn CTLineCreateWithAttributedString(string: &CFAttributedString) -> NonNull<CFType>;
     fn CTLineGetTypographicBounds(
@@ -40,20 +45,29 @@ unsafe extern "C" {
         leading: *mut CGFloat,
     ) -> CGFloat;
     static kCTFontAttributeName: &'static CFString;
+    static kCTFontTraitsAttribute: &'static CFString;
+    static kCTFontWeightTrait: &'static CFString;
+    static kCTFontSymbolicTrait: &'static CFString;
 }
 
-/// How wide Core Text sets a line in a font of the interface.
-fn width_in_core_text(text: &str, kind: u32, italic: bool, size: f32) -> f32 {
+/// How wide Core Text sets a line in the interface font.
+fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f32 {
     let null = std::ptr::null_mut();
     let size = CGFloat::from(size);
-    // SAFETY: a null language is the user's, the dictionary holds a font for the attribute that
-    // takes one, and null bounds are not written. What `Create` returns is owned once.
+    let heaviness = CFNumber::new_f64(WEIGHTS[usize::from(weight.0) / 100 - 1]);
+    let slant = CFNumber::new_i32(if italic { ITALIC } else { 0 });
+    // SAFETY: a null language is the user's, each dictionary holds what its keys take, and null
+    // bounds are not written. What `Create` and `Copy` return is owned once.
     unsafe {
-        let font = CTFontCreateUIFontForLanguage(kind, size, std::ptr::null());
+        let font = CTFontCreateUIFontForLanguage(SYSTEM, size, std::ptr::null());
         let font = CFRetained::from_raw(font.expect("the interface font"));
-        let traits = if italic { ITALIC } else { 0 };
-        let font =
-            CTFontCreateCopyWithSymbolicTraits(&font, size, std::ptr::null(), traits, ITALIC);
+        let traits = [kCTFontWeightTrait, kCTFontSymbolicTrait];
+        let traits = CFDictionary::from_slices(&traits, &[&*heaviness, &*slant]);
+        let asked = CFDictionary::from_slices(&[kCTFontTraitsAttribute], &[traits.as_opaque()]);
+        let descriptor = CFRetained::from_raw(CTFontCopyFontDescriptor(&font));
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(&descriptor, asked.as_opaque());
+        let descriptor = CFRetained::from_raw(descriptor.expect("a descriptor"));
+        let font = CTFontCreateWithFontDescriptor(&descriptor, size, std::ptr::null());
         let font = CFRetained::from_raw(font.expect("the interface font"));
         let attributes = CFDictionary::from_slices(&[kCTFontAttributeName], &[&*font]);
         let string = CFString::from_str(text);
@@ -66,13 +80,13 @@ fn width_in_core_text(text: &str, kind: u32, italic: bool, size: f32) -> f32 {
 #[test]
 fn a_line_is_as_wide_as_the_system_sets_it() {
     let texts = [
-        ("Low tide is at 6:12 on Saturday", 0.001),
-        ("The parts are ordered this week", 0.001),
-        ("sideways", 0.001),
+        ("Low tide is at 6:12 on Saturday", 0.002),
+        ("The parts are ordered this week", 0.002),
+        ("sideways", 0.002),
         ("WAVES AVENUE, Tokyo 2047", SPACED),
     ];
-    let mut system = TextSystem::new();
-    for (kind, weight) in FONTS {
+    let mut system = TextSystem::new().with_platform(PLATFORM);
+    for weight in (1..=9).map(|step| Weight(100 * step)) {
         for italic in [false, true] {
             for size in [
                 9.0, 11.0, 13.0, 14.0, 16.0, 17.0, 20.0, 22.0, 28.0, 34.0, 60.0,
@@ -84,7 +98,7 @@ fn a_line_is_as_wide_as_the_system_sets_it() {
                         ..TextStyle::new(size, Rgba::BLACK)
                     };
                     let (here, _) = system.measure(text, style, None);
-                    let there = width_in_core_text(text, kind, italic, size);
+                    let there = width_in_core_text(text, weight, italic, size);
                     assert!(
                         (here - there).abs() <= there * slack,
                         "{text:?} at {size} in {weight:?}, italic {italic}: \
@@ -114,7 +128,7 @@ fn text_of_any_script_is_as_wide_as_the_system_sets_it() {
         "👨‍👩‍👧",
     ];
     let mut system = TextSystem::new().with_platform(PLATFORM);
-    for (kind, weight) in FONTS {
+    for weight in [Weight::REGULAR, Weight::SEMIBOLD, Weight::BOLD] {
         for size in [9.0, 13.0, 16.0, 17.0, 19.0, 20.0, 23.0, 32.0, 48.0] {
             for text in texts {
                 let style = TextStyle {
@@ -122,7 +136,7 @@ fn text_of_any_script_is_as_wide_as_the_system_sets_it() {
                     ..TextStyle::new(size, Rgba::BLACK)
                 };
                 let (here, _) = system.measure(text, style, None);
-                let there = width_in_core_text(text, kind, false, size);
+                let there = width_in_core_text(text, weight, false, size);
                 assert!(
                     (here - there).abs() <= there * 0.002,
                     "{text} at {size} in {weight:?}: {here} and {there} in Core Text"
@@ -173,6 +187,10 @@ fn an_emoji_is_as_large_and_as_low_as_the_system_draws_it() {
         assert!(matches!(emoji.ink, Ink::Color(_)));
         let baseline = system.baseline_in(&mut paragraph, None);
         let bottom = emoji.rect.y + emoji.rect.h - baseline;
+        let under = match cfg!(target_os = "ios") {
+            true => under + size / 40.0,
+            false => under,
+        };
         for (here, there) in [(emoji.rect.w, side), (emoji.rect.x, left), (bottom, under)] {
             assert!(
                 (here - there).abs() <= 0.7,

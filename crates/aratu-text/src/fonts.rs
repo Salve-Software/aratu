@@ -168,7 +168,10 @@ impl Fonts {
     /// The cut of the interface font for what a text asks.
     pub fn interface(&mut self, asked: Asked) -> u16 {
         let source = Source::from(self.interface[usize::from(asked.italic)].clone());
-        let source = self.relative(&source, asked).unwrap_or(source);
+        let mut source = self.relative(&source, asked).unwrap_or(source);
+        if let Some(weigh) = self.platform.weigh {
+            source.axes.push((*b"wght", weigh(asked.weight)));
+        }
         let cut = self.cut_for(&source, asked);
         cut.unwrap_or_else(|| {
             let font = Font::new(BLANK, 0).expect("a font of no tables");
@@ -239,10 +242,13 @@ impl Fonts {
 
     /// The size in points a glyph is drawn at in text of another.
     pub fn drawn_size(&self, cut: u16, size: f32) -> f32 {
-        match self.cut(cut).is_apple_emoji {
-            true => emoji_at(size)[0],
-            false => size,
-        }
+        self.emoji_at(cut, size).map_or(size, |[drawn, _]| drawn)
+    }
+
+    /// How large the platform draws a font with its emoji, and how far under the baseline.
+    fn emoji_at(&self, cut: u16, size: f32) -> Option<[f32; 2]> {
+        let emoji = (self.platform.emoji).filter(|_| self.cut(cut).is_apple_emoji)?;
+        Some(emoji(size))
     }
 
     /// How a font sets a glyph in text of a size in points: its advance and its offset, in ems.
@@ -252,10 +258,9 @@ impl Fonts {
         } else {
             0.0
         };
-        if !self.cut(cut).is_apple_emoji {
+        let Some([drawn, sunk]) = self.emoji_at(cut, size) else {
             return [advance + tracking, right, up];
-        }
-        let [drawn, sunk] = emoji_at(size);
+        };
         [
             ((advance + tracking) * drawn).round() / size,
             right + BESIDE_EMOJI * tracking * drawn / size,
@@ -546,15 +551,6 @@ fn search(files: &[PathBuf], mut letters: Vec<&str>, asked: Asked) -> Vec<Source
         found.push(source);
     }
     found
-}
-
-/// How large Core Text draws Apple's emoji in text of a size, and how far under its baseline.
-fn emoji_at(size: f32) -> [f32; 2] {
-    match size {
-        ..=16.0 => [1.25 * size, size / 4.0],
-        ..24.0 => [12.0 + size / 2.0, 6.0 - size / 8.0],
-        _ => [size, size / 8.0],
-    }
 }
 
 /// How unlike what is asked a font is.

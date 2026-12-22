@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -36,13 +36,16 @@ a weight and an optical size, and glyphs are known by their cut. HarfRust 0.16 s
 model of `read-fonts`, which it is made on, has the character map, metrics, outlines and color glyphs.
 Mapping a file is the one `unsafe` call, in a crate for it (`aratu-fonts`).
 
-**The platform names the font, and is asked for what the font does not tell.** `Platform` is four
+**The platform names the font, and is asked for what the font does not tell.** `Platform` is six
 functions, each of which a system may not have:
 
 - `locate` names the fonts for a text in a weight, a slant and a size: the file, which of its fonts
   by index or PostScript name, and where along its axes. Core Text and `AFontMatcher` answer it.
 - `outline` tells the outline of a glyph, for a font that has none we read. Core Text does.
 - `paint` draws a color glyph, for the format of iOS.
+- `emoji` tells how large its emoji are in text of a size, and how far under the baseline.
+- `weigh` tells where along its axis the interface font has a weight: San Francisco has "medium" at
+  510, "semibold" at 590 and "heavy" at 860.
 - `installed` lists the font files, for systems with no such answers. Linux and Windows look through
   them for the font with the most of what is missing, nearest in weight.
 
@@ -51,8 +54,8 @@ to the first one that has it in color. What no font has is remembered, and not l
 
 **Core Text's habits are followed**, as the ones read from its answers: each font's own tracks
 (`trak`), the text and the display cut of PingFang to either side of 20 points, and Apple's emoji,
-which below 24 points are drawn up to a quarter larger, lower, and on whole points. Italics are San
-Francisco's own, no longer the upright leaned.
+which below 24 points are drawn up to a quarter larger, lower, and on whole points. iOS has them a
+fortieth of the size lower than macOS. Italics are San Francisco's own, no longer the upright leaned.
 
 ## Alternatives Considered
 
@@ -74,9 +77,11 @@ Francisco's own, no longer the upright leaned.
 The glyphs, sizes and texels of 198 lines of English, Greek, Russian and signs, in six sizes, three
 weights and five widths, 17,820 layouts, are the same as before, byte by byte.
 
-Of any other script, the width is now the one Core Text gives, to 0.2%. 13 strings are held to that
-at nine sizes and two weights (`crates/aratu-metal/tests/text.rs`). How far off they were on macOS
-26.6.2, at 13, 17 and 32 points, regular and bold:
+The width of any text is now the one Core Text gives, to 0.2%, on macOS 26.6.2 and in the iOS 27.0
+simulator. Latin is held to that in nine weights, upright and italic, at eleven sizes, and 13 strings
+of other scripts in three weights at nine sizes (`crates/aratu-metal/tests/text.rs`). Capitals are up
+to 0.8% wider in the thinnest weights, for the font kerns some with the space beside them, and words
+are shaped apart. How far off the 13 were on macOS, at 13, 17 and 32 points, regular and bold:
 
 | | Before | After |
 | --- | ---: | ---: |

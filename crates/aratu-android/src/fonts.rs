@@ -13,6 +13,8 @@ pub const PLATFORM: Platform = Platform {
     locate: Some(locate),
     outline: None,
     paint: None,
+    emoji: None,
+    weigh: None,
     installed: None,
 };
 
