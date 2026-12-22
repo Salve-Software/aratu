@@ -5,6 +5,8 @@ mod changes;
 pub mod conformance;
 mod looks;
 
+use std::ops::Range;
+
 use aratu_scene::{Placement, Rect, Rgba, Scene};
 
 pub use changes::{AtlasChange, Changes, LayerChange, RunChange, StoreChange, Told};
@@ -46,13 +48,23 @@ impl Viewport {
     }
 }
 
-/// The most slots drawn at once, which numbers of sixteen bits are enough for the vertices of.
-pub const SLOTS_A_DRAW: u32 = 4_096;
+/// The most quads drawn at once, which numbers of sixteen bits are enough for the vertices of.
+pub const QUADS_A_DRAW: u32 = 4_096;
 
-/// The two triangles of each slot of a draw, for shaders that number four vertices a slot.
+/// The two triangles of each quad of a draw, for shaders that number four vertices a quad.
 pub fn triangles() -> impl Iterator<Item = u16> {
-    let slots = 0..SLOTS_A_DRAW as u16;
-    slots.flat_map(|slot| [0, 1, 2, 2, 1, 3].map(|corner| 4 * slot + corner))
+    let quads = 0..QUADS_A_DRAW as u16;
+    quads.flat_map(|quad| [0, 1, 2, 2, 1, 3].map(|corner| 4 * quad + corner))
+}
+
+/// The draws a run of slots takes, of so many quads each: the first vertex and how many indices.
+pub fn draws(slots: Range<u32>, quads: u32) -> impl Iterator<Item = (i32, u32)> {
+    let most = QUADS_A_DRAW / quads;
+    let end = slots.end;
+    slots.step_by(most as usize).map(move |first| {
+        let count = (end - first).min(most);
+        ((4 * quads * first) as i32, 6 * quads * count)
+    })
 }
 
 /// What one `sync` sent to the GPU.
@@ -137,6 +149,17 @@ mod tests {
         );
         place.transform = Transform::around([0.0, 0.0], 0.0, 0.0);
         assert_eq!(viewport.sight(whole, &place).w, 0.0, "it shows nothing");
+    }
+
+    #[test]
+    fn a_long_run_takes_a_draw_for_as_many_quads_as_there_are_indices_for() {
+        let of = |slots, quads| draws(slots, quads).collect::<Vec<_>>();
+        assert_eq!(of(3..10, 1), [(12, 42)]);
+        assert_eq!(of(0..5_000, 1), [(0, 24_576), (16_384, 904 * 6)]);
+        assert_eq!(of(2..1_030, 4), [(32, 24_576), (16_416, 4 * 24)]);
+        assert_eq!(of(7..7, 1), []);
+        assert_eq!(triangles().count(), 24_576);
+        assert_eq!(triangles().max(), Some(4 * QUADS_A_DRAW as u16 - 1));
     }
 
     #[test]

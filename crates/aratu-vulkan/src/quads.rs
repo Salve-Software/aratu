@@ -1,6 +1,7 @@
+use std::ops::Range;
 use std::time::Instant;
 
-use aratu_render::{Changes, Looks, SLOTS_A_DRAW, Start, Viewport, triangles};
+use aratu_render::{Changes, Looks, Start, Viewport, draws, triangles};
 use aratu_scene::{PictureRun, Placement, Rgba, Track, Transform};
 use ash::vk;
 use bytemuck::{Pod, Zeroable};
@@ -301,9 +302,10 @@ impl QuadRenderer {
             if let Some(quads) = &mut layer.quads {
                 quads.used = now;
                 let sight = bounds.sight(wanted, &layer.place);
-                layer.looks.runs(start.slot(at), sight, |look, slots| {
-                    pen.take(self.pipelines.boxes(look));
-                    pen.draw(quads, slots.start, slots.len() as u32);
+                let from = start.slot(at);
+                (layer.looks).runs(from, sight, &layer.place, |look, ahead, slots| {
+                    pen.take(self.pipelines.boxes(look, ahead > 0));
+                    pen.draw(quads, slots, ahead);
                 });
             }
             if let Some(pictures) = &mut layer.pictures {
@@ -314,14 +316,15 @@ impl QuadRenderer {
                     (texture.used, pictures.used) = (now, now);
                     pen.take(self.pipelines.picture);
                     pen.sample(texture.set());
-                    pen.draw(pictures, run.first as u32, run.count as u32);
+                    let first = run.first as u32;
+                    pen.draw(pictures, first..first + run.count as u32, 0);
                 }
             }
             if let (Some(glyphs), Some(atlas)) = (&mut layer.glyphs, self.textures.atlas()) {
                 (atlas.used, glyphs.used) = (now, now);
                 pen.take(self.pipelines.glyph);
                 pen.sample(atlas.set());
-                pen.draw(glyphs, 0, glyphs.slots);
+                pen.draw(glyphs, 0..glyphs.slots, 0);
             }
         }
         pen.draw_calls
@@ -426,18 +429,20 @@ impl Pen<'_> {
         }
     }
 
-    fn draw(&mut self, span: &Span, first: u32, count: u32) {
+    /// Draws slots, each whole or in the four quads that are left around what one ahead hides.
+    fn draw(&mut self, span: &Span, slots: Range<u32>, ahead: u32) {
         if self.columns != span.set() {
             self.columns = span.set();
             self.bind(1, self.columns);
         }
-        let first = span.first() + first;
-        for start in (first..first + count).step_by(SLOTS_A_DRAW as usize) {
-            let slots = (first + count - start).min(SLOTS_A_DRAW);
-            let vertex = (4 * start) as i32;
+        let slots = span.first() + slots.start..span.first() + slots.end;
+        let quads = if ahead > 0 { 4 } else { 1 };
+        for (vertex, indices) in draws(slots, quads) {
             // SAFETY: the buffer is recording a pass with a pipeline and what it reads bound, and
             // both the slots and the indices are inside their buffers.
-            unsafe { (self.device).cmd_draw_indexed(self.commands, 6 * slots, 1, 0, vertex, 0) };
+            unsafe {
+                (self.device).cmd_draw_indexed(self.commands, indices, 1, 0, vertex, ahead);
+            }
             self.draw_calls += 1;
         }
     }

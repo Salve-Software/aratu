@@ -15,12 +15,32 @@ const VIEWPORT: Viewport = Viewport {
 };
 
 const PLAIN: QuadStyle = QuadStyle::fill(RED);
+/// A fill that hides nothing.
+const GLASS: QuadStyle = QuadStyle::fill(Rgba::new(255, 0, 0, 128));
 const RICH: QuadStyle = PLAIN.border(1.0, Rgba::BLACK);
 const SHADOW: QuadStyle = QuadStyle::shadow(RED, 4.0);
 
+/// The runs with nothing left out, as of a layer that is seen through.
 fn runs(looks: &Looks, sight: Rect) -> Vec<(Look, Range<u32>)> {
+    let faded = Placement {
+        opacity: 0.5,
+        ..Default::default()
+    };
     let mut runs = Vec::new();
-    looks.runs(0, sight, |look, slots| runs.push((look, slots)));
+    looks.runs(0, sight, &faded, |look, ahead, slots| {
+        assert_eq!(ahead, 0, "nothing is hidden by what is seen through");
+        runs.push((look, slots));
+    });
+    runs
+}
+
+/// The runs of a layer that is whole, with how far ahead is what hides part of each box.
+fn cut_runs(boxes: &Store<QuadStyle>) -> Vec<(Look, u32, Range<u32>)> {
+    let mut looks = Looks::default();
+    looks.sync(boxes, VIEWPORT);
+    let mut runs = Vec::new();
+    let draw = |look, ahead, slots| runs.push((look, ahead, slots));
+    looks.runs(0, EVERYTHING, &Placement::default(), draw);
     runs
 }
 
@@ -62,23 +82,29 @@ impl Random {
 fn boxes_with_only_a_fill_are_one_run() {
     let mut boxes = Store::default();
     for side in 1..=1_000 {
-        boxes.insert(square(side as f32), PLAIN.radius(8.0));
+        boxes.insert(square(side as f32), GLASS.radius(8.0));
     }
     assert_eq!(runs_of(&boxes), [(Look::Plain, 0..1_000)]);
+    assert_eq!(cut_runs(&boxes), [(Look::Plain, 0, 0..1_000)]);
 }
 
 #[test]
 fn runs_start_from_the_slot_asked_for() {
     let mut boxes = Store::default();
     for _ in 0..200 {
-        boxes.insert(square(1_000.0), PLAIN);
+        boxes.insert(square(1_000.0), GLASS);
     }
     boxes.insert(square(1_000.0), SHADOW);
     let mut looks = Looks::default();
     looks.sync(&boxes, VIEWPORT);
     let from = |slot: u32| {
         let mut runs = Vec::new();
-        looks.runs(slot, EVERYTHING, |look, slots| runs.push((look, slots)));
+        let place = Placement {
+            opacity: 0.5,
+            ..Default::default()
+        };
+        let draw = |look, _, slots| runs.push((look, slots));
+        looks.runs(slot, EVERYTHING, &place, draw);
         runs
     };
     let shadow = (Look::Whole, 200..201);
@@ -111,8 +137,8 @@ fn a_large_box_has_its_own_shader_and_a_small_one_that_of_its_neighbours() {
 #[test]
 fn what_paints_nothing_is_never_a_reason_to_change() {
     let mut boxes = Store::default();
-    boxes.insert(square(1_000.0), PLAIN);
-    boxes.insert(square(1_000.0), PLAIN.border(0.0, Rgba::BLACK));
+    boxes.insert(square(1_000.0), GLASS);
+    boxes.insert(square(1_000.0), GLASS.border(0.0, Rgba::BLACK));
     let gone = boxes.insert(square(1_000.0), SHADOW);
     boxes.insert(square(1_000.0), QuadStyle::shadow(Rgba::TRANSPARENT, 9.0));
     boxes.remove(gone);
@@ -152,20 +178,21 @@ fn runs_go_over_every_box_in_order_with_a_shader_that_draws_it() {
         for _ in 0..random.below(500) {
             boxes.insert(random.rect(), random.style());
         }
-        let runs = runs_of(&boxes);
+        let runs = cut_runs(&boxes);
         let mut end = 0;
-        for (_, slots) in &runs {
+        for (_, ahead, slots) in &runs {
             assert!(slots.start >= end && !slots.is_empty(), "{runs:?}");
             end = slots.end;
+            let last = (slots.end + ahead) as usize;
+            assert!(last <= boxes.slots(), "seed {seed}: past the end");
         }
         for (slot, (rect, style)) in boxes.rects().iter().zip(boxes.styles()).enumerate() {
             if rect.w <= 0.0 || style.is_clear() {
                 continue;
             }
-            let found = runs
-                .iter()
-                .find(|(_, slots)| slots.contains(&(slot as u32)));
-            let is_drawn = found.is_some_and(|(look, _)| match look {
+            let mut around = runs.iter();
+            let found = around.find(|(.., slots)| slots.contains(&(slot as u32)));
+            let is_drawn = found.is_some_and(|(look, ..)| match look {
                 Look::Plain => style.is_plain(),
                 Look::Rich => !style.is_shadow(),
                 Look::Whole => true,
@@ -173,6 +200,70 @@ fn runs_go_over_every_box_in_order_with_a_shader_that_draws_it() {
             assert!(is_drawn, "seed {seed}: {style:?} in {found:?}");
         }
     }
+}
+
+#[test]
+fn a_box_in_another_leaves_out_of_it_what_it_hides() {
+    let mut boxes = Store::default();
+    for level in 0..100 {
+        let [at, side] = [level as f32, 1_000.0 - 2.0 * level as f32];
+        boxes.insert(Rect::new(at, at, side, side), PLAIN);
+        boxes.insert(Rect::new(at, at, 1.0, side), GLASS);
+    }
+    assert_eq!(
+        cut_runs(&boxes),
+        [(Look::Rich, 2, 0..197), (Look::Plain, 0, 197..200)],
+        "past the pages, as far as there is a box ahead"
+    );
+    assert_eq!(
+        runs_of(&boxes),
+        [(Look::Rich, 0..197), (Look::Plain, 197..200)]
+    );
+}
+
+#[test]
+fn a_shadow_leaves_out_what_is_under_its_box() {
+    let mut boxes = Store::default();
+    for row in 0..2 {
+        let card = Rect::new(0.0, row as f32 * 500.0, 900.0, 400.0);
+        boxes.insert(card, SHADOW.radius(16.0));
+        boxes.insert(card, PLAIN.radius(16.0));
+    }
+    let runs = [
+        (Look::Whole, 1, 0..1),
+        (Look::Plain, 0, 1..2),
+        (Look::Whole, 1, 2..3),
+        (Look::Plain, 0, 3..4),
+    ];
+    assert_eq!(cut_runs(&boxes), runs);
+}
+
+#[test]
+fn a_box_that_hides_little_or_that_shows_what_is_under_leaves_nothing_out() {
+    let page = Rect::new(0.0, 0.0, 1_000.0, 2_000.0);
+    let covers: [(Rect, QuadStyle); 4] = [
+        (page, GLASS),
+        (page, QuadStyle::shadow(RED, 0.0)),
+        (Rect::new(10.0, 10.0, 100.0, 100.0), PLAIN),
+        (Rect::new(0.0, 3_000.0, 1_000.0, 2_000.0), PLAIN),
+    ];
+    for (cover, style) in covers {
+        let mut boxes = Store::default();
+        boxes.insert(page, GLASS);
+        boxes.insert(cover, style);
+        let left_out = cut_runs(&boxes).iter().any(|(_, ahead, _)| *ahead > 0);
+        assert!(!left_out, "{cover:?} {style:?}");
+    }
+    let turned = Placement {
+        transform: Transform::around([0.0, 0.0], 1.0, 0.1),
+        ..Default::default()
+    };
+    let mut boxes = Store::default();
+    boxes.insert(page, PLAIN);
+    boxes.insert(page, PLAIN);
+    let mut looks = Looks::default();
+    looks.sync(&boxes, VIEWPORT);
+    looks.runs(0, EVERYTHING, &turned, |_, ahead, _| assert_eq!(ahead, 0));
 }
 
 #[test]

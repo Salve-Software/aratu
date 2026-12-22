@@ -72,7 +72,7 @@ pub(crate) struct Pipelines {
     pub(crate) image: vk::DescriptorSetLayout,
     pub(crate) columns: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
-    boxes: [vk::Pipeline; Look::ALL.len()],
+    boxes: [[vk::Pipeline; Look::ALL.len()]; 2],
     pub(crate) picture: vk::Pipeline,
     pub(crate) glyph: vk::Pipeline,
 }
@@ -87,7 +87,7 @@ impl Pipelines {
             image: vk::DescriptorSetLayout::null(),
             columns: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
-            boxes: [vk::Pipeline::null(); Look::ALL.len()],
+            boxes: [[vk::Pipeline::null(); Look::ALL.len()]; 2],
             picture: vk::Pipeline::null(),
             glyph: vk::Pipeline::null(),
         };
@@ -158,13 +158,16 @@ impl Pipelines {
         };
         let main = [c"vs_main", c"fs_main"];
         let quad = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv")));
-        for look in Look::ALL {
-            let names = match look {
-                Look::Plain => [c"vs_plain", c"fs_plain"],
-                Look::Rich => [c"vs_box", c"fs_rich"],
-                Look::Whole => [c"vs_box", c"fs_whole"],
-            };
-            self.boxes[look as usize] = self.pipeline(&pass, &quad, names)?;
+        let kinds = [
+            (false, Look::Plain, [c"vs_plain", c"fs_plain"]),
+            (false, Look::Rich, [c"vs_box", c"fs_rich"]),
+            (false, Look::Whole, [c"vs_box", c"fs_whole"]),
+            (true, Look::Rich, [c"vs_cut", c"fs_rich"]),
+            (true, Look::Whole, [c"vs_cut", c"fs_whole"]),
+        ];
+        for (is_cut, look, names) in kinds {
+            let made = self.pipeline(&pass, &quad, names)?;
+            self.boxes[usize::from(is_cut)][look as usize] = made;
         }
         let picture = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv")));
         self.picture = self.pipeline(&pass, &picture, main)?;
@@ -174,13 +177,15 @@ impl Pipelines {
         Ok(())
     }
 
-    pub(crate) fn boxes(&self, look: Look) -> vk::Pipeline {
-        self.boxes[look as usize]
+    /// What draws boxes with a look, whole or without the part that others hide.
+    pub(crate) fn boxes(&self, look: Look, is_cut: bool) -> vk::Pipeline {
+        self.boxes[usize::from(is_cut)][look as usize]
     }
 
     fn drop_pipelines(&mut self) {
         self.format = vk::Format::UNDEFINED;
-        for pipeline in (self.boxes.iter_mut()).chain([&mut self.picture, &mut self.glyph]) {
+        let others = [&mut self.picture, &mut self.glyph];
+        for pipeline in self.boxes.iter_mut().flatten().chain(others) {
             let gone = std::mem::replace(pipeline, vk::Pipeline::null());
             // SAFETY: the renderer waits for its frames before letting go of its pipelines, and
             // a null handle is ignored.

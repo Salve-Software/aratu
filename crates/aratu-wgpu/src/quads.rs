@@ -1,7 +1,8 @@
 use std::num::NonZeroU64;
+use std::ops::Range;
 use std::time::Instant;
 
-use aratu_render::{Look, Looks, SLOTS_A_DRAW, Start, SyncStats, Viewport, triangles};
+use aratu_render::{Look, Looks, Start, SyncStats, Viewport, draws, triangles};
 use aratu_scene::{Atlas, Image, Images, PictureRun, Placement, Rect, Rgba, Scene, Store, Track};
 use bytemuck::{Pod, Zeroable};
 
@@ -115,18 +116,17 @@ impl GpuStore {
         });
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
-        self.draw_range(pass, 0, self.slots)
-    }
-
-    /// Draws some of the slots, and returns how many draw calls it took.
-    fn draw_range(&self, pass: &mut wgpu::RenderPass<'_>, first: u32, count: u32) -> u32 {
+    /// Draws slots, each whole or in the four quads that are left around what one ahead hides, and
+    /// returns how many draw calls it took.
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, slots: Range<u32>, ahead: u32) -> u32 {
         pass.set_bind_group(1, &self.columns, &[]);
-        for start in (first..first + count).step_by(SLOTS_A_DRAW as usize) {
-            let slots = (first + count - start).min(SLOTS_A_DRAW);
-            pass.draw_indexed(0..6 * slots, (4 * start) as i32, 0..1);
+        let quads = if ahead > 0 { 4 } else { 1 };
+        let mut draw_calls = 0;
+        for (vertex, indices) in draws(slots, quads) {
+            pass.draw_indexed(0..indices, vertex, ahead..ahead + 1);
+            draw_calls += 1;
         }
-        count.div_ceil(SLOTS_A_DRAW)
+        draw_calls
     }
 }
 
@@ -157,6 +157,7 @@ struct GpuAtlas {
 /// Draws a scene from persistent buffers, with a texture per image the pictures show.
 pub struct QuadRenderer {
     box_pipelines: [wgpu::RenderPipeline; Look::ALL.len()],
+    cut_pipelines: [wgpu::RenderPipeline; 2],
     picture_pipeline: wgpu::RenderPipeline,
     glyph_pipeline: wgpu::RenderPipeline,
     images: Vec<Option<GpuImage>>,
@@ -267,14 +268,15 @@ impl QuadRenderer {
 
         let groups = [&layer_layout, &columns_layout, &atlas_layout].map(Some);
         let shader = device.create_shader_module(shader!("quad.wgsl"));
+        let boxes = |names| pipeline("aratu quads", &shader, names, &groups[..2]);
         let box_pipelines = Look::ALL.map(|look| {
-            let names = match look {
+            boxes(match look {
                 Look::Plain => ["vs_plain", "fs_plain"],
                 Look::Rich => ["vs_box", "fs_rich"],
                 Look::Whole => ["vs_box", "fs_whole"],
-            };
-            pipeline("aratu quads", &shader, names, &groups[..2])
+            })
         });
+        let cut_pipelines = [["vs_cut", "fs_rich"], ["vs_cut", "fs_whole"]].map(boxes);
         let main = ["vs_main", "fs_main"];
         let shader = device.create_shader_module(shader!("picture.wgsl"));
         let picture_pipeline = pipeline("aratu pictures", &shader, main, &groups);
@@ -305,6 +307,7 @@ impl QuadRenderer {
 
         Self {
             box_pipelines,
+            cut_pipelines,
             picture_pipeline,
             glyph_pipeline,
             images: Vec::new(),
@@ -649,9 +652,14 @@ impl QuadRenderer {
             if let Some(quads) = &layer.quads {
                 pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
                 let sight = bounds.sight(wanted, &layer.place);
-                layer.looks.runs(start.slot(at), sight, |look, slots| {
-                    pass.set_pipeline(&self.box_pipelines[look as usize]);
-                    draw_calls += quads.draw_range(pass, slots.start, slots.len() as u32);
+                let from = start.slot(at);
+                (layer.looks).runs(from, sight, &layer.place, |look, ahead, slots| {
+                    pass.set_pipeline(match (look, ahead) {
+                        (Look::Rich, 1..) => &self.cut_pipelines[0],
+                        (Look::Whole, 1..) => &self.cut_pipelines[1],
+                        _ => &self.box_pipelines[look as usize],
+                    });
+                    draw_calls += quads.draw(pass, slots, ahead);
                 });
             }
             if let Some(pictures) = &layer.pictures {
@@ -666,14 +674,15 @@ impl QuadRenderer {
                         bound = true;
                     }
                     pass.set_bind_group(2, &image.bind_group, &[]);
-                    draw_calls += pictures.draw_range(pass, run.first as u32, run.count as u32);
+                    let first = run.first as u32;
+                    draw_calls += pictures.draw(pass, first..first + run.count as u32, 0);
                 }
             }
             if let (Some(glyphs), Some(atlas)) = (&layer.glyphs, &self.atlas) {
                 pass.set_pipeline(&self.glyph_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
                 pass.set_bind_group(2, &atlas.bind_group, &[]);
-                draw_calls += glyphs.draw(pass);
+                draw_calls += glyphs.draw(pass, 0..glyphs.slots, 0);
             }
         }
         draw_calls

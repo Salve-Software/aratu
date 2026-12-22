@@ -1,7 +1,7 @@
 // Corners, border and antialiasing come from an SDF, and a shadow from the integral of a normal
 // distribution over its box, all of it in pixels. There is a shader for fills alone, another for
-// borders, gradients and corners that differ too, and the last draws everything: `Looks` says
-// which one each box goes to.
+// borders, gradients and corners that differ too, and the last draws everything. A box that a later
+// one hides in part is drawn without that part. `Looks` says which way each box goes.
 
 const TURN: f32 = 6.2831853 / 65536.0;
 const GRADIENT: u32 = 1u;
@@ -10,6 +10,8 @@ const SHADOW: u32 = 2u;
 const BLURRED: u32 = 16u;
 // How far from an edge the center of a pixel can be and still be painted.
 const REACH: f32 = 0.499;
+// How far inside a box the center of a pixel has to be for nothing to show through it.
+const INSIDE: f32 = 0.55;
 const NOWHERE: vec4<f32> = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
 
 // Whether a slot is free, or paints nothing in either of its colors.
@@ -69,16 +71,9 @@ struct Box {
     @location(7) @interpolate(flat) looks: u32,
 }
 
-@vertex
-fn vs_box(@builtin(vertex_index) vertex: u32) -> Box {
-    let rect = rects[vertex / 4u];
-    let style = styles[vertex / 4u];
+// All of a box but where its vertices are: `local` is how far from its center it paints.
+fn box_of(rect: vec4<f32>, style: vec4<u32>) -> Box {
     var out: Box;
-    if is_clear(rect, style) {
-        out.clip = NOWHERE;
-        return out;
-    }
-
     let half_size = rect.zw * 0.5;
     let box = half_size / layer.pixel;
     let shape = vec4<u32>(halves(style.z), halves(style.w));
@@ -106,11 +101,80 @@ fn vs_box(@builtin(vertex_index) vertex: u32) -> Box {
 
     let round = f32(shape.x) / PARTS / layer.pixel;
     let radius = max(min(round, min(box.x, box.y)), 0.5);
-    let local = (corner_of(vertex) * 2.0 - 1.0) * (box + outset);
-    out.clip = clip_of(rect.xy + half_size + local * layer.pixel);
-    out.local = local;
+    out.local = box + outset;
     out.inner = box - radius;
     out.radius = radius;
+    return out;
+}
+
+@vertex
+fn vs_box(@builtin(vertex_index) vertex: u32) -> Box {
+    let rect = rects[vertex / 4u];
+    let style = styles[vertex / 4u];
+    var out: Box;
+    if is_clear(rect, style) {
+        out.clip = NOWHERE;
+        return out;
+    }
+    out = box_of(rect, style);
+    out.local *= corner_of(vertex) * 2.0 - 1.0;
+    out.clip = clip_of(rect.xy + rect.zw * 0.5 + out.local * layer.pixel);
+    return out;
+}
+
+// The ends of what nothing shows through of a box, without those its round corners are at.
+fn opaque_part(rect: vec4<f32>, style: vec4<u32>) -> vec4<f32> {
+    let kind = halves(style.w).x;
+    let alphas = select(style.x, style.x & style.y, kind == GRADIENT) >> 24u;
+    if kind == SHADOW || alphas != 255u {
+        return vec4<f32>(0.0);
+    }
+    let radius = min(f32(halves(style.z).x) / PARTS, min(rect.z, rect.w) * 0.5);
+    let ends = select(vec2<f32>(radius, 0.0), vec2<f32>(0.0, radius), rect.w > rect.z);
+    return vec4<f32>(rect.xy + ends, rect.xy + rect.zw - ends);
+}
+
+// What is above, below, left and right of the part of a box that another hides, some slots ahead.
+@vertex
+fn vs_cut(@builtin(vertex_index) vertex: u32, @builtin(instance_index) ahead: u32) -> Box {
+    let slot = vertex / 16u;
+    let rect = rects[slot];
+    let style = styles[slot];
+    var out: Box;
+    if is_clear(rect, style) {
+        out.clip = NOWHERE;
+        return out;
+    }
+    out = box_of(rect, style);
+    let reach = out.local;
+    let center = rect.xy + rect.zw * 0.5;
+    let hidden = opaque_part(rects[slot + ahead], styles[slot + ahead]);
+    var low = clamp((hidden.xy - center) / layer.pixel + INSIDE, -reach, reach);
+    var high = clamp((hidden.zw - center) / layer.pixel - INSIDE, -reach, reach);
+    if any(high <= low) {
+        low = reach;
+        high = reach;
+    }
+    var start = -reach;
+    var end = reach;
+    switch (vertex / 4u) % 4u {
+        case 0u: {
+            end.y = low.y;
+        }
+        case 1u: {
+            start.y = high.y;
+        }
+        case 2u: {
+            start.y = low.y;
+            end = vec2<f32>(low.x, high.y);
+        }
+        default: {
+            start = vec2<f32>(high.x, low.y);
+            end.y = high.y;
+        }
+    }
+    out.local = select(start, end, corner_of(vertex) > vec2<f32>(0.5));
+    out.clip = clip_of(center + out.local * layer.pixel);
     return out;
 }
 

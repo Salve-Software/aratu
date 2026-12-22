@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{
     Atlas, Corners, GlyphId, GlyphStyle, Image, ImageId, ImageStyle, LayerId, PAGE_SLOTS,
-    PictureId, Placement, QuadId, QuadStyle, Rect, Rgba, Room, Scene, Track, Transform,
+    PictureId, Placement, QuadId, QuadStyle, Rect, Rgba, Room, Scene, Store, Track, Transform,
 };
 
-use crate::{SLOTS_A_DRAW, SyncStats};
+use crate::{Looks, QUADS_A_DRAW, SyncStats, Viewport};
 
 const WHITE: Rgba = Rgba::WHITE;
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -19,7 +19,7 @@ const STYLE_BYTES: u64 = 16;
 const GLYPH_BYTES: u64 = 16;
 /// How much the system's compositor may vary in a round corner, by what else it draws with it.
 const COMPOSITOR_SLACK: u8 = 24;
-/// How much a gradient or a blur may vary from one backend to another.
+/// How much a gradient, a blur or a corner cut in pieces may vary, by how a GPU rounds positions.
 const SMOOTH_SLACK: u8 = 6;
 
 /// A frame read back from the GPU, in RGBA, top to bottom.
@@ -97,6 +97,7 @@ macro_rules! conformance_tests {
             a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient
             boxes_of_every_kind_paint_in_the_order_of_their_slots
             what_a_box_over_everything_hides_shows_once_it_leaves
+            boxes_that_hide_others_look_as_if_each_was_drawn_whole
             moving_one_quad_uploads_one_page
             moving_a_layer_uploads_only_its_uniform
             a_removed_quad_leaves_nothing_behind
@@ -234,6 +235,79 @@ pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: Stage>() {
         expect_near(&shot, (near, near), color, &format!("changed step {step}"));
     }
     expect_near(&shot, (65, 65), colors[0], "step 5, once 6 is gone");
+}
+
+/// Whether some box of a store would be drawn without the part another hides.
+fn leaves_something_out(boxes: &Store<QuadStyle>, viewport: Viewport) -> bool {
+    let (mut looks, mut found) = (Looks::default(), false);
+    looks.sync(boxes, viewport);
+    let all = Rect::new(-1e6, -1e6, 2e6, 2e6);
+    looks.runs(0, all, &Placement::default(), |_, ahead, _| {
+        found |= ahead > 0
+    });
+    found
+}
+
+/// Large boxes of every kind at any place, in one layer and with a layer for each.
+pub fn boxes_that_hide_others_look_as_if_each_was_drawn_whole<S: Stage>() {
+    let viewport = Viewport {
+        width: 380,
+        height: 280,
+        scale: 2.0,
+    };
+    let open = || S::open(viewport.width, viewport.height, viewport.scale);
+    let (Some(mut one), Some(mut other)) = (open(), open()) else {
+        return;
+    };
+    let slack = match S::COUNTS_UPLOADS {
+        true => SMOOTH_SLACK,
+        false => COMPOSITOR_SLACK,
+    };
+    let (mut together, mut apart) = (Scene::new(), Scene::new());
+    let mut left_out = 0;
+    for seed in 1..=12 {
+        let mut random = Random(seed);
+        let layer = together.push_layer();
+        let mut layers = Vec::new();
+        let mut rect = Rect::new(4.3, 3.7, 181.0, 133.0);
+        for step in 0..10 {
+            let [x, y] = [0; 2].map(|_| random.below(160) as f32 / 16.0);
+            rect = match seed % 3 {
+                0 => Rect::new(rect.x + x, rect.y + y, rect.w - 1.7 * x, rect.h - 1.4 * y),
+                1 if step % 2 == 1 => rect,
+                _ => Rect::new(4.0 * x, 3.0 * y, 90.3 + 6.0 * y, 71.8 + 5.0 * x),
+            };
+            let (color, end) = (random.color(), random.color());
+            let blur = 1.0 + random.below(20) as f32;
+            let style = match random.below(if step % 2 == 1 { 4 } else { 6 }) {
+                0 | 1 => QuadStyle::fill(color),
+                2 => QuadStyle::fill(color).border(1.5, end),
+                3 => QuadStyle::gradient(color, end, 0.7),
+                _ => QuadStyle::shadow(color, blur),
+            };
+            let style = style.radius(random.pick(&[0.0, 0.0, 6.0, 18.5, 60.0]));
+            together[layer].quads.insert(rect, style);
+            let alone = apart.push_layer();
+            apart[alone].quads.insert(rect, style);
+            layers.push(alone);
+        }
+        left_out += u32::from(leaves_something_out(&together[layer].quads, viewport));
+        one.sync(&mut together);
+        other.sync(&mut apart);
+        let shots = [one.shoot(WHITE), other.shoot(WHITE)];
+        let rows = 0..viewport.height;
+        for (x, y) in rows.flat_map(|y| (0..viewport.width).map(move |x| (x, y))) {
+            let [Rgba(here), Rgba(there)] = [0, 1].map(|at| shots[at].at(x, y));
+            let mut channels = here.iter().zip(there);
+            assert!(
+                channels.all(|(a, b)| a.abs_diff(b) <= slack),
+                "seed {seed}, ({x}, {y}): {here:?} together and {there:?} apart",
+            );
+        }
+        together.remove_layer(layer);
+        layers.into_iter().for_each(|id| apart.remove_layer(id));
+    }
+    assert!(left_out > 8, "only {left_out} of them leave something out");
 }
 
 pub fn what_a_box_over_everything_hides_shows_once_it_leaves<S: Stage>() {
@@ -553,7 +627,7 @@ pub fn moving_one_quad_uploads_one_page<S: Stage>() {
     expect_upload::<S>(moved, one_page, "one page of rects");
 
     let shot = stage.shoot(WHITE);
-    expect_draw_calls::<S>(&shot, 10_000_u32.div_ceil(SLOTS_A_DRAW));
+    expect_draw_calls::<S>(&shot, 10_000_u32.div_ceil(QUADS_A_DRAW));
     assert_eq!(shot.at(0, 200), WHITE, "where it was");
     assert_eq!(shot.at(2, 200), RED, "where it is");
     assert_eq!(shot.at(4, 200), RED, "its neighbour did not move");
