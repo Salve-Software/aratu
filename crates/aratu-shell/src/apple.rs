@@ -22,6 +22,9 @@ use crate::{
     Life, Modifiers, Pointer, Role, View, Waker, scroll_around,
 };
 
+/// How long after the last frame the renderer is told to rest.
+const CALM: Duration = Duration::from_secs(1);
+
 #[cfg(target_os = "ios")]
 use ios as system;
 #[cfg(target_os = "macos")]
@@ -41,6 +44,7 @@ struct State<A> {
     owed_at: Option<Instant>,
     wake_at: Option<Instant>,
     news_at: Option<Instant>,
+    calm_at: Option<Instant>,
 }
 
 /// Has a time be told when it comes, unless an earlier one is on its way.
@@ -72,6 +76,7 @@ impl<A: App> State<A> {
             owed_at: None,
             wake_at: None,
             news_at: None,
+            calm_at: None,
         }
     }
 
@@ -102,9 +107,28 @@ impl<A: App> State<A> {
         }
     }
 
-    fn rest(&self) {
+    fn rest(&mut self) {
         if let Some(clock) = &self.clock {
             clock.set_running(false);
+        }
+        tell_at(&mut self.calm_at, Instant::now() + CALM);
+    }
+
+    /// Has the renderer rest too, unless a frame came in the meantime.
+    fn calm_down(&mut self) {
+        if self.hidden {
+            return;
+        }
+        let calm = self.drawn_at.map(|drawn| drawn + CALM);
+        if let Some(calm) = calm.filter(|calm| *calm > Instant::now()) {
+            return tell_at(&mut self.calm_at, calm);
+        }
+        if self
+            .renderer
+            .as_mut()
+            .is_some_and(|renderer| renderer.rest())
+        {
+            self.tick();
         }
     }
 
@@ -281,6 +305,9 @@ impl<A: App> Host for State<A> {
             self.read_out();
         }
         let (owed, woken) = (came(&mut self.owed_at), came(&mut self.wake_at));
+        if came(&mut self.calm_at) {
+            self.calm_down();
+        }
         match owed && self.clock.is_none() {
             true => self.tick(),
             false if owed || woken => self.schedule(),

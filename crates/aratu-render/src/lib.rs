@@ -123,6 +123,12 @@ pub trait WindowRenderer {
     /// Draws into the drawable from `begin` and returns the number of draw calls.
     fn render(&mut self, clear: Rgba) -> u32;
 
+    /// Lets go of what only frames in a row need, as none came for a while. Asks for one more, by
+    /// `true`, when the scene can be shown from then on with less.
+    fn rest(&mut self) -> bool {
+        false
+    }
+
     /// Lets go of what the GPU holds for the scene, out of sight; the next frame brings it back.
     fn release(&mut self) {}
 

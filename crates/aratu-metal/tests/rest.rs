@@ -1,0 +1,153 @@
+//! What the adaptive backend keeps of Metal once no more frames come, in a view that nothing shows.
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    mac::a_scene_that_was_busy_rests_on_layers_with_no_metal();
+    println!("test a_scene_that_was_busy_rests_on_layers_with_no_metal ... ok");
+    mac::a_large_scene_at_rest_keeps_only_what_it_shows();
+    println!("test a_large_scene_at_rest_keeps_only_what_it_shows ... ok");
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ptr::NonNull;
+    use std::thread::sleep;
+    use std::time::Duration;
+
+    use aratu_metal::AdaptiveBackend;
+    use aratu_render::{FrameStart, WindowRenderer};
+    use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+    use objc2::MainThreadMarker;
+    use objc2::rc::{Retained, autoreleasepool};
+    use objc2_app_kit::NSView;
+    use objc2_quartz_core::CATransaction;
+    use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
+
+    const WIDTH: u32 = 2_000;
+    const HEIGHT: u32 = 1_500;
+    /// What a surface as large as the view takes.
+    const SURFACE: f64 = WIDTH as f64 * HEIGHT as f64 * 4.0 / 1e6;
+    const RUSAGE_INFO_V2: i32 = 2;
+
+    unsafe extern "C" {
+        fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
+    }
+
+    /// The memory the system counts as this process's, in megabytes.
+    fn footprint() -> f64 {
+        let mut usage = [0_u64; 64];
+        let pid = std::process::id() as i32;
+        // SAFETY: the buffer is longer than what this flavor writes.
+        let failed = unsafe { proc_pid_rusage(pid, RUSAGE_INFO_V2, usage.as_mut_ptr()) };
+        assert_eq!(failed, 0);
+        // An identifier of 16 bytes and seven counters come before `ri_phys_footprint`.
+        usage[9] as f64 / 1e6
+    }
+
+    /// The same once the layers let go of what they showed, as a run loop has them do.
+    fn settled() -> f64 {
+        CATransaction::flush();
+        sleep(Duration::from_millis(300));
+        footprint()
+    }
+
+    struct Rig {
+        backend: AdaptiveBackend,
+        _view: Retained<NSView>,
+        scene: Scene,
+        layer: LayerId,
+        quads: Vec<QuadId>,
+        turn: f32,
+    }
+
+    impl Rig {
+        fn new(boxes: usize) -> Self {
+            let view = NSView::new(MainThreadMarker::new().expect("the main thread"));
+            let handle = AppKitWindowHandle::new(NonNull::from(&*view).cast());
+            let window = RawWindowHandle::AppKit(handle);
+            let backend = AdaptiveBackend::new(window, WIDTH, HEIGHT).expect("a layer");
+            let mut scene = Scene::new();
+            let layer = scene.push_layer();
+            let style = QuadStyle::fill(Rgba::BLACK);
+            let quads = (0..boxes).map(|at| {
+                let [x, y] = [at % 100, at / 100].map(|at| at as f32 * 10.0);
+                scene[layer].quads.insert(Rect::new(x, y, 8.0, 8.0), style)
+            });
+            let quads = quads.collect();
+            Self {
+                backend,
+                _view: view,
+                scene,
+                layer,
+                quads,
+                turn: 0.0,
+            }
+        }
+
+        fn is_on_metal(&self) -> bool {
+            !self.backend.plays_tracks()
+        }
+
+        fn frame(&mut self) {
+            autoreleasepool(|_| {
+                while self.backend.begin() != FrameStart::Ready {
+                    sleep(Duration::from_millis(1));
+                }
+                self.backend.sync(&mut self.scene, 1.0);
+                self.backend.render(Rgba::WHITE);
+                self.backend.present();
+            });
+        }
+
+        /// Moves every box on each frame until Metal draws them, and some frames more.
+        fn be_busy(&mut self) {
+            for frame in 0..400 {
+                self.turn += 1.0;
+                for (at, quad) in self.quads.iter().enumerate() {
+                    let [x, y] = [at % 100, at / 100].map(|at| at as f32 * 10.0);
+                    let quads = &mut self.scene[self.layer].quads;
+                    quads.set_position(*quad, x + self.turn % 2.0, y);
+                }
+                self.frame();
+                sleep(Duration::from_millis(4));
+                if self.is_on_metal() && frame > 20 {
+                    return;
+                }
+            }
+            panic!("Metal never drew the scene");
+        }
+    }
+
+    pub fn a_scene_that_was_busy_rests_on_layers_with_no_metal() {
+        let mut rig = Rig::new(1_000);
+        rig.frame();
+        assert!(!rig.is_on_metal());
+        let calm = footprint();
+        for round in 0..3 {
+            rig.be_busy();
+            let busy = footprint();
+            assert!(busy > calm + 30.0, "round {round}: {calm}, then {busy} MB");
+
+            assert!(rig.backend.rest(), "one more frame, for layers");
+            rig.frame();
+            assert!(!rig.is_on_metal());
+            assert!(!rig.backend.rest());
+            let rested = settled();
+            let kept = rested - calm;
+            assert!(kept < 10.0, "round {round}: {calm}, {busy}, {rested} MB");
+        }
+    }
+
+    pub fn a_large_scene_at_rest_keeps_only_what_it_shows() {
+        let mut rig = Rig::new(10_000);
+        rig.be_busy();
+        let busy = footprint();
+        assert!(!rig.backend.rest(), "it stays on Metal");
+        let rested = settled();
+        assert!(rested < busy - SURFACE, "{busy}, then {rested} MB");
+        rig.be_busy();
+    }
+}

@@ -42,11 +42,13 @@ enum Path {
 struct Policy {
     path: Option<Path>,
     streak: u32,
+    nodes: usize,
 }
 
 impl Policy {
     /// `apart` says that the frame comes some time after the one before.
     fn choose(&mut self, nodes: usize, changes: u32, apart: bool) -> Path {
+        self.nodes = nodes;
         let next = match self.path {
             None if nodes > MOST_NODES => Path::Surface,
             None => Path::Layers,
@@ -81,6 +83,15 @@ impl Policy {
     fn stay(&mut self, path: Path) {
         self.path = Some(path);
         self.streak = BUSY_FRAMES;
+    }
+
+    /// No frame came for a while: whether the scene goes back to layers with the next one.
+    fn rest(&mut self) -> bool {
+        let goes = self.path == Some(Path::Surface) && self.nodes <= FEW_NODES;
+        if goes {
+            (self.path, self.streak) = (Some(Path::Layers), 0);
+        }
+        goes
     }
 
     /// The scene is on layers and has been busy for long enough that a switch is likely.
@@ -313,6 +324,19 @@ impl WindowRenderer for AdaptiveBackend {
         }
     }
 
+    /// A small scene goes back to layers, and Metal goes once nothing is shown through it.
+    fn rest(&mut self) -> bool {
+        match (self.active, &mut self.surface) {
+            (Path::Surface, _) if self.policy.rest() => true,
+            (Path::Surface, Some(surface)) => surface.rest(),
+            _ => {
+                self.surface = None;
+                self.warmup = None;
+                false
+            }
+        }
+    }
+
     /// Metal lets go of the scene when it shows it, and goes altogether when it does not.
     fn release(&mut self) {
         match (self.active, &mut self.surface) {
@@ -435,6 +459,22 @@ mod tests {
             assert_eq!(policy.choose(500, 0, false), Path::Surface);
         }
         assert_eq!(policy.choose(500, 0, false), Path::Layers);
+    }
+
+    #[test]
+    fn a_small_scene_goes_back_to_layers_as_it_rests() {
+        let mut policy = Policy::default();
+        policy.choose(500, 500, false);
+        assert!(!policy.rest(), "it is there");
+        for _ in 0..=BUSY_FRAMES {
+            policy.choose(500, BUSY + 1, false);
+        }
+        assert!(policy.rest());
+        assert_eq!(policy.choose(500, 0, true), Path::Layers);
+
+        policy.choose(MOST_NODES + 1, 0, true);
+        assert!(!policy.rest(), "too large for layers");
+        assert_eq!(policy.choose(MOST_NODES + 1, 0, true), Path::Surface);
     }
 
     #[test]

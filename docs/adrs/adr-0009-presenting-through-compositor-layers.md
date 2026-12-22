@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -158,6 +158,28 @@ and pipelines for the next 600 frames, 0.7 MB of footprint (17.6 to 18.3 MB).
 
 On the iOS simulator the same inline setup took 1.5 s with 10,000 quads at the first frame. That
 case is not covered by the warm-up, and the simulator is not a device.
+
+### Metal goes once the scene rests (version 1.6)
+
+What the GPU's driver holds for a process, some 56 MB, comes with its first frame and goes with its
+last command queue. A scene that was busy for a moment and then stood still kept it, and three
+surfaces, for as long as no frame came: frames were what was counted.
+
+The shell now tells the renderer a second after the last frame. A scene small enough goes back to
+layers with one more frame, and a second later Metal goes, with all it held. A scene too large for
+layers keeps the surface it shows and lets go of the others. Surfaces are made as frames ask for them,
+up to three, so a frame alone has one.
+
+Footprint of a process with a view of 2,000 by 1,500 pixels (`crates/aratu-metal/tests/rest.rs`, M4,
+macOS 26.6.2, `--release`), MB:
+
+| 1,000 boxes | |
+| --- | ---: |
+| On layers, before any of it | 7 |
+| All of them moving, on Metal | 156 to 164 |
+| At rest | 11 |
+
+The next time it is busy, Metal is made on another thread again: 3 ms, and some 13 on its first frame.
 
 ### Step 4 was not built
 

@@ -24,6 +24,7 @@ use crate::host::host_layer;
 use crate::quads::{Pipelines, QuadRenderer};
 
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
+/// The most there are: one shown, one on its way to the screen and one to draw in.
 const SURFACES: usize = 3;
 
 /// An 8-bit BGRA surface tagged as sRGB, which the system compositor knows how to show.
@@ -212,9 +213,7 @@ impl WindowRenderer for SurfaceBackend {
         self.size = (width, height);
         self.shown = None;
         self.pending = None;
-        self.targets = (0..SURFACES)
-            .map_while(|_| SurfaceTarget::new(&self.gpu, width, height).ok())
-            .collect();
+        self.targets.clear();
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.layer.setFrame(self.host.bounds());
@@ -226,13 +225,19 @@ impl WindowRenderer for SurfaceBackend {
     }
 
     fn begin(&mut self) -> FrameStart {
-        if self.targets.is_empty() {
-            return FrameStart::Skip;
-        }
         let free = (0..self.targets.len())
             .find(|&index| self.shown != Some(index) && !self.targets[index].surface.is_in_use());
-        let Some(target) = free else {
-            return FrameStart::Retry;
+        let target = match free {
+            Some(target) => target,
+            None if self.targets.len() == SURFACES => return FrameStart::Retry,
+            None => {
+                let (width, height) = self.size;
+                let Ok(target) = SurfaceTarget::new(&self.gpu, width, height) else {
+                    return FrameStart::Skip;
+                };
+                self.targets.push(target);
+                self.targets.len() - 1
+            }
         };
         self.pending = Some(Pending {
             target,
@@ -249,6 +254,15 @@ impl WindowRenderer for SurfaceBackend {
             scale,
         };
         self.quads.sync(scene, viewport)
+    }
+
+    /// Keeps only the surface that is shown; the ones for the next frames are made again.
+    fn rest(&mut self) -> bool {
+        if let Some(shown) = &mut self.shown {
+            self.targets.swap(0, std::mem::take(shown));
+            self.targets.truncate(1);
+        }
+        false
     }
 
     fn release(&mut self) {
