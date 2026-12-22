@@ -6,12 +6,16 @@ is shown, and a backend does not know about the app.**
 ```
 crates/aratu-scene     what is on screen, in columns, and what changed
 crates/aratu-reactive  signals, memos, effects
+crates/aratu-fonts     font files, mapped into memory, and what a platform is asked about them;
+                       `unsafe` in one call
 crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene's atlas
 crates/aratu-image     PNG and JPEG decoded to premultiplied RGBA on worker threads
 crates/aratu-layout    flexbox: boxes, their styles and their answers in columns; no dependency
 crates/aratu-ui        elements, layout, reactive properties on top of the scene
-crates/aratu-render    the backend contract and its conformance tests; no GPU code
-crates/aratu-metal     Apple backends: Metal, IOSurface, compositor layers; UIKit host; `unsafe`
+crates/aratu-render    the backend contract, its conformance tests, what every backend shares: the
+                       shaders of boxes, which of them draws each, what changed as a message; no GPU
+                       code
+crates/aratu-metal     Apple: Metal, IOSurface, compositor layers; UIKit and AppKit hosts; `unsafe`
 crates/aratu-vulkan    Vulkan backend, for Android; `unsafe`
 crates/aratu-wgpu      wgpu backend for the other platforms
 crates/aratu-android   the Android activity, in Java, the bridge to it over JNI, vsync; `unsafe`
@@ -24,17 +28,20 @@ docs/benchmarks/       measured numbers
 
 Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← backends and `aratu-android`
 ← `aratu-shell` ← `aratu-ui` ← app. `aratu-reactive`, `aratu-text`, `aratu-image` and
-`aratu-layout` depend on nothing above the scene.
+`aratu-layout` depend on nothing above the scene. `aratu-fonts` depends on none of them, and
+`aratu-text`, `aratu-metal`, `aratu-android` and `aratu-shell` on it.
 
 ## Where each thing lives
 
 - Data the screen shows → column in `aratu-scene`
 - Everything that calls wgpu → `aratu-wgpu`
-- Everything that calls Metal, Core Animation, Core Text or IOSurface → `aratu-metal`
+- Everything that calls Metal, Core Animation, Core Text, IOSurface, UIKit or AppKit → `aratu-metal`
 - Everything that calls Vulkan → `aratu-vulkan`
 - Everything that calls Java or the NDK, or is Java → `aratu-android`
 - Everything that calls winit → `aratu-shell`
 - What every backend must do → `aratu-render`, as a trait method or a conformance case
+- What a platform knows of fonts and we do not → a function of `aratu_fonts::Platform`
+- What Vulkan and wgpu both draw with → `aratu-render`: the WGSL shaders and `Looks`
 - Shader → file next to the module that uses it, embedded at build time
 - Example → `examples/<name>/`, with the app in `lib.rs` and the arguments in `main.rs`
 - Native benchmark arm → `bench/<platform>/<arm>/`
@@ -61,15 +68,20 @@ Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← back
 - **Shaders compile in `QuadRenderer::new`.** No pipeline is created during a frame.
 - **wgpu and winit are the starting point.** Each is confined to one crate, so replacing them does
   not leak (ADR-0004). On Apple platforms and Android wgpu is already replaced (ADR-0005, ADR-0009,
-  ADR-0039), and winit runs only the desktop (ADR-0011, ADR-0033).
+  ADR-0039), and winit runs only Linux and Windows (ADR-0011, ADR-0033, ADR-0055).
 - **A frame's buffers belong to the GPU until it is done.** What is written for the next frame goes
-  elsewhere, or waits (ADR-0005). On Vulkan what goes is `retire`d with the last frame that used it
-  (ADR-0039). An atlas whose glyphs moved is another texture (ADR-0031). Texels the compositor may
-  be reading are written past a `Fence` (ADR-0035).
+  elsewhere, or waits (ADR-0005). On Vulkan the next frame copies it there itself, past a barrier
+  (ADR-0057), and what goes is `retire`d with the last frame that used it (ADR-0039). An atlas whose
+  glyphs moved is another texture (ADR-0031). Texels the compositor may be reading are written past a
+  `Fence` (ADR-0035).
 - **Vulkan gives memory as it was found.** What a shader can sample is written or cleared first.
 - **Only what is near sight is in the scene.** Inside a scroll element, texts come and go by rows
   and images whole, as its lit region moves (ADR-0040). What places a text or an image says so with
   `place_thing`; it does not put it in the scene itself.
+- **Every text is made of cached words.** A word is shaped once for each font, weight and optical
+  size, whichever way it runs, and a paragraph copies its glyphs (ADR-0023, ADR-0059).
+- **Glyphs stay in the order of the text.** Only placing a row, or a question about a caret in it,
+  puts them in the order they are seen in (ADR-0059).
 - **An edit costs what it changed.** A paragraph names the rows that are others, and the rest keeps
   its slots (ADR-0023).
 - **A change of layout goes up only while the answers change.** A box that changed is asked again
@@ -81,11 +93,17 @@ Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← back
   (ADR-0034, ADR-0036). Whatever changes a pane thaws them first.
 - **Transitions are numbers, not layout.** What moves or fades is a pane, placed by its uniform;
   a screen that is covered is faded out, which backends skip (ADR-0032).
+- **What UIKit and AppKit have in common is asked of one trait.** `host::Host` is what both sides
+  call; the shell implements it once (ADR-0055).
 - **What the platform has over text is asked of it.** A field says where a menu and a loupe go, and
   the shell passes it on; the actions are done in the native field that mirrors it (ADR-0041).
-- **On Android the app does not draw.** Its thread tells the scene, under a short lock, and another
-  one, which outlives the window, draws and plays the tracks (ADR-0037). A frame needs nothing from
-  the scene.
+- **On Android the app does not draw.** Its thread tells what changed in the scene in a message and
+  calls no driver (ADR-0057). Another one, which starts with the process and outlives the window,
+  owns all that is on the GPU, draws and plays the tracks (ADR-0037). A frame needs nothing from the
+  scene.
+- **A box is drawn by what shows of it.** `Looks` picks the simplest shader that draws it, starts the
+  frame after what covers it, and leaves out what a later box hides. Its choice may cost time and
+  never shows: the shader checks what hides what (ADR-0056).
 - **Frames are paced by the display's refresh.** Where a display link exists, the shell asks for a
   frame on its tick and pauses it when nobody wants one.
 - **The shell starts the frame in the backend before calling the app.** That way the state is read
