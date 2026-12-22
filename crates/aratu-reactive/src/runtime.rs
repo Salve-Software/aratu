@@ -74,14 +74,7 @@ impl Runtime {
         })
     }
 
-    fn finish(
-        &mut self,
-        id: NodeId,
-        compute: Compute,
-        computed: Computed,
-        saved: (Option<NodeId>, Option<NodeId>),
-    ) {
-        (self.observer, self.owner) = saved;
+    fn finish(&mut self, id: NodeId, compute: Compute, computed: Computed) {
         let Some(node) = self.node_mut(id) else {
             return;
         };
@@ -193,11 +186,13 @@ fn recompute(id: NodeId) {
         owner,
         cleanups,
     } = running;
+    let end = OnDrop(|runtime| (runtime.observer, runtime.owner) = (observer, owner));
     for cleanup in cleanups {
         cleanup();
     }
     let computed = compute(old);
-    with(|runtime| runtime.finish(id, compute, computed, (observer, owner)));
+    drop(end);
+    with(|runtime| runtime.finish(id, compute, computed));
 }
 
 pub(crate) fn run_now(id: NodeId) {
@@ -215,44 +210,55 @@ fn flush() {
     if !ready {
         return;
     }
+    let _end = OnDrop(|runtime| {
+        runtime.pending.clear();
+        runtime.flushing = false;
+    });
     let mut next = 0;
     while let Some(effect) = with(|runtime| runtime.pending.get(next).copied()) {
         next += 1;
         refresh(effect);
     }
-    with(|runtime| {
-        runtime.pending.clear();
-        runtime.flushing = false;
-    });
+}
+
+// A guard, so that the state is also restored when the code of the app panics.
+struct OnDrop<F: Fn(&mut Runtime)>(F);
+
+impl<F: Fn(&mut Runtime)> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        with(&self.0);
+    }
 }
 
 pub(crate) fn batch<R>(f: impl FnOnce() -> R) -> R {
     with(|runtime| runtime.batch_depth += 1);
+    let end = OnDrop(|runtime| runtime.batch_depth -= 1);
     let result = f();
-    with(|runtime| runtime.batch_depth -= 1);
+    drop(end);
     flush();
     result
 }
 
 pub(crate) fn untrack<R>(f: impl FnOnce() -> R) -> R {
-    let observer = with(|runtime| runtime.observer.take());
-    let result = f();
-    with(|runtime| runtime.observer = observer);
-    result
+    let owner = owner();
+    within(owner, f)
 }
 
 pub(crate) fn unowned<R>(f: impl FnOnce() -> R) -> R {
-    let saved = with(|runtime| (runtime.observer.take(), runtime.owner.take()));
-    let result = f();
-    with(|runtime| (runtime.observer, runtime.owner) = saved);
-    result
+    within(None, f)
 }
 
 pub(crate) fn scoped<R>(owner: NodeId, f: impl FnOnce() -> R) -> R {
-    let saved = with(|runtime| (runtime.observer.take(), runtime.owner.replace(owner)));
-    let result = f();
-    with(|runtime| (runtime.observer, runtime.owner) = saved);
-    result
+    within(Some(owner), f)
+}
+
+fn within<R>(owner: Option<NodeId>, f: impl FnOnce() -> R) -> R {
+    let (observer, owner) = with(|runtime| {
+        let owner = std::mem::replace(&mut runtime.owner, owner);
+        (runtime.observer.take(), owner)
+    });
+    let _end = OnDrop(|runtime| (runtime.observer, runtime.owner) = (observer, owner));
+    f()
 }
 
 pub(crate) fn owner() -> Option<NodeId> {
