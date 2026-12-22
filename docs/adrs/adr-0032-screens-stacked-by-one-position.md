@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -76,8 +76,13 @@ Android 17 emulator (tap, the system's back inside the app and out of it, long p
 Since version 1.1 a transition is worked out when it starts and handed to the compositor on Apple
 systems, where it goes on while the app is busy (ADR-0034). On Android a long task still stalls it.
 
-Android can preview the screen below while the back gesture is still in progress; the stack
-hears only its end. A pan follows one finger. Opening a screen moves the focus of VoiceOver
+Since version 1.2 the stack follows the system's back gesture while it is on its way:
+from API 34 the activity hears its start, progress and cancel (`OnBackAnimationCallback`), the
+app gets them as `Input::BackPreview`, and the stack slides its top screen by the progress, from
+where it stood, and springs it back if the gesture is cancelled; its end pops as before, from
+there. A test checks the stack. On the Android 17 emulator, for gestures the device tool injected,
+the system sent the start, three progresses of 0 and the end, so the screen moved only at the end
+there. A pan follows one finger. Opening a screen moves the focus of VoiceOver
 nowhere yet.
 
 ## References
