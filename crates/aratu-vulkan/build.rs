@@ -1,4 +1,4 @@
-//! Compiles the shaders to SPIR-V, so that no app carries a shader compiler.
+//! Compiles the shaders to SPIR-V, so that apps ship without a shader compiler.
 
 use std::path::Path;
 use std::{env, fs};
@@ -22,7 +22,6 @@ fn main() {
     fs::write(Path::new(&out).join("shaders.spv"), bytes).expect("a writable OUT_DIR");
 }
 
-/// The SPIR-V 1.0 words of a WGSL module, with what its entry points use and no names.
 fn compile(source: &str) -> impl Iterator<Item = u32> {
     let mut module =
         wgsl::parse_str(source).unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));

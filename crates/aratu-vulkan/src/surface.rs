@@ -1,28 +1,24 @@
-//! The images of a window, and what is needed to draw in each and to show it.
-
 use std::sync::Arc;
 
 use ash::{khr, vk};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::gpu::{Device, Error};
-use crate::memory::view;
-use crate::pipelines::Pass;
+use crate::memory::create_view;
+use crate::pipelines::RenderPass;
 use crate::quads::QuadRenderer;
-use crate::turn::Turn;
+use crate::rotation::Rotation;
 
-/// Images a window has at least: one shown, one waiting its turn and one to draw in.
-const IMAGES: u32 = 3;
-/// What every window of Android takes (`swapchain.cpp`), with no sRGB curve in the format, since
-/// blending is done on the values as they are shown. Asking which there are takes it 20 ms.
-const COLORS: vk::SurfaceFormatKHR = vk::SurfaceFormatKHR {
+// One on screen, one queued and one to draw in.
+const MIN_IMAGES: u32 = 3;
+// Every Android window supports it, and asking for the list takes 20 ms. The format has no sRGB
+// curve because blending is done in gamma space.
+const SURFACE_FORMAT: vk::SurfaceFormatKHR = vk::SurfaceFormatKHR {
     format: QuadRenderer::FORMAT,
     color_space: vk::ColorSpaceKHR::SRGB_NONLINEAR,
 };
-/// How long to wait for an image that the system has not given back yet, in nanoseconds.
-const PATIENCE: u64 = 1_000_000_000;
+const ACQUIRE_TIMEOUT_NS: u64 = 1_000_000_000;
 
-/// An image as the target of a pass.
 pub(crate) struct Framebuffer {
     device: Arc<Device>,
     pub(crate) handle: vk::Framebuffer,
@@ -31,7 +27,7 @@ pub(crate) struct Framebuffer {
 impl Framebuffer {
     pub(crate) fn new(
         device: &Arc<Device>,
-        pass: &Pass,
+        pass: &RenderPass,
         view: vk::ImageView,
         [width, height]: [u32; 2],
     ) -> Result<Self, Error> {
@@ -58,17 +54,17 @@ impl Drop for Framebuffer {
     }
 }
 
-/// What a frame is drawn in, and what the GPU waits for and signals around it.
+/// The image a frame is drawn in and its semaphores.
 pub struct Frame {
     pub(crate) framebuffer: vk::Framebuffer,
     pub(crate) pass: vk::RenderPass,
     pub(crate) size: [u32; 2],
-    pub(crate) turn: Turn,
+    pub(crate) turn: Rotation,
     pub(crate) ready: Option<vk::Semaphore>,
     pub(crate) drawn: Option<vk::Semaphore>,
 }
 
-/// Result of asking for the next frame: draw, ask again or wait for the next event.
+/// The result of asking for the next frame: draw, ask again, or wait for the next event.
 pub enum Acquired {
     Frame(Frame),
     Retry,
@@ -99,33 +95,32 @@ impl Drop for Semaphore {
     }
 }
 
-struct ChainImage {
+struct SwapchainImage {
     framebuffer: Framebuffer,
     view: vk::ImageView,
     ready: Semaphore,
     drawn: Semaphore,
 }
 
-impl Drop for ChainImage {
+impl Drop for SwapchainImage {
     fn drop(&mut self) {
         // SAFETY: a chain waits for the GPU before it lets go of its images.
         unsafe { (self.framebuffer.device.handle).destroy_image_view(self.view, None) };
     }
 }
 
-/// The images a window goes through, for one size and one way the display is held.
-struct Chain {
-    images: Vec<ChainImage>,
+struct Swapchain {
+    images: Vec<SwapchainImage>,
     spare: Semaphore,
     size: [u32; 2],
     transform: vk::SurfaceTransformFlagsKHR,
-    turn: Turn,
+    turn: Rotation,
     held: Option<usize>,
     functions: khr::swapchain::Device,
     handle: vk::SwapchainKHR,
 }
 
-impl Drop for Chain {
+impl Drop for Swapchain {
     fn drop(&mut self) {
         self.spare.device.wait_idle();
         // SAFETY: the GPU was just waited for, and what was made on the images holds no other.
@@ -142,7 +137,7 @@ struct Surface {
 impl Surface {
     fn new(device: &Arc<Device>, window: &impl HasWindowHandle) -> Result<Self, Error> {
         let window = window.window_handle().map(|handle| handle.as_raw());
-        let (true, Ok(RawWindowHandle::AndroidNdk(window))) = (device.shows(), window) else {
+        let (true, Ok(RawWindowHandle::AndroidNdk(window))) = (device.can_present(), window) else {
             return Err(Error::UnsupportedWindow);
         };
         let (entry, instance) = (device.entry(), device.instance());
@@ -174,34 +169,33 @@ impl Drop for Surface {
     }
 }
 
-/// How the display turns what it is given, if it only turns it.
-fn turn_of(transform: vk::SurfaceTransformFlagsKHR) -> Option<Turn> {
+fn rotation_of(transform: vk::SurfaceTransformFlagsKHR) -> Option<Rotation> {
     use vk::SurfaceTransformFlagsKHR as Flags;
 
     match transform {
-        Flags::IDENTITY => Some(Turn::None),
-        Flags::ROTATE_90 => Some(Turn::Quarter),
-        Flags::ROTATE_180 => Some(Turn::Half),
-        Flags::ROTATE_270 => Some(Turn::ThreeQuarters),
+        Flags::IDENTITY => Some(Rotation::None),
+        Flags::ROTATE_90 => Some(Rotation::Quarter),
+        Flags::ROTATE_180 => Some(Rotation::Half),
+        Flags::ROTATE_270 => Some(Rotation::ThreeQuarters),
         _ => None,
     }
 }
 
-/// Shows frames in a window, already turned the way the display is held.
+/// Shows frames in a window, already rotated to match the display.
 pub struct RenderSurface {
-    chain: Option<Chain>,
+    chain: Option<Swapchain>,
     size: [u32; 2],
     translucent: bool,
     stale: bool,
     doubted: bool,
-    pass: Pass,
+    pass: RenderPass,
     surface: Surface,
     device: Arc<Device>,
     _window: Box<dyn Send>,
 }
 
 impl RenderSurface {
-    /// Has `quads` draw in a window of this size.
+    /// Creates the swapchain of a window of this size.
     pub fn new(
         quads: &QuadRenderer,
         window: impl HasWindowHandle + Send + 'static,
@@ -216,12 +210,16 @@ impl RenderSurface {
             translucent: false,
             stale: true,
             doubted: false,
-            pass: Pass::new(&device, COLORS.format, vk::ImageLayout::PRESENT_SRC_KHR)?,
+            pass: RenderPass::new(
+                &device,
+                SURFACE_FORMAT.format,
+                vk::ImageLayout::PRESENT_SRC_KHR,
+            )?,
             surface,
             device,
             _window: Box::new(window),
         };
-        made.renew()?;
+        made.recreate_if_needed()?;
         Ok(made)
     }
 
@@ -229,8 +227,8 @@ impl RenderSurface {
         self.size.into()
     }
 
-    /// How many frames may be on their way to the screen while one is drawn and one is shown.
-    pub fn queue(&self) -> usize {
+    /// Returns how many frames may be queued while one is drawn and another shown.
+    pub fn max_queued(&self) -> usize {
         let images = self.chain.as_ref().map_or(0, |chain| chain.images.len());
         images.saturating_sub(2)
     }
@@ -242,18 +240,17 @@ impl RenderSurface {
         }
     }
 
-    /// Has what is under the window show through its frames where they are not opaque, or not.
+    /// Sets whether what is under the window shows through its transparent parts.
     pub fn set_translucent(&mut self, translucent: bool) {
         self.stale |= std::mem::replace(&mut self.translucent, translucent) != translucent;
     }
 
-    /// Makes the images again when the window's size, or the way the display is held, changed.
-    fn renew(&mut self) -> Result<(), Error> {
+    fn recreate_if_needed(&mut self) -> Result<(), Error> {
         if !self.stale && !self.doubted {
             return Ok(());
         }
         let offered = self.surface.capabilities()?;
-        let same = |chain: &Chain| chain.transform == offered.current_transform;
+        let same = |chain: &Swapchain| chain.transform == offered.current_transform;
         self.stale |= !self.chain.as_ref().is_some_and(same);
         self.doubted = false;
         if !self.stale {
@@ -265,13 +262,13 @@ impl RenderSurface {
         Ok(())
     }
 
-    fn chain(&self, offered: &vk::SurfaceCapabilitiesKHR) -> Result<Chain, Error> {
+    fn chain(&self, offered: &vk::SurfaceCapabilitiesKHR) -> Result<Swapchain, Error> {
         let device = &self.device;
-        let (turn, pre_transform) = match turn_of(offered.current_transform) {
+        let (turn, pre_transform) = match rotation_of(offered.current_transform) {
             Some(turn) => (turn, offered.current_transform),
-            None => (Turn::None, vk::SurfaceTransformFlagsKHR::IDENTITY),
+            None => (Rotation::None, vk::SurfaceTransformFlagsKHR::IDENTITY),
         };
-        let size = turn.size(self.size);
+        let size = turn.rotate_size(self.size);
         let most = match offered.max_image_count {
             0 => u32::MAX,
             most => most,
@@ -280,9 +277,9 @@ impl RenderSurface {
         let is_opaque = !self.translucent && offered.supported_composite_alpha.contains(opaque);
         let info = vk::SwapchainCreateInfoKHR::default()
             .surface(self.surface.handle)
-            .min_image_count(IMAGES.max(offered.min_image_count).min(most))
-            .image_format(COLORS.format)
-            .image_color_space(COLORS.color_space)
+            .min_image_count(MIN_IMAGES.max(offered.min_image_count).min(most))
+            .image_format(SURFACE_FORMAT.format)
+            .image_color_space(SURFACE_FORMAT.color_space)
             .image_extent(vk::Extent2D {
                 width: size[0],
                 height: size[1],
@@ -300,7 +297,7 @@ impl RenderSurface {
         let spare = Semaphore::new(device)?;
         // SAFETY: the surface is alive, no other chain is on it, and it offers what is asked.
         let handle = unsafe { functions.create_swapchain(&info, None)? };
-        let mut chain = Chain {
+        let mut chain = Swapchain {
             images: Vec::new(),
             spare,
             size,
@@ -313,8 +310,8 @@ impl RenderSurface {
         // SAFETY: the chain was just made.
         for image in unsafe { chain.functions.get_swapchain_images(handle)? } {
             let (ready, drawn) = (Semaphore::new(device)?, Semaphore::new(device)?);
-            let view = view(device, image, COLORS.format)?;
-            chain.images.push(ChainImage {
+            let view = create_view(device, image, SURFACE_FORMAT.format)?;
+            chain.images.push(SwapchainImage {
                 framebuffer: Framebuffer::new(device, &self.pass, view, size)?,
                 view,
                 ready,
@@ -324,9 +321,9 @@ impl RenderSurface {
         Ok(chain)
     }
 
-    /// The image to draw next; with vsync, this waits when all of them are still to be shown.
+    /// Returns the next image to draw in; with vsync, blocks while all of them are queued.
     pub fn acquire(&mut self) -> Result<Acquired, Error> {
-        self.renew()?;
+        self.recreate_if_needed()?;
         let Some(chain) = &mut self.chain else {
             return Ok(Acquired::Skip);
         };
@@ -336,7 +333,12 @@ impl RenderSurface {
                 let (spare, none) = (chain.spare.handle, vk::Fence::null());
                 // SAFETY: nothing waits for the spare semaphore, nor will signal it but this.
                 let next = unsafe {
-                    (chain.functions).acquire_next_image(chain.handle, PATIENCE, spare, none)
+                    (chain.functions).acquire_next_image(
+                        chain.handle,
+                        ACQUIRE_TIMEOUT_NS,
+                        spare,
+                        none,
+                    )
                 };
                 let at = match next {
                     Ok((at, suboptimal)) => {
@@ -367,12 +369,12 @@ impl RenderSurface {
         }))
     }
 
-    /// Shows the frame from the last `acquire`, once the GPU is done drawing it.
+    /// Shows the frame from the last `acquire` once the GPU finishes it.
     pub fn present(&mut self) -> Result<(), Error> {
         self.show(false)
     }
 
-    /// Shows a frame the GPU is done with, and returns when nothing holds it up on its way.
+    /// Shows a frame that the GPU has already finished.
     pub fn present_awaited(&mut self) -> Result<(), Error> {
         self.show(true)?;
         // SAFETY: only this thread uses the queue.

@@ -1,9 +1,9 @@
-//! Runs the conformance tests on the Vulkan backend, on the real GPU, turned every way.
+//! Runs the conformance tests on the Vulkan backend, in every rotation.
 
 use aratu_render::conformance::{Screenshot, TestBackend};
 use aratu_render::{ChangeTracker, SceneChanges, SyncStats, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
-use aratu_vulkan::{Error, Gpu, Offscreen, QuadRenderer, Turn};
+use aratu_vulkan::{Error, Gpu, Offscreen, QuadRenderer, Rotation};
 
 struct VulkanStage<const TURN: u8> {
     renderer: QuadRenderer,
@@ -15,7 +15,12 @@ struct VulkanStage<const TURN: u8> {
 
 impl<const TURN: u8> VulkanStage<TURN> {
     fn new(width: u32, height: u32, scale: f32) -> Result<Self, Error> {
-        let turn = [Turn::None, Turn::Quarter, Turn::Half, Turn::ThreeQuarters][TURN as usize];
+        let turn = [
+            Rotation::None,
+            Rotation::Quarter,
+            Rotation::Half,
+            Rotation::ThreeQuarters,
+        ][TURN as usize];
         let gpu = Gpu::new()?;
         Ok(Self {
             renderer: QuadRenderer::new(&gpu)?,

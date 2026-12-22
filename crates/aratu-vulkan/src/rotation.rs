@@ -1,6 +1,6 @@
-/// How far a frame is drawn turned, clockwise, so that the display has nothing to turn.
+/// The clockwise rotation a frame is drawn with, so that the display has nothing to rotate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Turn {
+pub enum Rotation {
     #[default]
     None,
     Quarter,
@@ -8,17 +8,16 @@ pub enum Turn {
     ThreeQuarters,
 }
 
-impl Turn {
-    /// The width and height of the frame, for the ones it has upright.
-    pub fn size(self, [width, height]: [u32; 2]) -> [u32; 2] {
+impl Rotation {
+    /// Returns the size of the rotated frame.
+    pub fn rotate_size(self, [width, height]: [u32; 2]) -> [u32; 2] {
         match self {
             Self::None | Self::Half => [width, height],
             Self::Quarter | Self::ThreeQuarters => [height, width],
         }
     }
 
-    /// Turns a vector whose second axis points down.
-    pub(crate) fn vector(self, [x, y]: [f32; 2]) -> [f32; 2] {
+    pub(crate) fn rotate_vector(self, [x, y]: [f32; 2]) -> [f32; 2] {
         match self {
             Self::None => [x, y],
             Self::Quarter => [-y, x],
@@ -27,8 +26,8 @@ impl Turn {
         }
     }
 
-    /// Where a rectangle of an upright frame of this size, `[x, y, width, height]`, goes.
-    pub fn rect(self, [x, y, w, h]: [u32; 4], [width, height]: [u32; 2]) -> [u32; 4] {
+    /// Rotates the rectangle `[x, y, width, height]` of an upright frame of this size.
+    pub fn rotate_rect(self, [x, y, w, h]: [u32; 4], [width, height]: [u32; 2]) -> [u32; 4] {
         match self {
             Self::None => [x, y, w, h],
             Self::Quarter => [height - y - h, x, h, w],
@@ -42,13 +41,21 @@ impl Turn {
 mod tests {
     use super::*;
 
-    const TURNS: [Turn; 4] = [Turn::None, Turn::Quarter, Turn::Half, Turn::ThreeQuarters];
+    const TURNS: [Rotation; 4] = [
+        Rotation::None,
+        Rotation::Quarter,
+        Rotation::Half,
+        Rotation::ThreeQuarters,
+    ];
 
     #[test]
     fn a_quarter_turn_takes_the_top_to_the_right() {
-        assert_eq!(Turn::Quarter.vector([0.0, -1.0]), [1.0, 0.0]);
-        assert_eq!(Turn::Half.vector([0.0, -1.0]), [0.0, 1.0]);
-        assert_eq!(Turn::ThreeQuarters.vector([0.0, -1.0]), [-1.0, 0.0]);
+        assert_eq!(Rotation::Quarter.rotate_vector([0.0, -1.0]), [1.0, 0.0]);
+        assert_eq!(Rotation::Half.rotate_vector([0.0, -1.0]), [0.0, 1.0]);
+        assert_eq!(
+            Rotation::ThreeQuarters.rotate_vector([0.0, -1.0]),
+            [-1.0, 0.0]
+        );
     }
 
     #[test]
@@ -59,9 +66,9 @@ mod tests {
             [side(point[0], width), side(point[1], height)]
         };
         for turn in TURNS {
-            let [x, y, w, h] = turn.rect([4, 6, 10, 20], upright);
-            let size = turn.size(upright);
-            let turned = turn.vector(clip([4 + 5, 6 + 10], upright));
+            let [x, y, w, h] = turn.rotate_rect([4, 6, 10, 20], upright);
+            let size = turn.rotate_size(upright);
+            let turned = turn.rotate_vector(clip([4 + 5, 6 + 10], upright));
             let center = clip([x + w / 2, y + h / 2], size);
             for (a, b) in turned.into_iter().zip(center) {
                 assert!((a - b).abs() < 1e-6, "{turn:?}: {turned:?} and {center:?}");

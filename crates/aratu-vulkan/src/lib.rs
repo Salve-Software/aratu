@@ -1,4 +1,4 @@
-//! Vulkan backend: what the renderer draws with, and the window it shows frames in.
+//! The Vulkan backend.
 #![expect(unsafe_code, reason = "Vulkan is a C API")]
 
 mod columns;
@@ -8,12 +8,12 @@ mod memory;
 mod offscreen;
 mod pipelines;
 mod quads;
+mod rotation;
 mod surface;
 mod textures;
-mod turn;
 
 pub use gpu::{Error, Gpu};
 pub use offscreen::Offscreen;
-pub use quads::{Backlog, QuadRenderer};
+pub use quads::{PendingFrame, QuadRenderer};
+pub use rotation::Rotation;
 pub use surface::{Acquired, Frame, RenderSurface};
-pub use turn::Turn;

@@ -4,20 +4,19 @@ use aratu_render::{
 use aratu_scene::{AtlasRegion, Guest, Placement, Rgba};
 use ash::vk;
 
-use crate::columns::{Columns, Copies};
+use crate::columns::{Columns, PendingCopies};
 use crate::frames::{self, Frames};
 use crate::gpu::{Error, Gpu};
 use crate::memory::Buffer;
 use crate::pipelines::Pipelines;
+use crate::rotation::Rotation;
 use crate::surface::Frame;
 use crate::textures::{Texture, Textures};
-use crate::turn::Turn;
 
-/// The API the renderer draws with, and what is on its way to the GPU.
-struct Api {
+struct VulkanApi {
     frames: Frames,
     commands: vk::CommandBuffer,
-    copies: Copies,
+    copies: PendingCopies,
     textures: Textures,
     staging: Staging<Buffer>,
     index_buffer: Buffer,
@@ -25,7 +24,7 @@ struct Api {
     gpu: Gpu,
 }
 
-impl Api {
+impl VulkanApi {
     fn new(gpu: &Gpu) -> Result<Self, Error> {
         let pipelines = Pipelines::new(&gpu.0, QuadRenderer::FORMAT)?;
         let indices: Vec<u16> = quad_indices().collect();
@@ -38,7 +37,7 @@ impl Api {
         Ok(Self {
             frames: Frames::new(&gpu.0)?,
             commands: vk::CommandBuffer::null(),
-            copies: Copies::default(),
+            copies: PendingCopies::default(),
             textures: Textures::new(&gpu.0, pipelines.image),
             staging: Staging::default(),
             index_buffer,
@@ -47,22 +46,19 @@ impl Api {
         })
     }
 
-    /// Starts recording the next frame, after waiting for a place for it.
     fn begin(&mut self) -> Result<(), Error> {
         self.commands = self.frames.begin()?;
         self.trim();
         Ok(())
     }
 
-    /// Lets go of what only frames that are done were using.
     fn trim(&mut self) {
         let frames = &self.frames;
-        self.staging.reclaim(|frame| frames.uses(frame));
+        self.staging.reclaim(|frame| frames.is_in_flight(frame));
         self.textures.trim();
     }
 
-    /// Bytes that the next frame copies elsewhere, in a buffer for it.
-    fn stage(&mut self, bytes: &[u8]) -> Result<(vk::Buffer, u64), Error> {
+    fn stage_bytes(&mut self, bytes: &[u8]) -> Result<(vk::Buffer, u64), Error> {
         let usage = vk::BufferUsageFlags::TRANSFER_SRC;
         let make = |size| Buffer::new(&self.gpu.0, size, usage, false);
         let (buffer, at) = self.staging.reserve(bytes.len() as u64, make)?;
@@ -71,19 +67,19 @@ impl Api {
     }
 }
 
-impl aratu_render::Gpu for Api {
+impl aratu_render::Gpu for VulkanApi {
     type Error = Error;
     type Columns = Columns;
     type Texture = Texture;
     type Target = Frame;
-    type Pass<'a> = Pen<'a>;
+    type Pass<'a> = PassRecorder<'a>;
 
     fn next_frame(&self) -> u64 {
-        self.frames.next()
+        self.frames.next_frame()
     }
 
     fn is_in_flight(&self, frame: u64) -> bool {
-        self.frames.uses(frame)
+        self.frames.is_in_flight(frame)
     }
 
     fn columns(&mut self, bytes: u64) -> Result<Columns, Error> {
@@ -95,7 +91,7 @@ impl aratu_render::Gpu for Api {
     }
 
     fn stage_write(&mut self, columns: &Columns, at: u64, bytes: &[u8]) -> Result<(), Error> {
-        let (from, into) = (self.stage(bytes)?, (columns.buffer.handle, at));
+        let (from, into) = (self.stage_bytes(bytes)?, (columns.buffer.handle, at));
         self.copies.add(from, into, bytes.len() as u64);
         Ok(())
     }
@@ -114,8 +110,8 @@ impl aratu_render::Gpu for Api {
         region: AtlasRegion,
         rows: &[u8],
     ) -> Result<(), Error> {
-        let from = self.stage(rows)?;
-        self.textures.fill(texture, region, from);
+        let from = self.stage_bytes(rows)?;
+        self.textures.upload(texture, region, from);
         Ok(())
     }
 
@@ -123,12 +119,12 @@ impl aratu_render::Gpu for Api {
         &mut self,
         frame: &Frame,
         clear: Rgba,
-        draw: impl FnOnce(&mut Pen<'_>),
+        draw: impl FnOnce(&mut PassRecorder<'_>),
     ) -> Result<(), Error> {
         let (device, commands) = (&self.gpu.0.handle, self.commands);
         self.copies.record(device, commands);
         self.textures.record(commands);
-        self.staging.seal(self.frames.next());
+        self.staging.seal(self.frames.next_frame());
         let [width, height] = frame.size;
         let area = vk::Rect2D {
             offset: vk::Offset2D::default(),
@@ -156,12 +152,12 @@ impl aratu_render::Gpu for Api {
             let (index_buffer, kind) = (self.index_buffer.handle, vk::IndexType::UINT16);
             device.cmd_bind_index_buffer(commands, index_buffer, 0, kind);
         }
-        draw(&mut Pen {
+        draw(&mut PassRecorder {
             device,
             commands,
             pipelines: &self.pipelines,
             turn: frame.turn,
-            upright: frame.turn.size(frame.size),
+            upright: frame.turn.rotate_size(frame.size),
         });
         // SAFETY: the pass was begun above in the same buffer.
         unsafe { device.cmd_end_render_pass(commands) };
@@ -169,16 +165,15 @@ impl aratu_render::Gpu for Api {
     }
 }
 
-/// Records the draws of a frame that the display holds turned.
-struct Pen<'a> {
+struct PassRecorder<'a> {
     device: &'a ash::Device,
     commands: vk::CommandBuffer,
     pipelines: &'a Pipelines,
-    turn: Turn,
+    turn: Rotation,
     upright: [u32; 2],
 }
 
-impl Pen<'_> {
+impl PassRecorder<'_> {
     fn bind(&self, at: u32, set: vk::DescriptorSet) {
         let (graphics, layout) = (vk::PipelineBindPoint::GRAPHICS, self.pipelines.layout);
         // SAFETY: the set is of the kind the layout has there, and stays until the frame is done.
@@ -188,9 +183,9 @@ impl Pen<'_> {
     }
 }
 
-impl aratu_render::Pass<Api> for Pen<'_> {
+impl aratu_render::Pass<VulkanApi> for PassRecorder<'_> {
     fn clip(&mut self, area: [u32; 4]) {
-        let [x, y, width, height] = self.turn.rect(area, self.upright);
+        let [x, y, width, height] = self.turn.rotate_rect(area, self.upright);
         let scissor = vk::Rect2D {
             offset: vk::Offset2D {
                 x: x as i32,
@@ -203,7 +198,7 @@ impl aratu_render::Pass<Api> for Pen<'_> {
     }
 
     fn layer(&mut self, layer: &LayerConstants) {
-        let turned = layer.map_axes(|vector| self.turn.vector(vector));
+        let turned = layer.map_axes(|vector| self.turn.rotate_vector(vector));
         let (stage, bytes) = (vk::ShaderStageFlags::VERTEX, bytemuck::bytes_of(&turned));
         let layout = self.pipelines.layout;
         // SAFETY: the buffer is recording, and the layout has one range, of these constants.
@@ -231,75 +226,75 @@ impl aratu_render::Pass<Api> for Pen<'_> {
     }
 }
 
-/// Draws a scene it is told of, on any one thread.
-pub struct QuadRenderer(Renderer<Api>);
+/// Draws a scene from its changes. It can be used from any thread, one at a time.
+pub struct QuadRenderer(Renderer<VulkanApi>);
 
 impl QuadRenderer {
-    /// What the images it draws in are made of.
     pub(crate) const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
-    /// Makes the pipelines, ahead of any window; it is slow, and any thread may do it.
+    /// Compiles the pipelines, which is slow; it can run on any thread before there is a window.
     pub fn new(gpu: &Gpu) -> Result<Self, Error> {
-        Ok(Self(Renderer::new(Api::new(gpu)?)))
+        Ok(Self(Renderer::new(VulkanApi::new(gpu)?)))
     }
 
     pub(crate) fn gpu(&self) -> &Gpu {
         &self.0.gpu().gpu
     }
 
-    /// Lets go of what the GPU holds for the scene, which has to be told anew from then on.
-    pub fn release(&mut self) {
-        self.0.gpu_mut().frames.finish();
+    /// Frees the GPU memory of the scene, which must be sent again.
+    pub fn free_memory(&mut self) {
+        self.0.gpu_mut().frames.wait_all();
         self.0.release();
         let api = self.0.gpu_mut();
         api.copies.clear();
         api.staging.free();
-        api.textures.release();
+        api.textures.free();
     }
 
-    /// Bytes held for the scene's slots, images and glyphs.
+    /// Returns the bytes of buffers and textures held.
     pub fn held_bytes(&self) -> u64 {
         self.0.held_bytes()
     }
 
-    /// The drawing area of the last frame.
+    /// Returns the viewport of the last frame.
     pub fn viewport(&self) -> Option<Viewport> {
         self.0.viewport()
     }
 
-    /// Has the box of a guest be a hole from the next frame on, or be nothing again.
+    /// Shows or hides the hole for a native view, from the next frame on.
     pub fn open(&mut self, guest: u32, open: bool) {
         self.0.open(guest, open);
     }
 
-    /// The guests there were in the last frame drawn, and where their layers were, from the back.
+    /// Returns the native views of the last frame and the placement of their layers, back to front.
     pub fn guests(&self) -> impl Iterator<Item = (Guest, Placement)> {
         self.0.guests()
     }
 
-    /// Whether some layer was still on its way along a track in the last frame drawn.
+    /// Returns whether a layer was still moving along a track in the last frame.
     pub fn is_playing(&self) -> bool {
         self.0.is_playing()
     }
 
-    /// What `render` would wait for before it starts, to wait for without holding the renderer.
-    pub fn backlog(&self) -> Backlog {
-        Backlog {
+    /// Returns the frame that `render` would wait for, so that the caller can wait without the
+    /// renderer.
+    pub fn blocking_frame(&self) -> PendingFrame {
+        PendingFrame {
             gpu: self.gpu().clone(),
-            fence: self.0.gpu().frames.in_the_way(),
+            fence: self.0.gpu().frames.blocking_fence(),
         }
     }
 
-    /// The last frame drawn, to wait until the GPU is done with it.
-    pub fn last_frame(&self) -> Backlog {
-        Backlog {
+    /// Returns the last frame drawn, to wait until the GPU is done with it.
+    pub fn last_frame(&self) -> PendingFrame {
+        PendingFrame {
             gpu: self.gpu().clone(),
-            fence: self.0.gpu().frames.last(),
+            fence: self.0.gpu().frames.last_fence(),
         }
     }
 
-    /// Clears the frame and draws the scene as `changes` leave it; returns how many draw calls. The
-    /// frame has to be shown with `present_awaited` if `awaited` says so once it is drawn.
+    /// Draws the scene with its changes and returns the number of draw calls. The frame must be
+    /// shown with `present_awaited` when `awaited` says so.
     pub fn render(
         &mut self,
         frame: &Frame,
@@ -315,8 +310,7 @@ impl QuadRenderer {
         Ok(draw_calls)
     }
 
-    /// Records commands of its own after the frames so far, and waits for all of them.
-    pub(crate) fn finish_with(
+    pub(crate) fn submit_and_wait(
         &mut self,
         record: impl FnOnce(&ash::Device, vk::CommandBuffer),
     ) -> Result<(), Error> {
@@ -324,25 +318,25 @@ impl QuadRenderer {
         let commands = api.frames.begin()?;
         record(&api.gpu.0.handle, commands);
         api.frames.submit(None, None)?;
-        api.frames.finish();
+        api.frames.wait_all();
         Ok(())
     }
 
-    /// Waits for the frames so far, and lets go of what only they were using.
-    pub fn finish(&mut self) {
-        self.0.gpu_mut().frames.finish();
+    /// Waits for every frame and frees what they were using.
+    pub fn wait_idle(&mut self) {
+        self.0.gpu_mut().frames.wait_all();
         self.0.trim();
         self.0.gpu_mut().trim();
     }
 }
 
 /// A frame to wait for, if any.
-pub struct Backlog {
+pub struct PendingFrame {
     gpu: Gpu,
     fence: Option<vk::Fence>,
 }
 
-impl Backlog {
+impl PendingFrame {
     pub fn wait(self) -> Result<(), Error> {
         match self.fence {
             Some(fence) => frames::wait(&self.gpu.0, fence),
@@ -379,11 +373,9 @@ mod tests {
     const BLUE: Rgba = Rgba::rgb(0, 0, 255);
     const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 
-    /// Bytes that go from one half of a buffer to the other, as many times as it takes to be slow.
-    const LOAD: u64 = 16 << 20;
+    const SLOW_COPY_BYTES: u64 = 16 << 20;
 
-    /// A renderer, what it was told and two images to draw in, one frame in each.
-    struct Rig {
+    struct TestRig {
         renderer: QuadRenderer,
         targets: [Offscreen; 2],
         load: Buffer,
@@ -391,7 +383,7 @@ mod tests {
         changes: SceneChanges,
     }
 
-    impl Rig {
+    impl TestRig {
         fn open() -> Option<Self> {
             let gpu = match Gpu::new() {
                 Ok(gpu) => gpu,
@@ -401,19 +393,19 @@ mod tests {
                 }
             };
             let [width, height] = [VIEWPORT.width, VIEWPORT.height];
-            let target = || Offscreen::new(&gpu, width, height, Turn::None).expect("a target");
+            let target = || Offscreen::new(&gpu, width, height, Rotation::None).expect("a target");
             let usage = vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST;
             Some(Self {
                 renderer: QuadRenderer::new(&gpu).expect("the pipelines"),
                 targets: [target(), target()],
-                load: Buffer::new(&gpu.0, 2 * LOAD, usage, false).expect("a buffer"),
+                load: Buffer::new(&gpu.0, 2 * SLOW_COPY_BYTES, usage, false).expect("a buffer"),
                 told: ChangeTracker::default(),
                 changes: SceneChanges::default(),
             })
         }
 
         fn is_late(&self, frame: u64) -> bool {
-            self.renderer.0.gpu().frames.uses(frame)
+            self.renderer.0.gpu().frames.is_in_flight(frame)
         }
 
         fn draw(&mut self, scene: &mut Scene, target: usize) {
@@ -428,13 +420,14 @@ mod tests {
             pixels.expect("the pixels")
         }
 
-        /// Draws in the first target once the GPU has copied something so many times.
         fn draw_after(&mut self, scene: &mut Scene, copies: u32) -> u64 {
             self.told.collect(scene, VIEWPORT, &mut self.changes);
             let api = self.renderer.0.gpu_mut();
             api.begin().expect("a frame");
             let commands = api.commands;
-            let copy = [vk::BufferCopy::default().dst_offset(LOAD).size(LOAD)];
+            let copy = [vk::BufferCopy::default()
+                .dst_offset(SLOW_COPY_BYTES)
+                .size(SLOW_COPY_BYTES)];
             let copied = [vk::MemoryBarrier::default()
                 .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
                 .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)];
@@ -452,21 +445,20 @@ mod tests {
             let drawn = self.renderer.0.draw(&frame, Rgba::WHITE, changes);
             drawn.expect("room for the scene");
             let frames = &mut self.renderer.0.gpu_mut().frames;
-            let late = frames.next();
+            let late = frames.next_frame();
             frames.submit(None, None).expect("a submission");
             late
         }
 
-        /// Draws in the first target a frame that the GPU takes long to get to, and names it.
         fn draw_late(&mut self, scene: &mut Scene) -> u64 {
             for copies in (3..16).map(|power| 1 << power) {
-                self.renderer.finish();
+                self.renderer.wait_idle();
                 let late = self.draw_after(scene, copies);
                 std::thread::sleep(Duration::from_millis(5));
                 let frames = &mut self.renderer.0.gpu_mut().frames;
-                frames.follow().expect("a device");
-                if frames.uses(late) {
-                    self.renderer.finish();
+                frames.poll().expect("a device");
+                if frames.is_in_flight(late) {
+                    self.renderer.wait_idle();
                     return self.draw_after(scene, 4 * copies);
                 }
             }
@@ -479,7 +471,6 @@ mod tests {
         Rgba([0, 1, 2, 3].map(|channel| pixels[start + channel]))
     }
 
-    /// A quad, a picture and a glyph of eight by eight, side by side, each on a layer.
     fn scene() -> Scene {
         let mut scene = Scene::new();
         scene.atlas = Atlas::new(64, 64);
@@ -501,7 +492,6 @@ mod tests {
         scene
     }
 
-    /// The same places in another color, all by changes to what is there or was there before.
     fn repaint(scene: &mut Scene, round: usize) {
         let [quads, pictures, glyphs] = [0, 1, 2].map(|at| scene.order()[at]);
         let square = Rect::new(0.0, 0.0, 8.0, 8.0);
@@ -548,7 +538,7 @@ mod tests {
 
     #[test]
     fn what_the_gpu_let_go_of_comes_back_when_it_is_told_anew() {
-        let Some(mut rig) = Rig::open() else {
+        let Some(mut rig) = TestRig::open() else {
             return;
         };
         let mut scene = scene();
@@ -556,7 +546,7 @@ mod tests {
         let before = rig.read(0);
         let held = rig.renderer.held_bytes();
 
-        rig.renderer.release();
+        rig.renderer.free_memory();
         let released = rig.renderer.held_bytes();
         rig.told = ChangeTracker::default();
         rig.draw(&mut scene, 0);
@@ -567,7 +557,7 @@ mod tests {
 
     #[test]
     fn a_frame_on_the_gpu_keeps_the_scene_it_was_drawn_from() {
-        let Some(mut rig) = Rig::open() else {
+        let Some(mut rig) = TestRig::open() else {
             return;
         };
         let mut scene = scene();
@@ -590,7 +580,7 @@ mod tests {
 
     #[test]
     fn a_store_a_frame_reads_changes_where_it_is() {
-        let Some(mut rig) = Rig::open() else {
+        let Some(mut rig) = TestRig::open() else {
             return;
         };
         let mut scene = Scene::new();

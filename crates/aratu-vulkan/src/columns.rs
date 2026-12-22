@@ -1,5 +1,3 @@
-//! The memory slots are in, and the slots on their way to where a frame may still read.
-
 use std::sync::Arc;
 
 use ash::vk;
@@ -7,7 +5,6 @@ use ash::vk;
 use crate::gpu::{Device, Error};
 use crate::memory::Buffer;
 
-/// A buffer with rectangles in its first half and their styles in the other.
 pub(crate) struct Columns {
     device: Arc<Device>,
     pool: vk::DescriptorPool,
@@ -16,7 +13,6 @@ pub(crate) struct Columns {
 }
 
 impl Columns {
-    /// `layout` is of a set with both columns, the rectangles first.
     pub(crate) fn new(
         device: &Arc<Device>,
         layout: vk::DescriptorSetLayout,
@@ -71,22 +67,20 @@ impl Drop for Columns {
     }
 }
 
-/// Slots that the next frame copies from one buffer to another.
-struct Copy {
+struct PendingCopy {
     ends: [vk::Buffer; 2],
     region: vk::BufferCopy,
 }
 
-/// What the next frame copies to the columns before its pass.
 #[derive(Default)]
-pub(crate) struct Copies {
-    waiting: Vec<Copy>,
+pub(crate) struct PendingCopies {
+    waiting: Vec<PendingCopy>,
     regions: Vec<vk::BufferCopy>,
 }
 
-impl Copies {
+impl PendingCopies {
     pub(crate) fn add(&mut self, from: (vk::Buffer, u64), into: (vk::Buffer, u64), bytes: u64) {
-        self.waiting.push(Copy {
+        self.waiting.push(PendingCopy {
             ends: [from.0, into.0],
             region: vk::BufferCopy {
                 src_offset: from.1,
@@ -96,7 +90,6 @@ impl Copies {
         });
     }
 
-    /// Copies what is waiting, outside of any pass, after what the frames before read there.
     pub(crate) fn record(&mut self, device: &ash::Device, commands: vk::CommandBuffer) {
         use vk::{AccessFlags as Access, PipelineStageFlags as Stage};
 

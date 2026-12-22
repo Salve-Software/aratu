@@ -17,8 +17,8 @@ pub enum Error {
     Driver(#[from] vk::Result),
 }
 
-/// What the shaders read the columns with, and part of Vulkan itself since 1.1.
-const STORAGE: &CStr = khr::storage_buffer_storage_class::NAME;
+// Used by the shaders; part of Vulkan itself since 1.1.
+const STORAGE_BUFFER_EXTENSION: &CStr = khr::storage_buffer_storage_class::NAME;
 
 struct Instance {
     handle: ash::Instance,
@@ -60,7 +60,6 @@ fn has_extension(offered: &[vk::ExtensionProperties], name: &CStr) -> bool {
     (offered.iter()).any(|extension| extension.extension_name_as_c_str() == Ok(name))
 }
 
-/// What everything on the GPU is made on; whatever is made holds it, so it goes last.
 pub(crate) struct Device {
     pub(crate) handle: ash::Device,
     pub(crate) queue: vk::Queue,
@@ -74,13 +73,16 @@ pub(crate) struct Device {
 impl Device {
     fn new() -> Result<Self, Error> {
         let instance = Instance::new()?;
-        let (physical, family) = drawing_device(&instance.handle)?;
+        let (physical, family) = pick_device(&instance.handle)?;
         // SAFETY: the physical device comes from this instance.
         let offered = unsafe { (instance.handle).enumerate_device_extension_properties(physical)? };
         let shows = instance.shows && has_extension(&offered, khr::swapchain::NAME);
         let wanted = [
             (khr::swapchain::NAME, shows),
-            (STORAGE, has_extension(&offered, STORAGE)),
+            (
+                STORAGE_BUFFER_EXTENSION,
+                has_extension(&offered, STORAGE_BUFFER_EXTENSION),
+            ),
         ];
         let extensions: Vec<_> = (wanted.iter().filter(|(_, offered)| *offered))
             .map(|(name, _)| name.as_ptr())
@@ -108,8 +110,7 @@ impl Device {
         })
     }
 
-    /// Whether frames can go to a window.
-    pub(crate) fn shows(&self) -> bool {
+    pub(crate) fn can_present(&self) -> bool {
         self.shows
     }
 
@@ -121,7 +122,6 @@ impl Device {
         &self.instance.handle
     }
 
-    /// The first kind of memory among `allowed` with everything `needed`, best with `wished` too.
     pub(crate) fn memory_kind(
         &self,
         allowed: u32,
@@ -139,7 +139,6 @@ impl Device {
         find(needed | wished).or_else(|| find(needed))
     }
 
-    /// Waits for the GPU to be done with everything it was given.
     pub(crate) fn wait_idle(&self) {
         // SAFETY: whoever may submit to the queue holds what calls this, so nobody does now.
         let _ = unsafe { self.handle.device_wait_idle() };
@@ -153,8 +152,7 @@ impl Drop for Device {
     }
 }
 
-/// A device that draws, and the family of queues that do it, a GPU rather than a CPU.
-fn drawing_device(instance: &ash::Instance) -> Result<(vk::PhysicalDevice, u32), Error> {
+fn pick_device(instance: &ash::Instance) -> Result<(vk::PhysicalDevice, u32), Error> {
     // SAFETY: the instance is alive.
     let devices = unsafe { instance.enumerate_physical_devices()? };
     let drawing = devices.into_iter().filter_map(|physical| {
@@ -174,7 +172,7 @@ fn drawing_device(instance: &ash::Instance) -> Result<(vk::PhysicalDevice, u32),
         .ok_or(Error::NoDevice)
 }
 
-/// Connection to the GPU; one per process.
+/// A connection to the GPU; one per process.
 #[derive(Clone)]
 pub struct Gpu(pub(crate) Arc<Device>);
 

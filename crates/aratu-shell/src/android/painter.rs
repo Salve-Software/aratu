@@ -555,7 +555,7 @@ impl Hand {
             if coming.is_none()
                 && let Some(quads) = &mut self.quads
             {
-                quads.release();
+                quads.free_memory();
                 self.lose();
             }
             let attached = coming.map(|window| {
@@ -673,7 +673,7 @@ impl Hand {
             };
         }
         let surface = &self.shared.surface;
-        let most = lock(surface).as_ref().map_or(0, RenderSurface::queue);
+        let most = lock(surface).as_ref().map_or(0, RenderSurface::max_queued);
         if queued.min(most) > 0 && !apart {
             self.mark(queued.min(most));
         }
@@ -795,7 +795,7 @@ impl Hand {
         else {
             return Ok(None);
         };
-        quads.backlog().wait()?;
+        quads.blocking_frame().wait()?;
         for _ in 0..TRIES {
             match surface.acquire()? {
                 Acquired::Frame(frame) => return Ok(Some(frame)),

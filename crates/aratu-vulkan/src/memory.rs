@@ -1,5 +1,3 @@
-//! Buffers the CPU writes in place, and images only the GPU sees.
-
 use std::ptr::NonNull;
 use std::sync::Arc;
 
@@ -8,7 +6,7 @@ use ash::vk;
 
 use crate::gpu::{Device, Error};
 
-/// The length of the memory small images share; one of a quarter of it or more has its own.
+// Small images share a block of this length; one that needs a quarter of it or more has its own.
 const IMAGE_BLOCK: u64 = 1 << 20;
 
 pub(crate) struct Memory {
@@ -39,7 +37,6 @@ impl Drop for Memory {
     }
 }
 
-/// Memory the CPU and the GPU both see, mapped for as long as it lives.
 pub(crate) struct Buffer {
     device: Arc<Device>,
     pub(crate) handle: vk::Buffer,
@@ -54,7 +51,6 @@ unsafe impl Send for Buffer {}
 unsafe impl Sync for Buffer {}
 
 impl Buffer {
-    /// A buffer to write to, or one to read from when the CPU's caches should hold it.
     pub(crate) fn new(
         device: &Arc<Device>,
         size: u64,
@@ -96,7 +92,6 @@ impl Buffer {
         Ok(buffer)
     }
 
-    /// Writes where the GPU is not reading, nor will before the next submission.
     pub(crate) fn write(&self, at: u64, bytes: &[u8]) {
         let offset = at as usize;
         assert!(
@@ -110,7 +105,6 @@ impl Buffer {
         }
     }
 
-    /// A copy of the whole buffer, once the GPU is done writing to it.
     pub(crate) fn read(&self) -> Vec<u8> {
         // SAFETY: `contents` points at `size` mapped bytes, written by the GPU before this.
         unsafe { std::slice::from_raw_parts(self.contents.as_ptr(), self.size) }.to_vec()
@@ -124,7 +118,6 @@ impl Drop for Buffer {
     }
 }
 
-/// The memory images are made in.
 pub(crate) struct ImageHeap(BlockAllocator<Memory>);
 
 impl ImageHeap {
@@ -136,11 +129,11 @@ impl ImageHeap {
         self.0.trim();
     }
 
-    pub(crate) fn release(&mut self) {
+    pub(crate) fn free(&mut self) {
         self.0.free_empty();
     }
 
-    fn part(
+    fn allocate(
         &mut self,
         device: &Arc<Device>,
         needs: vk::MemoryRequirements,
@@ -163,11 +156,10 @@ impl ImageHeap {
     }
 }
 
-/// Texels in memory of the GPU's own, and the view that shaders and passes take.
 pub(crate) struct Image {
     device: Arc<Device>,
     pub(crate) handle: vk::Image,
-    pub(crate) view: vk::ImageView,
+    pub(crate) create_view: vk::ImageView,
     memory: Option<Allocation<Memory>>,
 }
 
@@ -197,16 +189,16 @@ impl Image {
         let mut image = Self {
             device: Arc::clone(device),
             handle,
-            view: vk::ImageView::null(),
+            create_view: vk::ImageView::null(),
             memory: None,
         };
         // SAFETY: the image was just made on this device.
         let needs = unsafe { device.handle.get_image_memory_requirements(handle) };
-        let memory = heap.part(device, needs)?;
+        let memory = heap.allocate(device, needs)?;
         // SAFETY: the part has the size, the alignment and the kind the image takes.
         unsafe { (device.handle).bind_image_memory(handle, memory.handle, memory.start())? };
         image.memory = Some(memory);
-        image.view = view(device, handle, format)?;
+        image.create_view = create_view(device, handle, format)?;
         Ok(image)
     }
 }
@@ -215,14 +207,15 @@ impl Drop for Image {
     fn drop(&mut self) {
         // SAFETY: who holds an image keeps it until no frame uses it.
         unsafe {
-            self.device.handle.destroy_image_view(self.view, None);
+            self.device
+                .handle
+                .destroy_image_view(self.create_view, None);
             self.device.handle.destroy_image(self.handle, None);
         }
     }
 }
 
-/// All of a color image, for whoever destroys the view before the image.
-pub(crate) fn view(
+pub(crate) fn create_view(
     device: &Device,
     image: vk::Image,
     format: vk::Format,
@@ -231,13 +224,12 @@ pub(crate) fn view(
         .image(image)
         .view_type(vk::ImageViewType::TYPE_2D)
         .format(format)
-        .subresource_range(WHOLE);
+        .subresource_range(WHOLE_IMAGE);
     // SAFETY: the image is alive, of this format and made on this device.
     Ok(unsafe { device.handle.create_image_view(&info, None)? })
 }
 
-/// The one level and the one layer of a color image.
-pub(crate) const WHOLE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
+pub(crate) const WHOLE_IMAGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     aspect_mask: vk::ImageAspectFlags::COLOR,
     base_mip_level: 0,
     level_count: 1,

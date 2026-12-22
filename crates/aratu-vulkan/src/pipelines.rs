@@ -1,5 +1,3 @@
-//! How each kind of slot is drawn, and the passes it is drawn in.
-
 use std::ffi::CString;
 use std::sync::Arc;
 
@@ -8,14 +6,12 @@ use ash::vk;
 
 use crate::gpu::{Device, Error};
 
-/// What is done with a color image from its clear to where it ends up.
-pub(crate) struct Pass {
+pub(crate) struct RenderPass {
     device: Arc<Device>,
     pub(crate) handle: vk::RenderPass,
 }
 
-impl Pass {
-    /// Clears an image of `format`, keeps what is drawn and leaves it in the layout `last`.
+impl RenderPass {
     pub(crate) fn new(
         device: &Arc<Device>,
         format: vk::Format,
@@ -56,20 +52,19 @@ impl Pass {
     }
 }
 
-impl Drop for Pass {
+impl Drop for RenderPass {
     fn drop(&mut self) {
         // SAFETY: who holds a pass waits for the frames drawn in it before letting it go.
         unsafe { self.device.handle.destroy_render_pass(self.handle, None) };
     }
 }
 
-/// What the driver compiled for one pipeline, to use again in the next.
-struct Cache {
+struct PipelineCache {
     device: Arc<Device>,
     handle: vk::PipelineCache,
 }
 
-impl Cache {
+impl PipelineCache {
     fn new(device: &Arc<Device>) -> Result<Self, Error> {
         let info = vk::PipelineCacheCreateInfo::default();
         // SAFETY: the cache goes before the device, which it holds.
@@ -81,20 +76,19 @@ impl Cache {
     }
 }
 
-impl Drop for Cache {
+impl Drop for PipelineCache {
     fn drop(&mut self) {
         // SAFETY: a pipeline does not use the cache once it is made.
         unsafe { (self.device.handle).destroy_pipeline_cache(self.handle, None) };
     }
 }
 
-/// The shaders, which the build script made SPIR-V of.
-struct Module {
+struct ShaderModule {
     device: Arc<Device>,
     handle: vk::ShaderModule,
 }
 
-impl Module {
+impl ShaderModule {
     fn new(device: &Arc<Device>, spirv: &[u8]) -> Result<Self, Error> {
         let words = spirv.chunks_exact(size_of::<u32>());
         let words: Vec<u32> = words.map(bytemuck::pod_read_unaligned).collect();
@@ -108,7 +102,7 @@ impl Module {
     }
 }
 
-impl Drop for Module {
+impl Drop for ShaderModule {
     fn drop(&mut self) {
         // SAFETY: a pipeline does not use its module once it is made.
         unsafe { (self.device.handle).destroy_shader_module(self.handle, None) };
@@ -117,7 +111,6 @@ impl Drop for Module {
 
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.spv"));
 
-/// The ways to draw a slot, on one layout, so that what is bound for one stays for the rest.
 pub(crate) struct Pipelines {
     device: Arc<Device>,
     pub(crate) sampler: vk::Sampler,
@@ -128,7 +121,6 @@ pub(crate) struct Pipelines {
 }
 
 impl Pipelines {
-    /// Compiles everything a frame needs, for passes that draw in images of `format`.
     pub(crate) fn new(device: &Arc<Device>, format: vk::Format) -> Result<Self, Error> {
         let mut pipelines = Self {
             device: Arc::clone(device),
@@ -188,7 +180,7 @@ impl Pipelines {
         // SAFETY: the layouts of the sets were just made on this device.
         pipelines.layout = unsafe { handle.create_pipeline_layout(&info, None)? };
         let layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
-        pipelines.make(&Pass::new(device, format, layout)?)?;
+        pipelines.make(&RenderPass::new(device, format, layout)?)?;
         Ok(pipelines)
     }
 
@@ -196,10 +188,9 @@ impl Pipelines {
         self.made[shader as usize]
     }
 
-    /// All of them at once: each draws triangles whose corners it reads itself.
-    fn make(&mut self, pass: &Pass) -> Result<(), Error> {
-        let cache = Cache::new(&self.device)?;
-        let module = Module::new(&self.device, SPIRV)?;
+    fn make(&mut self, pass: &RenderPass) -> Result<(), Error> {
+        let cache = PipelineCache::new(&self.device)?;
+        let module = ShaderModule::new(&self.device, SPIRV)?;
         let names = Shader::ALL.map(|shader| {
             (shader.entry_points()).map(|name| CString::new(name).expect("a name has no zeros"))
         });
