@@ -8,8 +8,9 @@ crates/aratu-scene     what is on screen, in columns, and what changed
 crates/aratu-reactive  signals, memos, effects
 crates/aratu-fonts     font files, mapped into memory, and what a platform is asked about them;
                        `unsafe` in one call
+crates/aratu-vector    shapes: outlines, strokes, SVG and gradients, drawn as coverage
 crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene's atlas
-crates/aratu-image     PNG and JPEG decoded to premultiplied RGBA on worker threads
+crates/aratu-image     PNG, SVG and JPEG decoded to premultiplied RGBA on worker threads
 crates/aratu-layout    flexbox: boxes, their styles and their answers in columns; no dependency
 crates/aratu-ui        elements, layout, reactive properties on top of the scene
 crates/aratu-render    the renderer of every GPU, its shaders, what changed in a scene as a message,
@@ -28,7 +29,8 @@ docs/benchmarks/       measured numbers
 Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← backends and `aratu-android`
 ← `aratu-shell` ← `aratu-ui` ← app. `aratu-reactive`, `aratu-text`, `aratu-image` and
 `aratu-layout` depend on nothing above the scene. `aratu-fonts` depends on none of them, and
-`aratu-text`, `aratu-metal`, `aratu-android` and `aratu-shell` on it.
+`aratu-text`, `aratu-metal`, `aratu-android` and `aratu-shell` on it. `aratu-vector` depends on
+nothing, and `aratu-fonts`, `aratu-text` and `aratu-image` on it.
 
 ## Where each thing lives
 

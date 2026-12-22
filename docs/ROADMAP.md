@@ -93,6 +93,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Opacity per layer (ADR-0012)
 - [x] Images: decoded on worker threads at the size shown, a texture each (ADR-0025)
 - [x] Images read by the system: HEIC, WebP, the camera's orientation and wide color (ADR-0046)
+- [x] Icons from SVG, set as letters are, and SVG as images in their own colors (ADR-0062)
+- [ ] Masks, clips and dashes in SVG
 - [ ] Images past 4,096 pixels a side, in tiles
 
 ## Phase 4 — Lists and scrolling

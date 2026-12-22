@@ -40,7 +40,9 @@ What works today:
   through. Once the finger lets go, Core Animation or a drawing thread takes the list along: a fling
   needs the app about ten times instead of four hundred, and goes on if the app is busy.
 - **Images.** Whatever the system reads, HEIC and WebP among them, upright and in sRGB, made as
-  large as they show and finer when an element grows.
+  large as they show and finer when an element grows. SVG too, in its own colors.
+- **Icons.** An SVG, filled or stroked, set as a letter is: in the color of the text, at any size, in
+  the same draw call.
 - **Input.** Each finger by itself, with taps, presses, long presses and pans that share it with
   scrolling; two that pinch, as a trackpad does, and an element that enlarges as a photo; text
   fields of one line or many with the platform's keyboard, autocorrection, compositions, secure
@@ -231,6 +233,7 @@ small scenes and in the list, by 0.03 to 0.44 ms.
 | `aratu-ui`       | elements, scrolling, lists and reactive properties         |
 | `aratu-layout`   | flexbox, laying out again only what a change reaches       |
 | `aratu-text`     | shaping and rasterization of glyphs into the scene's atlas |
+| `aratu-vector`   | shapes: outlines, strokes, SVG, gradients                  |
 | `aratu-render`   | the contract of a GPU backend and the pixel tests          |
 | `aratu-metal`    | Apple backends (Metal, compositor layers) and the iOS host |
 | `aratu-vulkan`   | Vulkan backend, for Android                                |
