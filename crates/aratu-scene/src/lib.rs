@@ -128,12 +128,15 @@ impl Scene {
         need: [u32; 2],
         pinned: impl IntoIterator<Item = [u16; 4]>,
     ) -> Option<Room> {
-        if self.atlas.grow_for(need) {
-            return Some(Room::Grown);
+        match self.atlas.grow_for(need) {
+            true => Some(Room::Grown),
+            false => self.pack_for(need, pinned.into_iter().map(atlas::number).collect()),
         }
-        let mut used: Vec<[u16; 4]> = pinned.into_iter().collect();
+    }
+
+    fn pack_for(&mut self, need: [u32; 2], mut used: Vec<u64>) -> Option<Room> {
         for layer in &self.layers {
-            used.extend(layer.glyphs.regions());
+            used.extend(layer.glyphs.regions().map(atlas::number));
         }
         used.sort_unstable();
         used.dedup();
