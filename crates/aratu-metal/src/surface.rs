@@ -253,6 +253,10 @@ impl WindowRenderer for SurfaceBackend {
             .expect("Metal ran out of memory for the scene's buffers")
     }
 
+    fn release(&mut self) {
+        self.quads.release();
+    }
+
     fn render(&mut self, clear: Rgba) -> u32 {
         let Some(pending) = &mut self.pending else {
             return 0;

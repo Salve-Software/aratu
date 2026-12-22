@@ -312,6 +312,17 @@ impl WindowRenderer for AdaptiveBackend {
             surface.present();
         }
     }
+
+    /// Metal lets go of the scene when it shows it, and goes altogether when it does not.
+    fn release(&mut self) {
+        match (self.active, &mut self.surface) {
+            (Path::Surface, Some(surface)) => surface.release(),
+            _ => {
+                self.surface = None;
+                self.warmup = None;
+            }
+        }
+    }
 }
 
 #[cfg(test)]

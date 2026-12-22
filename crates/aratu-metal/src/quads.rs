@@ -14,8 +14,8 @@ use objc2_metal::{
     MTLBlendFactor, MTLClearColor, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
     MTLDevice, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion,
     MTLRenderCommandEncoder, MTLRenderPassDescriptor, MTLRenderPipelineDescriptor,
-    MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture,
-    MTLTextureDescriptor, MTLTextureUsage,
+    MTLRenderPipelineState, MTLResource, MTLScissorRect, MTLSize, MTLStorageMode, MTLStoreAction,
+    MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
 use crate::gpu::{Buffer, Error, Gpu, write};
@@ -269,6 +269,31 @@ impl QuadRenderer {
     }
 
     /// Leaves the buffers the GPU still reads for another set, which gets the whole scene.
+    /// Lets go of what the GPU holds for the scene; the next `sync` brings all of it back.
+    pub fn release(&mut self) {
+        self.frame.wait();
+        if let Some(spare) = self.spare.take() {
+            spare.wait();
+        }
+        self.frame.layers.clear();
+        self.textures.clear();
+        self.atlas = None;
+    }
+
+    /// Bytes of the buffers and textures held for the scene's instances, images and glyphs.
+    pub fn held_bytes(&self) -> usize {
+        let frames = std::iter::once(&self.frame).chain(&self.spare);
+        let layers = frames.flat_map(|frame| &frame.layers);
+        let stores = layers.flat_map(|layer| [&layer.quads, &layer.pictures, &layer.glyphs]);
+        let buffers = stores
+            .flatten()
+            .map(|store| store.rects.allocatedSize() + store.styles.allocatedSize());
+        let images = self.textures.iter().flatten().map(|(_, texture)| texture);
+        let atlas = self.atlas.iter().map(|atlas| &atlas.texture);
+        let textures = images.chain(atlas).map(|texture| texture.allocatedSize());
+        buffers.sum::<usize>() + textures.sum::<usize>()
+    }
+
     fn leave_busy_frame(&mut self, gpu: &Gpu, scene: &mut Scene) -> Result<(), Error> {
         if !self.frame.is_busy() {
             return Ok(());
@@ -684,6 +709,7 @@ mod tests {
 
 #[cfg(test)]
 mod frame_tests {
+    use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle};
     use objc2_metal::{MTLCommandQueue, MTLSharedEvent};
 
     use super::*;
@@ -701,6 +727,52 @@ mod frame_tests {
         Rgba::rgb(0, 255, 255),
         Rgba::BLACK,
     ];
+
+    #[test]
+    fn what_the_gpu_let_go_of_comes_back_with_the_next_sync() {
+        let Ok(gpu) = Gpu::new() else {
+            return;
+        };
+        let mut renderer = QuadRenderer::new(&gpu, Offscreen::FORMAT).expect("the pipelines");
+        let mut scene = Scene::new();
+        scene.atlas = Atlas::new(64, 64);
+        let square = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let layer = scene.push_layer();
+        scene[layer]
+            .quads
+            .insert(square, QuadStyle::fill(COLORS[0]));
+        let image = Image::new(8, 8, COLORS[1].0.repeat(64)).expect("four bytes a texel");
+        let picture = ImageStyle {
+            source: [0, 0, 8, 8],
+            image: scene.images.insert(image).slot(),
+            radius: 0.0,
+        };
+        scene[layer].pictures.insert(square.at(16.0, 0.0), picture);
+        let [x, y, w, h] = scene.atlas.allocate(8, 8).expect("room");
+        scene.atlas.write([x, y, w, h], &[255; 64]);
+        let glyph = GlyphStyle::new(x, y, w, h, COLORS[2]);
+        scene[layer].glyphs.insert(square.at(32.0, 0.0), glyph);
+        let viewport = Viewport {
+            width: 48,
+            height: 16,
+            scale: 1.0,
+        };
+        let target = Offscreen::new(&gpu, 48, 16).expect("a texture");
+        renderer.sync(&gpu, &mut scene, viewport).expect("buffers");
+        let (before, _) = target.shoot(&gpu, &mut renderer, Rgba::WHITE);
+        let held = renderer.held_bytes();
+
+        renderer.release();
+        let released = renderer.held_bytes();
+        renderer.sync(&gpu, &mut scene, viewport).expect("buffers");
+        let (after, _) = target.shoot(&gpu, &mut renderer, Rgba::WHITE);
+
+        assert!(held > 0 && released == 0, "{held} bytes, then {released}");
+        for (x, color) in [4, 20, 36].into_iter().zip(COLORS) {
+            assert_eq!(before[(4 * 48 + x) * 4..][..4], color.0, "at {x}");
+        }
+        assert_eq!(after, before);
+    }
 
     #[test]
     fn a_frame_on_the_gpu_keeps_the_scene_it_was_drawn_from() {
