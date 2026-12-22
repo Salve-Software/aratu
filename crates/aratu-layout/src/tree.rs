@@ -2,7 +2,8 @@
 
 use std::collections::BinaryHeap;
 
-use crate::flow::{Contents, Flow, Item, Line, Room};
+use crate::flow::lines::{Item, Line};
+use crate::flow::{Contents, Flow, Room};
 use crate::style::Style;
 
 pub(crate) const NONE: u32 = u32::MAX;
