@@ -4,6 +4,7 @@
 mod apple;
 #[cfg(not(target_vendor = "apple"))]
 mod nowhere;
+
 use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
@@ -29,6 +30,29 @@ pub enum Error {
 enum Source {
     Address(String),
     Html(String),
+}
+
+/// What a script that failed gives in place of what it would, before the letters of why.
+const FAILED: &str = "{\"aratu: the script failed\":[";
+
+/// A script that tells why it fails by itself, in the same way in every browser.
+fn guarded(script: &str) -> String {
+    let why = "Array.from(String(error), letter => letter.codePointAt(0))";
+    format!("try {{\n{script}\n}} catch (error) {{ ({FAILED}...{why}]}}) }}")
+}
+
+/// What came of a guarded script by what it gave, written in JSON.
+#[cfg_attr(
+    not(any(target_vendor = "apple", test)),
+    expect(dead_code, reason = "no script runs where no page is shown")
+)]
+fn outcome(given: String) -> Result<String, Error> {
+    let why = given.strip_prefix(FAILED);
+    let Some(why) = why.and_then(|why| why.strip_suffix("]}")) else {
+        return Ok(given);
+    };
+    let letters = why.split(',').filter_map(|letter| letter.parse().ok());
+    Err(Error::Script(letters.filter_map(char::from_u32).collect()))
 }
 
 /// What is asked of a browser.
@@ -190,10 +214,10 @@ impl Page {
     }
 
     /// Runs a script in the page, once it is on the screen, and gives what its last expression is,
-    /// written in JSON.
-    pub fn run(self, script: impl Into<String>) -> impl Future<Output = Result<String, Error>> {
+    /// written in JSON. What it declares with `let`, `const` or `class` ends with it.
+    pub fn run(self, script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>> {
         let (replier, came) = reply();
-        self.ask(Order::Run(script.into(), replier));
+        self.ask(Order::Run(guarded(script.as_ref()), replier));
         async move { came.await.unwrap_or(Err(Error::NotShown)) }
     }
 
@@ -222,5 +246,33 @@ impl Page {
 
     pub fn can_go_forward(self) -> bool {
         self.goes_forward.get()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_script_gives_is_left_as_it_is() {
+        for given in [
+            "null",
+            "[1,2]",
+            "{\"a\":[1]}",
+            "\"{\\\"aratu: the script failed\"",
+        ] {
+            assert_eq!(outcome(given.into()), Ok(given.into()));
+        }
+    }
+
+    #[test]
+    fn why_a_script_fails_is_read_whatever_it_is_written_with() {
+        let why = "Error: \"so\"\n\\ caranguejo é 🦀";
+        let letters: Vec<_> = why
+            .chars()
+            .map(|letter| u32::from(letter).to_string())
+            .collect();
+        let given = format!("{FAILED}{}]}}", letters.join(","));
+        assert_eq!(outcome(given), Err(Error::Script(why.into())));
     }
 }

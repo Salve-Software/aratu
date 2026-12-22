@@ -12,7 +12,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSError, NSString, NSURL};
 
-use crate::{Desk, Error, News, Order, Source};
+use crate::{Desk, Error, News, Order, Source, outcome};
 
 #[link(name = "WebKit", kind = "framework")]
 unsafe extern "C" {}
@@ -184,7 +184,7 @@ fn answer(given: Option<&AnyObject>, error: Option<&NSError>) -> Result<String, 
     let inside = written
         .strip_prefix('[')
         .and_then(|rest| rest.strip_suffix(']'));
-    Ok(inside.unwrap_or_default().to_owned())
+    outcome(inside.unwrap_or_default().to_owned())
 }
 
 /// A browser that takes the orders of a desk while it is on the screen.
