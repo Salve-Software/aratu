@@ -191,7 +191,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
         host::set_appearance(cx.view.appearance);
         host::set_text_scale(cx.view.text_scale);
         if let Some(root) = self.root.take() {
-            host::mount(cx.scene, root());
+            aratu_shell::trace::within(c"mount", || host::mount(cx.scene, root()));
         }
         flush(cx);
     }
