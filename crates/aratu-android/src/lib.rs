@@ -5,6 +5,7 @@ mod bridge;
 mod choreographer;
 mod commit;
 pub mod images;
+pub mod trace;
 mod window;
 
 pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
