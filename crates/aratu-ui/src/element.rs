@@ -221,6 +221,7 @@ pub(crate) struct MotionSpec {
     pub(crate) scale: Option<Prop<f32>>,
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
+    pub(crate) stretch: Option<[Signal<f32>; 2]>,
     pub(crate) shift: Option<Shift>,
     pub(crate) passage: Option<Passage>,
 }
@@ -256,10 +257,12 @@ pub(crate) struct TrimSpec {
     pub(crate) edges: Vec<(Insets, Prop<Rgba>)>,
 }
 
-/// How far across and down an element is from the place layout gave it, and how it springs there.
+/// How far across and down an element is from the place layout gave it, how much wider and taller
+/// it is than that made it, and how it springs there.
 #[derive(Clone, Copy)]
 pub(crate) struct Shift {
     pub(crate) aside: [Signal<f32>; 2],
+    pub(crate) stretch: [Signal<f32>; 2],
     pub(crate) model: Spring,
 }
 
@@ -541,6 +544,7 @@ impl Element {
     pub(crate) fn take_shift(&mut self) -> Option<Shift> {
         let motion = self.motion.as_mut()?;
         let shift = motion.shift.take()?;
+        motion.stretch = Some(shift.stretch);
         let offset = motion.offset.take();
         let [across, down] = shift.aside;
         motion.offset = Some(Prop::Reactive(Box::new(move || {
@@ -1075,10 +1079,15 @@ impl Element {
         self
     }
 
-    /// Has the element spring to its place whenever layout gives it another in what it is in.
+    /// Has the element spring to its place and its size whenever layout gives it others in what it
+    /// is in. What is in it is where it will be at once, and cut where the box ends on the way.
     pub fn animate_layout(mut self, model: Spring) -> Self {
-        let aside = [signal(0.0), signal(0.0)];
-        self.motion.get_or_insert_default().shift = Some(Shift { aside, model });
+        let [aside, stretch] = [(); 2].map(|()| [signal(0.0), signal(0.0)]);
+        self.motion.get_or_insert_default().shift = Some(Shift {
+            aside,
+            stretch,
+            model,
+        });
         self
     }
 

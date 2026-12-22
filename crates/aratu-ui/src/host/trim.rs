@@ -14,6 +14,15 @@ pub(super) struct Trim {
     pub(super) edges: Vec<Edge>,
 }
 
+impl Trim {
+    /// The quads over the element's own.
+    pub(super) fn lines_mut(&mut self) -> impl Iterator<Item = &mut QuadId> {
+        let border = self.border.iter_mut().map(|(quad, _)| quad);
+        let edges = self.edges.iter_mut().flat_map(|edge| &mut edge.sides);
+        border.chain(edges.flatten())
+    }
+}
+
 /// A line inside each side of an element that has a width there.
 pub(super) struct Edge {
     widths: Insets,

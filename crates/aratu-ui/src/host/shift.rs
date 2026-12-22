@@ -1,7 +1,7 @@
-//! Elements that spring to the place layout gives them, from the one they had.
+//! Elements that spring to the place and the size layout gives them, from the ones they had.
 
 use aratu_reactive::Signal;
-use aratu_scene::Rect;
+use aratu_scene::{Rect, Scene};
 
 use super::{Host, intersection};
 use crate::Spring;
@@ -21,27 +21,44 @@ impl Host {
         self.shifts.insert(node, Shifting { shift, place: None });
     }
 
-    /// Notes how far layout took an element, `place` in what it is in, unless nobody sees it go.
-    pub(super) fn follow_place(&mut self, node: usize, place: [f32; 2], frame: Rect) {
+    /// Notes how far layout took an element, `place` in what it is in, and how much larger it made
+    /// it, unless nobody sees it go.
+    pub(super) fn follow_place(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        place: [f32; 2],
+        frame: Rect,
+    ) {
         let Some(shifting) = self.shifts.get_mut(&node) else {
             return;
         };
         let shift = shifting.shift;
-        let Some(before) = shifting.place.replace(place).filter(|_| !self.still) else {
+        let place_now = (frame.w.max(frame.h) > 0.0).then_some(place);
+        let before = std::mem::replace(&mut shifting.place, place_now);
+        let Some((before, _)) = before.zip(place_now).filter(|_| !self.still) else {
             return;
         };
+        let was = self.frames[node];
         let moved = [place[0] - before[0], place[1] - before[1]];
-        if moved == [0.0, 0.0] || self.shows_another_row(node) {
+        let grown = match self.has_box(node) {
+            true => [frame.w - was.w, frame.h - was.h],
+            false => [0.0, 0.0],
+        };
+        if [moved, grown] == [[0.0; 2]; 2] || self.shows_another_row(node) {
             return;
         }
-        let was = self.frames[node];
         let [x, y] = shift.aside.map(|aside| aside.get_untracked());
         let was = was.at(frame.x - moved[0] + x, frame.y - moved[1] + y);
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
-            let moved = shift.aside.into_iter().zip(moved);
-            let moved = moved.filter(|(_, by)| *by != 0.0);
+            if grown != [0.0; 2] {
+                self.part_box(scene, node);
+            }
+            let ways = shift.aside.into_iter().zip(moved);
+            let ways = ways.chain(shift.stretch.into_iter().zip(grown));
+            let ways = ways.filter(|(_, by)| *by != 0.0);
             self.shifted
-                .extend(moved.map(|(aside, by)| (aside, -by, shift.model)));
+                .extend(ways.map(|(aside, by)| (aside, -by, shift.model)));
         }
     }
 

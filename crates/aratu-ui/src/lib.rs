@@ -69,6 +69,8 @@ mod stack;
 mod stack_tests;
 #[cfg(test)]
 mod sticky_tests;
+#[cfg(test)]
+mod stretch_tests;
 mod task;
 #[cfg(test)]
 mod task_tests;

@@ -1,0 +1,340 @@
+use aratu_scene::{Placement, Rect, Scene};
+
+use crate::{
+    Element, Rgba, Shadow, Signal, Spring, Transition, animation, column, host, image, mount, row,
+    scroll, show, signal, text,
+};
+
+const BOX: Rgba = Rgba::rgb(255, 0, 0);
+const BELOW: Rgba = Rgba::rgb(0, 0, 255);
+const INSIDE: Rgba = Rgba::rgb(0, 160, 0);
+
+fn flush(scene: &mut Scene) {
+    host::flush(scene, 300.0, 400.0, 1.0);
+}
+
+fn open(root: Element) -> Scene {
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 300.0, 400.0, 1.0);
+    flush(&mut scene);
+    scene
+}
+
+fn pass(scene: &mut Scene, seconds: f32) {
+    animation::advance(seconds);
+    flush(scene);
+}
+
+/// The boxes of a color as large as they are drawn, each with what cuts it.
+fn boxes(scene: &Scene, color: Rgba) -> Vec<(Rect, Option<Rect>)> {
+    let mut drawn = Vec::new();
+    for id in scene.order() {
+        let layer = &scene[*id];
+        let Placement {
+            offset: [x, y],
+            stretch: [wider, taller],
+            clip,
+            ..
+        } = layer.placement();
+        for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
+            if style.fill == color && rect.w.max(rect.h) > 0.0 {
+                let (w, h) = (rect.w + wider, rect.h + taller);
+                drawn.push((Rect::new(rect.x + x, rect.y + y, w, h), clip));
+            }
+        }
+    }
+    drawn
+}
+
+fn one(scene: &Scene, color: Rgba) -> Rect {
+    let boxes = boxes(scene, color);
+    assert_eq!(boxes.len(), 1, "{boxes:?}");
+    boxes[0].0
+}
+
+fn cut(scene: &Scene, color: Rgba) -> Option<Rect> {
+    boxes(scene, color)[0].1
+}
+
+fn model() -> Spring {
+    Spring::new(3.0, 1.0)
+}
+
+/// A box as tall as told with a line at its foot, and another under it that keeps out of its way.
+fn drawer(height: Signal<f32>) -> Element {
+    let foot = row().size(300.0, 10.0).background(INSIDE);
+    let opened = column()
+        .shrink(0.0)
+        .height(move || height.get())
+        .background(BOX)
+        .animate_layout(model())
+        .child(row().grow(1.0))
+        .child(foot);
+    let below = row().size(300.0, 30.0).shrink(0.0).background(BELOW);
+    column()
+        .fill()
+        .child(opened)
+        .child(below.animate_layout(model()))
+}
+
+#[test]
+fn a_box_springs_to_the_size_layout_gives_it_and_what_is_below_goes_along() {
+    let height = signal(40.0);
+    let mut scene = open(drawer(height));
+    assert_eq!(one(&scene, BOX), Rect::new(0.0, 0.0, 300.0, 40.0));
+
+    height.set(200.0);
+    flush(&mut scene);
+    assert_eq!(one(&scene, BOX).h, 40.0, "it sets off from what it was");
+    let mut last = 40.0;
+    for _ in 0..12 {
+        pass(&mut scene, 0.02);
+        let drawn = one(&scene, BOX);
+        assert_eq!([drawn.x, drawn.y, drawn.w], [0.0, 0.0, 300.0]);
+        assert!(
+            drawn.h > last && drawn.h < 200.0,
+            "{} after {last}",
+            drawn.h
+        );
+        assert!((one(&scene, BELOW).y - drawn.h).abs() < 0.01);
+        last = drawn.h;
+    }
+    pass(&mut scene, 5.0);
+    assert_eq!(one(&scene, BOX), Rect::new(0.0, 0.0, 300.0, 200.0));
+    assert_eq!(one(&scene, BELOW).y, 200.0);
+    assert!(!animation::running());
+}
+
+#[test]
+fn what_is_in_a_box_is_in_its_place_and_cut_where_the_box_ends() {
+    let height = signal(40.0);
+    let mut scene = open(drawer(height));
+    assert_eq!(cut(&scene, INSIDE), None);
+
+    height.set(200.0);
+    flush(&mut scene);
+    pass(&mut scene, 0.05);
+    let ends = one(&scene, BOX).h;
+    assert_eq!(one(&scene, INSIDE).y, 190.0, "laid out once");
+    let clip = cut(&scene, INSIDE).expect("cut on the way");
+    assert_eq!([clip.x, clip.y, clip.w], [0.0, 0.0, 300.0]);
+    assert!((clip.h - ends).abs() < 0.01);
+    assert_eq!(cut(&scene, BOX), None, "nothing cuts the box");
+
+    pass(&mut scene, 5.0);
+    let clip = cut(&scene, INSIDE).expect("the window");
+    assert_eq!(clip, Rect::new(0.0, 0.0, 300.0, 400.0));
+}
+
+#[test]
+fn a_box_sent_to_another_size_on_its_way_goes_on_from_there() {
+    let height = signal(40.0);
+    let mut scene = open(drawer(height));
+    height.set(200.0);
+    flush(&mut scene);
+    pass(&mut scene, 0.1);
+    let before = one(&scene, BOX).h;
+    height.set(60.0);
+    flush(&mut scene);
+    assert!((one(&scene, BOX).h - before).abs() < 0.01, "no jump");
+    pass(&mut scene, 0.004);
+    assert!(one(&scene, BOX).h > before, "at the speed it had");
+    pass(&mut scene, 5.0);
+    assert_eq!(one(&scene, BOX).h, 60.0);
+}
+
+#[test]
+fn a_box_closes_to_nothing_and_opens_from_it() {
+    let height = signal(80.0);
+    let mut scene = open(drawer(height));
+    height.set(0.0);
+    flush(&mut scene);
+    pass(&mut scene, 0.03);
+    let drawn = one(&scene, BOX);
+    assert!(drawn.h > 5.0 && drawn.h < 80.0, "{}", drawn.h);
+    pass(&mut scene, 5.0);
+    assert_eq!(one(&scene, BOX).h, 0.0);
+
+    height.set(80.0);
+    flush(&mut scene);
+    assert_eq!(one(&scene, BOX).h, 0.0);
+    pass(&mut scene, 0.03);
+    assert!(one(&scene, BOX).h > 1.0);
+}
+
+#[test]
+fn all_that_a_box_paints_goes_with_it() {
+    let wide = signal(100.0);
+    let shadow = Shadow {
+        color: BELOW,
+        blur: 4.0,
+        offset: [0.0, 2.0],
+        spread: 3.0,
+    };
+    let element = row()
+        .height(50.0)
+        .shrink(0.0)
+        .width(move || wide.get())
+        .background(BOX)
+        .shadow(shadow)
+        .border_edges(crate::Insets::all(2.0), INSIDE)
+        .animate_layout(model())
+        .child(row().size(10.0, 10.0).background(Rgba::BLACK));
+    let mut scene = open(column().fill().align(crate::Align::Start).child(element));
+    wide.set(180.0);
+    flush(&mut scene);
+    let (drawn, shadow) = (one(&scene, BOX), one(&scene, BELOW));
+    assert_eq!([drawn.w, shadow.w], [100.0, 106.0]);
+    assert_eq!(boxes(&scene, INSIDE).len(), 4);
+    assert_eq!(one(&scene, Rgba::BLACK).w, 10.0, "what is in it does not");
+
+    let order = |color| {
+        let has = |id: &aratu_scene::LayerId| {
+            let mut styles = scene[*id].quads.styles().iter();
+            styles.any(|style| style.fill == color)
+        };
+        scene.order().iter().position(has)
+    };
+    assert!(order(BOX) < order(Rgba::BLACK), "under what is in it");
+    assert_eq!(order(BOX), order(BELOW));
+    let hit = scene.hit_test(95.0, 40.0).expect("the box");
+    assert_eq!(Some(hit.layer), order(BOX).map(|at| scene.order()[at]));
+}
+
+#[test]
+fn an_image_grows_with_its_box() {
+    let wide = signal(40.0);
+    let texels = vec![255; 40 * 40 * 4];
+    let shown = aratu_scene::Image::new(40, 40, texels).expect("an image");
+    let element = image(shown)
+        .height(40.0)
+        .width(move || wide.get())
+        .animate_layout(model());
+    let mut scene = open(column().fill().align(crate::Align::Start).child(element));
+    wide.set(120.0);
+    flush(&mut scene);
+    pass(&mut scene, 0.05);
+    let pictures = scene.layers().iter().flat_map(|layer| {
+        let [wider, _] = layer.stretch();
+        let shown = layer.pictures.rects().iter().filter(|rect| rect.w > 0.0);
+        shown.map(move |rect| rect.w + wider)
+    });
+    let widths: Vec<f32> = pictures.collect();
+    assert_eq!(widths.len(), 1);
+    assert!(widths[0] > 41.0 && widths[0] < 119.0, "{}", widths[0]);
+}
+
+#[test]
+fn a_text_alone_is_as_large_as_it_is_at_once() {
+    let words = signal(String::from("one"));
+    let element = text(move || words.get()).animate_layout(model());
+    let mut scene = open(column().fill().align(crate::Align::Start).child(element));
+    words.set(String::from("one and another"));
+    flush(&mut scene);
+    assert!(!animation::running());
+    assert!(scene.layers().iter().all(|layer| layer.clip().is_none()));
+}
+
+#[test]
+fn what_was_hidden_is_in_its_place_at_once() {
+    let hidden = signal(false);
+    let element = row()
+        .size(100.0, 40.0)
+        .background(BOX)
+        .hidden(move || hidden.get())
+        .animate_layout(model());
+    let root = column()
+        .fill()
+        .child(row().height(50.0).shrink(0.0))
+        .child(element);
+    let mut scene = open(root);
+    for _ in 0..2 {
+        hidden.set(true);
+        flush(&mut scene);
+        assert!(boxes(&scene, BOX).is_empty());
+        hidden.set(false);
+        flush(&mut scene);
+        assert_eq!(one(&scene, BOX), Rect::new(0.0, 50.0, 100.0, 40.0));
+        assert!(!animation::running());
+    }
+}
+
+#[test]
+fn what_scrolls_in_a_box_shows_as_far_as_the_box_goes() {
+    let height = signal(200.0);
+    let rows = (0..20).map(|_| row().height(30.0).shrink(0.0).background(INSIDE));
+    let list = scroll()
+        .shrink(0.0)
+        .height(move || height.get())
+        .background(BOX)
+        .animate_layout(model())
+        .children(rows);
+    let mut scene = open(column().fill().child(list));
+    height.set(100.0);
+    flush(&mut scene);
+    pass(&mut scene, 0.05);
+    let ends = one(&scene, BOX).h;
+    assert!(ends > 105.0);
+    let clip = cut(&scene, INSIDE).expect("a scroll element cuts");
+    assert!((clip.h - ends).abs() < 0.01, "{} and {ends}", clip.h);
+    pass(&mut scene, 5.0);
+    assert_eq!(cut(&scene, INSIDE).map(|clip| clip.h), Some(100.0));
+}
+
+#[test]
+fn content_that_leaves_is_covered_as_its_box_closes() {
+    let opened = signal(true);
+    let more = move || {
+        let more = row().size(300.0, 100.0).background(INSIDE);
+        more.transition(Transition::still().spring(model()))
+    };
+    let element = column()
+        .shrink(0.0)
+        .background(BOX)
+        .animate_layout(model())
+        .child(row().height(40.0).shrink(0.0))
+        .child(show(move || opened.get(), more));
+    let mut scene = open(column().fill().child(element));
+    assert_eq!(one(&scene, BOX).h, 140.0);
+    opened.set(false);
+    flush(&mut scene);
+    pass(&mut scene, 0.05);
+    let ends = one(&scene, BOX).h;
+    assert!(ends > 45.0 && ends < 139.0);
+    assert_eq!(one(&scene, INSIDE).y, 40.0, "where it was");
+    let clip = cut(&scene, INSIDE).expect("cut");
+    assert!((clip.y + clip.h - ends).abs() < 0.01);
+    pass(&mut scene, 5.0);
+    flush(&mut scene);
+    assert!(boxes(&scene, INSIDE).is_empty());
+}
+
+#[test]
+fn the_way_to_a_size_is_told_to_the_scene_at_once() {
+    let height = signal(40.0);
+    let mut scene = open(drawer(height));
+    height.set(200.0);
+    flush(&mut scene);
+    assert!(host::bake(&mut scene));
+    let tracks = scene.layers().iter().filter_map(|layer| layer.track());
+    let tracks: Vec<_> = tracks.collect();
+    assert_eq!(tracks.len(), 3, "the box, what is in it and what is below");
+    let stretched = |place: &Placement| place.stretch != [0.0; 2];
+    let of_box = tracks
+        .iter()
+        .filter(|track| track.places().iter().any(stretched));
+    assert_eq!(of_box.count(), 1);
+    for track in &tracks {
+        let cut = track.places().iter().filter(|place| place.clip.is_some());
+        let cut = cut.count();
+        assert!(cut == 0 || cut == track.places().len(), "cut all the way");
+        assert_eq!(track.last().stretch, [0.0; 2]);
+    }
+    assert!(!animation::running(), "no frame is needed");
+
+    height.set(40.0);
+    flush(&mut scene);
+    assert!(animation::running(), "it turns back where it is");
+    pass(&mut scene, 5.0);
+    assert_eq!(one(&scene, BOX).h, 40.0);
+}

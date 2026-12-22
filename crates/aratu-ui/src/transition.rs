@@ -25,6 +25,11 @@ impl Transition {
         }
     }
 
+    /// Content that stays as it is until it is gone, for a box that opens and closes over it.
+    pub fn still() -> Self {
+        Self::fade().opacity(1.0)
+    }
+
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity;
         self

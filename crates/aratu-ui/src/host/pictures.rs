@@ -118,6 +118,17 @@ impl Host {
         self.hold(pane, Thing::Image(node));
     }
 
+    /// Has the picture of an element go in another layer the next time it is shown.
+    pub(super) fn part_picture(&mut self, scene: &mut Scene, node: usize, layer: LayerId) {
+        let shown = self.picture_of[node].and_then(|at| self.pictures.shown[at].as_mut());
+        if let Some(shown) = shown {
+            if let Some(picture) = shown.picture.take() {
+                scene[shown.layer].pictures.remove(picture);
+            }
+            shown.layer = layer;
+        }
+    }
+
     pub(super) fn pane_of_image(&self, node: usize) -> Option<usize> {
         let shown = self.pictures.shown[self.picture_of[node]?].as_ref()?;
         Some(shown.pane)

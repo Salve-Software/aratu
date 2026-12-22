@@ -63,7 +63,7 @@ impl Host {
             within[pane] = own || (pane != 0 && within[self.panes[pane].parent]);
             if within[pane] {
                 self.panes[pane].departing = true;
-                for layer in self.panes[pane].layers.iter() {
+                for (layer, _) in self.panes[pane].placed() {
                     scene[layer].set_hit_testable(false);
                 }
             }

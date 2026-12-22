@@ -23,6 +23,7 @@ mod pinches;
 mod pinned;
 mod reveal;
 mod shift;
+mod stretch;
 mod trim;
 
 #[cfg(test)]
@@ -76,6 +77,7 @@ use aratu_shell::{
 };
 use aratu_text::{Emitted, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 use rustc_hash::{FxHashMap, FxHashSet};
+use stretch::Stretch;
 use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
@@ -211,6 +213,7 @@ struct Motion {
     scale: Option<Box<dyn Fn() -> f32>>,
     rotation: Option<Box<dyn Fn() -> f32>>,
     slide: Option<Box<dyn Fn() -> [f32; 2]>>,
+    stretch: Option<Box<dyn Fn() -> [f32; 2]>>,
 }
 
 impl Motion {
@@ -220,6 +223,7 @@ impl Motion {
             && self.scale.is_none()
             && self.rotation.is_none()
             && self.slide.is_none()
+            && self.stretch.is_none()
     }
 }
 
@@ -348,6 +352,7 @@ struct Pane {
     published: f64,
     overlay: Option<usize>,
     turn: Option<Turn>,
+    stretch: Option<Box<Stretch>>,
     transform: Transform,
     culls: bool,
     lit: Option<Rect>,
@@ -438,6 +443,7 @@ impl Pane {
             published: 0.0,
             overlay: None,
             turn: None,
+            stretch: None,
             transform: Transform::IDENTITY,
             culls: false,
             lit: None,
@@ -995,7 +1001,8 @@ impl Host {
             self.passages.insert(node, passage);
         }
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
-        if !turned && spec.offset.is_none() && spec.opacity.is_none() {
+        let stays = !turned && spec.offset.is_none() && spec.opacity.is_none();
+        if stays && spec.passage.is_none() {
             return pane;
         }
         let own = self.open_pane(scene, None, pane);
@@ -1033,6 +1040,9 @@ impl Host {
             Some(Prop::Fixed(by)) => self.set_slide(own, by),
             Some(Prop::Reactive(by)) => motion.slide = Some(by),
             None => {}
+        }
+        if let Some(by) = spec.stretch {
+            motion.stretch = Some(Box::new(move || by.map(|side| side.get())));
         }
         if !motion.is_empty() {
             bindings.push(Binding::Motion(own, Rc::new(motion)));
@@ -1479,7 +1489,9 @@ impl Host {
             scene.remove_layer(thumb.layer);
         }
         let layers = std::mem::take(&mut self.panes[pane].layers);
-        for layer in layers.iter() {
+        let stretch = self.panes[pane].stretch.take();
+        let stretched = stretch.map(|stretch| stretch.layer);
+        for layer in layers.iter().chain(stretched) {
             self.pane_of_layer.remove(&layer);
             scene.remove_layer(layer);
         }
@@ -1901,11 +1913,10 @@ impl Host {
             let viewport = self.settle_pane(index, scale, true);
             self.note_growth(index);
             let pane = &self.panes[index];
-            let place = pane.placement();
             let on_track = |layer: LayerId| scene[layer].track().is_some();
             let outer = self.panes[pane.parent].layers.first;
             let mut strayed = told && outer.is_some_and(on_track);
-            for layer in pane.layers.iter() {
+            for (layer, place) in pane.placed() {
                 let there = &mut scene[layer];
                 if told && there.track().is_some() {
                     strayed = there.placement() != place;
@@ -1959,10 +1970,11 @@ impl Host {
                 }
                 None => outer_transform,
             };
+            self.settle_stretch(index, scale, at_rest);
             return None;
         };
         self.refresh_extent(index);
-        let frame = snap(self.frames[node], scale);
+        let frame = self.stretched_box(node, scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
         let pane = &mut self.panes[index];
         pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
@@ -2153,7 +2165,7 @@ impl Host {
             let origin = parent.map_or(Rect::default(), |parent| self.frames[parent]);
             let frame = Rect::new(origin.x + x, origin.y + y + self.lifts[node], w, h);
             if !self.shifts.is_empty() {
-                self.follow_place(node, [x, y], frame);
+                self.follow_place(scene, node, [x, y], frame);
             }
             let before = self.frames[node];
             let inherited = parent.is_some_and(|parent| self.resized[parent]);

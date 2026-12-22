@@ -28,6 +28,7 @@ pub(super) struct Pose {
     scale: Option<f32>,
     rotation: Option<f32>,
     slide: Option<[f32; 2]>,
+    stretch: Option<[f32; 2]>,
 }
 
 impl Motion {
@@ -38,6 +39,7 @@ impl Motion {
             scale: self.scale.as_ref().map(|by| by()),
             rotation: self.rotation.as_ref().map(|radians| radians()),
             slide: self.slide.as_ref().map(|by| by()),
+            stretch: self.stretch.as_ref().map(|by| by()),
         }
     }
 }
@@ -45,10 +47,11 @@ impl Motion {
 /// A pane that moves by itself, and what tells where to.
 type Mover = (usize, Rc<Motion>);
 
-/// Where a pane's layers go, and its scroll indicator's, a step at a time.
+/// Where a pane's layers go, the one of its box and its scroll indicator's, a step at a time.
 struct Path {
     pane: usize,
     places: Vec<Placement>,
+    stretched: Vec<Placement>,
     thumb: Vec<Placement>,
 }
 
@@ -68,6 +71,9 @@ impl Host {
         }
         if let Some(by) = pose.slide {
             self.set_slide(pane, by);
+        }
+        if let Some(by) = pose.stretch {
+            self.set_stretch(pane, by);
         }
     }
 
@@ -97,6 +103,7 @@ impl Host {
                 paths.push(Path {
                     pane,
                     places: Vec::new(),
+                    stretched: Vec::new(),
                     thumb: Vec::new(),
                 });
             }
@@ -121,6 +128,8 @@ impl Host {
             let viewport = self.settle_pane(path.pane, scale, at_rest);
             let pane = &self.panes[path.pane];
             path.places.push(pane.placement());
+            path.stretched
+                .extend(pane.stretched().map(|(_, place)| place));
             if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
                 thumb.follow(pane, now);
                 path.thumb.push(thumb.placement(pane, viewport, scale));
@@ -141,6 +150,9 @@ impl Host {
             let pane = &self.panes[path.pane];
             for layer in pane.layers.iter() {
                 send(layer, &path.places);
+            }
+            if let Some(stretch) = &pane.stretch {
+                send(stretch.layer, &path.stretched);
             }
             if let Some(thumb) = &pane.indicator {
                 send(thumb.layer, &path.thumb);
