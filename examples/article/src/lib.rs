@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use aratu_shell::{Config, Error, Report};
 use aratu_ui::{
-    Element, Insets, Rgba, Signal, after, fling, run_with, safe_area, scroll, signal, text,
+    Element, Insets, Rgba, Signal, after, column, fling, run_with, safe_area, scroll, signal, text,
     text_area,
 };
 
@@ -155,32 +155,48 @@ fn all(paragraphs: usize) -> String {
 }
 
 fn page(position: Signal<f64>) -> Element {
+    let sides = || Insets {
+        top: 0.0,
+        ..safe_area()
+    };
     scroll()
         .fill()
         .background(BACKGROUND)
         .scroll_indicator(THUMB)
         .position(position)
-        .padding_edges(|| Insets::all(20.0) + safe_area())
+        .padding_edges(move || Insets::all(20.0) + sides())
         .gap(16.0)
+}
+
+/// A page under the system's bar at the top, which it does not scroll under.
+fn below_the_bar(page: Element) -> Element {
+    column()
+        .fill()
+        .background(BACKGROUND)
+        .padding_edges(|| Insets {
+            top: safe_area().top,
+            ..Insets::default()
+        })
+        .child(page)
 }
 
 /// A page to write in, which holds what `content` does.
 fn draft(content: Signal<String>, position: Signal<f64>) -> Element {
     let area = text_area(content).font_size(17.0).line_height(26.0);
-    page(position).child(area.color(BODY).tint(ACCENT))
+    below_the_bar(page(position).child(area.color(BODY).tint(ACCENT)))
 }
 
 /// The article, in `paragraphs` elements, or all in one when it is `whole`.
 fn article(paragraphs: usize, whole: bool, position: Signal<f64>) -> Element {
     let page = page(position);
     if whole {
-        return page.child(body(all(paragraphs)));
+        return below_the_bar(page.child(body(all(paragraphs))));
     }
     let parts = (0..paragraphs).flat_map(|index| {
         let title = (index % SECTION == 0).then(|| title(index / SECTION));
         title.into_iter().chain([body(paragraph(index))])
     });
-    page.children(parts)
+    below_the_bar(page.children(parts))
 }
 
 /// The entry point the `NativeActivity` glue calls, on a thread of its own.
