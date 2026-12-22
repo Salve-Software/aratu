@@ -1,4 +1,5 @@
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::time::Instant;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
@@ -13,6 +14,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::boxes::{self, Colors};
 use crate::gpu::Error;
+use crate::guests::Stage;
 use crate::host::host_layer;
 use crate::pages::Pages;
 use crate::runs::Runs;
@@ -249,6 +251,7 @@ struct Group {
     stretching: bool,
     placed: Placed,
     stale: bool,
+    follows: bool,
 }
 
 impl Group {
@@ -271,9 +274,9 @@ fn enclose(root: &CALayer, container: &CALayer) -> Retained<CALayer> {
 
 /// Where a group's container sits, by its position alone or by its transform alone.
 #[derive(Clone, Copy, PartialEq)]
-struct Placed {
-    position: [f32; 2],
-    transform: Transform,
+pub(crate) struct Placed {
+    pub(crate) position: [f32; 2],
+    pub(crate) transform: Transform,
 }
 
 impl Placed {
@@ -282,10 +285,12 @@ impl Placed {
         transform: Transform::IDENTITY,
     };
 
-    fn of(place: &Placement) -> Self {
+    /// Where what is `from` the corner of a layer goes, which for its container is nowhere.
+    pub(crate) fn of(place: &Placement, from: [f32; 2]) -> Self {
         let clip = place.clip.unwrap_or_default();
         let transform = place.transform;
-        let [x, y] = transform.apply(place.offset);
+        let [x, y] = [0, 1].map(|side| place.offset[side] + from[side]);
+        let [x, y] = transform.apply([x, y]);
         let corner = [x - clip.x, y - clip.y];
         match transform.is_identity() {
             true => Self {
@@ -303,8 +308,15 @@ impl Placed {
     }
 }
 
-/// Has the compositor take a group along a track by itself, or leaves it where it is.
-fn follow(container: &CALayer, clipper: Option<&CALayer>, track: Option<&Track>, scale: f32) {
+/// Has the compositor take a group, or what is `from` its corner, along a track by itself, or leaves
+/// it where it is.
+pub(crate) fn follow(
+    container: &CALayer,
+    clipper: Option<&CALayer>,
+    track: Option<&Track>,
+    scale: f32,
+    from: [f32; 2],
+) {
     let track = track.filter(|track| Instant::now() < track.end());
     let Some(track) = track else {
         tracks::stop(container);
@@ -315,7 +327,8 @@ fn follow(container: &CALayer, clipper: Option<&CALayer>, track: Option<&Track>,
     };
     let timing = Timing::of(track, scale);
     let places = track.places();
-    let placed: Vec<Placed> = places.iter().map(Placed::of).collect();
+    let placed = places.iter().map(|place| Placed::of(place, from));
+    let placed: Vec<Placed> = placed.collect();
     let point = |[x, y]: [f32; 2]| CGPoint {
         x: f64::from(x),
         y: f64::from(y),
@@ -362,7 +375,7 @@ fn flat(transform: Transform) -> CATransform3D {
 }
 
 /// `transform` for a layer whose anchor point is its origin.
-fn turn(transform: Transform) -> CGAffineTransform {
+pub(crate) fn turn(transform: Transform) -> CGAffineTransform {
     let [a, b, c, d] = transform.matrix.map(f64::from);
     let [tx, ty] = transform.translate.map(f64::from);
     CGAffineTransform { a, b, c, d, tx, ty }
@@ -464,6 +477,7 @@ fn show_picture(
 /// The scene as `CALayer`s, a node per quad, picture and run, drawn by the system compositor.
 pub struct LayerTree {
     root: Retained<CALayer>,
+    stage: Option<Rc<Stage>>,
     groups: Vec<Group>,
     order: Vec<usize>,
     colors: Colors,
@@ -481,13 +495,24 @@ impl Default for LayerTree {
 }
 
 impl LayerTree {
+    /// A tree of its own, that shows nothing of the app's.
     pub fn new() -> Self {
         let root = CALayer::new();
         root.setAnchorPoint(ORIGIN);
+        Self::from_root(root, None)
+    }
+
+    /// The tree of a stage, with the app's views among its layers.
+    pub fn on(stage: Rc<Stage>) -> Self {
+        Self::from_root(stage.layer(), Some(stage))
+    }
+
+    fn from_root(root: Retained<CALayer>, stage: Option<Rc<Stage>>) -> Self {
         root.setMasksToBounds(true);
         let pages = Pages::new(&root);
         Self {
             root,
+            stage,
             groups: Vec::new(),
             order: Vec::new(),
             colors: Colors::default(),
@@ -497,6 +522,19 @@ impl LayerTree {
             generation: 0,
             reveal: false,
         }
+    }
+
+    /// Has the tree be as large as what it is in.
+    pub(crate) fn resize(&self, bounds: CGRect) {
+        match &self.stage {
+            Some(stage) => stage.resize(bounds.size),
+            None => self.root.setBounds(bounds),
+        }
+    }
+
+    /// Where the app's views go.
+    pub(crate) fn stage(&self) -> Option<&Rc<Stage>> {
+        self.stage.as_ref()
     }
 
     /// Shows the tree again in the same transaction as the next sync.
@@ -566,10 +604,12 @@ impl LayerTree {
                     stretching: false,
                     placed: Placed::ORIGIN,
                     stale: false,
+                    follows: false,
                 });
                 layer.invalidate();
             }
             let group = &mut self.groups[index];
+            layer.take_guest_change();
             let moved = layer.take_offset_change();
             let clipped = layer.take_clip_change();
             let mut risen = 0.0;
@@ -600,6 +640,7 @@ impl LayerTree {
                 stretching,
                 placed,
                 stale,
+                follows,
                 ..
             } = group;
             let bare =
@@ -609,7 +650,7 @@ impl LayerTree {
             if placing && bare {
                 *stale = true;
             } else if placing {
-                let now = Placed::of(&layer.placement());
+                let now = Placed::of(&layer.placement(), [0.0, 0.0]);
                 if now.position != placed.position {
                     let [x, y] = now.position.map(f64::from);
                     container.setPosition(CGPoint { x, y });
@@ -627,9 +668,11 @@ impl LayerTree {
             }
             let tracked = layer.take_track_change();
             if tracked {
-                follow(container, group.clipper.as_deref(), layer.track(), scale);
+                let clipper = group.clipper.as_deref();
+                follow(container, clipper, layer.track(), scale, [0.0, 0.0]);
                 stats.add(0);
             }
+            *follows = tracked;
 
             for of_group in [&mut quads.risen, &mut pictures.risen, runs.risen()] {
                 *of_group = risen;
@@ -711,6 +754,14 @@ impl LayerTree {
                 self.groups[index].top().setZPosition(depth as f64);
             }
         }
+        if let Some(stage) = self.stage.as_ref().filter(|stage| !stage.is_empty()) {
+            for (depth, &index) in self.order.iter().enumerate() {
+                if let Some(guest) = layers[index].guest() {
+                    let follows = self.groups[index].follows;
+                    stage.place(&guest, &layers[index], depth, follows, scale);
+                }
+            }
+        }
 
         CATransaction::commit();
         stats
@@ -728,10 +779,7 @@ pub struct LayerBackend {
 impl LayerBackend {
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
-        let tree = LayerTree::new();
-        tree.root()
-            .setGeometryFlipped(cfg!(target_os = "macos") && !host.contentsAreFlipped());
-        host.addSublayer(tree.root());
+        let tree = LayerTree::on(Stage::new(window)?);
         let mut backend = Self {
             host,
             tree,
@@ -740,6 +788,11 @@ impl LayerBackend {
         };
         backend.resize(width, height);
         Ok(backend)
+    }
+
+    /// Where the app's views go.
+    pub fn stage(&self) -> Option<Rc<Stage>> {
+        self.tree.stage().cloned()
     }
 }
 
@@ -751,8 +804,7 @@ impl WindowRenderer for LayerBackend {
         self.size = (width, height);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
-        self.tree.root().setPosition(ORIGIN);
-        self.tree.root().setBounds(self.host.bounds());
+        self.tree.resize(self.host.bounds());
         CATransaction::commit();
     }
 

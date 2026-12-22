@@ -10,7 +10,7 @@ use std::ptr::NonNull;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
@@ -28,7 +28,7 @@ use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 
 use crate::gpu::Error;
 use crate::host::{
-    FieldText, Geometry, Host, Press, Standing, TouchPhase, set_host, tell, with_host,
+    FieldText, Geometry, Host, Press, Standing, TouchPhase, ask, set_host, tell, with_host,
 };
 
 pub use access::{access_changed, is_read_aloud, read_again, screen_changed};
@@ -253,13 +253,20 @@ define_class!(
             writes.then(context).flatten()
         }
 
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            // SAFETY: `NSView` implements `hitTest:` with this signature.
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            hit.map(|_| self.guest_at(point).unwrap_or_else(|| self.retain().into_super()))
+        }
+
         #[unsafe(method(isAccessibilityElement))]
         fn is_accessibility_element(&self) -> bool {
             false
         }
 
         #[unsafe(method_id(accessibilityChildren))]
-        fn accessibility_children(&self) -> Retained<NSArray<access::Element>> {
+        fn accessibility_children(&self) -> Retained<NSArray<AnyObject>> {
             access::elements(self)
         }
 
@@ -439,6 +446,15 @@ impl Surface {
             self.ivars().geometry.set(Some(geometry));
             tell(move |host| host.resized(geometry));
         }
+    }
+
+    /// Who in a guest takes what is done at a point of what the view is in, if one is there.
+    fn guest_at(&self, point: NSPoint) -> Option<Retained<NSView>> {
+        // SAFETY: the window has the view in another, for as long as it is told of events.
+        let around = unsafe { self.superview() };
+        let own = self.convertPoint_fromView(point, around.as_deref());
+        let (guest, at) = ask(|host| host.guest_at([own.x as f32, own.y as f32])).flatten()?;
+        guest.hit(at)
     }
 
     /// Where an event is, in points from the view's top left corner.

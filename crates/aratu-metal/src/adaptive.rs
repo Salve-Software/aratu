@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -8,6 +9,7 @@ use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::{Error, Gpu};
+use crate::guests::Stage;
 use crate::host::host_layer;
 use crate::layers::LayerTree;
 use crate::quads::Pipelines;
@@ -79,6 +81,16 @@ impl Policy {
         next
     }
 
+    /// The scene has guests, which only show among layers, whatever that costs.
+    fn hold(&mut self, nodes: usize) -> Path {
+        *self = Self {
+            path: Some(Path::Layers),
+            streak: 0,
+            nodes,
+        };
+        Path::Layers
+    }
+
     /// The chosen path could not start on this frame; tries again on the next one.
     fn stay(&mut self, path: Path) {
         self.path = Some(path);
@@ -134,10 +146,7 @@ impl AdaptiveBackend {
     /// The caller must pace the frames: nothing here waits for vsync.
     pub fn new(window: RawWindowHandle, width: u32, height: u32) -> Result<Self, Error> {
         let host = host_layer(window)?;
-        let tree = LayerTree::new();
-        tree.root()
-            .setGeometryFlipped(cfg!(target_os = "macos") && !host.contentsAreFlipped());
-        host.addSublayer(tree.root());
+        let tree = LayerTree::on(Stage::new(window)?);
         let mut backend = Self {
             host,
             tree,
@@ -152,6 +161,11 @@ impl AdaptiveBackend {
         };
         backend.resize(width, height);
         Ok(backend)
+    }
+
+    /// Where the app's views go.
+    pub fn stage(&self) -> Option<Rc<Stage>> {
+        self.tree.stage().cloned()
     }
 
     /// What `warm_up` made; `wait` blocks for it, and makes it here when nothing was started.
@@ -230,7 +244,7 @@ impl WindowRenderer for AdaptiveBackend {
         self.size = (width, height);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
-        self.tree.root().setBounds(self.host.bounds());
+        self.tree.resize(self.host.bounds());
         CATransaction::commit();
         if let Some(surface) = &mut self.surface {
             surface.resize(width, height);
@@ -270,7 +284,11 @@ impl WindowRenderer for AdaptiveBackend {
         let now = Instant::now();
         let before = self.synced.replace(now);
         let apart = before.is_none_or(|before| now - before > APART);
-        let wanted = self.policy.choose(nodes, changes, apart);
+        let hosts = scene.layers().iter().any(|layer| layer.guest().is_some());
+        let wanted = match hosts {
+            true => self.policy.hold(nodes),
+            false => self.policy.choose(nodes, changes, apart),
+        };
         if self.surface.is_none() && self.warmup.is_none() && self.policy.warming() {
             self.warmup = warm_up();
             self.idle_frames = 0;
@@ -485,6 +503,15 @@ mod tests {
         for _ in 0..QUIET_FRAMES * 2 {
             assert_eq!(policy.choose(FEW_NODES + 1, 0, false), Path::Surface);
         }
+    }
+
+    #[test]
+    fn a_scene_with_guests_is_on_layers_until_they_leave() {
+        let mut policy = Policy::default();
+        policy.choose(MOST_NODES + 1, 0, false);
+        assert_eq!(policy.hold(MOST_NODES + 1), Path::Layers);
+        assert!(!policy.rest(), "it is there");
+        assert_eq!(policy.choose(MOST_NODES + 1, 0, false), Path::Surface);
     }
 
     #[test]

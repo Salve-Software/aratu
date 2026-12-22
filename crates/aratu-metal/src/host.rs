@@ -11,6 +11,7 @@ use objc2_quartz_core::CALayer;
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
+use crate::guests::Seated;
 
 /// The view's size in pixels, scale, what system UI covers of it, keyboard included, and traits.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +59,7 @@ pub struct FieldText {
     pub composing: Option<[i32; 2]>,
 }
 
-/// What an element is to a reader.
+/// What an element is to a reader; what is in a guest, by its number, tells for itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Button,
@@ -68,6 +69,7 @@ pub enum Kind {
     Field,
     Toggle,
     Slider,
+    Guest(u32),
 }
 
 /// An element as VoiceOver reads it, with its frame in points from the view's top left corner.
@@ -105,6 +107,16 @@ pub trait Host {
     }
     /// A finger, by the number it has until it lifts, or the mouse, in points from the top left.
     fn touch(&mut self, phase: TouchPhase, finger: Option<u32>, x: f32, y: f32);
+    /// The view of the guest that takes what is done at a point, and the point from its corner.
+    fn guest_at(&mut self, at: [f32; 2]) -> Option<(Seated, [f32; 2])> {
+        let _ = at;
+        None
+    }
+    /// The view of the guest known by a number.
+    fn guest(&mut self, number: u32) -> Option<Seated> {
+        let _ = number;
+        None
+    }
     /// A wheel or a trackpad scrolls what is under a point by so much.
     fn scrolled(&mut self, at: [f32; 2], by: [f32; 2]) {
         let _ = (at, by);
@@ -238,7 +250,6 @@ pub(crate) fn tell(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
 }
 
 /// What the host answers, or nothing while a call of it is what led here.
-#[cfg(target_os = "ios")]
 pub(crate) fn ask<T>(f: impl FnOnce(&mut dyn Host) -> T) -> Option<T> {
     let mut answer = None;
     if !is_busy() {

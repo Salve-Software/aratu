@@ -61,6 +61,10 @@ aratu-render = { workspace = true, features = ["conformance"] }
 aratu-text.workspace = true
 
 [[test]]
+name = "guests"
+harness = false
+
+[[test]]
 name = "rest"
 harness = false
 

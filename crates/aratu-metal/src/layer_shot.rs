@@ -75,9 +75,9 @@ impl LayerOffscreen {
         let stage = CALayer::new();
         stage.setAnchorPoint(bounds.origin);
         stage.setBounds(bounds);
-        stage.setGeometryFlipped(true);
+        stage.setGeometryFlipped(!tree.root().isGeometryFlipped());
         stage.setSublayerTransform(CATransform3D::new_scale(points, points, 1.0));
-        tree.root().setBounds(CGRect {
+        tree.resize(CGRect {
             origin: bounds.origin,
             size: CGSize {
                 width: bounds.size.width / points,

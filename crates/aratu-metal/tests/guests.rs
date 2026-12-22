@@ -1,0 +1,199 @@
+//! Views of AppKit's among the layers of a scene, as the system's compositor draws both. It has no
+//! harness, since views are made on the main thread.
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    let cases: [(&str, fn()); 6] = [
+        (
+            "a_guest_is_over_its_layer_and_under_the_next",
+            mac::a_guest_is_over_its_layer_and_under_the_next,
+        ),
+        (
+            "a_guest_goes_where_its_layer_goes",
+            mac::a_guest_goes_where_its_layer_goes,
+        ),
+        (
+            "a_guest_is_cut_with_its_layer",
+            mac::a_guest_is_cut_with_its_layer,
+        ),
+        (
+            "a_guest_fades_and_grows_with_its_layer",
+            mac::a_guest_fades_and_grows_with_its_layer,
+        ),
+        (
+            "a_guest_is_as_round_as_its_box",
+            mac::a_guest_is_as_round_as_its_box,
+        ),
+        (
+            "a_guest_that_leaves_shows_what_was_under_it",
+            mac::a_guest_that_leaves_shows_what_was_under_it,
+        ),
+    ];
+    for (name, case) in cases {
+        case();
+        println!("test {name} ... ok");
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::rc::Rc;
+
+    use aratu_metal::{LayerOffscreen, LayerTree, NativeView, Stage};
+    use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
+    use objc2::rc::Retained;
+    use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
+    use objc2_app_kit::NSView;
+    use objc2_core_graphics::CGColor;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use objc2_quartz_core::CALayer;
+
+    const SIDE: u32 = 40;
+    const RED: Rgba = Rgba::rgb(255, 0, 0);
+    const GREEN: Rgba = Rgba::rgb(0, 255, 0);
+    const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+
+    /// A red box all over, a green view of AppKit's in the middle and a blue box over its corner.
+    struct Set {
+        scene: Scene,
+        middle: LayerId,
+        place: QuadId,
+        stage: Rc<Stage>,
+        tree: LayerTree,
+        camera: LayerOffscreen,
+    }
+
+    fn green(main: MainThreadMarker) -> Retained<NSView> {
+        let frame = NSRect::new(NSPoint::ZERO, NSSize::new(3.0, 3.0));
+        let view = NSView::initWithFrame(NSView::alloc(main), frame);
+        view.setWantsLayer(true);
+        // SAFETY: a view that wants a layer has one.
+        let layer: Retained<CALayer> = unsafe { msg_send![&*view, layer] };
+        layer.setBackgroundColor(Some(&CGColor::new_srgb(0.0, 1.0, 0.0, 1.0)));
+        view
+    }
+
+    impl Set {
+        fn new() -> Self {
+            let main = MainThreadMarker::new().expect("the main thread");
+            let mut scene = Scene::new();
+            let [below, middle, above] = [(); 3].map(|()| scene.push_layer());
+            let whole = Rect::new(0.0, 0.0, SIDE as f32, SIDE as f32);
+            scene[below].quads.insert(whole, QuadStyle::fill(RED));
+            let place = Rect::new(10.0, 10.0, 20.0, 20.0);
+            let place = scene[middle].quads.insert(place, QuadStyle::default());
+            scene[middle].set_guest(Some((5, place)));
+            let corner = Rect::new(25.0, 25.0, 10.0, 10.0);
+            scene[above].quads.insert(corner, QuadStyle::fill(BLUE));
+
+            let stage = Stage::alone(main);
+            let tree = LayerTree::on(Rc::clone(&stage));
+            let camera = LayerOffscreen::new(&tree, SIDE, SIDE, 1.0).expect("a camera");
+            stage.follow(5, Some(NativeView::new(green)));
+            Self {
+                scene,
+                middle,
+                place,
+                stage,
+                tree,
+                camera,
+            }
+        }
+
+        /// What each of some points shows now.
+        fn colors<const N: usize>(&mut self, points: [[u32; 2]; N]) -> [Rgba; N] {
+            self.tree.sync(&mut self.scene, 1.0);
+            let pixels = self.camera.shoot(&mut self.tree, Rgba::BLACK);
+            points.map(|[x, y]| {
+                let at = ((y * SIDE + x) * 4) as usize;
+                Rgba([0, 1, 2, 3].map(|channel| pixels[at + channel]))
+            })
+        }
+    }
+
+    pub(crate) fn a_guest_is_over_its_layer_and_under_the_next() {
+        let mut set = Set::new();
+        let shown = set.colors([[5, 5], [11, 11], [23, 28], [27, 27], [33, 33], [31, 20]]);
+        assert_eq!(shown, [RED, GREEN, GREEN, BLUE, BLUE, RED]);
+        let own = Rect::new(8.0, 8.0, 10.0, 10.0);
+        let own = set.scene[set.middle]
+            .quads
+            .insert(own, QuadStyle::fill(BLUE));
+        assert_eq!(
+            set.colors([[9, 9], [11, 11]]),
+            [BLUE, GREEN],
+            "over its own"
+        );
+        set.scene[set.middle].quads.remove(own);
+        assert_eq!(set.colors([[9, 9], [11, 11]]), [RED, GREEN]);
+    }
+
+    pub(crate) fn a_guest_goes_where_its_layer_goes() {
+        let mut set = Set::new();
+        set.colors([]);
+        set.scene[set.middle].set_offset([-8.0, 6.0]);
+        let shown = set.colors([[11, 11], [3, 17], [21, 20], [23, 20]]);
+        assert_eq!(shown, [RED, GREEN, GREEN, RED]);
+        let place = Rect::new(20.0, 0.0, 10.0, 4.0);
+        set.scene[set.middle].quads.set_rect(set.place, place);
+        let shown = set.colors([[13, 7], [20, 9], [23, 7], [13, 11]]);
+        assert_eq!(shown, [GREEN, GREEN, RED, RED], "in a smaller box");
+    }
+
+    pub(crate) fn a_guest_is_cut_with_its_layer() {
+        let mut set = Set::new();
+        let clip = |x, y, w, h| Some(Rect::new(x, y, w, h));
+        set.scene[set.middle].set_clip(clip(0.0, 0.0, 40.0, 15.0));
+        assert_eq!(set.colors([[12, 14], [12, 16]]), [GREEN, RED]);
+        set.scene[set.middle].set_clip(clip(15.0, 12.0, 20.0, 5.0));
+        let shown = set.colors([[14, 14], [16, 14], [16, 18], [16, 11]]);
+        assert_eq!(shown, [RED, GREEN, RED, RED]);
+        set.scene[set.middle].set_offset([0.0, -4.0]);
+        let shown = set.colors([[16, 13], [16, 16], [16, 11]]);
+        assert_eq!(shown, [GREEN, GREEN, RED], "which its offset leaves alone");
+        set.scene[set.middle].set_clip(clip(0.0, 0.0, 0.0, 0.0));
+        assert_eq!(set.colors([[12, 14]]), [RED]);
+        set.scene[set.middle].set_clip(None);
+        assert_eq!(set.colors([[12, 14]]), [GREEN]);
+    }
+
+    pub(crate) fn a_guest_fades_and_grows_with_its_layer() {
+        let mut set = Set::new();
+        set.scene[set.middle].set_opacity(0.5);
+        let [Rgba([red, green, ..])] = set.colors([[12, 12]]);
+        assert!(red.abs_diff(128) < 3 && green.abs_diff(128) < 3);
+        set.scene[set.middle].set_opacity(0.0);
+        assert_eq!(set.colors([[12, 12]]), [RED]);
+        set.scene[set.middle].set_opacity(1.0);
+        let twice = Transform::around([20.0, 20.0], 1.5, 0.0);
+        set.scene[set.middle].set_transform(twice);
+        assert_eq!(set.colors([[6, 6], [4, 6]]), [GREEN, RED]);
+        set.scene[set.middle].set_transform(Transform::IDENTITY);
+        assert_eq!(set.colors([[6, 6], [12, 12]]), [RED, GREEN]);
+    }
+
+    pub(crate) fn a_guest_is_as_round_as_its_box() {
+        let mut set = Set::new();
+        let quads = &mut set.scene[set.middle].quads;
+        quads.set_style(set.place, QuadStyle::default().radius(10.0));
+        assert_eq!(set.colors([[11, 11], [20, 11]]), [RED, GREEN]);
+        let quads = &mut set.scene[set.middle].quads;
+        quads.set_style(set.place, QuadStyle::default());
+        assert_eq!(set.colors([[11, 11]]), [GREEN]);
+    }
+
+    pub(crate) fn a_guest_that_leaves_shows_what_was_under_it() {
+        let mut set = Set::new();
+        assert_eq!(set.colors([[12, 12]]), [GREEN]);
+        assert!(set.stage.view_of(5).is_some());
+        set.scene[set.middle].quads.remove(set.place);
+        set.stage.follow(5, None);
+        assert_eq!(set.colors([[12, 12]]), [RED]);
+        assert!(set.stage.view_of(5).is_none());
+        set.stage.follow(6, Some(NativeView::default()));
+        assert!(set.stage.view_of(6).is_none(), "nothing to show");
+    }
+}

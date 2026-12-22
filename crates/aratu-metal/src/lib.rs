@@ -9,6 +9,7 @@ mod clock;
 mod fence;
 pub mod fonts;
 mod gpu;
+mod guests;
 pub mod host;
 pub mod images;
 #[cfg(target_os = "macos")]
@@ -31,6 +32,7 @@ mod window;
 pub use adaptive::AdaptiveBackend;
 pub use clock::FrameClock;
 pub use gpu::{Error, Gpu};
+pub use guests::{NativeView, Seated, Stage};
 #[cfg(target_os = "macos")]
 pub use layer_shot::LayerOffscreen;
 pub use layers::{LayerBackend, LayerTree};

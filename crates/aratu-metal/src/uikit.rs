@@ -14,8 +14,8 @@ use objc2::encode::{Encode, Encoding};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
 use objc2::{
-    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, extern_class,
-    extern_protocol, msg_send, sel,
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, class, define_class,
+    extern_class, extern_protocol, msg_send, sel,
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
@@ -114,6 +114,7 @@ fn traits_of(item: &AccessItem) -> u64 {
         Kind::Field => 0,
         Kind::Toggle => BUTTON | toggle_trait(),
         Kind::Slider => STEPS,
+        Kind::Guest(_) => 0,
     };
     let off = if item.enabled { 0 } else { OFF };
     kind | off | if item.picked { PICKED } else { 0 }
@@ -123,7 +124,7 @@ fn traits_of(item: &AccessItem) -> u64 {
 #[derive(Default)]
 struct Known {
     elements: HashMap<(u64, u64), Retained<AccessElement>>,
-    order: Option<Retained<NSArray<AccessElement>>>,
+    order: Option<Retained<NSArray<AnyObject>>>,
 }
 
 #[link(name = "UIKit", kind = "framework")]
@@ -226,15 +227,17 @@ pub fn refresh() {
 extern_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
+    #[derive(Debug, PartialEq, Eq, Hash)]
     #[name = "UIResponder"]
-    struct Responder;
+    pub(crate) struct Responder;
 );
 
 extern_class!(
     #[unsafe(super(Responder, NSObject))]
     #[thread_kind = MainThreadOnly]
+    #[derive(Debug, PartialEq, Eq, Hash)]
     #[name = "UIView"]
-    struct View;
+    pub(crate) struct View;
 );
 
 extern_protocol!(
@@ -454,13 +457,22 @@ define_class!(
             self.touch(TouchPhase::Cancelled, touches);
         }
 
+        #[unsafe(method_id(hitTest:withEvent:))]
+        fn hit_test(&self, point: CGPoint, event: Option<&AnyObject>) -> Option<Retained<View>> {
+            let at = [point.x, point.y].map(|at| at as f32);
+            let guest = ask(|host| host.guest_at(at)).flatten();
+            let hit = guest.and_then(|(guest, at)| guest.hit(at, event));
+            // SAFETY: `UIView` implements `hitTest:withEvent:` with this signature.
+            hit.or_else(|| unsafe { msg_send![super(self), hitTest: point, withEvent: event] })
+        }
+
         #[unsafe(method(isAccessibilityElement))]
         fn is_accessibility_element(&self) -> bool {
             false
         }
 
         #[unsafe(method_id(accessibilityElements))]
-        fn accessibility_elements(&self) -> Retained<NSArray<AccessElement>> {
+        fn accessibility_elements(&self) -> Retained<NSArray<AnyObject>> {
             match ACCESS.with_borrow(|known| known.order.clone()) {
                 Some(known) => known,
                 None => self.build_access(),
@@ -537,19 +549,24 @@ struct SurfaceState {
 
 impl Surface {
     /// The elements VoiceOver reads, made from what the host exposes and kept until it changes.
-    fn build_access(&self) -> Retained<NSArray<AccessElement>> {
+    fn build_access(&self) -> Retained<NSArray<AnyObject>> {
         let mut items = Vec::new();
         with_host(|host| items = host.access());
         let mut before = ACCESS.take().elements;
         let mut known = Known::default();
-        let mut order = Vec::with_capacity(items.len());
+        let mut order: Vec<Retained<AnyObject>> = Vec::with_capacity(items.len());
         for (at, item) in items.iter().enumerate() {
+            if let Kind::Guest(number) = item.kind {
+                let guest = ask(|host| host.guest(number)).flatten();
+                order.extend(guest.map(|guest| guest.view().retain().into()));
+                continue;
+            }
             let what = (item.id, item.row);
             let element = before.remove(&what);
             if let Some(element) = element.or_else(|| AccessElement::new(self, item.id)) {
                 element.stand_for(item, at);
                 known.elements.insert(what, element.clone());
-                order.push(element);
+                order.push(element.into());
             }
         }
         let order = NSArray::from_retained_slice(&order);
