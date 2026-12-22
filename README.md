@@ -27,7 +27,8 @@ What works today:
   call per layer. On macOS and iOS a small, calm scene is shown as compositor layers and a busy one
   through Metal; on Android, through Vulkan; elsewhere, through wgpu.
 - **UI.** Fine-grained signals and flexbox. A component runs once, and a change runs only the
-  closures that read what changed. Colors may follow the system's light or dark appearance.
+  closures that read what changed. Colors may follow the system's light or dark appearance, and
+  text is as large as the user asks.
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
   a glyph atlas that grows and collects. The system's font looks and measures as in UIKit. Of a long
   page only what is near sight is drawn, and an edit lays out only the line it changed.
