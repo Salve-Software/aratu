@@ -3,7 +3,7 @@ use std::ops::BitOr;
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::Rgba;
+use crate::{Rect, Rgba};
 
 /// Parts of a point that a radius, a border and a blur are kept in.
 const PARTS: f32 = 64.0;
@@ -226,6 +226,22 @@ impl QuadStyle {
         self.kind == 0 && self.extent == 0 && square && self.fill.0[3] == u8::MAX
     }
 
+    /// What nothing shows through of a box at `rect`, without the ends its round corners are at.
+    pub fn opaque_part(&self, rect: Rect) -> Option<Rect> {
+        let [fill, end] = [self.fill, self.border_color].map(|color| color.0[3] == u8::MAX);
+        let is_opaque = match self.kind {
+            SHADOW => false,
+            GRADIENT => fill && end,
+            _ => fill,
+        };
+        let Rect { x, y, w, h } = rect;
+        let radius = self.corner_radius().min(w.min(h) / 2.0);
+        is_opaque.then(|| match h > w {
+            true => Rect::new(x, y + radius, w, h - 2.0 * radius),
+            false => Rect::new(x + radius, y, w - 2.0 * radius, h),
+        })
+    }
+
     /// Whether it paints nothing, in either of its colors.
     pub fn is_clear(&self) -> bool {
         self.fill.0[3] | self.border_color.0[3] == 0
@@ -303,6 +319,28 @@ mod tests {
         assert!(!QuadStyle::fill(Rgba::new(255, 0, 0, 254)).is_opaque());
         assert!(!QuadStyle::shadow(RED, 0.0).is_opaque());
         assert!(!QuadStyle::gradient(RED, BLUE, 0.0).is_opaque());
+    }
+
+    #[test]
+    fn a_box_hides_what_is_between_its_round_corners() {
+        let rect = Rect::new(10.0, 20.0, 100.0, 50.0);
+        let part = |style: QuadStyle, rect| style.opaque_part(rect);
+        let whole = QuadStyle::fill(RED);
+        assert_eq!(part(whole, rect), Some(rect));
+        assert_eq!(part(whole.border(2.0, Rgba::TRANSPARENT), rect), Some(rect));
+        let wide = Rect::new(18.0, 20.0, 84.0, 50.0);
+        assert_eq!(part(whole.radius(8.0), rect), Some(wide));
+        let tall = Rect::new(0.0, 8.0, 50.0, 84.0);
+        let upright = Rect::new(0.0, 0.0, 50.0, 100.0);
+        assert_eq!(part(whole.radius(8.0), upright), Some(tall));
+        let pill = part(whole.radius(80.0), rect);
+        assert_eq!(pill, Some(Rect::new(35.0, 20.0, 50.0, 50.0)));
+
+        let glass = Rgba::new(255, 0, 0, 254);
+        assert_eq!(part(QuadStyle::fill(glass).border(1.0, BLUE), rect), None);
+        assert_eq!(part(QuadStyle::shadow(RED, 0.0), rect), None);
+        assert_eq!(part(QuadStyle::gradient(RED, BLUE, 0.0), rect), Some(rect));
+        assert_eq!(part(QuadStyle::gradient(RED, glass, 0.0), rect), None);
     }
 
     #[test]
