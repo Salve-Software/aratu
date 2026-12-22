@@ -130,6 +130,7 @@ targets goes back to the drawing board before the next one starts.
   photo (ADR-0045)
 - [ ] Text drawn again at the size an element grows to
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
+- [x] The system's light or dark appearance, on every platform (ADR-0050)
 - [x] Custom Android shell, paced by the display's vsync (ADR-0033)
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
 - [x] Keyboard and input method on iOS and Android (ADR-0026, ADR-0030)

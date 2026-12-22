@@ -1,0 +1,64 @@
+# ADR-0050: The system's appearance
+
+**Status:** Accepted
+**Date:** 2026-12-21
+**Version:** 1.0
+
+---
+
+## Context
+
+Phones and Macs show things light or dark, as the user chooses or as the hour does, and apps follow:
+their colors, the window behind them and the bars of the system over them. An app had no way to know
+which, the window was cleared with one color, and Android's bars took their icons from that color
+alone: an app that turned dark by itself would have had dark icons on a dark bar.
+
+## Decision
+
+**The view says how the system shows things.** `View` has an `appearance`, light or dark, read by
+each shell where it reads the rest of the view: from the window's theme on the desktop, from the
+trait collection's interface style on iOS, whose change asks for a layout, and from the night of the
+configuration on Android, whose change the activity now takes as it takes a turn, with `uiMode` in
+the changes it handles, rather than being made again. A change comes as `Input::Resize`, a view that
+changed.
+
+**`aratu_ui::appearance()` is a signal**, set before the screen is built so that the first frame is
+in its colors. What reads it follows: texts, backgrounds, and now borders and the text of a field,
+whose color the field takes when it is reactive, with its placeholder, caret and selection.
+
+**An app follows the system only if it has dark colors.** `Config::dark_background` is the
+window's color while the system is dark. With it the window is cleared in the appearance's color and
+Android's bar icons stand out from that color; iOS turns its own bars by itself. Without it the app
+is light: `appearance()` stays light, UIKit is kept light for it, and the bars are those of its
+background.
+
+## Alternatives Considered
+
+- **Themes the framework switches between.** It would have to know every color of the app; a signal
+  already makes any property follow, and the app says where.
+- **Every app following the system.** An app written in light colors would keep them, while the
+  keyboard, the menus and the bars around it turned dark.
+- **The activity made again on a change**, Android's default. The process keeps the app, but the
+  activity, its window and its surface are made anew, and the first frame waits for them.
+
+## Consequences
+
+The tests have a background and a border in the colors of a dark system from the first frame and
+then follow it back, a field whose color follows a signal write and hint in it, and an app without
+dark colors shown light whatever the system.
+
+On the Android 17 emulator `examples/form`, which has both palettes, went dark and back while open,
+in the same process: its background, texts, fields, placeholders, button and the icons of the status
+bar followed. `examples/mail`, which has light colors only, stayed light with dark icons while the
+system was dark. The desktop and iOS were built and linted, and not tried by hand.
+
+Not there: the size of text the user asks for, and colors from the system's own palette.
+
+## References
+
+- [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md),
+  [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
+  [ADR-0047](adr-0047-the-apps-life-and-what-it-keeps.md)
+- `crates/aratu-shell/src/lib.rs`, `crates/aratu-shell/src/android.rs`,
+  `crates/aratu-shell/src/ios.rs`, `crates/aratu-shell/src/desktop.rs`,
+  `crates/aratu-metal/src/uikit.rs`, `crates/aratu-ui/src/host.rs`, `examples/form`
