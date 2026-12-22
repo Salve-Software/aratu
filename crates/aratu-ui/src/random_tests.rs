@@ -8,8 +8,8 @@ use aratu_scene::{Rect, Scene};
 use aratu_shell::{Key, Modifiers};
 
 use crate::{
-    Element, Rgba, Signal, Spring, Transition, animation, batch, column, fling, host, list, mount,
-    row, scroll, show, signal, text, text_area,
+    Element, Rgba, Section, SectionRow, Signal, Spring, Transition, animation, batch, column,
+    fling, host, list, mount, row, scroll, section_list, show, signal, text, text_area,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -44,15 +44,16 @@ struct Page {
     badge: Option<[f32; 2]>,
     items: Vec<Item>,
     rows: usize,
+    sections: Option<(usize, usize)>,
     story: usize,
     note: String,
-    scrolled: [f64; 2],
+    scrolled: [f64; 3],
 }
 
 /// The parts of a page that change on their own too: how far its lists went, and what is written.
 #[derive(Clone, Copy)]
 struct Live {
-    scrolled: [Signal<f64>; 2],
+    scrolled: [Signal<f64>; 3],
     note: Signal<String>,
 }
 
@@ -133,6 +134,29 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         .child(show(of(&now, |item| item.open), mark))
 }
 
+/// Sections of a header and `rows` rows each, whose headers stay at the top.
+fn sections((count, rows): (usize, usize), position: Signal<f64>) -> Element {
+    let all = (0..count).map(|_| Section {
+        header_height: 18.0,
+        row_heights: vec![22.0; rows],
+    });
+    let list = section_list(all, |entry| {
+        let said = move || match entry.get() {
+            SectionRow::Header { section } => format!("part {section}"),
+            SectionRow::Item { section, index } => format!("{section}.{index}"),
+        };
+        let color = move || match entry.get() {
+            SectionRow::Header { .. } => COLORS[3],
+            SectionRow::Item { index, .. } => COLORS[index % 3],
+        };
+        row().background(color).child(text(said).font_size(11.0))
+    });
+    list.sticky_headers()
+        .height(90.0)
+        .shrink(0.0)
+        .position(position)
+}
+
 fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
     let rows = move |index: Signal<usize>| {
         row()
@@ -177,6 +201,11 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                 .shrink(0.0)
                 .position(scrolled[1]),
         )
+        .child(column().shrink(0.0).each(
+            move || page.get().sections.into_iter().collect::<Vec<_>>(),
+            |shape| *shape,
+            move |shape| sections(shape, scrolled[2]),
+        ))
         .child(show(
             move || page.get().badge.is_some(),
             move || {
@@ -243,7 +272,7 @@ fn ink(atlas: &aratu_scene::Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
 }
 
 /// Mounts pages from nothing, on a thread that has no other screen, and tells what each shows.
-fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 2])>) {
+fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 3])>) {
     host::set_culling(false);
     for page in pages {
         host::reset();
@@ -267,7 +296,12 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(23) {
+    match random.below(24) {
+        22 => {
+            let shapes = [None, Some((3, 2)), Some((40, 5)), Some((200, 3))];
+            page.sections = random.pick(&shapes);
+            "sections"
+        }
         21 => {
             page.story = random.pick(&[0, 3, 40, 900, 4_000]);
             "story"
@@ -334,7 +368,8 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "scroll"
         }
         14 | 15 => {
-            page.scrolled[1] += f64::from(random.below(4_000)) - 1_200.0;
+            let list = 1 + random.below(2) as usize;
+            page.scrolled[list] += f64::from(random.below(4_000)) - 1_200.0;
             "scroll rows"
         }
         _ if some => {
@@ -358,7 +393,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
 }
 
 /// Throws one of the lists, tells the scene, and lets some time go by in glides that go on.
-fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 2], random: &mut Random) -> &'static str {
+fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 3], random: &mut Random) -> &'static str {
     if random.below(2) == 0 {
         let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
         fling(random.pick(&scrolled), speed);
@@ -444,7 +479,7 @@ fn compare(
     seed: u32,
     rounds: u32,
     pages: &Sender<Page>,
-    shows: &Receiver<(Vec<[i64; 11]>, [f64; 2])>,
+    shows: &Receiver<(Vec<[i64; 11]>, [f64; 3])>,
 ) -> [usize; 3] {
     let mut random = Random(seed);
     let mut ids = 5;
@@ -456,9 +491,10 @@ fn compare(
         badge: None,
         items: (1..=ids).map(|id| random.item(id)).collect(),
         rows: 40,
+        sections: None,
         story: 0,
         note: String::new(),
-        scrolled: [0.0; 2],
+        scrolled: [0.0; 3],
     };
     host::reset();
     let page = signal(now.clone());
