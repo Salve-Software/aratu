@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aratu_fonts::{Bytes, FontFamily, Platform, Source, Which};
-use aratu_vector::{Affine, Rasterizer, Step};
+use aratu_vector::{Affine, Rasterizer, Step, Stroke, TOLERANCE, stroke};
 use harfrust::{
     Buffer, Direction, Feature, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont,
 };
@@ -27,6 +27,12 @@ const TRACKS: Tag = Tag::new(b"trak");
 
 /// A font of no tables, for a system that has none: every letter is missing from it.
 const BLANK: &[u8] = &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// How much thicker the lines of a font with no bold are made for one, in ems, as on Android.
+const THICKER: f32 = 1.0 / 34.0;
+/// The lightest of the bold weights, and how much lighter than one asked for a font has to be.
+const BOLD: f32 = 600.0;
+const LIGHTER: f32 = 200.0;
 
 /// What follows a letter to have it shown as an emoji.
 const IN_COLOR: char = '\u{fe0f}';
@@ -70,6 +76,7 @@ pub(crate) struct Cut {
     pub source: Source,
     pub colors: Colors,
     pub leans: bool,
+    thickened: bool,
     pub is_apple_emoji: bool,
     pub ascent: f32,
     pub descent: f32,
@@ -115,28 +122,44 @@ pub(crate) struct Fonts {
     buffer: Buffer,
 }
 
-/// Hands a rasterizer the outline of a glyph as fonts tell it.
-pub(crate) struct Outline<'a>(pub &'a mut Rasterizer);
+/// Hands a rasterizer the outline of a glyph as fonts tell it, and keeps it when it has where to.
+pub(crate) struct Outline<'a> {
+    pen: &'a mut Rasterizer,
+    kept: Option<Vec<Step>>,
+}
+
+impl<'a> Outline<'a> {
+    pub fn new(pen: &'a mut Rasterizer) -> Self {
+        Self { pen, kept: None }
+    }
+
+    fn take(&mut self, step: Step) {
+        self.pen.take(step);
+        if let Some(kept) = &mut self.kept {
+            kept.push(step);
+        }
+    }
+}
 
 impl PathSink for Outline<'_> {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.0.take(Step::Move([x, y]));
+        self.take(Step::Move([x, y]));
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.0.take(Step::Line([x, y]));
+        self.take(Step::Line([x, y]));
     }
 
     fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
-        self.0.take(Step::Quad([[cx, cy], [x, y]]));
+        self.take(Step::Quad([[cx, cy], [x, y]]));
     }
 
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.0.take(Step::Cubic([[cx0, cy0], [cx1, cy1], [x, y]]));
+        self.take(Step::Cubic([[cx0, cy0], [cx1, cy1], [x, y]]));
     }
 
     fn close(&mut self) {
-        self.0.take(Step::Close);
+        self.take(Step::Close);
     }
 }
 
@@ -449,12 +472,24 @@ impl Fonts {
             return self.icons.draw(glyph, size, across, pen);
         }
         let cut = self.cut(cut);
-        pen.begin(map);
+        let width = if cut.thickened { size * THICKER } else { 0.0 };
+        pen.begin(map.after(&Affine::translate([width / 2.0; 2])));
         if let Some(outline) = cut.font.outline_glyphs().get(GlyphId::from(glyph)) {
             let options = DrawOptions::new().with_ppem(Some(size));
-            let drawn = outline.draw(&options, DrawMemory::Scratch, &mut Outline(pen));
+            let kept = cut.thickened.then(Vec::new);
+            let mut told = Outline { pen, kept };
+            let drawn = outline.draw(&options, DrawMemory::Scratch, &mut told);
+            let Outline { pen, kept } = told;
             if drawn.is_err() {
                 pen.begin(map);
+            } else if let Some(steps) = kept {
+                let around = Stroke {
+                    width,
+                    ..Stroke::default()
+                };
+                pen.end(false, 1.0);
+                stroke(&steps, around, TOLERANCE, &mut |step| pen.take(step));
+                pen.end(false, 1.0);
             }
         } else if let Some(outline) = self.platform.outline {
             pen.begin(map.after(&Affine::scale(size)));
@@ -488,10 +523,13 @@ impl Fonts {
             None => builder.variations(told),
         };
         let font = font.build();
-        let leans = asked.italic && !face.leans && face.colors == Colors::None;
+        let is_drawn = face.colors == Colors::None;
+        let leans = asked.italic && !face.leans && is_drawn;
+        let thickened = is_drawn && !is_named && has_no_bold(&face.font, asked.weight);
         let is_same = |cut: &Cut| {
-            let of_same = (usize::from(cut.face), cut.leans) == (at, leans);
-            of_same && cut.font.normalized_coords() == font.normalized_coords()
+            let made = (usize::from(cut.face), cut.leans, cut.thickened);
+            made == (at, leans, thickened)
+                && cut.font.normalized_coords() == font.normalized_coords()
         };
         let known = self.cuts.iter().position(is_same);
         let cut = known.unwrap_or_else(|| {
@@ -505,6 +543,7 @@ impl Fonts {
                 colors: face.colors,
                 is_apple_emoji: face.is_apple_emoji,
                 leans,
+                thickened,
                 ascent: edges[0],
                 descent: -edges[1],
                 face: at as u16,
@@ -653,17 +692,28 @@ fn search(files: &[PathBuf], mut letters: Vec<&str>, asked: Asked) -> Vec<Source
     found
 }
 
+/// The weight a font has that is the nearest to one.
+fn weight_near(font: &Font, wanted: f32) -> f32 {
+    match font.axes().get_by_tag(WEIGHT) {
+        Some(axis) => wanted.clamp(axis.min_value(), axis.max_value()),
+        None => font.default_attributes().weight.value(),
+    }
+}
+
+/// Whether a bold weight is asked of a font that has none.
+fn has_no_bold(font: &Font, weight: u16) -> bool {
+    let wanted = f32::from(weight);
+    let nearest = weight_near(font, wanted);
+    wanted >= BOLD && nearest < BOLD && wanted - nearest >= LIGHTER
+}
+
 /// How unlike what is asked a font is.
 fn distance(font: &Font, asked: Asked) -> u32 {
     let is = font.default_attributes();
     let wanted = f32::from(asked.weight);
-    let weight = match font.axes().get_by_tag(WEIGHT) {
-        Some(axis) => wanted.clamp(axis.min_value(), axis.max_value()),
-        None => is.weight.value(),
-    };
     let is_other_slant = (is.style != Style::Normal) != asked.italic;
     let width = (is.width.percentage() - 100.0).abs();
-    let away = (weight - wanted).abs() + 10.0 * width;
+    let away = (weight_near(font, wanted) - wanted).abs() + 10.0 * width;
     away as u32 + 1_000 * u32::from(is_other_slant)
 }
 

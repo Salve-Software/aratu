@@ -1495,15 +1495,20 @@ fn a_word_is_shaped_for_the_way_it_runs() {
     assert!(alone.extent().0 > 0.0 && turned.extent().0 > alone.extent().0);
 }
 
-/// A family of the Mac's, as an app would bring one.
+/// A family of the Mac's, as an app would bring one, with some of its files.
 #[cfg(target_os = "macos")]
-fn georgia() -> &'static FontFamily {
-    let files = ["", " Bold", " Italic", " Bold Italic"].map(|kind| {
+fn georgia_in<const FILES: usize>(kinds: [&str; FILES]) -> &'static FontFamily {
+    let files = kinds.map(|kind| {
         let file = format!("/System/Library/Fonts/Supplemental/Georgia{kind}.ttf");
         let bytes = std::fs::read(file).expect("a font of macOS");
         &*Box::leak(bytes.into_boxed_slice())
     });
     Box::leak(Box::new(FontFamily::new(Box::leak(Box::new(files)))))
+}
+
+#[cfg(target_os = "macos")]
+fn georgia() -> &'static FontFamily {
+    georgia_in(["", " Bold", " Italic", " Bold Italic"])
 }
 
 #[test]
@@ -1535,6 +1540,37 @@ fn a_text_is_set_in_the_family_it_asks_for() {
     let nearest = width(Some(family), Weight::SEMIBOLD, false);
     assert_eq!(nearest, widths[1], "the nearest weight there is");
     assert_eq!(width(None, Weight::REGULAR, false), interface);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_font_with_no_bold_has_its_lines_thickened_for_one() {
+    let mut system = with_every_font();
+    let mut scene = Scene::new();
+    let mut drawn = |family, weight| {
+        let style = TextStyle {
+            family: Some(family),
+            ..sized(100.0, weight)
+        };
+        let paragraph = system.paragraph("l", style);
+        let glyphs = emitted(&mut system, &paragraph, &mut scene);
+        (paragraph.extent().0, glyphs[0].0, glyphs[0].1.atlas)
+    };
+    let alone = georgia_in([""]);
+    let regular = drawn(alone, Weight::REGULAR);
+    let (advance, thin, _) = regular;
+    let (bold_advance, thick, _) = drawn(alone, Weight::BOLD);
+    assert_eq!(bold_advance, advance, "it takes as much room");
+    let [wider, taller] = [thick.w - thin.w, thick.h - thin.h];
+    let more = 100.0 / 34.0;
+    assert!((wider - more).abs() <= 0.5 && (taller - more).abs() <= 0.5);
+    assert_eq!(thick.x, thin.x);
+    assert!((thick.y + thick.h - thin.y - thin.h).abs() <= 0.5);
+
+    assert_eq!(drawn(alone, Weight::MEDIUM), regular);
+    let whole = georgia();
+    let its_own = drawn(whole, Weight::BOLD);
+    assert_eq!(drawn(whole, Weight::BLACK), its_own);
 }
 
 #[test]

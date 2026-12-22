@@ -4,7 +4,7 @@ use crate::path::Step;
 use crate::{Affine, Point};
 
 /// How far the lines that stand for a curve may be from it, in pixels.
-pub(crate) const TOLERANCE: f32 = 0.02;
+pub const TOLERANCE: f32 = 0.02;
 /// The most lines a curve is made of.
 const MOST_LINES: f32 = 64.0;
 

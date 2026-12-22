@@ -95,7 +95,7 @@ fn quantized(texel: Rgba) -> [u8; 4] {
 
 /// Has a rasterizer take the outline of a glyph in font units, each point mapped to a pixel.
 fn outline(font: &Font, glyph: GlyphId, map: &Affine, rasterizer: &mut Rasterizer) {
-    let mut pen = Outline(rasterizer.begin(*map));
+    let mut pen = Outline::new(rasterizer.begin(*map));
     if let Some(outline) = font.outline_glyphs().get(glyph) {
         let _ = outline.draw(&DrawOptions::new(), DrawMemory::Scratch, &mut pen);
     }
