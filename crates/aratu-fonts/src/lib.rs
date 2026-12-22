@@ -71,6 +71,27 @@ pub struct Platform {
     pub installed: Option<fn() -> Vec<PathBuf>>,
 }
 
+/// Fonts an app brings with it, alike but for their weight, their slant or their width: a file that
+/// varies in those, or one for each there is.
+#[derive(Debug)]
+pub struct FontFamily {
+    pub files: &'static [&'static [u8]],
+}
+
+impl FontFamily {
+    /// Takes the files as `include_bytes!` has them.
+    pub const fn new(files: &'static [&'static [u8]]) -> Self {
+        Self { files }
+    }
+}
+
+impl PartialEq for FontFamily {
+    /// Whether it is the same one, whatever it has.
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.files, other.files)
+    }
+}
+
 /// The bytes of a file, from wherever they are.
 pub type Bytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 

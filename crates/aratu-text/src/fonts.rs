@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use aratu_fonts::{Bytes, Platform, Source, Step, Which};
+use aratu_fonts::{Bytes, FontFamily, Platform, Source, Step, Which};
 use harfrust::{
     Buffer, Direction, Feature, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont,
 };
@@ -105,6 +105,7 @@ pub(crate) struct Fonts {
     faces: Vec<Face>,
     cuts: Vec<Cut>,
     found: Vec<Found>,
+    families: Vec<(&'static FontFamily, Range<usize>)>,
     given_up: FxHashSet<Box<str>>,
     buffer: Buffer,
 }
@@ -144,6 +145,7 @@ impl Fonts {
             faces: Vec::new(),
             cuts: Vec::new(),
             found: Vec::new(),
+            families: Vec::new(),
             given_up: FxHashSet::default(),
             buffer: Buffer::new(),
         }
@@ -153,15 +155,52 @@ impl Fonts {
         &self.cuts[usize::from(cut)]
     }
 
-    /// The size to ask the interface font for, for a text of one: 0 when its shapes are all alike.
-    pub fn optical_size(&mut self, italic: bool, size: f32) -> u16 {
+    /// Where the faces of a family are, which are opened the first time.
+    fn family(&mut self, family: &'static FontFamily) -> Range<usize> {
+        if let Some((_, faces)) = self.families.iter().find(|(known, _)| *known == family) {
+            return faces.clone();
+        }
+        let first = self.faces.len();
+        for file in family.files {
+            let bytes: Bytes = Arc::new(*file);
+            let name = PathBuf::from(format!(
+                "family {}, font {}",
+                self.families.len(),
+                self.faces.len()
+            ));
+            let fonts = (0..).map_while(|index| Some((index, Font::new(bytes.clone(), index)?)));
+            let faces = fonts.map(|(index, font)| Face::new(name.clone(), index, font));
+            self.faces.extend(faces);
+        }
+        self.families.push((family, first..self.faces.len()));
+        first..self.faces.len()
+    }
+
+    /// The cut of a family for what a text asks, from the face of it that is the nearest to that.
+    pub fn of_family(&mut self, family: &'static FontFamily, asked: Asked) -> Option<u16> {
+        let faces = self.family(family);
+        let nearest = faces.min_by_key(|face| distance(&self.faces[*face].font, asked))?;
+        let source = Source::from(self.faces[nearest].file.clone());
+        Some(self.cut_of(nearest, source, None, asked))
+    }
+
+    /// The size to ask the fonts of a text of one for: 0 when none has other shapes at others.
+    pub fn optical_size(
+        &mut self,
+        family: Option<&'static FontFamily>,
+        italic: bool,
+        size: f32,
+    ) -> u16 {
         let at = usize::from(italic);
         let face = self.interface_faces[at].or_else(|| {
             let source = Source::from(self.interface[at].clone());
             self.interface_faces[at] = self.open(&source).map(|(face, _)| face);
             self.interface_faces[at]
         });
-        let sizes = face.and_then(|face| self.faces[usize::from(face)].sizes);
+        let own = family.map_or(0..0, |family| self.family(family));
+        let faces = own.chain(face.map(usize::from));
+        let sizes = faces.filter_map(|face| self.faces[face].sizes);
+        let sizes = sizes.reduce(|[a, b], [c, d]| [a.min(c), b.max(d)]);
         sizes.map_or(0, |[least, most]| size.clamp(least, most).round() as u16)
     }
 

@@ -13,6 +13,8 @@ mod words;
 
 use std::ops::Range;
 
+pub use aratu_fonts::FontFamily;
+
 use aratu_fonts::Platform;
 use aratu_scene::{GlyphStyle, Image, ImageStyle, Rect, Rgba, Room, Scene};
 use harfrust::{Feature, Tag};
@@ -63,9 +65,10 @@ impl From<usize> for Position {
     }
 }
 
-/// How a text looks.
+/// How a text looks. With no `family` it is set in the one of the text system, if it has any.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
+    pub family: Option<&'static FontFamily>,
     pub size: f32,
     pub line_height: f32,
     pub color: Rgba,
@@ -80,6 +83,7 @@ pub struct TextStyle {
 impl TextStyle {
     pub fn new(size: f32, color: Rgba) -> Self {
         Self {
+            family: None,
             size,
             line_height: (size * 1.25).round(),
             color,
@@ -98,8 +102,10 @@ impl TextStyle {
     }
 }
 
-/// What a style asks of fonts, and the ones it is set in: the interface font first.
+/// What a style asks of fonts, and the ones it is set in: that of its family first, if it has one,
+/// and then the interface font.
 struct FontStyle {
+    family: Option<&'static FontFamily>,
     asked: Asked,
     apart: bool,
     tabular: bool,
@@ -114,11 +120,13 @@ const APART: [(&[u8; 4], u32); 2] = [(b"liga", 0), (b"clig", 0)];
 const TABULAR: (&[u8; 4], u32) = (b"tnum", 1);
 
 impl FontStyle {
-    fn new(asked: Asked, apart: bool, tabular: bool, cuts: Vec<u16>) -> Self {
+    fn new(style: TextStyle, asked: Asked, cuts: Vec<u16>) -> Self {
+        let (apart, tabular) = (style.letter_spacing != 0.0, style.tabular);
         let apart_from = APART.into_iter().filter(|_| apart);
         let told = std::iter::once(UNTRACKED).chain(apart_from);
         let told = told.chain(tabular.then_some(TABULAR));
         Self {
+            family: style.family,
             asked,
             apart,
             tabular,
@@ -147,6 +155,7 @@ pub struct Emitted {
 
 /// The fonts opened so far, the words already shaped and the glyphs already drawn.
 pub struct TextSystem {
+    family: Option<&'static FontFamily>,
     fonts: Fonts,
     styles: Vec<FontStyle>,
     words: Words,
@@ -167,6 +176,7 @@ impl TextSystem {
     /// Draws with the interface font alone, and only what it has, until it is told of a platform.
     pub fn new() -> Self {
         Self {
+            family: None,
             fonts: Fonts::new(),
             styles: Vec::new(),
             words: Words::default(),
@@ -178,6 +188,12 @@ impl TextSystem {
     /// Asks a platform for the fonts of what the interface font lacks, and for what they do not tell.
     pub fn with_platform(mut self, platform: Platform) -> Self {
         self.fonts.platform = platform;
+        self
+    }
+
+    /// Sets the texts that ask for no family in one, or in the interface font.
+    pub fn with_family(mut self, family: Option<&'static FontFamily>) -> Self {
+        self.family = family;
         self
     }
 
@@ -257,20 +273,25 @@ impl TextSystem {
     }
 
     fn style_of(&mut self, style: TextStyle) -> u16 {
+        let family = style.family.or(self.family);
+        let style = TextStyle { family, ..style };
         let asked = Asked {
             weight: style.weight.0,
             italic: style.italic,
-            size: self.fonts.optical_size(style.italic, style.size),
+            size: (self.fonts).optical_size(family, style.italic, style.size),
         };
         let (apart, tabular) = (style.letter_spacing != 0.0, style.tabular);
         let alike = |known: &FontStyle| {
-            (known.asked, known.apart, known.tabular) == (asked, apart, tabular)
+            let same = (known.asked, known.apart, known.tabular) == (asked, apart, tabular);
+            same && known.family == family
         };
         let known = self.styles.iter().position(alike);
         let index = known.unwrap_or_else(|| {
-            let mut cuts = vec![self.fonts.interface(asked)];
+            let own = family.and_then(|family| self.fonts.of_family(family, asked));
+            let mut cuts: Vec<u16> = own.into_iter().collect();
+            cuts.push(self.fonts.interface(asked));
             cuts.extend(self.fonts.found(asked));
-            (self.styles).push(FontStyle::new(asked, apart, tabular, cuts));
+            self.styles.push(FontStyle::new(style, asked, cuts));
             self.styles.len() - 1
         });
         assert!(index < 1 << 15, "fewer than 32,768 font styles");

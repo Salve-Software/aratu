@@ -15,6 +15,7 @@ fn mask(ink: Ink) -> GlyphStyle {
 }
 
 const STYLE: TextStyle = TextStyle {
+    family: None,
     size: 16.0,
     line_height: 20.0,
     color: Rgba::BLACK,
@@ -1492,4 +1493,74 @@ fn a_word_is_shaped_for_the_way_it_runs() {
     let turned = system.paragraph("ש(", STYLE);
     assert!(system.words.len() > known);
     assert!(alone.extent().0 > 0.0 && turned.extent().0 > alone.extent().0);
+}
+
+/// A family of the Mac's, as an app would bring one.
+#[cfg(target_os = "macos")]
+fn georgia() -> &'static FontFamily {
+    let files = ["", " Bold", " Italic", " Bold Italic"].map(|kind| {
+        let file = format!("/System/Library/Fonts/Supplemental/Georgia{kind}.ttf");
+        let bytes = std::fs::read(file).expect("a font of macOS");
+        &*Box::leak(bytes.into_boxed_slice())
+    });
+    Box::leak(Box::new(FontFamily::new(Box::leak(Box::new(files)))))
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_text_is_set_in_the_family_it_asks_for() {
+    let mut system = with_every_font();
+    let family = georgia();
+    let mut width = |family, weight, italic| {
+        let style = TextStyle {
+            family,
+            weight,
+            italic,
+            ..STYLE
+        };
+        system.measure("Low tide", style, None).0
+    };
+    let interface = width(None, Weight::REGULAR, false);
+    let kinds = [
+        (Weight::REGULAR, false),
+        (Weight::BOLD, false),
+        (Weight::REGULAR, true),
+        (Weight::BOLD, true),
+    ];
+    let widths = kinds.map(|(weight, italic)| width(Some(family), weight, italic));
+    for (at, one) in widths.iter().enumerate() {
+        let others = widths[at + 1..].iter().chain([&interface]);
+        assert!(others.into_iter().all(|other| other != one), "{widths:?}");
+    }
+    let nearest = width(Some(family), Weight::SEMIBOLD, false);
+    assert_eq!(nearest, widths[1], "the nearest weight there is");
+    assert_eq!(width(None, Weight::REGULAR, false), interface);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn what_a_family_lacks_is_set_in_the_fonts_of_the_system() {
+    let mut system = with_every_font();
+    let style = TextStyle {
+        family: Some(georgia()),
+        ..STYLE
+    };
+    let alone = system.measure("潮", STYLE, None).0;
+    let words = system.measure("Tide ", style, None).0;
+    let both = system.measure("Tide 潮", style, None).0;
+    assert!(alone > 10.0 && (both - words - alone).abs() < 0.01);
+
+    let mut scene = Scene::new();
+    let paragraph = system.paragraph("Tide 潮", style);
+    assert_eq!(inks(&mut system, &paragraph, &mut scene).len(), 5);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_system_with_a_family_sets_every_text_in_it() {
+    let family = Some(georgia());
+    let style = TextStyle { family, ..STYLE };
+    let asked = with_every_font().measure("Low tide", style, None);
+    let mut system = with_every_font().with_family(family);
+    assert_eq!(system.measure("Low tide", STYLE, None), asked);
 }

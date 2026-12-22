@@ -5,6 +5,8 @@ use std::ptr::NonNull;
 
 use aratu_metal::fonts::PLATFORM;
 use aratu_scene::{Rgba, Scene};
+#[cfg(target_os = "macos")]
+use aratu_text::FontFamily;
 use aratu_text::{Ink, TextStyle, TextSystem, Weight};
 use objc2_core_foundation::{
     CFAttributedString, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat,
@@ -26,6 +28,11 @@ unsafe extern "C" {
         kind: u32,
         size: CGFloat,
         language: *const CFString,
+    ) -> Option<NonNull<CFType>>;
+    fn CTFontCreateWithName(
+        name: &CFString,
+        size: CGFloat,
+        matrix: *const std::ffi::c_void,
     ) -> Option<NonNull<CFType>>;
     fn CTFontCopyFontDescriptor(font: &CFType) -> NonNull<CFType>;
     fn CTFontDescriptorCreateCopyWithAttributes(
@@ -52,7 +59,6 @@ unsafe extern "C" {
 
 /// How wide Core Text sets a line in the interface font.
 fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f32 {
-    let null = std::ptr::null_mut();
     let size = CGFloat::from(size);
     let heaviness = CFNumber::new_f64(WEIGHTS[usize::from(weight.0) / 100 - 1]);
     let slant = CFNumber::new_i32(if italic { ITALIC } else { 0 });
@@ -68,8 +74,20 @@ fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f3
         let descriptor = CTFontDescriptorCreateCopyWithAttributes(&descriptor, asked.as_opaque());
         let descriptor = CFRetained::from_raw(descriptor.expect("a descriptor"));
         let font = CTFontCreateWithFontDescriptor(&descriptor, size, std::ptr::null());
-        let font = CFRetained::from_raw(font.expect("the interface font"));
-        let attributes = CFDictionary::from_slices(&[kCTFontAttributeName], &[&*font]);
+        width_in(
+            &CFRetained::from_raw(font.expect("the interface font")),
+            text,
+        )
+    }
+}
+
+/// How wide Core Text sets a line in a font.
+fn width_in(font: &CFType, text: &str) -> f32 {
+    let null = std::ptr::null_mut();
+    // SAFETY: the dictionary holds a font for the attribute that takes one, and null bounds are not
+    // written. What `Create` returns is owned once.
+    unsafe {
+        let attributes = CFDictionary::from_slices(&[kCTFontAttributeName], &[font]);
         let string = CFString::from_str(text);
         let string = CFAttributedString::new(None, Some(&string), Some(attributes.as_opaque()));
         let line = CTLineCreateWithAttributedString(&string.expect("a string"));
@@ -142,6 +160,61 @@ fn text_of_any_script_is_as_wide_as_the_system_sets_it() {
                     "{text} at {size} in {weight:?}: {here} and {there} in Core Text"
                 );
             }
+        }
+    }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_text_in_a_font_of_the_app_is_as_wide_as_the_system_sets_it() {
+    type Kinds = &'static [(u16, bool)];
+    const FONTS: [(&str, &str, Kinds); 3] = [
+        ("Supplemental/Georgia.ttf", "Georgia", &[(400, false)]),
+        (
+            "HelveticaNeue.ttc",
+            "HelveticaNeue",
+            &[(300, false), (400, false), (500, false), (700, true)],
+        ),
+        (
+            "Avenir Next.ttc",
+            "AvenirNext",
+            &[(600, false), (400, true)],
+        ),
+    ];
+    let mut system = TextSystem::new().with_platform(PLATFORM);
+    for (file, name, kinds) in FONTS {
+        let bytes = std::fs::read(format!("/System/Library/Fonts/{file}")).expect("a font");
+        let files = Box::leak(Box::new([&*Box::leak(bytes.into_boxed_slice())]));
+        let family: &FontFamily = Box::leak(Box::new(FontFamily::new(files)));
+        for ((weight, italic), size) in kinds.iter().flat_map(|kind| [(*kind, 13.0), (*kind, 30.0)])
+        {
+            let style = TextStyle {
+                family: Some(family),
+                weight: Weight(weight),
+                italic,
+                ..TextStyle::new(size, Rgba::BLACK)
+            };
+            let kind = match (weight, italic) {
+                (300, _) => "-Light",
+                (500, _) => "-Medium",
+                (600, _) => "-DemiBold",
+                (700, true) => "-BoldItalic",
+                (_, true) => "-Italic",
+                _ if name == "AvenirNext" => "-Regular",
+                _ => "",
+            };
+            let named = CFString::from_str(&format!("{name}{kind}"));
+            // SAFETY: a null matrix is the identity, and what `Create` returns is owned once.
+            let font = unsafe {
+                let font = CTFontCreateWithName(&named, CGFloat::from(size), std::ptr::null());
+                CFRetained::from_raw(font.expect("a font of macOS"))
+            };
+            let (here, _) = system.measure("Low tide is at 6:12", style, None);
+            let there = width_in(&font, "Low tide is at 6:12");
+            assert!(
+                (here - there).abs() <= there * 0.002,
+                "{named} at {size}: {here} and {there} in Core Text"
+            );
         }
     }
 }
