@@ -37,6 +37,12 @@ fn color(id: u32) -> Rgba {
     Rgba::rgb(low, high, 77)
 }
 
+fn take_out(items: Items, at: usize) {
+    items.update(|items| {
+        items.remove(at);
+    });
+}
+
 /// A row in the color of its item, which springs to its place, comes and leaves.
 fn tile(items: Items, index: Signal<usize>) -> Element {
     let id = move || items.with(|items| items[index.get()]);
@@ -99,7 +105,7 @@ fn a_row_taken_out_fades_where_it_was_and_the_ones_below_close_the_gap() {
         "what is there from the start is there"
     );
 
-    items.update(|items| drop(items.remove(2)));
+    take_out(items, 2);
     flush(&mut scene);
     assert_eq!(
         drawn(&scene),
@@ -245,7 +251,7 @@ fn a_list_at_its_end_comes_down_as_its_last_row_leaves() {
     flush(&mut scene);
     let before = drawn(&scene);
     assert_eq!(before, in_order(13..=20, 0.0));
-    items.update(|items| drop(items.pop()));
+    take_out(items, 19);
     flush(&mut scene);
     assert_eq!((drawn(&scene), position.get()), (before, 550.0));
     pass(&mut scene, 0.05);
@@ -304,7 +310,7 @@ fn a_row_with_no_way_out_is_gone_at_once() {
     );
     let keyed = rows.keys(move |index| items.with(|items| items[index]));
     let mut scene = open(keyed.fill());
-    items.update(|items| drop(items.remove(2)));
+    take_out(items, 2);
     flush(&mut scene);
     assert_eq!(drawn(&scene), in_order([1, 2, 4, 5, 6, 7, 8, 9], 0.0));
     assert!(!animation::running());
@@ -347,8 +353,8 @@ fn a_change_asks_for_the_keys_near_what_shows_and_no_others() {
         asked.get()
     };
     assert!(asks_of(&mut |_| {}) <= 12, "the rows mounted");
-    assert!(asks_of(&mut |items| drop(items.remove(3))) <= 40);
-    assert!(asks_of(&mut |items| drop(items.remove(20_001))) <= 1_100);
+    assert!(asks_of(&mut |items| items.retain(|id| *id != 4)) <= 40);
+    assert!(asks_of(&mut |items| items.retain(|id| *id != 20_003)) <= 1_100);
 }
 
 #[test]
@@ -390,7 +396,7 @@ fn measured_rows_take_their_heights_along() {
 fn the_ways_of_the_rows_are_told_to_the_scene_at_once() {
     let items = signal((1..=100).collect::<Vec<u32>>());
     let mut scene = open(tiles(items).fill());
-    items.update(|items| drop(items.remove(2)));
+    take_out(items, 2);
     flush(&mut scene);
     assert!(host::bake(&mut scene));
     let ways = scene
@@ -413,7 +419,7 @@ fn a_list_with_no_keys_is_as_it_was() {
         move |index| tile(items, index).child(text("a")),
     );
     let mut scene = open(rows.fill());
-    items.update(|items| drop(items.remove(2)));
+    take_out(items, 2);
     flush(&mut scene);
     assert!(!animation::running());
     assert_eq!(drawn(&scene), in_order([1, 2, 4, 5, 6, 7, 8, 9], 0.0));
