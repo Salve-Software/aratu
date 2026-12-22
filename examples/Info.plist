@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>cards</string>
+    <string>@PACKAGE@</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.aratu.cards</string>
+    <string>dev.aratu.@PACKAGE@</string>
     <key>CFBundleName</key>
-    <string>Cards</string>
+    <string>@NAME@</string>
     <key>CFBundleDisplayName</key>
-    <string>Aratu Cards</string>
+    <string>Aratu @NAME@</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>CFBundleShortVersionString</key>
