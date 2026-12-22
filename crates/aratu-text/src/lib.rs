@@ -7,8 +7,6 @@ mod fonts;
 mod icons;
 mod lines;
 mod rasters;
-#[cfg(test)]
-mod span_tests;
 mod spans;
 #[cfg(test)]
 mod tests;

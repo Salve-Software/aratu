@@ -1,0 +1,217 @@
+//! Texts that run right to left, and both ways.
+
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::{STYLE, emitted, glyphs, with_every_font};
+use crate::{Align, GlyphStyle, Paragraph, Position, Range, Rect, Scene, TextStyle, TextSystem};
+
+/// How far across each letter of a text is, by where a caret before it and one after it are.
+fn letters(paragraph: &Paragraph, text: &str) -> Vec<(String, [f32; 2])> {
+    let letter = |(at, letter): (usize, &str)| {
+        let before = paragraph.caret(text, at.into())[0];
+        let end = Position {
+            byte: at + letter.len(),
+            upstream: true,
+        };
+        let after = paragraph.caret(text, end)[0];
+        (letter.to_owned(), [before.min(after), before.max(after)])
+    };
+    text.grapheme_indices(true).map(letter).collect()
+}
+
+/// The letters of a text from the left to the right of the row they are on.
+pub(super) fn seen(paragraph: &Paragraph, text: &str) -> String {
+    let mut letters = letters(paragraph, text);
+    letters.sort_by(|(_, one), (_, other)| one[0].total_cmp(&other[0]));
+    letters.into_iter().map(|(letter, _)| letter).collect()
+}
+
+#[test]
+fn text_that_runs_right_to_left_is_seen_from_the_right() {
+    let mut system = with_every_font();
+    for (text, shown) in [
+        ("שלום עולם", "םלוע םולש"),
+        ("abc שלום xyz", "abc םולש xyz"),
+        ("שלום abc עולם", "םלוע abc םולש"),
+        ("עולה 120 שקל", "לקש 120 הלוע"),
+        ("a (שלום) b", "a (םולש) b"),
+        ("abc", "abc"),
+    ] {
+        let paragraph = system.paragraph(text, STYLE);
+        assert_eq!(seen(&paragraph, text), shown);
+        let whole: f32 = (letters(&paragraph, text).iter())
+            .map(|(_, [from, to])| to - from)
+            .sum();
+        let (width, _) = paragraph.extent();
+        assert!((whole - width).abs() < 0.05, "{text}: {whole} of {width}");
+    }
+}
+
+#[test]
+fn glyphs_are_drawn_where_their_carets_are() {
+    let mut system = with_every_font();
+    let text = "abc שלום 12";
+    let paragraph = system.paragraph(text, STYLE);
+    let drawn = glyphs(&mut system, &mut Scene::new(), text);
+    let letters = letters(&paragraph, text);
+    let shown: Vec<_> = (letters.iter())
+        .filter(|(letter, _)| letter != " ")
+        .collect();
+    assert_eq!(drawn.len(), shown.len());
+    for (letter, [from, to]) in shown {
+        let within = |(rect, _): &&(Rect, GlyphStyle)| {
+            let middle = rect.x + rect.w / 2.0;
+            *from < middle && middle < *to
+        };
+        assert_eq!(drawn.iter().filter(within).count(), 1, "{letter}");
+    }
+}
+
+#[test]
+fn a_line_starts_where_its_first_letter_runs_from() {
+    let mut system = with_every_font();
+    let text = "שלום עולם\nabc";
+    for (align, hebrew, latin) in [
+        (Align::Start, 1.0, 0.0),
+        (Align::Center, 0.5, 0.5),
+        (Align::End, 0.0, 1.0),
+    ] {
+        let mut paragraph = system.paragraph(text, TextStyle { align, ..STYLE });
+        system.set_width(&mut paragraph, Some(200.0));
+        assert_eq!(paragraph.placed_across(), Some(200.0));
+        for (line, room) in [("שלום עולם", hebrew), ("abc", latin)] {
+            let from = text.find(line).expect("a line of it");
+            let width = system.measure(line, STYLE, None).0;
+            let letters = letters(&paragraph, text);
+            let count = text[..from].graphemes(true).count();
+            let letters = &letters[count..][..line.graphemes(true).count()];
+            let left = letters.iter().map(|(_, [from, _])| *from);
+            let left = left.fold(f32::INFINITY, f32::min);
+            let wanted = (200.0 - width) * room;
+            assert!((left - wanted).abs() < 0.05, "{line} {align:?}: {left}");
+        }
+    }
+}
+
+#[test]
+fn brackets_stay_with_what_they_hold_whichever_way_it_runs() {
+    let mut system = with_every_font();
+    for text in ["(שלום)", "abcשלום", "שלום,"] {
+        let mut paragraph = system.paragraph(text, STYLE);
+        let (width, height) = paragraph.extent();
+        assert_eq!(paragraph.min_width(), width, "{text} is one word");
+        system.set_width(&mut paragraph, Some(width));
+        assert_eq!(paragraph.extent().1, height);
+    }
+}
+
+#[test]
+fn every_caret_of_a_text_that_runs_both_ways_is_found_again() {
+    let mut system = with_every_font();
+    let words = [
+        "crab", "שלום", "عربي", "12", "(", ")", " ", " ", "\n", "漢字", "a-ב", "\t",
+    ];
+    let mut seed = 3_u32;
+    let mut next = |below: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) as usize % below
+    };
+    for round in 0..400 {
+        let parts = (0..1 + next(12)).map(|_| words[next(words.len())]);
+        let text = parts.collect::<Vec<_>>().join([" ", ""][next(2)]);
+        let align = [Align::Start, Align::Center, Align::End][next(3)];
+        let mut paragraph = system.paragraph(&text, TextStyle { align, ..STYLE });
+        system.set_width(&mut paragraph, Some(60.0 + next(140) as f32));
+
+        let bounds = text.grapheme_indices(true).map(|(at, _)| at);
+        for byte in bounds.chain([text.len()]) {
+            for upstream in [false, true] {
+                let [x, top, height] = paragraph.caret(&text, Position { byte, upstream });
+                let found = paragraph.position_at(&text, x, top + height / 2.0);
+                let again = paragraph.caret(&text, found);
+                assert!(
+                    again[1] == top && (again[0] - x).abs() < 0.02,
+                    "round {round}: {text:?}, {byte} at {x} is found at {found:?}, {}",
+                    again[0]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_highlight_of_text_that_runs_both_ways_covers_each_part_of_it() {
+    let mut system = with_every_font();
+    let text = "abc שלום xyz";
+    let paragraph = system.paragraph(text, STYLE);
+    let taken = |range: Range<usize>| {
+        let mut rects = Vec::new();
+        paragraph.highlight(text, range, |rect| rects.push(rect));
+        rects
+    };
+    let letters = letters(&paragraph, text);
+    let width = |range: Range<usize>| -> f32 {
+        letters[range].iter().map(|(_, [from, to])| to - from).sum()
+    };
+    let whole = taken(0..text.len());
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    assert!((whole[0].w - paragraph.extent().0).abs() < 0.05);
+
+    let apart = taken(2..6);
+    assert_eq!(
+        apart.len(),
+        2,
+        "the end of one part and the start of the other"
+    );
+    let taken: f32 = apart.iter().map(|rect| rect.w).sum();
+    assert!((taken - width(2..5)).abs() < 0.05);
+}
+
+#[test]
+fn an_ellipsis_ends_a_line_where_its_text_does() {
+    let mut system = with_every_font();
+    let style = TextStyle {
+        max_lines: Some(1),
+        ..STYLE
+    };
+    for (text, ends_left) in [("one two three four", false), ("אחת שתיים שלוש ארבע", true)]
+    {
+        let mut paragraph = system.paragraph(text, style);
+        system.set_width(&mut paragraph, Some(70.0));
+        assert!(paragraph.lines.ellipsized());
+        let mut scene = Scene::new();
+        let drawn = emitted(&mut system, &paragraph, &mut scene);
+        let at = |rect: &Rect| rect.x + rect.w / 2.0;
+        let middle = drawn.iter().map(|(rect, _)| at(rect)).sum::<f32>() / drawn.len() as f32;
+        let mut flat = drawn.iter().filter(|(rect, _)| rect.w > 3.0 * rect.h);
+        let (dots, _) = flat.next().expect("the dots");
+        assert_eq!(at(dots) < middle, ends_left, "{text}");
+    }
+}
+
+#[test]
+fn a_tab_goes_to_the_next_stop() {
+    let mut system = TextSystem::new();
+    let stop = 8.0 * system.measure(" ", STYLE, None).0;
+    let mut after = |text: &str| {
+        let paragraph = system.paragraph(text, STYLE);
+        let byte = text.rfind('\t').expect("a tab") + 1;
+        paragraph.caret(text, byte.into())[0]
+    };
+    assert!((after("\tb") - stop).abs() < 0.01);
+    assert!((after("a\tb") - stop).abs() < 0.01);
+    assert!((after("a\t\tb") - 2.0 * stop).abs() < 0.01);
+    assert!((after("wide enough\tb") / stop).fract() < 0.01);
+}
+
+#[test]
+fn a_word_is_shaped_for_the_way_it_runs() {
+    let mut system = with_every_font();
+    system.paragraph("(a", STYLE);
+    let known = system.words.len();
+    system.paragraph("שלום (", STYLE);
+    let alone = system.paragraph("(", STYLE);
+    let turned = system.paragraph("ש(", STYLE);
+    assert!(system.words.len() > known);
+    assert!(alone.extent().0 > 0.0 && turned.extent().0 > alone.extent().0);
+}

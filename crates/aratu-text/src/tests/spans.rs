@@ -1,16 +1,12 @@
-use aratu_fonts::Platform;
+//! Texts in parts, each with a look of its own.
 
-use super::*;
+use super::with_every_font;
+use crate::{
+    Emitted, Icon, Ink, Paragraph, Rect, Rgba, Scene, Span, TextStyle, TextSystem, Weight,
+};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
-
-fn system() -> TextSystem {
-    TextSystem::new().with_platform(Platform {
-        installed: Some(aratu_fonts::installed),
-        ..Platform::default()
-    })
-}
 
 fn style() -> TextStyle {
     TextStyle::new(16.0, Rgba::BLACK)
@@ -57,7 +53,7 @@ fn in_color(color: Rgba) -> Span {
 
 #[test]
 fn each_part_is_as_wide_as_it_would_be_alone() {
-    let mut system = system();
+    let mut system = with_every_font();
     let (paragraph, _) = set(
         &mut system,
         &[("Low tide ", Span::default()), ("on Saturday", bold())],
@@ -74,7 +70,7 @@ fn each_part_is_as_wide_as_it_would_be_alone() {
 
 #[test]
 fn a_row_does_not_break_where_a_part_ends_inside_a_word() {
-    let mut system = system();
+    let mut system = with_every_font();
     let parts = [
         ("a man", Span::default()),
         ("gro", bold()),
@@ -90,7 +86,7 @@ fn a_row_does_not_break_where_a_part_ends_inside_a_word() {
 
 #[test]
 fn letters_are_in_the_color_of_their_part() {
-    let mut system = system();
+    let mut system = with_every_font();
     let (paragraph, _) = set(
         &mut system,
         &[
@@ -125,7 +121,7 @@ fn letters_are_in_the_color_of_their_part() {
 
 #[test]
 fn letters_of_two_colors_still_join() {
-    let mut system = system();
+    let mut system = with_every_font();
     let (whole, _) = set(&mut system, &[("سلام", in_color(RED))]);
     let (apart, _) = set(
         &mut system,
@@ -151,7 +147,7 @@ fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
         strike: true,
         ..Span::default()
     };
-    let mut system = system();
+    let mut system = with_every_font();
     let parts = [
         ("See ", Span::default()),
         ("the chart of tides", under),
@@ -209,7 +205,7 @@ fn an_icon_takes_the_room_of_an_em_among_letters() {
         color: Some(RED),
         ..Span::default()
     };
-    let mut system = system();
+    let mut system = with_every_font();
     let parts = [
         ("a ", Span::default()),
         ("\u{fffc}", icon),
@@ -230,7 +226,7 @@ fn an_icon_takes_the_room_of_an_em_among_letters() {
 
 #[test]
 fn a_part_in_another_script_finds_its_fonts() {
-    let mut system = system();
+    let mut system = with_every_font();
     let (paragraph, _) = set(&mut system, &[("Tide ", Span::default()), ("潮", bold())]);
     let heavy = TextStyle {
         weight: Weight::BOLD,
@@ -243,7 +239,7 @@ fn a_part_in_another_script_finds_its_fonts() {
 
 #[test]
 fn parts_stay_apart_in_another_style_and_go_with_another_text() {
-    let mut system = system();
+    let mut system = with_every_font();
     let (mut paragraph, text) = set(
         &mut system,
         &[("ab", in_color(RED)), ("cd", Span::default())],
@@ -268,7 +264,7 @@ fn parts_stay_apart_in_another_style_and_go_with_another_text() {
 
 #[test]
 fn a_text_cut_short_ends_in_the_color_of_what_is_left_out() {
-    let mut system = system();
+    let mut system = with_every_font();
     let style = TextStyle {
         max_lines: Some(1),
         ..style()
@@ -303,7 +299,7 @@ fn a_text_in_parts_of_one_style_is_laid_out_as_a_text_of_none() {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (seed >> 16) as usize % below
     };
-    let mut system = system();
+    let mut system = with_every_font();
     for round in 0..300 {
         let parts: Vec<_> = (0..1 + next(7)).map(|_| words[next(words.len())]).collect();
         let text = parts.concat();
