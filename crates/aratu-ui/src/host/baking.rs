@@ -16,6 +16,7 @@ use crate::spring::Responses;
 
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
 pub(super) const MAX_BAKED_STEPS: u32 = 600;
+const MIN_LOOP_STEPS: u32 = 120;
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
 
@@ -216,8 +217,9 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     let after = |step: u32| f64::from(step) * BAKE_STEP.as_secs_f64();
     let over = |step: u32| {
         let mut trajectories = trajectories.iter();
-        trajectories
-            .all(|(_, trajectory, elapsed)| trajectory.sample(elapsed + after(step)).is_over)
+        trajectories.all(|(_, trajectory, elapsed)| {
+            trajectory.repeats() || trajectory.sample(elapsed + after(step)).is_over
+        })
     };
     let start = clock::now();
     if moving_panes(&trajectories, &scrolling).is_none()
@@ -228,7 +230,15 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     if !scrolling.is_empty() {
         mount_ahead(scene);
     }
-    let rest = (1..MAX_BAKED_STEPS).find(|step| over(*step));
+    let mut courses = trajectories.iter().map(|(_, trajectory, _)| trajectory);
+    let first_step = if courses.clone().all(Trajectory::repeats) && scrolling.is_empty() {
+        MAX_BAKED_STEPS - 1
+    } else if courses.any(Trajectory::repeats) {
+        MIN_LOOP_STEPS
+    } else {
+        1
+    };
+    let rest = (first_step..MAX_BAKED_STEPS).find(|step| over(*step));
     let plan = rest
         .zip(moving_panes(&trajectories, &scrolling))
         .and_then(|(rest, moving)| {

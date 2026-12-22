@@ -14,6 +14,7 @@ const REST_FRACTION: f64 = 1.0 / 4096.0;
 #[derive(Clone, Copy)]
 enum Curve {
     Ease { seconds: f32 },
+    Loop { seconds: f32 },
     Spring { model: Spring, velocity: f64 },
 }
 
@@ -32,6 +33,10 @@ pub(crate) struct Sample {
 }
 
 impl Trajectory {
+    pub(crate) fn repeats(&self) -> bool {
+        matches!(self.motion, Curve::Loop { .. })
+    }
+
     pub(crate) fn sample(&self, elapsed: f64) -> Sample {
         self.sample_with(elapsed, |model| model.response(elapsed))
     }
@@ -52,6 +57,11 @@ impl Trajectory {
                 )
             }
             Curve::Ease { .. } => (0.0, 0.0, true),
+            Curve::Loop { seconds } => {
+                let turns = elapsed / f64::from(seconds);
+                let left = 1.0 - turns.fract();
+                (distance * left, -distance / f64::from(seconds), false)
+            }
             Curve::Spring { model, velocity } => {
                 let (x, v) = respond(model).from(distance, velocity);
                 let unseen = (distance.abs() * REST_FRACTION).max(0.0001);
@@ -71,6 +81,8 @@ impl Trajectory {
 }
 
 const WAKE_SLACK: Duration = Duration::from_millis(250);
+// A track of a repeated animation is replaced this long before it ends, so that it never stops.
+const LOOP_MARGIN: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy)]
 struct BakedSpan {
@@ -98,7 +110,7 @@ impl Animation {
             elapsed: 0.0,
             velocity: match motion {
                 Curve::Spring { velocity, .. } => velocity,
-                Curve::Ease { .. } => velocity,
+                Curve::Ease { .. } | Curve::Loop { .. } => velocity,
             },
             baked: None,
             on_rest: None,
@@ -113,6 +125,18 @@ impl Animation {
     }
 }
 
+impl Animation {
+    fn wake_at(&self) -> Option<Instant> {
+        let BakedSpan { start, duration } = self.baked?;
+        let margin = if self.course.repeats() {
+            LOOP_MARGIN
+        } else {
+            Duration::ZERO
+        };
+        Some(start + duration.saturating_sub(margin))
+    }
+}
+
 thread_local! {
     static RUNNING: RefCell<Vec<Animation>> = const { RefCell::new(Vec::new()) };
 }
@@ -121,6 +145,12 @@ thread_local! {
 /// animation.
 pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
     start(signal, to, |_| Curve::Ease { seconds }, None);
+}
+
+/// Animates a signal from its current value to another at a constant speed, over and over. It ends
+/// with the signal or with `stop_animation`.
+pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) {
+    start(signal, to, |_| Curve::Loop { seconds }, None);
 }
 
 /// Animates a signal with a spring, starting at the speed it already has.
@@ -271,13 +301,9 @@ pub(crate) fn update_baked(now: Instant) {
 
 pub(crate) fn next_wake() -> Option<Instant> {
     RUNNING.with_borrow(|running| {
-        let ends = running.iter().filter_map(|animation| {
-            let BakedSpan {
-                start: since,
-                duration: lasts,
-            } = animation.baked?;
-            Some((since + lasts, animation.on_rest.is_some()))
-        });
+        let ends = running
+            .iter()
+            .filter_map(|animation| Some((animation.wake_at()?, animation.on_rest.is_some())));
         let (mut last, mut awaited) = (None, None);
         for (end, is_awaited) in ends {
             last = last.max(Some(end));
@@ -291,9 +317,22 @@ pub(crate) fn next_wake() -> Option<Instant> {
 }
 
 pub(crate) fn advance_frame(dt: f32) {
-    if RUNNING.with_borrow(|running| !running.is_empty()) {
-        advance_at(dt, Some(clock::now()));
+    let now = clock::now();
+    if has_due_loop(now) {
+        baking::unbake();
     }
+    if RUNNING.with_borrow(|running| !running.is_empty()) {
+        advance_at(dt, Some(now));
+    }
+}
+
+fn has_due_loop(now: Instant) -> bool {
+    RUNNING.with_borrow(|running| {
+        let mut loops = running
+            .iter()
+            .filter(|animation| animation.course.repeats());
+        loops.any(|animation| animation.wake_at().is_some_and(|at| at <= now))
+    })
 }
 
 fn advance_at(dt: f32, now: Option<Instant>) {

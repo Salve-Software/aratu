@@ -4,8 +4,8 @@ use aratu_scene::{Placement, Scene, Track};
 
 use crate::host::{baking, detail, flush};
 use crate::{
-    Element, Rgba, Spring, Stack, Transition, animate, animation, column, mount, row, scroll, show,
-    signal, spring, stack, text,
+    Element, Rgba, Spring, Stack, Transition, animate, animation, clock, column, mount, repeat,
+    row, scroll, show, signal, spring, stack, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -308,4 +308,48 @@ fn a_text_grown_by_baked_motion_is_drawn_for_its_size_once_it_is_over() {
 
     let after = tallest(&scene);
     assert!(after >= 2 * before - 2, "{before} to {after} pixels");
+}
+
+#[test]
+fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
+    let angle = signal(0.0);
+    let mut scene = Scene::new();
+    let spinner = row().size(20.0, 20.0).background(RED);
+    let root = column().child(spinner.rotation(move || angle.get()));
+    mount(&mut scene, root, 400.0, 800.0, 1.0);
+    repeat(angle, std::f32::consts::TAU, 0.8);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    let (layer, first) = tracks(&scene).remove(0);
+    let wake = animation::next_wake().expect("the track ends");
+    assert!(wake < first.end(), "there is time to replace it");
+    let expected = scene.layers()[layer].placement_at(wake);
+
+    clock::set_override(Some(wake));
+    animation::advance_frame(1.0 / 120.0);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    let (_, second) = tracks(&scene).remove(0);
+    clock::set_override(None);
+    assert!(second.end() > first.end());
+    assert!(near(&expected, &second.places()[0]));
+}
+
+#[test]
+fn an_animation_that_ends_is_baked_next_to_one_that_repeats() {
+    let (angle, x) = (signal(0.0), signal(0.0));
+    let mut scene = Scene::new();
+    let square = || row().size(20.0, 20.0).background(RED);
+    let root = column()
+        .child(square().rotation(move || angle.get()))
+        .child(square().offset(move || [x.get(), 0.0]));
+    mount(&mut scene, root, 400.0, 800.0, 1.0);
+    repeat(angle, std::f32::consts::TAU, 0.8);
+    animate(x, 100.0, 0.05);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    assert_eq!(tracks(&scene).len(), 2);
+    let track = &tracks(&scene)[1].1;
+    let last = track.places().last().expect("places");
+    assert_eq!(last.offset[0], 100.0);
 }
