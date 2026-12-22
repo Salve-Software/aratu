@@ -4,7 +4,7 @@ use aratu_reactive::{Effect, Scope, Signal, batch, untrack};
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
 
-use super::regions::DeferredWork;
+use super::dynamic::DeferredWork;
 use super::rows::Row;
 use super::{Host, with};
 use crate::element::lists::Keys;

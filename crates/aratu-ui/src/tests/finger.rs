@@ -5,7 +5,7 @@ use std::rc::Rc;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::Pointer;
 
-use crate::host::{gestures, mounting, pinches, placing, scrolling};
+use crate::host::{flush, gestures, mounting, pinches, scrolling};
 use crate::{Element, PanAxis, PanPhase, Pinch, column, mount, row, scroll};
 
 const ONE: Pointer = Pointer::Touch(0);
@@ -51,7 +51,7 @@ impl Hand {
     }
 
     fn settle(&mut self) {
-        placing::flush(&mut self.scene, 400.0, 400.0, 1.0);
+        flush::flush(&mut self.scene, 400.0, 400.0, 1.0);
         self.now += 0.016;
     }
 

@@ -4,7 +4,7 @@ use aratu_scene::{Corners, Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Scene
 use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
-use super::placing::snap;
+use super::flush::snap;
 use super::{Host, with};
 
 struct Guest {

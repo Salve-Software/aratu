@@ -4,7 +4,7 @@ use aratu_reactive::Signal;
 use aratu_scene::{Rect, Scene};
 
 use super::Host;
-use super::placing::intersection;
+use super::flush::intersection;
 use crate::Spring;
 use crate::element::motion::LayoutAnimation;
 

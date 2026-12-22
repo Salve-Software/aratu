@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{Rect, Scene};
 
-use crate::host::{baking, glide, mounting, placing, scrolling, testing, writing};
+use crate::host::{baking, flush, glide, mounting, scrolling, testing, text_input};
 use crate::{
     Element, Rgba, Signal, column, fling, horizontal_scroll, image, mount, row, scroll, signal,
     text, text_area,
@@ -19,7 +19,7 @@ fn body(content: String) -> Element {
 }
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, VIEW.0, VIEW.1, 3.0);
+    flush::flush(scene, VIEW.0, VIEW.1, 3.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -258,9 +258,9 @@ fn a_long_area_in_a_page_holds_only_what_is_near_sight() {
     assert!(glyphs(&scene) < 100 * 13, "{} glyphs", glyphs(&scene));
 
     testing::press(&mut scene, 60.0, 300.0);
-    writing::type_text("written here ");
+    text_input::type_text("written here ");
     flush(&mut scene);
-    let caret = writing::caret().0.expect("a caret");
+    let caret = text_input::caret().0.expect("a caret");
     assert!((250.0..350.0).contains(&caret[1]), "{caret:?} did not move");
     assert_eq!(bare_rows(&scene, -30_000.0, 3_000), []);
 }

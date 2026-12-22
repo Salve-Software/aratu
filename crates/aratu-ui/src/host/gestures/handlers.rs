@@ -3,8 +3,8 @@
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
 
-use super::aims::TapPosition;
 use super::pans::{Pan, PanSpec};
+use super::targets::TapPosition;
 use crate::host::links::Link;
 use crate::host::nodes::NodeRef;
 use crate::host::pinches::{Pinch, PinchHandler};

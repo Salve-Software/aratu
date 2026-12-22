@@ -1,7 +1,7 @@
 use aratu_scene::Scene;
 
 use super::press;
-use crate::host::{mounting, placing, writing};
+use crate::host::{flush, mounting, text_input};
 use crate::{Element, Signal, batch, column, mount, show, signal, text_input};
 
 fn named(value: &str, focused: Signal<bool>) -> Element {
@@ -12,7 +12,7 @@ fn named(value: &str, focused: Signal<bool>) -> Element {
 }
 
 fn focused() -> Option<(String, usize)> {
-    let state = writing::text_input()?.state;
+    let state = text_input::text_input()?.state;
     Some((state.text, state.cursor))
 }
 
@@ -27,13 +27,13 @@ fn a_signal_gives_the_focus_and_follows_it() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     let told = || (first.get(), second.get());
     assert_eq!(focused(), Some(("three".into(), 5)));
-    assert!(writing::take_keyboard_request() && !writing::take_keyboard_request());
+    assert!(text_input::take_keyboard_request() && !text_input::take_keyboard_request());
 
     press(&mut scene, 100.0, 20.0);
     assert_eq!(focused().map(|(text, _)| text), Some("one".into()));
     assert_eq!(told(), (true, false));
     assert!(
-        !writing::take_keyboard_request(),
+        !text_input::take_keyboard_request(),
         "a touch asks for the keyboard itself"
     );
 
@@ -44,12 +44,12 @@ fn a_signal_gives_the_focus_and_follows_it() {
         first.set(true);
         second.set(true);
     });
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), Some(("three".into(), 5)));
     assert_eq!(told(), (false, true), "one field has it");
 
     second.set(false);
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!((focused(), told()), (None, (false, false)));
 }
 
@@ -63,11 +63,11 @@ fn a_field_that_goes_tells_that_it_had_the_focus() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     assert!(focused().is_some());
     open.set(false);
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!((focused(), outer.get()), (None, false));
 
     open.set(true);
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), None, "it comes back without it");
 
     let open = signal(true);
@@ -79,6 +79,6 @@ fn a_field_that_goes_tells_that_it_had_the_focus() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     assert!(focused().is_some());
     open.set(false);
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), None, "a signal of its own goes with it");
 }

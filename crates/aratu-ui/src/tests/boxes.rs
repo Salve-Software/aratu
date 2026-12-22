@@ -1,8 +1,8 @@
 use aratu_scene::{Rect, Scene};
 
-use super::regions::framed;
+use super::dynamic::framed;
 use super::{BLUE, GREEN, RED, quad_at, settle};
-use crate::host::{mounting, placing, surroundings};
+use crate::host::{environment, flush, mounting};
 use crate::{Insets, column, row, safe_area, signal};
 
 #[test]
@@ -15,7 +15,7 @@ fn an_offset_moves_a_subtree_without_placing_a_node() {
         .offset(move || by.get())
         .child(row().size(10.0, 10.0).background(GREEN));
     mounting::mount(&mut scene, framed(card));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(
         quad_at(&scene, 5.0, 25.0).1.fill,
         GREEN,
@@ -25,7 +25,7 @@ fn an_offset_moves_a_subtree_without_placing_a_node() {
 
     by.set([30.0, 12.0]);
     assert_eq!(
-        placing::flush(&mut scene, 100.0, 100.0, 1.0),
+        flush::flush(&mut scene, 100.0, 100.0, 1.0),
         0,
         "no node was placed"
     );
@@ -49,7 +49,7 @@ fn an_opacity_fades_the_layers_of_a_subtree_and_of_what_is_in_it() {
         .opacity(move || shown.get())
         .child(row().size(10.0, 10.0).background(GREEN).opacity(0.5));
     mounting::mount(&mut scene, framed(card));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     let fade = |scene: &Scene, x: f32, y: f32| {
         let layer = scene.hit_test(x, y).unwrap().layer;
         scene[layer].opacity()
@@ -60,7 +60,7 @@ fn an_opacity_fades_the_layers_of_a_subtree_and_of_what_is_in_it() {
 
     shown.set(0.5);
     assert_eq!(
-        placing::flush(&mut scene, 100.0, 100.0, 1.0),
+        flush::flush(&mut scene, 100.0, 100.0, 1.0),
         0,
         "no node was placed"
     );
@@ -84,7 +84,7 @@ fn children_are_laid_out_inside_their_parent() {
         .child(row().height(30.0).background(GREEN));
 
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
 
     assert_eq!(
         quad_at(&scene, 15.0, 15.0).0,
@@ -112,7 +112,7 @@ fn each_side_can_have_its_own_padding() {
         .child(row().grow(1.0).background(RED));
 
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
 
     assert_eq!(
         quad_at(&scene, 50.0, 50.0).0,
@@ -128,18 +128,18 @@ fn padding_bound_to_the_safe_area_follows_the_view() {
         .padding_edges(safe_area)
         .child(row().grow(1.0).background(RED));
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
     assert_eq!(
         quad_at(&scene, 50.0, 100.0).0,
         Rect::new(0.0, 0.0, 100.0, 200.0)
     );
 
-    surroundings::set_safe_area(Insets {
+    environment::set_safe_area(Insets {
         top: 50.0,
         bottom: 30.0,
         ..Insets::default()
     });
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
 
     assert_eq!(
         quad_at(&scene, 50.0, 100.0).0,
@@ -155,17 +155,17 @@ fn resizing_the_view_moves_only_what_layout_moves() {
         .child(row().width(40.0).background(RED))
         .child(row().grow(1.0).background(GREEN));
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 50.0, 1.0);
+    flush::flush(&mut scene, 100.0, 50.0, 1.0);
     assert_eq!(
         quad_at(&scene, 50.0, 10.0).0,
         Rect::new(40.0, 0.0, 60.0, 50.0)
     );
     settle(&mut scene);
 
-    placing::flush(&mut scene, 100.0, 50.0, 1.0);
+    flush::flush(&mut scene, 100.0, 50.0, 1.0);
     assert!(!scene.is_dirty(), "same size, nothing to do");
 
-    placing::flush(&mut scene, 140.0, 50.0, 1.0);
+    flush::flush(&mut scene, 140.0, 50.0, 1.0);
     assert_eq!(
         quad_at(&scene, 50.0, 10.0).0,
         Rect::new(40.0, 0.0, 100.0, 50.0)
@@ -191,7 +191,7 @@ fn a_reactive_width_lays_out_again_and_moves_what_follows() {
         .child(row().size(10.0, 10.0).background(GREEN))
         .child(column().child(row().size(10.0, 10.0).background(BLUE)));
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 20.0, 10.0));
     assert_eq!(
         quad_at(&scene, 25.0, 5.0).0,
@@ -199,7 +199,7 @@ fn a_reactive_width_lays_out_again_and_moves_what_follows() {
     );
 
     width.set(50.0);
-    let placed = placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    let placed = flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 50.0, 10.0));
     assert_eq!(
@@ -214,7 +214,7 @@ fn a_reactive_width_lays_out_again_and_moves_what_follows() {
     assert_eq!(placed, 5, "every node moved or is on the path");
 
     width.set(50.0);
-    assert_eq!(placing::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+    assert_eq!(flush::flush(&mut scene, 100.0, 100.0, 1.0), 0);
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn a_sized_element_keeps_its_size_when_its_siblings_overflow() {
         .child(row().height(40.0).shrink(1.0).background(BLUE));
 
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
 
     assert_eq!(
         quad_at(&scene, 5.0, 5.0).0,
@@ -255,15 +255,15 @@ fn grow_and_padding_follow_their_signals() {
         .child(row().grow(move || share.get()).background(RED))
         .child(row().grow(1.0).background(GREEN));
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 40.0, 1.0);
+    flush::flush(&mut scene, 100.0, 40.0, 1.0);
     assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 50.0, 40.0));
 
     share.set(3.0);
-    placing::flush(&mut scene, 100.0, 40.0, 1.0);
+    flush::flush(&mut scene, 100.0, 40.0, 1.0);
     assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 75.0, 40.0));
 
     inset.set(10.0);
-    placing::flush(&mut scene, 100.0, 40.0, 1.0);
+    flush::flush(&mut scene, 100.0, 40.0, 1.0);
     assert_eq!(
         quad_at(&scene, 15.0, 15.0).0,
         Rect::new(10.0, 10.0, 60.0, 20.0)
@@ -279,14 +279,14 @@ fn edges_land_on_device_pixels() {
         .child(row().size(10.0, 10.0).background(RED));
     mounting::mount(&mut scene, root);
 
-    placing::flush(&mut scene, 100.0, 100.0, 2.0);
+    flush::flush(&mut scene, 100.0, 100.0, 2.0);
     assert_eq!(
         quad_at(&scene, 5.0, 5.0).0,
         Rect::new(0.5, 0.5, 10.0, 10.0),
         "half a point is one pixel at 2x"
     );
 
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 10.0, 10.0));
 }
 
@@ -303,13 +303,13 @@ fn a_reactive_background_restyles_its_quad_when_the_signal_changes() {
         )
         .child(row().size(10.0, 10.0).background(BLUE));
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, RED);
     settle(&mut scene);
 
     on.set(true);
     assert!(!scene.is_dirty(), "the scene changes at flush, not at set");
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, GREEN);
     assert_eq!(quad_at(&scene, 15.0, 5.0).1.fill, BLUE);

@@ -1,8 +1,8 @@
 //! The mounted text fields.
 
+pub(crate) mod caret;
 pub(crate) mod field;
 mod focus;
-pub(crate) mod marks;
 pub(crate) mod typing;
 
 use std::ops::{Index, IndexMut};

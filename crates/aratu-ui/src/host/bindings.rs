@@ -6,11 +6,11 @@ use aratu_reactive::{Signal, effect};
 use aratu_scene::Rgba;
 use aratu_text::Icon;
 
-use super::{keys, with};
-use crate::element::fillings::ImageSource;
+use super::{keyed_rows, with};
+use crate::element::decoration::{Gradient, Shadow};
+use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{KeyedList, Keys};
-use crate::element::looks::{Gradient, Shadow};
-use crate::element::sizes::LayoutUpdate;
+use crate::element::media::ImageSource;
 use crate::heights::Heights;
 use crate::rich::Span;
 
@@ -122,7 +122,7 @@ pub(super) fn bind(bindings: Vec<Binding>) {
             Binding::Rows(pane, read, keys) => effect(move || {
                 let heights = read.as_ref().map(|read| read());
                 match (&keys, heights) {
-                    (Some(keys), heights) => keys::update_keys(pane, heights, keys),
+                    (Some(keys), heights) => keyed_rows::update_keys(pane, heights, keys),
                     (None, Some(heights)) => with(|host| host.set_heights(pane, heights)),
                     (None, None) => {}
                 }

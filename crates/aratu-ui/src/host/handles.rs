@@ -8,7 +8,7 @@ use aratu_text::Position;
 
 use super::Host;
 use super::fields::field::Field;
-use super::placing::{intersection, snap};
+use super::flush::{intersection, snap};
 use crate::clock;
 
 const HANDLE_REACH: f32 = 26.0;

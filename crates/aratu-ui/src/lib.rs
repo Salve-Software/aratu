@@ -36,7 +36,7 @@ mod zoom;
 
 use aratu_scene::Scene;
 
-use crate::host::{mounting, placing};
+use crate::host::{flush, mounting};
 use crate::screen::ScreenApp;
 
 pub use aratu_layout::{Align, Justify};
@@ -53,19 +53,19 @@ pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 pub use animation::{animate, spring, spring_from, stop_animation};
 pub use back::on_back;
 pub use background::{Background, background};
+pub use element::decoration::{Gradient, Shadow};
 pub use element::fields::{text_area, text_input};
-pub use element::fillings::{Fit, ImageSource, image};
 pub use element::lists::{horizontal_scroll, list, measured_list, scroll, show, variable_list};
-pub use element::looks::{Gradient, Shadow};
+pub use element::media::{Fit, ImageSource, image};
 pub use element::props::{Fixed, IntoProp, Reactive};
 pub use element::texts::{icon, text};
 pub use element::{Element, column, row};
 pub use headless::Headless;
-pub use host::gestures::aims::TapPosition;
+pub use host::environment::{app_state, appearance, safe_area, text_scale};
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};
+pub use host::gestures::targets::TapPosition;
 pub use host::pinches::Pinch;
 pub use host::scrolling::fling;
-pub use host::surroundings::{app_state, appearance, safe_area, text_scale};
 pub use link::on_link;
 pub use listen::{Reply, ReplySender, Sender, listen, reply};
 pub use native::native;
@@ -82,7 +82,7 @@ pub use transition::Transition;
 /// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
 pub fn mount(scene: &mut Scene, root: Element, width: f32, height: f32, scale: f32) {
     mounting::mount(scene, root);
-    placing::flush(scene, width, height, scale);
+    flush::flush(scene, width, height, scale);
 }
 
 /// Mounts the element returned by `root` in a window and runs until it closes.

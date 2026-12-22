@@ -9,7 +9,7 @@ use std::rc::Rc;
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{Key, Modifiers};
 
-use crate::host::{placing, testing, writing};
+use crate::host::{flush, testing, text_input};
 use crate::{Element, Signal, column, mount, signal, text_area, text_input};
 
 const INK: Rgba = Rgba::rgb(20, 20, 20);
@@ -61,17 +61,17 @@ fn marks(scene: &Scene) -> (Rect, Rect) {
 
 fn press(scene: &mut Scene, x: f32, y: f32) {
     testing::press(scene, x, y);
-    placing::flush(scene, 400.0, 200.0, 1.0);
+    flush::flush(scene, 400.0, 200.0, 1.0);
 }
 
 fn typed(scene: &mut Scene, text: &str) {
-    writing::type_text(text);
-    placing::flush(scene, 400.0, 200.0, 1.0);
+    text_input::type_text(text);
+    flush::flush(scene, 400.0, 200.0, 1.0);
 }
 
 fn pressed(scene: &mut Scene, key: Key) {
-    writing::key(key, Modifiers::default());
-    placing::flush(scene, 400.0, 200.0, 1.0);
+    text_input::key(key, Modifiers::default());
+    flush::flush(scene, 400.0, 200.0, 1.0);
 }
 
 const COMMAND: Modifiers = Modifiers {
@@ -103,12 +103,15 @@ fn open(root: Element) -> Scene {
 }
 
 fn with(scene: &mut Scene, key: Key, modifiers: Modifiers) {
-    writing::key(key, modifiers);
-    placing::flush(scene, 400.0, 200.0, 1.0);
+    text_input::key(key, modifiers);
+    flush::flush(scene, 400.0, 200.0, 1.0);
 }
 
 fn cursor() -> usize {
-    writing::text_input().expect("a focused field").state.cursor
+    text_input::text_input()
+        .expect("a focused field")
+        .state
+        .cursor
 }
 
 fn boxed(scene: &Scene) -> Rect {
@@ -191,7 +194,7 @@ fn a_value_set_from_outside_shows_and_puts_the_cursor_at_its_end() {
     press(&mut scene, 30.0, 35.0);
 
     value.set(String::from("new"));
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     typed(&mut scene, "s");
 
     assert_eq!(value.get(), "news");
@@ -243,7 +246,7 @@ fn the_caret_stands_after_the_text_and_blinks() {
     let (caret, _) = marks(&scene);
     let shown = glyphs(&scene);
     let end = shown[1].0.x + shown[1].0.w;
-    let (area, blink) = writing::caret();
+    let (area, blink) = text_input::caret();
 
     assert!(caret.w > 0.0 && caret.h >= 16.0, "{caret:?}");
     assert!((caret.x - end).abs() <= 2.5, "{caret:?} after {end}");
@@ -262,8 +265,8 @@ fn select_all_paints_the_selection_and_hides_the_caret() {
         command: true,
         ..Modifiers::default()
     };
-    writing::key(Key::Character('a'), command);
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    text_input::key(Key::Character('a'), command);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
 
     let (caret, selection) = marks(&scene);
     let shown = glyphs(&scene);
@@ -283,7 +286,7 @@ fn a_field_whose_color_follows_a_signal_writes_and_hints_in_it() {
         .color(ink)
         .width(200.0);
     let mut scene = open(column().fill().padding(20.0).child(field));
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     let colors = |scene: &Scene| {
         glyphs(scene)
             .into_iter()
@@ -293,10 +296,10 @@ fn a_field_whose_color_follows_a_signal_writes_and_hints_in_it() {
     assert_eq!(colors(&scene), [INK; 3]);
 
     light.set(false);
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(colors(&scene), [Rgba::WHITE; 3]);
     value.set(String::new());
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     let faint = Rgba::new(255, 255, 255, 102);
     assert!(
         colors(&scene).iter().all(|color| *color == faint),

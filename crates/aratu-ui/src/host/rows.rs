@@ -7,9 +7,9 @@ use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
 use super::bindings::Binding;
-use super::keys::{ListChange, RowOrigin};
+use super::dynamic::{DeferredWork, run_deferred};
+use super::keyed_rows::{ListChange, RowOrigin};
 use super::pinned::PinnedHeader;
-use super::regions::{DeferredWork, run_deferred};
 use super::{Host, glide, with};
 use crate::element::lists::{Keys, RowSpec};
 use crate::element::{Element, column};

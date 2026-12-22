@@ -3,7 +3,7 @@ use std::rc::Rc;
 use aratu_scene::Scene;
 
 use super::{BLUE, GREEN, RED, quad_at};
-use crate::host::{access, mounting, placing, surroundings};
+use crate::host::{access, environment, flush, mounting};
 use crate::{Appearance, Life, app_state, appearance, column, signal, text, text_area, text_scale};
 
 #[test]
@@ -17,15 +17,15 @@ fn a_color_that_reads_the_appearance_follows_it_from_the_first_frame() {
         Appearance::Light => RED,
         Appearance::Dark => GREEN,
     };
-    surroundings::set_appearance(Appearance::Dark);
+    environment::set_appearance(Appearance::Dark);
     let root = column().fill().background(shade).border(2.0, edge);
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     let style = quad_at(&scene, 50.0, 50.0).1;
     assert_eq!((style.fill, style.border_color), (BLUE, GREEN));
 
-    surroundings::set_appearance(Appearance::Light);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    environment::set_appearance(Appearance::Light);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     let style = quad_at(&scene, 50.0, 50.0).1;
     assert_eq!((style.fill, style.border_color), (GREEN, RED));
 }
@@ -47,17 +47,17 @@ fn texts_are_as_large_as_the_user_asks_from_the_first_frame() {
             .min_lines(3)
             .placeholder("Notes"),
     );
-    surroundings::set_text_scale(1.5);
+    environment::set_text_scale(1.5);
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(
         heights(),
         [38.0, 90.0],
         "25 and 20 points a line, half again"
     );
 
-    surroundings::set_text_scale(1.0);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    environment::set_text_scale(1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(heights(), [25.0, 60.0]);
     assert_eq!(text_scale(), 1.0);
 }
@@ -70,7 +70,7 @@ fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
     let told = Rc::clone(&heard);
     let _watch = aratu_reactive::effect(move || told.borrow_mut().push(app_state()));
     for now in [Life::Inactive, Life::Inactive, Life::Hidden, Life::Active] {
-        surroundings::set_app_state(&mut scene, now);
+        environment::set_app_state(&mut scene, now);
     }
     assert_eq!(
         *heard.borrow(),

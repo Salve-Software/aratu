@@ -1,6 +1,6 @@
 use aratu_scene::{Placement, Rect, Scene};
 
-use crate::host::{baking, placing};
+use crate::host::{baking, flush};
 use crate::{
     Element, Rgba, Shadow, Signal, Spring, Transition, animation, column, image, mount, row,
     scroll, show, signal, text,
@@ -11,7 +11,7 @@ const BELOW: Rgba = Rgba::rgb(0, 0, 255);
 const INSIDE: Rgba = Rgba::rgb(0, 160, 0);
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 300.0, 400.0, 1.0);
+    flush::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {

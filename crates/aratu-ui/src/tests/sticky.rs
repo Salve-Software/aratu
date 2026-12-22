@@ -3,14 +3,14 @@ use std::time::Instant;
 use aratu_scene::Scene;
 use aratu_shell::Access;
 
-use crate::host::{access, baking, gestures, placing, testing};
+use crate::host::{access, baking, flush, gestures, testing};
 use crate::{Element, Rgba, Section, SectionRow, Signal, mount, row, section_list, signal, text};
 
 const VIEW: (f32, f32) = (200.0, 300.0);
 const SECTION: f64 = 170.0;
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, VIEW.0, VIEW.1, 1.0);
+    flush::flush(scene, VIEW.0, VIEW.1, 1.0);
 }
 
 fn sections(sticky: bool, position: Signal<f64>, tapped: Signal<Option<SectionRow>>) -> Element {
@@ -100,8 +100,8 @@ fn without_them_headers_scroll_with_their_rows() {
 fn a_tap_on_the_header_at_the_top_is_one_on_its_section() {
     let (mut scene, position, tapped) = open(true);
     scroll_to(&mut scene, position, 3.0 * SECTION + 50.0);
-    let header = gestures::listeners::tappable_at(&scene, 50.0, 5.0).expect("the header");
-    gestures::listeners::tap(header);
+    let header = gestures::handlers::tappable_at(&scene, 50.0, 5.0).expect("the header");
+    gestures::handlers::tap(header);
     assert_eq!(tapped.get(), Some(SectionRow::Header { section: 3 }));
 }
 

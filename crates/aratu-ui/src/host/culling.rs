@@ -8,9 +8,9 @@ use aratu_scene::{GlyphStyle, ImageStyle, Layer, Rect, Scene, SlotId, Store};
 use aratu_text::{Change, EmittedGlyph, Ink};
 
 use super::Host;
+use super::flush::intersection;
 use super::labels::Label;
 use super::panes::{BoxTransform, Pane};
-use super::placing::intersection;
 
 const MAX_WHOLE_ROWS: usize = 4;
 const MIN_STRIDE: f32 = 64.0;

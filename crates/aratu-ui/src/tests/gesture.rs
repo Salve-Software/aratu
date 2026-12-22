@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
-use crate::host::{gestures, placing};
+use crate::host::{flush, gestures};
 use crate::{Element, Pan, PanAxis, PanPhase, Rgba, column, mount, row, scroll, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -94,7 +94,7 @@ fn a_sideways_pan_and_a_scroll_share_a_finger_by_direction() {
     testing::pointer_move(52.0, 30.0, 0.01);
     testing::pointer_move(90.0, 20.0, 0.02);
     testing::pointer_up(&scene, 90.0, 20.0, 0.5);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     let scrolled = scene.layers()[1].offset();
     assert_eq!(scrolled, [0.0, -10.0], "it went up first");
     assert!(seen.borrow().is_empty());
@@ -103,7 +103,7 @@ fn a_sideways_pan_and_a_scroll_share_a_finger_by_direction() {
     testing::pointer_move(70.0, 28.0, 1.01);
     testing::pointer_move(90.0, 0.0, 1.02);
     testing::pointer_up(&scene, 90.0, 0.0, 1.03);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(
         scene.layers()[1].offset(),
         scrolled,
@@ -263,7 +263,7 @@ fn a_panned_element_that_leaves_lets_go_of_the_finger() {
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
     testing::pointer_move(80.0, 30.0, 0.01);
     shown.set(false);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     testing::pointer_move(90.0, 30.0, 0.02);
     testing::pointer_up(&scene, 90.0, 30.0, 0.03);
 

@@ -1,7 +1,7 @@
 use crate::host::testing;
 use aratu_scene::{QuadStyle, Rect, Scene};
 
-use crate::host::placing;
+use crate::host::flush;
 use crate::{Corners, Gradient, Insets, Rgba, Shadow, column, mount, row, show, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -23,7 +23,7 @@ fn quads(scene: &Scene) -> Vec<(Rect, QuadStyle)> {
 }
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 200.0, 200.0, 1.0);
+    flush::flush(scene, 200.0, 200.0, 1.0);
 }
 
 #[test]

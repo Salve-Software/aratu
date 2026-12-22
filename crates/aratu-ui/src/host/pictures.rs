@@ -10,10 +10,10 @@ use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
 use super::bindings::Binding;
-use super::light::CulledItem;
-use super::placing::snap;
+use super::culling::CulledItem;
+use super::flush::snap;
 use super::{Host, with};
-use crate::element::fillings::{Fit, ImageSource, ImageSpec};
+use crate::element::media::{Fit, ImageSource, ImageSpec};
 use crate::element::props::Prop;
 
 const MAX_SPARE_BYTES: usize = 16 << 20;

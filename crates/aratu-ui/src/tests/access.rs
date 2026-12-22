@@ -4,13 +4,13 @@ use std::rc::Rc;
 use aratu_scene::{Image, Scene};
 use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role};
 
-use crate::host::{access, placing, testing, writing};
+use crate::host::{access, flush, testing, text_input};
 use crate::{
     column, horizontal_scroll, image, list, mount, row, scroll, signal, text, text_area, text_input,
 };
 
 fn read(scene: &mut Scene) -> Vec<(Role, String, String)> {
-    placing::flush(scene, 300.0, 400.0, 1.0);
+    flush::flush(scene, 300.0, 400.0, 1.0);
     access::elements()
         .into_iter()
         .filter(|access| access.scroll.is_none())
@@ -161,11 +161,11 @@ fn activating_a_button_taps_it_and_a_field_takes_the_focus() {
         )
         .child(text_input(value).placeholder("Message").width(200.0));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
 
     access::perform(find("Send").id, AccessAction::Activate);
     access::perform(find("Message").id, AccessAction::Activate);
-    writing::type_text("hi");
+    text_input::type_text("hi");
 
     assert_eq!(taps.get(), 1);
     assert_eq!(value.get(), "hi", "the field took the focus");
@@ -207,21 +207,21 @@ fn what_scrolls_is_told_with_the_ways_it_can_go_and_turned_by_a_page() {
     assert_eq!(find("Still").inside, None, "it has nowhere to go");
 
     access::perform(inner, AccessAction::PageOn);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!((down.get(), across.get()), (0.0, 255.0));
     access::perform(outer, AccessAction::PageOn);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(down.get(), 170.0, "most of 200 points");
     let now = |ways: Vec<_>| ways.iter().map(goes).collect::<Vec<_>>();
     let shelf_gone = "the shelf is out of sight";
     assert_eq!(now(ways()), [(None, true, true)], "{shelf_gone}");
     for _ in 0..9 {
         access::perform(outer, AccessAction::PageOn);
-        placing::flush(&mut scene, 300.0, 400.0, 1.0);
+        flush::flush(&mut scene, 300.0, 400.0, 1.0);
     }
     assert_eq!(now(ways()), [(None, true, false)]);
     access::perform(outer, AccessAction::PageBack);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(down.get(), 640.0 - 170.0);
     access::perform(inner + (1 << 32), AccessAction::PageOn);
 }
@@ -246,7 +246,7 @@ fn a_field_is_told_with_what_it_takes_to_write_in_it() {
 
     assert_eq!(find("Notes").field, told(None, false, true));
     access::perform(find("Password").id, AccessAction::Activate);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(find("Password").field, told(Some([3, 3]), true, false));
     assert_eq!(find("Notes").field, told(None, false, true));
     assert_eq!(find("Beside").field, None);
@@ -263,7 +263,7 @@ fn an_element_is_told_by_the_part_of_it_in_sight() {
         .child(row().height(50.0).shrink(0.0))
         .child(list);
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     let along = |label: &str| {
         let [_, y, _, height] = find(label).frame;
         (y, height)
@@ -272,7 +272,7 @@ fn an_element_is_told_by_the_part_of_it_in_sight() {
     assert_eq!(along("Row 1"), (90.0, 40.0));
     assert_eq!(along("Row 2"), (130.0, 20.0), "cut at the foot of the list");
     position.set(30.0);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(along("Row 0"), (50.0, 10.0), "cut under what is above it");
 }
 
@@ -288,7 +288,7 @@ fn an_element_half_out_of_sight_is_scrolled_until_it_is_whole() {
     mount(&mut scene, root, 300.0, 400.0, 1.0);
     let mut reveal = |label: &str| {
         access::perform(find(label).id, AccessAction::Reveal);
-        placing::flush(&mut scene, 300.0, 400.0, 1.0);
+        flush::flush(&mut scene, 300.0, 400.0, 1.0);
         find(label).frame
     };
 
@@ -298,10 +298,10 @@ fn an_element_half_out_of_sight_is_scrolled_until_it_is_whole() {
     reveal("Row 4");
     assert_eq!(down.get(), before, "it was whole already");
     down.set(10_000.0);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     let mut reveal = |label: &str| {
         access::perform(find(label).id, AccessAction::Reveal);
-        placing::flush(&mut scene, 300.0, 400.0, 1.0);
+        flush::flush(&mut scene, 300.0, 400.0, 1.0);
         find(label).frame
     };
     let [x, _, width, _] = reveal("Card 3");
@@ -310,7 +310,7 @@ fn an_element_half_out_of_sight_is_scrolled_until_it_is_whole() {
 
     let gone = find("Card 0").id + (1 << 32);
     access::perform(gone, AccessAction::Reveal);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(across.get(), 20.0, "the element of this id is gone");
 }
 
@@ -323,7 +323,7 @@ fn a_page_turned_while_a_list_coasts_stops_it_there() {
     });
     let root = column().fill().child(rows.fill().position(position));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    let flush = |scene: &mut Scene| placing::flush(scene, 300.0, 400.0, 1.0);
+    let flush = |scene: &mut Scene| flush::flush(scene, 300.0, 400.0, 1.0);
     flush(&mut scene);
     let page = access::elements()[0].id;
 
@@ -380,7 +380,7 @@ fn a_text_written_whole_takes_the_place_of_what_a_field_held() {
     mount(&mut scene, root, 300.0, 400.0, 1.0);
     let mut write = |label: &str, text: &str| {
         access::perform(find(label).id, AccessAction::Write(text.to_owned()));
-        placing::flush(&mut scene, 300.0, 400.0, 1.0);
+        flush::flush(&mut scene, 300.0, 400.0, 1.0);
         let field = find(label);
         (field.value, field.field.and_then(|field| field.selection))
     };
@@ -399,7 +399,7 @@ fn a_text_written_whole_takes_the_place_of_what_a_field_held() {
         ("Paraty 🦀".into(), Some([9, 9])),
         "in UTF-16 units"
     );
-    writing::type_text("!");
+    text_input::type_text("!");
     assert_eq!(city.get(), "Paraty 🦀!", "the cursor was left at the end");
     access::perform(
         find("City").id + (1 << 32),
@@ -420,7 +420,7 @@ fn what_scrolls_is_read_where_it_is_among_the_rest() {
         .child(rows.height(80.0))
         .child(text("Below").height(20.0).shrink(0.0));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
 
     let read = access::elements();
     let labels: Vec<_> = read.iter().map(|one| one.label.as_str()).collect();
@@ -442,7 +442,7 @@ fn an_element_that_shows_another_row_is_told_apart_from_what_it_was() {
 
     for scrolled in (0..60).map(|step| f64::from(step) * 40.0) {
         position.set(scrolled);
-        placing::flush(&mut scene, 300.0, 400.0, 1.0);
+        flush::flush(&mut scene, 300.0, 400.0, 1.0);
         for one in access::elements() {
             let label = told.entry((one.id, one.row)).or_insert(one.label.clone());
             assert_eq!(*label, one.label, "at {scrolled}");
@@ -499,7 +499,7 @@ fn a_switch_a_tab_and_a_slider_say_what_they_are_now() {
     let switch = find("Wi-Fi");
     assert_eq!(switch.state.checked, Some(false));
     access::perform(switch.id, AccessAction::Activate);
-    placing::flush(&mut scene, 300.0, 400.0, 1.0);
+    flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(find("Wi-Fi").state.checked, Some(true), "read anew");
 
     assert!(find("Inbox").state.picked && !find("Sent").state.picked);

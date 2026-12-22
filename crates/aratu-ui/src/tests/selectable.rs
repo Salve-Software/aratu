@@ -2,7 +2,7 @@ use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
 
 use crate::host::handles::HandleStyle;
-use crate::host::{access, gestures, placing, testing, writing};
+use crate::host::{access, flush, gestures, testing, text_input};
 use crate::{Element, column, mount, signal, text, text_area};
 
 const TEXT: &str = "The crabs climb the roots when the tide comes in, and come down to eat \
@@ -21,7 +21,7 @@ const SHIFT: Modifiers = Modifiers {
 };
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, VIEW.0, VIEW.1, 1.0);
+    flush::flush(scene, VIEW.0, VIEW.1, 1.0);
 }
 
 fn open(root: Element, manner: HandleStyle) -> Scene {
@@ -55,7 +55,9 @@ fn word(of: &str) -> (usize, usize) {
 }
 
 fn selected() -> (usize, usize) {
-    let state = writing::text_input().expect("the text has the focus").state;
+    let state = text_input::text_input()
+        .expect("the text has the focus")
+        .state;
     (state.anchor, state.cursor)
 }
 
@@ -94,10 +96,10 @@ fn a_finger_that_stays_selects_a_word_and_brings_no_keyboard() {
         );
 
         assert_eq!(selected(), (start, end), "{manner:?}");
-        assert!(writing::menu().is_some(), "copy, for {manner:?}");
-        assert!(writing::text_input().is_some_and(|input| input.read_only));
-        assert!(!writing::take_keyboard_request());
-        assert_eq!(writing::caret().1, None, "nothing blinks");
+        assert!(text_input::menu().is_some(), "copy, for {manner:?}");
+        assert!(text_input::text_input().is_some_and(|input| input.read_only));
+        assert!(!text_input::take_keyboard_request());
+        assert_eq!(text_input::caret().1, None, "nothing blinks");
     }
 }
 
@@ -106,14 +108,14 @@ fn two_taps_select_a_word_and_another_takes_it_away() {
     let mut scene = open(page(words()), HandleStyle::Drops);
     let (start, end) = word("roots");
     assert!(!tap(&mut scene, point(start + 1), 0.0));
-    assert_eq!(writing::text_input(), None, "a tap selects nothing");
+    assert_eq!(text_input::text_input(), None, "a tap selects nothing");
     assert!(!tap(&mut scene, point(start + 1), 0.2));
     assert_eq!(selected(), (start, end));
-    assert!(writing::menu().is_some());
+    assert!(text_input::menu().is_some());
 
     assert!(!tap(&mut scene, point(start + 1), 5.0));
-    assert_eq!(writing::text_input(), None);
-    assert_eq!(writing::menu(), None);
+    assert_eq!(text_input::text_input(), None);
+    assert_eq!(text_input::menu(), None);
 }
 
 #[test]
@@ -125,7 +127,7 @@ fn a_tap_on_it_goes_to_what_it_is_in() {
     let mut scene = open(page(card), HandleStyle::Drops);
     tap(&mut scene, point(6), 0.0);
     assert_eq!(tapped.get(), 1);
-    assert_eq!(writing::text_input(), None);
+    assert_eq!(text_input::text_input(), None);
 }
 
 #[test]
@@ -161,13 +163,13 @@ fn keys_move_and_select_but_write_nothing() {
     testing::pointer_down(&mut scene, x, y, false, 0.0);
     testing::pointer_up(&scene, x, y, 0.1);
 
-    writing::type_text("x");
-    writing::compose("á");
+    text_input::type_text("x");
+    text_input::compose("á");
     for key in [Key::Backspace, Key::Delete, Key::Enter] {
-        writing::key(key, Modifiers::default());
+        text_input::key(key, Modifiers::default());
     }
-    writing::key(Key::Enter, COMMAND);
-    writing::key(Key::Character('x'), COMMAND);
+    text_input::key(Key::Enter, COMMAND);
+    text_input::key(Key::Character('x'), COMMAND);
     access::perform(access::elements()[0].id, AccessAction::Write("x".into()));
     flush(&mut scene);
     assert_eq!(value.get(), TEXT);
@@ -175,12 +177,12 @@ fn keys_move_and_select_but_write_nothing() {
     assert_eq!(selected(), (4, 4));
     assert_eq!(carets(&scene), []);
 
-    writing::key(Key::Right, SHIFT);
+    text_input::key(Key::Right, SHIFT);
     assert_eq!(selected(), (4, 5));
-    writing::key(Key::Character('a'), COMMAND);
+    text_input::key(Key::Character('a'), COMMAND);
     assert_eq!(selected(), (0, TEXT.len()));
-    writing::key(Key::Escape, Modifiers::default());
-    assert_eq!(writing::text_input(), None);
+    text_input::key(Key::Escape, Modifiers::default());
+    assert_eq!(text_input::text_input(), None);
 }
 
 #[test]
@@ -197,13 +199,13 @@ fn what_the_system_selects_is_taken_and_what_it_writes_is_not() {
         cursor,
         composing: None,
     };
-    writing::restore(state(TEXT, TEXT.len()));
+    text_input::restore(state(TEXT, TEXT.len()));
     assert_eq!(selected(), (0, TEXT.len()), "all of it, as a menu selects");
-    writing::restore(state("cut", 0));
+    text_input::restore(state("cut", 0));
     flush(&mut scene);
     assert_eq!(selected(), (0, TEXT.len()));
     assert_eq!(
-        writing::text_input().map(|input| input.state.text),
+        text_input::text_input().map(|input| input.state.text),
         Some(TEXT.into())
     );
 }
@@ -217,7 +219,7 @@ fn readers_read_it_as_text_that_nothing_focuses() {
     assert_eq!(read[0].field, None);
     access::perform(read[0].id, AccessAction::Activate);
     flush(&mut scene);
-    assert_eq!(writing::text_input(), None);
+    assert_eq!(text_input::text_input(), None);
 }
 
 #[test]

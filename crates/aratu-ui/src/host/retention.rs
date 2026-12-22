@@ -5,8 +5,8 @@ use std::time::Instant;
 use aratu_reactive::signal;
 use aratu_scene::Scene;
 
+use super::flush::flush;
 use super::mounting::mount;
-use super::placing::flush;
 use super::*;
 use crate::{scroll, text};
 

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{QuadKind, Rect, Scene};
 use aratu_shell::{Key, Modifiers};
 
-use crate::host::{baking, mounting, placing, testing, writing};
+use crate::host::{baking, flush, mounting, testing, text_input};
 use crate::{
     Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
     Spring, Transition, animation, batch, column, fling, list, mount, native, row, scroll,
@@ -505,7 +505,7 @@ fn rest(scene: &mut Scene) {
 fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'static str {
     let node = (0..400).find_map(|y| {
         testing::press(scene, 40.0, y as f32);
-        writing::text_input()
+        text_input::text_input()
     });
     if node.is_none() {
         return "nowhere to write";
@@ -513,26 +513,26 @@ fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'stat
     for _ in 0..random.below(6) {
         let key = random.pick(&[Key::Up, Key::Down, Key::Home, Key::End, Key::Backspace]);
         let shift = random.below(3) == 0;
-        writing::key(
+        text_input::key(
             key,
             Modifiers {
                 shift,
                 ..Modifiers::default()
             },
         );
-        writing::type_text(random.pick(&["a", "crab ", "\n", ""]));
+        text_input::type_text(random.pick(&["a", "crab ", "\n", ""]));
         if random.below(2) == 0 {
             flush(scene);
         }
     }
     assert!(note.get().len() < 10_000);
-    writing::leave_field();
+    text_input::leave_field();
     "write"
 }
 
 fn flush(scene: &mut Scene) {
     let (width, height, scale) = testing::view();
-    placing::flush(scene, width, height, scale);
+    flush::flush(scene, width, height, scale);
 }
 
 fn compare(
@@ -588,7 +588,7 @@ fn compare(
                 }
             });
             let (width, height, scale) = now.size;
-            placing::flush(&mut scene, width, height, scale);
+            flush::flush(&mut scene, width, height, scale);
             if more > 0 {
                 story.push(animate(&mut scene, &mut random));
             }

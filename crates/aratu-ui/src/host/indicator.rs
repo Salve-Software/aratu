@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use aratu_layout::Axis;
 use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Track};
 
+use super::flush::snap;
 use super::panes::Pane;
-use super::placing::snap;
 use super::{Host, with};
 use crate::clock;
 

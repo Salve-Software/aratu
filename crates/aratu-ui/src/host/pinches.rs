@@ -3,7 +3,7 @@ use aratu_shell::Pointer;
 
 use super::gestures::Finger;
 use super::gestures::drags::{DragTarget, SLOP, VELOCITY_WINDOW};
-use super::gestures::listeners::{GestureEvents, dispatch};
+use super::gestures::handlers::{GestureEvents, dispatch};
 use super::gestures::pans::PanPhase;
 use super::nodes::NodeRef;
 use super::{Host, with};

@@ -5,7 +5,7 @@ use std::ops::Range;
 use aratu_scene::Rect;
 
 use super::bindings::Binding;
-use super::gestures::listeners::TapHandler;
+use super::gestures::handlers::TapHandler;
 use super::nodes::NodeRef;
 use super::{Host, with};
 use crate::element::props::Prop;

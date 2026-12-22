@@ -2,7 +2,7 @@ use crate::host::testing;
 use aratu_scene::Scene;
 use aratu_shell::AccessAction;
 
-use crate::host::{access, baking, gestures, placing, scrolling, writing};
+use crate::host::{access, baking, flush, gestures, scrolling, text_input};
 use crate::{
     Element, Rgba, Spring, Transition, animation, column, mount, on_cleanup, row, scroll, show,
     signal, text, text_input,
@@ -12,7 +12,7 @@ const NOTE: Rgba = Rgba::rgb(255, 0, 0);
 const REST: Rgba = Rgba::rgb(0, 0, 255);
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 300.0, 400.0, 1.0);
+    flush::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -204,20 +204,20 @@ fn content_on_its_way_out_is_neither_touched_nor_read() {
         read.find(|one| one.label == label).expect("it is read").id
     });
     access::perform(field, AccessAction::Activate);
-    writing::type_text("a");
+    text_input::type_text("a");
     assert_eq!(value.get(), "a");
     testing::pointer_down(&mut scene, 10.0, 10.0, true, 0.0);
 
     shown.set(false);
     flush(&mut scene);
     assert_eq!(access::elements().len(), 0);
-    writing::type_text("b");
+    text_input::type_text("b");
     assert_eq!(value.get(), "a", "the focus left");
     testing::pointer_up(&scene, 10.0, 10.0, 0.1);
     access::perform(undo, AccessAction::Activate);
     assert_eq!(taps.get(), 0, "the finger and the reader were on what left");
-    gestures::listeners::tap(
-        gestures::listeners::tappable_at(&scene, 10.0, 10.0).expect("what is under it"),
+    gestures::handlers::tap(
+        gestures::handlers::tappable_at(&scene, 10.0, 10.0).expect("what is under it"),
     );
     assert_eq!(taps.get(), 100);
 }

@@ -3,8 +3,8 @@
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 
 use super::Host;
+use super::flush::snap;
 use super::nodes::NodeRef;
-use super::placing::snap;
 
 const RADIUS: f32 = 2.0;
 

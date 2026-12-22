@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
 
-use crate::host::{baking, glide, indicator, placing, scrolling, testing};
+use crate::host::{baking, flush, glide, indicator, scrolling, testing};
 use crate::{
     Element, Rgba, Signal, column, fling, list, measured_list, mount, row, scroll, signal, text,
 };
@@ -11,7 +11,7 @@ const RED: Rgba = Rgba::rgb(255, 0, 0);
 const VIEW: (f32, f32) = (400.0, 800.0);
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, VIEW.0, VIEW.1, 1.0);
+    flush::flush(scene, VIEW.0, VIEW.1, 1.0);
 }
 
 fn open(root: Element) -> Scene {

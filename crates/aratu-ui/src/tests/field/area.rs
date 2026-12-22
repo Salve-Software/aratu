@@ -8,7 +8,7 @@ use super::{
     COMMAND, SHIFT, area, boxed, cursor, drawn, field, glyphs, marks, open, press, pressed, typed,
     with,
 };
-use crate::host::{placing, surroundings, testing, writing};
+use crate::host::{environment, flush, testing, text_input};
 use crate::{Element, column, mount, row, scroll, signal, text};
 
 #[test]
@@ -18,12 +18,12 @@ fn an_area_wraps_its_text_and_grows_with_it() {
     assert_eq!(boxed(&scene).h, 36.0, "a row and the padding");
 
     value.set("one two three four five".into());
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     let rows = (boxed(&scene).h - 16.0) / 20.0;
     assert!((2.0..=3.0).contains(&rows), "{rows} rows");
 
     value.set("a\nb\n\nc\n".into());
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(boxed(&scene).h, 116.0, "five rows, two of them empty");
 }
 
@@ -151,11 +151,11 @@ fn a_mouse_selects_by_dragging_and_words_and_lines_by_pressing_again() {
     let mut scene = open(field(value));
     let shown = glyphs(&scene);
     let at = |glyph: usize| shown[glyph].0.x + 0.5;
-    let state = || writing::text_input().expect("a focused field").state;
+    let state = || text_input::text_input().expect("a focused field").state;
     let mouse = |scene: &mut Scene, from: f32, to: f32, now: f64| {
         assert!(testing::pointer_down(scene, from, 35.0, false, now));
         testing::pointer_move(to, 35.0, now + 0.05);
-        placing::flush(scene, 400.0, 200.0, 1.0);
+        flush::flush(scene, 400.0, 200.0, 1.0);
         testing::pointer_up(scene, to, 35.0, now + 0.1);
     };
 
@@ -185,7 +185,7 @@ fn a_finger_that_scrolls_from_a_field_does_not_focus_it() {
     testing::pointer_move(100.0, -40.0, 0.05);
     testing::pointer_up(&scene, 100.0, -40.0, 0.1);
 
-    assert!(writing::text_input().is_none());
+    assert!(text_input::text_input().is_none());
 }
 
 #[test]
@@ -201,9 +201,9 @@ fn a_tap_on_something_with_a_tap_of_its_own_leaves_the_field_focused() {
 
     press(&mut scene, 20.0, 56.0);
     assert_eq!(sent.get(), 1);
-    assert!(writing::text_input().is_some(), "to go on writing");
+    assert!(text_input::text_input().is_some(), "to go on writing");
     press(&mut scene, 20.0, 96.0);
-    assert!(writing::text_input().is_none());
+    assert!(text_input::text_input().is_none());
 }
 
 #[test]
@@ -213,8 +213,8 @@ fn text_wider_than_its_field_follows_the_caret_inside_it() {
     press(&mut scene, 100.0, 35.0);
     typed(&mut scene, &"wide words ".repeat(8));
 
-    let [x, _, width, _] = writing::caret().0.expect("a caret");
-    let [left, _, wide, _] = writing::text_input().expect("a focused field").frame;
+    let [x, _, width, _] = text_input::caret().0.expect("a caret");
+    let [left, _, wide, _] = text_input::text_input().expect("a focused field").frame;
     assert!(
         x + width <= left + wide + 0.5 && x > left + wide - 12.0,
         "{x} at the end"
@@ -222,7 +222,7 @@ fn text_wider_than_its_field_follows_the_caret_inside_it() {
     assert_eq!(boxed(&scene).h, 36.0, "on one row");
 
     pressed(&mut scene, Key::Home);
-    let [x, ..] = writing::caret().0.expect("a caret");
+    let [x, ..] = text_input::caret().0.expect("a caret");
     assert_eq!(x, left, "and back to the start");
 }
 
@@ -236,10 +236,10 @@ fn an_area_with_a_limit_scrolls_inside_it() {
 
     typed(&mut scene, "1\n2\n3\n4\n5\n6");
     assert_eq!(boxed(&scene).h, 76.0, "three rows at most");
-    let [_, y, _, height] = writing::caret().0.expect("a caret");
+    let [_, y, _, height] = text_input::caret().0.expect("a caret");
     assert!(y >= 8.0 && y + height <= 68.5, "{y} is in sight");
     with(&mut scene, Key::Up, COMMAND);
-    let [_, y, ..] = writing::caret().0.expect("a caret");
+    let [_, y, ..] = text_input::caret().0.expect("a caret");
     assert_eq!(y, 8.0);
 }
 
@@ -253,19 +253,19 @@ fn the_screen_scrolls_to_a_caret_the_keyboard_would_cover() {
             .position(covered),
     );
     press(&mut scene, 60.0, 168.0);
-    let [_, y, ..] = writing::caret().0.expect("a caret");
+    let [_, y, ..] = text_input::caret().0.expect("a caret");
     assert_eq!(y, 158.0, "in sight where it is");
 
-    surroundings::set_safe_area(crate::Insets {
+    environment::set_safe_area(crate::Insets {
         bottom: 90.0,
         ..crate::Insets::default()
     });
-    placing::flush(&mut scene, 400.0, 200.0, 1.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
 
-    let [_, y, _, height] = writing::caret().0.expect("a caret");
+    let [_, y, _, height] = text_input::caret().0.expect("a caret");
     assert!(y + height <= 110.0, "{y} is over the keyboard");
     assert!(y + height > 95.0, "{y} is no further than it takes");
-    surroundings::set_safe_area(crate::Insets::default());
+    environment::set_safe_area(crate::Insets::default());
 }
 
 #[test]
@@ -288,8 +288,8 @@ fn time_typing_in_a_long_text() {
                 layer.glyphs.flush_styles(|_, _| {});
             }
             let started = std::time::Instant::now();
-            writing::type_text("a");
-            placing::flush(&mut scene, 400.0, 800.0, 3.0);
+            text_input::type_text("a");
+            flush::flush(&mut scene, 400.0, 800.0, 3.0);
             times.push(started.elapsed());
         }
         times.sort();

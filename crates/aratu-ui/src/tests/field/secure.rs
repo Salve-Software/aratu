@@ -2,7 +2,7 @@ use aratu_scene::{Rgba, Scene};
 use aratu_shell::{Key, Modifiers};
 
 use super::{INK, glyphs, marks, press, pressed};
-use crate::host::{access, writing};
+use crate::host::{access, text_input};
 use crate::{Element, Signal, column, mount, signal, text_input};
 
 fn password(value: Signal<String>) -> Element {
@@ -57,13 +57,13 @@ fn a_secure_field_is_neither_copied_nor_read_out() {
         ..Modifiers::default()
     };
 
-    writing::key(Key::Character('a'), command);
-    writing::key(Key::Character('x'), command);
+    text_input::key(Key::Character('a'), command);
+    text_input::key(Key::Character('x'), command);
 
     assert_eq!(value.get(), "abc", "cutting takes nothing");
     let read = access::elements();
     assert_eq!(read[0].value, "\u{2022}\u{2022}\u{2022}");
-    let input = writing::text_input().expect("a focused field");
+    let input = text_input::text_input().expect("a focused field");
     assert!(input.secure);
     assert_eq!(
         input.state.text, "abc",

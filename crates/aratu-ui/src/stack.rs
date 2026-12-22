@@ -5,7 +5,7 @@ use aratu_shell::BackPreview;
 
 use crate::animation::spring_then;
 use crate::back::{Visibility, on_back_previewed};
-use crate::host::{access, writing};
+use crate::host::{access, text_input};
 use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, row, stop_animation};
 
 const COVERED_SHIFT: f32 = 0.3;
@@ -73,7 +73,7 @@ impl<T: 'static> Stack<T> {
 
     /// Opens a screen on top of the current one, with an animation.
     pub fn push(self, screen: T) {
-        writing::leave_field();
+        text_input::leave_field();
         batch(|| {
             let depth = self.depth.get_untracked();
             self.screens.update(|screens| {
@@ -97,7 +97,7 @@ impl<T: 'static> Stack<T> {
         if depth == 1 {
             return false;
         }
-        writing::leave_field();
+        text_input::leave_field();
         self.grabbed.set(None);
         self.depth.set(depth - 1);
         self.animate_to((depth - 2) as f32, None);
@@ -110,7 +110,7 @@ impl<T: 'static> Stack<T> {
         if depth == 1 {
             return false;
         }
-        writing::leave_field();
+        text_input::leave_field();
         batch(|| {
             self.screens.update(|screens| {
                 screens.entries.truncate(depth);
@@ -149,7 +149,7 @@ impl<T: 'static> Stack<T> {
         match self.grabbed.get_untracked() {
             Some(from) => from,
             None => {
-                writing::leave_field();
+                text_input::leave_field();
                 stop_animation(self.position);
                 self.drop_closed();
                 let from = self.position.get_untracked();

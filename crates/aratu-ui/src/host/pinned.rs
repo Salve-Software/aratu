@@ -6,7 +6,7 @@ use aratu_scene::Scene;
 
 use super::Host;
 use super::bindings::Binding;
-use super::regions::DeferredWork;
+use super::dynamic::DeferredWork;
 use super::rows::make_absolute;
 use crate::element::{Element, column};
 

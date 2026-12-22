@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
 
-use super::light::CulledItem;
+use super::culling::CulledItem;
 use super::{Host, with};
 use crate::{animation, clock};
 

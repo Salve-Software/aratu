@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 
 use crate::clock;
 use crate::host::Host;
-use crate::host::placing::{intersection, snap};
+use crate::host::flush::{intersection, snap};
 
 const BLINK: Duration = Duration::from_millis(530);
 pub(crate) const CARET_WIDTH: f32 = 2.0;

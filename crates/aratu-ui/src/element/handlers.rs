@@ -1,9 +1,9 @@
 //! Gesture handlers.
 
 use super::Element;
-use crate::host::gestures::aims::TapPosition;
-use crate::host::gestures::listeners::{DoubleTapHandler, PressHandler, StepHandler, TapHandler};
+use crate::host::gestures::handlers::{DoubleTapHandler, PressHandler, StepHandler, TapHandler};
 use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
+use crate::host::gestures::targets::TapPosition;
 use crate::host::pinches::{Pinch, PinchHandler};
 
 #[derive(Default)]

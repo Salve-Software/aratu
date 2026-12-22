@@ -6,8 +6,8 @@ use aratu_reactive::{Signal, signal, unowned};
 
 use super::bindings::{Binding, ReactiveMotion, bind};
 use super::elastic::Elastic;
+use super::layout_animation::SpringStart;
 use super::panes::Pane;
-use super::shift::SpringStart;
 use super::{Host, with};
 use crate::Spring;
 

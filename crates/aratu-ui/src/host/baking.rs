@@ -7,8 +7,8 @@ use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Scene, Track};
 
 use super::bindings::ReactiveMotion;
+use super::flush::flush;
 use super::glide::Glide;
-use super::placing::flush;
 use super::{Host, with};
 use crate::animation::{self, Trajectory};
 use crate::clock;

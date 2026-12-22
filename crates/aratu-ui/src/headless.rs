@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::Scene;
 use aratu_shell::{Access, Key, Modifiers, Pointer, Role};
 
-use crate::host::{access, gestures, mounting, placing, scrolling, writing};
+use crate::host::{access, flush, gestures, mounting, scrolling, text_input};
 use crate::{Element, animation, back, background, clock, task, timer};
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -139,7 +139,7 @@ impl Headless {
 
     /// Returns the selected text, if any.
     pub fn selected(&self) -> Option<String> {
-        let state = writing::text_input()?.state;
+        let state = text_input::text_input()?.state;
         let ends = [state.anchor, state.cursor];
         let [from, to] = [ends[0].min(ends[1]), ends[0].max(ends[1])];
         Some(state.text.get(from..to)?.to_owned())
@@ -147,12 +147,12 @@ impl Headless {
 
     /// Types into the focused field.
     pub fn type_text(&mut self, text: &str) {
-        writing::type_text(text);
+        text_input::type_text(text);
         self.flush();
     }
 
     pub fn press_key(&mut self, key: Key, modifiers: Modifiers) {
-        writing::key(key, modifiers);
+        text_input::key(key, modifiers);
         self.flush();
     }
 
@@ -209,7 +209,7 @@ impl Headless {
     fn flush(&mut self) {
         task::run_ready();
         let (width, height, scale) = self.size;
-        placing::flush(&mut self.scene, width, height, scale);
+        flush::flush(&mut self.scene, width, height, scale);
     }
 }
 

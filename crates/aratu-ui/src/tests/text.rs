@@ -3,7 +3,7 @@ mod timings;
 
 use aratu_scene::{Rect, Scene};
 
-use crate::host::{mounting, placing, surroundings};
+use crate::host::{environment, flush, mounting};
 use crate::{Rgba, TextAlign, column, row, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
@@ -38,7 +38,7 @@ fn a_label_puts_one_glyph_per_character_inside_its_own_box() {
             .padding(10.0)
             .child(text("Hi").font_size(20.0)),
     );
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
 
@@ -65,7 +65,7 @@ fn a_label_cut_to_one_line_stays_one_line_tall_in_a_narrow_box() {
                 .child(text("a sentence too long for its box").max_lines(1)),
         ),
     );
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
 
@@ -100,7 +100,7 @@ fn a_label_in_an_item_that_shrinks_wraps_inside_its_share_of_the_row() {
                 ),
         ),
     );
-    placing::flush(&mut scene, 400.0, 400.0, 1.0);
+    flush::flush(&mut scene, 400.0, 400.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
     let right = glyphs
@@ -132,7 +132,7 @@ fn a_label_with_padding_draws_inside_it() {
                 .background(Rgba::WHITE),
         ),
     );
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
     let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
@@ -157,7 +157,7 @@ fn a_label_with_padding_is_as_tall_as_one_in_a_box_with_it() {
         let mark = row().size(10.0, 10.0).background(Rgba::BLACK);
         let page = column().width(width).child(padded).child(mark);
         mounting::mount(&mut scene, column().fill().child(page));
-        placing::flush(&mut scene, 400.0, 800.0, 1.0);
+        flush::flush(&mut scene, 400.0, 800.0, 1.0);
         let glyphs = changed_glyph_rects(&mut scene);
         (glyphs, scene.layers()[0].quads.rects().to_vec())
     };
@@ -179,7 +179,7 @@ fn a_bold_label_is_wider_than_a_regular_one() {
             .child(text("Crab"))
             .child(text("Crab").bold()),
     );
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
     let (regular, bold) = glyphs.split_at(4);
@@ -198,10 +198,10 @@ fn a_label_is_set_in_its_font_or_in_that_of_the_app() {
     let menlo: &FontFamily = Box::leak(Box::new(FontFamily::new(files)));
     let steps = |of_app: Option<&'static FontFamily>, label: crate::Element| {
         mounting::reset();
-        surroundings::set_font(of_app);
+        environment::set_font(of_app);
         let mut scene = Scene::new();
         mounting::mount(&mut scene, column().fill().child(label.font_size(20.0)));
-        placing::flush(&mut scene, 400.0, 100.0, 1.0);
+        flush::flush(&mut scene, 400.0, 100.0, 1.0);
         let glyphs = changed_glyph_rects(&mut scene);
         [0, 1].map(|line| glyphs[2 * line + 1].x - glyphs[2 * line].x)
     };
@@ -218,12 +218,12 @@ fn a_label_is_set_in_its_font_or_in_that_of_the_app() {
 #[test]
 fn letters_spaced_apart_leave_room_that_grows_with_the_text() {
     let lefts = |spacing: f32, scale: f32| {
-        surroundings::set_text_scale(scale);
+        environment::set_text_scale(scale);
         let mut scene = Scene::new();
         let label = text("nnn").font_size(20.0).letter_spacing(spacing);
         mounting::mount(&mut scene, column().fill().child(label));
-        placing::flush(&mut scene, 200.0, 100.0, 1.0);
-        surroundings::set_text_scale(1.0);
+        flush::flush(&mut scene, 200.0, 100.0, 1.0);
+        environment::set_text_scale(1.0);
         changed_glyph_rects(&mut scene)
             .iter()
             .map(|rect| rect.x)
@@ -246,7 +246,7 @@ fn centered_text_sits_in_the_middle_of_a_wider_box() {
             .fill()
             .child(text("Hi").width(100.0).text_align(TextAlign::Center)),
     );
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     let glyphs = changed_glyph_rects(&mut scene);
     let left = glyphs[0].x;
@@ -261,10 +261,10 @@ fn glyphs_after(from: (&str, f32), to: (&str, f32), align: TextAlign) -> Vec<Rec
     let label = label.width(move || width.get());
     let mut scene = Scene::new();
     mounting::mount(&mut scene, column().fill().child(label));
-    placing::flush(&mut scene, 400.0, 100.0, 1.0);
+    flush::flush(&mut scene, 400.0, 100.0, 1.0);
     content.set(to.0.to_owned());
     width.set(to.1);
-    placing::flush(&mut scene, 400.0, 100.0, 1.0);
+    flush::flush(&mut scene, 400.0, 100.0, 1.0);
     let rects = scene.layers()[0].glyphs.rects().iter();
     rects.copied().filter(|rect| rect.w > 0.0).collect()
 }
@@ -304,11 +304,11 @@ fn reactive_text_is_reshaped_when_its_signal_changes() {
         &mut scene,
         column().fill().child(text(move || count.get().to_string())),
     );
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
     assert_eq!(scene.layers()[0].glyphs.len(), 1);
 
     count.set(128);
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     assert_eq!(scene.layers()[0].glyphs.len(), 3);
 }
@@ -317,11 +317,11 @@ fn reactive_text_is_reshaped_when_its_signal_changes() {
 fn a_label_that_only_moves_keeps_its_glyphs_and_rasterizes_nothing() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, column().fill().center().child(text("Hi")));
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
     let before = changed_glyph_rects(&mut scene);
     scene.atlas.take_dirty();
 
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     let after = changed_glyph_rects(&mut scene);
 
     assert_eq!(after.len(), before.len());
@@ -343,14 +343,14 @@ fn a_screen_of_many_sizes_draws_every_letter_on_a_dense_display() {
     }
     let counted = move || format!("{letters}{}", size.get());
     mounting::mount(&mut scene, screen.child(text(counted).font_size(40.0)));
-    placing::flush(&mut scene, 4000.0, 2000.0, 3.0);
+    flush::flush(&mut scene, 4000.0, 2000.0, 3.0);
 
     assert_eq!(scene.layers()[0].glyphs.len(), 13 * letters.len() + 1);
     let (width, height) = scene.atlas.size();
     assert!(width * height > 1024 * 1024, "{width} by {height}");
 
     size.set(7);
-    placing::flush(&mut scene, 4000.0, 2000.0, 3.0);
+    flush::flush(&mut scene, 4000.0, 2000.0, 3.0);
     assert_eq!(scene.layers()[0].glyphs.len(), 13 * letters.len() + 1);
 }
 
@@ -367,13 +367,13 @@ fn a_reactive_text_color_repaints_the_glyphs_without_layout() {
             },
         )),
     );
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
     let glyphs = &mut scene.layers_mut()[0].glyphs;
     glyphs.flush_rects(|_, _| {});
     glyphs.flush_styles(|_, _| {});
 
     warm.set(true);
-    let placed = placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    let placed = flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     assert_eq!(placed, 0, "a color needs no layout");
     let glyphs = &mut scene.layers_mut()[0].glyphs;
@@ -405,12 +405,12 @@ fn a_hidden_element_leaves_the_layout_and_the_screen() {
             )
             .child(row().size(20.0, 20.0).background(Rgba::WHITE)),
     );
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(fill_at(&scene, 5.0, 5.0), Rgba::BLACK);
     assert_eq!(scene.layers()[0].glyphs.len(), 2);
 
     hidden.set(true);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(
         fill_at(&scene, 5.0, 5.0),
         Rgba::WHITE,
@@ -419,7 +419,7 @@ fn a_hidden_element_leaves_the_layout_and_the_screen() {
     assert_eq!(scene.layers()[0].glyphs.len(), 0);
 
     hidden.set(false);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(fill_at(&scene, 5.0, 5.0), Rgba::BLACK);
     assert_eq!(scene.layers()[0].glyphs.len(), 2);
 }
@@ -436,11 +436,11 @@ fn a_text_change_revisits_only_the_path_down_to_its_label() {
             .child(row().child(text(move || count.get().to_string())))
             .child(row().wrap().children(tiles)),
     );
-    let mounted = placing::flush(&mut scene, 400.0, 400.0, 1.0);
+    let mounted = flush::flush(&mut scene, 400.0, 400.0, 1.0);
     assert_eq!(mounted, 504, "the first pass places every node");
 
     count.set(2);
-    let placed = placing::flush(&mut scene, 400.0, 400.0, 1.0);
+    let placed = flush::flush(&mut scene, 400.0, 400.0, 1.0);
 
     assert_eq!(placed, 3, "the root, the row and the label");
 }
@@ -455,14 +455,14 @@ fn a_text_change_rewrites_only_the_glyphs_that_differ() {
             .fill()
             .child(text(move || format!("{}{}", "a".repeat(70), last.get()))),
     );
-    placing::flush(&mut scene, 2000.0, 100.0, 1.0);
+    flush::flush(&mut scene, 2000.0, 100.0, 1.0);
     let glyphs = &mut scene.layers_mut()[0].glyphs;
     assert_eq!(glyphs.len(), 71);
     glyphs.flush_rects(|_, _| {});
     glyphs.flush_styles(|_, _| {});
 
     last.set(2);
-    placing::flush(&mut scene, 2000.0, 100.0, 1.0);
+    flush::flush(&mut scene, 2000.0, 100.0, 1.0);
 
     let glyphs = &mut scene.layers_mut()[0].glyphs;
     let mut rewritten = 0;
@@ -490,9 +490,9 @@ fn a_new_key_replaces_a_wrapped_label_with_reactive_text() {
         },
     );
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     keys.set(vec![1]);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
 
     let live = |scene: &Scene| {
         scene
@@ -503,10 +503,10 @@ fn a_new_key_replaces_a_wrapped_label_with_reactive_text() {
     };
     assert_eq!(live(&scene), 2, "only the new text remains");
     name.set(String::new());
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(live(&scene), 0, "the replacement follows its own signal");
     name.set(String::from("A"));
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(live(&scene), 1);
     let mut colors = Vec::new();
     for layer in scene.layers_mut() {
@@ -539,7 +539,7 @@ fn an_emoji_in_a_label_is_a_picture_beside_its_glyphs() {
     assert_eq!([party.w, party.h], [20.0, 20.0]);
 
     content.set(String::from("🎉🎉 and 🌊"));
-    placing::flush(&mut scene, 300.0, 100.0, 2.0);
+    flush::flush(&mut scene, 300.0, 100.0, 2.0);
     assert_eq!(scene[layer].pictures.len(), 3);
     assert_eq!(
         scene.images.len(),
@@ -548,6 +548,6 @@ fn an_emoji_in_a_label_is_a_picture_beside_its_glyphs() {
     );
 
     content.set(String::from("plain"));
-    placing::flush(&mut scene, 300.0, 100.0, 2.0);
+    flush::flush(&mut scene, 300.0, 100.0, 2.0);
     assert_eq!(scene[layer].pictures.len(), 0);
 }

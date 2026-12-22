@@ -1,6 +1,6 @@
 use aratu_scene::{Guest, Rect, Scene};
 
-use crate::host::{guests, placing, testing};
+use crate::host::{flush, native_views, testing};
 use crate::{Element, NativeView, Rgba, column, mount, native, row, scroll, show, signal, text};
 
 const WHITE: Rgba = Rgba::rgb(255, 255, 255);
@@ -10,7 +10,7 @@ fn view() -> Element {
 }
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 200.0, 200.0, 1.0);
+    flush::flush(scene, 200.0, 200.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -30,7 +30,7 @@ fn guests(scene: &Scene) -> Vec<(Guest, [f32; 2])> {
 
 fn news() -> (Vec<u32>, Vec<u32>) {
     let (came, left): (Vec<_>, Vec<_>) =
-        (guests::guest_news().into_iter()).partition(|(_, view)| view.is_some());
+        (native_views::guest_news().into_iter()).partition(|(_, view)| view.is_some());
     let numbers = |news: Vec<(u32, _)>| news.into_iter().map(|(number, _)| number).collect();
     (numbers(came), numbers(left))
 }
@@ -83,7 +83,7 @@ fn what_is_painted_after_a_view_goes_over_it_and_takes_its_touches() {
             .child(badge),
     );
     let scene = open(root);
-    let at = |x, y| guests::guest_at(&scene, x, y);
+    let at = |x, y| native_views::guest_at(&scene, x, y);
     assert_eq!(at(50.0, 40.0), Some((0, [50.0, 40.0])));
     assert_eq!(at(15.0, 15.0), None, "under the badge");
     assert_eq!(at(120.0, 20.0), None, "beside it");
@@ -109,17 +109,17 @@ fn a_view_scrolls_and_is_cut_with_what_it_is_in() {
     let mut scene = open(root);
     assert_eq!(guests(&scene)[0].1, [0.0, 60.0]);
     assert_eq!(
-        guests::guest_at(&scene, 20.0, 90.0),
+        native_views::guest_at(&scene, 20.0, 90.0),
         Some((0, [20.0, 30.0])),
         "in sight"
     );
-    assert_eq!(guests::guest_at(&scene, 20.0, 110.0), None, "cut");
+    assert_eq!(native_views::guest_at(&scene, 20.0, 110.0), None, "cut");
 
     position.set(40.0);
     flush(&mut scene);
     assert_eq!(guests(&scene)[0].1, [0.0, 20.0]);
     assert_eq!(
-        guests::guest_at(&scene, 20.0, 90.0),
+        native_views::guest_at(&scene, 20.0, 90.0),
         Some((0, [20.0, 70.0]))
     );
     let id = scene
@@ -136,14 +136,17 @@ fn a_touch_on_content_that_goes_on_by_itself_stops_it() {
     let views = (0..30).map(|_| view().size(200.0, 50.0));
     let root = scroll().position(position).fill().children(views);
     let mut scene = open(root);
-    assert!(guests::guest_at(&scene, 50.0, 50.0).is_some());
+    assert!(native_views::guest_at(&scene, 50.0, 50.0).is_some());
     crate::fling(position, 1_000.0);
     assert!(testing::coast(0.016));
     flush(&mut scene);
-    assert_eq!(guests::guest_at(&scene, 50.0, 50.0), None);
+    assert_eq!(native_views::guest_at(&scene, 50.0, 50.0), None);
     testing::press(&mut scene, 50.0, 50.0);
     flush(&mut scene);
-    assert!(guests::guest_at(&scene, 50.0, 50.0).is_some(), "at rest");
+    assert!(
+        native_views::guest_at(&scene, 50.0, 50.0).is_some(),
+        "at rest"
+    );
 }
 
 #[test]
@@ -187,7 +190,11 @@ fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
     };
     let sheet_over = show(move || sheet.get(), over).absolute().inset(0.0);
     let mut scene = open(column().fill().child(page).child(sheet_over));
-    let reach = |scene: &Scene| guests::guest_reaches(scene).pop().map(|(_, reach)| reach);
+    let reach = |scene: &Scene| {
+        native_views::guest_reaches(scene)
+            .pop()
+            .map(|(_, reach)| reach)
+    };
 
     let whole = reach(&scene).expect("nothing over it");
     assert_eq!(whole.rect, Rect::new(0.0, 0.0, 200.0, 150.0));
@@ -197,7 +204,7 @@ fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
     let part = reach(&scene).expect("above the sheet");
     assert_eq!(part.excluded, [Rect::new(0.0, 120.0, 200.0, 30.0)]);
     for y in [10.0, 119.0, 121.0, 149.0] {
-        let hits = guests::guest_at(&scene, 50.0, y).is_some();
+        let hits = native_views::guest_at(&scene, 50.0, y).is_some();
         assert_eq!(part.contains(50.0, y), hits, "at {y}");
     }
 

@@ -3,8 +3,8 @@
 use aratu_scene::{LayerId, Placement, QuadId, Rect, Scene};
 
 use super::Host;
+use super::flush::{intersection, snap};
 use super::panes::Pane;
-use super::placing::{intersection, snap};
 
 pub(super) struct BoxStretch {
     node: usize,

@@ -6,7 +6,7 @@ use aratu_shell::{EditState, Keyboard};
 use aratu_text::Position;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::marks::TextMarks;
+use super::caret::TextMarks;
 use crate::editing::Editing;
 use crate::element::fields::{FieldSpec, Submit};
 

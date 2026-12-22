@@ -8,8 +8,8 @@ use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSyste
 
 use super::Host;
 use super::bindings::Binding;
-use super::light::{CulledItem, Instance};
-use super::surroundings::current_text_scale;
+use super::culling::{CulledItem, Instance};
+use super::environment::current_text_scale;
 use crate::element::props::Prop;
 use crate::element::texts::{TextContent, TextSpec, TypefaceSpec};
 

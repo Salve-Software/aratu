@@ -1,9 +1,9 @@
 //! Turns pointer events into taps, presses, pans and scrolls.
 
-pub(crate) mod aims;
 pub(crate) mod drags;
-pub(crate) mod listeners;
+pub(crate) mod handlers;
 pub(crate) mod pans;
+pub(crate) mod targets;
 
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
@@ -12,10 +12,10 @@ use super::links::tap_link;
 use super::nodes::NodeRef;
 use super::pinches::ActivePinch;
 use super::{Host, with};
-use aims::{PressStreak, PressTargets, TapPosition};
 use drags::{Drag, DragOutcome, DragTarget};
-use listeners::{GestureEvents, call, dispatch, set_pressed, tap, tappable_at};
+use handlers::{GestureEvents, call, dispatch, set_pressed, tap, tappable_at};
 use pans::{Pan, PanPhase};
+use targets::{PressStreak, PressTargets, TapPosition};
 
 pub(crate) struct Finger {
     pub(super) pointer: Pointer,

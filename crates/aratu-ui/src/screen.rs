@@ -5,8 +5,8 @@ use aratu_shell::{Access, AccessAction, App, Cx, Input, Key, Tick};
 use aratu_text::FontFamily;
 
 use crate::host::{
-    access, baking, compact, detail, gestures, glide, guests, indicator, mounting, pictures,
-    pinches, placing, scrolling, surroundings, writing,
+    access, baking, compact, detail, environment, flush, gestures, glide, indicator, mounting,
+    native_views, pictures, pinches, scrolling, text_input,
 };
 use crate::{Element, animation, back, clock, link, saved, task, timer};
 
@@ -39,19 +39,19 @@ impl<R, F> ScreenApp<R, F> {
         if cx.scene.is_dirty() {
             cx.access_changed();
         }
-        let (caret, blink) = writing::caret();
-        let (menu, revision) = (writing::menu(), writing::fields_revision());
+        let (caret, blink) = text_input::caret();
+        let (menu, revision) = (text_input::menu(), text_input::fields_revision());
         if (caret, menu, revision) != (self.caret, self.menu, self.revision) {
             (self.caret, self.menu, self.revision) = (caret, menu, revision);
-            cx.set_text_input(writing::text_input());
+            cx.set_text_input(text_input::text_input());
         }
-        for (number, view) in guests::guest_news() {
+        for (number, view) in native_views::guest_news() {
             match view {
                 Some(view) => cx.show_view(number, view),
                 None => cx.drop_view(number),
             }
         }
-        if writing::take_keyboard_request() {
+        if text_input::take_keyboard_request() {
             cx.show_keyboard();
         }
         if access::take_screen_change() {
@@ -73,7 +73,7 @@ impl<R, F> ScreenApp<R, F> {
             indicator::next_indicator_fade(),
             detail::sharpen_due(),
             compact::compact_due(),
-            writing::next_autoscroll(),
+            text_input::next_autoscroll(),
             timer::next(),
         ];
         for at in wakes.into_iter().flatten() {
@@ -89,10 +89,10 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
     fn start(&mut self, cx: &mut Cx) {
         pictures::set_waker(cx.waker());
         task::set_waker(cx.waker());
-        surroundings::set_font(self.font);
-        surroundings::set_safe_area(cx.view.safe_area);
-        surroundings::set_appearance(cx.view.appearance);
-        surroundings::set_text_scale(cx.view.text_scale);
+        environment::set_font(self.font);
+        environment::set_safe_area(cx.view.safe_area);
+        environment::set_appearance(cx.view.appearance);
+        environment::set_text_scale(cx.view.text_scale);
         if let Some(root) = self.root.take() {
             aratu_shell::trace::within(c"mount", || mounting::mount(cx.scene, root()));
         }
@@ -146,13 +146,13 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
                 pinches::spread(cx.scene, [x, y], scale, turn, now);
             }
             Input::PinchEnd => pinches::spread_ended(now),
-            Input::Life(life) => surroundings::set_app_state(cx.scene, life),
-            Input::LowMemory => surroundings::free_memory(cx.scene),
-            Input::Key { key, modifiers } => writing::key(key, modifiers),
-            Input::Text(text) => writing::type_text(&text),
-            Input::Compose(text) => writing::compose(&text),
-            Input::Edit(state) => writing::restore(state),
-            Input::MenuClosed => writing::close_menu(),
+            Input::Life(life) => environment::set_app_state(cx.scene, life),
+            Input::LowMemory => environment::free_memory(cx.scene),
+            Input::Key { key, modifiers } => text_input::key(key, modifiers),
+            Input::Text(text) => text_input::type_text(&text),
+            Input::Compose(text) => text_input::compose(&text),
+            Input::Edit(state) => text_input::restore(state),
+            Input::MenuClosed => text_input::close_menu(),
             Input::Woken => timer::run_due(clock::now()),
             Input::Resize => {}
         }
@@ -165,11 +165,11 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
     }
 
     fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
-        guests::guest_at(scene, x, y)
+        native_views::guest_at(scene, x, y)
     }
 
     fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
-        guests::guest_reaches(scene)
+        native_views::guest_reaches(scene)
     }
 
     fn save(&mut self) -> Vec<u8> {
@@ -197,7 +197,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
         if gestures::fire_long_presses(self.started.elapsed().as_secs_f64()) {
             cx.long_pressed();
         }
-        writing::autoscroll(clock::now());
+        text_input::autoscroll(clock::now());
         timer::run_due(clock::now());
         let animating = (self.on_frame)(tick);
         scrolling::advance_inertia(
@@ -216,8 +216,8 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
 
 pub(crate) fn flush(cx: &mut Cx) {
     task::run_ready();
-    surroundings::set_safe_area(cx.view.safe_area);
-    surroundings::set_appearance(cx.view.appearance);
-    surroundings::set_text_scale(cx.view.text_scale);
-    placing::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
+    environment::set_safe_area(cx.view.safe_area);
+    environment::set_appearance(cx.view.appearance);
+    environment::set_text_scale(cx.view.text_scale);
+    flush::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
 }

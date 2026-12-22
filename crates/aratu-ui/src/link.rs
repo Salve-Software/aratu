@@ -55,7 +55,7 @@ mod tests {
     use aratu_scene::Scene;
 
     use super::*;
-    use crate::host::placing;
+    use crate::host::flush;
     use crate::{Signal, column, mount, show, signal};
 
     fn note(seen: Signal<Vec<String>>, by: &'static str) -> impl FnMut(&str) + 'static {
@@ -81,10 +81,10 @@ mod tests {
         assert_eq!(seen.get(), ["app mail:1"], "the one it started for");
 
         inside.set(true);
-        placing::flush(&mut scene, 100.0, 100.0, 1.0);
+        flush::flush(&mut scene, 100.0, 100.0, 1.0);
         open("mail:2");
         inside.set(false);
-        placing::flush(&mut scene, 100.0, 100.0, 1.0);
+        flush::flush(&mut scene, 100.0, 100.0, 1.0);
         open("mail:2");
         assert_eq!(seen.get()[1..], ["sheet mail:2", "app mail:2"]);
     }

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::Scene;
 
 use super::glyph_sizes;
-use crate::host::{mounting, placing, scrolling};
+use crate::host::{flush, mounting, scrolling};
 use crate::{Rgba, column, list, row, scroll, signal, text};
 
 #[test]
@@ -21,7 +21,7 @@ fn time_a_label_change() {
                 .child(text(move || format!("{} of 180 lit", count.get())).font_size(14.0)),
         ),
     );
-    placing::flush(&mut scene, 432.0, 900.0, 2.0);
+    flush::flush(&mut scene, 432.0, 900.0, 2.0);
 
     let rounds = 5000;
     let (mut write, mut flush) = (Duration::ZERO, Duration::ZERO);
@@ -29,7 +29,7 @@ fn time_a_label_change() {
         let start = Instant::now();
         count.set(round * 7 % 180);
         let written = Instant::now();
-        placing::flush(&mut scene, 432.0, 900.0, 2.0);
+        flush::flush(&mut scene, 432.0, 900.0, 2.0);
         write += written - start;
         flush += written.elapsed();
     }
@@ -54,12 +54,12 @@ fn time_keyed_rows() {
         },
     );
     mounting::mount(&mut scene, rows);
-    placing::flush(&mut scene, 432.0, 900.0, 2.0);
+    flush::flush(&mut scene, 432.0, 900.0, 2.0);
 
     let mut step = |name: &str, list: Vec<u32>| {
         let start = Instant::now();
         items.set(list);
-        placing::flush(&mut scene, 432.0, 900.0, 2.0);
+        flush::flush(&mut scene, 432.0, 900.0, 2.0);
         println!("{name}: {:?}", start.elapsed());
     };
     let first: Vec<u32> = (0..1_000).collect();
@@ -95,7 +95,7 @@ fn time_list_scrolling() {
             )
     });
     mounting::mount(&mut scene, rows.fill().gap(8.0));
-    placing::flush(&mut scene, 432.0, 900.0, 2.0);
+    flush::flush(&mut scene, 432.0, 900.0, 2.0);
 
     let rounds = 2_000;
     for (name, by) in [("12 points", 12.0), ("72 points, a row each", 72.0)] {
@@ -103,7 +103,7 @@ fn time_list_scrolling() {
         for _ in 0..rounds {
             let start = Instant::now();
             scrolling::scroll_at(&scene, 200.0, 400.0, 0.0, by);
-            placing::flush(&mut scene, 432.0, 900.0, 2.0);
+            flush::flush(&mut scene, 432.0, 900.0, 2.0);
             spent += start.elapsed();
         }
         println!("{name}: {:?} a frame", spent / rounds);
@@ -126,15 +126,15 @@ fn create_and_clear_rows(label: fn(u32) -> String) -> f64 {
         },
     );
     mounting::mount(&mut scene, rows);
-    placing::flush(&mut scene, 432.0, 900.0, 2.0);
+    flush::flush(&mut scene, 432.0, 900.0, 2.0);
     let mut rounds = Vec::new();
     for round in 0..150_u32 {
         let first = round * 1_000;
         let start = Instant::now();
         items.set((first..first + 1_000).collect());
-        placing::flush(&mut scene, 432.0, 900.0, 2.0);
+        flush::flush(&mut scene, 432.0, 900.0, 2.0);
         items.set(Vec::new());
-        placing::flush(&mut scene, 432.0, 900.0, 2.0);
+        flush::flush(&mut scene, 432.0, 900.0, 2.0);
         rounds.push(start.elapsed().as_secs_f64() * 1e3);
     }
     rounds.sort_by(f64::total_cmp);
@@ -172,11 +172,11 @@ fn time_drawing_a_grown_screen_of_text_anew() {
         for round in 0..10 {
             for set in [by, 1.0] {
                 grown.set(set);
-                placing::flush(&mut scene, 390.0, 844.0, 3.0);
+                flush::flush(&mut scene, 390.0, 844.0, 3.0);
                 std::thread::sleep(Duration::from_millis(150));
                 let before = glyph_sizes(&scene);
                 let start = Instant::now();
-                placing::flush(&mut scene, 390.0, 844.0, 3.0);
+                flush::flush(&mut scene, 390.0, 844.0, 3.0);
                 let took = start.elapsed().as_secs_f64() * 1e3;
                 assert_ne!(glyph_sizes(&scene), before, "drawn anew in round {round}");
                 if set == by {

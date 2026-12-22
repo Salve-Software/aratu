@@ -4,10 +4,10 @@ use aratu_scene::{Rect, Scene};
 use aratu_shell::trace::within;
 
 use super::baking::{is_baked, unbake};
-use super::ending::laggards;
-use super::keys::{animate_in, refresh_keys};
-use super::light::CulledItem;
-use super::regions::run_deferred;
+use super::culling::CulledItem;
+use super::dynamic::run_deferred;
+use super::end_lag::laggards;
+use super::keyed_rows::{animate_in, refresh_keys};
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::{Host, with};

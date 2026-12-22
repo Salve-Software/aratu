@@ -5,7 +5,7 @@ use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
 use super::scrolling::advance_inertia_by;
-use super::{Host, light, with};
+use super::{Host, culling, with};
 use crate::clock;
 
 pub(crate) fn press(scene: &mut Scene, x: f32, y: f32) -> bool {
@@ -26,7 +26,7 @@ pub(crate) fn set_manner(manner: HandleStyle) {
 }
 
 pub(crate) fn set_culling(on: bool) {
-    light::CULLING.set(on);
+    culling::CULLING.set(on);
 }
 
 pub(crate) fn rewind_fields() {

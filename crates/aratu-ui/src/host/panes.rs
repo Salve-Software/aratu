@@ -5,16 +5,16 @@ use aratu_reactive::{Effect, Scope, Signal};
 use aratu_scene::{LayerId, Placement, Rect, Scene, Transform};
 use rustc_hash::FxHashMap;
 
+use super::box_stretch::BoxStretch;
+use super::culling::PackedItem;
+use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
-use super::ending::EndLag;
+use super::end_lag::EndLag;
 use super::indicator::Indicator;
-use super::light::PackedItem;
 use super::momentum::Momentum;
 use super::pinned::StickyRange;
-use super::regions::{KeyedChildren, ShowRegion};
 use super::rows::Rows;
-use super::stretch::BoxStretch;
-use super::{Host, light};
+use super::{Host, culling};
 
 pub(super) struct Pane {
     pub(super) node: Option<usize>,
@@ -274,7 +274,7 @@ impl Host {
         };
         let mut pane = Pane::new(node, parent);
         let within = self.panes.all.get(parent).is_some_and(|outer| outer.culls);
-        pane.culls = light::may_cull() && (node.is_some() || within);
+        pane.culls = culling::may_cull() && (node.is_some() || within);
         pane.owner = match self.panes.all.is_empty() {
             true => None,
             false => self.panes.mounting.or(self.panes[parent].owner),

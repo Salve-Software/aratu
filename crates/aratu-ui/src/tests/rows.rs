@@ -5,7 +5,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::panes::scrolled;
 use super::{BLUE, GREEN, RED, quad_at};
-use crate::host::{gestures, mounting, placing, scrolling};
+use crate::host::{flush, gestures, mounting, scrolling};
 use crate::{Element, Signal, batch, list, mount, row, signal};
 
 fn striped(count: usize) -> Element {
@@ -39,11 +39,11 @@ fn a_reactive_count_grows_from_zero_without_building_offscreen_rows() {
     mount(&mut scene, root, 100.0, 100.0, 1.0);
     assert_eq!(built.get(), 0);
     count.set(2);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(built.get(), 2);
     assert!(scene.hit_test(50.0, 75.0).is_none());
     count.set(100_000);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(built.get(), 6, "four visible rows and two for overscan");
     assert_eq!(quad_at(&scene, 50.0, 75.0).1.fill, RED);
 }
@@ -86,17 +86,17 @@ fn a_shrinking_list_clamps_its_position_with_gaps() {
     let mut scene = Scene::new();
     mount(&mut scene, root, 100.0, 100.0, 1.0);
     position.set(2_000_000.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     count.set(4);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(position.get(), 32.0);
     assert_eq!(quad_at(&scene, 50.0, 90.0).1.fill, GREEN);
     count.set(0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(position.get(), 0.0);
     assert!(scene.hit_test(50.0, 10.0).is_none());
     count.set(1);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(quad_at(&scene, 50.0, 10.0).1.fill, RED);
 }
 
@@ -118,12 +118,12 @@ fn shrinking_disposes_only_rows_past_the_new_count() {
     let mut scene = Scene::new();
     mount(&mut scene, root, 100.0, 100.0, 1.0);
     count.set(2);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(disposed.get(), 2);
     assert_eq!(quad_at(&scene, 50.0, 50.0).1.fill, BLUE);
     assert!(scene.hit_test(50.0, 75.0).is_none());
     count.set(0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(disposed.get(), 4);
 }
 
@@ -131,7 +131,7 @@ fn shrinking_disposes_only_rows_past_the_new_count() {
 fn a_list_mounts_only_the_rows_near_its_box() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, striped(1_000));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert_eq!(
         scene.layers()[1].quads.len(),
@@ -154,7 +154,7 @@ fn a_list_mounts_only_the_rows_near_its_box() {
 fn list_rows_stay_inside_the_padding_of_the_list() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, striped(1_000).padding(16.0).gap(4.0));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert_eq!(
         quad_at(&scene, 50.0, 20.0).0,
@@ -171,10 +171,10 @@ fn list_rows_stay_inside_the_padding_of_the_list() {
 fn rows_that_scroll_out_come_back_showing_what_scrolled_in() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, striped(1_000));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 300.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     let (rect, style) = quad_at(&scene, 50.0, 15.0);
     assert_eq!(rect, Rect::new(0.0, 300.0, 100.0, 30.0), "the eleventh row");
     assert_eq!(style.fill, RED);
@@ -183,7 +183,7 @@ fn rows_that_scroll_out_come_back_showing_what_scrolled_in() {
     assert_eq!(mounted, 8, "two before the box, four in it, two after");
 
     scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 20_000.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(quad_at(&scene, 50.0, 5.0).1.fill, RED, "row 676");
     assert_eq!(quad_at(&scene, 50.0, 15.0).1.fill, GREEN, "row 677");
     assert_eq!(scene.layers()[1].quads.len(), mounted, "the same rows");
@@ -203,12 +203,12 @@ fn a_tap_reaches_the_index_a_row_shows_now() {
         })
     };
     mounting::mount(&mut scene, rows.fill());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 300.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
-    let node = gestures::listeners::tappable_at(&scene, 50.0, 45.0).expect("a row under the point");
-    gestures::listeners::tap(node);
+    let node = gestures::handlers::tappable_at(&scene, 50.0, 45.0).expect("a row under the point");
+    gestures::handlers::tap(node);
 
     assert_eq!(tapped.get(), 11);
 }
@@ -217,10 +217,10 @@ fn a_tap_reaches_the_index_a_row_shows_now() {
 fn rows_stay_exact_twenty_million_points_down() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, striped(1_000_000));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 20_000_000.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     let hit = scene.hit_test(50.0, 15.0).expect("row 666,667");
     let rect = scene[hit.layer].quads.rect(hit.quad).unwrap();

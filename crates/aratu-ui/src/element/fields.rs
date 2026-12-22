@@ -10,7 +10,7 @@ use super::lists::{horizontal_scroll, scroll};
 use super::props::Prop;
 use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
-use crate::host::fields::marks::CARET_WIDTH;
+use crate::host::fields::caret::CARET_WIDTH;
 
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 

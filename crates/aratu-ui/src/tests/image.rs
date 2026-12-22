@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Image, ImageStyle, Rect, Scene};
 use aratu_shell::Waker;
 
-use crate::host::{detail, pictures, placing, surroundings};
+use crate::host::{detail, environment, flush, pictures};
 use crate::{Fit, ImageSource, column, image, signal};
 
 fn solid(width: u32, height: u32) -> Image {
@@ -41,7 +41,7 @@ fn pictures(scene: &Scene) -> Vec<(Rect, ImageStyle)> {
 fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
-        placing::flush(scene, width, height, scale);
+        flush::flush(scene, width, height, scale);
         if !pictures(scene).is_empty() {
             return;
         }
@@ -185,12 +185,12 @@ fn an_image_whose_box_grows_shows_at_its_last_size_until_the_next_is_made() {
     assert_eq!(made(&scene), (16.0, 16));
 
     side.set(128.0);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(made(&scene), (128.0, 16), "the small one, stretched");
     let deadline = Instant::now() + Duration::from_secs(5);
     while made(&scene).1 != 128 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
-        placing::flush(&mut scene, 200.0, 200.0, 1.0);
+        flush::flush(&mut scene, 200.0, 200.0, 1.0);
     }
     assert_eq!(made(&scene), (128.0, 128));
     assert_eq!(scene.images.len(), 2, "the small one among the spares");
@@ -216,7 +216,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
         let mut width = 0;
         while Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
-            placing::flush(scene, 200.0, 200.0, 1.0);
+            flush::flush(scene, 200.0, 200.0, 1.0);
             let shown = pictures(scene);
             width = scene
                 .images
@@ -226,7 +226,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
                 .width();
             if detail::sharpen_due().is_none() && width != 0 {
                 std::thread::sleep(Duration::from_millis(40));
-                placing::flush(scene, 200.0, 200.0, 1.0);
+                flush::flush(scene, 200.0, 200.0, 1.0);
                 let shown = pictures(scene);
                 return scene
                     .images
@@ -241,7 +241,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
     assert_eq!(made(&mut scene), 32);
 
     grown.set(2.5);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert!(
         detail::sharpen_due().is_some(),
         "it waits to see that it stays"
@@ -253,11 +253,11 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
     );
 
     grown.set(200.0);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(made(&mut scene), 1024, "no larger than the image");
 
     grown.set(1.0);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(made(&mut scene), 32);
 }
 
@@ -310,12 +310,12 @@ fn a_wide_image_in_a_tall_box_grows_finer_as_far_as_its_own_width_allows() {
         2.0,
     );
     grown.set(8.0);
-    placing::flush(&mut scene, 200.0, 1_000.0, 2.0);
+    flush::flush(&mut scene, 200.0, 1_000.0, 2.0);
     std::thread::sleep(Duration::from_millis(150));
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut width = 0;
     while width != 1_024 && Instant::now() < deadline {
-        placing::flush(&mut scene, 200.0, 1_000.0, 2.0);
+        flush::flush(&mut scene, 200.0, 1_000.0, 2.0);
         let shown = pictures(&scene);
         width = shown
             .first()
@@ -340,7 +340,7 @@ fn elements_showing_the_same_bytes_at_one_size_share_a_decode() {
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
     settle(&mut scene, 200.0, 100.0, 1.0);
     std::thread::sleep(Duration::from_millis(20));
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     assert_eq!(pictures(&scene).len(), 3);
     assert_eq!(scene.images.len(), 1);
@@ -369,7 +369,7 @@ fn a_reactive_source_switches_the_picture_to_the_other_image() {
     let before = pictures(&scene)[0].1;
 
     flipped.set(true);
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
 
     let after = pictures(&scene)[0].1;
     assert_eq!(before.source, [0, 0, 2, 2]);
@@ -394,7 +394,7 @@ fn an_image_nobody_shows_waits_among_the_spares_until_they_pass_the_budget() {
     assert_eq!(scene.images.len(), 6, "all of them shown");
 
     shown.set(1);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
 
     assert_eq!(pictures(&scene).len(), 1);
     assert_eq!(
@@ -405,7 +405,7 @@ fn an_image_nobody_shows_waits_among_the_spares_until_they_pass_the_budget() {
     assert_eq!(scene.images.bytes(), 5 << 22);
 
     shown.set(2);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(
         scene.images.len(),
         6,
@@ -425,17 +425,17 @@ fn images_no_element_shows_are_let_go_when_the_app_is_out_of_sight() {
     }));
     crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
     shown.set(1);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(scene.images.len(), 3, "two spares");
 
-    surroundings::set_app_state(&mut scene, crate::Life::Inactive);
+    environment::set_app_state(&mut scene, crate::Life::Inactive);
     assert_eq!(scene.images.len(), 3, "still in sight");
-    surroundings::set_app_state(&mut scene, crate::Life::Hidden);
+    environment::set_app_state(&mut scene, crate::Life::Hidden);
     assert_eq!(scene.images.len(), 1, "only the one shown");
     assert_eq!(pictures(&scene).len(), 1);
 
     shown.set(3);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(pictures(&scene).len(), 3, "made again when shown");
 }
 
@@ -450,9 +450,9 @@ fn an_image_no_element_waits_for_any_more_is_not_shown_or_kept() {
     crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
 
     shown.set(false);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     std::thread::sleep(Duration::from_millis(100));
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
 
     assert!(pictures(&scene).is_empty());
     assert_eq!(

@@ -4,7 +4,7 @@ use std::rc::Rc;
 use aratu_scene::{QuadStyle, Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at};
-use crate::host::{mounting, placing};
+use crate::host::{flush, mounting};
 use crate::{Element, Signal, column, list, row, scroll, show, signal};
 
 pub(super) fn framed(between: Element) -> Element {
@@ -21,7 +21,7 @@ fn show_mounts_and_unmounts_its_child_with_the_condition() {
     let open = signal(false);
     let panel = show(move || open.get(), || row().height(30.0).background(RED));
     mounting::mount(&mut scene, framed(panel));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(
         quad_at(&scene, 50.0, 25.0).1.fill,
         GREEN,
@@ -29,7 +29,7 @@ fn show_mounts_and_unmounts_its_child_with_the_condition() {
     );
 
     open.set(true);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(
         quad_at(&scene, 50.0, 25.0),
         (Rect::new(0.0, 20.0, 100.0, 30.0), QuadStyle::fill(RED))
@@ -41,7 +41,7 @@ fn show_mounts_and_unmounts_its_child_with_the_condition() {
     );
 
     open.set(false);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(quad_at(&scene, 50.0, 25.0).1.fill, GREEN);
     assert_eq!(
         scene.hit_test(50.0, 55.0),
@@ -56,9 +56,9 @@ fn what_show_mounts_paints_between_what_is_around_it() {
     let open = signal(false);
     let panel = show(move || open.get(), || row().height(30.0).background(RED));
     mounting::mount(&mut scene, framed(panel));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     open.set(true);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     let depth = |y: f32| {
         let layer = scene.hit_test(50.0, y).unwrap().layer;
@@ -88,17 +88,17 @@ fn what_show_unmounts_stops_reacting() {
         )
     };
     mounting::mount(&mut scene, framed(panel));
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     color.set(GREEN);
     assert_eq!(runs.get(), 2);
 
     open.set(false);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     color.set(BLUE);
     assert_eq!(runs.get(), 2, "its effect was disposed with it");
 
     open.set(true);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(runs.get(), 3);
     assert_eq!(
         quad_at(&scene, 50.0, 25.0).1.fill,
@@ -125,7 +125,7 @@ fn mounting_again_takes_the_slots_the_last_time_left() {
         },
     );
     mounting::mount(&mut scene, framed(panel));
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
     let layers = scene.layers().len();
     let slots =
         |scene: &Scene| -> usize { scene.layers().iter().map(|layer| layer.quads.slots()).sum() };
@@ -143,10 +143,10 @@ fn mounting_again_takes_the_slots_the_last_time_left() {
 
     for _ in 0..20 {
         open.set(false);
-        placing::flush(&mut scene, 100.0, 200.0, 1.0);
+        flush::flush(&mut scene, 100.0, 200.0, 1.0);
         assert_eq!(quad_at(&scene, 50.0, 25.0).1.fill, GREEN, "only the footer");
         open.set(true);
-        placing::flush(&mut scene, 100.0, 200.0, 1.0);
+        flush::flush(&mut scene, 100.0, 200.0, 1.0);
     }
 
     assert_eq!(scene.layers().len(), layers);
@@ -175,7 +175,7 @@ fn each_keeps_one_child_per_item_in_the_order_of_the_list() {
     let items = signal(vec![1, 2, 3]);
     let built = Rc::new(Cell::new(0));
     mounting::mount(&mut scene, bars(items, Rc::clone(&built)));
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
     let bar = |scene: &Scene, y: f32| quad_at(scene, 50.0, y).0;
     assert_eq!(
         bar(&scene, 2.0),
@@ -187,7 +187,7 @@ fn each_keeps_one_child_per_item_in_the_order_of_the_list() {
     assert_eq!(bar(&scene, 40.0), Rect::new(0.0, 35.0, 100.0, 30.0));
 
     items.set(vec![3, 1]);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
     assert_eq!(
         bar(&scene, 10.0),
         Rect::new(0.0, 5.0, 100.0, 30.0),
@@ -202,7 +202,7 @@ fn each_keeps_one_child_per_item_in_the_order_of_the_list() {
     assert_eq!(built.get(), 3, "moving a child does not build it again");
 
     items.set(vec![3, 4, 1]);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
     assert_eq!(
         bar(&scene, 40.0),
         Rect::new(0.0, 35.0, 100.0, 40.0),
@@ -229,7 +229,7 @@ fn a_node_slot_used_again_keeps_nothing_of_its_last_use() {
     mounting::mount(&mut scene, root);
     let show = |scene: &mut Scene, list: Vec<u32>| {
         items.set(list);
-        placing::flush(scene, 100.0, 200.0, 1.0);
+        flush::flush(scene, 100.0, 200.0, 1.0);
     };
     show(&mut scene, (0..10).collect());
     show(&mut scene, (0..5).collect());
@@ -270,11 +270,11 @@ fn a_child_whose_key_left_stops_reacting_and_frees_its_slots() {
         )
     };
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
     assert_eq!(runs.get(), 2);
 
     items.set(vec![2]);
-    placing::flush(&mut scene, 100.0, 200.0, 1.0);
+    flush::flush(&mut scene, 100.0, 200.0, 1.0);
     color.set(GREEN);
     assert_eq!(runs.get(), 3, "only the child that stayed ran again");
 
@@ -283,7 +283,7 @@ fn a_child_whose_key_left_stops_reacting_and_frees_its_slots() {
     let before = slots(&scene);
     for round in 0..20_u32 {
         items.set(vec![2, 100 + round]);
-        placing::flush(&mut scene, 100.0, 200.0, 1.0);
+        flush::flush(&mut scene, 100.0, 200.0, 1.0);
     }
     assert_eq!(
         slots(&scene),

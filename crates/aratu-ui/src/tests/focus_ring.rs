@@ -2,13 +2,13 @@ use crate::host::testing;
 use aratu_scene::{Layer, Rect, Rgba, Scene};
 use aratu_shell::AccessAction;
 
-use crate::host::{access, baking, gestures, placing};
+use crate::host::{access, baking, flush, gestures};
 use crate::{column, list, mount, row, scroll, signal, text};
 
 const MAX_LINE_THICKNESS: Rgba = Rgba::rgb(57, 181, 0);
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 300.0, 400.0, 1.0);
+    flush::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn mark(label: &str, width: f32) {
@@ -128,9 +128,7 @@ fn a_finger_reaches_what_is_under_the_line() {
     flush(&mut scene);
     mark("Press", 4.0);
     flush(&mut scene);
-    gestures::listeners::tap(
-        gestures::listeners::tappable_at(&scene, 1.0, 1.0).expect("the button"),
-    );
+    gestures::handlers::tap(gestures::handlers::tappable_at(&scene, 1.0, 1.0).expect("the button"));
     assert_eq!(taps.get(), 1);
 }
 

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
-use crate::host::{placing, testing};
+use crate::host::{flush, testing};
 use crate::{Rgba, column, mount, row, scroll, show, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -102,7 +102,7 @@ fn a_touch_that_stops_coasting_content_presses_nothing() {
         "the list coasts"
     );
     assert!(testing::coast(0.01));
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(*seen.borrow(), [true, false], "the fling's own press");
 
     testing::pointer_down(&mut scene, 50.0, 100.0, true, 0.05);
@@ -138,7 +138,7 @@ fn a_tap_reaches_no_element_that_took_the_slot_of_the_pressed_one() {
 
     testing::pointer_down(&mut scene, 50.0, 20.0, false, 0.0);
     first.set(false);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     testing::pointer_up(&scene, 50.0, 20.0, 0.1);
 
     assert_eq!(taps.get(), 0, "the element pressed is gone");

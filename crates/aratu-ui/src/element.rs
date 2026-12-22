@@ -1,28 +1,28 @@
 //! The elements that describe a screen, and their properties.
 
 pub(crate) mod access;
+pub(crate) mod decoration;
 pub(crate) mod fields;
-pub(crate) mod fillings;
 pub(crate) mod handlers;
+pub(crate) mod layout;
 pub(crate) mod lists;
-pub(crate) mod looks;
+pub(crate) mod media;
 pub(crate) mod motion;
 pub(crate) mod props;
-pub(crate) mod sizes;
 pub(crate) mod texts;
 
 use aratu_layout::{Axis, Style};
 use aratu_scene::{Corners, Rgba};
 
 use access::AccessSpec;
+use decoration::DecorationSpec;
 use fields::FieldSpec;
-use fillings::Media;
 use handlers::Handlers;
+use layout::LayoutUpdate;
 use lists::{EachSpec, ScrollSpec, ShowSpec};
-use looks::DecorationSpec;
+use media::Media;
 use motion::MotionSpec;
 use props::Prop;
-use sizes::LayoutUpdate;
 use texts::{TextContent, TextSpec};
 
 /// The description of an element and its children, consumed when it is mounted.

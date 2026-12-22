@@ -4,7 +4,7 @@ use aratu_layout::Axis;
 use aratu_scene::{LayerId, Rect, Scene, Transform};
 
 use super::Host;
-use super::placing::intersection;
+use super::flush::intersection;
 
 impl Host {
     fn extent(&self, node: usize, axis: Axis) -> f64 {

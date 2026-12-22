@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Signal, batch};
 
 use crate::host::baking;
-use crate::host::shift::SpringStart;
+use crate::host::layout_animation::SpringStart;
 use crate::spring::{Response, Responses};
 use crate::{Spring, clock};
 

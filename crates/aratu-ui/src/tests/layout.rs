@@ -1,6 +1,6 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::host::placing;
+use crate::host::flush;
 use crate::{Align, Element, Justify, Rgba, column, mount, row, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -98,7 +98,7 @@ fn shares_split_the_room_whatever_is_in_them() {
     assert_eq!(across(&scene), [[0.0, 20.0], [20.0, 90.0], [110.0, 90.0]]);
 
     share.set(2.0);
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
     assert_eq!(across(&scene), [[0.0, 20.0], [20.0, 60.0], [80.0, 120.0]]);
 }
 
@@ -177,7 +177,7 @@ fn a_text_with_no_letters_yet_already_stands_on_the_line() {
     let before = boxes(&scene)[1][1];
 
     written.set("x".to_owned());
-    placing::flush(&mut scene, 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
     assert_eq!(boxes(&scene)[1][1], before);
     assert_eq!(feet(&scene), [30.0]);
 }

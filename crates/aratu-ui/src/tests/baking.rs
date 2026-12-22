@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{Placement, Scene, Track};
 
-use crate::host::{baking, detail, placing};
+use crate::host::{baking, detail, flush};
 use crate::{
     Element, Rgba, Spring, Stack, Transition, animate, animation, column, mount, row, scroll, show,
     signal, spring, stack, text,
@@ -11,7 +11,7 @@ use crate::{
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 400.0, 800.0, 1.0);
+    flush::flush(scene, 400.0, 800.0, 1.0);
 }
 
 fn tracks(scene: &Scene) -> Vec<(usize, Track)> {

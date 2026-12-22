@@ -6,7 +6,7 @@ use aratu_text::{FontFamily, Icon, Weight};
 use crate::Element;
 use crate::element::props::{Fixed, IntoProp, Prop, PropBox};
 use crate::element::texts::{TextContent, text_element};
-use crate::host::gestures::listeners::TapHandler;
+use crate::host::gestures::handlers::TapHandler;
 
 pub(crate) const OBJECT: &str = "\u{fffc}";
 

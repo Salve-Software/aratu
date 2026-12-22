@@ -6,7 +6,7 @@ use aratu_scene::Scene;
 use aratu_shell::BackPreview;
 
 use crate::back::{can_go_back, go_back, preview};
-use crate::host::{access, gestures, placing};
+use crate::host::{access, flush, gestures};
 use crate::{
     Element, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, signal, stack, text,
 };
@@ -41,7 +41,7 @@ fn screen(color: usize) -> Element {
 }
 
 fn flush(scene: &mut Scene) -> usize {
-    placing::flush(scene, THUMB_WIDTH, 800.0, 1.0)
+    flush::flush(scene, THUMB_WIDTH, 800.0, 1.0)
 }
 
 fn settle(scene: &mut Scene) {

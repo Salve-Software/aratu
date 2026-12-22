@@ -3,15 +3,15 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Rect, Scene};
 
 use super::glyph_sizes;
-use crate::host::placing;
+use crate::host::flush;
 use crate::{Signal, column, signal, text};
 
 fn drawn_anew(scene: &mut Scene, before: &[(Rect, [u16; 2])]) -> Vec<(Rect, [u16; 2])> {
-    placing::flush(scene, 200.0, 400.0, 2.0);
+    flush::flush(scene, 200.0, 400.0, 2.0);
     std::thread::sleep(Duration::from_millis(150));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        placing::flush(scene, 200.0, 400.0, 2.0);
+        flush::flush(scene, 200.0, 400.0, 2.0);
         let now = glyph_sizes(scene);
         if now != before || Instant::now() > deadline {
             return now;

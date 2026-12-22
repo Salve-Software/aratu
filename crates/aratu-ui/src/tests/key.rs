@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
-use crate::host::{baking, placing, testing};
+use crate::host::{baking, flush, testing};
 use crate::{
     Element, Rgba, Signal, Spring, Transition, animation, column, list, measured_list, mount, row,
     signal, text,
@@ -12,7 +12,7 @@ use crate::{
 const TALL: f32 = 50.0;
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 300.0, 400.0, 1.0);
+    flush::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {

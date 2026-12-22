@@ -1,7 +1,7 @@
 use crate::host::testing;
 use aratu_scene::{Rect, Scene};
 
-use crate::host::{access, gestures, placing, scrolling};
+use crate::host::{access, flush, gestures, scrolling};
 use crate::{Rgba, column, mount, row, scroll, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -98,7 +98,7 @@ fn an_absolute_element_scrolls_with_its_scroll_element() {
     mount(&mut scene, content, 100.0, 100.0, 1.0);
 
     position.set(50.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     let offsets: Vec<[f32; 2]> = scene
         .order()
@@ -130,8 +130,8 @@ fn a_tap_on_an_absolute_element_reaches_it_and_not_what_is_below() {
     );
     mount(&mut scene, root, 200.0, 200.0, 1.0);
 
-    let node = gestures::listeners::tappable_at(&scene, 50.0, 50.0).expect("something to tap");
-    gestures::listeners::tap(node);
+    let node = gestures::handlers::tappable_at(&scene, 50.0, 50.0).expect("something to tap");
+    gestures::handlers::tap(node);
 
     assert_eq!((above.get(), below.get()), (1, 0));
 }
@@ -147,7 +147,7 @@ fn scrolled_by(scene: &mut Scene, x: f32, y: f32) -> f32 {
     testing::pointer_move(x, y - 20.0, 0.01);
     testing::pointer_move(x, y - 30.0, 0.02);
     testing::pointer_up(scene, x, y - 30.0, 0.5);
-    placing::flush(scene, 200.0, 200.0, 1.0);
+    flush::flush(scene, 200.0, 200.0, 1.0);
     let after = scene.layers().iter().map(|l| l.offset()[1]);
     before.iter().zip(after).map(|(b, a)| b - a).sum()
 }
@@ -197,7 +197,7 @@ fn what_faded_out_is_neither_touched_nor_read() {
     assert_eq!(access::elements().len(), 1);
 
     opacity.set(0.0);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     testing::pointer_down(&mut scene, 50.0, 20.0, true, 0.0);
     testing::pointer_up(&scene, 50.0, 20.0, 0.1);
 
@@ -220,12 +220,12 @@ fn a_slide_moves_an_element_by_its_own_size() {
     assert_eq!(at(&scene), 0.0);
 
     away.set(0.5);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(at(&scene), 50.0);
     assert!(scene.layers()[1].transform().is_identity());
 
     width.set(60.0);
-    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(at(&scene), 30.0, "half of the new width");
 }
 
@@ -244,7 +244,7 @@ fn what_comes_and_goes_after_an_element_with_a_layer_leaves_none_behind() {
     let layers = scene.order().len();
     for next in 1..100 {
         shown.set(next);
-        placing::flush(&mut scene, 200.0, 200.0, 1.0);
+        flush::flush(&mut scene, 200.0, 200.0, 1.0);
         assert_eq!(fill_at(&scene, 15.0, 5.0), Some(GREEN));
     }
     let now = scene.order().len();

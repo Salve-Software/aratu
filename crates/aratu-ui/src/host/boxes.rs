@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 use super::Host;
 use super::bindings::Binding;
 use crate::element::Element;
-use crate::element::looks::{DecorationSpec, Gradient, Shadow};
+use crate::element::decoration::{DecorationSpec, Gradient, Shadow};
 use crate::element::props::Prop;
 
 pub(super) struct Decoration {

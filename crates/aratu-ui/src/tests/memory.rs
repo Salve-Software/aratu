@@ -3,13 +3,13 @@ use std::time::Instant;
 
 use aratu_scene::Scene;
 
-use crate::host::{access, compact, held, placing};
+use crate::host::{access, compact, flush, memory};
 use crate::{Element, Rgba, Stack, animation, column, mount, row, scroll, stack, text};
 
 const GRAY: Rgba = Rgba::rgb(230, 230, 230);
 
 fn flush(scene: &mut Scene) {
-    placing::flush(scene, 400.0, 800.0, 2.0);
+    flush::flush(scene, 400.0, 800.0, 2.0);
 }
 
 fn settle(scene: &mut Scene) {
@@ -49,13 +49,13 @@ fn a_large_screen_that_left_gives_its_slots_back() {
     let mut scene = Scene::new();
     mount(&mut scene, stack(nav, page), 400.0, 800.0, 2.0);
     settle(&mut scene);
-    let home = held::memory_use(&scene);
+    let home = memory::memory_use(&scene);
     nav.push(2_000);
     settle(&mut scene);
-    let large = held::memory_use(&scene);
+    let large = memory::memory_use(&scene);
     nav.pop();
     settle(&mut scene);
-    let back = held::memory_use(&scene);
+    let back = memory::memory_use(&scene);
 
     assert!(large.nodes > 4_000 && large.labels > 2_000, "{large:?}");
     assert_eq!((back.nodes, back.labels), (home.nodes, home.labels));

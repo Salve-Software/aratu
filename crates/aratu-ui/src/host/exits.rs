@@ -5,10 +5,10 @@ use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
 
 use super::Host;
-use super::ending::SpringingContent;
+use super::dynamic::DeferredWork;
+use super::end_lag::SpringingContent;
+use super::layout_animation::{AnimatedLayout, SpringStart};
 use super::nodes::NodeRef;
-use super::regions::DeferredWork;
-use super::shift::{AnimatedLayout, SpringStart};
 use crate::transition::TransitionState;
 
 pub(super) struct ExitingContent {

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::light::CulledItem;
+use super::culling::CulledItem;
 use super::{Host, with};
 
 const MIN_FREED_SLOTS: usize = 1_024;

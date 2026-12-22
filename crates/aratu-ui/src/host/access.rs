@@ -5,12 +5,12 @@ use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, AccessState, 
 use rustc_hash::FxHashMap;
 
 use super::fields::field::Field;
-use super::gestures::listeners::tap;
+use super::flush::intersection;
+use super::focus_ring::FocusRing;
+use super::gestures::handlers::tap;
 use super::links::{LinkRef, tap_link};
-use super::mark::FocusRing;
 use super::nodes::NodeRef;
-use super::placing::intersection;
-use super::writing::apply_outcome;
+use super::text_input::apply_outcome;
 use super::{Host, gestures, with};
 use crate::element::access::AccessSpec;
 use crate::rich::OBJECT;
@@ -322,7 +322,7 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Step(up) => {
             if with(|host| host.is_alive(target) && !host.is_disabled(target.node)) {
-                gestures::listeners::call(target, |host| &mut host.handlers.steps, |step| step(up));
+                gestures::handlers::call(target, |host| &mut host.handlers.steps, |step| step(up));
             }
         }
         AccessAction::Mark { color, width } => {

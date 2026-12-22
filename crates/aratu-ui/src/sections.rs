@@ -58,7 +58,7 @@ mod tests {
     use aratu_scene::Scene;
 
     use super::*;
-    use crate::host::{gestures, placing};
+    use crate::host::{flush, gestures};
     use crate::{Rgba, mount, row, signal};
 
     #[test]
@@ -102,15 +102,15 @@ mod tests {
         mount(&mut scene, root, 100.0, 100.0, 1.0);
         for section in [0, 900, 3] {
             position.set((section * 100) as f64);
-            placing::flush(&mut scene, 100.0, 100.0, 1.0);
+            flush::flush(&mut scene, 100.0, 100.0, 1.0);
             for (y, expected) in [
                 (5.0, SectionRow::Header { section }),
                 (25.0, SectionRow::Item { section, index: 0 }),
                 (99.0, SectionRow::Item { section, index: 1 }),
             ] {
                 let hit =
-                    gestures::listeners::tappable_at(&scene, 50.0, y).expect("a tappable entry");
-                gestures::listeners::tap(hit);
+                    gestures::handlers::tappable_at(&scene, 50.0, y).expect("a tappable entry");
+                gestures::handlers::tap(hit);
                 assert_eq!(tapped.get(), Some(expected));
             }
             assert!(scene.layers()[1].quads.len() <= 7);

@@ -1,7 +1,7 @@
 use aratu_scene::{Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at, settle};
-use crate::host::{mounting, placing, scrolling, testing};
+use crate::host::{flush, mounting, scrolling, testing};
 use crate::{Element, column, row, scroll, signal};
 
 fn framed_list() -> Element {
@@ -20,7 +20,7 @@ fn framed_list() -> Element {
 fn a_scroll_element_shows_its_children_only_inside_its_box() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, framed_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert_eq!(
         quad_at(&scene, 50.0, 25.0).0,
@@ -38,11 +38,11 @@ fn a_scroll_element_shows_its_children_only_inside_its_box() {
 fn scrolling_moves_a_layer_and_places_no_node() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, framed_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     settle(&mut scene);
 
     assert!(scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 45.0));
-    assert_eq!(placing::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+    assert_eq!(flush::flush(&mut scene, 100.0, 100.0, 1.0), 0);
 
     assert_eq!(
         quad_at(&scene, 50.0, 25.0).0,
@@ -61,14 +61,14 @@ fn scrolling_moves_a_layer_and_places_no_node() {
 fn scrolling_stops_at_both_ends() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, framed_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert!(scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 1_000.0));
     assert!(
         !scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 1.0),
         "already at the end"
     );
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(
         quad_at(&scene, 50.0, 85.0).0,
         Rect::new(0.0, 290.0, 100.0, 30.0),
@@ -101,7 +101,7 @@ fn fling(scene: &Scene, from: f32) -> bool {
 }
 
 pub(super) fn scrolled(scene: &mut Scene, layer: usize) -> f32 {
-    placing::flush(scene, 100.0, 100.0, 1.0);
+    flush::flush(scene, 100.0, 100.0, 1.0);
     -scene.layers()[layer].offset()[1]
 }
 
@@ -109,7 +109,7 @@ pub(super) fn scrolled(scene: &mut Scene, layer: usize) -> f32 {
 fn a_touch_scrolls_once_it_travels_past_the_slop() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, long_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert!(!testing::drag_begin(&scene, 50.0, 80.0, 0.0));
     assert!(
@@ -127,7 +127,7 @@ fn a_touch_scrolls_once_it_travels_past_the_slop() {
 fn a_fast_release_coasts_and_comes_to_rest() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, long_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert!(fling(&scene, 90.0), "1,000 points per second");
     let released = scrolled(&mut scene, 1);
@@ -154,7 +154,7 @@ fn a_fast_release_coasts_and_comes_to_rest() {
 fn a_touch_stops_content_that_is_coasting() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, long_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(fling(&scene, 90.0));
     assert!(testing::coast(1.0 / 120.0));
 
@@ -174,7 +174,7 @@ fn a_touch_stops_content_that_is_coasting() {
 fn a_fling_starts_at_release_even_if_the_last_frame_was_long_ago() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, long_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(fling(&scene, 90.0));
     let released = scrolled(&mut scene, 1);
     assert!(scrolling::advance_inertia(30.0, 0.09));
@@ -186,7 +186,7 @@ fn a_fling_starts_at_release_even_if_the_last_frame_was_long_ago() {
 fn coasting_ends_where_the_content_ends() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, framed_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(fling(&scene, 85.0));
 
     let mut frames = 0;
@@ -210,10 +210,10 @@ fn a_position_signal_follows_the_scrolling_and_leads_it() {
         .fill()
         .child(scroll().position(position).children(rows));
     mounting::mount(&mut scene, root);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 45.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(position.get(), 45.0, "scrolling wrote the signal");
 
     position.set(100.0);
@@ -224,7 +224,7 @@ fn a_position_signal_follows_the_scrolling_and_leads_it() {
     );
 
     position.set(10_000.0);
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(position.get(), 200.0, "cut to where the content ends");
 }
 
@@ -232,7 +232,7 @@ fn a_position_signal_follows_the_scrolling_and_leads_it() {
 fn what_comes_after_a_scroll_element_paints_above_its_content() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, framed_list());
-    placing::flush(&mut scene, 100.0, 100.0, 1.0);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     let layer = |y: f32| scene.hit_test(50.0, y).unwrap().layer.index();
     assert_eq!([layer(10.0), layer(50.0), layer(95.0)], [0, 1, 2]);

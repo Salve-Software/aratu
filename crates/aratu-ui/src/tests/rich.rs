@@ -1,7 +1,7 @@
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, Role};
 
-use crate::host::{access, surroundings};
+use crate::host::{access, environment};
 use crate::{Element, Headless, Icon, Signal, column, rich, row, signal, span};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -167,9 +167,9 @@ fn only_what_has_no_color_of_its_own_takes_that_of_the_text() {
     assert_eq!(app.read(), ["abcd"], "an icon has no name");
 
     let before = letters(app.scene())[4].0.w;
-    surroundings::set_text_scale(1.5);
+    environment::set_text_scale(1.5);
     app.advance(0.01);
     let after = letters(app.scene())[4].0.w;
-    surroundings::set_text_scale(1.0);
+    environment::set_text_scale(1.0);
     assert_eq!((before, after), (16.0, 24.0));
 }
