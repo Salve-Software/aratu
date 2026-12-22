@@ -58,14 +58,27 @@ pub enum Justify {
     Evenly,
 }
 
-const POINTS: u32 = 1;
-const PART: u32 = 2;
-
-/// The lengths of a style by side, packed: what each is takes two bits.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The lengths of a style by side, NaN where the content decides; a bit says which are parts.
+#[derive(Clone, Copy, Debug)]
 pub struct Lengths {
     values: [f32; 11],
-    kinds: u32,
+    parts: u32,
+}
+
+impl Default for Lengths {
+    fn default() -> Self {
+        Self {
+            values: [f32::NAN; 11],
+            parts: 0,
+        }
+    }
+}
+
+impl PartialEq for Lengths {
+    fn eq(&self, other: &Self) -> bool {
+        let same = |(a, b): (&f32, &f32)| a == b || (a.is_nan() && b.is_nan());
+        self.parts == other.parts && self.values.iter().zip(&other.values).all(same)
+    }
 }
 
 pub(crate) const SIZE: usize = Side::Width as usize;
@@ -135,41 +148,43 @@ impl Style {
 
     pub fn length(&self, side: Side) -> Length {
         let at = side as usize;
-        match self.kind(at) {
-            POINTS => Length::Points(self.lengths.values[at]),
-            PART => Length::Part(self.lengths.values[at]),
-            _ => Length::Auto,
+        let value = self.lengths.values[at];
+        match self.is_part(at) {
+            true => Length::Part(value),
+            false if value.is_nan() => Length::Auto,
+            false => Length::Points(value),
         }
     }
 
     pub fn set(&mut self, side: Side, length: Length) {
         let at = side as usize;
-        let (kind, value) = match length {
-            Length::Auto => (0, 0.0),
-            Length::Points(points) => (POINTS, points),
-            Length::Part(part) => (PART, part),
+        let (value, is_part) = match length {
+            Length::Auto => (f32::NAN, false),
+            Length::Points(points) => (points, false),
+            Length::Part(part) => (part, true),
         };
-        let Lengths { values, kinds } = &mut self.lengths;
+        let Lengths { values, parts } = &mut self.lengths;
         values[at] = value;
-        *kinds = *kinds & !(3 << (2 * at)) | kind << (2 * at);
+        *parts = *parts & !(1 << at) | u32::from(is_part) << at;
     }
 
-    fn kind(&self, at: usize) -> u32 {
-        (self.lengths.kinds >> (2 * at)) & 3
+    fn is_part(&self, at: usize) -> bool {
+        self.lengths.parts & (1 << at) != 0
     }
 
     /// A length in points, NaN if the content decides or the whole it is a part of is not known.
     pub(crate) fn points(&self, at: usize, whole: f32) -> f32 {
-        match self.kind(at) {
-            POINTS => self.lengths.values[at],
-            PART => self.lengths.values[at] * whole,
-            _ => f32::NAN,
+        let value = self.lengths.values[at];
+        if self.is_part(at) {
+            value * whole
+        } else {
+            value
         }
     }
 
     pub(crate) fn pair(&self, at: usize, whole: [f32; 2]) -> [f32; 2] {
-        match (self.lengths.kinds >> (2 * at)) & 15 {
-            0 => [f32::NAN; 2],
+        match (self.lengths.parts >> at) & 3 {
+            0 => [self.lengths.values[at], self.lengths.values[at + 1]],
             _ => [self.points(at, whole[0]), self.points(at + 1, whole[1])],
         }
     }
@@ -196,11 +211,12 @@ impl Style {
     }
 
     pub(crate) fn is_auto(&self, at: usize) -> bool {
-        self.kind(at) == 0
+        self.lengths.values[at].is_nan()
     }
 
     pub(crate) fn has_insets(&self) -> bool {
-        self.lengths.kinds & (0xff << (2 * BEFORE)) != 0
+        let insets = &self.lengths.values[BEFORE..BASIS];
+        insets.iter().any(|inset| !inset.is_nan())
     }
 
     /// How far insets push a box in the flow from where it would be; the start wins over the end.
