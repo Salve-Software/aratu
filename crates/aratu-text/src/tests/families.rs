@@ -148,7 +148,6 @@ fn a_font_of_the_system_is_asked_for_by_its_design() {
         }
     }
     let serif = Some(&FontFamily::SERIF);
-    let [asked, interface] =
-        [serif, None].map(|family| width(family, "Tide", 16.0, Weight::BOLD));
+    let [asked, interface] = [serif, None].map(|family| width(family, "Tide", 16.0, Weight::BOLD));
     assert_eq!(asked, interface, "where there is none");
 }
