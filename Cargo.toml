@@ -16,6 +16,7 @@ aratu-scene = { path = "crates/aratu-scene" }
 aratu-image = { path = "crates/aratu-image" }
 aratu-layout = { path = "crates/aratu-layout" }
 aratu-metal = { path = "crates/aratu-metal" }
+aratu-net = { path = "crates/aratu-net" }
 aratu-reactive = { path = "crates/aratu-reactive" }
 aratu-render = { path = "crates/aratu-render" }
 aratu-shell = { path = "crates/aratu-shell" }

@@ -78,6 +78,7 @@ version = "0.0.1"
 dependencies = [
  "android-activity",
  "aratu-fonts",
+ "aratu-net",
  "aratu-scene",
  "jni",
  "libc",
@@ -119,6 +120,7 @@ name = "aratu-metal"
 version = "0.0.1"
 dependencies = [
  "aratu-fonts",
+ "aratu-net",
  "aratu-render",
  "aratu-scene",
  "aratu-text",
@@ -136,6 +138,13 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "raw-window-handle",
  "raw-window-metal",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "aratu-net"
+version = "0.0.1"
+dependencies = [
  "thiserror 2.0.21",
 ]
 
@@ -165,6 +174,7 @@ dependencies = [
  "aratu-android",
  "aratu-fonts",
  "aratu-metal",
+ "aratu-net",
  "aratu-render",
  "aratu-scene",
  "aratu-vulkan",
@@ -199,6 +209,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-image",
  "aratu-layout",
+ "aratu-net",
  "aratu-reactive",
  "aratu-scene",
  "aratu-shell",

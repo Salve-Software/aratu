@@ -1,0 +1,17 @@
+[package]
+name = "aratu-net"
+description = "HTTP as an app asks for it, and what a platform is asked to do it with."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# The contract of whoever sends requests, as tests against a server on the device.
+conformance = []
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
