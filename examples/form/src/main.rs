@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use aratu_shell::Config;
 use aratu_ui::signal;
-use form::{BACKGROUND, screen};
+use form::{BACKGROUND, DARK_BACKGROUND, screen};
 
 const USAGE: &str = "\
 usage: form [options]
@@ -67,6 +67,7 @@ fn main() -> ExitCode {
         title: "Aratu: form".into(),
         size: (420.0, 640.0),
         background: BACKGROUND,
+        dark_background: Some(DARK_BACKGROUND),
         max_frames: args.frames,
         on_first_frame: args.frames.map(|_| announce_first_frame as fn()),
         ..Config::default()
