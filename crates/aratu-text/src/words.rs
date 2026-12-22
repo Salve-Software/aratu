@@ -26,6 +26,17 @@ pub(crate) struct Glyph {
 }
 
 impl Glyph {
+    /// One an em wide, that stands for no letter.
+    pub fn square((cut, id): (u16, u16)) -> Self {
+        Self {
+            id,
+            cut,
+            advance: 1.0,
+            shift: [0; 2],
+            bytes: 0,
+        }
+    }
+
     /// How far from the pen it is drawn, in ems.
     pub fn offset(&self) -> [f32; 2] {
         self.shift.map(|shift| f32::from(shift) / FINE)

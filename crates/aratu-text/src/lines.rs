@@ -168,8 +168,7 @@ pub(crate) struct Lines {
 }
 
 impl Lines {
-    /// Splits `text` at its line endings and into words; there are no rows until `wrap`.
-    pub fn fill(&mut self, text: &str, size: f32, max_lines: Option<u32>, shaper: &mut Shaper) {
+    fn clear(&mut self, size: f32, max_lines: Option<u32>) {
         self.glyphs.clear();
         self.words.clear();
         self.lines.clear();
@@ -177,8 +176,13 @@ impl Lines {
         self.ellipsis.clear();
         self.rows.clear();
         self.measured = [None; 2];
-        self.size = size;
-        self.max_lines = max_lines;
+        (self.size, self.max_lines) = (size, max_lines);
+        (self.plain, self.misses) = (true, false);
+    }
+
+    /// Splits `text` at its line endings and into words; there are no rows until `wrap`.
+    pub fn fill(&mut self, text: &str, size: f32, max_lines: Option<u32>, shaper: &mut Shaper) {
+        self.clear(size, max_lines);
         self.plain = !text.contains('\r');
         self.make_room(text);
         if self.plain {
@@ -190,6 +194,15 @@ impl Lines {
             shaper.append(ELLIPSIS, false, &mut self.ellipsis);
         }
         self.misses = shaper.misses;
+        self.measure_lines();
+    }
+
+    /// Holds one glyph an em wide, and nothing of a text; there are no rows until `wrap`.
+    pub fn hold(&mut self, glyph: Glyph, size: f32) {
+        self.clear(size, None);
+        self.glyphs.push(glyph);
+        self.end_word(0, size, false);
+        self.end_line(0, false);
         self.measure_lines();
     }
 

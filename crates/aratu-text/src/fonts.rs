@@ -18,6 +18,8 @@ use read_fonts::types::{Fixed, GlyphId, NameId, Tag};
 use read_fonts::{FontRef, TableProvider};
 use rustc_hash::FxHashSet;
 
+use crate::icons::{Icon, Icons};
+
 const WEIGHT: Tag = Tag::new(b"wght");
 const OPTICAL_SIZE: Tag = Tag::new(b"opsz");
 const ITALIC: Tag = Tag::new(b"ital");
@@ -41,7 +43,7 @@ pub(crate) enum Colors {
 }
 
 /// What a text asks of any font it is set in; no `size` when the shapes do not change with it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Asked {
     pub weight: u16,
     pub italic: bool,
@@ -105,6 +107,8 @@ pub(crate) struct Fonts {
     cuts: Vec<Cut>,
     found: Vec<Found>,
     families: Vec<(&'static FontFamily, Range<usize>)>,
+    icons: Icons,
+    icon_cut: Option<u16>,
     given_up: FxHashSet<Box<str>>,
     buffer: Buffer,
 }
@@ -170,6 +174,8 @@ impl Fonts {
             cuts: Vec::new(),
             found: Vec::new(),
             families: Vec::new(),
+            icons: Icons::default(),
+            icon_cut: None,
             given_up: FxHashSet::default(),
             buffer: Buffer::new(),
         }
@@ -236,11 +242,25 @@ impl Fonts {
             source.axes.push((*b"wght", weigh(asked.weight)));
         }
         let cut = self.cut_for(&source, asked);
-        cut.unwrap_or_else(|| {
-            let font = Font::new(BLANK, 0).expect("a font of no tables");
-            self.faces.push(Face::new(PathBuf::new(), 0, font));
-            self.cut_of(self.faces.len() - 1, source, None, asked)
-        })
+        cut.unwrap_or_else(|| self.blank_cut(asked))
+    }
+
+    /// A cut of a font that has no letters.
+    fn blank_cut(&mut self, asked: Asked) -> u16 {
+        let font = Font::new(BLANK, 0).expect("a font of no tables");
+        self.faces.push(Face::new(PathBuf::new(), 0, font));
+        self.cut_of(self.faces.len() - 1, PathBuf::new().into(), None, asked)
+    }
+
+    /// The cut that has the icons, which stand on the baseline an em tall, and the glyph of one.
+    pub fn icon(&mut self, icon: Icon) -> (u16, u16) {
+        let cut = self.icon_cut.unwrap_or_else(|| {
+            let cut = self.blank_cut(Asked::default());
+            self.cuts[usize::from(cut)].ascent = 1.0;
+            cut
+        });
+        self.icon_cut = Some(cut);
+        (cut, self.icons.number(icon))
     }
 
     /// The cuts for what a text asks of the fonts found so far for others like it.
@@ -394,6 +414,10 @@ impl Fonts {
 
     /// Draws the outline of a glyph at a size in pixels; what the font alone cannot, the platform.
     pub fn draw(&self, cut: u16, glyph: u16, size: f32, map: Affine, pen: &mut Rasterizer) {
+        if self.icon_cut == Some(cut) {
+            let [across, _] = map.apply([0.0; 2]);
+            return self.icons.draw(glyph, size, across, pen);
+        }
         let cut = self.cut(cut);
         pen.begin(map);
         if let Some(outline) = cut.font.outline_glyphs().get(GlyphId::from(glyph)) {

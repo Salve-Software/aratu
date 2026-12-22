@@ -4,6 +4,7 @@ mod bitmap;
 mod breaks;
 mod color;
 mod fonts;
+mod icons;
 mod lines;
 mod rasters;
 #[cfg(test)]
@@ -13,6 +14,7 @@ mod words;
 use std::ops::Range;
 
 pub use aratu_fonts::FontFamily;
+pub use icons::Icon;
 
 use aratu_fonts::Platform;
 use aratu_scene::{GlyphStyle, Image, ImageStyle, Rect, Rgba, Room, Scene};
@@ -22,7 +24,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use fonts::{Asked, Fonts};
 use lines::{Across, Lines, Row};
 use rasters::{AtlasFull, GlyphKey, Rasters};
-use words::{Shaper, Words};
+use words::{Glyph, Shaper, Words};
 
 /// Stroke thickness from 100 to 900, as CSS and OpenType number it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -204,21 +206,35 @@ impl TextSystem {
 
     /// Shapes `text` with no width limit; the paragraph keeps the result to be reused.
     pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
-        let mut paragraph = Paragraph {
-            style,
-            width: None,
-            lines: Lines::default(),
-            change: Change::All,
-        };
+        let mut paragraph = Paragraph::new(style);
         self.shape(&mut paragraph, text);
         paragraph
     }
 
     /// Reuses a paragraph for a new label, with no width constraint from the previous layout.
     pub fn reset(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
-        paragraph.style = style;
-        paragraph.width = None;
+        (paragraph.style, paragraph.width) = (style, None);
+        paragraph.icon = None;
         self.shape(paragraph, text);
+    }
+
+    /// Has an icon be all there is in a paragraph, as wide and as tall as the text would be large.
+    pub fn set_icon(&mut self, paragraph: &mut Paragraph, icon: Icon, style: TextStyle) {
+        (paragraph.style, paragraph.width) = (style, None);
+        paragraph.style.line_height = style.size;
+        paragraph.icon = Some(icon);
+        let glyph = Glyph::square(self.fonts.icon(icon));
+        paragraph.lines.hold(glyph, style.size);
+        paragraph.change = Change::All;
+        paragraph.wrap();
+    }
+
+    /// Lays what a paragraph has out again in another style: its icon, or its `text`.
+    pub fn restyle(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
+        match paragraph.icon {
+            Some(icon) => self.set_icon(paragraph, icon, style),
+            None => self.reset(paragraph, text, style),
+        }
     }
 
     /// Gives a paragraph whose text was `old` another; of a long one, lays out only what changed.
@@ -425,6 +441,7 @@ const LONG: usize = 512;
 pub struct Paragraph {
     style: TextStyle,
     width: Option<f32>,
+    icon: Option<Icon>,
     lines: Lines,
     change: Change,
 }
@@ -452,6 +469,22 @@ impl Change {
 }
 
 impl Paragraph {
+    /// One with nothing in it, to be given a text or an icon.
+    pub fn new(style: TextStyle) -> Self {
+        Self {
+            style,
+            width: None,
+            icon: None,
+            lines: Lines::default(),
+            change: Change::All,
+        }
+    }
+
+    /// The icon that is all there is in it, if one is.
+    pub fn icon(&self) -> Option<Icon> {
+        self.icon
+    }
+
     /// What changed in its rows since this was last asked, but for a new width to place them in.
     pub fn take_change(&mut self) -> Change {
         std::mem::take(&mut self.change)
