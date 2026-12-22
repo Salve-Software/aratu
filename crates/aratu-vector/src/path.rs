@@ -1,13 +1,13 @@
-//! Paths as SVG writes them.
+//! Parses SVG path data.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::Point;
 use crate::numbers::Reader;
 
-/// A piece of a shape, from where the last one ended.
+/// A command of a path, starting where the previous one ended.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Step {
+pub enum PathCommand {
     Move(Point),
     Line(Point),
     Quad([Point; 2]),
@@ -15,17 +15,15 @@ pub enum Step {
     Close,
 }
 
-/// Where a path is as it is read: its last point, where the shape began, and the last control point.
 #[derive(Default)]
-struct Pen {
+struct PathCursor {
     at: Point,
     start: Point,
     control: Option<(u8, Point)>,
 }
 
-impl Pen {
-    /// The control point a smooth curve goes on with: the last one, as seen across the last point.
-    fn mirrored(&self, of: u8) -> Point {
+impl PathCursor {
+    fn reflected_control(&self, of: u8) -> Point {
         match self.control {
             Some((kind, control)) if kind == of => {
                 [0, 1].map(|side| 2.0 * self.at[side] - control[side])
@@ -35,17 +33,19 @@ impl Pen {
     }
 }
 
-/// Reads the `d` of a path up to its end, or to what is not one, as SVG asks.
-pub fn read_path(data: &str, out: &mut Vec<Step>) {
+/// Parses the `d` attribute of a path, up to the first error, as SVG requires.
+pub fn parse_path(data: &str, out: &mut Vec<PathCommand>) {
     let mut reader = Reader::new(data);
-    let mut pen = Pen::default();
-    let mut command = reader.letter().filter(|first| matches!(first, b'M' | b'm'));
+    let mut pen = PathCursor::default();
+    let mut command = reader
+        .command()
+        .filter(|first| matches!(first, b'M' | b'm'));
     while let Some(now) = command {
-        if read_step(&mut reader, now, &mut pen, out).is_none() {
+        if parse_command(&mut reader, now, &mut pen, out).is_none() {
             return;
         }
-        command = reader.letter().or_else(|| {
-            let again = !reader.is_over() && !matches!(now, b'Z' | b'z');
+        command = reader.command().or_else(|| {
+            let again = !reader.is_at_end() && !matches!(now, b'Z' | b'z');
             again.then_some(match now {
                 b'M' => b'L',
                 b'm' => b'l',
@@ -55,7 +55,12 @@ pub fn read_path(data: &str, out: &mut Vec<Step>) {
     }
 }
 
-fn read_step(reader: &mut Reader, command: u8, pen: &mut Pen, out: &mut Vec<Step>) -> Option<()> {
+fn parse_command(
+    reader: &mut Reader,
+    command: u8,
+    pen: &mut PathCursor,
+    out: &mut Vec<PathCommand>,
+) -> Option<()> {
     let from = if command.is_ascii_lowercase() {
         pen.at
     } else {
@@ -70,29 +75,29 @@ fn read_step(reader: &mut Reader, command: u8, pen: &mut Pen, out: &mut Vec<Step
     let step = match kind {
         b'M' => {
             pen.start = point()?;
-            Step::Move(pen.start)
+            PathCommand::Move(pen.start)
         }
-        b'L' => Step::Line(point()?),
-        b'H' => Step::Line([from[0] + reader.number()?, pen.at[1]]),
-        b'V' => Step::Line([pen.at[0], from[1] + reader.number()?]),
+        b'L' => PathCommand::Line(point()?),
+        b'H' => PathCommand::Line([from[0] + reader.number()?, pen.at[1]]),
+        b'V' => PathCommand::Line([pen.at[0], from[1] + reader.number()?]),
         b'Q' | b'T' => {
             let bend = if kind == b'Q' {
                 point()?
             } else {
-                pen.mirrored(b'Q')
+                pen.reflected_control(b'Q')
             };
             control = Some((b'Q', bend));
-            Step::Quad([bend, point()?])
+            PathCommand::Quad([bend, point()?])
         }
         b'C' | b'S' => {
             let first = if kind == b'C' {
                 point()?
             } else {
-                pen.mirrored(b'C')
+                pen.reflected_control(b'C')
             };
             let second = point()?;
             control = Some((b'C', second));
-            Step::Cubic([first, second, point()?])
+            PathCommand::Cubic([first, second, point()?])
         }
         b'A' => {
             let radii = reader.numbers()?;
@@ -100,37 +105,39 @@ fn read_step(reader: &mut Reader, command: u8, pen: &mut Pen, out: &mut Vec<Step
             let sweep = [reader.flag()?, reader.flag()?];
             let [x, y] = reader.numbers()?;
             let to = [from[0] + x, from[1] + y];
-            arc(pen.at, radii, turned.to_radians(), sweep, to, out);
+            push_arc(pen.at, radii, turned.to_radians(), sweep, to, out);
             (pen.at, pen.control) = (to, None);
             return Some(());
         }
-        b'Z' => Step::Close,
+        b'Z' => PathCommand::Close,
         _ => return None,
     };
     pen.control = control;
     pen.at = match step {
-        Step::Move(to) | Step::Line(to) | Step::Quad([_, to]) | Step::Cubic([_, _, to]) => to,
-        Step::Close => pen.start,
+        PathCommand::Move(to)
+        | PathCommand::Line(to)
+        | PathCommand::Quad([_, to])
+        | PathCommand::Cubic([_, _, to]) => to,
+        PathCommand::Close => pen.start,
     };
     out.push(step);
     Some(())
 }
 
-/// Adds the part of an ellipse from a point to another, as curves of a quarter turn at most.
-fn arc(
+fn push_arc(
     from: Point,
     radii: Point,
     turned: f32,
     [is_large, goes_on]: [bool; 2],
     to: Point,
-    out: &mut Vec<Step>,
+    out: &mut Vec<PathCommand>,
 ) {
     let [mut across, mut down] = radii.map(f32::abs);
     if from == to {
         return;
     }
     if across == 0.0 || down == 0.0 {
-        return out.push(Step::Line(to));
+        return out.push(PathCommand::Line(to));
     }
     let (sin, cos) = turned.sin_cos();
     let half = [0, 1].map(|side| (from[side] - to[side]) / 2.0);
@@ -165,7 +172,7 @@ fn arc(
         let (one, other) = (begin + each * part as f32, begin + each * (part + 1) as f32);
         let ((up, on), (high, far)) = (one.sin_cos(), other.sin_cos());
         let last = part + 1 == parts as u32;
-        out.push(Step::Cubic([
+        out.push(PathCommand::Cubic([
             place([on - reach * up, up + reach * on]),
             place([far + reach * high, high - reach * far]),
             if last { to } else { place([far, high]) },
@@ -173,24 +180,27 @@ fn arc(
     }
 }
 
-/// Adds an ellipse, clockwise from its right.
-pub(crate) fn ellipse([x, y]: Point, [across, down]: Point, out: &mut Vec<Step>) {
+pub(crate) fn push_ellipse([x, y]: Point, [across, down]: Point, out: &mut Vec<PathCommand>) {
     let right = [x + across, y];
-    out.push(Step::Move(right));
+    out.push(PathCommand::Move(right));
     let left = [x - across, y];
-    arc(right, [across, down], 0.0, [false, true], left, out);
-    arc(left, [across, down], 0.0, [false, true], right, out);
-    out.push(Step::Close);
+    push_arc(right, [across, down], 0.0, [false, true], left, out);
+    push_arc(left, [across, down], 0.0, [false, true], right, out);
+    out.push(PathCommand::Close);
 }
 
-/// Adds a rectangle, clockwise from its left top corner, with its corners so round.
-pub(crate) fn rectangle([x, y]: Point, [width, height]: Point, round: Point, out: &mut Vec<Step>) {
+pub(crate) fn push_rect(
+    [x, y]: Point,
+    [width, height]: Point,
+    round: Point,
+    out: &mut Vec<PathCommand>,
+) {
     let [across, down] = [round[0].min(width / 2.0), round[1].min(height / 2.0)];
     let (right, bottom) = (x + width, y + height);
     if across <= 0.0 || down <= 0.0 {
-        out.push(Step::Move([x, y]));
-        out.extend([[right, y], [right, bottom], [x, bottom]].map(Step::Line));
-        return out.push(Step::Close);
+        out.push(PathCommand::Move([x, y]));
+        out.extend([[right, y], [right, bottom], [x, bottom]].map(PathCommand::Line));
+        return out.push(PathCommand::Close);
     }
     let sides = [
         ([x + across, y], [right - across, y]),
@@ -198,67 +208,77 @@ pub(crate) fn rectangle([x, y]: Point, [width, height]: Point, round: Point, out
         ([right - across, bottom], [x + across, bottom]),
         ([x, bottom - down], [x, y + down]),
     ];
-    out.push(Step::Move(sides[0].0));
+    out.push(PathCommand::Move(sides[0].0));
     for (at, (_, end)) in sides.iter().enumerate() {
-        out.push(Step::Line(*end));
+        out.push(PathCommand::Line(*end));
         let next = sides[(at + 1) % 4].0;
-        arc(*end, [across, down], 0.0, [false, true], next, out);
+        push_arc(*end, [across, down], 0.0, [false, true], next, out);
     }
-    out.push(Step::Close);
+    out.push(PathCommand::Close);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn read(data: &str) -> Vec<Step> {
+    fn read(data: &str) -> Vec<PathCommand> {
         let mut steps = Vec::new();
-        read_path(data, &mut steps);
+        parse_path(data, &mut steps);
         steps
     }
 
     #[test]
     fn a_letter_goes_for_every_number_after_it() {
         let lines = [
-            Step::Move([1.0, 2.0]),
-            Step::Line([3.0, 4.0]),
-            Step::Line([3.0, 9.0]),
-            Step::Line([0.0, 9.0]),
-            Step::Close,
+            PathCommand::Move([1.0, 2.0]),
+            PathCommand::Line([3.0, 4.0]),
+            PathCommand::Line([3.0, 9.0]),
+            PathCommand::Line([0.0, 9.0]),
+            PathCommand::Close,
         ];
         assert_eq!(read("M1 2 3 4V9H0Z"), lines);
         assert_eq!(read("m1,2,2 2v5h-3z"), lines);
         let after = read("m1 1h2zl1 0");
-        assert_eq!(after[3..], [Step::Line([2.0, 1.0])], "from where it began");
+        assert_eq!(
+            after[3..],
+            [PathCommand::Line([2.0, 1.0])],
+            "from where it began"
+        );
     }
 
     #[test]
     fn a_smooth_curve_goes_on_as_the_last_one_ended() {
         let steps = read("M0 0C0 1 1 2 2 2S4 3 4 4T6 6Q7 7 8 6t2 0");
-        assert_eq!(steps[2], Step::Cubic([[3.0, 2.0], [4.0, 3.0], [4.0, 4.0]]));
-        assert_eq!(steps[3], Step::Quad([[4.0, 4.0], [6.0, 6.0]]), "after no Q");
-        assert_eq!(steps[5], Step::Quad([[9.0, 5.0], [10.0, 6.0]]));
+        assert_eq!(
+            steps[2],
+            PathCommand::Cubic([[3.0, 2.0], [4.0, 3.0], [4.0, 4.0]])
+        );
+        assert_eq!(
+            steps[3],
+            PathCommand::Quad([[4.0, 4.0], [6.0, 6.0]]),
+            "after no Q"
+        );
+        assert_eq!(steps[5], PathCommand::Quad([[9.0, 5.0], [10.0, 6.0]]));
     }
 
     #[test]
     fn a_path_is_read_up_to_what_is_none() {
         assert_eq!(read("L1 1"), []);
-        assert_eq!(read("M1 1 2"), [Step::Move([1.0, 1.0])]);
-        assert_eq!(read("M1 1X2 2L3 3"), [Step::Move([1.0, 1.0])]);
+        assert_eq!(read("M1 1 2"), [PathCommand::Move([1.0, 1.0])]);
+        assert_eq!(read("M1 1X2 2L3 3"), [PathCommand::Move([1.0, 1.0])]);
         assert_eq!(read(""), []);
     }
 
-    /// The points along the curves of a path, a few for each.
-    fn along(steps: &[Step]) -> Vec<Point> {
+    fn sample_points(steps: &[PathCommand]) -> Vec<Point> {
         let mut at = [0.0; 2];
         let mut points = Vec::new();
         for step in steps {
             let (controls, to) = match *step {
-                Step::Move(to) => {
+                PathCommand::Move(to) => {
                     at = to;
                     continue;
                 }
-                Step::Cubic([one, other, to]) => ([one, other], to),
+                PathCommand::Cubic([one, other, to]) => ([one, other], to),
                 other => panic!("{other:?} is no curve"),
             };
             for part in [0.0, 0.25, 0.5, 0.75, 1.0_f32] {
@@ -285,12 +305,12 @@ mod tests {
         ] {
             let steps = read(&format!("M10 0A10 10 0 {flags} 0 10"));
             assert_eq!(steps.len(), 1 + curves, "{flags}");
-            for [x, y] in along(&steps) {
+            for [x, y] in sample_points(&steps) {
                 let away = (x - center[0]).hypot(y - center[1]);
                 assert!((away - 10.0).abs() < 0.01, "{flags}: {away} at {x}, {y}");
             }
         }
-        let squeezed = along(&read("M-3 0A3 2 0 0 1 3 0"));
+        let squeezed = sample_points(&read("M-3 0A3 2 0 0 1 3 0"));
         assert!(squeezed.iter().all(|[_, y]| *y <= 1e-4), "over the top");
         let on = squeezed
             .iter()
@@ -300,16 +320,16 @@ mod tests {
 
     #[test]
     fn an_arc_too_short_for_its_ends_grows_and_a_flat_one_is_a_line() {
-        let grown = along(&read("M0 0A1 1 0 0 1 10 0"));
+        let grown = sample_points(&read("M0 0A1 1 0 0 1 10 0"));
         assert!(
             grown
                 .iter()
                 .all(|[x, y]| ((x - 5.0).hypot(*y) - 5.0).abs() < 0.01)
         );
-        let flat = [Step::Move([0.0; 2]), Step::Line([5.0, 5.0])];
+        let flat = [PathCommand::Move([0.0; 2]), PathCommand::Line([5.0, 5.0])];
         assert_eq!(read("M0 0A0 4 0 0 1 5 5"), flat);
-        assert_eq!(read("M2 2A4 4 0 1 1 2 2"), [Step::Move([2.0, 2.0])]);
-        let turned = along(&read("M0 0A8 4 90 0 1 0 16"));
+        assert_eq!(read("M2 2A4 4 0 1 1 2 2"), [PathCommand::Move([2.0, 2.0])]);
+        let turned = sample_points(&read("M0 0A8 4 90 0 1 0 16"));
         let right = turned.iter().map(|[x, _]| *x).fold(0.0, f32::max);
         assert!((right - 4.0).abs() < 0.01, "a quarter turn: {right}");
     }

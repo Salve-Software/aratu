@@ -1,11 +1,9 @@
-//! Lines as shapes: a piece for each part of a path, its corners and its ends, all the same way
-//! around, so that they join where one is over another.
+//! Turns strokes into outlines: segments, joins and caps, all with the same winding.
 
 use crate::Point;
-use crate::path::Step;
+use crate::path::PathCommand;
 use crate::raster::{flatten_cubic, flatten_quad};
 
-/// How a line ends where the path does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cap {
     #[default]
@@ -14,7 +12,6 @@ pub enum Cap {
     Square,
 }
 
-/// How a line goes around a corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Join {
     #[default]
@@ -23,7 +20,7 @@ pub enum Join {
     Bevel,
 }
 
-/// A line along a path. A corner sharper than `miter` allows, as SVG counts it, is cut off.
+/// The style of a stroke. Joins sharper than `miter` are beveled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     pub width: f32,
@@ -43,9 +40,8 @@ impl Default for Stroke {
     }
 }
 
-/// A point the line goes through, and whether it may turn there at once.
 #[derive(Clone, Copy)]
-struct Through {
+struct Vertex {
     at: Point,
     corner: bool,
 }
@@ -54,13 +50,18 @@ struct Stroker<'a, F> {
     stroke: Stroke,
     half: f32,
     turn: f32,
-    points: Vec<Through>,
+    points: Vec<Vertex>,
     draws: bool,
     out: &'a mut F,
 }
 
-/// Gives `out` the outline of the line along a path, no farther than `tolerance` from the true one.
-pub fn stroke(steps: &[Step], stroke: Stroke, tolerance: f32, out: &mut impl FnMut(Step)) {
+/// Emits the outline of a stroked path, accurate to `tolerance`.
+pub fn stroke_path(
+    steps: &[PathCommand],
+    stroke: Stroke,
+    tolerance: f32,
+    out: &mut impl FnMut(PathCommand),
+) {
     let half = stroke.width / 2.0;
     if half.is_nan() || half <= 0.0 {
         return;
@@ -77,51 +78,50 @@ pub fn stroke(steps: &[Step], stroke: Stroke, tolerance: f32, out: &mut impl FnM
     for step in steps {
         let from = stroker.points.last().map_or(start, |last| last.at);
         match *step {
-            Step::Move(to) => {
-                stroker.finish(false);
+            PathCommand::Move(to) => {
+                stroker.finish_subpath(false);
                 start = to;
-                stroker.go(to, true);
+                stroker.line_to(to, true);
             }
-            Step::Line(to) => {
+            PathCommand::Line(to) => {
                 stroker.draws = true;
-                stroker.go(to, true);
+                stroker.line_to(to, true);
             }
-            Step::Quad([control, to]) => {
-                let turned = angle(from, control, control, to);
+            PathCommand::Quad([control, to]) => {
+                let turned = turn_angle(from, control, control, to);
                 let least = (turned / stroker.turn).ceil();
                 flatten_quad(from, control, to, tolerance, least, |at| {
-                    stroker.go(at, false)
+                    stroker.line_to(at, false)
                 });
                 stroker.end_curve();
             }
-            Step::Cubic([one, other, to]) => {
-                let turned = angle(from, one, one, other) + angle(one, other, other, to);
+            PathCommand::Cubic([one, other, to]) => {
+                let turned = turn_angle(from, one, one, other) + turn_angle(one, other, other, to);
                 let least = (turned / stroker.turn).ceil();
                 let controls = [one, other];
                 flatten_cubic(from, controls, to, tolerance, least, |at| {
-                    stroker.go(at, false)
+                    stroker.line_to(at, false)
                 });
                 stroker.end_curve();
             }
-            Step::Close => {
+            PathCommand::Close => {
                 stroker.draws = true;
-                stroker.finish(true);
-                stroker.go(start, true);
+                stroker.finish_subpath(true);
+                stroker.line_to(start, true);
             }
         }
     }
-    stroker.finish(false);
+    stroker.finish_subpath(false);
 }
 
-/// How far a line turns from the way between two points to that between two others.
-fn angle(a: Point, b: Point, c: Point, d: Point) -> f32 {
-    match (way(a, b), way(c, d)) {
+fn turn_angle(a: Point, b: Point, c: Point, d: Point) -> f32 {
+    match (direction(a, b), direction(c, d)) {
         (Some(one), Some(other)) => cross(one, other).atan2(dot(one, other)).abs(),
         _ => 0.0,
     }
 }
 
-fn way([ax, ay]: Point, [bx, by]: Point) -> Option<Point> {
+fn direction([ax, ay]: Point, [bx, by]: Point) -> Option<Point> {
     let (x, y) = (bx - ax, by - ay);
     let length = x.hypot(y);
     (length > 0.0 && length.is_finite()).then(|| [x / length, y / length])
@@ -135,19 +135,18 @@ fn dot([ax, ay]: Point, [bx, by]: Point) -> f32 {
     ax * bx + ay * by
 }
 
-/// The point so far from another along a way and to the left of it.
-fn beside([x, y]: Point, [across, down]: Point, along: f32, left: f32) -> Point {
+fn offset_point([x, y]: Point, [across, down]: Point, along: f32, left: f32) -> Point {
     [
         x + across * along - down * left,
         y + down * along + across * left,
     ]
 }
 
-impl<F: FnMut(Step)> Stroker<'_, F> {
-    fn go(&mut self, at: Point, corner: bool) {
+impl<F: FnMut(PathCommand)> Stroker<'_, F> {
+    fn line_to(&mut self, at: Point, corner: bool) {
         match self.points.last_mut() {
             Some(last) if last.at == at => last.corner |= corner,
-            _ => self.points.push(Through { at, corner }),
+            _ => self.points.push(Vertex { at, corner }),
         }
     }
 
@@ -158,27 +157,26 @@ impl<F: FnMut(Step)> Stroker<'_, F> {
         }
     }
 
-    fn shape(&mut self, points: impl IntoIterator<Item = Point>) {
+    fn emit_polygon(&mut self, points: impl IntoIterator<Item = Point>) {
         for (at, point) in points.into_iter().enumerate() {
             (self.out)(if at == 0 {
-                Step::Move(point)
+                PathCommand::Move(point)
             } else {
-                Step::Line(point)
+                PathCommand::Line(point)
             });
         }
-        (self.out)(Step::Close);
+        (self.out)(PathCommand::Close);
     }
 
-    /// Draws the line through the points so far, and starts over.
-    fn finish(&mut self, closed: bool) {
+    fn finish_subpath(&mut self, closed: bool) {
         let mut points = std::mem::take(&mut self.points);
         let draws = std::mem::take(&mut self.draws);
         if closed && points.len() > 1 && points[0].at == points[points.len() - 1].at {
             points.pop();
         }
-        if let [Through { at, .. }] = points[..] {
+        if let [Vertex { at, .. }] = points[..] {
             if draws {
-                self.dot(at);
+                self.point_caps(at);
             }
             return;
         }
@@ -191,68 +189,71 @@ impl<F: FnMut(Step)> Stroker<'_, F> {
         let mut ways = Vec::with_capacity(parts);
         for part in 0..parts {
             let (from, to) = (points[part].at, points[(part + 1) % count].at);
-            let Some(way) = way(from, to) else { return };
-            self.part(from, to, way);
+            let Some(way) = direction(from, to) else {
+                return;
+            };
+            self.segment(from, to, way);
             ways.push(way);
         }
         let first = usize::from(!closed);
         for (at, through) in points.iter().enumerate().skip(first) {
             if let Some(after) = ways.get(at) {
                 let before = ways[(at + parts - 1) % parts];
-                self.corner(*through, before, *after);
+                self.join(*through, before, *after);
             }
         }
         if let (false, [first, .., last]) = (closed, &points[..]) {
             let (out, back) = (ways[parts - 1], ways[0].map(|side| -side));
-            self.end(last.at, out);
-            self.end(first.at, back);
+            self.cap(last.at, out);
+            self.cap(first.at, back);
         }
         points.clear();
         self.points = points;
     }
 
-    fn part(&mut self, from: Point, to: Point, way: Point) {
+    fn segment(&mut self, from: Point, to: Point, way: Point) {
         let half = self.half;
-        self.shape([
-            beside(from, way, 0.0, half),
-            beside(to, way, 0.0, half),
-            beside(to, way, 0.0, -half),
-            beside(from, way, 0.0, -half),
+        self.emit_polygon([
+            offset_point(from, way, 0.0, half),
+            offset_point(to, way, 0.0, half),
+            offset_point(to, way, 0.0, -half),
+            offset_point(from, way, 0.0, -half),
         ]);
     }
 
-    /// Fills what two parts leave open on the outer side of a corner.
-    fn corner(&mut self, Through { at, corner }: Through, before: Point, after: Point) {
+    fn join(&mut self, Vertex { at, corner }: Vertex, before: Point, after: Point) {
         let turned = cross(before, after);
         let along = dot(before, after);
         if turned == 0.0 && along > 0.0 {
             return;
         }
         let left = if turned > 0.0 { -self.half } else { self.half };
-        let (one, other) = (beside(at, before, 0.0, left), beside(at, after, 0.0, left));
+        let (one, other) = (
+            offset_point(at, before, 0.0, left),
+            offset_point(at, after, 0.0, left),
+        );
         let (one, other) = if turned > 0.0 {
             (other, one)
         } else {
             (one, other)
         };
         match self.stroke.join {
-            Join::Round if corner => self.fan(at, one, other),
-            Join::Bevel if corner => self.shape([at, one, other]),
+            Join::Round if corner => self.pie_slice(at, one, other),
+            Join::Bevel if corner => self.emit_polygon([at, one, other]),
             _ => {
                 let reach = ((1.0 + along) / 2.0).max(0.0);
                 if reach * self.stroke.miter * self.stroke.miter < 1.0 {
-                    return self.shape([at, one, other]);
+                    return self.emit_polygon([at, one, other]);
                 }
                 let tip = [0, 1].map(|side| {
                     at[side] + (one[side] + other[side] - 2.0 * at[side]) / (2.0 * reach)
                 });
-                self.shape([at, one, tip, other]);
+                self.emit_polygon([at, one, tip, other]);
             }
         }
     }
 
-    /// A slice of the circle around a point, from one place on it to another, less than all around.
-    fn fan(&mut self, at: Point, from: Point, to: Point) {
+    fn pie_slice(&mut self, at: Point, from: Point, to: Point) {
         let [x, y] = [from[0] - at[0], from[1] - at[1]];
         let to_way = [to[0] - at[0], to[1] - at[1]];
         let mut turned = cross([x, y], to_way).atan2(dot([x, y], to_way));
@@ -264,44 +265,47 @@ impl<F: FnMut(Step)> Stroker<'_, F> {
             let (sin, cos) = (turned * part as f32 / parts).sin_cos();
             [at[0] + x * cos - y * sin, at[1] + x * sin + y * cos]
         });
-        self.shape([at, from].into_iter().chain(around).chain([to]));
+        self.emit_polygon([at, from].into_iter().chain(around).chain([to]));
     }
 
-    /// The end of a line that goes a way.
-    fn end(&mut self, at: Point, way: Point) {
+    fn cap(&mut self, at: Point, way: Point) {
         let half = self.half;
-        let (left, right) = (beside(at, way, 0.0, half), beside(at, way, 0.0, -half));
+        let (left, right) = (
+            offset_point(at, way, 0.0, half),
+            offset_point(at, way, 0.0, -half),
+        );
         match self.stroke.cap {
             Cap::Butt => {}
-            Cap::Round => self.fan(at, left, right),
+            Cap::Round => self.pie_slice(at, left, right),
             Cap::Square => {
-                let far = [beside(at, way, half, half), beside(at, way, half, -half)];
-                self.shape([left, far[0], far[1], right]);
+                let far = [
+                    offset_point(at, way, half, half),
+                    offset_point(at, way, half, -half),
+                ];
+                self.emit_polygon([left, far[0], far[1], right]);
             }
         }
     }
 
-    /// A line that goes nowhere: only its two ends.
-    fn dot(&mut self, at: Point) {
-        self.end(at, [1.0, 0.0]);
-        self.end(at, [-1.0, 0.0]);
+    fn point_caps(&mut self, at: Point) {
+        self.cap(at, [1.0, 0.0]);
+        self.cap(at, [-1.0, 0.0]);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Affine, Rasterizer, read_path};
+    use crate::{Affine, Rasterizer, parse_path};
 
     const SCALE: f32 = 8.0;
 
-    /// How much a line along a path covers, in its own units, and the box it is in.
     fn covered(data: &str, stroke: Stroke) -> (f32, [Point; 2]) {
         let mut steps = Vec::new();
-        read_path(data, &mut steps);
+        parse_path(data, &mut steps);
         let mut rasterizer = Rasterizer::default();
         rasterizer.begin(Affine::scale(SCALE));
-        super::stroke(&steps, stroke, 0.01, &mut |step| rasterizer.take(step));
+        super::stroke_path(&steps, stroke, 0.01, &mut |step| rasterizer.push(step));
         let bounds = rasterizer.bounds().unwrap_or_default();
         let texels = rasterizer.mask(4096).map(|mask| mask.texels.to_vec());
         let covered = texels.iter().flatten().map(|texel| f32::from(*texel));

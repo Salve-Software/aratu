@@ -4,7 +4,7 @@ mod blending;
 mod extent;
 mod painter;
 
-use aratu_vector::{Affine, Rasterizer, Step};
+use aratu_vector::{Affine, PathCommand, Rasterizer};
 use read_fonts::model::Font;
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions};
 use read_fonts::types::{BoundingBox, GlyphId, Matrix, Point};
@@ -85,15 +85,15 @@ fn outline(font: &Font, glyph: GlyphId, map: &Affine, rasterizer: &mut Rasterize
 
 fn outline_box(area: &BoundingBox<f32>, map: &Affine, rasterizer: &mut Rasterizer) {
     rasterizer.begin(*map);
-    rasterizer.take(Step::Move([area.x_min, area.y_min]));
+    rasterizer.push(PathCommand::Move([area.x_min, area.y_min]));
     for corner in [
         [area.x_min, area.y_max],
         [area.x_max, area.y_max],
         [area.x_max, area.y_min],
     ] {
-        rasterizer.take(Step::Line(corner));
+        rasterizer.push(PathCommand::Line(corner));
     }
-    rasterizer.take(Step::Close);
+    rasterizer.push(PathCommand::Close);
 }
 
 fn place(point: Point<f32>) -> aratu_vector::Point {

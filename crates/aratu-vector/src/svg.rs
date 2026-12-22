@@ -1,17 +1,19 @@
-//! The part of SVG that icons and drawings are made of: shapes, filled and stroked, in groups.
+//! Parses the subset of SVG used by icons and illustrations: shapes, strokes, groups and gradients.
 
 mod defined;
 mod tags;
 
-use defined::Defined;
+use defined::Definitions;
 use tags::{Kind, Tag, Tags};
 
-use crate::numbers::{Reader, first};
-use crate::path::{ellipse, rectangle};
+use crate::numbers::{Reader, leading_number};
+use crate::path::{push_ellipse, push_rect};
 use crate::raster::TOLERANCE;
-use crate::{Affine, Cap, Join, Point, Rasterizer, Shader, Step, Stroke, read_path, stroke};
+use crate::{
+    Affine, Cap, Join, PathCommand, Point, Rasterizer, Shader, Stroke, parse_path, stroke_path,
+};
 
-/// Shapes one over the other, in a box from `origin`.
+/// The shapes of an SVG, inside its view box.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawing {
     pub origin: Point,
@@ -20,7 +22,7 @@ pub struct Drawing {
     pub gradients: Vec<Gradient>,
 }
 
-/// Colors for the points of a shape once `map` undoes itself; `of_box` counts in the shape's sides.
+/// A gradient; when `of_box` is set, its units are fractions of the shape's box.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gradient {
     pub shader: Shader,
@@ -28,10 +30,10 @@ pub struct Gradient {
     pub of_box: bool,
 }
 
-/// A path that is filled, or drawn along with a line, in the units `map` takes to the drawing's.
+/// A path with its paint and the map from its units to the drawing's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
-    pub steps: Vec<Step>,
+    pub steps: Vec<PathCommand>,
     pub map: Affine,
     pub stroke: Option<Stroke>,
     pub even_odd: bool,
@@ -39,7 +41,7 @@ pub struct Shape {
     pub opacity: f32,
 }
 
-/// What a shape is in: the color of the text around it, one of its own, or a gradient by number.
+/// The paint of a shape: the color of the surrounding text, a color, or a gradient by index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paint {
     Ink,
@@ -48,16 +50,16 @@ pub enum Paint {
 }
 
 impl Shape {
-    /// Has a rasterizer take the outline of the shape, which `map` takes from the drawing to pixels.
+    /// Adds the outline of the shape to a rasterizer.
     pub fn outline(&self, map: &Affine, rasterizer: &mut Rasterizer) {
         let map = map.after(&self.map);
-        rasterizer.go_by(map);
+        rasterizer.set_transform(map);
         match self.stroke {
-            None => (self.steps.iter()).for_each(|step| rasterizer.take(*step)),
+            None => (self.steps.iter()).for_each(|step| rasterizer.push(*step)),
             Some(line) => {
                 let tolerance = TOLERANCE / map.growth().max(f32::EPSILON);
-                stroke(&self.steps, line, tolerance, &mut |step| {
-                    rasterizer.take(step)
+                stroke_path(&self.steps, line, tolerance, &mut |step| {
+                    rasterizer.push(step)
                 });
             }
         }
@@ -65,33 +67,29 @@ impl Shape {
     }
 }
 
-/// How deep groups may be in one another.
-const DEEPEST: u32 = 48;
-/// How many tags are drawn, each time a `use` draws one counting anew.
-const MOST_TAGS: u32 = 20_000;
+const MAX_DEPTH: u32 = 48;
+const MAX_TAGS: u32 = 20_000;
 
-/// A drawing on its way out of an SVG.
-struct Reading<'a> {
+struct SvgReader<'a> {
     drawing: Drawing,
-    defined: Defined<'a>,
+    defined: Definitions<'a>,
     left: u32,
 }
 
-impl<'a> Reading<'a> {
-    /// Adds what a tag draws and what is in it, up to where it closes.
-    fn add(&mut self, tag: Tag<'a>, rest: &mut Tags<'a>, around: &Look, deep: u32) {
+impl<'a> SvgReader<'a> {
+    fn read_element(&mut self, tag: Tag<'a>, rest: &mut Tags<'a>, around: &PaintStyle, deep: u32) {
         if self.left == 0 {
             return;
         }
         self.left -= 1;
-        let look = around.with(&tag, &self.defined);
+        let look = around.inherit(&tag, &self.defined);
         if tag.name == "use" {
-            self.add_again(&tag, look, deep);
+            self.read_use(&tag, look, deep);
         }
         let mut steps = Vec::new();
         read_shape(&tag, &mut steps);
         if !steps.is_empty() && !look.hidden {
-            look.paint(steps, &mut self.drawing.shapes);
+            look.push_shapes(steps, &mut self.drawing.shapes);
         }
         if tag.kind != Kind::Open {
             return;
@@ -99,36 +97,34 @@ impl<'a> Reading<'a> {
         while let Some(inside) = rest.next() {
             match inside.kind {
                 Kind::Close => return,
-                _ if deep == DEEPEST || is_only_named(inside.name) => inside.skip(rest),
-                _ => self.add(inside, rest, &look, deep + 1),
+                _ if deep == MAX_DEPTH || is_definition(inside.name) => inside.skip_children(rest),
+                _ => self.read_element(inside, rest, &look, deep + 1),
             }
         }
     }
 
-    /// Adds what a `use` names, where and as it says.
-    fn add_again(&mut self, tag: &Tag<'a>, mut look: Look, deep: u32) {
+    fn read_use(&mut self, tag: &Tag<'a>, mut look: PaintStyle, deep: u32) {
         let name = tag.get("href").and_then(|name| name.strip_prefix('#'));
         let named = name.and_then(|name| self.defined.tag(name));
-        let Some((named, mut rest)) = named.filter(|_| deep < DEEPEST) else {
+        let Some((named, mut rest)) = named.filter(|_| deep < MAX_DEPTH) else {
             return;
         };
-        let side = |name| tag.get(name).and_then(first);
+        let side = |name| tag.get(name).and_then(leading_number);
         let place = ["x", "y"].map(|name| side(name).unwrap_or(0.0));
         look.map = look.map.after(&Affine::translate(place));
-        if let Some((origin, size)) = named.get("viewBox").and_then(|_| size_of(&named)) {
+        if let Some((origin, size)) = named.get("viewBox").and_then(|_| view_box(&named)) {
             let [across, down] = self.drawing.size;
             let room = [
                 side("width").unwrap_or(across),
                 side("height").unwrap_or(down),
             ];
-            look.map = look.map.after(&fit(origin, size, room));
+            look.map = look.map.after(&fit_transform(origin, size, room));
         }
-        self.add(named, &mut rest, &look, deep + 1);
+        self.read_element(named, &mut rest, &look, deep + 1);
     }
 }
 
-/// Whether what is in a tag shows only where something else names it.
-fn is_only_named(tag: &str) -> bool {
+fn is_definition(tag: &str) -> bool {
     matches!(
         tag,
         "defs"
@@ -143,8 +139,7 @@ fn is_only_named(tag: &str) -> bool {
     )
 }
 
-/// Takes a box to one so wide and so tall, as large as it fits in and in the middle.
-fn fit(origin: Point, size: Point, [width, height]: Point) -> Affine {
+fn fit_transform(origin: Point, size: Point, [width, height]: Point) -> Affine {
     let by = (width / size[0]).min(height / size[1]);
     let left = (width - by * size[0]) / 2.0 - by * origin[0];
     let top = (height - by * size[1]) / 2.0 - by * origin[1];
@@ -152,13 +147,13 @@ fn fit(origin: Point, size: Point, [width, height]: Point) -> Affine {
 }
 
 impl Drawing {
-    /// Reads an SVG; `None` for a text that is none, or that does not say how large it is.
-    pub fn read(svg: &str) -> Option<Self> {
+    /// Parses an SVG; `None` when it is not valid or has no size.
+    pub fn parse(svg: &str) -> Option<Self> {
         let mut tags = Tags(svg);
         let root = tags.find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
-        let (origin, size) = size_of(&root)?;
-        let defined = Defined::read(svg);
-        let mut reading = Reading {
+        let (origin, size) = view_box(&root)?;
+        let defined = Definitions::read(svg);
+        let mut reading = SvgReader {
             drawing: Self {
                 origin,
                 size,
@@ -166,13 +161,13 @@ impl Drawing {
                 gradients: defined.gradients(size),
             },
             defined,
-            left: MOST_TAGS,
+            left: MAX_TAGS,
         };
-        reading.add(root, &mut tags, &Look::default(), 0);
+        reading.read_element(root, &mut tags, &PaintStyle::default(), 0);
         Some(reading.drawing)
     }
 
-    /// Has a rasterizer take every shape as if all were in one ink, `map` taking the box to pixels.
+    /// Adds the outline of every shape, for a drawing of a single color.
     pub fn outline(&self, map: Affine, rasterizer: &mut Rasterizer) {
         rasterizer.begin(map);
         for shape in &self.shapes {
@@ -180,15 +175,14 @@ impl Drawing {
         }
     }
 
-    /// Takes the box to one so wide and so tall, as large as it fits in and in the middle.
-    pub fn fitted(&self, room: Point) -> Affine {
-        fit(self.origin, self.size, room)
+    /// Returns the map that centers the drawing in `room`, as large as it fits.
+    pub fn fit_in(&self, room: Point) -> Affine {
+        fit_transform(self.origin, self.size, room)
     }
 }
 
-/// How shapes are painted, as the groups around them say and their own tag.
 #[derive(Clone, Copy, Debug)]
-struct Look {
+struct PaintStyle {
     fill: Option<Paint>,
     line: Option<Paint>,
     stroke: Stroke,
@@ -200,7 +194,7 @@ struct Look {
     map: Affine,
 }
 
-impl Default for Look {
+impl Default for PaintStyle {
     fn default() -> Self {
         Self {
             fill: Some(Paint::Color([0; 3])),
@@ -216,9 +210,8 @@ impl Default for Look {
     }
 }
 
-impl Look {
-    /// The look of what is in a tag, or of the tag itself.
-    fn with<'a>(&self, tag: &Tag<'a>, defined: &Defined<'a>) -> Self {
+impl PaintStyle {
+    fn inherit<'a>(&self, tag: &Tag<'a>, defined: &Definitions<'a>) -> Self {
         let mut look = *self;
         for (name, value) in tag.attributes().chain(defined.styles(tag)) {
             look.set(name, value, defined);
@@ -226,13 +219,17 @@ impl Look {
         look
     }
 
-    fn set(&mut self, name: &str, value: &str, defined: &Defined) {
-        let share = || share_of(value).unwrap_or(1.0);
+    fn set(&mut self, name: &str, value: &str, defined: &Definitions) {
+        let share = || parse_fraction(value).unwrap_or(1.0);
         match name {
-            "fill" => defined.paint(value, &mut self.fill),
-            "stroke" => defined.paint(value, &mut self.line),
-            "stroke-width" => self.stroke.width = first(value).unwrap_or(self.stroke.width),
-            "stroke-miterlimit" => self.stroke.miter = first(value).unwrap_or(self.stroke.miter),
+            "fill" => defined.parse_paint(value, &mut self.fill),
+            "stroke" => defined.parse_paint(value, &mut self.line),
+            "stroke-width" => {
+                self.stroke.width = leading_number(value).unwrap_or(self.stroke.width)
+            }
+            "stroke-miterlimit" => {
+                self.stroke.miter = leading_number(value).unwrap_or(self.stroke.miter)
+            }
             "stroke-linecap" => {
                 self.stroke.cap = match value {
                     "round" => Cap::Round,
@@ -253,13 +250,12 @@ impl Look {
             "stroke-opacity" => self.line_opacity = share(),
             "display" => self.hidden |= value == "none",
             "visibility" => self.hidden = value != "visible",
-            "transform" => self.map = self.map.after(&map_of(value)),
+            "transform" => self.map = self.map.after(&parse_transform(value)),
             _ => {}
         }
     }
 
-    /// Adds a path as it looks: filled, and under the line along it.
-    fn paint(&self, steps: Vec<Step>, shapes: &mut Vec<Shape>) {
+    fn push_shapes(&self, steps: Vec<PathCommand>, shapes: &mut Vec<Shape>) {
         let mut add = |steps, paint, opacity: f32, stroke| {
             let opacity = opacity * self.opacity;
             if opacity > 0.0 {
@@ -286,17 +282,15 @@ impl Look {
     }
 }
 
-/// A number, or a hundredth of one with a sign for that.
-fn share_of(value: &str) -> Option<f32> {
-    let share = first(value)?;
+fn parse_fraction(value: &str) -> Option<f32> {
+    let share = leading_number(value)?;
     Some(match value.ends_with('%') {
         true => share / 100.0,
         false => share,
     })
 }
 
-/// What a `transform` does, the last of its steps first.
-fn map_of(value: &str) -> Affine {
+fn parse_transform(value: &str) -> Affine {
     let mut map = Affine::default();
     for part in value.split(')') {
         let Some((name, numbers)) = part.split_once('(') else {
@@ -327,12 +321,11 @@ fn map_of(value: &str) -> Affine {
     map
 }
 
-/// Where the box of an `svg` starts and how large it is.
-fn size_of(svg: &Tag) -> Option<(Point, Point)> {
+fn view_box(svg: &Tag) -> Option<(Point, Point)> {
     let given = |name| {
         svg.get(name)
             .filter(|value| !value.ends_with('%'))
-            .and_then(first)
+            .and_then(leading_number)
     };
     let (origin, size) = match svg
         .get("viewBox")
@@ -345,44 +338,43 @@ fn size_of(svg: &Tag) -> Option<(Point, Point)> {
     size.iter().all(is_side).then_some((origin, size))
 }
 
-/// Adds the outline of a tag that is a shape.
-fn read_shape(tag: &Tag, out: &mut Vec<Step>) {
-    let side = |name| tag.get(name).and_then(first).unwrap_or(0.0);
+fn read_shape(tag: &Tag, out: &mut Vec<PathCommand>) {
+    let side = |name| tag.get(name).and_then(leading_number).unwrap_or(0.0);
     match tag.name {
-        "path" => read_path(tag.get("d").unwrap_or_default(), out),
+        "path" => parse_path(tag.get("d").unwrap_or_default(), out),
         "circle" | "ellipse" => {
             let radii = match tag.name {
                 "circle" => [side("r"); 2],
                 _ => [side("rx"), side("ry")],
             };
             if radii[0] > 0.0 && radii[1] > 0.0 {
-                ellipse([side("cx"), side("cy")], radii, out);
+                push_ellipse([side("cx"), side("cy")], radii, out);
             }
         }
         "rect" => {
             let size = [side("width"), side("height")];
-            let round = ["rx", "ry"].map(|name| tag.get(name).and_then(first));
+            let round = ["rx", "ry"].map(|name| tag.get(name).and_then(leading_number));
             let round = [round[0].or(round[1]), round[1].or(round[0])];
             if size[0] > 0.0 && size[1] > 0.0 {
                 let round = round.map(|radius| radius.unwrap_or(0.0));
-                rectangle([side("x"), side("y")], size, round, out);
+                push_rect([side("x"), side("y")], size, round, out);
             }
         }
         "line" => out.extend([
-            Step::Move([side("x1"), side("y1")]),
-            Step::Line([side("x2"), side("y2")]),
+            PathCommand::Move([side("x1"), side("y1")]),
+            PathCommand::Line([side("x2"), side("y2")]),
         ]),
         "polyline" | "polygon" => {
             let mut points = Reader::new(tag.get("points").unwrap_or_default());
             while let Some(point) = points.numbers() {
                 out.push(if out.is_empty() {
-                    Step::Move(point)
+                    PathCommand::Move(point)
                 } else {
-                    Step::Line(point)
+                    PathCommand::Line(point)
                 });
             }
             if tag.name == "polygon" && !out.is_empty() {
-                out.push(Step::Close);
+                out.push(PathCommand::Close);
             }
         }
         _ => {}
@@ -403,12 +395,12 @@ mod tests {
 
     fn read(inside: &str) -> Vec<Shape> {
         let svg = format!("<svg viewBox='0 0 10 10'>{inside}</svg>");
-        Drawing::read(&svg).expect("a drawing").shapes
+        Drawing::parse(&svg).expect("a drawing").shapes
     }
 
     fn mask(drawing: &Drawing, side: f32) -> (Point, Vec<u8>) {
         let mut rasterizer = Rasterizer::default();
-        drawing.outline(drawing.fitted([side; 2]), &mut rasterizer);
+        drawing.outline(drawing.fit_in([side; 2]), &mut rasterizer);
         let mask = rasterizer.mask(1024).expect("something");
         (
             [mask.width as f32, mask.height as f32],
@@ -418,7 +410,7 @@ mod tests {
 
     #[test]
     fn an_icon_of_lines_is_read_with_what_its_root_says() {
-        let check = Drawing::read(CHECK).expect("a drawing");
+        let check = Drawing::parse(CHECK).expect("a drawing");
         assert_eq!((check.origin, check.size), ([0.0; 2], [24.0; 2]));
         let [shape] = &check.shapes[..] else {
             panic!("one shape: {check:?}")
@@ -557,7 +549,11 @@ mod tests {
 
     #[test]
     fn a_transform_goes_from_its_last_step_to_its_first() {
-        let there = |map: &str, at| map_of(map).apply(at).map(|side| (side * 1e3).round() / 1e3);
+        let there = |map: &str, at| {
+            parse_transform(map)
+                .apply(at)
+                .map(|side| (side * 1e3).round() / 1e3)
+        };
         assert_eq!(there("translate(10) scale(2)", [1.0, 1.0]), [12.0, 2.0]);
         assert_eq!(there("rotate(90)", [1.0, 0.0]), [0.0, 1.0]);
         assert_eq!(there("rotate(180, 5 5)", [1.0, 0.0]), [9.0, 10.0]);
@@ -570,7 +566,7 @@ mod tests {
 
     #[test]
     fn a_box_is_told_by_its_view_or_by_its_sides() {
-        let size = |tag: &str| Drawing::read(tag).map(|drawing| (drawing.origin, drawing.size));
+        let size = |tag: &str| Drawing::parse(tag).map(|drawing| (drawing.origin, drawing.size));
         let view = "<svg viewBox='-2 -4,20 10' width='100%'/>";
         assert_eq!(size(view), Some(([-2.0, -4.0], [20.0, 10.0])));
         assert_eq!(
@@ -586,8 +582,8 @@ mod tests {
         ] {
             assert_eq!(size(none), None, "{none:?}");
         }
-        let wide = Drawing::read(view).expect("a drawing");
-        let map = wide.fitted([40.0, 40.0]);
+        let wide = Drawing::parse(view).expect("a drawing");
+        let map = wide.fit_in([40.0, 40.0]);
         assert_eq!(map.apply([-2.0, -4.0]), [0.0, 10.0]);
         assert_eq!(map.apply([18.0, 6.0]), [40.0, 30.0]);
     }
@@ -601,7 +597,7 @@ mod tests {
             "<svg viewBox='0 0 9 9'><path d=M0 fill/><rect width>",
             "<svg viewBox='0 0 9 9'><path d='M\u{e9}0'/><\u{e9}>",
         ] {
-            let read = Drawing::read(svg).expect("its box");
+            let read = Drawing::parse(svg).expect("its box");
             assert!(read.shapes.is_empty(), "{svg}: {read:?}");
         }
     }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use aratu_scene::Image;
 use memmap2::Mmap;
 
-pub use aratu_vector::Step;
+pub use aratu_vector::PathCommand;
 
 /// FaceId font of a collection: by index or by PostScript name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -39,7 +39,7 @@ impl From<PathBuf> for FontSource {
 pub type FindFallback = fn(&str, u16, bool, Option<f32>) -> Vec<FontSource>;
 
 /// Emits the outline of a glyph, in ems with y up; returns `false` when it has none.
-pub type Outline = fn(&FontSource, u16, &mut dyn FnMut(Step)) -> bool;
+pub type Outline = fn(&FontSource, u16, &mut dyn FnMut(PathCommand)) -> bool;
 
 /// Draws a color glyph at a size in pixels; returns the image and its offset from the pen.
 pub type Paint = fn(&FontSource, u16, f32) -> Option<(Image, [i32; 2])>;

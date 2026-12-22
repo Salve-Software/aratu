@@ -1,11 +1,11 @@
-//! Colors that change from place to place: along a line, out of a circle or around a point.
+//! Gradients: linear, radial and conic.
 
 use crate::Point;
 
-/// Red, green, blue and alpha from 0 to 1, the first three already times the last.
+/// Red, green, blue and alpha from 0 to 1, premultiplied.
 pub type Color = [f32; 4];
 
-/// What there is past the ends of a line of colors.
+/// What a gradient paints beyond its ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Spread {
     #[default]
@@ -14,15 +14,15 @@ pub enum Spread {
     Reflect,
 }
 
-/// Colors in order along a line, each at a place from 0 to 1.
+/// The color stops of a gradient, at positions from 0 to 1.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct ColorLine {
+pub struct ColorStops {
     pub stops: Vec<(f32, Color)>,
     pub spread: Spread,
 }
 
-impl ColorLine {
-    pub fn at(&self, at: f32) -> Color {
+impl ColorStops {
+    pub fn color_at(&self, at: f32) -> Color {
         let at = match self.spread {
             Spread::Repeat => at.rem_euclid(1.0),
             Spread::Reflect => 1.0 - (at.rem_euclid(2.0) - 1.0).abs(),
@@ -42,30 +42,30 @@ impl ColorLine {
     }
 }
 
-/// Tells the color of any point, in the units its own places are in.
+/// Computes the color of each point.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shader {
     Solid(Color),
     Linear {
         from: Point,
         slope: Point,
-        line: ColorLine,
+        line: ColorStops,
     },
     Radial {
         circles: [(Point, f32); 2],
-        line: ColorLine,
+        line: ColorStops,
     },
     Sweep {
         center: Point,
         start: f32,
         turn: f32,
-        line: ColorLine,
+        line: ColorStops,
     },
 }
 
 impl Shader {
-    /// Colors from a point to another; `None` when the two are one.
-    pub fn linear(from: Point, to: Point, line: ColorLine) -> Option<Self> {
+    /// Returns `None` when both points are the same.
+    pub fn linear(from: Point, to: Point, line: ColorStops) -> Option<Self> {
         let way = [to[0] - from[0], to[1] - from[1]];
         let length = way[0] * way[0] + way[1] * way[1];
         (length > 0.0).then(|| Self::Linear {
@@ -75,14 +75,14 @@ impl Shader {
         })
     }
 
-    pub fn at(&self, [x, y]: Point) -> Color {
+    pub fn color_at(&self, [x, y]: Point) -> Color {
         match self {
             Self::Solid(color) => *color,
             Self::Linear { from, slope, line } => {
-                line.at((x - from[0]) * slope[0] + (y - from[1]) * slope[1])
+                line.color_at((x - from[0]) * slope[0] + (y - from[1]) * slope[1])
             }
             Self::Radial { circles, line } => {
-                along(circles, [x, y]).map_or([0.0; 4], |at| line.at(at))
+                radial_position(circles, [x, y]).map_or([0.0; 4], |at| line.color_at(at))
             }
             Self::Sweep {
                 center,
@@ -93,16 +93,15 @@ impl Shader {
                 let angle = (center[1] - y).atan2(x - center[0]).to_degrees();
                 let angle = angle.rem_euclid(360.0);
                 match *turn {
-                    0.0 => line.at(if angle < *start { 0.0 } else { 1.0 }),
-                    turn => line.at((angle - start) / turn),
+                    0.0 => line.color_at(if angle < *start { 0.0 } else { 1.0 }),
+                    turn => line.color_at((angle - start) / turn),
                 }
             }
         }
     }
 }
 
-/// Where between two circles the larger one through a point is; `None` for none.
-fn along([(c0, r0), (c1, r1)]: &[(Point, f32); 2], [x, y]: Point) -> Option<f32> {
+fn radial_position([(c0, r0), (c1, r1)]: &[(Point, f32); 2], [x, y]: Point) -> Option<f32> {
     let (dx, dy, dr) = (c1[0] - c0[0], c1[1] - c0[1], r1 - r0);
     let (px, py) = (x - c0[0], y - c0[1]);
     let a = dx * dx + dy * dy - dr * dr;
@@ -128,8 +127,8 @@ mod tests {
     const RED: Color = [1.0, 0.0, 0.0, 1.0];
     const BLUE: Color = [0.0, 0.0, 1.0, 1.0];
 
-    fn line(spread: Spread) -> ColorLine {
-        ColorLine {
+    fn line(spread: Spread) -> ColorStops {
+        ColorStops {
             stops: vec![(0.0, RED), (1.0, BLUE)],
             spread,
         }
@@ -143,39 +142,45 @@ mod tests {
 
     #[test]
     fn a_repeated_and_a_reflected_line_wrap_past_their_ends() {
-        assert!(near(line(Spread::Pad).at(1.25), BLUE));
-        assert!(near(line(Spread::Pad).at(-3.0), RED));
-        assert!(near(line(Spread::Repeat).at(1.25), [0.75, 0.0, 0.25, 1.0]));
-        assert!(near(line(Spread::Reflect).at(1.25), [0.25, 0.0, 0.75, 1.0]));
+        assert!(near(line(Spread::Pad).color_at(1.25), BLUE));
+        assert!(near(line(Spread::Pad).color_at(-3.0), RED));
         assert!(near(
-            line(Spread::Reflect).at(-0.25),
+            line(Spread::Repeat).color_at(1.25),
+            [0.75, 0.0, 0.25, 1.0]
+        ));
+        assert!(near(
+            line(Spread::Reflect).color_at(1.25),
+            [0.25, 0.0, 0.75, 1.0]
+        ));
+        assert!(near(
+            line(Spread::Reflect).color_at(-0.25),
             [0.75, 0.0, 0.25, 1.0]
         ));
     }
 
     #[test]
     fn a_line_holds_its_ends_and_jumps_where_two_stops_are_one() {
-        let jump = ColorLine {
+        let jump = ColorStops {
             stops: vec![(0.25, RED), (0.5, RED), (0.5, BLUE), (0.75, BLUE)],
             spread: Spread::Pad,
         };
-        assert_eq!([0.0, 0.49].map(|at| jump.at(at)), [RED; 2]);
-        assert_eq!([0.5, 1.0].map(|at| jump.at(at)), [BLUE; 2]);
-        assert_eq!(ColorLine::default().at(0.5), [0.0; 4]);
+        assert_eq!([0.0, 0.49].map(|at| jump.color_at(at)), [RED; 2]);
+        assert_eq!([0.5, 1.0].map(|at| jump.color_at(at)), [BLUE; 2]);
+        assert_eq!(ColorStops::default().color_at(0.5), [0.0; 4]);
     }
 
     #[test]
     fn colors_go_along_a_line_and_out_of_a_circle() {
         let across = Shader::linear([2.0, 0.0], [6.0, 0.0], line(Spread::Pad));
         let across = across.expect("two points");
-        assert!(near(across.at([4.0, 99.0]), [0.5, 0.0, 0.5, 1.0]));
+        assert!(near(across.color_at([4.0, 99.0]), [0.5, 0.0, 0.5, 1.0]));
         assert!(Shader::linear([1.0; 2], [1.0; 2], line(Spread::Pad)).is_none());
 
         let out = Shader::Radial {
             circles: [([5.0, 5.0], 0.0), ([5.0, 5.0], 4.0)],
             line: line(Spread::Pad),
         };
-        assert!(near(out.at([5.0, 6.0]), [0.75, 0.0, 0.25, 1.0]));
-        assert!(near(out.at([0.0, 0.0]), BLUE));
+        assert!(near(out.color_at([5.0, 6.0]), [0.75, 0.0, 0.25, 1.0]));
+        assert!(near(out.color_at([0.0, 0.0]), BLUE));
     }
 }

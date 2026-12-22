@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use aratu_fonts::{FaceId, FontSource, Platform, Step};
+use aratu_fonts::{FaceId, FontSource, PathCommand, Platform};
 use aratu_scene::{Image, Rgba, Scene};
 
 use super::{STYLE, glyphs, inks, sized, with_every_font, with_pictures};
@@ -129,17 +129,17 @@ fn the_platform_tells_an_outline_its_font_does_not() {
     fn chinese(_: &str, _: u16, _: bool, _: Option<f32>) -> Vec<FontSource> {
         in_file(CHINESE, ".PingFangUITextTC-Semibold")
     }
-    fn square(source: &FontSource, glyph: u16, each: &mut dyn FnMut(Step)) -> bool {
+    fn square(source: &FontSource, glyph: u16, each: &mut dyn FnMut(PathCommand)) -> bool {
         assert_eq!(
             source.which,
             FaceId::Name(".PingFangUITextTC-Semibold".into())
         );
         assert_ne!(glyph, 0);
-        each(Step::Move([0.0, 0.0]));
+        each(PathCommand::Move([0.0, 0.0]));
         for corner in [[1.0, 0.0], [1.0, 0.5], [0.0, 0.5]] {
-            each(Step::Line(corner));
+            each(PathCommand::Line(corner));
         }
-        each(Step::Close);
+        each(PathCommand::Close);
         true
     }
     let mut system = TextSystem::new().with_platform(Platform {

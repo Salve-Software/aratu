@@ -1,6 +1,6 @@
 //! Paints the layers of a glyph over one another.
 
-use aratu_vector::{Affine, ColorLine, Rasterizer, Shader, Spread};
+use aratu_vector::{Affine, ColorStops, Rasterizer, Shader, Spread};
 use read_fonts::model::Font;
 use read_fonts::model::glyph::color::{Brush, Color, ColorStop, CompositeMode, Extend, PaintSink};
 use read_fonts::types::{BoundingBox, GlyphId, Matrix};
@@ -163,9 +163,9 @@ impl<'a> Painter<'a> {
         [red * alpha, green * alpha, blue * alpha, alpha]
     }
 
-    fn color_line(&self, stops: &[ColorStop], extend: Extend) -> ColorLine {
+    fn color_line(&self, stops: &[ColorStop], extend: Extend) -> ColorStops {
         let color = |stop: &ColorStop| self.color(stop.palette_index, stop.alpha);
-        ColorLine {
+        ColorStops {
             stops: stops
                 .iter()
                 .map(|stop| (stop.offset, color(stop)))
@@ -257,7 +257,7 @@ impl PaintSink for Painter<'_> {
         };
         Self::covered(clip, area, width, |index, cover| {
             let (row, column) = (index / width, index % width);
-            let color = shader.at(inverse.apply([column as f32 + 0.5, row as f32 + 0.5]));
+            let color = shader.color_at(inverse.apply([column as f32 + 0.5, row as f32 + 0.5]));
             let keep = 1.0 - color[3] * cover;
             let below = &mut layer[index];
             for channel in 0..4 {

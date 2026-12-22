@@ -1,4 +1,4 @@
-//! Shapes of lines and curves: read from SVG, stroked, and drawn as how much of each pixel they cover.
+//! Vector graphics: SVG parsing, strokes, gradients and an antialiased rasterizer.
 
 mod affine;
 mod numbers;
@@ -10,11 +10,11 @@ mod stroke;
 mod svg;
 
 pub use affine::Affine;
-pub use path::{Step, read_path};
+pub use path::{PathCommand, parse_path};
 pub use raster::{Mask, Rasterizer, TOLERANCE};
-pub use shader::{Color, ColorLine, Shader, Spread};
-pub use stroke::{Cap, Join, Stroke, stroke};
+pub use shader::{Color, ColorStops, Shader, Spread};
+pub use stroke::{Cap, Join, Stroke, stroke_path};
 pub use svg::{Drawing, Gradient, Paint, Shape};
 
-/// Across and down, or up where the numbers of a font are meant.
+/// Coordinates, with y down in drawings and up in fonts.
 pub type Point = [f32; 2];

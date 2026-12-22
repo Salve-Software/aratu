@@ -1,10 +1,8 @@
-//! Drawings in their own colors.
-
 use crate::raster::Mask;
 use crate::{Affine, Color, Drawing, Paint, Point, Rasterizer, Shader, Shape};
 
 impl Drawing {
-    /// Paints the shapes on so many pixels, `map` taking the box to them: premultiplied RGBA in rows.
+    /// Paints the drawing into premultiplied RGBA rows; `map` goes from the drawing to pixels.
     pub fn paint(&self, map: Affine, size: [u32; 2]) -> Vec<u8> {
         let [width, height] = size.map(|side| side as usize);
         let mut texels = vec![0; width * height * 4];
@@ -14,7 +12,7 @@ impl Drawing {
             let Some(brush) = self.brush(shape, &map, &mut rasterizer) else {
                 continue;
             };
-            shape.outline(&map, rasterizer.begin_in(map, area));
+            shape.outline(&map, rasterizer.begin_clipped(map, area));
             if let Some(mask) = rasterizer.mask(size[0].max(size[1])) {
                 brush.paint(&mask, &mut texels, width);
             }
@@ -40,22 +38,19 @@ impl Drawing {
 }
 
 impl Shape {
-    /// The box of the path, in its own units.
     fn bounds(&self, rasterizer: &mut Rasterizer) -> Option<[Point; 2]> {
         rasterizer.begin(Affine::default());
-        (self.steps.iter()).for_each(|step| rasterizer.take(*step));
+        (self.steps.iter()).for_each(|step| rasterizer.push(*step));
         rasterizer.bounds()
     }
 }
 
-/// What a shape is painted with: one color, or one for each point, which a map takes pixels to.
 enum Brush<'a> {
     Solid([u8; 3]),
     Shader(&'a Shader, Affine),
 }
 
 impl Brush<'_> {
-    /// Goes over rows of texels, `width` in each, as much as a mask covers them.
     fn paint(&self, mask: &Mask, texels: &mut [u8], width: usize) {
         let columns = mask.width as usize;
         for (row, covers) in (mask.top..).zip(mask.texels.chunks_exact(columns)) {
@@ -66,10 +61,10 @@ impl Brush<'_> {
                     continue;
                 }
                 match self {
-                    Self::Solid(color) => over_solid(below, *color, *cover),
+                    Self::Solid(color) => blend_solid(below, *color, *cover),
                     Self::Shader(shader, back) => {
                         let at = back.apply([column as f32 + 0.5, row as f32 + 0.5]);
-                        over(below, shader.at(at), *cover);
+                        blend(below, shader.color_at(at), *cover);
                     }
                 }
             }
@@ -77,7 +72,7 @@ impl Brush<'_> {
     }
 }
 
-fn over_solid(below: &mut [u8], color: [u8; 3], cover: u8) {
+fn blend_solid(below: &mut [u8], color: [u8; 3], cover: u8) {
     let cover = u32::from(cover);
     let share = |value: u32| ((value + 127) / 255) as u8;
     for (below, color) in below.iter_mut().zip(color.into_iter().chain([255])) {
@@ -85,7 +80,7 @@ fn over_solid(below: &mut [u8], color: [u8; 3], cover: u8) {
     }
 }
 
-fn over(below: &mut [u8], color: Color, cover: u8) {
+fn blend(below: &mut [u8], color: Color, cover: u8) {
     let cover = f32::from(cover) / 255.0;
     let keep = 1.0 - color[3] * cover;
     for (below, color) in below.iter_mut().zip(color) {
@@ -99,8 +94,8 @@ mod tests {
 
     fn painted(inside: &str) -> Vec<[u8; 4]> {
         let svg = format!("<svg viewBox='0 0 4 4'>{inside}</svg>");
-        let drawing = Drawing::read(&svg).expect("a drawing");
-        let texels = drawing.paint(drawing.fitted([8.0; 2]), [8, 8]);
+        let drawing = Drawing::parse(&svg).expect("a drawing");
+        let texels = drawing.paint(drawing.fit_in([8.0; 2]), [8, 8]);
         let texels = texels.chunks_exact(4);
         texels
             .map(|texel| texel.try_into().expect("four channels"))

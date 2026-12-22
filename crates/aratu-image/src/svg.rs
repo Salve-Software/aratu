@@ -12,9 +12,9 @@ pub(crate) fn is_svg(bytes: &[u8]) -> bool {
 
 pub(crate) fn decode(bytes: &[u8], size: Size) -> Result<Image, Error> {
     let svg = str::from_utf8(bytes).map_err(|_| Error::Unknown)?;
-    let drawing = Drawing::read(svg).ok_or(Error::Unknown)?;
+    let drawing = Drawing::parse(svg).ok_or(Error::Unknown)?;
     let [width, height] = rendered_size(drawing.size, size);
-    let map = drawing.fitted([width, height].map(|side| side as f32));
+    let map = drawing.fit_in([width, height].map(|side| side as f32));
     Image::new(width, height, drawing.paint(map, [width, height])).ok_or(Error::Empty)
 }
 

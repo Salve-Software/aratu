@@ -6,7 +6,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::NonNull;
 
-use aratu_fonts::{Design, FaceId, FontSource, Platform, Step};
+use aratu_fonts::{Design, FaceId, FontSource, PathCommand, Platform};
 use aratu_scene::Image;
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -237,13 +237,13 @@ fn text(copied: NonNull<CFType>) -> Option<String> {
 }
 
 /// Tells the outline of a glyph, for fonts whose outlines only Core Text reads.
-fn outline(source: &FontSource, glyph: u16, each: &mut dyn FnMut(Step)) -> bool {
+fn outline(source: &FontSource, glyph: u16, each: &mut dyn FnMut(PathCommand)) -> bool {
     let told = with_font(source, FINE, |font| {
         // SAFETY: the font is valid for the call, and a null matrix is the identity.
         let path = unsafe { CTFontCreatePathForGlyph(font, glyph, std::ptr::null()) }?;
         // SAFETY: a Core Text `Create` function returns its result retained once.
         let path = unsafe { CFRetained::from_raw(path) };
-        let mut each: &mut dyn FnMut(Step) = each;
+        let mut each: &mut dyn FnMut(PathCommand) = each;
         let info = (&raw mut each).cast::<c_void>();
         // SAFETY: `info` is what `step` takes it for, and outlives the call, which is over once
         // every element was gone through.
@@ -256,7 +256,7 @@ fn outline(source: &FontSource, glyph: u16, each: &mut dyn FnMut(Step)) -> bool 
 /// Passes an element of a path on as a step, in ems.
 unsafe extern "C-unwind" fn step(info: *mut c_void, element: NonNull<CGPathElement>) {
     // SAFETY: `outline` passes a pointer to a closure that lives while the path is gone through.
-    let each = unsafe { &mut *info.cast::<&mut dyn FnMut(Step)>() };
+    let each = unsafe { &mut *info.cast::<&mut dyn FnMut(PathCommand)>() };
     // SAFETY: the element is valid during the call.
     let element = unsafe { element.as_ref() };
     let point = |at: usize| {
@@ -265,11 +265,11 @@ unsafe extern "C-unwind" fn step(info: *mut c_void, element: NonNull<CGPathEleme
         [point.x, point.y].map(|side| side as f32 / FINE)
     };
     each(match element.r#type {
-        CGPathElementType::MoveToPoint => Step::Move(point(0)),
-        CGPathElementType::AddLineToPoint => Step::Line(point(0)),
-        CGPathElementType::AddQuadCurveToPoint => Step::Quad([point(0), point(1)]),
-        CGPathElementType::AddCurveToPoint => Step::Cubic([point(0), point(1), point(2)]),
-        _ => Step::Close,
+        CGPathElementType::MoveToPoint => PathCommand::Move(point(0)),
+        CGPathElementType::AddLineToPoint => PathCommand::Line(point(0)),
+        CGPathElementType::AddQuadCurveToPoint => PathCommand::Quad([point(0), point(1)]),
+        CGPathElementType::AddCurveToPoint => PathCommand::Cubic([point(0), point(1), point(2)]),
+        _ => PathCommand::Close,
     });
 }
 
@@ -617,14 +617,14 @@ mod tests {
         let mut within = true;
         let told = outline(source, drawn[0], &mut |step| {
             let points = match step {
-                Step::Move(point) => {
+                PathCommand::Move(point) => {
                     starts += 1;
                     vec![point]
                 }
-                Step::Line(point) => vec![point],
-                Step::Quad(points) => points.to_vec(),
-                Step::Cubic(points) => points.to_vec(),
-                Step::Close => {
+                PathCommand::Line(point) => vec![point],
+                PathCommand::Quad(points) => points.to_vec(),
+                PathCommand::Cubic(points) => points.to_vec(),
+                PathCommand::Close => {
                     ends += 1;
                     Vec::new()
                 }

@@ -1,14 +1,13 @@
-//! Draws outlines: how much of each pixel is inside, from what every edge covers to its right.
+//! Rasterizes outlines by accumulating the signed area each edge covers.
 
-use crate::path::Step;
+use crate::path::PathCommand;
 use crate::{Affine, Point};
 
-/// How far the lines that stand for a curve may be from it, in pixels.
+/// The most a flattened curve deviates from the real one, in pixels.
 pub const TOLERANCE: f32 = 0.02;
-/// The most lines a curve is made of.
-const MOST_LINES: f32 = 64.0;
+const MAX_SEGMENTS: f32 = 64.0;
 
-/// How much of each pixel of a box an outline covers, row after row down from its corner.
+/// The coverage of each pixel in a box, in rows from the top.
 #[derive(Debug, PartialEq)]
 pub struct Mask<'a> {
     pub left: i32,
@@ -18,15 +17,14 @@ pub struct Mask<'a> {
     pub texels: &'a [u8],
 }
 
-/// An outline among others: where its edges end, how its insides are told and how much it shows.
 #[derive(Clone, Copy, Debug)]
-struct Outline {
+struct OutlineRange {
     end: usize,
     even_odd: bool,
     opacity: f32,
 }
 
-/// Takes outlines a step at a time, in pixels with rows going down, in memory it keeps.
+/// Accumulates outlines in pixel coordinates, reusing its memory.
 #[derive(Default)]
 pub struct Rasterizer {
     map: Affine,
@@ -34,13 +32,13 @@ pub struct Rasterizer {
     start: Point,
     at: Point,
     edges: Vec<[Point; 2]>,
-    outlines: Vec<Outline>,
+    outlines: Vec<OutlineRange>,
     changes: Vec<f32>,
     texels: Vec<u8>,
 }
 
 impl Rasterizer {
-    /// Starts over, for an outline whose points `map` takes to pixels.
+    /// Starts a new outline; `map` goes from its points to pixels.
     pub fn begin(&mut self, map: Affine) -> &mut Self {
         (self.map, self.area) = (map, None);
         self.edges.clear();
@@ -48,49 +46,48 @@ impl Rasterizer {
         self
     }
 
-    /// Starts over for what shows in an area, from its left top corner to its right bottom one.
-    pub fn begin_in(&mut self, map: Affine, area: [Point; 2]) -> &mut Self {
+    /// Starts a new outline clipped to an area, given by two corners.
+    pub fn begin_clipped(&mut self, map: Affine, area: [Point; 2]) -> &mut Self {
         self.begin(map).area = Some(area);
         self
     }
 
-    /// Ends an outline that others go over; `even_odd` has what is in two of its loops be outside.
+    /// Ends the current outline, so that another can be drawn over it.
     pub fn end(&mut self, even_odd: bool, opacity: f32) {
-        self.take(Step::Close);
-        self.outlines.push(Outline {
+        self.push(PathCommand::Close);
+        self.outlines.push(OutlineRange {
             end: self.edges.len(),
             even_odd,
             opacity: opacity.clamp(0.0, 1.0),
         });
     }
 
-    /// Has `map` take the points from now on to pixels.
-    pub fn go_by(&mut self, map: Affine) {
+    /// Changes the map applied to the next points.
+    pub fn set_transform(&mut self, map: Affine) {
         self.map = map;
     }
 
-    /// Goes on with the outline.
-    pub fn take(&mut self, step: Step) {
+    pub fn push(&mut self, step: PathCommand) {
         match step {
-            Step::Move(to) => {
+            PathCommand::Move(to) => {
                 self.line(self.start);
                 self.start = self.map.apply(to);
                 self.at = self.start;
             }
-            Step::Line(to) => self.line(self.map.apply(to)),
-            Step::Quad(points) => {
+            PathCommand::Line(to) => self.line(self.map.apply(to)),
+            PathCommand::Quad(points) => {
                 let (from, [control, to]) = (self.at, points.map(|point| self.map.apply(point)));
                 flatten_quad(from, control, to, TOLERANCE, 1.0, |at| self.line(at));
             }
-            Step::Cubic(points) => {
+            PathCommand::Cubic(points) => {
                 let (from, [one, other, to]) = (self.at, points.map(|at| self.map.apply(at)));
                 flatten_cubic(from, [one, other], to, TOLERANCE, 1.0, |at| self.line(at));
             }
-            Step::Close => self.line(self.start),
+            PathCommand::Close => self.line(self.start),
         }
     }
 
-    /// The lowest and the highest ends of the outline; `None` when there is nothing in it.
+    /// Returns the bounding box of the outline; `None` when it is empty.
     pub fn bounds(&self) -> Option<[Point; 2]> {
         let first = self.edges.first()?[0];
         let ends = self.edges.iter().flatten();
@@ -102,7 +99,7 @@ impl Rasterizer {
         }))
     }
 
-    /// What the outline covers; `None` when that is nothing, or a side is longer than `longest`.
+    /// Returns the coverage; `None` when it is empty or a side is longer than `longest`.
     pub fn mask(&mut self, longest: u32) -> Option<Mask<'_>> {
         let [low, high] = self.bounds()?;
         let [left, top] = low.map(f32::floor);
@@ -116,7 +113,7 @@ impl Rasterizer {
         self.texels.clear();
         if self.outlines.is_empty() {
             self.texels.reserve(columns * rows);
-            edge_changes(changes, &self.edges, [left, top], columns, rows);
+            accumulate_edges(changes, &self.edges, [left, top], columns, rows);
             for row in changes.chunks_exact(columns + 2) {
                 let mut covered = 0.0_f32;
                 self.texels.extend(row[..columns].iter().map(|change| {
@@ -129,10 +126,10 @@ impl Rasterizer {
             let mut first = 0;
             for outline in &self.outlines {
                 let edges = &self.edges[first..outline.end];
-                edge_changes(changes, edges, [left, top], columns, rows);
+                accumulate_edges(changes, edges, [left, top], columns, rows);
                 let below = self.texels.chunks_exact_mut(columns);
                 for (row, below) in changes.chunks_exact(columns + 2).zip(below) {
-                    outline.cover(&row[..columns], below);
+                    outline.blend_row(&row[..columns], below);
                 }
                 first = outline.end;
             }
@@ -156,13 +153,12 @@ impl Rasterizer {
         };
         match self.area {
             None => push(from, to),
-            Some(area) => cut(from, to, area, push),
+            Some(area) => clip_line(from, to, area, push),
         }
     }
 }
 
-/// Cuts a line to the rows of an area, and has what is beside the area go along its side instead.
-fn cut(from: Point, to: Point, [low, high]: [Point; 2], mut push: impl FnMut(Point, Point)) {
+fn clip_line(from: Point, to: Point, [low, high]: [Point; 2], mut push: impl FnMut(Point, Point)) {
     let within = |[_, y]: Point| y.clamp(low[1], high[1]);
     let (top, bottom) = (within(from), within(to));
     if top == bottom {
@@ -187,9 +183,8 @@ fn cut(from: Point, to: Point, [low, high]: [Point; 2], mut push: impl FnMut(Poi
     push(beside(last), beside(ends[1]));
 }
 
-impl Outline {
-    /// Goes over a row of what is there with what the outline covers of it.
-    fn cover(&self, changes: &[f32], below: &mut [u8]) {
+impl OutlineRange {
+    fn blend_row(&self, changes: &[f32], below: &mut [u8]) {
         let mut covered = 0.0_f32;
         for (change, below) in changes.iter().zip(below) {
             covered += change;
@@ -203,7 +198,6 @@ impl Outline {
     }
 }
 
-/// Calls `line` with the end of each of the lines that stand for a curve, `least` of them or more.
 pub(crate) fn flatten_quad(
     from: Point,
     control: Point,
@@ -212,8 +206,8 @@ pub(crate) fn flatten_quad(
     least: f32,
     mut line: impl FnMut(Point),
 ) {
-    let bend = bend(from, control, to);
-    let lines = lines(bend[0].hypot(bend[1]) / 4.0, tolerance, least);
+    let bend = deviation(from, control, to);
+    let lines = segment_count(bend[0].hypot(bend[1]) / 4.0, tolerance, least);
     for step in 1..lines as u32 {
         let part = step as f32 / lines;
         line([0, 1].map(|side| {
@@ -224,7 +218,6 @@ pub(crate) fn flatten_quad(
     line(to);
 }
 
-/// As `flatten_quad`, for a curve with two control points.
 pub(crate) fn flatten_cubic(
     from: Point,
     controls: [Point; 2],
@@ -234,11 +227,11 @@ pub(crate) fn flatten_cubic(
     mut line: impl FnMut(Point),
 ) {
     let bends = [
-        bend(from, controls[0], controls[1]),
-        bend(controls[0], controls[1], to),
+        deviation(from, controls[0], controls[1]),
+        deviation(controls[0], controls[1], to),
     ];
     let most = bends.map(|bend| bend[0].hypot(bend[1]));
-    let lines = lines(most[0].max(most[1]) * 0.75, tolerance, least);
+    let lines = segment_count(most[0].max(most[1]) * 0.75, tolerance, least);
     for step in 1..lines as u32 {
         let part = step as f32 / lines;
         line([0, 1].map(|side| {
@@ -250,19 +243,16 @@ pub(crate) fn flatten_cubic(
     line(to);
 }
 
-/// How much a point between two others pulls away from the middle of them.
-fn bend(from: Point, control: Point, to: Point) -> Point {
+fn deviation(from: Point, control: Point, to: Point) -> Point {
     [0, 1].map(|side| from[side] - 2.0 * control[side] + to[side])
 }
 
-/// How many lines stand for a curve that one alone would be so far from.
-fn lines(away: f32, tolerance: f32, least: f32) -> f32 {
+fn segment_count(away: f32, tolerance: f32, least: f32) -> f32 {
     let enough = (away / tolerance).sqrt().ceil().max(least);
-    enough.clamp(1.0, MOST_LINES)
+    enough.clamp(1.0, MAX_SEGMENTS)
 }
 
-/// Works out what some edges change from each pixel of a box to the next, two more in each row.
-fn edge_changes(
+fn accumulate_edges(
     changes: &mut Vec<f32>,
     edges: &[[Point; 2]],
     [left, top]: Point,
@@ -274,12 +264,11 @@ fn edge_changes(
     changes.resize(stride * rows, 0.0);
     for edge in edges {
         let [from, to] = edge.map(|[x, y]| [x - left, y - top]);
-        cover(changes, stride, from, to);
+        add_edge(changes, stride, from, to);
     }
 }
 
-/// Adds an edge to every row it goes through; one that goes up takes away what is to its right.
-fn cover(changes: &mut [f32], stride: usize, from: Point, to: Point) {
+fn add_edge(changes: &mut [f32], stride: usize, from: Point, to: Point) {
     let (sign, [x, y], end) = match from[1] < to[1] {
         true => (1.0, from, to),
         false => (-1.0, to, from),
@@ -290,13 +279,12 @@ fn cover(changes: &mut [f32], stride: usize, from: Point, to: Point) {
         let (top, bottom) = (y.max(row as f32), end[1].min((row + 1) as f32));
         let next = x + (bottom - y) * slope;
         let row = &mut changes[row * stride..][..stride];
-        cover_row(row, at, next, sign * (bottom - top));
+        add_edge_in_row(row, at, next, sign * (bottom - top));
         at = next;
     }
 }
 
-/// Adds a piece of an edge in a row: how much more is covered in each pixel than in the last one.
-fn cover_row(row: &mut [f32], from: f32, to: f32, height: f32) {
+fn add_edge_in_row(row: &mut [f32], from: f32, to: f32, height: f32) {
     let (low, high) = (from.min(to), from.max(to));
     let (first, last) = (low as usize, high as usize);
     if first == last {
@@ -325,12 +313,12 @@ mod tests {
 
     fn contour(rasterizer: &mut Rasterizer, points: &[Point]) {
         for (at, point) in points.iter().enumerate() {
-            rasterizer.take(match at {
-                0 => Step::Move(*point),
-                _ => Step::Line(*point),
+            rasterizer.push(match at {
+                0 => PathCommand::Move(*point),
+                _ => PathCommand::Line(*point),
             });
         }
-        rasterizer.take(Step::Close);
+        rasterizer.push(PathCommand::Close);
     }
 
     fn square(low: f32, high: f32) -> [Point; 4] {
@@ -409,14 +397,14 @@ mod tests {
             let mut rasterizer = Rasterizer::default();
             let middle = radius.ceil();
             rasterizer.begin(Affine([radius, 0.0, 0.0, radius, middle, middle]));
-            rasterizer.take(Step::Move([1.0, 0.0]));
+            rasterizer.push(PathCommand::Move([1.0, 0.0]));
             for quarter in [
                 [[1.0, BEND], [BEND, 1.0], [0.0, 1.0]],
                 [[-BEND, 1.0], [-1.0, BEND], [-1.0, 0.0]],
                 [[-1.0, -BEND], [-BEND, -1.0], [0.0, -1.0]],
                 [[BEND, -1.0], [1.0, -BEND], [1.0, 0.0]],
             ] {
-                rasterizer.take(Step::Cubic(quarter));
+                rasterizer.push(PathCommand::Cubic(quarter));
             }
             let mask = rasterizer.mask(LONGEST).expect("a circle");
             let area = std::f32::consts::PI * radius * radius;
@@ -435,8 +423,8 @@ mod tests {
         let mut rasterizer = Rasterizer::default();
         assert_eq!(rasterizer.mask(LONGEST), None);
         rasterizer.begin(Affine::default());
-        rasterizer.take(Step::Move([3.0, 3.0]));
-        rasterizer.take(Step::Close);
+        rasterizer.push(PathCommand::Move([3.0, 3.0]));
+        rasterizer.push(PathCommand::Close);
         assert_eq!(rasterizer.mask(LONGEST), None, "a point");
         contour(rasterizer.begin(Affine::default()), &square(0.0, 65.0));
         assert_eq!(rasterizer.mask(64), None);
@@ -483,7 +471,10 @@ mod tests {
         let (left, top, width) = (whole.left, whole.top, whole.width as i32);
         let texels = whole.texels.to_vec();
         for [low, high] in [[[2.0, 1.0], [20.0, 25.0]], [[-20.0; 2], [5.0; 2]]] {
-            contour(rasterizer.begin_in(Affine::default(), [low, high]), &points);
+            contour(
+                rasterizer.begin_clipped(Affine::default(), [low, high]),
+                &points,
+            );
             let part = rasterizer.mask(LONGEST).expect("some of it");
             assert!(part.left as f32 >= low[0] && part.top as f32 >= low[1]);
             assert!((part.left + part.width as i32) as f32 <= high[0]);
@@ -495,7 +486,7 @@ mod tests {
             }
         }
         let away = [[90.0, 90.0], [99.0, 99.0]];
-        contour(rasterizer.begin_in(Affine::default(), away), &points);
+        contour(rasterizer.begin_clipped(Affine::default(), away), &points);
         assert_eq!(rasterizer.mask(LONGEST), None);
     }
 

@@ -7,7 +7,6 @@ pub(super) enum Kind {
     Empty,
 }
 
-/// A tag, and what is written in it after its name.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Tag<'a> {
     pub name: &'a str,
@@ -16,7 +15,6 @@ pub(super) struct Tag<'a> {
 }
 
 impl<'a> Tag<'a> {
-    /// The names, less what is before a colon, and the values.
     pub(super) fn attributes(&self) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
         let mut rest = self.inside;
         std::iter::from_fn(move || {
@@ -26,7 +24,7 @@ impl<'a> Tag<'a> {
             let quote = quote.filter(|quote| matches!(quote, '"' | '\''))?;
             let (value, after) = after[1..].split_once(quote)?;
             rest = after;
-            Some((own(name.trim()), value.trim()))
+            Some((local_name(name.trim()), value.trim()))
         })
     }
 
@@ -35,8 +33,7 @@ impl<'a> Tag<'a> {
         attributes.find_map(|(known, value)| (known == name).then_some(value))
     }
 
-    /// Goes over what is in it, up to where it closes.
-    pub(super) fn skip(&self, rest: &mut Tags<'a>) {
+    pub(super) fn skip_children(&self, rest: &mut Tags<'a>) {
         let mut open = u32::from(self.kind == Kind::Open);
         while open > 0 {
             match rest.next().map(|tag| tag.kind) {
@@ -55,12 +52,10 @@ impl<'a> Tag<'a> {
     }
 }
 
-/// A name with no space it is of.
-fn own(name: &str) -> &str {
+fn local_name(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
-/// The tags of a text, one after the other; what is between them is no part of a drawing.
 pub(super) struct Tags<'a>(pub &'a str);
 
 impl<'a> Iterator for Tags<'a> {
@@ -95,7 +90,7 @@ impl<'a> Iterator for Tags<'a> {
             };
             let end = tag.find(char::is_whitespace).unwrap_or(tag.len());
             let (name, inside) = tag.split_at(end);
-            let name = own(name);
+            let name = local_name(name);
             return Some(Tag { name, kind, inside });
         }
     }

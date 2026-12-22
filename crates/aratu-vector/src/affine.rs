@@ -1,6 +1,6 @@
 use crate::Point;
 
-/// The map `(x, y)` to `(a x + c y + e, b x + d y + f)`, as `[a, b, c, d, e, f]`.
+/// An affine map: `(a x + c y + e, b x + d y + f)` for `[a, b, c, d, e, f]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine(pub [f32; 6]);
 
@@ -24,7 +24,7 @@ impl Affine {
         [a * x + c * y + e, b * x + d * y + f]
     }
 
-    /// `inner` first, then `self`.
+    /// Applies `inner` first, and then `self`.
     pub fn after(&self, inner: &Self) -> Self {
         let [a, b, c, d, ..] = self.0;
         let [ia, ib, ic, id, x, y] = inner.0;
@@ -56,7 +56,7 @@ impl Affine {
         ]))
     }
 
-    /// How many times longer it makes things, both ways taken together.
+    /// Returns the mean scale factor.
     pub fn growth(&self) -> f32 {
         let [a, b, c, d, ..] = self.0;
         (a * d - b * c).abs().sqrt()

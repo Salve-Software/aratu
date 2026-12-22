@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use aratu_vector::{Affine, Rasterizer, Stroke, TOLERANCE, stroke};
+use aratu_vector::{Affine, Rasterizer, Stroke, TOLERANCE, stroke_path};
 use harfrust::{Direction, Feature, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont};
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions};
 use read_fonts::types::GlyphId;
@@ -165,12 +165,12 @@ impl Fonts {
                     ..Stroke::default()
                 };
                 pen.end(false, 1.0);
-                stroke(&steps, around, TOLERANCE, &mut |step| pen.take(step));
+                stroke_path(&steps, around, TOLERANCE, &mut |step| pen.push(step));
                 pen.end(false, 1.0);
             }
         } else if let Some(outline) = self.platform.outline {
             pen.begin(map.after(&Affine::scale(size)));
-            outline(&cut.source, glyph, &mut |step| pen.take(step));
+            outline(&cut.source, glyph, &mut |step| pen.push(step));
         }
     }
 }
