@@ -298,7 +298,7 @@ fn a_text_in_parts_of_one_style_is_laid_out_as_a_text_of_none() {
     };
     let mut system = with_every_font();
     for round in 0..300 {
-        let parts: Vec<_> = (0..1 + next(7)).map(|_| words[next(words.len())]).collect();
+        let parts: Vec<_> = (0..=next(7)).map(|_| words[next(words.len())]).collect();
         let text = parts.concat();
         let mut spans = Vec::new();
         let mut end = 0;

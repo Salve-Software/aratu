@@ -60,12 +60,11 @@ impl<A: App> Runner<A> {
     pub(super) fn update_native_views(&mut self, views: Vec<NativeViewChange>) {
         let Some(bridge) = &self.bridge else { return };
         for (number, view) in views {
-            match view {
-                Some(view) => bridge.add_native_view(number, self.painter.add_view(number), view),
-                None => {
-                    self.painter.remove_view(number);
-                    bridge.remove_native_view(number);
-                }
+            if let Some(view) = view {
+                bridge.add_native_view(number, self.painter.add_view(number), view);
+            } else {
+                self.painter.remove_view(number);
+                bridge.remove_native_view(number);
             }
         }
     }

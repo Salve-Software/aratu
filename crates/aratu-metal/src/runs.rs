@@ -70,9 +70,10 @@ fn split_runs(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
             node: None,
             stale: true,
         };
-        match exact {
-            true => open = Some(run),
-            false => runs.push(run),
+        if exact {
+            open = Some(run);
+        } else {
+            runs.push(run);
         }
     }
     runs.extend(open);
@@ -228,15 +229,12 @@ impl Runs {
             if self.pages[node] != Some(page) {
                 continue;
             }
-            self.pages[node] = match self.nodes.content(node) {
-                Some(picture) => {
-                    pages.show(self.nodes.node(node), picture, true);
-                    Some(pages.page_of(picture))
-                }
-                None => {
-                    self.nodes.clear(node);
-                    None
-                }
+            self.pages[node] = if let Some(picture) = self.nodes.content(node) {
+                pages.show(self.nodes.node(node), picture, true);
+                Some(pages.page_of(picture))
+            } else {
+                self.nodes.clear(node);
+                None
             };
         }
         if let Some(free) = self.free_nodes.get_mut(page) {

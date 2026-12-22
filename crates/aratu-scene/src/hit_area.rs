@@ -166,7 +166,10 @@ mod tests {
         scene.play_track(above, Track::new(now, step, comes.clone()));
         let open = scene.hit_area(page).expect("above the sheet");
         assert_eq!(open.excluded, [Rect::new(0.0, 50.0, 100.0, 50.0)]);
-        scene.play_track(above, Track::new(now - 9 * step, step, comes.clone()));
+        scene.play_track(
+            above,
+            Track::new(now.checked_sub(9 * step).unwrap(), step, comes.clone()),
+        );
         let open = scene.hit_area(page).expect("above the sheet");
         assert_eq!(open.excluded, [Rect::new(0.0, 60.0, 100.0, 40.0)]);
         scene.play_track(own, Track::new(now, step, comes));
@@ -209,7 +212,7 @@ mod tests {
         for _ in 0..300 {
             let mut scene = Scene::new();
             let mut boxes = Vec::new();
-            for _ in 0..1 + random.below(4) {
+            for _ in 0..=random.below(4) {
                 let layer = scene.push_layer();
                 for _ in 0..random.below(4) {
                     let rect = random.rect();

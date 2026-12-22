@@ -99,9 +99,10 @@ impl Lines {
                     to: x,
                 });
             };
-            let ellipsis = match row.ellipsis {
-                true => self.ellipsis.as_slice(),
-                false => &[],
+            let ellipsis = if row.ellipsis {
+                self.ellipsis.as_slice()
+            } else {
+                &[]
             };
             let past = row.glyphs.end;
             let ellipsis = ellipsis.iter().map(|glyph| (past, glyph));
@@ -116,9 +117,10 @@ impl Lines {
             for run in self.direction_runs(row) {
                 let glyphs = self.glyphs[run.glyphs.clone()].iter();
                 let numbered = run.glyphs.clone().zip(glyphs);
-                match run.is_rtl() {
-                    true => numbered.rev().for_each(&mut put),
-                    false => numbered.for_each(&mut put),
+                if run.is_rtl() {
+                    numbered.rev().for_each(&mut put);
+                } else {
+                    numbered.for_each(&mut put);
                 }
             }
             if !row.rtl {
@@ -184,9 +186,10 @@ impl Lines {
     }
 
     pub(super) fn row_extremes(&self, row: &Row, fonts: &Fonts) -> (f32, f32) {
-        let ellipsis = match row.ellipsis {
-            true => self.ellipsis.as_slice(),
-            false => &[],
+        let ellipsis = if row.ellipsis {
+            self.ellipsis.as_slice()
+        } else {
+            &[]
         };
         let glyphs = self.glyphs[row.glyphs.clone()].iter().chain(ellipsis);
         let (mut extremes, mut last) = ((0.0_f32, 0.0_f32), None);

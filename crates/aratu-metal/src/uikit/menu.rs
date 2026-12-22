@@ -95,7 +95,7 @@ pub(super) fn target_rect(interaction: &AnyObject) -> CGRect {
 pub(super) fn dismissed(configuration: &AnyObject) {
     let ours = SHOWN.with_borrow(|shown| {
         let shown = shown.as_ref();
-        shown.is_some_and(|shown| std::ptr::eq(&*shown.configuration, configuration))
+        shown.is_some_and(|shown| std::ptr::eq(&raw const *shown.configuration, configuration))
     });
     if ours {
         SHOWN.set(None);

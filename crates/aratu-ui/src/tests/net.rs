@@ -22,7 +22,7 @@ fn with_images() -> Rc<RefCell<Vec<String>>> {
     let log = Rc::clone(&requested);
     net::respond_with(move |request| {
         log.borrow_mut().push(request.url.clone());
-        if !request.url.ends_with(".png") {
+        if request.url.ends_with("missing") {
             return Err(Error::Unreachable);
         }
         Ok(Response {

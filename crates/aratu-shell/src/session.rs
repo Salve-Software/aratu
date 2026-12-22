@@ -424,13 +424,13 @@ mod tests {
         }
     }
 
-    fn goes(across: bool, scrolled: f64) -> Option<AccessScroll> {
-        Some(AccessScroll {
-            horizontal: across,
+    fn scroll(horizontal: bool, scrolled: f64) -> AccessScroll {
+        AccessScroll {
+            horizontal,
             scrolled,
             extent: 100.0,
             rows: None,
-        })
+        }
     }
 
     #[test]
@@ -496,7 +496,7 @@ mod tests {
         let at = after(1).max(Instant::now());
         assert_eq!(session.access_changes(at), Some(&[][..]));
         let after = |millis| at + Duration::from_millis(millis);
-        session.app.0.push(told(7, None, goes(false, 10.0)));
+        session.app.0.push(told(7, None, Some(scroll(false, 10.0))));
         session.input(VIEW, Input::Resize);
         assert_eq!(
             session.access_changes(after(50)),
@@ -505,7 +505,7 @@ mod tests {
         );
         assert_eq!(session.next_access_change(), Some(after(100)));
         let told_now = session.access_changes(after(100)).expect("it is time");
-        assert_eq!(told_now, [told(7, None, goes(false, 10.0))]);
+        assert_eq!(told_now, [told(7, None, Some(scroll(false, 10.0)))]);
 
         session.input(VIEW, Input::Resize);
         assert_eq!(
@@ -525,8 +525,8 @@ mod tests {
     #[test]
     fn a_page_is_turned_by_the_innermost_scroll_that_goes_that_way() {
         let read = [
-            told(1, None, goes(false, 50.0)),
-            told(2, Some(0), goes(true, 0.0)),
+            told(1, None, Some(scroll(false, 50.0))),
+            told(2, Some(0), Some(scroll(true, 0.0))),
             told(3, Some(1), None),
             told(4, None, None),
         ];

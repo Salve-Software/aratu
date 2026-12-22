@@ -103,15 +103,12 @@ impl Scene {
 
     fn allocate(&mut self) -> LayerId {
         self.reordered = true;
-        match self.free.pop() {
-            Some(slot) => {
-                self.layers[slot as usize].invalidate();
-                LayerId(slot)
-            }
-            None => {
-                self.layers.push(Layer::default());
-                LayerId(self.layers.len() as u32 - 1)
-            }
+        if let Some(slot) = self.free.pop() {
+            self.layers[slot as usize].invalidate();
+            LayerId(slot)
+        } else {
+            self.layers.push(Layer::default());
+            LayerId(self.layers.len() as u32 - 1)
         }
     }
 
@@ -144,9 +141,10 @@ impl Scene {
         need: [u32; 2],
         pinned: impl IntoIterator<Item = [u16; 4]>,
     ) -> Option<AtlasChange> {
-        match self.atlas.grow_for(need) {
-            true => Some(AtlasChange::Grown),
-            false => self.pack_for(need, pinned.into_iter().map(atlas::region_key).collect()),
+        if self.atlas.grow_for(need) {
+            Some(AtlasChange::Grown)
+        } else {
+            self.pack_for(need, pinned.into_iter().map(atlas::region_key).collect())
         }
     }
 

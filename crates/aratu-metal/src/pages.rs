@@ -250,15 +250,12 @@ impl Pages {
             nodes: 1,
             leaving: false,
         };
-        let id = match self.vacant.pop() {
-            Some(id) => {
-                self.pictures[id as usize] = picture;
-                id
-            }
-            None => {
-                self.pictures.push(picture);
-                self.pictures.len() as u32 - 1
-            }
+        let id = if let Some(id) = self.vacant.pop() {
+            self.pictures[id as usize] = picture;
+            id
+        } else {
+            self.pictures.push(picture);
+            self.pictures.len() as u32 - 1
         };
         self.index.insert(hash, id);
         Some(id)

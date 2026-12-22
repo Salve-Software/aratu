@@ -53,7 +53,34 @@ unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "deny"
+dbg_macro = "warn"
+todo = "warn"
+# Casts between coordinates, pixels and indices are everywhere, and their ranges are known.
+cast_lossless = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+# Tests compare exact pixels and positions.
+float_cmp = "allow"
+# These would add an attribute or a paragraph to most functions.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+# `x`, `y`, `w` and `h`, and colors in hexadecimal, are clear as they are.
+many_single_char_names = "allow"
+similar_names = "allow"
+unreadable_literal = "allow"
+# Each of these flags correct code more often than wrong code.
+items_after_statements = "allow"
+match_same_arms = "allow"
+needless_pass_by_value = "allow"
+option_option = "allow"
+struct_excessive_bools = "allow"
+struct_field_names = "allow"
 
 [profile.dev]
 opt-level = 1

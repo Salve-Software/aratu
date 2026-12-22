@@ -82,18 +82,15 @@ impl Runtime {
             owned: Vec::new(),
             cleanups: Vec::new(),
         };
-        let id = match self.free.pop() {
-            Some(index) => {
-                let generation = self.nodes[index as usize].generation;
-                self.nodes[index as usize] = fresh(generation);
-                NodeId { index, generation }
-            }
-            None => {
-                self.nodes.push(fresh(0));
-                NodeId {
-                    index: self.nodes.len() as u32 - 1,
-                    generation: 0,
-                }
+        let id = if let Some(index) = self.free.pop() {
+            let generation = self.nodes[index as usize].generation;
+            self.nodes[index as usize] = fresh(generation);
+            NodeId { index, generation }
+        } else {
+            self.nodes.push(fresh(0));
+            NodeId {
+                index: self.nodes.len() as u32 - 1,
+                generation: 0,
             }
         };
         if let Some(owner) = self.owner {

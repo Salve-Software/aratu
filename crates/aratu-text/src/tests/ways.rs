@@ -116,7 +116,7 @@ fn every_caret_of_a_text_that_runs_both_ways_is_found_again() {
         (seed >> 16) as usize % below
     };
     for round in 0..400 {
-        let parts = (0..1 + next(12)).map(|_| words[next(words.len())]);
+        let parts = (0..=next(12)).map(|_| words[next(words.len())]);
         let text = parts.collect::<Vec<_>>().join([" ", ""][next(2)]);
         let align = [Align::Start, Align::Center, Align::End][next(3)];
         let mut paragraph = system.paragraph(&text, TextStyle { align, ..STYLE });

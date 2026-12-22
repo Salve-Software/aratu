@@ -128,16 +128,18 @@ impl Label {
 
     fn bounds(&self) -> Rect {
         let rows = self.paragraph.rows();
-        let across = match rows <= MAX_WHOLE_ROWS {
-            true => self.paragraph.extent().0,
-            false => 0.0,
+        let across = if rows <= MAX_WHOLE_ROWS {
+            self.paragraph.extent().0
+        } else {
+            0.0
         };
         let down = rows as f32 * self.paragraph.line_height();
         let Rect { w, h, .. } = self.frame;
         let [x, y] = self.origin;
-        match is_empty(self.frame) {
-            true => Rect::default(),
-            false => Rect::new(x, y, w.max(across), h.max(down)),
+        if is_empty(self.frame) {
+            Rect::default()
+        } else {
+            Rect::new(x, y, w.max(across), h.max(down))
         }
     }
 
@@ -223,13 +225,12 @@ impl Host {
         let pane = &self.panes[index];
         if pane.node.is_none() {
             let outer = self.panes[pane.parent].drawn_area.unwrap_or_default();
-            let wanted = match is_empty(outer) {
-                true => outer,
-                false => {
-                    let [across, down] = pane.strides;
-                    let wide = stretched(outer, Axis::Horizontal, across, across);
-                    stretched(wide, Axis::Vertical, down, down)
-                }
+            let wanted = if is_empty(outer) {
+                outer
+            } else {
+                let [across, down] = pane.strides;
+                let wide = stretched(outer, Axis::Horizontal, across, across);
+                stretched(wide, Axis::Vertical, down, down)
             };
             let wanted = match pane.transform_values {
                 Some(transform) if !is_empty(wanted) => self.all_or_nothing(transform, wanted),
@@ -250,9 +251,10 @@ impl Host {
         if pane.drawn_area.is_some_and(|area| covers(area, visible)) {
             return None;
         }
-        let margin = match pane.extent > 0.0 {
-            true => CULL_MARGIN * pane.axis.component(from.w, from.h),
-            false => 0.0,
+        let margin = if pane.extent > 0.0 {
+            CULL_MARGIN * pane.axis.component(from.w, from.h)
+        } else {
+            0.0
         };
         Some(stretched(visible, pane.axis, margin, margin))
     }
@@ -260,9 +262,10 @@ impl Host {
     fn all_or_nothing(&self, transform: BoxTransform, near: Rect) -> Rect {
         let Rect { x, y, w, h } = self.nodes.frames[transform.node];
         let around = Rect::new(x - w, y - h, 3.0 * w, 3.0 * h);
-        match overlap(around, near) {
-            true => EVERYWHERE,
-            false => Rect::default(),
+        if overlap(around, near) {
+            EVERYWHERE
+        } else {
+            Rect::default()
         }
     }
 
@@ -341,16 +344,18 @@ impl Host {
             return;
         };
         let label = self.labels.all[label].as_mut().expect("mounted label");
-        let rows = match is_empty(label.frame) {
-            true => 0..0,
-            false => label.visible_rows(area),
+        let rows = if is_empty(label.frame) {
+            0..0
+        } else {
+            label.visible_rows(area)
         };
         let change = label.paragraph.take_change();
         let shape = (label.paragraph.alignment_width(), scale);
         let as_shown = change != Change::All && label.shown_for == Some(shape);
-        let stay = match as_shown {
-            true => rows.start.max(label.rows.start)..rows.end.min(label.rows.end),
-            false => 0..0,
+        let stay = if as_shown {
+            rows.start.max(label.rows.start)..rows.end.min(label.rows.end)
+        } else {
+            0..0
         };
         let emitted = &mut self.labels.emitted;
         let at = label.origin;

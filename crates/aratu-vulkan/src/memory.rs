@@ -71,9 +71,10 @@ impl Buffer {
         };
         // SAFETY: the buffer was just made on this device.
         let needs = unsafe { device.handle.get_buffer_memory_requirements(handle) };
-        let wished = match read {
-            true => Flags::HOST_CACHED,
-            false => Flags::DEVICE_LOCAL,
+        let wished = if read {
+            Flags::HOST_CACHED
+        } else {
+            Flags::DEVICE_LOCAL
         };
         let shared = Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
         let kind = (device.memory_kind(needs.memory_type_bits, shared, wished))
@@ -146,9 +147,10 @@ impl ImageHeap {
             needs.alignment,
             |memory| memory.kind == kind,
             |_| {
-                let size = match needs.size >= IMAGE_BLOCK / 4 {
-                    true => needs.size,
-                    false => IMAGE_BLOCK,
+                let size = if needs.size >= IMAGE_BLOCK / 4 {
+                    needs.size
+                } else {
+                    IMAGE_BLOCK
                 };
                 Ok((Memory::new(device, size, kind)?, size))
             },

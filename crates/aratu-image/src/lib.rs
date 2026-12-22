@@ -301,7 +301,7 @@ mod tests {
         results.sort_by_key(|result| result.id);
         let sizes: Vec<_> = results[..3]
             .iter()
-            .map(|result| result.image.as_ref().map(|image| image.width()).ok())
+            .map(|result| result.image.as_ref().map(aratu_scene::Image::width).ok())
             .collect();
         assert_eq!(sizes, [Some(16), Some(16), Some(16)]);
         assert!(matches!(results[3].image, Err(Error::Io(_))));

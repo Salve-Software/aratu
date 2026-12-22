@@ -160,7 +160,7 @@ fn push_arc(
     } else if !goes_on && turn > 0.0 {
         turn -= TAU;
     }
-    let middle = [0, 1].map(|side| (from[side] + to[side]) / 2.0);
+    let middle = [0, 1].map(|side| f32::midpoint(from[side], to[side]));
     let place = |[x, y]: Point| {
         let (x, y) = (center[0] + across * x, center[1] + down * y);
         [middle[0] + cos * x - sin * y, middle[1] + sin * x + cos * y]

@@ -85,7 +85,9 @@ impl Names {
             let middle = MIDDLE[(random >> 24) as usize % MIDDLE.len()];
             let last = LAST[(random >> 40) as usize % LAST.len()];
             let start = text.len();
-            text.push_str(&format!("{first} {middle} {last}"));
+            for part in [first, " ", middle, " ", last] {
+                text.push_str(part);
+            }
             ranges.push(start..text.len());
         }
         Self {

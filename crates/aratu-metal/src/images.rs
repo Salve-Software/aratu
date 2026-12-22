@@ -60,7 +60,7 @@ fn upright_size(source: &CFType) -> Option<(u32, u32)> {
     let properties = unsafe { CFRetained::from_raw(properties) };
     let number = |key| properties.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
     // SAFETY: the keys are constants of the framework.
-    let (width, height, way) = unsafe {
+    let (width, height, orientation) = unsafe {
         (
             number(kCGImagePropertyPixelWidth)?,
             number(kCGImagePropertyPixelHeight)?,
@@ -68,9 +68,10 @@ fn upright_size(source: &CFType) -> Option<(u32, u32)> {
         )
     };
     let (width, height) = (width.try_into().ok()?, height.try_into().ok()?);
-    match way >= FIRST_ROTATED_ORIENTATION {
-        true => Some((height, width)),
-        false => Some((width, height)),
+    if orientation >= FIRST_ROTATED_ORIENTATION {
+        Some((height, width))
+    } else {
+        Some((width, height))
     }
 }
 

@@ -78,9 +78,10 @@ impl Host {
         touch: bool,
         now: f64,
     ) -> (Option<Drag>, bool) {
-        let pane = match touch {
-            true => self.pane_at(scene, at[0], at[1]),
-            false => None,
+        let pane = if touch {
+            self.pane_at(scene, at[0], at[1])
+        } else {
+            None
         };
         let pans = &self.handlers.pans;
         let pans = self.ancestors(hit).any(|node| pans.contains_key(&node));
@@ -97,9 +98,10 @@ impl Host {
 
     fn can_scroll(&self, pane: usize, travel: f32) -> bool {
         let pane = &self.panes[pane];
-        match travel > 0.0 {
-            true => pane.scrolled > 0.0,
-            false => pane.scrolled < pane.extent,
+        if travel > 0.0 {
+            pane.scrolled > 0.0
+        } else {
+            pane.scrolled < pane.extent
         }
     }
 

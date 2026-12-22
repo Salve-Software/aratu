@@ -217,12 +217,11 @@ impl Host {
         field.editing.select(0..field.editing.text.len());
         field.editing.insert(&text);
         let write = field.edit_target();
-        match self.fields.focused == Some(node) {
-            true => {
-                self.hide_handles();
-                self.show_edit(node);
-            }
-            false => self.show_field(node),
+        if self.fields.focused == Some(node) {
+            self.hide_handles();
+            self.show_edit(node);
+        } else {
+            self.show_field(node);
         }
         EditOutcome::writing(write)
     }
@@ -238,7 +237,7 @@ impl Host {
             field.editing.insert("");
             write = field.edit_target();
         }
-        field.composing = text.to_owned();
+        text.clone_into(&mut field.composing);
         self.show_edit(node);
         EditOutcome::writing(write)
     }
@@ -248,9 +247,10 @@ impl Host {
             return EditOutcome::default();
         };
         let field = &mut self.fields[node];
-        let text = match field.multiline {
-            true => state.text,
-            false => state.text.replace(['\r', '\n'], " "),
+        let text = if field.multiline {
+            state.text
+        } else {
+            state.text.replace(['\r', '\n'], " ")
         };
         let is_other = field.editing.text != text;
         if is_other && !field.is_editable() {

@@ -54,7 +54,7 @@ fn rows_are_told_to_hold_at_the_widths_that_give_the_same_ones() {
     };
     let mut seen = [0, 0];
     for round in 0..400 {
-        let parts = (0..1 + next(24)).map(|_| words[next(words.len())]);
+        let parts = (0..=next(24)).map(|_| words[next(words.len())]);
         let text = parts.collect::<Vec<_>>().join([" ", ""][round % 2]);
         let max_lines = [None, None, Some(2)][round % 3];
         let style = TextStyle { max_lines, ..STYLE };

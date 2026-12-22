@@ -124,9 +124,10 @@ impl Lines {
         let behind = old_rows.iter().zip(rows).skip(ahead).rev();
         let behind = behind.take_while(|pair| same(*pair)).count();
         let others = first + ahead..last - behind;
-        match others.is_empty() {
-            true => Change::None,
-            false => Change::Rows(others),
+        if others.is_empty() {
+            Change::None
+        } else {
+            Change::Rows(others)
         }
     }
 }
@@ -146,9 +147,10 @@ fn common_length(most: usize, alike: impl Fn(Range<usize>) -> bool) -> usize {
     let (mut from, mut until) = (0, most);
     while from < until {
         let middle = until - (until - from) / 2;
-        match alike(from..middle) {
-            true => from = middle,
-            false => until = middle - 1,
+        if alike(from..middle) {
+            from = middle;
+        } else {
+            until = middle - 1;
         }
     }
     from

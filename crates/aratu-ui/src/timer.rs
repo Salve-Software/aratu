@@ -90,7 +90,7 @@ mod tests {
         let start = Instant::now();
         after(Duration::from_secs(20), note("second"));
         after(Duration::from_secs(10), note("first"));
-        after(Duration::from_secs(60), note("later"));
+        after(Duration::from_mins(1), note("later"));
         let gone = after(Duration::from_secs(5), note("cancelled"));
         assert!(gone.cancel());
         assert!(!gone.cancel());

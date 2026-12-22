@@ -218,7 +218,7 @@ fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
         let set = start.elapsed();
         flush::flush(&mut scene, 432.0, 900.0, 2.0);
         effects.push(set.as_secs_f64() * 1e6);
-        placing.push((start.elapsed() - set).as_secs_f64() * 1e6);
+        placing.push(start.elapsed().checked_sub(set).unwrap().as_secs_f64() * 1e6);
         std::thread::sleep(rest);
     }
     let median = |values: &mut Vec<f64>| {

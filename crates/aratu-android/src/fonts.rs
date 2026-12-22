@@ -65,7 +65,7 @@ impl Matcher {
                 family.as_ptr(),
                 text.as_ptr(),
                 length,
-                &mut run,
+                &raw mut run,
             )
         };
         (NonNull::new(font).map(Font), (run as usize).max(1))

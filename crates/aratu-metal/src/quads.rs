@@ -64,9 +64,10 @@ impl Pipelines {
             let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
             attachment.setPixelFormat(format);
             attachment.setBlendingEnabled(true);
-            let own = match shader.erases() {
-                true => MTLBlendFactor::Zero,
-                false => MTLBlendFactor::One,
+            let own = if shader.erases() {
+                MTLBlendFactor::Zero
+            } else {
+                MTLBlendFactor::One
             };
             attachment.setSourceRGBBlendFactor(own);
             attachment.setSourceAlphaBlendFactor(own);

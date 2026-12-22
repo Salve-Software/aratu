@@ -60,14 +60,15 @@ impl Host {
         };
         let was = self.nodes.frames[node];
         let moved = [place[0] - before[0], place[1] - before[1]];
-        let grown = match self.has_box(node) {
-            true => [frame.w - was.w, frame.h - was.h],
-            false => [0.0, 0.0],
+        let grown = if self.has_box(node) {
+            [frame.w - was.w, frame.h - was.h]
+        } else {
+            [0.0, 0.0]
         };
         if [moved, grown] == [[0.0; 2]; 2] || self.shows_another_row(node) {
             return;
         }
-        let [x, y] = shift.offset.map(|aside| aside.get_untracked());
+        let [x, y] = shift.offset.map(Signal::get_untracked);
         let was = was.at(frame.x - moved[0] + x, frame.y - moved[1] + y);
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
             self.note_spring(node, shift.spring);

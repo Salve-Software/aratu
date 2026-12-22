@@ -146,16 +146,15 @@ impl<T: 'static> Stack<T> {
     }
 
     fn grab(self) -> f32 {
-        match self.grabbed.get_untracked() {
-            Some(from) => from,
-            None => {
-                text_input::leave_field();
-                stop_animation(self.position);
-                self.drop_closed();
-                let from = self.position.get_untracked();
-                self.grabbed.set(Some(from));
-                from
-            }
+        if let Some(from) = self.grabbed.get_untracked() {
+            from
+        } else {
+            text_input::leave_field();
+            stop_animation(self.position);
+            self.drop_closed();
+            let from = self.position.get_untracked();
+            self.grabbed.set(Some(from));
+            from
         }
     }
 

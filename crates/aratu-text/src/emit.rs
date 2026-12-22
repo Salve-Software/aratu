@@ -54,6 +54,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    #[expect(clippy::inline_always, reason = "it runs once per glyph")]
     #[inline(always)]
     fn add(&mut self, placed: PlacedGlyph, color: Rgba) {
         if self.result.is_err() && !self.glyphs.contains(&placed.key) {

@@ -64,16 +64,13 @@ pub struct Images {
 impl Images {
     pub fn insert(&mut self, image: Image) -> ImageId {
         self.bytes += image.pixels.len();
-        let slot = match self.free.pop() {
-            Some(slot) => {
-                self.slots[slot as usize] = Some(image);
-                slot
-            }
-            None => {
-                self.slots.push(Some(image));
-                self.generations.push(0);
-                self.slots.len() as u32 - 1
-            }
+        let slot = if let Some(slot) = self.free.pop() {
+            self.slots[slot as usize] = Some(image);
+            slot
+        } else {
+            self.slots.push(Some(image));
+            self.generations.push(0);
+            self.slots.len() as u32 - 1
         };
         ImageId {
             slot,

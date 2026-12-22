@@ -47,15 +47,12 @@ impl Runtime {
             prev_sub,
             next_sub: NONE,
         };
-        let link = match self.free_links.pop() {
-            Some(index) => {
-                self.links[index as usize] = link;
-                index
-            }
-            None => {
-                self.links.push(link);
-                self.links.len() as u32 - 1
-            }
+        let link = if let Some(index) = self.free_links.pop() {
+            self.links[index as usize] = link;
+            index
+        } else {
+            self.links.push(link);
+            self.links.len() as u32 - 1
         };
         if next != NONE {
             self.links[next as usize].prev_dep = link;

@@ -219,9 +219,10 @@ impl Pipelines {
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
         let blends = [false, true].map(|takes_away| {
-            let own = match takes_away {
-                true => vk::BlendFactor::ZERO,
-                false => vk::BlendFactor::ONE,
+            let own = if takes_away {
+                vk::BlendFactor::ZERO
+            } else {
+                vk::BlendFactor::ONE
             };
             let below = vk::BlendFactor::ONE_MINUS_SRC_ALPHA;
             [vk::PipelineColorBlendAttachmentState::default()

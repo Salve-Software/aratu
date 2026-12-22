@@ -31,9 +31,10 @@ fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {
             let mut new = text.clone();
             new.replace_range(at..to, &typed.collect::<String>());
 
-            match system.shape_changes(&mut edited, &text, &new) {
-                true => kept += 1,
-                false => system.set_text(&mut edited, "", &new),
+            if system.shape_changes(&mut edited, &text, &new) {
+                kept += 1;
+            } else {
+                system.set_text(&mut edited, "", &new);
             }
             let mut written = system.paragraph(&new, STYLE);
             system.set_width(&mut written, edited.width);

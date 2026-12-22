@@ -65,7 +65,7 @@ pub(crate) struct TransitionState {
     pub(crate) spring: Spring,
 }
 
-fn read<T: Copy>(prop: &Option<Prop<T>>, none: T) -> T {
+fn read<T: Copy>(prop: Option<&Prop<T>>, none: T) -> T {
     match prop {
         Some(Prop::Fixed(value)) => *value,
         Some(Prop::Reactive(value)) => value(),
@@ -97,25 +97,25 @@ impl Element {
             let own = motion.opacity.take();
             motion.opacity = Some(Prop::Reactive(Box::new(move || {
                 let faded = 1.0 - (1.0 - opacity) * away.get();
-                read(&own, 1.0) * faded.clamp(0.0, 1.0)
+                read(own.as_ref(), 1.0) * faded.clamp(0.0, 1.0)
             })));
         }
         if scale != 1.0 {
             let own = motion.scale.take();
             motion.scale = Some(Prop::Reactive(Box::new(move || {
-                read(&own, 1.0) * (1.0 + (scale - 1.0) * away.get()).max(0.0)
+                read(own.as_ref(), 1.0) * (1.0 + (scale - 1.0) * away.get()).max(0.0)
             })));
         }
         if offset != [0.0, 0.0] {
             let own = motion.offset.take();
             motion.offset = Some(Prop::Reactive(Box::new(move || {
-                moved(read(&own, [0.0, 0.0]), offset, away.get())
+                moved(read(own.as_ref(), [0.0, 0.0]), offset, away.get())
             })));
         }
         if slide != [0.0, 0.0] {
             let own = motion.slide.take();
             motion.slide = Some(Prop::Reactive(Box::new(move || {
-                moved(read(&own, [0.0, 0.0]), slide, away.get())
+                moved(read(own.as_ref(), [0.0, 0.0]), slide, away.get())
             })));
         }
         motion.transition = Some(TransitionState {

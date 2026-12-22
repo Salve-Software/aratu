@@ -1,4 +1,4 @@
-use super::lines::{EPSILON, Line, justify_offsets};
+use super::lines::{EPSILON, Line, justify_offsets, total_gap};
 use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
 use crate::style::{
     Align, Axis, INSET_END, INSET_START, Justify, MAX, MIN, SIZE, Style, or_if_nan,
@@ -44,14 +44,15 @@ impl InsetArea {
         } else {
             Align::Start
         };
-        let mut ends = match is_free {
-            true => [style.padding[axis], whole - style.padding[axis + 2]],
-            false => [or_if_nan(before, 0.0), whole - or_if_nan(after, 0.0)],
+        let mut ends = if is_free {
+            [style.padding[axis], whole - style.padding[axis + 2]]
+        } else {
+            [or_if_nan(before, 0.0), whole - or_if_nan(after, 0.0)]
         };
         if is_held {
             ends[1] = ends[1].max(ends[0]);
         }
-        let middle = (ends[0] + ends[1]) / 2.0;
+        let middle = f32::midpoint(ends[0], ends[1]);
         let room = match side {
             _ if !is_free => ends[1] - ends[0],
             Align::Center => 2.0 * middle.min(whole - middle),
@@ -138,9 +139,10 @@ impl<C: Measure> Flow<'_, C> {
         start = from;
         for at in lines..lines + count {
             let line = self.lines[at];
-            let room = match style.wraps {
-                false => inside[cross],
-                true => line.cross + free.max(0.0) / count as f32,
+            let room = if style.wraps {
+                line.cross + free.max(0.0) / count as f32
+            } else {
+                inside[cross]
             };
             self.place_line(start, line, style, inside, across, room);
             across += room + style.gap;
@@ -159,16 +161,17 @@ impl<C: Measure> Flow<'_, C> {
     ) {
         let main = style.direction as usize;
         let count = line.end - from;
-        let (mut free, mut floating) = (inside[main] - self.gaps(from, line.end, style.gap), 0);
+        let (mut free, mut floating) = (inside[main] - total_gap(line.end - from, style.gap), 0);
         for item in &self.items[from..line.end] {
             free -= item.main;
             floating += usize::from(item.floats);
         }
         free = if free.abs() <= EPSILON { 0.0 } else { free };
         let is_floating = free > 0.0 && floating > 0;
-        let (lead, between) = match is_floating {
-            true => (0.0, 0.0),
-            false => justify_offsets(style.justify, free, count),
+        let (lead, between) = if is_floating {
+            (0.0, 0.0)
+        } else {
+            justify_offsets(style.justify, free, count)
         };
         let margin = if is_floating {
             free / (2 * floating) as f32

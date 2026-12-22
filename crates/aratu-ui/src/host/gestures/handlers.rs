@@ -59,9 +59,12 @@ pub(crate) fn call<H>(
     handlers: fn(&mut Host) -> &mut FxHashMap<usize, H>,
     run: impl FnOnce(&mut H),
 ) {
-    let handler = with(|host| match host.is_alive(target) {
-        true => handlers(host).remove(&target.node),
-        false => None,
+    let handler = with(|host| {
+        if host.is_alive(target) {
+            handlers(host).remove(&target.node)
+        } else {
+            None
+        }
     });
     let Some(mut handler) = handler else { return };
     run(&mut handler);

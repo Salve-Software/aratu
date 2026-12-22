@@ -104,9 +104,10 @@ impl<'a> Definitions<'a> {
         let place = |name, of: f32, unless: f32| {
             let whole = if of_box { 1.0 } else { of };
             let value = told(name).unwrap_or_default();
-            match value.ends_with('%') {
-                true => parse_fraction(value).unwrap_or(unless) * whole,
-                false => leading_number(value).unwrap_or(unless * whole),
+            if value.ends_with('%') {
+                parse_fraction(value).unwrap_or(unless) * whole
+            } else {
+                leading_number(value).unwrap_or(unless * whole)
             }
         };
         let [across, down] = size;

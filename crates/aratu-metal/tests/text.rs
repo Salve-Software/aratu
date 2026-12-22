@@ -305,9 +305,10 @@ fn an_emoji_is_as_large_and_as_low_as_the_system_draws_it() {
         assert!(matches!(emoji.ink, Ink::Color(_)));
         let baseline = system.baseline_at(&mut paragraph, None);
         let bottom = emoji.rect.y + emoji.rect.h - baseline;
-        let under = match cfg!(target_os = "ios") {
-            true => under + size / 40.0,
-            false => under,
+        let under = if cfg!(target_os = "ios") {
+            under + size / 40.0
+        } else {
+            under
         };
         for (here, there) in [(emoji.rect.w, side), (emoji.rect.x, left), (bottom, under)] {
             assert!(

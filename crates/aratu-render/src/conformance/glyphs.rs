@@ -436,7 +436,7 @@ pub fn text_that_comes_and_goes_never_mixes<S: TestBackend>() {
             let mut x = 1;
             while x < ACROSS - 12 * 8 {
                 let color = Rgba::rgb(next(200) as u8, next(200) as u8, next(200) as u8);
-                for _ in 0..1 + next(7) {
+                for _ in 0..=next(7) {
                     let letter = letters[next(9) as usize];
                     let [_, _, width, height] = letter.atlas.map(u32::from);
                     let [left, top] = [x as f32, (row * ROW + 1) as f32];

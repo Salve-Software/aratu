@@ -48,7 +48,7 @@ impl<'a> Decoder<'a> {
         let mut decoder = std::ptr::null_mut();
         // SAFETY: `Self` keeps the bytes borrowed for as long as the decoder exists.
         check(unsafe {
-            AImageDecoder_createFromBuffer(bytes.as_ptr().cast(), bytes.len(), &mut decoder)
+            AImageDecoder_createFromBuffer(bytes.as_ptr().cast(), bytes.len(), &raw mut decoder)
         })?;
         Some(Self {
             decoder: NonNull::new(decoder)?,

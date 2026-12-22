@@ -87,18 +87,20 @@ impl PaintLoop {
     fn run(mut self, looper: &ThreadLooper) {
         let mut waiting = false;
         loop {
-            let polled = match waiting {
-                true => looper.poll_once_timeout(OWED_FRAME_GRACE),
-                false => looper.poll_once(),
+            let polled = if waiting {
+                looper.poll_once_timeout(OWED_FRAME_GRACE)
+            } else {
+                looper.poll_once()
             };
             let late = waiting && matches!(polled, Ok(Poll::Timeout) | Err(_));
             let ticked = self.clock.take_vsync().is_some();
             let Some((brought, owed)) = self.take_requests() else {
                 return;
             };
-            let already = match ticked {
-                true => std::mem::take(&mut self.drew_this_refresh),
-                false => self.drew_this_refresh,
+            let already = if ticked {
+                std::mem::take(&mut self.drew_this_refresh)
+            } else {
+                self.drew_this_refresh
             };
             if brought {
                 self.is_frame_ahead |= self.is_playing && already && !ticked;
@@ -239,10 +241,7 @@ impl PaintLoop {
             if lock(&self.shared.state).on_first_frame.is_some() {
                 self.mark_sent(1);
             }
-            return match apart {
-                true => self.wait_for_gpu(),
-                false => Ok(()),
-            };
+            return if apart { self.wait_for_gpu() } else { Ok(()) };
         }
         let surface = &self.shared.surface;
         let most = lock(surface).as_ref().map_or(0, RenderSurface::max_queued);
@@ -264,7 +263,7 @@ impl PaintLoop {
             }
             KeyboardSync::Observed(from) => {
                 let mut orders = lock(&self.shared.state);
-                let from = from - orders.present_time;
+                let from = from.checked_sub(orders.present_time).unwrap();
                 orders.held = Some(HeldFrame::Observed(from));
                 from.saturating_duration_since(Instant::now()) + MAX_COLLECT_WAIT
             }
@@ -299,9 +298,10 @@ impl PaintLoop {
         let told = self.wait_while(self.collect_timeout, |orders| {
             orders.marks_collected < orders.marks_sent
         });
-        self.collect_timeout = match told {
-            true => MAX_COLLECT_WAIT,
-            false => self.collect_timeout / 2,
+        self.collect_timeout = if told {
+            MAX_COLLECT_WAIT
+        } else {
+            self.collect_timeout / 2
         };
     }
 
@@ -318,7 +318,7 @@ impl PaintLoop {
     fn wait_for_gpu(&self) -> Result<(), aratu_vulkan::Error> {
         let _part = trace::span(c"gpu");
         let last = self.renderer.as_ref().map(QuadRenderer::last_frame);
-        last.map_or(Ok(()), |last| last.wait())?;
+        last.map_or(Ok(()), aratu_vulkan::PendingFrame::wait)?;
         let mut orders = lock(&self.shared.state);
         if let Some(begun) = orders.refresh.take() {
             orders.draw_time = smoothed(orders.draw_time, begun.elapsed());

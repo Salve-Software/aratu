@@ -208,7 +208,7 @@ impl Gpu for Fake {
 
     fn render_pass(
         &mut self,
-        _: &(),
+        (): &(),
         _: Rgba,
         draw: impl FnOnce(&mut FakePass<'_>),
     ) -> Result<(), ()> {
@@ -403,7 +403,7 @@ impl Screen {
         let rect = self.random.rect();
         match self.random.below(16) {
             0..=3 => {
-                for _ in 0..1 + self.random.below(60) {
+                for _ in 0..=self.random.below(60) {
                     let (rect, style) = (self.random.rect(), self.random.style());
                     self.scene[layer].quads.insert(rect, style);
                 }
@@ -436,7 +436,7 @@ impl Screen {
                 let image = self.scene.images.insert(image);
                 self.images.push(image);
                 let style = ImageStyle::new(image.slot(), [0, 0, 2, 2]);
-                for _ in 0..1 + self.random.below(3) {
+                for _ in 0..=self.random.below(3) {
                     let rect = self.random.rect();
                     let picture = self.scene[layer].pictures.insert(rect, style);
                     self.pictures.push((layer, picture));
@@ -473,7 +473,7 @@ impl Screen {
                 let coverage: Vec<u8> = (0..w * h).map(|_| self.random.below(256) as u8).collect();
                 self.scene.atlas.write(region, &coverage);
                 self.glyphs.push(region);
-                for _ in 0..1 + self.random.below(30) {
+                for _ in 0..=self.random.below(30) {
                     let [x, y, w, h] = self.glyphs[self.random.below(self.glyphs.len())];
                     let style = GlyphStyle::new(x, y, w, h, self.random.color());
                     let rect = self.random.rect();

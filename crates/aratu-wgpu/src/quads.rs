@@ -152,9 +152,10 @@ fn pipelines(
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(match shader.erases() {
-                        true => ERASE_BLEND,
-                        false => wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                    blend: Some(if shader.erases() {
+                        ERASE_BLEND
+                    } else {
+                        wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING
                     }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],

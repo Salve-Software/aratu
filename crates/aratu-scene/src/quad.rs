@@ -230,9 +230,12 @@ impl QuadStyle {
         };
         let Rect { x, y, w, h } = rect;
         let radius = self.corner_radius().min(w.min(h) / 2.0);
-        is_opaque.then(|| match h > w {
-            true => Rect::new(x, y + radius, w, h - 2.0 * radius),
-            false => Rect::new(x + radius, y, w - 2.0 * radius, h),
+        is_opaque.then(|| {
+            if h > w {
+                Rect::new(x, y + radius, w, h - 2.0 * radius)
+            } else {
+                Rect::new(x + radius, y, w - 2.0 * radius, h)
+            }
         })
     }
 

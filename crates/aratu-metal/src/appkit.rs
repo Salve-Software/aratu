@@ -208,9 +208,10 @@ define_class!(
 
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
-            let line = match event.hasPreciseScrollingDeltas() {
-                true => 1.0,
-                false => POINTS_PER_WHEEL_LINE,
+            let line = if event.hasPreciseScrollingDeltas() {
+                1.0
+            } else {
+                POINTS_PER_WHEEL_LINE
             };
             let by = [event.scrollingDeltaX(), event.scrollingDeltaY()];
             let at = self.location_of(event);
@@ -464,9 +465,12 @@ impl AratuView {
     fn pinch_event(&self, event: &NSEvent, scale: f32, turn: f32) {
         let over = NSEventPhase::Ended | NSEventPhase::Cancelled;
         let at = self.location_of(event);
-        with_host(|host| match event.phase().intersects(over) {
-            true => host.pinch_ended(),
-            false => host.pinched(at, scale, turn),
+        with_host(|host| {
+            if event.phase().intersects(over) {
+                host.pinch_ended();
+            } else {
+                host.pinched(at, scale, turn);
+            }
         });
     }
 
@@ -679,7 +683,12 @@ impl Delegate {
         let nothing: Option<&AnyObject> = None;
         // SAFETY: `checkVisibility` takes nothing, and the run loop keeps the delegate until it is over.
         unsafe {
-            msg_send![self, performSelector: sel!(checkVisibility), withObject: nothing, afterDelay: FIRST_CHECK_DELAY]
+            let () = msg_send![
+                self,
+                performSelector: sel!(checkVisibility),
+                withObject: nothing,
+                afterDelay: FIRST_CHECK_DELAY
+            ];
         }
     }
 

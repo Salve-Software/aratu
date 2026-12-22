@@ -34,7 +34,7 @@ impl Instance {
         let offered = unsafe { entry.enumerate_instance_extension_properties(None)? };
         let extensions = [khr::surface::NAME, khr::android_surface::NAME];
         let shows = (extensions.iter()).all(|name| has_extension(&offered, name));
-        let extensions = extensions.map(|name| name.as_ptr());
+        let extensions = extensions.map(std::ffi::CStr::as_ptr);
         let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_1);
         let info = vk::InstanceCreateInfo::default()
             .application_info(&app)

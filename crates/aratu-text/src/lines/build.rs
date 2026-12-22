@@ -174,13 +174,12 @@ impl Lines {
             return shaper.append_at(at, blank.encode_utf8(&mut [0; 4]), false, &mut self.glyphs);
         }
         let stop = SPACES_PER_TAB * shaper.append_space_at(at, &mut self.glyphs);
-        let width = match blank == '\t' && stop > 0.0 {
-            true => {
-                let before = self.words[first..].iter().map(|word| word.width);
-                let x = before.fold(0.0, |sum, width| sum + width);
-                ((x / stop).floor() + 1.0) * stop - x
-            }
-            false => 0.0,
+        let width = if blank == '\t' && stop > 0.0 {
+            let before = self.words[first..].iter().map(|word| word.width);
+            let x = before.fold(0.0, |sum, width| sum + width);
+            ((x / stop).floor() + 1.0) * stop - x
+        } else {
+            0.0
         };
         if let Some(space) = self.glyphs.last_mut() {
             space.advance = width / self.size;
@@ -211,13 +210,14 @@ impl Lines {
     }
 }
 
+// `max` compiles to vector instructions, unlike `any`.
+fn may_have_rtl(text: &str) -> bool {
+    let mut chunks = text.as_bytes().chunks(32);
+    chunks.any(|chunk| chunk.iter().max() >= Some(&FIRST_RTL_BYTE))
+}
+
 fn is_left_to_right(text: &str) -> bool {
-    let any = |bytes: &[u8]| {
-        bytes
-            .iter()
-            .fold(false, |any, byte| any | (*byte >= FIRST_RTL_BYTE))
-    };
-    if !text.as_bytes().chunks(32).any(any) {
+    if !may_have_rtl(text) {
         return true;
     }
     let turns = |part: char| {

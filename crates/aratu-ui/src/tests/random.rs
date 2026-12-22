@@ -327,13 +327,14 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 4])>) {
         testing::show_thumbs();
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
-        let at = live.scrolled.map(|position| position.get());
+        let at = live.scrolled.map(Signal::get);
         if shows.send((shown(&scene), at)).is_err() {
             break;
         }
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm for each kind of change")]
 fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
@@ -483,10 +484,7 @@ fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
     baking::unbake();
     animation::advance_by(random.pick(&[0.0, 0.02, 0.1, 0.3, 2.0]));
     flush(scene);
-    match moves {
-        true => "on the way",
-        false => "nothing moves",
-    }
+    if moves { "on the way" } else { "nothing moves" }
 }
 
 fn rest(scene: &mut Scene) {
@@ -573,7 +571,7 @@ fn compare(
         }
         for more in (0..=random.below(3)).rev() {
             now.note = live.note.get();
-            let before = scrolled.map(|position| position.get());
+            let before = scrolled.map(Signal::get);
             now.scrolled = before;
             for _ in 0..random.below(4) {
                 story.push(change(&mut now, &mut random, &mut ids));
@@ -598,7 +596,7 @@ fn compare(
         testing::rewind_fields();
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
-        now.scrolled = scrolled.map(|position| position.get());
+        now.scrolled = scrolled.map(Signal::get);
 
         pages.send(now.clone()).expect("the other thread is there");
         let (anew, at) = shows.recv().expect("it mounted the page");

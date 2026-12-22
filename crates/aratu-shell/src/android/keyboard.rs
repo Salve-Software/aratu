@@ -23,33 +23,30 @@ impl<A: App> Runner<A> {
             self.keyboard = Some(slide);
             return self.request_frame();
         }
-        let with = match slide.is_driven {
-            true => {
-                let sets_off = self.drawn_for == slide.start;
-                let most = self.refresh * if sets_off { 1 } else { MAX_KEYBOARD_STEP };
-                let since = refresh.saturating_duration_since(self.drawn_for);
-                slide.delay(since.saturating_sub(most));
-                self.drawn_for = refresh;
-                self.drive_keyboard(&slide)
-            }
-            false => {
-                let whole =
-                    self.painter.frame_latency().as_nanos() / self.refresh.as_nanos().max(1);
-                let ahead = 1 + u32::try_from(whole)
-                    .unwrap_or(MAX_FRAMES_AHEAD)
-                    .min(MAX_FRAMES_AHEAD);
-                self.drawn_for = refresh + self.refresh * ahead;
-                KeyboardSync::Observed(self.drawn_for - self.refresh / 2)
-            }
+        let with = if slide.is_driven {
+            let sets_off = self.drawn_for == slide.start;
+            let most = self.refresh * if sets_off { 1 } else { MAX_KEYBOARD_STEP };
+            let since = refresh.saturating_duration_since(self.drawn_for);
+            slide.delay(since.saturating_sub(most));
+            self.drawn_for = refresh;
+            self.drive_keyboard(&slide)
+        } else {
+            let whole = self.painter.frame_latency().as_nanos() / self.refresh.as_nanos().max(1);
+            let ahead = 1 + u32::try_from(whole)
+                .unwrap_or(MAX_FRAMES_AHEAD)
+                .min(MAX_FRAMES_AHEAD);
+            self.drawn_for = refresh + self.refresh * ahead;
+            KeyboardSync::Observed(self.drawn_for.checked_sub(self.refresh / 2).unwrap())
         };
         let over = slide.is_over(self.drawn_for);
         self.keyboard = Some(slide);
         self.painter.begin_refresh(refresh, with);
         self.draw();
         self.painter.flush_keyboard();
-        match over {
-            true => self.keyboard = None,
-            false => self.request_frame(),
+        if over {
+            self.keyboard = None;
+        } else {
+            self.request_frame();
         }
     }
 

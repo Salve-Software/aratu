@@ -134,7 +134,7 @@ fn translate(source: &str) -> String {
         fake_missing_bindings: false,
         ..Default::default()
     };
-    let (text, _) = msl::write_string(&module, &info, &options, &Default::default())
+    let (text, _) = msl::write_string(&module, &info, &options, &msl::PipelineOptions::default())
         .expect("a valid module has a Metal form");
     text
 }

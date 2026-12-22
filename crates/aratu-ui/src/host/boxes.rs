@@ -33,9 +33,12 @@ pub(super) struct Edge {
 
 impl Edge {
     fn boxes(&self, rect: Rect, scale: f32) -> [Rect; 4] {
-        let thick = |width: f32| match width > 0.0 {
-            true => (width * scale).round().max(1.0) / scale,
-            false => 0.0,
+        let thick = |width: f32| {
+            if width > 0.0 {
+                (width * scale).round().max(1.0) / scale
+            } else {
+                0.0
+            }
         };
         let Insets {
             top,
@@ -71,9 +74,10 @@ fn shadow_rect(shadow: Shadow, rect: Rect) -> Rect {
     let [x, y] = shadow.offset;
     let around = shadow.spread;
     let (across, down) = (rect.w + 2.0 * around, rect.h + 2.0 * around);
-    match rect.w > 0.0 && rect.h > 0.0 && across > 0.0 && down > 0.0 {
-        true => Rect::new(rect.x + x - around, rect.y + y - around, across, down),
-        false => Rect::default(),
+    if rect.w > 0.0 && rect.h > 0.0 && across > 0.0 && down > 0.0 {
+        Rect::new(rect.x + x - around, rect.y + y - around, across, down)
+    } else {
+        Rect::default()
     }
 }
 
@@ -113,16 +117,13 @@ impl BoxLook {
         let round = |style: QuadStyle| style.radius(radius).corners(corners);
         let line = QuadStyle::fill(Rgba::TRANSPARENT).border(width, border);
         let has_line = gradient.is_some() && width > 0.0;
-        let (style, gradients, fills) = match gradient {
-            Some(gradient) => {
-                let (gradient, gradients) = gradient.split(Gradient::default());
-                (gradient_style(gradient), gradients, None)
-            }
-            None => {
-                let fill = fill.unwrap_or(Prop::Fixed(Rgba::TRANSPARENT));
-                let (fill, fills) = fill.split(Rgba::TRANSPARENT);
-                (QuadStyle::fill(fill).border(width, border), None, fills)
-            }
+        let (style, gradients, fills) = if let Some(gradient) = gradient {
+            let (gradient, gradients) = gradient.split(Gradient::default());
+            (gradient_style(gradient), gradients, None)
+        } else {
+            let fill = fill.unwrap_or(Prop::Fixed(Rgba::TRANSPARENT));
+            let (fill, fills) = fill.split(Rgba::TRANSPARENT);
+            (QuadStyle::fill(fill).border(width, border), None, fills)
         };
         Self {
             style: round(style),
@@ -222,9 +223,12 @@ impl Host {
             bindings.extend(read.map(|read| Binding::Edge(node, at, read)));
             let style = QuadStyle::fill(color);
             let sides = [widths.top, widths.right, widths.bottom, widths.left];
-            let sides = sides.map(|width| match width > 0.0 {
-                true => Some(self.insert_quad(scene, layer, node, style)),
-                false => None,
+            let sides = sides.map(|width| {
+                if width > 0.0 {
+                    Some(self.insert_quad(scene, layer, node, style))
+                } else {
+                    None
+                }
             });
             Edge {
                 widths,

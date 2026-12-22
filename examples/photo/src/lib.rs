@@ -125,7 +125,7 @@ fn screen(pictures: Vec<ImageSource>, zoom: Option<Signal<f32>>) -> Element {
 #[cfg(target_os = "android")]
 #[expect(unsafe_code, reason = "the activity finds `android_main` by its name")]
 #[unsafe(no_mangle)]
-fn android_main(activity: aratu_shell::AndroidApp) {
+extern "Rust" fn android_main(activity: aratu_shell::AndroidApp) {
     let folder = activity.external_data_path();
     aratu_shell::set_activity(activity);
     let files = folder.and_then(|folder| std::fs::read_dir(folder).ok());

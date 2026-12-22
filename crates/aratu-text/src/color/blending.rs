@@ -13,12 +13,16 @@ pub(super) fn composite(mode: CompositeMode, source: Rgba, below: Rgba) -> Rgba 
     };
     let blended = |mix: fn(f32, f32) -> f32| {
         let (over, under) = (1.0 - ba, 1.0 - sa);
-        std::array::from_fn(|channel| match channel {
-            3 => sa + ba * under,
-            _ => {
-                let color = |of: &Rgba, alpha: f32| match alpha > 0.0 {
-                    true => of[channel] / alpha,
-                    false => 0.0,
+        std::array::from_fn(|channel| {
+            if channel == 3 {
+                sa + ba * under
+            } else {
+                let color = |of: &Rgba, alpha: f32| {
+                    if alpha > 0.0 {
+                        of[channel] / alpha
+                    } else {
+                        0.0
+                    }
                 };
                 source[channel] * over
                     + below[channel] * under
@@ -71,9 +75,10 @@ pub(super) fn composite(mode: CompositeMode, source: Rgba, below: Rgba) -> Rgba 
 }
 
 fn hard_light(below: f32, source: f32) -> f32 {
-    match source <= 0.5 {
-        true => below * 2.0 * source,
-        false => below + (2.0 * source - 1.0) - below * (2.0 * source - 1.0),
+    if source <= 0.5 {
+        below * 2.0 * source
+    } else {
+        below + (2.0 * source - 1.0) - below * (2.0 * source - 1.0)
     }
 }
 
@@ -81,9 +86,10 @@ fn soft_light(below: f32, source: f32) -> f32 {
     if source <= 0.5 {
         return below - (1.0 - 2.0 * source) * below * (1.0 - below);
     }
-    let lifted = match below <= 0.25 {
-        true => ((16.0 * below - 12.0) * below + 4.0) * below,
-        false => below.sqrt(),
+    let lifted = if below <= 0.25 {
+        ((16.0 * below - 12.0) * below + 4.0) * below
+    } else {
+        below.sqrt()
     };
     below + (2.0 * source - 1.0) * (lifted - below)
 }
@@ -91,9 +97,12 @@ fn soft_light(below: f32, source: f32) -> f32 {
 fn hsl(source: Rgba, below: Rgba, mix: fn(Hue, Hue) -> Hue) -> Rgba {
     let (sa, ba) = (source[3], below[3]);
     let color = |of: Rgba, alpha: f32| -> Hue {
-        std::array::from_fn(|channel| match alpha > 0.0 {
-            true => of[channel] / alpha,
-            false => 0.0,
+        std::array::from_fn(|channel| {
+            if alpha > 0.0 {
+                of[channel] / alpha
+            } else {
+                0.0
+            }
         })
     };
     let mixed = mix(color(source, sa), color(below, ba));
@@ -140,9 +149,10 @@ fn lit(color: Hue, luminosity_wanted: f32) -> Hue {
 fn saturated(color: Hue, wanted: f32) -> Hue {
     let low = color.iter().copied().fold(f32::MAX, f32::min);
     let spread = saturation(color);
-    match spread > 0.0 {
-        true => color.map(|channel| (channel - low) * wanted / spread),
-        false => [0.0; 3],
+    if spread > 0.0 {
+        color.map(|channel| (channel - low) * wanted / spread)
+    } else {
+        [0.0; 3]
     }
 }
 

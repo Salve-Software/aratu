@@ -27,9 +27,10 @@ pub(crate) struct GlyphKey {
 
 impl GlyphKey {
     pub(crate) fn new(glyph: &Glyph, size: f32, x: f32, scale: f32) -> (Self, i32) {
-        let subpixel = match scale >= HALF_PIXEL_SCALE {
-            true => (x * 2.0).round() as i32 * 2,
-            false => (x * 4.0).round() as i32,
+        let subpixel = if scale >= HALF_PIXEL_SCALE {
+            (x * 2.0).round() as i32 * 2
+        } else {
+            (x * 4.0).round() as i32
         };
         let key = Self {
             font: glyph.font,
@@ -98,6 +99,7 @@ impl GlyphCache {
         self.known.contains_key(key)
     }
 
+    #[expect(clippy::inline_always, reason = "it runs once per glyph")]
     #[inline(always)]
     pub(crate) fn get(
         &mut self,

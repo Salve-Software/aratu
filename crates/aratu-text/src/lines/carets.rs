@@ -163,13 +163,15 @@ impl Lines {
                 }
                 continue;
             }
-            let from = match row == first {
-                true => self.caret(text, range.start.into(), across).1,
-                false => self.row_left(shown, across),
+            let from = if row == first {
+                self.caret(text, range.start.into(), across).1
+            } else {
+                self.row_left(shown, across)
             };
-            let to = match goes_on {
-                true => edge().max(from),
-                false => self.caret(text, range.end.into(), across).1,
+            let to = if goes_on {
+                edge().max(from)
+            } else {
+                self.caret(text, range.end.into(), across).1
             };
             each(row, from, to);
         }
@@ -187,9 +189,10 @@ impl Lines {
             before.start as usize + length == at.byte
         };
         let starts_here = self.rows[row].start as usize == at.byte;
-        match at.upstream && row > 0 && starts_here && broke_here() {
-            true => row - 1,
-            false => row,
+        if at.upstream && row > 0 && starts_here && broke_here() {
+            row - 1
+        } else {
+            row
         }
     }
 }
@@ -198,9 +201,10 @@ fn caret_in_clusters(clusters: &[Cluster], text: &str, at: Position) -> Option<f
     let ends_here = |cluster: &&Cluster| cluster.bytes.end == at.byte;
     let before = clusters.iter().find(ends_here);
     let after = (clusters.iter()).find(|cluster| cluster.bytes.contains(&at.byte));
-    let beside = match at.upstream {
-        true => before.or(after),
-        false => after.or(before),
+    let beside = if at.upstream {
+        before.or(after)
+    } else {
+        after.or(before)
     };
     let last = || clusters.iter().max_by_key(|cluster| cluster.bytes.end);
     let beside = beside.or_else(last)?;
@@ -247,12 +251,11 @@ fn join_adjacent(parts: Vec<[f32; 2]>, past: Option<[f32; 2]>) -> Vec<[f32; 2]> 
 fn fraction_before(cluster: &str, byte: usize) -> f32 {
     let whole = byte >= cluster.len();
     let letters = || cluster.grapheme_indices(true);
-    match whole {
-        true => 1.0,
-        false => {
-            let before = letters().filter(|(at, letter)| at + letter.len() <= byte);
-            before.count() as f32 / letters().count() as f32
-        }
+    if whole {
+        1.0
+    } else {
+        let before = letters().filter(|(at, letter)| at + letter.len() <= byte);
+        before.count() as f32 / letters().count() as f32
     }
 }
 

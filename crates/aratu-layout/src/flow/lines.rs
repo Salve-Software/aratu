@@ -43,11 +43,11 @@ impl Item {
     }
 }
 
-impl<C: Measure> Flow<'_, C> {
-    pub(super) fn gaps(&self, from: usize, to: usize, gap: f32) -> f32 {
-        gap * (to - from).saturating_sub(1) as f32
-    }
+pub(super) fn total_gap(items: usize, gap: f32) -> f32 {
+    gap * items.saturating_sub(1) as f32
+}
 
+impl<C: Measure> Flow<'_, C> {
     pub(super) fn push_flow_items(
         &mut self,
         node: usize,
@@ -62,15 +62,14 @@ impl<C: Measure> Flow<'_, C> {
             let child = next as usize;
             next = self.nodes[child].next;
             let asks = &self.styles[child];
-            match asks.in_flow() {
-                true => {
-                    let item = match style.direction {
-                        Axis::Horizontal => self.row_item(child, style, inside, whole),
-                        Axis::Vertical => self.column_item(child, style, inside, whole),
-                    };
-                    self.items.push(item);
-                }
-                false => has_others = true,
+            if asks.in_flow() {
+                let item = match style.direction {
+                    Axis::Horizontal => self.row_item(child, style, inside, whole),
+                    Axis::Vertical => self.column_item(child, style, inside, whole),
+                };
+                self.items.push(item);
+            } else {
+                has_others = true;
             }
         }
         has_others
@@ -177,9 +176,10 @@ impl<C: Measure> Flow<'_, C> {
             floor = 0.0;
         }
         if !basis.is_nan() {
-            let content = match down.is_nan() {
-                true => self.content_height(child, wide),
-                false => down,
+            let content = if down.is_nan() {
+                self.content_height(child, wide)
+            } else {
+                down
             };
             floor = or_if_nan(floor, content.min(most[1]));
             if inside[1].is_nan() {
@@ -239,9 +239,10 @@ impl<C: Measure> Flow<'_, C> {
             let item = self.items[at];
             if is_row && item.cross.is_nan() {
                 let ratio = self.styles[item.node as usize].ratio;
-                let height = match item.by_ratio {
-                    true => item.main / ratio,
-                    false => self.content_height(item.node as usize, item.main),
+                let height = if item.by_ratio {
+                    item.main / ratio
+                } else {
+                    self.content_height(item.node as usize, item.main)
                 };
                 self.items[at].cross = clamp_size(height, item.cross_least, item.cross_most);
             }
@@ -289,7 +290,7 @@ impl<C: Measure> Flow<'_, C> {
     }
 
     fn flex_items(&mut self, from: usize, to: usize, style: &Style, room: f32) {
-        let gaps = self.gaps(from, to, style.gap);
+        let gaps = total_gap(to - from, style.gap);
         let (mut taken, mut grow, mut shrink) = (gaps, 0.0, 0.0);
         for item in &self.items[from..to] {
             (taken, grow, shrink) = (taken + item.main, grow + item.grow, shrink + item.shrink);
@@ -302,9 +303,10 @@ impl<C: Measure> Flow<'_, C> {
         let mut first = room - gaps;
         for at in from..to {
             let item = self.items[at];
-            let (factor, is_held) = match grows {
-                true => (item.grow, item.base > item.main),
-                false => (item.shrink, item.base < item.main),
+            let (factor, is_held) = if grows {
+                (item.grow, item.base > item.main)
+            } else {
+                (item.shrink, item.base < item.main)
             };
             let is_frozen = factor == 0.0 || is_held;
             if !is_frozen && item.least.is_nan() {

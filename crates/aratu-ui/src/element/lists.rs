@@ -22,15 +22,15 @@ pub(crate) struct ScrollSpec {
 }
 
 impl ScrollSpec {
-    fn new(axis: Axis) -> Option<Box<Self>> {
-        Some(Box::new(Self {
+    fn new(axis: Axis) -> Self {
+        Self {
             axis,
             elastic: cfg!(target_os = "ios"),
             paged: false,
             indicator: None,
             position: None,
             rows: None,
-        }))
+        }
     }
 }
 
@@ -59,7 +59,7 @@ pub(crate) struct RowSpec {
 pub fn scroll() -> Element {
     let mut element = flex(Axis::Vertical);
     (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Vertical), 1.0);
-    element.scroll = ScrollSpec::new(Axis::Vertical);
+    element.scroll = Some(Box::new(ScrollSpec::new(Axis::Vertical)));
     element
 }
 
@@ -67,7 +67,7 @@ pub fn scroll() -> Element {
 pub fn horizontal_scroll() -> Element {
     let mut element = flex(Axis::Horizontal);
     (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Horizontal), 1.0);
-    element.scroll = ScrollSpec::new(Axis::Horizontal);
+    element.scroll = Some(Box::new(ScrollSpec::new(Axis::Horizontal)));
     element
 }
 
@@ -209,24 +209,21 @@ impl Element {
         let mut next = 0_u32;
         let list = move || {
             let items = items();
-            let mut seen = FxHashMap::with_capacity_and_hasher(items.len(), Default::default());
+            let mut seen = FxHashMap::with_capacity_and_hasher(items.len(), FxBuildHasher);
             let mut list: KeyedList = Vec::with_capacity(items.len());
             for item in items {
                 let key = key(&item);
                 if seen.contains_key(&key) {
                     continue;
                 }
-                let id = match ids.get(&key) {
-                    Some(id) => {
-                        list.push((*id, None));
-                        *id
-                    }
-                    None => {
-                        let child = Rc::clone(&child);
-                        list.push((next, Some(Box::new(move || child(item)))));
-                        next += 1;
-                        next - 1
-                    }
+                let id = if let Some(id) = ids.get(&key) {
+                    list.push((*id, None));
+                    *id
+                } else {
+                    let child = Rc::clone(&child);
+                    list.push((next, Some(Box::new(move || child(item)))));
+                    next += 1;
+                    next - 1
                 };
                 seen.insert(key, id);
             }

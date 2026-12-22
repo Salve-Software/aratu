@@ -48,9 +48,10 @@ impl ZoomState {
     fn can_move(self, travel: [f32; 2], place: [f32; 2]) -> bool {
         let axis = usize::from(travel[1].abs() > travel[0].abs());
         let room = self.overflow(place)[axis];
-        match travel[axis] > 0.0 {
-            true => self.offset[axis] < room - EDGE_TOLERANCE,
-            false => self.offset[axis] > -room + EDGE_TOLERANCE,
+        if travel[axis] > 0.0 {
+            self.offset[axis] < room - EDGE_TOLERANCE
+        } else {
+            self.offset[axis] > -room + EDGE_TOLERANCE
         }
     }
 
@@ -159,9 +160,10 @@ impl Zoom {
     fn double_tapped(self, tap: TapPosition) {
         self.frame_size.set(tap.size);
         let now = self.state();
-        let to = match now.scale > 1.01 {
-            true => ZoomState::AT_REST,
-            false => now.scaled_about(tap.about, DOUBLE_TAP_SCALE.min(self.max)),
+        let to = if now.scale > 1.01 {
+            ZoomState::AT_REST
+        } else {
+            now.scaled_about(tap.about, DOUBLE_TAP_SCALE.min(self.max))
         };
         self.release(to, [0.0, 0.0], tap.size);
     }

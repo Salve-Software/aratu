@@ -6,12 +6,11 @@ impl<C: Measure> Flow<'_, C> {
     pub(super) fn baseline_of(&mut self, node: usize, size: [f32; 2], definite: bool) -> f32 {
         let style = &self.styles[node];
         self.nodes[node].answers.lost = true;
-        let rise = match self.nodes[node].measured {
-            true => {
-                let width = (size[0] - style.padding_size()[0]).max(0.0);
-                style.padding[1] + self.contents.baseline(node, width)
-            }
-            false => self.first_child_baseline(node, size, definite),
+        let rise = if self.nodes[node].measured {
+            let width = (size[0] - style.padding_size()[0]).max(0.0);
+            style.padding[1] + self.contents.baseline(node, width)
+        } else {
+            self.first_child_baseline(node, size, definite)
         };
         match style.scrolls {
             Some(Axis::Vertical) => rise.clamp(0.0, size[1]),

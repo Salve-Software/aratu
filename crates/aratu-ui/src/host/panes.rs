@@ -268,26 +268,25 @@ impl Host {
         node: Option<usize>,
         parent: usize,
     ) -> usize {
-        let below = match self.panes.all.is_empty() {
-            true => None,
-            false => self.top_layer(scene, parent),
+        let below = if self.panes.all.is_empty() {
+            None
+        } else {
+            self.top_layer(scene, parent)
         };
         let mut pane = Pane::new(node, parent);
         let within = self.panes.all.get(parent).is_some_and(|outer| outer.culls);
         pane.culls = culling::may_cull() && (node.is_some() || within);
-        pane.owner = match self.panes.all.is_empty() {
-            true => None,
-            false => self.panes.mounting.or(self.panes[parent].owner),
+        pane.owner = if self.panes.all.is_empty() {
+            None
+        } else {
+            self.panes.mounting.or(self.panes[parent].owner)
         };
-        let index = match self.panes.free.pop() {
-            Some(index) => {
-                self.panes[index] = pane;
-                index
-            }
-            None => {
-                self.panes.all.push(pane);
-                self.panes.all.len() - 1
-            }
+        let index = if let Some(index) = self.panes.free.pop() {
+            self.panes[index] = pane;
+            index
+        } else {
+            self.panes.all.push(pane);
+            self.panes.all.len() - 1
         };
         if index != parent {
             self.panes[parent].sealed = true;

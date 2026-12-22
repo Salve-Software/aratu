@@ -178,7 +178,14 @@ impl PassRecorder<'_> {
         let (graphics, layout) = (vk::PipelineBindPoint::GRAPHICS, self.pipelines.layout);
         // SAFETY: the set is of the kind the layout has there, and stays until the frame is done.
         unsafe {
-            (self.device).cmd_bind_descriptor_sets(self.commands, graphics, layout, at, &[set], &[])
+            (self.device).cmd_bind_descriptor_sets(
+                self.commands,
+                graphics,
+                layout,
+                at,
+                &[set],
+                &[],
+            );
         };
     }
 }
@@ -359,7 +366,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use aratu_render::ChangeTracker;
-    use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, QuadStyle, Rect, Scene};
+    use aratu_scene::{Atlas, GlyphStyle, Image, ImageStyle, Layer, QuadStyle, Rect, Scene};
 
     use super::*;
     use crate::Offscreen;
@@ -508,12 +515,12 @@ mod tests {
         let picture = ImageStyle::new(fresh.slot(), [0, 0, 8, 8]);
         assert_ne!(gone, fresh.slot(), "round {round}, {styles} pictures");
         let rect = square.at(16.0, 0.0);
-        scene[pictures] = Default::default();
+        scene[pictures] = Layer::default();
         scene[pictures].invalidate();
         scene[pictures].pictures.insert(rect, picture);
 
         let style = scene[glyphs].glyphs.styles()[0];
-        scene[glyphs] = Default::default();
+        scene[glyphs] = Layer::default();
         scene[glyphs].invalidate();
         let glyph = GlyphStyle { color, ..style };
         scene[glyphs].glyphs.insert(square.at(32.0, 0.0), glyph);

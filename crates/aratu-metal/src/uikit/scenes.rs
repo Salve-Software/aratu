@@ -63,10 +63,10 @@ fn saved_state(session: &AnyObject) -> Option<Vec<u8>> {
         let data = data?;
         let length: usize = msg_send![&*data, length];
         let bytes: *const u8 = msg_send![&*data, bytes];
-        Some(match bytes.is_null() {
-            true => Vec::new(),
-            false => std::slice::from_raw_parts(bytes, length).to_vec(),
-        })
+        if bytes.is_null() {
+            return Some(Vec::new());
+        }
+        Some(std::slice::from_raw_parts(bytes, length).to_vec())
     }
 }
 
@@ -78,9 +78,10 @@ fn links_of(set: Option<&AnyObject>, are_activities: bool) -> Vec<String> {
     unsafe {
         let members: Retained<NSArray<AnyObject>> = msg_send![set, allObjects];
         let link = |member: Retained<AnyObject>| {
-            let url: Option<Retained<AnyObject>> = match are_activities {
-                true => msg_send![&*member, webpageURL],
-                false => msg_send![&*member, URL],
+            let url: Option<Retained<AnyObject>> = if are_activities {
+                msg_send![&*member, webpageURL]
+            } else {
+                msg_send![&*member, URL]
             };
             let text: Option<Retained<NSString>> = msg_send![&*url?, absoluteString];
             text.map(|text| text.to_string())

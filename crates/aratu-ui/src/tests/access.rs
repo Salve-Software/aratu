@@ -487,7 +487,7 @@ fn a_switch_a_tab_and_a_slider_say_what_they_are_now() {
                 .accessibility_label("Volume")
                 .accessibility_value(move || format!("{}0%", level.get()))
                 .on_accessibility_step(move |up| {
-                    level.update(|level| *level += if up { 1 } else { -1 })
+                    level.update(|level| *level += if up { 1 } else { -1 });
                 }),
         )
         .child(

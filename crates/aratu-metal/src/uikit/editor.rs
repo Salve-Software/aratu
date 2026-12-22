@@ -185,9 +185,10 @@ pub(super) fn report_changes() {
 
 impl Editor {
     fn new(view: &AratuView, multiline: bool) -> Option<Self> {
-        let class = match multiline {
-            true => HiddenTextView::class(),
-            false => HiddenTextField::class(),
+        let class = if multiline {
+            HiddenTextView::class()
+        } else {
+            HiddenTextField::class()
         };
         let _main = MainThreadMarker::from(view);
         // SAFETY: UIKit methods with these signatures, called on the main thread.

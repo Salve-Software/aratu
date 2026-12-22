@@ -1,5 +1,6 @@
 //! The protocol of the runner: settings in the environment, and events in a file.
 
+use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::str::FromStr;
@@ -121,7 +122,7 @@ pub(crate) fn array(numbers: &[f64]) -> String {
     let mut out = String::from("[");
     for (at, number) in numbers.iter().enumerate() {
         let comma = if at == 0 { "" } else { "," };
-        out.push_str(&format!("{comma}{number:.6}"));
+        let _ = write!(out, "{comma}{number:.6}");
     }
     out.push(']');
     out

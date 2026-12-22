@@ -319,9 +319,12 @@ pub(super) fn run_deferred(
                     Some(owner) => owner.run(build_row),
                     None => unowned(build_row),
                 };
-                let bindings = with(|host| match pinned {
-                    true => host.add_pinned(scene, pane, row, shown, index, scope),
-                    false => host.add_row(scene, pane, row, shown, index, scope),
+                let bindings = with(|host| {
+                    if pinned {
+                        host.add_pinned(scene, pane, row, shown, index, scope)
+                    } else {
+                        host.add_row(scene, pane, row, shown, index, scope)
+                    }
                 });
                 scope.run(|| bind(bindings));
             }

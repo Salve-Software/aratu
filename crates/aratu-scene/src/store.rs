@@ -74,18 +74,15 @@ impl<S> Default for Store<S> {
 
 impl<S: Copy + Default + PartialEq> Store<S> {
     pub fn insert(&mut self, rect: Rect, style: S) -> SlotId<S> {
-        let slot = match self.free.pop() {
-            Some(Reverse(slot)) => {
-                self.rects[slot as usize] = rect;
-                self.styles[slot as usize] = style;
-                slot
-            }
-            None => {
-                self.rects.push(rect);
-                self.styles.push(style);
-                self.generations.push(0);
-                self.rects.len() as u32 - 1
-            }
+        let slot = if let Some(Reverse(slot)) = self.free.pop() {
+            self.rects[slot as usize] = rect;
+            self.styles[slot as usize] = style;
+            slot
+        } else {
+            self.rects.push(rect);
+            self.styles.push(style);
+            self.generations.push(0);
+            self.rects.len() as u32 - 1
         };
         self.dirty_rects.mark(slot as usize);
         self.dirty_styles.mark(slot as usize);
@@ -401,7 +398,9 @@ pub(crate) mod tests {
         store.flush(|run, _, _| lost.push(run));
         store.set_style(ids[999], RED.radius(3.0));
 
-        lost.iter().for_each(|run| store.restore_dirty(run));
+        for run in &lost {
+            store.restore_dirty(run);
+        }
         let mut runs = Vec::new();
         store.flush(|run, rects, styles| {
             assert_eq!(

@@ -42,9 +42,10 @@ impl LimitRange {
 
     fn fits(&mut self, width: f32, limit: f32) -> bool {
         let fits = width <= limit;
-        match fits {
-            true => self.from = self.from.max(width),
-            false => self.to = self.to.min(width),
+        if fits {
+            self.from = self.from.max(width);
+        } else {
+            self.to = self.to.min(width);
         }
         fits
     }

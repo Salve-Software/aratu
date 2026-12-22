@@ -49,14 +49,13 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
 
 pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
     let aids: Vec<EditorOverlay> = mirror.changed_overlays(input.as_ref()).collect();
-    let edit = match input {
-        Some(input) => mirror
+    let edit = if let Some(input) = input {
+        mirror
             .changed_input(&input)
-            .map(|input| Some(input.clone())),
-        None => {
-            mirror.close();
-            Some(None)
-        }
+            .map(|input| Some(input.clone()))
+    } else {
+        mirror.close();
+        Some(None)
     };
     if edit.is_some() || !aids.is_empty() {
         after_host(move || update_editor(edit, aids));

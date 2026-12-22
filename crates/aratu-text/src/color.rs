@@ -30,13 +30,12 @@ pub(crate) struct PaintedGlyph {
 pub(crate) fn paint(font: &Font, glyph: u16, size: f32) -> Option<PaintedGlyph> {
     let color = font.color_glyphs().get(GlyphId::from(glyph))?;
     let scale = size / f32::from(font.units_per_em().max(1));
-    let bounds = match color.clip_box() {
-        Some(bounds) => bounds,
-        None => {
-            let mut extent = BoundsSink::new(font);
-            color.paint(&mut extent).ok()?;
-            extent.bounds?
-        }
+    let bounds = if let Some(bounds) = color.clip_box() {
+        bounds
+    } else {
+        let mut extent = BoundsSink::new(font);
+        color.paint(&mut extent).ok()?;
+        extent.bounds?
     };
     let left = (bounds.x_min * scale).floor();
     let top = (bounds.y_max * scale).ceil();

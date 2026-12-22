@@ -34,9 +34,10 @@ impl ColorStops {
             return last;
         };
         let (low, from) = &self.stops[after.saturating_sub(1)];
-        let part = match high > low {
-            true => ((at - low) / (high - low)).clamp(0.0, 1.0),
-            false => 1.0,
+        let part = if high > low {
+            ((at - low) / (high - low)).clamp(0.0, 1.0)
+        } else {
+            1.0
         };
         std::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * part)
     }

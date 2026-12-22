@@ -50,16 +50,18 @@ impl Policy {
             Some(Mode::Layers) if nodes > MAX_LAYER_NODES => Mode::Surface,
             Some(Mode::Layers) if changes > BUSY_CHANGES && !isolated => {
                 self.streak += 1;
-                match self.streak >= BUSY_FRAMES {
-                    true => Mode::Surface,
-                    false => Mode::Layers,
+                if self.streak >= BUSY_FRAMES {
+                    Mode::Surface
+                } else {
+                    Mode::Layers
                 }
             }
             Some(Mode::Surface) if nodes <= LAYER_NODES_TO_RETURN && changes < QUIET_CHANGES => {
                 self.streak += 1;
-                match self.streak >= QUIET_FRAMES {
-                    true => Mode::Layers,
-                    false => Mode::Surface,
+                if self.streak >= QUIET_FRAMES {
+                    Mode::Layers
+                } else {
+                    Mode::Surface
                 }
             }
             Some(mode) => {
@@ -200,6 +202,11 @@ impl AdaptiveBackend {
         true
     }
 
+    fn drop_surface(&mut self) {
+        self.surface = None;
+        self.warmup = None;
+    }
+
     fn enter_layers(&mut self, scene: &mut Scene) {
         if let Some(surface) = &mut self.surface {
             surface.cancel();
@@ -274,9 +281,10 @@ impl WindowRenderer for AdaptiveBackend {
             .layers()
             .iter()
             .any(|layer| layer.native_view().is_some());
-        let wanted = match has_native_views {
-            true => self.policy.require_layers(nodes),
-            false => self.policy.choose(nodes, changes, isolated),
+        let wanted = if has_native_views {
+            self.policy.require_layers(nodes)
+        } else {
+            self.policy.choose(nodes, changes, isolated)
         };
         if self.surface.is_none() && self.warmup.is_none() && self.policy.expects_surface() {
             self.warmup = warm_up();
@@ -296,33 +304,28 @@ impl WindowRenderer for AdaptiveBackend {
             }
         }
 
-        match (self.mode, &mut self.surface) {
-            (Mode::Surface, Some(surface)) => surface.sync(scene, scale),
-            _ => {
-                self.idle_frames = self.idle_frames.saturating_add(1);
-                if self.idle_frames == SURFACE_KEPT_FRAMES {
-                    self.surface = None;
-                    self.warmup = None;
-                }
-                self.tree.sync(scene, scale)
-            }
+        if let (Mode::Surface, Some(surface)) = (self.mode, &mut self.surface) {
+            return surface.sync(scene, scale);
         }
+        self.idle_frames = self.idle_frames.saturating_add(1);
+        if self.idle_frames == SURFACE_KEPT_FRAMES {
+            self.drop_surface();
+        }
+        self.tree.sync(scene, scale)
     }
 
     fn render(&mut self, clear: Rgba) -> u32 {
-        match (self.mode, &mut self.surface) {
-            (Mode::Surface, Some(surface)) => surface.render(clear),
-            _ => {
-                if self.background != Some(clear) {
-                    self.background = Some(clear);
-                    CATransaction::begin();
-                    CATransaction::setDisableActions(true);
-                    self.tree.set_background(clear);
-                    CATransaction::commit();
-                }
-                0
-            }
+        if let (Mode::Surface, Some(surface)) = (self.mode, &mut self.surface) {
+            return surface.render(clear);
         }
+        if self.background != Some(clear) {
+            self.background = Some(clear);
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            self.tree.set_background(clear);
+            CATransaction::commit();
+        }
+        0
     }
 
     fn present(&mut self) {
@@ -336,20 +339,17 @@ impl WindowRenderer for AdaptiveBackend {
             (Mode::Surface, _) if self.policy.leave_surface() => true,
             (Mode::Surface, Some(surface)) => surface.enter_idle(),
             _ => {
-                self.surface = None;
-                self.warmup = None;
+                self.drop_surface();
                 false
             }
         }
     }
 
     fn free_memory(&mut self) {
-        match (self.mode, &mut self.surface) {
-            (Mode::Surface, Some(surface)) => surface.free_memory(),
-            _ => {
-                self.surface = None;
-                self.warmup = None;
-            }
+        if let (Mode::Surface, Some(surface)) = (self.mode, &mut self.surface) {
+            surface.free_memory();
+        } else {
+            self.drop_surface();
         }
     }
 }

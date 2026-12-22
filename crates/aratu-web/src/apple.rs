@@ -100,15 +100,15 @@ impl WebView {
         };
         for key in OBSERVED_KEYS {
             // SAFETY: the observer outlives the observation, which ends in `drop`.
-            let _: () = unsafe {
-                msg_send![
+            unsafe {
+                let () = msg_send![
                     &*view,
                     addObserver: &*observer,
                     forKeyPath: &*NSString::from_str(key),
                     options: 0_usize,
                     context: std::ptr::null_mut::<c_void>()
-                ]
-            };
+                ];
+            }
         }
         Self { view, observer }
     }
@@ -172,11 +172,11 @@ impl WebView {
         });
         // SAFETY: the view is a `WKWebView`, on the main thread, where it runs the block once.
         unsafe {
-            msg_send![
+            let () = msg_send![
                 &*self.view,
                 evaluateJavaScript: &*NSString::from_str(script),
                 completionHandler: &*completion
-            ]
+            ];
         }
     }
 }
@@ -191,13 +191,13 @@ impl Drop for WebView {
     fn drop(&mut self) {
         for key in OBSERVED_KEYS {
             // SAFETY: `new` added the observer for each of these keys.
-            let _: () = unsafe {
-                msg_send![
+            unsafe {
+                let () = msg_send![
                     &*self.view,
                     removeObserver: &*self.observer,
                     forKeyPath: &*NSString::from_str(key)
-                ]
-            };
+                ];
+            }
         }
         self.stop();
     }

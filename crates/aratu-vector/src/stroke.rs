@@ -91,7 +91,7 @@ pub fn stroke_path(
                 let turned = turn_angle(from, control, control, to);
                 let least = (turned / stroker.turn).ceil();
                 flatten_quad(from, control, to, tolerance, least, |at| {
-                    stroker.line_to(at, false)
+                    stroker.line_to(at, false);
                 });
                 stroker.end_curve();
             }
@@ -100,7 +100,7 @@ pub fn stroke_path(
                 let least = (turned / stroker.turn).ceil();
                 let controls = [one, other];
                 flatten_cubic(from, controls, to, tolerance, least, |at| {
-                    stroker.line_to(at, false)
+                    stroker.line_to(at, false);
                 });
                 stroker.end_curve();
             }
@@ -241,7 +241,7 @@ impl<F: FnMut(PathCommand)> Stroker<'_, F> {
             Join::Round if corner => self.pie_slice(at, one, other),
             Join::Bevel if corner => self.emit_polygon([at, one, other]),
             _ => {
-                let reach = ((1.0 + along) / 2.0).max(0.0);
+                let reach = f32::midpoint(1.0, along).max(0.0);
                 if reach * self.stroke.miter * self.stroke.miter < 1.0 {
                     return self.emit_polygon([at, one, other]);
                 }

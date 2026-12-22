@@ -37,9 +37,10 @@ fn input_type(input: &TextInput) -> i32 {
         (Keyboard::Email, false) => TEXT | EMAIL,
         (Keyboard::Url, false) => TEXT | URI,
     };
-    match input.multiline && kind & CLASS == TEXT {
-        true => kind | MULTI_LINE,
-        false => kind,
+    if input.multiline && kind & CLASS == TEXT {
+        kind | MULTI_LINE
+    } else {
+        kind
     }
 }
 

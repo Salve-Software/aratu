@@ -271,9 +271,10 @@ impl PagePlan {
             ..Self::EMPTY
         };
         let is_simple = !sketch.has_others && sketch.largest * density <= SWITCH_COST;
-        match is_simple {
-            true => page,
-            false => page.with_shaders(rects, styles, density),
+        if is_simple {
+            page
+        } else {
+            page.with_shaders(rects, styles, density)
         }
     }
 
@@ -355,7 +356,7 @@ impl PageSummary {
         let mut ends = [f32::INFINITY; 4];
         let (mut sizes, mut has_others) = ([0.0_f32; 4], false);
         for (Rect { x, y, w, h }, style) in rects.iter().zip(styles) {
-            let is_seen = ((*w > 0.0) | (*h > 0.0)) & !style.is_transparent();
+            let is_seen = (*w > 0.0) || (*h > 0.0) & !style.is_transparent();
             let own = [*x, *y, -(x + w), -(y + h)];
             for (end, own) in ends.iter_mut().zip(own) {
                 *end = end.min(if is_seen { own } else { f32::INFINITY });

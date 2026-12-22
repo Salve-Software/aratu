@@ -29,7 +29,7 @@ struct Clip {
     coverage: Vec<u8>,
 }
 
-fn to_rgba(color: &Color) -> Rgba {
+fn to_rgba(color: Color) -> Rgba {
     [color.red, color.green, color.blue, color.alpha].map(|channel| f32::from(channel) / 255.0)
 }
 
@@ -47,7 +47,8 @@ pub(super) struct Painter<'a> {
 impl<'a> Painter<'a> {
     pub(super) fn new(font: &'a Font, pixels: Affine, [width, height]: [usize; 2]) -> Self {
         let palette = font.palettes().get(0);
-        let palette = palette.map(|palette| palette.colors().iter().map(to_rgba).collect());
+        let palette =
+            palette.map(|palette| palette.colors().iter().copied().map(to_rgba).collect());
         Self {
             font,
             rasterizer: Rasterizer::default(),

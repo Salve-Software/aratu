@@ -173,9 +173,10 @@ impl Host {
     }
 
     fn place_item(&mut self, scene: &mut Scene, thing: CulledItem, scale: f32) {
-        match self.is_never_culled(self.pane_with(thing)) {
-            true => self.cull_item(scene, thing, scale),
-            false => self.pending.unculled.push(thing),
+        if self.is_never_culled(self.pane_with(thing)) {
+            self.cull_item(scene, thing, scale);
+        } else {
+            self.pending.unculled.push(thing);
         }
     }
 }
@@ -191,12 +192,11 @@ pub(super) fn snap(frame: Rect, scale: f32) -> Rect {
     let edge = |value: f32| (value * scale).round() / scale;
     let side = |from: f32, length: f32| {
         let (start, end, pixels) = (edge(from), edge(from + length), length * scale);
-        match pixels > 0.0 && pixels < MAX_LINE_THICKNESS {
-            true => {
-                let thick = pixels.round().max(1.0) / scale;
-                (end - thick, thick)
-            }
-            false => (start, end - start),
+        if pixels > 0.0 && pixels < MAX_LINE_THICKNESS {
+            let thick = pixels.round().max(1.0) / scale;
+            (end - thick, thick)
+        } else {
+            (start, end - start)
         }
     };
     let ((x, w), (y, h)) = (side(frame.x, frame.w), side(frame.y, frame.h));
@@ -213,7 +213,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     loop {
         while with(|host| host.pending.regions) {
             run_deferred(scene, |host, scene, wanted| {
-                host.update_regions(scene, wanted)
+                host.update_regions(scene, wanted);
             });
         }
         placed += with(|host| host.flush(scene, width, height, scale));

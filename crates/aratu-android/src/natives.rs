@@ -1,4 +1,8 @@
 //! The implementation of the methods of `Native`, in Java.
+#![expect(
+    clippy::unnecessary_wraps,
+    reason = "`native_method!` only takes functions that return a `Result`"
+)]
 
 use std::time::Duration;
 

@@ -67,7 +67,7 @@ fn monotonic_nanos() -> i64 {
         tv_nsec: 0,
     };
     // SAFETY: the clock always exists, and `now` is valid for writes.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
     now.tv_sec * NANOS_PER_SECOND + now.tv_nsec
 }
 

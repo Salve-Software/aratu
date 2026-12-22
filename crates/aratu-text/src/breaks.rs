@@ -42,21 +42,20 @@ fn is_plain(byte: u8) -> bool {
 
 pub(crate) fn segments(line: &str, mut each: impl FnMut(Segment)) {
     let all = |bytes: &[u8]| bytes.iter().fold(true, |all, byte| all & is_plain(*byte));
-    match line.as_bytes().chunks(32).all(all) {
-        true => plain_segments(line, each),
-        false => {
-            let mut start = 0;
-            for (end, _) in unicode_linebreak::linebreaks(line) {
-                if !joins_punctuation(line, end) {
-                    let solid = line[start..end].trim_end_matches(char::is_whitespace);
-                    let blank = start + solid.len();
-                    each(Segment {
-                        start,
-                        blank_start: blank,
-                        end,
-                    });
-                    start = end;
-                }
+    if line.as_bytes().chunks(32).all(all) {
+        plain_segments(line, each);
+    } else {
+        let mut start = 0;
+        for (end, _) in unicode_linebreak::linebreaks(line) {
+            if !joins_punctuation(line, end) {
+                let solid = line[start..end].trim_end_matches(char::is_whitespace);
+                let blank = start + solid.len();
+                each(Segment {
+                    start,
+                    blank_start: blank,
+                    end,
+                });
+                start = end;
             }
         }
     }
@@ -69,13 +68,12 @@ fn plain_segments(line: &str, mut each: impl FnMut(Segment)) {
             continue;
         }
         let kind = BYTE_KINDS[usize::from(byte)];
-        let is_joined = match at == blank {
-            true => kind & (last >> BREAK_SHIFT) == 0,
-            false => {
-                kind & NO_BREAK_BEFORE != 0
-                    || last & NO_BREAK_AFTER != 0
-                    || kind & NO_BREAK_AFTER != 0 && last & QUOTES != 0
-            }
+        let is_joined = if at == blank {
+            kind & (last >> BREAK_SHIFT) == 0
+        } else {
+            kind & NO_BREAK_BEFORE != 0
+                || last & NO_BREAK_AFTER != 0
+                || kind & NO_BREAK_AFTER != 0 && last & QUOTES != 0
         };
         if !is_joined {
             each(Segment {

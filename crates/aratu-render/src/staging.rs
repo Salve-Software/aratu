@@ -35,15 +35,14 @@ impl<B> Staging<B> {
     ) -> Result<(&B, u64), E> {
         let has_room = |shelf: &StagingBuffer<B>| shelf.used + bytes <= shelf.length;
         if !self.open.last().is_some_and(has_room) {
-            let shelf = match self.spare.take_if(|spare| has_room(spare)) {
-                Some(spare) => spare,
-                None => {
-                    let length = bytes.max(MIN_BUFFER_BYTES);
-                    StagingBuffer {
-                        buffer: make(length)?,
-                        length,
-                        used: 0,
-                    }
+            let shelf = if let Some(spare) = self.spare.take_if(|spare| has_room(spare)) {
+                spare
+            } else {
+                let length = bytes.max(MIN_BUFFER_BYTES);
+                StagingBuffer {
+                    buffer: make(length)?,
+                    length,
+                    used: 0,
                 }
             };
             self.open.push(shelf);

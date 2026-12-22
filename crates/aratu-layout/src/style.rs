@@ -9,9 +9,10 @@ pub enum Axis {
 impl Axis {
     /// Returns the axis a movement goes along the most; vertical on a tie.
     pub fn dominant(x: f32, y: f32) -> Self {
-        match x.abs() > y.abs() {
-            true => Self::Horizontal,
-            false => Self::Vertical,
+        if x.abs() > y.abs() {
+            Self::Horizontal
+        } else {
+            Self::Vertical
         }
     }
 
@@ -108,10 +109,7 @@ pub(crate) const INSET_END: usize = Side::Right as usize;
 pub(crate) const BASIS: usize = Side::Basis as usize;
 
 pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
-    match size.is_nan() {
-        true => or,
-        false => size,
-    }
+    if size.is_nan() { or } else { size }
 }
 
 /// The layout style of a node. The padding is left, top, right and bottom; an aspect ratio of zero
@@ -219,9 +217,10 @@ impl Style {
         if self.ratio <= 0.0 || width.is_nan() == height.is_nan() {
             return [width, height];
         }
-        match width.is_nan() {
-            true => [height * self.ratio, height],
-            false => [width, width / self.ratio],
+        if width.is_nan() {
+            [height * self.ratio, height]
+        } else {
+            [width, width / self.ratio]
         }
     }
 

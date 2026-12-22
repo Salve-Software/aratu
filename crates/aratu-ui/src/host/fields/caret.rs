@@ -161,9 +161,10 @@ impl Host {
         let caret = caret.map(|(_, caret)| caret);
         for (node, field) in &mut self.fields.by_node {
             let text = (field.layer, field.words);
-            let [selection, mark, caret] = match self.fields.focused == Some(*node) {
-                true => [&selection[..], &mark[..], caret.as_slice()],
-                false => [&[][..]; 3],
+            let [selection, mark, caret] = if self.fields.focused == Some(*node) {
+                [&selection[..], &mark[..], caret.as_slice()]
+            } else {
+                [&[][..]; 3]
             };
             let nodes = &mut self.boxes.by_quad;
             field.selection.place(scene, nodes, text, selection, scale);

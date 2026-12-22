@@ -27,7 +27,8 @@ pub fn show_loupe(caret: [f32; 4]) {
     };
     // SAFETY: `UITextLoupeSession` moves to a point and a caret in the view it began in.
     let _: () = unsafe {
-        msg_send![&*session, moveToPoint: middle, withCaretRect: caret, trackingCaret: true]
+        let () =
+            msg_send![&*session, moveToPoint: middle, withCaretRect: caret, trackingCaret: true];
     };
     SESSION.set(Some(session));
 }

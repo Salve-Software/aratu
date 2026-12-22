@@ -39,7 +39,7 @@ pub(super) struct ActivePinch {
 }
 
 fn midpoint([one, other]: [[f32; 2]; 2]) -> [f32; 2] {
-    [0, 1].map(|axis| (one[axis] + other[axis]) / 2.0)
+    [0, 1].map(|axis| f32::midpoint(one[axis], other[axis]))
 }
 
 fn vector([one, other]: [[f32; 2]; 2]) -> [f32; 2] {

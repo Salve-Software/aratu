@@ -53,9 +53,9 @@ pub(super) fn update_keys(pane: usize, heights: Option<Heights>, keys: &Keys) {
         }
     }
     batch(|| {
-        moved
-            .into_iter()
-            .for_each(|(signal, index)| signal.set(index))
+        for (signal, index) in moved {
+            signal.set(index);
+        }
     });
 }
 
@@ -292,7 +292,7 @@ impl Host {
                 self.exits
                     .layout_animations
                     .get(&row.node)
-                    .map_or(0.0, |shift| shift.current_offset())
+                    .map_or(0.0, super::layout_animation::AnimatedLayout::current_offset)
             };
             let along = |index: usize| {
                 let after = anchors.partition_point(|at| matched[*at].index < index);
@@ -313,16 +313,15 @@ impl Host {
             let mut going = Vec::new();
             for row in &rows.mounted {
                 let own = matched.iter().position(|matched| matched.node == row.node);
-                match own.map(|at| offsets[at]) {
-                    Some(offset) => going.push((row.node, Some(offset))),
-                    None => {
-                        let own = self
-                            .exits
-                            .layout_animations
-                            .get(&row.node)
-                            .map_or(0.0, |shift| shift.current_offset());
-                        going.push((row.node, along(row.shown_index).map(|offset| offset - own)));
-                    }
+                if let Some(offset) = own.map(|at| offsets[at]) {
+                    going.push((row.node, Some(offset)));
+                } else {
+                    let own = self
+                        .exits
+                        .layout_animations
+                        .get(&row.node)
+                        .map_or(0.0, super::layout_animation::AnimatedLayout::current_offset);
+                    going.push((row.node, along(row.shown_index).map(|offset| offset - own)));
                 }
             }
             for row in &mut rows.mounted {

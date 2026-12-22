@@ -85,9 +85,10 @@ fn handles(scene: &Scene) -> Vec<Rect> {
     let quads = top.quads.rects().iter().zip(top.quads.styles());
     let shown = quads.filter(|(rect, style)| rect.w > 0.0 && style.fill == TINT);
     let place = top.placement().transform;
-    match top.hit_testable() {
-        true => Vec::new(),
-        false => shown.map(|(rect, _)| place.bounds(*rect)).collect(),
+    if top.hit_testable() {
+        Vec::new()
+    } else {
+        shown.map(|(rect, _)| place.bounds(*rect)).collect()
     }
 }
 

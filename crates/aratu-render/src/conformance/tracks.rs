@@ -6,7 +6,7 @@ use super::{BLUE, COMPOSITOR_SLACK, GREEN, RED, TestBackend, WHITE, expect_near}
 
 fn slow_track(gone: u64, from: Placement, to: Placement) -> Option<Track> {
     let start = Instant::now().checked_sub(Duration::from_secs(60 * gone))?;
-    Some(Track::new(start, Duration::from_secs(3600), vec![from, to]))
+    Some(Track::new(start, Duration::from_hours(1), vec![from, to]))
 }
 
 pub(super) fn at(x: f32) -> Placement {
@@ -127,9 +127,10 @@ fn fill_layer(scene: &mut Scene, stretch: [f32; 2], is_stretched: bool) {
     ];
     for (rect, style) in rects.into_iter().zip(styles) {
         let (w, h) = (rect.w + wider, rect.h + taller);
-        let rect = match is_stretched {
-            true => rect,
-            false => Rect { w, h, ..rect },
+        let rect = if is_stretched {
+            rect
+        } else {
+            Rect { w, h, ..rect }
         };
         scene[layer].quads.insert(rect, style);
     }
@@ -150,9 +151,10 @@ pub fn a_stretched_layer_looks_as_one_with_larger_boxes<S: TestBackend>() {
         let [Some(stretched), Some(larger)] = drawn else {
             return;
         };
-        let slack = match S::COUNTS_UPLOADS {
-            true => 0,
-            false => COMPOSITOR_SLACK,
+        let slack = if S::COUNTS_UPLOADS {
+            0
+        } else {
+            COMPOSITOR_SLACK
         };
         for (x, y) in (0..140).flat_map(|y| (0..170).map(move |x| (x, y))) {
             let (Rgba(here), Rgba(there)) = (stretched.at(x, y), larger.at(x, y));

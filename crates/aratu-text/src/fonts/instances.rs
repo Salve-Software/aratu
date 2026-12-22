@@ -211,21 +211,20 @@ impl Fonts {
             FaceId::Index(index) => opened(&self.faces, index),
             FaceId::Name(_) => None,
         };
-        let (face, instance) = match known {
-            Some(face) => (face, None),
-            None => {
-                let bytes = aratu_fonts::map(&source.file).ok()?;
-                let (index, font, instance) = find_named_face(&bytes, &source.face)?;
-                let face = opened(&self.faces, index).unwrap_or_else(|| {
-                    let mut face = Face::new(source.file.clone(), index, font);
-                    if tracking_at(&face.tracking, ASSUMED_SIZE) != 0.0 {
-                        face.font = without_trak(&bytes, index).unwrap_or(face.font);
-                    }
-                    self.faces.push(face);
-                    self.faces.len() - 1
-                });
-                (face, instance)
-            }
+        let (face, instance) = if let Some(face) = known {
+            (face, None)
+        } else {
+            let bytes = aratu_fonts::map(&source.file).ok()?;
+            let (index, font, instance) = find_named_face(&bytes, &source.face)?;
+            let face = opened(&self.faces, index).unwrap_or_else(|| {
+                let mut face = Face::new(source.file.clone(), index, font);
+                if tracking_at(&face.tracking, ASSUMED_SIZE) != 0.0 {
+                    face.font = without_trak(&bytes, index).unwrap_or(face.font);
+                }
+                self.faces.push(face);
+                self.faces.len() - 1
+            });
+            (face, instance)
         };
         u16::try_from(face).ok().map(|face| (face, instance))
     }

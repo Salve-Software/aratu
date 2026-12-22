@@ -14,9 +14,10 @@ pub(crate) struct KeyboardAnimation {
 impl KeyboardAnimation {
     pub(crate) fn progress(&self, when: Instant) -> f32 {
         let gone = when.saturating_duration_since(self.start);
-        let gone = match self.is_driven {
-            true => gone.as_secs_f32(),
-            false => gone.as_millis() as f32 / 1000.0,
+        let gone = if self.is_driven {
+            gone.as_secs_f32()
+        } else {
+            gone.as_millis() as f32 / 1000.0
         };
         (gone / self.duration.as_secs_f32()).clamp(0.0, 1.0)
     }

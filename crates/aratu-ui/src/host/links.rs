@@ -74,9 +74,10 @@ impl Host {
         text.set_spans(&mut label.paragraph, &content, looks, style);
         label.content = content;
         self.nodes.noted[node] |= !links.is_empty();
-        match links.is_empty() {
-            true => self.handlers.links.remove(&node),
-            false => self.handlers.links.insert(node, links),
+        if links.is_empty() {
+            self.handlers.links.remove(&node)
+        } else {
+            self.handlers.links.insert(node, links)
         };
         self.pending.layout = true;
         self.nodes.tree.mark_dirty(node);

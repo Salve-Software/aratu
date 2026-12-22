@@ -160,11 +160,12 @@ impl<'a> Shaper<'a> {
         }
         let own = self.styles[usize::from(self.style_index)].fonts[0];
         out.extend(glyphs.map(|glyph| {
-            match glyph.font == own {
-                true => add(glyph.with_spacing(self.tracking)),
-                false => add(glyph
+            if glyph.font == own {
+                add(glyph.with_spacing(self.tracking))
+            } else {
+                add(glyph
                     .positioned(self.fonts, self.size)
-                    .with_spacing(self.letter_spacing)),
+                    .with_spacing(self.letter_spacing))
             }
         }));
         width

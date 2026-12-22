@@ -59,7 +59,7 @@ impl Shape {
             Some(line) => {
                 let tolerance = TOLERANCE / map.growth().max(f32::EPSILON);
                 stroke_path(&self.steps, line, tolerance, &mut |step| {
-                    rasterizer.push(step)
+                    rasterizer.push(step);
                 });
             }
         }
@@ -225,10 +225,10 @@ impl PaintStyle {
             "fill" => defined.parse_paint(value, &mut self.fill),
             "stroke" => defined.parse_paint(value, &mut self.line),
             "stroke-width" => {
-                self.stroke.width = leading_number(value).unwrap_or(self.stroke.width)
+                self.stroke.width = leading_number(value).unwrap_or(self.stroke.width);
             }
             "stroke-miterlimit" => {
-                self.stroke.miter = leading_number(value).unwrap_or(self.stroke.miter)
+                self.stroke.miter = leading_number(value).unwrap_or(self.stroke.miter);
             }
             "stroke-linecap" => {
                 self.stroke.cap = match value {
@@ -284,9 +284,10 @@ impl PaintStyle {
 
 fn parse_fraction(value: &str) -> Option<f32> {
     let share = leading_number(value)?;
-    Some(match value.ends_with('%') {
-        true => share / 100.0,
-        false => share,
+    Some(if value.ends_with('%') {
+        share / 100.0
+    } else {
+        share
     })
 }
 

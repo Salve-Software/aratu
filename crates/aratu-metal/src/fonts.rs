@@ -286,10 +286,19 @@ fn paint_glyph(source: &FontSource, glyph: u16, size: f32) -> Option<(Image, [i3
 fn draw_glyph(font: &CFType, glyph: u16, is_emoji: bool) -> Option<(Image, [i32; 2])> {
     let mut bounds = CGRect::default();
     // SAFETY: the pointers are to one glyph and one rectangle, the count passed.
-    unsafe { CTFontGetBoundingRectsForGlyphs(font, DEFAULT_ORIENTATION, &glyph, &mut bounds, 1) };
-    let stands = match is_emoji {
-        true => std::mem::take(&mut bounds.origin),
-        false => CGPoint::default(),
+    unsafe {
+        CTFontGetBoundingRectsForGlyphs(
+            font,
+            DEFAULT_ORIENTATION,
+            &raw const glyph,
+            &raw mut bounds,
+            1,
+        )
+    };
+    let emoji_origin = if is_emoji {
+        std::mem::take(&mut bounds.origin)
+    } else {
+        CGPoint::default()
     };
     let left = bounds.origin.x.floor();
     let bottom = bounds.origin.y.floor();
@@ -320,11 +329,11 @@ fn draw_glyph(font: &CFType, glyph: u16, is_emoji: bool) -> Option<(Image, [i32;
     }?;
     CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::High);
     let pen = CGPoint {
-        x: -left - stands.x,
-        y: -bottom - stands.y,
+        x: -left - emoji_origin.x,
+        y: -bottom - emoji_origin.y,
     };
     // SAFETY: the pointers are to one glyph and one position, the count passed.
-    unsafe { CTFontDrawGlyphs(font, &glyph, &pen, 1, &context) };
+    unsafe { CTFontDrawGlyphs(font, &raw const glyph, &raw const pen, 1, &context) };
     drop(context);
     let image = Image::new(columns as u32, rows as u32, texels)?;
     Some((image, [left as i32, top as i32]))

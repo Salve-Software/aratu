@@ -142,9 +142,10 @@ pub(super) struct Handles {
 impl Default for Handles {
     fn default() -> Self {
         Self {
-            style: match cfg!(target_os = "ios") {
-                true => HandleStyle::Pins,
-                false => HandleStyle::Drops,
+            style: if cfg!(target_os = "ios") {
+                HandleStyle::Pins
+            } else {
+                HandleStyle::Drops
             },
             is_shown: false,
             shows_menu: false,
@@ -391,9 +392,10 @@ impl Host {
             return;
         };
         field.end_composition();
-        let word = match style == HandleStyle::Drops || !field.is_editable() {
-            true => Some(field.word_at(to.byte)).filter(|word| !word.is_empty()),
-            false => None,
+        let word = if style == HandleStyle::Drops || !field.is_editable() {
+            Some(field.word_at(to.byte)).filter(|word| !word.is_empty())
+        } else {
+            None
         };
         match &word {
             Some(word) => field.select(word.start, word.end),
@@ -426,9 +428,10 @@ impl Host {
         };
         let (first, shown) = self.caret_row_rect(node, selection.start.into())?;
         let (last, _) = self.caret_row_rect(node, end)?;
-        let (left, right) = match first.y == last.y {
-            true => (first.x, last.x),
-            false => (shown.x, shown.x + shown.w),
+        let (left, right) = if first.y == last.y {
+            (first.x, last.x)
+        } else {
+            (shown.x, shown.x + shown.w)
         };
         let bottom = last.y + last.h;
         let area = Rect::new(
@@ -461,7 +464,7 @@ impl Host {
             .fields
             .focused
             .and_then(|node| self.fields.by_node.get(&node));
-        let color = color.map_or(Rgba::TRANSPARENT, |field| field.tint());
+        let color = color.map_or(Rgba::TRANSPARENT, super::fields::field::Field::tint);
         let handles = self
             .fields
             .handles

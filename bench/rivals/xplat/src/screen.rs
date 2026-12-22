@@ -120,13 +120,12 @@ fn tree_node(node: &Node, in_row: bool, restyled: Option<Signal<bool>>) -> Eleme
             .padding(move || if restyled.get() { 4.0 } else { 2.0 })
             .border(1.0, move || if restyled.get() { ACCENT } else { color }),
     };
-    let element = match node.children.is_empty() {
-        true => element,
-        false => {
-            let under = node.children.iter();
-            let under = under.map(|child| tree_node(child, node.is_row(), restyled));
-            element.background(LIGHT_COLORS[node.color]).children(under)
-        }
+    let element = if node.children.is_empty() {
+        element
+    } else {
+        let under = node.children.iter();
+        let under = under.map(|child| tree_node(child, node.is_row(), restyled));
+        element.background(LIGHT_COLORS[node.color]).children(under)
     };
     if in_row { element.flex(1.0) } else { element }
 }
@@ -155,9 +154,12 @@ fn growing_tiles(scenario: &Rc<MountedScenario>, is_more: Signal<bool>) -> Eleme
         return tiles();
     };
     let (some, inserted) = (some.len(), inserted.len());
-    let order = move || match is_more.get() {
-        true => (some..some + inserted).chain(0..some).collect(),
-        false => (0..some).collect::<Vec<_>>(),
+    let order = move || {
+        if is_more.get() {
+            (some..some + inserted).chain(0..some).collect()
+        } else {
+            (0..some).collect::<Vec<_>>()
+        }
     };
     let of = move |at: usize| match &*data {
         Data::Tiles { tiles, inserted } => {

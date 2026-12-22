@@ -259,7 +259,7 @@ mod tests {
         let report = Report::new(&samples);
 
         assert_eq!(report.frames, 101);
-        assert_eq!(report.first_work, Duration::from_micros(9_000));
+        assert_eq!(report.first_work, Duration::from_millis(9));
         assert_eq!(report.first_bytes, 3_200_000);
         assert_eq!(report.work.p50, Duration::from_micros(50));
         assert_eq!(report.work.p95, Duration::from_micros(95));

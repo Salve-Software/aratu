@@ -65,9 +65,10 @@ impl Shelf {
             at -= 1;
             hole.start = self.holes.remove(at).start;
         }
-        match hole.end == self.end {
-            true => self.end = hole.start,
-            false => self.holes.insert(at, hole),
+        if hole.end == self.end {
+            self.end = hole.start;
+        } else {
+            self.holes.insert(at, hole);
         }
     }
 }
@@ -141,9 +142,10 @@ impl Shelves {
     }
 
     pub(crate) fn next_y(&self) -> u32 {
-        match self.shelves.is_empty() {
-            true => 0,
-            false => self.used_height() + GUTTER,
+        if self.shelves.is_empty() {
+            0
+        } else {
+            self.used_height() + GUTTER
         }
     }
 

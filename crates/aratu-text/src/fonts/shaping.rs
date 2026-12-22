@@ -89,9 +89,10 @@ impl Fonts {
         features: &[Feature],
         out: &mut Vec<ShapedGlyph>,
     ) -> bool {
-        let direction = match rtl {
-            true => Direction::RightToLeft,
-            false => Direction::LeftToRight,
+        let direction = if rtl {
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
         };
         let buffer = &mut self.buffer;
         buffer.clear();
@@ -129,9 +130,10 @@ impl Fonts {
                 offset: [ems(at.x_offset), ems(at.y_offset)],
             }
         });
-        match rtl {
-            true => out.extend(shaped.rev()),
-            false => out.extend(shaped),
+        if rtl {
+            out.extend(shaped.rev());
+        } else {
+            out.extend(shaped);
         }
         misses
     }

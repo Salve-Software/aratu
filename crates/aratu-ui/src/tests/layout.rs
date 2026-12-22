@@ -28,7 +28,7 @@ fn laid_out(root: Element) -> Vec<[f32; 4]> {
 fn feet(scene: &Scene) -> Vec<f32> {
     let bottom = |rect: &Rect| rect.y + rect.h;
     let layers = scene.order().iter().map(|id| &scene[*id].glyphs);
-    let rects = layers.flat_map(|glyphs| glyphs.rects());
+    let rects = layers.flat_map(aratu_scene::Store::rects);
     rects.filter(|rect| rect.w > 0.0).map(bottom).collect()
 }
 

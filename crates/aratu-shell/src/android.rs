@@ -191,22 +191,24 @@ impl<A: App> Runner<A> {
     fn insets_in(&self, [width, height]: [i32; 2]) -> [i32; 4] {
         self.insets.unwrap_or_else(|| {
             let rect = self.activity.content_rect();
-            match rect.right > rect.left && rect.bottom > rect.top {
-                true => [
+            if rect.right > rect.left && rect.bottom > rect.top {
+                [
                     rect.left,
                     rect.top,
                     width - rect.right,
                     height - rect.bottom,
-                ],
-                false => [0; 4],
+                ]
+            } else {
+                [0; 4]
             }
         })
     }
 
     fn system_appearance(&self) -> Appearance {
-        match aratu_android::is_dark(&self.activity) {
-            true => Appearance::Dark,
-            false => Appearance::Light,
+        if aratu_android::is_dark(&self.activity) {
+            Appearance::Dark
+        } else {
+            Appearance::Light
         }
     }
 
@@ -266,7 +268,7 @@ impl<A: App> Runner<A> {
             }
             MainEvent::InputAvailable => self.input_available = true,
             MainEvent::Start | MainEvent::Pause => {
-                self.dispatch(Input::AppState(AppState::Inactive))
+                self.dispatch(Input::AppState(AppState::Inactive));
             }
             MainEvent::Resume { loader, .. } => {
                 if !self.started

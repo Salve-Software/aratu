@@ -32,7 +32,7 @@ fn button(name: &'static str, to: &Log) -> Element {
             log(
                 &pressed,
                 format!("{name} {}", if down { "down" } else { "up" }),
-            )
+            );
         })
         .on_tap(move || log(&tapped, format!("{name} tapped")))
 }

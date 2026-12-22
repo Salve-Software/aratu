@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use aratu_reactive::Signal;
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, ReactiveMotion, bind};
@@ -60,7 +61,7 @@ impl Host {
                 self.add_picture(scene, (pane, node), spec, element.rounding, bindings);
             }
             Some(Media::NativeView(view)) => {
-                self.add_native_view(scene, pane, node, view, element.rounding)
+                self.add_native_view(scene, pane, node, view, element.rounding);
             }
             None => {}
         }
@@ -186,7 +187,7 @@ impl Host {
             None => {}
         }
         if let Some(by) = spec.stretch {
-            motion.stretch = Some(Box::new(move || by.map(|side| side.get())));
+            motion.stretch = Some(Box::new(move || by.map(Signal::get)));
         }
         if !motion.is_empty() {
             bindings.push(Binding::Motion(own, Rc::new(motion)));

@@ -37,9 +37,10 @@ pub(crate) struct Flow<'a, C> {
 }
 
 fn clamp_size(size: f32, least: f32, most: f32) -> f32 {
-    match size.is_nan() {
-        true => size,
-        false => size.min(most).max(least),
+    if size.is_nan() {
+        size
+    } else {
+        size.min(most).max(least)
     }
 }
 
@@ -63,9 +64,10 @@ impl<C: Measure> Flow<'_, C> {
         }
         let width = width.max(pads[0]);
         let definite = !height.is_nan();
-        let height = match definite {
-            true => height,
-            false => clamp_size(self.content_height(root, width), least[1], most[1]),
+        let height = if definite {
+            height
+        } else {
+            clamp_size(self.content_height(root, width), least[1], most[1])
         };
         self.place_node(
             root,

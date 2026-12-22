@@ -11,9 +11,10 @@ use crate::{animation, clock};
 const SHARPEN_DELAY: Duration = Duration::from_millis(120);
 
 fn detail_for(by: f32) -> f32 {
-    match by > 1.01 {
-        true => ((by.log2() * 2.0).ceil() / 2.0).exp2(),
-        false => 1.0,
+    if by > 1.01 {
+        ((by.log2() * 2.0).ceil() / 2.0).exp2()
+    } else {
+        1.0
     }
 }
 

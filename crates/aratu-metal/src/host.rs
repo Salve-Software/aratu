@@ -233,16 +233,18 @@ fn is_busy() -> bool {
 
 /// Runs `act` when no host call is in progress: now, or when the current one returns.
 pub fn after_host(act: impl FnOnce() + 'static) {
-    match is_busy() {
-        true => DEFERRED.with_borrow_mut(|after| after.push(Box::new(act))),
-        false => act(),
+    if is_busy() {
+        DEFERRED.with_borrow_mut(|deferred| deferred.push(Box::new(act)));
+    } else {
+        act();
     }
 }
 
 pub(crate) fn notify_host(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
-    match is_busy() {
-        true => DispatchQueue::main().exec_async(move || with_host(f)),
-        false => with_host(f),
+    if is_busy() {
+        DispatchQueue::main().exec_async(move || with_host(f));
+    } else {
+        with_host(f);
     }
 }
 

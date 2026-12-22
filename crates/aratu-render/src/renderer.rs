@@ -34,7 +34,7 @@ impl<C> StoreSpan<C> {
             assert!(
                 size_of::<S>() as u64 == SLOT_BYTES,
                 "both columns have the same slots"
-            )
+            );
         };
         let (first, styles) = (self.part.start(), self.part.block_length() * SLOT_BYTES);
         change.runs().flat_map(move |told| {

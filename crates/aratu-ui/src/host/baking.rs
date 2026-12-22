@@ -39,7 +39,7 @@ impl ReactiveMotion {
             rotation: self.rotation.as_ref().map(|radians| radians()),
             slide: self.slide.as_ref().map(|by| by()),
             stretch: self.stretch.as_ref().map(|by| by()),
-            lag: self.lag.map(|lag| lag.get()),
+            lag: self.lag.map(Signal::get),
         }
     }
 }
@@ -148,12 +148,12 @@ impl Host {
     }
 
     fn play_paths(&mut self, scene: &mut Scene, paths: Vec<PanePath>, start: Instant) {
-        let mut send = |layer: LayerId, places: &[Placement]| match places
-            .windows(2)
-            .all(|pair| pair[0] == pair[1])
-        {
-            true => scene[layer].place(places[0]),
-            false => scene.play_track(layer, Track::new(start, BAKE_STEP, places)),
+        let mut send = |layer: LayerId, places: &[Placement]| {
+            if places.windows(2).all(|pair| pair[0] == pair[1]) {
+                scene[layer].place(places[0]);
+            } else {
+                scene.play_track(layer, Track::new(start, BAKE_STEP, places));
+            }
         };
         for path in paths {
             let pane = &self.panes[path.pane];

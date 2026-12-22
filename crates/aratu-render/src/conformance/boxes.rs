@@ -81,7 +81,7 @@ fn has_split_boxes(boxes: &Store<QuadStyle>, viewport: Viewport) -> bool {
     plan.sync(boxes, viewport);
     let all = Rect::new(-1e6, -1e6, 2e6, 2e6);
     plan.runs(0, all, &Placement::default(), |_, ahead, _| {
-        found |= ahead > 0
+        found |= ahead > 0;
     });
     found
 }
@@ -96,9 +96,10 @@ pub fn boxes_that_hide_others_look_as_if_each_was_drawn_whole<S: TestBackend>() 
     let (Some(mut one), Some(mut other)) = (open(), open()) else {
         return;
     };
-    let slack = match S::COUNTS_UPLOADS {
-        true => SMOOTH_SLACK,
-        false => COMPOSITOR_SLACK,
+    let slack = if S::COUNTS_UPLOADS {
+        SMOOTH_SLACK
+    } else {
+        COMPOSITOR_SLACK
     };
     let (mut together, mut apart) = (Scene::new(), Scene::new());
     let mut left_out = 0;
@@ -142,7 +143,9 @@ pub fn boxes_that_hide_others_look_as_if_each_was_drawn_whole<S: TestBackend>() 
             );
         }
         together.remove_layer(layer);
-        layers.into_iter().for_each(|id| apart.remove_layer(id));
+        for id in layers {
+            apart.remove_layer(id);
+        }
     }
     assert!(left_out > 8, "only {left_out} of them leave something out");
 }

@@ -74,9 +74,10 @@ fn taffy_style(style: &Style) -> taffy::Style {
             right: inset(Side::Right),
             bottom: inset(Side::Bottom),
         },
-        margin: match style.margin_auto {
-            true => Rect::auto(),
-            false => Rect::zero(),
+        margin: if style.margin_auto {
+            Rect::auto()
+        } else {
+            Rect::zero()
         },
         padding: Rect {
             left,
@@ -113,9 +114,10 @@ pub(super) fn taffy_length<T: TaffyAuto + FromLength + FromPercent>(asked: Lengt
 
 fn build_taffy_tree(plan: &Plan, tree: &mut TaffyTree<Vec<f32>>, all: &mut Vec<taffy::NodeId>) {
     let style = taffy_style(&plan.style);
-    let node = match plan.words.is_empty() {
-        true => tree.new_leaf(style),
-        false => tree.new_leaf_with_context(style, plan.words.clone()),
+    let node = if plan.words.is_empty() {
+        tree.new_leaf(style)
+    } else {
+        tree.new_leaf_with_context(style, plan.words.clone())
     };
     let node = node.expect("a leaf");
     all.push(node);
@@ -183,9 +185,10 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
     let is_part = |side| matches!(style.length(side), Length::Fraction(_));
     let is_set = |side| style.length(side) != Length::Auto;
     let widths = [Side::Width, Side::MinWidth, Side::MaxWidth];
-    let along = match row {
-        true => [Side::Width, Side::MinWidth, Side::MaxWidth],
-        false => [Side::Height, Side::MinHeight, Side::MaxHeight],
+    let along = if row {
+        [Side::Width, Side::MinWidth, Side::MaxWidth]
+    } else {
+        [Side::Height, Side::MinHeight, Side::MaxHeight]
     };
     let has_vague_limit = is_part(Side::MinHeight) || is_part(Side::MaxHeight);
     let has_vague_width = !above.known && widths.into_iter().any(is_part);
@@ -229,9 +232,10 @@ fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) ->
     for child in &plan.children {
         let mut own = places.by_ref().peekable();
         let [x, _, wide, _] = *own.peek().expect("a place for each");
-        let sticks_out = match child.style.absolute {
-            true => x < -0.01 || x + wide > width + 0.01,
-            false => style.direction == Axis::Vertical && wide > width - across + 0.01,
+        let sticks_out = if child.style.absolute {
+            x < -0.01 || x + wide > width + 0.01
+        } else {
+            style.direction == Axis::Vertical && wide > width - across + 0.01
         };
         is_odd |= sticks_out | child_breaks_own_rules(child, &mut own);
     }

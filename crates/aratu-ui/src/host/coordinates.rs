@@ -50,9 +50,12 @@ impl Host {
     }
 
     pub(super) fn resolve_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
-        let edge = |value: f64| match at_rest {
-            true => ((value * f64::from(scale)).round() / f64::from(scale)) as f32,
-            false => value as f32,
+        let edge = |value: f64| {
+            if at_rest {
+                ((value * f64::from(scale)).round() / f64::from(scale)) as f32
+            } else {
+                value as f32
+            }
         };
         let outer = &self.panes[self.panes[index].parent];
         let (shift, outer_clip, outer_fade) = (outer.origin, outer.clip, outer.total_opacity);

@@ -58,12 +58,12 @@ mod tests {
         }
     }
 
-    fn with_command(key: Key) -> Option<Input> {
+    fn with_command(key: Key) -> Input {
         let modifiers = Modifiers {
             command: true,
             ..Modifiers::default()
         };
-        Some(Input::Key { key, modifiers })
+        Input::Key { key, modifiers }
     }
 
     #[test]
@@ -74,7 +74,7 @@ mod tests {
         };
         assert_eq!(to_input(press(36, "\r", "\r", false)), Some(enter));
         let left = press(123, "\u{f702}", "\u{f702}", true);
-        assert_eq!(to_input(left), with_command(Key::Left));
+        assert_eq!(to_input(left), Some(with_command(Key::Left)));
     }
 
     #[test]
@@ -98,13 +98,13 @@ mod tests {
     #[test]
     fn a_shortcut_is_known_by_the_latin_letter_in_any_layout() {
         let shortcut = |text, plain| to_input(press(8, text, plain, true));
-        assert_eq!(shortcut("c", "c"), with_command(Key::Character('c')));
-        assert_eq!(shortcut("z", "Z"), with_command(Key::Character('Z')));
+        assert_eq!(shortcut("c", "c"), Some(with_command(Key::Character('c'))));
+        assert_eq!(shortcut("z", "Z"), Some(with_command(Key::Character('Z'))));
         assert_eq!(
             shortcut("c", "с"),
-            with_command(Key::Character('c')),
+            Some(with_command(Key::Character('c'))),
             "Russian"
         );
-        assert_eq!(shortcut("é", "é"), with_command(Key::Character('é')));
+        assert_eq!(shortcut("é", "é"), Some(with_command(Key::Character('é'))));
     }
 }

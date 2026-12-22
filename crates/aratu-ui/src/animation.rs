@@ -59,9 +59,10 @@ impl Trajectory {
             }
         };
         Sample {
-            value: match over {
-                true => self.to,
-                false => (f64::from(self.to) + left) as f32,
+            value: if over {
+                self.to
+            } else {
+                (f64::from(self.to) + left) as f32
             },
             velocity,
             is_over: over,
@@ -368,9 +369,10 @@ mod tests {
         let after = |millis| start + Duration::from_millis(millis);
         let told = |awaited: usize| {
             for at in 0..3 {
-                match at == awaited {
-                    true => spring_then(signal(0.0), 1.0, None, Spring::default(), || {}),
-                    false => spring(signal(0.0), 1.0, Spring::default()),
+                if at == awaited {
+                    spring_then(signal(0.0), 1.0, None, Spring::default(), || {});
+                } else {
+                    spring(signal(0.0), 1.0, Spring::default());
                 }
             }
             set_baked(

@@ -159,16 +159,18 @@ impl Field {
     }
 
     fn masked(&self, text: &str) -> String {
-        match self.secure {
-            true => MASK_CHARACTER.repeat(text.graphemes(true).count()),
-            false => text.to_owned(),
+        if self.secure {
+            MASK_CHARACTER.repeat(text.graphemes(true).count())
+        } else {
+            text.to_owned()
         }
     }
 
     pub(crate) fn to_shown(&self, at: usize) -> usize {
-        match self.secure {
-            true => self.editing.text[..at].graphemes(true).count() * MASK_CHARACTER.len(),
-            false => at,
+        if self.secure {
+            self.editing.text[..at].graphemes(true).count() * MASK_CHARACTER.len()
+        } else {
+            at
         }
     }
 
@@ -176,14 +178,14 @@ impl Field {
         if self.editing.text.is_empty() {
             return 0;
         }
-        match self.secure {
-            true => self
-                .editing
+        if self.secure {
+            self.editing
                 .text
                 .grapheme_indices(true)
                 .nth(at / MASK_CHARACTER.len())
-                .map_or(self.editing.text.len(), |(start, _)| start),
-            false => at,
+                .map_or(self.editing.text.len(), |(start, _)| start)
+        } else {
+            at
         }
     }
 
@@ -214,9 +216,10 @@ impl Field {
 
     pub(crate) fn shown_selection(&self) -> Range<usize> {
         let selection = self.editing.selection();
-        match self.composing.is_empty() {
-            true => self.to_shown(selection.start)..self.to_shown(selection.end),
-            false => 0..0,
+        if self.composing.is_empty() {
+            self.to_shown(selection.start)..self.to_shown(selection.end)
+        } else {
+            0..0
         }
     }
 

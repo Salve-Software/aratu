@@ -176,7 +176,7 @@ fn every_caret_is_found_again_where_it_stands() {
         (seed >> 16) as usize % below
     };
     for round in 0..300 {
-        let parts = (0..1 + next(14)).map(|_| words[next(words.len())]);
+        let parts = (0..=next(14)).map(|_| words[next(words.len())]);
         let text = parts.collect::<Vec<_>>().join([" ", ""][next(2)]);
         let align = [Align::Start, Align::Center, Align::End][next(3)];
         let mut paragraph = system.paragraph(&text, TextStyle { align, ..STYLE });

@@ -95,9 +95,10 @@ impl Host {
         let moved = self.drag_by(index, step.distance);
         let returning = self.release_edge(index, step.velocity);
         let pane = &mut self.panes[index];
-        let edge = match step.distance > 0.0 {
-            true => pane.extent,
-            false => 0.0,
+        let edge = if step.distance > 0.0 {
+            pane.extent
+        } else {
+            0.0
         };
         let at_edge = pane.elastic.is_none() && pane.scrolled == edge;
         if returning || !moved || at_edge {
@@ -259,7 +260,11 @@ impl Host {
                 !self.is_ready_at(glide.pane, scrolled + overscroll)
             });
             match unready {
-                Some(step) => (glide.at_step(step) - MOUNT_LEAD).max(now),
+                Some(step) => glide
+                    .at_step(step)
+                    .checked_sub(MOUNT_LEAD)
+                    .unwrap()
+                    .max(now),
                 None => glide.end(),
             }
         };

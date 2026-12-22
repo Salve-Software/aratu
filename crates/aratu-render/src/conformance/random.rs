@@ -132,7 +132,7 @@ fn change_at_random(
         _ => {
             let color = random.color();
             let mut end = x;
-            let word = (0..1 + random.below(9)).map(|_| {
+            let word = (0..=random.below(9)).map(|_| {
                 let letter = random.pick(letters);
                 let [_, _, width, height] = letter.atlas.map(f32::from);
                 let rect = Rect::new(end, y, width, height);
@@ -156,9 +156,12 @@ fn rebuild(scene: &Scene) -> Scene {
         let to = &mut copy[to];
         let place = from.placement();
         let [wider, taller] = place.stretch;
-        let stretched = |rect: &Rect| match *rect == Rect::default() {
-            true => *rect,
-            false => Rect::new(rect.x, rect.y, rect.w + wider, rect.h + taller),
+        let stretched = |rect: &Rect| {
+            if *rect == Rect::default() {
+                *rect
+            } else {
+                Rect::new(rect.x, rect.y, rect.w + wider, rect.h + taller)
+            }
         };
         let stretch = [0.0; 2];
         to.place(Placement { stretch, ..place });
@@ -178,9 +181,10 @@ fn rebuild(scene: &Scene) -> Scene {
 pub fn random_changes_look_as_if_drawn_anew<S: TestBackend>() {
     const WIDTH: u32 = 200;
     const HEIGHT: u32 = 160;
-    let slack = match S::COUNTS_UPLOADS {
-        true => 0,
-        false => COMPOSITOR_SLACK,
+    let slack = if S::COUNTS_UPLOADS {
+        0
+    } else {
+        COMPOSITOR_SLACK
     };
     for seed in 1..=4 {
         let Some(mut stage) = S::open(WIDTH, HEIGHT, 1.0) else {
@@ -193,7 +197,7 @@ pub fn random_changes_look_as_if_drawn_anew<S: TestBackend>() {
         let image = quadrant_image(&mut scene, 255);
         let mut layers = Vec::new();
         for round in 0..60 {
-            for _ in 0..1 + random.below(6) {
+            for _ in 0..=random.below(6) {
                 change_at_random(&mut scene, &mut layers, &mut letters, image, &mut random);
             }
             stage.sync(&mut scene);

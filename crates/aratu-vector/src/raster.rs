@@ -188,9 +188,10 @@ impl OutlineRange {
         let mut covered = 0.0_f32;
         for (change, below) in changes.iter().zip(below) {
             covered += change;
-            let inside = match self.even_odd {
-                true => 1.0 - (covered.rem_euclid(2.0) - 1.0).abs(),
-                false => covered.abs().min(1.0),
+            let inside = if self.even_odd {
+                1.0 - (covered.rem_euclid(2.0) - 1.0).abs()
+            } else {
+                covered.abs().min(1.0)
             };
             let was = f32::from(*below);
             *below = (was + (255.0 - was) * inside * self.opacity + 0.5) as u8;
@@ -269,9 +270,10 @@ fn accumulate_edges(
 }
 
 fn add_edge(changes: &mut [f32], stride: usize, from: Point, to: Point) {
-    let (sign, [x, y], end) = match from[1] < to[1] {
-        true => (1.0, from, to),
-        false => (-1.0, to, from),
+    let (sign, [x, y], end) = if from[1] < to[1] {
+        (1.0, from, to)
+    } else {
+        (-1.0, to, from)
     };
     let slope = (end[0] - x) / (end[1] - y);
     let mut at = x;

@@ -109,9 +109,12 @@ impl Host {
             return;
         };
         let ([wider, taller], node) = (stretch.by, stretch.node);
-        stretch.drawn = stretch.by.map(|by| match at_rest {
-            true => (by * scale).round() / scale,
-            false => by,
+        stretch.drawn = stretch.by.map(|by| {
+            if at_rest {
+                (by * scale).round() / scale
+            } else {
+                by
+            }
         });
         let ends = self.to_window_rect(index, self.stretched_box(node, scale));
         let (width, height, _) = self.view;

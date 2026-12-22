@@ -287,9 +287,10 @@ impl RenderSurface {
             .image_array_layers(1)
             .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             .pre_transform(pre_transform)
-            .composite_alpha(match is_opaque {
-                true => opaque,
-                false => vk::CompositeAlphaFlagsKHR::INHERIT,
+            .composite_alpha(if is_opaque {
+                opaque
+            } else {
+                vk::CompositeAlphaFlagsKHR::INHERIT
             })
             .present_mode(vk::PresentModeKHR::FIFO)
             .clipped(true);
@@ -327,36 +328,30 @@ impl RenderSurface {
         let Some(chain) = &mut self.chain else {
             return Ok(Acquired::Skip);
         };
-        let at = match chain.held {
-            Some(at) => at,
-            None => {
-                let (spare, none) = (chain.spare.handle, vk::Fence::null());
-                // SAFETY: nothing waits for the spare semaphore, nor will signal it but this.
-                let next = unsafe {
-                    (chain.functions).acquire_next_image(
-                        chain.handle,
-                        ACQUIRE_TIMEOUT_NS,
-                        spare,
-                        none,
-                    )
-                };
-                let at = match next {
-                    Ok((at, suboptimal)) => {
-                        self.doubted |= suboptimal;
-                        at as usize
-                    }
-                    Err(vk::Result::TIMEOUT | vk::Result::NOT_READY) => return Ok(Acquired::Retry),
-                    Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
-                        self.stale = true;
-                        return Ok(Acquired::Retry);
-                    }
-                    Err(vk::Result::ERROR_SURFACE_LOST_KHR) => return Ok(Acquired::Skip),
-                    Err(error) => return Err(error.into()),
-                };
-                std::mem::swap(&mut chain.spare, &mut chain.images[at].ready);
-                chain.held = Some(at);
-                at
-            }
+        let at = if let Some(at) = chain.held {
+            at
+        } else {
+            let (spare, none) = (chain.spare.handle, vk::Fence::null());
+            // SAFETY: nothing waits for the spare semaphore, nor will signal it but this.
+            let next = unsafe {
+                (chain.functions).acquire_next_image(chain.handle, ACQUIRE_TIMEOUT_NS, spare, none)
+            };
+            let at = match next {
+                Ok((at, suboptimal)) => {
+                    self.doubted |= suboptimal;
+                    at as usize
+                }
+                Err(vk::Result::TIMEOUT | vk::Result::NOT_READY) => return Ok(Acquired::Retry),
+                Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
+                    self.stale = true;
+                    return Ok(Acquired::Retry);
+                }
+                Err(vk::Result::ERROR_SURFACE_LOST_KHR) => return Ok(Acquired::Skip),
+                Err(error) => return Err(error.into()),
+            };
+            std::mem::swap(&mut chain.spare, &mut chain.images[at].ready);
+            chain.held = Some(at);
+            at
         };
         let image = &chain.images[at];
         Ok(Acquired::Frame(Frame {

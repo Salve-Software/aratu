@@ -170,9 +170,10 @@ impl<A: App> State<A> {
         }
         let now = Instant::now();
         if self.session.access_changes(now).is_some() {
-            match self.session.take_screen_change() {
-                true => platform::announce_screen(),
-                false => platform::announce_changes(),
+            if self.session.take_screen_change() {
+                platform::announce_screen();
+            } else {
+                platform::announce_changes();
             }
         } else if at > now {
             schedule_timer(&mut self.announce_at, at);
@@ -210,7 +211,7 @@ impl<A: App> State<A> {
         match step {
             FrameOutcome::Drawn { more: true } | FrameOutcome::Retry => self.keep_clock_running(),
             FrameOutcome::Drawn { .. } | FrameOutcome::Skipped if is_keyboard_moving() => {
-                self.keep_clock_running()
+                self.keep_clock_running();
             }
             FrameOutcome::Drawn { more: false } | FrameOutcome::Skipped => self.stop_clock(),
             FrameOutcome::Finished => system::finish(Ok(self.session.report())),
@@ -255,9 +256,10 @@ fn view_of(geometry: Geometry, config: &Config) -> View {
             bottom,
             left,
         },
-        appearance: config.appearance_in(match geometry.dark {
-            true => Appearance::Dark,
-            false => Appearance::Light,
+        appearance: config.appearance_in(if geometry.dark {
+            Appearance::Dark
+        } else {
+            Appearance::Light
         }),
         text_scale: config.text_scale_in(geometry.text_scale),
     }
@@ -411,10 +413,7 @@ impl<A: App> Host for State<A> {
     }
 
     fn editing_finished(&mut self, submitted: bool) {
-        let key = match submitted {
-            true => Key::Enter,
-            false => Key::Escape,
-        };
+        let key = if submitted { Key::Enter } else { Key::Escape };
         let modifiers = Modifiers {
             command: submitted,
             ..Modifiers::default()
@@ -473,9 +472,10 @@ impl<A: App> Host for State<A> {
         };
         self.perform_access_action(
             id,
-            match on {
-                true => AccessAction::ScrollForward,
-                false => AccessAction::ScrollBackward,
+            if on {
+                AccessAction::ScrollForward
+            } else {
+                AccessAction::ScrollBackward
             },
         );
         true

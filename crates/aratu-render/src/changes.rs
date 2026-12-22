@@ -276,9 +276,10 @@ fn is_emptied<S: Copy + Default + PartialEq>(room: u32, store: &Store<S>) -> boo
 
 fn cleared<T>(mut column: Vec<T>) -> Vec<T> {
     column.clear();
-    match column.capacity() * size_of::<T>() > MAX_KEPT_BYTES {
-        true => Vec::new(),
-        false => column,
+    if column.capacity() * size_of::<T>() > MAX_KEPT_BYTES {
+        Vec::new()
+    } else {
+        column
     }
 }
 

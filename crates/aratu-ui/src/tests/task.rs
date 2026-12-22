@@ -164,7 +164,7 @@ fn a_task_that_waits_is_cancelled_and_one_that_is_done_is_not() {
     let steps = signal(0);
     let task = spawn(async move {
         steps.set(1);
-        sleep(Duration::from_secs(60)).await;
+        sleep(Duration::from_mins(1)).await;
         steps.set(2);
     });
     run_ready();

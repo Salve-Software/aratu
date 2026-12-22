@@ -43,9 +43,10 @@ impl Momentum {
     pub(super) fn toward(&mut self, by: f32, velocity: f32) -> bool {
         self.stop();
         let most = PAGE_SPRING_RATE * by.abs();
-        let speed = match velocity * by > 0.0 {
-            true => velocity.clamp(-most, most),
-            false => velocity,
+        let speed = if velocity * by > 0.0 {
+            velocity.clamp(-most, most)
+        } else {
+            velocity
         };
         self.toward = (by.abs() >= ARRIVAL_DISTANCE).then_some(PageSettle {
             from: -by,

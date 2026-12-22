@@ -436,9 +436,10 @@ pub struct AccessScroll {
 impl AccessScroll {
     /// Returns whether it can scroll forward, or backward.
     pub fn can_scroll(&self, on: bool) -> bool {
-        match on {
-            true => self.scrolled < self.extent,
-            false => self.scrolled > 0.0,
+        if on {
+            self.scrolled < self.extent
+        } else {
+            self.scrolled > 0.0
         }
     }
 }
@@ -498,8 +499,8 @@ impl Cx<'_> {
 
     /// Requests a frame at a given time, unless an earlier one was requested.
     pub fn request_frame_at(&mut self, at: Instant) {
-        let wants = &mut self.requests;
-        wants.frame_at = Some(wants.frame_at.map_or(at, |earlier| earlier.min(at)));
+        let requested = self.requests.frame_at;
+        self.requests.frame_at = Some(requested.map_or(at, |earlier| earlier.min(at)));
     }
 
     /// Sets the focused text field, or `None`.

@@ -58,9 +58,10 @@ impl<A: App> Runner<A> {
         let mouse = matches!(event.source(), Source::Mouse);
         let at = |index: usize| {
             let pointer = event.pointer_at_index(index);
-            let which = match mouse {
-                true => Pointer::Mouse,
-                false => Pointer::Touch(pointer.pointer_id().unsigned_abs()),
+            let which = if mouse {
+                Pointer::Mouse
+            } else {
+                Pointer::Touch(pointer.pointer_id().unsigned_abs())
             };
             (pointer.x() / scale, pointer.y() / scale, which)
         };

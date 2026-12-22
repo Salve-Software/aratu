@@ -75,9 +75,10 @@ fn is_within(by: f32, distance: f64) -> bool {
 
 fn lift_and_shrink(distance: f64, before: Rect, now: Rect) -> [f32; 2] {
     let changes = [before.y - now.y, before.h - now.h];
-    match before.x == now.x && before.w == now.w && before.w > 0.0 {
-        true => changes.map(|by| if is_within(by, distance) { by } else { 0.0 }),
-        false => [0.0, 0.0],
+    if before.x == now.x && before.w == now.w && before.w > 0.0 {
+        changes.map(|by| if is_within(by, distance) { by } else { 0.0 })
+    } else {
+        [0.0, 0.0]
     }
 }
 

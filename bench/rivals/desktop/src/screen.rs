@@ -82,9 +82,12 @@ fn header(board: &Board) -> Element {
         .on_tap(move || toggled.toggle())
         .accessibility_role(Role::Button)
         .child(
-            text(move || match mounted.get() {
-                true => "Unmount 2,000".to_owned(),
-                false => "Mount 2,000".to_owned(),
+            text(move || {
+                if mounted.get() {
+                    "Unmount 2,000".to_owned()
+                } else {
+                    "Mount 2,000".to_owned()
+                }
             })
             .font_size(12.0)
             .weight(Weight::MEDIUM)

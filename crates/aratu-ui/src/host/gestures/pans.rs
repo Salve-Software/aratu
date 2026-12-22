@@ -58,9 +58,10 @@ impl Host {
             return 0;
         };
         let pane = self.panes.of_layer.get(&layer).copied().unwrap_or(0);
-        match self.panes.moved[node] == Some(pane) {
-            true => self.panes[pane].parent,
-            false => pane,
+        if self.panes.moved[node] == Some(pane) {
+            self.panes[pane].parent
+        } else {
+            pane
         }
     }
 

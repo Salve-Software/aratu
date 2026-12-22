@@ -129,9 +129,10 @@ impl Editing {
         let line = self.line_at(at);
         let starts = self.text[line.start..].grapheme_indices(true);
         let starts = starts.map(|(start, _)| line.start + start);
-        self.cursor = match at == line.end {
-            true => at,
-            false => starts.take_while(|start| *start <= at).last().unwrap_or(at),
+        self.cursor = if at == line.end {
+            at
+        } else {
+            starts.take_while(|start| *start <= at).last().unwrap_or(at)
         };
         if !extend {
             self.anchor = self.cursor;

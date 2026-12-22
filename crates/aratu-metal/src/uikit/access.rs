@@ -27,13 +27,13 @@ unsafe extern "C" {
 fn toggle_trait() -> u64 {
     static TRAIT: OnceLock<u64> = OnceLock::new();
     *TRAIT.get_or_init(|| {
-        // SAFETY: the name is a string that ends, and looking it up changes nothing.
-        let found = unsafe { dlsym(RTLD_DEFAULT, c"UIAccessibilityTraitToggleButton".as_ptr()) };
-        match found.is_null() {
-            true => 0,
-            // SAFETY: UIKit's symbol of this name is a `UIAccessibilityTraits`, a 64-bit integer.
-            false => unsafe { found.cast::<u64>().read() },
+        // SAFETY: the name is a C string.
+        let symbol = unsafe { dlsym(RTLD_DEFAULT, c"UIAccessibilityTraitToggleButton".as_ptr()) };
+        if symbol.is_null() {
+            return 0;
         }
+        // SAFETY: in UIKit this symbol is a `UIAccessibilityTraits`, a 64-bit integer.
+        unsafe { symbol.cast::<u64>().read() }
     })
 }
 

@@ -264,9 +264,10 @@ impl Host {
             scratch.covered.resize(last - first, false);
             scratch.free.clear();
             for (slot, row) in rows.mounted.iter().enumerate() {
-                match inside(row.shown_index) {
-                    true => scratch.covered[row.shown_index - first] = true,
-                    false => scratch.free.push(slot),
+                if inside(row.shown_index) {
+                    scratch.covered[row.shown_index - first] = true;
+                } else {
+                    scratch.free.push(slot);
                 }
             }
             let measured = matches!(rows.heights, Heights::Measured(_));
@@ -333,7 +334,7 @@ pub(super) fn make_absolute(layout: &mut Style) {
 
 pub(super) fn recycle(scene: &mut Scene) -> bool {
     let changed = run_deferred(scene, |host, scene, wanted| {
-        host.recycle_rows(scene, wanted)
+        host.recycle_rows(scene, wanted);
     });
     let unsettled =
         |host: &mut Host| host.pending.lifted || host.pending.layout || host.pending.regions;

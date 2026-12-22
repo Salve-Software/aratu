@@ -115,15 +115,12 @@ impl Host {
             picture: None,
         };
         let pictures = &mut self.pictures;
-        let index = match pictures.free.pop() {
-            Some(index) => {
-                pictures.shown[index] = Some(shown);
-                index
-            }
-            None => {
-                pictures.shown.push(Some(shown));
-                pictures.shown.len() - 1
-            }
+        let index = if let Some(index) = pictures.free.pop() {
+            pictures.shown[index] = Some(shown);
+            index
+        } else {
+            pictures.shown.push(Some(shown));
+            pictures.shown.len() - 1
         };
         self.pictures.of_node[node] = Some(index);
         self.track_item(pane, CulledItem::Image(node));
@@ -189,9 +186,10 @@ impl Host {
                 let same = wanted
                     .as_ref()
                     .is_some_and(|wanted| wanted.origin == key.origin);
-                match stays.is_none() && same && self.is_ready(&key) {
-                    true => stays = Some(key),
-                    false => self.release(scene, &key, node),
+                if stays.is_none() && same && self.is_ready(&key) {
+                    stays = Some(key);
+                } else {
+                    self.release(scene, &key, node);
                 }
             }
             if let Some(key) = &wanted {

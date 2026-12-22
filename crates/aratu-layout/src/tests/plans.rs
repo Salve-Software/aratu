@@ -1,5 +1,7 @@
 //! Random trees, and how to shrink one that fails.
 
+use std::fmt::Write;
+
 use super::LiveTree;
 use crate::{Align, Axis, Justify, Length, Side, Style};
 
@@ -71,9 +73,10 @@ impl Grower {
     }
 
     fn length(&mut self, least: u32, most: u32) -> Length {
-        match self.has("parts", 3) {
-            true => Length::Fraction(self.random.pick(&[0.25, 0.5, 1.0])),
-            false => Length::Points(self.random.between(least, most)),
+        if self.has("parts", 3) {
+            Length::Fraction(self.random.pick(&[0.25, 0.5, 1.0]))
+        } else {
+            Length::Points(self.random.between(least, most))
         }
     }
 
@@ -272,9 +275,10 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     });
     let mut out = format!("{}{:?}", "  ".repeat(depth), style.direction);
     out += &lengths.concat();
-    out += &format!(
+    let _ = writeln!(
+        out,
         " padding={:?} gap={} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
-         absolute={} hidden={} floats={} {:?}\n",
+         absolute={} hidden={} floats={} {:?}",
         style.padding,
         style.gap,
         style.grow,

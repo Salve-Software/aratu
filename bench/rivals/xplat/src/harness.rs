@@ -19,15 +19,12 @@ fn percent_decode(text: &str) -> String {
     while let Some((byte, after)) = rest.split_first() {
         let digits = after.get(..2).filter(|_| *byte == b'%');
         let digits = digits.and_then(|digits| std::str::from_utf8(digits).ok());
-        match digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
-            Some(decoded_byte) => {
-                bytes.push(decoded_byte);
-                rest = &after[2..];
-            }
-            None => {
-                bytes.push(*byte);
-                rest = after;
-            }
+        if let Some(decoded_byte) = digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
+            bytes.push(decoded_byte);
+            rest = &after[2..];
+        } else {
+            bytes.push(*byte);
+            rest = after;
         }
     }
     String::from_utf8_lossy(&bytes).into_owned()
@@ -250,11 +247,12 @@ impl Harness {
             .split(' ')
             .nth(1)
             .is_some_and(|code| code.starts_with('2'));
-        match is_success {
-            true => Ok(decode_chunks(head, body)),
-            false => Err(io::Error::other(
+        if is_success {
+            Ok(decode_chunks(head, body))
+        } else {
+            Err(io::Error::other(
                 head.lines().next().unwrap_or("").to_owned(),
-            )),
+            ))
         }
     }
 

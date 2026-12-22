@@ -151,9 +151,10 @@ impl Host {
             return;
         };
         let (shown, words) = (field.shown_text(), field.words);
-        let ink = match field.shows_placeholder() {
-            true => placeholder_color(field.ink),
-            false => field.ink,
+        let ink = if field.shows_placeholder() {
+            placeholder_color(field.ink)
+        } else {
+            field.ink
         };
         self.set_text(words, shown);
         self.set_text_color(words, ink);

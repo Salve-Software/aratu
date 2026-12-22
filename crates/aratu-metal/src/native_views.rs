@@ -27,7 +27,10 @@ const FIXED_SIZE: usize = 0;
 mod system {
     use objc2::class;
 
-    use super::*;
+    use super::{
+        AnyObject, CGPoint, CGRect, CGSize, MainThreadMarker, Message, RawWindowHandle, Retained,
+        layer_of, msg_send,
+    };
 
     pub(crate) use crate::uikit::View;
 
@@ -62,7 +65,10 @@ mod system {
     use objc2_app_kit::{NSResponder, NSViewLayerContentsRedrawPolicy};
     use objc2_foundation::NSObject;
 
-    use super::*;
+    use super::{
+        AnyObject, CGPoint, CGRect, CGSize, MainThreadMarker, Message, RawWindowHandle, Retained,
+        msg_send,
+    };
 
     pub(crate) use objc2_app_kit::NSView as View;
 
