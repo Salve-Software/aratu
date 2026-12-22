@@ -61,6 +61,8 @@ targets goes back to the drawing board before the next one starts.
   (ADR-0059)
 - [ ] Line breaks inside Thai, Lao and Khmer, from a dictionary
 - [x] Fonts an app brings with it (ADR-0059)
+- [x] Parts of a text in bold, in a color, as links, with icons among them (ADR-0063)
+- [ ] Such a text selected, and written in
 - [ ] The system's monospaced, serif and rounded fonts, by what they are
 - [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
 - [x] Only the text and the images near sight in the scene (ADR-0040)
