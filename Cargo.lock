@@ -237,6 +237,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-web"
+version = "0.0.1"
+dependencies = [
+ "aratu-ui",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "aratu-wgpu"
 version = "0.0.1"
 dependencies = [
@@ -338,6 +350,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "browser"
+version = "0.0.1"
+dependencies = [
+ "aratu-ui",
+ "aratu-web",
 ]
 
 [[package]]

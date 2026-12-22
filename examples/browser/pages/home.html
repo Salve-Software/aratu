@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The mangrove</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.5 -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 8px 0 16px; }
+  button, input { font: inherit; padding: 10px 14px; border-radius: 10px; border: 1px solid #94a3b8; }
+  button { background: #0d9488; color: white; border: 0; }
+  .band { height: 88px; border-radius: 14px; margin: 16px 0;
+          background: linear-gradient(90deg, #0d9488, #2563eb); }
+  @media (prefers-color-scheme: light) { body { background: #fff; color: #0f172a; } }
+  @media (prefers-color-scheme: dark) { body { background: #0f172a; color: #e2e8f0; } }
+</style>
+</head>
+<body>
+<h1>The mangrove</h1>
+<p>This page is drawn by the browser the system has for apps. The bar above it and the sheet that
+comes over it are not.</p>
+<p><button onclick="this.textContent = 'Seen ' + (++seen)">Count a crab</button></p>
+<p><input placeholder="Write to the crabs" aria-label="A message"></p>
+<div class="band"></div>
+<p>The tide comes in twice a day, and with it the fish. What cannot swim climbs, and what cannot
+climb digs. By the time the water is back in the channel, everyone is where they were, and the mud
+has the marks of all of them.</p>
+<p><a href="#roots">Down to the roots</a></p>
+<div class="band"></div>
+<p>A tree that stands in salt water needs a way to breathe and a way to stand. The roots are both:
+they come down from the trunk like the legs of a table, and up from the mud like fingers.</p>
+<div class="band"></div>
+<h1 id="roots">The roots</h1>
+<p>Among them live the young of half of what is fished out at sea. Nobody who has walked there at
+low tide forgets the sound, which is of ten thousand claws closing a door.</p>
+<div class="band"></div>
+<p><a href="#top" onclick="scrollTo(0, 0); return false">Back to the top</a></p>
+<script>let seen = 0;</script>
+</body>
+</html>

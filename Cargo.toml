@@ -24,6 +24,7 @@ aratu-text = { path = "crates/aratu-text" }
 aratu-ui = { path = "crates/aratu-ui" }
 aratu-vector = { path = "crates/aratu-vector" }
 aratu-vulkan = { path = "crates/aratu-vulkan" }
+aratu-web = { path = "crates/aratu-web" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 
 bytemuck = { version = "1.25", features = ["derive"] }

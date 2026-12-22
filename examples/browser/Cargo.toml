@@ -1,0 +1,15 @@
+[package]
+name = "browser"
+description = "A page of the web under a bar and a sheet that the app draws."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-ui.workspace = true
+aratu-web.workspace = true
+
+# The Android entry point is an exported symbol, which `unsafe_code` covers.
+[lints.rust]
+unsafe_code = "deny"
