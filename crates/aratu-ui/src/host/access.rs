@@ -127,17 +127,16 @@ impl Host {
             }
             placement = within;
             if let Some(rows) = &pane.rows {
-                let pinned = &rows.pinned;
-                let mut rows: Vec<_> = rows
-                    .mounted
-                    .iter()
-                    .filter(|row| pinned.iter().all(|pin| pin.shows != row.shows))
-                    .map(|row| (row.shows, row.node))
-                    .collect();
-                rows.extend(pinned.iter().map(|pin| (pin.shows, pin.node)));
-                rows.sort_unstable();
+                let pinned = rows.pinned.iter().map(|pin| (pin.shows, pin.node));
+                let mounted = rows.mounted.iter().map(|row| (row.shows, row.node));
+                let mut shown: Vec<(usize, usize)> = Vec::new();
+                for (index, node) in pinned.chain(mounted) {
+                    if let Err(place) = shown.binary_search_by_key(&index, |(index, _)| *index) {
+                        shown.insert(place, (index, node));
+                    }
+                }
                 let outer = placement.row.wrapping_mul(1_000_003);
-                for (index, node) in rows {
+                for (index, node) in shown {
                     let row = outer.wrapping_add(index as u64 + 1);
                     let index = u32::try_from(index).ok();
                     let placed = Placement {

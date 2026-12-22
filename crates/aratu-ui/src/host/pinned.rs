@@ -95,7 +95,6 @@ impl Host {
                 }),
             }
         }
-        free.sort_unstable();
         let gone: Vec<Pinned> = free
             .iter()
             .rev()
