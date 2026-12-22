@@ -23,7 +23,7 @@ impl Host {
     /// What assistive technologies may read, in the order of the tree.
     pub(super) fn access(&self) -> Vec<Access> {
         let mut read = Vec::new();
-        if !self.panes.is_empty() && !self.layout_nodes.is_empty() {
+        if !self.panes.is_empty() && !self.frames.is_empty() {
             let screen = Placement {
                 shift: [0.0, 0.0],
                 clip: None,
@@ -150,10 +150,8 @@ impl Host {
                 return;
             }
         }
-        let mut next = self.first_child[node];
-        while let Some(child) = next {
+        for child in self.tree.children(node) {
             self.visit_access(child, placement, read);
-            next = self.next_sibling[child];
         }
     }
 
@@ -190,7 +188,7 @@ impl Host {
 
     /// The pane an element is drawn in, which is its own when it moves by itself.
     pub(super) fn pane_around(&self, node: usize) -> usize {
-        let outward = |node: &usize| self.parents[*node];
+        let outward = |node: &usize| self.tree.parent(*node);
         let around = std::iter::successors(outward(&node), outward)
             .find_map(|node| self.pane_of[node].or(self.moved_of[node]));
         self.moved_of[node].or(around).unwrap_or(0)
@@ -208,7 +206,7 @@ impl Host {
 
     /// A node whose slot was freed: removed nodes have no parent and are not the root.
     pub(super) fn parents_free(&self, node: usize) -> bool {
-        node != 0 && self.parents[node].is_none()
+        node != 0 && self.tree.parent(node).is_none()
     }
 
     /// Whether an element is checked, off, picked or stepped, as its spec and its handlers say.
@@ -254,11 +252,7 @@ impl Host {
                 texts.push(label.content.clone());
             }
             let first = pending.len();
-            let mut next = self.first_child[at];
-            while let Some(child) = next {
-                pending.push(child);
-                next = self.next_sibling[child];
-            }
+            pending.extend(self.tree.children(at));
             pending[first..].reverse();
         }
         texts.join(", ")

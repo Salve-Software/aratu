@@ -105,10 +105,12 @@ impl Live {
     }
 
     fn uproot(&mut self, plan: &Plan) {
-        self.tree.remove(plan.node);
-        self.free.push(plan.node);
-        for child in &plan.children {
-            self.uproot(child);
+        self.tree.detach(plan.node);
+        let mut gone = Vec::new();
+        nodes(plan, &mut gone);
+        for node in gone {
+            self.tree.remove(node);
+            self.free.push(node);
         }
     }
 

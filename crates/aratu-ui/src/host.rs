@@ -64,6 +64,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
 
+use aratu_layout::{Contents, Length, Room, Side, Style, Tree};
 use aratu_reactive::{Effect, Scope, Signal, effect, scope, signal, unowned, untrack};
 use aratu_scene::{
     GlyphStyle, ImageStyle, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
@@ -73,12 +74,6 @@ use aratu_shell::{
     Access, AccessAction, Appearance, EditState, Insets, Key, Life, Modifiers, TextInput, Waker,
 };
 use aratu_text::{Emitted, Paragraph, TextStyle, TextSystem};
-use taffy::prelude::{
-    AlignItems, AvailableSpace, Display, LengthPercentage, Size, Style, TaffyAuto, TaffyTree,
-    length,
-};
-use taffy::style::CompactLength;
-use taffy::{Baselines, RunMode};
 use trim::{Trim, add_shadow, gradient_style};
 
 use crate::animation::{self, spring, spring_back, spring_then};
@@ -97,24 +92,50 @@ const REBASE: f64 = 65_536.0;
 /// Frames told one by one after a change took the motion back, in case more changes follow.
 const RESTLESS: u8 = 2;
 
-fn row_gap(style: &Style) -> f32 {
-    let gap = style.gap.height.into_raw();
-    if gap.tag() == CompactLength::LENGTH_TAG {
-        gap.value().max(0.0)
-    } else {
-        0.0
+/// The texts of a screen, as its layout measures them.
+struct Texts<'a> {
+    label_of: &'a [Option<usize>],
+    labels: &'a mut [Option<Label>],
+    text: Option<&'a mut TextSystem>,
+}
+
+impl Texts<'_> {
+    fn measure(
+        &mut self,
+        node: usize,
+        ask: impl FnOnce(&mut TextSystem, &mut Paragraph) -> f32,
+    ) -> f32 {
+        let label = self.label_of[node].and_then(|label| self.labels[label].as_mut());
+        match (label, self.text.as_deref_mut()) {
+            (Some(label), Some(text)) => ask(text, &mut label.paragraph),
+            _ => 0.0,
+        }
     }
 }
 
-/// How far the content of a node is from its left and top edges, and from both sides at once.
-fn insets(style: &Style) -> (f32, f32) {
-    let points = |of: LengthPercentage| of.into_raw().value();
-    let (inside, border) = (style.padding, style.border);
-    let across = [inside.left, inside.right, border.left, border.right];
-    (
-        across.map(points).iter().sum(),
-        points(inside.top) + points(border.top),
-    )
+impl Contents for Texts<'_> {
+    fn width(&mut self, node: usize, room: Room) -> f32 {
+        self.measure(node, |text, paragraph| {
+            let limit = match room {
+                Room::Least => Some(paragraph.min_width()),
+                Room::Most => None,
+                Room::Within(width) => Some(width),
+            };
+            text.size_in(paragraph, limit).0.ceil()
+        })
+    }
+
+    fn height(&mut self, node: usize, width: f32) -> f32 {
+        self.measure(node, |text, paragraph| {
+            text.size_in(paragraph, Some(width)).1
+        })
+    }
+
+    fn baseline(&mut self, node: usize, width: f32) -> f32 {
+        self.measure(node, |text, paragraph| {
+            text.baseline_in(paragraph, Some(width))
+        })
+    }
 }
 
 impl Axis {
@@ -424,11 +445,7 @@ impl Pane {
 
 /// The mounted screen: one column per property, indexed by node.
 struct Host {
-    tree: TaffyTree<usize>,
-    layout_nodes: Vec<taffy::NodeId>,
-    parents: Vec<Option<usize>>,
-    first_child: Vec<Option<usize>>,
-    next_sibling: Vec<Option<usize>>,
+    tree: Tree,
     pending: Vec<usize>,
     frames: Vec<Rect>,
     lifts: Vec<f32>,
@@ -503,7 +520,6 @@ struct Host {
     handles: Handles,
     view: (f32, f32, f32),
     layout_dirty: bool,
-    by_baseline: bool,
     restyled: Vec<usize>,
     retrimmed: Vec<usize>,
     recolored: Vec<usize>,
@@ -511,14 +527,8 @@ struct Host {
 
 impl Default for Host {
     fn default() -> Self {
-        let mut tree = TaffyTree::new();
-        tree.disable_rounding();
         Self {
-            tree,
-            layout_nodes: Vec::new(),
-            parents: Vec::new(),
-            first_child: Vec::new(),
-            next_sibling: Vec::new(),
+            tree: Tree::new(),
             pending: Vec::new(),
             frames: Vec::new(),
             lifts: Vec::new(),
@@ -593,7 +603,6 @@ impl Default for Host {
             handles: Handles::default(),
             view: (0.0, 0.0, 0.0),
             layout_dirty: false,
-            by_baseline: false,
             restyled: Vec::new(),
             retrimmed: Vec::new(),
             recolored: Vec::new(),
@@ -611,6 +620,15 @@ thread_local! {
 
 fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {
     HOST.with_borrow_mut(f)
+}
+
+/// Hangs a node from the top of its parent, as wide as it is and out of its flow.
+fn hang(layout: &mut Style) {
+    layout.absolute = true;
+    for side in [Side::Left, Side::Top, Side::Right] {
+        layout.set(side, Length::Points(0.0));
+    }
+    layout.set(Side::Bottom, Length::Auto);
 }
 
 /// A text's style at `scale` times the size, line height and letter spacing it was written with.
@@ -718,18 +736,13 @@ impl Host {
         index
     }
 
-    /// A node with nothing in it yet, in a slot that is free or new.
-    fn alloc(&mut self, parent: Option<usize>, style: QuadStyle) -> usize {
+    /// A slot that is free or new, for a node with nothing in it yet.
+    fn alloc(&mut self, style: QuadStyle) -> usize {
         if let Some(node) = self.free_nodes.pop() {
-            self.parents[node] = parent;
             self.frames[node] = Rect::default();
             self.styles[node] = style;
             return node;
         }
-        self.layout_nodes.push(taffy::NodeId::new(0));
-        self.parents.push(parent);
-        self.first_child.push(None);
-        self.next_sibling.push(None);
         self.frames.push(Rect::default());
         self.lifts.push(0.0);
         self.touched.push(false);
@@ -741,7 +754,7 @@ impl Host {
         self.pane_of.push(None);
         self.moved_of.push(None);
         self.generations.push(self.generation_floor);
-        self.layout_nodes.len() - 1
+        self.frames.len() - 1
     }
 
     fn add(
@@ -752,9 +765,6 @@ impl Host {
         parent: Option<usize>,
         bindings: &mut Vec<Binding>,
     ) -> usize {
-        let layout = &element.layout;
-        self.by_baseline |= layout.align_items == AlignItems::BASELINE
-            || layout.align_self == Some(AlignItems::BASELINE);
         let field = element.take_field();
         let shift = element.take_shift();
         let mut trim = element.trim.take();
@@ -786,7 +796,12 @@ impl Host {
             None => QuadStyle::fill(fill.unwrap_or(Rgba::TRANSPARENT)).border(width, border_color),
         };
         let style = style.radius(radius).corners(corners);
-        let node = self.alloc(parent, style);
+        let node = self.alloc(style);
+        self.tree
+            .insert(node, element.layout, element.text.is_some());
+        if let Some(parent) = parent {
+            self.tree.append(parent, node);
+        }
         let pane = match element.overlay {
             true => self.overlay_of(scene, pane),
             false => pane,
@@ -915,7 +930,7 @@ impl Host {
             bindings.push(Binding::Layout(node, restyle));
         }
 
-        let layout_node = match element.text {
+        match element.text {
             Some(spec) => {
                 let content = match spec.content {
                     Prop::Fixed(content) => content,
@@ -975,7 +990,6 @@ impl Host {
                 }
                 self.hold(pane, Thing::Text(index));
                 self.label_of[node] = Some(index);
-                self.tree.new_leaf_with_context(element.layout, node)
             }
             None => {
                 let inside = match (element.scrolls, element.region) {
@@ -1008,19 +1022,11 @@ impl Host {
                     }
                     (None, None) => pane,
                 };
-                let mut children = Vec::with_capacity(element.children.len());
-                let mut previous = None;
                 for child in element.children {
-                    let index = self.add(scene, inside, child, Some(node), bindings);
-                    children.push(self.layout_nodes[index]);
-                    match previous {
-                        Some(previous) => self.next_sibling[previous] = Some(index),
-                        None => self.first_child[node] = Some(index),
-                    }
-                    previous = Some(index);
+                    self.add(scene, inside, child, Some(node), bindings);
                 }
                 if let Some(rows) = element.rows {
-                    let gap = row_gap(&element.layout);
+                    let gap = element.layout.gap.max(0.0);
                     let heights = match rows.heights {
                         Prop::Fixed(heights) => heights,
                         Prop::Reactive(read) => {
@@ -1032,19 +1038,15 @@ impl Host {
                         self.measured_panes.push(inside);
                     }
                     let height = heights.extent(gap) as f32;
-                    let index = self.add_spacer(scene, inside, height, node, bindings);
-                    children.push(self.layout_nodes[index]);
-                    match previous {
-                        Some(previous) => self.next_sibling[previous] = Some(index),
-                        None => self.first_child[node] = Some(index),
-                    }
+                    let spacer = crate::element::column().height(height);
+                    let spacer = self.add(scene, inside, spacer, Some(node), bindings);
                     self.panes[inside].rows = Some(Box::new(Rows {
                         heights,
                         gap,
                         measured_width: None,
                         trim: false,
                         build: rows.build,
-                        spacer: index,
+                        spacer,
                         mounted: Vec::new(),
                         window: (0, 0),
                         heads: rows.heads.filter(|_| rows.sticky),
@@ -1061,15 +1063,9 @@ impl Host {
                 }
                 if let Some(keyed) = element.keyed {
                     self.pane_of[node] = Some(inside);
-                    let mut fixed = Vec::new();
-                    let mut next = self.first_child[node];
-                    while let Some(child) = next {
-                        fixed.push(child);
-                        next = self.next_sibling[child];
-                    }
                     self.panes[inside].keyed = Some(Box::new(Keyed {
                         container: node,
-                        fixed,
+                        fixed: self.tree.children(node).collect(),
                         mounted: HashMap::new(),
                         wanted: None,
                         settled: false,
@@ -1077,11 +1073,8 @@ impl Host {
                     }));
                     bindings.push(Binding::Each(inside, keyed.list));
                 }
-                self.tree.new_with_children(element.layout, &children)
             }
         }
-        .expect("taffy accepts any style and its own node ids");
-        self.layout_nodes[node] = layout_node;
         if let Some(mut spec) = field {
             let shows = std::mem::replace(&mut spec.shows, Prop::Fixed(String::new()));
             let focus = spec.focused.map(|focused| Binding::Focus(node, focused));
@@ -1095,20 +1088,6 @@ impl Host {
             bindings.extend(focus);
         }
         node
-    }
-
-    /// The node a list's rows hang from, as tall as if all of them were mounted.
-    fn add_spacer(
-        &mut self,
-        scene: &mut Scene,
-        pane: usize,
-        height: f32,
-        parent: usize,
-        bindings: &mut Vec<Binding>,
-    ) -> usize {
-        let mut spacer = crate::element::column().height(height);
-        spacer.layout.position = taffy::Position::Relative;
-        self.add(scene, pane, spacer, Some(parent), bindings)
     }
 
     /// Mounts one more row of a list, showing `shows`.
@@ -1127,31 +1106,21 @@ impl Host {
         };
         let spacer = rows.spacer;
         let lift = (rows.heights.offset(shows, rows.gap) - self.panes[pane].base) as f32;
-        row.layout.position = taffy::Position::Absolute;
-        row.layout.inset = taffy::Rect {
-            left: length(0.0),
-            right: length(0.0),
-            top: length(0.0),
-            bottom: TaffyAuto::AUTO,
-        };
+        hang(&mut row.layout);
         let height = if matches!(rows.heights, Heights::Measured(_)) {
-            if row.layout.size.height.into_raw().tag() == CompactLength::PERCENT_TAG {
-                row.layout.size.height = TaffyAuto::AUTO;
+            if matches!(row.layout.length(Side::Height), Length::Part(_)) {
+                row.layout.set(Side::Height, Length::Auto);
             }
             None
         } else {
             let height = rows.heights.height(shows);
-            row.layout.size.height = length(height);
+            row.layout.set(Side::Height, Length::Points(height));
             Some(height)
         };
 
         self.mounting = Some(scope);
         let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
         self.mounting = None;
-        let layout = self.layout_nodes[node];
-        self.tree
-            .add_child(self.layout_nodes[spacer], layout)
-            .expect("both are nodes of this tree");
         self.lifts[node] = lift;
         self.layout_dirty = true;
         self.touch(node);
@@ -1164,7 +1133,6 @@ impl Host {
                 scope,
             });
         }
-        self.relink(pane);
         bindings
     }
 
@@ -1206,9 +1174,7 @@ impl Host {
         rows.pinned_for = None;
         let spacer = rows.spacer;
         let height = rows.heights.extent(rows.gap) as f32;
-        let mut style = self.layout_style(spacer);
-        style.size.height = length(height);
-        self.set_layout_style(spacer, style);
+        self.set_layout_height(spacer, height);
     }
 
     fn trim_rows(&mut self, scene: &mut Scene, pane: usize, wanted: &mut Vec<Wanted>) {
@@ -1228,7 +1194,6 @@ impl Host {
             return;
         }
         rows.window = (0, 0);
-        self.relink(pane);
         for (node, scope) in removed {
             self.remove(scene, node);
             wanted.push(Wanted::Leave(scope));
@@ -1305,11 +1270,7 @@ impl Host {
         if let Some(region) = &mut self.panes[pane].region {
             region.mounted = Some((child, scope));
         }
-        self.first_child[wrapper] = Some(child);
-        self.tree
-            .add_child(self.layout_nodes[wrapper], self.layout_nodes[child])
-            .expect("both are nodes of this tree");
-        self.display(wrapper, Display::Flex);
+        self.hide(wrapper, false);
         self.touch(child);
         Some(bindings)
     }
@@ -1323,13 +1284,9 @@ impl Host {
             return;
         };
         let wrapper = region.wrapper;
-        let _ = self
-            .tree
-            .remove_child(self.layout_nodes[wrapper], self.layout_nodes[child]);
-        let container = self.parents[wrapper].unwrap_or(wrapper);
+        let container = self.tree.parent(wrapper).unwrap_or(wrapper);
         self.part_with(scene, (child, scope), container, wanted);
-        self.first_child[wrapper] = None;
-        self.display(wrapper, Display::None);
+        self.hide(wrapper, true);
         self.touch(wrapper);
         for layer in self.panes[pane].layers.take_rest() {
             self.pane_of_layer.remove(&layer);
@@ -1370,9 +1327,6 @@ impl Host {
         self.mounting = Some(scope);
         let node = self.add(scene, pane, child, Some(container), &mut bindings);
         self.mounting = None;
-        self.tree
-            .add_child(self.layout_nodes[container], self.layout_nodes[node])
-            .expect("both are nodes of this tree");
         if let Some(keyed) = &mut self.panes[pane].keyed {
             keyed.mounted.insert(id, (node, scope));
         }
@@ -1391,42 +1345,26 @@ impl Host {
         };
         let container = keyed.container;
         let listed = wanted.iter().filter_map(|id| keyed.mounted.get(id));
-        let nodes: Vec<usize> = keyed
-            .fixed
-            .iter()
-            .copied()
-            .chain(listed.map(|(node, _)| *node))
-            .collect();
+        let listed = listed.map(|(node, _)| *node);
+        let nodes = keyed.fixed.iter().copied().chain(listed);
+        self.tree.arrange(container, nodes);
         keyed.builders.clear();
-
-        let layouts: Vec<taffy::NodeId> =
-            nodes.iter().map(|node| self.layout_nodes[*node]).collect();
-        self.tree
-            .set_children(self.layout_nodes[container], &layouts)
-            .expect("all are nodes of this tree");
-        self.first_child[container] = nodes.first().copied();
-        for (at, node) in nodes.iter().enumerate() {
-            self.next_sibling[*node] = nodes.get(at + 1).copied();
-        }
         self.touch(container);
         self.layout_dirty = true;
     }
 
-    fn display(&mut self, node: usize, display: Display) {
-        let mut style = self.layout_style(node);
-        style.display = display;
-        self.set_layout_style(node, style);
+    /// Takes a node and what is in it out of the layout, or puts it back.
+    fn hide(&mut self, node: usize, hidden: bool) {
+        let style = *self.tree.style(node);
+        self.set_layout_style(node, Style { hidden, ..style });
     }
 
     /// Takes a node and everything under it out of the layout, the scene and the host.
     fn remove(&mut self, scene: &mut Scene, root: usize) {
+        self.tree.detach(root);
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
-            let mut next = self.first_child[node].take();
-            while let Some(child) = next {
-                pending.push(child);
-                next = self.next_sibling[child].take();
-            }
+            pending.extend(self.tree.children(node));
             if let Some(pane) = self.pane_of[node].take() {
                 self.close_pane(scene, pane);
             }
@@ -1460,9 +1398,7 @@ impl Host {
             self.shifts.remove(&node);
             self.passages.remove(&node);
             self.generations[node] = self.generations[node].wrapping_add(1);
-            let _ = self.tree.remove(self.layout_nodes[node]);
-            self.parents[node] = None;
-            self.next_sibling[node] = None;
+            self.tree.remove(node);
             self.lifts[node] = 0.0;
             self.touched[node] = false;
             self.resized[node] = false;
@@ -1676,9 +1612,7 @@ impl Host {
         let mut placements = std::mem::take(&mut self.row_scratch.placements);
         for (node, lift, resize) in placements.drain(..) {
             if let Some(height) = resize {
-                let mut style = self.layout_style(node);
-                style.size.height = length(height);
-                self.set_layout_style(node, style);
+                self.set_layout_height(node, height);
             }
             if self.lifts[node] != lift {
                 self.lifts[node] = lift;
@@ -1697,35 +1631,32 @@ impl Host {
     fn touch(&mut self, mut node: usize) {
         while !self.touched[node] {
             self.touched[node] = true;
-            match self.parents[node] {
+            match self.tree.parent(node) {
                 Some(parent) => node = parent,
                 None => break,
             }
         }
     }
 
-    fn layout_style(&self, node: usize) -> Style {
-        self.tree
-            .style(self.layout_nodes[node])
-            .expect("every node was created in this tree")
-            .clone()
-    }
-
     fn set_layout_style(&mut self, node: usize, style: Style) {
-        if self.layout_style(node) != style {
+        if *self.tree.style(node) != style {
             if let Some(pane) = self.pane_of[node]
                 && let Some(rows) = &mut self.panes[pane].rows
-                && rows.gap != row_gap(&style)
+                && rows.gap != style.gap.max(0.0)
             {
-                rows.gap = row_gap(&style);
+                rows.gap = style.gap.max(0.0);
                 self.resize_spacer(pane);
             }
-            self.tree
-                .set_style(self.layout_nodes[node], style)
-                .expect("every node was created in this tree");
+            self.tree.restyle(node, style);
             self.layout_dirty = true;
             self.touch(node);
         }
+    }
+
+    fn set_layout_height(&mut self, node: usize, height: f32) {
+        let mut style = *self.tree.style(node);
+        style.set(Side::Height, Length::Points(height));
+        self.set_layout_style(node, style);
     }
 
     /// Lays every text out again as much larger than written as `scale` says.
@@ -1744,9 +1675,7 @@ impl Host {
             laid.push(node);
         }
         for node in laid {
-            self.tree
-                .mark_dirty(self.layout_nodes[node])
-                .expect("every node was created in this tree");
+            self.tree.mark(node);
             self.touch(node);
         }
         self.layout_dirty = true;
@@ -1791,9 +1720,7 @@ impl Host {
             }
             label.content = content;
             self.layout_dirty = true;
-            self.tree
-                .mark_dirty(self.layout_nodes[node])
-                .expect("every node was created in this tree");
+            self.tree.mark(node);
             self.touch(node);
         }
     }
@@ -1876,19 +1803,14 @@ impl Host {
     }
 
     fn extent(&self, node: usize, axis: Axis) -> f64 {
-        let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
-        let mut end = 0.0_f32;
-        let mut next = self.first_child[node];
-        while let Some(child) = next {
-            let inner = self.tree.unrounded_layout(self.layout_nodes[child]);
-            end = end.max(axis.component(
-                inner.location.x + inner.size.width,
-                inner.location.y + inner.size.height,
-            ));
-            next = self.next_sibling[child];
-        }
-        let padding = axis.component(layout.padding.right, layout.padding.bottom);
-        let size = axis.component(layout.size.width, layout.size.height);
+        let end = |child| {
+            let [x, y, width, height] = self.tree.place(child);
+            axis.component(x + width, y + height)
+        };
+        let end = self.tree.children(node).map(end).fold(0.0, f32::max);
+        let [_, _, width, height] = self.tree.place(node);
+        let [_, _, right, bottom] = self.tree.style(node).padding;
+        let (padding, size) = (axis.component(right, bottom), axis.component(width, height));
         f64::from((end + padding - size).max(0.0))
     }
 
@@ -2133,51 +2055,12 @@ impl Host {
     }
 
     fn lay_out(&mut self, width: f32, height: f32) {
-        let Host {
-            tree,
-            label_of,
-            labels,
-            text,
-            by_baseline,
-            ..
-        } = self;
-        let space = Size {
-            width: AvailableSpace::Definite(width),
-            height: AvailableSpace::Definite(height),
+        let mut texts = Texts {
+            label_of: &self.label_of,
+            labels: &mut self.labels,
+            text: self.text.as_mut(),
         };
-        tree.compute_layout_with_measure(self.layout_nodes[0], space, |input, _, node, style| {
-            let label = node.and_then(|node| label_of[*node]);
-            let (Some(label), Some(text)) = (label, text.as_mut()) else {
-                return taffy::compute_leaf_layout(input, style, |_, _| 0.0, |_, _| Size::ZERO);
-            };
-            let label = labels[label].as_mut().expect("mounted label");
-            let is_placed = input.run_mode == RunMode::PerformLayout;
-            let mut output = taffy::compute_leaf_layout(
-                input,
-                style,
-                |_, _| 0.0,
-                |_, available| {
-                    let limit = match available.width {
-                        AvailableSpace::Definite(width) => Some(width),
-                        AvailableSpace::MinContent => Some(label.paragraph.min_width()),
-                        AvailableSpace::MaxContent => None,
-                    };
-                    let (width, height) = text.size_in(&mut label.paragraph, limit);
-                    Size {
-                        width: width.ceil(),
-                        height,
-                    }
-                },
-            );
-            if *by_baseline && is_placed {
-                let (across, down) = insets(style);
-                let width = output.size.width - across;
-                let baseline = text.baseline_in(&mut label.paragraph, Some(width));
-                output.baselines = Baselines::from_first(Some(down + baseline));
-            }
-            output
-        })
-        .expect("the root is a node of this tree");
+        self.tree.compute(0, [width, height], &mut texts);
     }
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
@@ -2186,18 +2069,13 @@ impl Host {
         pending.extend(self.departing_nodes());
         pending.push(0);
         while let Some(node) = pending.pop() {
-            let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
-            let parent = self.parents[node];
+            let [x, y, w, h] = self.tree.place(node);
+            let (parent, [x, y]) = match self.departing_from(node) {
+                Some((container, place)) => (Some(container), place),
+                None => (self.tree.parent(node), [x, y]),
+            };
             let origin = parent.map_or(Rect::default(), |parent| self.frames[parent]);
-            let [x, y] = self
-                .departing_place(node)
-                .unwrap_or([layout.location.x, layout.location.y]);
-            let frame = Rect::new(
-                origin.x + x,
-                origin.y + y + self.lifts[node],
-                layout.size.width,
-                layout.size.height,
-            );
+            let frame = Rect::new(origin.x + x, origin.y + y + self.lifts[node], w, h);
             if !self.shifts.is_empty() {
                 self.follow_place(node, [x, y], frame);
             }
@@ -2207,11 +2085,7 @@ impl Host {
                 continue;
             }
             let first = pending.len();
-            let mut next = self.first_child[node];
-            while let Some(child) = next {
-                pending.push(child);
-                next = self.next_sibling[child];
-            }
+            pending.extend(self.tree.children(node));
             pending[first..].reverse();
             placed += 1;
             self.frames[node] = frame;
@@ -2226,14 +2100,12 @@ impl Host {
                 self.place_trim(scene, node, rect);
             }
             if let Some(label) = self.label_of[node] {
-                let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
-                let (inset, outset) = (layout.padding, layout.border);
-                let (left, top) = (inset.left + outset.left, inset.top + outset.top);
+                let [left, top, right, bottom] = self.tree.style(node).padding;
                 let content = Rect::new(
                     frame.x + left,
                     frame.y + top,
-                    (frame.w - left - inset.right - outset.right).max(0.0),
-                    (frame.h - top - inset.bottom - outset.bottom).max(0.0),
+                    (frame.w - left - right).max(0.0),
+                    (frame.h - top - bottom).max(0.0),
                 );
                 self.place_label(label, content, scale);
                 self.place_thing(scene, Thing::Text(label), scale);
@@ -2283,7 +2155,7 @@ impl Host {
             if handlers.contains_key(&node) {
                 return Some(self.node_ref(node));
             }
-            node = self.parents[node]?;
+            node = self.tree.parent(node)?;
         }
     }
 
@@ -2349,7 +2221,7 @@ fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
         match binding {
             Binding::Layout(node, restyle) => effect(move || {
-                let mut style = with(|host| host.layout_style(node));
+                let mut style = with(|host| *host.tree.style(node));
                 restyle(&mut style);
                 with(|host| host.set_layout_style(node, style));
             }),

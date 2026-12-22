@@ -3,12 +3,13 @@
 use aratu_reactive::Scope;
 use aratu_scene::Scene;
 
-use super::{Host, Wanted};
+use super::{Host, NodeRef, Wanted};
 
 /// Content no longer in the layout, drawn where it was in its container until it is `over`.
 pub(super) struct Departing {
     node: usize,
     scope: Scope,
+    container: NodeRef,
     place: [f32; 2],
     over: bool,
 }
@@ -30,13 +31,14 @@ impl Host {
             return;
         };
         let inside = self.frames[container];
+        self.tree.detach(node);
         self.departing.push(Departing {
             node,
             scope,
+            container: self.node_ref(container),
             place: [frame.x - inside.x, frame.y - inside.y],
             over: false,
         });
-        self.parents[node] = Some(container);
         self.silence(scene, node);
         wanted.push(Wanted::Depart(passage, node));
     }
@@ -45,11 +47,7 @@ impl Host {
     fn silence(&mut self, scene: &mut Scene, root: usize) {
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
-            let mut next = self.first_child[node];
-            while let Some(child) = next {
-                pending.push(child);
-                next = self.next_sibling[child];
-            }
+            pending.extend(self.tree.children(node));
             self.taps.remove(&node);
             self.holds.remove(&node);
             self.doubles.remove(&node);
@@ -82,20 +80,22 @@ impl Host {
 
     /// Takes away the content whose way out is over, and any whose container went before it.
     pub(super) fn clear_departed(&mut self, scene: &mut Scene, wanted: &mut Vec<Wanted>) {
-        while let Some(at) = self.departing.iter().position(|departing| {
-            let container = self.parents[departing.node];
-            departing.over || container.is_none_or(|container| self.parents_free(container))
-        }) {
+        while let Some(at) = self
+            .departing
+            .iter()
+            .position(|departing| departing.over || !self.holds(departing.container))
+        {
             let departing = self.departing.swap_remove(at);
             self.remove(scene, departing.node);
             wanted.push(Wanted::Leave(departing.scope));
         }
     }
 
-    /// Where content that leaves stays in its container; `None` for what is still in the layout.
-    pub(super) fn departing_place(&self, node: usize) -> Option<[f32; 2]> {
+    /// What content that leaves was in, and where it stays there; `None` if it does not leave.
+    pub(super) fn departing_from(&self, node: usize) -> Option<(usize, [f32; 2])> {
         let mut departing = self.departing.iter();
-        departing.find(|one| one.node == node).map(|one| one.place)
+        let one = departing.find(|one| one.node == node)?;
+        Some((one.container.node, one.place))
     }
 
     pub(super) fn departing_nodes(&self) -> impl Iterator<Item = usize> + '_ {

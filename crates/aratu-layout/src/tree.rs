@@ -102,21 +102,15 @@ impl Tree {
         self.styles[node] = style;
     }
 
-    /// Forgets every slot from `len` on.
+    /// Forgets every slot from `len` on, and gives back the memory of what is no longer there.
     pub fn truncate(&mut self, len: usize) {
         self.nodes.truncate(len);
-        self.styles.truncate(len);
-    }
-
-    /// Gives back the memory of slots there were and work there was.
-    pub fn shrink(&mut self) {
         self.nodes.shrink_to_fit();
+        self.styles.truncate(len);
         self.styles.shrink_to_fit();
-        self.items = Vec::new();
-        self.lines = Vec::new();
         self.changed.shrink_to_fit();
+        (self.items, self.lines, self.settled) = (Vec::new(), Vec::new(), Vec::new());
         self.climbing = BinaryHeap::new();
-        self.settled = Vec::new();
     }
 
     pub fn style(&self, node: usize) -> &Style {
@@ -132,12 +126,14 @@ impl Tree {
         slot(self.nodes[node].parent)
     }
 
-    pub fn first(&self, node: usize) -> Option<usize> {
-        slot(self.nodes[node].first)
+    pub fn children(&self, node: usize) -> impl Iterator<Item = usize> {
+        let next = |child: &usize| slot(self.nodes[*child].next);
+        std::iter::successors(slot(self.nodes[node].first), next)
     }
 
-    pub fn next(&self, node: usize) -> Option<usize> {
-        slot(self.nodes[node].next)
+    /// How many bytes the tree holds on to, in use or not.
+    pub fn bytes(&self) -> usize {
+        self.nodes.capacity() * size_of::<Node>() + self.styles.capacity() * size_of::<Style>()
     }
 
     pub fn restyle(&mut self, node: usize, style: Style) {
@@ -197,9 +193,8 @@ impl Tree {
         }
     }
 
-    /// Takes a box out of the tree for good, with no word to the children it had.
+    /// Empties the slot of a box that was taken out, or whose parent's slot was emptied.
     pub fn remove(&mut self, node: usize) {
-        self.detach(node);
         self.nodes[node] = Node::NEW;
     }
 

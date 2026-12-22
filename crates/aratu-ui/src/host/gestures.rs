@@ -219,7 +219,7 @@ impl Host {
     }
 
     pub(super) fn ancestors(&self, node: Option<usize>) -> impl Iterator<Item = usize> + '_ {
-        std::iter::successors(node, |node| self.parents[*node])
+        std::iter::successors(node, |node| self.tree.parent(*node))
     }
 
     pub(super) fn node_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {

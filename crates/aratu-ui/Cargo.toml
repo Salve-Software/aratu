@@ -8,12 +8,12 @@ publish.workspace = true
 
 [dependencies]
 aratu-image.workspace = true
+aratu-layout.workspace = true
 aratu-reactive.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true
 aratu-text.workspace = true
 rustc-hash.workspace = true
-taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

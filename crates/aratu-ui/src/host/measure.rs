@@ -13,25 +13,23 @@ impl Host {
             let Heights::Measured(heights) = &mut rows.heights else {
                 continue;
             };
-            let spacer = self.tree.unrounded_layout(self.layout_nodes[rows.spacer]);
-            if spacer.size.width <= 0.0 {
+            let [_, above, width, _] = self.tree.place(rows.spacer);
+            if width <= 0.0 {
                 continue;
             }
-            let top = pane.scrolled - f64::from(spacer.location.y);
+            let top = pane.scrolled - f64::from(above);
             let first = heights.row_at(top, rows.gap);
             let old_offset = heights.offset(first, rows.gap);
-            let mut changed = rows
-                .measured_width
-                .replace(spacer.size.width)
-                .is_some_and(|width| width != spacer.size.width);
+            let measured = rows.measured_width.replace(width);
+            let mut changed = measured.is_some_and(|before| before != width);
             if changed {
                 heights.clear();
             }
             for row in &rows.mounted {
                 if row.shows < heights.count() {
-                    let layout = self.tree.unrounded_layout(self.layout_nodes[row.node]);
-                    if layout.size.height.is_finite() {
-                        changed |= heights.set(row.shows, layout.size.height.max(1.0));
+                    let [_, _, _, height] = self.tree.place(row.node);
+                    if height.is_finite() {
+                        changed |= heights.set(row.shows, height.max(1.0));
                     }
                 }
             }
@@ -51,9 +49,9 @@ impl Host {
         if !matches!(rows.heights, Heights::Measured(_)) {
             return None;
         }
-        let layout = self.tree.unrounded_layout(self.layout_nodes[node]);
-        let spacer = self.tree.unrounded_layout(self.layout_nodes[rows.spacer]);
-        let insets = f64::from(spacer.location.y) + f64::from(layout.padding.bottom);
-        Some((insets + rows.heights.extent(rows.gap) - f64::from(layout.size.height)).max(0.0))
+        let [_, above, ..] = self.tree.place(rows.spacer);
+        let [.., height] = self.tree.place(node);
+        let insets = f64::from(above) + f64::from(self.tree.style(node).padding[3]);
+        Some((insets + rows.heights.extent(rows.gap) - f64::from(height)).max(0.0))
     }
 }

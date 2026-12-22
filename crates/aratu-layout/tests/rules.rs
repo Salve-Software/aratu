@@ -333,7 +333,7 @@ fn a_box_taken_out_keeps_the_place_it_had() {
     assert_eq!(screen.tree.place(leaves), [0.0, 20.0, 300.0, 20.0]);
     assert_eq!(screen.tree.place(last), [0.0, 20.0, 300.0, 20.0]);
     assert_eq!(screen.tree.parent(leaves), None);
-    assert_eq!(screen.tree.next(first), Some(last));
+    assert!(screen.tree.children(0).eq([first, last]));
 }
 
 /// A list of cards with a title and a text each, and the texts.
@@ -394,6 +394,7 @@ fn a_slot_used_again_knows_nothing_of_the_box_that_had_it() {
     let wide = screen.text(0, column(), 40);
     let after = screen.text(0, column(), 2);
     screen.lay_out();
+    screen.tree.detach(wide);
     screen.tree.remove(wide);
     screen.letters.of[wide] = 3;
     screen.tree.insert(wide, column(), true);
@@ -401,5 +402,5 @@ fn a_slot_used_again_knows_nothing_of_the_box_that_had_it() {
     screen.lay_out();
     assert_eq!(screen.tree.place(after), [0.0, 0.0, 300.0, 20.0]);
     assert_eq!(screen.tree.place(wide), [0.0, 20.0, 300.0, 20.0]);
-    assert_eq!(screen.tree.first(0), Some(after));
+    assert!(screen.tree.children(0).eq([after, wide]));
 }

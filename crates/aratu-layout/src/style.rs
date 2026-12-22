@@ -35,7 +35,7 @@ pub enum Side {
     Basis,
 }
 
-/// Where children sit across a row or a column.
+/// Where the children of a row or a column sit across it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
     #[default]
@@ -46,7 +46,7 @@ pub enum Align {
     Baseline,
 }
 
-/// Where children sit along a row or a column.
+/// Where the children of a row or a column sit along it, when they leave room.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Justify {
     #[default]

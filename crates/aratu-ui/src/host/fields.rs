@@ -376,9 +376,9 @@ fn follow(
 impl Host {
     /// Makes a field of a node whose only child is its text, or a scroll element with it inside.
     pub(super) fn add_field(&mut self, node: usize, spec: FieldSpec) {
-        let child = self.first_child[node].expect("a field has text");
+        let child = self.tree.children(node).next().expect("a field has text");
         let inside = self.label_of[child].is_none().then_some(child);
-        let words = inside.map_or(Some(child), |inside| self.first_child[inside]);
+        let words = inside.map_or(Some(child), |inside| self.tree.children(inside).next());
         let words = words.expect("a field scrolls its text");
         let label = self.label_of[words].and_then(|label| self.labels[label].as_ref());
         let tint = spec.tint.unwrap_or(spec.ink);

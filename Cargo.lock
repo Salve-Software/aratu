@@ -178,13 +178,13 @@ name = "aratu-ui"
 version = "0.0.1"
 dependencies = [
  "aratu-image",
+ "aratu-layout",
  "aratu-reactive",
  "aratu-scene",
  "aratu-shell",
  "aratu-text",
  "png",
  "rustc-hash 2.1.5",
- "taffy",
  "unicode-segmentation",
 ]
 

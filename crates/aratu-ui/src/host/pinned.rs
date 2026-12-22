@@ -2,9 +2,8 @@
 
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
-use taffy::prelude::{TaffyAuto, length};
 
-use super::{Axis, Binding, Elastic, Host, Wanted};
+use super::{Axis, Binding, Elastic, Host, Length, Side, Wanted, hang};
 use crate::element::{Element, Prop, column};
 
 /// A copy of a head of a list, in a pane of its own above the rows, which stays at the top.
@@ -122,9 +121,6 @@ impl Host {
                 (pin.node, pin.pane, stick, (top - base) as f32, height)
             })
             .collect();
-        if !gone.is_empty() {
-            self.relink(pane);
-        }
         for pin in gone {
             self.row_scratch.unpinned.push(pin.node);
             wanted.push(Wanted::Leave(pin.scope));
@@ -140,11 +136,7 @@ impl Host {
 
     /// Puts a node of a list at a height down it, with a height of its own.
     fn lift_to(&mut self, node: usize, lift: f32, height: f32) {
-        let mut style = self.layout_style(node);
-        if style.size.height != length(height) {
-            style.size.height = length(height);
-            self.set_layout_style(node, style);
-        }
+        self.set_layout_height(node, height);
         if self.lifts[node] != lift {
             self.lifts[node] = lift;
             self.touch(node);
@@ -167,24 +159,16 @@ impl Host {
             return bindings;
         };
         let (spacer, height) = (rows.spacer, rows.heights.height(shows));
-        head.layout.size.height = length(height);
+        let height = Length::Points(height);
+        head.layout.set(Side::Height, height);
         let mut copy = column().child(head);
         copy.overlay = true;
         copy.offset = Some(Prop::Fixed([0.0, 0.0]));
-        copy.layout.position = taffy::Position::Absolute;
-        copy.layout.inset = taffy::Rect {
-            left: length(0.0),
-            right: length(0.0),
-            top: length(0.0),
-            bottom: TaffyAuto::AUTO,
-        };
-        copy.layout.size.height = length(height);
+        hang(&mut copy.layout);
+        copy.layout.set(Side::Height, height);
         self.mounting = Some(scope);
         let node = self.add(scene, pane, copy, Some(spacer), &mut bindings);
         self.mounting = None;
-        self.tree
-            .add_child(self.layout_nodes[spacer], self.layout_nodes[node])
-            .expect("both are nodes of this tree");
         let own = self.moved_of[node].expect("a copy moves in a pane of its own");
         if let Some(rows) = &mut self.panes[pane].rows {
             rows.pinned.push(Pinned {
@@ -196,27 +180,8 @@ impl Host {
             });
             rows.pinned_for = None;
         }
-        self.relink(pane);
         self.layout_dirty = true;
         self.touch(node);
         bindings
-    }
-
-    /// Hangs a list's rows from its spacer, and after them the copies of its heads.
-    pub(super) fn relink(&mut self, pane: usize) {
-        let Some(rows) = &self.panes[pane].rows else {
-            return;
-        };
-        let rows_then_copies = rows.mounted.iter().map(|row| row.node);
-        let nodes: Vec<usize> = rows_then_copies
-            .chain(rows.pinned.iter().map(|pin| pin.node))
-            .collect();
-        let spacer = rows.spacer;
-        let mut next = None;
-        for node in nodes.into_iter().rev() {
-            self.next_sibling[node] = next;
-            next = Some(node);
-        }
-        self.first_child[spacer] = next;
     }
 }

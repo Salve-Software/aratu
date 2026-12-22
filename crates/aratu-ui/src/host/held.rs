@@ -22,10 +22,7 @@ fn bytes<T>(column: &Vec<T>) -> usize {
 /// What is held now.
 pub(crate) fn held(scene: &Scene) -> Held {
     with(|host| {
-        let columns = bytes(&host.layout_nodes)
-            + bytes(&host.parents)
-            + bytes(&host.first_child)
-            + bytes(&host.next_sibling)
+        let columns = host.tree.bytes()
             + bytes(&host.frames)
             + bytes(&host.lifts)
             + bytes(&host.touched)
@@ -40,7 +37,7 @@ pub(crate) fn held(scene: &Scene) -> Held {
             + host.free_nodes.capacity() * size_of::<usize>();
         let labels = host.labels.iter().flatten();
         Held {
-            nodes: host.layout_nodes.len(),
+            nodes: host.frames.len(),
             labels: host.labels.len(),
             columns,
             label_bytes: bytes(&host.labels) + labels.map(Label::bytes).sum::<usize>(),

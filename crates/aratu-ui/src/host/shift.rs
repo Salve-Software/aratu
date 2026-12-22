@@ -47,7 +47,7 @@ impl Host {
 
     /// Whether an element is in a row of a list that shows another index since the last layout.
     fn shows_another_row(&self, node: usize) -> bool {
-        let outward = |node: &usize| self.parents[*node];
+        let outward = |node: &usize| self.tree.parent(*node);
         !self.renewed.is_empty()
             && std::iter::successors(Some(node), outward).any(|node| self.renewed.contains(&node))
     }

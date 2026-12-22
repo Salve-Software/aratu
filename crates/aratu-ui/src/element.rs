@@ -4,15 +4,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use aratu_layout::Axis::{Across, Down};
+use aratu_layout::{Align, Justify, Length, Side, Style};
 use aratu_reactive::{Signal, signal};
 use aratu_scene::{Corners, Image, Rgba};
 use aratu_shell::Role;
 use aratu_shell::{Insets, Keyboard};
 use aratu_text::{Align as TextAlign, TextStyle, Weight};
-use taffy::Overflow;
-use taffy::prelude::{
-    AlignItems, Display, FlexDirection, JustifyContent, Style, TaffyAuto, length, percent,
-};
 
 use crate::Spring;
 use crate::heights::Heights;
@@ -141,54 +139,6 @@ pub enum Fit {
     Cover,
     Contain,
     Fill,
-}
-
-/// Where the children of a row or a column sit across it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Align {
-    Start,
-    Center,
-    End,
-    Baseline,
-    #[default]
-    Stretch,
-}
-
-/// Where the children of a row or a column sit along it, when they leave room.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Justify {
-    #[default]
-    Start,
-    Center,
-    End,
-    Between,
-    Around,
-    Evenly,
-}
-
-impl From<Align> for AlignItems {
-    fn from(align: Align) -> Self {
-        match align {
-            Align::Start => Self::FLEX_START,
-            Align::Center => Self::CENTER,
-            Align::End => Self::FLEX_END,
-            Align::Baseline => Self::BASELINE,
-            Align::Stretch => Self::STRETCH,
-        }
-    }
-}
-
-impl From<Justify> for JustifyContent {
-    fn from(justify: Justify) -> Self {
-        match justify {
-            Justify::Start => Self::FLEX_START,
-            Justify::Center => Self::CENTER,
-            Justify::End => Self::FLEX_END,
-            Justify::Between => Self::SPACE_BETWEEN,
-            Justify::Around => Self::SPACE_AROUND,
-            Justify::Evenly => Self::SPACE_EVENLY,
-        }
-    }
 }
 
 /// The shape of an element's box in one color, blurred, spread and moved from under it.
@@ -361,15 +311,9 @@ pub(crate) struct TextSpec {
     pub(crate) tabular: bool,
 }
 
-fn flex(direction: FlexDirection) -> Element {
+fn flex(direction: aratu_layout::Axis) -> Element {
     Element {
-        layout: Style {
-            display: Display::Flex,
-            position: taffy::Position::Relative,
-            flex_direction: direction,
-            flex_shrink: 0.0,
-            ..Style::default()
-        },
+        layout: Style::new(direction),
         restyles: Vec::new(),
         background: None,
         round: (0.0, Corners::ALL),
@@ -408,35 +352,33 @@ fn flex(direction: FlexDirection) -> Element {
 }
 
 pub fn row() -> Element {
-    flex(FlexDirection::Row)
+    flex(Across)
 }
 
 pub fn column() -> Element {
-    flex(FlexDirection::Column)
+    flex(Down)
 }
 
 /// A column that scrolls: its children keep their height and show only inside its box.
 pub fn scroll() -> Element {
-    let mut element = flex(FlexDirection::Column);
-    element.layout.overflow.y = Overflow::Scroll;
-    element.layout.flex_shrink = 1.0;
+    let mut element = flex(Down);
+    (element.layout.scrolls, element.layout.shrink) = (Some(Down), 1.0);
     element.scrolls = Some(Axis::Vertical);
     element
 }
 
 /// A row that scrolls horizontally while its children keep their widths.
 pub fn horizontal_scroll() -> Element {
-    let mut element = flex(FlexDirection::Row);
-    element.layout.overflow.x = Overflow::Scroll;
-    element.layout.flex_shrink = 1.0;
+    let mut element = flex(Across);
+    (element.layout.scrolls, element.layout.shrink) = (Some(Across), 1.0);
     element.scrolls = Some(Axis::Horizontal);
     element
 }
 
 /// Mounts what `child` builds while `when` is true, and disposes of all of it when it is not.
 pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
-    let mut element = flex(FlexDirection::Column);
-    element.layout.display = Display::None;
+    let mut element = flex(Down);
+    element.layout.hidden = true;
     element.region = Some(RegionSpec {
         when: Box::new(when),
         build: Rc::new(child),
@@ -503,7 +445,7 @@ fn rows<T: 'static>(
 
 /// An image decoded at the size its box has; give it a size, or a side and an aspect ratio.
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
-    let mut element = flex(FlexDirection::Row);
+    let mut element = flex(Across);
     element.picture = Some(PictureSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,
@@ -529,7 +471,7 @@ pub fn text_area(value: Signal<String>) -> Element {
 }
 
 pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
-    let mut element = flex(FlexDirection::Row);
+    let mut element = flex(Across);
     element.text = Some(TextSpec {
         content: content.into_prop().0,
         size: 16.0,
@@ -573,19 +515,20 @@ impl Element {
         field.tint = self.tint.take();
         let natural = || TextStyle::new(text.size, field.ink).line_height;
         let line = text.line_height.unwrap_or_else(natural);
-        let rows = move |count: u32| length((line * crate::text_scale()).round() * count as f32);
+        let rows =
+            move |count: u32| Length::Points((line * crate::text_scale()).round() * count as f32);
         let (least, most) = (field.min_lines, text.max_lines.take());
-        let mut words = flex(FlexDirection::Row);
+        let mut words = flex(Across);
         words.text = Some(text);
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
         if field.writes.is_some() {
-            words.layout.padding.right = length(CARET_WIDTH);
+            words.layout.padding[2] = CARET_WIDTH;
         }
         if field.multiline && most.is_none() {
             let layout = &mut words.layout;
-            (layout.flex_grow, layout.flex_shrink) = (1.0, 1.0);
-            layout.min_size.width = length(0.0);
-            let lines = move |style: &mut Style| style.min_size.height = rows(least);
+            (layout.grow, layout.shrink) = (1.0, 1.0);
+            layout.set(Side::LeastWidth, Length::Points(0.0));
+            let lines = move |style: &mut Style| style.set(Side::LeastHeight, rows(least));
             words.restyles.push(Box::new(lines));
             self.children.push(words);
             return Some(field);
@@ -595,19 +538,19 @@ impl Element {
             false => horizontal_scroll(),
         };
         let layout = &mut inside.layout;
-        layout.flex_grow = 1.0;
+        layout.grow = 1.0;
         if field.multiline {
-            layout.min_size.width = length(0.0);
+            layout.set(Side::LeastWidth, Length::Points(0.0));
             let most = most.map(|most| most.max(least));
             inside.restyles.push(Box::new(move |style: &mut Style| {
-                style.min_size.height = rows(least);
+                style.set(Side::LeastHeight, rows(least));
                 if let Some(most) = most {
-                    style.max_size.height = rows(most);
+                    style.set(Side::MostHeight, rows(most));
                 }
             }));
         } else {
-            layout.align_items = AlignItems::CENTER;
-            words.layout.min_size.width = percent(1.0);
+            layout.align = Align::Center;
+            words.layout.set(Side::LeastWidth, Length::Part(1.0));
             inside.elastic = false;
         }
         inside.children.push(words);
@@ -629,12 +572,27 @@ impl Element {
         self
     }
 
+    fn length<Kind>(
+        mut self,
+        side: Side,
+        length: fn(f32) -> Length,
+        value: impl IntoProp<f32, Kind>,
+    ) -> Self {
+        match value.into_prop().0 {
+            Prop::Fixed(value) => self.layout.set(side, length(value)),
+            Prop::Reactive(value) => self
+                .restyles
+                .push(Box::new(move |style| style.set(side, length(value())))),
+        }
+        self
+    }
+
     pub fn width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.size.width = length(pixels))
+        self.length(Side::Width, Length::Points, pixels)
     }
 
     pub fn height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.size.height = length(pixels))
+        self.length(Side::Height, Length::Points, pixels)
     }
 
     pub fn size(self, width: f32, height: f32) -> Self {
@@ -643,62 +601,52 @@ impl Element {
 
     /// As wide as a part of the parent, from 0 to 1.
     pub fn width_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(part, |style, part| style.size.width = percent(part))
+        self.length(Side::Width, Length::Part, part)
     }
 
     /// As tall as a part of the parent, from 0 to 1.
     pub fn height_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(part, |style, part| style.size.height = percent(part))
+        self.length(Side::Height, Length::Part, part)
     }
 
     pub fn min_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| {
-            style.min_size.width = length(pixels)
-        })
+        self.length(Side::LeastWidth, Length::Points, pixels)
     }
 
     pub fn max_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| {
-            style.max_size.width = length(pixels)
-        })
+        self.length(Side::MostWidth, Length::Points, pixels)
     }
 
     pub fn min_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| {
-            style.min_size.height = length(pixels)
-        })
+        self.length(Side::LeastHeight, Length::Points, pixels)
     }
 
     pub fn max_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| {
-            style.max_size.height = length(pixels)
-        })
+        self.length(Side::MostHeight, Length::Points, pixels)
     }
 
     /// Takes up all of the parent's space.
-    pub fn fill(mut self) -> Self {
-        self.layout.size.width = percent(1.0);
-        self.layout.size.height = percent(1.0);
-        self
+    pub fn fill(self) -> Self {
+        self.width_fraction(1.0).height_fraction(1.0)
     }
 
     pub fn grow<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(factor, |style, factor| style.flex_grow = factor)
+        self.layout_prop(factor, |style, factor| style.grow = factor)
     }
 
     /// How much the element yields when its siblings do not fit; the default is zero, as in Yoga.
     pub fn shrink<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(factor, |style, factor| style.flex_shrink = factor)
+        self.layout_prop(factor, |style, factor| style.shrink = factor)
     }
 
     /// Takes a share of the parent's room among the siblings that do, whatever is in each one.
     pub fn flex<Kind>(self, share: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(share, |style, share| {
-            (style.flex_grow, style.flex_shrink) = (share, 1.0);
-            style.flex_basis = length(0.0);
-            for least in [&mut style.min_size.width, &mut style.min_size.height] {
-                if least.is_auto() {
-                    *least = length(0.0);
+            (style.grow, style.shrink) = (share, 1.0);
+            style.set(Side::Basis, Length::Points(0.0));
+            for least in [Side::LeastWidth, Side::LeastHeight] {
+                if style.length(least) == Length::Auto {
+                    style.set(least, Length::Points(0.0));
                 }
             }
         })
@@ -706,31 +654,22 @@ impl Element {
 
     /// While true, the element and its children leave the layout and the screen.
     pub fn hidden<Kind>(self, hidden: impl IntoProp<bool, Kind>) -> Self {
-        self.layout_prop(hidden, |style, hidden| {
-            style.display = if hidden { Display::None } else { Display::Flex }
-        })
+        self.layout_prop(hidden, |style, hidden| style.hidden = hidden)
     }
 
     pub fn wrap(mut self) -> Self {
-        self.layout.flex_wrap = taffy::FlexWrap::Wrap;
+        self.layout.wraps = true;
         self
     }
 
     pub fn padding<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| {
-            style.padding = taffy::Rect::length(pixels)
-        })
+        self.layout_prop(pixels, |style, pixels| style.padding = [pixels; 4])
     }
 
     /// Padding with its own amount on each side.
     pub fn padding_edges<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
         self.layout_prop(insets, |style, insets| {
-            style.padding = taffy::Rect {
-                left: length(insets.left),
-                right: length(insets.right),
-                top: length(insets.top),
-                bottom: length(insets.bottom),
-            };
+            style.padding = [insets.left, insets.top, insets.right, insets.bottom];
         })
     }
 
@@ -826,7 +765,7 @@ impl Element {
 
     /// Width over height: with one side set, the other follows.
     pub fn aspect_ratio(mut self, ratio: f32) -> Self {
-        self.layout.aspect_ratio = Some(ratio);
+        self.layout.ratio = ratio;
         self
     }
 
@@ -880,25 +819,25 @@ impl Element {
 
     /// Places the element by its insets inside its parent, above everything in the flow.
     pub fn absolute(mut self) -> Self {
-        self.layout.position = taffy::Position::Absolute;
+        self.layout.absolute = true;
         self.overlay = true;
         self
     }
 
     pub fn top<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.inset.top = length(pixels))
+        self.length(Side::Top, Length::Points, pixels)
     }
 
     pub fn right<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.inset.right = length(pixels))
+        self.length(Side::Right, Length::Points, pixels)
     }
 
     pub fn bottom<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.inset.bottom = length(pixels))
+        self.length(Side::Bottom, Length::Points, pixels)
     }
 
     pub fn left<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.inset.left = length(pixels))
+        self.length(Side::Left, Length::Points, pixels)
     }
 
     /// The same distance from every edge of the parent, for an absolute element that covers it.
@@ -907,31 +846,29 @@ impl Element {
     }
 
     pub fn margin_auto(mut self) -> Self {
-        self.layout.margin = taffy::Rect::AUTO;
+        self.layout.margin_auto = true;
         self
     }
 
     pub fn gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| {
-            style.gap = taffy::Size::length(pixels)
-        })
+        self.layout_prop(pixels, |style, pixels| style.gap = pixels)
     }
 
     /// Where the children sit across the row or the column, which they fill by default.
     pub fn align(mut self, align: Align) -> Self {
-        self.layout.align_items = align.into();
+        self.layout.align = align;
         self
     }
 
     /// Where the element sits across its parent, whatever that says of its children.
     pub fn align_self(mut self, align: Align) -> Self {
-        self.layout.align_self = Some(align.into());
+        self.layout.align_self = Some(align);
         self
     }
 
     /// Where the children sit along the row or the column, when they leave room.
     pub fn justify(mut self, justify: Justify) -> Self {
-        self.layout.justify_content = justify.into();
+        self.layout.justify = justify;
         self
     }
 

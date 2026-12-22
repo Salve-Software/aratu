@@ -71,6 +71,7 @@ use std::time::{Duration, Instant};
 use aratu_shell::{Access, AccessAction, App, Config, Cx, Error, Input, Key, Report, Tick};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
+pub use aratu_layout::{Align, Justify};
 pub use aratu_shell::{Appearance, Insets, Life, Role};
 pub use spring::Spring;
 
@@ -82,7 +83,7 @@ pub use aratu_shell::Keyboard;
 pub use aratu_text::{Align as TextAlign, Weight};
 pub use back::on_back;
 pub use element::{
-    Align, Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Justify, Reactive, Shadow, column,
+    Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Reactive, Shadow, column,
     horizontal_scroll, image, list, measured_list, row, scroll, show, text, text_area, text_input,
     variable_list,
 };
