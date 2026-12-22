@@ -51,6 +51,7 @@ impl Host {
         let [x, y] = shift.aside.map(|aside| aside.get_untracked());
         let was = was.at(frame.x - moved[0] + x, frame.y - moved[1] + y);
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
+            self.note_spring(node, shift.model);
             if grown != [0.0; 2] {
                 self.part_box(scene, node);
             }

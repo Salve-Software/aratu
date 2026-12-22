@@ -338,3 +338,82 @@ fn the_way_to_a_size_is_told_to_the_scene_at_once() {
     pass(&mut scene, 5.0);
     assert_eq!(one(&scene, BOX).h, 40.0);
 }
+
+/// A page of boxes 100 points tall, of which the sixth is as tall as told, scrolled to its end.
+fn page_at_its_end(height: Signal<f32>, position: Signal<f64>) -> Scene {
+    let boxes = (0..8).map(|at| {
+        let boxed = row().shrink(0.0).animate_layout(model());
+        match at {
+            5 => boxed.height(move || height.get()).background(BOX),
+            _ => boxed.height(100.0).background(BELOW),
+        }
+    });
+    let mut scene = open(scroll().fill().position(position).children(boxes));
+    position.set(10_000.0);
+    flush(&mut scene);
+    scene
+}
+
+#[test]
+fn a_page_at_its_end_goes_along_when_a_box_in_it_closes() {
+    let (height, position) = (signal(180.0), signal(0.0));
+    let mut scene = page_at_its_end(height, position);
+    assert_eq!(position.get(), 480.0);
+    let tops = |scene: &Scene| -> Vec<f32> {
+        let boxes = boxes(scene, BELOW).into_iter();
+        boxes.map(|(rect, _)| rect.y).collect()
+    };
+    let before = tops(&scene);
+    assert_eq!(before[5..], [200.0, 300.0], "the two after the box");
+
+    height.set(60.0);
+    flush(&mut scene);
+    assert_eq!(position.get(), 360.0, "where the end is now");
+    assert_eq!(tops(&scene), before, "it sets off from where it was");
+    let mut last = before[4];
+    for _ in 0..10 {
+        pass(&mut scene, 0.02);
+        let now = tops(&scene);
+        assert!(
+            now[5..]
+                .iter()
+                .zip(&before[5..])
+                .all(|(a, b)| (a - b).abs() <= 1.0)
+        );
+        assert!(now[4] > last, "what is above comes down");
+        last = now[4];
+    }
+    pass(&mut scene, 5.0);
+    assert_eq!(tops(&scene)[4..], [40.0, 200.0, 300.0]);
+    assert!(!animation::running());
+
+    height.set(180.0);
+    flush(&mut scene);
+    pass(&mut scene, 5.0);
+    position.set(10_000.0);
+    flush(&mut scene);
+    height.set(60.0);
+    flush(&mut scene);
+    assert!(
+        host::bake(&mut scene),
+        "the scene is told the way of the page too"
+    );
+    let ways = scene
+        .layers()
+        .iter()
+        .filter(|layer| layer.track().is_some());
+    assert!(ways.count() >= 6);
+}
+
+#[test]
+fn a_page_that_does_not_reach_its_end_stays_when_a_box_in_it_closes() {
+    let (height, position) = (signal(180.0), signal(0.0));
+    let mut scene = page_at_its_end(height, position);
+    position.set(200.0);
+    flush(&mut scene);
+    height.set(60.0);
+    flush(&mut scene);
+    pass(&mut scene, 0.05);
+    assert_eq!(position.get(), 200.0);
+    assert_eq!(boxes(&scene, BELOW)[2].0.y, 0.0);
+}

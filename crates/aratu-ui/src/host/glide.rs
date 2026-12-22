@@ -111,7 +111,7 @@ impl Host {
         returning || (step.moving && moved && !at_edge)
     }
 
-    fn coasts(&self, index: usize) -> bool {
+    pub(super) fn coasts(&self, index: usize) -> bool {
         let pane = &self.panes[index];
         let pulled = pane
             .elastic

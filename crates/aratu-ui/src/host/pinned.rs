@@ -3,7 +3,7 @@
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
-use super::{Axis, Binding, Elastic, Host, Length, Side, Wanted, hang};
+use super::{Axis, Binding, Host, Length, Side, Wanted, hang};
 use crate::element::{Element, column};
 
 /// A copy of a head of a list, in a pane of its own above the rows, which stays at the top.
@@ -35,7 +35,7 @@ impl Host {
             return None;
         }
         let above = f64::from(self.frames[rows.spacer].y - self.frames[node].y);
-        let pulled = list.elastic.as_ref().map_or(0.0, Elastic::offset);
+        let pulled = list.pull();
         let top = list.scrolled + pulled - above;
         let stuck = (top - stick.top).clamp(0.0, stick.room);
         let from = self.panes[list.parent].shift[1];

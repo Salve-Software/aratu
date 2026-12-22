@@ -3,6 +3,7 @@ mod baking;
 mod compact;
 mod detail;
 mod elastic;
+mod ending;
 mod fields;
 #[cfg(any(target_os = "android", test))]
 mod fling;
@@ -30,6 +31,7 @@ mod trim;
 pub(crate) use baking::thaw_at;
 pub(crate) use baking::{bake, catch_up, is_told, thaw};
 use elastic::Elastic;
+use ending::{Lag, Sprung, laggards};
 pub(crate) use fields::CARET_WIDTH;
 use fields::{Edited, Field};
 pub(crate) use gestures::{DoubleTap, PanSpec, Press, Step, Tap};
@@ -214,6 +216,7 @@ struct Motion {
     rotation: Option<Box<dyn Fn() -> f32>>,
     slide: Option<Box<dyn Fn() -> [f32; 2]>>,
     stretch: Option<Box<dyn Fn() -> [f32; 2]>>,
+    lag: Option<Signal<f32>>,
 }
 
 impl Motion {
@@ -224,6 +227,7 @@ impl Motion {
             && self.rotation.is_none()
             && self.slide.is_none()
             && self.stretch.is_none()
+            && self.lag.is_none()
     }
 }
 
@@ -331,6 +335,7 @@ struct Pane {
     axis: Axis,
     indicator: Option<Indicator>,
     elastic: Option<Elastic>,
+    lag: Option<Lag>,
     scrolled: f64,
     extent: f64,
     base: f64,
@@ -422,6 +427,7 @@ impl Pane {
             axis: Axis::Vertical,
             indicator: None,
             elastic: None,
+            lag: None,
             scrolled: 0.0,
             extent: 0.0,
             base: 0.0,
@@ -487,6 +493,7 @@ struct Host {
     departing: Vec<Departing>,
     shifts: FxHashMap<usize, Shifting>,
     shifted: Vec<Aside>,
+    sprung: Vec<Sprung>,
     renewed: Vec<usize>,
     still: bool,
     blink_from: Instant,
@@ -573,6 +580,7 @@ impl Default for Host {
             departing: Vec::new(),
             shifts: FxHashMap::default(),
             shifted: Vec::new(),
+            sprung: Vec::new(),
             renewed: Vec::new(),
             still: false,
             blink_from: clock::now(),
@@ -1973,7 +1981,12 @@ impl Host {
             self.settle_stretch(index, scale, at_rest);
             return None;
         };
+        let ended = self.panes[index].extent;
         self.refresh_extent(index);
+        let past = self.panes[index].scrolled.min(ended) - self.panes[index].extent;
+        if past > 0.0 {
+            self.fall_behind(index, past);
+        }
         let frame = self.stretched_box(node, scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
         let pane = &mut self.panes[index];
@@ -1987,8 +2000,7 @@ impl Host {
                 elastic.reset();
             }
         }
-        let by = pane.elastic.as_ref().map_or(0.0, Elastic::offset);
-        let distance = edge(pane.scrolled - pane.base + by);
+        let distance = edge(pane.scrolled - pane.base + pane.pull());
         pane.shift = match pane.axis {
             Axis::Horizontal => [shift[0] - distance, shift[1]],
             Axis::Vertical => [shift[0], shift[1] - distance],
@@ -2645,8 +2657,9 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
             break;
         }
     }
-    let shifted = with(|host| std::mem::take(&mut host.shifted));
+    let mut shifted = with(|host| std::mem::take(&mut host.shifted));
     if !shifted.is_empty() {
+        shifted.extend(laggards());
         spring_back(&shifted);
         placed += with(|host| host.flush(scene, width, height, scale));
     }

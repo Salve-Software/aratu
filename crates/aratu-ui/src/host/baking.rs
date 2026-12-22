@@ -29,6 +29,7 @@ pub(super) struct Pose {
     rotation: Option<f32>,
     slide: Option<[f32; 2]>,
     stretch: Option<[f32; 2]>,
+    lag: Option<f32>,
 }
 
 impl Motion {
@@ -40,6 +41,7 @@ impl Motion {
             rotation: self.rotation.as_ref().map(|radians| radians()),
             slide: self.slide.as_ref().map(|by| by()),
             stretch: self.stretch.as_ref().map(|by| by()),
+            lag: self.lag.map(|lag| lag.get()),
         }
     }
 }
@@ -74,6 +76,9 @@ impl Host {
         }
         if let Some(by) = pose.stretch {
             self.set_stretch(pane, by);
+        }
+        if let Some(by) = pose.lag {
+            self.set_lag(pane, by);
         }
     }
 

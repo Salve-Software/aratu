@@ -3,7 +3,6 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use super::elastic::Elastic;
 use super::{Axis, Host, Pane, snap};
 use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Track};
 
@@ -40,8 +39,7 @@ impl Indicator {
 
     /// Comes into sight, for a while from `now` on, if the content is not where it was.
     pub(super) fn follow(&self, pane: &Pane, now: Instant) {
-        let pull = pane.elastic.as_ref().map_or(0.0, Elastic::offset);
-        let scrolled = Some(pane.scrolled + pull);
+        let scrolled = Some(pane.scrolled + pane.pull());
         if pane.extent > 0.0 && self.scrolled.get() != scrolled {
             let first = self.scrolled.replace(scrolled).is_none();
             let stay = if first { FIRST_STAY } else { STAY };
