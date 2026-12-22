@@ -391,6 +391,24 @@ impl Runtime {
         self.free.push(id.index);
     }
 
+    /// Has nothing that a node owns run again, nor the node, but for the ones `kept`.
+    fn still(&mut self, id: NodeId, kept: &[NodeId]) {
+        let Some(node) = self.node_mut(id).filter(|_| !kept.contains(&id)) else {
+            return;
+        };
+        node.compute = None;
+        node.state = State::Clean;
+        let owned = std::mem::take(&mut node.owned);
+        for child in &owned {
+            self.still(*child, kept);
+        }
+        let index = id.index as usize;
+        self.nodes[index].owned = owned;
+        while self.nodes[index].deps != NONE {
+            self.unlink(self.nodes[index].deps);
+        }
+    }
+
     fn provide(&mut self, kind: TypeId, value: Value) {
         let owner = self.owner.map_or(NONE, |owner| owner.index);
         let provided = self.contexts.entry(owner).or_default();
@@ -652,6 +670,10 @@ pub(crate) fn dispose(id: NodeId) {
     for cleanup in cleanups {
         cleanup();
     }
+}
+
+pub(crate) fn still(id: NodeId, kept: &[NodeId]) {
+    with(|runtime| runtime.still(id, kept));
 }
 
 /// How many edges are in use and how many have been allocated, on this thread.

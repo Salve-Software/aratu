@@ -210,6 +210,13 @@ impl Scope {
     pub fn dispose(self) {
         runtime::dispose(self.id);
     }
+
+    /// Has the effects and memos in the scope, but for the ones `kept`, never run again; what they
+    /// made and the signals stay as they are until it is disposed of.
+    pub fn still(self, kept: &[Effect]) {
+        let kept: Vec<NodeId> = kept.iter().map(|effect| effect.id).collect();
+        runtime::still(self.id, &kept);
+    }
 }
 
 /// The scope or the effect that what is created here goes with, to create more in it later.
@@ -295,6 +302,44 @@ mod tests {
         let made = kept.get().expect("the effect").run(|| signal(2));
         again.set(1);
         assert!(!made.is_alive(), "it went as the effect ran again");
+    }
+
+    #[test]
+    fn a_scope_that_was_stilled_stays_as_it_was_but_for_what_was_kept() {
+        let (told, moved) = (signal(1), signal(1));
+        let (runs, bump) = counter();
+        let (kept_runs, kept_bump) = counter();
+        let (cleaned, clean) = counter();
+        let (scope, (kept, own, doubled)) = scope(|| {
+            on_cleanup(clean);
+            let doubled = memo(move || told.get() * 2);
+            effect(move || {
+                doubled.get();
+                bump();
+                let bump = bump.clone();
+                effect(move || {
+                    told.get();
+                    bump();
+                });
+            });
+            let kept = effect(move || {
+                moved.get();
+                kept_bump();
+            });
+            (kept, signal(7), doubled)
+        });
+        assert_eq!((runs.get(), kept_runs.get()), (2, 1));
+        batch(|| {
+            told.set(5);
+            scope.still(&[kept]);
+        });
+        moved.set(2);
+        assert_eq!((runs.get(), kept_runs.get()), (2, 2), "even if it was due");
+        assert_eq!((doubled.get(), own.get()), (2, 7));
+        assert_eq!(cleaned.get(), 0);
+        scope.dispose();
+        assert_eq!(cleaned.get(), 1);
+        assert!(!own.is_alive());
     }
 
     #[test]
