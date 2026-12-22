@@ -3,11 +3,15 @@
 mod atlas;
 mod color;
 mod dirty;
+mod glyph;
 mod images;
 mod layer;
+mod picture;
 mod quad;
 mod reach;
+mod rect;
 mod shelves;
+mod store;
 mod track;
 mod transform;
 
@@ -17,14 +21,15 @@ use std::time::Instant;
 pub use atlas::{Atlas, AtlasRegion, Moves, Room};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
+pub use glyph::GlyphStyle;
 pub use images::{Image, ImageId, Images};
-pub use layer::{
-    GlyphId, GlyphStyle, Guest, ImageStyle, Layer, PictureId, PictureRun, QuadId, Rect, SlotId,
-    Store,
-};
+pub use layer::{Guest, Layer};
+pub use picture::{ImageStyle, PictureRun};
 pub use quad::{Corners, QuadKind, QuadStyle};
 pub use reach::Reach;
+pub use rect::Rect;
 pub use shelves::Shelves;
+pub use store::{GlyphId, PictureId, QuadId, SlotId, Store};
 pub use track::{Placement, Track};
 pub use transform::Transform;
 
