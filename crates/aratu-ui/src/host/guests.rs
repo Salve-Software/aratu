@@ -5,7 +5,8 @@ use aratu_scene::{Corners, Hit, LayerId, QuadId, QuadStyle, Reach, Rect, Scene};
 use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
-use super::{Host, snap};
+use super::placing::snap;
+use super::{Host, with};
 
 struct Guest {
     number: u32,
@@ -119,4 +120,19 @@ impl Host {
         reaches.sort_unstable_by_key(|(number, _)| *number);
         reaches
     }
+}
+
+/// The views of the system's that came, by their numbers, and the numbers of the ones that left.
+pub(crate) fn guest_news() -> Vec<(u32, Option<NativeView>)> {
+    with(Host::guest_news)
+}
+
+/// Whose view takes what is done at a point of the window, and the point from its corner.
+pub(crate) fn guest_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+    with(|host| host.guest_at(scene, x, y))
+}
+
+/// Where what is done goes to each view, by their numbers.
+pub(crate) fn guest_reaches(scene: &Scene) -> Vec<(u32, Reach)> {
+    with(|host| host.guest_reaches(scene))
 }

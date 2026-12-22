@@ -2,7 +2,9 @@
 
 use aratu_scene::{LayerId, Placement, QuadId, Rect, Scene};
 
-use super::{Host, Pane, intersection, snap};
+use super::Host;
+use super::panes::Pane;
+use super::placing::{intersection, snap};
 
 /// What an element paints itself, in a layer under the rest of it: how much wider and taller than it
 /// is it should be, how much it is drawn, and what cuts it, which is not what cuts the rest.

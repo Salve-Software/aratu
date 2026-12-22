@@ -2,7 +2,8 @@
 
 use aratu_scene::{Layer, Scene};
 
-use super::{Label, with};
+use super::labels::Label;
+use super::with;
 
 /// Node and label slots, and the bytes the host's columns, its labels and the layers keep.
 #[derive(Clone, Copy, Debug)]

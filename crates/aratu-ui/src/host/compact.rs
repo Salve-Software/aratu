@@ -2,8 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::Host;
 use super::light::Thing;
+use super::{Host, with};
 
 /// Nodes freed since the slots were last given back from which they are again, if most are free.
 const MANY_FREE: usize = 1_024;
@@ -117,4 +117,9 @@ fn past_last_in_use(vacant: &[bool]) -> usize {
 fn cut<T>(column: &mut Vec<T>, end: usize) {
     column.truncate(end);
     column.shrink_to_fit();
+}
+
+/// When the slots of what left are given back, once most have stayed free for a while.
+pub(crate) fn compact_due() -> Option<Instant> {
+    with(|host| host.compact_due())
 }

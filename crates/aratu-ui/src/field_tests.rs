@@ -4,9 +4,9 @@ use std::rc::Rc;
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{EditState, Key, Modifiers};
 
+use crate::host::{access, gestures, mounting, placing, surroundings, testing, writing};
 use crate::{
-    Element, Signal, batch, column, host, mount, row, scroll, show, signal, text, text_area,
-    text_input,
+    Element, Signal, batch, column, mount, row, scroll, show, signal, text, text_area, text_input,
 };
 
 const INK: Rgba = Rgba::rgb(20, 20, 20);
@@ -59,18 +59,18 @@ fn marks(scene: &Scene) -> (Rect, Rect) {
 }
 
 fn press(scene: &mut Scene, x: f32, y: f32) {
-    host::press(scene, x, y);
-    host::flush(scene, 400.0, 200.0, 1.0);
+    testing::press(scene, x, y);
+    placing::flush(scene, 400.0, 200.0, 1.0);
 }
 
 fn typed(scene: &mut Scene, text: &str) {
-    host::type_text(text);
-    host::flush(scene, 400.0, 200.0, 1.0);
+    writing::type_text(text);
+    placing::flush(scene, 400.0, 200.0, 1.0);
 }
 
 fn pressed(scene: &mut Scene, key: Key) {
-    host::key(key, Modifiers::default());
-    host::flush(scene, 400.0, 200.0, 1.0);
+    writing::key(key, Modifiers::default());
+    placing::flush(scene, 400.0, 200.0, 1.0);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn a_value_set_from_outside_shows_and_puts_the_cursor_at_its_end() {
     press(&mut scene, 30.0, 35.0);
 
     value.set(String::from("new"));
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     typed(&mut scene, "s");
 
     assert_eq!(value.get(), "news");
@@ -198,7 +198,7 @@ fn the_caret_stands_after_the_text_and_blinks() {
     let (caret, _) = marks(&scene);
     let shown = glyphs(&scene);
     let end = shown[1].0.x + shown[1].0.w;
-    let (area, blink) = host::caret();
+    let (area, blink) = writing::caret();
 
     assert!(caret.w > 0.0 && caret.h >= 16.0, "{caret:?}");
     assert!((caret.x - end).abs() <= 2.5, "{caret:?} after {end}");
@@ -217,8 +217,8 @@ fn select_all_paints_the_selection_and_hides_the_caret() {
         command: true,
         ..Modifiers::default()
     };
-    host::key(Key::Character('a'), command);
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    writing::key(Key::Character('a'), command);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
 
     let (caret, selection) = marks(&scene);
     let shown = glyphs(&scene);
@@ -236,14 +236,14 @@ fn a_composition_shows_at_the_cursor_until_it_commits() {
     mount(&mut scene, field(value), 400.0, 200.0, 1.0);
     press(&mut scene, 210.0, 35.0);
 
-    host::compose("ka");
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    writing::compose("ka");
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(value.get(), "ab", "nothing written while composing");
     assert_eq!(glyphs(&scene).len(), 4);
 
-    host::compose("");
-    host::type_text("か");
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    writing::compose("");
+    writing::type_text("か");
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(value.get(), "abか");
 }
 
@@ -254,13 +254,13 @@ fn mark(scene: &Scene) -> Rect {
 }
 
 fn restored(scene: &mut Scene, text: &str, at: usize, composing: Option<std::ops::Range<usize>>) {
-    host::restore(EditState {
+    writing::restore(EditState {
         text: text.to_owned(),
         anchor: at,
         cursor: at,
         composing,
     });
-    host::flush(scene, 400.0, 200.0, 1.0);
+    placing::flush(scene, 400.0, 200.0, 1.0);
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn an_input_method_that_keeps_the_text_replaces_what_the_field_holds() {
     restored(&mut scene, "crab", 2, Some(0..4));
 
     assert_eq!(value.get(), "crab");
-    let state = host::text_input().expect("a focused field").state;
+    let state = writing::text_input().expect("a focused field").state;
     assert_eq!(
         (state.text.as_str(), state.anchor, state.cursor),
         ("crab", 2, 2)
@@ -298,13 +298,13 @@ fn an_edit_made_here_ends_the_composition() {
     mount(&mut scene, field(value), 400.0, 200.0, 1.0);
     press(&mut scene, 100.0, 35.0);
     restored(&mut scene, "cra", 3, Some(0..3));
-    let before = host::fields_revision();
+    let before = writing::fields_revision();
 
     typed(&mut scene, "b");
 
     assert_eq!(value.get(), "crab");
-    assert_ne!(host::fields_revision(), before, "the platform is told");
-    let state = host::text_input().expect("a focused field").state;
+    assert_ne!(writing::fields_revision(), before, "the platform is told");
+    let state = writing::text_input().expect("a focused field").state;
     assert_eq!(state.composing, None);
     assert_eq!(mark(&scene), Rect::default());
 }
@@ -319,7 +319,7 @@ fn a_restored_text_keeps_to_one_line_and_to_characters() {
     restored(&mut scene, "a\nb\u{1f980}", 5, Some(3..5));
 
     assert_eq!(value.get(), "a b\u{1f980}");
-    let state = host::text_input().expect("a focused field").state;
+    let state = writing::text_input().expect("a focused field").state;
     assert_eq!(state.cursor, 3, "back to the start of the character");
     assert_eq!(state.composing, None, "half a character is no range");
 }
@@ -331,10 +331,10 @@ fn a_composition_at_the_cursor_is_told_with_the_text() {
     mount(&mut scene, field(value), 400.0, 200.0, 1.0);
     press(&mut scene, 200.0, 35.0);
 
-    host::compose("xy");
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    writing::compose("xy");
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
 
-    let state = host::text_input().expect("a focused field").state;
+    let state = writing::text_input().expect("a focused field").state;
     assert_eq!((state.text.as_str(), state.cursor), ("abxy", 4));
     assert_eq!(state.composing, Some(2..4));
     assert!(mark(&scene).w > 0.0);
@@ -347,15 +347,18 @@ fn a_press_on_a_field_says_so() {
     let value = signal(String::new());
     mount(&mut scene, field(value), 400.0, 200.0, 1.0);
 
-    assert!(!host::pointer_down(&mut scene, 100.0, 35.0, true, 0.0));
-    assert!(host::text_input().is_none(), "the finger may be scrolling");
-    assert!(host::pointer_up(&scene, 100.0, 35.0, 0.1).field);
-    assert!(host::text_input().is_some());
-    host::pointer_down(&mut scene, 390.0, 190.0, true, 1.0);
-    assert!(!host::pointer_up(&scene, 390.0, 190.0, 1.1).field);
-    assert!(host::text_input().is_none());
+    assert!(!gestures::pointer_down(&mut scene, 100.0, 35.0, true, 0.0));
     assert!(
-        host::pointer_down(&mut scene, 100.0, 35.0, false, 2.0),
+        writing::text_input().is_none(),
+        "the finger may be scrolling"
+    );
+    assert!(gestures::pointer_up(&scene, 100.0, 35.0, 0.1).field);
+    assert!(writing::text_input().is_some());
+    gestures::pointer_down(&mut scene, 390.0, 190.0, true, 1.0);
+    assert!(!gestures::pointer_up(&scene, 390.0, 190.0, 1.1).field);
+    assert!(writing::text_input().is_none());
+    assert!(
+        gestures::pointer_down(&mut scene, 100.0, 35.0, false, 2.0),
         "a mouse"
     );
 }
@@ -412,13 +415,13 @@ fn a_secure_field_is_neither_copied_nor_read_out() {
         ..Modifiers::default()
     };
 
-    host::key(Key::Character('a'), command);
-    host::key(Key::Character('x'), command);
+    writing::key(Key::Character('a'), command);
+    writing::key(Key::Character('x'), command);
 
     assert_eq!(value.get(), "abc", "cutting takes nothing");
-    let read = host::access();
+    let read = access::access();
     assert_eq!(read[0].value, "\u{2022}\u{2022}\u{2022}");
-    let input = host::text_input().expect("a focused field");
+    let input = writing::text_input().expect("a focused field");
     assert!(input.secure);
     assert_eq!(
         input.state.text, "abc",
@@ -455,12 +458,12 @@ fn open(root: Element) -> Scene {
 }
 
 fn with(scene: &mut Scene, key: Key, modifiers: Modifiers) {
-    host::key(key, modifiers);
-    host::flush(scene, 400.0, 200.0, 1.0);
+    writing::key(key, modifiers);
+    placing::flush(scene, 400.0, 200.0, 1.0);
 }
 
 fn cursor() -> usize {
-    host::text_input().expect("a focused field").state.cursor
+    writing::text_input().expect("a focused field").state.cursor
 }
 
 /// The field's box, which is the only white quad.
@@ -478,12 +481,12 @@ fn an_area_wraps_its_text_and_grows_with_it() {
     assert_eq!(boxed(&scene).h, 36.0, "a row and the padding");
 
     value.set("one two three four five".into());
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     let rows = (boxed(&scene).h - 16.0) / 20.0;
     assert!((2.0..=3.0).contains(&rows), "{rows} rows");
 
     value.set("a\nb\n\nc\n".into());
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(boxed(&scene).h, 116.0, "five rows, two of them empty");
 }
 
@@ -611,12 +614,12 @@ fn a_mouse_selects_by_dragging_and_words_and_lines_by_pressing_again() {
     let mut scene = open(field(value));
     let shown = glyphs(&scene);
     let at = |glyph: usize| shown[glyph].0.x + 0.5;
-    let state = || host::text_input().expect("a focused field").state;
+    let state = || writing::text_input().expect("a focused field").state;
     let mouse = |scene: &mut Scene, from: f32, to: f32, now: f64| {
-        assert!(host::pointer_down(scene, from, 35.0, false, now));
-        host::pointer_move(to, 35.0, now + 0.05);
-        host::flush(scene, 400.0, 200.0, 1.0);
-        host::pointer_up(scene, to, 35.0, now + 0.1);
+        assert!(gestures::pointer_down(scene, from, 35.0, false, now));
+        gestures::pointer_move(to, 35.0, now + 0.05);
+        placing::flush(scene, 400.0, 200.0, 1.0);
+        gestures::pointer_up(scene, to, 35.0, now + 0.1);
     };
 
     mouse(&mut scene, at(0), at(6), 0.0);
@@ -641,11 +644,11 @@ fn a_finger_that_scrolls_from_a_field_does_not_focus_it() {
             .children(rows),
     );
 
-    host::pointer_down(&mut scene, 100.0, 20.0, true, 0.0);
-    host::pointer_move(100.0, -40.0, 0.05);
-    host::pointer_up(&scene, 100.0, -40.0, 0.1);
+    gestures::pointer_down(&mut scene, 100.0, 20.0, true, 0.0);
+    gestures::pointer_move(100.0, -40.0, 0.05);
+    gestures::pointer_up(&scene, 100.0, -40.0, 0.1);
 
-    assert!(host::text_input().is_none());
+    assert!(writing::text_input().is_none());
 }
 
 #[test]
@@ -661,9 +664,9 @@ fn a_tap_on_something_with_a_tap_of_its_own_leaves_the_field_focused() {
 
     press(&mut scene, 20.0, 56.0);
     assert_eq!(sent.get(), 1);
-    assert!(host::text_input().is_some(), "to go on writing");
+    assert!(writing::text_input().is_some(), "to go on writing");
     press(&mut scene, 20.0, 96.0);
-    assert!(host::text_input().is_none());
+    assert!(writing::text_input().is_none());
 }
 
 #[test]
@@ -673,8 +676,8 @@ fn text_wider_than_its_field_follows_the_caret_inside_it() {
     press(&mut scene, 100.0, 35.0);
     typed(&mut scene, &"wide words ".repeat(8));
 
-    let [x, _, width, _] = host::caret().0.expect("a caret");
-    let [left, _, wide, _] = host::text_input().expect("a focused field").frame;
+    let [x, _, width, _] = writing::caret().0.expect("a caret");
+    let [left, _, wide, _] = writing::text_input().expect("a focused field").frame;
     assert!(
         x + width <= left + wide + 0.5 && x > left + wide - 12.0,
         "{x} at the end"
@@ -682,7 +685,7 @@ fn text_wider_than_its_field_follows_the_caret_inside_it() {
     assert_eq!(boxed(&scene).h, 36.0, "on one row");
 
     pressed(&mut scene, Key::Home);
-    let [x, ..] = host::caret().0.expect("a caret");
+    let [x, ..] = writing::caret().0.expect("a caret");
     assert_eq!(x, left, "and back to the start");
 }
 
@@ -696,10 +699,10 @@ fn an_area_with_a_limit_scrolls_inside_it() {
 
     typed(&mut scene, "1\n2\n3\n4\n5\n6");
     assert_eq!(boxed(&scene).h, 76.0, "three rows at most");
-    let [_, y, _, height] = host::caret().0.expect("a caret");
+    let [_, y, _, height] = writing::caret().0.expect("a caret");
     assert!(y >= 8.0 && y + height <= 68.5, "{y} is in sight");
     with(&mut scene, Key::Up, COMMAND);
-    let [_, y, ..] = host::caret().0.expect("a caret");
+    let [_, y, ..] = writing::caret().0.expect("a caret");
     assert_eq!(y, 8.0);
 }
 
@@ -713,19 +716,19 @@ fn the_screen_scrolls_to_a_caret_the_keyboard_would_cover() {
             .position(covered),
     );
     press(&mut scene, 60.0, 168.0);
-    let [_, y, ..] = host::caret().0.expect("a caret");
+    let [_, y, ..] = writing::caret().0.expect("a caret");
     assert_eq!(y, 158.0, "in sight where it is");
 
-    host::set_safe_area(crate::Insets {
+    surroundings::set_safe_area(crate::Insets {
         bottom: 90.0,
         ..crate::Insets::default()
     });
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
 
-    let [_, y, _, height] = host::caret().0.expect("a caret");
+    let [_, y, _, height] = writing::caret().0.expect("a caret");
     assert!(y + height <= 110.0, "{y} is over the keyboard");
     assert!(y + height > 95.0, "{y} is no further than it takes");
-    host::set_safe_area(crate::Insets::default());
+    surroundings::set_safe_area(crate::Insets::default());
 }
 
 #[test]
@@ -739,7 +742,7 @@ fn time_typing_in_a_long_text() {
         let page = scroll().fill().child(area(value).width(360.0));
         mount(&mut scene, page, 400.0, 800.0, 3.0);
         let first = started.elapsed();
-        host::press(&mut scene, 100.0, 300.0);
+        testing::press(&mut scene, 100.0, 300.0);
         let mut times = Vec::new();
         for _ in 0..40 {
             for layer in scene.layers_mut() {
@@ -748,8 +751,8 @@ fn time_typing_in_a_long_text() {
                 layer.glyphs.flush_styles(|_, _| {});
             }
             let started = std::time::Instant::now();
-            host::type_text("a");
-            host::flush(&mut scene, 400.0, 800.0, 3.0);
+            writing::type_text("a");
+            placing::flush(&mut scene, 400.0, 800.0, 3.0);
             times.push(started.elapsed());
         }
         times.sort();
@@ -772,7 +775,7 @@ fn named(value: &str, focused: Signal<bool>) -> Element {
 
 /// What the field with the focus holds, and where its caret is.
 fn focused() -> Option<(String, usize)> {
-    let state = host::text_input()?.state;
+    let state = writing::text_input()?.state;
     Some((state.text, state.cursor))
 }
 
@@ -787,13 +790,13 @@ fn a_signal_gives_the_focus_and_follows_it() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     let told = || (first.get(), second.get());
     assert_eq!(focused(), Some(("three".into(), 5)));
-    assert!(host::take_summons() && !host::take_summons());
+    assert!(writing::take_summons() && !writing::take_summons());
 
     press(&mut scene, 100.0, 20.0);
     assert_eq!(focused().map(|(text, _)| text), Some("one".into()));
     assert_eq!(told(), (true, false));
     assert!(
-        !host::take_summons(),
+        !writing::take_summons(),
         "a touch asks for the keyboard itself"
     );
 
@@ -804,12 +807,12 @@ fn a_signal_gives_the_focus_and_follows_it() {
         first.set(true);
         second.set(true);
     });
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), Some(("three".into(), 5)));
     assert_eq!(told(), (false, true), "one field has it");
 
     second.set(false);
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!((focused(), told()), (None, (false, false)));
 }
 
@@ -823,23 +826,23 @@ fn a_field_that_goes_tells_that_it_had_the_focus() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     assert!(focused().is_some());
     open.set(false);
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!((focused(), outer.get()), (None, false));
 
     open.set(true);
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), None, "it comes back without it");
 
     let open = signal(true);
     let screen = column()
         .fill()
         .child(show(move || open.get(), || named("own", signal(true))));
-    host::reset();
+    mounting::reset();
     let mut scene = Scene::new();
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     assert!(focused().is_some());
     open.set(false);
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), None, "a signal of its own goes with it");
 }
 
@@ -863,7 +866,7 @@ fn a_field_whose_color_follows_a_signal_writes_and_hints_in_it() {
         .color(ink)
         .width(200.0);
     let mut scene = open(column().fill().padding(20.0).child(field));
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     let colors = |scene: &Scene| {
         glyphs(scene)
             .into_iter()
@@ -873,10 +876,10 @@ fn a_field_whose_color_follows_a_signal_writes_and_hints_in_it() {
     assert_eq!(colors(&scene), [INK; 3]);
 
     light.set(false);
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(colors(&scene), [Rgba::WHITE; 3]);
     value.set(String::new());
-    host::flush(&mut scene, 400.0, 200.0, 1.0);
+    placing::flush(&mut scene, 400.0, 200.0, 1.0);
     let faint = Rgba::new(255, 255, 255, 102);
     assert!(
         colors(&scene).iter().all(|color| *color == faint),

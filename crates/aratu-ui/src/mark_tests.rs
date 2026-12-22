@@ -1,20 +1,21 @@
 use aratu_scene::{Layer, Rect, Rgba, Scene};
 use aratu_shell::AccessAction;
 
-use crate::{column, host, list, mount, row, scroll, signal, text};
+use crate::host::{access, baking, gestures, placing};
+use crate::{column, list, mount, row, scroll, signal, text};
 
 const LINE: Rgba = Rgba::rgb(57, 181, 0);
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, 300.0, 400.0, 1.0);
+    placing::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn mark(label: &str, width: f32) {
-    let read = host::access().into_iter();
+    let read = access::access().into_iter();
     let mut named = read.filter(|one| one.label == label);
     let id = named.next_back().expect("it is read").id;
     let color = LINE;
-    host::assist(id, AccessAction::Mark { color, width });
+    access::assist(id, AccessAction::Mark { color, width });
 }
 
 /// The layer the line is in and where in it the line is, if it is drawn.
@@ -78,15 +79,15 @@ fn a_line_is_told_the_way_of_a_list_that_glides() {
     mark("Row 8", 3.0);
     flush(&mut scene);
 
-    host::drag_begin(&scene, 150.0, 300.0, 0.0);
+    gestures::drag_begin(&scene, 150.0, 300.0, 0.0);
     for step in 1..=5 {
         let part = step as f32 / 5.0;
-        host::drag_move(150.0, 300.0 - 200.0 * part, 0.01 * f64::from(step));
+        gestures::drag_move(150.0, 300.0 - 200.0 * part, 0.01 * f64::from(step));
         flush(&mut scene);
     }
-    assert!(host::drag_end(0.05), "it coasts");
+    assert!(gestures::drag_end(0.05), "it coasts");
     flush(&mut scene);
-    assert!(host::bake(&mut scene), "the whole way is told");
+    assert!(baking::bake(&mut scene), "the whole way is told");
 
     let of_list = scene.layers().first().and_then(|layer| layer.track());
     let (layer, _) = line(&scene).expect("a line");
@@ -127,7 +128,7 @@ fn a_finger_reaches_what_is_under_the_line() {
     flush(&mut scene);
     mark("Press", 4.0);
     flush(&mut scene);
-    host::tap(host::tappable_at(&scene, 1.0, 1.0).expect("the button"));
+    gestures::tap(gestures::tappable_at(&scene, 1.0, 1.0).expect("the button"));
     assert_eq!(taps.get(), 1);
 }
 

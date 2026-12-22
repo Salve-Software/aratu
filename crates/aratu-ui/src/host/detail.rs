@@ -4,10 +4,9 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
 
-use super::Host;
 use super::light::Thing;
-use crate::animation;
-use crate::clock;
+use super::{Host, with};
+use crate::{animation, clock};
 
 /// How long an element stays as large as it is before its images are made for that size.
 const STILL: Duration = Duration::from_millis(120);
@@ -63,6 +62,12 @@ impl Host {
             }
         }
     }
+}
+
+/// When the images of an element that came to rest grown, or back, are made for its size.
+pub(crate) fn sharpen_due() -> Option<Instant> {
+    let at = with(|host| host.sharpen_at)?;
+    Some(animation::baked_until().map_or(at, |until| at.max(until)))
 }
 
 #[cfg(test)]

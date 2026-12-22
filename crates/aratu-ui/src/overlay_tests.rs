@@ -1,6 +1,7 @@
 use aratu_scene::{Rect, Scene};
 
-use crate::{Rgba, column, host, mount, row, scroll, signal, text};
+use crate::host::{access, gestures, placing, scrolling};
+use crate::{Rgba, column, mount, row, scroll, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const GREEN: Rgba = Rgba::rgb(0, 255, 0);
@@ -96,7 +97,7 @@ fn an_absolute_element_scrolls_with_its_scroll_element() {
     mount(&mut scene, content, 100.0, 100.0, 1.0);
 
     position.set(50.0);
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
 
     let offsets: Vec<[f32; 2]> = scene
         .order()
@@ -128,8 +129,8 @@ fn a_tap_on_an_absolute_element_reaches_it_and_not_what_is_below() {
     );
     mount(&mut scene, root, 200.0, 200.0, 1.0);
 
-    let node = host::tappable_at(&scene, 50.0, 50.0).expect("something to tap");
-    host::tap(node);
+    let node = gestures::tappable_at(&scene, 50.0, 50.0).expect("something to tap");
+    gestures::tap(node);
 
     assert_eq!((above.get(), below.get()), (1, 0));
 }
@@ -141,11 +142,11 @@ fn list_of_rows() -> crate::Element {
 
 fn scrolled_by(scene: &mut Scene, x: f32, y: f32) -> f32 {
     let before: Vec<f32> = scene.layers().iter().map(|l| l.offset()[1]).collect();
-    host::pointer_down(scene, x, y, true, 0.0);
-    host::pointer_move(x, y - 20.0, 0.01);
-    host::pointer_move(x, y - 30.0, 0.02);
-    host::pointer_up(scene, x, y - 30.0, 0.5);
-    host::flush(scene, 200.0, 200.0, 1.0);
+    gestures::pointer_down(scene, x, y, true, 0.0);
+    gestures::pointer_move(x, y - 20.0, 0.01);
+    gestures::pointer_move(x, y - 30.0, 0.02);
+    gestures::pointer_up(scene, x, y - 30.0, 0.5);
+    placing::flush(scene, 200.0, 200.0, 1.0);
     let after = scene.layers().iter().map(|l| l.offset()[1]);
     before.iter().zip(after).map(|(b, a)| b - a).sum()
 }
@@ -163,7 +164,10 @@ fn what_covers_a_scroll_element_keeps_its_content_still() {
     mount(&mut scene, page, 200.0, 200.0, 1.0);
 
     assert_eq!(scrolled_by(&mut scene, 50.0, 150.0), 0.0, "on the modal");
-    assert!(!host::scroll_at(&scene, 50.0, 150.0, 0.0, 30.0), "a wheel");
+    assert!(
+        !scrolling::scroll_at(&scene, 50.0, 150.0, 0.0, 30.0),
+        "a wheel"
+    );
     assert_eq!(scrolled_by(&mut scene, 50.0, 80.0), 10.0, "above it");
 }
 
@@ -189,15 +193,15 @@ fn what_faded_out_is_neither_touched_nor_read() {
             .child(crate::text("Send")),
     );
     mount(&mut scene, column().fill().child(page), 200.0, 200.0, 1.0);
-    assert_eq!(host::access().len(), 1);
+    assert_eq!(access::access().len(), 1);
 
     opacity.set(0.0);
-    host::flush(&mut scene, 200.0, 200.0, 1.0);
-    host::pointer_down(&mut scene, 50.0, 20.0, true, 0.0);
-    host::pointer_up(&scene, 50.0, 20.0, 0.1);
+    placing::flush(&mut scene, 200.0, 200.0, 1.0);
+    gestures::pointer_down(&mut scene, 50.0, 20.0, true, 0.0);
+    gestures::pointer_up(&scene, 50.0, 20.0, 0.1);
 
     assert_eq!(taps.get(), 0);
-    assert!(host::access().is_empty());
+    assert!(access::access().is_empty());
 }
 
 #[test]
@@ -215,12 +219,12 @@ fn a_slide_moves_an_element_by_its_own_size() {
     assert_eq!(at(&scene), 0.0);
 
     away.set(0.5);
-    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    placing::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(at(&scene), 50.0);
     assert!(scene.layers()[1].transform().is_identity());
 
     width.set(60.0);
-    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    placing::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(at(&scene), 30.0, "half of the new width");
 }
 
@@ -239,7 +243,7 @@ fn what_comes_and_goes_after_an_element_with_a_layer_leaves_none_behind() {
     let layers = scene.order().len();
     for next in 1..100 {
         shown.set(next);
-        host::flush(&mut scene, 200.0, 200.0, 1.0);
+        placing::flush(&mut scene, 200.0, 200.0, 1.0);
         assert_eq!(fill_at(&scene, 15.0, 5.0), Some(GREEN));
     }
     let now = scene.order().len();

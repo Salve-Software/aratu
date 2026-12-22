@@ -57,9 +57,11 @@ fn locate(headers: &[usize], flat: usize) -> SectionRow {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{Rgba, host, mount, row, signal};
     use aratu_scene::Scene;
+
+    use super::*;
+    use crate::host::{gestures, placing};
+    use crate::{Rgba, mount, row, signal};
 
     #[test]
     fn empty_sections_keep_their_own_headers() {
@@ -102,14 +104,14 @@ mod tests {
         mount(&mut scene, root, 100.0, 100.0, 1.0);
         for section in [0, 900, 3] {
             position.set((section * 100) as f64);
-            host::flush(&mut scene, 100.0, 100.0, 1.0);
+            placing::flush(&mut scene, 100.0, 100.0, 1.0);
             for (y, expected) in [
                 (5.0, SectionRow::Header { section }),
                 (25.0, SectionRow::Item { section, index: 0 }),
                 (99.0, SectionRow::Item { section, index: 1 }),
             ] {
-                let hit = host::tappable_at(&scene, 50.0, y).expect("a tappable entry");
-                host::tap(hit);
+                let hit = gestures::tappable_at(&scene, 50.0, y).expect("a tappable entry");
+                gestures::tap(hit);
                 assert_eq!(tapped.get(), Some(expected));
             }
             assert!(scene.layers()[1].quads.len() <= 7);

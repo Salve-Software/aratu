@@ -3,7 +3,8 @@
 use aratu_reactive::Signal;
 use aratu_scene::{Rect, Scene};
 
-use super::{Host, intersection};
+use super::Host;
+use super::placing::intersection;
 use crate::Spring;
 use crate::element::Shift;
 

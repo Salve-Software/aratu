@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
 use aratu_text::Position;
 
-use super::{Field, Host, intersection, snap};
+use super::Host;
+use super::fields::Field;
+use super::placing::{intersection, snap};
 use crate::clock;
 
 /// How far from the middle of a handle a finger takes hold of it; less for one that just appears.

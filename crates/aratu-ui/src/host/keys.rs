@@ -4,7 +4,9 @@ use aratu_reactive::{Effect, Scope, Signal, batch, untrack};
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
 
-use super::{Host, Row, Wanted, with};
+use super::regions::Wanted;
+use super::rows::Row;
+use super::{Host, with};
 use crate::element::Keys;
 use crate::heights::Heights;
 use crate::transition::Passage;

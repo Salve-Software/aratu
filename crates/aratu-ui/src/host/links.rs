@@ -4,7 +4,10 @@ use std::ops::Range;
 
 use aratu_scene::Rect;
 
-use super::{Binding, Host, NodeRef, Tap, with};
+use super::bindings::Binding;
+use super::gestures::Tap;
+use super::nodes::NodeRef;
+use super::{Host, with};
 use crate::element::Prop;
 use crate::rich::Span;
 

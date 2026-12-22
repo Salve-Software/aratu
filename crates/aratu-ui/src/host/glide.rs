@@ -7,8 +7,9 @@ use aratu_reactive::Signal;
 use super::baking::{BAKE_STEP, MOST_STEPS};
 use super::elastic::Elastic;
 use super::momentum::Momentum;
-use super::{Heights, Host};
+use super::{Host, with};
 use crate::clock;
+use crate::heights::Heights;
 
 /// How long a row is mounted before it comes into sight, at least.
 const LEAD: Duration = Duration::from_millis(50);
@@ -317,4 +318,9 @@ impl Host {
             .visible(top, top + f64::from(frame.h), rows.gap);
         rows.window.0 <= first && last <= rows.window.1
     }
+}
+
+/// When a scroll element the scene takes along needs rows mounted, or comes to rest.
+pub(crate) fn glide_due() -> Option<Instant> {
+    with(|host| host.glide_due(clock::now()))
 }

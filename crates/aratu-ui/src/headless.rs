@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 use aratu_scene::Scene;
 use aratu_shell::{Access, Key, Modifiers, Pointer, Role};
 
-use crate::{Element, animation, back, background, clock, host, task, timer};
+use crate::host::{access, gestures, mounting, placing, scrolling, writing};
+use crate::{Element, animation, back, background, clock, task, timer};
 
 const FRAME: f64 = 1.0 / 120.0;
 const FINGER: Pointer = Pointer::Touch(0);
@@ -25,7 +26,7 @@ impl Headless {
     pub fn new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element) -> Self {
         let epoch = Instant::now();
         clock::tell(Some(epoch));
-        host::reset();
+        mounting::reset();
         animation::reset();
         let mut app = Self {
             scene: Scene::new(),
@@ -33,7 +34,7 @@ impl Headless {
             clock: 0.0,
             epoch,
         };
-        host::mount(&mut app.scene, root());
+        mounting::mount(&mut app.scene, root());
         app.flush();
         app
     }
@@ -44,7 +45,7 @@ impl Headless {
 
     /// What is on the screen, in reading order, as an assistive technology is told it.
     pub fn elements(&self) -> Vec<Access> {
-        let mut elements = host::access();
+        let mut elements = access::access();
         elements.retain(|element| element.scroll.is_none());
         elements
     }
@@ -81,34 +82,34 @@ impl Headless {
     }
 
     pub fn tap_at(&mut self, x: f32, y: f32) {
-        host::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
+        gestures::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
         self.flush();
         self.advance(0.05);
-        host::finger_up(&self.scene, FINGER, [x, y], self.clock);
+        gestures::finger_up(&self.scene, FINGER, [x, y], self.clock);
         self.flush();
     }
 
     /// Keeps a finger on the element that says `label` for as long as a long press takes.
     pub fn hold(&mut self, label: &str) {
         let [x, y] = self.middle_of(label);
-        host::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
+        gestures::finger_down(&mut self.scene, FINGER, [x, y], self.clock);
         self.advance(0.6);
-        host::finger_up(&self.scene, FINGER, [x, y], self.clock);
+        gestures::finger_up(&self.scene, FINGER, [x, y], self.clock);
         self.flush();
     }
 
     /// Drags a finger from one point to another in `seconds`, and lifts it there.
     pub fn drag(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
         let steps = (f64::from(seconds) / FRAME).ceil().max(2.0) as u32;
-        host::finger_down(&mut self.scene, FINGER, from, self.clock);
+        gestures::finger_down(&mut self.scene, FINGER, from, self.clock);
         for step in 1..=steps {
             self.advance(FRAME);
             let part = step as f32 / steps as f32;
             let [x, y] = [0, 1].map(|at| from[at] + (to[at] - from[at]) * part);
-            host::finger_move(FINGER, [x, y], self.clock);
+            gestures::finger_move(FINGER, [x, y], self.clock);
             self.flush();
         }
-        host::finger_up(&self.scene, FINGER, to, self.clock);
+        gestures::finger_up(&self.scene, FINGER, to, self.clock);
         self.flush();
     }
 
@@ -123,24 +124,24 @@ impl Headless {
         };
         let fingers = [(FINGER, -1.0), (Pointer::Touch(1), 1.0)];
         for (finger, side) in fingers {
-            host::finger_down(&mut self.scene, finger, at(0.0, side), self.clock);
+            gestures::finger_down(&mut self.scene, finger, at(0.0, side), self.clock);
         }
         for step in 1..=steps {
             self.advance(FRAME);
             for (finger, side) in fingers {
-                host::finger_move(finger, at(step as f32 / steps as f32, side), self.clock);
+                gestures::finger_move(finger, at(step as f32 / steps as f32, side), self.clock);
             }
             self.flush();
         }
         for (finger, side) in fingers {
-            host::finger_up(&self.scene, finger, at(1.0, side), self.clock);
+            gestures::finger_up(&self.scene, finger, at(1.0, side), self.clock);
         }
         self.flush();
     }
 
     /// What is selected in the field or the selectable text that has the focus, if one has it.
     pub fn selected(&self) -> Option<String> {
-        let state = host::text_input()?.state;
+        let state = writing::text_input()?.state;
         let ends = [state.anchor, state.cursor];
         let [from, to] = [ends[0].min(ends[1]), ends[0].max(ends[1])];
         Some(state.text.get(from..to)?.to_owned())
@@ -148,12 +149,12 @@ impl Headless {
 
     /// Types into the focused field.
     pub fn type_text(&mut self, text: &str) {
-        host::type_text(text);
+        writing::type_text(text);
         self.flush();
     }
 
     pub fn press_key(&mut self, key: Key, modifiers: Modifiers) {
-        host::key(key, modifiers);
+        writing::key(key, modifiers);
         self.flush();
     }
 
@@ -193,9 +194,9 @@ impl Headless {
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::tell(Some(self.epoch + Duration::from_secs_f64(self.clock)));
-        host::hold(self.clock);
+        gestures::hold(self.clock);
         timer::run_due(clock::now());
-        let coasting = host::coast_for(dt as f32);
+        let coasting = scrolling::coast_for(dt as f32);
         animation::pass(dt as f32);
         self.flush();
         coasting || animation::running()
@@ -204,7 +205,7 @@ impl Headless {
     fn flush(&mut self) {
         task::run_ready();
         let (width, height, scale) = self.size;
-        host::flush(&mut self.scene, width, height, scale);
+        placing::flush(&mut self.scene, width, height, scale);
     }
 }
 

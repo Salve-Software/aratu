@@ -5,16 +5,15 @@ use std::time::Instant;
 use aratu_scene::Scene;
 use aratu_shell::Access;
 
-use crate::{
-    Element, Rgba, Section, SectionRow, Signal, host, mount, row, section_list, signal, text,
-};
+use crate::host::{access, baking, gestures, placing, testing};
+use crate::{Element, Rgba, Section, SectionRow, Signal, mount, row, section_list, signal, text};
 
 const VIEW: (f32, f32) = (200.0, 300.0);
 /// A header of 20 points and five rows of 30: a section takes 170 points.
 const SECTION: f64 = 170.0;
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, VIEW.0, VIEW.1, 1.0);
+    placing::flush(scene, VIEW.0, VIEW.1, 1.0);
 }
 
 fn sections(sticky: bool, position: Signal<f64>, tapped: Signal<Option<SectionRow>>) -> Element {
@@ -58,7 +57,7 @@ fn scroll_to(scene: &mut Scene, position: Signal<f64>, to: f64) {
 
 /// The elements read as `label`.
 fn read(label: &str) -> Vec<Access> {
-    let read = host::access().into_iter();
+    let read = access::access().into_iter();
     read.filter(|access| access.label == label).collect()
 }
 
@@ -106,8 +105,8 @@ fn without_them_headers_scroll_with_their_rows() {
 fn a_tap_on_the_header_at_the_top_is_one_on_its_section() {
     let (mut scene, position, tapped) = open(true);
     scroll_to(&mut scene, position, 3.0 * SECTION + 50.0);
-    let header = host::tappable_at(&scene, 50.0, 5.0).expect("the header");
-    host::tap(header);
+    let header = gestures::tappable_at(&scene, 50.0, 5.0).expect("the header");
+    gestures::tap(header);
     assert_eq!(tapped.get(), Some(SectionRow::Header { section: 3 }));
 }
 
@@ -126,15 +125,15 @@ fn told(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
 fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
     let (mut scene, position, _) = open(true);
     scroll_to(&mut scene, position, 3.0 * SECTION + 50.0);
-    host::drag_begin(&scene, 100.0, 250.0, 0.0);
+    gestures::drag_begin(&scene, 100.0, 250.0, 0.0);
     for step in 1..=5 {
-        host::drag_move(100.0, 250.0 - 40.0 * step as f32, 0.01 * f64::from(step));
+        gestures::drag_move(100.0, 250.0 - 40.0 * step as f32, 0.01 * f64::from(step));
         flush(&mut scene);
     }
-    assert!(host::drag_end(0.05), "it coasts");
+    assert!(gestures::drag_end(0.05), "it coasts");
 
     let start = Instant::now();
-    assert!(host::bake(&mut scene), "the throw is told ahead");
+    assert!(baking::bake(&mut scene), "the throw is told ahead");
     let told = told(&scene);
     let moved = |places: &Vec<f32>| places[0] - places[places.len() - 1];
     let list = told
@@ -160,12 +159,12 @@ fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
     );
     assert!(top[top.len() - 1] > 100.0, "it went along: {top:?}");
 
-    host::thaw_at(start);
+    baking::thaw_at(start);
     flush(&mut scene);
     for step in 1..rows.len() {
-        host::coast(1.0 / 120.0);
+        testing::coast(1.0 / 120.0);
         flush(&mut scene);
-        let top = host::access()
+        let top = access::access()
             .into_iter()
             .find(|access| access.scroll.is_none() && access.frame[1] <= 0.5);
         let top = top.expect("something at the top");

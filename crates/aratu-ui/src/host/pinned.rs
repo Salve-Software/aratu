@@ -1,10 +1,14 @@
 //! Headers that stay at the top of their list while their section is there, until the next one.
 
+use aratu_layout::{Length, Side};
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
-use super::{Axis, Binding, Host, Length, Side, Wanted, hang};
-use crate::element::{Element, column};
+use super::Host;
+use super::bindings::Binding;
+use super::regions::Wanted;
+use super::rows::hang;
+use crate::element::{Axis, Element, column};
 
 /// A copy of a head of a list, in a pane of its own above the rows, which stays at the top.
 pub(super) struct Pinned {

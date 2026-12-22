@@ -6,7 +6,11 @@ use std::time::Duration;
 use aratu_scene::{GlyphStyle, ImageStyle, Layer, Rect, Scene, SlotId, Store};
 use aratu_text::{Change, Emitted, Ink};
 
-use super::{Axis, Host, Label, Pane, Turn, intersection};
+use super::Host;
+use super::labels::Label;
+use super::panes::{Pane, Turn};
+use super::placing::intersection;
+use crate::element::Axis;
 
 /// Rows of a text up to which it goes in the scene whole when any of it is near sight.
 const SHORT: usize = 4;

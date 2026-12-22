@@ -5,7 +5,11 @@ use std::rc::Rc;
 
 use aratu_reactive::{Signal, signal, unowned};
 
-use super::{Aside, Binding, Elastic, Host, Motion, Pane, bind, with};
+use super::bindings::{Binding, Motion, bind};
+use super::elastic::Elastic;
+use super::panes::Pane;
+use super::shift::Aside;
+use super::{Host, with};
 use crate::Spring;
 
 /// How much further than where it has scrolled to a scroll element still shows.

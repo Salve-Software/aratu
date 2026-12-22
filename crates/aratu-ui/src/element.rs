@@ -13,9 +13,9 @@ use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::Spring;
 use crate::heights::Heights;
-use crate::host::{
-    CARET_WIDTH, DoubleTap, Pan, PanAxis, PanSpec, Pinch, PinchHandler, Press, Step, Tap, Tapped,
-};
+use crate::host::fields::CARET_WIDTH;
+use crate::host::gestures::{DoubleTap, Pan, PanAxis, PanSpec, Press, Step, Tap, Tapped};
+use crate::host::pinches::{Pinch, PinchHandler};
 use crate::rich::Span;
 use crate::transition::Passage;
 
@@ -28,6 +28,16 @@ pub(crate) enum Axis {
 pub(crate) enum Prop<T> {
     Fixed(T),
     Reactive(Box<dyn Fn() -> T>),
+}
+
+impl<T> Prop<T> {
+    /// What it is, or `meanwhile` with what tells it from then on.
+    pub(crate) fn split(self, meanwhile: T) -> (T, Option<Box<dyn Fn() -> T>>) {
+        match self {
+            Self::Fixed(value) => (value, None),
+            Self::Reactive(read) => (meanwhile, Some(read)),
+        }
+    }
 }
 
 /// Marks a fixed value in `IntoProp`.
@@ -560,6 +570,20 @@ pub(crate) fn written(content: Content, size: f32) -> Element {
 
 impl Element {
     /// Takes how the element springs to its place, and leaves what that moves it by in its offset.
+    /// Whether it needs a box for a finger to land on, or for the links in its text to.
+    pub(crate) fn is_hit(&self) -> bool {
+        let handlers = self.handlers.as_ref();
+        let text = self.text.as_ref();
+        handlers.is_some_and(|handlers| handlers.are_touched())
+            || text.is_some_and(|text| matches!(text.content, Content::Spans(_)))
+    }
+
+    /// Whether it has something that few elements do, which is kept apart.
+    pub(crate) fn is_noted(&self) -> bool {
+        let shows_view = matches!(self.filling.as_deref(), Some(Filling::Guest(_)));
+        self.motion.is_some() || self.handlers.is_some() || self.access.is_some() || shows_view
+    }
+
     pub(crate) fn take_shift(&mut self) -> Option<Shift> {
         let motion = self.motion.as_mut()?;
         let shift = motion.shift.take()?;

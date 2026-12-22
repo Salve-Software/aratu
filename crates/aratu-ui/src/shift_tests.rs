@@ -1,14 +1,15 @@
 use aratu_scene::Scene;
 
+use crate::host::{baking, placing};
 use crate::{
-    Element, Rgba, Spring, animation, column, host, list, mount, row, scroll, show, signal, text,
+    Element, Rgba, Spring, animation, column, list, mount, row, scroll, show, signal, text,
 };
 
 const MOVED: Rgba = Rgba::rgb(255, 0, 0);
 const OTHER: Rgba = Rgba::rgb(0, 0, 255);
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, 300.0, 400.0, 1.0);
+    placing::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -132,7 +133,7 @@ fn a_view_of_another_size_has_everything_in_place_at_once() {
     let root = column().fill().child(row().grow(1.0)).child(tile(MOVED));
     let mut scene = open(root);
     assert_eq!(moved(&scene), [0.0, 360.0]);
-    host::flush(&mut scene, 300.0, 600.0, 1.0);
+    placing::flush(&mut scene, 300.0, 600.0, 1.0);
     assert_eq!(moved(&scene), [0.0, 560.0]);
     assert!(!animation::running());
 }
@@ -293,7 +294,7 @@ fn the_way_to_a_place_is_told_to_the_scene_at_once() {
     let mut scene = open(root);
     opened.set(true);
     flush(&mut scene);
-    assert!(host::bake(&mut scene));
+    assert!(baking::bake(&mut scene));
     let tracks = scene
         .layers()
         .iter()

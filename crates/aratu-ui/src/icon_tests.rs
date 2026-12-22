@@ -1,6 +1,7 @@
 use aratu_scene::{GlyphStyle, Rect, Rgba, Scene};
 
-use crate::{Align, Element, Headless, Icon, column, host, icon, row, signal, text};
+use crate::host::{mounting, placing, surroundings};
+use crate::{Align, Element, Headless, Icon, column, icon, row, signal, text};
 
 const FULL: Icon = Icon::new("<svg viewBox='0 0 8 8'><path d='M0 0h8v8H0z'/></svg>");
 const TOP: Icon = Icon::new("<svg viewBox='0 0 8 8'><path d='M0 0h8v4H0z'/></svg>");
@@ -14,8 +15,8 @@ fn shown(scene: &Scene) -> Vec<(Rect, GlyphStyle)> {
 
 fn mounted(root: Element) -> Scene {
     let mut scene = Scene::new();
-    host::mount(&mut scene, root);
-    host::flush(&mut scene, 200.0, 100.0, 2.0);
+    mounting::mount(&mut scene, root);
+    placing::flush(&mut scene, 200.0, 100.0, 2.0);
     scene
 }
 
@@ -73,10 +74,10 @@ fn an_icon_grows_with_the_text_and_is_read_only_by_its_name() {
             .child(icon(TOP).accessibility_label("Go up"))
     });
     assert_eq!(app.read(), ["Go up"]);
-    host::set_text_scale(1.5);
+    surroundings::set_text_scale(1.5);
     app.advance(0.01);
     let rect = shown(app.scene())[0].0;
-    host::set_text_scale(1.0);
+    surroundings::set_text_scale(1.0);
     assert_eq!(rect, Rect::new(0.0, 0.0, 30.0, 30.0));
 }
 

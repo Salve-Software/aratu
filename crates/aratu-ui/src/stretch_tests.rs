@@ -1,7 +1,8 @@
 use aratu_scene::{Placement, Rect, Scene};
 
+use crate::host::{baking, placing};
 use crate::{
-    Element, Rgba, Shadow, Signal, Spring, Transition, animation, column, host, image, mount, row,
+    Element, Rgba, Shadow, Signal, Spring, Transition, animation, column, image, mount, row,
     scroll, show, signal, text,
 };
 
@@ -10,7 +11,7 @@ const BELOW: Rgba = Rgba::rgb(0, 0, 255);
 const INSIDE: Rgba = Rgba::rgb(0, 160, 0);
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, 300.0, 400.0, 1.0);
+    placing::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -315,7 +316,7 @@ fn the_way_to_a_size_is_told_to_the_scene_at_once() {
     let mut scene = open(drawer(height));
     height.set(200.0);
     flush(&mut scene);
-    assert!(host::bake(&mut scene));
+    assert!(baking::bake(&mut scene));
     let tracks = scene.layers().iter().filter_map(|layer| layer.track());
     let tracks: Vec<_> = tracks.collect();
     assert_eq!(tracks.len(), 3, "the box, what is in it and what is below");
@@ -395,7 +396,7 @@ fn a_page_at_its_end_goes_along_when_a_box_in_it_closes() {
     height.set(60.0);
     flush(&mut scene);
     assert!(
-        host::bake(&mut scene),
+        baking::bake(&mut scene),
         "the scene is told the way of the page too"
     );
     let ways = scene

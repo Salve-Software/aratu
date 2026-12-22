@@ -1,9 +1,15 @@
 use aratu_reactive::untrack;
 use aratu_scene::{Rect, Transform};
-use aratu_shell::{Access, AccessField, AccessScroll, AccessState, Role};
+use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, AccessState, Role};
 
-use super::{Axis, Field, Host, NodeRef, intersection};
-use crate::element::AccessSpec;
+use super::fields::Field;
+use super::gestures::tap;
+use super::links::{LinkRef, tap_link};
+use super::nodes::NodeRef;
+use super::placing::intersection;
+use super::writing::finish;
+use super::{Host, gestures, with};
+use crate::element::{AccessSpec, Axis};
 use crate::rich::OBJECT;
 
 /// Where a subtree is drawn, what it shows through, its row in a list and where, what scrolls it.
@@ -289,4 +295,45 @@ impl Host {
         }
         self.taps.contains_key(&node) && !self.is_off(node)
     }
+}
+
+/// What assistive technologies may read now.
+pub(crate) fn access() -> Vec<Access> {
+    with(|host| host.access())
+}
+
+/// Does what an assistive technology asks of an element; a tap runs the app's code.
+pub(crate) fn assist(id: u64, action: AccessAction) {
+    let (target, link) = LinkRef::from_id(id);
+    match action {
+        AccessAction::Activate if link.is_some() => link.into_iter().for_each(tap_link),
+        AccessAction::Activate => {
+            if with(|host| host.activate(target)) {
+                tap(target);
+            }
+        }
+        AccessAction::PageBack => with(|host| host.turn_page(target, false)),
+        AccessAction::PageOn => with(|host| host.turn_page(target, true)),
+        AccessAction::Reveal => with(|host| host.reveal(target)),
+        AccessAction::Step(up) => {
+            if with(|host| host.holds(target) && !host.is_off(target.node)) {
+                gestures::call(target, |host| &mut host.steps, |step| step(up));
+            }
+        }
+        AccessAction::Mark { color, width } => with(|host| host.mark(target, color, width)),
+        AccessAction::Write(text) => {
+            let edited = with(|host| host.write_field(target, &text));
+            finish(edited);
+        }
+    }
+}
+
+/// Says that another screen came in, for assistive technologies to go to.
+pub(crate) fn screen_came() {
+    with(|host| host.came = true);
+}
+
+/// Whether another screen came in since the last time this was asked.
+pub(crate) fn take_screen() -> bool {
+    with(|host| std::mem::take(&mut host.came))
 }

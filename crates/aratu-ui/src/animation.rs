@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::{Signal, batch};
 
-use crate::Spring;
-use crate::clock;
-use crate::host::{self, Aside};
+use crate::host::baking;
+use crate::host::shift::Aside;
 use crate::spring::{Response, Responses};
+use crate::{Spring, clock};
 
 /// The part of its way a spring may have left when it comes to rest: a tenth of a point in 400.
 const SETTLED: f64 = 1.0 / 4096.0;
@@ -162,7 +162,7 @@ pub(crate) fn spring_then(
 
 /// Leave the signal at its current value and return whether it was moving.
 pub fn stop_animation(signal: Signal<f32>) -> bool {
-    host::thaw();
+    baking::thaw();
     RUNNING.with_borrow_mut(|running| {
         let before = running.len();
         running.retain(|animation| animation.signal != signal);
@@ -172,7 +172,7 @@ pub fn stop_animation(signal: Signal<f32>) -> bool {
 
 /// Puts signals aside by some distance, and has each spring to zero, on from the speed it had.
 pub(crate) fn spring_back(aside: &[Aside]) {
-    host::thaw();
+    baking::thaw();
     let mut speeds: HashMap<Signal<f32>, f64> =
         aside.iter().map(|(signal, ..)| (*signal, 0.0)).collect();
     RUNNING.with_borrow_mut(|running| {
@@ -206,7 +206,7 @@ fn start(
     motion: impl FnOnce(f64) -> Motion,
     done: Option<Box<dyn FnOnce()>>,
 ) {
-    host::thaw();
+    baking::thaw();
     RUNNING.with_borrow_mut(|running| {
         let previous = running
             .iter()

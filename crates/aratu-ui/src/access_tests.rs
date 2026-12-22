@@ -4,14 +4,14 @@ use std::rc::Rc;
 use aratu_scene::{Image, Scene};
 use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role};
 
+use crate::host::{access, gestures, placing, testing, writing};
 use crate::{
-    column, horizontal_scroll, host, image, list, mount, row, scroll, signal, text, text_area,
-    text_input,
+    column, horizontal_scroll, image, list, mount, row, scroll, signal, text, text_area, text_input,
 };
 
 fn read(scene: &mut Scene) -> Vec<(Role, String, String)> {
-    host::flush(scene, 300.0, 400.0, 1.0);
-    host::access()
+    placing::flush(scene, 300.0, 400.0, 1.0);
+    access::access()
         .into_iter()
         .filter(|access| access.scroll.is_none())
         .map(|access| (access.role, access.label, access.value))
@@ -23,7 +23,7 @@ fn named(role: Role, label: &str) -> (Role, String, String) {
 }
 
 fn find(label: &str) -> Access {
-    host::access()
+    access::access()
         .into_iter()
         .find(|access| access.label == label)
         .unwrap_or_else(|| panic!("no element named {label:?}"))
@@ -161,11 +161,11 @@ fn activating_a_button_taps_it_and_a_field_takes_the_focus() {
         )
         .child(text_input(value).placeholder("Message").width(200.0));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
 
-    host::assist(find("Send").id, AccessAction::Activate);
-    host::assist(find("Message").id, AccessAction::Activate);
-    host::type_text("hi");
+    access::assist(find("Send").id, AccessAction::Activate);
+    access::assist(find("Message").id, AccessAction::Activate);
+    writing::type_text("hi");
 
     assert_eq!(taps.get(), 1);
     assert_eq!(value.get(), "hi", "the field took the focus");
@@ -187,7 +187,7 @@ fn what_scrolls_is_told_with_the_ways_it_can_go_and_turned_by_a_page() {
     mount(&mut scene, root, 300.0, 400.0, 1.0);
 
     let ways = || {
-        let read = host::access().into_iter();
+        let read = access::access().into_iter();
         let scrolls = read.filter_map(|one| Some((one.id, one.inside, one.scroll?)));
         scrolls.collect::<Vec<_>>()
     };
@@ -206,24 +206,24 @@ fn what_scrolls_is_told_with_the_ways_it_can_go_and_turned_by_a_page() {
     assert_eq!(find("Card 1").inside, Some(1));
     assert_eq!(find("Still").inside, None, "it has nowhere to go");
 
-    host::assist(inner, AccessAction::PageOn);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    access::assist(inner, AccessAction::PageOn);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!((down.get(), across.get()), (0.0, 255.0));
-    host::assist(outer, AccessAction::PageOn);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    access::assist(outer, AccessAction::PageOn);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(down.get(), 170.0, "most of 200 points");
     let now = |ways: Vec<_>| ways.iter().map(goes).collect::<Vec<_>>();
     let shelf_gone = "the shelf is out of sight";
     assert_eq!(now(ways()), [(None, true, true)], "{shelf_gone}");
     for _ in 0..9 {
-        host::assist(outer, AccessAction::PageOn);
-        host::flush(&mut scene, 300.0, 400.0, 1.0);
+        access::assist(outer, AccessAction::PageOn);
+        placing::flush(&mut scene, 300.0, 400.0, 1.0);
     }
     assert_eq!(now(ways()), [(None, true, false)]);
-    host::assist(outer, AccessAction::PageBack);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    access::assist(outer, AccessAction::PageBack);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(down.get(), 640.0 - 170.0);
-    host::assist(inner + (1 << 32), AccessAction::PageOn);
+    access::assist(inner + (1 << 32), AccessAction::PageOn);
 }
 
 #[test]
@@ -245,8 +245,8 @@ fn a_field_is_told_with_what_it_takes_to_write_in_it() {
     };
 
     assert_eq!(find("Notes").field, told(None, false, true));
-    host::assist(find("Password").id, AccessAction::Activate);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    access::assist(find("Password").id, AccessAction::Activate);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(find("Password").field, told(Some([3, 3]), true, false));
     assert_eq!(find("Notes").field, told(None, false, true));
     assert_eq!(find("Beside").field, None);
@@ -263,7 +263,7 @@ fn an_element_is_told_by_the_part_of_it_in_sight() {
         .child(row().height(50.0).shrink(0.0))
         .child(list);
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     let along = |label: &str| {
         let [_, y, _, height] = find(label).frame;
         (y, height)
@@ -272,7 +272,7 @@ fn an_element_is_told_by_the_part_of_it_in_sight() {
     assert_eq!(along("Row 1"), (90.0, 40.0));
     assert_eq!(along("Row 2"), (130.0, 20.0), "cut at the foot of the list");
     position.set(30.0);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(along("Row 0"), (50.0, 10.0), "cut under what is above it");
 }
 
@@ -287,8 +287,8 @@ fn an_element_half_out_of_sight_is_scrolled_until_it_is_whole() {
     let root = column().fill().child(page.child(shelf.shrink(0.0)));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
     let mut reveal = |label: &str| {
-        host::assist(find(label).id, AccessAction::Reveal);
-        host::flush(&mut scene, 300.0, 400.0, 1.0);
+        access::assist(find(label).id, AccessAction::Reveal);
+        placing::flush(&mut scene, 300.0, 400.0, 1.0);
         find(label).frame
     };
 
@@ -298,10 +298,10 @@ fn an_element_half_out_of_sight_is_scrolled_until_it_is_whole() {
     reveal("Row 4");
     assert_eq!(down.get(), before, "it was whole already");
     down.set(10_000.0);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     let mut reveal = |label: &str| {
-        host::assist(find(label).id, AccessAction::Reveal);
-        host::flush(&mut scene, 300.0, 400.0, 1.0);
+        access::assist(find(label).id, AccessAction::Reveal);
+        placing::flush(&mut scene, 300.0, 400.0, 1.0);
         find(label).frame
     };
     let [x, _, width, _] = reveal("Card 3");
@@ -309,8 +309,8 @@ fn an_element_half_out_of_sight_is_scrolled_until_it_is_whole() {
     assert_eq!(across.get(), 20.0);
 
     let gone = find("Card 0").id + (1 << 32);
-    host::assist(gone, AccessAction::Reveal);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    access::assist(gone, AccessAction::Reveal);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(across.get(), 20.0, "the element of this id is gone");
 }
 
@@ -323,27 +323,27 @@ fn a_page_turned_while_a_list_coasts_stops_it_there() {
     });
     let root = column().fill().child(rows.fill().position(position));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    let flush = |scene: &mut Scene| host::flush(scene, 300.0, 400.0, 1.0);
+    let flush = |scene: &mut Scene| placing::flush(scene, 300.0, 400.0, 1.0);
     flush(&mut scene);
-    let page = host::access()[0].id;
+    let page = access::access()[0].id;
 
-    host::drag_begin(&scene, 150.0, 300.0, 0.0);
+    gestures::drag_begin(&scene, 150.0, 300.0, 0.0);
     for step in 1..=5 {
         let at = 0.01 * f64::from(step);
-        host::drag_move(150.0, 300.0 - 40.0 * step as f32, at);
+        gestures::drag_move(150.0, 300.0 - 40.0 * step as f32, at);
         flush(&mut scene);
     }
-    assert!(host::drag_end(0.05), "it coasts");
+    assert!(gestures::drag_end(0.05), "it coasts");
     let let_go = position.get();
-    host::coast(1.0 / 60.0);
+    testing::coast(1.0 / 60.0);
     flush(&mut scene);
     let coasted = position.get();
     assert!(coasted > let_go);
-    host::assist(page, AccessAction::PageOn);
+    access::assist(page, AccessAction::PageOn);
     flush(&mut scene);
     let turned = position.get();
     assert!((turned - coasted - 340.0).abs() < 0.01);
-    host::coast(1.0 / 60.0);
+    testing::coast(1.0 / 60.0);
     flush(&mut scene);
     assert_eq!(position.get(), turned, "where the page was turned to");
 }
@@ -379,8 +379,8 @@ fn a_text_written_whole_takes_the_place_of_what_a_field_held() {
         .child(text_input(city).placeholder("City").width(200.0));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
     let mut write = |label: &str, text: &str| {
-        host::assist(find(label).id, AccessAction::Write(text.to_owned()));
-        host::flush(&mut scene, 300.0, 400.0, 1.0);
+        access::assist(find(label).id, AccessAction::Write(text.to_owned()));
+        placing::flush(&mut scene, 300.0, 400.0, 1.0);
         let field = find(label);
         (field.value, field.field.and_then(|field| field.selection))
     };
@@ -392,16 +392,16 @@ fn a_text_written_whole_takes_the_place_of_what_a_field_held() {
         "one line, and no focus"
     );
     assert_eq!(name.get(), "Maré baixa 🦀");
-    host::assist(find("City").id, AccessAction::Activate);
+    access::assist(find("City").id, AccessAction::Activate);
     let written = write("City", "Paraty 🦀");
     assert_eq!(
         written,
         ("Paraty 🦀".into(), Some([9, 9])),
         "in UTF-16 units"
     );
-    host::type_text("!");
+    writing::type_text("!");
     assert_eq!(city.get(), "Paraty 🦀!", "the cursor was left at the end");
-    host::assist(
+    access::assist(
         find("City").id + (1 << 32),
         AccessAction::Write("no".into()),
     );
@@ -420,9 +420,9 @@ fn what_scrolls_is_read_where_it_is_among_the_rest() {
         .child(rows.height(80.0))
         .child(text("Below").height(20.0).shrink(0.0));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
 
-    let read = host::access();
+    let read = access::access();
     let labels: Vec<_> = read.iter().map(|one| one.label.as_str()).collect();
     assert_eq!(labels, ["Inbox", "", "Row 0", "Row 1", "Below"]);
     let inside: Vec<_> = read.iter().map(|one| one.inside).collect();
@@ -442,8 +442,8 @@ fn an_element_that_shows_another_row_is_told_apart_from_what_it_was() {
 
     for scrolled in (0..60).map(|step| f64::from(step) * 40.0) {
         position.set(scrolled);
-        host::flush(&mut scene, 300.0, 400.0, 1.0);
-        for one in host::access() {
+        placing::flush(&mut scene, 300.0, 400.0, 1.0);
+        for one in access::access() {
             let label = told.entry((one.id, one.row)).or_insert(one.label.clone());
             assert_eq!(*label, one.label, "at {scrolled}");
         }
@@ -496,25 +496,25 @@ fn a_switch_a_tab_and_a_slider_say_what_they_are_now() {
 
     let switch = find("Wi-Fi");
     assert_eq!(switch.state.checked, Some(false));
-    host::assist(switch.id, AccessAction::Activate);
-    host::flush(&mut scene, 300.0, 400.0, 1.0);
+    access::assist(switch.id, AccessAction::Activate);
+    placing::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(find("Wi-Fi").state.checked, Some(true), "read anew");
 
     assert!(find("Inbox").state.picked && !find("Sent").state.picked);
-    host::assist(find("Sent").id, AccessAction::Activate);
+    access::assist(find("Sent").id, AccessAction::Activate);
     assert!(!find("Inbox").state.picked && find("Sent").state.picked);
 
     let slider = find("Volume");
     assert!(slider.state.steps && slider.role == Role::Button);
     assert_eq!(slider.value, "50%");
-    host::assist(slider.id, AccessAction::Step(true));
-    host::assist(slider.id, AccessAction::Step(true));
-    host::assist(slider.id, AccessAction::Step(false));
+    access::assist(slider.id, AccessAction::Step(true));
+    access::assist(slider.id, AccessAction::Step(true));
+    access::assist(slider.id, AccessAction::Step(false));
     assert_eq!(find("Volume").value, "60%");
 
     let send = find("Send");
     assert!(send.state.off && send.state.checked.is_none());
-    host::assist(send.id, AccessAction::Activate);
+    access::assist(send.id, AccessAction::Activate);
     assert!(!sending.get(), "what is off does nothing");
     assert!(!find("Wi-Fi").state.off);
 }
@@ -532,7 +532,7 @@ fn a_list_says_how_many_it_has_and_where_each_row_is() {
         400.0,
         1.0,
     );
-    let read = host::access();
+    let read = access::access();
     let scroll = read
         .iter()
         .find_map(|access| access.scroll)

@@ -3,10 +3,13 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use super::{Axis, Host, Pane, snap};
 use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Track};
 
+use super::panes::Pane;
+use super::placing::snap;
+use super::{Host, with};
 use crate::clock;
+use crate::element::Axis;
 
 const INSET: f32 = 2.0;
 const WIDTH: f32 = 3.0;
@@ -88,6 +91,13 @@ impl Indicator {
 }
 
 impl Host {
+    /// Has a scroll element show how far it went, over all that is in it.
+    pub(super) fn add_indicator(&mut self, scene: &mut Scene, pane: usize, color: Rgba) {
+        let layer = scene.insert_layer(self.top_of(scene, pane));
+        self.pane_of_layer.insert(layer, pane);
+        self.panes[pane].indicator = Some(Indicator::new(scene, layer, color));
+    }
+
     fn thumbs(&self) -> impl Iterator<Item = &Indicator> {
         let panes = self.pane_order.iter();
         panes.filter_map(|pane| self.panes[*pane].indicator.as_ref())
@@ -126,6 +136,11 @@ fn thumb(axis: Axis, viewport: Rect, position: f64, extent: f64) -> Rect {
         Axis::Vertical => Rect::new(viewport.x + edge, viewport.y + start, WIDTH, length),
         Axis::Horizontal => Rect::new(viewport.x + start, viewport.y + edge, length, WIDTH),
     }
+}
+
+/// When a scroll indicator has been in sight for long enough.
+pub(crate) fn thumb_due() -> Option<Instant> {
+    with(|host| host.thumb_due())
 }
 
 #[cfg(test)]

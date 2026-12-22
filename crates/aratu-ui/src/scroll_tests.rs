@@ -2,7 +2,8 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{LayerId, Rect, Scene};
 
-use crate::{Element, Rgba, Signal, horizontal_scroll, host, mount, row, scroll, show, signal};
+use crate::host::{gestures, indicator, placing, scrolling, testing};
+use crate::{Element, Rgba, Signal, horizontal_scroll, mount, row, scroll, show, signal};
 
 fn strip(position: Signal<f64>) -> Element {
     horizontal_scroll()
@@ -28,8 +29,8 @@ fn horizontal_scrolling_only_changes_the_layer_offset() {
     let layer = scene.hit_test(5.0, 4.0).unwrap().layer;
     scene[layer].quads.flush_rects(|_, _| {});
     scene[layer].quads.flush_styles(|_, _| {});
-    assert!(host::scroll_at(&scene, 25.0, 25.0, 65.0, 2.0));
-    assert_eq!(host::flush(&mut scene, 100.0, 80.0, 1.0), 0);
+    assert!(scrolling::scroll_at(&scene, 25.0, 25.0, 65.0, 2.0));
+    assert_eq!(placing::flush(&mut scene, 100.0, 80.0, 1.0), 0);
     assert_eq!(position.get(), 65.0);
     assert_eq!(scene[layer].offset(), [-65.0, 0.0]);
     assert!(!scene[layer].quads.is_dirty());
@@ -39,7 +40,7 @@ fn horizontal_scrolling_only_changes_the_layer_offset() {
         Rgba::WHITE
     );
     assert!(scene.hit_test(110.0, 4.0).is_none());
-    assert!(!host::scroll_at(&scene, 110.0, 4.0, 10.0, 0.0));
+    assert!(!scrolling::scroll_at(&scene, 110.0, 4.0, 10.0, 0.0));
 }
 
 #[test]
@@ -54,10 +55,10 @@ fn horizontal_extent_includes_both_padding_edges() {
         1.0,
     );
     assert_eq!(position.get(), 190.0);
-    host::flush(&mut scene, 160.0, 80.0, 1.0);
+    placing::flush(&mut scene, 160.0, 80.0, 1.0);
     assert_eq!(position.get(), 130.0);
     position.set(-40.0);
-    host::flush(&mut scene, 160.0, 80.0, 1.0);
+    placing::flush(&mut scene, 160.0, 80.0, 1.0);
     assert_eq!(position.get(), 0.0);
 }
 
@@ -66,14 +67,14 @@ fn wheel_input_uses_the_matching_ancestor_and_intersects_clips() {
     let mut scene = Scene::new();
     let (x, y) = (signal(0.0), signal(0.0));
     mount(&mut scene, nested(x, y), 100.0, 100.0, 1.0);
-    assert!(host::scroll_at(&scene, 20.0, 20.0, 30.0, 1.0));
-    assert!(host::scroll_at(&scene, 20.0, 20.0, 1.0, 25.0));
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert!(scrolling::scroll_at(&scene, 20.0, 20.0, 30.0, 1.0));
+    assert!(scrolling::scroll_at(&scene, 20.0, 20.0, 1.0, 25.0));
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!((x.get(), y.get()), (30.0, 25.0));
     let layer = scene.hit_test(10.0, 10.0).unwrap().layer;
     assert_eq!(scene[layer].offset(), [-30.0, -25.0]);
     assert_eq!(scene[layer].clip(), Some(Rect::new(0.0, 0.0, 100.0, 45.0)));
-    assert!(!host::scroll_at(&scene, 10.0, 50.0, 50.0, 0.0));
+    assert!(!scrolling::scroll_at(&scene, 10.0, 50.0, 50.0, 0.0));
 }
 
 #[test]
@@ -81,22 +82,22 @@ fn a_drag_keeps_its_axis_when_the_finger_changes_direction() {
     let mut scene = Scene::new();
     let (x, y) = (signal(0.0), signal(0.0));
     mount(&mut scene, nested(x, y), 100.0, 100.0, 1.0);
-    assert!(!host::drag_begin(&scene, 90.0, 60.0, 0.0));
-    assert!(!host::drag_move(89.0, 58.0, 0.01));
-    assert!(host::drag_move(70.0, 59.0, 0.02));
-    assert!(host::drag_move(50.0, 5.0, 0.04));
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert!(!gestures::drag_begin(&scene, 90.0, 60.0, 0.0));
+    assert!(!gestures::drag_move(89.0, 58.0, 0.01));
+    assert!(gestures::drag_move(70.0, 59.0, 0.02));
+    assert!(gestures::drag_move(50.0, 5.0, 0.04));
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!((x.get(), y.get()), (20.0, 0.0));
-    assert!(host::drag_end(0.05));
-    assert!(host::coast(0.01));
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert!(gestures::drag_end(0.05));
+    assert!(testing::coast(0.01));
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(x.get() > 20.0);
     assert_eq!(y.get(), 0.0);
-    assert!(host::drag_begin(&scene, 90.0, 60.0, 1.0));
-    assert!(!host::coast(0.01));
-    assert!(host::drag_move(89.0, 40.0, 1.02));
-    assert!(host::drag_move(89.0, 20.0, 1.04));
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert!(gestures::drag_begin(&scene, 90.0, 60.0, 1.0));
+    assert!(!testing::coast(0.01));
+    assert!(gestures::drag_move(89.0, 40.0, 1.02));
+    assert!(gestures::drag_move(89.0, 20.0, 1.04));
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(y.get(), 20.0);
 }
 
@@ -112,27 +113,27 @@ fn pulling_past_the_start_moves_the_layer_without_changing_the_position() {
     let layer = scene.hit_test(5.0, 5.0).expect("first row").layer;
     scene[layer].quads.flush_rects(|_, _| {});
     scene[layer].quads.flush_styles(|_, _| {});
-    assert!(!host::drag_begin(&scene, 50.0, 20.0, 0.0));
-    assert!(host::drag_move(50.0, 40.0, 0.02));
-    assert!(host::drag_move(50.0, 80.0, 0.06));
-    assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+    assert!(!gestures::drag_begin(&scene, 50.0, 20.0, 0.0));
+    assert!(gestures::drag_move(50.0, 40.0, 0.02));
+    assert!(gestures::drag_move(50.0, 80.0, 0.06));
+    assert_eq!(placing::flush(&mut scene, 100.0, 100.0, 1.0), 0);
     let offset = scene[layer].offset()[1];
     assert!(offset > 0.0 && offset < 40.0);
     assert_eq!(position.get(), 0.0);
     assert!(scene.hit_test(5.0, 1.0).is_none());
     assert!(!scene[layer].quads.is_dirty());
-    assert!(!host::coast(0.01), "the finger still holds the list");
+    assert!(!testing::coast(0.01), "the finger still holds the list");
 
     assert!(
-        host::drag_end(0.3),
+        gestures::drag_end(0.3),
         "a stationary release also springs back"
     );
     for _ in 0..120 {
-        if !host::coast(1.0 / 120.0) {
+        if !testing::coast(1.0 / 120.0) {
             break;
         }
     }
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(scene[layer].offset(), [0.0, 0.0]);
     assert_eq!(position.get(), 0.0);
     assert!(!scene[layer].quads.is_dirty());
@@ -150,14 +151,14 @@ fn a_horizontal_fling_bounces_at_the_end_without_exporting_overscroll() {
         1.0,
     );
     let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
-    assert!(!host::drag_begin(&scene, 90.0, 40.0, 0.0));
-    assert!(host::drag_move(70.0, 40.0, 0.02));
-    assert!(host::drag_move(60.0, 40.0, 0.03));
-    assert!(host::drag_end(0.04));
+    assert!(!gestures::drag_begin(&scene, 90.0, 40.0, 0.0));
+    assert!(gestures::drag_move(70.0, 40.0, 0.02));
+    assert!(gestures::drag_move(60.0, 40.0, 0.03));
+    assert!(gestures::drag_end(0.04));
     let mut bounced = false;
     for _ in 0..240 {
-        let moving = host::coast(1.0 / 120.0);
-        host::flush(&mut scene, 100.0, 80.0, 1.0);
+        let moving = testing::coast(1.0 / 120.0);
+        placing::flush(&mut scene, 100.0, 80.0, 1.0);
         let [x, y] = scene[layer].offset();
         bounced |= x < -160.0;
         assert_eq!(y, 0.0);
@@ -183,16 +184,16 @@ fn a_programmatic_jump_cancels_the_edge_return() {
         1.0,
     );
     let layer = scene.hit_test(5.0, 5.0).expect("visible strip").layer;
-    host::drag_begin(&scene, 15.0, 40.0, 0.0);
-    assert!(host::drag_move(35.0, 40.0, 0.02));
-    assert!(host::drag_move(85.0, 40.0, 0.06));
-    assert!(host::drag_end(0.3));
-    host::flush(&mut scene, 100.0, 80.0, 1.0);
+    gestures::drag_begin(&scene, 15.0, 40.0, 0.0);
+    assert!(gestures::drag_move(35.0, 40.0, 0.02));
+    assert!(gestures::drag_move(85.0, 40.0, 0.06));
+    assert!(gestures::drag_end(0.3));
+    placing::flush(&mut scene, 100.0, 80.0, 1.0);
     assert!(scene[layer].offset()[0] > 0.0);
 
     position.set(50.0);
-    host::flush(&mut scene, 100.0, 80.0, 1.0);
-    assert!(!host::coast(1.0 / 60.0));
+    placing::flush(&mut scene, 100.0, 80.0, 1.0);
+    assert!(!testing::coast(1.0 / 60.0));
     assert_eq!(scene[layer].offset(), [-50.0, 0.0]);
 }
 
@@ -215,16 +216,16 @@ fn an_indicator_moves_without_rewriting_its_quad_or_intercepting_taps() {
     let overlay = *scene.order().last().unwrap();
     assert!(!scene[overlay].hit_testable());
     assert_eq!(scene[overlay].offset(), [95.0, 2.0]);
-    let node = host::tappable_at(&scene, 96.0, 6.0).expect("content beneath the indicator");
-    host::tap(node);
+    let node = gestures::tappable_at(&scene, 96.0, 6.0).expect("content beneath the indicator");
+    gestures::tap(node);
     assert!(tapped.get());
     scene[overlay].quads.flush_rects(|_, _| {});
     scene[overlay].quads.flush_styles(|_, _| {});
     position.set(100.0);
-    assert_eq!(host::flush(&mut scene, 100.0, 100.0, 1.0), 0);
+    assert_eq!(placing::flush(&mut scene, 100.0, 100.0, 1.0), 0);
     assert_eq!(scene[overlay].offset(), [95.0, 50.0]);
     assert!(!scene[overlay].quads.is_dirty());
-    host::flush(&mut scene, 100.0, 300.0, 1.0);
+    placing::flush(&mut scene, 100.0, 300.0, 1.0);
     assert_eq!(scene[overlay].offset(), [0.0, 0.0]);
     scene[overlay]
         .quads
@@ -250,28 +251,28 @@ fn a_thumb_fades_a_while_after_its_content_rests() {
     let position = signal(0.0);
     let (mut scene, thumb) = with_thumb(position, 1_000.0);
     assert_eq!(scene[thumb].opacity(), 1.0, "there is more to see");
-    let stay = |after: Instant| host::thumb_due().expect("it will fade") - after;
+    let stay = |after: Instant| indicator::thumb_due().expect("it will fade") - after;
     let first = stay(Instant::now()).as_millis();
     assert!((500..=1_200).contains(&first), "{first} ms at first");
 
     let moved = Instant::now();
     position.set(300.0);
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     let later = stay(moved).as_millis();
     assert!((300..1_000).contains(&later), "{later} ms from then on");
-    host::fade_thumbs_after(&mut scene, Duration::ZERO);
+    testing::fade_thumbs_after(&mut scene, Duration::ZERO);
     assert!(scene[thumb].track().is_none(), "too soon");
 
-    host::fade_thumbs_after(&mut scene, Duration::from_millis(400));
+    testing::fade_thumbs_after(&mut scene, Duration::from_millis(400));
     let track = scene[thumb].track().expect("on its way out");
     let shown: Vec<f32> = track.places().iter().map(|place| place.opacity).collect();
     assert_eq!(shown, [1.0, 0.0]);
-    assert_eq!(host::thumb_due(), None, "nothing else to wake for");
+    assert_eq!(indicator::thumb_due(), None, "nothing else to wake for");
 
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(scene[thumb].track().is_some(), "a flush lets it go on");
     position.set(310.0);
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(
         (scene[thumb].opacity(), scene[thumb].track().is_none()),
         (1.0, true)
@@ -290,10 +291,10 @@ fn a_thumb_that_went_stays_away_while_its_screen_moves() {
         .child(screen.offset(move || [across.get(), 0.0]));
     mount(&mut scene, root, 100.0, 100.0, 1.0);
     let thumb = *scene.order().last().expect("the thumb's layer");
-    host::fade_thumbs_after(&mut scene, Duration::from_secs(2));
+    testing::fade_thumbs_after(&mut scene, Duration::from_secs(2));
 
     across.set(40.0);
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     let place = scene[thumb].placement();
     assert_eq!((place.offset, place.opacity), ([135.0, 2.0], 0.0));
     assert!(scene[thumb].track().is_none());
@@ -302,7 +303,7 @@ fn a_thumb_that_went_stays_away_while_its_screen_moves() {
 #[test]
 fn a_thumb_with_nothing_to_scroll_asks_for_nothing() {
     let (_scene, _) = with_thumb(signal(0.0), 60.0);
-    assert_eq!(host::thumb_due(), None);
+    assert_eq!(indicator::thumb_due(), None);
 }
 
 #[test]
@@ -319,11 +320,11 @@ fn rows_mounted_later_stay_below_the_thumb() {
     mount(&mut scene, root, 100.0, 100.0, 1.0);
     let overlay = *scene.order().last().unwrap();
     count.set(100);
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(scene.order().last(), Some(&overlay));
     assert_eq!(scene[overlay].offset(), [95.0, 2.0]);
     count.set(0);
-    host::flush(&mut scene, 100.0, 100.0, 1.0);
+    placing::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(scene.order().last(), Some(&overlay));
     assert_eq!(scene[overlay].offset(), [0.0, 0.0]);
 }
@@ -344,11 +345,11 @@ fn an_unmounted_scroll_pane_releases_its_indicator_layer() {
     let initial = scene.order().len();
     for _ in 0..4 {
         open.set(true);
-        host::flush(&mut scene, 100.0, 80.0, 1.0);
+        placing::flush(&mut scene, 100.0, 80.0, 1.0);
         let thumb = *scene.order().last().unwrap();
         assert_eq!(scene[thumb].offset(), [2.0, 75.0]);
         open.set(false);
-        host::flush(&mut scene, 100.0, 80.0, 1.0);
+        placing::flush(&mut scene, 100.0, 80.0, 1.0);
         assert_eq!(scene.order().len(), initial);
         assert!(scene.order().iter().all(|id| scene[*id].hit_testable()));
     }

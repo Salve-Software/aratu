@@ -2,7 +2,8 @@
 
 use aratu_scene::Rect;
 
-use super::{Axis, Host};
+use super::Host;
+use crate::element::Axis;
 
 /// How far from the edges of a scroll element what is shown is kept, along and across the text.
 const MARGIN: [f32; 2] = [0.0, 8.0];

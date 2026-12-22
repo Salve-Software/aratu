@@ -2,13 +2,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_scene::Scene;
-
 use aratu_shell::BackPreview;
 
 use crate::back::{go_back, leads_somewhere, preview};
+use crate::host::{access, gestures, placing};
 use crate::{
-    Element, Rgba, Signal, Stack, animation, column, host, mount, on_cleanup, row, signal, stack,
-    text,
+    Element, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, signal, stack, text,
 };
 
 const WIDTH: f32 = 400.0;
@@ -42,7 +41,7 @@ fn screen(color: usize) -> Element {
 }
 
 fn flush(scene: &mut Scene) -> usize {
-    host::flush(scene, WIDTH, 800.0, 1.0)
+    placing::flush(scene, WIDTH, 800.0, 1.0)
 }
 
 fn settle(scene: &mut Scene) {
@@ -167,21 +166,21 @@ fn a_finger_drags_the_screen_away_and_lets_it_go_on() {
     nav.push(1);
     settle(&mut scene);
 
-    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    host::pointer_move(40.0, 400.0, 0.1);
-    host::pointer_move(140.0, 400.0, 0.2);
+    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    gestures::pointer_move(40.0, 400.0, 0.1);
+    gestures::pointer_move(140.0, 400.0, 0.2);
     flush(&mut scene);
     assert_eq!(shown(&scene), [(0, -90.0), (1, 100.0)], "under the finger");
 
-    host::pointer_up(&scene, 140.0, 400.0, 0.5);
+    gestures::pointer_up(&scene, 140.0, 400.0, 0.5);
     assert_eq!(nav.depth(), 2, "a quarter of the way, at rest: it returns");
     settle(&mut scene);
     assert_eq!(shown(&scene), [(1, 0.0)]);
 
-    host::pointer_down(&mut scene, 20.0, 400.0, true, 1.0);
-    host::pointer_move(40.0, 400.0, 1.01);
-    host::pointer_move(140.0, 400.0, 1.05);
-    host::pointer_up(&scene, 140.0, 400.0, 1.06);
+    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 1.0);
+    gestures::pointer_move(40.0, 400.0, 1.01);
+    gestures::pointer_move(140.0, 400.0, 1.05);
+    gestures::pointer_up(&scene, 140.0, 400.0, 1.06);
     assert_eq!(nav.depth(), 1, "as far, but thrown");
     settle(&mut scene);
     assert_eq!(shown(&scene), [(0, 0.0)]);
@@ -232,10 +231,10 @@ fn a_drag_the_system_takes_puts_the_screen_back() {
     nav.push(1);
     settle(&mut scene);
 
-    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    host::pointer_move(40.0, 400.0, 0.01);
-    host::pointer_move(340.0, 400.0, 0.05);
-    host::pointer_cancel();
+    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    gestures::pointer_move(40.0, 400.0, 0.01);
+    gestures::pointer_move(340.0, 400.0, 0.05);
+    gestures::pointer_cancel();
     settle(&mut scene);
 
     assert_eq!((nav.depth(), shown(&scene)), (2, vec![(1, 0.0)]));
@@ -248,10 +247,10 @@ fn a_drag_does_nothing_where_the_platform_goes_back_otherwise() {
     nav.push(1);
     settle(&mut scene);
 
-    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    host::pointer_move(200.0, 400.0, 0.01);
-    host::pointer_move(300.0, 400.0, 0.02);
-    host::pointer_up(&scene, 300.0, 400.0, 0.03);
+    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    gestures::pointer_move(200.0, 400.0, 0.01);
+    gestures::pointer_move(300.0, 400.0, 0.02);
+    gestures::pointer_up(&scene, 300.0, 400.0, 0.03);
     flush(&mut scene);
 
     assert_eq!(shown(&scene), [(1, 0.0)]);
@@ -338,8 +337,8 @@ fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
     });
     mount(&mut scene, root, WIDTH, 800.0, 1.0);
     let tap = |scene: &mut Scene, at: f64| {
-        host::pointer_down(scene, 10.0, 50.0, true, at);
-        host::pointer_up(scene, 10.0, 50.0, at + 0.05);
+        gestures::pointer_down(scene, 10.0, 50.0, true, at);
+        gestures::pointer_up(scene, 10.0, 50.0, at + 0.05);
     };
     tap(&mut scene, 0.0);
     assert_eq!(taps.get(), 1);
@@ -355,22 +354,22 @@ fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
 fn another_screen_is_said_once_it_is_there_and_not_for_one_that_stays() {
     let nav = Stack::new(0).swipe_back(true);
     let mut scene = start(nav);
-    assert!(!host::take_screen(), "the first one is no news");
+    assert!(!access::take_screen(), "the first one is no news");
     nav.push(1);
     flush(&mut scene);
-    assert!(!host::take_screen(), "not on its way");
+    assert!(!access::take_screen(), "not on its way");
     settle(&mut scene);
-    assert!(host::take_screen(), "once it is there");
-    assert!(!host::take_screen(), "and once");
+    assert!(access::take_screen(), "once it is there");
+    assert!(!access::take_screen(), "and once");
 
-    host::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
-    host::pointer_move(40.0, 400.0, 0.1);
-    host::pointer_move(140.0, 400.0, 0.2);
-    host::pointer_up(&scene, 140.0, 400.0, 0.5);
+    gestures::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+    gestures::pointer_move(40.0, 400.0, 0.1);
+    gestures::pointer_move(140.0, 400.0, 0.2);
+    gestures::pointer_up(&scene, 140.0, 400.0, 0.5);
     settle(&mut scene);
-    assert!(!host::take_screen(), "the same screen came back");
+    assert!(!access::take_screen(), "the same screen came back");
 
     nav.pop();
     settle(&mut scene);
-    assert!(host::take_screen(), "the one below");
+    assert!(access::take_screen(), "the one below");
 }

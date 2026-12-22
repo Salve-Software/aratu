@@ -3,12 +3,13 @@ use std::time::Instant;
 
 use aratu_scene::Scene;
 
-use crate::{Element, Rgba, Stack, animation, column, host, mount, row, scroll, stack, text};
+use crate::host::{access, compact, held, placing};
+use crate::{Element, Rgba, Stack, animation, column, mount, row, scroll, stack, text};
 
 const GRAY: Rgba = Rgba::rgb(230, 230, 230);
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, 400.0, 800.0, 2.0);
+    placing::flush(scene, 400.0, 800.0, 2.0);
 }
 
 fn settle(scene: &mut Scene) {
@@ -17,7 +18,7 @@ fn settle(scene: &mut Scene) {
         flush(scene);
     }
     flush(scene);
-    if let Some(due) = host::compact_due() {
+    if let Some(due) = compact::compact_due() {
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
         flush(scene);
     }
@@ -37,7 +38,7 @@ fn page(rows: u32) -> Element {
 }
 
 fn ids() -> HashSet<u64> {
-    host::access().iter().map(|element| element.id).collect()
+    access::access().iter().map(|element| element.id).collect()
 }
 
 #[test]
@@ -46,13 +47,13 @@ fn a_large_screen_that_left_gives_its_slots_back() {
     let mut scene = Scene::new();
     mount(&mut scene, stack(nav, page), 400.0, 800.0, 2.0);
     settle(&mut scene);
-    let home = host::held(&scene);
+    let home = held::held(&scene);
     nav.push(2_000);
     settle(&mut scene);
-    let large = host::held(&scene);
+    let large = held::held(&scene);
     nav.pop();
     settle(&mut scene);
-    let back = host::held(&scene);
+    let back = held::held(&scene);
 
     assert!(large.nodes > 4_000 && large.labels > 2_000, "{large:?}");
     assert_eq!((back.nodes, back.labels), (home.nodes, home.labels));

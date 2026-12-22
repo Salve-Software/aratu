@@ -3,8 +3,9 @@
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
 
-use super::{Binding, Host};
-use crate::element::{Gradient, Prop, Shadow};
+use super::Host;
+use super::bindings::Binding;
+use crate::element::{Element, Gradient, Prop, Shadow, TrimSpec};
 
 /// The quads an element has besides its own, all of them in its layer.
 pub(super) struct Trim {
@@ -88,18 +89,113 @@ pub(super) fn add_shadow(
     shadow: Prop<Shadow>,
     bindings: &mut Vec<Binding>,
 ) -> (QuadId, Shadow) {
-    let shadow = match shadow {
-        Prop::Fixed(shadow) => shadow,
-        Prop::Reactive(read) => {
-            bindings.push(Binding::Shadow(node, read));
-            Shadow::default()
-        }
-    };
+    let (shadow, read) = shadow.split(Shadow::default());
+    bindings.extend(read.map(|read| Binding::Shadow(node, read)));
     let quads = &mut scene[layer].quads;
     (quads.insert(Rect::default(), QuadStyle::default()), shadow)
 }
 
+/// How the box of an element looks as it is mounted, and what tells how it does from then on.
+pub(super) struct Look {
+    pub(super) style: QuadStyle,
+    has_box: bool,
+    line: Option<QuadStyle>,
+    trim: Option<Box<TrimSpec>>,
+    gradients: Option<Box<dyn Fn() -> Gradient>>,
+    fills: Option<Box<dyn Fn() -> Rgba>>,
+    borders: Option<Box<dyn Fn() -> Rgba>>,
+}
+
+impl Look {
+    /// Takes how an element looks out of it; one that `is_hit` has a box with nothing to show too.
+    pub(super) fn take(element: &mut Element, is_hit: bool) -> Self {
+        let mut trim = element.trim.take();
+        let gradient = trim.as_mut().and_then(|trim| trim.gradient.take());
+        let fill = element.background.take();
+        let has_box = is_hit || gradient.is_some() || fill.is_some();
+        let nothing = (0.0, Prop::Fixed(Rgba::TRANSPARENT));
+        let (width, border) = std::mem::replace(&mut element.border, nothing);
+        let (border, borders) = border.split(Rgba::TRANSPARENT);
+        let (radius, corners) = element.round;
+        let round = |style: QuadStyle| style.radius(radius).corners(corners);
+        let line = QuadStyle::fill(Rgba::TRANSPARENT).border(width, border);
+        let has_line = gradient.is_some() && width > 0.0;
+        let (style, gradients, fills) = match gradient {
+            Some(gradient) => {
+                let (gradient, gradients) = gradient.split(Gradient::default());
+                (gradient_style(gradient), gradients, None)
+            }
+            None => {
+                let fill = fill.unwrap_or(Prop::Fixed(Rgba::TRANSPARENT));
+                let (fill, fills) = fill.split(Rgba::TRANSPARENT);
+                (QuadStyle::fill(fill).border(width, border), None, fills)
+            }
+        };
+        Self {
+            style: round(style),
+            has_box,
+            line: has_line.then(|| round(line)),
+            trim,
+            gradients,
+            fills,
+            borders,
+        }
+    }
+
+    pub(super) fn has_trim(&self) -> bool {
+        self.trim.is_some()
+    }
+}
+
 impl Host {
+    /// Puts what an element looks like in the scene, and has it follow what tells of that.
+    pub(super) fn add_look(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        look: Look,
+        bindings: &mut Vec<Binding>,
+    ) {
+        if look.has_box || look.trim.is_some() {
+            let layer = self.layer_in(scene, pane);
+            let (shadow, edges) = look
+                .trim
+                .map_or((None, None), |trim| (trim.shadow, Some(trim.edges)));
+            let shadow = shadow.map(|shadow| add_shadow(scene, layer, node, shadow, bindings));
+            if look.has_box {
+                let quad = self.insert_quad(scene, layer, node, look.style);
+                self.quads[node] = Some((layer, quad));
+            }
+            if let Some(edges) = edges {
+                let border = look.line;
+                let border = border.map(|line| (self.insert_quad(scene, layer, node, line), line));
+                let edges = self.add_edges(scene, layer, node, edges, bindings);
+                let trim = Trim {
+                    layer,
+                    shadow,
+                    border,
+                    edges,
+                };
+                self.trims.insert(node, trim);
+            }
+        }
+        bindings.extend(look.gradients.map(|read| Binding::Gradient(node, read)));
+        bindings.extend(look.fills.map(|read| Binding::Fill(node, read)));
+        bindings.extend(look.borders.map(|read| Binding::Border(node, read)));
+    }
+
+    /// Takes the box of a node out of the scene; gives the layer that it and its trim were in.
+    pub(super) fn remove_box(&mut self, scene: &mut Scene, node: usize) -> Option<LayerId> {
+        let trim = self.trims.get(&node).map(|trim| trim.layer);
+        let Some((layer, quad)) = self.quads[node].take() else {
+            return trim;
+        };
+        scene[layer].quads.remove(quad);
+        self.by_quad.remove(&(layer, quad));
+        Some(layer)
+    }
+
     /// A quad that is `node`'s for whoever hits it.
     pub(super) fn insert_quad(
         &mut self,
@@ -123,13 +219,8 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) -> Vec<Edge> {
         let edges = edges.into_iter().enumerate().map(|(at, (widths, color))| {
-            let color = match color {
-                Prop::Fixed(color) => color,
-                Prop::Reactive(read) => {
-                    bindings.push(Binding::Edge(node, at, read));
-                    Rgba::TRANSPARENT
-                }
-            };
+            let (color, read) = color.split(Rgba::TRANSPARENT);
+            bindings.extend(read.map(|read| Binding::Edge(node, at, read)));
             let style = QuadStyle::fill(color);
             let sides = [widths.top, widths.right, widths.bottom, widths.left];
             let sides = sides.map(|width| match width > 0.0 {
@@ -223,5 +314,19 @@ impl Host {
             self.retrimmed.push(node);
         }
         true
+    }
+
+    pub(super) fn set_fill(&mut self, node: usize, color: Rgba) {
+        if self.styles[node].fill != color {
+            self.styles[node].fill = color;
+            self.restyled.push(node);
+        }
+    }
+
+    pub(super) fn set_border(&mut self, node: usize, color: Rgba) {
+        if !self.set_outer_border(node, color) && self.styles[node].border_color != color {
+            self.styles[node].border_color = color;
+            self.restyled.push(node);
+        }
     }
 }

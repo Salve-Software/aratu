@@ -5,7 +5,8 @@ use std::rc::Rc;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::Pointer;
 
-use crate::{Element, PanAxis, PanPhase, Pinch, column, host, mount, row, scroll};
+use crate::host::{gestures, mounting, pinches, placing, scrolling};
+use crate::{Element, PanAxis, PanPhase, Pinch, column, mount, row, scroll};
 
 const ONE: Pointer = Pointer::Touch(0);
 const TWO: Pointer = Pointer::Touch(1);
@@ -45,19 +46,19 @@ struct Hand {
 
 impl Hand {
     fn over(root: Element) -> Self {
-        host::reset();
+        mounting::reset();
         let mut scene = Scene::new();
         mount(&mut scene, root, 400.0, 400.0, 1.0);
         Self { scene, now: 0.0 }
     }
 
     fn settle(&mut self) {
-        host::flush(&mut self.scene, 400.0, 400.0, 1.0);
+        placing::flush(&mut self.scene, 400.0, 400.0, 1.0);
         self.now += 0.016;
     }
 
     fn down(&mut self, finger: Pointer, at: [f32; 2]) {
-        host::finger_down(&mut self.scene, finger, at, self.now);
+        gestures::finger_down(&mut self.scene, finger, at, self.now);
         self.settle();
     }
 
@@ -65,13 +66,13 @@ impl Hand {
         for step in 1..=10 {
             let part = step as f32 / 10.0;
             let at = [0, 1].map(|axis| from[axis] + (to[axis] - from[axis]) * part);
-            host::finger_move(finger, at, self.now);
+            gestures::finger_move(finger, at, self.now);
             self.settle();
         }
     }
 
     fn up(&mut self, finger: Pointer, at: [f32; 2]) {
-        host::finger_up(&self.scene, finger, at, self.now);
+        gestures::finger_up(&self.scene, finger, at, self.now);
         self.settle();
     }
 }
@@ -241,7 +242,7 @@ fn a_list_keeps_a_finger_that_scrolls_it_and_a_pinch_its_two() {
     assert!(pinches.borrow().is_empty(), "the first one scrolls");
     hand.up(ONE, [50.0, 60.0]);
     hand.up(TWO, [180.0, 50.0]);
-    host::coast_at(5.0, 5.0);
+    scrolling::coast_at(5.0, 5.0);
     hand.settle();
 
     position.set(0.0);
@@ -280,7 +281,7 @@ fn the_finger_that_is_left_goes_on_by_itself() {
 
     hand.down(TWO, [120.0, 90.0]);
     hand.slide(TWO, [120.0, 90.0], [190.0, 90.0]);
-    host::pointer_cancel();
+    gestures::pointer_cancel();
     let over = *pinches.borrow().last().expect("a pinch");
     assert_eq!((over.phase, over.speed), (PanPhase::Cancelled, [0.0, 0.0]));
 }
@@ -291,11 +292,11 @@ fn a_trackpad_enlarges_and_turns_what_is_under_the_cursor() {
     let screen = column().child(picture(&pinches).child(button("send", &tapped)));
     let mut hand = Hand::over(screen);
     for _ in 0..3 {
-        host::spread(&hand.scene, [50.0, 25.0], 1.1, 0.0, hand.now);
-        host::spread(&hand.scene, [50.0, 25.0], 1.0, 0.1, hand.now);
+        pinches::spread(&hand.scene, [50.0, 25.0], 1.1, 0.0, hand.now);
+        pinches::spread(&hand.scene, [50.0, 25.0], 1.0, 0.1, hand.now);
         hand.settle();
     }
-    host::spread_ended(hand.now);
+    pinches::spread_ended(hand.now);
     let told = std::mem::take(&mut *pinches.borrow_mut());
     let phases: Vec<_> = told.iter().map(|pinch| pinch.phase).collect();
     assert_eq!(phases[..6], [PanPhase::Moved; 6]);
@@ -310,6 +311,6 @@ fn a_trackpad_enlarges_and_turns_what_is_under_the_cursor() {
     assert!(last.by.iter().all(|by| by.abs() < 1e-3));
     assert!(taken(&tapped).is_empty(), "nothing is pressed");
 
-    host::spread(&hand.scene, [350.0, 390.0], 2.0, 0.0, hand.now);
+    pinches::spread(&hand.scene, [350.0, 390.0], 2.0, 0.0, hand.now);
     assert!(pinches.borrow().is_empty(), "nothing there takes it");
 }

@@ -4,8 +4,11 @@ use aratu_scene::Scene;
 use aratu_shell::Pointer;
 use rustc_hash::FxHashMap;
 
+use super::links::{LinkRef, tap_link};
+use super::nodes::NodeRef;
 use super::pinches::Pinch;
-use super::{Axis, Host, LinkRef, NodeRef, tap_link, with};
+use super::{Host, with};
+use crate::element::Axis;
 
 /// How far a pointer travels before it drags instead of tapping, in points.
 pub(super) const SLOP: f32 = 10.0;
@@ -548,6 +551,16 @@ impl Host {
         };
         let (hit, at) = (self.fingers[index].hit, self.fingers[index].at);
         self.fingers[index].drag = self.drag_from(scene, hit, at, true, now).0;
+    }
+
+    /// The nearest of `node` and its ancestors that has a handler in `handlers`.
+    fn handling<H>(&self, mut node: usize, handlers: &FxHashMap<usize, H>) -> Option<NodeRef> {
+        loop {
+            if handlers.contains_key(&node) {
+                return Some(self.node_ref(node));
+            }
+            node = self.tree.parent(node)?;
+        }
     }
 }
 

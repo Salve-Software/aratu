@@ -2,7 +2,8 @@ use std::f32::consts::FRAC_PI_2;
 
 use aratu_scene::{Scene, Transform};
 
-use crate::{Rgba, column, host, mount, row, scroll, signal, text};
+use crate::host::{access, gestures, placing};
+use crate::{Rgba, column, mount, row, scroll, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const GREEN: Rgba = Rgba::rgb(0, 255, 0);
@@ -47,7 +48,7 @@ fn changing_the_scale_lays_out_and_moves_no_quad() {
 
     by.set(2.0);
 
-    assert_eq!(host::flush(&mut scene, 200.0, 200.0, 1.0), 0);
+    assert_eq!(placing::flush(&mut scene, 200.0, 200.0, 1.0), 0);
     assert!(!scene[layer].quads.is_dirty());
     assert_eq!(
         scene[layer].transform(),
@@ -109,7 +110,7 @@ fn a_turned_element_turns_about_where_layout_puts_it() {
         Transform::around([100.0, 100.0], 1.0, 0.5)
     );
 
-    host::flush(&mut scene, 300.0, 300.0, 1.0);
+    placing::flush(&mut scene, 300.0, 300.0, 1.0);
 
     assert_eq!(
         scene[layer].transform(),
@@ -129,10 +130,10 @@ fn a_finger_scrolls_a_scaled_scroll_element_by_what_it_covers() {
     );
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
 
-    assert!(!host::drag_begin(&scene, 100.0, 140.0, 0.0));
-    assert!(host::drag_move(100.0, 120.0, 0.02));
-    assert!(host::drag_move(100.0, 80.0, 0.04));
-    host::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert!(!gestures::drag_begin(&scene, 100.0, 140.0, 0.0));
+    assert!(gestures::drag_move(100.0, 120.0, 0.02));
+    assert!(gestures::drag_move(100.0, 80.0, 0.04));
+    placing::flush(&mut scene, 200.0, 200.0, 1.0);
 
     assert_eq!(position.get(), 20.0, "half the finger's travel");
 }
@@ -170,9 +171,9 @@ fn assistive_technologies_see_the_scaled_box() {
         300.0,
         1.0,
     );
-    host::flush(&mut scene, 300.0, 300.0, 1.0);
+    placing::flush(&mut scene, 300.0, 300.0, 1.0);
 
-    let access = host::access();
+    let access = access::access();
     let go = access
         .iter()
         .find(|access| access.label == "Go")
@@ -215,7 +216,7 @@ fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
         let start = std::time::Instant::now();
         clock.set(frame as f32 / 120.0);
         let set = start.elapsed();
-        host::flush(&mut scene, 432.0, 900.0, 2.0);
+        placing::flush(&mut scene, 432.0, 900.0, 2.0);
         effects.push(set.as_secs_f64() * 1e6);
         placing.push((start.elapsed() - set).as_secs_f64() * 1e6);
         std::thread::sleep(rest);

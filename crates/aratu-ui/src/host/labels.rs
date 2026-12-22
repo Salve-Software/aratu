@@ -1,0 +1,286 @@
+//! The texts of the screen: what they say, and how they are measured and broken into rows.
+
+use std::ops::Range;
+
+use aratu_layout::{Contents, Room};
+use aratu_scene::{GlyphStyle, ImageStyle, LayerId, Rect, Rgba, Scene};
+use aratu_text::{Icon, Paragraph, TextStyle, TextSystem};
+
+use super::Host;
+use super::bindings::Binding;
+use super::light::{Kept, Thing};
+use super::surroundings::scale_now;
+use crate::element::{Content, FaceSpec, Prop, TextSpec};
+
+/// Maximum combined string and glyph capacity kept by a vacant label slot.
+pub(super) const VACANT_LABEL_BYTES: usize = 4096;
+
+/// The texts of a screen, as its layout measures them.
+struct Texts<'a> {
+    label_of: &'a [Option<usize>],
+    labels: &'a mut [Option<Label>],
+    text: Option<&'a mut TextSystem>,
+}
+
+impl Texts<'_> {
+    fn measure(
+        &mut self,
+        node: usize,
+        ask: impl FnOnce(&mut TextSystem, &mut Paragraph) -> f32,
+    ) -> f32 {
+        let label = self.label_of[node].and_then(|label| self.labels[label].as_mut());
+        match (label, self.text.as_deref_mut()) {
+            (Some(label), Some(text)) => ask(text, &mut label.paragraph),
+            _ => 0.0,
+        }
+    }
+}
+
+impl Contents for Texts<'_> {
+    fn width(&mut self, node: usize, room: Room) -> f32 {
+        self.measure(node, |text, paragraph| {
+            let limit = match room {
+                Room::Least => Some(paragraph.min_width()),
+                Room::Most => None,
+                Room::Within(width) => Some(width),
+            };
+            text.size_in(paragraph, limit).0.ceil()
+        })
+    }
+
+    fn height(&mut self, node: usize, width: f32) -> f32 {
+        self.measure(node, |text, paragraph| {
+            text.size_in(paragraph, Some(width)).1
+        })
+    }
+
+    fn baseline(&mut self, node: usize, width: f32) -> f32 {
+        self.measure(node, |text, paragraph| {
+            text.baseline_in(paragraph, Some(width))
+        })
+    }
+}
+
+/// A block of text: its content and box, and the glyphs some rows of it have in the scene.
+pub(super) struct Label {
+    pub(super) content: String,
+    written: [f32; 3],
+    pub(super) paragraph: Paragraph,
+    pub(super) glyphs: Vec<Kept<GlyphStyle>>,
+    pub(super) pictures: Vec<Kept<ImageStyle>>,
+    pub(super) rows: Range<usize>,
+    pub(super) shown_for: Option<(Option<f32>, f32)>,
+    pub(super) drawn_at: [f32; 2],
+    pub(super) origin: [f32; 2],
+    pub(super) frame: Rect,
+    pub(super) layer: LayerId,
+    pub(super) pane: Option<usize>,
+}
+
+impl Host {
+    /// Gives a node the text its spec tells of, in a slot that is free or new.
+    pub(super) fn add_label(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        spec: TextSpec,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let (mut content, mut icon, mut spans) = (String::new(), None, None);
+        match spec.content {
+            Content::Words(Prop::Fixed(words)) => content = words,
+            Content::Words(Prop::Reactive(words)) => bindings.push(Binding::Text(node, words)),
+            Content::Icon(shown) => match *shown {
+                Prop::Fixed(shown) => icon = Some(shown),
+                Prop::Reactive(shown) => {
+                    bindings.push(Binding::Icon(node, shown));
+                    icon = Some(Icon::new(""));
+                }
+            },
+            Content::Spans(shown) => spans = Some(*shown),
+        }
+        let color = match spec.color {
+            Prop::Fixed(color) => color,
+            Prop::Reactive(color) => {
+                bindings.push(Binding::Ink(node, color));
+                Rgba::TRANSPARENT
+            }
+        };
+        let line_height = spec
+            .line_height
+            .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
+        let face = spec.face.map_or_else(FaceSpec::default, |face| *face);
+        let written = [spec.size, line_height, face.letter_spacing];
+        let style = TextStyle {
+            family: face.font,
+            weight: spec.weight,
+            italic: spec.italic,
+            align: spec.align,
+            max_lines: spec.max_lines,
+            tabular: face.tabular,
+            ..scaled(TextStyle::new(spec.size, color), written, scale_now())
+        };
+        let layer = self.layer_in(scene, pane);
+        let font = self.font;
+        let text = (self.text).get_or_insert_with(|| text_system().with_family(font));
+        let index = self.free_labels.pop().unwrap_or_else(|| {
+            self.labels.push(None);
+            self.labels.len() - 1
+        });
+        let label = self.labels[index].get_or_insert_with(|| Label {
+            paragraph: Paragraph::new(style),
+            content: String::new(),
+            written,
+            glyphs: Vec::new(),
+            pictures: Vec::new(),
+            rows: 0..0,
+            shown_for: None,
+            drawn_at: [0.0, 0.0],
+            origin: [0.0, 0.0],
+            frame: Rect::default(),
+            layer,
+            pane: None,
+        });
+        debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
+        match icon {
+            Some(icon) => text.set_icon(&mut label.paragraph, icon, style),
+            None => text.reset(&mut label.paragraph, &content, style),
+        }
+        (label.content, label.written) = (content, written);
+        (label.layer, label.pane) = (layer, Some(pane));
+        label.shown_for = None;
+        self.hold(pane, Thing::Text(index));
+        self.label_of[node] = Some(index);
+        if let Some(spans) = spans {
+            self.show_spans(node, spans, bindings);
+        }
+    }
+
+    /// Lays every text out again as much larger than written as `scale` says.
+    pub(super) fn rescale_text(&mut self, scale: f32) {
+        let Some(text) = self.text.as_mut() else {
+            return;
+        };
+        let mut laid = Vec::new();
+        for (node, label) in self.label_of.iter().enumerate() {
+            let Some(label) = label.and_then(|label| self.labels[label].as_mut()) else {
+                continue;
+            };
+            let style = scaled(label.paragraph.style(), label.written, scale);
+            text.restyle(&mut label.paragraph, &label.content, style);
+            label.shown_for = None;
+            laid.push(node);
+        }
+        for node in laid {
+            self.tree.mark(node);
+            self.touch(node);
+        }
+        self.layout_dirty = true;
+    }
+
+    /// Takes the text of a node out of the scene, and keeps its slot for another.
+    pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
+        let Some(index) = self.label_of[node].take() else {
+            return;
+        };
+        let label = self.labels[index].as_mut().expect("mounted label");
+        let layer = label.layer;
+        label.leave(&mut scene[layer]);
+        label.pane = None;
+        if label.bytes() > VACANT_LABEL_BYTES {
+            self.labels[index] = None;
+        }
+        self.free_labels.push(index);
+        self.leave_layer(scene, layer);
+    }
+
+    pub(super) fn set_ink(&mut self, node: usize, color: Rgba) {
+        let Some(label) = self.label_of[node] else {
+            return;
+        };
+        let mounted = self.labels[label].as_mut().expect("mounted label");
+        if mounted.paragraph.color() != color {
+            mounted.paragraph.set_color(color);
+            if mounted.paragraph.has_spans() {
+                mounted.shown_for = None;
+                return self.unlit.push(Thing::Text(label));
+            }
+            self.recolored.push(label);
+        }
+    }
+
+    pub(super) fn set_text(&mut self, node: usize, content: String) {
+        let Some(label) = self.label_of[node] else {
+            return;
+        };
+        let label = self.labels[label].as_mut().expect("mounted label");
+        if label.content != content {
+            if let Some(text) = self.text.as_mut() {
+                text.set_text(&mut label.paragraph, &label.content, &content);
+            }
+            label.content = content;
+            self.layout_dirty = true;
+            self.tree.mark(node);
+            self.touch(node);
+        }
+    }
+
+    pub(super) fn set_icon(&mut self, node: usize, icon: Icon) {
+        let label = self.label_of[node].and_then(|label| self.labels[label].as_mut());
+        let (Some(label), Some(text)) = (label, self.text.as_mut()) else {
+            return;
+        };
+        if label.paragraph.icon() != Some(icon) {
+            let style = label.paragraph.style();
+            text.set_icon(&mut label.paragraph, icon, style);
+            self.layout_dirty = true;
+            self.tree.mark(node);
+            self.touch(node);
+        }
+    }
+
+    pub(super) fn lay_out(&mut self, width: f32, height: f32) {
+        let mut texts = Texts {
+            label_of: &self.label_of,
+            labels: &mut self.labels,
+            text: self.text.as_mut(),
+        };
+        self.tree.compute(0, [width, height], &mut texts);
+    }
+
+    /// Gives a text its box, on whole pixels, and breaks it into rows there.
+    pub(super) fn place_label(&mut self, label: usize, frame: Rect, scale: f32) {
+        let label = self.labels[label].as_mut().expect("mounted label");
+        label.origin = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
+        label.frame = frame;
+        if let Some(text) = &mut self.text
+            && frame.w > 0.0
+            && frame.h > 0.0
+        {
+            text.set_width(&mut label.paragraph, Some(frame.w));
+        }
+    }
+}
+
+/// A text's style at `scale` times the size, line height and letter spacing it was written with.
+fn scaled(
+    style: TextStyle,
+    [size, line_height, letter_spacing]: [f32; 3],
+    scale: f32,
+) -> TextStyle {
+    TextStyle {
+        size: size * scale,
+        line_height: (line_height * scale).round(),
+        letter_spacing: letter_spacing * scale,
+        ..style
+    }
+}
+
+/// A text system that asks the platform for fallback fonts and for color glyphs it cannot read.
+fn text_system() -> TextSystem {
+    let text = TextSystem::new().with_platform(aratu_shell::text_platform());
+    text.with_picture_decoder(|png, [width, height]| {
+        aratu_image::decode(png, aratu_image::Size::Covering(width, height), None).ok()
+    })
+}

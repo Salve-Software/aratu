@@ -4,9 +4,10 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{Rect, Scene};
 
+use crate::host::{baking, glide, mounting, placing, scrolling, testing, writing};
 use crate::{
-    Element, Rgba, Signal, column, fling, horizontal_scroll, host, image, mount, row, scroll,
-    signal, text, text_area,
+    Element, Rgba, Signal, column, fling, horizontal_scroll, image, mount, row, scroll, signal,
+    text, text_area,
 };
 
 const VIEW: (f32, f32) = (400.0, 800.0);
@@ -21,7 +22,7 @@ fn body(content: String) -> Element {
 }
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, VIEW.0, VIEW.1, 3.0);
+    placing::flush(scene, VIEW.0, VIEW.1, 3.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -118,10 +119,10 @@ fn rows_come_and_go_as_a_long_text_moves_back_and_forth() {
         let page = scroll().fill().position(position).child(space);
         page.child(body(rows).shrink(0.0))
     };
-    host::set_culling(false);
+    testing::set_culling(false);
     let all = marks(&open(page()));
-    host::reset();
-    host::set_culling(true);
+    mounting::reset();
+    testing::set_culling(true);
     let mut scene = open(page());
     let shown = |marks: Vec<[i64; 4]>, by: i64| {
         let moved = marks.into_iter().map(move |[x, y, w, h]| [x, y + by, w, h]);
@@ -187,20 +188,20 @@ fn a_text_thrown_past_is_in_the_scene_before_it_shows() {
     let position = signal(0.0);
     let mut scene = open(scroll().fill().position(position).child(lines(4_000)));
     fling(position, 9_000.0);
-    host::coast(0.0);
-    assert!(host::bake(&mut scene));
+    testing::coast(0.0);
+    assert!(baking::bake(&mut scene));
 
     let mut wakes = 0;
-    while host::is_told() {
-        let due = host::glide_due().expect("something is on its way");
+    while baking::is_told() {
+        let due = glide::glide_due().expect("something is on its way");
         let wait = due.saturating_duration_since(Instant::now());
         assert_eq!(
-            host::bare_for(wait),
+            testing::bare_for(wait),
             0,
             "steps with a row missing, wake {wakes}"
         );
-        host::pass(wait.max(Duration::from_millis(1)));
-        host::catch_up(Instant::now());
+        testing::pass(wait.max(Duration::from_millis(1)));
+        baking::catch_up(Instant::now());
         flush(&mut scene);
         wakes += 1;
         assert!(wakes < 200, "it never ends");
@@ -263,10 +264,10 @@ fn a_long_area_in_a_page_holds_only_what_is_near_sight() {
     assert_eq!(bare_rows(&scene, -30_000.0, 3_000), []);
     assert!(glyphs(&scene) < 100 * 13, "{} glyphs", glyphs(&scene));
 
-    host::press(&mut scene, 60.0, 300.0);
-    host::type_text("written here ");
+    testing::press(&mut scene, 60.0, 300.0);
+    writing::type_text("written here ");
     flush(&mut scene);
-    let caret = host::caret().0.expect("a caret");
+    let caret = writing::caret().0.expect("a caret");
     assert!((250.0..350.0).contains(&caret[1]), "{caret:?} did not move");
     assert_eq!(bare_rows(&scene, -30_000.0, 3_000), []);
 }
@@ -391,7 +392,7 @@ fn time_a_long_page() {
         let mut times = Vec::new();
         for _ in 0..600 {
             let started = Instant::now();
-            host::scroll_at(&scene, 200.0, 400.0, 0.0, 30.0);
+            scrolling::scroll_at(&scene, 200.0, 400.0, 0.0, 30.0);
             flush(&mut scene);
             times.push(started.elapsed());
         }

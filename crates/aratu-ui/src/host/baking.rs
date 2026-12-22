@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Scene, Track};
 
-use super::{Glide, Host, Motion, flush, with};
+use super::bindings::Motion;
+use super::glide::Glide;
+use super::placing::flush;
+use super::{Host, with};
 use crate::animation::{self, Course};
 use crate::clock;
 use crate::spring::Responses;

@@ -3,15 +3,16 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
+use crate::host::{baking, placing, testing};
 use crate::{
-    Element, Rgba, Signal, Spring, Transition, animation, column, host, list, measured_list, mount,
-    row, signal, text,
+    Element, Rgba, Signal, Spring, Transition, animation, column, list, measured_list, mount, row,
+    signal, text,
 };
 
 const TALL: f32 = 50.0;
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, 300.0, 400.0, 1.0);
+    placing::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -284,7 +285,7 @@ fn a_row_keeps_what_is_its_own_wherever_it_goes() {
     );
     let keyed = rows.keys(move |index| items.with(|items| items[index]));
     let mut scene = open(keyed.fill());
-    let tap = |scene: &mut Scene, y: f32| host::press(scene, 10.0, y);
+    let tap = |scene: &mut Scene, y: f32| testing::press(scene, 10.0, y);
     let first = built.get();
     tap(&mut scene, 260.0);
     items.update(|items| drop(items.drain(1..4)));
@@ -398,14 +399,14 @@ fn the_ways_of_the_rows_are_told_to_the_scene_at_once() {
     let mut scene = open(tiles(items).fill());
     take_out(items, 2);
     flush(&mut scene);
-    assert!(host::bake(&mut scene));
+    assert!(baking::bake(&mut scene));
     let ways = scene
         .layers()
         .iter()
         .filter(|layer| layer.track().is_some());
     assert!(ways.count() >= 6);
     assert!(!animation::running(), "no frame is needed");
-    host::thaw();
+    baking::thaw();
     pass(&mut scene, 5.0);
     assert_eq!(drawn(&scene)[2], (4, 100.0, 1.0));
 }

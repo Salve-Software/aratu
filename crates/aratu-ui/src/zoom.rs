@@ -2,7 +2,8 @@
 
 use aratu_reactive::{Signal, batch, signal};
 
-use crate::host::{Pan, PanAxis, PanPhase, Pinch, Tapped};
+use crate::host::gestures::{Pan, PanAxis, PanPhase, Tapped};
+use crate::host::pinches::Pinch;
 use crate::{Element, Spring, spring, spring_from, stop_animation};
 
 /// How many times as large two taps make an element, if it may be that large.

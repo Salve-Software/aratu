@@ -1,16 +1,17 @@
 use aratu_scene::Scene;
 use aratu_shell::AccessAction;
 
+use crate::host::{access, baking, gestures, placing, scrolling, writing};
 use crate::{
-    Element, Rgba, Spring, Transition, animation, column, host, mount, on_cleanup, row, scroll,
-    show, signal, text, text_input,
+    Element, Rgba, Spring, Transition, animation, column, mount, on_cleanup, row, scroll, show,
+    signal, text, text_input,
 };
 
 const NOTE: Rgba = Rgba::rgb(255, 0, 0);
 const REST: Rgba = Rgba::rgb(0, 0, 255);
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, 300.0, 400.0, 1.0);
+    placing::flush(scene, 300.0, 400.0, 1.0);
 }
 
 fn open(root: Element) -> Scene {
@@ -172,7 +173,7 @@ fn content_on_its_way_out_goes_with_its_container() {
     above.set(100.0);
     flush(&mut scene);
     assert_eq!(drawn(&scene, NOTE)[0].0, 130.0);
-    host::scroll_at(&scene, 150.0, 200.0, 0.0, 60.0);
+    scrolling::scroll_at(&scene, 150.0, 200.0, 0.0, 60.0);
     flush(&mut scene);
     assert_eq!(drawn(&scene, NOTE)[0].0, 70.0);
 }
@@ -199,23 +200,23 @@ fn content_on_its_way_out_is_neither_touched_nor_read() {
         .child(show(move || shown.get(), content).absolute().top(0.0));
     let mut scene = open(root);
     let [undo, field] = ["Undo", "Name"].map(|label| {
-        let mut read = host::access().into_iter();
+        let mut read = access::access().into_iter();
         read.find(|one| one.label == label).expect("it is read").id
     });
-    host::assist(field, AccessAction::Activate);
-    host::type_text("a");
+    access::assist(field, AccessAction::Activate);
+    writing::type_text("a");
     assert_eq!(value.get(), "a");
-    host::pointer_down(&mut scene, 10.0, 10.0, true, 0.0);
+    gestures::pointer_down(&mut scene, 10.0, 10.0, true, 0.0);
 
     shown.set(false);
     flush(&mut scene);
-    assert_eq!(host::access().len(), 0);
-    host::type_text("b");
+    assert_eq!(access::access().len(), 0);
+    writing::type_text("b");
     assert_eq!(value.get(), "a", "the focus left");
-    host::pointer_up(&scene, 10.0, 10.0, 0.1);
-    host::assist(undo, AccessAction::Activate);
+    gestures::pointer_up(&scene, 10.0, 10.0, 0.1);
+    access::assist(undo, AccessAction::Activate);
     assert_eq!(taps.get(), 0, "the finger and the reader were on what left");
-    host::tap(host::tappable_at(&scene, 10.0, 10.0).expect("what is under it"));
+    gestures::tap(gestures::tappable_at(&scene, 10.0, 10.0).expect("what is under it"));
     assert_eq!(taps.get(), 100);
 }
 
@@ -233,12 +234,12 @@ fn what_is_under_content_that_leaves_scrolls_and_not_that() {
         .child(scroll().fill().position(under).children(rows()))
         .child(show(move || shown.get(), sheet).absolute().top(0.0));
     let mut scene = open(root);
-    host::scroll_at(&scene, 250.0, 200.0, 0.0, 30.0);
+    scrolling::scroll_at(&scene, 250.0, 200.0, 0.0, 30.0);
     flush(&mut scene);
     assert_eq!((under.get(), over.get()), (0.0, 30.0));
     shown.set(false);
     flush(&mut scene);
-    host::scroll_at(&scene, 250.0, 200.0, 0.0, 30.0);
+    scrolling::scroll_at(&scene, 250.0, 200.0, 0.0, 30.0);
     flush(&mut scene);
     assert_eq!((under.get(), over.get()), (30.0, 30.0));
 }
@@ -315,9 +316,9 @@ fn a_way_in_and_a_way_out_are_told_to_the_scene_at_once() {
     for want in [true, false] {
         shown.set(want);
         flush(&mut scene);
-        assert!(host::bake(&mut scene));
+        assert!(baking::bake(&mut scene));
         assert!(!animation::running());
-        host::thaw();
+        baking::thaw();
         pass(&mut scene, 5.0);
         assert_eq!(drawn(&scene, NOTE).len(), usize::from(want));
     }

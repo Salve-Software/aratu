@@ -5,9 +5,10 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{EditState, Key, Modifiers};
 
-use crate::host::Manner;
+use crate::host::handles::Manner;
+use crate::host::{baking, gestures, placing, testing, writing};
 use crate::{
-    Element, Signal, column, fling, host, mount, row, scroll, show, signal, text_area, text_input,
+    Element, Signal, column, fling, mount, row, scroll, show, signal, text_area, text_input,
 };
 
 const TEXT: &str = "The crabs climb the roots when the tide comes in, and come down to eat \
@@ -16,13 +17,13 @@ const TINT: Rgba = Rgba::rgb(0, 90, 200);
 const VIEW: (f32, f32) = (300.0, 400.0);
 
 fn flush(scene: &mut Scene) {
-    host::flush(scene, VIEW.0, VIEW.1, 1.0);
+    placing::flush(scene, VIEW.0, VIEW.1, 1.0);
 }
 
 fn open(root: Element, manner: Manner) -> Scene {
     let mut scene = Scene::new();
     mount(&mut scene, root, VIEW.0, VIEW.1, 1.0);
-    host::set_manner(manner);
+    testing::set_manner(manner);
     scene
 }
 
@@ -38,28 +39,28 @@ fn opened(manner: Manner) -> (Scene, Signal<String>) {
 
 /// The middle of the row a caret at a byte is on.
 fn point(byte: usize) -> [f32; 2] {
-    let caret = host::caret_at(byte);
+    let caret = testing::caret_at(byte);
     [caret.x, caret.y + caret.h / 2.0]
 }
 
 /// Where the drop hanging from an end of the selection is.
 fn drop_of(byte: usize, side: f32) -> [f32; 2] {
-    let caret = host::caret_at(byte);
+    let caret = testing::caret_at(byte);
     [caret.x + side * 11.0, caret.y + caret.h + 11.0]
 }
 
 fn down(scene: &mut Scene, [x, y]: [f32; 2]) {
-    host::pointer_down(scene, x, y, true, 0.0);
+    gestures::pointer_down(scene, x, y, true, 0.0);
     flush(scene);
 }
 
 fn moved(scene: &mut Scene, [x, y]: [f32; 2]) {
-    host::pointer_move(x, y, 0.8);
+    gestures::pointer_move(x, y, 0.8);
     flush(scene);
 }
 
 fn up(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
-    let lifted = host::pointer_up(scene, x, y, 0.9);
+    let lifted = gestures::pointer_up(scene, x, y, 0.9);
     flush(scene);
     lifted.field
 }
@@ -67,13 +68,13 @@ fn up(scene: &mut Scene, [x, y]: [f32; 2]) -> bool {
 /// A finger that goes down and stays for as long as a long press takes.
 fn stay(scene: &mut Scene, at: [f32; 2]) {
     down(scene, at);
-    assert_eq!(host::hold_due(), Some(0.5));
-    host::hold(0.5);
+    assert_eq!(gestures::hold_due(), Some(0.5));
+    gestures::hold(0.5);
     flush(scene);
 }
 
 fn selected() -> (usize, usize) {
-    let state = host::text_input().expect("a field has the focus").state;
+    let state = writing::text_input().expect("a field has the focus").state;
     (state.anchor, state.cursor)
 }
 
@@ -101,16 +102,16 @@ fn a_finger_that_stays_selects_the_word_under_it() {
     stay(&mut scene, point(start + 2));
 
     assert_eq!(selected(), (start, end));
-    assert_eq!(host::menu(), None, "not before it lifts");
+    assert_eq!(writing::menu(), None, "not before it lifts");
     assert_eq!(handles(&scene).len(), 4, "a circle and a corner each");
     assert!(up(&mut scene, point(start + 2)), "the keyboard comes");
 
-    let [left, right] = [start, end].map(host::caret_at);
-    let menu = host::menu().expect("a menu over the word");
+    let [left, right] = [start, end].map(testing::caret_at);
+    let menu = writing::menu().expect("a menu over the word");
     let drops = 22.0;
     assert_eq!(menu, [left.x, left.y, right.x - left.x, 20.0 + drops]);
     assert_eq!(selected(), (start, end), "lifting is no tap");
-    let input = host::text_input().expect("a field has the focus");
+    let input = writing::text_input().expect("a field has the focus");
     assert_eq!(input.menu, Some(menu));
 }
 
@@ -128,7 +129,7 @@ fn a_finger_that_stays_and_moves_adds_what_it_passes() {
     moved(&mut scene, point(5));
     assert_eq!(selected(), (end, 5));
     up(&mut scene, point(5));
-    assert!(host::menu().is_some());
+    assert!(writing::menu().is_some());
 }
 
 #[test]
@@ -140,7 +141,7 @@ fn a_handle_pulls_its_end_and_goes_past_the_other() {
 
     let grabbed = drop_of(end, 1.0);
     down(&mut scene, grabbed);
-    assert_eq!(host::menu(), None, "away while the finger has a handle");
+    assert_eq!(writing::menu(), None, "away while the finger has a handle");
     let by = [point(end)[0] - grabbed[0], point(end)[1] - grabbed[1]];
     let pull = |scene: &mut Scene, byte: usize| {
         let to = point(byte);
@@ -154,8 +155,8 @@ fn a_handle_pulls_its_end_and_goes_past_the_other() {
     assert_eq!(pull(&mut scene, start), (start, tide), "never nothing");
     assert_eq!(pull(&mut scene, 4), (start, 4), "on the other side");
     assert!(!up(&mut scene, point(4)), "no keyboard for a handle");
-    let menu = host::menu().expect("back with the finger up");
-    assert_eq!(menu[0], host::caret_at(4).x);
+    let menu = writing::menu().expect("back with the finger up");
+    assert_eq!(menu[0], testing::caret_at(4).x);
 
     let first = drop_of(4, -1.0);
     down(&mut scene, first);
@@ -188,7 +189,7 @@ fn an_end_where_a_row_breaks_without_a_blank_stays_on_that_row() {
     down(&mut scene, last);
     moved(&mut scene, [285.0, last[1]]);
 
-    let [row, next] = [0, selected().1].map(|byte| host::caret_at(byte).y);
+    let [row, next] = [0, selected().1].map(|byte| testing::caret_at(byte).y);
     assert!(next > row, "it is as well where the next row begins");
     let drops = handles(&scene);
     assert!(drops.iter().all(|drop| drop.y == drops[0].y), "{drops:?}");
@@ -204,7 +205,7 @@ fn the_ends_of_a_word_are_on_its_row_wherever_it_is() {
         Some(start)
     });
     for start in words {
-        host::leave_field();
+        writing::leave_field();
         stay(&mut scene, point(start));
         up(&mut scene, point(start));
         let drops = handles(&scene);
@@ -222,27 +223,27 @@ fn a_tap_leaves_a_caret_with_a_handle_that_brings_the_menu() {
     assert!(up(&mut scene, at));
 
     assert_eq!(selected(), (12, 12));
-    assert_eq!(host::menu(), None);
+    assert_eq!(writing::menu(), None);
     let drop = handles(&scene);
     assert_eq!(drop.len(), 2, "one drop, turned to hang from the caret");
-    let caret = host::caret_at(12);
+    let caret = testing::caret_at(12);
     let middle = drop[0].x + drop[0].w / 2.0;
     assert!((middle - caret.x).abs() < 1.0, "{drop:?} under {caret:?}");
 
     let handle = [caret.x, caret.y + caret.h + 15.0];
     down(&mut scene, handle);
     up(&mut scene, handle);
-    let menu = host::menu().expect("paste, at least");
+    let menu = writing::menu().expect("paste, at least");
     assert_eq!([menu[0], menu[1]], [caret.x, caret.y]);
     down(&mut scene, handle);
     up(&mut scene, handle);
-    assert_eq!(host::menu(), None, "and away with another");
+    assert_eq!(writing::menu(), None, "and away with another");
 
     down(&mut scene, handle);
     moved(&mut scene, [handle[0] + 40.0, handle[1]]);
     up(&mut scene, [handle[0] + 40.0, handle[1]]);
     assert!(selected().0 > 12, "it takes the caret along");
-    assert_eq!(host::menu(), None);
+    assert_eq!(writing::menu(), None);
 }
 
 #[test]
@@ -253,19 +254,19 @@ fn on_ios_a_finger_that_stays_takes_the_caret_along() {
     moved(&mut scene, point(20));
     assert_eq!(selected(), (20, 20));
     assert_eq!(handles(&scene), [], "a caret has no handle there");
-    let loupe = || host::text_input().expect("a field has the focus").loupe;
-    assert_eq!(loupe(), host::caret().0, "a loupe over the caret");
+    let loupe = || writing::text_input().expect("a field has the focus").loupe;
+    assert_eq!(loupe(), writing::caret().0, "a loupe over the caret");
     up(&mut scene, point(20));
     assert_eq!(loupe(), None);
-    assert!(host::menu().is_some());
+    assert!(writing::menu().is_some());
 
     down(&mut scene, point(20));
     up(&mut scene, point(20));
-    assert_eq!(host::menu(), None, "a tap on the caret puts it away");
+    assert_eq!(writing::menu(), None, "a tap on the caret puts it away");
     let again = point(20);
-    host::pointer_down(&mut scene, again[0], again[1], true, 5.0);
-    host::pointer_up(&scene, again[0], again[1], 5.1);
-    assert!(host::menu().is_some(), "and brings it");
+    gestures::pointer_down(&mut scene, again[0], again[1], true, 5.0);
+    gestures::pointer_up(&scene, again[0], again[1], 5.1);
+    assert!(writing::menu().is_some(), "and brings it");
 }
 
 #[test]
@@ -277,9 +278,9 @@ fn two_taps_select_a_word_between_pins() {
         up(&mut scene, point(start + 2));
     }
     assert_eq!(selected(), (start, end));
-    assert!(host::menu().is_some());
+    assert!(writing::menu().is_some());
     let pins = handles(&scene);
-    let [left, right] = [start, end].map(host::caret_at);
+    let [left, right] = [start, end].map(testing::caret_at);
     assert_eq!(pins.len(), 4, "a bar and a ball each");
     assert_eq!((pins[0].w, pins[0].h), (2.0, left.h));
     assert!(pins[1].y + pins[1].h <= left.y + 1.0, "a ball above");
@@ -289,12 +290,12 @@ fn two_taps_select_a_word_between_pins() {
 #[test]
 fn keys_edits_and_a_mouse_put_the_handles_away() {
     let acts: [fn(&mut Scene); 4] = [
-        |_| host::type_text("a"),
-        |_| host::key(Key::Right, Modifiers::default()),
-        |_| host::compose("á"),
+        |_| writing::type_text("a"),
+        |_| writing::key(Key::Right, Modifiers::default()),
+        |_| writing::compose("á"),
         |scene| {
-            host::pointer_down(scene, 60.0, 30.0, false, 3.0);
-            host::pointer_up(scene, 60.0, 30.0, 3.1);
+            gestures::pointer_down(scene, 60.0, 30.0, false, 3.0);
+            gestures::pointer_up(scene, 60.0, 30.0, 3.1);
         },
     ];
     for (at, act) in acts.into_iter().enumerate() {
@@ -304,7 +305,11 @@ fn keys_edits_and_a_mouse_put_the_handles_away() {
         assert_eq!(handles(&scene).len(), 4);
         act(&mut scene);
         flush(&mut scene);
-        assert_eq!((handles(&scene).len(), host::menu()), (0, None), "act {at}");
+        assert_eq!(
+            (handles(&scene).len(), writing::menu()),
+            (0, None),
+            "act {at}"
+        );
     }
 }
 
@@ -313,8 +318,8 @@ fn what_the_menu_selects_keeps_the_handles_and_the_menu() {
     let (mut scene, value) = opened(Manner::Drops);
     stay(&mut scene, point(6));
     up(&mut scene, point(6));
-    host::close_menu();
-    assert_eq!(host::menu(), None);
+    writing::close_menu();
+    assert_eq!(writing::menu(), None);
 
     let all = |text: &str| EditState {
         text: text.to_owned(),
@@ -322,17 +327,17 @@ fn what_the_menu_selects_keeps_the_handles_and_the_menu() {
         cursor: text.len(),
         composing: None,
     };
-    host::restore(all(TEXT));
+    writing::restore(all(TEXT));
     flush(&mut scene);
     assert_eq!(selected(), (0, TEXT.len()));
     assert_eq!(handles(&scene).len(), 4);
-    let menu = host::menu().expect("cut and copy now");
+    let menu = writing::menu().expect("cut and copy now");
     assert_eq!([menu[0], menu[2]], [20.0, 260.0], "as wide as the field");
 
-    host::restore(all("cut"));
+    writing::restore(all("cut"));
     flush(&mut scene);
     assert_eq!(value.get(), "cut");
-    assert_eq!((handles(&scene).len(), host::menu()), (0, None));
+    assert_eq!((handles(&scene).len(), writing::menu()), (0, None));
 }
 
 #[test]
@@ -350,20 +355,20 @@ fn an_end_out_of_sight_has_no_handle_and_a_page_that_moves_no_menu() {
     down(&mut scene, [150.0, 300.0]);
     moved(&mut scene, [150.0, 280.0]);
     moved(&mut scene, [150.0, 240.0]);
-    assert_eq!(host::menu(), None, "the finger scrolls");
+    assert_eq!(writing::menu(), None, "the finger scrolls");
     assert_eq!(
         handles(&scene).len(),
         2,
         "the first end is above the window"
     );
     up(&mut scene, [150.0, 240.0]);
-    host::pointer_cancel();
+    gestures::pointer_cancel();
     assert!(position.get() > 20.0);
-    while host::coast(0.1) {
+    while testing::coast(0.1) {
         flush(&mut scene);
     }
     flush(&mut scene);
-    let menu = host::menu().expect("over what is seen of the selection");
+    let menu = writing::menu().expect("over what is seen of the selection");
     assert_eq!(menu[1], 0.0, "from the top of the window: {menu:?}");
 }
 
@@ -382,22 +387,22 @@ fn a_page_that_glides_by_itself_shows_no_handles_until_it_rests() {
     assert_eq!(handles(&scene).len(), 4);
 
     fling(position, 200.0);
-    host::coast(0.0);
-    assert!((0..4).any(|_| host::bake(&mut scene)), "told ahead");
-    assert_eq!((handles(&scene).len(), host::menu()), (0, None));
-    host::pass(Duration::from_secs(20));
-    host::catch_up(Instant::now());
+    testing::coast(0.0);
+    assert!((0..4).any(|_| baking::bake(&mut scene)), "told ahead");
+    assert_eq!((handles(&scene).len(), writing::menu()), (0, None));
+    testing::pass(Duration::from_secs(20));
+    baking::catch_up(Instant::now());
     flush(&mut scene);
     assert!(position.get() > 10.0);
     assert_eq!(handles(&scene).len(), 4);
-    assert!(host::menu().is_some());
+    assert!(writing::menu().is_some());
 }
 
 /// Lets time pass with the pointer at rest, long enough for some rows more to be selected.
 fn rest(scene: &mut Scene, times: u32) {
     let now = Instant::now();
     for time in 1..=times {
-        host::pull_on(now + Duration::from_millis(100) * time);
+        writing::pull_on(now + Duration::from_millis(100) * time);
         flush(scene);
     }
 }
@@ -415,16 +420,16 @@ fn a_selection_goes_on_while_the_finger_rests_at_an_edge() {
 
     moved(&mut scene, [60.0, 70.0]);
     assert_eq!(
-        (row(selected().1), host::pull_due()),
+        (row(selected().1), writing::pull_due()),
         (2, None),
         "well inside"
     );
     moved(&mut scene, [60.0, 135.0]);
     assert_eq!(row(selected().1), 5, "the last row that shows");
-    assert!(host::pull_due().is_some());
+    assert!(writing::pull_due().is_some());
     rest(&mut scene, 10);
     assert_eq!((selected().0, row(selected().1)), (12, 15));
-    let caret = host::caret().0.expect("a caret");
+    let caret = writing::caret().0.expect("a caret");
     assert!(
         caret[1] > 100.0 && caret[1] < 140.0,
         "it stays in sight: {caret:?}"
@@ -434,10 +439,10 @@ fn a_selection_goes_on_while_the_finger_rests_at_an_edge() {
     rest(&mut scene, 30);
     assert_eq!(row(selected().1), 0, "and back, past where it began");
     moved(&mut scene, [60.0, 80.0]);
-    assert_eq!(host::pull_due(), None);
+    assert_eq!(writing::pull_due(), None);
     moved(&mut scene, [60.0, 135.0]);
     up(&mut scene, [60.0, 135.0]);
-    assert_eq!(host::pull_due(), None, "the finger is up");
+    assert_eq!(writing::pull_due(), None, "the finger is up");
 }
 
 #[test]
@@ -445,7 +450,7 @@ fn a_mouse_that_selects_past_the_end_of_a_field_scrolls_it() {
     let value = signal("many crabs in a line ".repeat(8));
     let field = text_input(value).font_size(16.0).width(200.0);
     let mut scene = open(column().fill().padding(20.0).child(field), Manner::Drops);
-    host::pointer_down(&mut scene, 40.0, 30.0, false, 0.0);
+    gestures::pointer_down(&mut scene, 40.0, 30.0, false, 0.0);
     flush(&mut scene);
     moved(&mut scene, [260.0, 30.0]);
     let (start, before) = selected();
@@ -453,10 +458,10 @@ fn a_mouse_that_selects_past_the_end_of_a_field_scrolls_it() {
     let (anchor, after) = selected();
     assert_eq!(anchor, start);
     assert!(after >= before + 20, "{before} to {after}");
-    let caret = host::caret().0.expect("a caret");
+    let caret = writing::caret().0.expect("a caret");
     assert!((200.0..222.0).contains(&caret[0]), "at its end: {caret:?}");
-    host::pointer_up(&scene, 260.0, 30.0, 1.0);
-    assert_eq!(host::pull_due(), None);
+    gestures::pointer_up(&scene, 260.0, 30.0, 1.0);
+    assert_eq!(writing::pull_due(), None);
 }
 
 #[test]
@@ -466,9 +471,9 @@ fn a_long_press_of_the_app_comes_before_the_text() {
     let area = area(value).on_long_press(move || held.update(|times| *times += 1));
     let mut scene = open(area, Manner::Drops);
     down(&mut scene, [60.0, 30.0]);
-    host::hold(0.5);
+    gestures::hold(0.5);
     assert_eq!(held.get(), 1);
-    assert!(host::text_input().is_none(), "the field did not take it");
+    assert!(writing::text_input().is_none(), "the field did not take it");
 }
 
 #[test]
@@ -484,7 +489,7 @@ fn a_single_line_field_and_a_secure_one_are_selected_too() {
         stay(&mut scene, point(6));
         assert_eq!(selected(), (5, 8));
         up(&mut scene, point(6));
-        assert!(host::menu().is_some() && handles(&scene).len() == 4);
+        assert!(writing::menu().is_some() && handles(&scene).len() == 4);
     }
 }
 

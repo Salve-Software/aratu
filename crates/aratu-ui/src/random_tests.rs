@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 use aratu_scene::{QuadKind, Rect, Scene};
 use aratu_shell::{Key, Modifiers};
 
+use crate::host::{baking, mounting, placing, testing, writing};
 use crate::{
     Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
-    Spring, Transition, animation, batch, column, fling, host, list, mount, native, row, scroll,
+    Spring, Transition, animation, batch, column, fling, list, mount, native, row, scroll,
     section_list, show, signal, text, text_area, variable_list,
 };
 
@@ -326,17 +327,17 @@ fn ink(atlas: &aratu_scene::Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
 
 /// Mounts pages from nothing, on a thread that has no other screen, and tells what each shows.
 fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 4])>) {
-    host::set_culling(false);
+    testing::set_culling(false);
     for page in pages {
-        host::reset();
+        mounting::reset();
         let live = Live::of(&page);
         let (width, height, scale) = page.size;
         let page = signal(page);
         let mut scene = Scene::new();
         mount(&mut scene, screen(page, live), width, height, scale);
-        host::show_thumbs();
+        testing::show_thumbs();
         flush(&mut scene);
-        host::sharpen_now(&mut scene);
+        testing::sharpen_now(&mut scene);
         let at = live.scrolled.map(|position| position.get());
         if shows.send((shown(&scene), at)).is_err() {
             break;
@@ -473,14 +474,14 @@ fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 4], random: &mut Random) -> 
     if random.below(2) == 0 {
         let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
         fling(random.pick(&scrolled), speed);
-        host::coast(0.0);
+        testing::coast(0.0);
     }
-    if !(0..3).any(|_| host::bake(scene)) {
+    if !(0..3).any(|_| baking::bake(scene)) {
         return "still";
     }
     for _ in 0..random.below(4) {
-        host::pass(Duration::from_millis(u64::from(random.below(400))));
-        host::catch_up(Instant::now());
+        testing::pass(Duration::from_millis(u64::from(random.below(400))));
+        baking::catch_up(Instant::now());
         flush(scene);
     }
     "glide"
@@ -491,9 +492,9 @@ fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
     flush(scene);
     let moves = animation::running();
     if random.below(2) == 0 {
-        host::bake(scene);
+        baking::bake(scene);
     }
-    host::thaw();
+    baking::thaw();
     animation::pass(random.pick(&[0.0, 0.02, 0.1, 0.3, 2.0]));
     flush(scene);
     match moves {
@@ -504,7 +505,7 @@ fn animate(scene: &mut Scene, random: &mut Random) -> &'static str {
 
 /// Lets all that moves come to rest, and what leaves be gone.
 fn rest(scene: &mut Scene) {
-    host::thaw();
+    baking::thaw();
     flush(scene);
     for _ in 0..200 {
         if !animation::running() {
@@ -519,8 +520,8 @@ fn rest(scene: &mut Scene) {
 /// Writes in the note as a person would, with keys, and leaves it.
 fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'static str {
     let node = (0..400).find_map(|y| {
-        host::press(scene, 40.0, y as f32);
-        host::text_input()
+        testing::press(scene, 40.0, y as f32);
+        writing::text_input()
     });
     if node.is_none() {
         return "nowhere to write";
@@ -528,26 +529,26 @@ fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'stat
     for _ in 0..random.below(6) {
         let key = random.pick(&[Key::Up, Key::Down, Key::Home, Key::End, Key::Backspace]);
         let shift = random.below(3) == 0;
-        host::key(
+        writing::key(
             key,
             Modifiers {
                 shift,
                 ..Modifiers::default()
             },
         );
-        host::type_text(random.pick(&["a", "crab ", "\n", ""]));
+        writing::type_text(random.pick(&["a", "crab ", "\n", ""]));
         if random.below(2) == 0 {
             flush(scene);
         }
     }
     assert!(note.get().len() < 10_000);
-    host::leave_field();
+    writing::leave_field();
     "write"
 }
 
 fn flush(scene: &mut Scene) {
-    let (width, height, scale) = host::view();
-    host::flush(scene, width, height, scale);
+    let (width, height, scale) = testing::view();
+    placing::flush(scene, width, height, scale);
 }
 
 /// Compares a screen after each of some rounds with one mounted anew; counts what it did.
@@ -573,7 +574,7 @@ fn compare(
         note: String::new(),
         scrolled: [0.0; 4],
     };
-    host::reset();
+    mounting::reset();
     let page = signal(now.clone());
     let live = Live::of(&now);
     let scrolled = live.scrolled;
@@ -604,16 +605,16 @@ fn compare(
                 }
             });
             let (width, height, scale) = now.size;
-            host::flush(&mut scene, width, height, scale);
+            placing::flush(&mut scene, width, height, scale);
             if more > 0 {
                 story.push(animate(&mut scene, &mut random));
             }
         }
         rest(&mut scene);
-        host::show_thumbs();
-        host::rewind_fields();
+        testing::show_thumbs();
+        testing::rewind_fields();
         flush(&mut scene);
-        host::sharpen_now(&mut scene);
+        testing::sharpen_now(&mut scene);
         now.scrolled = scrolled.map(|position| position.get());
 
         pages.send(now.clone()).expect("the other thread is there");

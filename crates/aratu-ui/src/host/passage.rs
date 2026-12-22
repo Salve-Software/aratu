@@ -3,7 +3,9 @@
 use aratu_reactive::Scope;
 use aratu_scene::Scene;
 
-use super::{Host, NodeRef, Wanted};
+use super::Host;
+use super::nodes::NodeRef;
+use super::regions::Wanted;
 
 /// Content no longer in the layout, drawn where it was in its container until it is `over`.
 pub(super) struct Departing {

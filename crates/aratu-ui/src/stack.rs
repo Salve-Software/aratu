@@ -1,12 +1,12 @@
 //! Screens one above the other, all moved by one position.
 
 use aratu_reactive::{Signal, batch, context, memo, provide, signal};
-
 use aratu_shell::BackPreview;
 
 use crate::animation::spring_then;
 use crate::back::{InSight, on_back_previewed};
-use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, host, row, stop_animation};
+use crate::host::{access, writing};
+use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, row, stop_animation};
 
 /// How far a covered screen moves aside, in widths of its own.
 const ASIDE: f32 = 0.3;
@@ -76,7 +76,7 @@ impl<T: 'static> Stack<T> {
 
     /// Slides `screen` in over the one on top.
     pub fn push(self, screen: T) {
-        host::leave_field();
+        writing::leave_field();
         batch(|| {
             let depth = self.depth.get_untracked();
             self.screens.update(|screens| {
@@ -100,7 +100,7 @@ impl<T: 'static> Stack<T> {
         if depth == 1 {
             return false;
         }
-        host::leave_field();
+        writing::leave_field();
         self.grabbed.set(None);
         self.depth.set(depth - 1);
         self.head_for((depth - 2) as f32, None);
@@ -113,7 +113,7 @@ impl<T: 'static> Stack<T> {
         if depth == 1 {
             return false;
         }
-        host::leave_field();
+        writing::leave_field();
         batch(|| {
             self.screens.update(|screens| {
                 screens.entries.truncate(depth);
@@ -145,7 +145,7 @@ impl<T: 'static> Stack<T> {
             let depth = self.depth.get_untracked();
             if self.shown.get_untracked() != depth {
                 self.shown.set(depth);
-                host::screen_came();
+                access::screen_came();
             }
         });
     }
@@ -155,7 +155,7 @@ impl<T: 'static> Stack<T> {
         match self.grabbed.get_untracked() {
             Some(from) => from,
             None => {
-                host::leave_field();
+                writing::leave_field();
                 stop_animation(self.position);
                 self.drop_gone();
                 let from = self.position.get_untracked();

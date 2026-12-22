@@ -1,3 +1,7 @@
+use super::bindings::Binding;
+use crate::element::PictureSpec;
+use crate::element::Prop;
+use aratu_reactive::untrack;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,7 +12,9 @@ use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene}
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
-use super::{Host, Thing, snap};
+use super::light::Thing;
+use super::placing::snap;
+use super::{Host, with};
 use crate::element::{Fit, ImageSource};
 
 /// Pixels of decoded images that no element shows are kept up to this many bytes.
@@ -88,19 +94,27 @@ impl Pictures {
 }
 
 impl Host {
+    /// Has a node show an image in its box, and any other that takes its place.
     pub(super) fn add_picture(
         &mut self,
         scene: &mut Scene,
-        pane: usize,
-        node: usize,
-        source: ImageSource,
-        fit: Fit,
+        (pane, node): (usize, usize),
+        spec: PictureSpec,
         round: (f32, Corners),
+        bindings: &mut Vec<Binding>,
     ) {
+        let source = match spec.source {
+            Prop::Fixed(source) => source,
+            Prop::Reactive(read) => {
+                let first = untrack(&read);
+                bindings.push(Binding::Image(node, read));
+                first
+            }
+        };
         let layer = self.layer_in(scene, pane);
         let shown = Shown {
             source,
-            fit,
+            fit: spec.fit,
             round,
             layer,
             pane,
@@ -486,4 +500,9 @@ fn fitted(
     };
     let style = ImageStyle::new(image.slot(), source);
     (snap(rect, scale), style.radius(radius).corners(corners))
+}
+
+/// Who decoders wake when an image is ready to be shown.
+pub(crate) fn set_waker(waker: Waker) {
+    with(|host| host.pictures.waker = Some(waker));
 }

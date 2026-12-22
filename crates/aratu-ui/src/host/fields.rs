@@ -1,3 +1,4 @@
+use super::bindings::Binding;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -8,7 +9,10 @@ use aratu_text::{Paragraph, Position};
 use rustc_hash::FxHashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{Host, Label, NodeRef, intersection, snap};
+use super::Host;
+use super::labels::Label;
+use super::nodes::NodeRef;
+use super::placing::{intersection, snap};
 use crate::clock;
 use crate::editing::{Editing, Unit};
 use crate::element::{FieldSpec, Submit};
@@ -376,7 +380,12 @@ fn follow(
 
 impl Host {
     /// Makes a field of a node whose only child is its text, or a scroll element with it inside.
-    pub(super) fn add_field(&mut self, node: usize, spec: FieldSpec) {
+    pub(super) fn add_field(&mut self, node: usize, spec: FieldSpec, bindings: &mut Vec<Binding>) {
+        let (text, read) = spec.shows.split(String::new());
+        let is_followed = read.is_some();
+        bindings.extend(read.map(|read| Binding::Field(node, read)));
+        bindings.extend(spec.inks.map(|inks| Binding::FieldInk(node, inks)));
+        bindings.extend(spec.focused.map(|focused| Binding::Focus(node, focused)));
         let child = self.tree.children(node).next().expect("a field has text");
         let inside = self.label_of[child].is_none().then_some(child);
         let words = inside.map_or(Some(child), |inside| self.tree.children(inside).next());
@@ -409,6 +418,9 @@ impl Host {
                 mark: Marks::new(spec.ink),
             },
         );
+        if !is_followed {
+            self.field_value(node, text);
+        }
     }
 
     pub(super) fn remove_field(&mut self, scene: &mut Scene, node: usize) {

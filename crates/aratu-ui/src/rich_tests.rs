@@ -1,7 +1,8 @@
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, Role};
 
-use crate::{Element, Headless, Icon, Signal, column, host, rich, row, signal, span};
+use crate::host::{access, surroundings};
+use crate::{Element, Headless, Icon, Signal, column, rich, row, signal, span};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -116,7 +117,7 @@ fn a_reader_finds_a_link_in_its_text_and_activates_it() {
     assert!(ids[0] != ids[1] && ids[1] != ids[2]);
     let [[x, .., width, _], [next, ..]] = [elements[1].frame, elements[2].frame];
     assert!(x > 10.0 && x + width < next);
-    host::assist(ids[2], AccessAction::Activate);
+    access::assist(ids[2], AccessAction::Activate);
     assert_eq!(taps.get(), 10);
     app.tap("the chart");
     assert_eq!(taps.get(), 11);
@@ -168,9 +169,9 @@ fn only_what_has_no_color_of_its_own_takes_that_of_the_text() {
     assert_eq!(app.read(), ["abcd"], "an icon has no name");
 
     let before = letters(app.scene())[4].0.w;
-    host::set_text_scale(1.5);
+    surroundings::set_text_scale(1.5);
     app.advance(0.01);
     let after = letters(app.scene())[4].0.w;
-    host::set_text_scale(1.0);
+    surroundings::set_text_scale(1.0);
     assert_eq!((before, after), (16.0, 24.0));
 }

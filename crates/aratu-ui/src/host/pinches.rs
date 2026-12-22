@@ -4,7 +4,8 @@ use aratu_scene::{Scene, Transform};
 use aratu_shell::Pointer;
 
 use super::gestures::{Finger, Follower, PanPhase, SLOP, TRAIL, Told, tell};
-use super::{Host, NodeRef, with};
+use super::nodes::NodeRef;
+use super::{Host, with};
 
 /// The least apart two fingers are taken to be, in points: any closer, one point enlarges too much.
 const CLOSE: f32 = 24.0;
