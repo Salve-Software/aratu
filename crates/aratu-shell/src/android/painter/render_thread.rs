@@ -157,26 +157,26 @@ impl PaintLoop {
             self.shared.done.notify_all();
         }
         let (width, height) = orders.size;
-        let told = (!orders.quit).then_some((orders.finished < orders.requested, orders.is_owed));
-        let fates = std::mem::take(&mut orders.view_events);
+        let next = (!orders.quit).then_some((orders.finished < orders.requested, orders.is_owed));
+        let events = std::mem::take(&mut orders.view_events);
         drop(orders);
-        for (number, fate) in fates {
-            self.set_native_view(number, fate);
+        for (number, event) in events {
+            self.set_native_view(number, event);
         }
         if let Some(surface) = &mut *lock(&self.shared.surface) {
             surface.resize(width, height);
             surface.set_translucent(!self.native_views.is_empty());
         }
-        told
+        next
     }
 
-    fn set_native_view(&mut self, number: u32, fate: ViewEvent) {
+    fn set_native_view(&mut self, number: u32, event: ViewEvent) {
         self.native_views.retain(|(hosted, _)| *hosted != number);
-        if fate != ViewEvent::Removed {
-            self.native_views.push((number, fate == ViewEvent::Drawn));
+        if event != ViewEvent::Removed {
+            self.native_views.push((number, event == ViewEvent::Drawn));
         }
         if let Some(quads) = &mut self.renderer {
-            quads.set_hole(number, fate == ViewEvent::Drawn);
+            quads.set_hole(number, event == ViewEvent::Drawn);
         }
     }
 
@@ -295,10 +295,10 @@ impl PaintLoop {
     }
 
     fn wait_for_collection(&mut self) {
-        let told = self.wait_while(self.collect_timeout, |orders| {
+        let is_late = self.wait_while(self.collect_timeout, |orders| {
             orders.marks_collected < orders.marks_sent
         });
-        self.collect_timeout = if told {
+        self.collect_timeout = if is_late {
             MAX_COLLECT_WAIT
         } else {
             self.collect_timeout / 2
@@ -320,8 +320,8 @@ impl PaintLoop {
         let last = self.renderer.as_ref().map(QuadRenderer::last_frame);
         last.map_or(Ok(()), aratu_vulkan::PendingFrame::wait)?;
         let mut orders = lock(&self.shared.state);
-        if let Some(begun) = orders.refresh.take() {
-            orders.draw_time = smoothed(orders.draw_time, begun.elapsed());
+        if let Some(started) = orders.refresh.take() {
+            orders.draw_time = smoothed(orders.draw_time, started.elapsed());
         }
         Ok(())
     }
@@ -352,10 +352,10 @@ impl PaintLoop {
         let Some(quads) = &self.renderer else {
             return Ok(None);
         };
-        let told = lock(&self.shared.content).changes.viewport();
-        let told = told.or(quads.viewport());
+        let viewport = lock(&self.shared.content).changes.viewport();
+        let viewport = viewport.or(quads.viewport());
         let mut surface = lock(&self.shared.surface);
-        let size = told.map(|told| (told.width, told.height));
+        let size = viewport.map(|viewport| (viewport.width, viewport.height));
         let Some(surface) = surface
             .as_mut()
             .filter(|surface| size == Some(surface.size()))

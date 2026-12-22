@@ -40,10 +40,10 @@ fn stripe(index: Signal<usize>) -> Element {
         })
 }
 
-fn told(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
+fn tracks(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
     let layers = scene.layers().iter().enumerate();
-    let tracks = layers.filter_map(|(at, layer)| Some((at, layer.track()?)));
-    let heights = tracks.map(|(at, track)| {
+    let moving = layers.filter_map(|(at, layer)| Some((at, layer.track()?)));
+    let heights = moving.map(|(at, track)| {
         let places = track.places().iter();
         (at, places.map(|place| place.offset[1]).collect())
     });
@@ -59,8 +59,8 @@ fn a_paged_element_is_told_its_way_to_the_page_and_ends_there() {
 
     let start = Instant::now();
     assert!(baking::bake(&mut scene));
-    let told = told(&scene);
-    let places = &told[0].1;
+    let tracks = tracks(&scene);
+    let places = &tracks[0].1;
     assert_eq!(*places.last().expect("a way"), -VIEW.1, "one page on");
     assert!(places.iter().all(|at| *at >= -VIEW.1), "never past it");
 
@@ -69,7 +69,7 @@ fn a_paged_element_is_told_its_way_to_the_page_and_ends_there() {
     for (step, place) in places.iter().enumerate().skip(1) {
         testing::coast(1.0 / 120.0);
         flush(&mut scene);
-        let shown = scene.layers()[told[0].0].offset()[1];
+        let shown = scene.layers()[tracks[0].0].offset()[1];
         assert!((shown - place).abs() <= 1.0, "{step}: {shown} and {place}");
     }
     assert_eq!(position.get(), f64::from(VIEW.1));
@@ -87,19 +87,22 @@ fn a_coasting_element_is_told_to_go_where_frames_would_take_it() {
         let start = Instant::now();
         assert!(baking::bake(&mut scene));
         assert!(!scrolling::needs_inertia_frames(), "no frame is needed");
-        let told = told(&scene);
-        assert_eq!(told.len(), 2, "the content and its thumb");
+        let tracks = tracks(&scene);
+        assert_eq!(tracks.len(), 2, "the content and its thumb");
 
         baking::unbake_at(start);
         flush(&mut scene);
-        assert!(scrolling::needs_inertia_frames(), "told by frames again");
-        for step in 1..told[0].1.len() {
+        assert!(scrolling::needs_inertia_frames(), "frames move it again");
+        for step in 1..tracks[0].1.len() {
             testing::coast(1.0 / 120.0);
             flush(&mut scene);
-            for (layer, places) in &told {
+            for (layer, places) in &tracks {
                 let shown = scene.layers()[*layer].offset()[1];
-                let told = places[step];
-                assert!((shown - told).abs() <= 1.0, "{step}: {shown} and {told}");
+                let expected = places[step];
+                assert!(
+                    (shown - expected).abs() <= 1.0,
+                    "{step}: {shown} and {expected}"
+                );
             }
         }
         assert!(!scrolling::needs_inertia_frames(), "both end at once");
@@ -222,9 +225,9 @@ fn what_only_moves_with_the_position_goes_along() {
 
     assert!(baking::bake(&mut scene));
 
-    let told = told(&scene);
-    assert_eq!(told.len(), 2, "the header and the list");
-    let ends: Vec<f32> = told
+    let tracks = tracks(&scene);
+    assert_eq!(tracks.len(), 2, "the header and the list");
+    let ends: Vec<f32> = tracks
         .iter()
         .map(|(_, places)| places[places.len() - 1])
         .collect();
@@ -245,7 +248,7 @@ fn a_glide_whose_position_is_read_stays_on_frames() {
     assert!(!baking::bake(&mut scene));
 
     assert!(scrolling::needs_inertia_frames());
-    assert!(told(&scene).is_empty());
+    assert!(tracks(&scene).is_empty());
 }
 
 #[test]
@@ -267,16 +270,16 @@ fn rows_that_move_parts_of_their_own_are_told_with_the_list() {
     fling(position, 3_000.0);
     testing::coast(0.0);
     assert!(baking::bake(&mut scene));
-    let before = told(&scene).len();
+    let before = tracks(&scene).len();
 
     testing::pass(Duration::from_millis(120));
     baking::update_signals(Instant::now());
     flush(&mut scene);
-    assert!(!baking::is_baked(), "a new row has a layer nobody told");
+    assert!(!baking::is_baked(), "a new row has a layer without a track");
     assert!(scrolling::needs_inertia_frames());
 
-    assert!(baking::bake(&mut scene), "told again in the same frame");
-    assert!(told(&scene).len() > before);
+    assert!(baking::bake(&mut scene), "baked again in the same frame");
+    assert!(tracks(&scene).len() > before);
 }
 
 #[test]

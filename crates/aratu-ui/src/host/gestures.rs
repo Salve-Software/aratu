@@ -135,16 +135,16 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
 }
 
 pub(crate) fn finger_move(pointer: Pointer, to: [f32; 2], now: f64) {
-    let told = with(|host| {
+    let events = with(|host| {
         let mut fingers = host.pointers.fingers.iter();
         let index = fingers.position(|finger| finger.pointer == pointer)?;
         let mut finger = host.pointers.fingers.remove(index);
         finger.at = to;
-        let told = host.finger_moved(&mut finger, now);
+        let events = host.finger_moved(&mut finger, now);
         host.pointers.fingers.insert(index, finger);
-        Some(told)
+        Some(events)
     });
-    dispatch(told.unwrap_or_default());
+    dispatch(events.unwrap_or_default());
 }
 
 pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64) -> LiftOutcome {
@@ -168,9 +168,9 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
             ..SHARPEN_DELAY
         };
     }
-    if let Some(told) = with(|host| host.pinch_ended(scene, pointer, now)) {
+    if let Some(events) = with(|host| host.pinch_ended(scene, pointer, now)) {
         set_pressed(finger.aim.press, false);
-        dispatch(told);
+        dispatch(events);
         return SHARPEN_DELAY;
     }
     let release = with(|host| host.lift(scene, finger, at, now));
@@ -245,8 +245,8 @@ impl Host {
         if finger.selects && self.extend_selection(finger.at) {
             return GestureEvents::default();
         }
-        if let Some(told) = self.pinch_moved(finger, now) {
-            return told;
+        if let Some(events) = self.pinch_moved(finger, now) {
+            return events;
         }
         let moved = self.drag_move(finger, now);
         if finger.aim.is_past_slop(finger.at) {
@@ -291,11 +291,11 @@ impl Host {
     pub(super) fn cancel_single_gestures(
         &mut self,
         finger: &mut Finger,
-        told: &mut GestureEvents,
+        events: &mut GestureEvents,
         now: f64,
     ) {
-        let second = usize::from(told.released[0].is_some());
-        told.released[second] = std::mem::take(&mut finger.aim).press;
+        let second = usize::from(events.released[0].is_some());
+        events.released[second] = std::mem::take(&mut finger.aim).press;
         let drag = finger.drag.take();
         let panned = drag.as_ref().and_then(|drag| match drag.target {
             Some(DragTarget::Pan(target)) if self.is_alive(target) => {
@@ -308,8 +308,8 @@ impl Host {
         if panned.is_none() {
             self.drag_cancel(drag);
         }
-        let second = usize::from(told.panned[0].is_some());
-        told.panned[second] = panned;
+        let second = usize::from(events.panned[0].is_some());
+        events.panned[second] = panned;
     }
 
     pub(super) fn resume_single_gesture(&mut self, scene: &Scene, pointer: Pointer, now: f64) {

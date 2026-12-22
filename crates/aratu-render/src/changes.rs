@@ -30,7 +30,7 @@ pub struct ChangeTracker {
 #[derive(Clone, Copy, Default)]
 struct TrackedLayer {
     rooms: [u32; 3],
-    owed: bool,
+    is_pending: bool,
 }
 
 /// The changes of a scene since the last message; a frame is drawn from it without the scene.
@@ -134,20 +134,21 @@ impl ChangeTracker {
                 self.layers.push(TrackedLayer::default());
                 layer.invalidate();
             }
-            let told = &mut self.layers[index];
-            let [quads, pictures, glyphs] = told.rooms;
-            let owed = std::mem::take(&mut told.owed);
-            let listed = owed || layer.pictures.is_dirty() || is_emptied(pictures, &layer.pictures);
-            let is_news =
+            let tracked = &mut self.layers[index];
+            let [quads, pictures, glyphs] = tracked.rooms;
+            let is_pending = std::mem::take(&mut tracked.is_pending);
+            let listed =
+                is_pending || layer.pictures.is_dirty() || is_emptied(pictures, &layer.pictures);
+            let is_changed =
                 listed || is_emptied(quads, &layer.quads) || is_emptied(glyphs, &layer.glyphs);
-            let is_news = is_news || layer.is_dirty();
+            let is_changed = is_changed || layer.is_dirty();
             layer.advance(now);
             let first = changes.shown.len();
             if listed || removed {
                 layer.pictures.runs(&mut self.runs);
             }
-            if is_news {
-                let part = changes.layer(index, layer, &mut told.rooms, &mut stats);
+            if is_changed {
+                let part = changes.layer(index, layer, &mut tracked.rooms, &mut stats);
                 changes.layers.push(part);
             }
             if listed && let Some(part) = changes.layers.last_mut() {
@@ -164,12 +165,12 @@ impl ChangeTracker {
 
     fn restore_uncollected(&mut self, scene: &mut Scene, changes: &mut SceneChanges) {
         for part in changes.layers.drain(..) {
-            let (told, layer) = (
+            let (tracked, layer) = (
                 &mut self.layers[part.index],
                 &mut scene.layers_mut()[part.index],
             );
-            told.owed = true;
-            for (room, store) in told.rooms.iter_mut().zip(&part.stores) {
+            tracked.is_pending = true;
+            for (room, store) in tracked.rooms.iter_mut().zip(&part.stores) {
                 if store.room.is_some() {
                     *room = 0;
                 }
@@ -198,15 +199,18 @@ impl ChangeTracker {
         if std::mem::replace(&mut self.removals, removals) == removals {
             return false;
         }
-        for (slot, told) in (0..).zip(&mut self.images) {
+        for (slot, sent) in (0..).zip(&mut self.images) {
             let current = images.slot(slot).map(|(generation, _)| generation);
-            if told.take_if(|told| Some(*told) != current).is_none() {
+            if sent
+                .take_if(|generation| Some(*generation) != current)
+                .is_none()
+            {
                 continue;
             }
             match changes
                 .images
                 .iter()
-                .position(|(coming, _)| *coming == slot)
+                .position(|(sending, _)| *sending == slot)
             {
                 Some(at) => drop(changes.images.swap_remove(at)),
                 None => changes.gone.push(slot),

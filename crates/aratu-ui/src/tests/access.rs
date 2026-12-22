@@ -239,7 +239,7 @@ fn a_field_is_told_with_what_it_takes_to_write_in_it() {
         .child(text_input(secret).secure().placeholder("Password"))
         .child(text("Beside"));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    let told = |selection, secure, multiline| {
+    let field = |selection, secure, multiline| {
         Some(AccessField {
             selection,
             secure,
@@ -247,11 +247,11 @@ fn a_field_is_told_with_what_it_takes_to_write_in_it() {
         })
     };
 
-    assert_eq!(find("Notes").field, told(None, false, true));
+    assert_eq!(find("Notes").field, field(None, false, true));
     access::perform(find("Password").id, AccessAction::Activate);
     flush::flush(&mut scene, 300.0, 400.0, 1.0);
-    assert_eq!(find("Password").field, told(Some([3, 3]), true, false));
-    assert_eq!(find("Notes").field, told(None, false, true));
+    assert_eq!(find("Password").field, field(Some([3, 3]), true, false));
+    assert_eq!(find("Notes").field, field(None, false, true));
     assert_eq!(find("Beside").field, None);
 }
 
@@ -441,19 +441,19 @@ fn an_element_that_shows_another_row_is_told_apart_from_what_it_was() {
     });
     let root = column().fill().child(rows.height(80.0).position(position));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
-    let mut told = std::collections::HashMap::new();
+    let mut labels = std::collections::HashMap::new();
 
     for scrolled in (0..60).map(|step| f64::from(step) * 40.0) {
         position.set(scrolled);
         flush::flush(&mut scene, 300.0, 400.0, 1.0);
         for one in access::elements() {
-            let label = told.entry((one.id, one.row)).or_insert(one.label.clone());
+            let label = labels.entry((one.id, one.row)).or_insert(one.label.clone());
             assert_eq!(*label, one.label, "at {scrolled}");
         }
     }
-    let ids: std::collections::HashSet<_> = told.keys().map(|(id, _)| id).collect();
+    let ids: std::collections::HashSet<_> = labels.keys().map(|(id, _)| id).collect();
     assert!(
-        ids.len() < 20 && told.len() > 60,
+        ids.len() < 20 && labels.len() > 60,
         "elements show rows in turns"
     );
 }

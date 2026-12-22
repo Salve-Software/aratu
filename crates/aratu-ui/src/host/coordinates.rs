@@ -20,7 +20,7 @@ impl Host {
     }
 
     pub(super) fn apply_panes(&mut self, scene: &mut Scene, scale: f32) {
-        let told = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
+        let has_tracks = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             if index == 0 {
@@ -31,10 +31,10 @@ impl Host {
             let pane = &self.panes[index];
             let on_track = |layer: LayerId| scene[layer].track().is_some();
             let outer = self.panes[pane.parent].layers.first;
-            let mut strayed = told && outer.is_some_and(on_track);
+            let mut strayed = has_tracks && outer.is_some_and(on_track);
             for (layer, place) in pane.layer_placements() {
                 let there = &mut scene[layer];
-                if told && there.track().is_some() {
+                if has_tracks && there.track().is_some() {
                     strayed = there.placement() != place;
                     if !strayed {
                         continue;

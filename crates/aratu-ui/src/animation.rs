@@ -106,8 +106,8 @@ impl Animation {
     }
 
     fn elapsed_at(&self, now: Instant) -> f64 {
-        let baked = self.baked.map_or(Duration::ZERO, |told| {
-            now.saturating_duration_since(told.start)
+        let baked = self.baked.map_or(Duration::ZERO, |baked| {
+            now.saturating_duration_since(baked.start)
         });
         self.elapsed + baked.as_secs_f64()
     }
@@ -222,8 +222,9 @@ pub(crate) fn has_baked() -> bool {
 
 pub(crate) fn trajectories() -> Vec<(Signal<f32>, Trajectory, f64)> {
     RUNNING.with_borrow(|running| {
-        let told = running.iter().filter(|animation| animation.baked.is_none());
-        told.map(|animation| (animation.signal, animation.course, animation.elapsed))
+        let moving = running.iter().filter(|animation| animation.baked.is_none());
+        moving
+            .map(|animation| (animation.signal, animation.course, animation.elapsed))
             .collect()
     })
 }
@@ -270,7 +271,7 @@ pub(crate) fn update_baked(now: Instant) {
 
 pub(crate) fn next_wake() -> Option<Instant> {
     RUNNING.with_borrow(|running| {
-        let told = running.iter().filter_map(|animation| {
+        let ends = running.iter().filter_map(|animation| {
             let BakedSpan {
                 start: since,
                 duration: lasts,
@@ -278,7 +279,7 @@ pub(crate) fn next_wake() -> Option<Instant> {
             Some((since + lasts, animation.on_rest.is_some()))
         });
         let (mut last, mut awaited) = (None, None);
-        for (end, is_awaited) in told {
+        for (end, is_awaited) in ends {
             last = last.max(Some(end));
             if is_awaited {
                 let soon = end + WAKE_SLACK;
@@ -367,7 +368,7 @@ mod tests {
     fn courses_that_end_apart_wake_the_app_once() {
         let start = Instant::now();
         let after = |millis| start + Duration::from_millis(millis);
-        let told = |awaited: usize| {
+        let wake_with = |awaited: usize| {
             for at in 0..3 {
                 if at == awaited {
                     spring_then(signal(0.0), 1.0, None, Spring::default(), || {});
@@ -384,13 +385,17 @@ mod tests {
             until
         };
         assert_eq!(next_wake(), None);
-        assert_eq!(told(3), Some(after(900)), "when all are over");
+        assert_eq!(wake_with(3), Some(after(900)), "when all are over");
         assert_eq!(
-            told(0),
+            wake_with(0),
             Some(after(450)),
             "soon, when somebody waits for one"
         );
-        assert_eq!(told(1), Some(after(900)), "and not later than the last");
+        assert_eq!(
+            wake_with(1),
+            Some(after(900)),
+            "and not later than the last"
+        );
     }
 
     #[test]

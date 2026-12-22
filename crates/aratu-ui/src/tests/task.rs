@@ -58,14 +58,14 @@ fn an_app_settles_when_what_one_task_brought_about_is_done_too() {
 fn a_task_is_dropped_with_the_scope_it_was_asked_in() {
     let (open, steps) = (signal(true), signal(0));
     let dropped = Rc::new(Cell::new(false));
-    let told = Rc::clone(&dropped);
+    let flag = Rc::clone(&dropped);
     let mut app = Headless::new(200.0, 100.0, 1.0, move || {
         show(
             move || open.get(),
             move || {
-                let told = DropFlag(Rc::clone(&told));
+                let guard = DropFlag(Rc::clone(&flag));
                 spawn(async move {
-                    let _told = told;
+                    let _guard = guard;
                     loop {
                         sleep(Duration::from_secs(1)).await;
                         steps.update(|steps| *steps += 1);
@@ -200,8 +200,8 @@ fn a_task_may_end_its_own_scope() {
 
 #[test]
 fn the_shell_is_woken_once_for_all_that_is_ready() {
-    let rings = Arc::new(AtomicU32::new(0));
-    let counted = Arc::clone(&rings);
+    let wakes = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&wakes);
     set_waker(aratu_shell::Waker::new(move || {
         counted.fetch_add(1, Ordering::Relaxed);
     }));
@@ -212,16 +212,16 @@ fn the_shell_is_woken_once_for_all_that_is_ready() {
             done.update(|done| *done += 1);
         });
     }
-    assert_eq!(rings.load(Ordering::Relaxed), 1);
+    assert_eq!(wakes.load(Ordering::Relaxed), 1);
     run_ready();
     while done.get() < 3 {
-        let before = rings.load(Ordering::Relaxed);
-        while rings.load(Ordering::Relaxed) == before && done.get() < 3 {
+        let before = wakes.load(Ordering::Relaxed);
+        while wakes.load(Ordering::Relaxed) == before && done.get() < 3 {
             std::thread::yield_now();
             run_ready();
         }
     }
-    assert!((2..=4).contains(&rings.load(Ordering::Relaxed)));
+    assert!((2..=4).contains(&wakes.load(Ordering::Relaxed)));
 }
 
 #[test]
@@ -238,31 +238,31 @@ fn what_goes_wrong_in_the_background_goes_wrong_here() {
 
 #[test]
 fn what_any_thread_tells_is_heard_in_order_while_someone_listens() {
-    let heard = signal(Vec::new());
+    let received = signal(Vec::new());
     let open = signal(true);
-    let teller = Rc::new(RefCell::new(None));
-    let kept = Rc::clone(&teller);
-    let ear = move || {
-        let told = listen(move |news: u32| heard.update(|heard| heard.push(news)));
-        kept.replace(Some(told));
+    let slot = Rc::new(RefCell::new(None));
+    let slot_inside = Rc::clone(&slot);
+    let listener = move || {
+        let sender = listen(move |value: u32| received.update(|received| received.push(value)));
+        slot_inside.replace(Some(sender));
         column()
     };
     let mut app = Headless::new(200.0, 100.0, 1.0, move || {
-        column().child(show(move || open.get(), ear))
+        column().child(show(move || open.get(), listener))
     });
-    let teller = teller.take().expect("it listens");
-    teller.send(0);
-    let other = teller.clone();
-    let told = std::thread::spawn(move || (1..100).for_each(|news| other.send(news)));
-    told.join().expect("it told all");
+    let sender = slot.take().expect("the listener is mounted");
+    sender.send(0);
+    let other = sender.clone();
+    let thread = std::thread::spawn(move || (1..100).for_each(|value| other.send(value)));
+    thread.join().expect("the thread sent every value");
     app.settle();
-    assert_eq!(heard.get(), (0..100).collect::<Vec<_>>());
+    assert_eq!(received.get(), (0..100).collect::<Vec<_>>());
 
     open.set(false);
     app.settle();
-    teller.send(100);
+    sender.send(100);
     app.settle();
-    assert_eq!(heard.get().len(), 100, "nobody listens");
+    assert_eq!(received.get().len(), 100, "the listener is gone");
 }
 
 #[test]

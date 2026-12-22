@@ -37,7 +37,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Pool {
-    const fn new(most: usize, lingers: Duration) -> Self {
+    const fn new(max_threads: usize, idle_timeout: Duration) -> Self {
         Self {
             queue: Mutex::new(Queue {
                 jobs: VecDeque::new(),
@@ -45,8 +45,8 @@ impl Pool {
                 idle: 0,
             }),
             job_added: Condvar::new(),
-            max_threads: most,
-            idle_timeout: lingers,
+            max_threads,
+            idle_timeout,
         }
     }
 
@@ -59,8 +59,7 @@ impl Pool {
         queue.threads += 1;
         drop(queue);
         let thread = std::thread::Builder::new().name("aratu-work".into());
-        let begun = thread.spawn(|| self.work());
-        begun.expect("a thread to work on");
+        thread.spawn(|| self.work()).expect("a thread for the work");
     }
 
     fn work(&self) {

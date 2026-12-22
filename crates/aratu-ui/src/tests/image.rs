@@ -283,8 +283,8 @@ fn a_photo_from_a_file_is_read_by_the_system_where_there_is_one() {
 #[test]
 fn an_image_that_is_decoded_wakes_the_app_that_was_started() {
     let woken = Arc::new(AtomicBool::new(false));
-    let told = Arc::clone(&woken);
-    pictures::set_waker(Waker::new(move || told.store(true, Ordering::SeqCst)));
+    let flag = Arc::clone(&woken);
+    pictures::set_waker(Waker::new(move || flag.store(true, Ordering::SeqCst)));
     let mut scene = Scene::new();
     let root = column().fill().child(image(png(64, 64)).size(16.0, 16.0));
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);

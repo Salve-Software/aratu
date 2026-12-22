@@ -386,7 +386,7 @@ mod tests {
         renderer: QuadRenderer,
         targets: [Offscreen; 2],
         load: Buffer,
-        told: ChangeTracker,
+        tracker: ChangeTracker,
         changes: SceneChanges,
     }
 
@@ -406,7 +406,7 @@ mod tests {
                 renderer: QuadRenderer::new(&gpu).expect("the pipelines"),
                 targets: [target(), target()],
                 load: Buffer::new(&gpu.0, 2 * SLOW_COPY_BYTES, usage, false).expect("a buffer"),
-                told: ChangeTracker::default(),
+                tracker: ChangeTracker::default(),
                 changes: SceneChanges::default(),
             })
         }
@@ -416,7 +416,7 @@ mod tests {
         }
 
         fn draw(&mut self, scene: &mut Scene, target: usize) {
-            self.told.collect(scene, VIEWPORT, &mut self.changes);
+            self.tracker.collect(scene, VIEWPORT, &mut self.changes);
             let (renderer, changes) = (&mut self.renderer, &mut self.changes);
             let drawn = self.targets[target].draw(renderer, Rgba::WHITE, changes);
             drawn.expect("a frame");
@@ -428,7 +428,7 @@ mod tests {
         }
 
         fn draw_after(&mut self, scene: &mut Scene, copies: u32) -> u64 {
-            self.told.collect(scene, VIEWPORT, &mut self.changes);
+            self.tracker.collect(scene, VIEWPORT, &mut self.changes);
             let api = self.renderer.0.gpu_mut();
             api.begin().expect("a frame");
             let commands = api.commands;
@@ -555,7 +555,7 @@ mod tests {
 
         rig.renderer.free_memory();
         let released = rig.renderer.held_bytes();
-        rig.told = ChangeTracker::default();
+        rig.tracker = ChangeTracker::default();
         rig.draw(&mut scene, 0);
 
         assert!(held > 0 && released == 0, "{held} bytes, then {released}");

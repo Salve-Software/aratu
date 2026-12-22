@@ -58,7 +58,7 @@ fn a_baked_transition_goes_where_frames_would_take_it() {
     );
     baking::unbake();
     flush(&mut scene);
-    assert!(animation::needs_frames(), "told by frames again");
+    assert!(animation::needs_frames(), "frames move it again");
     assert!(!scene.is_playing());
 
     let steps = tracks[0].1.places().len();
@@ -67,9 +67,12 @@ fn a_baked_transition_goes_where_frames_would_take_it() {
         animation::advance(1.0 / 120.0);
         flush(&mut scene);
         for (layer, track) in &tracks {
-            let told = scene.layers()[*layer].placement();
+            let expected = scene.layers()[*layer].placement();
             let baked = track.places()[step];
-            assert!(near(&told, &baked), "{step}: {told:?} and {baked:?}");
+            assert!(
+                near(&expected, &baked),
+                "{step}: {expected:?} and {baked:?}"
+            );
         }
     }
 }

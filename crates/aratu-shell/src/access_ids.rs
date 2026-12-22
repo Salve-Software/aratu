@@ -13,13 +13,13 @@ impl AccessIds {
         let before = std::mem::take(&mut self.given);
         let mut numbers = Vec::with_capacity(read.len());
         for access in read {
-            let told = (access.id, access.row);
-            let number = before.get(&told).copied().unwrap_or_else(|| {
+            let key = (access.id, access.row);
+            let number = before.get(&key).copied().unwrap_or_else(|| {
                 let next = self.next;
                 self.next = next.wrapping_add(1).max(0);
                 next
             });
-            self.given.insert(told, number);
+            self.given.insert(key, number);
             numbers.push(number);
         }
         numbers
@@ -36,7 +36,7 @@ mod tests {
     use super::*;
     use crate::{AccessState, Role};
 
-    fn told(id: u64, row: u64) -> Access {
+    fn access(id: u64, row: u64) -> Access {
         Access {
             id,
             row,
@@ -55,10 +55,10 @@ mod tests {
     #[test]
     fn a_number_goes_with_what_an_element_shows_for_as_long_as_it_is_told() {
         let mut numbers = AccessIds::default();
-        assert_eq!(numbers.assign(&[told(7, 1), told(8, 2)]), [0, 1]);
+        assert_eq!(numbers.assign(&[access(7, 1), access(8, 2)]), [0, 1]);
         assert_eq!(numbers.id(1), Some(8));
 
-        let turned = numbers.assign(&[told(8, 2), told(7, 3), told(9, 0)]);
+        let turned = numbers.assign(&[access(8, 2), access(7, 3), access(9, 0)]);
         assert_eq!(
             turned,
             [1, 2, 3],
@@ -67,6 +67,10 @@ mod tests {
         assert_eq!(numbers.id(0), None);
         assert_eq!(numbers.id(2), Some(7));
 
-        assert_eq!(numbers.assign(&[told(7, 1)]), [4], "what comes back is new");
+        assert_eq!(
+            numbers.assign(&[access(7, 1)]),
+            [4],
+            "what comes back is new"
+        );
     }
 }

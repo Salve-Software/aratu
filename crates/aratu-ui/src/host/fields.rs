@@ -24,7 +24,7 @@ use field::Field;
 pub(super) struct Fields {
     pub(super) by_node: FxHashMap<usize, Field>,
     pub(super) focused: Option<usize>,
-    pub(super) told: Option<Option<usize>>,
+    pub(super) reported: Option<Option<usize>>,
     pub(super) abandoned: Option<Signal<bool>>,
     pub(super) summons: bool,
     pub(super) blink_from: Instant,
@@ -41,7 +41,7 @@ impl Default for Fields {
         Self {
             by_node: FxHashMap::default(),
             focused: None,
-            told: Some(None),
+            reported: Some(None),
             abandoned: None,
             summons: false,
             blink_from: clock::now(),

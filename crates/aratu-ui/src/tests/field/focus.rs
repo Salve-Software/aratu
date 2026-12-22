@@ -25,20 +25,20 @@ fn a_signal_gives_the_focus_and_follows_it() {
         .child(named("one", first))
         .child(named("three", second));
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
-    let told = || (first.get(), second.get());
+    let signals = || (first.get(), second.get());
     assert_eq!(focused(), Some(("three".into(), 5)));
     assert!(text_input::take_keyboard_request() && !text_input::take_keyboard_request());
 
     press(&mut scene, 100.0, 20.0);
     assert_eq!(focused().map(|(text, _)| text), Some("one".into()));
-    assert_eq!(told(), (true, false));
+    assert_eq!(signals(), (true, false));
     assert!(
         !text_input::take_keyboard_request(),
         "a touch asks for the keyboard itself"
     );
 
     press(&mut scene, 100.0, 150.0);
-    assert_eq!((focused(), told()), (None, (false, false)));
+    assert_eq!((focused(), signals()), (None, (false, false)));
 
     batch(|| {
         first.set(true);
@@ -46,11 +46,11 @@ fn a_signal_gives_the_focus_and_follows_it() {
     });
     flush::flush(&mut scene, 400.0, 200.0, 1.0);
     assert_eq!(focused(), Some(("three".into(), 5)));
-    assert_eq!(told(), (false, true), "one field has it");
+    assert_eq!(signals(), (false, true), "one field has it");
 
     second.set(false);
     flush::flush(&mut scene, 400.0, 200.0, 1.0);
-    assert_eq!((focused(), told()), (None, (false, false)));
+    assert_eq!((focused(), signals()), (None, (false, false)));
 }
 
 #[test]

@@ -393,7 +393,7 @@ fn a_page_that_glides_by_itself_shows_no_handles_until_it_rests() {
 
     fling(position, 200.0);
     testing::coast(0.0);
-    assert!((0..4).any(|_| baking::bake(&mut scene)), "told ahead");
+    assert!((0..4).any(|_| baking::bake(&mut scene)), "baked");
     assert_eq!((handles(&scene).len(), text_input::menu()), (0, None));
     testing::pass(Duration::from_secs(20));
     baking::update_signals(Instant::now());

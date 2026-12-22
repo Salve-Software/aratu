@@ -105,10 +105,10 @@ fn a_tap_on_the_header_at_the_top_is_one_on_its_section() {
     assert_eq!(tapped.get(), Some(SectionRow::Header { section: 3 }));
 }
 
-fn told(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
+fn tracks(scene: &Scene) -> Vec<(usize, Vec<f32>)> {
     let layers = scene.layers().iter().enumerate();
-    let tracks = layers.filter_map(|(at, layer)| Some((at, layer.track()?)));
-    let heights = tracks.map(|(at, track)| {
+    let moving = layers.filter_map(|(at, layer)| Some((at, layer.track()?)));
+    let heights = moving.map(|(at, track)| {
         let places = track.places().iter();
         (at, places.map(|place| place.offset[1]).collect())
     });
@@ -127,10 +127,10 @@ fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
     assert!(testing::drag_end(0.05), "it coasts");
 
     let start = Instant::now();
-    assert!(baking::bake(&mut scene), "the throw is told ahead");
-    let told = told(&scene);
+    assert!(baking::bake(&mut scene), "the fling is baked");
+    let tracks = tracks(&scene);
     let moved = |places: &Vec<f32>| places[0] - places[places.len() - 1];
-    let list = told
+    let list = tracks
         .iter()
         .max_by(|a, b| moved(&a.1).total_cmp(&moved(&b.1)));
     let (list, rows) = list.expect("the list moves");
@@ -138,7 +138,7 @@ fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
         let along = places.iter().zip(rows);
         along.map(|(place, row)| place - row).collect()
     };
-    let top = told.iter().filter(|(layer, _)| layer != list);
+    let top = tracks.iter().filter(|(layer, _)| layer != list);
     let top = top
         .map(|(_, places)| stuck(places))
         .find(|by| by[0] > 0.5 && by[0] < 149.5);

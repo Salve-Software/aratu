@@ -65,9 +65,9 @@ struct State<A> {
     idle_at: Option<Instant>,
 }
 
-fn schedule_timer(told: &mut Option<Instant>, at: Instant) {
-    if told.is_none_or(|told| at < told) {
-        *told = Some(at);
+fn schedule_timer(scheduled: &mut Option<Instant>, at: Instant) {
+    if scheduled.is_none_or(|earlier| at < earlier) {
+        *scheduled = Some(at);
         host::start_timer(at.saturating_duration_since(Instant::now()));
     }
 }

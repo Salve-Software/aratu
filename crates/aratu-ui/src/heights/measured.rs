@@ -119,7 +119,7 @@ mod tests {
             }
             measured
         };
-        let told = |measured: &MeasuredHeights| -> Vec<f64> {
+        let listed = |measured: &MeasuredHeights| -> Vec<f64> {
             let ends = (0..=measured.count()).map(|index| measured.offset(index, 0.0));
             let ends: Vec<f64> = ends.collect();
             ends.windows(2).map(|ends| ends[1] - ends[0]).collect()
@@ -127,13 +127,13 @@ mod tests {
         let one_left = heights(200).remapped(199, &[(70, 70), (71, 71), (73, 72), (74, 73)]);
         let mut expected: Vec<f64> = (0..200).map(|index| 10.0 + f64::from(index)).collect();
         expected.remove(72);
-        assert_eq!(told(&one_left), expected);
+        assert_eq!(listed(&one_left), expected);
 
         let two_came = heights(100).remapped(102, &[(3, 5), (4, 6)]);
         let mut expected: Vec<f64> = (0..100).map(|index| 10.0 + f64::from(index)).collect();
         expected.splice(0..0, [10.0, 10.0]);
-        assert_eq!(told(&two_came), expected);
-        assert_eq!(told(&heights(3).remapped(4, &[])), [10.0; 4]);
+        assert_eq!(listed(&two_came), expected);
+        assert_eq!(listed(&heights(3).remapped(4, &[])), [10.0; 4]);
     }
 
     #[test]

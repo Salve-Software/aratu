@@ -39,34 +39,34 @@ fn what_is_created_later_in_an_owner_goes_with_it() {
 
 #[test]
 fn a_scope_that_was_stilled_stays_as_it_was_but_for_what_was_kept() {
-    let (told, moved) = (signal(1), signal(1));
+    let (source, other) = (signal(1), signal(1));
     let (runs, bump) = counter();
     let (kept_runs, kept_bump) = counter();
     let (cleaned, clean) = counter();
     let (scope, (kept, own, doubled)) = scope(|| {
         on_cleanup(clean);
-        let doubled = memo(move || told.get() * 2);
+        let doubled = memo(move || source.get() * 2);
         effect(move || {
             doubled.get();
             bump();
             let bump = bump.clone();
             effect(move || {
-                told.get();
+                source.get();
                 bump();
             });
         });
         let kept = effect(move || {
-            moved.get();
+            other.get();
             kept_bump();
         });
         (kept, signal(7), doubled)
     });
     assert_eq!((runs.get(), kept_runs.get()), (2, 1));
     batch(|| {
-        told.set(5);
+        source.set(5);
         scope.freeze(&[kept]);
     });
-    moved.set(2);
+    other.set(2);
     assert_eq!((runs.get(), kept_runs.get()), (2, 2), "even if it was due");
     assert_eq!((doubled.get(), own.get()), (2, 7));
     assert_eq!(cleaned.get(), 0);

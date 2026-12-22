@@ -89,28 +89,28 @@ impl Task {
 /// Runs a future on the UI thread. It is cancelled when its scope ends.
 pub fn spawn(future: impl Future<Output = ()> + 'static) -> Task {
     let owner = owner();
-    let bell = TASKS.with_borrow_mut(|tasks| {
+    let waker = TASKS.with_borrow_mut(|tasks| {
         tasks.last += 1;
-        let bell = Arc::new(TaskWaker {
+        let waker = Arc::new(TaskWaker {
             task: tasks.last,
             is_queued: AtomicBool::new(false),
             ready: Arc::clone(&tasks.ready),
         });
         let running = RunningTask {
             future: Box::pin(future),
-            waker: Arc::clone(&bell),
+            waker: Arc::clone(&waker),
             owner,
         };
-        tasks.running.insert(bell.task, Some(running));
-        bell
+        tasks.running.insert(waker.task, Some(running));
+        waker
     });
-    let task = Task(bell.task);
+    let task = Task(waker.task);
     if owner.is_some() {
         on_cleanup(move || {
             task.cancel();
         });
     }
-    bell.wake();
+    waker.wake();
     task
 }
 
@@ -182,8 +182,11 @@ impl Future for Sleep {
             }
             timer.cancel();
         }
-        let (waker, rings) = (cx.waker().clone(), cx.waker().clone());
-        let timer = timer::at(self.until, move || rings.wake());
+        let waker = cx.waker().clone();
+        let timer = timer::at(self.until, {
+            let waker = waker.clone();
+            move || waker.wake()
+        });
         self.waiting = Some((timer, waker));
         Poll::Pending
     }

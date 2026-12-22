@@ -196,9 +196,9 @@ fn two_fingers_move_enlarge_and_turn_an_element() {
     hand.up(TWO, [60.0, 160.0]);
     let over = *pinches.borrow().last().expect("a pinch");
     assert_eq!(over.phase, PanPhase::Released);
-    let told = pinches.borrow().len();
+    let count = pinches.borrow().len();
     hand.up(ONE, [60.0, 60.0]);
-    assert_eq!(pinches.borrow().len(), told);
+    assert_eq!(pinches.borrow().len(), count);
     assert!(taken(&said).is_empty(), "and nothing is tapped");
 }
 
@@ -294,11 +294,11 @@ fn a_trackpad_enlarges_and_turns_what_is_under_the_cursor() {
         hand.settle();
     }
     pinches::spread_ended(hand.now);
-    let told = std::mem::take(&mut *pinches.borrow_mut());
-    let phases: Vec<_> = told.iter().map(|pinch| pinch.phase).collect();
+    let events = std::mem::take(&mut *pinches.borrow_mut());
+    let phases: Vec<_> = events.iter().map(|pinch| pinch.phase).collect();
     assert_eq!(phases[..6], [PanPhase::Moved; 6]);
     assert_eq!(phases[6..], [PanPhase::Released]);
-    let last = told[6];
+    let last = events[6];
     assert!(
         (last.scale - 1.1_f32.powi(3)).abs() < 1e-3,
         "{}",

@@ -63,9 +63,9 @@ fn texts_are_as_large_as_the_user_asks_from_the_first_frame() {
 fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, column());
-    let heard = Rc::new(std::cell::RefCell::new(Vec::new()));
-    let told = Rc::clone(&heard);
-    let _watch = aratu_reactive::effect(move || told.borrow_mut().push(app_state()));
+    let states = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = Rc::clone(&states);
+    let _watch = aratu_reactive::effect(move || log.borrow_mut().push(app_state()));
     for now in [
         AppState::Inactive,
         AppState::Inactive,
@@ -75,7 +75,7 @@ fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
         environment::set_app_state(&mut scene, now);
     }
     assert_eq!(
-        *heard.borrow(),
+        *states.borrow(),
         [
             AppState::Active,
             AppState::Inactive,

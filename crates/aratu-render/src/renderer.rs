@@ -37,13 +37,13 @@ impl<C> StoreSpan<C> {
             );
         };
         let (first, styles) = (self.part.start(), self.part.block_length() * SLOT_BYTES);
-        change.runs().flat_map(move |told| {
-            let at = (first + told.run.slots.start as u64) * SLOT_BYTES;
-            let rects: &[u8] = bytemuck::cast_slice(told.rects);
-            let plan: &[u8] = bytemuck::cast_slice(told.styles);
+        change.runs().flat_map(move |update| {
+            let at = (first + update.run.slots.start as u64) * SLOT_BYTES;
+            let rects: &[u8] = bytemuck::cast_slice(update.rects);
+            let plan: &[u8] = bytemuck::cast_slice(update.styles);
             let columns = [
-                (told.run.rects, at, rects),
-                (told.run.styles, styles + at, plan),
+                (update.run.rects, at, rects),
+                (update.run.styles, styles + at, plan),
             ];
             (columns.into_iter()).filter_map(|(changed, at, bytes)| changed.then_some((at, bytes)))
         })
@@ -102,7 +102,7 @@ impl<G: Gpu> GpuMemory<G> {
         }
         let Some(span) = store else { return Ok(()) };
         let fits = u64::from(change.slots) <= span.part.length();
-        assert!(fits, "a store outgrew its room and nobody told");
+        assert!(fits, "a store outgrew its room without a new part");
         span.slots = change.slots;
         if !self.gpu.is_in_flight(span.used) {
             for (at, bytes) in span.dirty_writes(change) {
@@ -339,9 +339,9 @@ impl<G: Gpu> Renderer<G> {
             layer.track = change.track.cloned();
             layer.native_view = change.native_view;
             layer.plan.resize(change.quads.slots as usize);
-            for told in change.quads.runs() {
-                let first = told.run.slots.start;
-                (layer.plan).update_pages(first, told.rects, told.styles, viewport);
+            for update in change.quads.runs() {
+                let first = update.run.slots.start;
+                (layer.plan).update_pages(first, update.rects, update.styles, viewport);
             }
             self.memory.write_store(&mut layer.quads, &change.quads)?;
             self.memory
@@ -519,7 +519,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
 /// A renderer that runs on the same thread as the scene.
 pub struct SceneRenderer<G: Gpu> {
     renderer: Renderer<G>,
-    told: ChangeTracker,
+    tracker: ChangeTracker,
     changes: SceneChanges,
 }
 
@@ -527,7 +527,7 @@ impl<G: Gpu> SceneRenderer<G> {
     pub fn new(gpu: G) -> Self {
         Self {
             renderer: Renderer::new(gpu),
-            told: ChangeTracker::default(),
+            tracker: ChangeTracker::default(),
             changes: SceneChanges::default(),
         }
     }
@@ -547,7 +547,7 @@ impl<G: Gpu> SceneRenderer<G> {
 
     /// Collects the changes of the scene for the next `draw` and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> SyncStats {
-        self.told.collect(scene, viewport, &mut self.changes)
+        self.tracker.collect(scene, viewport, &mut self.changes)
     }
 
     /// Draws the scene from the last `sync` and returns the number of draw calls.
@@ -559,7 +559,7 @@ impl<G: Gpu> SceneRenderer<G> {
     /// flight.
     pub fn release(&mut self) {
         self.renderer.release();
-        self.told = ChangeTracker::default();
+        self.tracker = ChangeTracker::default();
         self.changes.clear();
     }
 }

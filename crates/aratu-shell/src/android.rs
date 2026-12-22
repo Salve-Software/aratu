@@ -324,9 +324,9 @@ impl<A: App> Runner<A> {
     }
 
     fn request_frame(&mut self) {
-        let rested = |begun: Instant| begun.elapsed() > IMMEDIATE_FRAME_AFTER;
+        let is_old = |started: Instant| started.elapsed() > IMMEDIATE_FRAME_AFTER;
         let still = self.window.is_some() && self.keyboard.is_none();
-        self.draw_now = still && self.frame_started.is_none_or(rested);
+        self.draw_now = still && self.frame_started.is_none_or(is_old);
         if !self.draw_now {
             self.clock.request();
         }
@@ -352,8 +352,8 @@ impl<A: App> Runner<A> {
         self.frame_started = Some(Instant::now());
         let view = self.view(window);
         let mut views = Vec::new();
-        let mut hear = |news| views.push(news);
-        let step = self.session.frame(&mut self.painter, view, &mut hear);
+        let mut on_change = |change| views.push(change);
+        let step = self.session.frame(&mut self.painter, view, &mut on_change);
         self.update_native_views(views);
         self.update_touch_region(matches!(step, FrameOutcome::Drawn { more: false }));
         if let Some(error) = self.painter.failure() {

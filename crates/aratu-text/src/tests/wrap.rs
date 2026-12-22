@@ -79,9 +79,9 @@ fn rows_are_told_to_hold_at_the_widths_that_give_the_same_ones() {
             seen[usize::from(holds)] += 1;
             let every_glyph_fits = width.min(other) > 30.0;
             let exact = every_glyph_fits && max_lines.is_none();
-            let told = if exact { holds == same } else { same || !holds };
+            let is_right = if exact { holds == same } else { same || !holds };
             assert!(
-                told,
+                is_right,
                 "{text:?} in {width} and in {other}, {max_lines:?}: {same}"
             );
         }

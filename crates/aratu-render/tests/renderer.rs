@@ -64,7 +64,7 @@ impl Draw {
     }
 
     fn run(&self, shown: &mut Vec<Thing>) {
-        if let Some(layer) = news(shown, Thing::Layer(self.layer, self.clip)) {
+        if let Some(layer) = changed_layer(shown, Thing::Layer(self.layer, self.clip)) {
             shown.push(layer);
         }
         let columns = self.columns.borrow();
@@ -230,7 +230,7 @@ impl Gpu for Fake {
 
 impl Pass<Fake> for FakePass<'_> {
     fn clip(&mut self, area: [u32; 4]) {
-        assert_ne!(area, self.clip, "told only when it changes");
+        assert_ne!(area, self.clip, "set only when it changes");
         self.clip = area;
     }
 
@@ -239,7 +239,7 @@ impl Pass<Fake> for FakePass<'_> {
     }
 
     fn shader(&mut self, shader: Shader) {
-        assert_ne!(self.shader, Some(shader), "told only when it changes");
+        assert_ne!(self.shader, Some(shader), "set only when it changes");
         self.shader = Some(shader);
     }
 
@@ -268,7 +268,7 @@ impl Pass<Fake> for FakePass<'_> {
     }
 }
 
-fn news(shown: &[Thing], layer: Thing) -> Option<Thing> {
+fn changed_layer(shown: &[Thing], layer: Thing) -> Option<Thing> {
     let mut layers = shown.iter().rev();
     let last = layers.find(|thing| matches!(thing, Thing::Layer(..)));
     (last != Some(&layer)).then_some(layer)
@@ -323,7 +323,7 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
             };
             let whole = [0, 0, VIEWPORT.width, VIEWPORT.height];
             let layer = Thing::Layer(constants, clip.unwrap_or(whole));
-            if let Some(layer) = news(&shown[..first], layer) {
+            if let Some(layer) = changed_layer(&shown[..first], layer) {
                 shown.insert(first, layer);
             }
         }
@@ -501,13 +501,13 @@ fn a_frame_shows_the_scene_it_was_told_of_however_late_it_runs() {
     for seed in 0..60 {
         let mut screen = Screen::new(seed);
         let mut renderer = Renderer::new(Fake::default());
-        let (mut told, mut changes) = (ChangeTracker::default(), SceneChanges::default());
+        let (mut tracker, mut changes) = (ChangeTracker::default(), SceneChanges::default());
         let mut expected = Vec::new();
         for _ in 0..60 {
             for _ in 0..screen.random.below(4) {
                 screen.change();
             }
-            told.collect(&mut screen.scene, VIEWPORT, &mut changes);
+            tracker.collect(&mut screen.scene, VIEWPORT, &mut changes);
             if screen.random.below(4) == 0 {
                 continue;
             }
@@ -539,7 +539,7 @@ fn a_frame_shows_the_scene_it_was_told_of_however_late_it_runs() {
 #[test]
 fn what_is_gone_leaves_its_memory_to_what_comes() {
     let mut renderer = Renderer::new(Fake::default());
-    let (mut told, mut changes) = (ChangeTracker::default(), SceneChanges::default());
+    let (mut tracker, mut changes) = (ChangeTracker::default(), SceneChanges::default());
     let mut scene = Scene::new();
     let layer = scene.push_layer();
     let rect = Rect::new(0.0, 0.0, 8.0, 8.0);
@@ -549,7 +549,7 @@ fn what_is_gone_leaves_its_memory_to_what_comes() {
         let ids: Vec<_> = (0..many)
             .map(|_| scene[layer].quads.insert(rect, style))
             .collect();
-        told.collect(&mut scene, VIEWPORT, &mut changes);
+        tracker.collect(&mut scene, VIEWPORT, &mut changes);
         assert_eq!(renderer.draw(&(), Rgba::WHITE, &mut changes), Ok(1));
         if round % 3 > 0 {
             renderer.gpu_mut().run();

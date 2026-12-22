@@ -89,18 +89,18 @@ pub(crate) fn set_pressed(target: Option<NodeRef>, down: bool) {
     }
 }
 
-pub(crate) fn dispatch(told: GestureEvents) {
-    for released in told.released {
+pub(crate) fn dispatch(events: GestureEvents) {
+    for released in events.released {
         set_pressed(released, false);
     }
-    for (target, pan) in told.panned.into_iter().flatten() {
+    for (target, pan) in events.panned.into_iter().flatten() {
         call(
             target,
             |host| &mut host.handlers.pans,
             |spec| (spec.handler)(pan),
         );
     }
-    if let Some((target, pinch)) = told.pinched {
+    if let Some((target, pinch)) = events.pinched {
         call(
             target,
             |host| &mut host.handlers.pinches,

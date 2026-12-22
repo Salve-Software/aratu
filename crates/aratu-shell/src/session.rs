@@ -408,7 +408,7 @@ mod tests {
         assert_eq!(sample.draw_calls, 3);
     }
 
-    fn told(id: u64, inside: Option<usize>, scroll: Option<AccessScroll>) -> Access {
+    fn access(id: u64, inside: Option<usize>, scroll: Option<AccessScroll>) -> Access {
         Access {
             id,
             row: 0,
@@ -446,7 +446,7 @@ mod tests {
             }
 
             fn access(&mut self) -> Vec<Access> {
-                vec![told(self.0, None, None)]
+                vec![access(self.0, None, None)]
             }
         }
 
@@ -496,7 +496,10 @@ mod tests {
         let at = after(1).max(Instant::now());
         assert_eq!(session.access_changes(at), Some(&[][..]));
         let after = |millis| at + Duration::from_millis(millis);
-        session.app.0.push(told(7, None, Some(scroll(false, 10.0))));
+        session
+            .app
+            .0
+            .push(access(7, None, Some(scroll(false, 10.0))));
         session.input(VIEW, Input::Resize);
         assert_eq!(
             session.access_changes(after(50)),
@@ -504,8 +507,8 @@ mod tests {
             "it was told a moment ago"
         );
         assert_eq!(session.next_access_change(), Some(after(100)));
-        let told_now = session.access_changes(after(100)).expect("it is time");
-        assert_eq!(told_now, [told(7, None, Some(scroll(false, 10.0)))]);
+        let sent = session.access_changes(after(100)).expect("it is time");
+        assert_eq!(sent, [access(7, None, Some(scroll(false, 10.0)))]);
 
         session.input(VIEW, Input::Resize);
         assert_eq!(
@@ -525,10 +528,10 @@ mod tests {
     #[test]
     fn a_page_is_turned_by_the_innermost_scroll_that_goes_that_way() {
         let read = [
-            told(1, None, Some(scroll(false, 50.0))),
-            told(2, Some(0), Some(scroll(true, 0.0))),
-            told(3, Some(1), None),
-            told(4, None, None),
+            access(1, None, Some(scroll(false, 50.0))),
+            access(2, Some(0), Some(scroll(true, 0.0))),
+            access(3, Some(1), None),
+            access(4, None, None),
         ];
         let turned = |at, across, on| scroller_around(&read, at, across, on).map(|one| one.id);
 

@@ -91,20 +91,20 @@ impl Host {
             (false, true) => self.leave_field(),
             _ => {}
         }
-        self.fields.told = None;
+        self.fields.reported = None;
     }
 
     pub(crate) fn changed_focus_signals(&mut self) -> Vec<(Signal<bool>, bool)> {
-        if self.fields.told.replace(self.fields.focused) == Some(self.fields.focused) {
+        if self.fields.reported.replace(self.fields.focused) == Some(self.fields.focused) {
             return Vec::new();
         }
         let left = self.fields.abandoned.take().map(|signal| (signal, false));
         let fields = self.fields.by_node.iter();
-        let told = fields.filter_map(|(node, field)| {
+        let changes = fields.filter_map(|(node, field)| {
             let signal = field.focused?;
             Some((signal, self.fields.focused == Some(*node)))
         });
-        told.chain(left).collect()
+        changes.chain(left).collect()
     }
 
     pub(crate) fn focus_field(&mut self, node: usize) {

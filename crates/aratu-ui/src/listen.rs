@@ -27,39 +27,39 @@ impl<T> Clone for Sender<T> {
 
 impl<T> std::fmt::Debug for Sender<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Teller")
+        f.write_str("Sender")
     }
 }
 
 impl<T> Sender<T> {
-    pub fn send(&self, news: T) {
-        let mut told = lock(&self.0);
-        told.values.push(news);
-        let waker = told.waker.take();
-        drop(told);
+    pub fn send(&self, value: T) {
+        let mut queue = lock(&self.0);
+        queue.values.push(value);
+        let waker = queue.waker.take();
+        drop(queue);
         if let Some(waker) = waker {
             waker.wake();
         }
     }
 }
 
-/// Calls `hear` on the UI thread with every value sent from any thread, in order, until its scope
+/// Calls `handler` on the UI thread with every value sent from any thread, in order, until its scope
 /// ends.
-pub fn listen<T: 'static>(mut hear: impl FnMut(T) + 'static) -> Sender<T> {
-    let told = Arc::new(Mutex::new(Queue {
+pub fn listen<T: 'static>(mut handler: impl FnMut(T) + 'static) -> Sender<T> {
+    let queue = Arc::new(Mutex::new(Queue {
         values: Vec::new(),
         waker: None,
     }));
-    let teller = Sender(Arc::clone(&told));
+    let sender = Sender(Arc::clone(&queue));
     spawn(poll_fn(move |cx| {
-        let mut told = lock(&told);
-        told.waker = Some(cx.waker().clone());
-        let news = std::mem::take(&mut told.values);
-        drop(told);
-        news.into_iter().for_each(&mut hear);
+        let mut queue = lock(&queue);
+        queue.waker = Some(cx.waker().clone());
+        let values = std::mem::take(&mut queue.values);
+        drop(queue);
+        values.into_iter().for_each(&mut handler);
         Poll::Pending
     }));
-    teller
+    sender
 }
 
 struct Slot<T> {
@@ -73,7 +73,7 @@ pub struct ReplySender<T>(Arc<Mutex<Slot<T>>>);
 
 impl<T> std::fmt::Debug for ReplySender<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Replier")
+        f.write_str("ReplySender")
     }
 }
 
@@ -85,17 +85,17 @@ impl<T> ReplySender<T> {
 
 impl<T> Drop for ReplySender<T> {
     fn drop(&mut self) {
-        let mut place = lock(&self.0);
-        place.is_closed = true;
-        let waker = place.waker.take();
-        drop(place);
+        let mut slot = lock(&self.0);
+        slot.is_closed = true;
+        let waker = slot.waker.take();
+        drop(slot);
         if let Some(waker) = waker {
             waker.wake();
         }
     }
 }
 
-/// A future completed by its `Replier`. It resolves to `None` if the `Replier` is dropped first.
+/// A future completed by its `ReplySender`. It resolves to `None` if the `ReplySender` is dropped first.
 #[must_use = "it waits for nothing until it is awaited"]
 pub struct Reply<T>(Arc<Mutex<Slot<T>>>);
 
@@ -103,22 +103,22 @@ impl<T> Future for Reply<T> {
     type Output = Option<T>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<T>> {
-        let mut place = lock(&self.0);
-        let given = place.value.take();
-        if given.is_some() || place.is_closed {
-            return Poll::Ready(given);
+        let mut slot = lock(&self.0);
+        let value = slot.value.take();
+        if value.is_some() || slot.is_closed {
+            return Poll::Ready(value);
         }
-        place.waker = Some(cx.waker().clone());
+        slot.waker = Some(cx.waker().clone());
         Poll::Pending
     }
 }
 
 /// Creates a future and the handle that completes it.
 pub fn reply<T>() -> (ReplySender<T>, Reply<T>) {
-    let place = Arc::new(Mutex::new(Slot {
+    let slot = Arc::new(Mutex::new(Slot {
         value: None,
         waker: None,
         is_closed: false,
     }));
-    (ReplySender(Arc::clone(&place)), Reply(place))
+    (ReplySender(Arc::clone(&slot)), Reply(slot))
 }

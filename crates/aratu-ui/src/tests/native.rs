@@ -28,11 +28,11 @@ fn shown_views(scene: &Scene) -> Vec<(NativeViewFrame, [f32; 2])> {
     shown.collect()
 }
 
-fn news() -> (Vec<u32>, Vec<u32>) {
-    let (came, left): (Vec<_>, Vec<_>) = (native_views::take_native_view_changes().into_iter())
+fn view_changes() -> (Vec<u32>, Vec<u32>) {
+    let (added, removed): (Vec<_>, Vec<_>) = (native_views::take_native_view_changes().into_iter())
         .partition(|(_, view)| view.is_some());
-    let numbers = |news: Vec<(u32, _)>| news.into_iter().map(|(number, _)| number).collect();
-    (numbers(came), numbers(left))
+    let numbers = |views: Vec<(u32, _)>| views.into_iter().map(|(number, _)| number).collect();
+    (numbers(added), numbers(removed))
 }
 
 #[test]
@@ -44,8 +44,8 @@ fn a_view_has_the_box_of_its_element_without_the_padding() {
     };
     assert_eq!(view.rect, Rect::new(10.0, 30.0, 80.0, 40.0));
     assert_eq!(view.style.corner_radius(), 8.0);
-    assert_eq!(news(), (vec![view.number], vec![]));
-    assert_eq!(news(), (vec![], vec![]), "told once");
+    assert_eq!(view_changes(), (vec![view.number], vec![]));
+    assert_eq!(view_changes(), (vec![], vec![]), "reported once");
 }
 
 #[test]
@@ -55,15 +55,15 @@ fn a_view_comes_and_leaves_with_its_element_and_its_number_is_given_again() {
         .child(view().size(50.0, 10.0))
         .child(show(move || shown.get(), || view().size(50.0, 10.0)));
     let mut scene = open(root);
-    assert_eq!(news(), (vec![0, 1], vec![]));
+    assert_eq!(view_changes(), (vec![0, 1], vec![]));
     for _ in 0..3 {
         shown.set(false);
         flush(&mut scene);
-        assert_eq!(news(), (vec![], vec![1]));
+        assert_eq!(view_changes(), (vec![], vec![1]));
         assert_eq!(shown_views(&scene).len(), 1);
         shown.set(true);
         flush(&mut scene);
-        assert_eq!(news(), (vec![1], vec![]));
+        assert_eq!(view_changes(), (vec![1], vec![]));
         assert_eq!(shown_views(&scene).len(), 2);
     }
 }

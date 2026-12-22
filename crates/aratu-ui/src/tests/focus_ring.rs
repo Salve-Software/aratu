@@ -87,7 +87,7 @@ fn a_line_is_told_the_way_of_a_list_that_glides() {
     }
     assert!(testing::drag_end(0.05), "it coasts");
     flush(&mut scene);
-    assert!(baking::bake(&mut scene), "the whole way is told");
+    assert!(baking::bake(&mut scene), "the whole animation is baked");
 
     let of_list = scene.layers().first().and_then(|layer| layer.track());
     let (layer, _) = line(&scene).expect("a line");
@@ -98,10 +98,10 @@ fn a_line_is_told_the_way_of_a_list_that_glides() {
     assert!(paths.iter().filter(|path| **path == line_path).count() > 1);
     assert!(of_list.is_none(), "the screen itself stays");
 
-    let told = |scene: &mut Scene| scene.layers_mut()[last].take_track_change();
-    assert!(told(&mut scene));
+    let track_changed = |scene: &mut Scene| scene.layers_mut()[last].take_track_change();
+    assert!(track_changed(&mut scene));
     flush(&mut scene);
-    assert!(!told(&mut scene), "it is told once");
+    assert!(!track_changed(&mut scene), "reported once");
 }
 
 #[test]

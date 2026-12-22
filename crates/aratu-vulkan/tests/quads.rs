@@ -9,7 +9,7 @@ struct VulkanStage<const TURN: u8> {
     renderer: QuadRenderer,
     target: Offscreen,
     viewport: Viewport,
-    told: ChangeTracker,
+    tracker: ChangeTracker,
     changes: SceneChanges,
 }
 
@@ -30,7 +30,7 @@ impl<const TURN: u8> VulkanStage<TURN> {
                 height,
                 scale,
             },
-            told: ChangeTracker::default(),
+            tracker: ChangeTracker::default(),
             changes: SceneChanges::default(),
         })
     }
@@ -49,7 +49,9 @@ impl<const TURN: u8> TestBackend for VulkanStage<TURN> {
     }
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-        let stats = self.told.collect(scene, self.viewport, &mut self.changes);
+        let stats = self
+            .tracker
+            .collect(scene, self.viewport, &mut self.changes);
         self.screenshot(Rgba::TRANSPARENT);
         stats
     }

@@ -99,11 +99,11 @@ impl<'a> Definitions<'a> {
     }
 
     fn gradient(&self, named: &NamedTag<'a>, size: Point) -> Gradient {
-        let told = |name| self.referenced(named).find_map(|named| named.tag.get(name));
-        let of_box = told("gradientUnits") != Some("userSpaceOnUse");
+        let attribute = |name| self.referenced(named).find_map(|named| named.tag.get(name));
+        let of_box = attribute("gradientUnits") != Some("userSpaceOnUse");
         let place = |name, of: f32, unless: f32| {
             let whole = if of_box { 1.0 } else { of };
-            let value = told(name).unwrap_or_default();
+            let value = attribute(name).unwrap_or_default();
             if value.ends_with('%') {
                 parse_fraction(value).unwrap_or(unless) * whole
             } else {
@@ -115,7 +115,7 @@ impl<'a> Definitions<'a> {
         let stops = self.referenced(named).find(|named| !named.stops.is_empty());
         let mut line = ColorStops {
             stops: Vec::new(),
-            spread: match told("spreadMethod") {
+            spread: match attribute("spreadMethod") {
                 Some("repeat") => Spread::Repeat,
                 Some("reflect") => Spread::Reflect,
                 _ => Spread::Pad,
@@ -133,7 +133,7 @@ impl<'a> Definitions<'a> {
             Shader::linear(from, to, line)
         } else {
             let center = [place("cx", across, 0.5), place("cy", down, 0.5)];
-            let focus = |name, of, center| told(name).map_or(center, |_| place(name, of, 0.5));
+            let focus = |name, of, center| attribute(name).map_or(center, |_| place(name, of, 0.5));
             let focus = [focus("fx", across, center[0]), focus("fy", down, center[1])];
             let radius = place("r", diagonal, 0.5);
             (radius > 0.0).then(|| Shader::Radial {
@@ -143,7 +143,7 @@ impl<'a> Definitions<'a> {
         };
         Gradient {
             shader: shader.unwrap_or(Shader::Solid(last)),
-            map: told("gradientTransform").map_or_else(Affine::default, parse_transform),
+            map: attribute("gradientTransform").map_or_else(Affine::default, parse_transform),
             of_box,
         }
     }

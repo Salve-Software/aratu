@@ -32,7 +32,7 @@ mod mac {
     #[derive(Default)]
     struct Covered {
         cover: Option<Retained<NSWindow>>,
-        told: Rc<RefCell<Vec<AppState>>>,
+        states: Rc<RefCell<Vec<AppState>>>,
     }
 
     impl Host for Covered {
@@ -62,7 +62,7 @@ mod mac {
         fn touch(&mut self, _: TouchPhase, _: Option<u32>, _: f32, _: f32) {}
 
         fn state_changed(&mut self, standing: AppState) {
-            self.told.borrow_mut().push(standing);
+            self.states.borrow_mut().push(standing);
             if standing != AppState::Hidden {
                 return appkit::stop();
             }
@@ -78,14 +78,14 @@ mod mac {
 
     pub(crate) fn a_window_that_opens_behind_another_is_out_of_sight() {
         let covered = Covered::default();
-        let told = Rc::clone(&covered.told);
+        let states = Rc::clone(&covered.states);
         let opening = WindowOptions {
             title: "Covered".into(),
             size: [300.0, 200.0],
             resizable: false,
         };
         appkit::run(opening, Box::new(covered)).expect("a window");
-        let told = told.borrow();
-        assert_eq!(told[..], [AppState::Hidden, AppState::Active]);
+        let states = states.borrow();
+        assert_eq!(states[..], [AppState::Hidden, AppState::Active]);
     }
 }

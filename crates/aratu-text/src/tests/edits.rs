@@ -78,7 +78,7 @@ fn an_edit_tells_which_rows_are_others() {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (seed >> 16) as usize % below
     };
-    let mut told = [0, 0, 0];
+    let mut counts = [0, 0, 0];
     for step in 0..600 {
         let edits = 1 + step % 3 / 2;
         for _ in 0..edits {
@@ -93,7 +93,7 @@ fn an_edit_tells_which_rows_are_others() {
         match paragraph.take_change() {
             Change::None => {
                 assert_eq!(before, now, "step {step}");
-                told[0] += 1;
+                counts[0] += 1;
             }
             Change::Rows(rows) => {
                 let others = |(at, pair): (usize, (_, _))| (pair.0 != pair.1).then_some(at);
@@ -107,13 +107,13 @@ fn an_edit_tells_which_rows_are_others() {
                 let near = rows.len() <= span + 1 || edits > 1;
                 assert_eq!(before.len(), now.len());
                 assert!(within && near, "step {step}: {rows:?}, {others:?}");
-                told[1] += 1;
+                counts[1] += 1;
             }
-            Change::All => told[2] += 1,
+            Change::All => counts[2] += 1,
         }
         before = now;
     }
-    assert!(told.iter().all(|times| *times > 20), "{told:?}");
+    assert!(counts.iter().all(|times| *times > 20), "{counts:?}");
 }
 
 #[test]

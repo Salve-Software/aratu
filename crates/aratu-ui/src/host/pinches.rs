@@ -129,19 +129,19 @@ impl Host {
         let second = pinch.fingers.is_some_and(|[_, it]| it == finger.pointer);
         pinch.at[usize::from(second)] = finger.at;
         pinch.turn += angle_between(before, vector(pinch.at));
-        let mut told = GestureEvents::default();
+        let mut events = GestureEvents::default();
         if pinch.began.is_none() {
             if !pinch.is_past_slop() {
                 self.pointers.pinch = Some(pinch);
                 return None;
             }
             pinch.began = Some(now);
-            self.cancel_single_gestures(finger, &mut told, now);
+            self.cancel_single_gestures(finger, &mut events, now);
             let mut fingers = self.pointers.fingers.iter();
             let other = fingers.position(|other| pinch.has(other.pointer));
             if let Some(index) = other {
                 let mut other = self.pointers.fingers.remove(index);
-                self.cancel_single_gestures(&mut other, &mut told, now);
+                self.cancel_single_gestures(&mut other, &mut events, now);
                 self.pointers.fingers.insert(index, other);
             }
         }
@@ -154,9 +154,9 @@ impl Host {
         (pinch.trail)
             .retain(|(then, _)| (EVENT_PAIR_SECONDS..=VELOCITY_WINDOW).contains(&(now - then)));
         pinch.trail.push((now, midpoint(pinch.at)));
-        told.pinched = self.pinched(&pinch, PanPhase::Moved, now);
+        events.pinched = self.pinched(&pinch, PanPhase::Moved, now);
         self.pointers.pinch = Some(pinch);
-        Some(told)
+        Some(events)
     }
 
     pub(super) fn cancel_pinch(&mut self, finger: &Finger) {
