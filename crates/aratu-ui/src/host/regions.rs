@@ -9,7 +9,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::bindings::{Binding, bind};
 use super::{Host, with};
 use crate::animation::{spring, spring_then};
-use crate::element::{Element, KeyedList};
+use crate::element::Element;
+use crate::element::lists::KeyedList;
 use crate::transition::Passage;
 
 /// What a list or a region needs done outside the host, as it runs the app's code.

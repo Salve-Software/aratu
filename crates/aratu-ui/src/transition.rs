@@ -1,7 +1,8 @@
 use aratu_reactive::{Signal, signal};
 
 use crate::Spring;
-use crate::element::{Element, Prop};
+use crate::element::Element;
+use crate::element::props::Prop;
 
 /// How content of `show` or `each` looks when it is away, before it comes and once it is gone.
 #[derive(Clone, Copy, Debug, PartialEq)]

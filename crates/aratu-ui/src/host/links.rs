@@ -8,7 +8,7 @@ use super::bindings::Binding;
 use super::gestures::Tap;
 use super::nodes::NodeRef;
 use super::{Host, with};
-use crate::element::Prop;
+use crate::element::props::Prop;
 use crate::rich::Span;
 
 /// How far from the words of a link, in points, a finger still taps it.

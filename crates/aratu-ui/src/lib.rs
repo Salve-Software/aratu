@@ -53,11 +53,13 @@ pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 pub use animation::{animate, spring, spring_from, stop_animation};
 pub use back::on_back;
 pub use background::{Background, background};
-pub use element::{
-    Element, Fit, Fixed, Gradient, ImageSource, IntoProp, Reactive, Shadow, column,
-    horizontal_scroll, icon, image, list, measured_list, row, scroll, show, text, text_area,
-    text_input, variable_list,
-};
+pub use element::fields::{text_area, text_input};
+pub use element::fillings::{Fit, ImageSource, image};
+pub use element::lists::{horizontal_scroll, list, measured_list, scroll, show, variable_list};
+pub use element::looks::{Gradient, Shadow};
+pub use element::props::{Fixed, IntoProp, Reactive};
+pub use element::texts::{icon, text};
+pub use element::{Element, column, row};
 pub use headless::Headless;
 pub use host::gestures::{Pan, PanAxis, PanPhase, Tapped};
 pub use host::pinches::Pinch;

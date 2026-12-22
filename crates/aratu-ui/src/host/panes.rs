@@ -1,5 +1,6 @@
 //! What moves and is cut together, and the layers of the scene each such part paints in.
 
+use aratu_layout::Axis;
 use aratu_reactive::{Effect, Scope, Signal};
 use aratu_scene::{LayerId, Placement, Rect, Scene, Transform};
 use rustc_hash::FxHashMap;
@@ -14,7 +15,6 @@ use super::regions::{Keyed, Region};
 use super::rows::Rows;
 use super::stretch::Stretch;
 use super::{Host, light};
-use crate::element::Axis;
 
 /// What moves and is cut together: the screen, or the inside of one scroll element.
 pub(super) struct Pane {
@@ -114,7 +114,7 @@ impl Pane {
             parent,
             layers: PaneLayers::default(),
             sealed: false,
-            axis: Axis::Vertical,
+            axis: Axis::Down,
             indicator: None,
             elastic: None,
             lag: None,

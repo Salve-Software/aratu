@@ -1,27 +1,10 @@
 //! Where the panes are, and what is under a point of the window.
 
+use aratu_layout::Axis;
 use aratu_scene::{LayerId, Rect, Scene, Transform};
 
 use super::Host;
 use super::placing::intersection;
-use crate::element::Axis;
-
-impl Axis {
-    pub(super) fn dominant(x: f32, y: f32) -> Self {
-        if x.abs() > y.abs() {
-            Self::Horizontal
-        } else {
-            Self::Vertical
-        }
-    }
-
-    pub(super) fn component(self, x: f32, y: f32) -> f32 {
-        match self {
-            Self::Horizontal => x,
-            Self::Vertical => y,
-        }
-    }
-}
 
 impl Host {
     fn extent(&self, node: usize, axis: Axis) -> f64 {
@@ -128,8 +111,8 @@ impl Host {
         }
         let distance = edge(pane.scrolled - pane.base + pane.pull());
         pane.shift = match pane.axis {
-            Axis::Horizontal => [shift[0] - distance, shift[1]],
-            Axis::Vertical => [shift[0], shift[1] - distance],
+            Axis::Across => [shift[0] - distance, shift[1]],
+            Axis::Down => [shift[0], shift[1] - distance],
         };
         let seen = outer_transform.bounds(shown);
         pane.clip = Some(outer_clip.map_or(seen, |outer| intersection(seen, outer)));

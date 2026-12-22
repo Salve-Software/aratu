@@ -10,7 +10,8 @@ use super::Host;
 use super::bindings::Binding;
 use super::light::{Kept, Thing};
 use super::surroundings::scale_now;
-use crate::element::{Content, FaceSpec, Prop, TextSpec};
+use crate::element::props::Prop;
+use crate::element::texts::{Content, FaceSpec, TextSpec};
 
 /// Maximum combined string and glyph capacity kept by a vacant label slot.
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;

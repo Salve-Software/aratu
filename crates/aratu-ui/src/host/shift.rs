@@ -6,7 +6,7 @@ use aratu_scene::{Rect, Scene};
 use super::Host;
 use super::placing::intersection;
 use crate::Spring;
-use crate::element::Shift;
+use crate::element::motion::Shift;
 
 /// Where layout last put an element in what it is in, and what it springs from there with.
 pub(super) struct Shifting {

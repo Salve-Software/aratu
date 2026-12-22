@@ -4,7 +4,8 @@ use aratu_scene::Rgba;
 use aratu_text::{FontFamily, Icon, Weight};
 
 use crate::Element;
-use crate::element::{Content, Fixed, IntoProp, Prop, PropBox, written};
+use crate::element::props::{Fixed, IntoProp, Prop, PropBox};
+use crate::element::texts::{Content, written};
 use crate::host::gestures::Tap;
 
 /// What an icon is in the text it is in: a character that stands for an object.

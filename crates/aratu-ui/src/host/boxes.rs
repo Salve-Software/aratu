@@ -6,7 +6,9 @@ use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::bindings::Binding;
-use crate::element::{Element, Gradient, Prop, Shadow, TrimSpec};
+use crate::element::Element;
+use crate::element::looks::{Gradient, Shadow, TrimSpec};
+use crate::element::props::Prop;
 
 /// The quads an element has besides its own, all of them in its layer.
 pub(super) struct Trim {

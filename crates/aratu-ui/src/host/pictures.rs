@@ -1,21 +1,20 @@
-use super::bindings::Binding;
-use crate::element::PictureSpec;
-use crate::element::Prop;
-use aratu_reactive::untrack;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use aratu_image::{Decoder, Request, Size, Source};
 use aratu_net::{Answer, Sent};
+use aratu_reactive::untrack;
 use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
+use super::bindings::Binding;
 use super::light::Thing;
 use super::placing::snap;
 use super::{Host, with};
-use crate::element::{Fit, ImageSource};
+use crate::element::fillings::{Fit, ImageSource, PictureSpec};
+use crate::element::props::Prop;
 
 /// Pixels of decoded images that no element shows are kept up to this many bytes.
 const SPARE_BYTES: usize = 16 << 20;

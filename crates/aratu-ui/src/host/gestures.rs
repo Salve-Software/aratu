@@ -1,5 +1,6 @@
 //! What a pointer does to what is under it: taps, presses, holds, pans and scrolls.
 
+use aratu_layout::Axis;
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
 use rustc_hash::FxHashMap;
@@ -8,7 +9,6 @@ use super::links::{Link, LinkRef, tap_link};
 use super::nodes::NodeRef;
 use super::pinches::{Pinch, PinchHandler, Pinching};
 use super::{Host, with};
-use crate::element::Axis;
 
 /// How far a pointer travels before it drags instead of tapping, in points.
 pub(super) const SLOP: f32 = 10.0;
@@ -34,8 +34,8 @@ pub enum PanAxis {
 impl PanAxis {
     fn takes(self, axis: Axis) -> bool {
         match self {
-            Self::Horizontal => axis == Axis::Horizontal,
-            Self::Vertical => axis == Axis::Vertical,
+            Self::Horizontal => axis == Axis::Across,
+            Self::Vertical => axis == Axis::Down,
             Self::Any => true,
         }
     }

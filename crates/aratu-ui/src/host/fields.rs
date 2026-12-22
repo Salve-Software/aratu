@@ -16,7 +16,7 @@ use super::nodes::NodeRef;
 use super::placing::{intersection, snap};
 use crate::clock;
 use crate::editing::{Editing, Unit};
-use crate::element::{FieldSpec, Submit};
+use crate::element::fields::{FieldSpec, Submit};
 
 /// How long the caret shows, and then how long it hides, while nothing is typed.
 const BLINK: Duration = Duration::from_millis(530);

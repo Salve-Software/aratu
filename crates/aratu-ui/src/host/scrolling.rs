@@ -1,5 +1,6 @@
 //! How far each scroll element went, by a wheel, a finger, a throw or the app.
 
+use aratu_layout::Axis;
 use aratu_reactive::Signal;
 use aratu_scene::Scene;
 
@@ -7,7 +8,6 @@ use super::baking::thaw;
 use super::elastic::Elastic;
 use super::panes::Pane;
 use super::{Host, with};
-use crate::element::Axis;
 
 impl Host {
     fn scroll(&mut self, pane: usize, by: f32) -> bool {

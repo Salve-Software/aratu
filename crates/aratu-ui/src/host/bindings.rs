@@ -7,7 +7,10 @@ use aratu_scene::Rgba;
 use aratu_text::Icon;
 
 use super::{keys, with};
-use crate::element::{Gradient, ImageSource, KeyedList, Keys, Restyle, Shadow};
+use crate::element::fillings::ImageSource;
+use crate::element::lists::{KeyedList, Keys};
+use crate::element::looks::{Gradient, Shadow};
+use crate::element::sizes::Restyle;
 use crate::heights::Heights;
 use crate::rich::Span;
 

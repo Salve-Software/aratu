@@ -11,7 +11,8 @@ use super::keys::{Changed, Was};
 use super::pinned::Pinned;
 use super::regions::{Wanted, mount_wanted};
 use super::{Host, glide, with};
-use crate::element::{Element, Keys, RowSpec, column};
+use crate::element::lists::{Keys, RowSpec};
+use crate::element::{Element, column};
 use crate::heights::Heights;
 
 /// Rows a list keeps mounted beyond the ones in its box, at each end.

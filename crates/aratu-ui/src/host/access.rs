@@ -1,3 +1,4 @@
+use aratu_layout::Axis;
 use aratu_reactive::untrack;
 use aratu_scene::{Rect, Transform};
 use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, AccessState, Role};
@@ -11,7 +12,7 @@ use super::nodes::NodeRef;
 use super::placing::intersection;
 use super::writing::finish;
 use super::{Host, gestures, with};
-use crate::element::{AccessSpec, Axis};
+use crate::element::access::AccessSpec;
 use crate::rich::OBJECT;
 
 /// Where a subtree is drawn, what it shows through, its row in a list and where, what scrolls it.
@@ -148,7 +149,7 @@ impl Host {
                 within.inside = Some(read.len());
                 read.push(Access {
                     scroll: Some(AccessScroll {
-                        across: pane.axis == Axis::Horizontal,
+                        across: pane.axis == Axis::Across,
                         scrolled: pane.scrolled.clamp(0.0, pane.extent),
                         extent: pane.extent,
                         rows: pane

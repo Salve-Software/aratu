@@ -1,6 +1,6 @@
 //! Headers that stay at the top of their list while their section is there, until the next one.
 
-use aratu_layout::{Length, Side};
+use aratu_layout::{Axis, Length, Side};
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
@@ -8,7 +8,7 @@ use super::Host;
 use super::bindings::Binding;
 use super::regions::Wanted;
 use super::rows::hang;
-use crate::element::{Axis, Element, column};
+use crate::element::{Element, column};
 
 /// A copy of a head of a list, in a pane of its own above the rows, which stays at the top.
 pub(super) struct Pinned {
@@ -35,7 +35,7 @@ impl Host {
         let (Some(rows), Some(node)) = (&list.rows, list.node) else {
             return None;
         };
-        if list.axis != Axis::Vertical {
+        if list.axis != Axis::Down {
             return None;
         }
         let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);

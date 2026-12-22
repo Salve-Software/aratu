@@ -1,17 +1,21 @@
 //! Elements as they become nodes, and as they stop being.
 
-use super::boxes::Look;
-use crate::element::ScrollSpec;
 use std::rc::Rc;
 
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, Motion, bind};
+use super::boxes::Look;
 use super::elastic::Elastic;
 use super::panes::Turn;
 use super::regions::{Keyed, Region};
 use super::{Host, with};
-use crate::element::{Element, Filling, Handlers, MotionSpec, Prop};
+use crate::element::Element;
+use crate::element::fillings::Filling;
+use crate::element::handlers::Handlers;
+use crate::element::lists::ScrollSpec;
+use crate::element::motion::MotionSpec;
+use crate::element::props::Prop;
 
 impl Host {
     /// Makes nodes of an element and of the ones in it, in a pane; gives the element's.

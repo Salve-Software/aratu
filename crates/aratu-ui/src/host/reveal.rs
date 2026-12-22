@@ -1,9 +1,9 @@
 //! Scrolls what something is in, so that it is in sight: the caret as it moves, and elements.
 
+use aratu_layout::Axis;
 use aratu_scene::Rect;
 
 use super::Host;
-use crate::element::Axis;
 
 /// How far from the edges of a scroll element what is shown is kept, along and across the text.
 const MARGIN: [f32; 2] = [0.0, 8.0];
@@ -28,13 +28,13 @@ impl Host {
                 let view = self.nodes.frames[node];
                 let axis = pane.axis;
                 let part = |rect: Rect| match axis {
-                    Axis::Horizontal => (rect.x, rect.w),
-                    Axis::Vertical => (rect.y, rect.h),
+                    Axis::Across => (rect.x, rect.w),
+                    Axis::Down => (rect.y, rect.h),
                 };
                 let ((from, length), (start, room)) = (part(part_shown), part(view));
                 let end = match axis {
-                    Axis::Horizontal => start + room,
-                    Axis::Vertical => (start + room).min(covered).max(start + length),
+                    Axis::Across => start + room,
+                    Axis::Down => (start + room).min(covered).max(start + length),
                 };
                 let margin = axis.component(MARGIN[0], MARGIN[1]);
                 let margin = margin.min((end - start - length) / 2.0).max(0.0);
@@ -50,8 +50,8 @@ impl Host {
                 }
                 let gone = (scrolled - pane.base) as f32;
                 match axis {
-                    Axis::Horizontal => part_shown.x -= gone,
-                    Axis::Vertical => part_shown.y -= gone,
+                    Axis::Across => part_shown.x -= gone,
+                    Axis::Down => part_shown.y -= gone,
                 }
             } else {
                 part_shown.x += pane.offset[0];
