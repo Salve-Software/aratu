@@ -170,16 +170,20 @@ layers with one more frame, and a second later Metal goes, with all it held. A s
 layers keeps the surface it shows and lets go of the others. Surfaces are made as frames ask for them,
 up to three, so a frame alone has one.
 
-Footprint of a process with a view of 2,000 by 1,500 pixels (`crates/aratu-metal/tests/rest.rs`, M4,
-macOS 26.6.2, `--release`), MB:
+When a pass begins while the one before is on the GPU, the driver holds 45 MB more, and keeps them.
+The first pass of a process takes over 10 ms, so the second frame on Metal often began meanwhile. The
+thread that makes the pipelines now draws nothing with each of them, 16 pixels wide, and waits for it.
 
-| 1,000 boxes | |
-| --- | ---: |
-| On layers, before any of it | 7 |
-| All of them moving, on Metal | 156 to 164 |
-| At rest | 11 |
+Footprint of a process with a view of 2,000 by 1,500 pixels, whose surfaces take 12 MB each, at 8 ms a
+frame (`crates/aratu-metal/tests/rest.rs`, M4, macOS 26.6.2, `--release`), MB:
 
-The next time it is busy, Metal is made on another thread again: 3 ms, and some 13 on its first frame.
+| | 1,000 boxes | 10,000 boxes |
+| --- | ---: | ---: |
+| On layers, before any of it | 7 | |
+| All of them moving, on Metal | 92 | 94 |
+| At rest | 11 | 82 |
+
+The next time it is busy, Metal is made on that thread again, in some 16 ms, while layers go on.
 
 ### Step 4 was not built
 

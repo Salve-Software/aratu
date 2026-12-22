@@ -155,6 +155,7 @@ impl SurfaceBackend {
     pub(crate) fn prepare() -> Result<(Gpu, Pipelines), Error> {
         let gpu = Gpu::new()?;
         let pipelines = Pipelines::new(&gpu, SurfaceTarget::FORMAT)?;
+        pipelines.warm_up(&gpu, SurfaceTarget::FORMAT)?;
         Ok((gpu, pipelines))
     }
 

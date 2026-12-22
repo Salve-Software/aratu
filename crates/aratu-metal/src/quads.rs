@@ -6,15 +6,15 @@ use aratu_render::{
 };
 use aratu_scene::{AtlasRegion, Rgba, Scene};
 use objc2::Message;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
     MTLBlendFactor, MTLBlitCommandEncoder, MTLClearColor, MTLCommandBuffer, MTLCommandBufferStatus,
-    MTLCommandEncoder, MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction, MTLOrigin,
-    MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder, MTLRenderPassDescriptor,
-    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLStorageMode,
-    MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction,
+    MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
+    MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
 use crate::gpu::{Buffer, Error, Gpu, shared_buffer, write};
@@ -83,6 +83,74 @@ impl Pipelines {
         let made = made.try_into().ok();
         Ok(Self(made.expect("a pipeline for each shader")))
     }
+
+    /// Draws nothing with each of them and waits for it. The first pass of a process takes the GPU
+    /// over 10 ms, and another that began meanwhile would have its driver hold 45 MB more for good.
+    pub(crate) fn warm_up(&self, gpu: &Gpu, format: MTLPixelFormat) -> Result<(), Error> {
+        autoreleasepool(|_| {
+            let target = texture(&gpu.device, format, [16, 16], MTLTextureUsage::RenderTarget)?;
+            let commands = gpu.queue.commandBuffer();
+            let commands = commands.ok_or(Error::Allocation("commands"))?;
+            let pass = clearing(&target, Rgba::TRANSPARENT);
+            if let Some(encoder) = commands.renderCommandEncoderWithDescriptor(&pass) {
+                let nothing = [0_u8; size_of::<LayerConstants>()];
+                for index in [RECTS, STYLES, LAYER] {
+                    let (bytes, length) = (NonNull::from(&nothing).cast(), nothing.len());
+                    // SAFETY: the bytes are read before the call returns.
+                    unsafe { encoder.setVertexBytes_length_atIndex(bytes, length, index) };
+                }
+                for pipeline in &self.0[..Shader::Picture as usize] {
+                    encoder.setRenderPipelineState(pipeline);
+                    // SAFETY: three vertices are of the first slot, which is empty.
+                    unsafe {
+                        encoder.drawPrimitives_vertexStart_vertexCount(
+                            MTLPrimitiveType::Triangle,
+                            0,
+                            3,
+                        );
+                    }
+                }
+                encoder.endEncoding();
+            }
+            commands.commit();
+            commands.waitUntilCompleted();
+            Ok(())
+        })
+    }
+}
+
+fn texture(
+    device: &ProtocolObject<dyn MTLDevice>,
+    format: MTLPixelFormat,
+    size: [u32; 2],
+    usage: MTLTextureUsage,
+) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, Error> {
+    let [width, height] = size.map(|side| side as usize);
+    // SAFETY: the formats are plain ones of 8 bits and the size is a valid 2D extent.
+    let descriptor = unsafe {
+        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            format, width, height, false,
+        )
+    };
+    descriptor.setUsage(usage);
+    descriptor.setStorageMode(MTLStorageMode::Shared);
+    let texture = device.newTextureWithDescriptor(&descriptor);
+    texture.ok_or(Error::Allocation("a texture"))
+}
+
+/// A pass that clears a texture and keeps what is drawn in it.
+fn clearing(
+    target: &ProtocolObject<dyn MTLTexture>,
+    color: Rgba,
+) -> Retained<MTLRenderPassDescriptor> {
+    let pass = MTLRenderPassDescriptor::new();
+    // SAFETY: index 0 is within the fixed-size attachment array of a pass descriptor.
+    let attachment = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
+    attachment.setTexture(Some(target));
+    attachment.setLoadAction(MTLLoadAction::Clear);
+    attachment.setStoreAction(MTLStoreAction::Store);
+    attachment.setClearColor(clear_color(color));
+    pass
 }
 
 /// The frames given to the GPU, counted from one on, and the last one it is done with.
@@ -207,17 +275,7 @@ impl aratu_render::Gpu for Api {
             Texels::Mask => (MTLPixelFormat::R8Unorm, 1),
             Texels::Color => (MTLPixelFormat::RGBA8Unorm, 4),
         };
-        let [width, height] = size.map(|side| side as usize);
-        // SAFETY: the format is a plain 8-bit one and the size is a valid 2D extent.
-        let descriptor = unsafe {
-            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-                format, width, height, false,
-            )
-        };
-        descriptor.setUsage(MTLTextureUsage::ShaderRead);
-        descriptor.setStorageMode(MTLStorageMode::Shared);
-        let texture = (self.device.newTextureWithDescriptor(&descriptor))
-            .ok_or(Error::Allocation("a texture"))?;
+        let texture = texture(&self.device, format, size, MTLTextureUsage::ShaderRead)?;
         Ok(Texture { texture, each })
     }
 
@@ -271,13 +329,7 @@ impl aratu_render::Gpu for Api {
             encoder.endEncoding();
         }
 
-        let pass = MTLRenderPassDescriptor::new();
-        // SAFETY: index 0 is within the fixed-size attachment array of a pass descriptor.
-        let attachment = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
-        attachment.setTexture(Some(&target.texture));
-        attachment.setLoadAction(MTLLoadAction::Clear);
-        attachment.setStoreAction(MTLStoreAction::Store);
-        attachment.setClearColor(clear_color(clear));
+        let pass = clearing(&target.texture, clear);
         let Some(encoder) = target.commands.renderCommandEncoderWithDescriptor(&pass) else {
             return Ok(());
         };
