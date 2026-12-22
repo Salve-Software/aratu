@@ -95,6 +95,7 @@ macro_rules! conformance_tests {
             a_shadow_fades_over_its_blur
             a_shadow_has_the_corners_of_its_box
             a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient
+            boxes_of_every_kind_paint_in_the_order_of_their_slots
             moving_one_quad_uploads_one_page
             moving_a_layer_uploads_only_its_uniform
             a_removed_quad_leaves_nothing_behind
@@ -185,6 +186,48 @@ pub fn a_quad_has_a_fill_a_border_and_round_corners<S: Stage>() {
         "inside the bounds, outside the corner"
     );
     assert_eq!(shot.at(30, 60), WHITE, "below");
+}
+
+/// Boxes large enough for a shader of their own, each one covering part of the one before it.
+pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: Stage>() {
+    let Some(mut stage) = S::open(400, 400, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let colors = [RED, GREEN, BLUE];
+    let kinds: [fn(Rgba) -> QuadStyle; 4] = [
+        QuadStyle::fill,
+        |color| QuadStyle::shadow(color, 1.0),
+        |color| QuadStyle::fill(color).border(2.0, color),
+        |color| QuadStyle::gradient(color, color, 0.0).radius(4.0),
+    ];
+    let mut ids = Vec::new();
+    for step in 0..12 {
+        let rect = Rect::new(step as f32 * 10.0, step as f32 * 10.0, 280.0, 280.0);
+        let style = kinds[step * 7 % 4](colors[step % 3]);
+        ids.push(scene[layer].quads.insert(rect, style));
+    }
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    for step in 0..12_u32 {
+        let (near, color) = (step * 10 + 5, colors[step as usize % 3]);
+        expect_near(&shot, (near, near), color, &format!("step {step}"));
+        expect_near(&shot, (near, 270), color, &format!("step {step}"));
+    }
+
+    for (step, id) in ids.iter().enumerate() {
+        let style = kinds[step % 4](colors[(step + 1) % 3]);
+        scene[layer].quads.set_style(*id, style);
+    }
+    scene[layer].quads.remove(ids[6]);
+    stage.sync(&mut scene);
+    let shot = stage.shoot(WHITE);
+    for step in (0..12_u32).filter(|step| *step != 6) {
+        let (near, color) = (step * 10 + 5, colors[(step as usize + 1) % 3]);
+        expect_near(&shot, (near, near), color, &format!("changed step {step}"));
+    }
+    expect_near(&shot, (65, 65), colors[0], "step 5, once 6 is gone");
 }
 
 fn expect_near(shot: &Shot, (x, y): (u32, u32), expected: Rgba, what: &str) {

@@ -2,8 +2,11 @@
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
+mod looks;
 
-use aratu_scene::{Rect, Rgba, Scene};
+use aratu_scene::{Placement, Rect, Rgba, Scene};
+
+pub use looks::{Look, Looks};
 
 /// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,6 +27,15 @@ impl Viewport {
             edge(clip.y + clip.h, self.height),
         );
         (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
+    }
+
+    /// What a layer placed there shows inside a scissor, and a pixel around, in its own points.
+    pub fn sight(&self, scissor: [u32; 4], place: &Placement) -> Rect {
+        let [x, y, width, height] = scissor.map(|side| side as f32);
+        let seen = [x - 1.0, y - 1.0, width + 2.0, height + 2.0].map(|side| side / self.scale);
+        let [x, y, w, h] = seen;
+        let seen = (place.transform.bounds_before(Rect { x, y, w, h })).unwrap_or_default();
+        seen.at(seen.x - place.offset[0], seen.y - place.offset[1])
     }
 }
 
@@ -91,7 +103,34 @@ pub trait WindowRenderer {
 
 #[cfg(test)]
 mod tests {
+    use aratu_scene::Transform;
+
     use super::*;
+
+    #[test]
+    fn a_layer_shows_what_its_place_brings_into_the_scissor() {
+        let viewport = Viewport {
+            width: 100,
+            height: 200,
+            scale: 2.0,
+        };
+        let mut place = Placement {
+            offset: [0.0, -300.0],
+            ..Default::default()
+        };
+        let whole = [0, 0, 100, 200];
+        assert_eq!(
+            viewport.sight(whole, &place),
+            Rect::new(-0.5, 299.5, 51.0, 101.0)
+        );
+        place.transform = Transform::around([0.0, 0.0], 0.5, 0.0);
+        assert_eq!(
+            viewport.sight(whole, &place),
+            Rect::new(-1.0, 299.0, 102.0, 202.0)
+        );
+        place.transform = Transform::around([0.0, 0.0], 0.0, 0.0);
+        assert_eq!(viewport.sight(whole, &place).w, 0.0, "it shows nothing");
+    }
 
     #[test]
     fn a_scissor_is_whole_pixels_cut_to_the_viewport() {

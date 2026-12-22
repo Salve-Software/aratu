@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 use std::time::Instant;
 
-use aratu_render::{SLOTS_A_DRAW, SyncStats, Viewport, triangles};
+use aratu_render::{Look, Looks, SLOTS_A_DRAW, SyncStats, Viewport, triangles};
 use aratu_scene::{Atlas, Image, Images, PictureRun, Placement, Rect, Rgba, Scene, Store, Track};
 use bytemuck::{Pod, Zeroable};
 
@@ -133,6 +133,7 @@ impl GpuStore {
 #[derive(Default)]
 struct GpuLayer {
     quads: Option<GpuStore>,
+    looks: Looks,
     pictures: Option<GpuStore>,
     runs: Vec<PictureRun>,
     glyphs: Option<GpuStore>,
@@ -155,7 +156,7 @@ struct GpuAtlas {
 
 /// Draws a scene from persistent buffers, with a texture per image the pictures show.
 pub struct QuadRenderer {
-    quad_pipeline: wgpu::RenderPipeline,
+    box_pipelines: [wgpu::RenderPipeline; Look::ALL.len()],
     picture_pipeline: wgpu::RenderPipeline,
     glyph_pipeline: wgpu::RenderPipeline,
     images: Vec<Option<GpuImage>>,
@@ -229,9 +230,9 @@ impl QuadRenderer {
         });
 
         let pipeline = |label,
-                        shader: wgpu::ShaderModuleDescriptor<'_>,
+                        shader: &wgpu::ShaderModule,
+                        [vertex, fragment]: [&str; 2],
                         groups: &[Option<&wgpu::BindGroupLayout>]| {
-            let shader = device.create_shader_module(shader);
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: groups,
@@ -241,8 +242,8 @@ impl QuadRenderer {
                 label: Some(label),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
+                    module: shader,
+                    entry_point: Some(vertex),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     buffers: &[],
                 },
@@ -250,8 +251,8 @@ impl QuadRenderer {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
+                    module: shader,
+                    entry_point: Some(fragment),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
@@ -265,9 +266,20 @@ impl QuadRenderer {
         };
 
         let groups = [&layer_layout, &columns_layout, &atlas_layout].map(Some);
-        let quad_pipeline = pipeline("aratu quads", shader!("quad.wgsl"), &groups[..2]);
-        let picture_pipeline = pipeline("aratu pictures", shader!("picture.wgsl"), &groups);
-        let glyph_pipeline = pipeline("aratu glyphs", shader!("glyph.wgsl"), &groups);
+        let shader = device.create_shader_module(shader!("quad.wgsl"));
+        let box_pipelines = Look::ALL.map(|look| {
+            let names = match look {
+                Look::Plain => ["vs_plain", "fs_plain"],
+                Look::Rich => ["vs_box", "fs_rich"],
+                Look::Whole => ["vs_box", "fs_whole"],
+            };
+            pipeline("aratu quads", &shader, names, &groups[..2])
+        });
+        let main = ["vs_main", "fs_main"];
+        let shader = device.create_shader_module(shader!("picture.wgsl"));
+        let picture_pipeline = pipeline("aratu pictures", &shader, main, &groups);
+        let shader = device.create_shader_module(shader!("glyph.wgsl"));
+        let glyph_pipeline = pipeline("aratu glyphs", &shader, main, &groups);
 
         let indices: Vec<u16> = triangles().collect();
         let indices: &[u8] = bytemuck::cast_slice(&indices);
@@ -292,7 +304,7 @@ impl QuadRenderer {
             create_uniforms(gpu, &layer_layout, uniform_stride, MIN_LAYERS);
 
         Self {
-            quad_pipeline,
+            box_pipelines,
             picture_pipeline,
             glyph_pipeline,
             images: Vec::new(),
@@ -343,6 +355,7 @@ impl QuadRenderer {
                 layer.invalidate();
             }
             let (target, layout) = (&mut self.layers[index], &self.columns_layout);
+            target.looks.sync(&layer.quads, viewport.scale);
             GpuStore::sync(&mut target.quads, gpu, layout, &mut layer.quads, &mut stats);
             if layer.pictures.is_dirty() {
                 layer.pictures.runs(&mut target.runs);
@@ -625,9 +638,12 @@ impl QuadRenderer {
             }
             let uniform_offset = (index as u64 * self.uniform_stride) as u32;
             if let Some(quads) = &layer.quads {
-                pass.set_pipeline(&self.quad_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
-                draw_calls += quads.draw(pass);
+                let sight = bounds.sight(wanted, &layer.place);
+                layer.looks.runs(sight, |look, slots| {
+                    pass.set_pipeline(&self.box_pipelines[look as usize]);
+                    draw_calls += quads.draw_range(pass, slots.start, slots.len() as u32);
+                });
             }
             if let Some(pictures) = &layer.pictures {
                 let mut bound = false;

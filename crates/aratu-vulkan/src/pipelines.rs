@@ -1,7 +1,9 @@
 //! How each kind of slot is drawn, and the passes it is drawn in.
 
+use std::ffi::CStr;
 use std::sync::Arc;
 
+use aratu_render::Look;
 use ash::vk;
 
 use crate::gpu::{Device, Error};
@@ -62,7 +64,7 @@ impl Drop for Pass {
     }
 }
 
-/// The three ways to draw a slot, on one layout, so that what is bound for one stays for the rest.
+/// The ways to draw a slot, on one layout, so that what is bound for one stays for the rest.
 pub(crate) struct Pipelines {
     device: Arc<Device>,
     format: vk::Format,
@@ -70,7 +72,7 @@ pub(crate) struct Pipelines {
     pub(crate) image: vk::DescriptorSetLayout,
     pub(crate) columns: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
-    pub(crate) quad: vk::Pipeline,
+    boxes: [vk::Pipeline; Look::ALL.len()],
     pub(crate) picture: vk::Pipeline,
     pub(crate) glyph: vk::Pipeline,
 }
@@ -85,7 +87,7 @@ impl Pipelines {
             image: vk::DescriptorSetLayout::null(),
             columns: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
-            quad: vk::Pipeline::null(),
+            boxes: [vk::Pipeline::null(); Look::ALL.len()],
             picture: vk::Pipeline::null(),
             glyph: vk::Pipeline::null(),
         };
@@ -154,19 +156,31 @@ impl Pipelines {
             let words = bytes.chunks_exact(size_of::<u32>());
             words.map(bytemuck::pod_read_unaligned).collect()
         };
+        let main = [c"vs_main", c"fs_main"];
         let quad = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv")));
-        self.quad = self.pipeline(&pass, &quad)?;
+        for look in Look::ALL {
+            let names = match look {
+                Look::Plain => [c"vs_plain", c"fs_plain"],
+                Look::Rich => [c"vs_box", c"fs_rich"],
+                Look::Whole => [c"vs_box", c"fs_whole"],
+            };
+            self.boxes[look as usize] = self.pipeline(&pass, &quad, names)?;
+        }
         let picture = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv")));
-        self.picture = self.pipeline(&pass, &picture)?;
+        self.picture = self.pipeline(&pass, &picture, main)?;
         let glyph = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/glyph.spv")));
-        self.glyph = self.pipeline(&pass, &glyph)?;
+        self.glyph = self.pipeline(&pass, &glyph, main)?;
         self.format = format;
         Ok(())
     }
 
+    pub(crate) fn boxes(&self, look: Look) -> vk::Pipeline {
+        self.boxes[look as usize]
+    }
+
     fn drop_pipelines(&mut self) {
         self.format = vk::Format::UNDEFINED;
-        for pipeline in [&mut self.quad, &mut self.picture, &mut self.glyph] {
+        for pipeline in (self.boxes.iter_mut()).chain([&mut self.picture, &mut self.glyph]) {
             let gone = std::mem::replace(pipeline, vk::Pipeline::null());
             // SAFETY: the renderer waits for its frames before letting go of its pipelines, and
             // a null handle is ignored.
@@ -175,14 +189,19 @@ impl Pipelines {
     }
 
     /// Draws the triangles of slots that its shader reads itself, blended over what is below.
-    fn pipeline(&self, pass: &Pass, spirv: &[u32]) -> Result<vk::Pipeline, Error> {
+    fn pipeline(
+        &self,
+        pass: &Pass,
+        spirv: &[u32],
+        [vertex, fragment]: [&CStr; 2],
+    ) -> Result<vk::Pipeline, Error> {
         let handle = &self.device.handle;
         let info = vk::ShaderModuleCreateInfo::default().code(spirv);
         // SAFETY: the build script wrote valid SPIR-V.
         let module = unsafe { handle.create_shader_module(&info, None)? };
         let stages = [
-            (vk::ShaderStageFlags::VERTEX, c"vs_main"),
-            (vk::ShaderStageFlags::FRAGMENT, c"fs_main"),
+            (vk::ShaderStageFlags::VERTEX, vertex),
+            (vk::ShaderStageFlags::FRAGMENT, fragment),
         ]
         .map(|(stage, name)| {
             vk::PipelineShaderStageCreateInfo::default()

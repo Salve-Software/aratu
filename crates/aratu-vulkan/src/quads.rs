@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use aratu_render::{SLOTS_A_DRAW, SyncStats, Viewport, triangles};
+use aratu_render::{Looks, SLOTS_A_DRAW, SyncStats, Viewport, triangles};
 use aratu_scene::{PictureRun, Placement, Rgba, Scene, Track, Transform};
 use ash::vk;
 use bytemuck::{Pod, Zeroable};
@@ -49,6 +49,7 @@ impl LayerConstants {
 #[derive(Default)]
 struct GpuLayer {
     quads: Option<Span>,
+    looks: Looks,
     pictures: Option<Span>,
     runs: Vec<PictureRun>,
     glyphs: Option<Span>,
@@ -138,6 +139,7 @@ impl QuadRenderer {
             }
             let target = &mut self.layers[index];
             let columns = &mut self.columns;
+            target.looks.sync(&layer.quads, viewport.scale);
             columns.sync(&mut target.quads, &mut layer.quads, frames, &mut stats)?;
             if layer.pictures.is_dirty() {
                 layer.pictures.runs(&mut target.runs);
@@ -277,8 +279,11 @@ impl QuadRenderer {
             pen.tell(&LayerConstants::new(&layer.place, bounds, turn));
             if let Some(quads) = &mut layer.quads {
                 quads.used = now;
-                pen.take(self.pipelines.quad);
-                pen.draw(quads, 0, quads.slots);
+                let sight = bounds.sight(wanted, &layer.place);
+                layer.looks.runs(sight, |look, slots| {
+                    pen.take(self.pipelines.boxes(look));
+                    pen.draw(quads, slots.start, slots.len() as u32);
+                });
             }
             if let Some(pictures) = &mut layer.pictures {
                 for run in &layer.runs {
