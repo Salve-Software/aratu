@@ -112,7 +112,12 @@ impl Optical {
     }
 
     /// Shapes a word, left to right; `None` when the font has no glyph for some of it.
-    pub fn shape(&mut self, cut: u16, word: &str) -> Option<Vec<Shaped>> {
+    pub fn shape(
+        &mut self,
+        cut: u16,
+        word: &str,
+        asked: &[harfrust::Feature],
+    ) -> Option<Vec<Shaped>> {
         let cut = &mut self.cuts[usize::from(cut)];
         let shaped = shaped_by(&self.font, self.face)?;
         let shaper = self
@@ -120,14 +125,16 @@ impl Optical {
             .shaper(&shaped)
             .instance(Some(&cut.shaping))
             .build();
-        let untracked = [harfrust::Feature::new(harfrust::Tag::new(b"trak"), 0, ..)];
+        let untracked = harfrust::Feature::new(harfrust::Tag::new(b"trak"), 0, ..);
+        let mut features = vec![untracked];
+        features.extend_from_slice(asked);
         let mut buffer = self.buffer.take().unwrap_or_default();
         buffer.push_str(word);
         buffer.set_direction(harfrust::Direction::LeftToRight);
         buffer.guess_segment_properties();
         let (script, language) = (buffer.script(), buffer.language());
         let key = harfrust::ShapePlanKey::new(Some(script), harfrust::Direction::LeftToRight)
-            .features(&untracked)
+            .features(&features)
             .instance(Some(&cut.shaping))
             .language(language.as_ref());
         if !cut.plan.as_ref().is_some_and(|plan| key.matches(plan)) {
@@ -136,10 +143,10 @@ impl Optical {
                 harfrust::Direction::LeftToRight,
                 Some(script),
                 language.as_ref(),
-                &untracked,
+                &features,
             ));
         }
-        let glyphs = shaper.shape_with_plan(cut.plan.as_ref()?, buffer, &untracked);
+        let glyphs = shaper.shape_with_plan(cut.plan.as_ref()?, buffer, &features);
         let em = shaper.units_per_em() as f32;
         let ems = |units: i32| units as f32 / em;
         let pairs = glyphs.glyph_infos().iter().zip(glyphs.glyph_positions());

@@ -173,6 +173,28 @@ fn a_bold_label_is_wider_than_a_regular_one() {
 }
 
 #[test]
+fn letters_spaced_apart_leave_room_that_grows_with_the_text() {
+    let lefts = |spacing: f32, scale: f32| {
+        host::set_text_scale(scale);
+        let mut scene = Scene::new();
+        let label = text("nnn").font_size(20.0).letter_spacing(spacing);
+        host::mount(&mut scene, column().fill().child(label));
+        host::flush(&mut scene, 200.0, 100.0, 1.0);
+        host::set_text_scale(1.0);
+        changed_glyph_rects(&mut scene)
+            .iter()
+            .map(|rect| rect.x)
+            .collect::<Vec<_>>()
+    };
+    let apart = |scale: f32| {
+        let (plain, spaced) = (lefts(0.0, scale), lefts(4.0, scale));
+        spaced[2] - plain[2]
+    };
+    assert!((apart(1.0) - 8.0).abs() <= 1.0, "{}", apart(1.0));
+    assert!((apart(1.5) - 12.0).abs() <= 1.0, "{}", apart(1.5));
+}
+
+#[test]
 fn centered_text_sits_in_the_middle_of_a_wider_box() {
     let mut scene = Scene::new();
     host::mount(

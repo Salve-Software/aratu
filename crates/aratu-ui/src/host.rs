@@ -277,7 +277,7 @@ struct Region {
 /// A block of text: its content and box, and the glyphs some rows of it have in the scene.
 struct Label {
     content: String,
-    written: [f32; 2],
+    written: [f32; 3],
     paragraph: Paragraph,
     glyphs: Vec<Kept<GlyphStyle>>,
     pictures: Vec<Kept<ImageStyle>>,
@@ -613,11 +613,16 @@ fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {
     HOST.with_borrow_mut(f)
 }
 
-/// A text's style at `scale` times the size and the line height it was written with.
-fn scaled(style: TextStyle, [size, line_height]: [f32; 2], scale: f32) -> TextStyle {
+/// A text's style at `scale` times the size, line height and letter spacing it was written with.
+fn scaled(
+    style: TextStyle,
+    [size, line_height, letter_spacing]: [f32; 3],
+    scale: f32,
+) -> TextStyle {
     TextStyle {
         size: size * scale,
         line_height: (line_height * scale).round(),
+        letter_spacing: letter_spacing * scale,
         ..style
     }
 }
@@ -929,12 +934,13 @@ impl Host {
                 let line_height = spec
                     .line_height
                     .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
-                let written = [spec.size, line_height];
+                let written = [spec.size, line_height, spec.letter_spacing];
                 let style = TextStyle {
                     weight: spec.weight,
                     italic: spec.italic,
                     align: spec.align,
                     max_lines: spec.max_lines,
+                    tabular: spec.tabular,
                     ..scaled(TextStyle::new(spec.size, color), written, scale_now())
                 };
                 let layer = self.layer_in(scene, pane);

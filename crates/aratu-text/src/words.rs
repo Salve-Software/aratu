@@ -111,13 +111,13 @@ impl Shaper<'_> {
     /// Shapes with the interface font at its optical size, when it has all of the word.
     fn shape_cut(&mut self, word: &str) -> Option<Box<[Glyph]>> {
         let (optical, cut) = (self.optical.as_mut()?, self.style.cut?);
-        let shaped = optical.shape(cut, word)?;
+        let shaped = optical.shape(cut, word, &self.style.features)?;
         let (font, metrics) = (optical.font(), optical.font().metrics());
         let em = f32::from(metrics.units_per_em);
         let face = self.words.face_of(Face {
             id: font.id(),
-            weight: fontdb::Weight(self.style.weight.0),
-            flags: match self.style.italic {
+            weight: fontdb::Weight(self.style.asked.weight.0),
+            flags: match self.style.asked.italic {
                 true => CacheKeyFlags::FAKE_ITALIC,
                 false => CacheKeyFlags::empty(),
             },

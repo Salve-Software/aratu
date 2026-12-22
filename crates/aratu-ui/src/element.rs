@@ -357,6 +357,8 @@ pub(crate) struct TextSpec {
     pub(crate) italic: bool,
     pub(crate) align: TextAlign,
     pub(crate) max_lines: Option<u32>,
+    pub(crate) letter_spacing: f32,
+    pub(crate) tabular: bool,
 }
 
 fn flex(direction: FlexDirection) -> Element {
@@ -537,6 +539,8 @@ pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
         italic: false,
         align: TextAlign::Start,
         max_lines: None,
+        letter_spacing: 0.0,
+        tabular: false,
     });
     element
 }
@@ -1012,6 +1016,22 @@ impl Element {
     pub fn italic(mut self) -> Self {
         if let Some(text) = &mut self.text {
             text.italic = true;
+        }
+        self
+    }
+
+    /// Puts so many points more after each letter, or takes them away.
+    pub fn letter_spacing(mut self, points: f32) -> Self {
+        if let Some(text) = &mut self.text {
+            text.letter_spacing = points;
+        }
+        self
+    }
+
+    /// Has every digit as wide as any other, so that a number that changes stays where it is.
+    pub fn tabular_figures(mut self) -> Self {
+        if let Some(text) = &mut self.text {
+            text.tabular = true;
         }
         self
     }

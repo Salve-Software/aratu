@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 
 use cosmic_text::{
     Attrs, AttrsList, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize, EllipsizeHeightLimit,
-    FontSystem, Metrics, Shaping, SubpixelBin, SwashCache, SwashContent, SwashImage, fontdb,
+    FeatureTag, FontFeatures, FontSystem, Metrics, Shaping, SubpixelBin, SwashCache, SwashContent,
+    SwashImage, fontdb, harfrust,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use unicode_bidi::BidiClass;
@@ -80,6 +81,8 @@ pub struct TextStyle {
     pub italic: bool,
     pub align: Align,
     pub max_lines: Option<u32>,
+    pub letter_spacing: f32,
+    pub tabular: bool,
 }
 
 impl TextStyle {
@@ -92,15 +95,40 @@ impl TextStyle {
             italic: false,
             align: Align::Start,
             max_lines: None,
+            letter_spacing: 0.0,
+            tabular: false,
+        }
+    }
+
+    /// What it puts after each letter, in ems.
+    fn spread(&self) -> f32 {
+        self.letter_spacing / self.size.max(f32::MIN_POSITIVE)
+    }
+
+    fn face(&self) -> FaceStyle {
+        FaceStyle {
+            weight: self.weight,
+            italic: self.italic,
+            apart: self.letter_spacing != 0.0,
+            tabular: self.tabular,
         }
     }
 }
 
-/// A weight and slant as cosmic-text takes them, and the cut of the interface font for them.
-struct FontStyle {
+/// What a style asks of a font: letters kept `apart` make no ligatures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FaceStyle {
     weight: Weight,
     italic: bool,
+    apart: bool,
+    tabular: bool,
+}
+
+/// What a font is asked as cosmic-text takes it, and the cut of the interface font for it.
+struct FontStyle {
+    asked: FaceStyle,
     cut: Option<u16>,
+    features: Vec<harfrust::Feature>,
     attrs: Attrs<'static>,
     list: AttrsList,
 }
@@ -112,17 +140,33 @@ struct GlyphKey {
     cut: Option<u16>,
 }
 
+/// The features of a font turned on or off for letters kept apart, and for digits of one width.
+const APART: [(&[u8; 4], u32); 2] = [(b"liga", 0), (b"clig", 0)];
+const TABULAR: [(&[u8; 4], u32); 1] = [(b"tnum", 1)];
+
 impl FontStyle {
-    fn new(weight: Weight, italic: bool, cut: Option<u16>) -> Self {
-        let slant = match italic {
+    fn new(asked: FaceStyle, cut: Option<u16>) -> Self {
+        let slant = match asked.italic {
             true => fontdb::Style::Italic,
             false => fontdb::Style::Normal,
         };
-        let attrs = Attrs::new().weight(fontdb::Weight(weight.0)).style(slant);
+        let apart = APART.iter().filter(|_| asked.apart);
+        let turned: Vec<_> = apart
+            .chain(TABULAR.iter().filter(|_| asked.tabular))
+            .collect();
+        let mut told = FontFeatures::new();
+        for (tag, value) in &turned {
+            told.set(FeatureTag::new(tag), *value);
+        }
+        let weight = fontdb::Weight(asked.weight.0);
+        let attrs = Attrs::new().weight(weight).style(slant).font_features(told);
+        let feature = |(tag, value): &(&[u8; 4], u32)| {
+            harfrust::Feature::new(harfrust::Tag::new(tag), *value, ..)
+        };
         Self {
-            weight,
-            italic,
+            asked,
             cut,
+            features: turned.into_iter().map(feature).collect(),
             list: AttrsList::new(&attrs),
             attrs,
         }
@@ -563,23 +607,15 @@ impl TextSystem {
         self.wrap(paragraph);
     }
 
-    fn style_of(
-        &mut self,
-        TextStyle {
-            weight,
-            italic,
-            size,
-            ..
-        }: TextStyle,
-    ) -> u16 {
+    fn style_of(&mut self, style: TextStyle) -> u16 {
+        let asked = style.face();
         let optical = self.optical.as_mut();
-        let cut = optical.and_then(|optical| optical.cut(weight.0, size));
-        let known =
-            |style: &FontStyle| (style.weight, style.italic, style.cut) == (weight, italic, cut);
+        let cut = optical.and_then(|optical| optical.cut(asked.weight.0, style.size));
+        let known = |style: &FontStyle| (style.asked, style.cut) == (asked, cut);
         let index = match self.styles.iter().position(known) {
             Some(index) => index,
             None => {
-                self.styles.push(FontStyle::new(weight, italic, cut));
+                self.styles.push(FontStyle::new(asked, cut));
                 self.styles.len() - 1
             }
         };
@@ -595,7 +631,7 @@ impl TextSystem {
             words: &mut self.words,
             style: &self.styles[usize::from(number)],
             number,
-            tracking,
+            tracking: tracking + style.spread(),
         }
     }
 
@@ -617,7 +653,7 @@ impl TextSystem {
     fn shape_buffer(&mut self, paragraph: &mut Paragraph, text: &str) {
         let style = paragraph.style;
         let index = usize::from(self.style_of(style));
-        let spacing = self.spacing(style.size, index);
+        let spacing = self.spacing(style.size, index) + style.spread();
         let metrics = Metrics::new(style.size, style.line_height);
         let shaped = paragraph.layout.shaped(&mut self.fonts, metrics);
         let buffer = &mut shaped.buffer;
@@ -1209,6 +1245,8 @@ mod tests {
         italic: false,
         align: Align::Start,
         max_lines: None,
+        letter_spacing: 0.0,
+        tabular: false,
     };
 
     fn inks(system: &mut TextSystem, paragraph: &Paragraph, scene: &mut Scene) -> Vec<(Rect, Ink)> {
@@ -1302,6 +1340,14 @@ mod tests {
             TextStyle {
                 align: Align::End,
                 weight: Weight::SEMIBOLD,
+                ..STYLE
+            },
+            TextStyle {
+                letter_spacing: 0.5,
+                ..STYLE
+            },
+            TextStyle {
+                tabular: true,
                 ..STYLE
             },
         ];
@@ -1536,6 +1582,37 @@ mod tests {
         let bold = emitted(&mut system, &bold, &mut scene);
         assert_eq!(regular.len(), bold.len());
         assert_ne!(regular[0].1.atlas, bold[0].1.atlas, "another raster");
+    }
+
+    #[test]
+    fn letters_are_spread_by_as_many_points_at_any_size() {
+        let mut system = TextSystem::new();
+        for size in [12.0, 20.0, 34.0] {
+            let style = TextStyle::new(size, Rgba::BLACK);
+            let spread = TextStyle {
+                letter_spacing: 2.0,
+                ..style
+            };
+            let [plain, spread] =
+                [style, spread].map(|style| system.paragraph("spread", style).extent().0);
+            assert!((spread - plain - 12.0).abs() <= 1.0, "{plain} to {spread}");
+        }
+    }
+
+    #[test]
+    fn tabular_figures_are_all_as_wide() {
+        let mut system = TextSystem::new();
+        let style = TextStyle {
+            tabular: true,
+            ..STYLE
+        };
+        let numbers = ["111111111", "000000000", "747474747"];
+        let widths = numbers.map(|number| system.paragraph(number, style).extent().0);
+        assert_eq!(widths, [widths[0]; 3]);
+        let widths = numbers.map(|number| system.paragraph(number, STYLE).extent().0);
+        if cfg!(target_os = "macos") {
+            assert!(widths[0] < widths[1], "the system's ones are narrow");
+        }
     }
 
     #[test]
