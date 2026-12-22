@@ -1,0 +1,15 @@
+[package]
+name = "desktop-bench"
+description = "The app of nitro-ui-desktop-bench in Aratu, driven by that benchmark's own runner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-shell.workspace = true
+aratu-ui.workspace = true
+
+# The clock the runner compares with is read from the C library.
+[lints.rust]
+unsafe_code = "deny"

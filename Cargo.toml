@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/*"]
+members = ["crates/*", "examples/*", "bench/rivals/desktop"]
+exclude = ["bench/build"]
 
 [workspace.package]
 version = "0.0.1"
