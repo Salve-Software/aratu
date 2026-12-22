@@ -165,6 +165,7 @@ mod layers {
     conformance_tests!(images LayerStage);
 }
 
+#[cfg(target_os = "macos")]
 mod busy_app {
     use std::time::{Duration, Instant};
 

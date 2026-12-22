@@ -1,11 +1,16 @@
 #!/bin/sh
-# Uses the `mail` example as VoiceOver does, on the booted iOS simulator, and checks what it is told:
+# Runs the crate's tests on the booted iOS simulator, where Metal and Core Text are not those of
+# macOS, and uses the `mail` example as VoiceOver does, checking what it is told:
 #   sh crates/aratu-metal/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 out="$root/target/aarch64-apple-ios-sim/reader"
 mkdir -p "$out"
+
+CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" \
+    cargo test --release -p aratu-metal --target aarch64-apple-ios-sim \
+    --manifest-path "$root/Cargo.toml" --lib --test quads --test text
 
 app="$(sh "$root/examples/mail/ios/bundle.sh" | tail -1)"
 xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
