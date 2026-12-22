@@ -3,7 +3,7 @@
 use std::ffi::{CStr, CString};
 use std::path::PathBuf;
 
-use aratu_fonts::{Platform, Source, Which};
+use aratu_fonts::{Design, Platform, Source, Which};
 
 /// The family a text starts from, as the system's views have it.
 const FAMILY: &CStr = c"sans-serif";
@@ -14,13 +14,28 @@ pub const PLATFORM: Platform = Platform {
     outline: None,
     paint: None,
     emoji: None,
-    designed: None,
+    designed: Some(designed),
     weigh: None,
     installed: None,
 };
 
+/// The first font of a family that Android has for a design; it has none with round ends.
+fn designed(design: Design, weight: u16, italic: bool, _size: Option<f32>) -> Option<Source> {
+    let family = match design {
+        Design::Monospaced => c"monospace",
+        Design::Serif => c"serif",
+        Design::Rounded => return None,
+    };
+    matched(family, "a", weight, italic).into_iter().next()
+}
+
 /// The fonts the system draws a text with in a weight, each once, in the order needed.
 fn locate(text: &str, weight: u16, italic: bool, _size: Option<f32>) -> Vec<Source> {
+    matched(FAMILY, text, weight, italic)
+}
+
+/// The fonts a text starting from a family is drawn with, each once, in the order needed.
+fn matched(family: &CStr, text: &str, weight: u16, italic: bool) -> Vec<Source> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut found = Vec::new();
     // SAFETY: the matcher is made here, used only below, and destroyed at the end.
@@ -43,7 +58,7 @@ fn locate(text: &str, weight: u16, italic: bool, _size: Option<f32>) -> Vec<Sour
         // SAFETY: the matcher is alive, the family ends in a zero byte, `rest` holds `length`
         // units or more, and `run` is a place to write one number.
         let font = unsafe {
-            ndk_sys::AFontMatcher_match(matcher, FAMILY.as_ptr(), rest.as_ptr(), length, &mut run)
+            ndk_sys::AFontMatcher_match(matcher, family.as_ptr(), rest.as_ptr(), length, &mut run)
         };
         if !font.is_null() {
             // SAFETY: the font is alive until it is closed below.
