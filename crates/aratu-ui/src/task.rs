@@ -124,6 +124,11 @@ pub(crate) fn set_waker(waker: Waker) {
     *lock(&ready.waker) = Some(waker);
 }
 
+/// Whether some task waits only for `run_ready`.
+pub(crate) fn is_any_ready() -> bool {
+    TASKS.with_borrow(|tasks| !lock(&tasks.ready.tasks).is_empty())
+}
+
 /// Takes each task that can go on a step further; what that makes ready waits for the next time.
 pub(crate) fn run_ready() {
     let numbers = TASKS.with_borrow(|tasks| std::mem::take(&mut *lock(&tasks.ready.tasks)));

@@ -173,7 +173,7 @@ impl Headless {
     pub fn settle(&mut self) {
         let (end, began) = (self.clock + PATIENCE, Instant::now());
         loop {
-            while self.step(FRAME) {
+            while self.step(FRAME) || task::is_any_ready() {
                 assert!(self.clock < end, "still moving after {PATIENCE} seconds");
             }
             if !background::is_under_way() {

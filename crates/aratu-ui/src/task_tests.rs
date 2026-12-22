@@ -39,6 +39,22 @@ fn what_is_worked_out_on_another_thread_shows_once_it_is_there() {
 }
 
 #[test]
+fn an_app_settles_when_what_one_task_brought_about_is_done_too() {
+    let (first, second) = (signal(0), signal(0));
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        spawn(async move { first.set(background(|| 1).await) });
+        effect(move || {
+            if first.get() > 0 {
+                spawn(async move { second.set(background(|| 2).await) });
+            }
+        });
+        column()
+    });
+    app.settle();
+    assert_eq!(second.get(), 2);
+}
+
+#[test]
 fn a_task_is_dropped_with_the_scope_it_was_asked_in() {
     let (open, steps) = (signal(true), signal(0));
     let dropped = Rc::new(Cell::new(false));
