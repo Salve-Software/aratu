@@ -6,6 +6,7 @@ mod choreographer;
 mod commit;
 pub mod fonts;
 pub mod images;
+pub mod net;
 pub mod trace;
 mod window;
 

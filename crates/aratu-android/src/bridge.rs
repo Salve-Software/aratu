@@ -10,6 +10,7 @@ use jni::sys::{jboolean, jfloat, jint, jlong, jobject};
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
 use crate::choreographer::instant;
+use crate::net;
 
 /// What a text field holds: its text, and its selection and composition in UTF-16 units.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -328,6 +329,7 @@ impl Bridge {
             // SAFETY: `native_method!` builds each function from the signature it names, and the
             // class declares natives with those names and signatures.
             unsafe { env.register_native_methods(class, &NATIVES)? };
+            net::connect(env, &vm, activity.as_ref())?;
             Ok(activity)
         });
         let bridge = Self {
