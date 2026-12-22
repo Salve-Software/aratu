@@ -339,12 +339,7 @@ impl App for Rects {
     }
 }
 
-/// The entry point the `NativeActivity` glue calls, on a thread of its own.
-#[cfg(target_os = "android")]
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-fn android_main(activity: aratu_shell::AndroidApp) {
-    aratu_shell::set_activity(activity);
+aratu_shell::android_main!(|| {
     let config = aratu_shell::Config {
         background: BACKGROUND,
         ..aratu_shell::Config::default()
@@ -354,7 +349,5 @@ fn android_main(activity: aratu_shell::AndroidApp) {
         auto: true,
         ..Options::default()
     };
-    if let Err(error) = aratu_shell::run(config, Rects::new(options)) {
-        eprintln!("rects: {error}");
-    }
-}
+    aratu_shell::run(config, Rects::new(options))
+});

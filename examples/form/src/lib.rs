@@ -130,21 +130,11 @@ pub fn screen(message: Signal<String>) -> Element {
         )
 }
 
-/// The entry point the `NativeActivity` glue calls, on a thread of its own.
-#[cfg(target_os = "android")]
-#[expect(
-    unsafe_code,
-    reason = "the glue finds the entry point by its exported name"
-)]
-#[unsafe(no_mangle)]
-fn android_main(activity: aratu_shell::AndroidApp) {
-    aratu_shell::set_activity(activity);
+aratu_shell::android_main!(|| {
     let config = aratu_shell::Config {
         background: BACKGROUND,
         dark_background: Some(DARK_BACKGROUND),
         ..aratu_shell::Config::default()
     };
-    if let Err(error) = aratu_ui::run(config, || screen(saved("form.message", ""))) {
-        eprintln!("form: {error}");
-    }
-}
+    aratu_ui::run(config, || screen(saved("form.message", "")))
+});

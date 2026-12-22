@@ -42,6 +42,27 @@ pub fn set_activity(activity: AndroidApp) {
     android::set_activity(activity);
 }
 
+/// Writes the function that Android's activity starts an app by: `run` is called with no arguments, on
+/// a thread of its own, and returns what `aratu_shell::run` does. On other systems it is nothing.
+#[macro_export]
+macro_rules! android_main {
+    ($run:expr) => {
+        #[cfg(target_os = "android")]
+        #[allow(
+            unsafe_code,
+            reason = "the activity finds the entry point by its exported name"
+        )]
+        #[unsafe(no_mangle)]
+        fn android_main(activity: $crate::AndroidApp) {
+            $crate::set_activity(activity);
+            let run = $run;
+            if let Err(error) = run() {
+                eprintln!("{}: {error}", env!("CARGO_PKG_NAME"));
+            }
+        }
+    };
+}
+
 /// Which backend draws the window. `Auto` is `Adaptive` on macOS and iOS, `Wgpu` elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {

@@ -121,12 +121,7 @@ fn frame(count: usize, position: Signal<f64>, rows: Element) -> Element {
         )
 }
 
-/// The entry point the `NativeActivity` glue calls, on a thread of its own.
-#[cfg(target_os = "android")]
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-fn android_main(activity: aratu_shell::AndroidApp) {
-    aratu_shell::set_activity(activity);
+aratu_shell::android_main!(|| {
     let config = aratu_shell::Config {
         background: BACKGROUND,
         ..aratu_shell::Config::default()
@@ -138,7 +133,5 @@ fn android_main(activity: aratu_shell::AndroidApp) {
         true => section_screen(10_000, position),
         false => screen(10_000, false, position),
     };
-    if let Err(error) = aratu_ui::run(config, shown) {
-        eprintln!("list: {error}");
-    }
-}
+    aratu_ui::run(config, shown)
+});

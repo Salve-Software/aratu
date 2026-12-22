@@ -252,14 +252,7 @@ pub fn screen(table: Table) -> Element {
         )
 }
 
-#[cfg(target_os = "android")]
-#[expect(
-    unsafe_code,
-    reason = "the glue finds the entry point by its exported name"
-)]
-#[unsafe(no_mangle)]
-fn android_main(activity: aratu_shell::AndroidApp) {
-    aratu_shell::set_activity(activity);
+aratu_shell::android_main!(|| {
     let config = Config {
         background: BACKGROUND,
         ..Config::default()
@@ -272,7 +265,5 @@ fn android_main(activity: aratu_shell::AndroidApp) {
             eprintln!("cards: {problem}");
         }
     }
-    if let Err(error) = options.run(config) {
-        eprintln!("cards: {error}");
-    }
-}
+    options.run(config)
+});

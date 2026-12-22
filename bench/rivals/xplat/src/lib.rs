@@ -39,16 +39,4 @@ pub fn run(config: Config, opened_with: Option<String>) -> Result<Report, Error>
     })
 }
 
-/// The entry point the `NativeActivity` glue calls, on a thread of its own.
-#[cfg(target_os = "android")]
-#[expect(
-    unsafe_code,
-    reason = "the glue finds the entry point by its exported name"
-)]
-#[unsafe(no_mangle)]
-fn android_main(activity: aratu_shell::AndroidApp) {
-    aratu_shell::set_activity(activity);
-    if let Err(error) = run(Config::default(), None) {
-        eprintln!("xplat-bench: {error}");
-    }
-}
+aratu_shell::android_main!(|| run(Config::default(), None));
