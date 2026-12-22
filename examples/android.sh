@@ -18,7 +18,8 @@ export CC_aarch64_linux_android="$bin/aarch64-linux-android30-clang"
 export AR_aarch64_linux_android="$bin/llvm-ar"
 cargo rustc --profile "$profile" -p "$package" --lib --crate-type cdylib --target "$target" \
     --manifest-path "$root/Cargo.toml" -- \
-    -C link-arg=-Wl,--pack-dyn-relocs=relr -C link-arg=-Wl,--icf=all
+    -C link-arg=-Wl,--pack-dyn-relocs=relr -C link-arg=-Wl,--icf=all \
+    -C link-arg=-Wl,-z,max-page-size=16384
 
 built="${CARGO_TARGET_DIR:-$root/target}/$target/$profile"
 out="$built/$package-apk"
