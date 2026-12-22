@@ -8,6 +8,9 @@ mod icons;
 mod lines;
 mod rasters;
 #[cfg(test)]
+mod span_tests;
+mod spans;
+#[cfg(test)]
 mod tests;
 mod words;
 
@@ -15,6 +18,7 @@ use std::ops::Range;
 
 pub use aratu_fonts::FontFamily;
 pub use icons::Icon;
+pub use spans::Span;
 
 use aratu_fonts::Platform;
 use aratu_scene::{GlyphStyle, Image, ImageStyle, Rect, Rgba, Room, Scene};
@@ -22,9 +26,10 @@ use harfrust::{Feature, Tag};
 use unicode_segmentation::UnicodeSegmentation;
 
 use fonts::{Asked, Fonts};
-use lines::{Across, Lines, Row};
-use rasters::{AtlasFull, GlyphKey, Rasters};
-use words::{Glyph, Shaper, Words};
+use lines::{Across, Lines, Placed, Row};
+use rasters::{AtlasFull, Rasters};
+use spans::{Bar, Spans};
+use words::{Glyph, Setting, Shaper, Words};
 
 /// Stroke thickness from 100 to 900, as CSS and OpenType number it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -214,31 +219,49 @@ impl TextSystem {
     /// Reuses a paragraph for a new label, with no width constraint from the previous layout.
     pub fn reset(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
         (paragraph.style, paragraph.width) = (style, None);
-        paragraph.icon = None;
+        (paragraph.icon, paragraph.spans) = (None, Spans::default());
         self.shape(paragraph, text);
+    }
+
+    /// Has a paragraph hold a text of several spans, each told with the byte it ends before.
+    pub fn set_spans(
+        &mut self,
+        paragraph: &mut Paragraph,
+        text: &str,
+        spans: Vec<(usize, Span)>,
+        style: TextStyle,
+    ) {
+        (paragraph.style, paragraph.width) = (style, None);
+        (paragraph.icon, paragraph.spans.all) = (None, spans);
+        self.shape(paragraph, text);
+        let ends = paragraph.spans.all.iter().map(|(end, _)| *end);
+        paragraph.spans.ends = paragraph.lines.glyphs_before(ends);
     }
 
     /// Has an icon be all there is in a paragraph, as wide and as tall as the text would be large.
     pub fn set_icon(&mut self, paragraph: &mut Paragraph, icon: Icon, style: TextStyle) {
         (paragraph.style, paragraph.width) = (style, None);
         paragraph.style.line_height = style.size;
-        paragraph.icon = Some(icon);
-        let glyph = Glyph::square(self.fonts.icon(icon));
+        (paragraph.icon, paragraph.spans) = (Some(icon), Spans::default());
+        let glyph = Glyph::square(self.fonts.icon(icon), 0);
         paragraph.lines.hold(glyph, style.size);
         paragraph.change = Change::All;
         paragraph.wrap();
     }
 
-    /// Lays what a paragraph has out again in another style: its icon, or its `text`.
+    /// Lays what a paragraph has out again in another style: its icon, or its `text` and spans.
     pub fn restyle(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
+        let spans = std::mem::take(&mut paragraph.spans.all);
         match paragraph.icon {
             Some(icon) => self.set_icon(paragraph, icon, style),
-            None => self.reset(paragraph, text, style),
+            None if spans.is_empty() => self.reset(paragraph, text, style),
+            None => self.set_spans(paragraph, text, spans, style),
         }
     }
 
     /// Gives a paragraph whose text was `old` another; of a long one, lays out only what changed.
     pub fn set_text(&mut self, paragraph: &mut Paragraph, old: &str, text: &str) {
+        (paragraph.icon, paragraph.spans) = (None, Spans::default());
         if old.len() < LONG || !self.shape_change(paragraph, old, text) {
             self.shape(paragraph, text);
         }
@@ -247,7 +270,7 @@ impl TextSystem {
     /// Lays out the lines of a text that are not as in `old`; `false` when that is not enough.
     fn shape_change(&mut self, paragraph: &mut Paragraph, old: &str, text: &str) -> bool {
         let number = self.style_of(paragraph.style);
-        let shaper = &mut self.shaper(paragraph.style, number);
+        let shaper = &mut self.shaper(paragraph.style, number, &[]);
         let Some(change) = paragraph.lines.refill(old, text, shaper) else {
             return false;
         };
@@ -260,13 +283,27 @@ impl TextSystem {
     fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
         let style = paragraph.style;
         let number = self.style_of(style);
+        let settings: Vec<Setting> = (paragraph.spans.all.iter())
+            .map(|(until, span)| Setting {
+                until: *until,
+                number: self.style_of(span.in_text(style)),
+                icon: span.icon.map(|icon| self.fonts.icon(icon)),
+            })
+            .collect();
         let mut fill = |system: &mut Self| {
-            let shaper = &mut system.shaper(style, number);
+            let shaper = &mut system.shaper(style, number, &settings);
             (paragraph.lines).fill(text, style.size, style.max_lines, shaper);
             paragraph.lines.misses_glyphs()
         };
         if fill(self) {
-            self.widen(text, number);
+            let mut from = 0;
+            for Setting { until, number, .. } in &settings {
+                self.widen(&text[from..*until], *number);
+                from = *until;
+            }
+            if settings.is_empty() {
+                self.widen(text, number);
+            }
             fill(self);
         }
         paragraph.change = Change::All;
@@ -313,13 +350,19 @@ impl TextSystem {
         index as u16
     }
 
-    fn shaper(&mut self, style: TextStyle, number: u16) -> Shaper<'_> {
+    fn shaper<'a>(
+        &'a mut self,
+        style: TextStyle,
+        number: u16,
+        settings: &'a [Setting],
+    ) -> Shaper<'a> {
         let font = &self.styles[usize::from(number)];
         Shaper {
             tracking: self.fonts.tracking(font.cuts[0], style.size) + style.spread(),
             fonts: &mut self.fonts,
             words: &mut self.words,
-            style: font,
+            styles: &self.styles,
+            settings,
             number,
             size: style.size,
             spread: style.spread(),
@@ -395,35 +438,84 @@ impl TextSystem {
         scene: &mut Scene,
         out: &mut Vec<Emitted>,
     ) -> Result<(), AtlasFull> {
-        let style = &paragraph.style;
-        let (fonts, rasters) = (&self.fonts, &mut self.rasters);
-        let mut full = Ok(());
-        let place = |row: usize, baseline: i32, key: GlyphKey, left: i32, down: i32| {
-            if full.is_err() && !rasters.has(&key) {
-                return;
+        if paragraph.has_spans() {
+            return self.place_spans(paragraph, rows, scale, scene, out);
+        }
+        let (lines, style) = (&paragraph.lines, &paragraph.style);
+        let mut drawn = Drawn::new(&self.fonts, &mut self.rasters, scene, scale, out);
+        let (across, height) = (paragraph.across(), style.line_height);
+        lines.place(rows, across, height, scale, &self.fonts, |placed| {
+            drawn.add(placed, style.color);
+        });
+        drawn.full
+    }
+
+    /// As `place`, for a text of several parts, with the lines under and through them.
+    fn place_spans(
+        &mut self,
+        paragraph: &Paragraph,
+        rows: Range<usize>,
+        scale: f32,
+        scene: &mut Scene,
+        out: &mut Vec<Emitted>,
+    ) -> Result<(), AtlasFull> {
+        let (lines, style) = (&paragraph.lines, &paragraph.style);
+        let mut drawn = Drawn::new(&self.fonts, &mut self.rasters, scene, scale, out);
+        let (across, height) = (paragraph.across(), style.line_height);
+        let mut bars = Vec::new();
+        lines.place(rows, across, height, scale, &self.fonts, |placed| {
+            let span = paragraph.spans.of(placed.glyph);
+            let span = span.copied().unwrap_or_default();
+            let color = span.color.unwrap_or(style.color);
+            placed.draw_bars(&span, color, &mut bars);
+            drawn.add(placed, color);
+        });
+        drawn.full?;
+        self.place_bars(&bars, *style, scale, scene, out)
+    }
+
+    /// Puts lines under and through letters, of pieces that are glyphs as any other.
+    fn place_bars(
+        &mut self,
+        bars: &[Bar],
+        style: TextStyle,
+        scale: f32,
+        scene: &mut Scene,
+        out: &mut Vec<Emitted>,
+    ) -> Result<(), AtlasFull> {
+        if bars.is_empty() {
+            return Ok(());
+        }
+        let number = self.style_of(style);
+        let cut = self.styles[usize::from(number)].cuts[0];
+        let measures = self
+            .fonts
+            .bars(cut)
+            .map(|bar| bar.map(|side| side * style.size * scale));
+        for bar in bars {
+            let [top, thick] = measures[usize::from(bar.strikes)];
+            let thick = (thick.round() as u16).max(1);
+            let piece = self.rasters.bar(thick, scene)?;
+            let top = bar.baseline - top.round() as i32;
+            let [mut left, right] = [bar.from, bar.to].map(|side| (side * scale).round() as i32);
+            while left < right {
+                let wide = (right - left).min(i32::from(piece[2]));
+                let [x, y, ..] = piece;
+                let [left_at, top_at] = [left, top].map(|side| side as f32 / scale);
+                out.push(Emitted {
+                    row: bar.row as u32,
+                    rect: Rect::new(
+                        left_at,
+                        top_at,
+                        wide as f32 / scale,
+                        f32::from(thick) / scale,
+                    ),
+                    ink: Ink::Mask(GlyphStyle::new(x, y, wide as u16, thick, bar.color)),
+                });
+                left += wide;
             }
-            match rasters.get(fonts, key, scene) {
-                Ok(Some(raster)) => {
-                    let [width, height] = raster.size;
-                    let rect = Rect::new(
-                        (left + raster.left) as f32 / scale,
-                        (baseline + down - raster.top) as f32 / scale,
-                        f32::from(width) / scale,
-                        f32::from(height) / scale,
-                    );
-                    out.push(Emitted {
-                        row: row as u32,
-                        rect,
-                        ink: raster.ink(style.color),
-                    });
-                }
-                Ok(None) => {}
-                Err(no_room) => full = Err(no_room),
-            }
-        };
-        let across = paragraph.across();
-        (paragraph.lines).place(rows, across, style.line_height, scale, fonts, place);
-        full
+        }
+        Ok(())
     }
 
     /// Width and height the text takes up, wrapping lines at `max_width` when given.
@@ -431,6 +523,61 @@ impl TextSystem {
         let mut paragraph = self.paragraph(text, style);
         self.set_width(&mut paragraph, max_width);
         paragraph.extent()
+    }
+}
+
+/// Glyphs on their way to a scene, up to one that the atlas has no room for.
+struct Drawn<'a> {
+    fonts: &'a Fonts,
+    rasters: &'a mut Rasters,
+    scene: &'a mut Scene,
+    scale: f32,
+    out: &'a mut Vec<Emitted>,
+    full: Result<(), AtlasFull>,
+}
+
+impl<'a> Drawn<'a> {
+    fn new(
+        fonts: &'a Fonts,
+        rasters: &'a mut Rasters,
+        scene: &'a mut Scene,
+        scale: f32,
+        out: &'a mut Vec<Emitted>,
+    ) -> Self {
+        Self {
+            fonts,
+            rasters,
+            scene,
+            scale,
+            out,
+            full: Ok(()),
+        }
+    }
+
+    /// Adds a glyph where it was placed; after one with no room, only the ones that are known.
+    #[inline(always)]
+    fn add(&mut self, placed: Placed, color: Rgba) {
+        if self.full.is_err() && !self.rasters.has(&placed.key) {
+            return;
+        }
+        match self.rasters.get(self.fonts, placed.key, self.scene) {
+            Ok(Some(raster)) => {
+                let [width, height] = raster.size;
+                let rect = Rect::new(
+                    (placed.left + raster.left) as f32 / self.scale,
+                    (placed.baseline + placed.down - raster.top) as f32 / self.scale,
+                    f32::from(width) / self.scale,
+                    f32::from(height) / self.scale,
+                );
+                self.out.push(Emitted {
+                    row: placed.row as u32,
+                    rect,
+                    ink: raster.ink(color),
+                });
+            }
+            Ok(None) => {}
+            Err(no_room) => self.full = Err(no_room),
+        }
     }
 }
 
@@ -442,6 +589,7 @@ pub struct Paragraph {
     style: TextStyle,
     width: Option<f32>,
     icon: Option<Icon>,
+    spans: Spans,
     lines: Lines,
     change: Change,
 }
@@ -475,9 +623,15 @@ impl Paragraph {
             style,
             width: None,
             icon: None,
+            spans: Spans::default(),
             lines: Lines::default(),
             change: Change::All,
         }
+    }
+
+    /// Whether parts of it are set in other ways than the rest, as in colors of their own.
+    pub fn has_spans(&self) -> bool {
+        !self.spans.all.is_empty()
     }
 
     /// The icon that is all there is in it, if one is.

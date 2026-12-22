@@ -26,14 +26,14 @@ pub(crate) struct Glyph {
 }
 
 impl Glyph {
-    /// One an em wide, that stands for no letter.
-    pub fn square((cut, id): (u16, u16)) -> Self {
+    /// One an em wide, for so many bytes of the text.
+    pub fn square((cut, id): (u16, u16), bytes: usize) -> Self {
         Self {
             id,
             cut,
             advance: 1.0,
             shift: [0; 2],
-            bytes: 0,
+            bytes: u16::try_from(bytes).unwrap_or(u16::MAX),
         }
     }
 
@@ -66,11 +66,21 @@ fn shift(offset: [f32; 2]) -> [i16; 2] {
     offset.map(|by| (by * FINE).round() as i16)
 }
 
+/// The part of a text set in one style, or shown as an icon: the byte it ends before, and which.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Setting {
+    pub until: usize,
+    pub number: u16,
+    pub icon: Option<(u16, u16)>,
+}
+
 /// What shapes a word: the fonts, the cache, the style and size of it, and the space after glyphs.
+/// A text with `settings` of several styles is shaped from its start to its end.
 pub(crate) struct Shaper<'a> {
     pub fonts: &'a mut Fonts,
     pub words: &'a mut Words,
-    pub style: &'a FontStyle,
+    pub styles: &'a [FontStyle],
+    pub settings: &'a [Setting],
     pub number: u16,
     pub size: f32,
     pub tracking: f32,
@@ -79,7 +89,63 @@ pub(crate) struct Shaper<'a> {
     pub misses: bool,
 }
 
-impl Shaper<'_> {
+impl<'a> Shaper<'a> {
+    fn style(&self) -> &'a FontStyle {
+        &self.styles[usize::from(self.number)]
+    }
+
+    /// Has what comes next be in another style.
+    pub fn go_on_in(&mut self, number: u16) {
+        if self.number != number {
+            (self.number, self.space) = (number, None);
+            self.tracking = self.fonts.tracking(self.style().cuts[0], self.size) + self.spread;
+        }
+    }
+
+    /// Goes on to the setting a byte of the text is in, if the text has more than one.
+    fn go_to(&mut self, byte: usize) -> Option<Setting> {
+        while let [first, _, ..] = self.settings
+            && first.until <= byte
+        {
+            self.settings = &self.settings[1..];
+        }
+        let setting = *self.settings.first()?;
+        self.go_on_in(setting.number);
+        Some(setting)
+    }
+
+    /// Appends the glyphs of a word that starts at a byte of the text, in the styles of its parts.
+    pub fn append_at(&mut self, at: usize, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
+        if self.settings.is_empty() {
+            return self.append(word, rtl, out);
+        }
+        let (mut at, mut rest, mut width) = (at, word, 0.0);
+        while !rest.is_empty()
+            && let Some(Setting { until, icon, .. }) = self.go_to(at)
+        {
+            let left = until.checked_sub(at).filter(|left| *left > 0);
+            let left = left.map_or(rest.len(), |left| left.min(rest.len()));
+            let (part, after) = rest.split_at(left);
+            width += match icon {
+                Some(icon) => {
+                    out.push(Glyph::square(icon, part.len()));
+                    self.size
+                }
+                None => self.append(part, rtl, out),
+            };
+            (at, rest) = (at + left, after);
+        }
+        width
+    }
+
+    /// Appends the space at a byte of the text.
+    pub fn append_space_at(&mut self, at: usize, out: &mut Vec<Glyph>) -> f32 {
+        if !self.settings.is_empty() {
+            self.go_to(at);
+        }
+        self.append_space(out)
+    }
+
     /// Appends the glyphs of `word`, shaping it only if the cache does not have it; says how wide.
     pub fn append(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
         let style = 2 * self.number + u16::from(rtl);
@@ -97,7 +163,8 @@ impl Shaper<'_> {
             out.extend(glyphs.map(|glyph| add(glyph.followed_by(self.tracking))));
             return width;
         }
-        out.extend(glyphs.map(|glyph| match glyph.cut == self.style.cuts[0] {
+        let own = self.styles[usize::from(self.number)].cuts[0];
+        out.extend(glyphs.map(|glyph| match glyph.cut == own {
             true => add(glyph.followed_by(self.tracking)),
             false => add(glyph.set_at(self.fonts, self.size).followed_by(self.spread)),
         }));
@@ -129,7 +196,7 @@ impl Shaper<'_> {
         let mut shaped = std::mem::take(&mut self.words.shaped);
         shaped.clear();
         let misses = self.shape(word, rtl, &mut shaped);
-        let own = self.style.cuts[0];
+        let own = self.style().cuts[0];
         let known = Known {
             style,
             misses,
@@ -157,11 +224,12 @@ impl Shaper<'_> {
 
     /// Shapes a word, whole if the first font has all of it; tells if none had some of its letters.
     fn shape(&mut self, word: &str, rtl: bool, shaped: &mut Vec<Shaped>) -> bool {
-        let features = &self.style.features;
+        let style = self.style();
+        let features = &style.features;
         if let Some(script) = script_of_all(word) {
             let whole = Run {
                 bytes: 0..word.len(),
-                cut: self.style.cuts[0],
+                cut: style.cuts[0],
                 script,
             };
             if !self.fonts.shape(word, &whole, rtl, features, shaped) {
@@ -181,9 +249,9 @@ impl Shaper<'_> {
         let mut runs: Vec<Run> = Vec::new();
         let mut misses = false;
         for (at, letter) in word.grapheme_indices(true) {
-            let cut = self.fonts.choose(&self.style.cuts, letter);
+            let cut = self.fonts.choose(&self.style().cuts, letter);
             misses |= cut.is_none() && !self.fonts.gave_up(letter);
-            let cut = cut.unwrap_or(self.style.cuts[0]);
+            let cut = cut.unwrap_or(self.style().cuts[0]);
             let (script, end) = (script_of(letter), at + letter.len());
             match runs.last_mut() {
                 Some(run) if run.cut == cut && (script.is_none() || run.script == script) => {

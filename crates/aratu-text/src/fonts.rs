@@ -252,6 +252,11 @@ impl Fonts {
         self.cut_of(self.faces.len() - 1, PathBuf::new().into(), None, asked)
     }
 
+    /// Whether a cut has the icons.
+    pub fn is_of_icons(&self, cut: u16) -> bool {
+        self.icon_cut == Some(cut)
+    }
+
     /// The cut that has the icons, which stand on the baseline an em tall, and the glyph of one.
     pub fn icon(&mut self, icon: Icon) -> (u16, u16) {
         let cut = self.icon_cut.unwrap_or_else(|| {
@@ -321,6 +326,21 @@ impl Fonts {
     /// Whether no font has a letter, as was found out before.
     pub fn gave_up(&self, letter: &str) -> bool {
         self.given_up.contains(letter)
+    }
+
+    /// The top above the baseline and the thickness, in ems, of a line under letters and of one
+    /// through them, as the font has them.
+    pub fn bars(&self, cut: u16) -> [[f32; 2]; 2] {
+        let font = &self.cut(cut).font;
+        let (metrics, em) = (font.style_metrics(), f32::from(font.units_per_em().max(1)));
+        let bars = [
+            (metrics.underline, [-0.1, 0.05]),
+            (metrics.strike_through, [0.3, 0.05]),
+        ];
+        bars.map(|(bar, unless)| {
+            let told = bar.map(|bar| [bar.position, bar.thickness].map(|side| side.to_f32() / em));
+            told.filter(|[_, thick]| *thick > 0.0).unwrap_or(unless)
+        })
     }
 
     /// The size in points a glyph is drawn at in text of another.
@@ -414,7 +434,7 @@ impl Fonts {
 
     /// Draws the outline of a glyph at a size in pixels; what the font alone cannot, the platform.
     pub fn draw(&self, cut: u16, glyph: u16, size: f32, map: Affine, pen: &mut Rasterizer) {
-        if self.icon_cut == Some(cut) {
+        if self.is_of_icons(cut) {
             let [across, _] = map.apply([0.0; 2]);
             return self.icons.draw(glyph, size, across, pen);
         }

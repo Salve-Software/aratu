@@ -12,6 +12,8 @@ use crate::{Ink, PictureDecoder, bitmap, color};
 const LEAN: f32 = 0.249_328;
 /// Pixels per point from which glyphs sit on half pixels, not quarters: phones of 400 dpi and up.
 const DENSE: f32 = 2.5;
+/// How wide the pieces are that lines under and through letters are made of, in pixels.
+const BAR: u16 = 64;
 /// Bytes of color glyphs under which none is dropped.
 const COLOR_BUDGET: usize = 4 << 20;
 
@@ -102,20 +104,39 @@ impl Rasters {
         self.known.contains_key(key)
     }
 
+    /// The box and the texels of a glyph, which is drawn the first time it is asked for.
+    #[inline(always)]
     pub fn get(
         &mut self,
         fonts: &Fonts,
         key: GlyphKey,
         scene: &mut Scene,
     ) -> Result<Option<Raster>, AtlasFull> {
-        if let Some(known) = self.known.get(&key) {
-            return Ok(*known);
+        match self.known.get(&key) {
+            Some(known) => Ok(*known),
+            None => self.draw(fonts, key, scene),
         }
+    }
+
+    /// Draws a glyph no text had yet.
+    #[inline(never)]
+    fn draw(
+        &mut self,
+        fonts: &Fonts,
+        key: GlyphKey,
+        scene: &mut Scene,
+    ) -> Result<Option<Raster>, AtlasFull> {
         if fonts.cut(key.cut).colors != Colors::None
             && let Some(raster) = self.colored(fonts, key, &mut scene.images)
         {
             self.known.insert(key, Some(raster));
             return Ok(Some(raster));
+        }
+        if fonts.is_of_icons(key.cut) && key.quarters != 0 {
+            let on_pixel = GlyphKey { quarters: 0, ..key };
+            let raster = self.get(fonts, on_pixel, scene)?;
+            self.known.insert(key, raster);
+            return Ok(raster);
         }
         let lean = if fonts.cut(key.cut).leans { LEAN } else { 0.0 };
         let across = f32::from(key.quarters) / 4.0;
@@ -124,6 +145,35 @@ impl Rasters {
         let raster = masked(self.rasterizer.mask(Atlas::LARGEST), &mut scene.atlas)?;
         self.known.insert(key, raster);
         Ok(raster)
+    }
+
+    /// A region that is all covered, so many pixels thick, to draw lines with parts of.
+    pub fn bar(&mut self, thick: u16, scene: &mut Scene) -> Result<[u16; 4], AtlasFull> {
+        let key = GlyphKey {
+            cut: u16::MAX,
+            glyph: thick,
+            size: 0,
+            quarters: 0,
+        };
+        if let Some(Some(raster)) = self.known.get(&key)
+            && let Pixels::Mask(region) = raster.pixels
+        {
+            return Ok(region);
+        }
+        let texels = vec![255; usize::from(BAR) * usize::from(thick)];
+        let mask = Mask {
+            left: 0,
+            top: 0,
+            width: u32::from(BAR),
+            height: u32::from(thick),
+            texels: &texels,
+        };
+        let raster = masked(Some(mask), &mut scene.atlas)?;
+        self.known.insert(key, raster);
+        Ok(raster.map_or([0; 4], |raster| match raster.pixels {
+            Pixels::Mask(region) => region,
+            Pixels::Color { .. } => [0; 4],
+        }))
     }
 
     /// The picture of a color glyph, the same wherever it is on a pixel.

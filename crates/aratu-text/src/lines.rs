@@ -2,12 +2,14 @@
 
 use std::ops::Range;
 
+use aratu_scene::Rgba;
 use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::breaks::{self, Part};
 use crate::fonts::Fonts;
 use crate::rasters::GlyphKey;
+use crate::spans::{Bar, Span};
 use crate::words::{Glyph, Shaper};
 use crate::{Align, Change, Position};
 
@@ -15,6 +17,39 @@ use crate::{Align, Change, Position};
 const ELLIPSIS: &str = "\u{2026}";
 /// How far apart tab stops are, in spaces.
 const TAB: f32 = 8.0;
+
+/// A glyph of a row: its number in the text, where it is drawn, in pixels, and the room it has.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Placed {
+    pub row: usize,
+    pub baseline: i32,
+    pub glyph: usize,
+    pub key: GlyphKey,
+    pub left: i32,
+    pub down: i32,
+    pub from: f32,
+    pub to: f32,
+}
+
+impl Placed {
+    /// Has the lines a span has under and through it go on by the room of the glyph.
+    pub fn draw_bars(&self, span: &Span, color: Rgba, bars: &mut Vec<Bar>) {
+        for (strikes, _) in [(false, span.underline), (true, span.strike)]
+            .into_iter()
+            .filter(|(_, drawn)| *drawn)
+        {
+            let bar = Bar {
+                row: self.row,
+                baseline: self.baseline,
+                strikes,
+                from: self.from,
+                to: self.to,
+                color,
+            };
+            bar.join(bars);
+        }
+    }
+}
 
 /// How rows sit across a width, or across the widest of them without one.
 #[derive(Clone, Copy, Debug)]
@@ -183,6 +218,7 @@ impl Lines {
     /// Splits `text` at its line endings and into words; there are no rows until `wrap`.
     pub fn fill(&mut self, text: &str, size: f32, max_lines: Option<u32>, shaper: &mut Shaper) {
         self.clear(size, max_lines);
+        let first_style = shaper.number;
         self.plain = !text.contains('\r');
         self.make_room(text);
         if self.plain {
@@ -191,6 +227,7 @@ impl Lines {
             self.add_lines_by_ending(text, shaper);
         }
         if max_lines.is_some() {
+            shaper.go_on_in(first_style);
             shaper.append(ELLIPSIS, false, &mut self.ellipsis);
         }
         self.misses = shaper.misses;
@@ -468,7 +505,30 @@ impl Lines {
         self.lines.iter().any(|line| line.rtl)
     }
 
-    /// The raster key and position in pixels of each glyph of some rows.
+    /// How many glyphs are before each of some bytes of the text, which come in order.
+    pub fn glyphs_before(&self, bytes: impl IntoIterator<Item = usize>) -> Vec<u32> {
+        let (mut line, mut glyph, mut byte) = (0, 0, 0);
+        let before = |wanted: usize| {
+            while line < self.lines.len() {
+                let end = self.glyph_start(self.lines[line].end as usize);
+                if glyph == self.glyph_start(self.words_before(line)) {
+                    byte = self.lines[line].start as usize;
+                }
+                while glyph < end && byte < wanted {
+                    byte += usize::from(self.glyphs[glyph].bytes);
+                    glyph += 1;
+                }
+                if glyph < end || byte >= wanted {
+                    break;
+                }
+                line += 1;
+            }
+            glyph as u32
+        };
+        bytes.into_iter().map(before).collect()
+    }
+
+    /// Where each glyph of some rows is, and the raster key of it.
     pub fn place(
         &self,
         rows: Range<usize>,
@@ -476,7 +536,7 @@ impl Lines {
         line_height: f32,
         scale: f32,
         fonts: &Fonts,
-        mut place: impl FnMut(usize, i32, GlyphKey, i32, i32),
+        mut place: impl FnMut(Placed),
     ) {
         let size = self.size;
         let first = rows.start;
@@ -485,35 +545,47 @@ impl Lines {
             let baseline = baseline_in(line_height, self.extremes(row, fonts));
             let baseline = ((top + baseline) * scale).round() as i32;
             let mut x = self.left(row, across);
-            let mut put = |glyph: &Glyph| {
+            let mut put = |(number, glyph): (usize, &Glyph)| {
                 let [right, up] = glyph.offset();
                 let drawn = fonts.drawn_size(glyph.cut, size) * scale;
                 let (key, left) = GlyphKey::at(glyph, drawn, (x + size * right) * scale, scale);
-                let down = (-size * up * scale).round() as i32;
-                place(at, baseline, key, left, down);
+                let from = x;
                 x += size * glyph.advance;
+                place(Placed {
+                    row: at,
+                    baseline,
+                    glyph: number,
+                    key,
+                    left,
+                    down: (-size * up * scale).round() as i32,
+                    from,
+                    to: x,
+                });
             };
             let ellipsis = match row.ellipsis {
                 true => self.ellipsis.as_slice(),
                 false => &[],
             };
+            let past = row.glyphs.end;
+            let ellipsis = ellipsis.iter().map(|glyph| (past, glyph));
             if self.turned.is_empty() {
-                let glyphs = self.glyphs[row.glyphs.clone()].iter();
+                let glyphs = row.glyphs.clone().zip(&self.glyphs[row.glyphs.clone()]);
                 glyphs.chain(ellipsis).for_each(put);
                 continue;
             }
             if row.rtl {
-                ellipsis.iter().for_each(&mut put);
+                ellipsis.clone().for_each(&mut put);
             }
             for stretch in self.stretches(row) {
                 let glyphs = self.glyphs[stretch.glyphs.clone()].iter();
+                let numbered = stretch.glyphs.clone().zip(glyphs);
                 match stretch.is_rtl() {
-                    true => glyphs.rev().for_each(&mut put),
-                    false => glyphs.for_each(&mut put),
+                    true => numbered.rev().for_each(&mut put),
+                    false => numbered.for_each(&mut put),
                 }
             }
             if !row.rtl {
-                ellipsis.iter().for_each(&mut put);
+                ellipsis.for_each(&mut put);
             }
         }
     }
@@ -761,9 +833,13 @@ impl Lines {
         let first = [self.words.len(), self.glyphs.len()];
         breaks::parts(line, |Part { start, blank, end }| {
             if start < blank {
+                let word = &line[start..blank];
                 let width = match &bidi {
-                    None => shaper.append(&line[start..blank], false, &mut self.glyphs),
-                    Some(bidi) => self.add_runs(line, start..blank, &bidi.levels, first[1], shaper),
+                    None => shaper.append_at(from + start, word, false, &mut self.glyphs),
+                    Some(bidi) => {
+                        let levels = &bidi.levels[start..blank];
+                        self.add_runs(from + start, word, levels, first[1], shaper)
+                    }
                 };
                 self.end_word(from + blank, width, false);
             }
@@ -771,8 +847,8 @@ impl Lines {
             for space in line[blank..end].chars() {
                 let glyph = self.glyphs.len();
                 let width = match space {
-                    ' ' => shaper.append_space(&mut self.glyphs),
-                    _ => self.add_blank(space, first[0], shaper),
+                    ' ' => shaper.append_space_at(from + at, &mut self.glyphs),
+                    _ => self.add_blank(from + at, space, first[0], shaper),
                 };
                 if let Some(bidi) = &bidi {
                     self.turn(glyph, bidi.levels[at].number(), first[1]);
@@ -785,21 +861,21 @@ impl Lines {
         self.end_line(from, base.unwrap_or(false));
     }
 
-    /// Adds the runs of a word, whose letters are at some levels, and tells how wide it is.
+    /// Adds the runs of a word that starts at a byte, its letters at some levels; says how wide it is.
     fn add_runs(
         &mut self,
-        line: &str,
-        word: Range<usize>,
+        from: usize,
+        word: &str,
         levels: &[Level],
         line_start: usize,
         shaper: &mut Shaper,
     ) -> f32 {
         let mut width = 0.0;
-        let mut at = word.start;
-        for run in levels[word].chunk_by(|one, next| one == next) {
+        let mut at = 0;
+        for run in levels.chunk_by(|one, next| one == next) {
             let (first, level) = (self.glyphs.len(), run[0]);
-            let letters = &line[at..at + run.len()];
-            width += shaper.append(letters, level.is_rtl(), &mut self.glyphs);
+            let letters = &word[at..at + run.len()];
+            width += shaper.append_at(from + at, letters, level.is_rtl(), &mut self.glyphs);
             self.turn(first, level.number(), line_start);
             at += run.len();
         }
@@ -808,11 +884,11 @@ impl Lines {
 
     /// Adds a blank other than a space to a line, whose first word is told: a tab goes to the next
     /// stop, and what only controls takes no room.
-    fn add_blank(&mut self, blank: char, first: usize, shaper: &mut Shaper) -> f32 {
+    fn add_blank(&mut self, at: usize, blank: char, first: usize, shaper: &mut Shaper) -> f32 {
         if !blank.is_control() {
-            return shaper.append(blank.encode_utf8(&mut [0; 4]), false, &mut self.glyphs);
+            return shaper.append_at(at, blank.encode_utf8(&mut [0; 4]), false, &mut self.glyphs);
         }
-        let stop = TAB * shaper.append_space(&mut self.glyphs);
+        let stop = TAB * shaper.append_space_at(at, &mut self.glyphs);
         let width = match blank == '\t' && stop > 0.0 {
             true => {
                 let before = self.words[first..].iter().map(|word| word.width);
