@@ -8,6 +8,9 @@ use crate::gpu::{Device, Error};
 use crate::memory::{Image, ImageHeap, WHOLE_IMAGE};
 
 const SETS_PER_POOL: u64 = 64;
+const COPY_LAYOUT: vk::ImageLayout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+const COPYING: vk::PipelineStageFlags = vk::PipelineStageFlags::TRANSFER;
+const SAMPLING: vk::PipelineStageFlags = vk::PipelineStageFlags::FRAGMENT_SHADER;
 
 struct DescriptorSets {
     device: Arc<Device>,
@@ -136,105 +139,120 @@ impl Textures {
     }
 
     pub(crate) fn record(&mut self, commands: vk::CommandBuffer) {
-        use vk::PipelineStageFlags as Stage;
-
         if self.waiting.is_empty() {
             return;
         }
-        let handle = &self.device.handle;
-        let none = vk::DependencyFlags::empty();
+        self.record_layout_for_copies(commands);
+        for (index, copy) in self.waiting.iter().enumerate() {
+            let needs_clear = copy.first && !copy.whole;
+            if needs_clear {
+                self.record_clear(commands, copy.into);
+            }
+            let earlier = &self.waiting[..index];
+            if needs_clear || earlier.iter().any(|earlier| earlier.into == copy.into) {
+                self.record_write_barrier(commands);
+            }
+            self.record_copy(commands, copy);
+        }
+        self.record_layout_for_sampling(commands);
+        self.waiting.clear();
+    }
+
+    fn record_layout_for_copies(&mut self, commands: vk::CommandBuffer) {
         self.barriers.clear();
         for copy in &self.waiting {
             if self.barriers.iter().any(|made| made.image == copy.into) {
                 continue;
             }
-            let before = match copy.first {
-                true => vk::ImageLayout::UNDEFINED,
-                false => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            let old_layout = if copy.first {
+                vk::ImageLayout::UNDEFINED
+            } else {
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
             };
             let barrier = vk::ImageMemoryBarrier::default()
                 .image(copy.into)
                 .subresource_range(WHOLE_IMAGE)
-                .old_layout(before)
-                .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                .old_layout(old_layout)
+                .new_layout(COPY_LAYOUT)
                 .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED);
             self.barriers.push(barrier);
         }
-        let (sampling, copying) = (Stage::FRAGMENT_SHADER, Stage::TRANSFER);
-        // SAFETY: the buffer is recording, and the images stay until the frame is done.
-        unsafe {
-            handle.cmd_pipeline_barrier(commands, sampling, copying, none, &[], &[], &self.barriers)
-        };
-        let layout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-        for (at, copy) in self.waiting.iter().enumerate() {
-            let clears = copy.first && !copy.whole;
-            if clears {
-                let nothing = vk::ClearColorValue::default();
-                // SAFETY: the buffer is recording, and the barriers left the image in this layout.
-                unsafe {
-                    handle.cmd_clear_color_image(
-                        commands,
-                        copy.into,
-                        layout,
-                        &nothing,
-                        &[WHOLE_IMAGE],
-                    )
-                };
-            }
-            let earlier = &self.waiting[..at];
-            if clears || earlier.iter().any(|earlier| earlier.into == copy.into) {
-                let again = [vk::MemoryBarrier::default()
-                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)];
-                // SAFETY: the buffer is recording.
-                unsafe {
-                    handle.cmd_pipeline_barrier(commands, copying, copying, none, &again, &[], &[])
-                };
-            }
-            let AtlasRegion {
-                x,
-                y,
-                width,
-                height,
-            } = copy.region;
-            let (from, start) = copy.from;
-            let region = vk::BufferImageCopy::default()
-                .buffer_offset(start)
-                .image_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                })
-                .image_offset(vk::Offset3D {
-                    x: x as i32,
-                    y: y as i32,
-                    z: 0,
-                })
-                .image_extent(vk::Extent3D {
-                    width,
-                    height,
-                    depth: 1,
-                });
-            // SAFETY: the rows are packed in the buffer and the region is inside the image, which
-            // the barriers above left in this layout.
-            unsafe {
-                handle.cmd_copy_buffer_to_image(commands, from, copy.into, layout, &[region])
-            };
-        }
+        self.record_barriers(commands, SAMPLING, COPYING);
+    }
+
+    fn record_layout_for_sampling(&mut self, commands: vk::CommandBuffer) {
         for barrier in &mut self.barriers {
-            barrier.old_layout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+            barrier.old_layout = COPY_LAYOUT;
             barrier.new_layout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
             barrier.src_access_mask = vk::AccessFlags::TRANSFER_WRITE;
             barrier.dst_access_mask = vk::AccessFlags::SHADER_READ;
         }
-        // SAFETY: as for the barriers before the copies.
+        self.record_barriers(commands, COPYING, SAMPLING);
+    }
+
+    fn record_barriers(
+        &self,
+        commands: vk::CommandBuffer,
+        from: vk::PipelineStageFlags,
+        to: vk::PipelineStageFlags,
+    ) {
+        let flags = vk::DependencyFlags::empty();
+        let handle = &self.device.handle;
+        // SAFETY: the buffer is recording, and the images live until the frame is done.
         unsafe {
-            handle.cmd_pipeline_barrier(commands, copying, sampling, none, &[], &[], &self.barriers)
+            handle.cmd_pipeline_barrier(commands, from, to, flags, &[], &[], &self.barriers);
         };
-        self.waiting.clear();
+    }
+
+    fn record_write_barrier(&self, commands: vk::CommandBuffer) {
+        let flags = vk::DependencyFlags::empty();
+        let barriers = [vk::MemoryBarrier::default()
+            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)];
+        let handle = &self.device.handle;
+        // SAFETY: the buffer is recording.
+        unsafe {
+            handle.cmd_pipeline_barrier(commands, COPYING, COPYING, flags, &barriers, &[], &[]);
+        };
+    }
+
+    fn record_clear(&self, commands: vk::CommandBuffer, image: vk::Image) {
+        let color = vk::ClearColorValue::default();
+        let handle = &self.device.handle;
+        // SAFETY: the buffer is recording, and the image is in this layout.
+        unsafe {
+            handle.cmd_clear_color_image(commands, image, COPY_LAYOUT, &color, &[WHOLE_IMAGE]);
+        };
+    }
+
+    fn record_copy(&self, commands: vk::CommandBuffer, copy: &PendingUpload) {
+        let (buffer, offset) = copy.from;
+        let region = vk::BufferImageCopy::default()
+            .buffer_offset(offset)
+            .image_subresource(vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            })
+            .image_offset(vk::Offset3D {
+                x: copy.region.x as i32,
+                y: copy.region.y as i32,
+                z: 0,
+            })
+            .image_extent(vk::Extent3D {
+                width: copy.region.width,
+                height: copy.region.height,
+                depth: 1,
+            });
+        let handle = &self.device.handle;
+        // SAFETY: the buffer has all the rows, and the region is inside the image, which is in this
+        // layout.
+        unsafe {
+            handle.cmd_copy_buffer_to_image(commands, buffer, copy.into, COPY_LAYOUT, &[region]);
+        };
     }
 
     pub(crate) fn trim(&mut self) {
