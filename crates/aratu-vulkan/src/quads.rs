@@ -298,17 +298,20 @@ impl QuadRenderer {
         }
     }
 
-    /// Clears the frame and draws the scene as `changes` leave it; returns how many draw calls.
+    /// Clears the frame and draws the scene as `changes` leave it; returns how many draw calls. The
+    /// frame has to be shown with `present_awaited` if `awaited` says so once it is drawn.
     pub fn render(
         &mut self,
         frame: &Frame,
         clear: Rgba,
         changes: &mut Changes,
+        awaited: impl FnOnce(&Self) -> bool,
     ) -> Result<u32, Error> {
         self.0.gpu_mut().begin()?;
         let draw_calls = self.0.draw(frame, clear, changes)?;
+        let drawn = frame.drawn.filter(|_| !awaited(self));
         let frames = &mut self.0.gpu_mut().frames;
-        frames.submit(frame.ready, frame.drawn)?;
+        frames.submit(frame.ready, drawn)?;
         Ok(draw_calls)
     }
 

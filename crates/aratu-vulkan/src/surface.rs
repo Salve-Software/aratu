@@ -68,16 +68,6 @@ pub struct Frame {
     pub(crate) drawn: Option<vk::Semaphore>,
 }
 
-impl Frame {
-    /// The same for who waits until the GPU is done with it, and only then has it shown.
-    pub fn awaited(self) -> Self {
-        Self {
-            drawn: None,
-            ..self
-        }
-    }
-}
-
 /// Result of asking for the next frame: draw, ask again or wait for the next event.
 pub enum Acquired {
     Frame(Frame),
@@ -201,6 +191,7 @@ fn turn_of(transform: vk::SurfaceTransformFlagsKHR) -> Option<Turn> {
 pub struct RenderSurface {
     chain: Option<Chain>,
     size: [u32; 2],
+    translucent: bool,
     stale: bool,
     doubted: bool,
     pass: Pass,
@@ -222,6 +213,7 @@ impl RenderSurface {
         let mut made = Self {
             chain: None,
             size: [width, height],
+            translucent: false,
             stale: true,
             doubted: false,
             pass: Pass::new(&device, COLORS.format, vk::ImageLayout::PRESENT_SRC_KHR)?,
@@ -248,6 +240,11 @@ impl RenderSurface {
             self.size = [width, height];
             self.stale = true;
         }
+    }
+
+    /// Has what is under the window show through its frames where they are not opaque, or not.
+    pub fn set_translucent(&mut self, translucent: bool) {
+        self.stale |= std::mem::replace(&mut self.translucent, translucent) != translucent;
     }
 
     /// Makes the images again when the window's size, or the way the display is held, changed.
@@ -280,6 +277,7 @@ impl RenderSurface {
             most => most,
         };
         let opaque = vk::CompositeAlphaFlagsKHR::OPAQUE;
+        let is_opaque = !self.translucent && offered.supported_composite_alpha.contains(opaque);
         let info = vk::SwapchainCreateInfoKHR::default()
             .surface(self.surface.handle)
             .min_image_count(IMAGES.max(offered.min_image_count).min(most))
@@ -292,7 +290,7 @@ impl RenderSurface {
             .image_array_layers(1)
             .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             .pre_transform(pre_transform)
-            .composite_alpha(match offered.supported_composite_alpha.contains(opaque) {
+            .composite_alpha(match is_opaque {
                 true => opaque,
                 false => vk::CompositeAlphaFlagsKHR::INHERIT,
             })

@@ -654,12 +654,9 @@ impl Hand {
             (std::mem::take(&mut canvas.with), canvas.clear)
         };
         if let (Some(frame), Some(quads)) = (frame, &mut self.quads) {
-            let frame = match with {
-                With::Nothing => frame,
-                _ => frame.awaited(),
-            };
             let changes = &mut self.changes;
-            let drawn = within(c"record", || quads.render(&frame, clear, changes))?;
+            let awaited = |_: &QuadRenderer| !matches!(with, With::Nothing);
+            let drawn = within(c"record", || quads.render(&frame, clear, changes, awaited))?;
             self.playing = quads.is_playing();
             lock(&self.shared.canvas).draw_calls = drawn;
         }

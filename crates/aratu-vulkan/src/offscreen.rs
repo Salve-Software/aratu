@@ -58,7 +58,7 @@ impl Offscreen {
         clear: Rgba,
         changes: &mut Changes,
     ) -> Result<u32, Error> {
-        quads.render(&self.frame(), clear, changes)
+        quads.render(&self.frame(), clear, changes, |_| true)
     }
 
     /// The RGBA rows of the last frame drawn, upright and top to bottom, once the GPU is done.
