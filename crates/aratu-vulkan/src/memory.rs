@@ -135,6 +135,15 @@ impl ImageHeap {
         self.0.trim();
     }
 
+    pub(crate) fn release(&mut self) {
+        self.0.release();
+    }
+
+    /// Bytes of memory held, in use or not.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.0.units()
+    }
+
     fn part(
         &mut self,
         device: &Arc<Device>,

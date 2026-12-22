@@ -383,4 +383,19 @@ impl Textures {
         self.staging.trim();
         self.heap.trim();
     }
+
+    /// Lets go of the atlas, the images, the texels on their way and the memory they were in.
+    pub(crate) fn release(&mut self) {
+        self.waiting.clear();
+        self.atlas = None;
+        self.images.clear();
+        self.sets.release();
+        self.staging.release();
+        self.heap.release();
+    }
+
+    /// Bytes of the textures' memory and of the texels on their way, in use or not.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.heap.bytes() + self.staging.units()
+    }
 }

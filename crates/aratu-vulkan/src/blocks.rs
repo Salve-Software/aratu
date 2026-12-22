@@ -136,6 +136,16 @@ impl<T> Blocks<T> {
         self.blocks.len()
     }
 
+    /// Units of every block held, in use or not.
+    pub(crate) fn units(&self) -> u64 {
+        self.blocks.iter().map(|block| block.length).sum()
+    }
+
+    /// Lets go of every block no part is left of.
+    pub(crate) fn release(&mut self) {
+        self.blocks.retain(|block| Arc::strong_count(block) > 1);
+    }
+
     /// Lets go of the blocks no part is left of, but for one to spare.
     pub(crate) fn trim(&mut self) {
         let mut spare = true;

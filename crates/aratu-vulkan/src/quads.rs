@@ -90,6 +90,19 @@ impl QuadRenderer {
         &self.gpu
     }
 
+    /// Lets go of what the GPU holds for the scene; the next `sync` brings all of it back.
+    pub fn release(&mut self) {
+        self.frames.finish();
+        self.layers.clear();
+        self.textures.release();
+        self.columns.release();
+    }
+
+    /// Bytes of the GPU's memory held for the scene's instances, images and glyphs.
+    pub fn held_bytes(&self) -> u64 {
+        self.columns.bytes() + self.textures.bytes()
+    }
+
     /// Makes the pipelines again if the ones there are do not draw in images of `format`.
     pub(crate) fn draw_in(&mut self, format: vk::Format) -> Result<(), Error> {
         self.frames.finish();
@@ -529,6 +542,27 @@ mod tests {
         let glyph = GlyphStyle { color, ..style };
         scene[glyphs].glyphs.insert(square.at(32.0, 0.0), glyph);
         scene.atlas.invalidate();
+    }
+
+    #[test]
+    fn what_the_gpu_let_go_of_comes_back_with_the_next_sync() {
+        let Some((gpu, mut renderer)) = open() else {
+            return;
+        };
+        let target = Offscreen::new(&gpu, 48, 16, Turn::None).expect("a target");
+        let mut scene = scene();
+        renderer.sync(&mut scene, VIEWPORT).expect("buffers");
+        target.draw(&mut renderer, Rgba::WHITE).expect("a frame");
+        let before = target.read(&mut renderer).expect("the pixels");
+        let held = renderer.held_bytes();
+
+        renderer.release();
+        let released = renderer.held_bytes();
+        renderer.sync(&mut scene, VIEWPORT).expect("buffers");
+        target.draw(&mut renderer, Rgba::WHITE).expect("a frame");
+
+        assert!(held > 0 && released == 0, "{held} bytes, then {released}");
+        assert_eq!(target.read(&mut renderer).expect("the pixels"), before);
     }
 
     #[test]

@@ -149,4 +149,13 @@ impl ColumnHeap {
     pub(crate) fn trim(&mut self) {
         self.blocks.trim();
     }
+
+    pub(crate) fn release(&mut self) {
+        self.blocks.release();
+    }
+
+    /// Bytes of both columns of every block, in use or not.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.blocks.units() * 2 * SLOT as u64
+    }
 }
