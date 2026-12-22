@@ -4,7 +4,9 @@ use aratu_scene::Scene;
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{access, environment, flush, mounting};
-use crate::{Appearance, Life, app_state, appearance, column, signal, text, text_area, text_scale};
+use crate::{
+    AppState, Appearance, app_state, appearance, column, signal, text, text_area, text_scale,
+};
 
 #[test]
 fn a_color_that_reads_the_appearance_follows_it_from_the_first_frame() {
@@ -69,11 +71,21 @@ fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
     let heard = Rc::new(std::cell::RefCell::new(Vec::new()));
     let told = Rc::clone(&heard);
     let _watch = aratu_reactive::effect(move || told.borrow_mut().push(app_state()));
-    for now in [Life::Inactive, Life::Inactive, Life::Hidden, Life::Active] {
+    for now in [
+        AppState::Inactive,
+        AppState::Inactive,
+        AppState::Hidden,
+        AppState::Active,
+    ] {
         environment::set_app_state(&mut scene, now);
     }
     assert_eq!(
         *heard.borrow(),
-        [Life::Active, Life::Inactive, Life::Hidden, Life::Active]
+        [
+            AppState::Active,
+            AppState::Inactive,
+            AppState::Hidden,
+            AppState::Active
+        ]
     );
 }

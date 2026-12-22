@@ -3,36 +3,33 @@ use std::time::{Duration, Instant};
 use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::{HitArea, Scene};
 
-use crate::native::News;
+use crate::native::NativeViewChange;
 use crate::stats::{FrameSample, Report};
-use crate::trace::{self, within};
-use crate::{Access, AccessAction, App, Config, Cx, Input, TextInput, Tick, View, Waker, Wants};
+use crate::trace::{self, in_span};
+use crate::{Access, AccessAction, App, Config, Cx, Input, Requests, TextInput, Tick, View, Waker};
 
-/// How often assistive technologies are told what changed on the screen, at most.
-const READING: Duration = Duration::from_millis(100);
+const ACCESS_INTERVAL: Duration = Duration::from_millis(100);
 
-/// How a call to `Session::frame` ended.
-pub(crate) enum Step {
+pub(crate) enum FrameOutcome {
     Drawn { more: bool },
     Retry,
     Skipped,
     Finished,
 }
 
-/// The app, its scene and the bookkeeping of the frame loop, apart from any window system.
 pub(crate) struct Session<A> {
     config: Config,
     app: A,
     scene: Scene,
-    wants: Wants,
+    requests: Requests,
     waker: Waker,
     epoch: Option<Instant>,
     last_frame: Option<Instant>,
     last: Option<FrameSample>,
     frames: u64,
     samples: Vec<FrameSample>,
-    told: Option<Vec<Access>>,
-    told_at: Option<Instant>,
+    last_access: Option<Vec<Access>>,
+    last_access_at: Option<Instant>,
 }
 
 impl<A: App> Session<A> {
@@ -41,15 +38,15 @@ impl<A: App> Session<A> {
             config,
             app,
             scene: Scene::new(),
-            wants: Wants::default(),
+            requests: Requests::default(),
             waker,
             epoch: None,
             last_frame: None,
             last: None,
             frames: 0,
             samples: Vec::new(),
-            told: None,
-            told_at: None,
+            last_access: None,
+            last_access_at: None,
         }
     }
 
@@ -65,7 +62,7 @@ impl<A: App> Session<A> {
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
-            wants: &mut self.wants,
+            requests: &mut self.requests,
             waker: &self.waker,
         };
         self.app.start(&mut cx);
@@ -75,56 +72,52 @@ impl<A: App> Session<A> {
         not(any(target_os = "android", target_vendor = "apple")),
         expect(dead_code, reason = "winit's shell has no app ended out of sight")
     )]
-    pub(crate) fn save(&mut self) -> Vec<u8> {
-        self.app.save()
+    pub(crate) fn save_state(&mut self) -> Vec<u8> {
+        self.app.save_state()
     }
 
     #[cfg_attr(
         not(any(target_os = "android", target_vendor = "apple")),
         expect(dead_code, reason = "winit's shell has no app ended out of sight")
     )]
-    pub(crate) fn restore(&mut self, saved: &[u8]) {
-        self.app.restore(saved);
+    pub(crate) fn restore_state(&mut self, saved: &[u8]) {
+        self.app.restore_state(saved);
     }
 
     #[cfg_attr(
         not(any(target_os = "android", target_vendor = "apple")),
         expect(dead_code, reason = "winit does not say which link opened the app")
     )]
-    pub(crate) fn open(&mut self, link: &str) {
-        self.app.open(link);
+    pub(crate) fn open_link(&mut self, link: &str) {
+        self.app.open_link(link);
     }
 
-    /// Hands the input to the app and says whether a frame is now wanted.
     pub(crate) fn input(&mut self, view: View, input: Input) -> bool {
-        let _part = trace::part(c"input");
+        let _part = trace::span(c"input");
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
-            wants: &mut self.wants,
+            requests: &mut self.requests,
             waker: &self.waker,
         };
         self.app.input(&mut cx, input);
-        self.wants.frame || self.scene.is_dirty()
+        self.requests.frame || self.scene.is_dirty()
     }
 
-    /// When the app wants its next frame by time, if it asked; asking again replaces it.
     pub(crate) fn take_frame_at(&mut self) -> Option<Instant> {
-        self.wants.frame_at.take()
+        self.requests.frame_at.take()
     }
 
-    /// The app's last change to whether it takes text, if it made one.
     pub(crate) fn take_text_input(&mut self) -> Option<Option<TextInput>> {
-        self.wants.text_input.take()
+        self.requests.text_input.take()
     }
 
-    /// The app's last change to whether going back stays inside it, if it made one.
     #[cfg_attr(
         not(any(target_os = "android", target_vendor = "apple")),
         expect(dead_code, reason = "in winit's shell going back never leaves the app")
     )]
     pub(crate) fn take_back(&mut self) -> Option<bool> {
-        self.wants.back.take()
+        self.requests.back.take()
     }
 
     #[cfg_attr(
@@ -132,7 +125,7 @@ impl<A: App> Session<A> {
         expect(dead_code, reason = "only Android lets the user put the keyboard away")
     )]
     pub(crate) fn take_keyboard(&mut self) -> bool {
-        std::mem::take(&mut self.wants.keyboard)
+        std::mem::take(&mut self.requests.keyboard)
     }
 
     #[cfg_attr(
@@ -140,49 +133,48 @@ impl<A: App> Session<A> {
         expect(dead_code, reason = "only Android has a long press felt")
     )]
     pub(crate) fn take_long_press(&mut self) -> bool {
-        std::mem::take(&mut self.wants.long_press)
+        std::mem::take(&mut self.requests.long_press)
     }
 
-    /// What assistive technologies read, when it is not what they were last told and it is time.
     #[cfg_attr(
         not(any(target_vendor = "apple", target_os = "android", test)),
         expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]
-    pub(crate) fn news(&mut self, now: Instant) -> Option<&[Access]> {
-        if self.news_at().is_none_or(|at| now < at) {
+    pub(crate) fn access_changes(&mut self, now: Instant) -> Option<&[Access]> {
+        if self.next_access_change().is_none_or(|at| now < at) {
             return None;
         }
-        self.wants.access_changed = false;
-        self.told_at = Some(now);
+        self.requests.access_changed = false;
+        self.last_access_at = Some(now);
         let read = self.app.access();
-        let new = self.told.as_ref() != Some(&read) || self.wants.screen;
-        self.told = Some(read);
-        self.told.as_deref().filter(|_| new)
+        let new = self.last_access.as_ref() != Some(&read) || self.requests.screen;
+        self.last_access = Some(read);
+        self.last_access.as_deref().filter(|_| new)
     }
 
-    /// Whether the news are of another screen, which a reader goes to the start of; once.
     #[cfg_attr(
         not(any(target_vendor = "apple", target_os = "android", test)),
         expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]
-    pub(crate) fn take_screen(&mut self) -> bool {
-        std::mem::take(&mut self.wants.screen)
+    pub(crate) fn take_screen_change(&mut self) -> bool {
+        std::mem::take(&mut self.requests.screen)
     }
 
-    /// When there may be news for assistive technologies; never, when nothing changed.
-    pub(crate) fn news_at(&self) -> Option<Instant> {
-        let changed = self.wants.access_changed;
-        changed.then(|| self.told_at.map_or_else(Instant::now, |at| at + READING))
+    pub(crate) fn next_access_change(&self) -> Option<Instant> {
+        let changed = self.requests.access_changed;
+        changed.then(|| {
+            self.last_access_at
+                .map_or_else(Instant::now, |at| at + ACCESS_INTERVAL)
+        })
     }
 
-    /// Has the next news be all there is, for an assistive technology that just came.
     #[cfg_attr(
         not(any(target_os = "android", test)),
         expect(dead_code, reason = "only Android says when one comes")
     )]
-    pub(crate) fn tell_again(&mut self) {
-        self.wants.access_changed = true;
-        (self.told, self.told_at) = (None, None);
+    pub(crate) fn resend_access(&mut self) {
+        self.requests.access_changed = true;
+        (self.last_access, self.last_access_at) = (None, None);
     }
 
     #[cfg_attr(
@@ -193,23 +185,26 @@ impl<A: App> Session<A> {
         self.app.access()
     }
 
-    /// Hands the app what an assistive technology asks and says whether a frame is wanted.
     #[cfg_attr(
         not(any(target_vendor = "apple", target_os = "android")),
         expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]
-    pub(crate) fn assist(&mut self, view: View, id: u64, action: AccessAction) -> bool {
+    pub(crate) fn perform_access_action(
+        &mut self,
+        view: View,
+        id: u64,
+        action: AccessAction,
+    ) -> bool {
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
-            wants: &mut self.wants,
+            requests: &mut self.requests,
             waker: &self.waker,
         };
-        self.app.assist(&mut cx, id, action);
-        self.wants.frame || self.scene.is_dirty()
+        self.app.access_action(&mut cx, id, action);
+        self.requests.frame || self.scene.is_dirty()
     }
 
-    /// The number of the guest that takes what is done at a point, and the point from its corner.
     #[cfg_attr(
         not(any(target_vendor = "apple", target_os = "android")),
         expect(dead_code, reason = "winit's shell shows no views of the system's")
@@ -218,7 +213,6 @@ impl<A: App> Session<A> {
         self.app.guest_at(&self.scene, x, y)
     }
 
-    /// Where what is done goes to each guest, by their numbers.
     #[cfg_attr(
         not(target_os = "android"),
         expect(dead_code, reason = "UIKit and AppKit ask by the point")
@@ -227,19 +221,18 @@ impl<A: App> Session<A> {
         self.app.guest_reaches(&self.scene)
     }
 
-    /// Draws a frame, with the views that came and left since the last one told to `views` first.
     pub(crate) fn frame(
         &mut self,
         renderer: &mut dyn WindowRenderer,
         view: View,
-        views: &mut dyn FnMut(News),
-    ) -> Step {
-        let _part = trace::part(c"frame");
+        views: &mut dyn FnMut(NativeViewChange),
+    ) -> FrameOutcome {
+        let _part = trace::span(c"frame");
         let before_acquire = Instant::now();
         match renderer.begin_frame() {
             FrameStart::Ready => {}
-            FrameStart::Retry => return Step::Retry,
-            FrameStart::Skip => return Step::Skipped,
+            FrameStart::Retry => return FrameOutcome::Retry,
+            FrameStart::Skip => return FrameOutcome::Skipped,
         }
 
         let start = Instant::now();
@@ -251,25 +244,25 @@ impl<A: App> Session<A> {
         };
         self.last_frame = Some(start);
 
-        self.wants.frame = false;
+        self.requests.frame = false;
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
-            wants: &mut self.wants,
+            requests: &mut self.requests,
             waker: &self.waker,
         };
-        let animating = within(c"update", || self.app.frame(&mut cx, tick));
-        self.wants.views.drain(..).for_each(views);
+        let animating = in_span(c"update", || self.app.frame(&mut cx, tick));
+        self.requests.views.drain(..).for_each(views);
         let updated = Instant::now();
 
-        let sync = within(c"upload", || renderer.sync(&mut self.scene, view.scale));
+        let sync = in_span(c"upload", || renderer.sync(&mut self.scene, view.scale));
         let uploaded = Instant::now();
 
         let background = self.config.background_in(view.appearance);
-        let draw_calls = within(c"encode", || renderer.render(background));
+        let draw_calls = in_span(c"encode", || renderer.render(background));
         let encoded = Instant::now();
 
-        within(c"present", || renderer.present());
+        in_span(c"present", || renderer.present());
         let presented = Instant::now();
         let sample = FrameSample {
             at: start,
@@ -296,11 +289,11 @@ impl<A: App> Session<A> {
 
         self.frames += 1;
         if self.config.max_frames.is_some_and(|max| self.frames >= max) {
-            return Step::Finished;
+            return FrameOutcome::Finished;
         }
         let playing = self.scene.is_playing() && !renderer.plays_tracks();
-        Step::Drawn {
-            more: animating || playing || self.wants.frame || self.scene.is_dirty(),
+        FrameOutcome::Drawn {
+            more: animating || playing || self.requests.frame || self.scene.is_dirty(),
         }
     }
 }
@@ -308,7 +301,9 @@ impl<A: App> Session<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccessScroll, AccessState, Appearance, EditState, Keyboard, Role, scroll_around};
+    use crate::{
+        AccessScroll, AccessState, Appearance, EditState, Keyboard, Role, scroller_around,
+    };
     use aratu_render::SyncStats;
     use aratu_scene::Rgba;
 
@@ -396,12 +391,15 @@ mod tests {
         let mut session = Session::new(config, Recorder::default(), Waker::new(|| {}));
         let mut renderer = Renderer(FrameStart::Ready);
         let mut frame = |renderer: &mut Renderer| session.frame(renderer, VIEW, &mut |_| {});
-        assert!(matches!(frame(&mut renderer), Step::Drawn { more: true }));
+        assert!(matches!(
+            frame(&mut renderer),
+            FrameOutcome::Drawn { more: true }
+        ));
         renderer.0 = FrameStart::Retry;
-        assert!(matches!(frame(&mut renderer), Step::Retry));
+        assert!(matches!(frame(&mut renderer), FrameOutcome::Retry));
         renderer.0 = FrameStart::Skip;
-        assert!(matches!(frame(&mut renderer), Step::Skipped));
-        assert!(matches!(frame(&mut renderer), Step::Finished));
+        assert!(matches!(frame(&mut renderer), FrameOutcome::Skipped));
+        assert!(matches!(frame(&mut renderer), FrameOutcome::Finished));
         assert!(session.app.0[0].previous.is_none());
         let tick = session.app.0[1];
         assert_eq!(tick.frame, 1);
@@ -420,7 +418,7 @@ mod tests {
             value: String::new(),
             field: None,
             scroll,
-            inside,
+            scroller: inside,
             state: AccessState::default(),
             index: None,
         }
@@ -428,7 +426,7 @@ mod tests {
 
     fn goes(across: bool, scrolled: f64) -> Option<AccessScroll> {
         Some(AccessScroll {
-            across,
+            horizontal: across,
             scrolled,
             extent: 100.0,
             rows: None,
@@ -453,20 +451,23 @@ mod tests {
         }
 
         let mut session = Session::new(Config::default(), Screens(0), Waker::new(|| {}));
-        assert!(!session.take_screen());
+        assert!(!session.take_screen_change());
         session.input(VIEW, Input::Back);
         let soon = Instant::now() + Duration::from_millis(1);
-        assert!(session.news(soon).is_some(), "news, as a screen came");
-        assert!(session.take_screen());
-        assert!(!session.take_screen(), "once");
+        assert!(
+            session.access_changes(soon).is_some(),
+            "news, as a screen came"
+        );
+        assert!(session.take_screen_change());
+        assert!(!session.take_screen_change(), "once");
         session.app.0 -= 1;
         session.input(VIEW, Input::Back);
         let later = soon + Duration::from_millis(200);
         assert!(
-            session.news(later).is_some(),
+            session.access_changes(later).is_some(),
             "though what is read is as it was told"
         );
-        assert!(session.take_screen());
+        assert!(session.take_screen_change());
     }
 
     #[test]
@@ -489,25 +490,36 @@ mod tests {
         let mut session = Session::new(Config::default(), Page::default(), Waker::new(|| {}));
         let start = Instant::now();
         let after = |millis| start + Duration::from_millis(millis);
-        assert_eq!(session.news(start), None, "nothing changed");
+        assert_eq!(session.access_changes(start), None, "nothing changed");
 
         session.input(VIEW, Input::Resize);
         let at = after(1).max(Instant::now());
-        assert_eq!(session.news(at), Some(&[][..]));
+        assert_eq!(session.access_changes(at), Some(&[][..]));
         let after = |millis| at + Duration::from_millis(millis);
         session.app.0.push(told(7, None, goes(false, 10.0)));
         session.input(VIEW, Input::Resize);
-        assert_eq!(session.news(after(50)), None, "it was told a moment ago");
-        assert_eq!(session.news_at(), Some(after(100)));
-        let told_now = session.news(after(100)).expect("it is time");
+        assert_eq!(
+            session.access_changes(after(50)),
+            None,
+            "it was told a moment ago"
+        );
+        assert_eq!(session.next_access_change(), Some(after(100)));
+        let told_now = session.access_changes(after(100)).expect("it is time");
         assert_eq!(told_now, [told(7, None, goes(false, 10.0))]);
 
         session.input(VIEW, Input::Resize);
-        assert_eq!(session.news(after(300)), None, "the same as it was told");
-        assert_eq!(session.news_at(), None);
-        session.tell_again();
+        assert_eq!(
+            session.access_changes(after(300)),
+            None,
+            "the same as it was told"
+        );
+        assert_eq!(session.next_access_change(), None);
+        session.resend_access();
         let at = after(300).max(Instant::now());
-        assert!(session.news(at).is_some(), "for one that just came");
+        assert!(
+            session.access_changes(at).is_some(),
+            "for one that just came"
+        );
     }
 
     #[test]
@@ -518,7 +530,7 @@ mod tests {
             told(3, Some(1), None),
             told(4, None, None),
         ];
-        let turned = |at, across, on| scroll_around(&read, at, across, on).map(|one| one.id);
+        let turned = |at, across, on| scroller_around(&read, at, across, on).map(|one| one.id);
 
         assert_eq!(turned(2, None, true), Some(2));
         assert_eq!(turned(2, None, false), Some(1), "the shelf is at its start");

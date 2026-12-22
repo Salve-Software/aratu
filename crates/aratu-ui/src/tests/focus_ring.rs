@@ -16,7 +16,7 @@ fn mark(label: &str, width: f32) {
     let mut named = read.filter(|one| one.label == label);
     let id = named.next_back().expect("it is read").id;
     let color = MAX_LINE_THICKNESS;
-    access::perform(id, AccessAction::Mark { color, width });
+    access::perform(id, AccessAction::SetFocusRing { color, width });
 }
 
 fn line(scene: &Scene) -> Option<(&Layer, Rect)> {

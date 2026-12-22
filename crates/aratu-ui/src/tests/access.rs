@@ -188,13 +188,16 @@ fn what_scrolls_is_told_with_the_ways_it_can_go_and_turned_by_a_page() {
 
     let ways = || {
         let read = access::elements().into_iter();
-        let scrolls = read.filter_map(|one| Some((one.id, one.inside, one.scroll?)));
+        let scrolls = read.filter_map(|one| Some((one.id, one.scroller, one.scroll?)));
         scrolls.collect::<Vec<_>>()
     };
     let goes = |(_, inside, scroll): &(u64, Option<usize>, AccessScroll)| {
-        (*inside, scroll.goes(false), scroll.goes(true))
+        (*inside, scroll.can_scroll(false), scroll.can_scroll(true))
     };
-    let axes: Vec<_> = ways().iter().map(|(.., scroll)| scroll.across).collect();
+    let axes: Vec<_> = ways()
+        .iter()
+        .map(|(.., scroll)| scroll.horizontal)
+        .collect();
     assert_eq!(axes, [false, true], "a page goes down and a shelf across");
     let before = ways();
     let [(outer, ..), (inner, ..)] = before[..] else {
@@ -202,28 +205,28 @@ fn what_scrolls_is_told_with_the_ways_it_can_go_and_turned_by_a_page() {
     };
     let before: Vec<_> = before.iter().map(goes).collect();
     assert_eq!(before, [(None, false, true), (Some(0), false, true)]);
-    assert_eq!(find("Row 1").inside, Some(0));
-    assert_eq!(find("Card 1").inside, Some(1));
-    assert_eq!(find("Still").inside, None, "it has nowhere to go");
+    assert_eq!(find("Row 1").scroller, Some(0));
+    assert_eq!(find("Card 1").scroller, Some(1));
+    assert_eq!(find("Still").scroller, None, "it has nowhere to go");
 
-    access::perform(inner, AccessAction::PageOn);
+    access::perform(inner, AccessAction::ScrollForward);
     flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!((down.get(), across.get()), (0.0, 255.0));
-    access::perform(outer, AccessAction::PageOn);
+    access::perform(outer, AccessAction::ScrollForward);
     flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(down.get(), 170.0, "most of 200 points");
     let now = |ways: Vec<_>| ways.iter().map(goes).collect::<Vec<_>>();
     let shelf_gone = "the shelf is out of sight";
     assert_eq!(now(ways()), [(None, true, true)], "{shelf_gone}");
     for _ in 0..9 {
-        access::perform(outer, AccessAction::PageOn);
+        access::perform(outer, AccessAction::ScrollForward);
         flush::flush(&mut scene, 300.0, 400.0, 1.0);
     }
     assert_eq!(now(ways()), [(None, true, false)]);
-    access::perform(outer, AccessAction::PageBack);
+    access::perform(outer, AccessAction::ScrollBackward);
     flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(down.get(), 640.0 - 170.0);
-    access::perform(inner + (1 << 32), AccessAction::PageOn);
+    access::perform(inner + (1 << 32), AccessAction::ScrollForward);
 }
 
 #[test]
@@ -339,7 +342,7 @@ fn a_page_turned_while_a_list_coasts_stops_it_there() {
     flush(&mut scene);
     let coasted = position.get();
     assert!(coasted > let_go);
-    access::perform(page, AccessAction::PageOn);
+    access::perform(page, AccessAction::ScrollForward);
     flush(&mut scene);
     let turned = position.get();
     assert!((turned - coasted - 340.0).abs() < 0.01);
@@ -379,7 +382,7 @@ fn a_text_written_whole_takes_the_place_of_what_a_field_held() {
         .child(text_input(city).placeholder("City").width(200.0));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
     let mut write = |label: &str, text: &str| {
-        access::perform(find(label).id, AccessAction::Write(text.to_owned()));
+        access::perform(find(label).id, AccessAction::SetText(text.to_owned()));
         flush::flush(&mut scene, 300.0, 400.0, 1.0);
         let field = find(label);
         (field.value, field.field.and_then(|field| field.selection))
@@ -403,7 +406,7 @@ fn a_text_written_whole_takes_the_place_of_what_a_field_held() {
     assert_eq!(city.get(), "Paraty 🦀!", "the cursor was left at the end");
     access::perform(
         find("City").id + (1 << 32),
-        AccessAction::Write("no".into()),
+        AccessAction::SetText("no".into()),
     );
     assert_eq!(city.get(), "Paraty 🦀!", "the element of this id is gone");
 }
@@ -425,7 +428,7 @@ fn what_scrolls_is_read_where_it_is_among_the_rest() {
     let read = access::elements();
     let labels: Vec<_> = read.iter().map(|one| one.label.as_str()).collect();
     assert_eq!(labels, ["Inbox", "", "Row 0", "Row 1", "Below"]);
-    let inside: Vec<_> = read.iter().map(|one| one.inside).collect();
+    let inside: Vec<_> = read.iter().map(|one| one.scroller).collect();
     assert_eq!(inside, [None, None, Some(1), Some(1), None]);
 }
 
@@ -502,23 +505,23 @@ fn a_switch_a_tab_and_a_slider_say_what_they_are_now() {
     flush::flush(&mut scene, 300.0, 400.0, 1.0);
     assert_eq!(find("Wi-Fi").state.checked, Some(true), "read anew");
 
-    assert!(find("Inbox").state.picked && !find("Sent").state.picked);
+    assert!(find("Inbox").state.selected && !find("Sent").state.selected);
     access::perform(find("Sent").id, AccessAction::Activate);
-    assert!(!find("Inbox").state.picked && find("Sent").state.picked);
+    assert!(!find("Inbox").state.selected && find("Sent").state.selected);
 
     let slider = find("Volume");
-    assert!(slider.state.steps && slider.role == Role::Button);
+    assert!(slider.state.adjustable && slider.role == Role::Button);
     assert_eq!(slider.value, "50%");
-    access::perform(slider.id, AccessAction::Step(true));
-    access::perform(slider.id, AccessAction::Step(true));
-    access::perform(slider.id, AccessAction::Step(false));
+    access::perform(slider.id, AccessAction::Adjust(true));
+    access::perform(slider.id, AccessAction::Adjust(true));
+    access::perform(slider.id, AccessAction::Adjust(false));
     assert_eq!(find("Volume").value, "60%");
 
     let send = find("Send");
-    assert!(send.state.off && send.state.checked.is_none());
+    assert!(send.state.disabled && send.state.checked.is_none());
     access::perform(send.id, AccessAction::Activate);
     assert!(!sending.get(), "what is off does nothing");
-    assert!(!find("Wi-Fi").state.off);
+    assert!(!find("Wi-Fi").state.disabled);
 }
 
 #[test]

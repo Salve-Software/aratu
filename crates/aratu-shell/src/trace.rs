@@ -1,30 +1,30 @@
-//! Parts of what the app does, as the system's tracer shows them while it records.
+//! Spans for the system's tracers: Perfetto and Instruments.
 
 use std::ffi::CStr;
 use std::marker::PhantomData;
 
-/// A part of what a thread does, until it is dropped; a check is all it costs while nobody records.
+/// A span on this thread, which ends when it is dropped.
 #[must_use = "a part ends when it is dropped"]
-pub struct Part {
+pub struct Span {
     name: Option<&'static CStr>,
     thread: PhantomData<*const ()>,
 }
 
-/// Begins a part named `name`, which Perfetto and Instruments show while they record.
-pub fn part(name: &'static CStr) -> Part {
+/// Begins a span.
+pub fn span(name: &'static CStr) -> Span {
     #[cfg(target_os = "android")]
     let on = aratu_android::trace::begin(name);
     #[cfg(target_vendor = "apple")]
     let on = aratu_metal::trace::begin(name);
     #[cfg(not(any(target_os = "android", target_vendor = "apple")))]
     let on = false;
-    Part {
+    Span {
         name: on.then_some(name),
         thread: PhantomData,
     }
 }
 
-impl Drop for Part {
+impl Drop for Span {
     fn drop(&mut self) {
         let Some(name) = self.name else {
             return;
@@ -41,9 +41,9 @@ impl Drop for Part {
     }
 }
 
-/// Does `work` as a part named `name`.
-pub fn within<T>(name: &'static CStr, work: impl FnOnce() -> T) -> T {
-    let _part = part(name);
+/// Runs `work` in a span.
+pub fn in_span<T>(name: &'static CStr, work: impl FnOnce() -> T) -> T {
+    let _part = span(name);
     work()
 }
 
@@ -60,7 +60,7 @@ mod tests {
         for _ in 0..3 {
             let start = Instant::now();
             for _ in 0..PARTS {
-                drop(std::hint::black_box(part(c"frame")));
+                drop(std::hint::black_box(span(c"frame")));
             }
             let each = start.elapsed().as_nanos() as f64 / f64::from(PARTS);
             println!("a part while nothing records: {each:.1} ns");

@@ -1,4 +1,4 @@
-//! Platform shell: window, input and the decision of when to draw a frame.
+//! Windows, input and the frame loop of each platform.
 
 #[cfg(target_os = "android")]
 mod android;
@@ -42,14 +42,13 @@ pub use aratu_fonts::FontFamily;
 pub use native::NativeView;
 pub use stats::{FrameSample, Report};
 
-/// Gives the shell the activity it runs in; an Android entry point calls it before `run`.
+/// Sets the activity to run in. An Android entry point calls it before `run`.
 #[cfg(target_os = "android")]
 pub fn set_activity(activity: AndroidApp) {
     android::set_activity(activity);
 }
 
-/// Writes the function that Android's activity starts an app by: `run` is called with no arguments, on
-/// a thread of its own, and returns what `aratu_shell::run` does. On other systems it is nothing.
+/// Defines the entry point of an Android app from its `run` function. It is empty on other systems.
 #[macro_export]
 macro_rules! android_main {
     ($run:expr) => {
@@ -69,7 +68,7 @@ macro_rules! android_main {
     };
 }
 
-/// Which backend draws the window. `Auto` is `Adaptive` on macOS and iOS, `Wgpu` elsewhere.
+/// The backend that draws the window. `Auto` is `Adaptive` on Apple systems and `Wgpu` elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
     #[default]
@@ -112,7 +111,7 @@ impl Default for Config {
 }
 
 impl Config {
-    /// The window's color in an appearance; the dark one only for an app that has one.
+    /// Returns the background color for an appearance.
     pub fn background_in(&self, appearance: Appearance) -> Rgba {
         match (appearance, self.dark_background) {
             (Appearance::Dark, Some(dark)) => dark,
@@ -120,12 +119,10 @@ impl Config {
         }
     }
 
-    /// How much larger than written the app's text is, as the system asks, up to `largest_text`.
     pub(crate) fn text_scale_in(&self, system: f32) -> f32 {
         system.min(self.largest_text)
     }
 
-    /// How the app is shown with the system as it is: light, unless it has a dark background.
     pub(crate) fn appearance_in(&self, system: Appearance) -> Appearance {
         match self.dark_background {
             Some(_) => system,
@@ -134,7 +131,7 @@ impl Config {
     }
 }
 
-/// Margins measured inwards from each edge, in points.
+/// Distances from the edges of a rectangle, in points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Insets {
     pub top: f32,
@@ -167,16 +164,15 @@ impl std::ops::Add for Insets {
     }
 }
 
-/// Where the app stands: in front and taking input, in sight and not taking it, or out of sight.
+/// Whether the app is active, visible without the focus, or hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Life {
+pub enum AppState {
     #[default]
     Active,
     Inactive,
     Hidden,
 }
 
-/// Whether the system shows things light or dark.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Appearance {
     #[default]
@@ -194,14 +190,14 @@ pub struct View {
     pub text_scale: f32,
 }
 
-/// What is down: the mouse, or a finger by a number it keeps until it is lifted.
+/// The mouse, or a finger, identified by a number until it is lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pointer {
     Mouse,
     Touch(u32),
 }
 
-/// A key an app reacts to beyond the text it types; `Character` comes with a shortcut's modifier.
+/// A key press other than typed text. `Character` is for shortcuts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Backspace,
@@ -218,7 +214,7 @@ pub enum Key {
     Character(char),
 }
 
-/// The modifier keys held; `command` is ⌘ on Apple platforms and Ctrl elsewhere.
+/// The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
     pub shift: bool,
@@ -226,7 +222,7 @@ pub struct Modifiers {
     pub command: bool,
 }
 
-/// The system's back gesture on its way, before it goes back or not: how far, from 0 to 1.
+/// The progress of the system's back gesture, from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BackPreview {
     Began,
@@ -267,7 +263,7 @@ pub enum Input {
         turn: f32,
     },
     PinchEnd,
-    Life(Life),
+    AppState(AppState),
     LowMemory,
     Resize,
     Key {
@@ -281,7 +277,7 @@ pub enum Input {
     Woken,
 }
 
-/// What a text field holds: its text, and its selection and composition in bytes.
+/// The text of a field, with its selection and composition in bytes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditState {
     pub text: String,
@@ -290,7 +286,7 @@ pub struct EditState {
     pub composing: Option<Range<usize>>,
 }
 
-/// The kind of text a field takes: its soft keyboard, and whether it capitalizes and corrects.
+/// The kind of text a field takes, which sets its soft keyboard and its autocorrection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Keyboard {
     #[default]
@@ -302,7 +298,7 @@ pub enum Keyboard {
     Url,
 }
 
-/// A field that takes text, or is only selected: its caret, frame, font size, menu and loupe.
+/// The focused text field, as given to the platform's text input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
     pub caret: [f32; 4],
@@ -317,7 +313,7 @@ pub struct TextInput {
     pub loupe: Option<[f32; 4]>,
 }
 
-/// Has the shell come back to the app from any thread, by `Input::Woken`: what it waits for came.
+/// Wakes the app from any thread, which gets `Input::Woken`.
 #[derive(Clone)]
 pub struct Waker(Arc<dyn Fn() + Send + Sync>);
 
@@ -337,7 +333,7 @@ impl std::fmt::Debug for Waker {
     }
 }
 
-/// What an element is to an assistive technology; a guest, by its number, tells for itself.
+/// The role of an accessibility element. A native view exposes its own elements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Text,
@@ -349,7 +345,7 @@ pub enum Role {
     Guest(u32),
 }
 
-/// An element as it is read: `row` tells apart what it shows in turns, `inside` is what scrolls it.
+/// An accessibility element. `row` identifies the item it shows and `inside` its scroll element.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
@@ -360,21 +356,21 @@ pub struct Access {
     pub value: String,
     pub field: Option<AccessField>,
     pub scroll: Option<AccessScroll>,
-    pub inside: Option<usize>,
+    pub scroller: Option<usize>,
     pub state: AccessState,
     pub index: Option<u32>,
 }
 
-/// What else an element is: checked or not, off, picked among others, or a value to step.
+/// The state of an accessibility element.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AccessState {
     pub checked: Option<bool>,
-    pub off: bool,
-    pub picked: bool,
-    pub steps: bool,
+    pub disabled: bool,
+    pub selected: bool,
+    pub adjustable: bool,
 }
 
-/// A text field as it is written in; `selection` is there with the focus, in UTF-16 units.
+/// The text field of an accessibility element, with its selection in UTF-16 units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AccessField {
     pub selection: Option<[usize; 2]>,
@@ -382,18 +378,18 @@ pub struct AccessField {
     pub multiline: bool,
 }
 
-/// How far a scroll element is scrolled, and can be.
+/// The scroll position and range of an accessibility element, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessScroll {
-    pub across: bool,
+    pub horizontal: bool,
     pub scrolled: f64,
     pub extent: f64,
     pub rows: Option<u32>,
 }
 
 impl AccessScroll {
-    /// Whether there is more to see `on`, or back.
-    pub fn goes(&self, on: bool) -> bool {
+    /// Returns whether it can scroll forward, or backward.
+    pub fn can_scroll(&self, on: bool) -> bool {
         match on {
             true => self.scrolled < self.extent,
             false => self.scrolled > 0.0,
@@ -401,37 +397,36 @@ impl AccessScroll {
     }
 }
 
-/// The innermost scroll element around the one `at` a place that goes `on` or back, `across` or not.
-pub fn scroll_around(
+/// Returns the innermost scroll element around an element that can scroll in a direction.
+pub fn scroller_around(
     read: &[Access],
     at: usize,
     across: Option<bool>,
     on: bool,
 ) -> Option<&Access> {
-    let outward = |around: &&Access| around.inside.map(|at| &read[at]);
+    let outward = |around: &&Access| around.scroller.map(|at| &read[at]);
     std::iter::successors(outward(&read.get(at)?), outward).find(|around| {
         let goes = |scroll: AccessScroll| {
-            across.is_none_or(|across| across == scroll.across) && scroll.goes(on)
+            across.is_none_or(|across| across == scroll.horizontal) && scroll.can_scroll(on)
         };
         around.scroll.is_some_and(goes)
     })
 }
 
-/// What an assistive technology asks of an element; `Mark` has a line drawn around it.
+/// An action requested by an assistive technology.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AccessAction {
     Activate,
-    PageBack,
-    PageOn,
+    ScrollBackward,
+    ScrollForward,
     Reveal,
-    Step(bool),
-    Write(String),
-    Mark { color: Rgba, width: f32 },
+    Adjust(bool),
+    SetText(String),
+    SetFocusRing { color: Rgba, width: f32 },
 }
 
-/// What the app asked of the shell during one call.
 #[derive(Debug, Default)]
-pub(crate) struct Wants {
+pub(crate) struct Requests {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
     pub(crate) text_input: Option<Option<TextInput>>,
@@ -440,70 +435,70 @@ pub(crate) struct Wants {
     pub(crate) screen: bool,
     pub(crate) back: Option<bool>,
     pub(crate) long_press: bool,
-    pub(crate) views: Vec<native::News>,
+    pub(crate) views: Vec<native::NativeViewChange>,
 }
 
 pub struct Cx<'a> {
     pub scene: &'a mut Scene,
     pub view: View,
-    wants: &'a mut Wants,
+    requests: &'a mut Requests,
     waker: &'a Waker,
 }
 
 impl Cx<'_> {
     pub fn request_frame(&mut self) {
-        self.wants.frame = true;
+        self.requests.frame = true;
     }
 
-    /// Asks for a frame no earlier than `at`; the earliest of several asks wins.
+    /// Requests a frame at a given time, unless an earlier one was requested.
     pub fn request_frame_at(&mut self, at: Instant) {
-        let wants = &mut self.wants;
+        let wants = &mut self.requests;
         wants.frame_at = Some(wants.frame_at.map_or(at, |earlier| earlier.min(at)));
     }
 
-    /// Tells the field that takes text whenever it changes, and `None` when there is none.
+    /// Sets the focused text field, or `None`.
     pub fn set_text_input(&mut self, input: Option<TextInput>) {
-        self.wants.text_input = Some(input);
+        self.requests.text_input = Some(input);
     }
 
-    /// Brings the soft keyboard back for the field that takes text, if the user put it away.
+    /// Shows the soft keyboard for the focused field again.
     pub fn show_keyboard(&mut self) {
-        self.wants.keyboard = true;
+        self.requests.keyboard = true;
     }
 
-    /// Whether going back leads somewhere `inside` the app; when not, the system leaves it.
-    pub fn set_back(&mut self, inside: bool) {
-        self.wants.back = Some(inside);
+    /// Sets whether going back is handled by the app. If not, the system leaves the app.
+    pub fn set_can_go_back(&mut self, inside: bool) {
+        self.requests.back = Some(inside);
     }
 
-    /// Has a view of the system's show wherever the scene has the guest of this number.
-    pub fn show_view(&mut self, number: u32, view: NativeView) {
-        self.wants.views.push((number, Some(view)));
+    /// Shows a native view where the scene has one with this number.
+    pub fn add_native_view(&mut self, number: u32, view: NativeView) {
+        self.requests.views.push((number, Some(view)));
     }
 
-    /// Lets go of the view that the guest of this number had, as it left the scene.
-    pub fn drop_view(&mut self, number: u32) {
-        self.wants.views.push((number, None));
+    /// Removes the native view with this number.
+    pub fn remove_native_view(&mut self, number: u32) {
+        self.requests.views.push((number, None));
     }
 
-    /// Something took a long press, which the user feels on Android.
+    /// Plays the haptic feedback of a long press, on Android.
     pub fn long_pressed(&mut self) {
-        self.wants.long_press = true;
+        self.requests.long_press = true;
     }
 
     pub fn waker(&self) -> Waker {
         self.waker.clone()
     }
 
-    /// What `App::access` returns changed: an assistive technology reads it again.
+    /// Notifies assistive technologies that the elements changed.
     pub fn access_changed(&mut self) {
-        self.wants.access_changed = true;
+        self.requests.access_changed = true;
     }
 
-    /// Another screen came in: an assistive technology goes to the first element it reads.
+    /// Notifies assistive technologies that a new screen is shown.
     pub fn screen_changed(&mut self) {
-        self.wants.screen = true;
-        self.wants.access_changed = true;
+        self.requests.screen = true;
+        self.requests.access_changed = true;
     }
 }
 
@@ -515,7 +510,7 @@ pub struct Tick {
     pub previous: Option<FrameSample>,
 }
 
-/// The app as the shell sees it: builds the scene, reacts to input and animates.
+/// An app, as driven by the shell.
 pub trait App {
     fn start(&mut self, cx: &mut Cx);
 
@@ -523,46 +518,46 @@ pub trait App {
         let _ = (cx, input);
     }
 
-    /// Runs before each drawn frame; returning `true` asks for the next one.
+    /// Called before each frame. Returning `true` requests another one.
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         let _ = (cx, tick);
         false
     }
 
-    /// What an assistive technology may read, in reading order.
+    /// Returns the accessibility elements in reading order.
     fn access(&mut self) -> Vec<Access> {
         Vec::new()
     }
 
-    /// The number of the guest that takes what is done at a point, and the point from its corner.
+    /// Returns the native view at a point, and the point in its coordinates.
     fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         let _ = (scene, x, y);
         None
     }
 
-    /// Where what is done goes to each guest, by their numbers, for a system that hands it to them.
+    /// Returns the area where each native view receives touches.
     fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
         let _ = scene;
         Vec::new()
     }
 
-    /// An assistive technology asks something of the element `id`.
-    fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
+    /// Performs an action for an assistive technology.
+    fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
         let _ = (cx, id, action);
     }
 
-    /// What the system is to keep while the app is out of sight, to give back if it ends it.
-    fn save(&mut self) -> Vec<u8> {
+    /// Returns the state to keep while the app is in the background.
+    fn save_state(&mut self) -> Vec<u8> {
         Vec::new()
     }
 
-    /// What `save` gave the system the last time, before `start`, when the system ended the app.
-    fn restore(&mut self, saved: &[u8]) {
+    /// Restores the state returned by `save`. Called before `start` if the system ended the app.
+    fn restore_state(&mut self, saved: &[u8]) {
         let _ = saved;
     }
 
-    /// The system opens the app with a link, before `start` when it is what the app starts for.
-    fn open(&mut self, link: &str) {
+    /// Called with each link the app is opened with, before `start` for the first one.
+    fn open_link(&mut self, link: &str) {
         let _ = link;
     }
 }
@@ -605,7 +600,7 @@ pub enum Error {
     Painter,
 }
 
-/// The system clipboard, for plain text; empty where the platform has none yet.
+/// The system clipboard, for plain text.
 pub mod clipboard {
     pub fn read() -> Option<String> {
         #[cfg(target_vendor = "apple")]
@@ -622,7 +617,7 @@ pub mod clipboard {
     }
 }
 
-/// What the platform does for text: the fonts for what the interface font lacks, and the like.
+/// Returns the text functions of the platform.
 pub fn text_platform() -> aratu_fonts::Platform {
     #[cfg(target_vendor = "apple")]
     return aratu_metal::fonts::PLATFORM;
@@ -635,10 +630,10 @@ pub fn text_platform() -> aratu_fonts::Platform {
     }
 }
 
-/// Decodes an image, made as large as it answers to how large the image is; `None` if it cannot.
+/// Decodes an image. The second argument maps its original size to the size to decode it to.
 pub type ImageDecoder = fn(&[u8], &dyn Fn(u32, u32) -> (u32, u32)) -> Option<aratu_scene::Image>;
 
-/// The platform's own image decoder, for every format but PNG.
+/// Returns the image decoder of the platform, if it has one.
 pub fn image_decoder() -> Option<ImageDecoder> {
     #[cfg(target_vendor = "apple")]
     return Some(aratu_metal::images::decode);
@@ -648,7 +643,7 @@ pub fn image_decoder() -> Option<ImageDecoder> {
     None
 }
 
-/// Who sends requests over HTTP: the system, where it has a way that apps share.
+/// Returns the function that sends HTTP requests on this platform.
 pub fn http() -> aratu_net::Sender {
     #[cfg(target_vendor = "apple")]
     return aratu_metal::net::send;
@@ -661,7 +656,7 @@ pub fn http() -> aratu_net::Sender {
     }
 }
 
-/// Runs until the window closes or `max_frames` is reached; iOS prints the report and exits.
+/// Runs the app until its window closes or `max_frames` is reached.
 pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     #[cfg(target_os = "android")]
     return android::run(config, app);

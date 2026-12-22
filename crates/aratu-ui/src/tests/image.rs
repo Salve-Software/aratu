@@ -428,9 +428,9 @@ fn images_no_element_shows_are_let_go_when_the_app_is_out_of_sight() {
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(scene.images.len(), 3, "two spares");
 
-    environment::set_app_state(&mut scene, crate::Life::Inactive);
+    environment::set_app_state(&mut scene, crate::AppState::Inactive);
     assert_eq!(scene.images.len(), 3, "still in sight");
-    environment::set_app_state(&mut scene, crate::Life::Hidden);
+    environment::set_app_state(&mut scene, crate::AppState::Hidden);
     assert_eq!(scene.images.len(), 1, "only the one shown");
     assert_eq!(pictures(&scene).len(), 1);
 

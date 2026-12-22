@@ -2,7 +2,7 @@
 
 use aratu_reactive::{Signal, signal, unowned, untrack};
 use aratu_scene::Scene;
-use aratu_shell::{Appearance, Insets, Life};
+use aratu_shell::{AppState, Appearance, Insets};
 use aratu_text::FontFamily;
 
 use super::with;
@@ -10,7 +10,7 @@ use crate::clock;
 
 thread_local! {
     static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
-    static LIFE: Signal<Life> = unowned(|| signal(Life::Active));
+    static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
     static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
 }
@@ -22,7 +22,7 @@ pub fn safe_area() -> Insets {
 }
 
 /// Returns whether the app is active, inactive or hidden. Reactive.
-pub fn app_state() -> Life {
+pub fn app_state() -> AppState {
     LIFE.with(|life| life.get())
 }
 
@@ -61,13 +61,13 @@ pub(crate) fn set_appearance(now: Appearance) {
     });
 }
 
-pub(crate) fn set_app_state(scene: &mut Scene, now: Life) {
+pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
     LIFE.with(|life| {
         if untrack(|| life.get()) != now {
             life.set(now);
         }
     });
-    if now == Life::Hidden {
+    if now == AppState::Hidden {
         free_memory(scene);
     }
 }

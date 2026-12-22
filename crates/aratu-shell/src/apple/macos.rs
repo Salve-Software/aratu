@@ -4,7 +4,7 @@ use aratu_metal::appkit::{self, EditedField, WindowOptions};
 use aratu_metal::host::{FieldText, after_host};
 
 use super::State;
-use crate::mirror::Mirror;
+use crate::mirror::EditorMirror;
 use crate::stats::Report;
 use crate::{App, Config, Error, TextInput};
 
@@ -16,13 +16,11 @@ thread_local! {
     static OUTCOME: RefCell<Option<Result<Report, Error>>> = const { RefCell::new(None) };
 }
 
-/// A Mac has no keyboard on its screen.
 pub(super) fn is_keyboard_moving() -> bool {
     false
 }
 
-/// Has input methods write in the field that takes text now, if one does.
-pub(super) fn follow(mirror: &mut Mirror, input: Option<TextInput>) {
+pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
     let field = input.filter(|input| !input.read_only).map(|input| {
         mirror.heard(&input.state);
         EditedField {
@@ -41,16 +39,14 @@ pub(super) fn follow(mirror: &mut Mirror, input: Option<TextInput>) {
     after_host(move || appkit::edit(field));
 }
 
-/// Has `run` return `outcome`, unless it has one already.
-pub(super) fn keep(outcome: Result<Report, Error>) {
+pub(super) fn set_outcome(outcome: Result<Report, Error>) {
     OUTCOME.with_borrow_mut(|kept| {
         kept.get_or_insert(outcome);
     });
 }
 
-/// Closes the window and has `run` return.
-pub(super) fn end(outcome: Result<Report, Error>) {
-    keep(outcome);
+pub(super) fn finish(outcome: Result<Report, Error>) {
+    set_outcome(outcome);
     appkit::stop();
 }
 

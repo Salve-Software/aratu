@@ -45,8 +45,8 @@ pub use aratu_reactive::{
 };
 pub use aratu_scene::{Corners, Image, Rgba};
 pub use aratu_shell::{
-    Appearance, Config, Error, Insets, Key, Keyboard, Life, Modifiers, NativeView, Report, Role,
-    Tick, android_main,
+    AppState, Appearance, Config, Error, Insets, Key, Keyboard, Modifiers, NativeView, Report,
+    Role, Tick, android_main,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 

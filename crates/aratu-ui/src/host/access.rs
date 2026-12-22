@@ -85,7 +85,7 @@ impl Host {
             value: String::new(),
             field: None,
             scroll: None,
-            inside: placement.scroller,
+            scroller: placement.scroller,
             state: AccessState::default(),
             index: placement.index,
         };
@@ -145,7 +145,7 @@ impl Host {
                 within.scroller = Some(read.len());
                 read.push(Access {
                     scroll: Some(AccessScroll {
-                        across: pane.axis == Axis::Horizontal,
+                        horizontal: pane.axis == Axis::Horizontal,
                         scrolled: pane.scrolled.clamp(0.0, pane.extent),
                         extent: pane.extent,
                         rows: pane
@@ -241,9 +241,9 @@ impl Host {
             |of: fn(&AccessSpec) -> Option<&dyn Fn() -> bool>| spec.and_then(of).map(untrack);
         AccessState {
             checked: read(|spec| spec.checked.as_deref()),
-            off: read(|spec| spec.disabled.as_deref()).unwrap_or(false),
-            picked: read(|spec| spec.selected.as_deref()).unwrap_or(false),
-            steps: self.handlers.steps.contains_key(&node),
+            disabled: read(|spec| spec.disabled.as_deref()).unwrap_or(false),
+            selected: read(|spec| spec.selected.as_deref()).unwrap_or(false),
+            adjustable: self.handlers.steps.contains_key(&node),
         }
     }
 
@@ -317,18 +317,18 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
                 tap(target);
             }
         }
-        AccessAction::PageBack => with(|host| host.scroll_page(target, false)),
-        AccessAction::PageOn => with(|host| host.scroll_page(target, true)),
+        AccessAction::ScrollBackward => with(|host| host.scroll_page(target, false)),
+        AccessAction::ScrollForward => with(|host| host.scroll_page(target, true)),
         AccessAction::Reveal => with(|host| host.reveal(target)),
-        AccessAction::Step(up) => {
+        AccessAction::Adjust(up) => {
             if with(|host| host.is_alive(target) && !host.is_disabled(target.node)) {
                 gestures::handlers::call(target, |host| &mut host.handlers.steps, |step| step(up));
             }
         }
-        AccessAction::Mark { color, width } => {
+        AccessAction::SetFocusRing { color, width } => {
             with(|host| host.set_focus_ring(target, color, width))
         }
-        AccessAction::Write(text) => {
+        AccessAction::SetText(text) => {
             let edited = with(|host| host.replace_text(target, &text));
             apply_outcome(edited);
         }

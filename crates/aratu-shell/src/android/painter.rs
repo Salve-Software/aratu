@@ -1,4 +1,4 @@
-//! Draws in the window on a thread of its own: what moves by itself goes on while the app is busy.
+//! Renders on a thread of its own, so that animations go on while the app is busy.
 
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -11,165 +11,145 @@ use aratu_scene::{Guest, Placement, Rgba, Scene};
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
 use crate::Error;
-use crate::seats::Seat;
-use crate::trace::{self, within};
+use crate::seats::ViewPlacement;
+use crate::trace::{self, in_span};
 
-/// How long into a refresh the app may still bring the frame it owes, before one goes without it.
-const GRACE: Duration = Duration::from_millis(4);
-/// How long the system may be kept waiting for a frame of a window that changed.
-const URGENT: Duration = Duration::from_millis(250);
-/// How long a drawn frame waits for the system to take the one before, or to move the keyboard.
-const PATIENCE: Duration = Duration::from_millis(100);
-/// How long before the system collects what to show nothing is sent that has to go together.
-const CLEAR: Duration = Duration::from_millis(3);
-/// How long after the one before a frame has to come to tell what one takes, apart from others.
-const APART: Duration = Duration::from_millis(100);
-/// What a frame is taken to take at most: one that was held up tells nothing of the next.
-const LONGEST: Duration = Duration::from_millis(50);
-/// Times a surface is asked for a frame before the next refresh is waited for.
-const TRIES: usize = 3;
+const OWED_FRAME_GRACE: Duration = Duration::from_millis(4);
+const MAX_SYSTEM_WAIT: Duration = Duration::from_millis(250);
+const MAX_COLLECT_WAIT: Duration = Duration::from_millis(100);
+const COLLECT_MARGIN: Duration = Duration::from_millis(3);
+const ISOLATED_AFTER: Duration = Duration::from_millis(100);
+const MAX_SAMPLE: Duration = Duration::from_millis(50);
+const ACQUIRE_ATTEMPTS: usize = 3;
 
-/// What a frame is shown with: the keyboard as the app moves it, or as it is from an instant on.
 #[derive(Default)]
-pub(super) enum With {
+pub(super) enum KeyboardSync {
     #[default]
-    Nothing,
-    Led {
+    None,
+    Driven {
         refresh: Duration,
         moves: Box<dyn FnOnce() + Send>,
     },
-    Followed(Instant),
+    Observed(Instant),
 }
 
-/// What the app tells the thread: what is new in the scene, what is behind it and shown with it.
 #[derive(Default)]
-struct Canvas {
+struct FrameContent {
     changes: SceneChanges,
-    lost: bool,
+    needs_full_scene: bool,
     clear: Rgba,
-    with: With,
+    keyboard: KeyboardSync,
     draw_calls: u32,
 }
 
-/// Where the thread is with the window it was given.
 #[derive(Default)]
-enum Showing {
+enum WindowState {
     #[default]
-    Nothing,
-    Coming(Window),
-    Window,
-    Leaving,
+    Detached,
+    Attaching(Window),
+    Attached,
+    Detaching,
 }
 
-/// What became of a guest: it is there, with nothing drawn yet, it has something to show, or it left.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Fate {
-    Came,
-    Drew,
-    Left,
+enum ViewEvent {
+    Added,
+    Drawn,
+    Removed,
 }
 
-/// What puts the views of the guests, by their numbers, where a frame has them.
-type Place = Box<dyn Fn(&[(u32, Seat)]) + Send>;
+type PlaceViews = Box<dyn Fn(&[(u32, ViewPlacement)]) + Send>;
 
-/// Where the last frame has the guests, and whether their views have to go there with it.
 #[derive(Default)]
-struct Seats {
-    seats: Vec<(u32, Seat)>,
-    moved: bool,
-    place: Option<Place>,
+struct ViewPlacements {
+    placements: Vec<(u32, ViewPlacement)>,
+    changed: bool,
+    place_views: Option<PlaceViews>,
 }
 
-impl Seats {
-    /// Takes in where a frame has the guests, and tells if that is elsewhere.
-    fn follow(&mut self, quads: &QuadRenderer) -> bool {
+impl ViewPlacements {
+    fn update(&mut self, quads: &QuadRenderer) -> bool {
         let Some(viewport) = quads.viewport() else {
             return false;
         };
-        let seat =
-            |(guest, place): (Guest, Placement)| (guest.number, Seat::of(&guest, &place, viewport));
+        let seat = |(guest, place): (Guest, Placement)| {
+            (guest.number, ViewPlacement::new(&guest, &place, viewport))
+        };
         let now = quads.guests().map(seat);
-        if !now.eq(self.seats.iter().copied()) {
-            self.seats.clear();
-            self.seats.extend(quads.guests().map(seat));
-            self.moved = true;
+        if !now.eq(self.placements.iter().copied()) {
+            self.placements.clear();
+            self.placements.extend(quads.guests().map(seat));
+            self.changed = true;
         }
-        self.moved
+        self.changed
     }
 
-    fn settle(&mut self) {
-        if std::mem::take(&mut self.moved)
-            && let Some(place) = &self.place
+    fn apply(&mut self) {
+        if std::mem::take(&mut self.changed)
+            && let Some(place) = &self.place_views
         {
-            place(&self.seats);
+            place(&self.placements);
         }
     }
 }
 
-/// What the app asked for, and how much of it was done.
 #[derive(Default)]
-struct Orders {
-    asked: u64,
-    taken: u64,
-    drawn: u64,
-    begun: Option<Instant>,
-    takes: Duration,
-    settles: Duration,
-    held: Option<Held>,
-    sent: u64,
-    collected: u64,
+struct FrameState {
+    requested: u64,
+    started: u64,
+    finished: u64,
+    refresh: Option<Instant>,
+    draw_time: Duration,
+    present_time: Duration,
+    held: Option<HeldFrame>,
+    marks_sent: u64,
+    marks_collected: u64,
     collected_at: Option<Instant>,
-    owed: bool,
-    hurried: bool,
-    showing: Showing,
+    is_owed: bool,
+    is_urgent: bool,
+    window: WindowState,
     size: (u32, u32),
-    fates: Vec<(u32, Fate)>,
+    view_events: Vec<(u32, ViewEvent)>,
     quit: bool,
     failure: Option<Error>,
-    on_screen: Option<Box<dyn FnOnce() + Send>>,
+    on_first_frame: Option<Box<dyn FnOnce() + Send>>,
 }
 
-/// A frame that waits for the keyboard: to be moved for it, or to be there from an instant on; or for
-/// nothing but to be shown at once with the views of guests.
-enum Held {
-    Led,
-    Followed(Instant),
-    Guests,
+enum HeldFrame {
+    Driven,
+    Observed(Instant),
+    NativeViews,
 }
 
-/// What the threads share; who holds more than one of these takes the surface first.
 #[derive(Default)]
 struct Shared {
     surface: Mutex<Option<RenderSurface>>,
-    canvas: Mutex<Canvas>,
-    seats: Mutex<Seats>,
-    orders: Mutex<Orders>,
+    content: Mutex<FrameContent>,
+    placements: Mutex<ViewPlacements>,
+    state: Mutex<FrameState>,
     done: Condvar,
 }
 
 impl Shared {
-    /// Shows the frame that waits, if nobody did, with the views of guests where it has them, and
-    /// learns how long that takes.
-    fn show_held(&self) {
+    fn present_held(&self) {
         let mut surface = lock(&self.surface);
-        if lock(&self.orders).held.take().is_none() {
+        if lock(&self.state).held.take().is_none() {
             return;
         }
         let began = Instant::now();
         let surface = surface.as_mut();
         let shown = surface.map_or(Ok(()), RenderSurface::present_awaited);
-        lock(&self.seats).settle();
-        let mut orders = lock(&self.orders);
-        orders.settles = lately(orders.settles, began.elapsed());
+        lock(&self.placements).apply();
+        let mut orders = lock(&self.state);
+        orders.present_time = smoothed(orders.present_time, began.elapsed());
         orders.failure = shown.err().map(Error::from).or(orders.failure.take());
         drop(orders);
         self.done.notify_all();
     }
 }
 
-/// How long something takes of late; one time that was held up tells little of the next.
-fn lately(before: Duration, took: Duration) -> Duration {
-    let took = took.min(LONGEST);
+fn smoothed(before: Duration, took: Duration) -> Duration {
+    let took = took.min(MAX_SAMPLE);
     match before {
         Duration::ZERO => took,
         before => (before * 3 + took) / 4,
@@ -180,33 +160,30 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Shows the frame that waits on the thread that moves the keyboard: nothing comes between the two.
-pub(super) struct Cue(Arc<Shared>);
+pub(super) struct PresentTrigger(Arc<Shared>);
 
-impl Cue {
-    /// The app is about to move the keyboard, or the system did for a refresh.
-    pub(super) fn give(&self, refresh: Option<Instant>) {
-        let due = match (&lock(&self.0.orders).held, refresh) {
-            (Some(Held::Led), None) => true,
-            (Some(Held::Followed(from)), Some(refresh)) => refresh >= *from,
+impl PresentTrigger {
+    pub(super) fn keyboard_moved(&self, refresh: Option<Instant>) {
+        let due = match (&lock(&self.0.state).held, refresh) {
+            (Some(HeldFrame::Driven), None) => true,
+            (Some(HeldFrame::Observed(from)), Some(refresh)) => refresh >= *from,
             _ => false,
         };
         if due {
-            self.0.show_held();
+            self.0.present_held();
         }
     }
 }
 
-/// Notes that the system took what was `sent`, once it has collected so many times.
-fn collect(shared: Arc<Shared>, sent: u64, times: usize) {
+fn notify_collected(shared: Arc<Shared>, sent: u64, times: usize) {
     after_commit(move || {
         if times > 1 {
-            return collect(shared, sent, times - 1);
+            return notify_collected(shared, sent, times - 1);
         }
-        let mut orders = lock(&shared.orders);
-        orders.collected = orders.collected.max(sent);
+        let mut orders = lock(&shared.state);
+        orders.marks_collected = orders.marks_collected.max(sent);
         orders.collected_at = Some(Instant::now());
-        let first = orders.on_screen.take();
+        let first = orders.on_first_frame.take();
         drop(orders);
         shared.done.notify_all();
         if let Some(first) = first {
@@ -215,17 +192,15 @@ fn collect(shared: Arc<Shared>, sent: u64, times: usize) {
     });
 }
 
-/// The thread while nobody waits for it, with what it sends once it can be woken.
-struct Starting {
+struct RenderThread {
     shared: Arc<Shared>,
     looper: Receiver<ForeignLooper>,
     thread: JoinHandle<()>,
 }
 
-/// The one that was started with the process, for the first activity to take.
-static READY: Mutex<Option<Starting>> = Mutex::new(None);
+static PREWARMED: Mutex<Option<RenderThread>> = Mutex::new(None);
 
-impl Starting {
+impl RenderThread {
     fn new() -> Result<Self, Error> {
         let shared = Arc::<Shared>::default();
         let (ready, looper) = channel();
@@ -233,26 +208,26 @@ impl Starting {
         let paint = move || {
             let looper = ThreadLooper::prepare();
             let _ = ready.send(looper.as_foreign().clone());
-            let made = within(c"prepare", || {
+            let made = in_span(c"prepare", || {
                 Gpu::new().and_then(|gpu| QuadRenderer::new(&gpu))
             });
             let Some(clock) = Choreographer::new() else {
                 return;
             };
-            let hand = Hand {
+            let hand = PaintLoop {
                 shared: drawing,
-                quads: made.ok(),
-                hosted: Vec::new(),
+                renderer: made.ok(),
+                native_views: Vec::new(),
                 changes: SceneChanges::default(),
                 clock,
-                playing: false,
-                drew: false,
-                ahead: false,
+                is_playing: false,
+                drew_this_refresh: false,
+                is_frame_ahead: false,
                 drawn_at: None,
                 queued: 0,
-                trust: PATIENCE,
+                collect_timeout: MAX_COLLECT_WAIT,
             };
-            hand.paint(&looper);
+            hand.run(&looper);
         };
         let thread = std::thread::Builder::new().name("aratu-render".into());
         let thread = thread.spawn(paint).map_err(|_| Error::Painter)?;
@@ -264,165 +239,155 @@ impl Starting {
     }
 }
 
-/// The app's side: it tells what is new in the scene, and that there is a frame in it.
 pub(super) struct Painter {
     shared: Arc<Shared>,
     serials: Vec<(u32, i64)>,
-    given: i64,
-    told: ChangeTracker,
-    with: With,
+    last_serial: i64,
+    tracker: ChangeTracker,
+    keyboard: KeyboardSync,
     looper: ForeignLooper,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Painter {
-    /// Starts the thread, which gets the GPU ready by itself, before there is an activity.
-    pub(super) fn get_ready() {
-        *lock(&READY) = Starting::new().ok();
+    pub(super) fn prewarm() {
+        *lock(&PREWARMED) = RenderThread::new().ok();
     }
 
-    /// Takes the thread that was started with the process, or starts one.
     pub(super) fn start() -> Result<Self, Error> {
-        let ready = lock(&READY).take();
-        let Starting {
+        let ready = lock(&PREWARMED).take();
+        let RenderThread {
             shared,
             looper,
             thread,
-        } = ready.map_or_else(Starting::new, Ok)?;
+        } = ready.map_or_else(RenderThread::new, Ok)?;
         Ok(Self {
             shared,
             serials: Vec::new(),
-            given: 0,
-            told: ChangeTracker::default(),
-            with: With::Nothing,
+            last_serial: 0,
+            tracker: ChangeTracker::default(),
+            keyboard: KeyboardSync::None,
             looper: looper.recv().map_err(|_| Error::Painter)?,
             thread: Some(thread),
         })
     }
 
-    pub(super) fn cue(&self) -> Cue {
-        Cue(Arc::clone(&self.shared))
+    pub(super) fn present_trigger(&self) -> PresentTrigger {
+        PresentTrigger(Arc::clone(&self.shared))
     }
 
     fn is_gone(&self) -> bool {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// Why nothing is drawn any more, when something went wrong.
     pub(super) fn failure(&self) -> Option<Error> {
-        let failure = lock(&self.shared.orders).failure.take();
+        let failure = lock(&self.shared.state).failure.take();
         failure.or_else(|| self.is_gone().then_some(Error::Painter))
     }
 
-    /// Calls `then` once the system has taken the next frame drawn, from a thread of its own.
-    pub(super) fn once_on_screen(&self, then: impl FnOnce() + Send + 'static) {
-        lock(&self.shared.orders).on_screen = Some(Box::new(then));
+    pub(super) fn on_first_frame(&self, then: impl FnOnce() + Send + 'static) {
+        lock(&self.shared.state).on_first_frame = Some(Box::new(then));
     }
 
-    /// Has the views of guests put by `place` where each frame that moves them has them, from the
-    /// thread that shows it.
-    pub(super) fn place_guests_by(&self, place: impl Fn(&[(u32, Seat)]) + Send + 'static) {
-        lock(&self.shared.seats).place = Some(Box::new(place));
+    pub(super) fn set_view_placer(&self, place: impl Fn(&[(u32, ViewPlacement)]) + Send + 'static) {
+        lock(&self.shared.placements).place_views = Some(Box::new(place));
     }
 
-    /// A guest of this number comes; gives what its view is told apart by from any before it.
-    pub(super) fn bring_guest(&mut self, number: u32) -> i64 {
-        self.given += 1;
-        self.serials.push((number, self.given));
-        self.tell_fate(number, Fate::Came);
-        self.given
+    pub(super) fn add_view(&mut self, number: u32) -> i64 {
+        self.last_serial += 1;
+        self.serials.push((number, self.last_serial));
+        self.push_view_event(number, ViewEvent::Added);
+        self.last_serial
     }
 
-    pub(super) fn leave_guest(&mut self, number: u32) {
+    pub(super) fn remove_view(&mut self, number: u32) {
         self.serials.retain(|(known, _)| *known != number);
-        self.tell_fate(number, Fate::Left);
+        self.push_view_event(number, ViewEvent::Removed);
     }
 
-    /// A view has something to show: the frame gets a hole for it, unless it left meanwhile.
-    pub(super) fn guest_drew(&mut self, serial: i64) {
+    pub(super) fn view_drawn(&mut self, serial: i64) {
         let known = self.serials.iter().find(|(_, known)| *known == serial);
         if let Some((number, _)) = known {
-            self.tell_fate(*number, Fate::Drew);
+            self.push_view_event(*number, ViewEvent::Drawn);
             self.present();
         }
     }
 
-    fn tell_fate(&self, number: u32, fate: Fate) {
-        lock(&self.shared.orders).fates.push((number, fate));
+    fn push_view_event(&self, number: u32, fate: ViewEvent) {
+        lock(&self.shared.state).view_events.push((number, fate));
     }
 
-    /// Hands a window over to be drawn in, without waiting for it to be ready.
-    pub(super) fn show(&self, window: Window) {
-        let mut orders = lock(&self.shared.orders);
+    pub(super) fn attach_window(&self, window: Window) {
+        let mut orders = lock(&self.shared.state);
         orders.size = window.size().into();
-        orders.showing = Showing::Coming(window);
+        orders.window = WindowState::Attaching(window);
         drop(orders);
         self.looper.wake();
     }
 
-    /// Takes the window back, and what the GPU held for it: the next frame brings that back.
-    pub(super) fn hide(&self) {
-        let mut orders = lock(&self.shared.orders);
-        if !matches!(orders.showing, Showing::Nothing) {
-            orders.showing = Showing::Leaving;
+    pub(super) fn detach_window(&self) {
+        let mut orders = lock(&self.shared.state);
+        if !matches!(orders.window, WindowState::Detached) {
+            orders.window = WindowState::Detaching;
             self.looper.wake();
-            self.wait_while(orders, |orders| !matches!(orders.showing, Showing::Nothing));
+            self.wait_while(orders, |orders| {
+                !matches!(orders.window, WindowState::Detached)
+            });
         }
     }
 
-    /// Waits for the thread for as long as `busy` says and there is a thread.
-    fn wait_while(&self, mut orders: MutexGuard<'_, Orders>, busy: impl Fn(&Orders) -> bool) {
+    fn wait_while(
+        &self,
+        mut orders: MutexGuard<'_, FrameState>,
+        busy: impl Fn(&FrameState) -> bool,
+    ) {
         while busy(&orders) && !self.is_gone() {
-            let waited = self.shared.done.wait_timeout(orders, URGENT);
+            let waited = self.shared.done.wait_timeout(orders, MAX_SYSTEM_WAIT);
             (orders, _) = waited.unwrap_or_else(PoisonError::into_inner);
         }
     }
 
-    /// The refresh the next frame is begun at, and what it is shown with.
-    pub(super) fn begin_at(&mut self, refresh: Instant, with: With) {
-        lock(&self.shared.orders).begun = Some(refresh);
-        self.with = with;
+    pub(super) fn begin_refresh(&mut self, refresh: Instant, with: KeyboardSync) {
+        lock(&self.shared.state).refresh = Some(refresh);
+        self.keyboard = with;
     }
 
-    /// Has the keyboard moved even if there was nothing to draw for it.
-    pub(super) fn end(&mut self) {
-        if let with @ With::Led { .. } = std::mem::take(&mut self.with) {
-            lock(&self.shared.canvas).with = with;
+    pub(super) fn flush_keyboard(&mut self) {
+        if let with @ KeyboardSync::Driven { .. } = std::mem::take(&mut self.keyboard) {
+            lock(&self.shared.content).keyboard = with;
             self.present();
         }
     }
 
-    /// Whether the thread has yet to begin the last frame the app brought.
     pub(super) fn is_behind(&self) -> bool {
-        let orders = lock(&self.shared.orders);
-        orders.taken < orders.asked
+        let orders = lock(&self.shared.state);
+        orders.started < orders.requested
     }
 
-    /// How long after its refresh a frame is ready to be shown, of late.
-    pub(super) fn takes(&self) -> Duration {
-        let orders = lock(&self.shared.orders);
-        orders.takes + orders.settles
+    pub(super) fn frame_latency(&self) -> Duration {
+        let orders = lock(&self.shared.state);
+        orders.draw_time + orders.present_time
     }
 
-    /// Says that the app will bring a frame on the next refresh, worth waiting a little for.
-    pub(super) fn owe(&self) {
-        lock(&self.shared.orders).owed = true;
+    pub(super) fn announce_frame(&self) {
+        lock(&self.shared.state).is_owed = true;
     }
 
-    /// Waits for the last frame the app brought to be drawn.
-    pub(super) fn finish(&self) {
+    pub(super) fn wait_for_frame(&self) {
         let done = &self.shared.done;
-        let mut orders = lock(&self.shared.orders);
-        orders.hurried = true;
+        let mut orders = lock(&self.shared.state);
+        orders.is_urgent = true;
         done.notify_all();
-        let waited = done.wait_timeout_while(orders, URGENT, |orders| orders.drawn < orders.asked);
-        waited.unwrap_or_else(PoisonError::into_inner).0.hurried = false;
+        let waited = done.wait_timeout_while(orders, MAX_SYSTEM_WAIT, |orders| {
+            orders.finished < orders.requested
+        });
+        waited.unwrap_or_else(PoisonError::into_inner).0.is_urgent = false;
     }
 }
 
 impl Drop for Painter {
     fn drop(&mut self) {
-        lock(&self.shared.orders).quit = true;
+        lock(&self.shared.state).quit = true;
         self.looper.wake();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -433,22 +398,21 @@ impl Drop for Painter {
 impl WindowRenderer for Painter {
     fn resize(&mut self, width: u32, height: u32) {
         if width > 0 && height > 0 {
-            lock(&self.shared.orders).size = (width, height);
+            lock(&self.shared.state).size = (width, height);
         }
     }
 
     fn size(&self) -> (u32, u32) {
-        lock(&self.shared.orders).size
+        lock(&self.shared.state).size
     }
 
-    /// Waits for a window that was just handed over, and for no other.
     fn begin_frame(&mut self) -> FrameStart {
-        let orders = lock(&self.shared.orders);
+        let orders = lock(&self.shared.state);
         self.wait_while(orders, |orders| {
-            matches!(orders.showing, Showing::Coming(_))
+            matches!(orders.window, WindowState::Attaching(_))
         });
-        match lock(&self.shared.orders).showing {
-            Showing::Window => FrameStart::Ready,
+        match lock(&self.shared.state).window {
+            WindowState::Attached => FrameStart::Ready,
             _ => FrameStart::Skip,
         }
     }
@@ -460,14 +424,14 @@ impl WindowRenderer for Painter {
             height,
             scale,
         };
-        let canvas = &mut *lock(&self.shared.canvas);
-        if !matches!(self.with, With::Nothing) {
-            canvas.with = std::mem::take(&mut self.with);
+        let canvas = &mut *lock(&self.shared.content);
+        if !matches!(self.keyboard, KeyboardSync::None) {
+            canvas.keyboard = std::mem::take(&mut self.keyboard);
         }
-        if std::mem::take(&mut canvas.lost) {
-            self.told = ChangeTracker::default();
+        if std::mem::take(&mut canvas.needs_full_scene) {
+            self.tracker = ChangeTracker::default();
         }
-        self.told.collect(scene, viewport, &mut canvas.changes)
+        self.tracker.collect(scene, viewport, &mut canvas.changes)
     }
 
     fn plays_tracks(&self) -> bool {
@@ -475,60 +439,58 @@ impl WindowRenderer for Painter {
     }
 
     fn render(&mut self, clear: Rgba) -> u32 {
-        let mut canvas = lock(&self.shared.canvas);
+        let mut canvas = lock(&self.shared.content);
         canvas.clear = clear;
         canvas.draw_calls
     }
 
     fn present(&mut self) {
         {
-            let mut orders = lock(&self.shared.orders);
-            orders.asked += 1;
-            orders.owed = false;
+            let mut orders = lock(&self.shared.state);
+            orders.requested += 1;
+            orders.is_owed = false;
         }
         self.looper.wake();
     }
 }
 
-/// The thread's side: all that calls the GPU, but to show a frame with the keyboard, and when.
-struct Hand {
+struct PaintLoop {
     shared: Arc<Shared>,
-    quads: Option<QuadRenderer>,
-    hosted: Vec<(u32, bool)>,
+    renderer: Option<QuadRenderer>,
+    native_views: Vec<(u32, bool)>,
     changes: SceneChanges,
     clock: Choreographer,
-    playing: bool,
-    drew: bool,
-    ahead: bool,
+    is_playing: bool,
+    drew_this_refresh: bool,
+    is_frame_ahead: bool,
     drawn_at: Option<Instant>,
     queued: usize,
-    trust: Duration,
+    collect_timeout: Duration,
 }
 
-impl Hand {
-    /// Draws what the app brings as it comes, and every refresh while something is on its way.
-    fn paint(mut self, looper: &ThreadLooper) {
+impl PaintLoop {
+    fn run(mut self, looper: &ThreadLooper) {
         let mut waiting = false;
         loop {
             let polled = match waiting {
-                true => looper.poll_once_timeout(GRACE),
+                true => looper.poll_once_timeout(OWED_FRAME_GRACE),
                 false => looper.poll_once(),
             };
             let late = waiting && matches!(polled, Ok(Poll::Timeout) | Err(_));
             let ticked = self.clock.take_tick().is_some();
-            let Some((brought, owed)) = self.follow_orders() else {
+            let Some((brought, owed)) = self.take_requests() else {
                 return;
             };
             let already = match ticked {
-                true => std::mem::take(&mut self.drew),
-                false => self.drew,
+                true => std::mem::take(&mut self.drew_this_refresh),
+                false => self.drew_this_refresh,
             };
             if brought {
-                self.ahead |= self.playing && already && !ticked;
+                self.is_frame_ahead |= self.is_playing && already && !ticked;
                 waiting = false;
                 self.draw();
-            } else if late || (ticked && self.playing) {
-                let skipped = ticked && std::mem::take(&mut self.ahead);
+            } else if late || (ticked && self.is_playing) {
+                let skipped = ticked && std::mem::take(&mut self.is_frame_ahead);
                 waiting = ticked && owed && !skipped;
                 if skipped || waiting {
                     self.clock.request();
@@ -539,253 +501,243 @@ impl Hand {
         }
     }
 
-    /// Takes and leaves windows; tells if a frame was brought and if one is owed, until the end.
-    fn follow_orders(&mut self) -> Option<(bool, bool)> {
-        let mut orders = lock(&self.shared.orders);
+    fn take_requests(&mut self) -> Option<(bool, bool)> {
+        let mut orders = lock(&self.shared.state);
         loop {
-            let coming = match &orders.showing {
-                Showing::Coming(window) => Some(window.clone()),
-                Showing::Leaving => None,
-                Showing::Nothing | Showing::Window => break,
+            let coming = match &orders.window {
+                WindowState::Attaching(window) => Some(window.clone()),
+                WindowState::Detaching => None,
+                WindowState::Detached | WindowState::Attached => break,
             };
             let size = orders.size;
             drop(orders);
             *lock(&self.shared.surface) = None;
-            self.playing = false;
+            self.is_playing = false;
             if coming.is_none()
-                && let Some(quads) = &mut self.quads
+                && let Some(quads) = &mut self.renderer
             {
                 quads.free_memory();
-                self.lose();
+                self.request_full_scene();
             }
             let attached = coming.map(|window| {
-                let surface = within(c"attach", || self.attach(&window, size))?;
+                let surface = in_span(c"attach", || self.create_surface(&window, size))?;
                 *lock(&self.shared.surface) = Some(surface);
                 Ok::<_, aratu_vulkan::Error>(())
             });
-            orders = lock(&self.shared.orders);
+            orders = lock(&self.shared.state);
             match attached {
                 Some(Ok(())) => {
-                    if matches!(orders.showing, Showing::Coming(_)) {
-                        orders.showing = Showing::Window;
+                    if matches!(orders.window, WindowState::Attaching(_)) {
+                        orders.window = WindowState::Attached;
                     }
                 }
                 Some(Err(error)) => {
                     orders.failure = Some(error.into());
-                    orders.showing = Showing::Nothing;
+                    orders.window = WindowState::Detached;
                 }
-                None => orders.showing = Showing::Nothing,
+                None => orders.window = WindowState::Detached,
             }
             self.shared.done.notify_all();
         }
         let (width, height) = orders.size;
-        let told = (!orders.quit).then_some((orders.drawn < orders.asked, orders.owed));
-        let fates = std::mem::take(&mut orders.fates);
+        let told = (!orders.quit).then_some((orders.finished < orders.requested, orders.is_owed));
+        let fates = std::mem::take(&mut orders.view_events);
         drop(orders);
         for (number, fate) in fates {
-            self.host(number, fate);
+            self.set_native_view(number, fate);
         }
         if let Some(surface) = &mut *lock(&self.shared.surface) {
             surface.resize(width, height);
-            surface.set_translucent(!self.hosted.is_empty());
+            surface.set_translucent(!self.native_views.is_empty());
         }
         told
     }
 
-    /// Keeps up which guests there are, and which of them have a hole.
-    fn host(&mut self, number: u32, fate: Fate) {
-        self.hosted.retain(|(hosted, _)| *hosted != number);
-        if fate != Fate::Left {
-            self.hosted.push((number, fate == Fate::Drew));
+    fn set_native_view(&mut self, number: u32, fate: ViewEvent) {
+        self.native_views.retain(|(hosted, _)| *hosted != number);
+        if fate != ViewEvent::Removed {
+            self.native_views.push((number, fate == ViewEvent::Drawn));
         }
-        if let Some(quads) = &mut self.quads {
-            quads.open(number, fate == Fate::Drew);
+        if let Some(quads) = &mut self.renderer {
+            quads.open(number, fate == ViewEvent::Drawn);
         }
     }
 
-    /// Draws in `window` with what there is, or starts over with the GPU if that does not work.
-    fn attach(
+    fn create_surface(
         &mut self,
         window: &Window,
         (width, height): (u32, u32),
     ) -> Result<RenderSurface, aratu_vulkan::Error> {
         let attach =
             |quads: &QuadRenderer| RenderSurface::new(quads, window.clone(), width, height);
-        if let Some(Ok(surface)) = self.quads.as_ref().map(attach) {
+        if let Some(Ok(surface)) = self.renderer.as_ref().map(attach) {
             return Ok(surface);
         }
         let mut fresh = QuadRenderer::new(&Gpu::new()?)?;
-        for (number, open) in &self.hosted {
+        for (number, open) in &self.native_views {
             fresh.open(*number, *open);
         }
         let surface = attach(&fresh)?;
-        self.quads = Some(fresh);
-        self.lose();
+        self.renderer = Some(fresh);
+        self.request_full_scene();
         Ok(surface)
     }
 
-    /// Has the app tell all of the scene again: what it told so far is not here any more.
-    fn lose(&self) {
-        let canvas = &mut *lock(&self.shared.canvas);
+    fn request_full_scene(&self) {
+        let canvas = &mut *lock(&self.shared.content);
         canvas.changes.clear();
-        canvas.lost = true;
+        canvas.needs_full_scene = true;
     }
 
     fn draw(&mut self) {
-        let _part = trace::part(c"draw");
+        let _part = trace::span(c"draw");
         let asked = {
-            let mut orders = lock(&self.shared.orders);
-            orders.taken = orders.asked;
-            orders.asked
+            let mut orders = lock(&self.shared.state);
+            orders.started = orders.requested;
+            orders.requested
         };
-        let drawn = within(c"render", || self.draw_scene());
-        let shown = drawn.and_then(|with| within(c"show", || self.show(with)));
-        self.drew = true;
+        let drawn = in_span(c"render", || self.draw_scene());
+        let shown = drawn.and_then(|with| in_span(c"show", || self.present(with)));
+        self.drew_this_refresh = true;
         {
-            let mut orders = lock(&self.shared.orders);
-            orders.drawn = asked;
+            let mut orders = lock(&self.shared.state);
+            orders.finished = asked;
             orders.failure = shown.err().map(Error::from).or(orders.failure.take());
         }
         self.shared.done.notify_all();
-        if self.playing {
+        if self.is_playing {
             self.clock.request();
         }
     }
 
-    /// Shows the frame that was drawn, with the keyboard if it is one that makes room for it, and with
-    /// the views of guests if it moves them.
-    fn show(&mut self, with: With) -> Result<(), aratu_vulkan::Error> {
+    fn present(&mut self, with: KeyboardSync) -> Result<(), aratu_vulkan::Error> {
         let apart = self.drawn_at.replace(Instant::now());
-        let apart = apart.is_none_or(|before| before.elapsed() > APART) && !self.playing;
+        let apart =
+            apart.is_none_or(|before| before.elapsed() > ISOLATED_AFTER) && !self.is_playing;
         let queued = std::mem::take(&mut self.queued);
-        let moves = lock(&self.shared.seats).moved;
-        if matches!(with, With::Nothing) && !moves {
+        let moves = lock(&self.shared.placements).changed;
+        if matches!(with, KeyboardSync::None) && !moves {
             self.queued = queued + 1;
             let mut surface = lock(&self.shared.surface);
             surface.as_mut().map_or(Ok(()), RenderSurface::present)?;
             drop(surface);
-            if lock(&self.shared.orders).on_screen.is_some() {
-                self.mark(1);
+            if lock(&self.shared.state).on_first_frame.is_some() {
+                self.mark_sent(1);
             }
             return match apart {
-                true => self.await_frame(),
+                true => self.wait_for_gpu(),
                 false => Ok(()),
             };
         }
         let surface = &self.shared.surface;
         let most = lock(surface).as_ref().map_or(0, RenderSurface::max_queued);
         if queued.min(most) > 0 && !apart {
-            self.mark(queued.min(most));
+            self.mark_sent(queued.min(most));
         }
-        self.await_frame()?;
-        self.await_collected();
+        self.wait_for_gpu()?;
+        self.wait_for_collection();
         let patience = match with {
-            With::Nothing => {
-                lock(&self.shared.orders).held = Some(Held::Guests);
+            KeyboardSync::None => {
+                lock(&self.shared.state).held = Some(HeldFrame::NativeViews);
                 Duration::ZERO
             }
-            With::Led { refresh, moves } => {
-                self.keep_clear(refresh);
-                lock(&self.shared.orders).held = Some(Held::Led);
+            KeyboardSync::Driven { refresh, moves } => {
+                self.avoid_collection(refresh);
+                lock(&self.shared.state).held = Some(HeldFrame::Driven);
                 moves();
-                PATIENCE
+                MAX_COLLECT_WAIT
             }
-            With::Followed(from) => {
-                let mut orders = lock(&self.shared.orders);
-                let from = from - orders.settles;
-                orders.held = Some(Held::Followed(from));
-                from.saturating_duration_since(Instant::now()) + PATIENCE
+            KeyboardSync::Observed(from) => {
+                let mut orders = lock(&self.shared.state);
+                let from = from - orders.present_time;
+                orders.held = Some(HeldFrame::Observed(from));
+                from.saturating_duration_since(Instant::now()) + MAX_COLLECT_WAIT
             }
         };
-        self.hold(patience, |orders| orders.held.is_some());
-        self.shared.show_held();
-        self.mark(1);
+        self.wait_while(patience, |orders| orders.held.is_some());
+        self.shared.present_held();
+        self.mark_sent(1);
         Ok(())
     }
 
-    /// Has the system tell when it has taken so many of the frames it was sent, one at a time.
-    fn mark(&self, times: usize) {
+    fn mark_sent(&self, times: usize) {
         let sent = {
-            let mut orders = lock(&self.shared.orders);
-            orders.sent += 1;
-            orders.sent
+            let mut orders = lock(&self.shared.state);
+            orders.marks_sent += 1;
+            orders.marks_sent
         };
-        collect(Arc::clone(&self.shared), sent, times);
+        notify_collected(Arc::clone(&self.shared), sent, times);
     }
 
-    /// Waits out the moment the system collects what to show, or it could take one of two things.
-    fn keep_clear(&self, refresh: Duration) {
-        let Some(collected) = lock(&self.shared.orders).collected_at else {
+    fn avoid_collection(&self, refresh: Duration) {
+        let Some(collected) = lock(&self.shared.state).collected_at else {
             return;
         };
         let since = collected.elapsed().as_nanos() % refresh.as_nanos().max(1);
         let left = refresh.saturating_sub(Duration::from_nanos(since as u64));
-        if left < CLEAR {
-            std::thread::sleep(left + CLEAR / 4);
+        if left < COLLECT_MARGIN {
+            std::thread::sleep(left + COLLECT_MARGIN / 4);
         }
     }
 
-    /// Waits until the system took the frame before, for less each time it does not tell.
-    fn await_collected(&mut self) {
-        let told = self.hold(self.trust, |orders| orders.collected < orders.sent);
-        self.trust = match told {
-            true => PATIENCE,
-            false => self.trust / 2,
+    fn wait_for_collection(&mut self) {
+        let told = self.wait_while(self.collect_timeout, |orders| {
+            orders.marks_collected < orders.marks_sent
+        });
+        self.collect_timeout = match told {
+            true => MAX_COLLECT_WAIT,
+            false => self.collect_timeout / 2,
         };
     }
 
-    /// Waits as `waits` says unless the app waits for the thread, and tells if it was in time.
-    fn hold(&self, patience: Duration, waits: impl Fn(&Orders) -> bool) -> bool {
-        let orders = lock(&self.shared.orders);
-        let held = |orders: &mut Orders| {
-            let calm = matches!(orders.showing, Showing::Window) && !orders.quit;
-            calm && !orders.hurried && waits(orders)
+    fn wait_while(&self, patience: Duration, waits: impl Fn(&FrameState) -> bool) -> bool {
+        let orders = lock(&self.shared.state);
+        let held = |orders: &mut FrameState| {
+            let calm = matches!(orders.window, WindowState::Attached) && !orders.quit;
+            calm && !orders.is_urgent && waits(orders)
         };
         let waited = self.shared.done.wait_timeout_while(orders, patience, held);
         !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()
     }
 
-    /// Waits until the GPU is through with the last frame, and learns how long one takes.
-    fn await_frame(&self) -> Result<(), aratu_vulkan::Error> {
-        let _part = trace::part(c"gpu");
-        let last = self.quads.as_ref().map(QuadRenderer::last_frame);
+    fn wait_for_gpu(&self) -> Result<(), aratu_vulkan::Error> {
+        let _part = trace::span(c"gpu");
+        let last = self.renderer.as_ref().map(QuadRenderer::last_frame);
         last.map_or(Ok(()), |last| last.wait())?;
-        let mut orders = lock(&self.shared.orders);
-        if let Some(begun) = orders.begun.take() {
-            orders.takes = lately(orders.takes, begun.elapsed());
+        let mut orders = lock(&self.shared.state);
+        if let Some(begun) = orders.refresh.take() {
+            orders.draw_time = smoothed(orders.draw_time, begun.elapsed());
         }
         Ok(())
     }
 
-    /// Draws the scene, if there is something to draw it in, and tells what to show it with.
-    fn draw_scene(&mut self) -> Result<With, aratu_vulkan::Error> {
-        let frame = within(c"acquire", || self.next_frame())?;
+    fn draw_scene(&mut self) -> Result<KeyboardSync, aratu_vulkan::Error> {
+        let frame = in_span(c"acquire", || self.acquire_frame())?;
         let (with, clear) = {
-            let canvas = &mut *lock(&self.shared.canvas);
+            let canvas = &mut *lock(&self.shared.content);
             if frame.is_some() {
                 std::mem::swap(&mut canvas.changes, &mut self.changes);
             }
-            (std::mem::take(&mut canvas.with), canvas.clear)
+            (std::mem::take(&mut canvas.keyboard), canvas.clear)
         };
-        if let (Some(frame), Some(quads)) = (frame, &mut self.quads) {
-            let (changes, seats) = (&mut self.changes, &self.shared.seats);
+        if let (Some(frame), Some(quads)) = (frame, &mut self.renderer) {
+            let (changes, seats) = (&mut self.changes, &self.shared.placements);
             let awaited = |quads: &QuadRenderer| {
-                let moves = lock(seats).follow(quads);
-                moves || !matches!(with, With::Nothing)
+                let moves = lock(seats).update(quads);
+                moves || !matches!(with, KeyboardSync::None)
             };
-            let drawn = within(c"record", || quads.render(&frame, clear, changes, awaited))?;
-            self.playing = quads.is_playing();
-            lock(&self.shared.canvas).draw_calls = drawn;
+            let drawn = in_span(c"record", || quads.render(&frame, clear, changes, awaited))?;
+            self.is_playing = quads.is_playing();
+            lock(&self.shared.content).draw_calls = drawn;
         }
         Ok(with)
     }
 
-    /// An image of the window, unless the scene was told for a window of another size.
-    fn next_frame(&mut self) -> Result<Option<Frame>, aratu_vulkan::Error> {
-        let Some(quads) = &self.quads else {
+    fn acquire_frame(&mut self) -> Result<Option<Frame>, aratu_vulkan::Error> {
+        let Some(quads) = &self.renderer else {
             return Ok(None);
         };
-        let told = lock(&self.shared.canvas).changes.viewport();
+        let told = lock(&self.shared.content).changes.viewport();
         let told = told.or(quads.viewport());
         let mut surface = lock(&self.shared.surface);
         let size = told.map(|told| (told.width, told.height));
@@ -796,7 +748,7 @@ impl Hand {
             return Ok(None);
         };
         quads.blocking_frame().wait()?;
-        for _ in 0..TRIES {
+        for _ in 0..ACQUIRE_ATTEMPTS {
             match surface.acquire()? {
                 Acquired::Frame(frame) => return Ok(Some(frame)),
                 Acquired::Retry => {}

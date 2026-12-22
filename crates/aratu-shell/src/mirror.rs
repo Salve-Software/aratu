@@ -1,24 +1,21 @@
 use crate::{EditState, Keyboard, TextInput};
 
-/// What the platform's editor last held, so that nothing it said is said back to it.
 #[derive(Debug, Default)]
-pub(crate) struct Mirror {
+pub(crate) struct EditorMirror {
     state: Option<EditState>,
     kind: (Keyboard, [bool; 3]),
     menu: Option<[f32; 4]>,
     loupe: Option<[f32; 4]>,
 }
 
-/// Something the platform shows over the text, and what it is over; `None` when it has to go.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Aid {
+pub(crate) enum EditorOverlay {
     Menu(Option<[f32; 4]>),
     Loupe(Option<[f32; 4]>),
 }
 
-impl Mirror {
-    /// The field to give the platform's editor, unless it holds it already.
-    pub(crate) fn follow<'a>(&mut self, input: &'a TextInput) -> Option<&'a TextInput> {
+impl EditorMirror {
+    pub(crate) fn changed_input<'a>(&mut self, input: &'a TextInput) -> Option<&'a TextInput> {
         let kind = (
             input.keyboard,
             [input.secure, input.multiline, input.read_only],
@@ -31,14 +28,16 @@ impl Mirror {
         Some(input)
     }
 
-    /// What to show over the text of a field, or of none, and what to put away, when it changed.
-    pub(crate) fn follow_aids(&mut self, input: Option<&TextInput>) -> impl Iterator<Item = Aid> {
+    pub(crate) fn changed_overlays(
+        &mut self,
+        input: Option<&TextInput>,
+    ) -> impl Iterator<Item = EditorOverlay> {
         let menu = input.and_then(|input| input.menu);
         let loupe = input.and_then(|input| input.loupe);
         let menu_changed = std::mem::replace(&mut self.menu, menu) != menu;
         let loupe_changed = std::mem::replace(&mut self.loupe, loupe) != loupe;
-        let menu = menu_changed.then_some(Aid::Menu(menu));
-        let loupe = loupe_changed.then_some(Aid::Loupe(loupe));
+        let menu = menu_changed.then_some(EditorOverlay::Menu(menu));
+        let loupe = loupe_changed.then_some(EditorOverlay::Loupe(loupe));
         loupe.into_iter().chain(menu)
     }
 
@@ -46,7 +45,6 @@ impl Mirror {
         self.state = Some(state.clone());
     }
 
-    /// What the field holds once `text` is in place of a range of it, in UTF-16 units.
     #[cfg_attr(
         target_os = "android",
         expect(
@@ -54,7 +52,7 @@ impl Mirror {
             reason = "Android's input methods edit a field of their own"
         )
     )]
-    pub(crate) fn replaced(&self, text: &str, over: [i32; 2]) -> Option<EditState> {
+    pub(crate) fn with_replacement(&self, text: &str, over: [i32; 2]) -> Option<EditState> {
         let held = &self.state.as_ref()?.text;
         let [one, other] = over.map(|at| byte_at(held, at));
         let (from, to) = (one.min(other), one.max(other));
@@ -76,7 +74,6 @@ impl Mirror {
     }
 }
 
-/// Where a place in UTF-16 units is in bytes; one inside a character counts as its end.
 fn byte_at(text: &str, units: i32) -> usize {
     let mut seen = 0;
     for (at, character) in text.char_indices() {
@@ -89,7 +86,6 @@ fn byte_at(text: &str, units: i32) -> usize {
 }
 
 impl EditState {
-    /// Takes offsets in UTF-16 units, as platforms give them.
     pub(crate) fn from_utf16(
         text: String,
         [anchor, cursor]: [i32; 2],
@@ -108,12 +104,10 @@ impl EditState {
         }
     }
 
-    /// The anchor and the cursor in UTF-16 units.
     pub(crate) fn selection_in_utf16(&self) -> [i32; 2] {
         [self.anchor, self.cursor].map(|at| self.units_before(at))
     }
 
-    /// The composition in UTF-16 units.
     #[cfg_attr(
         any(target_os = "android", target_os = "ios"),
         expect(
@@ -161,80 +155,89 @@ mod tests {
 
     #[test]
     fn what_the_editor_said_is_not_said_back() {
-        let mut mirror = Mirror::default();
-        assert_eq!(mirror.follow(&input("a")), Some(&input("a")));
-        assert_eq!(mirror.follow(&input("a")), None);
+        let mut mirror = EditorMirror::default();
+        assert_eq!(mirror.changed_input(&input("a")), Some(&input("a")));
+        assert_eq!(mirror.changed_input(&input("a")), None);
         let secure = TextInput {
             secure: true,
             ..input("a")
         };
-        assert!(mirror.follow(&secure).is_some(), "another kind of field");
-        assert!(mirror.follow(&input("a")).is_some());
+        assert!(
+            mirror.changed_input(&secure).is_some(),
+            "another kind of field"
+        );
+        assert!(mirror.changed_input(&input("a")).is_some());
         let read_only = TextInput {
             read_only: true,
             ..input("a")
         };
         assert!(
-            mirror.follow(&read_only).is_some(),
+            mirror.changed_input(&read_only).is_some(),
             "one that takes no writing"
         );
-        assert!(mirror.follow(&input("a")).is_some());
+        assert!(mirror.changed_input(&input("a")).is_some());
 
         mirror.heard(&input("ab").state);
-        assert_eq!(mirror.follow(&input("ab")), None);
-        assert!(mirror.follow(&input("")).is_some(), "the app cleared it");
+        assert_eq!(mirror.changed_input(&input("ab")), None);
+        assert!(
+            mirror.changed_input(&input("")).is_some(),
+            "the app cleared it"
+        );
     }
 
     #[test]
     fn a_menu_and_a_loupe_are_told_when_they_come_move_and_go() {
         let (here, there) = (Some([1.0; 4]), Some([2.0; 4]));
-        let mut mirror = Mirror::default();
+        let mut mirror = EditorMirror::default();
         let mut follow = |menu, loupe| {
             let input = TextInput {
                 menu,
                 loupe,
                 ..input("a")
             };
-            mirror.follow_aids(Some(&input)).collect::<Vec<_>>()
+            mirror.changed_overlays(Some(&input)).collect::<Vec<_>>()
         };
         assert_eq!(follow(None, None), []);
-        assert_eq!(follow(None, here), [Aid::Loupe(here)]);
-        assert_eq!(follow(None, there), [Aid::Loupe(there)]);
-        assert_eq!(follow(here, None), [Aid::Loupe(None), Aid::Menu(here)]);
+        assert_eq!(follow(None, here), [EditorOverlay::Loupe(here)]);
+        assert_eq!(follow(None, there), [EditorOverlay::Loupe(there)]);
+        assert_eq!(
+            follow(here, None),
+            [EditorOverlay::Loupe(None), EditorOverlay::Menu(here)]
+        );
         assert_eq!(follow(here, None), []);
         assert_eq!(
-            mirror.follow_aids(None).collect::<Vec<_>>(),
-            [Aid::Menu(None)]
+            mirror.changed_overlays(None).collect::<Vec<_>>(),
+            [EditorOverlay::Menu(None)]
         );
 
         let shown = TextInput {
             menu: here,
             ..input("a")
         };
-        assert_eq!(mirror.follow_aids(Some(&shown)).count(), 1);
+        assert_eq!(mirror.changed_overlays(Some(&shown)).count(), 1);
         mirror.menu_closed();
-        let closed = mirror.follow_aids(Some(&input("a"))).count();
+        let closed = mirror.changed_overlays(Some(&input("a"))).count();
         assert_eq!(closed, 0, "the platform put it away");
-        assert_eq!(mirror.follow_aids(Some(&shown)).count(), 1);
+        assert_eq!(mirror.changed_overlays(Some(&shown)).count(), 1);
     }
 
     #[test]
     fn a_closed_editor_is_told_again() {
-        let mut mirror = Mirror::default();
-        mirror.follow(&input("a"));
+        let mut mirror = EditorMirror::default();
+        mirror.changed_input(&input("a"));
         mirror.close();
-        assert!(mirror.follow(&input("a")).is_some());
+        assert!(mirror.changed_input(&input("a")).is_some());
     }
 
     #[test]
     fn an_input_method_writes_over_a_range_of_what_the_field_holds() {
-        let mut mirror = Mirror::default();
-        assert_eq!(mirror.replaced("\u{e9}", [0, 1]), None, "no field");
+        let mut mirror = EditorMirror::default();
+        assert_eq!(mirror.with_replacement("\u{e9}", [0, 1]), None, "no field");
         mirror.heard(&input("\u{1f980}cafe").state);
-        let written = mirror.replaced("\u{e9}", [5, 6]).expect("a field");
+        let written = mirror.with_replacement("\u{e9}", [5, 6]).expect("a field");
         assert_eq!(written.text, "\u{1f980}caf\u{e9}");
         assert_eq!((written.anchor, written.cursor), (9, 9));
-        let past = mirror.replaced("!", [9, 6]).expect("a field");
+        let past = mirror.with_replacement("!", [9, 6]).expect("a field");
         assert_eq!(past.text, "\u{1f980}cafe!", "a range past the end");
     }
 

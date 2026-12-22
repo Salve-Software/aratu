@@ -170,7 +170,7 @@ fn keys_move_and_select_but_write_nothing() {
     }
     text_input::key(Key::Enter, COMMAND);
     text_input::key(Key::Character('x'), COMMAND);
-    access::perform(access::elements()[0].id, AccessAction::Write("x".into()));
+    access::perform(access::elements()[0].id, AccessAction::SetText("x".into()));
     flush(&mut scene);
     assert_eq!(value.get(), TEXT);
     assert!(!submitted.get());

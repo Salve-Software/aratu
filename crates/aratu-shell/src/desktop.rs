@@ -1,4 +1,4 @@
-//! The shell where no host of our own runs the window: winit's, drawn through wgpu.
+//! The shell of the other desktop systems, with winit and wgpu.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -13,25 +13,24 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as Logical, ModifiersState, NamedKey};
 use winit::window::{Theme, Window, WindowId};
 
-use crate::session::{Session, Step};
+use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::{
-    App, Appearance, Backend, Config, Error, Input, Insets, Key, Life, Modifiers, Pointer, View,
-    Waker,
+    App, AppState, Appearance, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer,
+    View, Waker,
 };
 
 const WHEEL_LINE: f32 = 40.0;
 
-/// What a `Waker` sends the event loop from another thread.
 #[derive(Clone, Copy, Debug)]
-struct Wake;
+struct WakeEvent;
 
 pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let event_loop = EventLoop::with_user_event().build()?;
     let proxy = Mutex::new(event_loop.create_proxy());
     let waker = Waker::new(move || {
         if let Ok(proxy) = proxy.lock() {
-            let _ = proxy.send_event(Wake);
+            let _ = proxy.send_event(WakeEvent);
         }
     });
     let mut runner = Runner {
@@ -67,12 +66,12 @@ fn create_renderer(
     }
 }
 
-struct Gfx {
+struct WindowGraphics {
     window: Arc<Window>,
     renderer: Box<dyn WindowRenderer>,
 }
 
-impl Gfx {
+impl WindowGraphics {
     fn view(&self, config: &Config) -> View {
         let size = self.window.inner_size();
         let scale = self.window.scale_factor() as f32;
@@ -92,7 +91,7 @@ impl Gfx {
 
 struct Runner<A> {
     session: Session<A>,
-    gfx: Option<Gfx>,
+    gfx: Option<WindowGraphics>,
     started: bool,
     focused: bool,
     occluded: bool,
@@ -102,7 +101,6 @@ struct Runner<A> {
     failure: Option<Error>,
 }
 
-/// What a press means to an app: a named key, or a character with the platform's command key.
 fn key_of(event: &KeyEvent, modifiers: Modifiers) -> Option<Key> {
     Some(match &event.logical_key {
         Logical::Named(NamedKey::Backspace) => Key::Backspace,
@@ -121,8 +119,7 @@ fn key_of(event: &KeyEvent, modifiers: Modifiers) -> Option<Key> {
     })
 }
 
-/// The text a press types, unless a shortcut takes it or it is a control character.
-fn typed(event: &KeyEvent, modifiers: Modifiers) -> Option<String> {
+fn typed_text(event: &KeyEvent, modifiers: Modifiers) -> Option<String> {
     let text = event.text.as_ref()?;
     let printable = !modifiers.command && !text.chars().any(char::is_control);
     printable.then(|| text.to_string())
@@ -141,7 +138,7 @@ fn modifiers_of(state: ModifiersState) -> Modifiers {
 }
 
 impl<A: App> Runner<A> {
-    fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx, Error> {
+    fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<WindowGraphics, Error> {
         let config = self.session.config();
         let (width, height) = config.size;
         let attributes = Window::default_attributes()
@@ -152,7 +149,7 @@ impl<A: App> Runner<A> {
 
         let size = window.inner_size();
         let renderer = create_renderer(config.backend, &window, size.width, size.height)?;
-        Ok(Gfx { window, renderer })
+        Ok(WindowGraphics { window, renderer })
     }
 
     fn dispatch(&mut self, input: Input) {
@@ -161,20 +158,18 @@ impl<A: App> Runner<A> {
         if self.session.input(view, input) {
             self.schedule();
         }
-        self.settle();
+        self.apply_requests();
     }
 
-    /// Tells the app where it stands, from whether its window has the keys and can be seen.
-    fn live(&mut self) {
-        self.dispatch(Input::Life(match (self.occluded, self.focused) {
-            (true, _) => Life::Hidden,
-            (false, true) => Life::Active,
-            (false, false) => Life::Inactive,
+    fn update_app_state(&mut self) {
+        self.dispatch(Input::AppState(match (self.occluded, self.focused) {
+            (true, _) => AppState::Hidden,
+            (false, true) => AppState::Active,
+            (false, false) => AppState::Inactive,
         }));
     }
 
-    /// Tells what a trackpad enlarged by `scale` or turned under the cursor since it last did.
-    fn spread(&mut self, phase: TouchPhase, scale: f32, turn: f32) {
+    fn pinch(&mut self, phase: TouchPhase, scale: f32, turn: f32) {
         let (x, y) = self.cursor;
         self.dispatch(match phase {
             TouchPhase::Started | TouchPhase::Moved => Input::Pinch { x, y, scale, turn },
@@ -193,15 +188,14 @@ impl<A: App> Runner<A> {
         let view = gfx.view(self.session.config());
         let step = self.session.frame(gfx.renderer.as_mut(), view, &mut |_| {});
         match step {
-            Step::Drawn { more: true } | Step::Retry => gfx.window.request_redraw(),
-            Step::Drawn { more: false } | Step::Skipped => {}
-            Step::Finished => event_loop.exit(),
+            FrameOutcome::Drawn { more: true } | FrameOutcome::Retry => gfx.window.request_redraw(),
+            FrameOutcome::Drawn { more: false } | FrameOutcome::Skipped => {}
+            FrameOutcome::Finished => event_loop.exit(),
         }
-        self.settle();
+        self.apply_requests();
     }
 
-    /// Carries out what the app asked during its last call: a later frame and text input.
-    fn settle(&mut self) {
+    fn apply_requests(&mut self) {
         if let Some(at) = self.session.take_frame_at() {
             self.wake_at = Some(self.wake_at.map_or(at, |earlier| earlier.min(at)));
         }
@@ -223,8 +217,8 @@ impl<A: App> Runner<A> {
     }
 }
 
-impl<A: App> ApplicationHandler<Wake> for Runner<A> {
-    fn user_event(&mut self, _: &ActiveEventLoop, _: Wake) {
+impl<A: App> ApplicationHandler<WakeEvent> for Runner<A> {
+    fn user_event(&mut self, _: &ActiveEventLoop, _: WakeEvent) {
         self.dispatch(Input::Woken);
     }
 
@@ -268,7 +262,7 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
 
         match event {
             WindowEvent::CloseRequested => {
-                self.dispatch(Input::Life(Life::Hidden));
+                self.dispatch(Input::AppState(AppState::Hidden));
                 event_loop.exit();
             }
             WindowEvent::RedrawRequested => self.draw(event_loop),
@@ -324,7 +318,7 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
                 let modifiers = self.modifiers;
                 if event.logical_key == Logical::Named(NamedKey::BrowserBack) {
                     self.dispatch(Input::Back);
-                } else if let Some(text) = typed(&event, modifiers) {
+                } else if let Some(text) = typed_text(&event, modifiers) {
                     self.dispatch(Input::Text(text));
                 } else if let Some(key) = key_of(&event, modifiers) {
                     self.dispatch(Input::Key { key, modifiers });
@@ -344,21 +338,21 @@ impl<A: App> ApplicationHandler<Wake> for Runner<A> {
             }
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
-                self.live();
+                self.update_app_state();
             }
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
-                self.live();
+                self.update_app_state();
                 if let Some(gfx) = self.gfx.as_mut().filter(|_| occluded) {
                     gfx.renderer.free_memory();
                 }
             }
             WindowEvent::PinchGesture { delta, phase, .. } => {
                 let grown = 1.0 + delta as f32;
-                self.spread(phase, if grown > 0.0 { grown } else { 1.0 }, 0.0);
+                self.pinch(phase, if grown > 0.0 { grown } else { 1.0 }, 0.0);
             }
             WindowEvent::RotationGesture { delta, phase, .. } => {
-                self.spread(phase, 1.0, -delta.to_radians());
+                self.pinch(phase, 1.0, -delta.to_radians());
             }
             WindowEvent::Touch(touch) => {
                 let (x, y) = (

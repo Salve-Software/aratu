@@ -68,13 +68,11 @@ mod mac {
         ));
     }
 
-    /// Whether that is where the click was: AppKit adds the fraction of where the mouse really is.
     fn near([x, y]: [f32; 2]) -> bool {
         (x - 30.0).abs() < 1.0 && (y - 20.0).abs() < 1.0
     }
 
-    /// Keeps what it hears, and posts its next event with each frame.
-    struct Listener(Rc<RefCell<Vec<Input>>>);
+        struct Listener(Rc<RefCell<Vec<Input>>>);
 
     fn field(text: &str) -> TextInput {
         TextInput {

@@ -2,7 +2,7 @@ use aratu_metal::host::{FieldText, after_host};
 use aratu_metal::uikit::{self, FieldTraits};
 
 use super::State;
-use crate::mirror::{Aid, Mirror};
+use crate::mirror::{EditorMirror, EditorOverlay};
 use crate::stats::Report;
 use crate::{App, Config, Error, Keyboard, TextInput};
 
@@ -11,7 +11,6 @@ pub(super) use aratu_metal::uikit::{
     refresh,
 };
 
-/// The `UIKeyboardType` of a kind of field.
 fn keyboard_type(keyboard: Keyboard) -> isize {
     match keyboard {
         Keyboard::Text => 0,
@@ -23,8 +22,7 @@ fn keyboard_type(keyboard: Keyboard) -> isize {
     }
 }
 
-/// Edits a field, or none any more, and shows what helps with it: UIKit tells the host meanwhile.
-fn show_editing(edit: Option<Option<TextInput>>, aids: Vec<Aid>) {
+fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
     match edit {
         Some(Some(input)) => {
             let field = FieldText {
@@ -46,31 +44,31 @@ fn show_editing(edit: Option<Option<TextInput>>, aids: Vec<Aid>) {
     }
     for aid in aids {
         match aid {
-            Aid::Menu(Some(area)) => uikit::show_menu(area),
-            Aid::Menu(None) => uikit::hide_menu(),
-            Aid::Loupe(Some(caret)) => uikit::show_loupe(caret),
-            Aid::Loupe(None) => uikit::hide_loupe(),
+            EditorOverlay::Menu(Some(area)) => uikit::show_menu(area),
+            EditorOverlay::Menu(None) => uikit::hide_menu(),
+            EditorOverlay::Loupe(Some(caret)) => uikit::show_loupe(caret),
+            EditorOverlay::Loupe(None) => uikit::hide_loupe(),
         }
     }
 }
 
-/// Has UIKit edit the field that takes text now, if one does, unless it holds it already.
-pub(super) fn follow(mirror: &mut Mirror, input: Option<TextInput>) {
-    let aids: Vec<Aid> = mirror.follow_aids(input.as_ref()).collect();
+pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
+    let aids: Vec<EditorOverlay> = mirror.changed_overlays(input.as_ref()).collect();
     let edit = match input {
-        Some(input) => mirror.follow(&input).map(|input| Some(input.clone())),
+        Some(input) => mirror
+            .changed_input(&input)
+            .map(|input| Some(input.clone())),
         None => {
             mirror.close();
             Some(None)
         }
     };
     if edit.is_some() || !aids.is_empty() {
-        after_host(move || show_editing(edit, aids));
+        after_host(move || update_editor(edit, aids));
     }
 }
 
-/// Ends the app, which on iOS has nowhere to return to: prints what its frames took.
-pub(super) fn end(outcome: Result<Report, Error>) {
+pub(super) fn finish(outcome: Result<Report, Error>) {
     let code = match outcome {
         Ok(report) => {
             println!("{}", report.to_json());

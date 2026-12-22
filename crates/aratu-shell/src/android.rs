@@ -1,4 +1,4 @@
-//! The shell in an Android activity: its window, a frame per vsync, touches, keys and text.
+//! The shell of an Android activity.
 
 mod painter;
 
@@ -16,33 +16,28 @@ use aratu_android::{
 use aratu_render::WindowRenderer;
 use aratu_scene::{HitArea, Rgba};
 
-use self::painter::{Painter, With};
-use crate::mirror::{Aid, Mirror};
-use crate::native::News;
-use crate::numbers::Numbers;
-use crate::openings::{Openings, around, inside};
-use crate::seats::Seat;
-use crate::session::{Session, Step};
-use crate::slide::Slide;
+use self::painter::{KeyboardSync, Painter};
+use crate::mirror::{EditorMirror, EditorOverlay};
+use crate::native::NativeViewChange;
+use crate::numbers::AccessIds;
+use crate::openings::{TouchRegion, inner_pixels, outer_pixels};
+use crate::seats::ViewPlacement;
+use crate::session::{FrameOutcome, Session};
+use crate::slide::KeyboardAnimation;
 use crate::stats::Report;
 use crate::{
-    Access, AccessAction, App, Appearance, BackPreview, Config, EditState, Error, Input, Insets,
-    Key, Keyboard, Life, Modifiers, Pointer, Role, TextInput, View, Waker,
+    Access, AccessAction, App, AppState, Appearance, BackPreview, Config, EditState, Error, Input,
+    Insets, Key, Keyboard, Modifiers, Pointer, Role, TextInput, View, Waker,
 };
 
 const WHEEL_LINE: f32 = 40.0;
-/// How long after a frame the next begins as it is asked for, and not with a refresh.
-const REST: Duration = Duration::from_millis(40);
-/// How many refreshes a keyboard the app leads goes on by at most, for a frame that took longer.
-const STRIDE: u32 = 3;
-/// How many refreshes more than the next a frame is drawn ahead of a keyboard the system moves.
-const AHEAD: u32 = 3;
-/// Pixels per point at the density the system calls medium.
+const IMMEDIATE_FRAME_AFTER: Duration = Duration::from_millis(40);
+const MAX_KEYBOARD_STEP: u32 = 3;
+const MAX_FRAMES_AHEAD: u32 = 3;
 const MEDIUM_DPI: f32 = 160.0;
 
-aratu_android::on_launch!(Painter::get_ready);
+aratu_android::on_launch!(Painter::prewarm);
 
-/// The activity to run in; opening the app again gives the process a new one.
 static ACTIVITY: RwLock<Option<AndroidApp>> = RwLock::new(None);
 
 pub(crate) fn set_activity(activity: AndroidApp) {
@@ -65,15 +60,15 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         })
     };
     let mut session = Session::new(config, app, waker);
-    let (looper, cue) = (activity.create_waker(), painter.cue());
-    let show = move |refresh| cue.give(refresh);
+    let (looper, cue) = (activity.create_waker(), painter.present_trigger());
+    let show = move |refresh| cue.keyboard_moved(refresh);
     let bridge = Bridge::connect(&activity, move || looper.wake(), show);
     if let Some(link) = bridge.as_ref().and_then(Bridge::link) {
-        session.open(&link);
+        session.open_link(&link);
     }
     let bridge = bridge.map(Arc::new);
     if let Some(bridge) = bridge.clone() {
-        painter.place_guests_by(move |seats| bridge.place_guests(&seats_for(seats)));
+        painter.set_view_placer(move |seats| bridge.place_guests(&to_placements(seats)));
     }
     let mut runner = Runner {
         activity: activity.clone(),
@@ -82,52 +77,52 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         session,
         window: None,
         painter,
-        edges: None,
-        seen: None,
-        at_once: false,
-        begun_at: None,
-        slide: None,
+        insets: None,
+        last_view: None,
+        draw_now: false,
+        frame_started: None,
+        keyboard: None,
         drawn_for: Instant::now(),
         refresh: Duration::ZERO,
-        mirror: Mirror::default(),
-        back: false,
+        mirror: EditorMirror::default(),
+        can_go_back: false,
         started: false,
         running: true,
-        has_input: false,
+        input_available: false,
         accent: None,
         wake_at: None,
-        reading: false,
-        numbers: Numbers::default(),
-        openings: Openings::default(),
-        touched: None,
+        is_reader_on: false,
+        access_ids: AccessIds::default(),
+        touch_region: TouchRegion::default(),
+        touched_view: None,
         failure: None,
         text_scale: 1.0,
     };
-    runner.tint_bars();
+    runner.update_bar_icons();
     runner.text_scale = runner
         .bridge
         .as_ref()
         .map_or(1.0, |bridge| bridge.font_scale());
     while runner.running {
-        activity.poll_events(runner.patience(), |event| {
+        activity.poll_events(runner.poll_timeout(), |event| {
             if let PollEvent::Main(event) = event {
-                runner.follow(&event);
+                runner.handle_main_event(&event);
             }
         });
         runner.take_input();
-        runner.hear();
+        runner.take_java_events();
         if woken.swap(false, Ordering::Acquire) {
             runner.dispatch(Input::Woken);
         }
         if runner.is_due() {
-            runner.go_on();
+            runner.run_due();
         }
-        if std::mem::take(&mut runner.at_once) {
-            runner.tick(Instant::now());
+        if std::mem::take(&mut runner.draw_now) {
+            runner.draw_for_refresh(Instant::now());
         } else if let Some(refresh) = runner.clock.take_tick() {
-            runner.tick(refresh);
+            runner.draw_for_refresh(refresh);
         }
-        runner.read_out();
+        runner.send_access_changes();
     }
     runner.close();
     match runner.failure {
@@ -136,9 +131,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     }
 }
 
-/// Where guests go as the activity takes it.
-fn seats_for(seats: &[(u32, Seat)]) -> Vec<aratu_android::Seat> {
-    let seat = |(number, seat): &(u32, Seat)| aratu_android::Seat {
+fn to_placements(seats: &[(u32, ViewPlacement)]) -> Vec<aratu_android::Seat> {
+    let seat = |(number, seat): &(u32, ViewPlacement)| aratu_android::Seat {
         number: *number,
         size: seat.size,
         part: seat.part,
@@ -147,8 +141,7 @@ fn seats_for(seats: &[(u32, Seat)]) -> Vec<aratu_android::Seat> {
     seats.iter().map(seat).collect()
 }
 
-/// What is read as the activity takes it, each under its number.
-fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
+fn access_items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
     let pixels = |points: f64| (points * f64::from(scale)).round() as i32;
     let item = |(access, number): (&Access, &i32)| {
         let [x, y, width, height] = access.frame.map(f64::from);
@@ -157,15 +150,15 @@ fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
         let selection = field.and_then(|field| field.selection);
         let state = access.state;
         let marks = [
-            scroll.is_some_and(|scroll| scroll.across),
+            scroll.is_some_and(|scroll| scroll.horizontal),
             selection.is_some(),
             field.is_some_and(|field| field.secure),
             field.is_some_and(|field| field.multiline),
             state.checked.is_some(),
             state.checked == Some(true),
-            state.off,
-            state.picked,
-            state.steps,
+            state.disabled,
+            state.selected,
+            state.adjustable,
         ];
         let marks = marks.map(i32::from);
         Item {
@@ -180,7 +173,7 @@ fn items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
                 Role::Scroll => 5,
             },
             marks: (marks.iter().enumerate()).fold(0, |all, (at, mark)| all | mark << at),
-            inside: access.inside.map_or(-1, |at| at as i32),
+            inside: access.scroller.map_or(-1, |at| at as i32),
             scrolled: scroll.map_or([0, 0], |to| [to.scrolled, to.extent].map(pixels)),
             selected: selection.map_or([0, 0], |ends| ends.map(|at| at as i32)),
             listed: [
@@ -207,80 +200,78 @@ struct Runner<A> {
     session: Session<A>,
     window: Option<Window>,
     painter: Painter,
-    edges: Option<[i32; 4]>,
-    seen: Option<View>,
-    at_once: bool,
-    begun_at: Option<Instant>,
-    slide: Option<Slide>,
+    insets: Option<[i32; 4]>,
+    last_view: Option<View>,
+    draw_now: bool,
+    frame_started: Option<Instant>,
+    keyboard: Option<KeyboardAnimation>,
     drawn_for: Instant,
     refresh: Duration,
-    mirror: Mirror,
-    back: bool,
+    mirror: EditorMirror,
+    can_go_back: bool,
     started: bool,
     running: bool,
-    has_input: bool,
+    input_available: bool,
     accent: Option<char>,
     wake_at: Option<Instant>,
-    reading: bool,
-    numbers: Numbers,
-    openings: Openings,
-    touched: Option<u32>,
+    is_reader_on: bool,
+    access_ids: AccessIds,
+    touch_region: TouchRegion,
+    touched_view: Option<u32>,
     failure: Option<Error>,
     text_scale: f32,
 }
 
 impl<A: App> Runner<A> {
-    /// How long to wait for something to happen; for ever, when nothing is due.
-    fn patience(&self) -> Option<Duration> {
-        if self.at_once {
+    fn poll_timeout(&self) -> Option<Duration> {
+        if self.draw_now {
             return Some(Duration::ZERO);
         }
-        let news_at = self.session.news_at().filter(|_| self.tells());
+        let news_at = self
+            .session
+            .next_access_change()
+            .filter(|_| self.has_screen_reader());
         let next = [self.wake_at, news_at].into_iter().flatten().min()?;
         Some(next.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
     }
 
-    /// Whether a service reads the screen and the app began, so that there is something to tell.
-    fn tells(&self) -> bool {
-        self.reading && self.started
+    fn has_screen_reader(&self) -> bool {
+        self.is_reader_on && self.started
     }
 
-    /// Tells the services that read the screen what is on it, when that changed.
-    fn read_out(&mut self) {
+    fn send_access_changes(&mut self) {
         let scale = self.scale();
-        let Some(bridge) = self.bridge.as_ref().filter(|_| self.tells()) else {
+        let Some(bridge) = self.bridge.as_ref().filter(|_| self.has_screen_reader()) else {
             return;
         };
-        if let Some(read) = self.session.news(Instant::now()) {
-            let numbers = self.numbers.follow(read);
-            let items = items(read, &numbers, scale);
-            bridge.show_items(&items, self.session.take_screen());
+        if let Some(read) = self.session.access_changes(Instant::now()) {
+            let numbers = self.access_ids.assign(read);
+            let items = access_items(read, &numbers, scale);
+            bridge.show_items(&items, self.session.take_screen_change());
         }
     }
 
-    /// Does for a service what it asks of what goes by a number.
-    fn assist(&mut self, number: i32, action: AccessAction) {
-        let id = match self.numbers.id(number) {
+    fn perform_access_action(&mut self, number: i32, action: AccessAction) {
+        let id = match self.access_ids.id(number) {
             Some(id) => id,
-            None if matches!(action, AccessAction::Mark { .. }) => 0,
+            None if matches!(action, AccessAction::SetFocusRing { .. }) => 0,
             None => return,
         };
         let Some(window) = &self.window else { return };
         let view = self.view(window);
-        if self.session.assist(view, id, action) {
-            self.ask_for_frame();
+        if self.session.perform_access_action(view, id, action) {
+            self.request_frame();
         }
-        self.settle();
+        self.apply_requests();
     }
 
     fn is_due(&mut self) -> bool {
         self.wake_at.take_if(|at| *at <= Instant::now()).is_some()
     }
 
-    /// Has the app do what was due by now: in a frame, or without one while nothing shows it.
-    fn go_on(&mut self) {
+    fn run_due(&mut self) {
         match self.window {
-            Some(_) => self.ask_for_frame(),
+            Some(_) => self.request_frame(),
             None => self.dispatch(Input::Woken),
         }
     }
@@ -290,9 +281,8 @@ impl<A: App> Runner<A> {
         density.map_or(1.0, |dpi| dpi as f32 / MEDIUM_DPI)
     }
 
-    /// What the system covers at the left, top, right and bottom of the window, in pixels.
-    fn covered(&self, [width, height]: [i32; 2]) -> [i32; 4] {
-        self.edges.unwrap_or_else(|| {
+    fn insets_in(&self, [width, height]: [i32; 2]) -> [i32; 4] {
+        self.insets.unwrap_or_else(|| {
             let rect = self.activity.content_rect();
             match rect.right > rect.left && rect.bottom > rect.top {
                 true => [
@@ -306,7 +296,6 @@ impl<A: App> Runner<A> {
         })
     }
 
-    /// Whether the system shows things light or dark now.
     fn system_appearance(&self) -> Appearance {
         match aratu_android::is_dark(&self.activity) {
             true => Appearance::Dark,
@@ -314,8 +303,7 @@ impl<A: App> Runner<A> {
         }
     }
 
-    /// Has the icons of the system bars stand out from the window's color in the app's appearance.
-    fn tint_bars(&self) {
+    fn update_bar_icons(&self) {
         let config = self.session.config();
         let background = config.background_in(config.appearance_in(self.system_appearance()));
         if let Some(bridge) = &self.bridge {
@@ -327,9 +315,9 @@ impl<A: App> Runner<A> {
         let size = window.size();
         let scale = self.scale();
         let [width, height] = size.map(|side| side as f32 / scale);
-        let mut covered = self.covered(size.map(|side| side as i32));
-        if let Some(slide) = &self.slide {
-            covered[3] = slide.at(self.drawn_for);
+        let mut covered = self.insets_in(size.map(|side| side as i32));
+        if let Some(slide) = &self.keyboard {
+            covered[3] = slide.inset_at(self.drawn_for);
         }
         let [left, top, right, bottom] = covered.map(|pixels| pixels.max(0) as f32 / scale);
         View {
@@ -350,7 +338,7 @@ impl<A: App> Runner<A> {
         }
     }
 
-    fn follow(&mut self, event: &MainEvent) {
+    fn handle_main_event(&mut self, event: &MainEvent) {
         match event {
             MainEvent::InitWindow { .. } => self.open(),
             MainEvent::TerminateWindow { .. } => self.close(),
@@ -358,7 +346,7 @@ impl<A: App> Runner<A> {
                 self.resize();
             }
             MainEvent::ConfigChanged { .. } => {
-                self.tint_bars();
+                self.update_bar_icons();
                 if let Some(bridge) = &self.bridge {
                     self.text_scale = bridge.font_scale();
                 }
@@ -367,55 +355,55 @@ impl<A: App> Runner<A> {
             MainEvent::RedrawNeeded { .. } => {
                 self.resize();
                 self.draw();
-                self.painter.finish();
+                self.painter.wait_for_frame();
             }
-            MainEvent::InputAvailable => self.has_input = true,
-            MainEvent::Start | MainEvent::Pause => self.dispatch(Input::Life(Life::Inactive)),
+            MainEvent::InputAvailable => self.input_available = true,
+            MainEvent::Start | MainEvent::Pause => {
+                self.dispatch(Input::AppState(AppState::Inactive))
+            }
             MainEvent::Resume { loader, .. } => {
                 if !self.started
                     && let Some(saved) = loader.load()
                 {
-                    self.session.restore(&saved);
+                    self.session.restore_state(&saved);
                 }
-                self.dispatch(Input::Life(Life::Active));
+                self.dispatch(Input::AppState(AppState::Active));
             }
             MainEvent::SaveState { saver, .. } if self.started => {
-                aratu_android::keep_state(saver, &self.session.save());
+                aratu_android::keep_state(saver, &self.session.save_state());
             }
-            MainEvent::Stop => self.dispatch(Input::Life(Life::Hidden)),
+            MainEvent::Stop => self.dispatch(Input::AppState(AppState::Hidden)),
             MainEvent::LowMemory => self.dispatch(Input::LowMemory),
             MainEvent::Destroy => self.running = false,
             _ => {}
         }
     }
 
-    /// The system gave the activity a surface, at its start or when it comes back.
     fn open(&mut self) {
         let Some(window) = Window::of(&self.activity) else {
             return;
         };
         if let Some(bridge) = self.bridge.clone() {
             self.painter
-                .once_on_screen(move || bridge.shown_first_frame());
+                .on_first_frame(move || bridge.shown_first_frame());
         }
-        self.painter.show(window.clone());
+        self.painter.attach_window(window.clone());
         let view = self.view(&window);
-        (self.window, self.seen) = (Some(window), Some(view));
+        (self.window, self.last_view) = (Some(window), Some(view));
         if !std::mem::replace(&mut self.started, true) {
             self.session.start(view);
         }
         self.draw();
     }
 
-    /// Lets go of the surface before the system takes it.
     fn close(&mut self) {
-        if let Some(slide) = self.slide.take_if(|slide| slide.led)
+        if let Some(slide) = self.keyboard.take_if(|slide| slide.is_driven)
             && let Some(bridge) = &self.bridge
         {
             bridge.move_keyboard(slide.to, 1.0, true);
         }
         if self.window.take().is_some() {
-            self.painter.hide();
+            self.painter.detach_window();
         }
     }
 
@@ -426,114 +414,109 @@ impl<A: App> Runner<A> {
         self.dispatch(Input::Resize);
     }
 
-    /// Asks for a frame, with the next refresh or, after a rest, once what is heard was dealt with.
-    fn ask_for_frame(&mut self) {
-        let rested = |begun: Instant| begun.elapsed() > REST;
-        let still = self.window.is_some() && self.slide.is_none();
-        self.at_once = still && self.begun_at.is_none_or(rested);
-        if !self.at_once {
+    fn request_frame(&mut self) {
+        let rested = |begun: Instant| begun.elapsed() > IMMEDIATE_FRAME_AFTER;
+        let still = self.window.is_some() && self.keyboard.is_none();
+        self.draw_now = still && self.frame_started.is_none_or(rested);
+        if !self.draw_now {
             self.clock.request();
         }
         if self.window.is_some() {
-            self.painter.owe();
+            self.painter.announce_frame();
         }
     }
 
-    /// Hands the app what it heard, with the window's view, or the last one while there is none.
     fn dispatch(&mut self, input: Input) {
         let view = self.window.as_ref().map(|window| self.view(window));
-        let Some(view) = view.or(self.seen) else {
+        let Some(view) = view.or(self.last_view) else {
             return;
         };
-        self.seen = Some(view);
+        self.last_view = Some(view);
         if self.session.input(view, input) {
-            self.ask_for_frame();
+            self.request_frame();
         }
-        self.settle();
+        self.apply_requests();
     }
 
     fn draw(&mut self) {
         let Some(window) = &self.window else { return };
-        self.begun_at = Some(Instant::now());
+        self.frame_started = Some(Instant::now());
         let view = self.view(window);
         let mut views = Vec::new();
         let mut hear = |news| views.push(news);
         let step = self.session.frame(&mut self.painter, view, &mut hear);
-        self.host(views);
-        self.leave_touches(matches!(step, Step::Drawn { more: false }));
+        self.update_native_views(views);
+        self.update_touch_region(matches!(step, FrameOutcome::Drawn { more: false }));
         if let Some(error) = self.painter.failure() {
             self.failure = Some(error);
             self.running = false;
         }
         match step {
-            Step::Drawn { more: true } | Step::Retry => self.ask_for_frame(),
-            Step::Drawn { more: false } | Step::Skipped => {}
-            Step::Finished => {
+            FrameOutcome::Drawn { more: true } | FrameOutcome::Retry => self.request_frame(),
+            FrameOutcome::Drawn { more: false } | FrameOutcome::Skipped => {}
+            FrameOutcome::Finished => {
                 self.running = false;
                 if let Some(bridge) = &self.bridge {
                     bridge.leave();
                 }
             }
         }
-        self.settle();
+        self.apply_requests();
     }
 
-    /// Brings the views that came, and lets go of the ones that left.
-    fn host(&mut self, views: Vec<News>) {
+    fn update_native_views(&mut self, views: Vec<NativeViewChange>) {
         let Some(bridge) = &self.bridge else { return };
         for (number, view) in views {
             match view {
-                Some(view) => bridge.bring_guest(number, self.painter.bring_guest(number), view),
+                Some(view) => bridge.bring_guest(number, self.painter.add_view(number), view),
                 None => {
-                    self.painter.leave_guest(number);
+                    self.painter.remove_view(number);
                     bridge.leave_guest(number);
                 }
             }
         }
     }
 
-    /// Leaves the touches where guests are reached to them, once that holds still.
-    fn leave_touches(&mut self, still: bool) {
+    fn update_touch_region(&mut self, still: bool) {
         let scale = self.scale();
         let reaches = self.session.guest_reaches();
-        let (Some(told), Some(bridge)) = (self.openings.follow(reaches, still), &self.bridge)
+        let (Some(told), Some(bridge)) = (self.touch_region.update(reaches, still), &self.bridge)
         else {
             return;
         };
         let opening = |(_, reach): &(u32, HitArea)| Opening {
-            sides: inside(reach.rect, scale),
+            sides: inner_pixels(reach.rect, scale),
             excluded: reach
                 .excluded
                 .iter()
-                .map(|over| around(*over, scale))
+                .map(|over| outer_pixels(*over, scale))
                 .collect(),
         };
         let openings: Vec<_> = told.iter().map(opening).collect();
         bridge.open_guests(&openings);
     }
 
-    /// Carries out what the app asked during its last call.
-    fn settle(&mut self) {
+    fn apply_requests(&mut self) {
         if let Some(at) = self.session.take_frame_at() {
             self.wake_at = Some(self.wake_at.map_or(at, |earlier| earlier.min(at)));
         }
         let back = self.session.take_back();
         let input = self.session.take_text_input();
         let aids = input.as_ref();
-        let aids = aids.map(|input| self.mirror.follow_aids(input.as_ref()).collect());
-        let aids: Vec<Aid> = aids.unwrap_or_default();
+        let aids = aids.map(|input| self.mirror.changed_overlays(input.as_ref()).collect());
+        let aids: Vec<EditorOverlay> = aids.unwrap_or_default();
         let keyboard = self.session.take_keyboard();
         let buzzes = self.session.take_long_press();
         let scale = self.scale();
-        self.back = back.unwrap_or(self.back);
+        self.can_go_back = back.unwrap_or(self.can_go_back);
         let Some(bridge) = &self.bridge else { return };
         if let Some(inside) = back {
             bridge.set_goes_back(inside);
         }
         match input {
             Some(Some(input)) => {
-                if let Some(input) = self.mirror.follow(&input) {
-                    bridge.edit(&edit(input), input_type(input), !input.read_only);
+                if let Some(input) = self.mirror.changed_input(&input) {
+                    bridge.edit(&to_edit(input), input_type(input), !input.read_only);
                 }
             }
             Some(None) => {
@@ -544,16 +527,16 @@ impl<A: App> Runner<A> {
         }
         for aid in aids {
             match aid {
-                Aid::Menu(Some([x, y, width, height])) => {
+                EditorOverlay::Menu(Some([x, y, width, height])) => {
                     let sides = [x, y, x + width, y + height];
                     bridge.show_menu(sides.map(|side| (side * scale).round() as i32));
                 }
-                Aid::Menu(None) => bridge.hide_menu(),
-                Aid::Loupe(Some([x, y, width, height])) => {
+                EditorOverlay::Menu(None) => bridge.hide_menu(),
+                EditorOverlay::Loupe(Some([x, y, width, height])) => {
                     let middle = [x + width / 2.0, y + height / 2.0];
                     bridge.show_loupe(middle.map(|side| side * scale));
                 }
-                Aid::Loupe(None) => bridge.hide_loupe(),
+                EditorOverlay::Loupe(None) => bridge.hide_loupe(),
             }
         }
         if keyboard {
@@ -564,66 +547,66 @@ impl<A: App> Runner<A> {
         }
     }
 
-    /// Draws for a refresh; while the keyboard is on its way, a frame of where it will be.
-    fn tick(&mut self, refresh: Instant) {
-        let Some(mut slide) = self.slide.take() else {
+    fn draw_for_refresh(&mut self, refresh: Instant) {
+        let Some(mut slide) = self.keyboard.take() else {
             self.drawn_for = refresh;
-            self.painter.begin_at(refresh, With::Nothing);
+            self.painter.begin_refresh(refresh, KeyboardSync::None);
             return self.draw();
         };
         if self.painter.is_behind() {
-            self.slide = Some(slide);
-            return self.ask_for_frame();
+            self.keyboard = Some(slide);
+            return self.request_frame();
         }
-        let with = match slide.led {
+        let with = match slide.is_driven {
             true => {
-                let sets_off = self.drawn_for == slide.began;
-                let most = self.refresh * if sets_off { 1 } else { STRIDE };
+                let sets_off = self.drawn_for == slide.start;
+                let most = self.refresh * if sets_off { 1 } else { MAX_KEYBOARD_STEP };
                 let since = refresh.saturating_duration_since(self.drawn_for);
-                slide.hold(since.saturating_sub(most));
+                slide.delay(since.saturating_sub(most));
                 self.drawn_for = refresh;
-                self.lead(&slide)
+                self.drive_keyboard(&slide)
             }
             false => {
-                let whole = self.painter.takes().as_nanos() / self.refresh.as_nanos().max(1);
-                let ahead = 1 + u32::try_from(whole).unwrap_or(AHEAD).min(AHEAD);
+                let whole =
+                    self.painter.frame_latency().as_nanos() / self.refresh.as_nanos().max(1);
+                let ahead = 1 + u32::try_from(whole)
+                    .unwrap_or(MAX_FRAMES_AHEAD)
+                    .min(MAX_FRAMES_AHEAD);
                 self.drawn_for = refresh + self.refresh * ahead;
-                With::Followed(self.drawn_for - self.refresh / 2)
+                KeyboardSync::Observed(self.drawn_for - self.refresh / 2)
             }
         };
         let over = slide.is_over(self.drawn_for);
-        self.slide = Some(slide);
-        self.painter.begin_at(refresh, with);
+        self.keyboard = Some(slide);
+        self.painter.begin_refresh(refresh, with);
         self.draw();
-        self.painter.end();
+        self.painter.flush_keyboard();
         match over {
-            true => self.slide = None,
-            false => self.ask_for_frame(),
+            true => self.keyboard = None,
+            false => self.request_frame(),
         }
     }
 
-    /// Has the keyboard go where the frame that is begun makes room for it.
-    fn lead(&self, slide: &Slide) -> With {
+    fn drive_keyboard(&self, slide: &KeyboardAnimation) -> KeyboardSync {
         let Some(bridge) = self.bridge.clone() else {
-            return With::Nothing;
+            return KeyboardSync::None;
         };
         let when = self.drawn_for;
         let (covered, part, over) = (
-            slide.keyboard_at(when),
-            slide.part(when),
+            slide.height_at(when),
+            slide.progress(when),
             slide.is_over(when),
         );
-        With::Led {
+        KeyboardSync::Driven {
             refresh: self.refresh,
             moves: Box::new(move || bridge.move_keyboard(covered, part, over)),
         }
     }
 
-    /// Has frames go with the keyboard from now on, on from where they have it if they lead it.
-    fn set_off(&mut self, way: Way) {
+    fn start_keyboard_animation(&mut self, way: Way) {
         let led = way.began.is_none();
-        let from = match &self.slide {
-            Some(slide) if slide.led && led => slide.keyboard_at(self.drawn_for),
+        let from = match &self.keyboard {
+            Some(slide) if slide.is_driven && led => slide.height_at(self.drawn_for),
             _ => way.from,
         };
         let to = way.to.unwrap_or(from);
@@ -631,32 +614,30 @@ impl<A: App> Runner<A> {
             self.drawn_for = Instant::now();
         }
         self.refresh = way.refresh;
-        self.edges = self.edges.map(|[left, top, right, _]| {
+        self.insets = self.insets.map(|[left, top, right, _]| {
             let covered = to.max(way.least);
             [left, top, right, covered]
         });
-        self.slide = Some(Slide {
+        self.keyboard = Some(KeyboardAnimation {
             from,
             to,
-            least: way.least,
-            began: way.began.unwrap_or(self.drawn_for),
-            lasts: way.lasts,
+            min_inset: way.least,
+            start: way.began.unwrap_or(self.drawn_for),
+            duration: way.lasts,
             curve: way.curve,
-            led,
+            is_driven: led,
         });
-        self.ask_for_frame();
+        self.request_frame();
     }
 
-    /// Goes back in the app, or out of it when nothing in it leads back.
     fn go_back(&mut self) {
-        match (&self.bridge, self.back) {
+        match (&self.bridge, self.can_go_back) {
             (Some(bridge), false) => bridge.leave(),
             _ => self.dispatch(Input::Back),
         }
     }
 
-    /// Passes on what the activity's Java side heard since the last time.
-    fn hear(&mut self) {
+    fn take_java_events(&mut self) {
         let events = match &self.bridge {
             Some(bridge) => bridge.take_events(),
             None => return,
@@ -664,11 +645,11 @@ impl<A: App> Runner<A> {
         for event in events {
             let input = match event {
                 Event::Edges(edges) => {
-                    (self.edges, self.slide) = (Some(edges), None);
+                    (self.insets, self.keyboard) = (Some(edges), None);
                     Input::Resize
                 }
                 Event::Slides(way) => {
-                    self.set_off(way);
+                    self.start_keyboard_animation(way);
                     continue;
                 }
                 Event::Edited(edit) => {
@@ -693,38 +674,38 @@ impl<A: App> Runner<A> {
                     Input::MenuClosed
                 }
                 Event::Reading(on) => {
-                    self.reading = on;
-                    self.numbers = Numbers::default();
-                    self.session.tell_again();
+                    self.is_reader_on = on;
+                    self.access_ids = AccessIds::default();
+                    self.session.resend_access();
                     continue;
                 }
                 Event::Asked(number, action, text) => {
                     let action = match action {
                         0 => AccessAction::Activate,
-                        1 => AccessAction::PageBack,
-                        2 => AccessAction::PageOn,
+                        1 => AccessAction::ScrollBackward,
+                        2 => AccessAction::ScrollForward,
                         3 => AccessAction::Reveal,
-                        5 => AccessAction::Step(true),
-                        6 => AccessAction::Step(false),
-                        _ => AccessAction::Write(text),
+                        5 => AccessAction::Adjust(true),
+                        6 => AccessAction::Adjust(false),
+                        _ => AccessAction::SetText(text),
                     };
-                    self.assist(number, action);
+                    self.perform_access_action(number, action);
                     continue;
                 }
                 Event::Opened(link) => {
-                    self.session.open(&link);
-                    self.ask_for_frame();
+                    self.session.open_link(&link);
+                    self.request_frame();
                     continue;
                 }
                 Event::GuestDrew(serial) => {
-                    self.painter.guest_drew(serial);
+                    self.painter.view_drawn(serial);
                     continue;
                 }
                 Event::Marked(number, color, width) => {
                     let [alpha, red, green, blue] = color.to_be_bytes();
                     let color = Rgba([red, green, blue, alpha]);
                     let width = width as f32 / self.scale();
-                    self.assist(number, AccessAction::Mark { color, width });
+                    self.perform_access_action(number, AccessAction::SetFocusRing { color, width });
                     continue;
                 }
             };
@@ -733,7 +714,7 @@ impl<A: App> Runner<A> {
     }
 
     fn take_input(&mut self) {
-        if !std::mem::take(&mut self.has_input) {
+        if !std::mem::take(&mut self.input_available) {
             return;
         }
         let activity = self.activity.clone();
@@ -741,21 +722,20 @@ impl<A: App> Runner<A> {
             return;
         };
         while events.next(|event| match event {
-            InputEvent::MotionEvent(motion) => self.hear_motion(motion),
-            InputEvent::KeyEvent(key) => self.hear_key(key),
+            InputEvent::MotionEvent(motion) => self.handle_motion(motion),
+            InputEvent::KeyEvent(key) => self.handle_key(key),
             _ => InputStatus::Unhandled,
         }) {}
     }
 
-    /// Hands what fingers do to the guest the first of them came down on; `false` if on none.
-    fn touch_guest(&mut self, event: &MotionEvent) -> bool {
+    fn touch_native_view(&mut self, event: &MotionEvent) -> bool {
         let action = event.action();
         if action == MotionAction::Down {
             let (scale, finger) = (self.scale(), event.pointer_at_index(0));
             let at = [finger.x() / scale, finger.y() / scale];
-            self.touched = self.session.guest_at(at).map(|(number, _)| number);
+            self.touched_view = self.session.guest_at(at).map(|(number, _)| number);
         }
-        let (Some(number), Some(bridge)) = (self.touched, &self.bridge) else {
+        let (Some(number), Some(bridge)) = (self.touched_view, &self.bridge) else {
             return false;
         };
         let fingers = event.pointers().map(|finger| Finger {
@@ -778,14 +758,13 @@ impl<A: App> Runner<A> {
         };
         bridge.touch_guest(number, &touch);
         if matches!(action, MotionAction::Up | MotionAction::Cancel) {
-            self.touched = None;
+            self.touched_view = None;
         }
         true
     }
 
-    /// Passes on what each pointer did, under the number the system gives it.
-    fn hear_motion(&mut self, event: &MotionEvent) -> InputStatus {
-        if self.touch_guest(event) {
+    fn handle_motion(&mut self, event: &MotionEvent) -> InputStatus {
+        if self.touch_native_view(event) {
             return InputStatus::Handled;
         }
         let scale = self.scale();
@@ -831,7 +810,7 @@ impl<A: App> Runner<A> {
         InputStatus::Handled
     }
 
-    fn hear_key(&mut self, event: &KeyEvent) -> InputStatus {
+    fn handle_key(&mut self, event: &KeyEvent) -> InputStatus {
         let code = event.key_code();
         let state = event.meta_state();
         let modifiers = Modifiers {
@@ -842,7 +821,7 @@ impl<A: App> Runner<A> {
         let named = key_of(code);
         let typed = match named {
             Some(_) => None,
-            None => self.character(event),
+            None => self.typed_character(event),
         };
         if named.is_none() && typed.is_none() && code != Keycode::Back {
             return InputStatus::Unhandled;
@@ -853,8 +832,8 @@ impl<A: App> Runner<A> {
         match (named, typed) {
             (Some(key), _) => self.dispatch(Input::Key { key, modifiers }),
             (None, Some(KeyMapChar::Unicode(typed))) => {
-                let typed = self.accented(event.device_id(), typed);
-                self.hear_character(typed, modifiers);
+                let typed = self.combine_accent(event.device_id(), typed);
+                self.handle_character(typed, modifiers);
             }
             (None, Some(KeyMapChar::CombiningAccent(accent))) => self.accent = Some(accent),
             _ => self.go_back(),
@@ -862,8 +841,7 @@ impl<A: App> Runner<A> {
         InputStatus::Handled
     }
 
-    /// What a key of a hardware keyboard types, with what is held; a shortcut is its bare letter.
-    fn character(&self, event: &KeyEvent) -> Option<KeyMapChar> {
+    fn typed_character(&self, event: &KeyEvent) -> Option<KeyMapChar> {
         let keys = self.activity.device_key_character_map(event.device_id());
         let mut state = event.meta_state();
         if state.ctrl_on() {
@@ -875,8 +853,7 @@ impl<A: App> Runner<A> {
         }
     }
 
-    /// The letter with the accent a dead key left waiting, if the keyboard puts the two together.
-    fn accented(&mut self, device: i32, letter: char) -> char {
+    fn combine_accent(&mut self, device: i32, letter: char) -> char {
         let accent = self.accent.take();
         let keys = self.activity.device_key_character_map(device).ok();
         accent
@@ -885,7 +862,7 @@ impl<A: App> Runner<A> {
             .unwrap_or(letter)
     }
 
-    fn hear_character(&mut self, typed: char, modifiers: Modifiers) {
+    fn handle_character(&mut self, typed: char, modifiers: Modifiers) {
         if modifiers.command {
             self.dispatch(Input::Key {
                 key: Key::Character(typed),
@@ -914,7 +891,7 @@ fn key_of(code: Keycode) -> Option<Key> {
     })
 }
 
-fn edit(input: &TextInput) -> Edit {
+fn to_edit(input: &TextInput) -> Edit {
     Edit {
         text: input.state.text.clone(),
         selection: input.state.selection_in_utf16(),
@@ -922,7 +899,6 @@ fn edit(input: &TextInput) -> Edit {
     }
 }
 
-/// `android.text.InputType` for a field: its class, its variation and its flags.
 fn input_type(input: &TextInput) -> i32 {
     const TEXT: i32 = 0x1;
     const NUMBER: i32 = 0x2;

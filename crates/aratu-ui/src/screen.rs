@@ -47,8 +47,8 @@ impl<R, F> ScreenApp<R, F> {
         }
         for (number, view) in native_views::guest_news() {
             match view {
-                Some(view) => cx.show_view(number, view),
-                None => cx.drop_view(number),
+                Some(view) => cx.add_native_view(number, view),
+                None => cx.remove_native_view(number),
             }
         }
         if text_input::take_keyboard_request() {
@@ -60,7 +60,7 @@ impl<R, F> ScreenApp<R, F> {
         let back = back::can_go_back();
         if back != self.back {
             self.back = back;
-            cx.set_back(back);
+            cx.set_can_go_back(back);
         }
         let hold =
             gestures::next_long_press().map(|due| self.started + Duration::from_secs_f64(due));
@@ -94,7 +94,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
         environment::set_appearance(cx.view.appearance);
         environment::set_text_scale(cx.view.text_scale);
         if let Some(root) = self.root.take() {
-            aratu_shell::trace::within(c"mount", || mounting::mount(cx.scene, root()));
+            aratu_shell::trace::in_span(c"mount", || mounting::mount(cx.scene, root()));
         }
         flush(cx);
     }
@@ -146,7 +146,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
                 pinches::spread(cx.scene, [x, y], scale, turn, now);
             }
             Input::PinchEnd => pinches::spread_ended(now),
-            Input::Life(life) => environment::set_app_state(cx.scene, life),
+            Input::AppState(life) => environment::set_app_state(cx.scene, life),
             Input::LowMemory => environment::free_memory(cx.scene),
             Input::Key { key, modifiers } => text_input::key(key, modifiers),
             Input::Text(text) => text_input::type_text(&text),
@@ -172,19 +172,19 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
         native_views::guest_reaches(scene)
     }
 
-    fn save(&mut self) -> Vec<u8> {
+    fn save_state(&mut self) -> Vec<u8> {
         saved::save()
     }
 
-    fn restore(&mut self, saved: &[u8]) {
+    fn restore_state(&mut self, saved: &[u8]) {
         saved::restore(saved);
     }
 
-    fn open(&mut self, link: &str) {
+    fn open_link(&mut self, link: &str) {
         link::open(link);
     }
 
-    fn assist(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
+    fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
         baking::update_signals(clock::now());
         baking::unbake();
         access::perform(id, action);
@@ -207,7 +207,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
         animation::advance_frame(tick.delta.as_secs_f32());
         flush(cx);
         if !animating {
-            aratu_shell::trace::within(c"bake", || baking::bake(cx.scene));
+            aratu_shell::trace::in_span(c"bake", || baking::bake(cx.scene));
         }
         self.update_shell(cx);
         animating

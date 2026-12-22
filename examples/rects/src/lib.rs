@@ -309,7 +309,7 @@ impl App for Rects {
             Input::Resize
             | Input::Pinch { .. }
             | Input::PinchEnd
-            | Input::Life(_)
+            | Input::AppState(_)
             | Input::LowMemory
             | Input::Back
             | Input::BackPreview(_)

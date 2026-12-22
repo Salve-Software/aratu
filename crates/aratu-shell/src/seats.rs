@@ -1,11 +1,10 @@
-//! Where the views under a window go for a frame: whole pixels, as the system takes them.
+//! The position of a native view in the window, in whole pixels.
 
 use aratu_render::Viewport;
 use aratu_scene::{Guest, Placement, Rect};
 
-/// How large a view is, what of it shows and where that goes in the window; the last two as sides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Seat {
+pub(crate) struct ViewPlacement {
     pub(crate) size: [i32; 2],
     pub(crate) part: [i32; 4],
     pub(crate) place: [i32; 4],
@@ -15,9 +14,8 @@ fn pixels(value: f32) -> i32 {
     value.round() as i32
 }
 
-impl Seat {
-    /// Where a guest is in a window of this size, by where its layer is; a turn is not followed.
-    pub(crate) fn of(guest: &Guest, place: &Placement, viewport: Viewport) -> Self {
+impl ViewPlacement {
+    pub(crate) fn new(guest: &Guest, place: &Placement, viewport: Viewport) -> Self {
         let Rect { x, y, w, h } = guest.rect;
         let scale = viewport.scale;
         let size = [w, h].map(|side| pixels(side * scale).max(0));
@@ -89,7 +87,7 @@ mod tests {
             offset: [5.0, -4.0],
             ..Placement::default()
         };
-        let seat = Seat::of(&guest, &place, VIEWPORT);
+        let seat = ViewPlacement::new(&guest, &place, VIEWPORT);
         assert_eq!(seat.size, [200, 100]);
         assert_eq!(seat.part, [0, 0, 200, 100], "all of it");
         assert_eq!(seat.place, [30, 32, 230, 132]);
@@ -103,7 +101,7 @@ mod tests {
             clip: Some(Rect::new(0.0, 60.0, 200.0, 50.0)),
             ..Placement::default()
         };
-        let seat = Seat::of(&guest, &place, VIEWPORT);
+        let seat = ViewPlacement::new(&guest, &place, VIEWPORT);
         assert_eq!(seat.place, [0, 120, 140, 220]);
         assert_eq!(seat.part, [60, 40, 200, 140]);
     }
@@ -116,7 +114,7 @@ mod tests {
             clip: Some(Rect::new(0.0, 0.0, 75.0, 400.0)),
             ..Placement::default()
         };
-        let seat = Seat::of(&guest, &place, VIEWPORT);
+        let seat = ViewPlacement::new(&guest, &place, VIEWPORT);
         assert_eq!(seat.size, [100, 100]);
         assert_eq!(seat.place, [50, 50, 150, 250]);
         assert_eq!(seat.part, [0, 0, 50, 100], "its left half");
@@ -134,7 +132,7 @@ mod tests {
             ..Placement::default()
         };
         for place in [away, faded] {
-            let seat = Seat::of(&guest, &place, VIEWPORT);
+            let seat = ViewPlacement::new(&guest, &place, VIEWPORT);
             assert_eq!(
                 (seat.size, seat.part, seat.place),
                 ([20; 2], [0; 4], [0; 4])

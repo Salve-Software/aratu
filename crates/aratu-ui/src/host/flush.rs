@@ -1,7 +1,7 @@
 //! The flush: runs the layout and moves in the scene what changed.
 
 use aratu_scene::{Rect, Scene};
-use aratu_shell::trace::within;
+use aratu_shell::trace::in_span;
 
 use super::baking::{is_baked, unbake};
 use super::culling::CulledItem;
@@ -40,7 +40,7 @@ impl Host {
             self.fields.revealing |= self.exits.still;
             self.view = (width, height, scale);
             self.pending.lifted = false;
-            within(c"layout", || {
+            in_span(c"layout", || {
                 loop {
                     self.pending.layout = false;
                     self.lay_out(width, height);
@@ -50,7 +50,7 @@ impl Host {
                     }
                 }
             });
-            placed = within(c"place", || self.place(scene, scale, rescaled));
+            placed = in_span(c"place", || self.place(scene, scale, rescaled));
             self.exits.still = false;
             self.pending.scroll = true;
         } else if std::mem::take(&mut self.pending.lifted) {
@@ -64,7 +64,7 @@ impl Host {
             self.apply_panes(scene, scale);
         }
         if moved || !self.pending.unculled.is_empty() || !self.motions.glides.is_empty() {
-            within(c"light", || self.update_culling(scene, scale));
+            in_span(c"light", || self.update_culling(scene, scale));
         }
         for label in self.labels.recolored.drain(..) {
             let Some(label) = &self.labels.all[label] else {
