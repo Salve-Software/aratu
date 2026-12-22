@@ -64,6 +64,80 @@ impl Drop for Pass {
     }
 }
 
+/// What the driver compiled for one pipeline, to use again in the next.
+struct Cache {
+    device: Arc<Device>,
+    handle: vk::PipelineCache,
+}
+
+impl Cache {
+    fn new(device: &Arc<Device>) -> Result<Self, Error> {
+        let info = vk::PipelineCacheCreateInfo::default();
+        // SAFETY: the cache goes before the device, which it holds.
+        let handle = unsafe { device.handle.create_pipeline_cache(&info, None)? };
+        Ok(Self {
+            device: Arc::clone(device),
+            handle,
+        })
+    }
+}
+
+impl Drop for Cache {
+    fn drop(&mut self) {
+        // SAFETY: a pipeline does not use the cache once it is made.
+        unsafe { (self.device.handle).destroy_pipeline_cache(self.handle, None) };
+    }
+}
+
+/// The shaders of one file, which the build script made SPIR-V of.
+struct Module {
+    device: Arc<Device>,
+    handle: vk::ShaderModule,
+}
+
+impl Module {
+    fn new(device: &Arc<Device>, spirv: &[u8]) -> Result<Self, Error> {
+        let words = spirv.chunks_exact(size_of::<u32>());
+        let words: Vec<u32> = words.map(bytemuck::pod_read_unaligned).collect();
+        let info = vk::ShaderModuleCreateInfo::default().code(&words);
+        // SAFETY: the build script wrote valid SPIR-V, and the module goes before the device.
+        let handle = unsafe { device.handle.create_shader_module(&info, None)? };
+        Ok(Self {
+            device: Arc::clone(device),
+            handle,
+        })
+    }
+}
+
+impl Drop for Module {
+    fn drop(&mut self) {
+        // SAFETY: a pipeline does not use its module once it is made.
+        unsafe { (self.device.handle).destroy_shader_module(self.handle, None) };
+    }
+}
+
+/// The shaders of boxes, of pictures and of glyphs, in this order.
+const MODULES: [&[u8]; 3] = [
+    include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv")),
+    include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv")),
+    include_bytes!(concat!(env!("OUT_DIR"), "/glyph.spv")),
+];
+/// The module of each pipeline and its entry points: the looks of whole boxes, two of cut ones,
+/// pictures and glyphs.
+const SHADERS: [(usize, [&CStr; 2]); 7] = [
+    (0, [c"vs_plain", c"fs_plain"]),
+    (0, [c"vs_box", c"fs_rich"]),
+    (0, [c"vs_box", c"fs_whole"]),
+    (0, [c"vs_cut", c"fs_rich"]),
+    (0, [c"vs_cut", c"fs_whole"]),
+    (1, [c"vs_main", c"fs_main"]),
+    (2, [c"vs_main", c"fs_main"]),
+];
+/// How far after the pipeline of a look is the one of the same look for cut boxes.
+const CUT: usize = 2;
+const PICTURES: usize = 5;
+const GLYPHS: usize = 6;
+
 /// The ways to draw a slot, on one layout, so that what is bound for one stays for the rest.
 pub(crate) struct Pipelines {
     device: Arc<Device>,
@@ -72,9 +146,7 @@ pub(crate) struct Pipelines {
     pub(crate) image: vk::DescriptorSetLayout,
     pub(crate) columns: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
-    boxes: [[vk::Pipeline; Look::ALL.len()]; 2],
-    pub(crate) picture: vk::Pipeline,
-    pub(crate) glyph: vk::Pipeline,
+    made: Vec<vk::Pipeline>,
 }
 
 impl Pipelines {
@@ -87,9 +159,7 @@ impl Pipelines {
             image: vk::DescriptorSetLayout::null(),
             columns: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
-            boxes: [[vk::Pipeline::null(); Look::ALL.len()]; 2],
-            picture: vk::Pipeline::null(),
-            glyph: vk::Pipeline::null(),
+            made: Vec::new(),
         };
         let handle = &device.handle;
         let clamp = vk::SamplerAddressMode::CLAMP_TO_EDGE;
@@ -152,67 +222,52 @@ impl Pipelines {
         self.drop_pipelines();
         let layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
         let pass = Pass::new(&self.device, format, layout)?;
-        let spirv = |bytes: &[u8]| -> Vec<u32> {
-            let words = bytes.chunks_exact(size_of::<u32>());
-            words.map(bytemuck::pod_read_unaligned).collect()
-        };
-        let main = [c"vs_main", c"fs_main"];
-        let quad = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/quad.spv")));
-        let kinds = [
-            (false, Look::Plain, [c"vs_plain", c"fs_plain"]),
-            (false, Look::Rich, [c"vs_box", c"fs_rich"]),
-            (false, Look::Whole, [c"vs_box", c"fs_whole"]),
-            (true, Look::Rich, [c"vs_cut", c"fs_rich"]),
-            (true, Look::Whole, [c"vs_cut", c"fs_whole"]),
-        ];
-        for (is_cut, look, names) in kinds {
-            let made = self.pipeline(&pass, &quad, names)?;
-            self.boxes[usize::from(is_cut)][look as usize] = made;
-        }
-        let picture = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/picture.spv")));
-        self.picture = self.pipeline(&pass, &picture, main)?;
-        let glyph = spirv(include_bytes!(concat!(env!("OUT_DIR"), "/glyph.spv")));
-        self.glyph = self.pipeline(&pass, &glyph, main)?;
+        self.make(&pass)?;
         self.format = format;
         Ok(())
     }
 
     /// What draws boxes with a look, whole or without the part that others hide.
     pub(crate) fn boxes(&self, look: Look, is_cut: bool) -> vk::Pipeline {
-        self.boxes[usize::from(is_cut)][look as usize]
+        self.made[look as usize + if is_cut { CUT } else { 0 }]
+    }
+
+    pub(crate) fn pictures(&self) -> vk::Pipeline {
+        self.made[PICTURES]
+    }
+
+    pub(crate) fn glyphs(&self) -> vk::Pipeline {
+        self.made[GLYPHS]
     }
 
     fn drop_pipelines(&mut self) {
         self.format = vk::Format::UNDEFINED;
-        let others = [&mut self.picture, &mut self.glyph];
-        for pipeline in self.boxes.iter_mut().flatten().chain(others) {
-            let gone = std::mem::replace(pipeline, vk::Pipeline::null());
+        for gone in self.made.drain(..) {
             // SAFETY: the renderer waits for its frames before letting go of its pipelines, and
             // a null handle is ignored.
             unsafe { self.device.handle.destroy_pipeline(gone, None) };
         }
     }
 
-    /// Draws the triangles of slots that its shader reads itself, blended over what is below.
-    fn pipeline(
-        &self,
-        pass: &Pass,
-        spirv: &[u32],
-        [vertex, fragment]: [&CStr; 2],
-    ) -> Result<vk::Pipeline, Error> {
-        let handle = &self.device.handle;
-        let info = vk::ShaderModuleCreateInfo::default().code(spirv);
-        // SAFETY: the build script wrote valid SPIR-V.
-        let module = unsafe { handle.create_shader_module(&info, None)? };
-        let stages = [
-            (vk::ShaderStageFlags::VERTEX, vertex),
-            (vk::ShaderStageFlags::FRAGMENT, fragment),
-        ]
-        .map(|(stage, name)| {
-            vk::PipelineShaderStageCreateInfo::default()
-                .stage(stage)
-                .module(module)
-                .name(name)
+    /// All of them at once: each draws triangles whose corners it reads itself, blended over what
+    /// is below.
+    fn make(&mut self, pass: &Pass) -> Result<(), Error> {
+        let cache = Cache::new(&self.device)?;
+        let mut modules = Vec::with_capacity(MODULES.len());
+        for spirv in MODULES {
+            modules.push(Module::new(&self.device, spirv)?);
+        }
+        let stages = SHADERS.map(|(module, [vertex, fragment])| {
+            let stage = |stage, name| {
+                vk::PipelineShaderStageCreateInfo::default()
+                    .stage(stage)
+                    .module(modules[module].handle)
+                    .name(name)
+            };
+            [
+                stage(vk::ShaderStageFlags::VERTEX, vertex),
+                stage(vk::ShaderStageFlags::FRAGMENT, fragment),
+            ]
         });
         let input = vk::PipelineVertexInputStateCreateInfo::default();
         let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
@@ -239,26 +294,26 @@ impl Pipelines {
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blends);
         let set_later = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&set_later);
-        let info = vk::GraphicsPipelineCreateInfo::default()
-            .stages(&stages)
-            .vertex_input_state(&input)
-            .input_assembly_state(&assembly)
-            .viewport_state(&viewport)
-            .rasterization_state(&raster)
-            .multisample_state(&samples)
-            .color_blend_state(&blend)
-            .dynamic_state(&dynamic)
-            .layout(self.layout)
-            .render_pass(pass.handle);
-        // SAFETY: what `info` points at outlives the call, and matches the shader's interface.
-        let made =
-            unsafe { handle.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None) };
-        // SAFETY: a pipeline does not use its module once it is made.
-        unsafe { handle.destroy_shader_module(module, None) };
-        match made {
-            Ok(pipelines) => Ok(pipelines[0]),
-            Err((_, error)) => Err(error.into()),
-        }
+        let infos = stages.each_ref().map(|stages| {
+            vk::GraphicsPipelineCreateInfo::default()
+                .stages(stages)
+                .vertex_input_state(&input)
+                .input_assembly_state(&assembly)
+                .viewport_state(&viewport)
+                .rasterization_state(&raster)
+                .multisample_state(&samples)
+                .color_blend_state(&blend)
+                .dynamic_state(&dynamic)
+                .layout(self.layout)
+                .render_pass(pass.handle)
+        });
+        let device = &self.device.handle;
+        // SAFETY: what `infos` point at outlives the call, and matches the shaders' interfaces.
+        let made = unsafe { device.create_graphics_pipelines(cache.handle, &infos, None) };
+        let (made, failure) =
+            made.map_or_else(|(made, error)| (made, Some(error)), |made| (made, None));
+        self.made = made;
+        failure.map_or(Ok(()), |error| Err(error.into()))
     }
 }
 

@@ -314,7 +314,7 @@ impl QuadRenderer {
                         continue;
                     };
                     (texture.used, pictures.used) = (now, now);
-                    pen.take(self.pipelines.picture);
+                    pen.take(self.pipelines.pictures());
                     pen.sample(texture.set());
                     let first = run.first as u32;
                     pen.draw(pictures, first..first + run.count as u32, 0);
@@ -322,7 +322,7 @@ impl QuadRenderer {
             }
             if let (Some(glyphs), Some(atlas)) = (&mut layer.glyphs, self.textures.atlas()) {
                 (atlas.used, glyphs.used) = (now, now);
-                pen.take(self.pipelines.glyph);
+                pen.take(self.pipelines.glyphs());
                 pen.sample(atlas.set());
                 pen.draw(glyphs, 0..glyphs.slots, 0);
             }
@@ -617,6 +617,22 @@ mod tests {
         let glyph = GlyphStyle { color, ..style };
         scene[glyphs].glyphs.insert(square.at(32.0, 0.0), glyph);
         scene.atlas.invalidate();
+    }
+
+    #[test]
+    #[ignore = "prints timings: cargo test --release -p aratu-vulkan time_ -- --ignored --nocapture"]
+    fn time_getting_ready_to_draw() {
+        for _ in 0..3 {
+            let start = Instant::now();
+            let gpu = Gpu::new().expect("a device");
+            let device = start.elapsed();
+            let renderer = QuadRenderer::new(&gpu).expect("the pipelines");
+            println!(
+                "{device:?} for the device, {:?} with the pipelines",
+                start.elapsed()
+            );
+            drop(renderer);
+        }
     }
 
     #[test]
