@@ -339,7 +339,7 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         }
     }
 
-    fn slot(&self, id: SlotId<S>) -> Option<usize> {
+    pub(crate) fn slot(&self, id: SlotId<S>) -> Option<usize> {
         let slot = id.slot as usize;
         (self.generations.get(slot) == Some(&id.generation)).then_some(slot)
     }
@@ -505,6 +505,14 @@ impl Layer {
         match &self.track {
             Some(track) if now < track.end() => track.at(now),
             _ => self.placement,
+        }
+    }
+
+    /// Every place the layer has from an instant on, until it is told otherwise.
+    pub(crate) fn places_from(&self, now: Instant) -> &[Placement] {
+        match &self.track {
+            Some(track) if now < track.end() => track.places_from(now),
+            _ => std::slice::from_ref(&self.placement),
         }
     }
 

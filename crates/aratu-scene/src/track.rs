@@ -93,6 +93,13 @@ impl Track {
         &self.places
     }
 
+    /// The placement the layer is at or past at an instant, and all it still goes to.
+    pub(crate) fn places_from(&self, now: Instant) -> &[Placement] {
+        let gone = now.saturating_duration_since(self.start).as_secs_f64();
+        let steps = (gone / self.step.as_secs_f64()) as usize;
+        &self.places[steps.min(self.places.len() - 1)..]
+    }
+
     pub fn last(&self) -> Placement {
         self.places[self.places.len() - 1]
     }

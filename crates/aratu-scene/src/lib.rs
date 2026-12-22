@@ -6,6 +6,7 @@ mod dirty;
 mod images;
 mod layer;
 mod quad;
+mod reach;
 mod shelves;
 mod track;
 mod transform;
@@ -22,6 +23,7 @@ pub use layer::{
     Store,
 };
 pub use quad::{Corners, QuadKind, QuadStyle};
+pub use reach::Reach;
 pub use shelves::Shelves;
 pub use track::{Placement, Track};
 pub use transform::Transform;
