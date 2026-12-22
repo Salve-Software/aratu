@@ -5,22 +5,17 @@ use aratu_scene::Scene;
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{access, environment, flush, mounting};
 use crate::{
-    AppState, Appearance, app_state, appearance, column, signal, text, text_area, text_scale,
+    AppState, Appearance, app_state, column, light_dark, signal, text, text_area, text_scale,
 };
 
 #[test]
-fn a_color_that_reads_the_appearance_follows_it_from_the_first_frame() {
+fn colors_follow_the_appearance_from_the_first_frame() {
     let mut scene = Scene::new();
-    let shade = || match appearance() {
-        Appearance::Light => GREEN,
-        Appearance::Dark => BLUE,
-    };
-    let edge = move || match appearance() {
-        Appearance::Light => RED,
-        Appearance::Dark => GREEN,
-    };
     environment::set_appearance(Appearance::Dark);
-    let root = column().fill().background(shade).border(2.0, edge);
+    let root = column()
+        .fill()
+        .background(light_dark(GREEN, BLUE))
+        .border(2.0, light_dark(RED, GREEN));
     mounting::mount(&mut scene, root);
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
     let style = quad_at(&scene, 50.0, 50.0).1;

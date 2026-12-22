@@ -1,7 +1,7 @@
 //! System settings as signals.
 
 use aratu_reactive::{Signal, signal, unowned, untrack};
-use aratu_scene::Scene;
+use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Insets};
 use aratu_text::FontFamily;
 
@@ -29,6 +29,14 @@ pub fn app_state() -> AppState {
 /// Returns whether the system is in light or dark mode. Reactive.
 pub fn appearance() -> Appearance {
     APPEARANCE.with(|appearance| appearance.get())
+}
+
+/// Returns a color for light mode and another for dark mode. Pass it where a color is reactive.
+pub fn light_dark(light: Rgba, dark: Rgba) -> impl Fn() -> Rgba + Copy {
+    move || match appearance() {
+        Appearance::Light => light,
+        Appearance::Dark => dark,
+    }
 }
 
 /// Returns the text scale the user chose in the system. Texts already follow it. Reactive.

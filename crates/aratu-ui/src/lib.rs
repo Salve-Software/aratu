@@ -45,8 +45,8 @@ pub use aratu_reactive::{
 };
 pub use aratu_scene::{Corners, Image, Rgba};
 pub use aratu_shell::{
-    AppState, Appearance, Config, Error, Insets, Key, Keyboard, Modifiers, NativeView, Report,
-    Role, Tick, android_main,
+    AppState, Appearance, Backend, Config, Error, Insets, Key, Keyboard, Modifiers, NativeView,
+    Report, Role, Tick, android_main,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
@@ -61,7 +61,7 @@ pub use element::props::{Fixed, IntoProp, Reactive};
 pub use element::texts::{icon, text};
 pub use element::{Element, column, row};
 pub use headless::Headless;
-pub use host::environment::{app_state, appearance, safe_area, text_scale};
+pub use host::environment::{app_state, appearance, light_dark, safe_area, text_scale};
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};
 pub use host::gestures::targets::TapPosition;
 pub use host::pinches::Pinch;

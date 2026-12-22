@@ -18,7 +18,7 @@ impl Default for Spring {
 impl Spring {
     /// Creates a spring from its frequency in hertz and its damping ratio, both positive and
     /// finite.
-    pub fn new(frequency_hz: f32, damping_ratio: f32) -> Self {
+    pub const fn new(frequency_hz: f32, damping_ratio: f32) -> Self {
         assert!(
             frequency_hz.is_finite() && frequency_hz > 0.0,
             "frequency must be finite and positive"
@@ -28,8 +28,8 @@ impl Spring {
             "damping must be finite and positive"
         );
         Self {
-            omega: TAU * f64::from(frequency_hz),
-            ratio: f64::from(damping_ratio),
+            omega: TAU * frequency_hz as f64,
+            ratio: damping_ratio as f64,
         }
     }
 
