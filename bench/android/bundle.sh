@@ -5,4 +5,4 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$(cd "$here/.." && pwd)/build/android"
 mkdir -p "$out"
-sh "$here/../../examples/apk.sh" "$out/views-mail.apk" "$here/AndroidManifest.xml" "$here/views-mail"
+sh "$here/../../scripts/apk.sh" "$out/views-mail.apk" "$here/AndroidManifest.xml" "$here/views-mail"

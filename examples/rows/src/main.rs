@@ -6,8 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use aratu_shell::FrameSample;
-use aratu_ui::{Config, Element, Error, Rgba, Signal, Tick, row, scroll, text};
+use aratu::{Config, Element, Error, FrameSample, Rgba, Signal, Tick, row, scroll, text};
 use support::{Arguments, fail};
 
 use edits::{Edit, Item, Items};

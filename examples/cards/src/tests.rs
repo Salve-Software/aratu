@@ -1,4 +1,4 @@
-use aratu_ui::Headless;
+use aratu::Headless;
 
 use super::{Deck, screen};
 

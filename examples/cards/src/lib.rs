@@ -5,7 +5,7 @@ mod tests;
 
 use std::time::Duration;
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Error, Insets, Rgba, Role, Signal, Spring, Transition, batch, column, row,
     safe_area, scroll, signal, text,
 };
@@ -192,4 +192,4 @@ fn screen(deck: Deck) -> Element {
         .child(grid(deck))
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

@@ -1,6 +1,6 @@
 //! A virtualized feed: each post has an avatar, a name, a time and up to two lines of text.
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Error, Insets, Rgba, Signal, Tick, column, effect, image, list, row,
     safe_area, signal, text,
 };

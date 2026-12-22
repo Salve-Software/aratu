@@ -6,7 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[package.metadata.aratu]
+name = "Aratu Rects"
+identifier = "dev.aratu.rects"
+
 [dependencies]
+aratu.workspace = true
 aratu-render.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true

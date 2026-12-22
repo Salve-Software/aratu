@@ -2,9 +2,7 @@
 
 use std::collections::HashSet;
 
-use aratu_ui::{
-    Element, Insets, Role, Signal, column, context, list, row, safe_area, signal, text,
-};
+use aratu::{Element, Insets, Role, Signal, column, context, list, row, safe_area, signal, text};
 
 use crate::widgets::{avatar, separator, side_insets};
 use crate::{

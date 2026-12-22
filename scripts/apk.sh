@@ -1,6 +1,7 @@
 #!/bin/sh
-# Packs an APK with the tools of the SDK, without Gradle, and prints its path:
-#   sh examples/apk.sh <out.apk> <AndroidManifest.xml> (<library.so> | <Java file or folder>)...
+# Packs the APK of a test or of a native app of a benchmark, and prints its path. The apps made
+# with Aratu are packed by `cargo aratu build android`.
+#   sh scripts/apk.sh <out.apk> <AndroidManifest.xml> (<library.so> | <Java file or folder>)...
 set -eu
 out="$1"
 manifest="$2"

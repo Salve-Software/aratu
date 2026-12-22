@@ -20,9 +20,9 @@ import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-MAIL = ("dev.aratu.mail", "Mail.app/mail")
-ARTICLE = ("dev.aratu.article", "Article.app/article")
-CARDS = ("dev.aratu.cards", "Cards.app/cards")
+MAIL = ("dev.aratu.mail", "mail.app/mail")
+ARTICLE = ("dev.aratu.article", "article.app/article")
+CARDS = ("dev.aratu.cards", "cards.app/cards")
 
 
 def native(name):
@@ -146,7 +146,7 @@ def is_automated():
 
 
 def install(suite):
-    build = [["sh", f"examples/{suite['example']}/ios/bundle.sh"]]
+    build = [["cargo", "aratu", "build", "ios", "--package", suite["example"]]]
     build += [["sh", "bench/ios/bundle.sh", name] for name in suite["native"]]
     for command in build:
         out = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout

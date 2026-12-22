@@ -6,9 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[package.metadata.aratu]
+name = "Aratu Browser"
+identifier = "dev.aratu.browser"
+android.permissions = ["android.permission.INTERNET"]
+
 [dependencies]
-aratu-ui.workspace = true
-aratu-web.workspace = true
+aratu = { workspace = true, features = ["web"] }
 support = { path = "../support" }
 
 [lints]

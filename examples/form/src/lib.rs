@@ -1,6 +1,6 @@
 //! A form with two text inputs, below the list of the messages sent.
 
-use aratu_ui::{
+use aratu::{
     Appearance, Config, Element, Error, Insets, Rgba, Signal, Tick, appearance, column, row,
     safe_area, saved, scroll, signal, text, text_input,
 };
@@ -165,11 +165,11 @@ fn screen(message: Signal<String>) -> Element {
         )
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, Key, Modifiers};
+    use aratu::{Headless, Key, Modifiers};
 
     use super::*;
 

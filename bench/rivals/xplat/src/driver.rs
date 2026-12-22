@@ -3,8 +3,8 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aratu_shell::Tick;
-use aratu_ui::after;
+use aratu::Tick;
+use aratu::after;
 
 use crate::data::Data;
 use crate::harness::{Command, Harness, Plan, json_array, json_string};

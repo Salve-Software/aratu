@@ -1,6 +1,6 @@
 //! A list with sticky section headers, and a tab bar that scrolls to a section.
 
-use aratu_ui::{
+use aratu::{
     Element, Insets, Memo, Rgba, Section, SectionRow, Signal, Spring, column, effect,
     horizontal_scroll, memo, row, safe_area, section_list, signal, spring, text,
 };

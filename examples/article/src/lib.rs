@@ -1,6 +1,6 @@
 //! A long article: one text per paragraph, or a single text to read or edit.
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Error, Insets, Rgba, Signal, Tick, column, safe_area, scroll, signal, text,
     text_area,
 };
@@ -155,4 +155,4 @@ fn article(count: usize, is_whole: bool, position: Signal<f64>) -> Element {
     below_status_bar(page.children(paragraphs))
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

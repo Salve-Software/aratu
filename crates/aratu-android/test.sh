@@ -15,7 +15,7 @@ mkdir -p "$out"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/$target"30-clang
 cargo build --release -p aratu-android --example net --target "$target" \
     --manifest-path "$root/Cargo.toml"
-net="$(sh "$root/examples/apk.sh" "$out/Net.apk" "$here/examples/net/AndroidManifest.xml" \
+net="$(sh "$root/scripts/apk.sh" "$out/Net.apk" "$here/examples/net/AndroidManifest.xml" \
     "$here/java" "$root/target/$target/release/examples/libnet.so")"
 "$adb" install -r "$net" >/dev/null
 "$adb" logcat -c
@@ -32,8 +32,9 @@ echo "$output"
 "$adb" shell am force-stop dev.aratu.net
 echo "$output" | grep -q '^ok$'
 
-mail="$(sh "$root/examples/mail/android/bundle.sh" | tail -1)"
-test="$(sh "$root/examples/apk.sh" "$out/Accessibility.apk" \
+cd "$root"
+mail="$(cargo aratu build android --package mail)"
+test="$(sh "$root/scripts/apk.sh" "$out/Accessibility.apk" \
     "$here/tests/accessibility/AndroidManifest.xml" "$here/tests/accessibility")"
 # An app that is replaced while in the foreground restarts, which would disturb the test.
 "$adb" shell am force-stop dev.aratu.mail

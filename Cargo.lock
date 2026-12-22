@@ -374,7 +374,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 name = "article"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -460,8 +460,7 @@ dependencies = [
 name = "browser"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
- "aratu-web",
+ "aratu",
  "support",
 ]
 
@@ -530,7 +529,7 @@ dependencies = [
 name = "cards"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -734,8 +733,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 name = "desktop-bench"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
- "aratu-ui",
+ "aratu",
 ]
 
 [[package]]
@@ -815,7 +813,7 @@ dependencies = [
 name = "feed"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -882,7 +880,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 name = "form"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -1243,7 +1241,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 name = "list"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -1288,7 +1286,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 name = "mail"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -1898,8 +1896,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 name = "photo"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -2042,7 +2039,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 name = "questions"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -2121,6 +2118,7 @@ dependencies = [
 name = "rects"
 version = "0.0.1"
 dependencies = [
+ "aratu",
  "aratu-render",
  "aratu-scene",
  "aratu-shell",
@@ -2165,9 +2163,8 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 name = "rows"
 version = "0.0.1"
 dependencies = [
+ "aratu",
  "aratu-reactive",
- "aratu-shell",
- "aratu-ui",
  "support",
 ]
 
@@ -2262,7 +2259,7 @@ dependencies = [
 name = "search"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -2438,7 +2435,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "support"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "png",
 ]
 
@@ -2499,7 +2496,7 @@ dependencies = [
 name = "tasks"
 version = "0.0.1"
 dependencies = [
- "aratu-ui",
+ "aratu",
  "support",
 ]
 
@@ -2556,10 +2553,10 @@ dependencies = [
 name = "tiles"
 version = "0.0.1"
 dependencies = [
+ "aratu",
  "aratu-metal",
  "aratu-render",
  "aratu-scene",
- "aratu-ui",
  "support",
 ]
 
@@ -3482,8 +3479,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 name = "xplat-bench"
 version = "0.0.1"
 dependencies = [
- "aratu-shell",
- "aratu-ui",
+ "aratu",
 ]
 
 [[package]]

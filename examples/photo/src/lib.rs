@@ -6,7 +6,7 @@ mod tests;
 
 use std::path::PathBuf;
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Error, Fit, ImageSource, Insets, Rgba, Signal, column, horizontal_scroll,
     image, safe_area, signal, text,
 };
@@ -122,22 +122,4 @@ fn screen(pictures: Vec<ImageSource>, zoom: Option<Signal<f32>>) -> Element {
         .child(hint)
 }
 
-#[cfg(target_os = "android")]
-#[expect(unsafe_code, reason = "the activity finds `android_main` by its name")]
-#[unsafe(no_mangle)]
-extern "Rust" fn android_main(activity: aratu_shell::AndroidApp) {
-    let folder = activity.external_data_path();
-    aratu_shell::set_activity(activity);
-    let files = folder.and_then(|folder| std::fs::read_dir(folder).ok());
-    let mut photos: Vec<PathBuf> = files
-        .into_iter()
-        .flatten()
-        .filter_map(|file| Some(file.ok()?.path()))
-        .collect();
-    photos.sort();
-    let mut pictures = vec![chart::draw().into()];
-    pictures.extend(photos.into_iter().map(ImageSource::File));
-    if let Err(error) = aratu_ui::run(config(), || screen(pictures, None)) {
-        eprintln!("photo: {error}");
-    }
-}
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

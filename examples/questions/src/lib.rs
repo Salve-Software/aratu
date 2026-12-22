@@ -3,7 +3,7 @@
 use std::f32::consts::PI;
 use std::time::Duration;
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Error, Icon, Insets, Rgba, Role, Shadow, Signal, Spring, Transition, Weight,
     column, effect, icon, light_dark, row, safe_area, scroll, show, signal, spring, text,
 };
@@ -158,11 +158,11 @@ fn screen(expanded: Signal<Option<usize>>) -> Element {
         .children((0..QUESTIONS.len()).map(|index| card(index, expanded)))
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::Headless;
+    use aratu::Headless;
 
     use super::*;
 

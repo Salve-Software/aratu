@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use aratu_ui::{AppState, after, app_state};
+use aratu::{AppState, after, app_state};
 
 use crate::protocol::{Mode, Reporter, Settings, array, now};
 use crate::screen::{Board, ROW, VIEWPORT};

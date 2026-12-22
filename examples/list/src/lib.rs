@@ -2,7 +2,7 @@
 
 mod sections;
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Error, Insets, Rgba, Signal, Tick, column, list, measured_list, row,
     safe_area, scroll, signal, text, variable_list,
 };
@@ -174,11 +174,11 @@ fn screen(kind: Kind, count: usize, position: Signal<f64>) -> Element {
         .child(rows)
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::Headless;
+    use aratu::Headless;
 
     use super::*;
 

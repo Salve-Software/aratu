@@ -1,6 +1,6 @@
 //! A generated chart of a mangrove, with its creeks, mud banks and contour lines.
 
-use aratu_ui::Image;
+use aratu::Image;
 
 const WIDTH: u32 = 1536;
 const HEIGHT: u32 = 2048;

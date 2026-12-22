@@ -1,6 +1,6 @@
 //! The rows of the benchmark, generated from its seed.
 
-use aratu_ui::Rgba;
+use aratu::Rgba;
 
 const SEED: u32 = 0x5EED_BEEF;
 const GOLDEN: u32 = 0x9E37_79B9;

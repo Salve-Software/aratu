@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use aratu_ui::{
+use aratu::web::Page;
+use aratu::{
     Config, Corners, Element, Error, Icon, Insets, Justify, Keyboard, Rgba, Shadow, Signal, Spring,
     Transition, Weight, column, icon, light_dark, row, safe_area, show, signal, spawn, text,
     text_input,
 };
-use aratu_web::Page;
 use support::{Arguments, script};
 
 const USAGE: &str = "\
@@ -288,11 +288,11 @@ fn screen(browser: Browser) -> Element {
         .child(sheet.absolute().inset(0.0))
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::Headless;
+    use aratu::Headless;
 
     use super::*;
 

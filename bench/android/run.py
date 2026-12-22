@@ -123,7 +123,7 @@ def main():
     for scenario, (script, activity, extras) in suite["scenarios"].items():
         package = f"dev.aratu.{example}"
         sizes = {
-            "aratu": install(["sh", f"examples/{example}/android/bundle.sh"], script),
+            "aratu": install(["cargo", "aratu", "build", "android", "--package", example, "--profile", "ship"], script),
             "views": views_size,
         }
         arms = {

@@ -1,4 +1,4 @@
-use aratu_ui::{Headless, ImageSource};
+use aratu::{Headless, ImageSource};
 
 use super::{chart, screen};
 

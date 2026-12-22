@@ -6,7 +6,7 @@ mod tests;
 
 use std::time::Duration;
 
-use aratu_ui::{
+use aratu::{
     Align, Config, Element, Error, Icon, Insets, Memo, Pan, PanAxis, PanPhase, Rgba, Role, Signal,
     Spring, Transition, batch, column, icon, light_dark, measured_list, memo, rich, row, safe_area,
     signal, sleep, span, spawn, spring, spring_from, text, text_input,
@@ -205,4 +205,4 @@ fn screen(tasks: Tasks) -> Element {
         .child(rows)
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

@@ -11,7 +11,7 @@ mod widgets;
 use std::collections::HashSet;
 use std::time::Duration;
 
-use aratu_ui::{Config, Element, Error, Rgba, Signal, Stack, provide, signal, stack};
+use aratu::{Config, Element, Error, Rgba, Signal, Stack, provide, signal, stack};
 use support::{Arguments, script};
 
 const USAGE: &str = "\
@@ -97,4 +97,4 @@ fn app(screens: Screens, inbox_position: Signal<f64>) -> Element {
     })
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

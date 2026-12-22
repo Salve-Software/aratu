@@ -4,7 +4,7 @@ mod names;
 
 use std::sync::Arc;
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Error, Insets, Rgba, Signal, Span, background, column, effect, light_dark,
     list, rich, row, safe_area, signal, span, spawn, text, text_input,
 };
@@ -110,11 +110,11 @@ fn screen() -> Element {
         .child(list(count, 44.0, name).grow(1.0).shrink(1.0))
 }
 
-aratu_ui::android_main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::Headless;
+    use aratu::Headless;
 
     use super::*;
 

@@ -1,6 +1,6 @@
 //! Elements shared by the screens.
 
-use aratu_ui::{Element, Insets, Rgba, column, row, safe_area, signal, text};
+use aratu::{Element, Insets, Rgba, column, row, safe_area, signal, text};
 
 use crate::{ACCENT, BAR_COLOR, LINE_COLOR, MUTED_COLOR, PRESSED_ACCENT, content};
 

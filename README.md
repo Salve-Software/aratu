@@ -99,11 +99,12 @@ cargo run --release -p search      # filters 100,000 names as you type
 cargo run --release -p tasks       # a to-do list with swipe to delete
 ```
 
-An app for the iOS simulator and an APK for Android, which needs the SDK and the NDK:
+On the iOS simulator or on Android, which needs the SDK and the NDK, with reloading when a file is
+saved:
 
 ```sh
-sh examples/mail/ios/bundle.sh
-sh examples/mail/android/bundle.sh
+cargo aratu run ios -p mail
+cargo aratu run android -p mail
 ```
 
 Tests, and benchmarks against the native toolkits:

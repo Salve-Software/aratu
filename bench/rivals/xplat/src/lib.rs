@@ -5,8 +5,7 @@ mod driver;
 mod harness;
 mod screen;
 
-use aratu_shell::{Config, Error, Report};
-use aratu_ui::{on_link, signal};
+use aratu::{Config, Error, Report, on_link, signal};
 
 use driver::Driver;
 use screen::{BACKGROUND, Board, screen};
@@ -27,7 +26,7 @@ pub fn run(config: Config, initial_link: Option<String>) -> Result<Report, Error
         on_link(move |link| pending_link.set(Some(link.to_owned())));
         screen(board)
     };
-    aratu_ui::run_with(config, root, move |tick| {
+    aratu::run_with(config, root, move |tick| {
         if !std::mem::replace(&mut has_drawn, true) {
             return true;
         }
@@ -39,4 +38,4 @@ pub fn run(config: Config, initial_link: Option<String>) -> Result<Report, Error
     })
 }
 
-aratu_shell::android_main!(|| run(Config::default(), None));
+aratu::main!(|| run(Config::default(), None));

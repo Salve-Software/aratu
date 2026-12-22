@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use aratu_ui::{Headless, Role, Stack};
+use aratu::{Headless, Role, Stack};
 
 use super::*;
 

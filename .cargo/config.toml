@@ -1,0 +1,2 @@
+[alias]
+aratu = "run --quiet --package aratu-cli --"

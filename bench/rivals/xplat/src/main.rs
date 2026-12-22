@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use aratu_shell::Config;
+use aratu::Config;
 
 fn main() -> ExitCode {
     let link = std::env::args().nth(1);

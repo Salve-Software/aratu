@@ -1,6 +1,6 @@
 //! A message, with buttons to flag it and to reply.
 
-use aratu_ui::{Element, Icon, Insets, Role, column, context, icon, row, safe_area, scroll, text};
+use aratu::{Element, Icon, Insets, Role, column, context, icon, row, safe_area, scroll, text};
 
 use crate::widgets::{avatar, button, button_label, toolbar};
 use crate::{

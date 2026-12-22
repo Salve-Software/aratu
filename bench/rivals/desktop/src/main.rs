@@ -8,8 +8,8 @@ mod screen;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use aratu_shell::Config;
-use aratu_ui::Rgba;
+use aratu::Config;
+use aratu::Rgba;
 
 use driver::Driver;
 use protocol::{Reporter, Settings};
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         ..Config::default()
     };
     let root = move || screen::screen(rows, board);
-    match aratu_ui::run_with(config, root, move |_| driver.frame()) {
+    match aratu::run_with(config, root, move |_| driver.frame()) {
         Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("desktop-bench: {error}");

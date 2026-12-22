@@ -7,7 +7,8 @@ root="$(cd "$here/../.." && pwd)"
 out="$root/target/aarch64-apple-ios-sim/page"
 mkdir -p "$out"
 
-app="$(sh "$root/examples/browser/ios/bundle.sh" | tail -1)"
+cd "$root"
+app="$(cargo aratu build ios --package browser)"
 xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
     -target arm64-apple-ios17.0-simulator -framework UIKit -framework CoreGraphics \
     -framework WebKit "$here/tests/page.m" -o "$out/page.dylib"

@@ -6,8 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[package.metadata.aratu]
+name = "Aratu Tasks"
+identifier = "dev.aratu.tasks"
+
 [dependencies]
-aratu-ui.workspace = true
+aratu.workspace = true
 support = { path = "../support" }
 
 [lints]

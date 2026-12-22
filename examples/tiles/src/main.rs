@@ -5,7 +5,7 @@ mod screenshot;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use aratu_ui::{
+use aratu::{
     Config, Element, Insets, Rgba, Signal, Tick, batch, column, memo, row, safe_area, signal, text,
 };
 use support::Arguments;

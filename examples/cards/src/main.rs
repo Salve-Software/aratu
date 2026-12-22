@@ -1,4 +1,4 @@
-use aratu_ui::Error;
+use aratu::Error;
 use support::Arguments;
 
 fn main() -> Result<(), Error> {

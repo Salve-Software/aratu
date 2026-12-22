@@ -1,7 +1,7 @@
 use std::process::exit;
 use std::str::FromStr;
 
-use aratu_ui::Backend;
+use aratu::Backend;
 
 use crate::Options;
 

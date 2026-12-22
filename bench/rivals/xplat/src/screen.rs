@@ -3,7 +3,7 @@
 use std::f32::consts::PI;
 use std::rc::Rc;
 
-use aratu_ui::{
+use aratu::{
     Align, Corners, Element, Gradient, Insets, IntoProp, Rgba, Shadow, Signal, column,
     measured_list, row, safe_area, scroll, signal, text,
 };

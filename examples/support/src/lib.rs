@@ -6,7 +6,7 @@ pub mod script;
 use std::io::Write;
 use std::path::Path;
 
-use aratu_ui::{Backend, Config, Element, Error, Report, Tick};
+use aratu::{Backend, Config, Element, Error, Report, Tick};
 
 pub use arguments::{Arguments, fail};
 
@@ -47,7 +47,7 @@ impl Options {
         root: impl FnOnce() -> Element + 'static,
         on_frame: impl FnMut(Tick) -> bool + 'static,
     ) -> Result<(), Error> {
-        let report = aratu_ui::run_with(self.apply(config), root, on_frame)?;
+        let report = aratu::run_with(self.apply(config), root, on_frame)?;
         self.print(&report);
         Ok(())
     }

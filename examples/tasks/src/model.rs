@@ -1,6 +1,6 @@
 //! The tasks. The ones that are done come after the others.
 
-use aratu_ui::{Signal, batch, signal};
+use aratu::{Signal, batch, signal};
 
 pub(crate) const SAMPLES: [&str; 9] = [
     "Look up when the tide is low",

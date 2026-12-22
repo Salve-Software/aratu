@@ -1,6 +1,6 @@
 //! The reply to a message, which is quoted below the text field.
 
-use aratu_ui::{Element, Insets, Role, column, safe_area, scroll, signal, text, text_area};
+use aratu::{Element, Insets, Role, column, safe_area, scroll, signal, text, text_area};
 
 use crate::widgets::{button, button_label, side_insets, toolbar};
 use crate::{

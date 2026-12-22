@@ -12,7 +12,8 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" \
     cargo test --release -p aratu-metal --target aarch64-apple-ios-sim \
     --manifest-path "$root/Cargo.toml" --lib --test net --test quads --test text
 
-app="$(sh "$root/examples/mail/ios/bundle.sh" | tail -1)"
+cd "$root"
+app="$(cargo aratu build ios --package mail)"
 xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
     -target arm64-apple-ios17.0-simulator -framework UIKit -framework CoreGraphics \
     "$here/tests/accessibility/accessibility.m" -o "$out/accessibility.dylib"

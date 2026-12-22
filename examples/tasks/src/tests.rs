@@ -1,4 +1,4 @@
-use aratu_ui::{Headless, Key, Modifiers};
+use aratu::{Headless, Key, Modifiers};
 
 use super::*;
 

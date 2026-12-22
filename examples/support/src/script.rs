@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use aratu_ui::{Signal, Tick, after, fling};
+use aratu::{Signal, Tick, after, fling};
 
 const FLING_DELAY: Duration = Duration::from_millis(500);
 const FLING_INTERVAL: Duration = Duration::from_secs(4);

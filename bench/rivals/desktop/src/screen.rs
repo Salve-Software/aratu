@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use aratu_ui::{
+use aratu::{
     Element, Rgba, Role, Signal, Weight, column, list, on_cleanup, row, scroll, show, signal, text,
 };
 
@@ -99,7 +99,7 @@ fn header(board: &Board) -> Element {
         .child(
             row()
                 .grow(1.0)
-                .padding_edges(aratu_ui::Insets {
+                .padding_edges(aratu::Insets {
                     top: 1.0,
                     left: 16.0,
                     right: 16.0,
@@ -156,7 +156,7 @@ fn list_row(rows: &Rc<Vec<Row>>, index: Signal<usize>) -> Element {
         .child(
             row()
                 .grow(1.0)
-                .padding_edges(aratu_ui::Insets {
+                .padding_edges(aratu::Insets {
                     top: 1.0,
                     left: 16.0,
                     right: 16.0,
@@ -176,9 +176,9 @@ fn list_row(rows: &Rc<Vec<Row>>, index: Signal<usize>) -> Element {
         .child(
             row()
                 .height(1.0)
-                .padding_edges(aratu_ui::Insets {
+                .padding_edges(aratu::Insets {
                     left: 64.0,
-                    ..aratu_ui::Insets::default()
+                    ..aratu::Insets::default()
                 })
                 .child(row().grow(1.0).background(LINE_COLOR)),
         )
@@ -188,10 +188,10 @@ fn overlay() -> Element {
     let label = |index| {
         row()
             .height(OVERLAY_ROW_HEIGHT)
-            .padding_edges(aratu_ui::Insets {
+            .padding_edges(aratu::Insets {
                 left: 16.0,
                 right: 16.0,
-                ..aratu_ui::Insets::default()
+                ..aratu::Insets::default()
             })
             .center()
             .child(

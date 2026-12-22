@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::path::Path;
 
-use aratu_ui::Element;
+use aratu::Element;
 
 #[cfg(target_vendor = "apple")]
 pub(crate) fn save(path: &Path, root: Element) -> Result<(), Box<dyn Error>> {
@@ -19,7 +19,7 @@ pub(crate) fn save(path: &Path, root: Element) -> Result<(), Box<dyn Error>> {
         scale: 2.0,
     };
     let mut scene = Scene::new();
-    aratu_ui::mount(&mut scene, root, 432.0, 900.0, viewport.scale);
+    aratu::mount(&mut scene, root, 432.0, 900.0, viewport.scale);
 
     let gpu = Gpu::new()?;
     let mut renderer = QuadRenderer::new(&gpu, Offscreen::FORMAT)?;

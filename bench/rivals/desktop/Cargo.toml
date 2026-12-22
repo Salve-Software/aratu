@@ -7,10 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-aratu-shell.workspace = true
-aratu-ui.workspace = true
-
-# The clock the runner compares with is read from the C library.
+aratu.workspace = true
 
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
 //! The list of the benchmark, and the edits to it.
 
+use aratu::{Signal, batch, signal};
 use aratu_reactive::{Scope, scope};
-use aratu_ui::{Signal, batch, signal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Edit {
