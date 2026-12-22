@@ -52,7 +52,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Emoji and color glyphs on macOS, iOS and Android; fallback fonts as the platform picks
   them on Apple systems (ADR-0029)
 - [x] Atlas that grows, and drops what no layer draws when it fills up (ADR-0031)
-- [ ] Android's fallback order from `fonts.xml`; right to left in the word cache
+- [x] Android's fallback order from `fonts.xml`, by its matcher (ADR-0029)
+- [ ] Right to left in the word cache
 - [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
 - [x] Only the text and the images near sight in the scene (ADR-0040)
 - [x] Benchmark: a long text, read and written in, against `NSTextView` and labels

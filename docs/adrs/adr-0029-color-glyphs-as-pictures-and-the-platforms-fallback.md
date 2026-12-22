@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -42,7 +42,12 @@ a font opened once per file, face and size.
 `aratu_metal::fonts::covering` finds the parts the system font has no glyph for, asks Core Text
 which font it would use for each, and returns their files; the text system loads those alone.
 Every font on the system is loaded only if a glyph is still missing after that, and always where
-the platform names no fonts: on Android, every file in `/system/fonts`.
+the platform names no fonts.
+
+**On Android the system's matcher names them, since version 1.2.** `aratu_android::fonts::covering`
+asks `AFontMatcher` (API 29), for the family `sans-serif` and the user's languages, which font
+covers each run of the text: the order of `fonts.xml`, and the Japanese, Korean or Chinese cut of
+Han for the language. A file already loaded, as the interface font is, is not loaded again.
 
 The text crate receives both as function pointers (`FontLocator`, `ColorRasterizer`), set by the
 UI host from what the shell offers, so it stays free of platform code and of `unsafe`.
@@ -60,6 +65,8 @@ UI host from what the shell offers, so it stays free of platform code and of `un
 - **Drawing every color glyph through Core Text.** Consistent with native apps, but emoji on
   Android need swash anyway, and macOS draws well without it.
 - **Keeping every font as the fallback.** Simple, but the first emoji or CJK text pays for all.
+- **Reading `fonts.xml` ourselves.** Its families, languages and variants are the matcher's to
+  read, and it moved between versions of Android (`font_fallback.xml`).
 
 ## Consequences
 
@@ -86,8 +93,12 @@ happens once per emoji and size. Keeping clips and fills to the rectangle they c
 composite layer, a transform, version 0 layers and a glyph with no clip box; an entry that asks for
 the color of the text is painted black.
 
-On Android the first text beyond the interface font still loads every font in `/system/fonts`:
-choosing by `fonts.xml`, as the system does, would load one.
+Before version 1.2, on Android, the first text beyond the interface font loaded every font in
+`/system/fonts`, 208 files and 63 MB on the Android 17 emulator. `examples/form`, whose title has
+an emoji, mounted its first screen in 3.6 to 9.3 ms then, and in 0.8 to 1.6 ms with the matcher,
+which loads the emoji font alone (cold starts in turns, three of each twice, by the `mount` part
+of the system's trace; one of the matcher's took 29.1 ms). The first start after an install
+took 24.2 and 28.6 ms against 14.2. Japanese, Korean, Chinese and emoji written in a field drew.
 
 Each distinct emoji and size keeps an image and, on Metal, a texture while it is shown, and up to
 4 MB of the others.
