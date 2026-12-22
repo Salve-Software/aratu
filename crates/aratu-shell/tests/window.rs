@@ -72,7 +72,7 @@ mod mac {
         (x - 30.0).abs() < 1.0 && (y - 20.0).abs() < 1.0
     }
 
-        struct Listener(Rc<RefCell<Vec<Input>>>);
+    struct Listener(Rc<RefCell<Vec<Input>>>);
 
     fn field(text: &str) -> TextInput {
         TextInput {

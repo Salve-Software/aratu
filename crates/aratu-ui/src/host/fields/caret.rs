@@ -12,7 +12,6 @@ use crate::host::flush::{intersection, snap};
 
 const BLINK: Duration = Duration::from_millis(530);
 pub(crate) const CARET_WIDTH: f32 = 2.0;
-
 const UNDERLINE_HEIGHT: f32 = 1.0;
 const UNDERLINE_LEVEL: f32 = 0.86;
 

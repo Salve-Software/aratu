@@ -8,9 +8,7 @@ use crate::breaks::{self, Segment};
 use crate::words::{Glyph, Shaper};
 
 const ELLIPSIS: &str = "\u{2026}";
-
 const SPACES_PER_TAB: f32 = 8.0;
-
 const FIRST_RTL_BYTE: u8 = 0xd6;
 
 impl Lines {

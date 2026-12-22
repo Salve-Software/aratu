@@ -19,8 +19,9 @@ use aratu_metal::{
 use aratu_render::WindowRenderer;
 use raw_window_handle::RawWindowHandle;
 
-use crate::mirror::EditorMirror;
+use crate::editor_mirror::EditorMirror;
 use crate::session::{FrameOutcome, Session};
+use crate::stats::Report;
 use crate::{
     Access, AccessAction, App, AppState, Appearance, Backend, Config, EditState, Error, Input,
     Insets, Key, Modifiers, Pointer, Role, View, Waker, scroller_around,
@@ -28,12 +29,25 @@ use crate::{
 
 const IDLE_AFTER: Duration = Duration::from_secs(1);
 
+#[cfg(target_os = "macos")]
+use aratu_metal::appkit as platform;
+#[cfg(target_os = "ios")]
+use aratu_metal::uikit as platform;
 #[cfg(target_os = "ios")]
 use ios as system;
 #[cfg(target_os = "macos")]
 use macos as system;
 
-pub(crate) use system::run;
+pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
+    system::run(config, app)
+}
+
+fn is_keyboard_moving() -> bool {
+    #[cfg(target_os = "ios")]
+    return platform::is_keyboard_moving();
+    #[cfg(not(target_os = "ios"))]
+    false
+}
 
 struct State<A> {
     session: Session<A>,
@@ -150,15 +164,15 @@ impl<A: App> State<A> {
         let Some(at) = self.session.next_access_change() else {
             return;
         };
-        system::access_changed();
-        if !system::is_screen_reader_on() {
+        platform::access_changed();
+        if !platform::is_screen_reader_on() {
             return;
         }
         let now = Instant::now();
         if self.session.access_changes(now).is_some() {
             match self.session.take_screen_change() {
-                true => system::announce_screen(),
-                false => system::announce_changes(),
+                true => platform::announce_screen(),
+                false => platform::announce_changes(),
             }
         } else if at > now {
             schedule_timer(&mut self.announce_at, at);
@@ -195,7 +209,7 @@ impl<A: App> State<A> {
         self.apply_requests();
         match step {
             FrameOutcome::Drawn { more: true } | FrameOutcome::Retry => self.keep_clock_running(),
-            FrameOutcome::Drawn { .. } | FrameOutcome::Skipped if system::is_keyboard_moving() => {
+            FrameOutcome::Drawn { .. } | FrameOutcome::Skipped if is_keyboard_moving() => {
                 self.keep_clock_running()
             }
             FrameOutcome::Drawn { more: false } | FrameOutcome::Skipped => self.stop_clock(),
@@ -279,7 +293,7 @@ impl<A: App> Host for State<A> {
     }
 
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {
-        self.clock = FrameClock::new(view, system::refresh);
+        self.clock = FrameClock::new(view, platform::refresh);
         let backend = match self.session.config().backend {
             Backend::Wgpu => Backend::Wgpu,
             _ if self.clock.is_none() => Backend::Metal,

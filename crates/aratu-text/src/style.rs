@@ -75,9 +75,7 @@ pub(crate) struct FontStyle {
 
 // Tracking is applied by this crate.
 const NO_TRACKING: (&[u8; 4], u32) = (b"trak", 0);
-
 const NO_LIGATURES: [(&[u8; 4], u32); 2] = [(b"liga", 0), (b"clig", 0)];
-
 const TABULAR_FIGURES: (&[u8; 4], u32) = (b"tnum", 1);
 
 impl FontStyle {

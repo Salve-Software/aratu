@@ -17,7 +17,6 @@ use super::{Responder, VIEW};
 use crate::host::{AppState, Host, ask_host, notify_host, set_host, with_host};
 
 const LIGHT: isize = 1;
-
 const STATE_KEY: &str = "dev.aratu.state";
 
 extern_protocol!(

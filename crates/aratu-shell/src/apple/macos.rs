@@ -4,20 +4,12 @@ use aratu_metal::appkit::{self, EditedField, WindowOptions};
 use aratu_metal::host::{FieldText, after_host};
 
 use super::State;
-use crate::mirror::EditorMirror;
+use crate::editor_mirror::EditorMirror;
 use crate::stats::Report;
 use crate::{App, Config, Error, TextInput};
 
-pub(super) use aratu_metal::appkit::{
-    access_changed, announce_changes, announce_screen, is_screen_reader_on, refresh,
-};
-
 thread_local! {
     static OUTCOME: RefCell<Option<Result<Report, Error>>> = const { RefCell::new(None) };
-}
-
-pub(super) fn is_keyboard_moving() -> bool {
-    false
 }
 
 pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {

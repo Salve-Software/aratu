@@ -1,5 +1,7 @@
 //! Windows, input and the frame loop of each platform.
 
+#[cfg(any(target_os = "android", test))]
+mod access_ids;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -16,19 +18,17 @@ mod desktop;
         reason = "only the mobile platforms edit in a field of their own"
     )
 )]
-mod mirror;
+mod editor_mirror;
+#[cfg(any(target_os = "android", test))]
+mod keyboard_animation;
 mod native;
-#[cfg(any(target_os = "android", test))]
-mod numbers;
-#[cfg(any(target_os = "android", test))]
-mod openings;
-#[cfg(any(target_os = "android", test))]
-mod seats;
 mod session;
-#[cfg(any(target_os = "android", test))]
-mod slide;
 mod stats;
+#[cfg(any(target_os = "android", test))]
+mod touch_region;
 pub mod trace;
+#[cfg(any(target_os = "android", test))]
+mod view_placement;
 
 use std::ops::Range;
 use std::sync::Arc;

@@ -15,7 +15,6 @@ use crate::animation::spring_to_rest;
 use crate::clock;
 
 const MAX_LINE_THICKNESS: f32 = 8.0;
-
 const SETTLE_FRAMES: u8 = 2;
 
 #[derive(Default)]

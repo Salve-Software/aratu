@@ -12,14 +12,11 @@ use super::{FontInstance, Fonts};
 
 // In ems, as on Android.
 const FAKE_BOLD_WIDTH: f32 = 1.0 / 34.0;
-
 pub(super) const MIN_BOLD: f32 = 600.0;
-
 pub(super) const MIN_WEIGHT_GAP: f32 = 200.0;
 
 // San Francisco keeps its shapes above this size.
 pub(super) const MAX_OPTICAL_SIZE: f32 = 256.0;
-
 const EMOJI_SPACE_BEFORE: f32 = 0.4;
 
 #[derive(Clone, Debug, PartialEq)]

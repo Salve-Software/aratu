@@ -2,14 +2,9 @@ use aratu_metal::host::{FieldText, after_host};
 use aratu_metal::uikit::{self, FieldTraits};
 
 use super::State;
-use crate::mirror::{EditorMirror, EditorOverlay};
+use crate::editor_mirror::{EditorMirror, EditorOverlay};
 use crate::stats::Report;
 use crate::{App, Config, Error, Keyboard, TextInput};
-
-pub(super) use aratu_metal::uikit::{
-    access_changed, announce_changes, announce_screen, is_keyboard_moving, is_screen_reader_on,
-    refresh,
-};
 
 fn keyboard_type(keyboard: Keyboard) -> isize {
     match keyboard {

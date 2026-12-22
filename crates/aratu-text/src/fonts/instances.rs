@@ -18,9 +18,7 @@ use super::tracking::{ASSUMED_SIZE, read_tracking, tracking_at, without_trak};
 use super::{ColorFormat, EMPTY_FONT, FontInstance, FontRequest, Fonts};
 
 const WEIGHT: Tag = Tag::new(b"wght");
-
 const OPTICAL_SIZE: Tag = Tag::new(b"opsz");
-
 const ITALIC: Tag = Tag::new(b"ital");
 
 pub(super) struct Face {

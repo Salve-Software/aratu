@@ -8,7 +8,6 @@ use crate::host::links::LinkRef;
 use crate::host::nodes::NodeRef;
 
 const LONG_PRESS_SECONDS: f64 = 0.5;
-
 const REPEAT_TAP_SECONDS: f64 = 0.4;
 
 /// A tap, with its position relative to the center of the element, in points.

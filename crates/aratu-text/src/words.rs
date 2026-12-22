@@ -12,7 +12,6 @@ use crate::fonts::shaping::{ShapedGlyph, ShapingRun};
 use crate::style::FontStyle;
 
 const WORDS_PER_GENERATION: usize = 2048;
-
 const OFFSET_UNITS: f32 = 4096.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

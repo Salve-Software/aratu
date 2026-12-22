@@ -1,0 +1,184 @@
+//! The state shared by the app's thread and the render thread.
+
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use aratu_android::{Window, after_commit};
+use aratu_render::SceneChanges;
+use aratu_scene::{Guest, Placement, Rgba};
+use aratu_vulkan::{QuadRenderer, RenderSurface};
+
+use crate::Error;
+use crate::view_placement::ViewPlacement;
+
+const MAX_SAMPLE: Duration = Duration::from_millis(50);
+
+#[derive(Default)]
+pub(crate) enum KeyboardSync {
+    #[default]
+    None,
+    Driven {
+        refresh: Duration,
+        moves: Box<dyn FnOnce() + Send>,
+    },
+    Observed(Instant),
+}
+
+#[derive(Default)]
+pub(super) struct FrameContent {
+    pub(super) changes: SceneChanges,
+    pub(super) needs_full_scene: bool,
+    pub(super) clear: Rgba,
+    pub(super) keyboard: KeyboardSync,
+    pub(super) draw_calls: u32,
+}
+
+#[derive(Default)]
+pub(super) enum WindowState {
+    #[default]
+    Detached,
+    Attaching(Window),
+    Attached,
+    Detaching,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ViewEvent {
+    Added,
+    Drawn,
+    Removed,
+}
+
+pub(super) type PlaceViews = Box<dyn Fn(&[(u32, ViewPlacement)]) + Send>;
+
+#[derive(Default)]
+pub(super) struct ViewPlacements {
+    pub(super) placements: Vec<(u32, ViewPlacement)>,
+    pub(super) changed: bool,
+    pub(super) place_views: Option<PlaceViews>,
+}
+
+impl ViewPlacements {
+    pub(super) fn update(&mut self, quads: &QuadRenderer) -> bool {
+        let Some(viewport) = quads.viewport() else {
+            return false;
+        };
+        let seat = |(guest, place): (Guest, Placement)| {
+            (guest.number, ViewPlacement::new(&guest, &place, viewport))
+        };
+        let now = quads.guests().map(seat);
+        if !now.eq(self.placements.iter().copied()) {
+            self.placements.clear();
+            self.placements.extend(quads.guests().map(seat));
+            self.changed = true;
+        }
+        self.changed
+    }
+
+    fn apply(&mut self) {
+        if std::mem::take(&mut self.changed)
+            && let Some(place) = &self.place_views
+        {
+            place(&self.placements);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct FrameState {
+    pub(super) requested: u64,
+    pub(super) started: u64,
+    pub(super) finished: u64,
+    pub(super) refresh: Option<Instant>,
+    pub(super) draw_time: Duration,
+    pub(super) present_time: Duration,
+    pub(super) held: Option<HeldFrame>,
+    pub(super) marks_sent: u64,
+    pub(super) marks_collected: u64,
+    pub(super) collected_at: Option<Instant>,
+    pub(super) is_owed: bool,
+    pub(super) is_urgent: bool,
+    pub(super) window: WindowState,
+    pub(super) size: (u32, u32),
+    pub(super) view_events: Vec<(u32, ViewEvent)>,
+    pub(super) quit: bool,
+    pub(super) failure: Option<Error>,
+    pub(super) on_first_frame: Option<Box<dyn FnOnce() + Send>>,
+}
+
+pub(super) enum HeldFrame {
+    Driven,
+    Observed(Instant),
+    NativeViews,
+}
+
+#[derive(Default)]
+pub(super) struct Shared {
+    pub(super) surface: Mutex<Option<RenderSurface>>,
+    pub(super) content: Mutex<FrameContent>,
+    pub(super) placements: Mutex<ViewPlacements>,
+    pub(super) state: Mutex<FrameState>,
+    pub(super) done: Condvar,
+}
+
+impl Shared {
+    pub(super) fn present_held(&self) {
+        let mut surface = lock(&self.surface);
+        if lock(&self.state).held.take().is_none() {
+            return;
+        }
+        let began = Instant::now();
+        let surface = surface.as_mut();
+        let shown = surface.map_or(Ok(()), RenderSurface::present_awaited);
+        lock(&self.placements).apply();
+        let mut orders = lock(&self.state);
+        orders.present_time = smoothed(orders.present_time, began.elapsed());
+        orders.failure = shown.err().map(Error::from).or(orders.failure.take());
+        drop(orders);
+        self.done.notify_all();
+    }
+}
+
+pub(super) fn smoothed(before: Duration, took: Duration) -> Duration {
+    let took = took.min(MAX_SAMPLE);
+    match before {
+        Duration::ZERO => took,
+        before => (before * 3 + took) / 4,
+    }
+}
+
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) struct PresentTrigger(pub(super) Arc<Shared>);
+
+impl PresentTrigger {
+    pub(crate) fn keyboard_moved(&self, refresh: Option<Instant>) {
+        let due = match (&lock(&self.0.state).held, refresh) {
+            (Some(HeldFrame::Driven), None) => true,
+            (Some(HeldFrame::Observed(from)), Some(refresh)) => refresh >= *from,
+            _ => false,
+        };
+        if due {
+            self.0.present_held();
+        }
+    }
+}
+
+pub(super) fn notify_collected(shared: Arc<Shared>, sent: u64, times: usize) {
+    after_commit(move || {
+        if times > 1 {
+            return notify_collected(shared, sent, times - 1);
+        }
+        let mut orders = lock(&shared.state);
+        orders.marks_collected = orders.marks_collected.max(sent);
+        orders.collected_at = Some(Instant::now());
+        let first = orders.on_first_frame.take();
+        drop(orders);
+        shared.done.notify_all();
+        if let Some(first) = first {
+            first();
+        }
+    });
+}

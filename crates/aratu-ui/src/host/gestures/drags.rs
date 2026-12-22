@@ -9,11 +9,8 @@ use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
 pub(crate) const SLOP: f32 = 10.0;
-
 pub(crate) const VELOCITY_WINDOW: f64 = 0.1;
-
 const MIN_FLING_SPEED: f32 = 50.0;
-
 const MIN_PAGE_FLING_SPEED: f32 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
