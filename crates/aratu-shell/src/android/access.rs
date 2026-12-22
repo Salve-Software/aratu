@@ -31,7 +31,7 @@ fn access_items(read: &[Access], numbers: &[i32], scale: f32) -> Vec<Item> {
             number: *number,
             frame: [x, y, x + width, y + height].map(pixels),
             role: match access.role {
-                Role::Text | Role::Guest(_) => 0,
+                Role::Text | Role::NativeView(_) => 0,
                 Role::Header => 1,
                 Role::Button => 2,
                 Role::Image => 3,

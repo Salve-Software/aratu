@@ -104,7 +104,7 @@ pub enum Fit {
 
 pub(crate) enum Media {
     Image(ImageSpec),
-    Guest(NativeView),
+    NativeView(NativeView),
 }
 
 pub(crate) struct ImageSpec {
@@ -125,7 +125,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
 impl Element {
     pub(crate) fn from_native_view(view: NativeView) -> Self {
         let mut element = flex(Axis::Horizontal);
-        element.media = Some(Box::new(Media::Guest(view)));
+        element.media = Some(Box::new(Media::NativeView(view)));
         element
     }
 

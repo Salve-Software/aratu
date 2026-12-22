@@ -25,33 +25,33 @@ import java.util.concurrent.ConcurrentHashMap;
  * method. The surface is moved from the thread that draws, with the frame that has the hole; the
  * view it hangs from is taken there once all is at rest.
  *
- * <p>The window leaves the touches on a guest to it where nothing is over it, from 33: a touch on
+ * <p>The window leaves the touches on a native view to it where nothing is over it, from 33: a touch on
  * the window has the system give that the keys, whoever has them under it. Any other is handed
  * over, and the keys after it.
  */
-final class Guests {
-    /** Numbers told of each guest in a frame: which, its size, what of it shows, and where to. */
+final class NativeViews {
+    /** Numbers told of each native view in a frame: which, its size, what of it shows, and where to. */
     static final int FACTS = 11;
-    /** How long a guest that left stays under the window, for no frame to have a hole over it. */
+    /** How long a native view that left stays under the window, for no frame to have a hole over it. */
     private static final long FAREWELL = 200;
 
     final Activity activity;
-    /** What the guests hang in, under all else and as large as the window. */
+    /** What the native views hang in, under all else and as large as the window. */
     final FrameLayout room;
     final Handler ahead = Handler.createAsync(Looper.getMainLooper());
-    private final Map<Integer, Guest> guests = new ConcurrentHashMap<>();
+    private final Map<Integer, NativeViewHost> hosts = new ConcurrentHashMap<>();
     private final AccessibilityManager services;
     private final AccessibilityManager.AccessibilityStateChangeListener listener =
             on -> open(this.open);
-    /** What was told last, for a guest that comes once a frame has a place for it. */
+    /** What was told last, for a native view that comes once a frame has a place for it. */
     private volatile int[] last = {};
-    /** What of the window is left to guests, as it was told last. */
+    /** What of the window is left to native views, as it was told last. */
     private int[] open = {};
-    /** The guest a touch on the window was handed to last, until the keys are its again. */
-    private Guest touched;
+    /** The native view a touch on the window was handed to last, until the keys are its again. */
+    private NativeViewHost touched;
     private final Runnable forget = () -> touched = null;
 
-    Guests(Activity activity) {
+    NativeViews(Activity activity) {
         this.activity = activity;
         services = activity.getSystemService(AccessibilityManager.class);
         services.addAccessibilityStateChangeListener(listener);
@@ -68,7 +68,7 @@ final class Guests {
     }
 
     /**
-     * Leaves touches to guests in parts of the window: for each, how many rectangles are not in
+     * Leaves touches to native views in parts of the window: for each, how many rectangles are not in
      * it, its own, and those.
      */
     void open(int[] facts) {
@@ -110,62 +110,62 @@ final class Guests {
         return new Rect(facts[at], facts[at + 1], facts[at + 2], facts[at + 3]);
     }
 
-    /** Has a view be the guest of a number from now on. */
+    /** Has a view be the native view of a number from now on. */
     void bring(int number, long serial, View view) {
-        leave(guests.put(number, new Guest(this, serial, view)));
+        leave(hosts.put(number, new NativeViewHost(this, serial, view)));
         place(last);
     }
 
     void leave(int number) {
-        leave(guests.remove(number));
+        leave(hosts.remove(number));
     }
 
-    private void leave(Guest gone) {
+    private void leave(NativeViewHost gone) {
         if (gone != null) {
             ahead.postDelayed(gone::close, FAREWELL);
         }
     }
 
-    /** Puts the guests where a frame has them, from the thread that shows it. */
+    /** Puts the native views where a frame has them, from the thread that shows it. */
     void place(int[] facts) {
         last = facts;
         SurfaceControl.Transaction moves = new SurfaceControl.Transaction();
         for (int at = 0; at + FACTS <= facts.length; at += FACTS) {
-            Guest guest = guests.get(facts[at]);
-            if (guest != null) {
-                guest.take(facts, at, moves);
+            NativeViewHost host = hosts.get(facts[at]);
+            if (host != null) {
+                host.take(facts, at, moves);
             }
         }
         moves.apply();
     }
 
-    /** Hands a guest what a finger does, told in pixels of the window. */
+    /** Hands a native view what a finger does, told in pixels of the window. */
     void touch(int number, long began, long now, int action, int[] ids, float[] told, int device,
             int source) {
         ahead.post(() -> {
-            Guest guest = guests.get(number);
-            if (guest != null) {
-                guest.touch(began, now, action, ids, told, device, source);
+            NativeViewHost host = hosts.get(number);
+            if (host != null) {
+                host.touch(began, now, action, ids, told, device, source);
             }
         });
     }
 
-    /** A finger is on a guest, or was until now. */
-    void touches(Guest guest, boolean leaves) {
+    /** A finger is on a native view, or was until now. */
+    void touches(NativeViewHost host, boolean leaves) {
         ahead.removeCallbacks(forget);
-        touched = guest;
+        touched = host;
         if (leaves) {
-            ahead.postDelayed(forget, GuestRoot.KEYS);
+            ahead.postDelayed(forget, NativeViewRoot.KEYS);
         }
     }
 
-    void forget(Guest gone) {
+    void forget(NativeViewHost gone) {
         if (touched == gone) {
             touched = null;
         }
     }
 
-    /** The system gave the window the keys, which are for the guest a finger is on. */
+    /** The system gave the window the keys, which are for the native view a finger is on. */
     void hasKeys() {
         if (touched != null) {
             touched.stand.handOver();

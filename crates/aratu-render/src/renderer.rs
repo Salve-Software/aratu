@@ -3,7 +3,9 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use aratu_scene::{AtlasRegion, Guest, Image, PictureRun, Placement, Rect, Rgba, Scene, Track};
+use aratu_scene::{
+    AtlasRegion, Image, NativeViewFrame, PictureRun, Placement, Rect, Rgba, Scene, Track,
+};
 use bytemuck::Pod;
 
 use crate::blocks::{Allocation, BlockAllocator};
@@ -219,7 +221,7 @@ struct DrawnLayer<C> {
     pictures: Option<StoreSpan<C>>,
     runs: Vec<PictureRun>,
     glyphs: Option<StoreSpan<C>>,
-    guest: Option<Guest>,
+    native_view: Option<NativeViewFrame>,
     place: Placement,
     track: Option<Track>,
 }
@@ -232,7 +234,7 @@ impl<C> Default for DrawnLayer<C> {
             pictures: None,
             runs: Vec::new(),
             glyphs: None,
-            guest: None,
+            native_view: None,
             place: Placement::default(),
             track: None,
         }
@@ -246,7 +248,7 @@ pub struct Renderer<G: Gpu> {
     order: Vec<u32>,
     textures: Textures<G::Texture>,
     viewport: Option<Viewport>,
-    opened: Vec<u32>,
+    holes: Vec<u32>,
 }
 
 impl<G: Gpu> Renderer<G> {
@@ -264,7 +266,7 @@ impl<G: Gpu> Renderer<G> {
                 images: Vec::new(),
             },
             viewport: None,
-            opened: Vec::new(),
+            holes: Vec::new(),
         }
     }
 
@@ -282,17 +284,17 @@ impl<G: Gpu> Renderer<G> {
     }
 
     /// Shows or hides the hole for a native view, from the next frame on.
-    pub fn open(&mut self, guest: u32, open: bool) {
-        self.opened.retain(|opened| *opened != guest);
+    pub fn set_hole(&mut self, view: u32, open: bool) {
+        self.holes.retain(|hole| *hole != view);
         if open {
-            self.opened.push(guest);
+            self.holes.push(view);
         }
     }
 
     /// Returns the native views of the last frame and the placement of their layers, back to front.
-    pub fn guests(&self) -> impl Iterator<Item = (Guest, Placement)> {
+    pub fn native_views(&self) -> impl Iterator<Item = (NativeViewFrame, Placement)> {
         let layers = self.order.iter().map(|index| &self.layers[*index as usize]);
-        layers.filter_map(|layer| Some((layer.guest?, layer.place)))
+        layers.filter_map(|layer| Some((layer.native_view?, layer.place)))
     }
 
     /// Returns whether a layer was still moving along a track in the last frame.
@@ -335,7 +337,7 @@ impl<G: Gpu> Renderer<G> {
             let layer = &mut self.layers[change.index];
             layer.place = change.place;
             layer.track = change.track.cloned();
-            layer.guest = change.guest;
+            layer.native_view = change.native_view;
             layer.plan.resize(change.quads.slots as usize);
             for told in change.quads.runs() {
                 let first = told.run.slots.start;
@@ -383,14 +385,14 @@ impl<G: Gpu> Renderer<G> {
         let places = layers.map(|layer| (&layer.plan, &layer.place));
         let start = FrameBackdrop::find(viewport, clear, places);
         let now = self.memory.gpu.next_frame();
-        let (layers, textures, opened) = (&mut self.layers, &mut self.textures, &self.opened);
+        let (layers, textures, holes) = (&mut self.layers, &mut self.textures, &self.holes);
         let mut draw_calls = 0;
         self.memory.gpu.render_pass(target, start.clear, |pass| {
             let mut pen = LayerPainter::new(pass, viewport);
             for (at, index) in self.order.iter().enumerate().skip(start.layer) {
                 let layer = &mut layers[*index as usize];
                 pen.draw_layer(layer, textures, start.slot(at), now);
-                pen.cut_hole(layer, opened);
+                pen.cut_hole(layer, holes);
             }
             draw_calls = pen.draw_calls;
         })?;
@@ -470,9 +472,11 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         }
     }
 
-    fn cut_hole(&mut self, layer: &DrawnLayer<G::Columns>, opened: &[u32]) {
-        let guest = layer.guest.filter(|guest| opened.contains(&guest.number));
-        let (Some(Guest { slot, .. }), Some(quads)) = (guest, &layer.quads) else {
+    fn cut_hole(&mut self, layer: &DrawnLayer<G::Columns>, holes: &[u32]) {
+        let view = layer
+            .native_view
+            .filter(|view| holes.contains(&view.number));
+        let (Some(NativeViewFrame { slot, .. }), Some(quads)) = (view, &layer.quads) else {
             return;
         };
         let clip = layer.place.clip;
@@ -537,8 +541,8 @@ impl<G: Gpu> SceneRenderer<G> {
     }
 
     /// Shows or hides the hole for a native view, from the next frame on.
-    pub fn open(&mut self, guest: u32, open: bool) {
-        self.renderer.open(guest, open);
+    pub fn set_hole(&mut self, view: u32, open: bool) {
+        self.renderer.set_hole(view, open);
     }
 
     /// Collects the changes of the scene for the next `draw` and marks it clean.

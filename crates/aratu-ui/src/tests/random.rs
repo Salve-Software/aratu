@@ -298,8 +298,8 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
             let ink = ink(&scene.atlas, style.atlas) as f32;
             mark(*rect, 1, [color, ink, 0.0, 0.0]);
         }
-        if let Some(guest) = layer.guest() {
-            mark(guest.rect, 2, [guest.style.corner_radius(), 0.0, 0.0, 0.0]);
+        if let Some(view) = layer.native_view() {
+            mark(view.rect, 2, [view.style.corner_radius(), 0.0, 0.0, 0.0]);
         }
     }
     marks.sort_unstable();

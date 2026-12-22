@@ -10,12 +10,12 @@ mod clock;
 mod fence;
 pub mod fonts;
 mod gpu;
-mod guests;
 pub mod host;
 pub mod images;
 #[cfg(target_os = "macos")]
 mod layer_offscreen;
 mod layers;
+mod native_views;
 pub mod net;
 mod offscreen;
 mod pages;
@@ -33,10 +33,10 @@ mod window;
 pub use adaptive::AdaptiveBackend;
 pub use clock::FrameClock;
 pub use gpu::{Error, Gpu};
-pub use guests::{MountedView, NativeView, SceneView};
 #[cfg(target_os = "macos")]
 pub use layer_offscreen::LayerOffscreen;
 pub use layers::{LayerBackend, LayerTree};
+pub use native_views::{MountedView, NativeView, SceneView};
 pub use offscreen::Offscreen;
 pub use quads::QuadRenderer;
 pub use surface::{SurfaceBackend, SurfaceTarget};

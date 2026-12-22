@@ -28,7 +28,7 @@ pub enum Event {
     Asked(i32, i32, String),
     Marked(i32, i32, i32),
     Opened(String),
-    GuestDrew(i64),
+    NativeViewDrawn(i64),
 }
 
 /// The way of the keyboard, in pixels it covers: to nowhere if it halts, and led if it did not begin.

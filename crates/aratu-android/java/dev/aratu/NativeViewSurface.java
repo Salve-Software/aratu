@@ -11,17 +11,17 @@ import android.view.inputmethod.InputConnection;
 import java.util.List;
 
 /**
- * What a guest hangs from, which passes on what the system only tells of the window: what
- * covers its edges, and as that moves. For as long as it has the keys in the place of the guest
+ * What a native view hangs from, which passes on what the system only tells of the window: what
+ * covers its edges, and as that moves. For as long as it has the keys in the place of the native view
  * it is the field that has them there, or else the system would take the keyboard away.
  */
-final class GuestStand extends SurfaceView {
-    private final Guest guest;
+final class NativeViewSurface extends SurfaceView {
+    private final NativeViewHost host;
     private WindowInsets edges;
 
-    GuestStand(Activity activity, Guest guest) {
+    NativeViewSurface(Activity activity, NativeViewHost host) {
         super(activity);
-        this.guest = guest;
+        this.host = host;
         setFocusable(true);
         setFocusableInTouchMode(true);
     }
@@ -40,20 +40,20 @@ final class GuestStand extends SurfaceView {
 
     @Override
     public boolean onCheckIsTextEditor() {
-        View field = guest.root.findFocus();
+        View field = host.root.findFocus();
         return field != null && field.onCheckIsTextEditor();
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo info) {
-        View field = guest.root.findFocus();
+        View field = host.root.findFocus();
         return field == null ? null : field.onCreateInputConnection(info);
     }
 
-    /** Tells the guest what covers it, which may be since it was taken elsewhere. */
+    /** Tells the native view what covers it, which may be since it was taken elsewhere. */
     void tellEdges() {
         if (edges != null) {
-            guest.root.hear(guest.covered(edges));
+            host.root.hear(host.covered(edges));
         }
     }
 
@@ -66,25 +66,25 @@ final class GuestStand extends SurfaceView {
 
     @Override
     public void dispatchWindowInsetsAnimationPrepare(WindowInsetsAnimation goes) {
-        guest.root.dispatchWindowInsetsAnimationPrepare(goes);
+        host.root.dispatchWindowInsetsAnimationPrepare(goes);
     }
 
     @Override
     public WindowInsetsAnimation.Bounds dispatchWindowInsetsAnimationStart(
             WindowInsetsAnimation goes, WindowInsetsAnimation.Bounds bounds) {
-        guest.root.dispatchWindowInsetsAnimationStart(goes, bounds);
+        host.root.dispatchWindowInsetsAnimationStart(goes, bounds);
         return bounds;
     }
 
     @Override
     public WindowInsets dispatchWindowInsetsAnimationProgress(
             WindowInsets window, List<WindowInsetsAnimation> running) {
-        guest.root.dispatchWindowInsetsAnimationProgress(guest.covered(window), running);
+        host.root.dispatchWindowInsetsAnimationProgress(host.covered(window), running);
         return window;
     }
 
     @Override
     public void dispatchWindowInsetsAnimationEnd(WindowInsetsAnimation goes) {
-        guest.root.dispatchWindowInsetsAnimationEnd(goes);
+        host.root.dispatchWindowInsetsAnimationEnd(goes);
     }
 }

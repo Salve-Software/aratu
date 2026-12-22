@@ -80,7 +80,7 @@ impl LayerNodes {
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
-        layer.take_guest_change();
+        layer.take_native_view_change();
         let moved = layer.take_offset_change();
         let clipped = layer.take_clip_change();
         let lift = if clipped {

@@ -52,7 +52,7 @@ impl Headless {
     /// Returns the visible texts and labels, in reading order.
     pub fn read(&self) -> Vec<String> {
         let elements = self.elements().into_iter();
-        let own = elements.filter(|element| !matches!(element.role, Role::Guest(_)));
+        let own = elements.filter(|element| !matches!(element.role, Role::NativeView(_)));
         own.map(|element| element.label).collect()
     }
 

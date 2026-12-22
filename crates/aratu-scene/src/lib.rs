@@ -24,7 +24,7 @@ pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
 pub use glyph::GlyphStyle;
 pub use hit_area::HitArea;
 pub use images::{Image, ImageId, Images};
-pub use layer::{Guest, Layer};
+pub use layer::{Layer, NativeViewFrame};
 pub use picture::{ImageStyle, PictureRun};
 pub use quad::{Corners, QuadKind, QuadStyle};
 pub use rect::Rect;

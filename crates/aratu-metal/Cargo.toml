@@ -61,7 +61,7 @@ aratu-render = { workspace = true, features = ["conformance"] }
 aratu-text.workspace = true
 
 [[test]]
-name = "guests"
+name = "native_views"
 harness = false
 
 [[test]]

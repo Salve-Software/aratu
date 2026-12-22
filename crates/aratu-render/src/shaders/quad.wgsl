@@ -193,7 +193,7 @@ fn fs_rich(in: Box) -> @location(0) vec4<f32> {
     return painted(in);
 }
 
-// The box of a guest, for what was painted there to be taken away by as much as it covers.
+// The box of a view, for what was painted there to be taken away by as much as it covers.
 @vertex
 fn vs_hole(@builtin(vertex_index) vertex: u32) -> Box {
     let rect = rect_of(vertex / 4u);

@@ -61,7 +61,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     }
     let bridge = bridge.map(Arc::new);
     if let Some(bridge) = bridge.clone() {
-        painter.set_view_placer(move |seats| bridge.place_guests(&to_placements(seats)));
+        painter.set_view_placer(move |views| bridge.place_native_views(&to_placements(views)));
     }
     let mut runner = Runner {
         activity: activity.clone(),

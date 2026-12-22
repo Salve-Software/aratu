@@ -209,16 +209,16 @@ impl<A: App> Session<A> {
         not(any(target_vendor = "apple", target_os = "android")),
         expect(dead_code, reason = "winit's shell shows no views of the system's")
     )]
-    pub(crate) fn guest_at(&mut self, [x, y]: [f32; 2]) -> Option<(u32, [f32; 2])> {
-        self.app.guest_at(&self.scene, x, y)
+    pub(crate) fn native_view_at(&mut self, [x, y]: [f32; 2]) -> Option<(u32, [f32; 2])> {
+        self.app.native_view_at(&self.scene, x, y)
     }
 
     #[cfg_attr(
         not(target_os = "android"),
         expect(dead_code, reason = "UIKit and AppKit ask by the point")
     )]
-    pub(crate) fn guest_reaches(&mut self) -> Vec<(u32, HitArea)> {
-        self.app.guest_reaches(&self.scene)
+    pub(crate) fn native_view_hit_areas(&mut self) -> Vec<(u32, HitArea)> {
+        self.app.native_view_hit_areas(&self.scene)
     }
 
     pub(crate) fn frame(

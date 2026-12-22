@@ -4,26 +4,26 @@ use aratu_scene::{HitArea, Rect};
 
 #[derive(Debug, Default)]
 pub(crate) struct TouchRegion {
-    told: Vec<(u32, HitArea)>,
-    last: Vec<(u32, HitArea)>,
+    applied: Vec<(u32, HitArea)>,
+    latest: Vec<(u32, HitArea)>,
 }
 
 impl TouchRegion {
     pub(crate) fn update(
         &mut self,
-        now: Vec<(u32, HitArea)>,
-        still: bool,
+        areas: Vec<(u32, HitArea)>,
+        is_idle: bool,
     ) -> Option<&[(u32, HitArea)]> {
-        let holds = still || now == self.last;
-        self.last = now;
-        if self.last == self.told || (self.told.is_empty() && !holds) {
+        let is_stable = is_idle || areas == self.latest;
+        self.latest = areas;
+        if self.latest == self.applied || (self.applied.is_empty() && !is_stable) {
             return None;
         }
-        self.told.clear();
-        if holds {
-            self.told.extend_from_slice(&self.last);
+        self.applied.clear();
+        if is_stable {
+            self.applied.extend_from_slice(&self.latest);
         }
-        Some(&self.told)
+        Some(&self.applied)
     }
 }
 
@@ -46,28 +46,32 @@ mod tests {
     use super::*;
 
     fn at(y: f32) -> Vec<(u32, HitArea)> {
-        let reach = HitArea {
+        let area = HitArea {
             rect: Rect::new(0.0, y, 100.0, 100.0),
             excluded: vec![],
         };
-        vec![(0, reach)]
+        vec![(0, area)]
     }
 
     #[test]
-    fn a_window_leaves_nothing_to_a_guest_that_moves_until_it_holds_still() {
-        let mut openings = TouchRegion::default();
-        assert_eq!(openings.update(at(0.0), false), None, "it may move yet");
-        assert_eq!(openings.update(at(0.0), false), Some(&at(0.0)[..]));
-        assert_eq!(openings.update(at(0.0), true), None, "told already");
-        assert_eq!(openings.update(at(10.0), false), Some(&[][..]), "it goes");
-        assert_eq!(openings.update(at(20.0), false), None);
-        assert_eq!(openings.update(at(30.0), true), Some(&at(30.0)[..]));
-        assert_eq!(openings.update(vec![], true), Some(&[][..]), "it left");
-        assert_eq!(openings.update(vec![], true), None);
+    fn a_moving_native_view_gets_no_touches_until_it_stops() {
+        let mut region = TouchRegion::default();
+        assert_eq!(
+            region.update(at(0.0), false),
+            None,
+            "it may still be moving"
+        );
+        assert_eq!(region.update(at(0.0), false), Some(&at(0.0)[..]));
+        assert_eq!(region.update(at(0.0), true), None, "applied already");
+        assert_eq!(region.update(at(10.0), false), Some(&[][..]), "it moves");
+        assert_eq!(region.update(at(20.0), false), None);
+        assert_eq!(region.update(at(30.0), true), Some(&at(30.0)[..]));
+        assert_eq!(region.update(vec![], true), Some(&[][..]), "it left");
+        assert_eq!(region.update(vec![], true), None);
     }
 
     #[test]
-    fn a_guest_has_the_pixels_that_are_all_its_own() {
+    fn a_native_view_gets_only_the_pixels_it_covers_fully() {
         let rect = Rect::new(0.4, 1.0, 10.0, 2.25);
         assert_eq!(inner_pixels(rect, 2.0), [1, 2, 20, 6]);
         assert_eq!(outer_pixels(rect, 2.0), [0, 2, 21, 7]);

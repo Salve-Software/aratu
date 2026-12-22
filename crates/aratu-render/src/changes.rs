@@ -5,8 +5,8 @@ use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{
-    Atlas, AtlasRegion, GlyphStyle, Guest, Image, ImageStyle, Images, Layer, PictureRun, Placement,
-    QuadStyle, Rect, Scene, SlotRun, Store, Track,
+    Atlas, AtlasRegion, GlyphStyle, Image, ImageStyle, Images, Layer, NativeViewFrame, PictureRun,
+    Placement, QuadStyle, Rect, Scene, SlotRun, Store, Track,
 };
 use bytemuck::Pod;
 
@@ -53,7 +53,7 @@ struct LayerPart {
     place: Placement,
     track: Option<Track>,
     stores: [StorePart; 3],
-    guest: Option<Guest>,
+    native_view: Option<NativeViewFrame>,
     shown: Option<Range<usize>>,
 }
 
@@ -83,7 +83,7 @@ pub struct LayerChange<'a> {
     pub quads: StoreChange<'a, QuadStyle>,
     pub pictures: StoreChange<'a, ImageStyle>,
     pub glyphs: StoreChange<'a, GlyphStyle>,
-    pub guest: Option<Guest>,
+    pub native_view: Option<NativeViewFrame>,
     pub shown: Option<&'a [PictureRun]>,
 }
 
@@ -292,7 +292,7 @@ impl SceneChanges {
     ) -> LayerPart {
         layer.take_clip_change();
         layer.take_offset_change();
-        layer.take_guest_change();
+        layer.take_native_view_change();
         LayerPart {
             index,
             place: layer.placement(),
@@ -302,7 +302,7 @@ impl SceneChanges {
                 self.store(&mut layer.pictures, pictures, false, stats),
                 self.store(&mut layer.glyphs, glyphs, false, stats),
             ],
-            guest: layer.guest(),
+            native_view: layer.native_view(),
             shown: None,
         }
     }
@@ -369,7 +369,7 @@ impl SceneChanges {
                 quads: self.store_change(quads),
                 pictures: self.store_change(pictures),
                 glyphs: self.store_change(glyphs),
-                guest: part.guest,
+                native_view: part.native_view,
                 shown: part.shown.clone().map(|shown| &self.shown[shown]),
             }
         })

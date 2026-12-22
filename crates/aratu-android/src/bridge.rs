@@ -10,8 +10,8 @@ use jni::strings::JNIStr;
 use jni::sys::{jfloat, jint, jobject};
 use jni::{Env, JavaVM, jni_sig, jni_str};
 
-use crate::guests::{self, NativeView, Opening, Seat, Touch};
 use crate::heard::{self, Edit, Event};
+use crate::native_views::{self, NativeView, NativeViewPlacement, Touch, TouchOpening};
 use crate::{natives, net};
 
 /// Something on screen as a service reads it, in pixels: `Item`, in Java, in its numbers.
@@ -61,7 +61,7 @@ impl Bridge {
             let activity = env.new_global_ref(activity.as_ref())?;
             natives::register(env, activity.as_ref())?;
             net::connect(env, &vm, activity.as_ref())?;
-            guests::connect(env, &vm, activity.as_ref())?;
+            native_views::connect(env, &vm, activity.as_ref())?;
             Ok(activity)
         });
         let bridge = Self {
@@ -176,49 +176,58 @@ impl Bridge {
         );
     }
 
-    /// Has a view be the guest of a number, once it is made. Its first frame is told of by `serial`.
-    pub fn bring_guest(&self, number: u32, serial: i64, view: NativeView) {
+    /// Has a view be the native view of a number, once it is made. Its first frame is told of by `serial`.
+    pub fn add_native_view(&self, number: u32, serial: i64, view: NativeView) {
         view.bring(number, serial);
     }
 
-    pub fn leave_guest(&self, number: u32) {
+    pub fn remove_native_view(&self, number: u32) {
         let number = [JValue::Int(number as i32)];
-        self.send(jni_str!("leaveGuest"), jni_sig!("(I)V"), &number);
+        self.send(jni_str!("removeNativeView"), jni_sig!("(I)V"), &number);
     }
 
-    /// Puts guests where a frame that was just shown has them, from the thread that shows it.
-    pub fn place_guests(&self, seats: &[Seat]) {
+    /// Puts native views where a frame that was just shown has them, from the thread that shows it.
+    pub fn place_native_views(&self, placements: &[NativeViewPlacement]) {
         self.call(|env, activity| {
-            let facts = seats.iter().flat_map(|seat| {
-                let number = std::iter::once(seat.number as i32);
-                let size = number.chain(seat.size);
-                size.chain(seat.part).chain(seat.place)
+            let facts = placements.iter().flat_map(|placement| {
+                let number = std::iter::once(placement.number as i32);
+                let size = number.chain(placement.size);
+                size.chain(placement.source_crop)
+                    .chain(placement.dest_frame)
             });
             let told = ints(env, facts)?;
             let told = [JValue::Object(&told)];
-            env.call_method(activity, jni_str!("placeGuests"), jni_sig!("([I)V"), &told)?;
+            env.call_method(
+                activity,
+                jni_str!("placeNativeViews"),
+                jni_sig!("([I)V"),
+                &told,
+            )?;
             Ok(())
         });
     }
 
-    /// Leaves the touches on parts of the window to the guests under it.
-    pub fn open_guests(&self, openings: &[Opening]) {
+    /// Leaves the touches on parts of the window to the native views under it.
+    pub fn set_touch_openings(&self, openings: &[TouchOpening]) {
         self.call(|env, activity| {
-            let facts = openings.iter().flat_map(|Opening { sides, excluded }| {
+            let facts = openings.iter().flat_map(|TouchOpening { rect, excluded }| {
                 let count = std::iter::once(excluded.len() as i32);
-                count
-                    .chain(*sides)
-                    .chain(excluded.iter().copied().flatten())
+                count.chain(*rect).chain(excluded.iter().copied().flatten())
             });
             let told = ints(env, facts)?;
             let told = [JValue::Object(&told)];
-            env.call_method(activity, jni_str!("openGuests"), jni_sig!("([I)V"), &told)?;
+            env.call_method(
+                activity,
+                jni_str!("setTouchOpenings"),
+                jni_sig!("([I)V"),
+                &told,
+            )?;
             Ok(())
         });
     }
 
-    /// Hands a guest what a finger does on it.
-    pub fn touch_guest(&self, number: u32, touch: &Touch) {
+    /// Hands a native view what a finger does on it.
+    pub fn touch_native_view(&self, number: u32, touch: &Touch) {
         self.call(|env, activity| {
             let fingers = touch.fingers.iter();
             let ids = ints(env, fingers.clone().map(|finger| finger.id))?;
@@ -231,7 +240,7 @@ impl Bridge {
             places.set_region(env, 0, &told)?;
             env.call_method(
                 activity,
-                jni_str!("touchGuest"),
+                jni_str!("touchNativeView"),
                 jni_sig!("(IJJI[I[FII)V"),
                 &[
                     JValue::Int(number as i32),

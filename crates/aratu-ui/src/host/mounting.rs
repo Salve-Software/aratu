@@ -59,7 +59,9 @@ impl Host {
             Some(Media::Image(spec)) => {
                 self.add_picture(scene, (pane, node), spec, element.rounding, bindings);
             }
-            Some(Media::Guest(view)) => self.add_guest(scene, pane, node, view, element.rounding),
+            Some(Media::NativeView(view)) => {
+                self.add_native_view(scene, pane, node, view, element.rounding)
+            }
             None => {}
         }
         let restyles = element.layout_updates.drain(..);
@@ -244,7 +246,7 @@ impl Host {
     fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
         self.remove_decoration(scene, node);
         self.remove_field(scene, node);
-        self.remove_guest(scene, node);
+        self.remove_native_view(scene, node);
         self.accessibility.specs.remove(&node);
         self.handlers.taps.remove(&node);
         self.handlers.presses.remove(&node);

@@ -11,7 +11,7 @@ use objc2_quartz_core::CALayer;
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
-use crate::guests::MountedView;
+use crate::native_views::MountedView;
 
 /// The size of the view in pixels, its scale, its safe area including the keyboard, and its traits.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,7 +69,7 @@ pub enum AccessRole {
     Field,
     Toggle,
     Slider,
-    Guest(u32),
+    NativeView(u32),
 }
 
 /// An accessibility element, with its frame in points from the top left of the view.
@@ -109,12 +109,12 @@ pub trait Host {
     /// left.
     fn touch(&mut self, phase: TouchPhase, finger: Option<u32>, x: f32, y: f32);
     /// Returns the native view at a point, and the point in its coordinates.
-    fn guest_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
+    fn native_view_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
         let _ = at;
         None
     }
     /// Returns the native view with this number.
-    fn guest(&mut self, number: u32) -> Option<MountedView> {
+    fn native_view(&mut self, number: u32) -> Option<MountedView> {
         let _ = number;
         None
     }

@@ -1,7 +1,7 @@
 use aratu_render::{
     LayerConstants, Renderer, SceneChanges, Shader, Staging, TexelFormat, Viewport, quad_indices,
 };
-use aratu_scene::{AtlasRegion, Guest, Placement, Rgba};
+use aratu_scene::{AtlasRegion, NativeViewFrame, Placement, Rgba};
 use ash::vk;
 
 use crate::columns::{Columns, PendingCopies};
@@ -262,13 +262,13 @@ impl QuadRenderer {
     }
 
     /// Shows or hides the hole for a native view, from the next frame on.
-    pub fn open(&mut self, guest: u32, open: bool) {
-        self.0.open(guest, open);
+    pub fn set_hole(&mut self, view: u32, open: bool) {
+        self.0.set_hole(view, open);
     }
 
     /// Returns the native views of the last frame and the placement of their layers, back to front.
-    pub fn guests(&self) -> impl Iterator<Item = (Guest, Placement)> {
-        self.0.guests()
+    pub fn native_views(&self) -> impl Iterator<Item = (NativeViewFrame, Placement)> {
+        self.0.native_views()
     }
 
     /// Returns whether a layer was still moving along a track in the last frame.

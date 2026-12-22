@@ -134,7 +134,7 @@ impl NativeView {
         self
     }
 
-    /// Makes the view the guest of a number, on the thread of the views.
+    /// Makes the view the native view of a number, on the thread of the views.
     pub(crate) fn bring(self, number: u32, serial: i64) {
         let Self { make, handle } = self;
         let Some(make) = make else { return };
@@ -145,7 +145,7 @@ impl NativeView {
             handle.catch_up(env)?;
             env.call_method(
                 &activity,
-                jni_str!("bringGuest"),
+                jni_str!("addNativeView"),
                 jni_sig!("(IJLandroid/view/View;)V"),
                 &[
                     JValue::Int(number as i32),
@@ -158,24 +158,24 @@ impl NativeView {
     }
 }
 
-/// Where a guest is in a frame: its size, what of it shows, as its sides, and where that goes, all
+/// Where a native view is in a frame: its size, what of it shows, as its sides, and where that goes, all
 /// in pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Seat {
+pub struct NativeViewPlacement {
     pub number: u32,
     pub size: [i32; 2],
-    pub part: [i32; 4],
-    pub place: [i32; 4],
+    pub source_crop: [i32; 4],
+    pub dest_frame: [i32; 4],
 }
 
-/// A part of the window that is left to a guest, by its sides in pixels, without some in it.
+/// A part of the window that is left to a native view, by its sides in pixels, without some in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Opening {
-    pub sides: [i32; 4],
+pub struct TouchOpening {
+    pub rect: [i32; 4],
     pub excluded: Vec<[i32; 4]>,
 }
 
-/// What a finger does on a guest, in pixels of the window; the times are in nanoseconds.
+/// What a finger does on a native view, in pixels of the window; the times are in nanoseconds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Touch {
     pub began: i64,

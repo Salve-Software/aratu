@@ -45,7 +45,7 @@ impl<R, F> ScreenApp<R, F> {
             (self.caret, self.menu, self.revision) = (caret, menu, revision);
             cx.set_text_input(text_input::text_input());
         }
-        for (number, view) in native_views::guest_news() {
+        for (number, view) in native_views::take_native_view_changes() {
             match view {
                 Some(view) => cx.add_native_view(number, view),
                 None => cx.remove_native_view(number),
@@ -164,12 +164,12 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for ScreenApp<R, F> {
         access::elements()
     }
 
-    fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
-        native_views::guest_at(scene, x, y)
+    fn native_view_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+        native_views::native_view_at(scene, x, y)
     }
 
-    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
-        native_views::guest_reaches(scene)
+    fn native_view_hit_areas(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
+        native_views::native_view_hit_areas(scene)
     }
 
     fn save_state(&mut self) -> Vec<u8> {

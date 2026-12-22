@@ -66,8 +66,8 @@ impl<const TURN: u8> TestBackend for VulkanStage<TURN> {
         }
     }
 
-    fn open_guest(&mut self, guest: u32, open: bool) {
-        self.renderer.open(guest, open);
+    fn set_hole(&mut self, view: u32, open: bool) {
+        self.renderer.set_hole(view, open);
     }
 }
 
@@ -78,7 +78,7 @@ mod upright {
     conformance_tests!(glyphs VulkanStage<0>);
     conformance_tests!(images VulkanStage<0>);
     conformance_tests!(looks VulkanStage<0>);
-    conformance_tests!(guests VulkanStage<0>);
+    conformance_tests!(holes VulkanStage<0>);
 }
 
 mod turned_a_quarter {

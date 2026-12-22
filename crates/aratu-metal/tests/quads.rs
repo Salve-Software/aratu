@@ -52,8 +52,8 @@ impl TestBackend for MetalStage {
         }
     }
 
-    fn open_guest(&mut self, guest: u32, open: bool) {
-        self.renderer.open(guest, open);
+    fn set_hole(&mut self, view: u32, open: bool) {
+        self.renderer.set_hole(view, open);
     }
 }
 
@@ -61,7 +61,7 @@ conformance_tests!(MetalStage);
 conformance_tests!(glyphs MetalStage);
 conformance_tests!(images MetalStage);
 conformance_tests!(looks MetalStage);
-conformance_tests!(guests MetalStage);
+conformance_tests!(holes MetalStage);
 
 mod surface {
     use super::*;

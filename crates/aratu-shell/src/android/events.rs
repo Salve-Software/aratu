@@ -68,7 +68,7 @@ impl<A: App> Runner<A> {
                     self.request_frame();
                     continue;
                 }
-                Event::GuestDrew(serial) => {
+                Event::NativeViewDrawn(serial) => {
                     self.painter.view_drawn(serial);
                     continue;
                 }

@@ -283,7 +283,7 @@ fn to_role(access: &Access) -> AccessRole {
         Role::Header => AccessRole::Header,
         Role::Image => AccessRole::Image,
         Role::Text | Role::Scroll => AccessRole::Text,
-        Role::Guest(number) => AccessRole::Guest(number),
+        Role::NativeView(number) => AccessRole::NativeView(number),
     }
 }
 
@@ -360,12 +360,12 @@ impl<A: App> Host for State<A> {
         });
     }
 
-    fn guest_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
-        let (number, at) = self.session.guest_at(at)?;
-        Some((self.guest(number)?, at))
+    fn native_view_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
+        let (number, at) = self.session.native_view_at(at)?;
+        Some((self.native_view(number)?, at))
     }
 
-    fn guest(&mut self, number: u32) -> Option<MountedView> {
+    fn native_view(&mut self, number: u32) -> Option<MountedView> {
         self.scene_view.as_ref()?.native_view(number)
     }
 

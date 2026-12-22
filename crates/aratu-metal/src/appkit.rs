@@ -446,8 +446,9 @@ impl AratuView {
         // SAFETY: the window has the view in another, for as long as it is told of events.
         let around = unsafe { self.superview() };
         let own = self.convertPoint_fromView(point, around.as_deref());
-        let (guest, at) = ask_host(|host| host.guest_at([own.x as f32, own.y as f32])).flatten()?;
-        guest.hit(at)
+        let (view, at) =
+            ask_host(|host| host.native_view_at([own.x as f32, own.y as f32])).flatten()?;
+        view.hit(at)
     }
 
     fn location_of(&self, event: &NSEvent) -> [f32; 2] {

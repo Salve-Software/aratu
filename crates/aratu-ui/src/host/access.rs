@@ -110,7 +110,7 @@ impl Host {
                         .map_or_else(String::new, untrack),
                 ),
             };
-            if !label.is_empty() || matches!(role, Role::TextField | Role::Guest(_)) {
+            if !label.is_empty() || matches!(role, Role::TextField | Role::NativeView(_)) {
                 read.push(Access {
                     label,
                     value,
@@ -255,8 +255,8 @@ impl Host {
 
     fn default_role(&self, node: usize) -> Option<Role> {
         let field = self.fields.by_node.get(&node);
-        if let Some(number) = self.guests.number(node) {
-            Some(Role::Guest(number))
+        if let Some(number) = self.native_views.number(node) {
+            Some(Role::NativeView(number))
         } else if field.is_some_and(Field::is_editable) {
             Some(Role::TextField)
         } else if self.handlers.taps.contains_key(&node) || self.handlers.steps.contains_key(&node)

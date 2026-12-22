@@ -10,33 +10,33 @@ import android.widget.FrameLayout;
 import java.util.ArrayDeque;
 
 /**
- * What a guest is in, which gives it the keys as it is touched. What a tap does may bring
+ * What a native view is in, which gives it the keys as it is touched. What a tap does may bring
  * the keyboard, which only comes to who has them, so the end of one waits for that.
  */
-final class GuestRoot extends FrameLayout {
-    /** How long a touch waits at most for the guest to have the keys. */
+final class NativeViewRoot extends FrameLayout {
+    /** How long a touch waits at most for the native view to have the keys. */
     static final long KEYS = 400;
-    /** How long after a touch on the window the system may take the keys from a guest. */
+    /** How long after a touch on the window the system may take the keys from a native view. */
     static final long LOSS = 100;
 
     private final Activity activity;
-    private final Guest guest;
+    private final NativeViewHost host;
     private final ArrayDeque<MotionEvent> held = new ArrayDeque<>();
     private final Runnable goOn = this::goOn;
     private boolean waits;
     private WindowInsets covered;
 
-    GuestRoot(Activity activity, Guest guest, View view) {
+    NativeViewRoot(Activity activity, NativeViewHost host, View view) {
         super(activity);
         this.activity = activity;
-        this.guest = guest;
+        this.host = host;
         addView(view);
     }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (!guest.stand.isFocused()) {
-            guest.stand.requestFocus();
+        if (!host.stand.isFocused()) {
+            host.stand.requestFocus();
         }
         if (event.getActionMasked() == MotionEvent.ACTION_UP && !hasWindowFocus()) {
             waitFor(KEYS);
@@ -61,7 +61,7 @@ final class GuestRoot extends FrameLayout {
         return super.dispatchApplyWindowInsets(covered == null ? none : covered);
     }
 
-    /** Keeps what fingers do from the guest until it is given the keys, or for so long. */
+    /** Keeps what fingers do from the native view until it is given the keys, or for so long. */
     void waitFor(long most) {
         waits = true;
         removeCallbacks(goOn);
@@ -91,6 +91,6 @@ final class GuestRoot extends FrameLayout {
     public ActionMode startActionModeForChild(
             View child, ActionMode.Callback callback, int type) {
         View window = activity.getWindow().getDecorView();
-        return window.startActionMode(new GuestMenu(guest, child, callback), type);
+        return window.startActionMode(new NativeViewMenu(host, child, callback), type);
     }
 }

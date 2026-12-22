@@ -9,9 +9,9 @@ use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::{Error, Gpu};
-use crate::guests::SceneView;
 use crate::host::host_layer;
 use crate::layers::LayerTree;
+use crate::native_views::SceneView;
 use crate::quads::Pipelines;
 use crate::surface::SurfaceBackend;
 
@@ -270,7 +270,10 @@ impl WindowRenderer for AdaptiveBackend {
         let now = Instant::now();
         let before = self.last_sync.replace(now);
         let isolated = before.is_none_or(|before| now - before > ISOLATED_FRAME_GAP);
-        let has_native_views = scene.layers().iter().any(|layer| layer.guest().is_some());
+        let has_native_views = scene
+            .layers()
+            .iter()
+            .any(|layer| layer.native_view().is_some());
         let wanted = match has_native_views {
             true => self.policy.require_layers(nodes),
             false => self.policy.choose(nodes, changes, isolated),
@@ -496,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scene_with_guests_is_on_layers_until_they_leave() {
+    fn a_scene_with_native_views_is_on_layers_until_they_leave() {
         let mut policy = Policy::default();
         policy.choose(MAX_LAYER_NODES + 1, 0, false);
         assert_eq!(policy.require_layers(MAX_LAYER_NODES + 1), Mode::Layers);

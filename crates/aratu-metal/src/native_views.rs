@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use aratu_scene::{Guest, Layer, Placement, QuadStyle, Rect};
+use aratu_scene::{Layer, NativeViewFrame, Placement, QuadStyle, Rect};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, Message, msg_send};
@@ -311,17 +311,17 @@ impl SceneView {
 
     pub(crate) fn place(
         &self,
-        guest: &Guest,
+        view: &NativeViewFrame,
         layer: &Layer,
         depth: usize,
         tracked: bool,
         scale: f32,
     ) {
         let mounts = self.mounts.borrow();
-        let Some(mount) = mounts.get(&guest.number) else {
+        let Some(mount) = mounts.get(&view.number) else {
             return;
         };
-        let Guest { rect, style, .. } = *guest;
+        let NativeViewFrame { rect, style, .. } = *view;
         let place = layer.placement();
         mount.set_pose(Pose {
             placement: place,

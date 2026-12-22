@@ -30,7 +30,7 @@ public final class AratuActivity extends NativeActivity {
     private final Handler ahead = Handler.createAsync(Looper.getMainLooper());
     private Edges edges;
     private Editor editor;
-    private Guests guests;
+    private NativeViews nativeViews;
     private Reader reader;
     private Loupe loupe;
     private BackGesture back;
@@ -49,7 +49,7 @@ public final class AratuActivity extends NativeActivity {
         edges = new Edges(this, ahead);
         editor = new Editor(this, edges);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
-        guests = new Guests(this);
+        nativeViews = new NativeViews(this);
         reader = new Reader(this, editor);
         addContentView(reader, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -91,7 +91,7 @@ public final class AratuActivity extends NativeActivity {
     public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
         if (has) {
-            guests.hasKeys();
+            nativeViews.hasKeys();
         }
     }
 
@@ -225,25 +225,25 @@ public final class AratuActivity extends NativeActivity {
     }
 
     /** On the thread of the views, as all that makes them. */
-    void bringGuest(int number, long serial, View view) {
-        guests.bring(number, serial, view);
+    void addNativeView(int number, long serial, View view) {
+        nativeViews.bring(number, serial, view);
     }
 
-    void leaveGuest(int number) {
-        ahead.post(() -> guests.leave(number));
+    void removeNativeView(int number) {
+        ahead.post(() -> nativeViews.leave(number));
     }
 
-    void placeGuests(int[] facts) {
-        guests.place(facts);
+    void placeNativeViews(int[] facts) {
+        nativeViews.place(facts);
     }
 
-    void openGuests(int[] facts) {
-        ahead.post(() -> guests.open(facts));
+    void setTouchOpenings(int[] facts) {
+        ahead.post(() -> nativeViews.open(facts));
     }
 
-    void touchGuest(int number, long began, long now, int action, int[] ids, float[] told,
+    void touchNativeView(int number, long began, long now, int action, int[] ids, float[] told,
             int device, int source) {
-        guests.touch(number, began, now, action, ids, told, device, source);
+        nativeViews.touch(number, began, now, action, ids, told, device, source);
     }
 
     void shownFirstFrame() {

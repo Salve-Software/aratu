@@ -9,28 +9,28 @@ fn main() {}
 fn main() {
     let cases: [(&str, fn()); 6] = [
         (
-            "a_guest_is_over_its_layer_and_under_the_next",
-            mac::a_guest_is_over_its_layer_and_under_the_next,
+            "a_native_view_is_over_its_layer_and_under_the_next",
+            mac::a_native_view_is_over_its_layer_and_under_the_next,
         ),
         (
-            "a_guest_goes_where_its_layer_goes",
-            mac::a_guest_goes_where_its_layer_goes,
+            "a_native_view_goes_where_its_layer_goes",
+            mac::a_native_view_goes_where_its_layer_goes,
         ),
         (
-            "a_guest_is_cut_with_its_layer",
-            mac::a_guest_is_cut_with_its_layer,
+            "a_native_view_is_cut_with_its_layer",
+            mac::a_native_view_is_cut_with_its_layer,
         ),
         (
-            "a_guest_fades_and_grows_with_its_layer",
-            mac::a_guest_fades_and_grows_with_its_layer,
+            "a_native_view_fades_and_grows_with_its_layer",
+            mac::a_native_view_fades_and_grows_with_its_layer,
         ),
         (
-            "a_guest_is_as_round_as_its_box",
-            mac::a_guest_is_as_round_as_its_box,
+            "a_native_view_is_as_round_as_its_box",
+            mac::a_native_view_is_as_round_as_its_box,
         ),
         (
-            "a_guest_that_leaves_shows_what_was_under_it",
-            mac::a_guest_that_leaves_shows_what_was_under_it,
+            "a_native_view_that_leaves_shows_what_was_under_it",
+            mac::a_native_view_that_leaves_shows_what_was_under_it,
         ),
     ];
     for (name, case) in cases {
@@ -85,7 +85,7 @@ mod mac {
             scene[below].quads.insert(whole, QuadStyle::fill(RED));
             let place = Rect::new(10.0, 10.0, 20.0, 20.0);
             let place = scene[middle].quads.insert(place, QuadStyle::default());
-            scene[middle].set_guest(Some((5, place)));
+            scene[middle].set_native_view(Some((5, place)));
             let corner = Rect::new(25.0, 25.0, 10.0, 10.0);
             scene[above].quads.insert(corner, QuadStyle::fill(BLUE));
 
@@ -113,7 +113,7 @@ mod mac {
         }
     }
 
-    pub(crate) fn a_guest_is_over_its_layer_and_under_the_next() {
+    pub(crate) fn a_native_view_is_over_its_layer_and_under_the_next() {
         let mut set = Set::new();
         let shown = set.colors([[5, 5], [11, 11], [23, 28], [27, 27], [33, 33], [31, 20]]);
         assert_eq!(shown, [RED, GREEN, GREEN, BLUE, BLUE, RED]);
@@ -130,7 +130,7 @@ mod mac {
         assert_eq!(set.colors([[9, 9], [11, 11]]), [RED, GREEN]);
     }
 
-    pub(crate) fn a_guest_goes_where_its_layer_goes() {
+    pub(crate) fn a_native_view_goes_where_its_layer_goes() {
         let mut set = Set::new();
         set.colors([]);
         set.scene[set.middle].set_offset([-8.0, 6.0]);
@@ -142,7 +142,7 @@ mod mac {
         assert_eq!(shown, [GREEN, GREEN, RED, RED], "in a smaller box");
     }
 
-    pub(crate) fn a_guest_is_cut_with_its_layer() {
+    pub(crate) fn a_native_view_is_cut_with_its_layer() {
         let mut set = Set::new();
         let clip = |x, y, w, h| Some(Rect::new(x, y, w, h));
         set.scene[set.middle].set_clip(clip(0.0, 0.0, 40.0, 15.0));
@@ -159,7 +159,7 @@ mod mac {
         assert_eq!(set.colors([[12, 14]]), [GREEN]);
     }
 
-    pub(crate) fn a_guest_fades_and_grows_with_its_layer() {
+    pub(crate) fn a_native_view_fades_and_grows_with_its_layer() {
         let mut set = Set::new();
         set.scene[set.middle].set_opacity(0.5);
         let [Rgba([red, green, ..])] = set.colors([[12, 12]]);
@@ -174,7 +174,7 @@ mod mac {
         assert_eq!(set.colors([[6, 6], [12, 12]]), [RED, GREEN]);
     }
 
-    pub(crate) fn a_guest_is_as_round_as_its_box() {
+    pub(crate) fn a_native_view_is_as_round_as_its_box() {
         let mut set = Set::new();
         let quads = &mut set.scene[set.middle].quads;
         quads.set_style(set.place, QuadStyle::default().radius(10.0));
@@ -184,7 +184,7 @@ mod mac {
         assert_eq!(set.colors([[11, 11]]), [GREEN]);
     }
 
-    pub(crate) fn a_guest_that_leaves_shows_what_was_under_it() {
+    pub(crate) fn a_native_view_that_leaves_shows_what_was_under_it() {
         let mut set = Set::new();
         assert_eq!(set.colors([[12, 12]]), [GREEN]);
         assert!(set.stage.native_view(5).is_some());

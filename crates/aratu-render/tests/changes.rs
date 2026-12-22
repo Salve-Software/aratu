@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use aratu_render::{ChangeTracker, SceneChanges, StoreChange, SyncStats, Viewport};
 use aratu_scene::{
-    Atlas, GlyphStyle, Guest, Image, ImageStyle, Layer, LayerId, PAGE_SLOTS, PictureRun, Placement,
-    QuadStyle, Rect, Rgba, Scene, Store, Track,
+    Atlas, GlyphStyle, Image, ImageStyle, Layer, LayerId, NativeViewFrame, PAGE_SLOTS, PictureRun,
+    Placement, QuadStyle, Rect, Rgba, Scene, Store, Track,
 };
 use bytemuck::Pod;
 
@@ -62,7 +62,7 @@ struct MirrorLayer {
     quads: Columns<QuadStyle>,
     pictures: Columns<ImageStyle>,
     glyphs: Columns<GlyphStyle>,
-    guest: Option<Guest>,
+    native_view: Option<NativeViewFrame>,
     shown: Vec<PictureRun>,
 }
 
@@ -87,7 +87,7 @@ impl Mirror {
             layer.quads.take(&change.quads);
             layer.pictures.take(&change.pictures);
             layer.glyphs.take(&change.glyphs);
-            layer.guest = change.guest;
+            layer.native_view = change.native_view;
             if let Some(shown) = change.shown {
                 layer.shown = shown.to_vec();
             }
@@ -134,7 +134,7 @@ impl Mirror {
                 &scene.layers()[index as usize],
             );
             assert_eq!(mirror.place, layer.placement(), "{what}");
-            assert_eq!(mirror.guest, layer.guest(), "{what}");
+            assert_eq!(mirror.native_view, layer.native_view(), "{what}");
             assert_eq!(mirror.track.is_some(), layer.track().is_some(), "{what}");
             let Layer {
                 quads,
@@ -273,7 +273,7 @@ fn change_at_random(
         16 => {
             let (id, quads, ..) = &layers[at];
             let place = random.pick(quads).map(|place| (random.below(3), place));
-            scene[*id].set_guest(place);
+            scene[*id].set_native_view(place);
         }
         9 => {
             let place = Placement {

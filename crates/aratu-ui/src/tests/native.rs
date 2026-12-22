@@ -1,4 +1,4 @@
-use aratu_scene::{Guest, Rect, Scene};
+use aratu_scene::{NativeViewFrame, Rect, Scene};
 
 use crate::host::{flush, native_views, testing};
 use crate::{Element, NativeView, Rgba, column, mount, native, row, scroll, show, signal, text};
@@ -19,18 +19,18 @@ fn open(root: Element) -> Scene {
     scene
 }
 
-fn guests(scene: &Scene) -> Vec<(Guest, [f32; 2])> {
+fn shown_views(scene: &Scene) -> Vec<(NativeViewFrame, [f32; 2])> {
     let layers = scene.order().iter().map(|id| &scene[*id]);
     let shown = layers.filter_map(|layer| {
-        let (guest, [x, y]) = (layer.guest()?, layer.offset());
-        Some((guest, [guest.rect.x + x, guest.rect.y + y]))
+        let (view, [x, y]) = (layer.native_view()?, layer.offset());
+        Some((view, [view.rect.x + x, view.rect.y + y]))
     });
     shown.collect()
 }
 
 fn news() -> (Vec<u32>, Vec<u32>) {
-    let (came, left): (Vec<_>, Vec<_>) =
-        (native_views::guest_news().into_iter()).partition(|(_, view)| view.is_some());
+    let (came, left): (Vec<_>, Vec<_>) = (native_views::take_native_view_changes().into_iter())
+        .partition(|(_, view)| view.is_some());
     let numbers = |news: Vec<(u32, _)>| news.into_iter().map(|(number, _)| number).collect();
     (numbers(came), numbers(left))
 }
@@ -39,12 +39,12 @@ fn news() -> (Vec<u32>, Vec<u32>) {
 fn a_view_has_the_box_of_its_element_without_the_padding() {
     let framed = view().size(100.0, 60.0).padding(10.0).radius(8.0);
     let scene = open(column().child(row().height(20.0)).child(framed));
-    let [(guest, _)] = guests(&scene)[..] else {
-        panic!("one guest");
+    let [(view, _)] = shown_views(&scene)[..] else {
+        panic!("one native view");
     };
-    assert_eq!(guest.rect, Rect::new(10.0, 30.0, 80.0, 40.0));
-    assert_eq!(guest.style.corner_radius(), 8.0);
-    assert_eq!(news(), (vec![guest.number], vec![]));
+    assert_eq!(view.rect, Rect::new(10.0, 30.0, 80.0, 40.0));
+    assert_eq!(view.style.corner_radius(), 8.0);
+    assert_eq!(news(), (vec![view.number], vec![]));
     assert_eq!(news(), (vec![], vec![]), "told once");
 }
 
@@ -60,11 +60,11 @@ fn a_view_comes_and_leaves_with_its_element_and_its_number_is_given_again() {
         shown.set(false);
         flush(&mut scene);
         assert_eq!(news(), (vec![], vec![1]));
-        assert_eq!(guests(&scene).len(), 1);
+        assert_eq!(shown_views(&scene).len(), 1);
         shown.set(true);
         flush(&mut scene);
         assert_eq!(news(), (vec![1], vec![]));
-        assert_eq!(guests(&scene).len(), 2);
+        assert_eq!(shown_views(&scene).len(), 2);
     }
 }
 
@@ -83,11 +83,11 @@ fn what_is_painted_after_a_view_goes_over_it_and_takes_its_touches() {
             .child(badge),
     );
     let scene = open(root);
-    let at = |x, y| native_views::guest_at(&scene, x, y);
+    let at = |x, y| native_views::native_view_at(&scene, x, y);
     assert_eq!(at(50.0, 40.0), Some((0, [50.0, 40.0])));
     assert_eq!(at(15.0, 15.0), None, "under the badge");
     assert_eq!(at(120.0, 20.0), None, "beside it");
-    let holds = |id: &&aratu_scene::LayerId| scene[**id].guest().is_some();
+    let holds = |id: &&aratu_scene::LayerId| scene[**id].native_view().is_some();
     let depth = scene.order().iter().position(|id| holds(&id));
     let depth = depth.expect("its layer");
     let over = &scene.order()[depth + 1..];
@@ -107,25 +107,29 @@ fn a_view_scrolls_and_is_cut_with_what_it_is_in() {
             .child(row().height(400.0)),
     );
     let mut scene = open(root);
-    assert_eq!(guests(&scene)[0].1, [0.0, 60.0]);
+    assert_eq!(shown_views(&scene)[0].1, [0.0, 60.0]);
     assert_eq!(
-        native_views::guest_at(&scene, 20.0, 90.0),
+        native_views::native_view_at(&scene, 20.0, 90.0),
         Some((0, [20.0, 30.0])),
         "in sight"
     );
-    assert_eq!(native_views::guest_at(&scene, 20.0, 110.0), None, "cut");
+    assert_eq!(
+        native_views::native_view_at(&scene, 20.0, 110.0),
+        None,
+        "cut"
+    );
 
     position.set(40.0);
     flush(&mut scene);
-    assert_eq!(guests(&scene)[0].1, [0.0, 20.0]);
+    assert_eq!(shown_views(&scene)[0].1, [0.0, 20.0]);
     assert_eq!(
-        native_views::guest_at(&scene, 20.0, 90.0),
+        native_views::native_view_at(&scene, 20.0, 90.0),
         Some((0, [20.0, 70.0]))
     );
     let id = scene
         .order()
         .iter()
-        .find(|id| scene[**id].guest().is_some());
+        .find(|id| scene[**id].native_view().is_some());
     let clip = scene[*id.expect("its layer")].clip();
     assert_eq!(clip, Some(Rect::new(0.0, 0.0, 200.0, 100.0)));
 }
@@ -136,15 +140,15 @@ fn a_touch_on_content_that_goes_on_by_itself_stops_it() {
     let views = (0..30).map(|_| view().size(200.0, 50.0));
     let root = scroll().position(position).fill().children(views);
     let mut scene = open(root);
-    assert!(native_views::guest_at(&scene, 50.0, 50.0).is_some());
+    assert!(native_views::native_view_at(&scene, 50.0, 50.0).is_some());
     crate::fling(position, 1_000.0);
     assert!(testing::coast(0.016));
     flush(&mut scene);
-    assert_eq!(native_views::guest_at(&scene, 50.0, 50.0), None);
+    assert_eq!(native_views::native_view_at(&scene, 50.0, 50.0), None);
     testing::press(&mut scene, 50.0, 50.0);
     flush(&mut scene);
     assert!(
-        native_views::guest_at(&scene, 50.0, 50.0).is_some(),
+        native_views::native_view_at(&scene, 50.0, 50.0).is_some(),
         "at rest"
     );
 }
@@ -168,7 +172,7 @@ fn views_that_come_and_go_leave_no_layer_behind() {
         rows.set(vec![round]);
         flush(&mut scene);
     }
-    assert_eq!(guests(&scene).len(), 1);
+    assert_eq!(shown_views(&scene).len(), 1);
     assert!(
         scene.order().len() <= layers + 2,
         "{} layers from {layers}",
@@ -191,7 +195,7 @@ fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
     let sheet_over = show(move || sheet.get(), over).absolute().inset(0.0);
     let mut scene = open(column().fill().child(page).child(sheet_over));
     let reach = |scene: &Scene| {
-        native_views::guest_reaches(scene)
+        native_views::native_view_hit_areas(scene)
             .pop()
             .map(|(_, reach)| reach)
     };
@@ -204,7 +208,7 @@ fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
     let part = reach(&scene).expect("above the sheet");
     assert_eq!(part.excluded, [Rect::new(0.0, 120.0, 200.0, 30.0)]);
     for y in [10.0, 119.0, 121.0, 149.0] {
-        let hits = native_views::guest_at(&scene, 50.0, y).is_some();
+        let hits = native_views::native_view_at(&scene, 50.0, y).is_some();
         assert_eq!(part.contains(50.0, y), hits, "at {y}");
     }
 

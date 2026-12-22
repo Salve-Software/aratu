@@ -3,7 +3,7 @@
 pub mod blends;
 pub mod boxes;
 pub mod glyphs;
-pub mod guests;
+pub mod holes;
 pub mod layers;
 pub mod pictures;
 pub mod random;
@@ -59,8 +59,8 @@ pub trait TestBackend: Sized {
     fn screenshot(&mut self, clear: Rgba) -> Screenshot;
 
     /// Shows or hides the hole of a native view, in the backends that use holes.
-    fn open_guest(&mut self, guest: u32, open: bool) {
-        let _ = (guest, open);
+    fn set_hole(&mut self, view: u32, open: bool) {
+        let _ = (view, open);
         unimplemented!("a backend that leaves holes does this");
     }
 }
@@ -171,10 +171,10 @@ macro_rules! conformance_tests {
             what_is_hidden_or_out_of_sight_costs_no_draw_call
         );
     };
-    (guests $stage:ty) => {
-        $crate::conformance_tests!(@cases $stage, guests;
-            a_guest_that_is_open_leaves_a_hole_as_round_as_its_box
-            what_is_over_a_guest_is_over_its_hole
+    (holes $stage:ty) => {
+        $crate::conformance_tests!(@cases $stage, holes;
+            a_native_view_shows_through_a_hole_as_round_as_its_box
+            what_is_over_a_native_view_covers_its_hole
             a_hole_fades_moves_and_is_cut_with_its_layer
         );
     };

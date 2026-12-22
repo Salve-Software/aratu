@@ -6,9 +6,9 @@ mod bridge;
 mod choreographer;
 mod commit;
 pub mod fonts;
-mod guests;
 mod heard;
 pub mod images;
+mod native_views;
 mod natives;
 pub mod net;
 pub mod trace;
@@ -18,8 +18,10 @@ pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input}
 pub use bridge::{Bridge, Item};
 pub use choreographer::Choreographer;
 pub use commit::after_commit;
-pub use guests::{Finger, NativeView, Opening, Seat, Touch, ViewHandle, on_view_thread};
 pub use heard::{Edit, Event, Way};
+pub use native_views::{
+    Finger, NativeView, NativeViewPlacement, Touch, TouchOpening, ViewHandle, on_view_thread,
+};
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use window::Window;
 

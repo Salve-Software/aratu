@@ -342,7 +342,7 @@ pub enum Role {
     Image,
     TextField,
     Scroll,
-    Guest(u32),
+    NativeView(u32),
 }
 
 /// An accessibility element. `row` identifies the item it shows and `inside` its scroll element.
@@ -530,13 +530,13 @@ pub trait App {
     }
 
     /// Returns the native view at a point, and the point in its coordinates.
-    fn guest_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+    fn native_view_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         let _ = (scene, x, y);
         None
     }
 
     /// Returns the area where each native view receives touches.
-    fn guest_reaches(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
+    fn native_view_hit_areas(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
         let _ = scene;
         Vec::new()
     }

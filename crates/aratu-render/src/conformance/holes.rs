@@ -10,11 +10,11 @@ fn scene_with_native_view(place: Rect, style: QuadStyle) -> (Scene, LayerId) {
     let whole = Rect::new(0.0, 0.0, 40.0, 40.0);
     scene[below].quads.insert(whole, QuadStyle::fill(RED));
     let place = scene[middle].quads.insert(place, style);
-    scene[middle].set_guest(Some((3, place)));
+    scene[middle].set_native_view(Some((3, place)));
     (scene, middle)
 }
 
-pub fn a_guest_that_is_open_leaves_a_hole_as_round_as_its_box<S: TestBackend>() {
+pub fn a_native_view_shows_through_a_hole_as_round_as_its_box<S: TestBackend>() {
     let Some(mut stage) = S::open(40, 40, 1.0) else {
         return;
     };
@@ -26,7 +26,7 @@ pub fn a_guest_that_is_open_leaves_a_hole_as_round_as_its_box<S: TestBackend>() 
     let shot = stage.screenshot(WHITE);
     assert_eq!([shot.at(20, 20), shot.at(12, 12)], [RED, BLUE], "not yet");
 
-    stage.open_guest(3, true);
+    stage.set_hole(3, true);
     let shot = stage.screenshot(WHITE);
     assert_eq!(shot.at(20, 20), CLEAR);
     assert_eq!(shot.at(15, 15), CLEAR, "over what is the layer's own");
@@ -35,11 +35,11 @@ pub fn a_guest_that_is_open_leaves_a_hole_as_round_as_its_box<S: TestBackend>() 
     assert_eq!(shot.at(29, 29), CLEAR, "a square one");
     assert_eq!(shot.at(31, 20), RED);
 
-    stage.open_guest(3, false);
+    stage.set_hole(3, false);
     assert_eq!(stage.screenshot(WHITE).at(20, 20), RED, "closed again");
 }
 
-pub fn what_is_over_a_guest_is_over_its_hole<S: TestBackend>() {
+pub fn what_is_over_a_native_view_covers_its_hole<S: TestBackend>() {
     let Some(mut stage) = S::open(40, 40, 1.0) else {
         return;
     };
@@ -54,7 +54,7 @@ pub fn what_is_over_a_guest_is_over_its_hole<S: TestBackend>() {
         .quads
         .insert(Rect::new(0.0, 12.0, 14.0, 4.0), half);
     stage.sync(&mut scene);
-    stage.open_guest(3, true);
+    stage.set_hole(3, true);
     let shot = stage.screenshot(WHITE);
     assert_eq!([shot.at(15, 25), shot.at(25, 25)], [CLEAR, GREEN]);
     assert_eq!(shot.at(35, 35), GREEN);
@@ -68,7 +68,7 @@ pub fn a_hole_fades_moves_and_is_cut_with_its_layer<S: TestBackend>() {
     };
     let (mut scene, middle) =
         scene_with_native_view(Rect::new(10.0, 10.0, 20.0, 20.0), QuadStyle::default());
-    stage.open_guest(3, true);
+    stage.set_hole(3, true);
     scene[middle].set_opacity(0.5);
     stage.sync(&mut scene);
     let Rgba([red, _, _, alpha]) = stage.screenshot(WHITE).at(20, 20);

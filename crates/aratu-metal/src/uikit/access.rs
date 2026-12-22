@@ -53,7 +53,7 @@ fn traits_of(item: &AccessItem) -> u64 {
         AccessRole::Field => 0,
         AccessRole::Toggle => BUTTON | toggle_trait(),
         AccessRole::Slider => STEPS,
-        AccessRole::Guest(_) => 0,
+        AccessRole::NativeView(_) => 0,
     };
     let off = if item.enabled { 0 } else { OFF };
     kind | off | if item.selected { PICKED } else { 0 }
@@ -187,9 +187,9 @@ impl AratuView {
         let mut known = ElementCache::default();
         let mut order: Vec<Retained<AnyObject>> = Vec::with_capacity(items.len());
         for (at, item) in items.iter().enumerate() {
-            if let AccessRole::Guest(number) = item.role {
-                let guest = ask_host(|host| host.guest(number)).flatten();
-                order.extend(guest.map(|guest| guest.view().retain().into()));
+            if let AccessRole::NativeView(number) = item.role {
+                let mounted = ask_host(|host| host.native_view(number)).flatten();
+                order.extend(mounted.map(|mounted| mounted.view().retain().into()));
                 continue;
             }
             let what = (item.id, item.row);

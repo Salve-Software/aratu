@@ -437,8 +437,8 @@ impl QuadRenderer {
     }
 
     /// Shows or hides the hole for a native view, from the next frame on.
-    pub fn open(&mut self, guest: u32, open: bool) {
-        self.0.open(guest, open);
+    pub fn set_hole(&mut self, view: u32, open: bool) {
+        self.0.set_hole(view, open);
     }
 
     /// Encodes the scene into `commands`, which must be committed before the next frame, and

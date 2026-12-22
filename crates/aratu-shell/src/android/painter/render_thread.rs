@@ -174,7 +174,7 @@ impl PaintLoop {
             self.native_views.push((number, fate == ViewEvent::Drawn));
         }
         if let Some(quads) = &mut self.renderer {
-            quads.open(number, fate == ViewEvent::Drawn);
+            quads.set_hole(number, fate == ViewEvent::Drawn);
         }
     }
 
@@ -190,7 +190,7 @@ impl PaintLoop {
         }
         let mut fresh = QuadRenderer::new(&Gpu::new()?)?;
         for (number, open) in &self.native_views {
-            fresh.open(*number, *open);
+            fresh.set_hole(*number, *open);
         }
         let surface = attach(&fresh)?;
         self.renderer = Some(fresh);

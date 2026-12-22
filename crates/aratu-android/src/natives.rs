@@ -8,8 +8,8 @@ use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, NativeMethod, jni_str, native_method};
 
 use crate::choreographer::instant;
-use crate::guests;
 use crate::heard::{self, Edit, Event, Way, hear};
+use crate::native_views;
 
 const NATIVES: [NativeMethod; 17] = [
     native_method! {
@@ -61,7 +61,7 @@ const NATIVES: [NativeMethod; 17] = [
         static fn run(activity: JObject, task: jlong),
     },
     native_method! {
-        static fn guest_drew(serial: jlong),
+        static fn native_view_drawn(serial: jlong),
     },
 ];
 
@@ -71,15 +71,15 @@ fn run<'local>(
     activity: JObject<'local>,
     task: jlong,
 ) -> jni::errors::Result<()> {
-    guests::run(env, &activity, task)
+    native_views::run(env, &activity, task)
 }
 
-fn guest_drew<'local>(
+fn native_view_drawn<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
     serial: jlong,
 ) -> jni::errors::Result<()> {
-    hear(Event::GuestDrew(serial));
+    hear(Event::NativeViewDrawn(serial));
     Ok(())
 }
 

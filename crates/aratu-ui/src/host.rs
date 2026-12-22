@@ -58,7 +58,7 @@ use flush::PendingWork;
 use gestures::Pointers;
 use gestures::handlers::GestureHandlers;
 use labels::Labels;
-use native_views::Guests;
+use native_views::NativeViews;
 use nodes::Nodes;
 use panes::Panes;
 use pictures::Pictures;
@@ -70,7 +70,7 @@ pub(crate) struct Host {
     boxes: Boxes,
     labels: Labels,
     pictures: Pictures,
-    guests: Guests,
+    native_views: NativeViews,
     panes: Panes,
     motions: Motions,
     lists: Lists,

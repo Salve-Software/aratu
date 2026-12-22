@@ -7,14 +7,14 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 
-/** The menu of something selected in a guest, which only the window has room for. */
-final class GuestMenu extends ActionMode.Callback2 {
-    private final Guest guest;
+/** The menu of something selected in a native view, which only the window has room for. */
+final class NativeViewMenu extends ActionMode.Callback2 {
+    private final NativeViewHost host;
     private final View child;
     private final ActionMode.Callback own;
 
-    GuestMenu(Guest guest, View child, ActionMode.Callback own) {
-        this.guest = guest;
+    NativeViewMenu(NativeViewHost host, View child, ActionMode.Callback own) {
+        this.host = host;
         this.child = child;
         this.own = own;
     }
@@ -46,8 +46,8 @@ final class GuestMenu extends ActionMode.Callback2 {
         } else {
             around.set(0, 0, child.getWidth(), child.getHeight());
         }
-        guest.root.offsetDescendantRectToMyCoords(child, around);
-        Point corner = guest.corner();
+        host.root.offsetDescendantRectToMyCoords(child, around);
+        Point corner = host.corner();
         around.offset(corner.x, corner.y);
     }
 }

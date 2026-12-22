@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use aratu_android::{Window, after_commit};
 use aratu_render::SceneChanges;
-use aratu_scene::{Guest, Placement, Rgba};
+use aratu_scene::{NativeViewFrame, Placement, Rgba};
 use aratu_vulkan::{QuadRenderer, RenderSurface};
 
 use crate::Error;
@@ -63,13 +63,13 @@ impl ViewPlacements {
         let Some(viewport) = quads.viewport() else {
             return false;
         };
-        let seat = |(guest, place): (Guest, Placement)| {
-            (guest.number, ViewPlacement::new(&guest, &place, viewport))
+        let placement = |(view, place): (NativeViewFrame, Placement)| {
+            (view.number, ViewPlacement::new(&view, &place, viewport))
         };
-        let now = quads.guests().map(seat);
+        let now = quads.native_views().map(placement);
         if !now.eq(self.placements.iter().copied()) {
             self.placements.clear();
-            self.placements.extend(quads.guests().map(seat));
+            self.placements.extend(quads.native_views().map(placement));
             self.changed = true;
         }
         self.changed

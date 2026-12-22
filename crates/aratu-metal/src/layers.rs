@@ -16,8 +16,8 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::boxes::ColorCache;
 use crate::gpu::Error;
-use crate::guests::SceneView;
 use crate::host::host_layer;
+use crate::native_views::SceneView;
 use crate::pages::Pages;
 use images::ImageSurfaces;
 use layer_nodes::{LayerNodes, Resources};
@@ -194,9 +194,9 @@ impl LayerTree {
             return;
         };
         for (depth, &index) in self.order.iter().enumerate() {
-            if let Some(guest) = layers[index].guest() {
+            if let Some(frame) = layers[index].native_view() {
                 let track_changed = self.layers[index].track_changed();
-                view.place(&guest, &layers[index], depth, track_changed, scale);
+                view.place(&frame, &layers[index], depth, track_changed, scale);
             }
         }
     }

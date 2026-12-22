@@ -51,8 +51,8 @@ impl TestBackend for WgpuStage {
         }
     }
 
-    fn open_guest(&mut self, guest: u32, open: bool) {
-        self.renderer.open(guest, open);
+    fn set_hole(&mut self, view: u32, open: bool) {
+        self.renderer.set_hole(view, open);
     }
 }
 
@@ -60,4 +60,4 @@ conformance_tests!(WgpuStage);
 conformance_tests!(glyphs WgpuStage);
 conformance_tests!(images WgpuStage);
 conformance_tests!(looks WgpuStage);
-conformance_tests!(guests WgpuStage);
+conformance_tests!(holes WgpuStage);

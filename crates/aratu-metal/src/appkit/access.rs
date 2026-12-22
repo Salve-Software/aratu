@@ -66,7 +66,7 @@ fn role(kind: AccessRole) -> &'static NSAccessibilityRole {
             AccessRole::Field => NSAccessibilityTextFieldRole,
             AccessRole::Toggle => NSAccessibilityCheckBoxRole,
             AccessRole::Slider => NSAccessibilitySliderRole,
-            AccessRole::Guest(_) => NSAccessibilityGroupRole,
+            AccessRole::NativeView(_) => NSAccessibilityGroupRole,
         }
     }
 }
@@ -166,9 +166,9 @@ pub(super) fn elements(view: &AratuView) -> Retained<NSArray<AnyObject>> {
     };
     let mut order: Vec<Retained<AnyObject>> = Vec::with_capacity(items.len());
     for item in &items {
-        if let AccessRole::Guest(number) = item.role {
-            let guest = ask_host(|host| host.guest(number)).flatten();
-            order.extend(guest.map(|guest| guest.view().retain().into()));
+        if let AccessRole::NativeView(number) = item.role {
+            let mounted = ask_host(|host| host.native_view(number)).flatten();
+            order.extend(mounted.map(|mounted| mounted.view().retain().into()));
             continue;
         }
         let what = (item.id, item.row);
@@ -191,8 +191,8 @@ pub(super) fn element_at(view: &AratuView, point: NSPoint) -> Retained<AnyObject
     };
     let place = |one: &AnyObject| match one.downcast_ref::<Element>() {
         Some(element) => element.screen_frame(),
-        None => one.downcast_ref::<NSView>().map_or(NSRect::ZERO, |guest| {
-            view.to_screen(view.convertRect_fromView(guest.bounds(), Some(guest)))
+        None => one.downcast_ref::<NSView>().map_or(NSRect::ZERO, |native| {
+            view.to_screen(view.convertRect_fromView(native.bounds(), Some(native)))
         }),
     };
     let elements = elements(view).to_vec();
@@ -200,10 +200,10 @@ pub(super) fn element_at(view: &AratuView, point: NSPoint) -> Retained<AnyObject
     let Some(hit) = hit else {
         return view.retain().into();
     };
-    let inside = hit.downcast_ref::<NSView>().and_then(|guest| {
+    let inside = hit.downcast_ref::<NSView>().and_then(|native| {
         // SAFETY: `NSView` has it, with a point of the screen.
         let inside: Option<Retained<AnyObject>> =
-            unsafe { msg_send![guest, accessibilityHitTest: point] };
+            unsafe { msg_send![native, accessibilityHitTest: point] };
         inside
     });
     inside.unwrap_or(hit)

@@ -4,7 +4,7 @@ use crate::{GlyphStyle, ImageStyle, Placement, QuadId, QuadStyle, Rect, Store, T
 
 /// A native view shown inside a layer, on top of the layer's own content.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Guest {
+pub struct NativeViewFrame {
     pub number: u32,
     pub slot: u32,
     pub rect: Rect,
@@ -19,11 +19,11 @@ pub struct Layer {
     pub glyphs: Store<GlyphStyle>,
     placement: Placement,
     track: Option<Track>,
-    guest: Option<(u32, QuadId)>,
+    native_view: Option<(u32, QuadId)>,
     dirty_offset: bool,
     dirty_clip: bool,
     dirty_track: bool,
-    dirty_guest: bool,
+    dirty_native_view: bool,
     hit_testable: bool,
 }
 
@@ -35,11 +35,11 @@ impl Default for Layer {
             glyphs: Store::default(),
             placement: Placement::default(),
             track: None,
-            guest: None,
+            native_view: None,
             dirty_offset: false,
             dirty_clip: false,
             dirty_track: false,
-            dirty_guest: false,
+            dirty_native_view: false,
             hit_testable: true,
         }
     }
@@ -61,10 +61,10 @@ impl Layer {
     }
 
     /// Returns the native view in the layer, if any.
-    pub fn guest(&self) -> Option<Guest> {
-        let (number, place) = self.guest?;
+    pub fn native_view(&self) -> Option<NativeViewFrame> {
+        let (number, place) = self.native_view?;
         let slot = self.quads.slot(place)?;
-        Some(Guest {
+        Some(NativeViewFrame {
             number,
             slot: place.slot,
             rect: self.quads.rects[slot],
@@ -73,10 +73,10 @@ impl Layer {
     }
 
     /// Shows a native view, by number, in the place of a quad.
-    pub fn set_guest(&mut self, guest: Option<(u32, QuadId)>) {
-        if self.guest != guest {
-            self.guest = guest;
-            self.dirty_guest = true;
+    pub fn set_native_view(&mut self, view: Option<(u32, QuadId)>) {
+        if self.native_view != view {
+            self.native_view = view;
+            self.dirty_native_view = true;
         }
     }
 
@@ -183,7 +183,7 @@ impl Layer {
         self.dirty_offset
             || self.dirty_clip
             || self.dirty_track
-            || self.dirty_guest
+            || self.dirty_native_view
             || self.quads.is_dirty()
             || self.pictures.is_dirty()
             || self.glyphs.is_dirty()
@@ -196,7 +196,7 @@ impl Layer {
         self.dirty_offset = true;
         self.dirty_clip = true;
         self.dirty_track = true;
-        self.dirty_guest = true;
+        self.dirty_native_view = true;
     }
 
     /// Returns whether the placement changed since a backend last took the change.
@@ -213,8 +213,8 @@ impl Layer {
     }
 
     /// Returns whether the native view changed since the last call.
-    pub fn take_guest_change(&mut self) -> bool {
-        std::mem::take(&mut self.dirty_guest)
+    pub fn take_native_view_change(&mut self) -> bool {
+        std::mem::take(&mut self.dirty_native_view)
     }
 
     /// Returns whether the track changed since the last call.
@@ -265,24 +265,24 @@ mod tests {
     }
 
     #[test]
-    fn a_guest_is_where_its_box_is_until_the_box_goes() {
+    fn a_native_view_is_where_its_box_is_until_the_box_goes() {
         let mut layer = Layer::default();
         layer.quads.insert(Rect::new(0.0, 0.0, 50.0, 50.0), RED);
         let clear = QuadStyle::default().radius(6.0);
         let place = layer.quads.insert(Rect::new(5.0, 5.0, 20.0, 10.0), clear);
-        layer.set_guest(Some((7, place)));
-        assert!(layer.take_guest_change() && !layer.take_guest_change());
-        layer.set_guest(Some((7, place)));
-        assert!(!layer.take_guest_change(), "it is there already");
+        layer.set_native_view(Some((7, place)));
+        assert!(layer.take_native_view_change() && !layer.take_native_view_change());
+        layer.set_native_view(Some((7, place)));
+        assert!(!layer.take_native_view_change(), "it is there already");
 
         layer.quads.set_position(place, 9.0, 5.0);
-        let guest = layer.guest().expect("it is in the layer");
-        assert_eq!((guest.number, guest.slot), (7, 1));
-        assert_eq!(guest.rect, Rect::new(9.0, 5.0, 20.0, 10.0));
-        assert_eq!(guest.style, clear);
+        let view = layer.native_view().expect("it is in the layer");
+        assert_eq!((view.number, view.slot), (7, 1));
+        assert_eq!(view.rect, Rect::new(9.0, 5.0, 20.0, 10.0));
+        assert_eq!(view.style, clear);
 
         layer.quads.remove(place);
-        assert_eq!(layer.guest(), None);
+        assert_eq!(layer.native_view(), None);
     }
 
     #[test]
