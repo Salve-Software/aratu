@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -81,6 +81,15 @@ window state change.
 which row it is; TalkBack gets them as a collection and its items. VoiceOver is told nothing of them
 yet: its elements are not in a container of their own for each list.
 
+**macOS** (version 1.6). A view of Aratu's covers winit's, takes no click, and has an
+`NSAccessibilityElement` for each element read, scroll elements aside: a button, a heading, static
+text, an image or a text field by its role; a check box with a value of 1 or 0 when it is checked
+or not, a slider when it steps; not enabled when off, selected when picked. Each answers for its
+frame in the screen's coordinates when asked, so a window that moves needs no news. A press or a
+step from a reader goes into a queue and wakes the event loop, which does it for the app after the
+next frame. Until a reader first asks for the elements there are none: from then on the shell
+tells them after each frame, when they changed, with `AXLayoutChanged`.
+
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
@@ -98,6 +107,13 @@ yet: its elements are not in a container of their own for each list.
 
 An app gets the same reading order, paging and names on both phones, and says nothing twice. With no
 service on, the cost is one view on Android and a flag.
+
+Since version 1.6, asked through System Events, the window of `examples/mail` on macOS 26.6.2 had
+its inbox's heading, its count and a button for each row, named by what the row says; a press on
+the first opened the message, whose flag was a check box that a press took from 0 to 1, and whose
+back button was where it shows, 8 points from the window's left and 9 below its title bar. With no
+reader, `list --auto` kept 81 to 116 µs of main thread a frame at its median. A reader's first
+question gets no elements, and the next ones get them, once the shell has had a frame.
 
 Two readers check it from outside the app's code. `crates/aratu-android/test.sh` is an
 instrumentation that uses `mail` by its nodes and events alone. `crates/aratu-metal/test.sh` loads a
@@ -126,6 +142,6 @@ window that was going, read that empty one; `test.sh` now stops `mail` before it
 - [ADR-0026](adr-0026-text-input.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
   [ADR-0036](adr-0036-coasting-told-ahead.md)
 - `crates/aratu-ui/src/host/access.rs`, `crates/aratu-ui/src/host/mark.rs`,
-  `crates/aratu-metal/src/uikit.rs`,
+  `crates/aratu-metal/src/uikit.rs`, `crates/aratu-metal/src/appkit.rs`,
   `crates/aratu-android/java/dev/aratu/AratuActivity.java`
 - `crates/aratu-android/tests/reader`, `crates/aratu-metal/tests/reader`

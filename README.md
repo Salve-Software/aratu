@@ -16,7 +16,7 @@ Early prototype. It builds multi-screen apps with layout, text, images, touch, l
 input and navigation, runs on macOS, on the iOS simulator and on an Android emulator, and has been
 measured against AppKit on the Mac and against UIKit, SwiftUI and Android Views on a simulator and
 an emulator. It has not been measured on a phone, and still lacks much of what a real app needs:
-accessibility on the desktop, native views inside a screen. Progress is in
+accessibility on Linux and Windows, native views inside a screen. Progress is in
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What works today:
@@ -50,9 +50,9 @@ What works today:
 - **Animation.** Easing and springs that keep their speed when they change course, or take a
   finger's. Elements spring to where layout moves them, and content comes and leaves. What only
   moves is worked out ahead and needs no frames from the app.
-- **Accessibility.** VoiceOver and TalkBack read what the elements say, in order, and whether they
-  are checked, off, picked or a value to adjust; they turn pages, activate, step and write, and so
-  do tools that test apps. It costs nothing while nobody reads.
+- **Accessibility.** VoiceOver, on phones and on macOS, and TalkBack read what the elements say, in
+  order, and whether they are checked, off, picked or a value to adjust; they turn pages, activate,
+  step and write, and so do tools that test apps. It costs nothing while nobody reads.
 - **Platforms.** A UIKit host on iOS, and an activity and an event loop of its own on Android, in an
   APK built without Gradle.
 - **Tracing.** Each frame and its parts in Perfetto and Instruments, at a few nanoseconds a part

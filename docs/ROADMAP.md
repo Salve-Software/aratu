@@ -150,7 +150,7 @@ targets goes back to the drawing board before the next one starts.
 - [x] Accessibility: a reader goes to the start of a screen that comes in (ADR-0027)
 - [x] Accessibility: how many a list has, and where a row is in it, on Android (ADR-0027)
 - [ ] The same on iOS, in a container for each list
-- [ ] Accessibility on macOS
+- [x] Accessibility on macOS (ADR-0027)
 - [ ] Embedded native views (map, camera, webview)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
