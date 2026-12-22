@@ -81,11 +81,11 @@ mod zoom;
 
 use std::time::{Duration, Instant};
 
-use aratu_shell::{Access, AccessAction, App, Config, Cx, Error, Input, Key, Report, Tick};
+use aratu_shell::{Access, AccessAction, App, Cx, Input, Key};
 
 pub use animation::{animate, spring, spring_from, stop_animation};
 pub use aratu_layout::{Align, Justify};
-pub use aratu_shell::{Appearance, Insets, Life, Role};
+pub use aratu_shell::{Appearance, Config, Error, Insets, Life, Report, Role, Tick, android_main};
 pub use spring::Spring;
 
 pub use aratu_reactive::{
