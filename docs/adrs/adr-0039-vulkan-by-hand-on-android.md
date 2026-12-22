@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -72,6 +72,14 @@ wgpu is no longer built for Android. It stays on Linux and Windows, and on macOS
   repository, for a gain that no phone has shown here yet. To be weighed with a phone.
 - **A reset of each command buffer** in place of its pool, which would save the emulator a trip to
   the host per frame. The makers of phone GPUs recommend the pool.
+- **Frames handed over in transactions**, in hardware buffers of our own
+  (`ASurfaceTransaction_setBuffer`), in place of a swapchain. A frame would go on the screen in one
+  transaction with whatever moves along, and a window at rest could keep one image of its three.
+  Tried on 2026-12-22 with the inbox below, thrown the same way, in turns with the swapchain: 207 ms
+  of CPU a second against 35, and 12.9 frames shown a second against 21.2. The emulator's driver
+  waits for the GPU inside each submission that signals a fence the system can follow, and what a
+  thread waits for there counts as its CPU. Its swapchain has a way of its own that does not wait.
+  A phone's driver has such fences too. To be weighed with a phone.
 
 ## Consequences
 
