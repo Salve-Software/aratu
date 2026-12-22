@@ -10,6 +10,8 @@ use super::focus_ring::FocusRing;
 use super::gestures::handlers::tap;
 use super::links::{LinkRef, tap_link};
 use super::nodes::NodeRef;
+use super::panes::Pane;
+use super::rows::Rows;
 use super::text_input::apply_outcome;
 use super::{Host, gestures, with};
 use crate::element::access::AccessSpec;
@@ -26,6 +28,28 @@ struct AccessContext {
 }
 
 const PAGE_FRACTION: f32 = 0.85;
+
+impl AccessContext {
+    fn visible_part(&self, frame: Rect) -> Option<Rect> {
+        if frame.w <= 0.0 || frame.h <= 0.0 {
+            return None;
+        }
+        let [x, y] = self.offset;
+        let bounds = self.transform.bounds(frame.at(frame.x + x, frame.y + y));
+        let visible = self.clip.map_or(bounds, |clip| intersection(bounds, clip));
+        (visible.w > 0.0 && visible.h > 0.0).then_some(visible)
+    }
+}
+
+fn scroll_state(pane: &Pane) -> AccessScroll {
+    let rows = pane.rows.as_ref();
+    AccessScroll {
+        horizontal: pane.axis == Axis::Horizontal,
+        scrolled: pane.scrolled.clamp(0.0, pane.extent),
+        extent: pane.extent,
+        rows: rows.map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
+    }
+}
 
 #[derive(Default)]
 pub(super) struct AccessibilityState {
@@ -51,7 +75,7 @@ impl Host {
         read
     }
 
-    fn collect_access(&self, node: usize, mut placement: AccessContext, read: &mut Vec<Access>) {
+    fn collect_access(&self, node: usize, mut context: AccessContext, elements: &mut Vec<Access>) {
         let spec = self.accessibility.specs.get(&node);
         if spec.is_some_and(|spec| spec.hidden) || self.is_removed(node) {
             return;
@@ -60,135 +84,131 @@ impl Host {
             if self.panes[pane].total_opacity <= 0.0 {
                 return;
             }
-            placement = self.placement(pane, placement);
+            context = self.context_in(pane, context);
         }
-        let frame = self.nodes.frames[node];
-        if frame.w <= 0.0 || frame.h <= 0.0 {
+        let Some(visible) = context.visible_part(self.nodes.frames[node]) else {
+            return;
+        };
+        let role = spec.and_then(|spec| spec.role);
+        if let Some(role) = role.or_else(|| self.default_role(node)) {
+            elements.extend(self.labeled_element(node, role, visible, context));
+            elements.extend(self.link_elements(node, visible, context));
             return;
         }
-        let [x, y] = placement.offset;
-        let whole = placement
-            .transform
-            .bounds(frame.at(frame.x + x, frame.y + y));
-        let seen = placement
-            .clip
-            .map_or(whole, |clip| intersection(whole, clip));
-        if seen.w <= 0.0 || seen.h <= 0.0 {
-            return;
+        if let Some(index) = self.panes.of_node[node] {
+            let pane = &self.panes[index];
+            let scroller = (pane.node.is_some() && pane.extent > 0.0).then_some(elements.len());
+            if scroller.is_some() {
+                elements.push(Access {
+                    scroll: Some(scroll_state(pane)),
+                    ..self.element(node, Role::Scroll, visible, context)
+                });
+            }
+            context = self.context_in(index, context);
+            context.scroller = scroller.or(context.scroller);
+            if let Some(rows) = &pane.rows {
+                return self.collect_rows(rows, context, elements);
+            }
         }
-        let access = |role| Access {
+        for child in self.nodes.tree.children(node) {
+            self.collect_access(child, context, elements);
+        }
+    }
+
+    fn collect_rows(&self, rows: &Rows, context: AccessContext, elements: &mut Vec<Access>) {
+        let pinned = rows.pinned.iter().map(|pin| (pin.shows, pin.node));
+        let mounted = rows.mounted.iter().map(|row| (row.shown_index, row.node));
+        let mut in_order: Vec<(usize, usize)> = Vec::new();
+        for (index, node) in pinned.chain(mounted) {
+            if let Err(place) = in_order.binary_search_by_key(&index, |(index, _)| *index) {
+                in_order.insert(place, (index, node));
+            }
+        }
+        let first_row = context.row.wrapping_mul(1_000_003);
+        for (index, node) in in_order {
+            let context = AccessContext {
+                row: first_row.wrapping_add(index as u64 + 1),
+                index: u32::try_from(index).ok(),
+                ..context
+            };
+            self.collect_access(node, context, elements);
+        }
+    }
+
+    fn element(&self, node: usize, role: Role, visible: Rect, context: AccessContext) -> Access {
+        Access {
             id: self.node_ref(node).id(),
-            row: placement.row,
-            frame: [seen.x, seen.y, seen.w, seen.h],
+            row: context.row,
+            frame: [visible.x, visible.y, visible.w, visible.h],
             role,
             label: String::new(),
             value: String::new(),
             field: None,
             scroll: None,
-            scroller: placement.scroller,
+            scroller: context.scroller,
             state: AccessState::default(),
-            index: placement.index,
-        };
-        let role = spec
-            .and_then(|spec| spec.role)
-            .or_else(|| self.default_role(node));
-        if let Some(role) = role {
-            let label = spec.and_then(|spec| spec.label.clone());
-            let field = self
-                .fields
-                .by_node
-                .get(&node)
-                .filter(|field| field.is_editable());
-            let (label, value) = match field.filter(|_| role == Role::TextField) {
-                Some(field) => {
-                    let label = label.unwrap_or_else(|| field.placeholder().to_owned());
-                    (label, field.masked_text())
-                }
-                None => (
-                    label.unwrap_or_else(|| self.inner_text(node)),
-                    spec.and_then(|spec| spec.value.as_ref())
-                        .map_or_else(String::new, untrack),
-                ),
-            };
-            if !label.is_empty() || matches!(role, Role::TextField | Role::NativeView(_)) {
-                read.push(Access {
-                    label,
-                    value,
-                    field: field.map(|field| AccessField {
-                        selection: (self.fields.focused == Some(node))
-                            .then(|| field.selection_in_utf16()),
-                        secure: field.is_secure(),
-                        multiline: field.is_multiline(),
-                    }),
-                    state: self.access_state(node),
-                    ..access(role)
-                });
-            }
-            for (link, around, words) in self.links_of(node) {
-                let around = around.at(around.x + x, around.y + y);
-                let seen = intersection(placement.transform.bounds(around), seen);
-                if seen.w > 0.0 && seen.h > 0.0 {
-                    read.push(Access {
-                        id: link.id(),
-                        frame: [seen.x, seen.y, seen.w, seen.h],
-                        label: words.replace(OBJECT, ""),
-                        ..access(Role::Button)
-                    });
-                }
-            }
-            return;
-        }
-        if let Some(index) = self.panes.of_node[node] {
-            let pane = &self.panes[index];
-            let mut within = self.placement(index, placement);
-            if pane.node.is_some() && pane.extent > 0.0 {
-                within.scroller = Some(read.len());
-                read.push(Access {
-                    scroll: Some(AccessScroll {
-                        horizontal: pane.axis == Axis::Horizontal,
-                        scrolled: pane.scrolled.clamp(0.0, pane.extent),
-                        extent: pane.extent,
-                        rows: pane
-                            .rows
-                            .as_ref()
-                            .map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
-                    }),
-                    ..access(Role::Scroll)
-                });
-            }
-            placement = within;
-            if let Some(rows) = &pane.rows {
-                let pinned = rows.pinned.iter().map(|pin| (pin.shows, pin.node));
-                let mounted = rows.mounted.iter().map(|row| (row.shown_index, row.node));
-                let mut shown: Vec<(usize, usize)> = Vec::new();
-                for (index, node) in pinned.chain(mounted) {
-                    if let Err(place) = shown.binary_search_by_key(&index, |(index, _)| *index) {
-                        shown.insert(place, (index, node));
-                    }
-                }
-                let outer = placement.row.wrapping_mul(1_000_003);
-                for (index, node) in shown {
-                    let row = outer.wrapping_add(index as u64 + 1);
-                    let index = u32::try_from(index).ok();
-                    let placed = AccessContext {
-                        row,
-                        index,
-                        ..placement
-                    };
-                    self.collect_access(node, placed, read);
-                }
-                return;
-            }
-        }
-        for child in self.nodes.tree.children(node) {
-            self.collect_access(child, placement, read);
+            index: context.index,
         }
     }
 
+    fn labeled_element(
+        &self,
+        node: usize,
+        role: Role,
+        visible: Rect,
+        context: AccessContext,
+    ) -> Option<Access> {
+        let spec = self.accessibility.specs.get(&node);
+        let label = spec.and_then(|spec| spec.label.clone());
+        let field = self.fields.by_node.get(&node);
+        let field = field.filter(|field| field.is_editable());
+        let (label, value) = match field.filter(|_| role == Role::TextField) {
+            Some(field) => {
+                let label = label.unwrap_or_else(|| field.placeholder().to_owned());
+                (label, field.masked_text())
+            }
+            None => (
+                label.unwrap_or_else(|| self.inner_text(node)),
+                spec.and_then(|spec| spec.value.as_ref())
+                    .map_or_else(String::new, untrack),
+            ),
+        };
+        if label.is_empty() && !matches!(role, Role::TextField | Role::NativeView(_)) {
+            return None;
+        }
+        let is_focused = self.fields.focused == Some(node);
+        Some(Access {
+            label,
+            value,
+            field: field.map(|field| AccessField {
+                selection: is_focused.then(|| field.selection_in_utf16()),
+                secure: field.is_secure(),
+                multiline: field.is_multiline(),
+            }),
+            state: self.access_state(node),
+            ..self.element(node, role, visible, context)
+        })
+    }
+
+    fn link_elements(&self, node: usize, visible: Rect, context: AccessContext) -> Vec<Access> {
+        let [x, y] = context.offset;
+        let elements = self.links_of(node).filter_map(|(link, frame, text)| {
+            let frame = context.transform.bounds(frame.at(frame.x + x, frame.y + y));
+            let visible = intersection(frame, visible);
+            (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
+                id: link.id(),
+                label: text.replace(OBJECT, ""),
+                ..self.element(node, Role::Button, visible, context)
+            })
+        });
+        elements.collect()
+    }
+
     pub(super) fn scroll_page(&mut self, target: NodeRef, on: bool) {
-        let pane = match self.is_alive(target) && !self.is_removed(target.node) {
-            true => self.panes.of_node[target.node],
-            false => None,
+        let pane = if self.is_alive(target) && !self.is_removed(target.node) {
+            self.panes.of_node[target.node]
+        } else {
+            None
         };
         let Some(index) = pane.filter(|pane| self.panes[*pane].node.is_some()) else {
             return;
@@ -221,7 +241,7 @@ impl Host {
         self.panes.moved[node].or(around).unwrap_or(0)
     }
 
-    fn placement(&self, pane: usize, around: AccessContext) -> AccessContext {
+    fn context_in(&self, pane: usize, around: AccessContext) -> AccessContext {
         let pane = &self.panes[pane];
         AccessContext {
             offset: pane.origin,
@@ -277,9 +297,10 @@ impl Host {
                 self.labels.of_node[at].and_then(|label| self.labels.all[label].as_ref())
                 && !label.content.is_empty()
             {
-                texts.push(match label.paragraph.has_spans() {
-                    true => label.content.replace(OBJECT, ""),
-                    false => label.content.clone(),
+                texts.push(if label.paragraph.has_spans() {
+                    label.content.replace(OBJECT, "")
+                } else {
+                    label.content.clone()
                 });
             }
             let first = pending.len();
@@ -326,7 +347,7 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
             }
         }
         AccessAction::SetFocusRing { color, width } => {
-            with(|host| host.set_focus_ring(target, color, width))
+            with(|host| host.set_focus_ring(target, color, width));
         }
         AccessAction::SetText(text) => {
             let edited = with(|host| host.replace_text(target, &text));
