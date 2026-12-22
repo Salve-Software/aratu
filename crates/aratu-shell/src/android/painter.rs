@@ -10,6 +10,7 @@ use aratu_scene::{Rgba, Scene};
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
 use crate::Error;
+use crate::trace::{self, within};
 
 /// How long into a refresh the app may still bring the frame it owes, before one goes without it.
 const GRACE: Duration = Duration::from_millis(4);
@@ -474,12 +475,14 @@ impl Hand {
     }
 
     fn draw(&mut self) {
+        let _part = trace::part(c"draw");
         let asked = {
             let mut orders = lock(&self.shared.orders);
             orders.taken = orders.asked;
             orders.asked
         };
-        let shown = self.draw_scene().and_then(|with| self.show(with));
+        let drawn = within(c"render", || self.draw_scene());
+        let shown = drawn.and_then(|with| within(c"show", || self.show(with)));
         self.drew = true;
         {
             let mut orders = lock(&self.shared.orders);
@@ -582,6 +585,7 @@ impl Hand {
 
     /// Waits until the GPU is through with the last frame, and learns how long one takes.
     fn await_frame(&self) -> Result<(), aratu_vulkan::Error> {
+        let _part = trace::part(c"gpu");
         let last = lock(&self.shared.canvas)
             .quads
             .as_ref()
@@ -596,7 +600,7 @@ impl Hand {
 
     /// Draws the scene, if there is something to draw it in, and tells what to show it with.
     fn draw_scene(&mut self) -> Result<With, aratu_vulkan::Error> {
-        let frame = self.next_frame()?;
+        let frame = within(c"acquire", || self.next_frame())?;
         let canvas = &mut *lock(&self.shared.canvas);
         let with = std::mem::take(&mut canvas.with);
         if let (Some(frame), Some(quads)) = (frame, &mut canvas.quads) {
@@ -604,7 +608,7 @@ impl Hand {
                 With::Nothing => frame,
                 _ => frame.awaited(),
             };
-            canvas.draw_calls = quads.render(&frame, canvas.clear)?;
+            canvas.draw_calls = within(c"record", || quads.render(&frame, canvas.clear))?;
             self.playing = quads.is_playing();
         }
         Ok(with)

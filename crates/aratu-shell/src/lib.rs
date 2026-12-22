@@ -20,6 +20,7 @@ mod session;
 #[cfg(any(target_os = "android", test))]
 mod slide;
 mod stats;
+pub mod trace;
 
 use std::ops::Range;
 use std::sync::Arc;

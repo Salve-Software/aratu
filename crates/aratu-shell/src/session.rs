@@ -4,6 +4,7 @@ use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::Scene;
 
 use crate::stats::{FrameSample, Report};
+use crate::trace::{self, within};
 use crate::{Access, AccessAction, App, Config, Cx, Input, TextInput, Tick, View, Waker, Wants};
 
 /// How often assistive technologies are told what changed on the screen, at most.
@@ -87,6 +88,7 @@ impl<A: App> Session<A> {
 
     /// Hands the input to the app and says whether a frame is now wanted.
     pub(crate) fn input(&mut self, view: View, input: Input) -> bool {
+        let _part = trace::part(c"input");
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
@@ -199,6 +201,7 @@ impl<A: App> Session<A> {
     }
 
     pub(crate) fn frame(&mut self, renderer: &mut dyn WindowRenderer, view: View) -> Step {
+        let _part = trace::part(c"frame");
         let before_acquire = Instant::now();
         match renderer.begin() {
             FrameStart::Ready => {}
@@ -223,16 +226,16 @@ impl<A: App> Session<A> {
             wants: &mut self.wants,
             waker: &self.waker,
         };
-        let animating = self.app.frame(&mut cx, tick);
+        let animating = within(c"update", || self.app.frame(&mut cx, tick));
         let updated = Instant::now();
 
-        let sync = renderer.sync(&mut self.scene, view.scale);
+        let sync = within(c"upload", || renderer.sync(&mut self.scene, view.scale));
         let uploaded = Instant::now();
 
-        let draw_calls = renderer.render(self.config.background);
+        let draw_calls = within(c"encode", || renderer.render(self.config.background));
         let encoded = Instant::now();
 
-        renderer.present();
+        within(c"present", || renderer.present());
         let presented = Instant::now();
         self.last_work = presented - start;
 
