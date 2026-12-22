@@ -30,7 +30,8 @@ What works today:
   closures that read what changed. Colors may follow the system's light or dark appearance, and
   text is as large as the user asks.
 - **Work.** Futures run on the UI's thread, where signals are, and end with the part of the screen
-  that asked for them. What computes or waits goes to other threads.
+  that asked for them. What computes or waits goes to other threads. Requests over HTTP go by the
+  system, with its cache, its proxies and its trust.
 - **Text.** Shaping, line breaking, weights, ellipses, emoji and the platform's fallback fonts, from
   a glyph atlas that grows and collects. Words in bold, links and icons in the middle of a paragraph.
   The system's font looks and measures as in UIKit, as do its monospaced, serif and rounded ones, and
@@ -41,8 +42,9 @@ What works today:
   through. With a key for each row, rows close the gap one leaves and make room for one that comes.
   Once the finger lets go, Core Animation or a drawing thread takes the list along: a fling needs the
   app about ten times instead of four hundred, and goes on if the app is busy.
-- **Images.** Whatever the system reads, HEIC and WebP among them, upright and in sRGB, made as
-  large as they show and finer when an element grows. SVG too, in its own colors.
+- **Images.** From memory, files or addresses, whatever the system reads, HEIC and WebP among them,
+  upright and in sRGB, made as large as they show and finer when an element grows. SVG too, in its own
+  colors.
 - **Icons.** An SVG, filled or stroked, set as a letter is: in the color of the text, at any size, in
   the same draw call.
 - **Input.** Each finger by itself, with taps, presses, long presses and pans that share it with
@@ -234,6 +236,7 @@ small scenes and in the list, by 0.03 to 0.44 ms.
 | `aratu-reactive` | signals, memos and effects                                 |
 | `aratu-ui`       | elements, scrolling, lists and reactive properties         |
 | `aratu-layout`   | flexbox, laying out again only what a change reaches       |
+| `aratu-net`      | requests over HTTP, and the contract of whoever sends them |
 | `aratu-text`     | shaping and rasterization of glyphs into the scene's atlas |
 | `aratu-vector`   | shapes: outlines, strokes, SVG, gradients                  |
 | `aratu-render`   | the contract of a GPU backend and the pixel tests          |

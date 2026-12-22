@@ -183,6 +183,8 @@ targets goes back to the drawing board before the next one starts.
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
 - [x] Android's `onTrimMemory` (ADR-0047)
 - [x] The backend's textures given back out of sight (ADR-0047)
+- [x] Requests over HTTP by the system, and images from addresses (ADR-0065)
+- [ ] The same on Linux and Windows; answers read as they come; sockets that stay open
 
 ## Phase 9 — Template OTA
 

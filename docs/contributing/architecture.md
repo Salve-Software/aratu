@@ -9,6 +9,7 @@ crates/aratu-reactive  signals, memos, effects
 crates/aratu-fonts     font files, mapped into memory, and what a platform is asked about them;
                        `unsafe` in one call
 crates/aratu-vector    shapes: outlines, strokes, SVG and gradients, drawn as coverage
+crates/aratu-net       what is asked over HTTP and answered, and the tests of whoever does it
 crates/aratu-text      shaping, line breaking, glyphs rasterized into the scene's atlas
 crates/aratu-image     PNG, SVG and JPEG decoded to premultiplied RGBA on worker threads
 crates/aratu-layout    flexbox: boxes, their styles and their answers in columns; no dependency
@@ -30,7 +31,8 @@ Dependencies go in one direction only: `aratu-scene` ← `aratu-render` ← back
 ← `aratu-shell` ← `aratu-ui` ← app. `aratu-reactive`, `aratu-text`, `aratu-image` and
 `aratu-layout` depend on nothing above the scene. `aratu-fonts` depends on none of them, and
 `aratu-text`, `aratu-metal`, `aratu-android` and `aratu-shell` on it. `aratu-vector` depends on
-nothing, and `aratu-fonts`, `aratu-text` and `aratu-image` on it.
+nothing, and `aratu-fonts`, `aratu-text` and `aratu-image` on it. `aratu-net` depends on nothing, and
+`aratu-metal`, `aratu-android`, `aratu-shell` and `aratu-ui` on it.
 
 ## Where each thing lives
 
@@ -42,6 +44,7 @@ nothing, and `aratu-fonts`, `aratu-text` and `aratu-image` on it.
 - Everything that calls winit → `aratu-shell`
 - What every backend must do → `aratu-render`, as a trait method or a conformance case
 - What a platform knows of fonts and we do not → a function of `aratu_fonts::Platform`
+- What sends a request over HTTP → an `aratu_net::Sender`, in the crate of its system
 - What is drawn, and how → `aratu-render`: `Renderer`, `Looks` and the shaders, in WGSL
 - How a GPU's API does it → the traits `Gpu` and `Pass`, in the crate of that API
 - Example → `examples/<name>/`, with the app in `lib.rs` and the arguments in `main.rs`
