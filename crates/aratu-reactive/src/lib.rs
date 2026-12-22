@@ -212,6 +212,11 @@ impl Scope {
     }
 }
 
+/// The scope or the effect that what is created here goes with, to create more in it later.
+pub fn owner() -> Option<Scope> {
+    runtime::owner().map(|id| Scope { id })
+}
+
 /// Runs `f` when the current effect or scope is rerun or disposed.
 pub fn on_cleanup(f: impl FnOnce() + 'static) {
     runtime::on_cleanup(f);
@@ -270,6 +275,26 @@ mod tests {
             move || count.set(count.get() + 1)
         };
         (count, bump)
+    }
+
+    #[test]
+    fn what_is_created_later_in_an_owner_goes_with_it() {
+        assert!(owner().is_none());
+        let (scope, kept) = scope(|| owner().expect("the scope"));
+        let made = kept.run(|| signal(1));
+        assert!(made.is_alive());
+        scope.dispose();
+        assert!(!made.is_alive());
+
+        let kept = Rc::new(Cell::new(None));
+        let (again, kept_by_effect) = (signal(0), Rc::clone(&kept));
+        effect(move || {
+            again.get();
+            kept_by_effect.set(owner());
+        });
+        let made = kept.get().expect("the effect").run(|| signal(2));
+        again.set(1);
+        assert!(!made.is_alive(), "it went as the effect ran again");
     }
 
     #[test]

@@ -618,6 +618,10 @@ pub(crate) fn scoped<R>(owner: NodeId, f: impl FnOnce() -> R) -> R {
     result
 }
 
+pub(crate) fn owner() -> Option<NodeId> {
+    with(|runtime| runtime.owner)
+}
+
 pub(crate) fn on_cleanup(cleanup: impl FnOnce() + 'static) {
     with(|runtime| {
         if let Some(owner) = runtime.owner
