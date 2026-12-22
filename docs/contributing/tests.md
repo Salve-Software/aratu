@@ -5,10 +5,12 @@ interaction.
 
 ## Where they live
 
-- Unit test → in the same file, in `#[cfg(test)] mod tests`
+- Unit test of a private function → in the same file, in `#[cfg(test)] mod tests`
+- Tests of a whole crate that need its private parts → `src/tests.rs` for the shared helpers, and
+  `src/tests/<subject>.rs`, one file per subject. No `*_tests.rs` files.
 - Test that uses only the crate's public API → `crates/<crate>/tests/`
-- Drawing test → a case in `crates/aratu-render/src/conformance.rs`, run by each backend from its
-  own `tests/` on the real GPU
+- Drawing test → a case in `crates/aratu-render/src/conformance/<subject>.rs`, listed in
+  `conformance_tests!` and run by each backend from its own `tests/` on the real GPU
 
 ## Drawing is tested with pixels
 
@@ -26,7 +28,7 @@ software drivers find what a GPU lets pass.
 ## Changing is compared with starting over
 
 What is kept up to date by small changes must end up as if made at once. Two tests make random
-changes and compare: `random_tests.rs` in `aratu-ui`, a screen with the same one mounted anew, and
+changes and compare: `tests/random.rs` in `aratu-ui`, a screen with the same one mounted anew, and
 `random_changes_look_as_if_drawn_anew`, the pixels of each backend with those of a new one. A
 failure prints its seed. When adding a feature to the host or to a backend, add its changes there.
 
