@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use aratu_render::{Looks, SLOTS_A_DRAW, SyncStats, Viewport, triangles};
+use aratu_render::{Looks, SLOTS_A_DRAW, Start, SyncStats, Viewport, triangles};
 use aratu_scene::{PictureRun, Placement, Rgba, Scene, Track, Transform};
 use ash::vk;
 use bytemuck::{Pod, Zeroable};
@@ -139,7 +139,7 @@ impl QuadRenderer {
             }
             let target = &mut self.layers[index];
             let columns = &mut self.columns;
-            target.looks.sync(&layer.quads, viewport.scale);
+            target.looks.sync(&layer.quads, viewport);
             columns.sync(&mut target.quads, &mut layer.quads, frames, &mut stats)?;
             if layer.pictures.is_dirty() {
                 layer.pictures.runs(&mut target.runs);
@@ -210,6 +210,14 @@ impl QuadRenderer {
         self.advance(Instant::now());
         let commands = self.frames.begin()?;
         self.textures.record(commands, &mut self.frames);
+        let start = self.viewport.map(|viewport| {
+            let layers = self.order.iter().map(|index| &self.layers[*index]);
+            Start::find(
+                viewport,
+                clear,
+                layers.map(|layer| (&layer.looks, &layer.place)),
+            )
+        });
 
         let device = &self.gpu.0.handle;
         let [width, height] = frame.size;
@@ -217,7 +225,7 @@ impl QuadRenderer {
             offset: vk::Offset2D::default(),
             extent: vk::Extent2D { width, height },
         };
-        let clears = [clear_value(clear)];
+        let clears = [clear_value(start.map_or(clear, |start| start.clear))];
         let info = vk::RenderPassBeginInfo::default()
             .render_pass(frame.pass)
             .framebuffer(frame.framebuffer)
@@ -239,14 +247,14 @@ impl QuadRenderer {
             let (triangles, kind) = (self.triangles.handle, vk::IndexType::UINT16);
             device.cmd_bind_index_buffer(commands, triangles, 0, kind);
         }
-        let draw_calls = self.draw(commands, frame.turn);
+        let draw_calls = start.map_or(0, |start| self.draw(commands, frame.turn, start));
         // SAFETY: the pass was begun above in the same buffer.
         unsafe { self.gpu.0.handle.cmd_end_render_pass(commands) };
         self.frames.submit(frame.ready, frame.drawn)?;
         Ok(draw_calls)
     }
 
-    fn draw(&mut self, commands: vk::CommandBuffer, turn: Turn) -> u32 {
+    fn draw(&mut self, commands: vk::CommandBuffer, turn: Turn, start: Start) -> u32 {
         let Some(bounds) = self.viewport else {
             return 0;
         };
@@ -262,7 +270,7 @@ impl QuadRenderer {
             draw_calls: 0,
         };
         let mut scissor = whole;
-        for &index in &self.order {
+        for (at, &index) in self.order.iter().enumerate().skip(start.layer) {
             let layer = &mut self.layers[index];
             let Placement { opacity, clip, .. } = layer.place;
             let empty = layer.quads.is_none() && layer.pictures.is_none() && layer.glyphs.is_none();
@@ -280,7 +288,7 @@ impl QuadRenderer {
             if let Some(quads) = &mut layer.quads {
                 quads.used = now;
                 let sight = bounds.sight(wanted, &layer.place);
-                layer.looks.runs(sight, |look, slots| {
+                layer.looks.runs(start.slot(at), sight, |look, slots| {
                     pen.take(self.pipelines.boxes(look));
                     pen.draw(quads, slots.start, slots.len() as u32);
                 });

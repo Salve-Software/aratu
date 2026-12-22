@@ -6,7 +6,7 @@ mod looks;
 
 use aratu_scene::{Placement, Rect, Rgba, Scene};
 
-pub use looks::{Look, Looks};
+pub use looks::{Look, Looks, Start};
 
 /// Drawing area in physical pixels; `scale` is how many of them make up one logical pixel.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,6 +17,11 @@ pub struct Viewport {
 }
 
 impl Viewport {
+    /// How wide and tall it is in logical pixels.
+    pub fn points(&self) -> [f32; 2] {
+        [self.width, self.height].map(|side| side as f32 / self.scale)
+    }
+
     /// `clip` in whole pixels and cut to the viewport; `None` when none of it is inside.
     pub fn scissor(&self, clip: Rect) -> Option<[u32; 4]> {
         let edge =

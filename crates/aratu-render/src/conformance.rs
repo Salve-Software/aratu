@@ -96,6 +96,7 @@ macro_rules! conformance_tests {
             a_shadow_has_the_corners_of_its_box
             a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient
             boxes_of_every_kind_paint_in_the_order_of_their_slots
+            what_a_box_over_everything_hides_shows_once_it_leaves
             moving_one_quad_uploads_one_page
             moving_a_layer_uploads_only_its_uniform
             a_removed_quad_leaves_nothing_behind
@@ -148,6 +149,11 @@ macro_rules! conformance_tests {
             a_layer_fades_and_clips_its_pictures
             a_removed_layer_takes_its_pictures_along
             random_changes_look_as_if_drawn_anew
+        );
+    };
+    (looks $stage:ty) => {
+        $crate::conformance_tests!(@cases $stage;
+            what_is_hidden_or_out_of_sight_costs_no_draw_call
         );
     };
     (@cases $stage:ty; $($case:ident)*) => {
@@ -228,6 +234,75 @@ pub fn boxes_of_every_kind_paint_in_the_order_of_their_slots<S: Stage>() {
         expect_near(&shot, (near, near), color, &format!("changed step {step}"));
     }
     expect_near(&shot, (65, 65), colors[0], "step 5, once 6 is gone");
+}
+
+pub fn what_a_box_over_everything_hides_shows_once_it_leaves<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let [below, above] = [scene.push_layer(), scene.push_layer()];
+    let whole = Rect::new(0.0, 0.0, 64.0, 64.0);
+    let small = |x: f32| Rect::new(x, 10.0, 20.0, 20.0);
+    scene[below].quads.insert(small(0.0), QuadStyle::fill(RED));
+    scene[above].quads.insert(small(30.0), QuadStyle::fill(RED));
+    let cover = scene[above].quads.insert(whole, QuadStyle::fill(BLUE));
+    scene[above]
+        .quads
+        .insert(small(40.0), QuadStyle::fill(GREEN));
+    let mut shoot = |scene: &mut Scene| {
+        stage.sync(scene);
+        let shot = stage.shoot(WHITE);
+        [(5, 15), (35, 15), (45, 15), (5, 50)].map(|(x, y)| shot.at(x, y))
+    };
+    assert_eq!(
+        shoot(&mut scene),
+        [BLUE, BLUE, GREEN, BLUE],
+        "over everything"
+    );
+
+    scene[above].set_offset([32.0, 0.0]);
+    assert_eq!(shoot(&mut scene), [RED, BLUE, BLUE, WHITE], "to one side");
+
+    scene[above].set_offset([0.0, 0.0]);
+    scene[above].set_opacity(0.0);
+    assert_eq!(shoot(&mut scene), [RED, WHITE, WHITE, WHITE], "faded out");
+
+    scene[above].set_opacity(1.0);
+    scene[above].quads.remove(cover);
+    assert_eq!(shoot(&mut scene), [RED, RED, GREEN, WHITE], "removed");
+}
+
+pub fn what_is_hidden_or_out_of_sight_costs_no_draw_call<S: Stage>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let [below, above] = [scene.push_layer(), scene.push_layer()];
+    let small = Rect::new(0.0, 0.0, 20.0, 20.0);
+    let whole = Rect::new(0.0, 0.0, 64.0, 64.0);
+    let mut calls = |scene: &mut Scene| {
+        stage.sync(scene);
+        stage.shoot(WHITE).draw_calls
+    };
+    for _ in 0..PAGE_SLOTS {
+        scene[below].quads.insert(small, QuadStyle::fill(RED));
+    }
+    let far = scene[below].quads.insert(small, QuadStyle::fill(RED));
+    scene[above].quads.insert(small, QuadStyle::fill(RED));
+    assert_eq!(calls(&mut scene), 2, "one for each layer");
+
+    let cover = scene[above].quads.insert(whole, QuadStyle::fill(BLUE));
+    assert_eq!(calls(&mut scene), 0, "all hidden by the color of the frame");
+    scene[above].quads.insert(small, QuadStyle::fill(GREEN));
+    assert_eq!(calls(&mut scene), 1, "what is above it");
+    scene[above].quads.remove(cover);
+
+    scene[below].set_offset([0.0, 100.0]);
+    assert_eq!(calls(&mut scene), 1, "the layer below is out of sight");
+    let near = Rect::new(0.0, -100.0, 20.0, 20.0);
+    scene[below].quads.set_rect(far, near);
+    assert_eq!(calls(&mut scene), 2, "but for its second page");
 }
 
 fn expect_near(shot: &Shot, (x, y): (u32, u32), expected: Rgba, what: &str) {
@@ -637,9 +712,9 @@ pub fn a_layer_faded_out_costs_no_draw_call<S: Stage>() {
     let mut scene = Scene::new();
     let below = scene.push_layer();
     let above = scene.push_layer();
-    let whole = Rect::new(0.0, 0.0, 32.0, 32.0);
-    scene[below].quads.insert(whole, QuadStyle::fill(RED));
-    scene[above].quads.insert(whole, QuadStyle::fill(BLUE));
+    let most = Rect::new(0.0, 0.0, 32.0, 30.0);
+    scene[below].quads.insert(most, QuadStyle::fill(RED));
+    scene[above].quads.insert(most, QuadStyle::fill(BLUE));
     scene[above].set_opacity(0.0);
 
     stage.sync(&mut scene);

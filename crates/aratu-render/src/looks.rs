@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use aratu_scene::{PAGE_SLOTS, QuadStyle, Rect, Store};
+use aratu_scene::{PAGE_SLOTS, Placement, QuadStyle, Rect, Rgba, Store};
+
+use crate::Viewport;
 
 /// A shader of boxes, which draws all that the ones before it do: fills with corners all alike,
 /// then borders, gradients and corners that differ, and then shadows.
@@ -32,36 +34,80 @@ const PIXEL: [f32; 3] = [1.0, 1.5, 4.0];
 /// What a change costs, in pixels of the first look: 13,000 on SwiftShader, 21,000 on an M4.
 const CHANGE: f32 = 16_000.0;
 
+/// How far from whole pixels a box may be and still go over the whole viewport.
+const SLACK: f32 = 0.01;
+
 /// The runs of slots each look draws in a layer, kept up with the pages that change.
 #[derive(Default)]
 pub struct Looks {
     pages: Vec<Page>,
+    covers: Vec<(u32, Rect, Rgba)>,
     slots: usize,
 }
 
 impl Looks {
-    /// Takes in the pages that changed, before they are flushed, for so many pixels a point.
-    pub fn sync(&mut self, boxes: &Store<QuadStyle>, scale: f32) {
+    /// Takes in the pages that changed, before they are flushed.
+    pub fn sync(&mut self, boxes: &Store<QuadStyle>, viewport: Viewport) {
         self.slots = boxes.slots();
         let pages = self.slots.div_ceil(PAGE_SLOTS);
         self.pages.resize(pages, Page::EMPTY);
+        self.covers
+            .retain(|(slot, ..)| (*slot as usize) < self.slots);
         for at in boxes.dirty_pages().take_while(|at| *at < pages) {
             let slots = at * PAGE_SLOTS..self.slots.min((at + 1) * PAGE_SLOTS);
             let (rects, styles) = (&boxes.rects()[slots.clone()], &boxes.styles()[slots]);
-            self.pages[at] = Page::new(rects, styles, scale * scale);
+            self.pages[at] = Page::new(rects, styles, viewport.scale * viewport.scale);
+            self.cover(at, rects, styles, viewport);
         }
     }
 
-    /// Goes over the runs in slot order, but for the pages with nothing inside `sight`.
-    pub fn runs(&self, sight: Rect, mut draw: impl FnMut(Look, Range<u32>)) {
+    /// Notes the boxes of a page that can hide everything before them.
+    fn cover(&mut self, page: usize, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) {
+        let [width, height] = viewport.points();
+        let slack = SLACK / viewport.scale;
+        (self.covers).retain(|(slot, ..)| *slot as usize / PAGE_SLOTS != page);
+        for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
+            let is_large = rect.w >= width - slack && rect.h >= height - slack;
+            if is_large && style.is_opaque() {
+                let slot = (page * PAGE_SLOTS + slot) as u32;
+                self.covers.push((slot, *rect, style.fill));
+            }
+        }
+    }
+
+    /// The last box that goes over the whole viewport from a place, and the color it paints it.
+    fn backdrop(&self, viewport: Viewport, place: &Placement) -> Option<(u32, Rgba)> {
+        let whole = [0, 0, viewport.width, viewport.height];
+        let clip = place
+            .clip
+            .map_or(Some(whole), |clip| viewport.scissor(clip));
+        let [_, b, c, _] = place.transform.matrix;
+        if place.opacity < 1.0 || clip != Some(whole) || [b, c] != [0.0; 2] {
+            return None;
+        }
+        let ([width, height], slack) = (viewport.points(), SLACK / viewport.scale);
+        let is_whole = |rect: &Rect| {
+            let [x, y] = [rect.x + place.offset[0], rect.y + place.offset[1]];
+            let Rect { x, y, w, h } = place.transform.bounds(rect.at(x, y));
+            let starts = x <= slack && y <= slack;
+            starts && x + w >= width - slack && y + h >= height - slack
+        };
+        let covers = self.covers.iter().filter(|(_, rect, _)| is_whole(rect));
+        let last = covers.max_by_key(|(slot, ..)| *slot)?;
+        Some((last.0, last.2))
+    }
+
+    /// Goes over the runs from a slot on, in order, but for the pages with nothing in `sight`.
+    pub fn runs(&self, from: u32, sight: Rect, mut draw: impl FnMut(Look, Range<u32>)) {
         let (mut last, mut run) = (Look::Plain, 0..0);
-        for (at, page) in self.pages.iter().enumerate() {
+        let from = from as usize;
+        for (at, page) in self.pages.iter().enumerate().skip(from / PAGE_SLOTS) {
             if !page.is_in(sight) {
                 continue;
             }
             let first = at * PAGE_SLOTS;
             let count = PAGE_SLOTS.min(self.slots - first);
-            let mut slot = 0;
+            let mut slot = from.saturating_sub(first);
             while slot < count {
                 let (look, length) = page.run(slot);
                 let end = (slot + length).min(count);
@@ -81,6 +127,36 @@ impl Looks {
         if !run.is_empty() {
             draw(last, run);
         }
+    }
+}
+
+/// Where a frame starts: after the last box that hides all before it, and cleared to its color.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start {
+    pub layer: usize,
+    slot: u32,
+    pub clear: Rgba,
+}
+
+impl Start {
+    /// Goes over the layers from the last one painted; with no such box all of them are drawn.
+    pub fn find<'a, L>(viewport: Viewport, clear: Rgba, layers: L) -> Self
+    where
+        L: DoubleEndedIterator<Item = (&'a Looks, &'a Placement)> + ExactSizeIterator,
+    {
+        let mut layers = layers.enumerate().rev();
+        let found = layers.find_map(|(layer, (looks, place))| {
+            let (slot, clear) = looks.backdrop(viewport, place)?;
+            let slot = slot + 1;
+            Some(Self { layer, slot, clear })
+        });
+        let (layer, slot) = (0, 0);
+        found.unwrap_or(Self { layer, slot, clear })
+    }
+
+    /// The first slot of a layer to draw.
+    pub fn slot(&self, layer: usize) -> u32 {
+        if layer == self.layer { self.slot } else { 0 }
     }
 }
 

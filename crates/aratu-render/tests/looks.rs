@@ -2,11 +2,17 @@
 
 use std::ops::Range;
 
-use aratu_render::{Look, Looks};
-use aratu_scene::{PAGE_SLOTS, QuadId, QuadStyle, Rect, Rgba, Store};
+use aratu_render::{Look, Looks, Start, Viewport};
+use aratu_scene::{PAGE_SLOTS, Placement, QuadId, QuadStyle, Rect, Rgba, Store, Transform};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
+const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 const EVERYTHING: Rect = Rect::new(-1e6, -1e6, 2e6, 2e6);
+const VIEWPORT: Viewport = Viewport {
+    width: 1_000,
+    height: 2_000,
+    scale: 1.0,
+};
 
 const PLAIN: QuadStyle = QuadStyle::fill(RED);
 const RICH: QuadStyle = PLAIN.border(1.0, Rgba::BLACK);
@@ -14,13 +20,13 @@ const SHADOW: QuadStyle = QuadStyle::shadow(RED, 4.0);
 
 fn runs(looks: &Looks, sight: Rect) -> Vec<(Look, Range<u32>)> {
     let mut runs = Vec::new();
-    looks.runs(sight, |look, slots| runs.push((look, slots)));
+    looks.runs(0, sight, |look, slots| runs.push((look, slots)));
     runs
 }
 
 fn runs_of(boxes: &Store<QuadStyle>) -> Vec<(Look, Range<u32>)> {
     let mut looks = Looks::default();
-    looks.sync(boxes, 1.0);
+    looks.sync(boxes, VIEWPORT);
     runs(&looks, EVERYTHING)
 }
 
@@ -59,6 +65,26 @@ fn boxes_with_only_a_fill_are_one_run() {
         boxes.insert(square(side as f32), PLAIN.radius(8.0));
     }
     assert_eq!(runs_of(&boxes), [(Look::Plain, 0..1_000)]);
+}
+
+#[test]
+fn runs_start_from_the_slot_asked_for() {
+    let mut boxes = Store::default();
+    for _ in 0..200 {
+        boxes.insert(square(1_000.0), PLAIN);
+    }
+    boxes.insert(square(1_000.0), SHADOW);
+    let mut looks = Looks::default();
+    looks.sync(&boxes, VIEWPORT);
+    let from = |slot: u32| {
+        let mut runs = Vec::new();
+        looks.runs(slot, EVERYTHING, |look, slots| runs.push((look, slots)));
+        runs
+    };
+    let shadow = (Look::Whole, 200..201);
+    assert_eq!(from(70), [(Look::Plain, 70..200), shadow.clone()]);
+    assert_eq!(from(200), [shadow]);
+    assert_eq!(from(201), []);
 }
 
 #[test]
@@ -102,7 +128,7 @@ fn a_page_with_nothing_in_sight_is_left_out() {
     }
     let shaded = boxes.insert(Rect::new(0.0, 1_000.0, 50.0, 50.0), SHADOW);
     let mut looks = Looks::default();
-    looks.sync(&boxes, 1.0);
+    looks.sync(&boxes, VIEWPORT);
 
     let page = PAGE_SLOTS as u32;
     let seen = |ys: Range<f32>| runs(&looks, Rect::new(0.0, ys.start, 50.0, ys.end - ys.start));
@@ -114,7 +140,7 @@ fn a_page_with_nothing_in_sight_is_left_out() {
     assert_eq!(seen(950.0..995.0), shadow, "a shadow starts before its box");
 
     boxes.remove(shaded);
-    looks.sync(&boxes, 1.0);
+    looks.sync(&boxes, VIEWPORT);
     assert_eq!(runs(&looks, Rect::new(0.0, 950.0, 50.0, 100.0)), []);
 }
 
@@ -169,7 +195,7 @@ fn runs_follow_changes_as_if_found_anew() {
                     _ => ids.push(boxes.insert(random.rect(), random.style())),
                 }
             }
-            looks.sync(&boxes, 1.0);
+            looks.sync(&boxes, VIEWPORT);
             boxes.flush_rects(|_, _| {});
             boxes.flush_styles(|_, _| {});
             let followed = runs(&looks, EVERYTHING);
@@ -179,4 +205,104 @@ fn runs_follow_changes_as_if_found_anew() {
             boxes.flush_styles(|_, _| {});
         }
     }
+}
+
+/// Where a frame starts with these boxes, each in a layer of its own at some place.
+fn start(layers: &[(Rect, QuadStyle, Placement)]) -> Start {
+    let layers: Vec<_> = layers
+        .iter()
+        .map(|(rect, style, place)| {
+            let mut boxes = Store::default();
+            boxes.insert(square(10.0), PLAIN);
+            boxes.insert(*rect, *style);
+            let mut looks = Looks::default();
+            looks.sync(&boxes, VIEWPORT);
+            (looks, place)
+        })
+        .collect();
+    let layers = layers.iter().map(|(looks, place)| (looks, *place));
+    Start::find(VIEWPORT, Rgba::WHITE, layers)
+}
+
+#[test]
+fn a_frame_starts_after_the_last_box_over_all_of_it() {
+    let whole = Rect::new(0.0, 0.0, 1_000.0, 2_000.0);
+    let (red, blue) = (QuadStyle::fill(RED), QuadStyle::fill(BLUE));
+    let still = Placement::default();
+    let found = start(&[(whole, red, still), (whole, blue, still)]);
+    assert_eq!((found.layer, found.clear), (1, BLUE));
+    assert_eq!((found.slot(1), found.slot(2)), (2, 0));
+
+    let moved = |x: f32, y: f32| Placement {
+        offset: [x, y],
+        ..Default::default()
+    };
+    let faded = Placement {
+        opacity: 0.99,
+        ..Default::default()
+    };
+    let cut = Placement {
+        clip: Some(Rect::new(0.0, 100.0, 1_000.0, 1_900.0)),
+        ..Default::default()
+    };
+    let turned = Placement {
+        transform: Transform::around([500.0, 1_000.0], 1.0, 0.01),
+        ..Default::default()
+    };
+    let shrunk = Placement {
+        transform: Transform::around([500.0, 1_000.0], 0.9, 0.0),
+        ..Default::default()
+    };
+    for place in [
+        moved(0.0, -1.0),
+        moved(0.5, 0.0),
+        faded,
+        cut,
+        turned,
+        shrunk,
+    ] {
+        let found = start(&[(whole, red, still), (whole, blue, place)]);
+        assert_eq!((found.layer, found.clear), (0, RED), "{place:?}");
+    }
+    let tall = Rect::new(-10.0, 300.0, 1_100.0, 9_000.0);
+    let found = start(&[(whole, red, still), (tall, blue, moved(0.0, -400.0))]);
+    assert_eq!(
+        (found.layer, found.clear),
+        (1, BLUE),
+        "scrolled over all of it"
+    );
+    for style in [
+        blue.radius(4.0),
+        RICH,
+        SHADOW,
+        QuadStyle::fill(Rgba::new(0, 0, 0, 254)),
+    ] {
+        let found = start(&[(whole, style, still)]);
+        assert_eq!(
+            (found.layer, found.slot(0), found.clear),
+            (0, 0, Rgba::WHITE)
+        );
+    }
+}
+
+#[test]
+fn a_box_over_all_of_it_is_forgotten_when_it_changes() {
+    let whole = Rect::new(0.0, 0.0, 1_000.0, 2_000.0);
+    let place = Placement::default();
+    let mut boxes = Store::default();
+    let ids = [RED, BLUE].map(|color| boxes.insert(whole, QuadStyle::fill(color)));
+    let mut looks = Looks::default();
+    let mut clear = |boxes: &mut Store<QuadStyle>| {
+        looks.sync(boxes, VIEWPORT);
+        boxes.flush_rects(|_, _| {});
+        boxes.flush_styles(|_, _| {});
+        Start::find(VIEWPORT, Rgba::WHITE, [(&looks, &place)].into_iter()).clear
+    };
+    assert_eq!(clear(&mut boxes), BLUE);
+    boxes.set_rect(ids[1], square(100.0));
+    assert_eq!(clear(&mut boxes), RED);
+    boxes.set_style(ids[0], QuadStyle::fill(BLUE));
+    assert_eq!(clear(&mut boxes), BLUE);
+    boxes.remove(ids[0]);
+    assert_eq!(clear(&mut boxes), Rgba::WHITE);
 }

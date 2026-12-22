@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 use std::time::Instant;
 
-use aratu_render::{Look, Looks, SLOTS_A_DRAW, SyncStats, Viewport, triangles};
+use aratu_render::{Look, Looks, SLOTS_A_DRAW, Start, SyncStats, Viewport, triangles};
 use aratu_scene::{Atlas, Image, Images, PictureRun, Placement, Rect, Rgba, Scene, Store, Track};
 use bytemuck::{Pod, Zeroable};
 
@@ -355,7 +355,7 @@ impl QuadRenderer {
                 layer.invalidate();
             }
             let (target, layout) = (&mut self.layers[index], &self.columns_layout);
-            target.looks.sync(&layer.quads, viewport.scale);
+            target.looks.sync(&layer.quads, viewport);
             GpuStore::sync(&mut target.quads, gpu, layout, &mut layer.quads, &mut stats);
             if layer.pictures.is_dirty() {
                 layer.pictures.runs(&mut target.runs);
@@ -589,6 +589,15 @@ impl QuadRenderer {
     /// Clears `target` and draws the scene from the last `sync`; returns the number of draw calls.
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, clear: Rgba) -> u32 {
         self.advance(gpu, Instant::now());
+        let start = self.viewport.map(|viewport| {
+            let layers = self.order.iter().map(|index| &self.layers[*index]);
+            Start::find(
+                viewport,
+                clear,
+                layers.map(|layer| (&layer.looks, &layer.place)),
+            )
+        });
+        let clear = start.map_or(clear, |start| start.clear);
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -608,13 +617,13 @@ impl QuadRenderer {
                 })],
                 ..Default::default()
             });
-            self.draw(&mut pass)
+            start.map_or(0, |start| self.draw(&mut pass, start))
         };
         gpu.queue.submit([encoder.finish()]);
         draw_calls
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, start: Start) -> u32 {
         let Some(bounds) = self.viewport else {
             return 0;
         };
@@ -622,7 +631,7 @@ impl QuadRenderer {
         pass.set_index_buffer(self.triangles.slice(..), wgpu::IndexFormat::Uint16);
         let mut scissor = whole;
         let mut draw_calls = 0;
-        for &index in &self.order {
+        for (at, &index) in self.order.iter().enumerate().skip(start.layer) {
             let layer = &self.layers[index];
             let Placement { opacity, clip, .. } = layer.place;
             if opacity <= 0.0 {
@@ -640,7 +649,7 @@ impl QuadRenderer {
             if let Some(quads) = &layer.quads {
                 pass.set_bind_group(0, &self.bind_group, &[uniform_offset]);
                 let sight = bounds.sight(wanted, &layer.place);
-                layer.looks.runs(sight, |look, slots| {
+                layer.looks.runs(start.slot(at), sight, |look, slots| {
                     pass.set_pipeline(&self.box_pipelines[look as usize]);
                     draw_calls += quads.draw_range(pass, slots.start, slots.len() as u32);
                 });

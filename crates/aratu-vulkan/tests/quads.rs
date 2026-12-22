@@ -63,6 +63,7 @@ mod upright {
     conformance_tests!(VulkanStage<0>);
     conformance_tests!(glyphs VulkanStage<0>);
     conformance_tests!(images VulkanStage<0>);
+    conformance_tests!(looks VulkanStage<0>);
 }
 
 mod turned_a_quarter {
