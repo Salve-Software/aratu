@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use aratu_ui::Headless;
 
 use super::{chart, screen};
@@ -25,6 +27,39 @@ fn the_chart_is_enlarged_moved_and_comes_back() {
     }
     app.settle();
     assert_eq!(larger(&app), 1.0);
+}
+
+/// The tallest glyph shown in pixels of the atlas, and how many times as large it shows at most.
+fn finest_glyph(app: &Headless) -> (u16, f32) {
+    let scene = app.scene();
+    let mut finest = (0, 1.0_f32);
+    for layer in scene.order().iter().map(|id| &scene[*id]) {
+        let store = &layer.glyphs;
+        let shown = store.rects().iter().zip(store.styles());
+        for (_, style) in shown.filter(|(rect, _)| rect.w > 0.0) {
+            finest.0 = finest.0.max(style.atlas[3]);
+            finest.1 = finest.1.max(layer.placement().transform.scale());
+        }
+    }
+    finest
+}
+
+#[test]
+fn the_names_on_the_chart_grow_with_it_and_are_drawn_anew_for_that_size() {
+    let mut app = Headless::new(402.0, 874.0, 3.0, || screen(vec![chart().into()], None));
+    let (tallest, larger) = finest_glyph(&app);
+    assert_eq!(larger, 1.0);
+    app.pinch([200.0, 420.0], [60.0, 180.0], 0.0, 0.3);
+    app.settle();
+    std::thread::sleep(Duration::from_millis(150));
+    app.advance(0.02);
+    let (finer, enlarged) = finest_glyph(&app);
+    assert!(enlarged > 2.0, "the names grow with the chart: {enlarged}");
+    let ratio = f32::from(finer) / f32::from(tallest);
+    assert!(
+        ratio >= enlarged * 0.9,
+        "{tallest} to {finer} pixels at {enlarged} times"
+    );
 }
 
 #[test]

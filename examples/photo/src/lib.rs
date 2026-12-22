@@ -1,4 +1,4 @@
-//! A chart of a mangrove drawn by the app, or photos a page each, that two fingers enlarge.
+//! A chart of a mangrove drawn by the app and named over it, and photos, a page each, to enlarge.
 
 #[cfg(test)]
 mod tests;
@@ -10,6 +10,7 @@ use aratu_ui::{
 
 pub const BACKGROUND: Rgba = Rgba::hex(0x0b1620);
 const INK: Rgba = Rgba::hex(0xcfe3ea);
+const CARD: Rgba = Rgba::new(11, 22, 32, 200);
 const WIDTH: u32 = 1536;
 const HEIGHT: u32 = 2048;
 /// How many times as large as it fits the chart gets, and how many points wide it is then.
@@ -60,20 +61,53 @@ pub fn chart() -> Image {
     Image::new(WIDTH, HEIGHT, pixels).expect("four bytes for each pixel")
 }
 
+/// The name of the chart and what its lines tell, over the middle of it.
+fn legend() -> Element {
+    let card = column()
+        .padding(12.0)
+        .gap(2.0)
+        .radius(10.0)
+        .background(CARD)
+        .child(
+            text("Mangrove at low tide")
+                .font_size(20.0)
+                .bold()
+                .color(INK),
+        )
+        .child(text("A line every half metre").font_size(13.0).color(INK));
+    column()
+        .absolute()
+        .top(0.0)
+        .right(0.0)
+        .bottom(0.0)
+        .left(0.0)
+        .center()
+        .child(card)
+}
+
 /// A picture as large as the screen lets it, enlarged by hand, or by `larger` where there is one.
 fn picture(source: ImageSource, larger: Option<Signal<f32>>) -> Element {
-    let named = match &source {
-        ImageSource::Pixels(_) => "A chart of the mangrove",
-        _ => "A photo",
+    let is_chart = matches!(source, ImageSource::Pixels(_));
+    let named = match is_chart {
+        true => "A chart of the mangrove",
+        false => "A photo",
     };
     let picture = image(source)
         .fit(Fit::Contain)
         .grow(1.0)
         .shrink(1.0)
         .accessibility_label(named);
+    let shown = match is_chart {
+        true => column()
+            .grow(1.0)
+            .shrink(1.0)
+            .child(picture)
+            .child(legend()),
+        false => picture,
+    };
     match larger {
-        Some(larger) => picture.scale(move || larger.get()),
-        None => picture.zoomable(MOST),
+        Some(larger) => shown.scale(move || larger.get()),
+        None => shown.zoomable(MOST),
     }
 }
 
@@ -130,10 +164,8 @@ fn android_main(activity: aratu_shell::AndroidApp) {
         .map(|file| file.path())
         .collect();
     photos.sort();
-    let pictures = match photos.is_empty() {
-        true => vec![chart().into()],
-        false => photos.into_iter().map(ImageSource::File).collect(),
-    };
+    let mut pictures = vec![chart().into()];
+    pictures.extend(photos.into_iter().map(ImageSource::File));
     if let Err(error) = aratu_ui::run(config, || screen(pictures, None)) {
         eprintln!("photo: {error}");
     }
