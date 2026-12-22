@@ -82,18 +82,29 @@ impl Looks {
     pub fn take(&mut self, first: usize, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) {
         let pages = rects.chunks(PAGE_SLOTS).zip(styles.chunks(PAGE_SLOTS));
         for (page, (rects, styles)) in (first / PAGE_SLOTS..).zip(pages) {
-            self.pages[page] = Page::new(rects, styles, viewport.scale * viewport.scale);
-            self.cover(page, rects, styles, viewport);
+            let sketch = Sketch::new(rects, styles);
+            self.pages[page] = Page::new(&sketch, rects, styles, viewport);
+            self.cover(page, &sketch, rects, styles, viewport);
         }
     }
 
     /// Notes the boxes of a page that can hide everything before them.
-    fn cover(&mut self, page: usize, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) {
-        let [width, height] = viewport.points();
-        let slack = SLACK / viewport.scale;
+    fn cover(
+        &mut self,
+        page: usize,
+        sketch: &Sketch,
+        rects: &[Rect],
+        styles: &[QuadStyle],
+        viewport: Viewport,
+    ) {
         (self.covers).retain(|(slot, ..)| *slot as usize / PAGE_SLOTS != page);
+        let slack = SLACK / viewport.scale;
+        let [width, height] = viewport.points().map(|side| side - slack);
+        if sketch.widest < width || sketch.tallest < height {
+            return;
+        }
         for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
-            let is_large = rect.w >= width - slack && rect.h >= height - slack;
+            let is_large = rect.w >= width && rect.h >= height;
             if is_large && style.is_opaque() {
                 let slot = (page * PAGE_SLOTS + slot) as u32;
                 self.covers.push((slot, *rect, style.fill));
@@ -250,10 +261,24 @@ impl Page {
         high: [f32::NEG_INFINITY; 2],
     };
 
-    fn new(rects: &[Rect], styles: &[QuadStyle], density: f32) -> Self {
-        let mut page = Self::EMPTY;
+    fn new(sketch: &Sketch, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) -> Self {
+        let density = viewport.scale * viewport.scale;
+        let page = Self {
+            low: sketch.low,
+            high: sketch.high,
+            ..Self::EMPTY
+        };
+        let is_simple = !sketch.has_others && sketch.largest * density <= CHANGE;
+        match is_simple {
+            true => page,
+            false => page.divided(rects, styles, density),
+        }
+    }
+
+    /// The page with a look for each of its boxes, of which some are large or more than a fill.
+    fn divided(mut self, rects: &[Rect], styles: &[QuadStyle], density: f32) -> Self {
         let mut boxes = [Need::default(); PAGE_SLOTS];
-        let (mut most, mut largest) = (Look::Plain, 0.0_f32);
+        let (mut most, mut least, mut largest) = (Look::Plain, Look::Whole, 0.0_f32);
         for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
             if rect.w <= 0.0 || rect.h <= 0.0 || style.is_clear() {
                 continue;
@@ -261,8 +286,8 @@ impl Page {
             let [low, high] = painted(rect, style);
             let look = Look::of(style);
             for side in 0..2 {
-                page.low[side] = page.low[side].min(low[side]);
-                page.high[side] = page.high[side].max(high[side]);
+                self.low[side] = self.low[side].min(low[side]);
+                self.high[side] = self.high[side].max(high[side]);
             }
             let pixels = (high[0] - low[0]) * (high[1] - low[1]) * density;
             boxes[slot] = Need {
@@ -270,21 +295,28 @@ impl Page {
                 pixels,
                 ..Need::default()
             };
-            (most, largest) = (most.max(look), largest.max(pixels));
+            (most, least) = (most.max(look), least.min(look));
+            largest = largest.max(pixels);
         }
         if largest > CHANGE {
-            page.ahead = hide(rects, styles, density, &mut boxes);
+            self.ahead = hide(rects, styles, density, &mut boxes);
         }
-        if most > Look::Plain || page.ahead > 0 {
-            let ways = if page.ahead > 0 { WAYS.len() } else { 3 };
+        if most == least && self.ahead == 0 {
+            match most {
+                Look::Plain => {}
+                Look::Rich => self.rich = u64::MAX,
+                Look::Whole => self.whole = u64::MAX,
+            }
+        } else if most > Look::Plain || self.ahead > 0 {
+            let ways = if self.ahead > 0 { WAYS.len() } else { 3 };
             for (slot, way) in cheapest(&boxes, ways).into_iter().enumerate() {
                 let (look, is_cut) = WAYS[way];
-                page.rich |= u64::from(look == Look::Rich) << slot;
-                page.whole |= u64::from(look == Look::Whole) << slot;
-                page.cut |= u64::from(is_cut) << slot;
+                self.rich |= u64::from(look == Look::Rich) << slot;
+                self.whole |= u64::from(look == Look::Whole) << slot;
+                self.cut |= u64::from(is_cut) << slot;
             }
         }
-        page
+        self
     }
 
     /// The look of a slot, whether part of it may be left out, and how many from it on are alike.
@@ -306,6 +338,46 @@ impl Page {
             && self.high[0] > sight.x
             && self.low[1] < sight.y + sight.h
             && self.high[1] > sight.y
+    }
+}
+
+/// A page at a glance: what its boxes cover, but for the blur of shadows, how large they get, and
+/// whether some have more than a fill.
+struct Sketch {
+    low: [f32; 2],
+    high: [f32; 2],
+    widest: f32,
+    tallest: f32,
+    largest: f32,
+    has_others: bool,
+}
+
+impl Sketch {
+    /// Has no branches, to be done for several slots at once.
+    fn new(rects: &[Rect], styles: &[QuadStyle]) -> Self {
+        let mut ends = [f32::INFINITY; 4];
+        let (mut sizes, mut has_others) = ([0.0_f32; 4], false);
+        for (Rect { x, y, w, h }, style) in rects.iter().zip(styles) {
+            let is_seen = (*w > 0.0) & (*h > 0.0) & !style.is_clear();
+            let own = [*x, *y, -(x + w), -(y + h)];
+            for (end, own) in ends.iter_mut().zip(own) {
+                *end = end.min(if is_seen { own } else { f32::INFINITY });
+            }
+            for (size, own) in sizes.iter_mut().zip([*w, *h, w * h, 0.0]) {
+                *size = size.max(if is_seen { own } else { 0.0 });
+            }
+            has_others |= is_seen & !style.is_plain();
+        }
+        let [low_x, low_y, high_x, high_y] = ends;
+        let [widest, tallest, largest, _] = sizes;
+        Self {
+            low: [low_x, low_y],
+            high: [-high_x, -high_y],
+            widest,
+            tallest,
+            largest,
+            has_others,
+        }
     }
 }
 
