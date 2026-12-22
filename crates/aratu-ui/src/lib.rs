@@ -231,6 +231,7 @@ impl<R: FnOnce() -> Element, F: FnMut(Tick) -> bool> App for Screen<R, F> {
             Input::Back => {
                 back::go_back();
             }
+            Input::BackPreview(step) => back::preview(step),
             Input::Key {
                 key: Key::Character('['),
                 modifiers,

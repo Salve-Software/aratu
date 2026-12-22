@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_reactive::{context, on_cleanup, untrack};
+use aratu_shell::BackPreview;
 
 /// Whether what is mounted inside is in sight; provided by what covers its content with more.
 pub(crate) struct InSight(pub(crate) Box<dyn Fn() -> bool>);
@@ -22,6 +23,7 @@ struct Way {
     sight: Option<Rc<InSight>>,
     open: Rc<dyn Fn() -> bool>,
     go: Rc<dyn Fn()>,
+    preview: Option<Rc<dyn Fn(BackPreview)>>,
 }
 
 thread_local! {
@@ -30,13 +32,27 @@ thread_local! {
 
 /// While it is mounted, in sight and `open`, going back calls `go`; the last one mounted wins.
 pub fn on_back(open: impl Fn() -> bool + 'static, go: impl Fn() + 'static) {
+    add_way(Rc::new(open), Rc::new(go), None);
+}
+
+/// As `on_back`, and `preview` follows the system's gesture on its way, before `go` or not.
+pub(crate) fn on_back_previewed(
+    open: impl Fn() -> bool + 'static,
+    go: impl Fn() + 'static,
+    preview: impl Fn(BackPreview) + 'static,
+) {
+    add_way(Rc::new(open), Rc::new(go), Some(Rc::new(preview)));
+}
+
+fn add_way(open: Rc<dyn Fn() -> bool>, go: Rc<dyn Fn()>, preview: Option<Rc<dyn Fn(BackPreview)>>) {
     let id = WAYS.with_borrow_mut(|(next, ways)| {
         *next += 1;
         ways.push(Way {
             id: *next,
             sight: context::<InSight>(),
-            open: Rc::new(open),
-            go: Rc::new(go),
+            open,
+            go,
+            preview,
         });
         *next
     });
@@ -52,6 +68,13 @@ fn way() -> Option<Way> {
 
 pub(crate) fn leads_somewhere() -> bool {
     way().is_some()
+}
+
+/// Shows where the way back leads while the gesture is on its way, if it shows anything.
+pub(crate) fn preview(step: BackPreview) {
+    if let Some(preview) = way().and_then(|way| way.preview) {
+        preview(step);
+    }
 }
 
 /// Goes back inside the app; `false` when there is nowhere to go.

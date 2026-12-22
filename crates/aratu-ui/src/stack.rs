@@ -2,8 +2,10 @@
 
 use aratu_reactive::{Signal, batch, context, memo, provide, signal};
 
+use aratu_shell::BackPreview;
+
 use crate::animation::spring_then;
-use crate::back::{InSight, on_back};
+use crate::back::{InSight, on_back_previewed};
 use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, host, row, stop_animation};
 
 /// How far a covered screen moves aside, in widths of its own.
@@ -99,6 +101,7 @@ impl<T: 'static> Stack<T> {
             return false;
         }
         host::leave_field();
+        self.grabbed.set(None);
         self.depth.set(depth - 1);
         self.head_for((depth - 2) as f32, None);
         true
@@ -147,13 +150,9 @@ impl<T: 'static> Stack<T> {
         });
     }
 
-    /// Follows the finger that drags the screen on top, and goes on where it was going.
-    fn follow(self, pan: Pan) {
-        let top = self.depth.get_untracked() - 1;
-        if top == 0 || !self.swipes.get_untracked() {
-            return;
-        }
-        let from = match self.grabbed.get_untracked() {
+    /// Takes the screen on top where the screens stand now, for a finger or a gesture to move it.
+    fn grab(self) -> f32 {
+        match self.grabbed.get_untracked() {
             Some(from) => from,
             None => {
                 host::leave_field();
@@ -163,7 +162,38 @@ impl<T: 'static> Stack<T> {
                 self.grabbed.set(Some(from));
                 from
             }
-        };
+        }
+    }
+
+    /// Slides the screen on top as far as the system's back gesture went, and back if it stops.
+    fn preview(self, step: BackPreview) {
+        let top = self.depth.get_untracked() - 1;
+        if top == 0 {
+            return;
+        }
+        let (above, below) = (top as f32, (top - 1) as f32);
+        match step {
+            BackPreview::Began => {
+                self.grab();
+            }
+            BackPreview::Moved(progress) => {
+                let from = self.grab();
+                self.position.set((from - progress).clamp(below, above));
+            }
+            BackPreview::Cancelled => {
+                self.grabbed.set(None);
+                self.head_for(above, None);
+            }
+        }
+    }
+
+    /// Follows the finger that drags the screen on top, and goes on where it was going.
+    fn follow(self, pan: Pan) {
+        let top = self.depth.get_untracked() - 1;
+        if top == 0 || !self.swipes.get_untracked() {
+            return;
+        }
+        let from = self.grab();
         let width = pan.size[0].max(1.0);
         let (by, speed) = (pan.by[0] / width, pan.speed[0] / width);
         let (above, below) = (top as f32, (top - 1) as f32);
@@ -187,11 +217,12 @@ pub fn stack<T: Clone + 'static>(
     stack: Stack<T>,
     screen: impl Fn(T) -> Element + 'static,
 ) -> Element {
-    on_back(
+    on_back_previewed(
         move || stack.depth.get_untracked() > 1,
         move || {
             stack.pop();
         },
+        move |step| stack.preview(step),
     );
     let open = move || {
         stack.screens.with(|screens| {

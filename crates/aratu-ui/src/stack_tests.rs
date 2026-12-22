@@ -3,7 +3,9 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
-use crate::back::{go_back, leads_somewhere};
+use aratu_shell::BackPreview;
+
+use crate::back::{go_back, leads_somewhere, preview};
 use crate::{
     Element, Rgba, Signal, Stack, animation, column, host, mount, on_cleanup, row, signal, stack,
     text,
@@ -183,6 +185,44 @@ fn a_finger_drags_the_screen_away_and_lets_it_go_on() {
     assert_eq!(nav.depth(), 1, "as far, but thrown");
     settle(&mut scene);
     assert_eq!(shown(&scene), [(0, 0.0)]);
+}
+
+#[test]
+fn the_systems_back_gesture_slides_the_screen_as_far_as_it_went() {
+    let nav = Stack::new(0);
+    let mut scene = start(nav);
+    nav.push(1);
+    settle(&mut scene);
+
+    preview(BackPreview::Began);
+    preview(BackPreview::Moved(0.25));
+    flush(&mut scene);
+    assert_eq!(
+        shown(&scene),
+        [(0, -90.0), (1, 100.0)],
+        "a quarter of the way"
+    );
+    preview(BackPreview::Cancelled);
+    settle(&mut scene);
+    assert_eq!(
+        (nav.depth(), shown(&scene)),
+        (2, vec![(1, 0.0)]),
+        "back where it was"
+    );
+
+    preview(BackPreview::Began);
+    preview(BackPreview::Moved(0.6));
+    flush(&mut scene);
+    assert_eq!(shown(&scene), [(0, -48.0), (1, 240.0)], "more than half");
+    assert!(go_back());
+    assert_eq!(nav.depth(), 1);
+    settle(&mut scene);
+    assert_eq!(shown(&scene), [(0, 0.0)], "gone the rest of the way");
+
+    preview(BackPreview::Began);
+    preview(BackPreview::Moved(0.5));
+    flush(&mut scene);
+    assert_eq!(shown(&scene), [(0, 0.0)], "nothing below the first screen");
 }
 
 #[test]

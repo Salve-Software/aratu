@@ -312,6 +312,7 @@ impl App for Rects {
             | Input::Life(_)
             | Input::LowMemory
             | Input::Back
+            | Input::BackPreview(_)
             | Input::Key { .. }
             | Input::Text(_)
             | Input::Compose(_)

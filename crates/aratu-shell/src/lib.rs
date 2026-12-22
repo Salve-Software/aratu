@@ -191,6 +191,14 @@ pub struct Modifiers {
     pub command: bool,
 }
 
+/// The system's back gesture on its way, before it goes back or not: how far, from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BackPreview {
+    Began,
+    Moved(f32),
+    Cancelled,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
     Down {
@@ -210,6 +218,7 @@ pub enum Input {
     },
     Cancel,
     Back,
+    BackPreview(BackPreview),
     Scroll {
         x: f32,
         y: f32,
