@@ -74,6 +74,9 @@ pub trait WindowRenderer {
     /// Draws into the drawable from `begin` and returns the number of draw calls.
     fn render(&mut self, clear: Rgba) -> u32;
 
+    /// Lets go of what the GPU holds for the scene, out of sight; the next frame brings it back.
+    fn release(&mut self) {}
+
     fn present(&mut self);
 }
 
