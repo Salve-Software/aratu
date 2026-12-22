@@ -10,7 +10,7 @@ mkdir -p "$out"
 
 CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" \
     cargo test --release -p aratu-metal --target aarch64-apple-ios-sim \
-    --manifest-path "$root/Cargo.toml" --lib --test quads --test text
+    --manifest-path "$root/Cargo.toml" --lib --test net --test quads --test text
 
 app="$(sh "$root/examples/mail/ios/bundle.sh" | tail -1)"
 xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
