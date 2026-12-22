@@ -16,6 +16,20 @@ pub use commit::after_commit;
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use window::Window;
 
+/// Has a function run on the main thread as a process starts for an activity, ahead of it.
+#[macro_export]
+macro_rules! on_launch {
+    ($ready:path) => {
+        #[unsafe(no_mangle)]
+        extern "system" fn Java_dev_aratu_AratuApplication_launched(
+            _: *mut core::ffi::c_void,
+            _: *mut core::ffi::c_void,
+        ) {
+            $ready();
+        }
+    };
+}
+
 /// Whether the system shows things dark, by the night of its configuration.
 pub fn is_dark(app: &AndroidApp) -> bool {
     app.config().ui_mode_night() == ndk::configuration::UiModeNight::Yes

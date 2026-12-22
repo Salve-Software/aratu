@@ -6,6 +6,7 @@
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
     <application
+        android:name="dev.aratu.AratuApplication"
         android:label="Aratu @NAME@"
         android:enableOnBackInvokedCallback="true">
         <activity

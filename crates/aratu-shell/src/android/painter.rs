@@ -1,6 +1,7 @@
 //! Draws in the window on a thread of its own: what moves by itself goes on while the app is busy.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -162,29 +163,30 @@ fn collect(shared: Arc<Shared>, sent: u64, times: usize) {
     });
 }
 
-/// The app's side: it tells what is new in the scene, and that there is a frame in it.
-pub(super) struct Painter {
+/// The thread while nobody waits for it, with what it sends once it can be woken.
+struct Starting {
     shared: Arc<Shared>,
-    told: Told,
-    with: With,
-    looper: ForeignLooper,
-    thread: Option<JoinHandle<()>>,
+    looper: Receiver<ForeignLooper>,
+    thread: JoinHandle<()>,
 }
 
-impl Painter {
-    pub(super) fn start() -> Result<Self, Error> {
+/// The one that was started with the process, for the first activity to take.
+static READY: Mutex<Option<Starting>> = Mutex::new(None);
+
+impl Starting {
+    fn new() -> Result<Self, Error> {
         let shared = Arc::<Shared>::default();
-        let (ready, started) = mpsc::channel();
+        let (ready, looper) = channel();
         let drawing = Arc::clone(&shared);
         let paint = move || {
             let looper = ThreadLooper::prepare();
-            let Some(clock) = Choreographer::new() else {
-                return;
-            };
             let _ = ready.send(looper.as_foreign().clone());
             let made = within(c"prepare", || {
                 Gpu::new().and_then(|gpu| QuadRenderer::new(&gpu))
             });
+            let Some(clock) = Choreographer::new() else {
+                return;
+            };
             let hand = Hand {
                 shared: drawing,
                 quads: made.ok(),
@@ -203,9 +205,40 @@ impl Painter {
         let thread = thread.spawn(paint).map_err(|_| Error::Painter)?;
         Ok(Self {
             shared,
+            looper,
+            thread,
+        })
+    }
+}
+
+/// The app's side: it tells what is new in the scene, and that there is a frame in it.
+pub(super) struct Painter {
+    shared: Arc<Shared>,
+    told: Told,
+    with: With,
+    looper: ForeignLooper,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Painter {
+    /// Starts the thread, which gets the GPU ready by itself, before there is an activity.
+    pub(super) fn get_ready() {
+        *lock(&READY) = Starting::new().ok();
+    }
+
+    /// Takes the thread that was started with the process, or starts one.
+    pub(super) fn start() -> Result<Self, Error> {
+        let ready = lock(&READY).take();
+        let Starting {
+            shared,
+            looper,
+            thread,
+        } = ready.map_or_else(Starting::new, Ok)?;
+        Ok(Self {
+            shared,
             told: Told::default(),
             with: With::Nothing,
-            looper: started.recv().map_err(|_| Error::Painter)?,
+            looper: looper.recv().map_err(|_| Error::Painter)?,
             thread: Some(thread),
         })
     }

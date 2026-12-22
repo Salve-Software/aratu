@@ -37,6 +37,8 @@ const AHEAD: u32 = 3;
 /// Pixels per point at the density the system calls medium.
 const MEDIUM_DPI: f32 = 160.0;
 
+aratu_android::on_launch!(Painter::get_ready);
+
 /// The activity to run in; opening the app again gives the process a new one.
 static ACTIVITY: RwLock<Option<AndroidApp>> = RwLock::new(None);
 
