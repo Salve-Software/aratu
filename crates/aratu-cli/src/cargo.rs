@@ -16,6 +16,7 @@ const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
 pub(crate) struct Toolchain {
     pub(crate) target: Option<&'static str>,
     pub(crate) config: Vec<String>,
+    pub(crate) development_config: Vec<String>,
     pub(crate) environment: Vec<(String, PathBuf)>,
     pub(crate) link_arguments: Vec<String>,
 }
@@ -50,6 +51,9 @@ impl Toolchain {
         }
         command.args(["--features", "aratu/dynamic", "--target-dir"]);
         command.arg(project.development_directory());
+        for config in &self.development_config {
+            command.args(["--config", config]);
+        }
         self.build(command, project, output)
     }
 

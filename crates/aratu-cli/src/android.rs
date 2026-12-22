@@ -17,6 +17,8 @@ use sdk::{Sdk, tool};
 
 const MIN_SDK: u32 = 30;
 const TARGET_SDK: u32 = 36;
+// It is ten times as large as the code, and all of it would be installed.
+const DEBUG_INFO: &str = "profile.dev.strip='debuginfo'";
 // Devices with pages of 16 KB do not load libraries aligned to 4.
 const PAGE_SIZE: &str = "-Wl,-z,max-page-size=16384";
 
@@ -41,6 +43,7 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
             format!("target.{target}.linker={clang:?}"),
             format!("target.{target}.rustflags=['-C', 'link-arg={PAGE_SIZE}']"),
         ],
+        development_config: vec![DEBUG_INFO.into()],
         environment: vec![
             (format!("CC_{variable}"), clang),
             (format!("AR_{variable}"), tool(&compilers, "llvm-ar")),
