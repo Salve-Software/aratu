@@ -135,3 +135,37 @@ impl Camera {
         self.is_torch_on.set(is_on);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use aratu_ui::{column, spawn};
+
+    use super::*;
+
+    #[test]
+    fn a_camera_that_is_not_on_the_screen_takes_no_photo() {
+        let result = signal(None);
+        let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+            let camera = Camera::new(Facing::Front);
+            spawn(async move { result.set(Some(camera.take_photo().await)) });
+            column()
+        });
+        app.settle();
+        assert_eq!(result.get(), Some(Err(Error::Closed)));
+    }
+
+    #[test]
+    fn a_test_answers_for_the_user_and_nobody_takes_a_photo() {
+        let answers = signal((Permission::Undecided, None));
+        aratu_system::answer_requests_with(Permission::Granted);
+        let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+            spawn(async move {
+                let allowed = request_permission().await;
+                answers.set((allowed, Some(open_camera().await)));
+            });
+            column()
+        });
+        app.settle();
+        assert_eq!(answers.get(), (Permission::Granted, Some(None)));
+    }
+}

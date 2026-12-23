@@ -45,3 +45,32 @@ pub async fn sign_in(url: &str, scheme: &str) -> Option<String> {
     }
     platform::sign_in(url, scheme).await
 }
+
+#[cfg(test)]
+mod tests {
+    use aratu_ui::{column, signal, spawn};
+
+    use super::*;
+
+    fn link_of(responder: Option<fn(&str) -> Option<String>>) -> Option<String> {
+        RESPONDER.set(None);
+        if let Some(responder) = responder {
+            sign_in_with(responder);
+        }
+        let link = signal(Some("nothing yet".to_owned()));
+        let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+            spawn(async move { link.set(sign_in("https://a.example/login", "app").await) });
+            column()
+        });
+        app.settle();
+        link.get()
+    }
+
+    #[test]
+    fn a_test_decides_how_the_page_ends() {
+        assert_eq!(link_of(None), None, "nobody signs in by default");
+        assert_eq!(link_of(Some(|_| None)), None, "the user left");
+        let link = link_of(Some(|url| Some(url.replace("https", "app"))));
+        assert_eq!(link.as_deref(), Some("app://a.example/login"));
+    }
+}

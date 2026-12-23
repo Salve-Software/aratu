@@ -133,7 +133,7 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use aratu_ui::{Headless, text};
+    use aratu_ui::{Headless, column, text};
 
     use super::*;
 
@@ -145,7 +145,9 @@ mod tests {
     }
 
     fn app_connected_to_a_tool() -> App {
-        let headless = Headless::new(100.0, 100.0, 1.0, || text("App"));
+        let root = || column().child(text("App")).child(inspector::layer());
+        let root = move || root().child(problem::panel());
+        let headless = Headless::new(400.0, 800.0, 1.0, root);
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let address = listener.local_addr().expect("its address").to_string();
         let is_closed = Rc::new(Cell::new(false));
@@ -159,20 +161,58 @@ mod tests {
         }
     }
 
+    impl App {
+        fn receive(&mut self, message: &ToApp) {
+            message.write_to(&mut self.tool).expect("the app listens");
+        }
+
+        fn run_until(&mut self, mut is_done: impl FnMut(&Headless) -> bool) {
+            for _ in 0..500 {
+                thread::sleep(Duration::from_millis(2));
+                self.headless.advance(0.01);
+                if is_done(&self.headless) {
+                    return;
+                }
+            }
+            panic!("it took more than a second");
+        }
+    }
+
+    #[test]
+    fn a_library_that_does_not_open_is_told_and_the_app_goes_on() {
+        let mut app = app_connected_to_a_tool();
+        let (sender, answers) = std::sync::mpsc::channel();
+        let mut tool = app.tool.try_clone().expect("another handle");
+        thread::spawn(move || sender.send(FromApp::read_from(&mut tool)));
+        app.receive(&ToApp::Library(b"not a library".to_vec()));
+        let mut answer = None;
+        app.run_until(|_| {
+            answer = answers.try_recv().ok();
+            answer.is_some()
+        });
+        assert!(matches!(answer, Some(Ok(FromApp::Failed(_)))), "{answer:?}");
+        assert!(app.headless.find("App").is_some());
+    }
+
+    #[test]
+    fn the_messages_of_the_tool_are_shown_over_the_app() {
+        let mut app = app_connected_to_a_tool();
+        app.receive(&ToApp::BuildErrors("error: no `total`".into()));
+        app.run_until(|app| app.find("error: no `total`").is_some());
+        app.receive(&ToApp::ToggleInspector);
+        app.run_until(|app| app.find("Tap an element").is_some());
+        app.receive(&ToApp::ToggleInspector);
+        app.run_until(|app| app.find("Tap an element").is_none());
+    }
+
     #[test]
     fn the_app_knows_when_the_tool_is_gone() {
         let mut app = app_connected_to_a_tool();
         app.headless.settle();
         assert!(!app.is_closed.get());
-        drop(app.tool);
-        for _ in 0..500 {
-            thread::sleep(Duration::from_millis(2));
-            app.headless.advance(0.01);
-            if app.is_closed.get() {
-                return;
-            }
-        }
-        panic!("the app did not notice");
+        app.tool.shutdown(Shutdown::Both).expect("an open socket");
+        let is_closed = Rc::clone(&app.is_closed);
+        app.run_until(|_| is_closed.get());
     }
 
     #[test]
