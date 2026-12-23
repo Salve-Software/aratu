@@ -1,0 +1,327 @@
+use std::cell::RefCell;
+use std::fs;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use aratu_ui::{Headless, column, signal, spawn, text};
+use serde::Deserialize;
+
+use super::*;
+
+const NOTES: &[&str] = &[
+    "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL UNIQUE, done INTEGER)",
+    "CREATE TABLE tags (
+        note INTEGER NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+        name TEXT NOT NULL
+    )",
+];
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct Note {
+    id: i64,
+    title: String,
+    done: Option<bool>,
+}
+
+fn note(id: i64, title: &str, done: Option<bool>) -> Note {
+    Note {
+        id,
+        title: title.into(),
+        done,
+    }
+}
+
+fn app() -> Headless {
+    Headless::new(100.0, 100.0, 1.0, || column().child(text("App")))
+}
+
+fn wait<T: 'static>(app: &mut Headless, pending: Pending<T>) -> Result<T, Error> {
+    let answer = Rc::new(RefCell::new(None));
+    let place = Rc::clone(&answer);
+    spawn(async move { *place.borrow_mut() = Some(pending.await) });
+    app.settle();
+    answer.take().expect("an answer")
+}
+
+#[test]
+fn rows_are_read_into_the_types_of_the_app() {
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    enum Kind {
+        Shopping,
+    }
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct List {
+        kind: Kind,
+        price: f64,
+        picture: Vec<u8>,
+        items: Vec<String>,
+        parent: Option<i64>,
+    }
+
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let sql = "SELECT 'shopping' AS kind, 3 AS price, x'0102' AS picture,
+        json_array('Milk', 'Bread') AS items, NULL AS parent";
+    let lists: Vec<List> = wait(&mut app, database.query(sql, ())).expect("a list");
+    let expected = List {
+        kind: Kind::Shopping,
+        price: 3.0,
+        picture: vec![1, 2],
+        items: vec!["Milk".into(), "Bread".into()],
+        parent: None,
+    };
+    assert_eq!(lists, [expected]);
+
+    let pairs = database.query("SELECT ?1, ?2", ("água", 7));
+    assert_eq!(wait(&mut app, pairs), Ok(vec![("água".to_owned(), 7_u8)]));
+    let numbers = database.query("SELECT value FROM json_each('[1, 2, 3]')", ());
+    assert_eq!(wait(&mut app, numbers), Ok(vec![1_i64, 2, 3]));
+}
+
+#[test]
+fn a_value_that_does_not_fit_names_its_column() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let query = database.query::<Note>("SELECT 1 AS id, 'Milk' AS title, 'no' AS done", ());
+    let error = wait(&mut app, query).expect_err("a text is no boolean");
+    assert!(error.to_string().contains("column `done`"), "{error}");
+}
+
+#[test]
+fn a_statement_tells_what_it_changed() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let insert = "INSERT INTO notes (title) VALUES (?1)";
+    let changes = wait(&mut app, database.execute(insert, ("Milk",))).expect("a new note");
+    assert_eq!((changes.rows, changes.last_inserted_id), (1, 1));
+    let same = wait(&mut app, database.execute(insert, ("Milk",)));
+    assert!(matches!(same, Err(Error::Constraint(_))), "{same:?}");
+    let mistake = wait(&mut app, database.execute("INSERT INTO", ()));
+    assert!(matches!(mistake, Err(Error::Sql(_))), "{mistake:?}");
+}
+
+#[test]
+fn a_live_query_follows_the_changes() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let notes: Signal<Vec<Note>> = database.live("SELECT * FROM notes ORDER BY id", ());
+    assert!(notes.get().is_empty());
+    let runs = signal(0);
+    aratu_ui::effect(move || {
+        notes.with(|_| ());
+        runs.update(|runs| *runs += 1);
+    });
+
+    database.execute("INSERT INTO notes (title) VALUES ('Milk'), ('Bread')", ());
+    app.settle();
+    assert_eq!(notes.get(), [note(1, "Milk", None), note(2, "Bread", None)]);
+    let done = database.execute("UPDATE notes SET done = 1 WHERE id = ?1", (2,));
+    assert!(wait(&mut app, done).is_ok());
+    assert_eq!(notes.get()[1], note(2, "Bread", Some(true)));
+    assert_eq!(runs.get(), 3);
+
+    database.execute("UPDATE notes SET done = 1 WHERE id = 2", ());
+    database.execute("INSERT INTO tags VALUES (1, 'food')", ());
+    app.settle();
+    assert_eq!(runs.get(), 3, "the rows are the same");
+    database.execute("DELETE FROM notes", ());
+    app.settle();
+    assert!(notes.get().is_empty());
+}
+
+#[test]
+fn a_live_query_sees_what_a_cascade_and_a_trigger_change() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let tags: Signal<Vec<String>> = database.live("SELECT name FROM tags", ());
+    database.execute("INSERT INTO notes (title) VALUES ('Milk')", ());
+    database.execute("INSERT INTO tags VALUES (1, 'food')", ());
+    app.settle();
+    assert_eq!(tags.get(), ["food"]);
+    database.execute("DELETE FROM notes WHERE id = 1", ());
+    app.settle();
+    assert!(tags.get().is_empty(), "deleted with its note");
+
+    database.execute(
+        "CREATE TRIGGER tag AFTER INSERT ON notes BEGIN
+            INSERT INTO tags VALUES (new.id, 'new');
+        END",
+        (),
+    );
+    database.execute("INSERT INTO notes (title) VALUES ('Bread')", ());
+    app.settle();
+    assert_eq!(tags.get(), ["new"]);
+}
+
+#[test]
+fn a_live_query_follows_its_parameters() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    database.execute("INSERT INTO notes (title) VALUES ('Milk'), ('Bread')", ());
+    let search = signal(String::new());
+    let titles: Signal<Vec<String>> = database.live(
+        "SELECT title FROM notes WHERE title LIKE '%' || ?1 || '%' ORDER BY id",
+        move || (search.get(),),
+    );
+    app.settle();
+    assert_eq!(titles.get(), ["Milk", "Bread"]);
+    search.set("rea".into());
+    app.settle();
+    assert_eq!(titles.get(), ["Bread"]);
+}
+
+#[test]
+fn a_transaction_that_fails_changes_nothing() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let notes: Signal<Vec<Note>> = database.live("SELECT * FROM notes", ());
+    let insert = "INSERT INTO notes (title) VALUES (?1)";
+    let failed = database.transaction::<()>(move |notes| {
+        notes.execute(insert, ("Milk",))?;
+        Err(Error::Cancelled("no bread".into()))
+    });
+    let failed = wait(&mut app, failed);
+    assert_eq!(failed, Err(Error::Cancelled("no bread".into())));
+    let panicked = database.transaction::<()>(move |notes| {
+        notes.execute(insert, ("Milk",))?;
+        panic!("a mistake in the test")
+    });
+    assert_eq!(wait(&mut app, panicked), Err(Error::Panicked));
+    assert!(notes.get().is_empty());
+
+    let ids = database.transaction(move |notes| {
+        let milk = notes.execute(insert, ("Milk",))?.last_inserted_id;
+        let count = notes.query::<i64>("SELECT count(*) FROM notes", ())?;
+        Ok((milk, count))
+    });
+    assert_eq!(wait(&mut app, ids), Ok((1, vec![1])));
+    assert_eq!(notes.get().len(), 1);
+}
+
+#[test]
+fn a_burst_of_changes_runs_a_live_query_once_or_little_more() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let count: Signal<Vec<i64>> = database.live("SELECT count(*) FROM notes", ());
+    let runs = signal(0);
+    aratu_ui::effect(move || {
+        count.with(|_| ());
+        runs.update(|runs| *runs += 1);
+    });
+    for number in 0..500 {
+        database.execute(
+            "INSERT INTO notes (title) VALUES (?1)",
+            (number.to_string(),),
+        );
+    }
+    app.settle();
+    assert_eq!(count.get(), [500]);
+    assert!(runs.get() < 100, "ran {} times", runs.get());
+}
+
+#[test]
+fn migrations_run_once_and_the_file_keeps_the_rows() {
+    let path = std::env::temp_dir().join(format!("aratu-{}.db", std::process::id()));
+    let open = |migrations| Store::open(Some(&path), migrations);
+    let insert = "INSERT INTO notes (title) VALUES (?1)";
+    let mut store = open(&NOTES[..1]).expect("a new file");
+    store.execute(insert, &("Milk",).into()).expect("a note");
+    assert!(
+        store
+            .execute("INSERT INTO tags VALUES (1, 'food')", &().into())
+            .is_err()
+    );
+    drop(store);
+
+    let mut store = open(NOTES).expect("the same file");
+    store
+        .execute("INSERT INTO tags VALUES (1, 'food')", &().into())
+        .expect("a tag");
+    let titles = store.query::<String>("SELECT title FROM notes", &().into(), |_| Ok(()));
+    assert_eq!(titles, Ok(vec!["Milk".to_owned()]));
+    drop(store);
+
+    let older = open(&NOTES[..1]).err();
+    assert!(matches!(older, Some(Error::Open(_))), "{older:?}");
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+}
+
+#[test]
+fn a_database_that_does_not_open_answers_with_the_reason() {
+    let mut app = app();
+    let database = Database::open("test", &["CREATE TABLE"]);
+    let answer = wait(&mut app, database.execute("SELECT 1", ()));
+    assert!(matches!(answer, Err(Error::Open(_))), "{answer:?}");
+}
+
+#[test]
+#[ignore = "prints times"]
+fn time_the_steps_of_a_list_of_notes() {
+    fn median(mut times: Vec<Duration>) -> Duration {
+        times.sort();
+        times[times.len() / 2]
+    }
+
+    let path = std::env::temp_dir().join(format!("aratu-time-{}.db", std::process::id()));
+    let mut store = Store::open(Some(&path), NOTES).expect("a new file");
+    let insert = "INSERT INTO notes (title) VALUES (?1)";
+    let start = Instant::now();
+    let filled = store.transaction(|notes| {
+        for number in 0..10_000 {
+            notes.execute(insert, (format!("Note {number}"),))?;
+        }
+        Ok(())
+    });
+    println!("10,000 inserts in a transaction: {:?}", start.elapsed());
+    filled.expect("the notes");
+    let mut alone = Vec::new();
+    for number in 0..500 {
+        let start = Instant::now();
+        let title = (format!("Another {number}"),).into();
+        store.execute(insert, &title).expect("a note");
+        alone.push(start.elapsed());
+    }
+    println!("an insert alone: {:?}", median(alone));
+    drop(store);
+
+    let sql = "SELECT id, title, done FROM notes ORDER BY id LIMIT ?1";
+    for count in [100, 1_000, 10_000] {
+        let opened = (0..21).map(|_| {
+            let start = Instant::now();
+            let mut store = Store::open(Some(&path), NOTES).expect("the file");
+            let notes = store.query::<Note>(sql, &(count,).into(), |_| Ok(()));
+            assert_eq!(notes.map(|notes| notes.len()), Ok(count as usize));
+            start.elapsed()
+        });
+        println!(
+            "open the file and read {count} notes: {:?}",
+            median(opened.collect())
+        );
+    }
+
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let notes: Signal<Vec<Note>> =
+        database.live("SELECT * FROM notes ORDER BY id DESC LIMIT 100", ());
+    app.settle();
+    let mut latencies = Vec::new();
+    for number in 0..500 {
+        let start = Instant::now();
+        database.execute(insert, (number.to_string(),));
+        while notes.with(|notes| {
+            notes
+                .first()
+                .is_none_or(|note| note.title != number.to_string())
+        }) {
+            app.advance(1e-6);
+        }
+        latencies.push(start.elapsed());
+    }
+    println!("from a write to the list of 100: {:?}", median(latencies));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+}

@@ -7,6 +7,8 @@ mod client;
 
 #[cfg(feature = "components")]
 use aratu_components as _;
+#[cfg(feature = "database")]
+use aratu_database as _;
 #[cfg(feature = "notifications")]
 use aratu_notifications as _;
 #[cfg(feature = "system")]

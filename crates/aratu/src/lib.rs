@@ -2,6 +2,8 @@
 
 #[cfg(feature = "components")]
 pub use aratu_components as components;
+#[cfg(feature = "database")]
+pub use aratu_database as database;
 #[cfg(feature = "notifications")]
 pub use aratu_notifications as notifications;
 #[cfg(feature = "system")]
