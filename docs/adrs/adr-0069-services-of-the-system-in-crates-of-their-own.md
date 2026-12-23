@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -36,6 +36,16 @@ when the app comes back to the front, for instance from the page that `open_sett
 does not tell a permission that was never asked for from one that cannot be asked for again, so the
 activity remembers the first refusal.
 
+**Secrets are in the keychain, behind a signal.** `secret(key)` is a `Signal<Option<String>>`, and
+setting it to `None` deletes it. iOS keeps a keychain after the app is uninstalled, so the first run
+of an installation deletes what the last one left. On Android the values are ciphered with a key of
+the system's keystore and kept in a file.
+
+**Signing in is done by the browser of the system.** `sign_in(url, scheme)` shows the page in
+`ASWebAuthenticationSession` or in Chrome's Auth Tab, with the cookies of the user's browser, and
+answers with the link that the page goes to. On an Android without Auth Tab it opens a common tab,
+and the activity takes the link by its scheme.
+
 **In a headless app nothing happens.** The directories are temporary, and a test decides with
 `answer_requests_with` how the user answers.
 
@@ -44,6 +54,7 @@ activity remembers the first refusal.
 - **One crate with everything.** The linker drops unused code, but not Java, permissions or manifest
   entries, and iOS ends an app that uses the camera without a text that says why.
 - **Traits that an app implements in Swift or Kotlin.** It moves the work to whoever writes the app.
+- **Signing in inside a web view.** Google refuses it, and the app could read the password.
 - **Asking for permissions at launch.** Both systems advise against it, and users refuse more.
 
 ## Consequences
@@ -51,6 +62,8 @@ activity remembers the first refusal.
 `examples/services` uses all of them. On the Android 17 emulator the camera was refused twice,
 allowed in the settings and shown as such on the way back. On the iOS simulator the states were
 read, and haptics, the camera and the settings were not tried on a phone.
+
+Signing in was done from end to end on both, as was a secret across a restart and an installation.
 
 Each crate has code for four platforms, and Linux and Windows get only links, directories and stubs.
 
@@ -62,4 +75,5 @@ does not answer.
 - [ADR-0061](adr-0061-futures-on-the-uis-thread.md),
   [ADR-0066](adr-0066-native-views-between-the-layers.md)
 - `crates/aratu-system/`, `crates/aratu-notifications/`, `crates/aratu-camera/`,
-  `crates/aratu-android/src/activity.rs`, `crates/aratu-android/src/permissions.rs`
+  `crates/aratu-auth/`, `crates/aratu-android/src/activity.rs`,
+  `crates/aratu-android/src/permissions.rs`
