@@ -177,7 +177,7 @@ fn each_pixel_in(
     };
     let half_size = [rect.w / 2.0, rect.h / 2.0];
     let center = [rect.x + half_size[0], rect.y + half_size[1]];
-    let Area { across, down } = mapping.area_of(center, half_size).within(clip);
+    let Area { across, down } = mapping.pixels_centered_in(center, half_size).within(clip);
     for y in down {
         for x in across.clone() {
             let at = mapping.point_of([x, y], steps, center);

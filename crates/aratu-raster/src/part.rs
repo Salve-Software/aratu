@@ -6,7 +6,7 @@ use aratu_scene::{Image, Placement, QuadKind, QuadStyle, Rect, Rgba};
 
 use crate::blend::{pack, premultiplied};
 use crate::boxes::{self, Look};
-use crate::canvas::{Area, Canvas, Surface};
+use crate::canvas::{Area, Bitmap, Canvas, Surface};
 use crate::columns::Columns;
 use crate::mapping::Mapping;
 use crate::raster::{LayerContent, Raster, painted_by_box, painted_by_texture};
@@ -27,7 +27,7 @@ pub struct Part<'a> {
 pub enum Content {
     Nothing,
     Plain(Rgba),
-    Painted(Area),
+    Painted { area: Area, is_opaque: bool },
 }
 
 // What an area shows, and the first box to draw for it: a box that covers it all hides the others.
@@ -35,6 +35,7 @@ struct Glance {
     painted: Area,
     plain: Option<Rgba>,
     clear: Rgba,
+    is_covered: bool,
     first: (usize, u32),
 }
 
@@ -56,17 +57,26 @@ impl Glance {
         self.painted = area.clone();
         self.plain = clear;
         self.clear = clear.unwrap_or(self.clear);
+        self.is_covered = true;
         self.first = first;
     }
 
     fn content(self, area: &Area) -> Content {
-        let is_over_color = self.clear.0[3] > 0 && self.first == (0, 0);
+        let is_over_color = self.clear.0[3] > 0 && !self.is_covered;
+        let whole = |is_opaque| Content::Painted {
+            area: area.clone(),
+            is_opaque,
+        };
         match self.plain {
             Some(color) if color.0[3] == u8::MAX || !is_over_color => Content::Plain(color),
             None if self.painted.is_empty() && is_over_color => Content::Plain(self.clear),
             None if self.painted.is_empty() => Content::Nothing,
-            _ if is_over_color => Content::Painted(area.clone()),
-            _ => Content::Painted(self.painted),
+            _ if is_over_color => whole(self.clear.0[3] == u8::MAX),
+            _ if self.is_covered => whole(true),
+            _ => Content::Painted {
+                area: self.painted,
+                is_opaque: false,
+            },
         }
     }
 }
@@ -126,6 +136,7 @@ impl Raster {
             painted: Area::EMPTY,
             plain: None,
             clear,
+            is_covered: false,
             first: (0, 0),
         };
         for (at, (index, place)) in layers.iter().enumerate() {
@@ -154,20 +165,45 @@ impl Raster {
                     } else {
                         glance.add(
                             mapping
-                                .area_of_rect(mapping.stretched(painted))
+                                .area_touched(mapping.stretched(painted))
                                 .within(&clip),
                         );
                     }
                 }
             });
             for rect in painted_in(&layer.pictures.rects, &sight) {
-                glance.add(mapping.area_of_rect(mapping.stretched(*rect)).within(&clip));
+                glance.add(mapping.area_touched(mapping.stretched(*rect)).within(&clip));
             }
             for rect in painted_in(&layer.glyphs.rects, &sight) {
-                glance.add(mapping.area_of_rect(*rect).within(&clip));
+                glance.add(mapping.area_touched(*rect).within(&clip));
             }
         }
         glance
+    }
+
+    /// Returns the bounds of what a layer paints, in its own points, or `None` when it paints
+    /// nothing.
+    pub fn bounds(&self, index: u32) -> Option<Rect> {
+        let layer = self.layer(index);
+        let Columns { rects, styles } = &layer.boxes;
+        let boxes = rects.iter().zip(styles);
+        let boxes = boxes.filter_map(|(rect, style)| painted_by_box(*rect, style));
+        let textured = layer.pictures.rects.iter().chain(&layer.glyphs.rects);
+        let painted = boxes.chain(textured.filter_map(|rect| painted_by_texture(*rect)));
+        painted.reduce(|bounds, rect| {
+            let [x, y] = [bounds.x.min(rect.x), bounds.y.min(rect.y)];
+            let right = (bounds.x + bounds.w).max(rect.x + rect.w);
+            let bottom = (bounds.y + bounds.h).max(rect.y + rect.h);
+            Rect::new(x, y, right - x, bottom - y)
+        })
+    }
+
+    /// Returns the pixels that something at `rect` of a layer may reach, when the layer goes to
+    /// `place`. The clip of the layer does not count.
+    pub fn area_reached(&self, rect: Rect, place: &Placement) -> Area {
+        let [wider, taller] = place.stretch.map(|by| by.max(0.0));
+        let rect = Rect::new(rect.x, rect.y, rect.w + wider, rect.h + taller);
+        Mapping::new(place, self.scale(), [0, 0]).area_touched(rect)
     }
 
     /// Returns what a part shows in its area, without drawing it.
@@ -202,7 +238,11 @@ impl Raster {
             } else {
                 0
             };
-            pen.draw_layer(layer, place, &clip, from);
+            if place.opacity < 1.0 && layer.has_many() {
+                pen.draw_layer_as_one(layer, place, &clip, from);
+            } else {
+                pen.draw_layer(layer, place, &clip, from);
+            }
             let hole = layer.native_view;
             if let Some(view) = hole.filter(|view| self.holes.contains(&view.number)) {
                 pen.cut_hole(layer, place, &clip, view.slot as usize);
@@ -225,6 +265,33 @@ impl Pen<'_> {
     fn in_surface(&self, area: &Area) -> Area {
         let [left, top] = self.corner;
         area.moved([-left, -top])
+    }
+
+    // What is under something else in a faded layer does not show through it.
+    fn draw_layer_as_one(
+        &mut self,
+        layer: &LayerContent,
+        place: &Placement,
+        clip: &Area,
+        from: u32,
+    ) {
+        let [width, height] = clip.size();
+        let mut whole = Bitmap::new(width, height);
+        let mut pen = Pen {
+            canvas: Canvas::new(&mut whole),
+            corner: clip.origin(),
+            scale: self.scale,
+            atlas: self.atlas,
+            images: self.images,
+            masks: self.masks,
+        };
+        let opaque = Placement {
+            opacity: 1.0,
+            ..*place
+        };
+        pen.draw_layer(layer, &opaque, clip, from);
+        let area = self.in_surface(clip);
+        self.canvas.draw(&area, whole.pixels(), place.opacity);
     }
 
     fn draw_layer(&mut self, layer: &LayerContent, place: &Placement, clip: &Area, from: u32) {

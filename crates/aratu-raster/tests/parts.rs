@@ -41,7 +41,11 @@ fn expect_content(content: &Content, drawn: &Bitmap, area: &Area, clear: Rgba) {
                 let is_same = texel.iter().zip(expected).all(is_near);
                 assert!(is_same, "{texel:?} for {expected:?} at ({x}, {y})");
             }
-            Content::Painted(painted) => {
+            Content::Painted {
+                area: painted,
+                is_opaque,
+            } => {
+                assert!(!is_opaque || texel[3] == u8::MAX, "{texel:?} at ({x}, {y})");
                 let is_in = painted.across.contains(&x) && painted.down.contains(&y);
                 let is_clear = clear == Rgba::TRANSPARENT && texel == [0; 4];
                 assert!(

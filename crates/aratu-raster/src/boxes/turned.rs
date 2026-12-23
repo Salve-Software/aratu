@@ -28,7 +28,9 @@ pub(super) fn each_turned_row(
     };
     let in_pixels = |points: [f32; 2]| points.map(|side| side / mapping.points_per_pixel);
     let reach = look.reach().map(|side| side * mapping.points_per_pixel);
-    let Area { across, down } = mapping.area_of(look.center_in_layer, reach).within(clip);
+    let Area { across, down } = mapping
+        .pixels_centered_in(look.center_in_layer, reach)
+        .within(clip);
     for y in down {
         let first = mapping.point_of([across.start, y], steps, look.center_in_layer);
         visit(&TurnedRow {

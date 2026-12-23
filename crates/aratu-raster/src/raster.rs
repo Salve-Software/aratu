@@ -41,6 +41,10 @@ impl LayerContent {
     pub(crate) fn is_empty(&self) -> bool {
         self.boxes.is_empty() && self.pictures.is_empty() && self.glyphs.is_empty()
     }
+
+    pub(crate) fn has_many(&self) -> bool {
+        self.boxes.rects.len() + self.pictures.rects.len() + self.glyphs.rects.len() > 1
+    }
 }
 
 impl Raster {
@@ -145,6 +149,11 @@ impl Raster {
 
     pub(crate) fn layer(&self, index: u32) -> &LayerContent {
         &self.layers[index as usize]
+    }
+
+    /// Returns the viewport of the last message.
+    pub fn viewport(&self) -> Option<Viewport> {
+        self.viewport
     }
 
     // Before the first message nothing is drawn, so any scale will do.

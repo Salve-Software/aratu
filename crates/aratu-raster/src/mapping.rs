@@ -6,7 +6,7 @@ use aratu_scene::{Placement, Rect};
 
 use crate::canvas::Area;
 
-// An edge this close to a pixel's is on it.
+const LEAST_VISIBLE_PART: f32 = 1.0 / 512.0;
 pub(crate) const WHOLE_PIXEL_SLACK: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,20 +66,29 @@ impl Mapping {
         self.to_exact_pixels(point).map(|side| side as f32)
     }
 
-    pub(crate) fn area_of(self, center: [f32; 2], half_size: [f32; 2]) -> Area {
-        let center = self.to_pixels(center);
-        let [wide, tall] = half_size;
-        let [across, down] = [0, 1].map(|axis| {
-            let reach =
-                (self.pixels_right[axis] * wide).abs() + (self.pixels_down[axis] * tall).abs();
-            pixels_between(center[axis] - reach, center[axis] + reach)
-        });
+    fn reach(self, [wide, tall]: [f32; 2]) -> [f32; 2] {
+        let (right, down) = (self.pixels_right, self.pixels_down);
+        [0, 1].map(|axis| (right[axis] * wide).abs() + (down[axis] * tall).abs())
+    }
+
+    pub(crate) fn pixels_centered_in(self, center: [f32; 2], half_size: [f32; 2]) -> Area {
+        let (center, reach) = (self.to_pixels(center), self.reach(half_size));
+        let [across, down] = [0, 1]
+            .map(|axis| pixels_between(center[axis] - reach[axis], center[axis] + reach[axis]));
         Area { across, down }
     }
 
-    pub(crate) fn area_of_rect(self, Rect { x, y, w, h }: Rect) -> Area {
-        let half_size = [w, h].map(|side| side / 2.0 + self.points_per_pixel);
-        self.area_of([x + w / 2.0, y + h / 2.0], half_size)
+    pub(crate) fn area_touched(self, Rect { x, y, w, h }: Rect) -> Area {
+        let half_size = [w / 2.0, h / 2.0];
+        let center = self.to_pixels([x + half_size[0], y + half_size[1]]);
+        let reach = self.reach(half_size);
+        let [across, down] = [0, 1].map(|axis| {
+            let [low, high] = [center[axis] - reach[axis], center[axis] + reach[axis]];
+            let first = (low + LEAST_VISIBLE_PART).floor() as i32;
+            let end = (high - LEAST_VISIBLE_PART).ceil() as i32;
+            first..end.max(first)
+        });
+        Area { across, down }
     }
 
     pub(crate) fn points_per_step(self) -> Option<[[f32; 2]; 2]> {

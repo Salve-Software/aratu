@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use crate::blend::{over, scaled};
+
 /// Rows of RGBA pixels with premultiplied alpha, red in the lowest byte.
 pub trait Surface {
     /// Returns the width and the height, in pixels.
@@ -140,6 +142,16 @@ impl<'a> Canvas<'a> {
     pub(crate) fn fill(&mut self, area: &Area, color: u32) {
         for y in area.down.clone() {
             self.row(y, &area.across).fill(color);
+        }
+    }
+
+    pub(crate) fn draw(&mut self, area: &Area, pixels: &[u32], opacity: f32) {
+        let opacity = (opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let rows = pixels.chunks_exact(area.across.len());
+        for (y, row) in area.down.clone().zip(rows) {
+            for (pixel, color) in self.row(y, &area.across).iter_mut().zip(row) {
+                *pixel = over(*pixel, scaled(*color, opacity));
+            }
         }
     }
 
