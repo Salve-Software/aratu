@@ -1,0 +1,5 @@
+        <provider
+            android:name="dev.aratu.system.SharedFiles"
+            android:authorities="{identifier}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true" />

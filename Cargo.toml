@@ -24,6 +24,7 @@ aratu-net = { path = "crates/aratu-net" }
 aratu-reactive = { path = "crates/aratu-reactive" }
 aratu-render = { path = "crates/aratu-render" }
 aratu-shell = { path = "crates/aratu-shell" }
+aratu-system = { path = "crates/aratu-system" }
 aratu-text = { path = "crates/aratu-text" }
 aratu-ui = { path = "crates/aratu-ui" }
 aratu-vector = { path = "crates/aratu-vector" }

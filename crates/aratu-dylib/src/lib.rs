@@ -7,6 +7,8 @@ mod client;
 
 #[cfg(feature = "components")]
 use aratu_components as _;
+#[cfg(feature = "system")]
+use aratu_system as _;
 use aratu_ui::{Config, Element, Error, Report, Tick};
 #[cfg(feature = "web")]
 use aratu_web as _;

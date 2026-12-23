@@ -1,0 +1,137 @@
+//! UIKit.
+
+use std::path::{Path, PathBuf};
+
+use aratu_metal::pasteboard;
+use aratu_ui::ReplySender;
+use block2::DynBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Bool};
+use objc2::{class, msg_send};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString};
+
+use crate::{apple, photo_picker};
+
+fn application() -> Retained<AnyObject> {
+    // SAFETY: the shared application exists while the app runs.
+    unsafe { msg_send![class!(UIApplication), sharedApplication] }
+}
+
+pub(crate) fn open_url(url: &str) {
+    let Some(url) = apple::parse_url(url) else {
+        return;
+    };
+    let options = NSDictionary::<NSString, AnyObject>::new();
+    let on_done: Option<&DynBlock<dyn Fn(Bool)>> = None;
+    // SAFETY: the block may be nil.
+    unsafe {
+        let _: () = msg_send![
+            &*application(),
+            openURL: &*url,
+            options: &*options,
+            completionHandler: on_done
+        ];
+    }
+}
+
+pub(crate) fn present(shown: &AnyObject) {
+    let on_done: Option<&DynBlock<dyn Fn()>> = None;
+    if let Some(controller) = top_controller() {
+        // SAFETY: both are view controllers, the block may be nil, and this is the main thread.
+        unsafe {
+            let _: () = msg_send![
+                &*controller,
+                presentViewController: shown,
+                animated: true,
+                completion: on_done
+            ];
+        }
+    }
+}
+
+fn top_controller() -> Option<Retained<AnyObject>> {
+    // SAFETY: the getters exist and may return nil, and this is the main thread.
+    unsafe {
+        let scenes: Retained<AnyObject> = msg_send![&*application(), connectedScenes];
+        let scenes: Retained<NSArray<AnyObject>> = msg_send![&*scenes, allObjects];
+        let window = scenes.iter().find_map(|scene| {
+            let has_windows: bool = msg_send![&*scene, isKindOfClass: class!(UIWindowScene)];
+            let window: Option<Retained<AnyObject>> = if has_windows {
+                msg_send![&*scene, keyWindow]
+            } else {
+                None
+            };
+            window
+        });
+        let mut top: Option<Retained<AnyObject>> = msg_send![&*window?, rootViewController];
+        while let Some(controller) = &top {
+            let above: Option<Retained<AnyObject>> =
+                msg_send![&**controller, presentedViewController];
+            if above.is_none() {
+                break;
+            }
+            top = above;
+        }
+        top
+    }
+}
+
+pub(crate) fn share_text(text: &str) {
+    share(&apple::text_items(text));
+}
+
+pub(crate) fn share_file(path: &Path) {
+    share(&apple::file_items(path));
+}
+
+fn share(items: &NSArray<AnyObject>) {
+    let activities: Option<&NSArray<AnyObject>> = None;
+    // SAFETY: the initializer takes the items and optional activities, on the main thread.
+    let sheet: Retained<AnyObject> = unsafe {
+        msg_send![
+            msg_send![class!(UIActivityViewController), alloc],
+            initWithActivityItems: items,
+            applicationActivities: activities
+        ]
+    };
+    set_popover_source(&sheet);
+    present(&sheet);
+}
+
+// An iPad shows the sheet as a popover, and ends the app if it does not come from a view.
+fn set_popover_source(sheet: &AnyObject) {
+    // SAFETY: the getters may return nil, and this is the main thread.
+    unsafe {
+        let popover: Option<Retained<AnyObject>> = msg_send![sheet, popoverPresentationController];
+        let (Some(popover), Some(controller)) = (popover, top_controller()) else {
+            return;
+        };
+        let view: Retained<AnyObject> = msg_send![&*controller, view];
+        let bounds: CGRect = msg_send![&*view, bounds];
+        let middle = CGPoint::new(bounds.size.width / 2.0, bounds.size.height);
+        let source = CGRect::new(middle, CGSize::new(1.0, 1.0));
+        let _: () = msg_send![&*popover, setSourceView: &*view];
+        let _: () = msg_send![&*popover, setSourceRect: source];
+    }
+}
+
+pub(crate) fn copy(text: &str) {
+    pasteboard::write(text);
+}
+
+pub(crate) fn paste(sender: ReplySender<Option<String>>) {
+    apple::paste(sender);
+}
+
+pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
+    photo_picker::show(limit, sender);
+}
+
+pub(crate) fn data_directory() -> PathBuf {
+    apple::directory(NSSearchPathDirectory::ApplicationSupportDirectory)
+}
+
+pub(crate) fn cache_directory() -> PathBuf {
+    apple::directory(NSSearchPathDirectory::CachesDirectory)
+}

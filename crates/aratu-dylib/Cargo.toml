@@ -11,11 +11,13 @@ crate-type = ["dylib"]
 
 [features]
 components = ["dep:aratu-components"]
+system = ["dep:aratu-system"]
 web = ["dep:aratu-web"]
 
 [dependencies]
 aratu-components = { workspace = true, optional = true }
 aratu-dev.workspace = true
+aratu-system = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
 libloading = "0.8"

@@ -2,6 +2,8 @@
 
 #[cfg(feature = "components")]
 pub use aratu_components as components;
+#[cfg(feature = "system")]
+pub use aratu_system as system;
 pub use aratu_ui::*;
 #[cfg(feature = "web")]
 pub use aratu_web as web;

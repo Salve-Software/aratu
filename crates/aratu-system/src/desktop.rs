@@ -1,0 +1,57 @@
+//! Linux and Windows.
+
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use aratu_ui::ReplySender;
+
+pub(crate) fn open_url(url: &str) {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else {
+        Command::new("xdg-open")
+    };
+    if let Err(error) = command.arg(url).spawn() {
+        eprintln!("cannot open {url}: {error}");
+    }
+}
+
+pub(crate) fn share_text(_text: &str) {}
+
+pub(crate) fn share_file(_path: &Path) {}
+
+pub(crate) fn copy(_text: &str) {}
+
+pub(crate) fn paste(sender: ReplySender<Option<String>>) {
+    sender.send(None);
+}
+
+pub(crate) fn pick_photos(_limit: usize, sender: ReplySender<Vec<PathBuf>>) {
+    sender.send(Vec::new());
+}
+
+pub(crate) fn data_directory() -> PathBuf {
+    if cfg!(windows) {
+        directory("APPDATA", "AppData/Roaming")
+    } else {
+        directory("XDG_DATA_HOME", ".local/share")
+    }
+}
+
+pub(crate) fn cache_directory() -> PathBuf {
+    if cfg!(windows) {
+        directory("LOCALAPPDATA", "AppData/Local")
+    } else {
+        directory("XDG_CACHE_HOME", ".cache")
+    }
+}
+
+fn directory(variable: &str, in_home: &str) -> PathBuf {
+    let chosen = env::var_os(variable).map(PathBuf::from);
+    let directory = chosen.unwrap_or_else(|| env::home_dir().unwrap_or_default().join(in_home));
+    let executable = env::current_exe().unwrap_or_default();
+    directory.join(executable.file_stem().unwrap_or_default())
+}

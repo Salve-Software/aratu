@@ -1,0 +1,109 @@
+//! The classes of `dev.aratu.system`.
+
+use std::path::{Path, PathBuf};
+
+use aratu_android::{callback, run_on_main_thread, with_activity};
+use aratu_ui::ReplySender;
+use jni::objects::{JObject, JObjectArray, JString, JValue};
+use jni::strings::JNIStr;
+use jni::{Env, errors, jni_sig, jni_str};
+
+const SERVICES: &JNIStr = jni_str!("dev/aratu/system/SystemServices");
+const PHOTO_PICKER: &JNIStr = jni_str!("dev/aratu/system/PhotoPicker");
+
+pub(crate) fn open_url(url: &str) {
+    call(jni_str!("openUrl"), url);
+}
+
+pub(crate) fn share_text(text: &str) {
+    call(jni_str!("shareText"), text);
+}
+
+pub(crate) fn share_file(path: &Path) {
+    call(jni_str!("shareFile"), &path.to_string_lossy());
+}
+
+pub(crate) fn copy(text: &str) {
+    call(jni_str!("copy"), text);
+}
+
+fn call(method: &'static JNIStr, argument: &str) {
+    let argument = argument.to_owned();
+    run_on_main_thread(move |env, activity| {
+        let services = env.find_class(SERVICES)?;
+        let argument = env.new_string(argument)?;
+        let signature = jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V");
+        let arguments = [JValue::Object(activity), JValue::Object(&argument)];
+        env.call_static_method(services, method, signature, &arguments)?;
+        Ok(())
+    });
+}
+
+pub(crate) fn paste(sender: ReplySender<Option<String>>) {
+    run_on_main_thread(move |env, activity| {
+        let services = env.find_class(SERVICES)?;
+        let signature = jni_sig!("(Landroid/app/Activity;)Ljava/lang/String;");
+        let arguments = [JValue::Object(activity)];
+        let text = env.call_static_method(services, jni_str!("paste"), signature, &arguments)?;
+        sender.send(to_string(env, text.l()?)?);
+        Ok(())
+    });
+}
+
+pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
+    run_on_main_thread(move |env, activity| {
+        let on_picked = callback(env, |env, paths| {
+            sender.send(to_paths(env, paths)?);
+            Ok(())
+        })?;
+        let picker = env.find_class(PHOTO_PICKER)?;
+        let signature = jni_sig!("(Ldev/aratu/AratuActivity;ILjava/util/function/Consumer;)V");
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Int(i32::try_from(limit).unwrap_or(i32::MAX)),
+            JValue::Object(&on_picked),
+        ];
+        env.call_static_method(picker, jni_str!("pick"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
+fn to_string(env: &mut Env, text: JObject) -> errors::Result<Option<String>> {
+    if text.is_null() {
+        return Ok(None);
+    }
+    env.cast_local::<JString>(text)?
+        .try_to_string(env)
+        .map(Some)
+}
+
+fn to_paths(env: &mut Env, paths: &JObject) -> errors::Result<Vec<PathBuf>> {
+    let paths = env.new_local_ref(paths)?;
+    let paths = env.cast_local::<JObjectArray<JString>>(paths)?;
+    let count = paths.len(env)?;
+    let path_at = |index| Ok(paths.get_element(env, index)?.try_to_string(env)?.into());
+    (0..count).map(path_at).collect()
+}
+
+pub(crate) fn data_directory() -> PathBuf {
+    directory(jni_str!("getFilesDir"))
+}
+
+pub(crate) fn cache_directory() -> PathBuf {
+    directory(jni_str!("getCacheDir"))
+}
+
+fn directory(getter: &'static JNIStr) -> PathBuf {
+    let path = with_activity(|env, activity| {
+        let file = env
+            .call_method(activity, getter, jni_sig!("()Ljava/io/File;"), &[])?
+            .l()?;
+        let signature = jni_sig!("()Ljava/lang/String;");
+        let path = env
+            .call_method(&file, jni_str!("getPath"), signature, &[])?
+            .l()?;
+        to_string(env, path)
+    });
+    path.flatten()
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+}

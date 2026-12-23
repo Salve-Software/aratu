@@ -1,0 +1,280 @@
+//! Signals whose values are kept in a file.
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use aratu_ui::{
+    AppState, Headless, Signal, after, app_state, background, code_version, effect, signal, spawn,
+    unowned,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::data_directory;
+
+const WRITE_DELAY: Duration = Duration::from_millis(200);
+
+struct Entry {
+    signal: Box<dyn Any>,
+    to_json: Box<dyn Fn() -> Value>,
+    is_changed: bool,
+}
+
+type Key = (String, u32);
+
+#[derive(Default)]
+struct Store {
+    values: BTreeMap<String, Value>,
+    entries: HashMap<Key, Entry>,
+    has_unwritten: bool,
+    file: Option<Arc<StoreFile>>,
+}
+
+struct StoreFile {
+    path: PathBuf,
+    pending: Mutex<Option<Vec<u8>>>,
+    writing: Mutex<()>,
+}
+
+thread_local! {
+    static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
+}
+
+/// A signal whose value is kept on the disk, for settings and other small values. The same key gives
+/// the same signal everywhere. A value that cannot be read as `T` anymore starts as `initial`.
+pub fn persisted<T>(key: &str, initial: T) -> Signal<T>
+where
+    T: Serialize + DeserializeOwned + 'static,
+{
+    if let Some(signal) = with_store(|store| store.signal(key)) {
+        return signal;
+    }
+    let stored = with_store(|store| store.value(key));
+    let value = stored.and_then(|json| serde_json::from_value(json).ok());
+    unowned(|| {
+        let signal = signal(value.unwrap_or(initial));
+        let is_first = with_store(|store| store.add(key, signal));
+        if is_first {
+            write_when_hidden();
+        }
+        watch((key.to_owned(), code_version()), signal);
+        signal
+    })
+}
+
+fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
+    let open = || {
+        if Headless::is_running() {
+            Store::default()
+        } else {
+            Store::open(data_directory().join("persisted.json"))
+        }
+    };
+    STORE.with_borrow_mut(|store| f(store.get_or_insert_with(open)))
+}
+
+fn watch<T: 'static>(key: Key, signal: Signal<T>) {
+    let mut is_mounting = true;
+    effect(move || {
+        signal.with(|_| ());
+        let is_change = !std::mem::take(&mut is_mounting);
+        if is_change && with_store(|store| store.mark_changed(&key)) {
+            unowned(|| after(WRITE_DELAY, write_in_background));
+        }
+    });
+}
+
+fn write_in_background() {
+    if let Some(file) = with_store(Store::prepare_file) {
+        unowned(|| spawn(async move { background(move || file.write_pending()).await }));
+    }
+}
+
+fn write_when_hidden() {
+    effect(|| {
+        if app_state() == AppState::Hidden
+            && let Some(file) = with_store(Store::prepare_file)
+        {
+            file.write_pending();
+        }
+    });
+}
+
+impl Store {
+    fn open(path: PathBuf) -> Self {
+        let content = fs::read(&path).unwrap_or_default();
+        let file = StoreFile {
+            path,
+            pending: Mutex::default(),
+            writing: Mutex::default(),
+        };
+        Self {
+            values: serde_json::from_slice(&content).unwrap_or_default(),
+            file: Some(Arc::new(file)),
+            ..Self::default()
+        }
+    }
+
+    fn signal<T: 'static>(&self, key: &str) -> Option<Signal<T>> {
+        let entry = self.entries.get(&(key.to_owned(), code_version()))?;
+        let Some(signal) = entry.signal.downcast_ref() else {
+            panic!("`persisted` has two types for the key {key:?}");
+        };
+        Some(*signal)
+    }
+
+    fn value(&mut self, key: &str) -> Option<Value> {
+        self.update_values();
+        self.values.get(key).cloned()
+    }
+
+    fn add<T: Serialize + 'static>(&mut self, key: &str, signal: Signal<T>) -> bool {
+        let is_first = self.entries.is_empty();
+        let to_json = |value: &T| serde_json::to_value(value).unwrap_or_default();
+        let entry = Entry {
+            signal: Box::new(signal),
+            to_json: Box::new(move || signal.with_untracked(to_json)),
+            is_changed: false,
+        };
+        self.entries.insert((key.to_owned(), code_version()), entry);
+        is_first
+    }
+
+    fn mark_changed(&mut self, key: &Key) -> bool {
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.is_changed = true;
+        }
+        !std::mem::replace(&mut self.has_unwritten, true)
+    }
+
+    fn update_values(&mut self) {
+        for ((key, _), entry) in &mut self.entries {
+            if std::mem::take(&mut entry.is_changed) {
+                self.values.insert(key.clone(), (entry.to_json)());
+            }
+        }
+    }
+
+    fn prepare_file(&mut self) -> Option<Arc<StoreFile>> {
+        if !std::mem::take(&mut self.has_unwritten) {
+            return None;
+        }
+        self.update_values();
+        let file = self.file.as_ref()?;
+        *lock(&file.pending) = serde_json::to_vec(&self.values).ok();
+        Some(Arc::clone(file))
+    }
+}
+
+impl StoreFile {
+    fn write_pending(&self) {
+        let _writing = lock(&self.writing);
+        let Some(content) = lock(&self.pending).take() else {
+            return;
+        };
+        if let Err(error) = replace_file(&self.path, &content) {
+            eprintln!("cannot write {}: {error}", self.path.display());
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    let new = path.with_extension("new");
+    let mut file = File::create(&new)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    fs::rename(new, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use aratu_ui::{column, text};
+    use serde::Deserialize;
+
+    use super::*;
+
+    fn app_with_file(path: &Path) -> Headless {
+        STORE.set(Some(Store::open(path.to_owned())));
+        Headless::new(100.0, 100.0, 1.0, || column().child(text("App")))
+    }
+
+    #[test]
+    fn values_are_there_when_the_app_starts_again() {
+        let path = std::env::temp_dir().join(format!("persisted-{}.json", std::process::id()));
+        let mut app = app_with_file(&path);
+        let volume = persisted("volume", 3);
+        let names = persisted("names", Vec::<String>::new());
+        volume.set(7);
+        volume.set(8);
+        names.update(|names| names.push("Ana".into()));
+        persisted("read before they are written", 0);
+        assert!(!path.exists());
+        app.advance(0.3);
+        app.settle();
+
+        drop(app);
+        let _app = app_with_file(&path);
+        assert_eq!(persisted("volume", 3).get(), 8);
+        assert_eq!(persisted("names", Vec::<String>::new()).get(), ["Ana"]);
+        assert_eq!(persisted("other", 1).get(), 1);
+        fs::remove_file(path).expect("the file of this test");
+    }
+
+    #[test]
+    fn a_key_has_one_signal() {
+        let _app = app_with_file(Path::new(""));
+        let (first, second) = (persisted("sound", true), persisted("sound", true));
+        first.set(false);
+        assert!(!second.get());
+    }
+
+    #[test]
+    fn a_new_version_of_the_code_gets_new_signals_with_the_same_values() {
+        let mut app = app_with_file(Path::new(""));
+        let volume = persisted("volume", 3);
+        volume.set(8);
+        app.restart(|| {
+            assert_eq!(persisted("volume", 3).get(), 8);
+            persisted("volume", 3).set(9);
+            text("App")
+        });
+        assert_eq!(volume.get(), 8);
+        assert_eq!(persisted("volume", 3).get(), 9);
+    }
+
+    #[test]
+    fn values_change_together_and_are_written_once() {
+        let _app = app_with_file(Path::new(""));
+        let signals = ["a", "b", "c"].map(|key| persisted(key, 0));
+        for signal in signals {
+            signal.set(1);
+        }
+        assert!(with_store(Store::prepare_file).is_some());
+        assert!(with_store(Store::prepare_file).is_none());
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_read_starts_again() {
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        enum Size {
+            Small,
+            Large,
+        }
+        let _app = app_with_file(Path::new(""));
+        with_store(|store| store.values.insert("size".into(), "Huge".into()));
+        persisted("size", Size::Small).with(|size| assert_eq!(*size, Size::Small));
+        with_store(|store| store.values.insert("other".into(), "Large".into()));
+        persisted("other", Size::Small).with(|size| assert_eq!(*size, Size::Large));
+    }
+}
