@@ -9,7 +9,7 @@ use super::bindings::{Binding, ReactiveMotion, bind};
 use super::boxes::BoxLook;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
-use super::panes::BoxTransform;
+use super::panes::{BoxTransform, Seal};
 use super::{Host, with};
 use crate::element::Element;
 use crate::element::handlers::Handlers;
@@ -31,6 +31,7 @@ impl Host {
     ) -> usize {
         let field = element.extract_field();
         let content = (element.floats && !element.is_over_app).then(|| element.content());
+        let only_fades = content.is_none() && element.only_fades();
         let shift = element.take_layout_animation();
         let is_hit = field.is_some() || element.needs_hit_area();
         let look = BoxLook::take_from(&mut element, is_hit);
@@ -50,7 +51,7 @@ impl Host {
         } else if content.is_some() {
             pane = self.overlay_pane(scene, pane);
         }
-        let around = pane;
+        let (around, seal) = (pane, self.panes[pane].seal);
         if let Some(parent) = parent {
             self.nodes.tree.append(parent, node);
         }
@@ -87,6 +88,9 @@ impl Host {
         }
         if let Some(spec) = field {
             self.add_field(node, *spec, bindings);
+        }
+        if only_fades {
+            self.panes[around].seal = seal.max(Seal::UnlessItSpreads);
         }
         node
     }

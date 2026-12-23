@@ -92,8 +92,12 @@ The last row was painted wrong before.
 
 Absolute elements paint above later siblings in the flow, as in CSS, not in tree order as in React
 Native. Content in the flow that goes past the box of its element is under the text of the next one,
-as in CSS too. Content added in the flow after a nested pane still opens a new layer below the
-overlay.
+as in CSS too.
+
+Content added in the flow after a nested pane opens a new layer below the overlay. After an element
+that only fades it does not, unless it has a shadow: what fades stays in its box, which nothing in the
+flow overlaps. A page of 1,000 cards with a translucent button each is 1,001 layers, where it was
+2,000, and is mounted in 1.3 ms, where it took 1.8.
 
 The area of a float is a rectangle around all that is in it. Two that only touch at an empty corner
 are piled, which costs a layer and changes nothing on the screen.

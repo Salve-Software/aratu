@@ -5,6 +5,7 @@ use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
 use super::flush::snap;
+use super::panes::Seal;
 use super::{Host, with};
 use crate::clock;
 
@@ -62,7 +63,7 @@ impl Host {
         let quad = self.insert_quad(scene, layer, node, style);
         let number = self.native_views.mount(node, view, layer, quad);
         scene[layer].set_native_view(Some((number, quad)));
-        self.panes[pane].sealed = true;
+        self.panes[pane].seal = Seal::Closed;
     }
 
     pub(super) fn place_native_view(&self, scene: &mut Scene, node: usize, scale: f32) {

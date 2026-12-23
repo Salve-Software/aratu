@@ -6,6 +6,7 @@ use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::bindings::Binding;
+use super::panes::Seal;
 use crate::element::Element;
 use crate::element::decoration::{DecorationSpec, Gradient, Shadow};
 use crate::element::props::Prop;
@@ -161,7 +162,12 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) {
         if look.has_box || look.trim.is_some() {
-            let layer = self.layer_for(scene, pane);
+            let spreads = look.trim.as_ref().is_some_and(|trim| trim.shadow.is_some());
+            let layer = if spreads {
+                self.layer_under(scene, pane, Seal::UnlessItSpreads)
+            } else {
+                self.layer_for(scene, pane)
+            };
             let (shadow, edges) = look
                 .trim
                 .map_or((None, None), |trim| (trim.shadow, Some(trim.edges)));

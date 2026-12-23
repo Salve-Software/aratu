@@ -21,7 +21,7 @@ pub(super) struct Pane {
     pub(super) carried: Option<usize>,
     pub(super) parent: usize,
     pub(super) layers: PaneLayers,
-    pub(super) sealed: bool,
+    pub(super) seal: Seal,
     pub(super) axis: Axis,
     pub(super) only_clips: bool,
     pub(super) indicator: Option<Indicator>,
@@ -58,6 +58,14 @@ pub(super) struct Pane {
     pub(super) detail: f32,
     pub(super) paged: bool,
     pub(super) stick: Option<StickyRange>,
+}
+
+// Whether what comes next in a pane may go to its last layer, under the panes opened since.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Seal {
+    Open,
+    UnlessItSpreads,
+    Closed,
 }
 
 #[derive(Clone, Copy)]
@@ -116,7 +124,7 @@ impl Pane {
             carried: None,
             parent,
             layers: PaneLayers::default(),
-            sealed: false,
+            seal: Seal::Open,
             axis: Axis::Vertical,
             only_clips: false,
             indicator: None,
@@ -186,13 +194,17 @@ impl std::ops::IndexMut<usize> for Panes {
 
 impl Host {
     pub(super) fn layer_for(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
+        self.layer_under(scene, pane, Seal::Closed)
+    }
+
+    pub(super) fn layer_under(&mut self, scene: &mut Scene, pane: usize, seal: Seal) -> LayerId {
         let layer = match self.panes[pane].layers.last() {
-            Some(layer) if !self.panes[pane].sealed => layer,
+            Some(layer) if self.panes[pane].seal < seal => layer,
             _ => {
                 let layer = scene.insert_layer(self.top_layer(scene, pane));
                 self.add_layer(layer, pane);
                 let pane = &mut self.panes[pane];
-                pane.sealed = false;
+                pane.seal = Seal::Open;
                 pane.needs_extent = true;
                 layer
             }
@@ -223,11 +235,13 @@ impl Host {
         let Some(pane) = self.panes.of_layer.get(&layer) else {
             return;
         };
-        let Pane { layers, sealed, .. } = &mut self.panes.all[*pane];
+        let Pane { layers, seal, .. } = &mut self.panes.all[*pane];
         let Some(at) = layers.rest.iter().position(|one| *one == layer) else {
             return;
         };
-        *sealed |= at + 1 == layers.rest.len();
+        if at + 1 == layers.rest.len() {
+            *seal = Seal::Closed;
+        }
         layers.rest.remove(at);
         self.panes.of_layer.remove(&layer);
         scene.remove_layer(layer);
@@ -276,10 +290,10 @@ impl Host {
             return overlay;
         }
         let pane = self.pane_around_regions(pane);
-        let sealed = self.panes[pane].sealed;
+        let seal = self.panes[pane].seal;
         let overlay = self.open_pane(scene, None, pane);
         self.panes[overlay].owner = self.panes[pane].owner;
-        self.panes[pane].sealed = sealed;
+        self.panes[pane].seal = seal;
         self.panes[pane].overlay = Some(overlay);
         overlay
     }
@@ -358,7 +372,7 @@ impl Host {
             self.panes.all.len() - 1
         };
         if index != parent {
-            self.panes[parent].sealed = true;
+            self.panes[parent].seal = Seal::Closed;
         }
         self.panes.order.push(index);
         let layer = scene.insert_layer(below);

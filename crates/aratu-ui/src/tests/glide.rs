@@ -264,7 +264,8 @@ fn a_list_that_learns_its_heights_stays_on_frames() {
 
 #[test]
 fn rows_that_move_parts_of_their_own_are_told_with_the_list() {
-    let faded = move |index: Signal<usize>| stripe(index).child(stripe(index).opacity(0.5));
+    let part = |index| stripe(index).width(50.0).opacity(0.5);
+    let faded = move |index: Signal<usize>| stripe(index).child(part(index));
     let position = signal(0.0);
     let mut scene = open(list(1_000, 100.0, faded).fill().position(position));
     fling(position, 3_000.0);

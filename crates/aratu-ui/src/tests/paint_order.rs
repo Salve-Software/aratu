@@ -3,7 +3,7 @@ mod piles;
 use aratu_scene::{Image, Scene};
 
 use crate::host::flush;
-use crate::{Element, Fit, Rgba, column, image, mount, row, show, signal, text};
+use crate::{Element, Fit, Rgba, Shadow, column, image, mount, row, show, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -108,6 +108,30 @@ fn a_pile_has_as_many_layers_as_levels_whatever_the_number_of_elements() {
     let photos = (0..100).map(|_| photo().size(100.0, 50.0).child(badge()));
     let scene = mounted(column().children(photos));
     assert_eq!(scene.order().len(), 2, "the photos and the badges");
+}
+
+#[test]
+fn what_comes_after_something_faded_goes_to_the_layer_under_it() {
+    let button = || row().size(10.0, 10.0).background(RED).opacity(0.5);
+    let line = |_| {
+        row()
+            .child(letters(INK))
+            .child(button())
+            .child(letters(INK))
+    };
+    let scene = mounted(column().children((0..100).map(line)));
+    assert_eq!(scene.order().len(), 101, "the flow and the buttons");
+
+    let shadow = Shadow {
+        color: INK,
+        offset: [0.0, -5.0],
+        blur: 0.0,
+        spread: 0.0,
+    };
+    let bar = row().size(100.0, 10.0).background(BLUE).shadow(shadow);
+    let faded = row().size(100.0, 50.0).background(RED).opacity(0.5);
+    let scene = mounted(column().child(faded).child(bar));
+    assert_eq!(painted_at(&scene, 20.0, 47.0), Painted::Box(INK), "over it");
 }
 
 #[test]

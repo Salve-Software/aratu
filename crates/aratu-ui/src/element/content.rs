@@ -36,7 +36,7 @@ impl Element {
         let has_box = has_look || self.decoration.is_some() || self.needs_hit_area();
         let media = self.media.as_deref();
         let shows_view = matches!(media, Some(Media::NativeView(_)));
-        let makes_panes = self.scroll.is_some() || self.show.is_some() || self.each.is_some();
+        let is_dynamic = self.show.is_some() || self.each.is_some();
         let motion = self.motion.as_deref();
         let mut content = Content {
             paints: match (has_box, media.is_some(), self.text.is_some()) {
@@ -45,8 +45,12 @@ impl Element {
                 (false, false, true) => Paints::Letters,
                 _ => Paints::Mixed,
             },
-            has_layers: makes_panes || shows_view || self.field.is_some() || motion.is_some(),
-            moves: motion.is_some_and(MotionSpec::moves),
+            has_layers: is_dynamic
+                || shows_view
+                || self.scroll.is_some()
+                || self.field.is_some()
+                || motion.is_some(),
+            moves: is_dynamic || motion.is_some_and(MotionSpec::moves),
         };
         for child in self.children.iter().filter(|child| !child.floats) {
             let inside = child.content();
@@ -55,6 +59,17 @@ impl Element {
             content.moves |= inside.moves;
         }
         content
+    }
+
+    pub(crate) fn only_fades(&self) -> bool {
+        let fades = |motion: &MotionSpec| motion.opacity.is_some();
+        self.motion.as_deref().is_some_and(fades) && self.stays_in_place()
+    }
+
+    fn stays_in_place(&self) -> bool {
+        let moves = self.motion.as_deref().is_some_and(MotionSpec::moves);
+        let is_dynamic = self.show.is_some() || self.each.is_some();
+        !moves && !is_dynamic && self.children.iter().all(Self::stays_in_place)
     }
 
     pub(super) fn push(&mut self, mut child: Self) {

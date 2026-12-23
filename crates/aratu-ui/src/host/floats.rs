@@ -7,6 +7,7 @@ use aratu_scene::{LayerId, Rect, Scene};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Host;
+use super::panes::Seal;
 use crate::element::content::{Content, Paints};
 use levels::{Floating, levels, overlapping};
 
@@ -83,7 +84,7 @@ impl Host {
             self.panes.moved[node] = Some(pane);
             self.panes[pane].carried = Some(node);
         }
-        self.panes[overlay].sealed = false;
+        self.panes[overlay].seal = Seal::Open;
         let shared = self.panes[overlay]
             .layers
             .last()
@@ -262,7 +263,7 @@ impl Host {
         for layer in left {
             self.leave_layer(scene, layer);
         }
-        self.panes[overlay].sealed = false;
+        self.panes[overlay].seal = Seal::Open;
     }
 
     fn move_float(&mut self, scene: &mut Scene, root: usize, to: LayerId, left: &mut Vec<LayerId>) {

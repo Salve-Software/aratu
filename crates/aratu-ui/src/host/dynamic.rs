@@ -7,6 +7,7 @@ use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bindings::{Binding, bind};
+use super::panes::Seal;
 use super::{Host, with};
 use crate::animation::{spring, spring_then};
 use crate::element::Element;
@@ -131,7 +132,7 @@ impl Host {
             self.panes.of_layer.remove(&layer);
             scene.remove_layer(layer);
         }
-        self.panes[pane].sealed = false;
+        self.panes[pane].seal = Seal::Open;
     }
 
     pub(super) fn set_list(&mut self, pane: usize, list: KeyedList) {
