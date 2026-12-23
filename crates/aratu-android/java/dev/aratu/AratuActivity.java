@@ -105,6 +105,11 @@ public final class AratuActivity extends NativeActivity {
         links.open(linkOf(intent));
     }
 
+    /** Gives the links with this scheme to the consumer instead of the app, until it is null. */
+    public void interceptLinks(String scheme, Consumer<String> onLink) {
+        links.intercept(scheme, onLink);
+    }
+
     /** Starts an activity. The result is null if it was cancelled. */
     public void startForResult(Intent intent, Consumer<Intent> onResult) {
         requests.startForResult(intent, onResult);
