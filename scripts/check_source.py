@@ -55,6 +55,8 @@ def check_rust(path, lines, types):
                 owner = "private" if shown != "pub " or block[3] else "public"
             elif trait:
                 owner = "trait"
+            elif re.match(r"pub enum \w+", line):
+                owner = "enum"
             elif not code.startswith(("//", "#", "}", ")")):
                 owner = None
         if not code.startswith("//") or code.startswith("//!"):
@@ -72,6 +74,7 @@ def check_rust(path, lines, types):
             inside = line[0].isspace()
             is_public = declared.startswith("pub ") and not (inside and owner == "private")
             is_public |= inside and owner == "trait" and DECLARES.match(declared) is not None
+            is_public |= inside and owner == "enum"
             is_public |= declared.startswith("macro_rules!") and any("macro_export" in l for l in lines[at:after])
             if not is_public:
                 yield where, "doc comment on a private item", declared
