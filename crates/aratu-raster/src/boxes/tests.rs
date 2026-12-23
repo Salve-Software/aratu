@@ -1,0 +1,124 @@
+//! The quick ways to paint a box, against the color of each of its pixels.
+
+use aratu_scene::Transform;
+
+use super::*;
+use crate::canvas::{Bitmap, Surface};
+
+const WIDTH: u32 = 90;
+const HEIGHT: u32 = 70;
+const OPACITIES: [f32; 3] = [1.0, 1.0, 0.6];
+
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, limit: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 16) % limit
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len() as u32) as usize]
+    }
+
+    fn color(&mut self) -> Rgba {
+        let [r, g, b] = [0; 3].map(|_| self.below(256) as u8);
+        Rgba::new(r, g, b, self.pick(&[255, 255, 255, 120]))
+    }
+
+    // On whole pixels as often as not.
+    fn side(&mut self, limit: u32) -> f32 {
+        let part = self.pick(&[0.0, 0.0, 0.5, 0.31]);
+        self.below(limit) as f32 + part
+    }
+
+    fn style(&mut self) -> QuadStyle {
+        let (color, end) = (self.color(), self.color());
+        let style = match self.below(5) {
+            0 => QuadStyle::fill(color),
+            1 | 2 => QuadStyle::fill(color).border(self.pick(&[1.0, 2.0, 2.6]), end),
+            3 => QuadStyle::gradient(color, end, self.below(7) as f32),
+            _ => QuadStyle::shadow(color, 1.0 + self.below(9) as f32),
+        };
+        let corners = self.pick(&[Corners::ALL, Corners::ALL, Corners::TOP, Corners::LEFT]);
+        let radius = self.pick(&[0.0, 0.0, 3.0, 7.5, 40.0]);
+        style.radius(radius).corners(corners)
+    }
+
+    fn mapping(&mut self) -> Mapping {
+        let place = self.pick(&[0.0, 0.0, 0.31]);
+        let turn = self.pick(&[0.0, 0.0, 0.05, 1.3]);
+        let turned = Transform::around([45.0, 35.0], self.pick(&[1.0, 1.0, 0.8]), turn);
+        Mapping::of(&turned, [place, place], self.pick(&OPACITIES))
+    }
+}
+
+#[test]
+fn a_box_painted_the_quick_way_has_the_color_of_each_pixel() {
+    let mut masks = ShadowMasks::default();
+    for seed in 1..=3_000 {
+        let mut random = Random(seed);
+        let [x, y, w, h] = [40, 30, 80, 60].map(|limit| random.side(limit));
+        let (rect, style) = (Rect::new(x, y, w, h), random.style());
+        let mapping = random.mapping();
+        let clip = Area::of(random.pick(&[[0, 0, WIDTH, HEIGHT], [13, 9, 50, 41]]));
+        let Some(look) = Look::new(rect, &style, mapping) else {
+            continue;
+        };
+        let [mut quick, mut slow] = [(); 2].map(|()| Bitmap::new(WIDTH, HEIGHT));
+        for bitmap in [&mut quick, &mut slow] {
+            bitmap.pixels().fill(0xff80_c0e0);
+        }
+        look.paint(
+            &mut Canvas::new(&mut quick),
+            &clip,
+            mapping,
+            Area::EMPTY,
+            &mut masks,
+        );
+        let canvas = &mut Canvas::new(&mut slow);
+        each_turned_row(&look, &clip, mapping, |row| {
+            look.paint_pixels(canvas, row, row.across.clone());
+        });
+        let channels = quick.as_bytes().iter().zip(slow.as_bytes());
+        for (at, (quick, slow)) in channels.enumerate() {
+            let (x, y) = (at / 4 % WIDTH as usize, at / 4 / WIDTH as usize);
+            assert!(
+                quick.abs_diff(*slow) <= 3,
+                "seed {seed}, ({x}, {y}): {quick} for {slow}, {rect:?} {style:?} {mapping:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn what_a_later_box_hides_is_left_as_it_was() {
+    let mapping = Mapping::of(&Transform::IDENTITY, [0.0, 0.0], 1.0);
+    let (lower, upper) = (
+        Rect::new(5.0, 5.0, 60.0, 50.0),
+        Rect::new(10.3, 12.0, 30.0, 20.0),
+    );
+    let style = QuadStyle::fill(Rgba::BLACK);
+    let hidden = pixels_hidden_by(upper, &style, mapping);
+    let look = Look::new(lower, &style.radius(4.0), mapping).expect("it paints");
+    let mut bitmap = Bitmap::new(WIDTH, HEIGHT);
+    let whole = Area::of([0, 0, WIDTH, HEIGHT]);
+    let masks = &mut ShadowMasks::default();
+    look.paint(
+        &mut Canvas::new(&mut bitmap),
+        &whole,
+        mapping,
+        hidden,
+        masks,
+    );
+    let is_painted = |x: usize, y: usize| bitmap.as_bytes()[(y * WIDTH as usize + x) * 4 + 3] > 0;
+    assert!(!is_painted(25, 20), "in the middle of the upper one");
+    assert!(is_painted(10, 20) && is_painted(40, 20), "under its edges");
+    assert!(!is_painted(11, 20) && !is_painted(39, 20), "beside them");
+    assert!(is_painted(50, 20) && is_painted(25, 40), "around it");
+
+    let glass = QuadStyle::fill(Rgba::new(0, 0, 0, 200));
+    assert_eq!(pixels_hidden_by(upper, &glass, mapping), Area::EMPTY);
+    let faded = Mapping::of(&Transform::IDENTITY, [0.0, 0.0], 0.5);
+    assert_eq!(pixels_hidden_by(upper, &style, faded), Area::EMPTY);
+}

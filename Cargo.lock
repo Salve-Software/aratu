@@ -345,6 +345,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-raster"
+version = "0.0.1"
+dependencies = [
+ "aratu-render",
+ "aratu-scene",
+ "bytemuck",
+]
+
+[[package]]
 name = "aratu-reactive"
 version = "0.0.1"
 
