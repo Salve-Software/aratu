@@ -18,7 +18,7 @@ use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
 use crate::input::MotionAction;
 use crate::native_views::{ReturnedTouch, TouchPhase};
 
-const NATIVES: [NativeMethod; 18] = [
+const NATIVES: [NativeMethod; 19] = [
     native_method! {
         static fn insets_changed(insets: jint[], bottom_bar: jint),
     },
@@ -39,6 +39,9 @@ const NATIVES: [NativeMethod; 18] = [
     },
     native_method! {
         static fn text_submitted(),
+    },
+    native_method! {
+        static fn focus_lost(),
     },
     native_method! {
         static fn menu_closed(),
@@ -170,6 +173,11 @@ fn text_submitted<'local>(
     _class: JClass<'local>,
 ) -> jni::errors::Result<()> {
     events::push(Event::TextSubmitted);
+    Ok(())
+}
+
+fn focus_lost<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    events::push(Event::FocusLost);
     Ok(())
 }
 

@@ -325,6 +325,8 @@ pub enum Input {
     Text(String),
     Compose(String),
     Edit(EditState),
+    /// A native view took the keyboard from the focused field.
+    FocusLost,
     MenuClosed,
     Woken,
 }

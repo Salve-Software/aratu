@@ -45,6 +45,7 @@ pub enum Event {
     KeyboardMoving(KeyboardMotion),
     TextEdited(EditorState),
     TextSubmitted,
+    FocusLost,
     MenuClosed,
     BackStarted,
     BackProgressed(f32),

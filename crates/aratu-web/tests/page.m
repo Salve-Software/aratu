@@ -138,7 +138,7 @@ static void tapButton(NSString *title) {
         window = label.window;
         point = center([label convertRect:label.bounds toView:nil]);
     });
-    drag(window, point, point, 0);
+    tap(window, point);
 }
 
 static void answerDialog(NSString *script, NSString *text, NSString *button, NSString *expected) {
@@ -168,6 +168,53 @@ static void testDialogs(void) {
     answerDialog(@"prompt('Name?', 'Crab')", nil, @"Cancel", @"null");
 }
 
+static UITextField *editorOfApp(void) {
+    return (UITextField *)findView(aratuView(), ^BOOL(UIView *view) {
+        return [NSStringFromClass(view.class) isEqualToString:@"AratuEditor"];
+    });
+}
+
+static void tapAddress(void) {
+    __block CGPoint point;
+    __block UIWindow *window;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        point = center([elementLabeled(@"Search the web by address") accessibilityFrame]);
+        window = aratuView().window;
+    });
+    tap(window, point);
+    waitUntil(@"the address has the keyboard", ^BOOL { return editorOfApp().isFirstResponder; });
+}
+
+static void tapFieldOfPage(void) {
+    NSString *place = resultOf(@"let box = document.querySelector('input').getBoundingClientRect();"
+                                "`{${box.x + 20}, ${box.y + 20}}`");
+    __block CGPoint point = CGPointFromString(place);
+    __block UIWindow *window;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        point = [webView() convertPoint:point toView:nil];
+        window = aratuView().window;
+    });
+    tap(window, point);
+}
+
+static void testFocus(void) {
+    tapAddress();
+    tapFieldOfPage();
+    waitUntil(@"a field of the page takes the keyboard from it", ^BOOL {
+        return !editorOfApp().isFirstResponder && editorOfApp().text.length == 0;
+    });
+    NSString *focused = resultOf(@"document.hasFocus() && document.activeElement.tagName");
+    check(@"and writes in the page", ^BOOL { return [focused isEqualToString:@"INPUT"]; });
+
+    tapAddress();
+    resultOf(@"setTimeout(() => alert('Tide')); 0");
+    waitUntil(@"a dialog is over the address", ^BOOL { return shownDialog() != nil; });
+    tapButton(@"OK");
+    waitUntil(@"the address has the keyboard again", ^BOOL {
+        return editorOfApp().isFirstResponder;
+    });
+}
+
 static void testNewWindow(void) {
     resultOf(@"let link = document.createElement('a'); link.target = '_blank';"
              "link.href = 'data:text/html,<title>Another page</title>'; link.click(); 0");
@@ -189,6 +236,7 @@ static void runTests(void) {
     testPage();
     testSheet();
     testDialogs();
+    testFocus();
     testNewWindow();
     testLostProcess();
 }

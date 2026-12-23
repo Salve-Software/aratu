@@ -158,6 +158,8 @@ pub trait Host {
         let _ = field;
     }
     fn menu_closed(&mut self) {}
+    /// A native view took the keyboard from the field being edited.
+    fn focus_lost(&mut self) {}
     /// Return or Escape was pressed in the field being edited.
     fn editing_finished(&mut self, submitted: bool) {
         let _ = submitted;

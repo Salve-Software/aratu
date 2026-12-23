@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Rect;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
@@ -126,15 +127,27 @@ final class Editor extends View {
     }
 
     void stop() {
-        if (!active) {
-            return;
+        if (active) {
+            finish();
+            clearFocus();
+            insets.setKeyboardVisible(false);
         }
+    }
+
+    private void finish() {
         active = false;
         menu.hide();
-        clearFocus();
         content.clear();
         markReported();
-        insets.setKeyboardVisible(false);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean hasFocus, int direction, Rect previous) {
+        super.onFocusChanged(hasFocus, direction, previous);
+        if (!hasFocus && active) {
+            finish();
+            Native.focusLost();
+        }
     }
 
     void showKeyboard() {

@@ -124,6 +124,7 @@ struct ViewState {
     field: RefCell<Option<EditedField>>,
     pending_key: RefCell<Option<KeyPress>>,
     in_input_method: Cell<bool>,
+    is_switching_context: Cell<bool>,
 }
 
 define_class!(
@@ -150,6 +151,17 @@ define_class!(
         #[unsafe(method(acceptsFirstResponder))]
         fn accepts_first_responder(&self) -> bool {
             true
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            // SAFETY: `NSResponder` implements the method, which takes nothing.
+            let resigns: bool = unsafe { msg_send![super(self), resignFirstResponder] };
+            let is_editing = self.ivars().field.borrow().is_some();
+            if resigns && is_editing && !self.ivars().is_switching_context.get() {
+                notify_host(|host| host.focus_lost());
+            }
+            resigns
         }
 
         #[unsafe(method(acceptsFirstMouse:))]
@@ -527,8 +539,10 @@ impl AratuView {
         if context.is_some() != writes
             && let Some(window) = self.window()
         {
+            self.ivars().is_switching_context.set(true);
             window.makeFirstResponder(None);
             window.makeFirstResponder(Some(self));
+            self.ivars().is_switching_context.set(false);
         }
     }
 }

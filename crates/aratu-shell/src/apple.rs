@@ -426,6 +426,10 @@ impl<A: App> Host for State<A> {
         self.deliver(Input::MenuClosed);
     }
 
+    fn focus_lost(&mut self) {
+        self.deliver(Input::FocusLost);
+    }
+
     fn editing_finished(&mut self, submitted: bool) {
         let key = if submitted { Key::Enter } else { Key::Escape };
         let modifiers = Modifiers {

@@ -84,6 +84,18 @@ static UITouch *touchDown(UIWindow *window, CGPoint point) {
     return touch;
 }
 
+static void tap(UIWindow *window, CGPoint point) {
+    enum { SHORT_TOUCH = 70000 };
+    __block UITouch *touch;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        touch = touchDown(window, point);
+    });
+    usleep(SHORT_TOUCH);
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        sendTouch(touch, point, UITouchPhaseEnded);
+    });
+}
+
 // Moves a finger at an even speed, a step on each frame, and lifts it after resting some frames.
 static void drag(UIWindow *window, CGPoint from, CGPoint to, int rest) {
     enum { STEPS = 12, FRAME = 16000 };

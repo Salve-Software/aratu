@@ -15,6 +15,8 @@ final class Native {
 
     static native void textSubmitted();
 
+    static native void focusLost();
+
     static native void menuClosed();
 
     static native void backStarted();

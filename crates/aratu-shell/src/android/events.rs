@@ -56,6 +56,7 @@ impl<A: App> Runner<A> {
                     ..Modifiers::default()
                 },
             }),
+            Event::FocusLost => Some(Input::FocusLost),
             Event::MenuClosed => {
                 self.mirror.menu_closed();
                 Some(Input::MenuClosed)

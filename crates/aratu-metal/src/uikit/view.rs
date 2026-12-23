@@ -187,6 +187,11 @@ define_class!(
             editor::report_changes();
         }
 
+        #[unsafe(method(textFieldDidEndEditing:))]
+        fn field_ended(&self, field: &AnyObject) {
+            editor::focus_left(self, field);
+        }
+
         #[unsafe(method(textFieldShouldReturn:))]
         fn should_return(&self, _field: &AnyObject) -> bool {
             notify_host(|host| host.editing_finished(true));
@@ -198,6 +203,11 @@ define_class!(
         #[unsafe(method(textViewDidChange:))]
         fn page_changed(&self, _page: &AnyObject) {
             editor::report_changes();
+        }
+
+        #[unsafe(method(textViewDidEndEditing:))]
+        fn page_ended(&self, page: &AnyObject) {
+            editor::focus_left(self, page);
         }
 
         #[unsafe(method(textViewDidChangeSelection:))]

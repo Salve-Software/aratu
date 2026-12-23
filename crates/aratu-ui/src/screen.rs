@@ -172,6 +172,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             Input::Text(text) => text_input::type_text(&text),
             Input::Compose(text) => text_input::compose(&text),
             Input::Edit(state) => text_input::restore(state),
+            Input::FocusLost => text_input::leave_field(),
             Input::MenuClosed => text_input::close_menu(),
             Input::Woken => timer::run_due(clock::now()),
             Input::Resize => {}

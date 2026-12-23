@@ -68,6 +68,11 @@ macro_rules! hidden_field {
                     false
                 }
 
+                #[unsafe(method(canBecomeFirstResponder))]
+                fn can_become_first_responder(&self) -> bool {
+                    is_current(self)
+                }
+
                 #[unsafe(method(pressesBegan:withEvent:))]
                 fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
                     if let Some(submitted) = editing_end(presses) {
@@ -167,6 +172,27 @@ pub(super) fn field_and_menu(
         .menu
         .get_or_init(|| menu::add_interaction(&field, view));
     Some((field, menu.clone()?))
+}
+
+fn is_current(field: &AnyObject) -> bool {
+    CURRENT.with_borrow(|editor| {
+        let current = editor.as_ref();
+        current.is_some_and(|editor| std::ptr::eq(&raw const *editor.field, field))
+    })
+}
+
+// What is shown over the app, as an alert, gives the keyboard back when it closes.
+pub(super) fn focus_left(view: &AratuView, field: &AnyObject) {
+    // SAFETY: UIKit has these getters, which may return nil.
+    let shown_over: Option<Retained<AnyObject>> = unsafe {
+        let window: Option<Retained<AnyObject>> = msg_send![view, window];
+        let root: Option<Retained<AnyObject>> =
+            window.and_then(|window| msg_send![&*window, rootViewController]);
+        root.and_then(|root| msg_send![&*root, presentedViewController])
+    };
+    if is_current(field) && shown_over.is_none() {
+        notify_host(|host| host.focus_lost());
+    }
 }
 
 pub(super) fn report_changes() {
