@@ -9,6 +9,7 @@ publish.workspace = true
 [package.metadata.aratu]
 name = "Aratu Photo"
 identifier = "dev.aratu.photo"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
 [dependencies]
 aratu.workspace = true

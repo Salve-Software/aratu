@@ -9,6 +9,7 @@ publish.workspace = true
 [package.metadata.aratu]
 name = "Aratu Services"
 identifier = "dev.aratu.services"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
 links = ["aratu-services"]
 
 [dependencies]
