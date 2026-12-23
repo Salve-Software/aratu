@@ -221,16 +221,16 @@ The goals beyond the phases:
 ## Phase 11 — Checks
 
 - [x] One script with every check (`scripts/check.sh`), and one with the rules of the source
-- [ ] CI that runs it on each change
+- [ ] CI that runs it on each change (`.github/workflows/check.yml`)
 - [ ] Unit tests where there are few beside `aratu-ui`: Android, reloading and the web view
-- [ ] Random and damaged input for what reads data from outside: SVG, PNG, JPEG, fonts, messages
+- [x] Random and damaged input for what reads data from outside: SVG, PNG, JPEG, fonts, messages
 
 ## Phase 12 — Services of the system
 
 - [x] Links, sharing, haptics, the clipboard, photos and values on the disk (`aratu-system`)
 - [x] Notifications, now and later, that open a screen (`aratu-notifications`)
 - [x] A local database whose queries follow the changes (`aratu-database`)
-- [ ] The camera: a photo, and a live preview
+- [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
 - [ ] Permissions with one interface: ask, know, and open the settings
 - [ ] Sockets that stay open (WebSocket), and answers read as they come
 - [ ] A date and time picker

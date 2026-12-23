@@ -7,24 +7,34 @@ drawn, and a backend does not know about the app.**
 app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 ```
 
-| Crate            | Contents                                                       | Depends on            |
-| ---------------- | -------------------------------------------------------------- | --------------------- |
-| `aratu-scene`    | the retained scene in columns, and what changed in it          |                       |
-| `aratu-reactive` | signals, memos, effects, scopes                                |                       |
-| `aratu-layout`   | incremental flexbox, in columns                                |                       |
-| `aratu-vector`   | paths, strokes, gradients and SVG, rasterized to coverage      |                       |
-| `aratu-net`      | HTTP types, and the conformance tests of a sender              |                       |
-| `aratu-fonts`    | mapped font files, and the font functions of a platform        | scene, vector         |
-| `aratu-text`     | shaping, line breaking, glyphs rasterized into the atlas       | scene, fonts, image   |
-| `aratu-image`    | image decoding on worker threads                               | scene, vector         |
-| `aratu-render`   | the renderer and its WGSL shaders, for any GPU API             | scene                 |
-| `aratu-metal`    | Metal and Core Animation; UIKit and AppKit hosts               | render, fonts, net    |
-| `aratu-vulkan`   | Vulkan, for Android                                            | render                |
-| `aratu-wgpu`     | wgpu, for Linux and Windows                                    | render                |
-| `aratu-android`  | the activity, in Java, and its JNI bridge; NDK services        | scene, fonts, net     |
-| `aratu-shell`    | one interface to windows, input and frames on every platform   | the backends          |
-| `aratu-ui`       | elements, gestures, lists, animation, text input               | shell, text, layout…  |
-| `aratu-web`      | the web view of the system as an element                       | ui, android           |
+| Crate                 | Contents                                                      | Depends on           |
+| --------------------- | ------------------------------------------------------------- | -------------------- |
+| `aratu-scene`         | the retained scene in columns, and what changed in it         |                      |
+| `aratu-reactive`      | signals, memos, effects, scopes                               |                      |
+| `aratu-layout`        | incremental flexbox, in columns                               |                      |
+| `aratu-vector`        | paths, strokes, gradients and SVG, rasterized to coverage     |                      |
+| `aratu-net`           | HTTP types, and the conformance tests of a sender             |                      |
+| `aratu-fonts`         | mapped font files, and the font functions of a platform       | scene, vector        |
+| `aratu-text`          | shaping, line breaking, glyphs rasterized into the atlas      | scene, fonts, image  |
+| `aratu-image`         | image decoding on worker threads                              | scene, vector        |
+| `aratu-render`        | the renderer and its WGSL shaders, for any GPU API            | scene                |
+| `aratu-metal`         | Metal and Core Animation; UIKit and AppKit hosts              | render, fonts, net   |
+| `aratu-vulkan`        | Vulkan, for Android                                           | render               |
+| `aratu-wgpu`          | wgpu, for Linux and Windows                                   | render               |
+| `aratu-android`       | the activity, in Java, and its JNI bridge; NDK services       | scene, fonts, net    |
+| `aratu-shell`         | one interface to windows, input and frames on every platform  | the backends         |
+| `aratu-ui`            | elements, gestures, lists, animation, text input              | shell, text, layout… |
+| `aratu-components`    | buttons, fields, sheets, tabs… with one theme                 | ui                   |
+| `aratu-web`           | the web view of the system as an element                      | ui, android          |
+| `aratu-system`        | links, sharing, clipboard, photos, values kept on the disk    | ui, android          |
+| `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
+| `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
+| `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |
+| `aratu`               | what an app depends on; a feature for each crate from here up | all of these         |
+| `aratu-dylib`         | the framework as one library, for apps that reload            | aratu                |
+| `aratu-dev`           | messages between `aratu run` and the app                      |                      |
+| `aratu-cli`           | the tool: new, build, run                                     | dev, image           |
+| `aratu-damage`        | damaged copies of files, for tests                            |                      |
 
 Dependencies go in this one direction. `examples/` has the demo apps, which are also benchmark
 scenarios, and `examples/support` their command line. `bench/` has the native apps and the scripts.
@@ -37,6 +47,8 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
 - A call to Java or the NDK, and all Java → `aratu-android`
 - What every backend must do → `aratu-render`: a method of a trait, or a conformance case
 - What only a platform knows about fonts → a function of `aratu_fonts::Platform`
+- A service of the system → `aratu-system`, or a crate of its own with a feature in `aratu` when it
+  brings a dependency, a permission or a change to the manifest
 - An example → `examples/<name>/`: `run` in `lib.rs` takes the arguments, `main.rs` calls it
 - A measurement → `docs/benchmarks/`
 
