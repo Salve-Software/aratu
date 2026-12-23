@@ -1,6 +1,7 @@
 package dev.aratu.web;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -13,12 +14,15 @@ import android.os.Looper;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+
+import dev.aratu.AratuActivity;
 
 import java.util.List;
 import java.util.Locale;
@@ -75,10 +79,26 @@ final class PageView extends FrameLayout {
                 reportState();
             }
         });
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> onChosen,
+                    FileChooserParams parameters) {
+                chooseFiles(parameters, onChosen);
+                return true;
+            }
         addView(webView);
     }
 
     private void reportState() {
+    private void chooseFiles(
+            WebChromeClient.FileChooserParams parameters, ValueCallback<Uri[]> onChosen) {
+        AratuActivity activity = (AratuActivity) getContext();
+        activity.startForResult(parameters.createIntent(), files -> {
+            int result = files == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK;
+            onChosen.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, files));
+        });
+    }
+
         String url = crashedUrl == null ? webView.getUrl() : crashedUrl;
         stateChanged(id, url, webView.getTitle(), webView.getProgress(), webView.canGoBack(),
                 webView.canGoForward());
