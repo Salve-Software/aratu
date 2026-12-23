@@ -32,6 +32,10 @@ aratu run
 A window opens with a small app. Change a text in `src/lib.rs` and save: the running app takes the
 new code in less than a second. `aratu run ios android` runs it on both phones at the same time.
 
+If the new code does not build, the app goes on with the old one and shows the errors. To know what
+something on the screen is, type `i` and Enter in the terminal and tap it: the app tells its size,
+its padding and the line of the code that makes it.
+
 The app is a library, so that phones can load it. `src/lib.rs` has its entry point, and `Cargo.toml`
 its name, identifier and icon. This app uses the ready-made components and the disk, which are
 features, and `serde` for what is kept:
@@ -55,7 +59,7 @@ let fields = card()
 ```
 
 There are no classes and no macros: a component of your own is a function that returns an `Element`.
-`examples/components` shows all the ready-made ones.
+`examples/components` is a gallery with all the ready-made ones, each beside its code.
 
 Sizes are in points. An element takes its content's size, or a share of the free space with `flex`.
 `safe_area` is what the notch, the bars and the keyboard cover, and it changes with them:

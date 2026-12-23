@@ -210,12 +210,12 @@ The goals beyond the phases:
 - [x] CLI: create a project, build, run on several devices, reload on save (ADR-0067)
 - [x] An icon for each system, from one SVG or PNG
 - [ ] App state kept when the framework or the manifest changes, as in a reload
-- [ ] The errors of a build shown in the app
-- [ ] An inspector of elements, over the running app
+- [x] The errors of a build shown in the app (ADR-0073)
+- [x] An inspector of elements, over the running app (ADR-0073)
 - [x] Ready-made components: buttons, fields, switches, sliders, tabs, sheets, dialogs, menus
-- [ ] A gallery with every component beside its code
+- [x] A gallery with every component beside its code (`examples/components`)
 - [x] A short guide: install, a first screen, state, lists, navigation, publishing (`docs/GUIDE.md`)
-- [ ] A policy of versions, so that the API does not break without a notice
+- [x] A policy of versions, so that the API does not break without a notice (`docs/VERSIONS.md`)
 - [x] What each frame did in the systems' own traces, Perfetto and Instruments (ADR-0048)
 
 ## Phase 11 — Checks
