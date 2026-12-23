@@ -99,6 +99,12 @@ impl<'a> Canvas<'a> {
         Self { pixels, stride }
     }
 
+    pub(crate) fn fill(&mut self, area: &Area, color: u32) {
+        for y in area.down.clone() {
+            self.row(y, &area.across).fill(color);
+        }
+    }
+
     pub(crate) fn row(&mut self, y: i32, across: &Range<i32>) -> &mut [u32] {
         let start = y as usize * self.stride;
         &mut self.pixels[start + across.start as usize..start + across.end as usize]

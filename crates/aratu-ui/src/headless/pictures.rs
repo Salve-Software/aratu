@@ -1,12 +1,11 @@
 //! What an app without a window looks like, and whether it still does.
 
-use std::cell::RefCell;
 use std::path::Path;
 use std::{env, fs, io};
 
 use aratu_image::{Size, decode, encode_png};
-use aratu_raster::{Bitmap, Raster};
-use aratu_render::{SceneRenderer, Viewport};
+use aratu_raster::Bitmap;
+use aratu_render::Viewport;
 use aratu_scene::Image;
 
 use super::Headless;
@@ -15,24 +14,21 @@ const WRITE_PICTURES: &str = "ARATU_WRITE_PICTURES";
 // Edges are computed in floating point, which not every processor rounds alike.
 const SLACK: u8 = 2;
 
-pub(super) type Pen = SceneRenderer<Raster<Bitmap>>;
-
 impl Headless {
     /// Returns what is on the screen, drawn by the processor. Native views are not in it.
     pub fn picture(&mut self) -> Image {
         self.flush();
         let (width, height, scale) = self.size;
         let [width, height] = [width, height].map(|side| (side * scale).round() as u32);
-        let bitmap = RefCell::new(Bitmap::new(width, height));
         let viewport = Viewport {
             width,
             height,
             scale,
         };
-        let pen = self.pen.get_or_insert_with(|| Pen::new(Raster::default()));
-        pen.sync(&mut self.scene, viewport);
-        let Ok(_) = pen.draw(&bitmap, self.background);
-        Image::new(width, height, bitmap.borrow().as_bytes()).expect("a screen with a size")
+        let mut bitmap = Bitmap::new(width, height);
+        self.raster.sync(&mut self.scene, viewport);
+        self.raster.draw(&mut bitmap, self.background);
+        Image::new(width, height, bitmap.as_bytes()).expect("a screen with a size")
     }
 
     /// Writes what is on the screen to a PNG file.

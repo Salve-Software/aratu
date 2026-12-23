@@ -1,8 +1,8 @@
-# ADR-0077: The processor as one more GPU
+# ADR-0077: A scene drawn by the processor
 
 **Status:** Accepted
 **Date:** 2026-12-23
-**Version:** 1.0
+**Version:** 2.0
 
 ---
 
@@ -20,10 +20,10 @@ things have no answer that way:
 
 ## Decision
 
-`aratu-raster` implements `Gpu` and `Pass` (ADR-0060) with the processor. Its buffers and textures
-are memory of the program, its shaders are functions, and a frame is done when it is drawn. What it
-draws into is a trait, `Surface`: rows of RGBA pixels with a stride, so the memory may be its own or
-the system's.
+`aratu-raster` keeps a scene as the last message left it (ADR-0057), and draws it with the
+processor. What it draws into is a trait, `Surface`: rows of RGBA pixels with a stride, so the
+memory may be its own or the system's. A message tells it what to change, and it tells back which
+layers look different and where, because it has the old slots to compare.
 
 It draws what the shaders draw: the same distance from the edge of a box, the same integral for a
 shadow, the same samples of a texture. The conformance tests of the backends hold it to that.
@@ -37,12 +37,15 @@ What makes it quick is that a row of a box has one color but at its ends:
 - A shadow is a mask of its corner, kept for the last 16 kinds of corner.
 - Glyphs at whole pixels copy their coverage. Turned layers compute each pixel that is not well
   inside of a box.
-- What the box above hides is skipped, as the renderer already finds (ADR-0056).
+- What the box above hides is skipped, by the same plan as on a GPU (ADR-0056).
 
 It has one thread, and no code by hand for one kind of processor.
 
 ## Alternatives Considered
 
+- **The processor as one more `Gpu` of the shared renderer** (ADR-0060). It was the first version.
+  It drew the same pixels in the same time, but its textures were copies of the images, and writes
+  to memory without a name could not tell what they altered.
 - **tiny-skia or vello_cpu.** They draw paths. A round box would be one, with edges by other rules
   than the shaders', and tiny-skia has no blur. There would be a second translation of the scene,
   and the conformance tests would need slack to hide the difference.
@@ -75,6 +78,7 @@ A whole screen of 1080 by 2424 at a scale of 2.625, on one core of an M4, median
 - A cheap phone was not measured. Its cores are several times slower than the M4's, so a whole
   screen per frame is not for scrolling there.
 - An app has it in its library only if it uses it.
+- Images are read from the scene's memory. The atlas is a copy, for the scene is on another thread.
 
 ## References
 

@@ -1,13 +1,13 @@
-//! Draws a scene with the processor. To the renderer that every backend shares it is one more GPU,
-//! whose memory is the program's and whose shaders are functions (ADR-0077).
+//! Draws a scene with the processor, from its changes, as the backends draw it with a GPU (ADR-0077).
 
 mod blend;
 mod boxes;
 mod canvas;
-mod gpu;
+mod columns;
 mod mapping;
+mod raster;
 mod shadows;
 mod textures;
 
 pub use canvas::{Bitmap, Surface};
-pub use gpu::Raster;
+pub use raster::Raster;

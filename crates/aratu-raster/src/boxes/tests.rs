@@ -1,6 +1,6 @@
 //! The quick ways to paint a box, against the color of each of its pixels.
 
-use aratu_scene::Transform;
+use aratu_scene::{Placement, Transform};
 
 use super::*;
 use crate::canvas::{Bitmap, Surface};
@@ -49,8 +49,18 @@ impl Random {
         let place = self.pick(&[0.0, 0.0, 0.31]);
         let turn = self.pick(&[0.0, 0.0, 0.05, 1.3]);
         let turned = Transform::around([45.0, 35.0], self.pick(&[1.0, 1.0, 0.8]), turn);
-        Mapping::of(&turned, [place, place], self.pick(&OPACITIES))
+        placed(turned, [place, place], self.pick(&OPACITIES))
     }
+}
+
+fn placed(transform: Transform, offset: [f32; 2], opacity: f32) -> Mapping {
+    let place = Placement {
+        offset,
+        transform,
+        opacity,
+        ..Placement::default()
+    };
+    Mapping::new(&place, 1.0)
 }
 
 #[test]
@@ -93,7 +103,7 @@ fn a_box_painted_the_quick_way_has_the_color_of_each_pixel() {
 
 #[test]
 fn what_a_later_box_hides_is_left_as_it_was() {
-    let mapping = Mapping::of(&Transform::IDENTITY, [0.0, 0.0], 1.0);
+    let mapping = placed(Transform::IDENTITY, [0.0, 0.0], 1.0);
     let (lower, upper) = (
         Rect::new(5.0, 5.0, 60.0, 50.0),
         Rect::new(10.3, 12.0, 30.0, 20.0),
@@ -119,6 +129,6 @@ fn what_a_later_box_hides_is_left_as_it_was() {
 
     let glass = QuadStyle::fill(Rgba::new(0, 0, 0, 200));
     assert_eq!(pixels_hidden_by(upper, &glass, mapping), Area::EMPTY);
-    let faded = Mapping::of(&Transform::IDENTITY, [0.0, 0.0], 0.5);
+    let faded = placed(Transform::IDENTITY, [0.0, 0.0], 0.5);
     assert_eq!(pixels_hidden_by(upper, &style, faded), Area::EMPTY);
 }

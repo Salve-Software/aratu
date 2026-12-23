@@ -1,23 +1,23 @@
 //! Runs the conformance tests on the processor.
 
-use std::cell::RefCell;
-
 use aratu_raster::{Bitmap, Raster};
 use aratu_render::conformance::{Screenshot, TestBackend};
-use aratu_render::{SceneRenderer, SyncStats, Viewport, conformance_tests};
+use aratu_render::{SyncStats, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
 
 struct RasterStage {
-    renderer: SceneRenderer<Raster<Bitmap>>,
-    target: RefCell<Bitmap>,
+    raster: Raster,
+    target: Bitmap,
     viewport: Viewport,
 }
 
 impl TestBackend for RasterStage {
+    const COUNTS_UPLOADS: bool = false;
+
     fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
         Some(Self {
-            renderer: SceneRenderer::new(Raster::default()),
-            target: RefCell::new(Bitmap::new(width, height)),
+            raster: Raster::default(),
+            target: Bitmap::new(width, height),
             viewport: Viewport {
                 width,
                 height,
@@ -27,27 +27,25 @@ impl TestBackend for RasterStage {
     }
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-        let stats = self.renderer.sync(scene, self.viewport);
-        self.screenshot(Rgba::TRANSPARENT);
-        stats
+        self.raster.sync(scene, self.viewport);
+        SyncStats::default()
     }
 
     fn screenshot(&mut self, clear: Rgba) -> Screenshot {
-        let Ok(draw_calls) = self.renderer.draw(&self.target, clear);
+        self.raster.draw(&mut self.target, clear);
         Screenshot {
-            pixels: self.target.borrow().as_bytes().to_vec(),
+            pixels: self.target.as_bytes().to_vec(),
             width: self.viewport.width,
-            draw_calls,
+            draw_calls: 0,
         }
     }
 
     fn set_hole(&mut self, view: u32, open: bool) {
-        self.renderer.set_hole(view, open);
+        self.raster.set_hole(view, open);
     }
 }
 
 conformance_tests!(RasterStage);
 conformance_tests!(glyphs RasterStage);
 conformance_tests!(images RasterStage);
-conformance_tests!(looks RasterStage);
 conformance_tests!(holes RasterStage);

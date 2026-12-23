@@ -1,7 +1,7 @@
 //! Glyphs and pictures, which sample a texture.
 
-use aratu_render::TexelFormat;
-use aratu_scene::{AtlasRegion, Corners, GlyphStyle, ImageStyle, Rect};
+use aratu_render::AtlasChange;
+use aratu_scene::{AtlasRegion, Corners, GlyphStyle, Image, ImageStyle, Rect};
 
 use crate::blend::{self, Color, pack, premultiplied, put};
 use crate::canvas::{Area, Canvas};
@@ -9,32 +9,19 @@ use crate::mapping::Mapping;
 
 const WHOLE_PIXEL_SLACK: f32 = 0.02;
 
-pub(crate) struct Texels {
+#[derive(Clone, Copy)]
+pub(crate) struct Texels<'a> {
     size: [usize; 2],
     bytes_each: usize,
-    bytes: Vec<u8>,
+    bytes: &'a [u8],
 }
 
-impl Texels {
-    pub(crate) fn new(size: [u32; 2], texels: TexelFormat) -> Self {
-        let size = size.map(|side| side as usize);
-        let bytes_each = match texels {
-            TexelFormat::Mask => 1,
-            TexelFormat::Color => 4,
-        };
+impl<'a> Texels<'a> {
+    pub(crate) fn of(image: &'a Image) -> Self {
         Self {
-            size,
-            bytes_each,
-            bytes: vec![0; size[0] * size[1] * bytes_each],
-        }
-    }
-
-    pub(crate) fn write(&mut self, region: AtlasRegion, rows: &[u8]) {
-        let AtlasRegion { x, y, width, .. } = region;
-        let length = width as usize * self.bytes_each;
-        for (y, row) in (y as usize..).zip(rows.chunks_exact(length.max(1))) {
-            let first = (y * self.size[0] + x as usize) * self.bytes_each;
-            self.bytes[first..first + length].copy_from_slice(row);
+            size: [image.width(), image.height()].map(|side| side as usize),
+            bytes_each: 4,
+            bytes: image.pixels(),
         }
     }
 
@@ -60,13 +47,43 @@ impl Texels {
     }
 }
 
+// A copy of the scene's, whose thread writes the next letters while these are drawn.
+#[derive(Default)]
+pub(crate) struct Atlas {
+    size: [usize; 2],
+    coverage: Vec<u8>,
+}
+
+impl Atlas {
+    pub(crate) fn update(&mut self, part: &AtlasChange<'_>) {
+        if part.fresh {
+            self.size = [part.size.0, part.size.1].map(|side| side as usize);
+            self.coverage.clear();
+            self.coverage.resize(self.size[0] * self.size[1], 0);
+        }
+        let AtlasRegion { x, y, width, .. } = part.region;
+        let [x, y, width] = [x, y, width].map(|side| side as usize);
+        for (y, row) in (y..).zip(part.texels.chunks_exact(width.max(1))) {
+            self.coverage[y * self.size[0] + x..][..width].copy_from_slice(row);
+        }
+    }
+
+    pub(crate) fn texels(&self) -> Texels<'_> {
+        Texels {
+            size: self.size,
+            bytes_each: 1,
+            bytes: &self.coverage,
+        }
+    }
+}
+
 pub(crate) fn paint_glyph(
     canvas: &mut Canvas<'_>,
     clip: &Area,
     mapping: Mapping,
     rect: Rect,
     style: &GlyphStyle,
-    atlas: &Texels,
+    atlas: Texels<'_>,
 ) {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
@@ -98,7 +115,7 @@ pub(crate) fn paint_picture(
     mapping: Mapping,
     rect: Rect,
     style: &ImageStyle,
-    image: &Texels,
+    image: Texels<'_>,
 ) {
     let rect = mapping.stretched(rect);
     if rect.w <= 0.0 || rect.h <= 0.0 {

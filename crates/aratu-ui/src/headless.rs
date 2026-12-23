@@ -5,13 +5,13 @@ mod pictures;
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{Access, Appearance, Key, Modifiers, Pointer, Role};
 
 use crate::host::{access, environment, flush, gestures, mounting, scrolling, text_input};
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
-use pictures::Pen;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
 const TOUCH: Pointer = Pointer::Touch(0);
@@ -28,7 +28,7 @@ pub struct Headless {
     clock: f64,
     epoch: Instant,
     background: Rgba,
-    pen: Option<Pen>,
+    raster: Raster,
 }
 
 impl Headless {
@@ -52,7 +52,7 @@ impl Headless {
             clock: 0.0,
             epoch,
             background: Rgba::WHITE,
-            pen: None,
+            raster: Raster::default(),
         };
         app.flush();
         app

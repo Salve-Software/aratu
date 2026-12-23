@@ -2,8 +2,7 @@
 
 use std::ops::Range;
 
-use aratu_render::LayerConstants;
-use aratu_scene::Rect;
+use aratu_scene::{Placement, Rect};
 
 use crate::canvas::Area;
 
@@ -18,32 +17,21 @@ pub(crate) struct Mapping {
 }
 
 impl Mapping {
-    pub(crate) fn new(layer: &LayerConstants, (width, height): (u32, u32)) -> Self {
-        let halves = [width as f32 / 2.0, height as f32 / 2.0];
-        let in_pixels = |clip: [f32; 2]| [clip[0] * halves[0], clip[1] * halves[1]];
-        let (right, down) = (in_pixels(layer.across), in_pixels(layer.down));
-        let [x, y] = layer.offset;
-        let from = in_pixels(layer.translate.map(|side| side + 1.0));
-        Self {
-            pixels_right: right,
-            pixels_down: down,
-            origin: [0, 1].map(|axis| from[axis] + right[axis] * x + down[axis] * y),
-            stretch: layer.stretch,
-            points_per_pixel: layer.pixel,
-            opacity: layer.opacity,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn of(transform: &aratu_scene::Transform, offset: [f32; 2], opacity: f32) -> Self {
-        let [a, b, c, d] = transform.matrix;
+    pub(crate) fn new(place: &Placement, scale: f32) -> Self {
+        let Placement {
+            offset: [x, y],
+            transform,
+            ..
+        } = place;
+        let [a, b, c, d] = transform.matrix.map(|side| side * scale);
+        let from = transform.translate.map(|side| side * scale);
         Self {
             pixels_right: [a, b],
             pixels_down: [c, d],
-            origin: transform.apply(offset),
-            stretch: [0.0, 0.0],
-            points_per_pixel: 1.0 / transform.scale(),
-            opacity,
+            origin: [from[0] + a * x + c * y, from[1] + b * x + d * y],
+            stretch: place.stretch,
+            points_per_pixel: 1.0 / (scale * transform.scale()).max(f32::MIN_POSITIVE),
+            opacity: place.opacity,
         }
     }
 
