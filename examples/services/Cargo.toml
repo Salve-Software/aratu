@@ -1,6 +1,6 @@
 [package]
 name = "services"
-description = "What an app asks of the system: notifications, sharing, photos and the disk."
+description = "What an app asks of the system: notifications, the camera, sharing and the disk."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 links = ["aratu-services"]
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "notifications", "system"] }
+aratu = { workspace = true, features = ["camera", "components", "notifications", "system"] }
 support = { path = "../support" }
 
 [lints]

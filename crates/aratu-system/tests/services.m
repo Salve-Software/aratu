@@ -28,17 +28,35 @@ static UIViewController *presented(NSString *class) {
     return [shown isKindOfClass:NSClassFromString(class)] ? shown : nil;
 }
 
+static BOOL scroll(UIAccessibilityScrollDirection direction) {
+    __block BOOL scrolled = NO;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        for (id element in aratuView().accessibilityElements) {
+            scrolled = scrolled || [element accessibilityScroll:direction];
+        }
+    });
+    usleep(600000);
+    return scrolled;
+}
+
+static BOOL isShown(NSString *label) {
+    __block BOOL shown = NO;
+    dispatch_sync(dispatch_get_main_queue(), ^{ shown = elementLabeled(label) != nil; });
+    return shown;
+}
+
+static void reveal(NSString *label) {
+    while (!isShown(label) && scroll(UIAccessibilityScrollDirectionUp)) {
+    }
+    while (!isShown(label) && scroll(UIAccessibilityScrollDirectionDown)) {
+    }
+}
+
 static void tap(NSString *label) {
+    reveal(label);
     check([label stringByAppendingString:@" can be tapped"], ^BOOL {
         return [elementLabeled(label) accessibilityActivate];
     });
-}
-
-static void scroll(UIAccessibilityScrollDirection direction) {
-    check(@"the page scrolls", ^BOOL {
-        return [elementLabeled(@"Clipboard") accessibilityScroll:direction];
-    });
-    usleep(600000);
 }
 
 static void dismiss(NSString *class) {
@@ -152,12 +170,10 @@ static void testFirstLaunch(void) {
         });
         dismiss(@"UIActivityViewController");
     }
-    scroll(UIAccessibilityScrollDirectionDown);
     choose(@[ photo(@"red.png", UIColor.redColor), photo(@"blue.png", UIColor.blueColor) ]);
     waitUntil(@"both photos are there", ^BOOL { return elementLabeled(@"2 chosen") != nil; });
     choose(@[]);
     check(@"cancelling keeps them", ^BOOL { return elementLabeled(@"2 chosen") != nil; });
-    scroll(UIAccessibilityScrollDirectionUp);
 }
 
 static void testNextLaunch(void) {
