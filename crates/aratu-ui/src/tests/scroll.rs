@@ -431,3 +431,24 @@ fn a_throw_goes_one_box_on_however_short_or_fast() {
     assert_eq!(position.get(), 400.0);
     assert!(most <= 400.0, "never past it: {most}");
 }
+
+#[test]
+fn a_list_at_its_end_leaves_the_next_drag_to_the_one_around_it() {
+    let (inner, outer) = (signal(0.0), signal(0.0));
+    let tall = |height| row().height(height).shrink(0.0).background(Rgba::BLACK);
+    let list = scroll().position(inner).height(60.0).shrink(0.0);
+    let page = scroll().position(outer).fill();
+    let root = page.child(list.child(tall(100.0))).child(tall(400.0));
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    let mut drag = |from: f32, to: f32| {
+        testing::drag_begin(&scene, 50.0, from, 0.0);
+        testing::drag_move(50.0, from + (to - from).signum() * 10.0, 0.1);
+        testing::drag_move(50.0, to, 0.2);
+        testing::drag_end(1.0);
+        flush::flush(&mut scene, 100.0, 100.0, 1.0);
+        (inner.get(), outer.get())
+    };
+    assert_eq!(drag(55.0, 5.0), (40.0, 0.0), "the list first");
+    assert_eq!(drag(55.0, 25.0), (40.0, 20.0), "then the page");
+}

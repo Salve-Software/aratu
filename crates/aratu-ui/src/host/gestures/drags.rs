@@ -127,7 +127,7 @@ impl Host {
             let scrolls = &self.panes[scrolled];
             if scrolls.axis == axis && scrolls.extent > 0.0 {
                 if self.can_scroll(scrolled, axis.component(travel[0], travel[1])) {
-                    return Some(DragTarget::Pane(at_its_end.unwrap_or(scrolled)));
+                    return Some(DragTarget::Pane(scrolled));
                 }
                 at_its_end = at_its_end.or(Some(scrolled));
             }
