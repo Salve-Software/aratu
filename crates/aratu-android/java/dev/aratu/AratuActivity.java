@@ -134,6 +134,18 @@ public final class AratuActivity extends NativeActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        nativeViews.onAppVisibilityChanged(true);
+    }
+
+    @Override
+    protected void onStop() {
+        nativeViews.onAppVisibilityChanged(false);
+        super.onStop();
+    }
+
+    @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (connected && level >= TRIM_MEMORY_RUNNING_LOW) {

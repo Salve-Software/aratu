@@ -159,6 +159,12 @@ final class NativeViews {
         }
     }
 
+    void onAppVisibilityChanged(boolean isVisible) {
+        for (NativeViewHost host : hosts.values()) {
+            host.root.dispatchWindowVisibilityChanged(isVisible ? View.VISIBLE : View.GONE);
+        }
+    }
+
     // A touch on the window also gives it the focus, which belongs to the view that was touched.
     void onWindowFocused() {
         if (touched != null) {
