@@ -10,6 +10,8 @@ fn main() {
     println!("test a_scene_that_was_busy_rests_on_layers_with_no_metal ... ok");
     mac::a_large_scene_at_rest_keeps_only_what_it_shows();
     println!("test a_large_scene_at_rest_keeps_only_what_it_shows ... ok");
+    mac::frames_that_overlap_hold_no_more_memory_than_frames_apart();
+    println!("test frames_that_overlap_hold_no_more_memory_than_frames_apart ... ok");
 }
 
 #[cfg(target_os = "macos")]
@@ -30,7 +32,6 @@ mod mac {
     const WIDTH: u32 = 2_000;
     const HEIGHT: u32 = 1_500;
     const SURFACE: f64 = WIDTH as f64 * HEIGHT as f64 * 4.0 / 1e6;
-    // Frames that overlap on the GPU make its driver keep far more memory.
     const PACE: Duration = Duration::from_millis(8);
     const RUSAGE_INFO_V2: i32 = 2;
     const RI_PHYS_FOOTPRINT: usize = 9;
@@ -102,7 +103,7 @@ mod mac {
             });
         }
 
-        fn be_busy(&mut self) {
+        fn be_busy(&mut self, pace: Duration) {
             for frame in 0..400 {
                 self.turn += 1.0;
                 for (at, quad) in self.quads.iter().enumerate() {
@@ -111,7 +112,7 @@ mod mac {
                     quads.set_position(*quad, x + self.turn % 2.0, y);
                 }
                 self.frame();
-                sleep(PACE);
+                sleep(pace);
                 if self.is_on_metal() && frame > 20 {
                     return;
                 }
@@ -126,7 +127,7 @@ mod mac {
         assert!(!rig.is_on_metal());
         let calm = footprint();
         for round in 0..3 {
-            rig.be_busy();
+            rig.be_busy(PACE);
             let busy = footprint();
             assert!(busy > calm + 30.0, "round {round}: {calm}, then {busy} MB");
 
@@ -143,12 +144,24 @@ mod mac {
 
     pub(crate) fn a_large_scene_at_rest_keeps_only_what_it_shows() {
         let mut rig = Rig::new(10_000);
-        rig.be_busy();
+        rig.be_busy(PACE);
         let busy = footprint();
         assert!(!rig.backend.enter_idle(), "it stays on Metal");
         let rested = settled();
         println!("{busy:.0} MB, and {rested:.0} at rest");
         assert!(rested < busy - 0.9 * SURFACE, "{busy}, then {rested} MB");
-        rig.be_busy();
+        rig.be_busy(PACE);
+    }
+    pub(crate) fn frames_that_overlap_hold_no_more_memory_than_frames_apart() {
+        let mut rig = Rig::new(1_000);
+        rig.be_busy(PACE);
+        let apart = footprint();
+        for _ in 0..10 {
+            rig.be_busy(Duration::ZERO);
+        }
+        let overlapping = footprint();
+        println!("{apart:.0} MB apart, and {overlapping:.0} overlapping");
+        let more = overlapping - apart;
+        assert!(more < SURFACE + 15.0, "{apart}, then {overlapping} MB");
     }
 }

@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::ptr::NonNull;
 
 use objc2::rc::Retained;
@@ -57,10 +58,8 @@ pub(crate) fn shared_buffer(
     device: &ProtocolObject<dyn MTLDevice>,
     bytes: usize,
 ) -> Result<Buffer, Error> {
-    let options =
-        MTLResourceOptions::StorageModeShared | MTLResourceOptions::CPUCacheModeWriteCombined;
     device
-        .newBufferWithLength_options(bytes, options)
+        .newBufferWithLength_options(bytes, MTLResourceOptions::StorageModeShared)
         .ok_or(Error::Allocation("a buffer"))
 }
 
@@ -73,5 +72,19 @@ pub(crate) fn write(buffer: &Buffer, offset: usize, bytes: &[u8]) {
     // SAFETY: shared storage is `length()` writable bytes, and the range was checked above.
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr().add(offset), bytes.len());
+    }
+}
+
+pub(crate) fn copy(from: &Buffer, into: &Buffer, range: Range<usize>) {
+    let length = from.length().min(into.length());
+    assert!(
+        range.start <= range.end && range.end <= length,
+        "copy past the end of a GPU buffer"
+    );
+    let [from, into] = [from, into].map(|buffer| buffer.contents().cast::<u8>());
+    // SAFETY: two buffers never overlap, and the range is inside both.
+    unsafe {
+        let (from, into) = (from.add(range.start), into.add(range.start));
+        into.copy_from_nonoverlapping(from, range.len());
     }
 }

@@ -7,6 +7,7 @@ mod adaptive;
 pub mod appkit;
 mod boxes;
 mod clock;
+mod columns;
 mod fence;
 pub mod fonts;
 mod gpu;

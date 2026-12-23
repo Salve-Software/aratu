@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ptr::NonNull;
 
 use aratu_render::{
-    LayerConstants, SceneRenderer, Shader, Staging, SyncStats, TexelFormat, Viewport, quad_indices,
+    LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
 };
 use aratu_scene::{AtlasRegion, Rgba, Scene};
 use objc2::Message;
@@ -10,13 +10,14 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBlendFactor, MTLBlitCommandEncoder, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder,
-    MTLCommandQueue, MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat,
+    MTLBlendFactor, MTLBuffer, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
+    MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat,
     MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder, MTLRenderPassDescriptor,
     MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLStorageMode,
     MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
+use crate::columns::Columns;
 use crate::gpu::{Buffer, Commands, Error, Gpu, is_done, shared_buffer, write};
 
 type Pipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
@@ -177,12 +178,6 @@ impl FramesInFlight {
     }
 }
 
-struct BufferCopy {
-    from: (Buffer, usize),
-    into: (Buffer, usize),
-    bytes: usize,
-}
-
 pub(crate) struct Texture {
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
     bytes_per_texel: usize,
@@ -193,8 +188,6 @@ pub(crate) struct MetalGpu {
     pipelines: Pipelines,
     index_buffer: Buffer,
     frames: FramesInFlight,
-    staging: Staging<Buffer>,
-    copies: Vec<BufferCopy>,
 }
 
 impl MetalGpu {
@@ -208,15 +201,7 @@ impl MetalGpu {
             pipelines,
             index_buffer,
             frames: FramesInFlight::default(),
-            staging: Staging::default(),
-            copies: Vec::new(),
         })
-    }
-
-    fn reclaim_staging(&mut self) {
-        self.frames.update();
-        let done = self.frames.completed;
-        self.staging.reclaim(|frame| frame > done);
     }
 }
 
@@ -227,7 +212,7 @@ pub(crate) struct Target {
 
 impl aratu_render::Gpu for MetalGpu {
     type Error = Error;
-    type Columns = Buffer;
+    type Columns = Columns;
     type Texture = Texture;
     type Target = Target;
     type Pass<'a> = PassEncoder<'a>;
@@ -240,23 +225,18 @@ impl aratu_render::Gpu for MetalGpu {
         frame > self.frames.completed
     }
 
-    fn columns(&mut self, bytes: u64) -> Result<Buffer, Error> {
-        shared_buffer(&self.device, bytes as usize)
+    fn columns(&mut self, bytes: u64) -> Result<Columns, Error> {
+        Ok(Columns::new(shared_buffer(&self.device, bytes as usize)?))
     }
 
-    fn write(&mut self, columns: &Buffer, at: u64, bytes: &[u8]) {
-        write(columns, at as usize, bytes);
+    fn write(&mut self, columns: &Columns, at: u64, bytes: &[u8]) {
+        columns.write(at as usize, bytes);
     }
 
-    fn stage_write(&mut self, columns: &Buffer, at: u64, bytes: &[u8]) -> Result<(), Error> {
-        let make = |size: u64| shared_buffer(&self.device, size as usize);
-        let (buffer, start) = self.staging.reserve(bytes.len() as u64, make)?;
-        write(buffer, start as usize, bytes);
-        self.copies.push(BufferCopy {
-            from: (buffer.clone(), start as usize),
-            into: (columns.clone(), at as usize),
-            bytes: bytes.len(),
-        });
+    fn stage_write(&mut self, columns: &Columns, at: u64, bytes: &[u8]) -> Result<(), Error> {
+        let make = |length: usize| shared_buffer(&self.device, length);
+        columns.swap_for_a_free_copy(self.frames.completed, make)?;
+        columns.write(at as usize, bytes);
         Ok(())
     }
 
@@ -305,22 +285,8 @@ impl aratu_render::Gpu for MetalGpu {
         clear: Rgba,
         draw: impl FnOnce(&mut PassEncoder<'_>),
     ) -> Result<(), Error> {
-        self.staging.seal(self.frames.next_frame());
+        let frame = self.frames.next_frame();
         self.frames.commands.push_back(target.commands.clone());
-        let copying = (!self.copies.is_empty())
-            .then(|| target.commands.blitCommandEncoder())
-            .flatten();
-        if let Some(encoder) = copying {
-            for BufferCopy { from, into, bytes } in self.copies.drain(..) {
-                // SAFETY: both ranges are inside their buffers, which the encoder retains.
-                unsafe {
-                    encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
-                        &from.0, from.1, &into.0, into.1, bytes,
-                    );
-                }
-            }
-            encoder.endEncoding();
-        }
 
         let pass = clearing_pass(&target.texture, clear);
         let Some(encoder) = target.commands.renderCommandEncoderWithDescriptor(&pass) else {
@@ -330,6 +296,7 @@ impl aratu_render::Gpu for MetalGpu {
             encoder: &encoder,
             pipelines: &self.pipelines,
             index_buffer: &self.index_buffer,
+            frame,
         });
         encoder.endEncoding();
         Ok(())
@@ -340,6 +307,7 @@ pub(crate) struct PassEncoder<'a> {
     encoder: &'a Encoder,
     pipelines: &'a Pipelines,
     index_buffer: &'a Buffer,
+    frame: u64,
 }
 
 impl aratu_render::Pass<MetalGpu> for PassEncoder<'_> {
@@ -364,12 +332,13 @@ impl aratu_render::Pass<MetalGpu> for PassEncoder<'_> {
         (self.encoder).setRenderPipelineState(&self.pipelines.0[shader as usize]);
     }
 
-    fn columns(&mut self, columns: &Buffer) {
-        let styles = objc2_metal::MTLBuffer::length(&**columns) / 2;
+    fn columns(&mut self, columns: &Columns) {
+        let columns = columns.drawn_by(self.frame);
+        let styles = columns.length() / 2;
         // SAFETY: the encoder retains the buffer, and its halves are the two columns.
         unsafe {
-            (self.encoder).setVertexBuffer_offset_atIndex(Some(columns), 0, RECTS);
-            (self.encoder).setVertexBuffer_offset_atIndex(Some(columns), styles, STYLES);
+            (self.encoder).setVertexBuffer_offset_atIndex(Some(&columns), 0, RECTS);
+            (self.encoder).setVertexBuffer_offset_atIndex(Some(&columns), styles, STYLES);
         }
     }
 
@@ -415,10 +384,7 @@ impl QuadRenderer {
 
     /// Frees the GPU memory of the scene; the next `sync` uploads everything again.
     pub fn release(&mut self) {
-        let api = self.0.gpu_mut();
-        api.frames.wait();
-        api.copies.clear();
-        api.staging.free();
+        self.0.gpu_mut().frames.wait();
         self.0.release();
     }
 
@@ -445,7 +411,7 @@ impl QuadRenderer {
         target: &ProtocolObject<dyn MTLTexture>,
         clear: Rgba,
     ) -> u32 {
-        self.0.gpu_mut().reclaim_staging();
+        self.0.gpu_mut().frames.update();
         let target = Target {
             commands: commands.retain(),
             texture: target.retain(),
