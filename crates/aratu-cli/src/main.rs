@@ -69,6 +69,16 @@ enum Command {
         #[arg(long, help = "Build what the store takes: an `.aab` or an `.ipa`")]
         store: bool,
     },
+    #[command(about = "Puts the names of functions in the report of a crash")]
+    Symbolicate {
+        #[arg(help = "A tombstone or a part of logcat, or an `.ips` file of Apple")]
+        report: PathBuf,
+        #[arg(
+            long,
+            help = "The symbols of the build [default: those that `build` left in `target`]"
+        )]
+        symbols: Vec<PathBuf>,
+    },
     #[command(about = "Lists the devices, simulators and emulators")]
     Devices,
     #[command(about = "Checks the tools that each platform needs")]
@@ -123,6 +133,7 @@ fn execute(command: Command) -> Result<()> {
             println!("{}", path.display());
             Ok(())
         }
+        Command::Symbolicate { report, symbols } => symbols::symbolicate(&report, &symbols),
         Command::Devices => {
             for device in device::all() {
                 println!("{device:#}");

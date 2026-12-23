@@ -11,12 +11,14 @@ name = "aratu"
 path = "src/main.rs"
 
 [dependencies]
+addr2line = { version = "0.27", default-features = false, features = ["loader", "rustc-demangle"] }
 anyhow = "1"
 aratu-dev.workspace = true
 aratu-image.workspace = true
 cargo_metadata = "0.23"
 clap = { version = "4.5", features = ["derive"] }
 notify = "8"
+object = { version = "0.40", default-features = false, features = ["elf", "macho", "std"] }
 plist = "1"
 png.workspace = true
 serde.workspace = true
