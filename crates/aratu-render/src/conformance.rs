@@ -118,6 +118,7 @@ macro_rules! conformance_tests {
             a_clipped_layer_paints_only_inside_its_clip
             the_clip_stays_put_when_its_layer_moves
             layers_paint_in_the_scene_order_and_leave_when_removed
+            layers_that_change_places_cover_each_other_the_other_way
             a_layer_fades_everything_in_it
             a_layer_faded_out_costs_no_draw_call
             a_scaled_layer_grows_around_its_pivot

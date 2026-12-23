@@ -101,6 +101,26 @@ pub fn layers_paint_in_the_scene_order_and_leave_when_removed<S: TestBackend>() 
     assert_eq!(shot.at(4, 4), RED);
 }
 
+pub fn layers_that_change_places_cover_each_other_the_other_way<S: TestBackend>() {
+    let Some(mut stage) = S::open(64, 64, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let [left, right] = [(0.0, RED), (16.0, BLUE)].map(|(x, color)| {
+        let layer = scene.push_layer();
+        let rect = Rect::new(x, 0.0, 48.0, 64.0);
+        scene[layer].quads.insert(rect, QuadStyle::fill(color));
+        layer
+    });
+    stage.sync(&mut scene);
+    assert_eq!(stage.screenshot(WHITE).at(32, 32), BLUE);
+
+    scene.arrange(&[right, left]);
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(WHITE);
+    assert_eq!([shot.at(32, 32), shot.at(60, 32)], [RED, BLUE]);
+}
+
 pub fn a_layer_fades_everything_in_it<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;

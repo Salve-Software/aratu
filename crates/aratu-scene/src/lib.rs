@@ -101,6 +101,19 @@ impl Scene {
         self.reordered = true;
     }
 
+    /// Gives layers a new paint order among themselves, in the places they have among the others.
+    pub fn arrange(&mut self, layers: &[LayerId]) {
+        let mut is_listed = vec![false; self.layers.len()];
+        for layer in layers {
+            is_listed[layer.index()] = true;
+        }
+        let places = self.order.iter_mut().filter(|id| is_listed[id.index()]);
+        for (place, layer) in places.zip(layers) {
+            self.reordered |= place != layer;
+            *place = *layer;
+        }
+    }
+
     fn allocate(&mut self) -> LayerId {
         self.reordered = true;
         if let Some(slot) = self.free.pop() {
@@ -392,6 +405,20 @@ mod tests {
         assert_eq!(under, top, "the freed id is given out again");
         assert_eq!(scene.order(), [under, bottom, middle]);
         assert!(scene[under].quads.is_empty());
+    }
+
+    #[test]
+    fn layers_change_places_among_the_ones_that_stay() {
+        let mut scene = Scene::new();
+        let [first, second, third, fourth] = std::array::from_fn(|_| scene.push_layer());
+        scene.take_reorder();
+
+        scene.arrange(&[fourth, second]);
+        assert_eq!(scene.order(), [first, fourth, third, second]);
+        assert!(scene.take_reorder());
+
+        scene.arrange(&[fourth, second]);
+        assert!(!scene.take_reorder(), "they are in that order already");
     }
 
     #[test]
