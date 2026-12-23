@@ -36,7 +36,7 @@ compiled against it and run by `cargo test`.
   a text is copied on each side of the call.
 - **Values as `void *` with functions to compare and to release them.** It is what a language with
   its own memory can do better by itself.
-- **`cbindgen`.** It writes the declarations of 14 functions, and not what they are for.
+- **`cbindgen`.** It writes the declarations of 13 functions, and not what they are for.
 
 ## Consequences
 

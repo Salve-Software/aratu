@@ -42,7 +42,7 @@ compare what a screen says, not its pixels.
 | ------- | ----------- | ----------------------------------------------------------- |
 | Rust    | 1.95        | stable, and never newer than the one of three months before |
 | iOS     | 16.0        |                                                             |
-| Android | 11 (API 30) | with Vulkan 1.1, on `arm64-v8a`                             |
+| Android | 11 (API 30) | with Vulkan 1.0, on `arm64-v8a`                             |
 | macOS   | 13.0        |                                                             |
 
 ## How it is checked
