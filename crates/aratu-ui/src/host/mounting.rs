@@ -227,6 +227,9 @@ impl Host {
         if let Some(pinch) = handlers.pinch {
             self.handlers.pinches.insert(node, pinch);
         }
+        if handlers.contains_drags {
+            self.handlers.drag_containers.insert(node);
+        }
         if let Some(reference) = handlers.reference {
             reference.set(self.node_ref(node));
         }
@@ -287,6 +290,7 @@ impl Host {
         self.handlers.steps.remove(&node);
         self.handlers.pans.remove(&node);
         self.handlers.pinches.remove(&node);
+        self.handlers.drag_containers.remove(&node);
         self.exits.layout_animations.remove(&node);
         self.exits.transitions.remove(&node);
     }

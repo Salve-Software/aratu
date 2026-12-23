@@ -1,7 +1,7 @@
 //! The gesture handlers of the elements.
 
 use aratu_scene::Scene;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::pans::{Pan, PanSpec};
 use super::targets::TapPosition;
@@ -52,6 +52,7 @@ pub(crate) struct GestureHandlers {
     pub(crate) steps: FxHashMap<usize, StepHandler>,
     pub(crate) pans: FxHashMap<usize, PanSpec>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
+    pub(crate) drag_containers: FxHashSet<usize>,
 }
 
 pub(crate) fn call<H>(

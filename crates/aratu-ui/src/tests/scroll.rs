@@ -497,3 +497,14 @@ fn a_wheel_goes_on_to_the_list_around_only_after_a_pause() {
     assert_eq!(turn(&mut lists, 30.0, 400), (40.0, 30.0), "another one");
     clock::set_override(None);
 }
+
+#[test]
+fn a_list_that_contains_its_drags_never_moves_the_one_around_it() {
+    let mut lists = Lists::new(Element::contain_drags);
+    assert_eq!(lists.drag(55.0, 5.0), (40.0, 0.0));
+    assert_eq!(lists.drag(55.0, 25.0), (40.0, 0.0));
+    assert_eq!(lists.wheel(30.0), (40.0, 0.0));
+    let mut lists = Lists::new(|list| row().shrink(0.0).contain_drags().child(list.width(100.0)));
+    assert_eq!(lists.drag(55.0, 5.0), (40.0, 0.0), "or one inside of it");
+    assert_eq!(lists.drag(55.0, 25.0), (40.0, 0.0));
+}

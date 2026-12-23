@@ -127,6 +127,9 @@ impl Host {
                 return Some(DragTarget::Pane(scrolled));
             }
             at_its_end = at_its_end.or(scrolled);
+            if self.handlers.drag_containers.contains(&node) {
+                return at_its_end.map(DragTarget::Pane);
+            }
         }
         at_its_end
             .or_else(|| self.scrollable_along(pane?, axis))
@@ -139,6 +142,9 @@ impl Host {
             let scrolled = self.scroll_along(node, axis);
             if scrolled.is_some_and(|scrolled| self.can_scroll(scrolled, -by)) {
                 return scrolled;
+            }
+            if self.handlers.drag_containers.contains(&node) {
+                break;
             }
         }
         Some(innermost)

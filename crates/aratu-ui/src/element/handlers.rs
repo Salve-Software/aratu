@@ -19,6 +19,7 @@ pub(crate) struct Handlers {
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) step: Option<StepHandler>,
     pub(crate) reference: Option<ElementRef>,
+    pub(crate) contains_drags: bool,
 }
 
 impl Handlers {
@@ -78,6 +79,13 @@ impl Element {
             when: Box::new(when),
             handler: Box::new(handler),
         });
+        self
+    }
+
+    /// Keeps the drags and the wheel over the element from moving what is around it. A list at its
+    /// end or a map inside of a page can use it.
+    pub fn contain_drags(mut self) -> Self {
+        self.handlers.get_or_insert_default().contains_drags = true;
         self
     }
 

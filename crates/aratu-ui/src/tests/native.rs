@@ -276,14 +276,17 @@ fn a_view_is_told_the_drags_that_move_what_is_around_it() {
         .child(view().size(50.0, 20.0))
         .child(row().height(height));
     let swiped = row().on_pan(PanAxis::Horizontal, |_| {});
+    let map = view().size(50.0, 20.0).contain_drags();
     let root = column()
         .child(list)
         .child(swiped.child(view().size(50.0, 20.0)))
-        .child(view().size(50.0, 20.0));
+        .child(view().size(50.0, 20.0))
+        .child(row().on_pan(PanAxis::Any, |_| {}).child(map));
     let mut scene = open(root);
     assert_eq!(directions_around(0), [""; 0], "the list is short");
     assert_eq!(directions_around(1), ["left", "right"]);
     assert_eq!(directions_around(2), [""; 0], "nothing around it moves");
+    assert_eq!(directions_around(3), [""; 0], "it keeps them");
     assert_eq!(directions_around(9), [""; 0], "there is no such view");
 
     height.set(500.0);
