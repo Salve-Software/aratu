@@ -48,6 +48,7 @@ pub(crate) struct Project {
     pub(crate) icon: Option<PathBuf>,
     pub(crate) links: BTreeSet<String>,
     pub(crate) target_directory: PathBuf,
+    pub(crate) dependencies: BTreeSet<String>,
     pub(crate) sources: Vec<PathBuf>,
     pub(crate) java: Vec<PathBuf>,
     pub(crate) resources: Vec<PathBuf>,
@@ -75,6 +76,7 @@ impl Project {
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             links: settings.links,
             target_directory: metadata.target_directory.clone().into(),
+            dependencies: BTreeSet::new(),
             sources: Vec::new(),
             java: Vec::new(),
             resources: Vec::new(),
@@ -92,6 +94,7 @@ impl Project {
     fn add(&mut self, package: &Package) -> Result<()> {
         let directory = directory_of(package);
         let settings = settings_of(package)?;
+        self.dependencies.insert(package.name.to_string());
         self.permissions.extend(settings.android.permissions);
         self.ios_info.extend(settings.ios.info);
         let java = settings.android.java.map(|java| directory.join(java));
@@ -251,6 +254,7 @@ pub(crate) mod tests {
             icon: None,
             links: BTreeSet::new(),
             target_directory: "target".into(),
+            dependencies: BTreeSet::new(),
             sources: Vec::new(),
             java: Vec::new(),
             resources: Vec::new(),

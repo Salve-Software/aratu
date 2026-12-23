@@ -8,10 +8,11 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{Artifact, Message, TargetKind};
 
-use crate::command;
 use crate::project::Project;
+use crate::{command, sqlite};
 
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Toolchain {
     pub(crate) target: Option<&'static str>,
@@ -65,6 +66,9 @@ impl Toolchain {
     ) -> Result<PathBuf> {
         let mut command = self.command(project, output);
         command.args(["--profile", profile]);
+        if project.dependencies.contains(sqlite::PACKAGE) {
+            command.args(["--config", &sqlite::optimize_for_size(profile)]);
+        }
         Ok(self.build(command, project, output)?.file)
     }
 

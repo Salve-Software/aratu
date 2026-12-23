@@ -15,6 +15,7 @@ mod output;
 mod project;
 mod run;
 mod session;
+mod sqlite;
 mod watch;
 
 use std::path::PathBuf;

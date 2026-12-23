@@ -12,6 +12,7 @@ use anyhow::Result;
 
 use crate::cargo::{Output, Toolchain};
 use crate::project::Project;
+use crate::sqlite;
 
 use apk::Contents;
 use sdk::{Sdk, tool};
@@ -48,6 +49,7 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
         environment: vec![
             (format!("CC_{variable}"), clang),
             (format!("AR_{variable}"), tool(&compilers, "llvm-ar")),
+            (sqlite::FLAGS_VARIABLE.into(), sqlite::flags().into()),
         ],
         link_arguments: vec!["-Wl,--pack-dyn-relocs=relr".into(), "-Wl,--icf=all".into()],
     })
