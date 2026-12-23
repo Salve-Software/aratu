@@ -20,6 +20,8 @@ use objc2_core_graphics::{
     CGInterpolationQuality, CGPath, CGPathElement, CGPathElementType, kCGColorSpaceSRGB,
 };
 
+use crate::breaks::line_breaks;
+
 const SYSTEM_FONT: u32 = 2;
 const DEFAULT_ORIENTATION: u32 = 0;
 const ITALIC_TRAIT: i32 = 1;
@@ -41,6 +43,7 @@ pub const PLATFORM: Platform = Platform {
     find_design: Some(find_design),
     weight_axis: Some(weight_axis),
     installed_fonts: None,
+    line_breaks: Some(line_breaks),
 };
 
 #[link(name = "CoreText", kind = "framework")]

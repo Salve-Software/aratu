@@ -4,6 +4,7 @@
 
 mod access;
 mod activity;
+mod breaks;
 mod bridge;
 mod choreographer;
 mod commit;

@@ -6,6 +6,8 @@ use std::ptr::NonNull;
 
 use aratu_fonts::{Design, FaceId, FontSource, Platform};
 
+use crate::breaks::line_breaks;
+
 const DEFAULT_FAMILY: &CStr = c"sans-serif";
 const MAX_WEIGHT: u16 = 1_000;
 
@@ -18,6 +20,7 @@ pub const PLATFORM: Platform = Platform {
     find_design: Some(find_design),
     weight_axis: None,
     installed_fonts: None,
+    line_breaks: Some(line_breaks),
 };
 
 fn find_design(

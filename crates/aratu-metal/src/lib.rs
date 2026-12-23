@@ -6,6 +6,7 @@ mod adaptive;
 #[cfg(target_os = "macos")]
 pub mod appkit;
 mod boxes;
+mod breaks;
 mod clock;
 mod columns;
 mod fence;

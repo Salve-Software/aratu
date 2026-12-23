@@ -125,6 +125,24 @@ fn a_line_is_as_wide_as_the_system_sets_it() {
 }
 
 #[test]
+fn a_line_without_spaces_may_break_between_its_words() {
+    let find_breaks = PLATFORM.line_breaks.expect("a dictionary");
+    let words = |line: &str| {
+        let mut ends = find_breaks(line);
+        ends.push(line.len());
+        let parts = ends
+            .windows(2)
+            .map(|ends| line[ends[0]..ends[1]].to_owned());
+        parts.collect::<Vec<_>>()
+    };
+    assert_eq!(words("ภาษาไทย เป็น"), ["ภาษา", "ไทย ", "เป็น"]);
+    assert_eq!(words("👍🏽 ພາສາລາວ"), ["👍🏽 ", "ພາສາ", "ລາວ"]);
+    assert_eq!(words("ភាសាកំណើត"), ["ភាសា", "កំណើត"]);
+    assert_eq!(words("မြန်မာဘာသာစကား"), ["မြန်မာဘာသာ", "စကား"]);
+    assert!(words("").is_empty());
+}
+
+#[test]
 fn text_of_any_script_is_as_wide_as_the_system_sets_it() {
     let texts = [
         "漢字",

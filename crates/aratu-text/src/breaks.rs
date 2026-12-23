@@ -1,5 +1,7 @@
 //! Line break opportunities (UAX #14), with a fast path for plain ASCII and Latin text.
 
+use aratu_fonts::FindBreaks;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Segment {
     pub start: usize,
@@ -40,25 +42,48 @@ fn is_plain(byte: u8) -> bool {
     matches!(byte, b' '..=b'~' | 0x80..=0xbf | 0xc3..=0xc9 | 0xce..=0xd1)
 }
 
-pub(crate) fn segments(line: &str, mut each: impl FnMut(Segment)) {
+// Thai, Lao, Burmese and Khmer: only a dictionary tells where one word ends and the next begins.
+fn is_unspaced(letter: char) -> bool {
+    matches!(letter, '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}')
+}
+
+pub(crate) fn segments(line: &str, find_breaks: Option<FindBreaks>, mut each: impl FnMut(Segment)) {
     let all = |bytes: &[u8]| bytes.iter().fold(true, |all, byte| all & is_plain(*byte));
     if line.as_bytes().chunks(32).all(all) {
         plain_segments(line, each);
-    } else {
-        let mut start = 0;
-        for (end, _) in unicode_linebreak::linebreaks(line) {
-            if !joins_punctuation(line, end) {
-                let solid = line[start..end].trim_end_matches(char::is_whitespace);
-                let blank = start + solid.len();
-                each(Segment {
-                    start,
-                    blank_start: blank,
-                    end,
-                });
-                start = end;
-            }
-        }
+        return;
     }
+    let mut ends_of_words = ends_of_unspaced_words(line, find_breaks)
+        .into_iter()
+        .peekable();
+    let mut start = 0;
+    for (end, _) in unicode_linebreak::linebreaks(line) {
+        if joins_punctuation(line, end) {
+            continue;
+        }
+        let blank = start + line[start..end].trim_end_matches(char::is_whitespace).len();
+        while let Some(word) = ends_of_words.next_if(|at| *at < blank) {
+            each(Segment {
+                start,
+                blank_start: word,
+                end: word,
+            });
+            start = word;
+        }
+        each(Segment {
+            start,
+            blank_start: blank,
+            end,
+        });
+        start = end;
+    }
+}
+
+fn ends_of_unspaced_words(line: &str, find_breaks: Option<FindBreaks>) -> Vec<usize> {
+    let find_breaks = find_breaks.filter(|_| line.contains(is_unspaced));
+    let mut breaks = find_breaks.map_or(Vec::new(), |find_breaks| find_breaks(line));
+    breaks.retain(|at| is_between(line, *at, is_unspaced));
+    breaks
 }
 
 fn plain_segments(line: &str, mut each: impl FnMut(Segment)) {
@@ -95,13 +120,12 @@ fn plain_segments(line: &str, mut each: impl FnMut(Segment)) {
 }
 
 fn joins_punctuation(line: &str, at: usize) -> bool {
-    if at == 0 || at >= line.len() {
-        return false;
-    }
-    let before = line[..at].chars().next_back();
-    let after = line[at..].chars().next();
-    let around = before.zip(after);
-    around.is_some_and(|(a, b)| a.is_ascii_punctuation() && b.is_ascii_punctuation())
+    is_between(line, at, |letter| letter.is_ascii_punctuation())
+}
+
+fn is_between(line: &str, at: usize, kind: fn(char) -> bool) -> bool {
+    let sides = line.split_at_checked(at);
+    sides.is_some_and(|(before, after)| before.ends_with(kind) && after.starts_with(kind))
 }
 
 #[cfg(test)]
@@ -129,6 +153,43 @@ mod tests {
         let mut parts = Vec::new();
         plain_segments(line, |part| parts.push(part));
         parts
+    }
+
+    fn parts(line: &str, find_breaks: Option<FindBreaks>) -> Vec<&str> {
+        let mut parts = Vec::new();
+        segments(line, find_breaks, |part| {
+            assert!(line[part.blank_start..part.end].trim().is_empty());
+            parts.push(&line[part.start..part.end]);
+        });
+        assert_eq!(parts.concat(), line);
+        parts
+    }
+
+    #[test]
+    fn a_dictionary_breaks_words_that_have_no_space_between() {
+        let every_letter: FindBreaks = |line| line.char_indices().map(|(at, _)| at).collect();
+        let line = "กขค, abc漢 (ก2) ខ្ម";
+        assert_eq!(parts(line, None), ["กขค, ", "abc", "漢 ", "(ก2) ", "ខ្ម"]);
+        assert_eq!(
+            parts(line, Some(every_letter)),
+            ["ก", "ข", "ค, ", "abc", "漢 ", "(ก2) ", "ខ", "្", "ម"],
+            "only between two letters of such a language"
+        );
+    }
+
+    #[test]
+    fn a_dictionary_is_not_asked_about_other_languages() {
+        let unwanted: FindBreaks = |line| panic!("asked about {line:?}");
+        for line in [
+            "a crab",
+            "漢字かな",
+            "한국어 텍스트",
+            "مرحبا بالعالم",
+            "हिन्दी में",
+            "👍🏽 ok",
+        ] {
+            assert!(!parts(line, Some(unwanted)).is_empty());
+        }
     }
 
     #[test]

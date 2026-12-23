@@ -71,7 +71,8 @@ The goals beyond the phases:
 - [x] Right to left in the word cache, and one engine for every script (ADR-0059)
 - [x] Every script as wide as Core Text sets it, and drawn also where no library reads the font
   (ADR-0059)
-- [ ] Line breaks inside Thai, Lao and Khmer, from a dictionary
+- [x] Line breaks between Thai, Lao, Burmese and Khmer words, by the system's dictionaries
+  (ADR-0059)
 - [x] Fonts an app brings with it (ADR-0059)
 - [x] Parts of a text in bold, in a color, as links, with icons among them (ADR-0063)
 - [ ] Such a text selected, and written in

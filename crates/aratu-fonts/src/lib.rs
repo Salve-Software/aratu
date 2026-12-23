@@ -54,6 +54,9 @@ pub type WeightAxis = fn(u16) -> f32;
 /// Returns the system font of a design, given a weight, italic and an optional size.
 pub type FindDesign = fn(Design, u16, bool, Option<f32>) -> Option<FontSource>;
 
+/// Returns the byte offsets at which a text may be divided, in order.
+pub type FindBreaks = fn(&str) -> Vec<usize>;
+
 /// The text functions of a platform; each one is optional.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Platform {
@@ -64,6 +67,24 @@ pub struct Platform {
     pub emoji_metrics: Option<EmojiMetrics>,
     pub find_design: Option<FindDesign>,
     pub installed_fonts: Option<fn() -> Vec<PathBuf>>,
+    /// Where lines may break. Only asked for languages written without spaces between words.
+    pub line_breaks: Option<FindBreaks>,
+}
+
+/// Converts offsets in UTF-16, given in order, into offsets in bytes.
+pub fn utf16_to_bytes(text: &str, offsets: impl IntoIterator<Item = usize>) -> Vec<usize> {
+    let mut letters = text.chars();
+    let (mut units, mut bytes) = (0, 0);
+    let to_bytes = |offset| {
+        while units < offset
+            && let Some(letter) = letters.next()
+        {
+            units += letter.len_utf16();
+            bytes += letter.len_utf8();
+        }
+        bytes
+    };
+    offsets.into_iter().map(to_bytes).collect()
 }
 
 /// The designs of system font other than the default one.

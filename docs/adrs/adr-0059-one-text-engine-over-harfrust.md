@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -36,19 +36,27 @@ a weight and an optical size, and glyphs are known by their cut. HarfRust 0.16 s
 model of `read-fonts`, which it is made on, has the character map, metrics, outlines and color glyphs.
 Mapping a file is the one `unsafe` call, in a crate for it (`aratu-fonts`).
 
-**The platform names the font, and is asked for what the font does not tell.** `Platform` is seven
+**The platform names the font, and is asked for what the font does not tell.** `Platform` is eight
 functions, each of which a system may not have:
 
-- `locate` names the fonts for a text in a weight, a slant and a size: the file, which of its fonts
-  by index or PostScript name, and where along its axes. Core Text and `AFontMatcher` answer it.
+- `find_fallback` names the fonts for a text in a weight, a slant and a size: the file, which of its
+  fonts by index or PostScript name, and where along its axes. Core Text and `AFontMatcher` answer it.
 - `outline` tells the outline of a glyph, for a font that has none we read. Core Text does.
 - `paint` draws a color glyph, for the format of iOS.
-- `emoji` tells how large its emoji are in text of a size, and how far under the baseline.
-- `designed` names the system's font of a design, monospaced, serif or rounded, as `locate` does.
-- `weigh` tells where along its axis the interface font has a weight: San Francisco has "medium" at
-  510, "semibold" at 590 and "heavy" at 860.
-- `installed` lists the font files, for systems with no such answers. Linux and Windows look through
-  them for the font with the most of what is missing, nearest in weight.
+- `emoji_metrics` tells how large its emoji are in text of a size, and how far under the baseline.
+- `find_design` names the system's font of a design, monospaced, serif or rounded, as
+  `find_fallback` does.
+- `weight_axis` tells where along its axis the interface font has a weight: San Francisco has
+  "medium" at 510, "semibold" at 590 and "heavy" at 860.
+- `installed_fonts` lists the font files, for systems with no such answers. Linux and Windows look
+  through them for the font with the most of what is missing, nearest in weight.
+- `line_breaks` tells where a line may break in a language written without spaces between words.
+
+**The dictionaries are the system's** (version 1.4). Unicode leaves it to a dictionary where a line
+breaks in Thai, Lao, Burmese and Khmer. Only a line with such letters is asked about, once, when it
+is laid out, and only the breaks between two such letters are taken. Each word then comes from the
+cache like any other. `CFStringTokenizer` answers on Apple systems, and on Android the system's ICU,
+which the NDK has since Android 12. Its Java class answers on Android 11.
 
 **Fonts an app brings come before the interface font.** A `FontFamily` is the bytes of its files,
 which `include_bytes!` has at build time. An app names one for all its texts (`Config::font`) or for
@@ -97,6 +105,9 @@ fortieth of the size lower than macOS. Italics are San Francisco's own, no longe
   would then say nothing on Android, in the only monospaced font it has.
 - **Asking the platform to draw such glyphs instead of telling their outlines.** It would leave two
   rasterizers with other edges side by side in a line.
+- **Android's dictionaries through Java alone.** One way for every version, but a label of one word
+  takes 11 µs on the emulator, where the native library takes 0.45.
+- **Dictionaries of our own**, as ICU4X has. Each app would carry what every phone already has.
 
 ## Consequences
 
@@ -147,8 +158,11 @@ from.
 An analysis for each line that runs both ways is made anew on every change of it. A long text with a
 right-to-left letter anywhere asks for carets the longer way in all of its rows.
 
-Text in Thai, Lao or Khmer breaks only at spaces, as before, for want of a dictionary. A letter
-spacing is added inside joined Arabic letters too.
+A label of one Thai word takes 0.48 µs with the dictionary and 0.15 without, and a line of 110 letters
+6.6 µs and 2.0 (MacBook M4, `--release`). Lines in Chinese, Arabic and Hindi take as long as before.
+On Linux and Windows, which have no dictionary, such a text breaks only at its spaces.
+
+A letter spacing is added inside joined Arabic letters too.
 
 `outline` and `paint` open the font from its file. A name in a file with 268 instances takes Core
 Text 3 ms, once.
@@ -162,6 +176,7 @@ with no way to ask it not to. Such a font is shown to it without its `trak` tabl
   [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
   [ADR-0038](adr-0038-the-interface-font-at-its-size.md),
   [ADR-0058](adr-0058-glyphs-drawn-by-a-rasterizer-of-our-own.md)
-- `crates/aratu-text/src/fonts.rs`, `crates/aratu-text/src/lines.rs`, `crates/aratu-fonts/src/lib.rs`,
-  `crates/aratu-metal/src/fonts.rs`
-- [UAX #9](https://www.unicode.org/reports/tr9/), the Unicode bidirectional algorithm
+- `crates/aratu-text/src/fonts.rs`, `crates/aratu-text/src/lines.rs`, `crates/aratu-text/src/breaks.rs`,
+  `crates/aratu-fonts/src/lib.rs`, `crates/aratu-metal/src/fonts.rs`, `crates/aratu-android/src/breaks.rs`
+- [UAX #9](https://www.unicode.org/reports/tr9/), the Unicode bidirectional algorithm, and
+  [UAX #14](https://www.unicode.org/reports/tr14/), line breaking

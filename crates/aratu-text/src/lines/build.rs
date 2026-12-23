@@ -114,6 +114,7 @@ impl Lines {
         let first = [self.words.len(), self.glyphs.len()];
         breaks::segments(
             line,
+            shaper.fonts.platform.line_breaks,
             |Segment {
                  start,
                  blank_start: blank,

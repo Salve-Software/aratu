@@ -1,3 +1,4 @@
+use aratu_fonts::Platform;
 use aratu_scene::Scene;
 
 use super::{STYLE, emitted, with_every_font};
@@ -19,6 +20,22 @@ fn the_narrowest_width_is_the_widest_word() {
         60.0,
         "one word a line, \"a wide\" does not fit"
     );
+}
+
+#[test]
+fn a_dictionary_lets_a_text_without_spaces_be_as_narrow_as_its_words() {
+    let mut system = TextSystem::new().with_platform(Platform {
+        line_breaks: Some(|line| line.match_indices("ไทย").map(|(at, _)| at).collect()),
+        ..Platform::default()
+    });
+    let mut paragraph = system.paragraph("ภาษาไทยไทย", STYLE);
+    let words = ["ภาษา", "ไทย"].map(|word| system.measure(word, STYLE, None).0);
+
+    let narrowest = paragraph.min_width();
+    system.set_width(&mut paragraph, Some(narrowest));
+
+    assert_eq!(narrowest, words[0].max(words[1]));
+    assert_eq!(paragraph.extent().1, 60.0, "one word a line");
 }
 
 #[test]
