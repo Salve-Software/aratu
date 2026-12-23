@@ -3,7 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use object::{NameOrOrdinal, Object};
 
 use super::sdk::{Sdk, java_tool};
 use super::{MIN_SDK, manifest, resources};
@@ -11,10 +12,22 @@ use crate::cache::{files_in, remake};
 use crate::command::run;
 use crate::project::Project;
 
+const ENTRY: &[u8] = b"android_main";
+
 pub(super) struct Contents {
     pub(super) libraries: Vec<PathBuf>,
     pub(super) abi: &'static str,
     pub(super) is_debuggable: bool,
+}
+
+pub(super) fn check_entry(library: &Path) -> Result<()> {
+    let data = fs::read(library)?;
+    for export in object::File::parse(&*data)?.exports()? {
+        if export?.name() == NameOrOrdinal::Name(ENTRY) {
+            return Ok(());
+        }
+    }
+    bail!("the app would not start on Android: `src/lib.rs` needs the line `aratu::main!(run);`")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,4 +92,16 @@ fn compile_java(directories: &[PathBuf], sdk: &Sdk, parts: &Path) -> Result<Path
         run(convert.args(files_in(&classes)?)).map(drop)
     })?;
     Ok(parts.join("classes.dex"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_without_an_entry_is_refused_with_the_line_that_it_needs() {
+        let program = std::env::current_exe().expect("this test");
+        let refused = check_entry(&program).expect_err("it is no app");
+        assert!(refused.to_string().contains("aratu::main!(run);"));
+    }
 }

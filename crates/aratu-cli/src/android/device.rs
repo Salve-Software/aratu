@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 use super::apk;
-use super::package::Contents;
+use super::package::{Contents, check_entry};
 use super::sdk::Sdk;
 use super::{ARM, INTEL, abi_of};
 use crate::cargo::{Built, Toolchain};
@@ -178,6 +178,7 @@ fn pack_for_development(
     built: &Built,
     sdk: &Sdk,
 ) -> Result<PathBuf> {
+    check_entry(&built.file)?;
     let directory = built.file.parent().context("a library is in a directory")?;
     let mut libraries = vec![built.file.clone()];
     libraries.extend(built.framework.clone());

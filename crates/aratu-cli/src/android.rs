@@ -68,6 +68,7 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
 pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result<PathBuf> {
     let sdk = Sdk::find()?;
     let library = toolchain(ARM)?.build_for_release(project, Output::Library, profile)?;
+    package::check_entry(&library)?;
     let directory = library.parent().unwrap_or(Path::new("."));
     let (stripped, names) = split_symbols(project, &sdk, &library, directory)?;
     let contents = Contents {
