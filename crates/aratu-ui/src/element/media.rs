@@ -113,6 +113,7 @@ pub(crate) struct ImageSpec {
 }
 
 /// An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
+#[track_caller]
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(Axis::Horizontal);
     element.media = Some(Box::new(Media::Image(ImageSpec {
@@ -123,6 +124,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
 }
 
 impl Element {
+    #[track_caller]
     pub(crate) fn from_native_view(view: NativeView) -> Self {
         let mut element = flex(Axis::Horizontal);
         element.media = Some(Box::new(Media::NativeView(view)));

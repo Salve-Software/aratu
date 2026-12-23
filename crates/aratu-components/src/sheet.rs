@@ -44,6 +44,7 @@ impl Sheet {
 }
 
 impl From<Sheet> for Element {
+    #[track_caller]
     fn from(sheet: Sheet) -> Self {
         let is_open = sheet.is_open;
         let hidden = signal(if is_open.get_untracked() { 0.0 } else { 1.0 });

@@ -96,6 +96,7 @@ impl<const N: usize> IntoProp<Vec<Span>, Fixed> for [Span; N] {
 }
 
 /// A text made of spans.
+#[track_caller]
 pub fn rich<Kind>(spans: impl IntoProp<Vec<Span>, Kind>) -> Element {
     text_element(TextContent::Spans(Box::new(spans.into_prop().0)), 16.0)
 }

@@ -63,6 +63,7 @@ impl FieldSpec {
 }
 
 /// A one-line text field that edits `value`. It takes the style properties of `text`.
+#[track_caller]
 pub fn text_input(value: Signal<String>) -> Element {
     let mut element = text(String::new());
     let shows = Prop::Reactive(Box::new(move || value.get()));
@@ -71,6 +72,7 @@ pub fn text_input(value: Signal<String>) -> Element {
 }
 
 /// A multiline text field that edits `value` and grows with it, up to `max_lines`.
+#[track_caller]
 pub fn text_area(value: Signal<String>) -> Element {
     let mut element = text_input(value);
     if let Some(field) = &mut element.field {

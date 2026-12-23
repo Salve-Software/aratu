@@ -10,6 +10,7 @@ use crate::{Element, column, show};
 
 /// Shows one of `count` screens. Each is mounted when it is first selected, and stays mounted to
 /// keep its state. Going back from another screen selects the first one.
+#[track_caller]
 pub fn tabs(
     selected: Signal<usize>,
     count: usize,

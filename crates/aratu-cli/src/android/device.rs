@@ -83,6 +83,7 @@ impl AndroidDevice {
         status("Starting", &self);
         sdk.emulator()
             .args(["-avd", &self.name])
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -161,7 +162,7 @@ impl AndroidDevice {
         let mut log = self.adb(sdk);
         log.args(["logcat", "-v", "raw", "--pid", process.trim()]);
         log.args(["-s", "RustStdoutStderr", "AndroidRuntime:E", "DEBUG:F"]);
-        Ok(log.spawn()?)
+        Ok(log.stdin(Stdio::null()).spawn()?)
     }
 }
 

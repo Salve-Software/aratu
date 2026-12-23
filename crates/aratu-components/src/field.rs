@@ -70,6 +70,7 @@ impl TextField {
 }
 
 impl From<TextField> for Element {
+    #[track_caller]
     fn from(field: TextField) -> Self {
         let error = aratu_ui::memo(move || field.error.as_ref().and_then(|error| error()));
         let is_focused = field.is_focused;

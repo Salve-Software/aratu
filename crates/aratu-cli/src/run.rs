@@ -1,8 +1,10 @@
 //! Runs the app on one or more devices, and reloads it when a file is saved.
 
+use std::io::stdin;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -19,6 +21,7 @@ const SAVE_WINDOW: Duration = Duration::from_millis(20);
 
 enum Event {
     Saved(Vec<PathBuf>),
+    Typed(String),
     App(usize, AppEvent),
 }
 
@@ -44,6 +47,12 @@ pub(crate) fn run(project: Project, devices: &[String], once: bool) -> Result<()
         return Ok(());
     }
 
+    let typed = events.clone();
+    thread::spawn(move || {
+        for line in stdin().lines().map_while(Result::ok) {
+            let _ = typed.send(Event::Typed(line));
+        }
+    });
     let _watcher = watch(&project.sources, move |files| {
         let _ = events.send(Event::Saved(files));
     })?;
@@ -88,6 +97,12 @@ impl Reloader {
     fn handle(&mut self, event: Event) -> ControlFlow<()> {
         match event {
             Event::App(number, event) => self.handle_app(number, event),
+            Event::Typed(line) => {
+                if line.trim() == "i" {
+                    self.sessions.iter_mut().for_each(Session::toggle_inspector);
+                }
+                ControlFlow::Continue(())
+            }
             Event::Saved(files) => {
                 if self.saved.is_empty() {
                     self.saved_at = Instant::now();
@@ -131,7 +146,7 @@ impl Reloader {
                 let device = &session.device;
                 status(
                     "Running",
-                    format!("on {device}. It reloads when a file is saved"),
+                    format!("on {device}. It reloads at each save. `i` and Enter to inspect"),
                 );
                 if let Err(reason) = session.connect(stream, &self.project) {
                     error(format!("{reason:#}"));
@@ -142,6 +157,7 @@ impl Reloader {
                 status("Reloaded", format!("{} in {seconds:.2} s", session.device));
             }
             AppEvent::Message(FromApp::Failed(reason)) => error(reason),
+            AppEvent::Message(FromApp::Selected(element)) => status("Selected", element),
             AppEvent::Closed => {
                 session.disconnect();
                 if session.is_closed() {

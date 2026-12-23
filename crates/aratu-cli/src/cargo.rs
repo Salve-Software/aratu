@@ -1,11 +1,13 @@
 //! Builds the app with cargo.
 
+use std::fmt;
 use std::fs;
-use std::io::BufReader;
+use std::io::{BufReader, IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
+use cargo_metadata::diagnostic::DiagnosticLevel;
 use cargo_metadata::{Artifact, Message, TargetKind};
 
 use crate::project::Project;
@@ -38,6 +40,17 @@ pub(crate) struct Built {
     pub(crate) file: PathBuf,
     pub(crate) framework: Option<PathBuf>,
 }
+
+#[derive(Debug)]
+pub(crate) struct BuildErrors(pub(crate) Vec<String>);
+
+impl fmt::Display for BuildErrors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the app does not build")
+    }
+}
+
+impl std::error::Error for BuildErrors {}
 
 impl Toolchain {
     pub(crate) fn build_for_development(
@@ -120,7 +133,12 @@ impl Toolchain {
 
     fn command(&self, project: &Project, output: Output) -> Command {
         let mut command = Command::new("cargo");
-        command.args(["rustc", "--message-format", "json-render-diagnostics"]);
+        let format = if stderr().is_terminal() {
+            "json-diagnostic-rendered-ansi"
+        } else {
+            "json"
+        };
+        command.args(["rustc", "--message-format", format]);
         command.args(["--package", &project.package]);
         match output {
             Output::Executable => command.args(["--bin", &project.package]),
@@ -150,9 +168,19 @@ impl Toolchain {
             .context("cannot run `cargo`")?;
         let messages = BufReader::new(cargo.stdout.take().expect("the output is piped"));
         let (mut file, mut framework) = (None, None);
+        let mut errors = Vec::new();
         for message in Message::parse_stream(messages) {
-            let Message::CompilerArtifact(artifact) = message? else {
-                continue;
+            let artifact = match message? {
+                Message::CompilerArtifact(artifact) => artifact,
+                Message::CompilerMessage(told) => {
+                    let text = told.message.rendered.unwrap_or_default();
+                    eprint!("{text}");
+                    if told.message.level == DiagnosticLevel::Error {
+                        errors.push(without_colors(&text));
+                    }
+                    continue;
+                }
+                _ => continue,
             };
             if artifact.target.name == FRAMEWORK_LIBRARY {
                 framework = dynamic_library(&artifact);
@@ -161,7 +189,7 @@ impl Toolchain {
             }
         }
         if !cargo.wait()?.success() {
-            bail!("the app does not build");
+            bail!(BuildErrors(errors));
         }
         let file = file.with_context(|| format!("cargo built no {output:?}"))?;
         Ok(Built { file, framework })
@@ -178,6 +206,14 @@ impl Output {
     }
 }
 
+fn without_colors(text: &str) -> String {
+    let mut parts = text.split('\x1b');
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |plain, part| {
+        plain + part.split_once('m').map_or("", |(_color, rest)| rest)
+    })
+}
+
 fn dynamic_library(artifact: &Artifact) -> Option<PathBuf> {
     let mut files = artifact.filenames.iter().map(|file| file.as_std_path());
     files.find(|file| is_dynamic_library(file)).map(Into::into)
@@ -186,4 +222,19 @@ fn dynamic_library(artifact: &Artifact) -> Option<PathBuf> {
 fn is_dynamic_library(file: &Path) -> bool {
     let extension = file.extension().and_then(|extension| extension.to_str());
     matches!(extension, Some("dylib" | "so" | "dll"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_is_told_to_the_app_without_the_colors_of_the_terminal() {
+        let colored = "\x1b[1m\x1b[91merror[E0425]\x1b[0m\x1b[1m: cannot find `total`\x1b[0m\n";
+        assert_eq!(
+            without_colors(colored),
+            "error[E0425]: cannot find `total`\n"
+        );
+        assert_eq!(without_colors("a mesma"), "a mesma");
+    }
 }

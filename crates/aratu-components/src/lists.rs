@@ -12,6 +12,7 @@ use crate::theme;
 const CHEVRON: Icon = Icon::new(include_str!("../icons/chevron.svg"));
 
 /// A box for things that belong together.
+#[track_caller]
 pub fn card() -> Element {
     column()
         .padding(16.0)
@@ -22,6 +23,7 @@ pub fn card() -> Element {
 }
 
 /// A thin line between two elements.
+#[track_caller]
 pub fn separator() -> Element {
     row().height(1.0).shrink(0.0).background(theme::border)
 }
@@ -39,6 +41,7 @@ pub struct ListRow {
 }
 
 /// A row with a title, for a list, a menu or a page of settings.
+#[track_caller]
 pub fn list_row<Kind>(title: impl IntoProp<String, Kind>) -> ListRow {
     ListRow {
         title: body(title),
@@ -96,6 +99,7 @@ impl ListRow {
 }
 
 impl From<ListRow> for Element {
+    #[track_caller]
     fn from(list_row: ListRow) -> Self {
         let mut texts = column().flex(1.0).gap(2.0).child(list_row.title);
         if let Some(subtitle) = list_row.subtitle {

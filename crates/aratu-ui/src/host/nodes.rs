@@ -6,6 +6,7 @@ use aratu_layout::{Length, Side, Style, Tree};
 use aratu_scene::{QuadStyle, Rect};
 
 use super::Host;
+use crate::element::source::Source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodeRef {
@@ -36,6 +37,7 @@ pub(super) struct Nodes {
     pub(super) touched: Vec<bool>,
     pub(super) resized: Vec<bool>,
     pub(super) generations: Vec<u32>,
+    pub(super) sources: Vec<Source>,
     pub(super) floor: u32,
     pub(super) free: Vec<usize>,
     pub(super) freed_count: usize,
@@ -71,6 +73,7 @@ impl Host {
         self.panes.of_node.push(None);
         self.panes.moved.push(None);
         self.nodes.generations.push(self.nodes.floor);
+        self.nodes.sources.push(Source::default());
         self.nodes.frames.len() - 1
     }
 

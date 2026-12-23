@@ -49,6 +49,7 @@ impl Switch {
 }
 
 impl From<Switch> for Element {
+    #[track_caller]
     fn from(switch: Switch) -> Self {
         let is_on = switch.is_on;
         let position = signal(place_of(is_on.get_untracked()));

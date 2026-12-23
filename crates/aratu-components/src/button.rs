@@ -86,6 +86,7 @@ impl ButtonState {
     }
 }
 
+#[track_caller]
 pub fn button<Kind>(label: impl IntoProp<String, Kind>) -> Button {
     Button {
         label: text(label),
@@ -137,6 +138,7 @@ impl Button {
 }
 
 impl From<Button> for Element {
+    #[track_caller]
     fn from(button: Button) -> Self {
         let (kind, press) = (button.state.kind, button.state.press);
         let can_be_busy = button.state.busy.is_some();
@@ -200,6 +202,7 @@ pub(crate) fn show_press(press: Signal<f32>, is_down: bool) {
 }
 
 /// An icon to tap. The label is for assistive technologies.
+#[track_caller]
 pub fn icon_button(
     image: Icon,
     label: impl Into<String>,

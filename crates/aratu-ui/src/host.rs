@@ -23,6 +23,8 @@ pub(crate) mod gestures;
 pub(crate) mod glide;
 pub(crate) mod handles;
 pub(crate) mod indicator;
+#[cfg(feature = "inspector")]
+pub(crate) mod inspector;
 mod keyed_rows;
 mod labels;
 pub(crate) mod layout_animation;

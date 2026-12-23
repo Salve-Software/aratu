@@ -4,6 +4,8 @@
 #![expect(unsafe_code, reason = "loads the new versions of the app")]
 
 mod client;
+mod inspector;
+mod problem;
 
 #[cfg(feature = "auth")]
 use aratu_auth as _;
@@ -24,7 +26,7 @@ use aratu_web as _;
 /// Like `aratu_ui::run`, and connects to `aratu run`.
 pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
     let _connection = client::connect();
-    aratu_ui::run(config, root)
+    aratu_ui::run(config, with_tools(root))
 }
 
 /// Like `aratu_ui::run_with`, and connects to `aratu run`.
@@ -34,7 +36,11 @@ pub fn run_with(
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
     let _connection = client::connect();
-    aratu_ui::run_with(config, root, on_frame)
+    aratu_ui::run_with(config, with_tools(root), on_frame)
+}
+
+fn with_tools(root: impl FnOnce() -> Element + 'static) -> impl FnOnce() -> Element + 'static {
+    move || root().child(inspector::layer()).child(problem::panel())
 }
 
 /// Exports the function that the running app calls in a new version of itself.

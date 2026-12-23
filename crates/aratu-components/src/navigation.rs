@@ -29,6 +29,7 @@ pub struct NavBar {
 }
 
 /// The bar at the top of a screen, under the status bar.
+#[track_caller]
 pub fn nav_bar<Kind>(title: impl IntoProp<String, Kind>) -> NavBar {
     NavBar {
         title: text(title),
@@ -57,6 +58,7 @@ impl NavBar {
 }
 
 impl From<NavBar> for Element {
+    #[track_caller]
     fn from(bar: NavBar) -> Self {
         let icons = bar.actions.len().max(usize::from(bar.on_back.is_some()));
         let aside = icons as f32 * ICON_BUTTON_SIZE + 12.0;
@@ -133,6 +135,7 @@ impl TabView {
 }
 
 impl From<TabView> for Element {
+    #[track_caller]
     fn from(view: TabView) -> Self {
         let selected = view.selected;
         let entries = view.tabs.iter().enumerate();

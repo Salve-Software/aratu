@@ -17,6 +17,7 @@ pub enum SectionRow {
 }
 
 /// A list of sections with headers. See `sticky_headers`.
+#[track_caller]
 pub fn section_list(
     sections: impl IntoIterator<Item = Section>,
     row: impl Fn(Memo<SectionRow>) -> Element + 'static,

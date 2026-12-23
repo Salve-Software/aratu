@@ -82,6 +82,7 @@ impl Menu {
 }
 
 impl From<Menu> for Element {
+    #[track_caller]
     fn from(menu: Menu) -> Self {
         let is_open = menu.is_open;
         let shown = signal(0.0);

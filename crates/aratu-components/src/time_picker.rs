@@ -33,6 +33,7 @@ impl std::fmt::Display for Time {
 }
 
 /// Wheels with the hours and minutes, and AM and PM where the user has them.
+#[track_caller]
 pub fn time_picker(selected: Signal<Time>) -> Element {
     time_wheels(selected, locale().uses_24_hours)
 }

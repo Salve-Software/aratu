@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -104,7 +104,8 @@ impl Simulator {
         launch.args(["launch", "--console-pty", "--terminate-running-process"]);
         launch.args([&self.udid, &project.identifier]);
         let address = format!("SIMCTL_CHILD_{}", aratu_dev::ADDRESS_VARIABLE);
-        Ok(launch.env(address, tool.to_string()).spawn()?)
+        launch.env(address, tool.to_string()).stdin(Stdio::null());
+        Ok(launch.spawn()?)
     }
 }
 

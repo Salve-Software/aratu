@@ -101,6 +101,7 @@ impl Turning {
 }
 
 impl From<Wheel> for Element {
+    #[track_caller]
     fn from(wheel: Wheel) -> Self {
         let selected = wheel.selected;
         let last = wheel.count.saturating_sub(1) as f32;

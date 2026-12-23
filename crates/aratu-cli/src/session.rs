@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Result;
 use aratu_dev::{FromApp, ToApp};
 
-use crate::cargo::{Built, Output, Progress, Toolchain};
+use crate::cargo::{BuildErrors, Built, Output, Progress, Toolchain};
 use crate::device::Device;
 use crate::project::Project;
 
@@ -95,7 +95,13 @@ impl Session {
 
     // The framework is loaded with the app, and cannot be replaced while it runs.
     fn reload(&mut self, project: &Project) -> Result<()> {
-        let built = self.build_library(project)?;
+        let built = match self.build_library(project) {
+            Ok(built) => built,
+            Err(reason) => {
+                self.show_errors(&reason);
+                return Err(reason);
+            }
+        };
         if framework_version(&built) != self.framework_version {
             return self.launch(project);
         }
@@ -106,6 +112,20 @@ impl Session {
             return Ok(());
         }
         self.launch(project)
+    }
+
+    fn show_errors(&mut self, reason: &anyhow::Error) {
+        if let Some(BuildErrors(errors)) = reason.downcast_ref()
+            && let App::Running(stream) = &mut self.app
+        {
+            let _ = ToApp::BuildErrors(errors.join("\n")).write_to(stream);
+        }
+    }
+
+    pub(crate) fn toggle_inspector(&mut self) {
+        if let App::Running(stream) = &mut self.app {
+            let _ = ToApp::ToggleInspector.write_to(stream);
+        }
     }
 
     fn build_library(&self, project: &Project) -> Result<Built> {

@@ -117,6 +117,7 @@ impl Pages {
 }
 
 impl From<Calendar> for Element {
+    #[track_caller]
     fn from(calendar: Calendar) -> Self {
         let Calendar { selected, range } = calendar;
         let locale = Rc::new(locale());

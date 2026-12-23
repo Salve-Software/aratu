@@ -34,15 +34,18 @@ pub(crate) struct TypefaceSpec {
     pub(crate) tint: Option<Rgba>,
 }
 
+#[track_caller]
 pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
     text_element(TextContent::Text(content.into_prop().0), 16.0)
 }
 
 /// An icon in one `color`. Its side is the `font_size`, 24 by default.
+#[track_caller]
 pub fn icon<Kind>(icon: impl IntoProp<Icon, Kind>) -> Element {
     text_element(TextContent::Icon(Box::new(icon.into_prop().0)), 24.0)
 }
 
+#[track_caller]
 pub(crate) fn text_element(content: TextContent, size: f32) -> Element {
     let mut element = flex(Axis::Horizontal);
     element.text = Some(TextSpec {

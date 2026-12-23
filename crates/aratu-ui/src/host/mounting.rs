@@ -34,6 +34,7 @@ impl Host {
         let is_hit = field.is_some() || element.needs_hit_area();
         let look = BoxLook::take_from(&mut element, is_hit);
         let node = self.alloc(look.style);
+        self.nodes.sources[node] = element.source;
         self.nodes.noted[node] =
             field.is_some() || look.has_decoration() || element.has_rare_properties();
         self.nodes

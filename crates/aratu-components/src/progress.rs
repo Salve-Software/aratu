@@ -11,6 +11,7 @@ const TURN_SECONDS: f32 = 0.8;
 const BAR_HEIGHT: f32 = 4.0;
 
 /// An arc that turns while something of unknown length goes on.
+#[track_caller]
 pub fn spinner() -> Element {
     let angle = signal(0.0);
     repeat(angle, TAU, TURN_SECONDS);
@@ -22,6 +23,7 @@ pub fn spinner() -> Element {
 }
 
 /// A bar filled up to a fraction, from 0 to 1.
+#[track_caller]
 pub fn progress_bar(fraction: impl Fn() -> f32 + 'static) -> Element {
     let fraction = std::rc::Rc::new(fraction);
     let read = std::rc::Rc::clone(&fraction);

@@ -18,7 +18,7 @@ use crate::element::access::AccessSpec;
 use crate::rich::OBJECT;
 
 #[derive(Clone, Copy)]
-struct AccessContext {
+pub(super) struct AccessContext {
     offset: [f32; 2],
     clip: Option<Rect>,
     transform: Transform,
@@ -35,12 +35,26 @@ fn is_control(role: Role) -> bool {
 }
 
 impl AccessContext {
-    fn visible_part(&self, frame: Rect) -> Option<Rect> {
+    pub(super) const SCREEN: Self = Self {
+        offset: [0.0, 0.0],
+        clip: None,
+        transform: Transform::IDENTITY,
+        row: 0,
+        index: None,
+        scroller: None,
+        is_in_control: false,
+    };
+
+    pub(super) fn bounds(&self, frame: Rect) -> Rect {
+        let [x, y] = self.offset;
+        self.transform.bounds(frame.at(frame.x + x, frame.y + y))
+    }
+
+    pub(super) fn visible_part(&self, frame: Rect) -> Option<Rect> {
         if frame.w <= 0.0 || frame.h <= 0.0 {
             return None;
         }
-        let [x, y] = self.offset;
-        let bounds = self.transform.bounds(frame.at(frame.x + x, frame.y + y));
+        let bounds = self.bounds(frame);
         let visible = self.clip.map_or(bounds, |clip| intersection(bounds, clip));
         (visible.w > 0.0 && visible.h > 0.0).then_some(visible)
     }
@@ -67,21 +81,10 @@ impl Host {
     pub(super) fn access_elements(&self) -> Vec<Access> {
         let mut read = Vec::new();
         if !self.panes.all.is_empty() && !self.nodes.frames.is_empty() {
-            let screen = AccessContext {
-                offset: [0.0, 0.0],
-                clip: None,
-                transform: Transform::IDENTITY,
-                row: 0,
-                index: None,
-                scroller: None,
-                is_in_control: false,
-            };
+            let screen = AccessContext::SCREEN;
             if let Some(modal) = self.modal_node() {
-                self.collect_access(
-                    modal,
-                    self.context_in(self.pane_of(modal), screen),
-                    &mut read,
-                );
+                let context = self.context_in(self.pane_of(modal), screen);
+                self.collect_access(modal, context, &mut read);
                 return read;
             }
             self.collect_access(0, screen, &mut read);
@@ -212,10 +215,8 @@ impl Host {
     }
 
     fn link_elements(&self, node: usize, visible: Rect, context: AccessContext) -> Vec<Access> {
-        let [x, y] = context.offset;
         let elements = self.links_of(node).filter_map(|(link, frame, text)| {
-            let frame = context.transform.bounds(frame.at(frame.x + x, frame.y + y));
-            let visible = intersection(frame, visible);
+            let visible = intersection(context.bounds(frame), visible);
             (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
                 id: link.id(),
                 label: text.replace(OBJECT, ""),
@@ -262,7 +263,7 @@ impl Host {
         self.panes.moved[node].or(around).unwrap_or(0)
     }
 
-    fn context_in(&self, pane: usize, around: AccessContext) -> AccessContext {
+    pub(super) fn context_in(&self, pane: usize, around: AccessContext) -> AccessContext {
         let pane = &self.panes[pane];
         AccessContext {
             offset: pane.origin,

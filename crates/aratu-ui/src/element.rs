@@ -9,6 +9,7 @@ pub(crate) mod lists;
 pub(crate) mod media;
 pub(crate) mod motion;
 pub(crate) mod props;
+pub(crate) mod source;
 pub(crate) mod texts;
 
 use aratu_layout::{Axis, Style};
@@ -23,6 +24,7 @@ use lists::{EachSpec, ScrollSpec, ShowSpec};
 use media::Media;
 use motion::MotionSpec;
 use props::Prop;
+use source::Source;
 use texts::{TextContent, TextSpec};
 
 /// The description of an element and its children, consumed when it is mounted.
@@ -45,8 +47,10 @@ pub struct Element {
     pub(crate) show: Option<Box<ShowSpec>>,
     pub(crate) each: Option<EachSpec>,
     pub(crate) children: Vec<Element>,
+    pub(crate) source: Source,
 }
 
+#[track_caller]
 fn flex(direction: Axis) -> Element {
     Element {
         layout: Style::new(direction),
@@ -67,13 +71,16 @@ fn flex(direction: Axis) -> Element {
         show: None,
         each: None,
         children: Vec::new(),
+        source: Source::of_caller(),
     }
 }
 
+#[track_caller]
 pub fn row() -> Element {
     flex(Axis::Horizontal)
 }
 
+#[track_caller]
 pub fn column() -> Element {
     flex(Axis::Vertical)
 }
@@ -91,11 +98,13 @@ impl Element {
         self.motion.is_some() || self.handlers.is_some() || self.access.is_some() || shows_view
     }
 
+    #[track_caller]
     pub fn child(mut self, child: impl Into<Element>) -> Self {
         self.children.push(child.into());
         self
     }
 
+    #[track_caller]
     pub fn children<E: Into<Element>>(mut self, children: impl IntoIterator<Item = E>) -> Self {
         self.children.extend(children.into_iter().map(Into::into));
         self

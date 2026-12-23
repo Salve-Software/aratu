@@ -57,6 +57,7 @@ impl Dialog {
 }
 
 impl From<Dialog> for Element {
+    #[track_caller]
     fn from(dialog: Dialog) -> Self {
         let is_open = dialog.is_open;
         let shown = signal(if is_open.get_untracked() { 1.0 } else { 0.0 });

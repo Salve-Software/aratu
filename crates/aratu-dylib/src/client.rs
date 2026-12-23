@@ -1,5 +1,6 @@
 //! Receives the new versions of the app from `aratu run` and loads them.
 
+use std::cell::RefCell;
 use std::env;
 use std::fs;
 use std::net::{Shutdown, TcpStream};
@@ -11,9 +12,15 @@ use std::thread;
 use aratu_dev::{ADDRESS_VARIABLE, FromApp, ToApp};
 use libloading::Library;
 
+use crate::{inspector, problem};
+
 const ENTRY_POINT: &[u8] = b"aratu_main";
 
 type EntryPoint = fn() -> Result<(), String>;
+
+thread_local! {
+    static TOOL: RefCell<Option<TcpStream>> = const { RefCell::new(None) };
+}
 
 pub(crate) struct Connection {
     stream: TcpStream,
@@ -41,6 +48,14 @@ pub(crate) fn connect() -> Option<Connection> {
     connected.ok()
 }
 
+pub(crate) fn tell(message: &FromApp) {
+    TOOL.with_borrow_mut(|tool| {
+        if let Some(tool) = tool {
+            let _ = message.write_to(tool);
+        }
+    });
+}
+
 fn close_orphan_window() {
     if !cfg!(any(target_os = "ios", target_os = "android")) {
         process::exit(0);
@@ -53,27 +68,28 @@ fn receive_from(
 ) -> std::io::Result<Connection> {
     let mut stream = TcpStream::connect(address)?;
     stream.set_nodelay(true)?;
-    let answers = stream.try_clone()?;
+    TOOL.set(Some(stream.try_clone()?));
     let is_app_over = Arc::new(AtomicBool::new(false));
     let connection = Connection {
         stream: stream.try_clone()?,
         is_app_over: Arc::clone(&is_app_over),
     };
     let closed = aratu_ui::listen(move |()| on_tool_closed());
-    let versions = aratu_ui::listen(move |library: Vec<u8>| {
-        let answers = answers.try_clone();
-        load(&library, move |result| {
-            let answer = result.map_or_else(FromApp::Failed, |()| FromApp::Reloaded);
-            if let Ok(mut answers) = answers {
-                let _ = answer.write_to(&mut answers);
-            }
-        });
+    let messages = aratu_ui::listen(move |message| match message {
+        ToApp::Library(library) => {
+            problem::hide();
+            load(&library, |result| {
+                tell(&result.map_or_else(FromApp::Failed, |()| FromApp::Reloaded));
+            });
+        }
+        ToApp::BuildErrors(errors) => problem::show(errors),
+        ToApp::ToggleInspector => inspector::toggle(),
     });
     thread::Builder::new()
         .name("aratu-reload".into())
         .spawn(move || {
-            while let Ok(ToApp::Library(bytes)) = ToApp::read_from(&mut stream) {
-                versions.send(bytes);
+            while let Ok(message) = ToApp::read_from(&mut stream) {
+                messages.send(message);
             }
             if !is_app_over.load(Ordering::Relaxed) {
                 closed.send(());

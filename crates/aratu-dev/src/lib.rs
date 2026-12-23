@@ -7,10 +7,15 @@ pub const ADDRESS_VARIABLE: &str = "ARATU_DEV";
 
 const MAX_LENGTH: u32 = 1 << 30;
 
-/// A message from the tool to the app: the dynamic library of its new version.
+/// A message from the tool to the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToApp {
+    /// The dynamic library of its new version.
     Library(Vec<u8>),
+    /// What the compiler says of a new version that does not build.
+    BuildErrors(String),
+    /// Turns the inspector of elements on or off.
+    ToggleInspector,
 }
 
 /// A message from the app to the tool.
@@ -18,12 +23,16 @@ pub enum ToApp {
 pub enum FromApp {
     Reloaded,
     Failed(String),
+    /// The element chosen in the inspector, and where the code makes it.
+    Selected(String),
 }
 
 impl ToApp {
     pub fn write_to(&self, stream: &mut impl Write) -> io::Result<()> {
         match self {
             Self::Library(bytes) => write_frame(stream, 0, bytes),
+            Self::BuildErrors(errors) => write_frame(stream, 1, errors.as_bytes()),
+            Self::ToggleInspector => write_frame(stream, 2, &[]),
         }
     }
 
@@ -31,6 +40,8 @@ impl ToApp {
     pub fn read_from(stream: &mut impl Read) -> io::Result<Self> {
         match read_frame(stream)? {
             (0, bytes) => Ok(Self::Library(bytes)),
+            (1, errors) => Ok(Self::BuildErrors(text_of(&errors))),
+            (2, _) => Ok(Self::ToggleInspector),
             (kind, _) => Err(unknown(kind)),
         }
     }
@@ -41,6 +52,7 @@ impl FromApp {
         match self {
             Self::Reloaded => write_frame(stream, 0, &[]),
             Self::Failed(reason) => write_frame(stream, 1, reason.as_bytes()),
+            Self::Selected(element) => write_frame(stream, 2, element.as_bytes()),
         }
     }
 
@@ -48,10 +60,15 @@ impl FromApp {
     pub fn read_from(stream: &mut impl Read) -> io::Result<Self> {
         match read_frame(stream)? {
             (0, _) => Ok(Self::Reloaded),
-            (1, reason) => Ok(Self::Failed(String::from_utf8_lossy(&reason).into_owned())),
+            (1, reason) => Ok(Self::Failed(text_of(&reason))),
+            (2, element) => Ok(Self::Selected(text_of(&element))),
             (kind, _) => Err(unknown(kind)),
         }
     }
+}
+
+fn text_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn unknown(kind: u8) -> Error {
@@ -89,16 +106,28 @@ mod tests {
 
     #[test]
     fn messages_are_read_as_they_were_written() {
-        let to_app = ToApp::Library(vec![7; 70_000]);
-        let from_app = [FromApp::Reloaded, FromApp::Failed("não abriu".into())];
+        let to_app = [
+            ToApp::Library(vec![7; 70_000]),
+            ToApp::BuildErrors("falta um `;`".into()),
+            ToApp::ToggleInspector,
+        ];
+        let from_app = [
+            FromApp::Reloaded,
+            FromApp::Failed("não abriu".into()),
+            FromApp::Selected("src/lib.rs:8".into()),
+        ];
         let mut stream = Vec::new();
-        to_app.write_to(&mut stream).expect("a vector to write to");
+        for message in &to_app {
+            message.write_to(&mut stream).expect("a vector to write to");
+        }
         for message in &from_app {
             message.write_to(&mut stream).expect("a vector to write to");
         }
 
         let mut stream = stream.as_slice();
-        assert_eq!(ToApp::read_from(&mut stream).ok(), Some(to_app));
+        for message in to_app {
+            assert_eq!(ToApp::read_from(&mut stream).ok(), Some(message));
+        }
         for message in from_app {
             assert_eq!(FromApp::read_from(&mut stream).ok(), Some(message));
         }

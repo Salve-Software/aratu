@@ -2,7 +2,7 @@
 
 use std::env;
 use std::net::SocketAddr;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 
 use anyhow::{Context, Result};
 
@@ -28,6 +28,7 @@ pub(crate) fn launch(toolchain: &Toolchain, built: &Built, tool: SocketAddr) -> 
     Command::new(&built.file)
         .env(LIBRARY_PATH, env::join_paths(directories)?)
         .env(aratu_dev::ADDRESS_VARIABLE, tool.to_string())
+        .stdin(Stdio::null())
         .spawn()
         .context("cannot open the app")
 }

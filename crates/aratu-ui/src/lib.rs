@@ -66,6 +66,9 @@ pub use host::environment::{
 };
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};
 pub use host::gestures::targets::TapPosition;
+#[doc(hidden)]
+#[cfg(feature = "inspector")]
+pub use host::inspector::{Inspected, inspect};
 pub use host::pinches::Pinch;
 pub use host::scrolling::fling;
 pub use link::on_link;

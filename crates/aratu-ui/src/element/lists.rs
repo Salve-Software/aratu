@@ -66,6 +66,7 @@ pub(crate) struct RowSpec {
 }
 
 /// A column that scrolls vertically.
+#[track_caller]
 pub fn scroll() -> Element {
     let mut element = flex(Axis::Vertical);
     (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Vertical), 1.0);
@@ -74,6 +75,7 @@ pub fn scroll() -> Element {
 }
 
 /// A row that scrolls horizontally.
+#[track_caller]
 pub fn horizontal_scroll() -> Element {
     let mut element = flex(Axis::Horizontal);
     (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Horizontal), 1.0);
@@ -82,6 +84,7 @@ pub fn horizontal_scroll() -> Element {
 }
 
 /// Mounts `child` while `when` returns true.
+#[track_caller]
 pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
     let mut element = flex(Axis::Vertical);
     element.layout.hidden = true;
@@ -94,6 +97,7 @@ pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'st
 
 /// Mounts `child` over the whole app while `when` returns true, for sheets, dialogs and menus. It
 /// can be anywhere in the tree, where it takes no space.
+#[track_caller]
 pub fn overlay(
     when: impl Fn() -> bool + 'static,
     child: impl Fn() -> Element + 'static,
@@ -104,6 +108,7 @@ pub fn overlay(
 }
 
 /// A list of `count` rows of the same height. Only the rows near the visible area are mounted.
+#[track_caller]
 pub fn list<Kind>(
     count: impl IntoProp<usize, Kind>,
     row_height: f32,
@@ -117,6 +122,7 @@ pub fn list<Kind>(
 }
 
 /// A list with a height for each row. Every height must be positive and finite.
+#[track_caller]
 pub fn variable_list<Kind>(
     heights: impl IntoProp<Vec<f32>, Kind>,
     row: impl Fn(Signal<usize>) -> Element + 'static,
@@ -125,6 +131,7 @@ pub fn variable_list<Kind>(
 }
 
 /// A list whose rows are measured when they are mounted; until then their height is estimated.
+#[track_caller]
 pub fn measured_list<Kind>(
     count: impl IntoProp<usize, Kind>,
     estimated_height: f32,
@@ -146,6 +153,7 @@ pub fn measured_list<Kind>(
     )
 }
 
+#[track_caller]
 pub(crate) fn virtualized<T: 'static>(
     sizes: Prop<T>,
     convert: impl Fn(T) -> Heights + 'static,

@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Keeps where in the code each element was made, and finds the elements at a point.
+inspector = []
+
 [dependencies]
 aratu-image.workspace = true
 aratu-layout.workspace = true

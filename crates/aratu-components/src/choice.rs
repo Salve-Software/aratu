@@ -56,6 +56,7 @@ fn choice_row(label: String, mark: Element, choose: impl FnMut() + 'static) -> E
 }
 
 impl From<Checkbox> for Element {
+    #[track_caller]
     fn from(checkbox: Checkbox) -> Self {
         let is_checked = checkbox.is_checked;
         let shown = animated(move || is_checked.get(), MOTION);
@@ -82,6 +83,7 @@ impl From<Checkbox> for Element {
 }
 
 /// One choice among several, one below the other. `selected` is the index of the label.
+#[track_caller]
 pub fn radio_group<L: Into<String>>(
     selected: Signal<usize>,
     labels: impl IntoIterator<Item = L>,
@@ -119,6 +121,7 @@ fn thumb_color() -> Rgba {
 }
 
 /// One choice among a few, side by side. `selected` is the index of the label.
+#[track_caller]
 pub fn segmented<L: Into<String>>(
     selected: Signal<usize>,
     labels: impl IntoIterator<Item = L>,

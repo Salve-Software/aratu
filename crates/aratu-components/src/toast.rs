@@ -14,6 +14,7 @@ const MOTION: Spring = Spring::new(3.5, 0.9);
 
 /// Shows a message for three seconds each time `message` is set, and then clears it. One in the
 /// app is enough, and it can be anywhere in the tree.
+#[track_caller]
 pub fn toast(message: Signal<Option<String>>) -> Element {
     let shown = signal(0.0);
     let last = signal(String::new());

@@ -85,6 +85,7 @@ impl Scale {
 }
 
 impl From<Slider> for Element {
+    #[track_caller]
     fn from(slider: Slider) -> Self {
         let value = slider.value;
         let scale = Scale {

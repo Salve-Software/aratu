@@ -235,6 +235,7 @@ impl<T: 'static> Stack<T> {
 }
 
 /// Shows the screens of a `Stack`. Each stays mounted while it is open.
+#[track_caller]
 pub fn stack<T: Clone + 'static>(
     stack: Stack<T>,
     screen: impl Fn(T) -> Element + 'static,
