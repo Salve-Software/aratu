@@ -56,7 +56,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let (looper, cue) = (activity.create_waker(), painter.present_trigger());
     let show = move |refresh| cue.keyboard_moved(refresh);
     let bridge = Bridge::connect(&activity, move || looper.wake(), show);
-    if let Some(link) = bridge.as_ref().and_then(Bridge::launch_link) {
+    if let Some(link) = bridge.as_ref().and_then(Bridge::take_first_link) {
         session.open_link(&link);
     }
     let bridge = bridge.map(Arc::new);

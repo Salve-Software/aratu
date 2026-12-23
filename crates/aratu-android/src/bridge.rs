@@ -256,13 +256,13 @@ impl Bridge {
         scale
     }
 
-    /// Returns the link that launched the activity.
-    pub fn launch_link(&self) -> Option<String> {
+    /// Returns the link that opened the app. The next ones are events.
+    pub fn take_first_link(&self) -> Option<String> {
         let mut link = None;
         self.call(|env, activity| {
             let value = env.call_method(
                 activity,
-                jni_str!("launchLink"),
+                jni_str!("takeFirstLink"),
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
             )?;

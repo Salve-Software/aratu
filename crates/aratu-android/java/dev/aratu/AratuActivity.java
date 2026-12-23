@@ -32,6 +32,7 @@ public final class AratuActivity extends NativeActivity {
 
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private final ActivityRequests requests = new ActivityRequests(this);
+    private final Links links = new Links();
     private InsetsController insets;
     private Editor editor;
     private NativeViews nativeViews;
@@ -41,11 +42,12 @@ public final class AratuActivity extends NativeActivity {
     private boolean connected;
     private boolean firstFrameShown;
     private Runnable onWindowDrawn;
-    private volatile String launchLink;
 
     @Override
     protected void onCreate(Bundle state) {
-        launchLink = state == null ? linkOf(getIntent()) : null;
+        if (state == null) {
+            links.open(linkOf(getIntent()));
+        }
         setDevelopmentEnvironment(getIntent());
         super.onCreate(state);
         drawEdgeToEdge();
@@ -98,10 +100,7 @@ public final class AratuActivity extends NativeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        String link = linkOf(intent);
-        if (link != null && connected) {
-            Native.linkOpened(link);
-        }
+        links.open(linkOf(intent));
     }
 
     /** Starts an activity. The result is null if it was cancelled. */
@@ -223,8 +222,8 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(constant));
     }
 
-    String launchLink() {
-        return launchLink;
+    String takeFirstLink() {
+        return links.takeFirst();
     }
 
     float fontScale() {
