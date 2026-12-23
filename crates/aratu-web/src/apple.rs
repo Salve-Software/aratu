@@ -101,6 +101,10 @@ impl WebView {
         let (view, observer) = unsafe {
             let observer: Retained<Observer> = msg_send![super(observer), init];
             let configuration: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
+            let preferences: Retained<AnyObject> = msg_send![&*configuration, preferences];
+            let () = msg_send![&*preferences, setElementFullscreenEnabled: true];
+            #[cfg(target_os = "ios")]
+            let () = msg_send![&*configuration, setAllowsInlineMediaPlayback: true];
             let view: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
             let view: Retained<AnyObject> =
                 msg_send![view, initWithFrame: CGRect::ZERO, configuration: &*configuration];

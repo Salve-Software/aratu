@@ -194,7 +194,7 @@ The goals beyond the phases:
 - [x] Drags that start on a native view and scroll what is around it (ADR-0066)
 - [x] One field with the keyboard at a time, of the app or of a native view (ADR-0066)
 - [x] The dialogs, new windows, files and links to other apps that a web page asks for
-- [ ] A video of a web page over the whole screen, on Android
+- [x] A video of a web page inside of it, and over the whole screen
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
 - [x] Android's `onTrimMemory` (ADR-0047)
