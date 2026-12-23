@@ -1,0 +1,57 @@
+//! What a system has to do for the surfaces of an app.
+
+use aratu_raster::{Area, Surface};
+use aratu_scene::Rgba;
+
+/// The compositor of a system. What it is told shows on the screen after a `commit`, all at once.
+pub trait Compositor {
+    type Error;
+    /// Tiles that move, fade and are cut together.
+    type Group;
+    type Tile;
+    type Buffer;
+    type Pixels<'a>: Surface
+    where
+        Self::Buffer: 'a;
+
+    fn create_group(&mut self) -> Result<Self::Group, Self::Error>;
+
+    fn remove_group(&mut self, group: Self::Group);
+
+    fn create_tile(&mut self, group: &Self::Group) -> Result<Self::Tile, Self::Error>;
+
+    fn remove_tile(&mut self, tile: Self::Tile);
+
+    fn create_buffer(&mut self, size: [u32; 2]) -> Result<Self::Buffer, Self::Error>;
+
+    /// Returns whether the system no longer reads a buffer, which it may do while it is shown.
+    fn is_free(&self, buffer: &Self::Buffer) -> bool;
+
+    /// Returns the pixels of a free buffer, as they were left.
+    fn pixels<'a>(&mut self, buffer: &'a mut Self::Buffer)
+    -> Result<Self::Pixels<'a>, Self::Error>;
+
+    fn place(&mut self, group: &Self::Group, place: &GroupPlace);
+
+    /// Shows something else in a tile, at `area` of its group.
+    fn show(&mut self, tile: &Self::Tile, area: &Area, content: TileContent<'_, Self::Buffer>);
+
+    fn commit(&mut self);
+}
+
+/// Where a group goes: over the groups with a lower `order`, with its first pixel at `position` of
+/// the window, and nothing of it past `crop`, which is in pixels of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupPlace {
+    pub order: i32,
+    pub position: [i32; 2],
+    pub crop: Area,
+    pub opacity: f32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TileContent<'a, B> {
+    Nothing,
+    Color(Rgba),
+    Buffer { buffer: &'a B, is_opaque: bool },
+}

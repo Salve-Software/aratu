@@ -1,0 +1,350 @@
+//! The groups of a scene on the screen, brought up to date by each message.
+
+use std::time::Instant;
+
+use aratu_raster::{Area, Raster};
+use aratu_render::{SceneChanges, Viewport};
+use aratu_scene::{Placement, Rgba};
+
+use crate::arrangement::{Arrangement, Lead, Span};
+use crate::changes::{Changes, Damage};
+use crate::compositor::{Compositor, GroupPlace};
+use crate::tiles::{Brush, SpareBuffers, Tile};
+
+const TILES_DOWN_THE_WINDOW: u32 = 4;
+const TILE_STEP: u32 = 64;
+const TILES_AHEAD: i32 = 1;
+const TILES_KEPT: i32 = 2;
+
+/// Shows a scene through a compositor. Each frame costs what its message changed: what only moves is
+/// not drawn again.
+pub struct SurfaceTree<C: Compositor> {
+    compositor: C,
+    raster: Raster,
+    arrangement: Arrangement,
+    groups: Vec<Group<C>>,
+    changes: Changes,
+    damage: Damage,
+    spare: SpareBuffers<C::Buffer>,
+    viewport: Option<Viewport>,
+    clear: Rgba,
+}
+
+struct Group<C: Compositor> {
+    lead: Lead,
+    surface: C::Group,
+    sent: Option<GroupPlace>,
+    members: Vec<(u32, Placement)>,
+    scrolls: [bool; 2],
+    clear: Rgba,
+    tiles: Vec<Tile<C>>,
+}
+
+/// What a frame took: the pixels it drew, and the groups there are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameWork {
+    pub pixels: u64,
+    pub groups: usize,
+}
+
+fn tile_size(viewport: Viewport) -> [i32; 2] {
+    let down = viewport.height.div_ceil(TILES_DOWN_THE_WINDOW);
+    [viewport.width, down.next_multiple_of(TILE_STEP)].map(|side| side.max(1) as i32)
+}
+
+fn cells_in(area: &Area, [width, height]: [i32; 2]) -> impl Iterator<Item = Area> {
+    let count = |start: i32, end: i32, side: i32| {
+        let is_empty = start >= end;
+        let last = if is_empty { start } else { end + side - 1 };
+        start.div_euclid(side)..last.div_euclid(side)
+    };
+    let across = count(area.across.start, area.across.end, width);
+    let down = count(area.down.start, area.down.end, height);
+    down.flat_map(move |y| across.clone().map(move |x| (x, y)))
+        .map(move |(x, y)| Area {
+            across: x * width..(x + 1) * width,
+            down: y * height..(y + 1) * height,
+        })
+}
+
+impl<C: Compositor> Group<C> {
+    fn crop(&self) -> Area {
+        (self.sent.as_ref()).map_or(Area::EMPTY, |place| place.crop.clone())
+    }
+
+    fn area_around(&self, [width, height]: [i32; 2], tiles: i32) -> Area {
+        let crop = self.crop();
+        let [beside, below] = self.scrolls.map(i32::from);
+        let (across, down) = (tiles * width * beside, tiles * height * below);
+        Area {
+            across: crop.across.start - across..crop.across.end + across,
+            down: crop.down.start - down..crop.down.end + down,
+        }
+    }
+
+    fn tile_at(&mut self, cell: Area) -> &mut Tile<C> {
+        let known = self.tiles.iter().position(|tile| tile.cell == cell);
+        let at = known.unwrap_or_else(|| {
+            self.tiles.push(Tile::new(cell));
+            self.tiles.len() - 1
+        });
+        &mut self.tiles[at]
+    }
+
+    fn remove(self, compositor: &mut C, spare: &mut SpareBuffers<C::Buffer>) {
+        for tile in self.tiles {
+            tile.remove(compositor, spare);
+        }
+        compositor.remove_group(self.surface);
+    }
+}
+
+impl<C: Compositor> SurfaceTree<C> {
+    pub fn new(compositor: C) -> Self {
+        Self {
+            compositor,
+            raster: Raster::default(),
+            arrangement: Arrangement::default(),
+            groups: Vec::new(),
+            changes: Changes::default(),
+            damage: Damage::default(),
+            spare: SpareBuffers::default(),
+            viewport: None,
+            clear: Rgba::TRANSPARENT,
+        }
+    }
+
+    pub fn compositor(&self) -> &C {
+        &self.compositor
+    }
+
+    pub fn compositor_mut(&mut self) -> &mut C {
+        &mut self.compositor
+    }
+
+    /// Returns the scene as the last message left it.
+    pub fn scene(&self) -> &Raster {
+        &self.raster
+    }
+
+    /// Takes a message and shows the scene over a color.
+    pub fn render(
+        &mut self,
+        message: &mut SceneChanges,
+        clear: Rgba,
+        now: Instant,
+    ) -> Result<FrameWork, C::Error> {
+        self.changes.clear();
+        let changes = &mut self.changes;
+        (self.raster).apply(message, |layer, rect| changes.push(layer as u32, rect));
+        self.raster.advance_tracks(now);
+        self.clear = clear;
+        self.show_scene()
+    }
+
+    fn show_scene(&mut self) -> Result<FrameWork, C::Error> {
+        let Some(viewport) = self.raster.viewport() else {
+            return Ok(FrameWork::default());
+        };
+        if self.viewport.replace(viewport) != Some(viewport) {
+            self.remove_groups();
+        }
+        let window = Area::new([0, 0], [viewport.width, viewport.height]);
+        (self.arrangement).update(&self.raster, viewport.scale, &window, &self.changes);
+        self.match_groups()?;
+        let mut pixels = 0;
+        for at in 0..self.groups.len() {
+            let span = self.arrangement.groups[at].clone();
+            self.update_group(at, &span);
+            pixels += self.show_group(at, tile_size(viewport))?;
+        }
+        self.compositor.commit();
+        Ok(FrameWork {
+            pixels,
+            groups: self.groups.len(),
+        })
+    }
+
+    fn match_groups(&mut self) -> Result<(), C::Error> {
+        let mut before = std::mem::take(&mut self.groups);
+        for span in &self.arrangement.groups {
+            let known = before.iter().position(|group| group.lead == span.lead);
+            let group = match known {
+                Some(at) => before.swap_remove(at),
+                None => Group {
+                    lead: span.lead,
+                    surface: self.compositor.create_group()?,
+                    sent: None,
+                    members: Vec::new(),
+                    scrolls: span.scrolls,
+                    clear: Rgba::TRANSPARENT,
+                    tiles: Vec::new(),
+                },
+            };
+            self.groups.push(group);
+        }
+        for group in before {
+            group.remove(&mut self.compositor, &mut self.spare);
+        }
+        Ok(())
+    }
+
+    fn update_group(&mut self, at: usize, span: &Span) {
+        let members = &self.arrangement.members[span.members.clone()];
+        self.damage.clear();
+        let group = &mut self.groups[at];
+        let is_base = at == 0;
+        let clear = if is_base {
+            self.clear
+        } else {
+            Rgba::TRANSPARENT
+        };
+        if group.members != members {
+            add_member_changes(&self.raster, &group.members, members, &mut self.damage);
+        }
+        for layer in self.changes.layers() {
+            let places = [&group.members[..], members].map(|members| {
+                let own = members.iter().find(|(index, _)| *index == layer);
+                own.map(|(_, place)| place)
+            });
+            for rect in self.changes.of(layer) {
+                for place in places.into_iter().flatten() {
+                    self.damage.add(&self.raster.area_reached(rect, place));
+                }
+            }
+        }
+        let is_recolored = std::mem::replace(&mut group.clear, clear) != clear;
+        for tile in &mut group.tiles {
+            let damage = if is_recolored {
+                tile.cell.clone()
+            } else {
+                self.damage.within(&tile.cell)
+            };
+            tile.damage = tile.damage.around(&damage);
+        }
+        group.members.clear();
+        group.members.extend_from_slice(members);
+        group.scrolls = span.scrolls;
+        if group.sent.as_ref() != Some(&span.place) {
+            self.compositor.place(&group.surface, &span.place);
+            group.sent = Some(span.place.clone());
+        }
+    }
+
+    fn show_group(&mut self, at: usize, tile: [i32; 2]) -> Result<u64, C::Error> {
+        let group = &mut self.groups[at];
+        let sight = group.crop();
+        for cell in cells_in(&sight, tile) {
+            group.tile_at(cell);
+        }
+        let kept = group.area_around(tile, TILES_KEPT);
+        let mut brush = Brush {
+            compositor: &mut self.compositor,
+            raster: &mut self.raster,
+            spare: &mut self.spare,
+            group: &group.surface,
+            layers: &group.members,
+            clear: group.clear,
+            pixels_drawn: 0,
+        };
+        let mut next = 0;
+        while let Some(tile) = group.tiles.get_mut(next) {
+            if !tile.cell.within(&sight).is_empty() {
+                tile.refresh(&mut brush)?;
+                tile.show(&mut brush)?;
+            } else if tile.cell.within(&kept).is_empty() {
+                let gone = group.tiles.swap_remove(next);
+                gone.remove(brush.compositor, brush.spare);
+                continue;
+            } else {
+                tile.hide(brush.compositor);
+            }
+            next += 1;
+        }
+        Ok(brush.pixels_drawn)
+    }
+
+    /// Draws one tile that is about to come in sight. Returns `false` when none was left.
+    pub fn prepare(&mut self) -> Result<bool, C::Error> {
+        let Some(viewport) = self.viewport else {
+            return Ok(false);
+        };
+        let size = tile_size(viewport);
+        for group in &mut self.groups {
+            for cell in cells_in(&group.area_around(size, TILES_AHEAD), size) {
+                let tile = group.tile_at(cell);
+                if tile.damage.is_empty() {
+                    continue;
+                }
+                let cell = tile.cell.clone();
+                let mut brush = Brush {
+                    compositor: &mut self.compositor,
+                    raster: &mut self.raster,
+                    spare: &mut self.spare,
+                    group: &group.surface,
+                    layers: &group.members,
+                    clear: group.clear,
+                    pixels_drawn: 0,
+                };
+                let mut tiles = group.tiles.iter_mut();
+                if let Some(tile) = tiles.find(|tile| tile.cell == cell) {
+                    tile.refresh(&mut brush)?;
+                }
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Frees what only frames in a row need, and puts what no longer moves back together.
+    pub fn rest(&mut self) -> Result<(), C::Error> {
+        if !self.arrangement.has_settled() {
+            self.arrangement.settle();
+            self.changes.clear();
+            self.show_scene()?;
+        }
+        for tile in self.groups.iter_mut().flat_map(|group| &mut group.tiles) {
+            tile.drop_back(&mut self.spare);
+        }
+        self.spare.clear();
+        Ok(())
+    }
+
+    fn remove_groups(&mut self) {
+        for group in std::mem::take(&mut self.groups) {
+            group.remove(&mut self.compositor, &mut self.spare);
+        }
+        self.spare.clear();
+    }
+
+    /// Takes everything off the screen, and returns the compositor.
+    pub fn into_compositor(mut self) -> C {
+        self.remove_groups();
+        self.compositor.commit();
+        self.compositor
+    }
+}
+
+fn add_member_changes(
+    raster: &Raster,
+    before: &[(u32, Placement)],
+    now: &[(u32, Placement)],
+    damage: &mut Damage,
+) {
+    let mut add = |(index, place): &(u32, Placement)| {
+        if let Some(bounds) = raster.bounds(*index) {
+            damage.add(&raster.area_reached(bounds, place));
+        }
+    };
+    let mut next = 0;
+    for member in before {
+        match now[next..].iter().position(|other| other == member) {
+            Some(skipped) => {
+                now[next..next + skipped].iter().for_each(&mut add);
+                next += skipped + 1;
+            }
+            None => add(member),
+        }
+    }
+    now[next..].iter().for_each(add);
+}

@@ -401,6 +401,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-surfaces"
+version = "0.0.1"
+dependencies = [
+ "aratu-raster",
+ "aratu-render",
+ "aratu-scene",
+]
+
+[[package]]
 name = "aratu-system"
 version = "0.0.1"
 dependencies = [

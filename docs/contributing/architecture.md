@@ -20,6 +20,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-image`         | image decoding on worker threads                              | scene, vector        |
 | `aratu-render`        | the renderer and its WGSL shaders, for any GPU API            | scene                |
 | `aratu-raster`        | a scene drawn by the processor, into memory                   | render               |
+| `aratu-surfaces`      | a scene as surfaces that the system's compositor moves        | raster               |
 | `aratu-metal`         | Metal and Core Animation; UIKit and AppKit hosts              | render, fonts, net   |
 | `aratu-vulkan`        | Vulkan, for Android                                           | render               |
 | `aratu-wgpu`          | wgpu, for Linux and Windows                                   | render               |

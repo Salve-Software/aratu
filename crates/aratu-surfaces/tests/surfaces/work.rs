@@ -1,0 +1,140 @@
+//! What a frame draws, counted in pixels, and what it tells the compositor.
+
+use aratu_scene::{QuadStyle, Rect, Rgba};
+
+use crate::screen::Counts;
+use crate::window::{TILE_PIXELS, Window};
+
+#[test]
+fn a_page_of_one_color_takes_no_buffer() {
+    let mut window = Window::new();
+    window.add_page();
+    let (work, told) = window.frame();
+    assert_eq!((work.pixels, told.buffers), (0, 0));
+    assert_eq!(window.tree.compositor().shown_buffers(), 0);
+    let (_, told) = window.frame();
+    assert_eq!(told, Counts::default(), "nothing changed");
+}
+
+#[test]
+fn a_scrolled_list_draws_only_the_tiles_that_come() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, _) = window.add_list(100);
+    let (work, _) = window.frame();
+    assert_eq!(work.pixels, 3 * TILE_PIXELS, "what is in sight");
+
+    let mut drawn = 0;
+    for step in 1..=64 {
+        window.scene[list].set_offset([0.0, -4.0 * step as f32]);
+        let (work, told) = window.frame();
+        assert_eq!(told.placed, 1, "the group moves");
+        drawn += work.pixels;
+        assert!(told.shown <= 2, "one tile comes and one leaves");
+    }
+    assert_eq!(drawn, 2 * TILE_PIXELS, "256 pixels are two tiles");
+}
+
+#[test]
+fn tiles_drawn_before_they_come_in_sight_leave_the_frame_nothing_to_draw() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, _) = window.add_list(100);
+    window.frame();
+    for step in 1..=64 {
+        while let Ok(true) = window.tree.prepare() {}
+        window.scene[list].set_offset([0.0, -4.0 * step as f32]);
+        let (work, _) = window.frame();
+        assert_eq!(work.pixels, 0, "at step {step}");
+    }
+    let made = window.tree.compositor().counts.buffers;
+    assert_eq!(made, 0, "the buffers of the tiles that left are used again");
+}
+
+#[test]
+fn a_row_that_changes_is_drawn_alone() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, rows) = window.add_list(9);
+    window.frame();
+    let red = QuadStyle::fill(Rgba::rgb(200, 0, 0)).radius(6.0);
+    let black = QuadStyle::fill(Rgba::BLACK).radius(6.0);
+    let mut change = |style| {
+        window.scene[list].quads.set_style(rows[1], style);
+        window.frame()
+    };
+    change(red);
+    for style in [black, red, black] {
+        let (work, told) = change(style);
+        let row = 304 * 42;
+        assert!(work.pixels <= row, "{} pixels for {row}", work.pixels);
+        assert_eq!((told.shown, told.buffers), (1, 0), "two buffers take turns");
+    }
+}
+
+#[test]
+fn a_screen_that_slides_away_is_drawn_once_more_at_most() {
+    let mut window = Window::new();
+    window.add_page();
+    let screen = window.add_page();
+    let line = Rect::new(20.0, 30.0, 100.0, 4.0);
+    window.scene[screen]
+        .quads
+        .insert(line, QuadStyle::fill(Rgba::BLACK));
+    window.frame();
+    let mut drawn = 0;
+    for step in 1..=40 {
+        window.scene[screen].set_offset([8.0 * step as f32, 0.0]);
+        window.scene[screen].set_opacity(1.0 - step as f32 / 50.0);
+        let (work, _) = window.frame();
+        drawn += work.pixels;
+        assert!(
+            step == 1 || work.pixels == 0,
+            "step {step} drew {}",
+            work.pixels
+        );
+    }
+    assert!(drawn <= TILE_PIXELS, "only the tile with the line: {drawn}");
+}
+
+#[test]
+fn a_small_thing_that_moves_gets_a_surface_after_two_steps() {
+    let mut window = Window::new();
+    window.add_page();
+    let thumb = window.scene.push_layer();
+    let round = QuadStyle::fill(Rgba::BLACK).radius(10.0);
+    (window.scene[thumb].quads).insert(Rect::new(40.0, 40.0, 20.0, 20.0), round);
+    window.frame();
+    let mut groups = Vec::new();
+    for step in 1..=6 {
+        window.scene[thumb].set_offset([3.0 * step as f32, 0.0]);
+        let (work, _) = window.frame();
+        groups.push(work.groups);
+        assert!(
+            step < 3 || work.pixels == 0,
+            "step {step} drew {}",
+            work.pixels
+        );
+    }
+    assert_eq!(groups, [1, 2, 2, 2, 2, 2]);
+
+    window.frame();
+    let Ok(()) = window.tree.rest();
+    assert_eq!(window.frame().0.groups, 1, "it is part of the page again");
+}
+
+#[test]
+fn a_layer_over_a_list_is_not_cut_with_it() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, _) = window.add_list(100);
+    let over = window.scene.push_layer();
+    let badge = QuadStyle::fill(Rgba::rgb(0, 90, 200)).radius(20.0);
+    (window.scene[over].quads).insert(Rect::new(250.0, 100.0, 40.0, 60.0), badge);
+    window.frame();
+    for step in 1..=5 {
+        window.scene[list].set_offset([0.0, -30.0 * step as f32]);
+        let (work, _) = window.frame();
+        assert_eq!(work.groups, 3, "the page, the list and what is over it");
+    }
+}

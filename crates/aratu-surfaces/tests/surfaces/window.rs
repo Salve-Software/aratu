@@ -1,0 +1,89 @@
+//! A window with a scene, whose frames are compared with the scene drawn whole.
+
+use std::time::Instant;
+
+use aratu_raster::{Bitmap, Raster};
+use aratu_render::{ChangeTracker, SceneChanges, Viewport};
+use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_surfaces::{FrameWork, SurfaceTree};
+
+use crate::screen::{Counts, Screen};
+
+pub(crate) const WIDTH: u32 = 320;
+pub(crate) const HEIGHT: u32 = 512;
+pub(crate) const TILE_PIXELS: u64 = 320 * 128;
+const VIEWPORT: Viewport = Viewport {
+    width: WIDTH,
+    height: HEIGHT,
+    scale: 1.0,
+};
+const HEADER: f32 = 128.0;
+const ROW: f32 = 40.0;
+const PAGE: Rgba = Rgba::rgb(240, 240, 245);
+
+pub(crate) struct Window {
+    pub(crate) scene: Scene,
+    pub(crate) tree: SurfaceTree<Screen>,
+    tracker: ChangeTracker,
+    message: SceneChanges,
+}
+
+impl Window {
+    pub(crate) fn new() -> Self {
+        Self {
+            scene: Scene::new(),
+            tree: SurfaceTree::new(Screen::default()),
+            tracker: ChangeTracker::default(),
+            message: SceneChanges::default(),
+        }
+    }
+
+    // Returns what the frame drew, and what it told the compositor.
+    pub(crate) fn frame(&mut self) -> (FrameWork, Counts) {
+        self.tree.compositor_mut().counts = Counts::default();
+        (self.tracker).collect(&mut self.scene, VIEWPORT, &mut self.message);
+        let now = Instant::now();
+        let Ok(work) = self.tree.render(&mut self.message, Rgba::WHITE, now);
+        self.expect_the_scene();
+        (work, self.tree.compositor().counts)
+    }
+
+    pub(crate) fn expect_the_scene(&mut self) {
+        let mut raster = Raster::default();
+        for layer in self.scene.layers_mut() {
+            layer.invalidate();
+        }
+        raster.sync(&mut self.scene, VIEWPORT);
+        let mut expected = Bitmap::new(WIDTH, HEIGHT);
+        raster.draw(&mut expected, Rgba::WHITE);
+        let shown = self.tree.compositor().picture([WIDTH, HEIGHT]);
+        let expected = expected.as_bytes().chunks_exact(4);
+        for (at, (shown, expected)) in shown.chunks_exact(4).zip(expected).enumerate() {
+            let is_same = shown.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 2);
+            let (x, y) = (at % WIDTH as usize, at / WIDTH as usize);
+            assert!(is_same, "{shown:?} for {expected:?} at ({x}, {y})");
+        }
+    }
+
+    pub(crate) fn add_page(&mut self) -> LayerId {
+        let layer = self.scene.push_layer();
+        let whole = Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32);
+        let quads = &mut self.scene[layer].quads;
+        quads.insert(whole, QuadStyle::fill(PAGE));
+        layer
+    }
+
+    pub(crate) fn add_list(&mut self, rows: u32) -> (LayerId, Vec<QuadId>) {
+        let layer = self.scene.push_layer();
+        let below = Rect::new(0.0, HEADER, WIDTH as f32, HEIGHT as f32 - HEADER);
+        self.scene[layer].set_clip(Some(below));
+        let style = QuadStyle::fill(Rgba::BLACK).radius(6.0);
+        let quads = &mut self.scene[layer].quads;
+        let rows = (0..rows).map(|at| quads.insert(row(at), style));
+        (layer, rows.collect())
+    }
+}
+
+pub(crate) fn row(at: u32) -> Rect {
+    Rect::new(10.0, HEADER + ROW * at as f32, 300.0, ROW - 2.0)
+}

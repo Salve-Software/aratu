@@ -1,0 +1,230 @@
+//! A compositor in memory, which puts its surfaces together when a test looks at the screen.
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::rc::Rc;
+
+use aratu_raster::{Area, Surface};
+use aratu_scene::Rgba;
+use aratu_surfaces::{Compositor, GroupPlace, TileContent};
+
+const NEVER_DRAWN: u32 = 0xdead_beef;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct GroupId(u32);
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct TileId(GroupId, u32);
+
+struct Memory {
+    size: [u32; 2],
+    pixels: RefCell<Vec<u32>>,
+    showings: Cell<u32>,
+}
+
+pub(crate) struct Buffer(Rc<Memory>);
+
+pub(crate) struct Pixels<'a> {
+    size: [u32; 2],
+    pixels: std::cell::RefMut<'a, Vec<u32>>,
+}
+
+impl Surface for Pixels<'_> {
+    fn size(&self) -> (u32, u32) {
+        self.size.into()
+    }
+
+    fn stride(&self) -> usize {
+        self.size[0] as usize
+    }
+
+    fn pixels(&mut self) -> &mut [u32] {
+        &mut self.pixels
+    }
+}
+
+enum Shown {
+    Color(Rgba),
+    Buffer(Rc<Memory>, bool),
+}
+
+impl Shown {
+    fn hold(&self, by: i32) {
+        if let Self::Buffer(memory, _) = self {
+            memory
+                .showings
+                .set(memory.showings.get().strict_add_signed(by));
+        }
+    }
+}
+
+enum Told {
+    Place(GroupId, GroupPlace),
+    Show(TileId, Option<(Area, Shown)>),
+    RemoveGroup(GroupId),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Counts {
+    pub(crate) placed: u32,
+    pub(crate) shown: u32,
+    pub(crate) buffers: u32,
+}
+
+#[derive(Default)]
+pub(crate) struct Screen {
+    told: Vec<Told>,
+    places: BTreeMap<GroupId, GroupPlace>,
+    tiles: BTreeMap<TileId, (Area, Shown)>,
+    made: u32,
+    pub(crate) counts: Counts,
+}
+
+impl Screen {
+    fn next(&mut self) -> u32 {
+        self.made += 1;
+        self.made
+    }
+
+    pub(crate) fn shown_buffers(&self) -> usize {
+        let is_buffer = |shown: &&(Area, Shown)| matches!(shown.1, Shown::Buffer(..));
+        self.tiles.values().filter(is_buffer).count()
+    }
+
+    pub(crate) fn picture(&self, [width, height]: [u32; 2]) -> Vec<u8> {
+        let window = Area::new([0, 0], [width, height]);
+        let mut frame = vec![[0.0_f32; 4]; (width * height) as usize];
+        let mut groups: Vec<_> = self.places.iter().collect();
+        groups.sort_by_key(|(_, place)| place.order);
+        for (group, place) in groups {
+            let own = self.tiles.iter().filter(|(tile, _)| tile.0 == *group);
+            for (area, shown) in own.map(|(_, tile)| tile) {
+                let seen = area.within(&place.crop).moved(place.position);
+                let seen = seen.within(&window);
+                for y in seen.down.clone() {
+                    for x in seen.across.clone() {
+                        let at = [
+                            x - place.position[0] - area.across.start,
+                            y - place.position[1] - area.down.start,
+                        ];
+                        let color = color_at(shown, at).map(|side| side * place.opacity);
+                        let below = &mut frame[(y as u32 * width + x as u32) as usize];
+                        for (channel, below) in color.iter().zip(below.iter_mut()) {
+                            *below = channel + *below * (1.0 - color[3]);
+                        }
+                    }
+                }
+            }
+        }
+        let channel = |side: f32| (side.clamp(0.0, 1.0) * 255.0).round() as u8;
+        frame.iter().flatten().map(|side| channel(*side)).collect()
+    }
+}
+
+fn color_at(shown: &Shown, [x, y]: [i32; 2]) -> [f32; 4] {
+    match shown {
+        Shown::Color(Rgba([r, g, b, a])) => {
+            let alpha = f32::from(*a) / 255.0;
+            let [r, g, b] = [r, g, b].map(|side| f32::from(*side) / 255.0 * alpha);
+            [r, g, b, alpha]
+        }
+        Shown::Buffer(memory, is_opaque) => {
+            let at = y as usize * memory.size[0] as usize + x as usize;
+            let pixel = memory.pixels.borrow()[at];
+            assert_ne!(pixel, NEVER_DRAWN, "({x}, {y}) of a tile was not drawn");
+            let color = pixel.to_le_bytes();
+            assert!(!is_opaque || color[3] == u8::MAX, "{color:?} is not opaque");
+            color.map(|side| f32::from(side) / 255.0)
+        }
+    }
+}
+
+impl Compositor for Screen {
+    type Error = Infallible;
+    type Group = GroupId;
+    type Tile = TileId;
+    type Buffer = Buffer;
+    type Pixels<'a> = Pixels<'a>;
+
+    fn create_group(&mut self) -> Result<GroupId, Infallible> {
+        Ok(GroupId(self.next()))
+    }
+
+    fn remove_group(&mut self, group: GroupId) {
+        self.told.push(Told::RemoveGroup(group));
+    }
+
+    fn create_tile(&mut self, group: &GroupId) -> Result<TileId, Infallible> {
+        Ok(TileId(*group, self.next()))
+    }
+
+    fn remove_tile(&mut self, tile: TileId) {
+        self.told.push(Told::Show(tile, None));
+    }
+
+    fn create_buffer(&mut self, size: [u32; 2]) -> Result<Buffer, Infallible> {
+        self.counts.buffers += 1;
+        Ok(Buffer(Rc::new(Memory {
+            size,
+            pixels: RefCell::new(vec![NEVER_DRAWN; (size[0] * size[1]) as usize]),
+            showings: Cell::new(0),
+        })))
+    }
+
+    fn is_free(&self, buffer: &Buffer) -> bool {
+        buffer.0.showings.get() == 0
+    }
+
+    fn pixels<'a>(&mut self, buffer: &'a mut Buffer) -> Result<Pixels<'a>, Infallible> {
+        assert!(self.is_free(buffer), "it is on the screen");
+        Ok(Pixels {
+            size: buffer.0.size,
+            pixels: buffer.0.pixels.borrow_mut(),
+        })
+    }
+
+    fn place(&mut self, group: &GroupId, place: &GroupPlace) {
+        self.counts.placed += 1;
+        self.told.push(Told::Place(*group, place.clone()));
+    }
+
+    fn show(&mut self, tile: &TileId, area: &Area, content: TileContent<'_, Buffer>) {
+        self.counts.shown += 1;
+        let shown = match content {
+            TileContent::Nothing => None,
+            TileContent::Color(color) => Some(Shown::Color(color)),
+            TileContent::Buffer { buffer, is_opaque } => {
+                assert_eq!(area.size(), buffer.0.size, "a buffer fills its tile");
+                Some(Shown::Buffer(Rc::clone(&buffer.0), is_opaque))
+            }
+        };
+        if let Some(shown) = &shown {
+            shown.hold(1);
+        }
+        let shown = shown.map(|shown| (area.clone(), shown));
+        self.told.push(Told::Show(*tile, shown));
+    }
+
+    fn commit(&mut self) {
+        for told in std::mem::take(&mut self.told) {
+            match told {
+                Told::Place(group, place) => drop(self.places.insert(group, place)),
+                Told::RemoveGroup(group) => {
+                    self.places.remove(&group);
+                    let own = |tile: &TileId| tile.0 == group;
+                    assert!(!self.tiles.keys().any(own), "its tiles leave before it");
+                }
+                Told::Show(tile, shown) => {
+                    let before = match shown {
+                        Some(shown) => self.tiles.insert(tile, shown),
+                        None => self.tiles.remove(&tile),
+                    };
+                    if let Some((_, before)) = before {
+                        before.hold(-1);
+                    }
+                }
+            }
+        }
+    }
+}

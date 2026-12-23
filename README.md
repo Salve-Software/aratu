@@ -259,6 +259,7 @@ small scenes and in the list.
 | `aratu-scene` | the retained scene and what changed in it |
 | `aratu-render` | the renderer and its shaders, for any GPU API |
 | `aratu-raster` | a scene drawn by the processor, into memory |
+| `aratu-surfaces` | a scene as surfaces that the system's compositor moves |
 | `aratu-metal` | Metal and Core Animation, and the UIKit and AppKit hosts |
 | `aratu-vulkan` | Vulkan, for Android |
 | `aratu-wgpu` | wgpu, for Linux and Windows |
