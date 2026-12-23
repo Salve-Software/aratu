@@ -191,7 +191,7 @@ The goals beyond the phases:
 - [ ] The same on iOS, in a container for each list
 - [x] Accessibility on macOS (ADR-0027)
 - [x] Native views inside a screen, on iOS, Android and macOS, and a web view
-- [ ] Drags that start on a native view and scroll what is around it
+- [x] Drags that start on a native view and scroll what is around it (ADR-0066)
 - [ ] The focus kept by a field of the app when a native view asks for it; dialogs and new windows
   of a web page
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)

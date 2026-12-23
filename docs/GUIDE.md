@@ -283,5 +283,6 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
-| show a web page or a view of the system             | feature `web`, `native`                              | `browser`      |
+| show a web page                                     | feature `web`                                        | `browser`      |
+| show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
 | know why something works as it does                 | [`docs/adrs`](adrs)                                  |                |

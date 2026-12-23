@@ -101,6 +101,7 @@ Aratu needs stable Rust, 1.95 or newer.
 ```sh
 cargo run --release -p mail        # an inbox: open a message, answer it, go back
 cargo run --release -p browser     # a web browser around a native web view
+cargo run --release -p views       # native views in a list
 cargo run --release -p article     # 100 KB of text; -- --edit to edit it
 cargo run --release -p cards       # a grid that animates when it is shuffled
 cargo run --release -p list        # 10,000 rows; -- --help for the other kinds of list
@@ -125,8 +126,8 @@ Tests, and benchmarks against the native toolkits:
 
 ```sh
 cargo test --workspace
-sh crates/aratu-metal/test.sh      # an app driven by VoiceOver, on the iOS simulator
-sh crates/aratu-android/test.sh    # an app driven by TalkBack, on a device or an emulator
+sh crates/aratu-metal/test.sh      # apps driven by VoiceOver and by touches, on the iOS simulator
+sh crates/aratu-android/test.sh    # apps driven by TalkBack and by touches, on an emulator
 sh crates/aratu-vulkan/test.sh     # the Vulkan backend, on the drivers of the Android emulator
 python3 bench/run.py               # AppKit
 python3 bench/ios/run.py           # UIKit and SwiftUI

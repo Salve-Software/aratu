@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1 (2026-12-23: drags, and the color under a view)
 
 ---
 
@@ -33,6 +33,23 @@ place, so the two never part.
 area is cut from the touchable region of the window. Before that, and with TalkBack on, the app
 passes the touches on. Insets, the focus and the keyboard are forwarded to it.
 
+**A drag is for the view if the view can follow it, and for the app if not.** The view under the
+finger decides once, when the finger has moved some points:
+
+- A scroll view that has room that way keeps the drag, and so does a view with a pan of its own, such
+  as a map. Otherwise the app gets the touch from its start, with the time of each event, if
+  something around the view moves that way (`can_drag_around`).
+- On Android the root of each embedded hierarchy intercepts, as every `ViewGroup` that scrolls does.
+  The app tells it ahead which of the four directions it takes, because it is on another thread. A
+  view keeps a drag for itself with `requestDisallowInterceptTouchEvent`.
+- On iOS a gesture recognizer on the view of the app decides at 8 points, before the ones of UIKit,
+  which begin at 10. A `UIControl` may refuse with `gestureRecognizerShouldBegin:`.
+- A touch that the view does not want, as on a label, is for the element around it.
+- `contain_drags` on an element keeps what starts in it from moving what is around it.
+
+**A view on Android gets the color under it**, from the boxes of the elements that it is in, because
+through the hole nothing of the app can show. A picture or a gradient there is not seen.
+
 **`aratu-web`** is a crate on top of this, with `WKWebView` and `WebView`.
 
 ## Alternatives Considered
@@ -49,8 +66,8 @@ The library of an app that has no native views grew from 2,797,936 to 2,844,656 
 (medians on the Android 17 emulator, before and after) a second of a fling takes 27.0 and 28.5 ms of
 CPU, and the memory is 15.7 and 15.9 MB.
 
-A drag that starts on a native view does not scroll what the view is in. A field of the app keeps
-its focus when a field of the view takes the keyboard.
+A web page that takes drags in its scripts, but does not scroll, loses them to the app without
+`contain_drags`. A field of the app keeps its focus when a field of the view takes the keyboard.
 
 Android 11 to 13 use other paths in the code, and were not tested: the emulator here has Android 17.
 
@@ -60,4 +77,7 @@ Android 11 to 13 use other paths in the code, and were not tested: the emulator 
   [ADR-0037](adr-0037-drawing-on-a-thread-apart-on-android.md),
   [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md)
 - `crates/aratu-ui/src/host/native_views.rs`, `crates/aratu-metal/src/native_views.rs`,
-  `crates/aratu-android/java/dev/aratu/NativeViews.java`, `crates/aratu-web/src/lib.rs`
+  `crates/aratu-metal/src/uikit/drags.rs`, `crates/aratu-android/java/dev/aratu/NativeViews.java`,
+  `crates/aratu-android/java/dev/aratu/NativeViewRoot.java`, `crates/aratu-web/src/lib.rs`
+- The tests with fingers: `crates/aratu-metal/tests/native_drags.m` and
+  `crates/aratu-android/tests/apps/TouchTest.java`, on the example `views`
