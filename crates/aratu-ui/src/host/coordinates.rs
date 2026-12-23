@@ -127,6 +127,7 @@ impl Host {
     pub(super) fn refresh_extent(&mut self, index: usize) {
         if let Some(node) = self.panes[index].node
             && std::mem::take(&mut self.panes[index].needs_extent)
+            && !self.panes[index].only_clips
         {
             self.panes[index].extent = self
                 .measured_extent(index, node)

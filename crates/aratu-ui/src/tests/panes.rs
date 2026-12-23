@@ -2,7 +2,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at, settle};
 use crate::host::{flush, mounting, scrolling, testing};
-use crate::{Element, column, row, scroll, signal};
+use crate::{Element, Headless, column, row, scroll, signal};
 
 fn framed_list() -> Element {
     column()
@@ -32,6 +32,38 @@ fn a_scroll_element_shows_its_children_only_inside_its_box() {
         GREEN,
         "the rows that do not fit are cut where the footer starts"
     );
+}
+
+#[test]
+fn a_clipped_element_hides_what_is_outside_and_never_scrolls() {
+    let (taps, pushed) = (signal(0), signal(0.0));
+    let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+        let tall = row()
+            .height(200.0)
+            .shrink(0.0)
+            .background(RED)
+            .offset(move || [0.0, pushed.get()])
+            .on_tap(move || taps.update(|taps| *taps += 1));
+        column()
+            .fill()
+            .child(column().clip().height(40.0).shrink(0.0).child(tall))
+    });
+    assert_eq!(quad_at(app.scene(), 50.0, 39.0).1.fill, RED);
+    assert!(app.scene().hit_test(50.0, 41.0).is_none());
+    app.tap_at(50.0, 60.0);
+    assert_eq!(taps.get(), 0);
+    app.tap_at(50.0, 20.0);
+    assert_eq!(taps.get(), 1);
+
+    app.drag([50.0, 30.0], [50.0, 5.0], 0.1);
+    app.settle();
+    let top = quad_at(app.scene(), 50.0, 20.0).0;
+    assert_eq!(top, Rect::new(0.0, 0.0, 100.0, 200.0), "it did not move");
+
+    pushed.set(30.0);
+    app.settle();
+    assert!(app.scene().hit_test(50.0, 20.0).is_none());
+    assert_eq!(quad_at(app.scene(), 50.0, 35.0).1.fill, RED);
 }
 
 #[test]

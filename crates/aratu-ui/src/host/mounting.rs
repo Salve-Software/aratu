@@ -134,6 +134,7 @@ impl Host {
     fn set_scroll(&mut self, pane: usize, spec: &ScrollSpec, bindings: &mut Vec<Binding>) {
         let inside = &mut self.panes[pane];
         inside.axis = spec.axis;
+        inside.only_clips = spec.only_clips;
         inside.culls &= spec.rows.is_none();
         inside.elastic = spec.elastic.then(Elastic::default);
         inside.paged = spec.paged;

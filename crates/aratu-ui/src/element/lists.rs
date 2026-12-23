@@ -14,6 +14,7 @@ use crate::heights::Heights;
 
 pub(crate) struct ScrollSpec {
     pub(crate) axis: Axis,
+    pub(crate) only_clips: bool,
     pub(crate) elastic: bool,
     pub(crate) paged: bool,
     pub(crate) indicator: Option<Rgba>,
@@ -22,9 +23,18 @@ pub(crate) struct ScrollSpec {
 }
 
 impl ScrollSpec {
+    fn that_only_clips() -> Self {
+        Self {
+            only_clips: true,
+            elastic: false,
+            ..Self::new(Axis::Vertical)
+        }
+    }
+
     fn new(axis: Axis) -> Self {
         Self {
             axis,
+            only_clips: false,
             elastic: cfg!(target_os = "ios"),
             paged: false,
             indicator: None,
@@ -205,6 +215,14 @@ impl Element {
         if let Some(scroll) = &mut self.scroll {
             scroll.position = Some(position);
         }
+        self
+    }
+
+    /// Hides what the children have outside of the box of the element, also from touches. The corners
+    /// are square. Elements that scroll always do it.
+    pub fn clip(mut self) -> Self {
+        let spec = || Box::new(ScrollSpec::that_only_clips());
+        self.scroll.get_or_insert_with(spec);
         self
     }
 
