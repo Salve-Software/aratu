@@ -258,6 +258,7 @@ small scenes and in the list.
 | `aratu-net` | the HTTP and WebSocket interface, its protocol and its conformance tests |
 | `aratu-scene` | the retained scene and what changed in it |
 | `aratu-render` | the renderer and its shaders, for any GPU API |
+| `aratu-raster` | the same drawn by the processor, into memory |
 | `aratu-metal` | Metal and Core Animation, and the UIKit and AppKit hosts |
 | `aratu-vulkan` | Vulkan, for Android |
 | `aratu-wgpu` | wgpu, for Linux and Windows |

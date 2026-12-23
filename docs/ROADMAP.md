@@ -163,6 +163,7 @@ The goals beyond the phases:
 
 - [x] Boxes drawn by the simplest shader that draws them, without what others hide (ADR-0056)
 - [x] One renderer and one module of shaders for Metal, Vulkan and wgpu (ADR-0060)
+- [x] The same renderer with the processor as its GPU, held to the same pixel tests (ADR-0077)
 - [ ] Culling and draw call assembly on the GPU
 - [ ] Small, calm screens on Android with no Vulkan: drawn by the processor into surfaces that the
   compositor moves, as on Apple systems. Most of a small app's memory is the driver's

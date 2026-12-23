@@ -19,6 +19,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-text`          | shaping, line breaking, glyphs rasterized into the atlas      | scene, fonts, image  |
 | `aratu-image`         | image decoding on worker threads                              | scene, vector        |
 | `aratu-render`        | the renderer and its WGSL shaders, for any GPU API            | scene                |
+| `aratu-raster`        | the renderer's GPU made of the processor, into memory         | render               |
 | `aratu-metal`         | Metal and Core Animation; UIKit and AppKit hosts              | render, fonts, net   |
 | `aratu-vulkan`        | Vulkan, for Android                                           | render               |
 | `aratu-wgpu`          | wgpu, for Linux and Windows                                   | render               |
@@ -43,7 +44,8 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
 
 ## Where code goes
 
-- A property that is drawn → a column in `aratu-scene`, and its shader in `aratu-render`
+- A property that is drawn → a column in `aratu-scene`, its shader in `aratu-render`, and the same in
+  `aratu-raster`
 - A call to wgpu → `aratu-wgpu`; to Vulkan → `aratu-vulkan`; to winit → `aratu-shell`
 - A call to Metal, Core Animation, Core Text, UIKit or AppKit → `aratu-metal`
 - A call to Java or the NDK, and all Java → `aratu-android`
