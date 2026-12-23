@@ -12,8 +12,17 @@ identifier = "dev.aratu.services"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 links = ["aratu-services"]
 
+[package.metadata.aratu.android]
+permissions = ["android.permission.INTERNET"]
+
 [dependencies]
-aratu = { workspace = true, features = ["camera", "components", "notifications", "system"] }
+aratu = { workspace = true, features = [
+    "auth",
+    "camera",
+    "components",
+    "notifications",
+    "system",
+] }
 support = { path = "../support" }
 
 [lints]

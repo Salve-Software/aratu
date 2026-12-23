@@ -1,4 +1,5 @@
 use aratu::Headless;
+use aratu::auth::sign_in_with;
 use aratu::system::{Permission, answer_requests_with};
 
 use super::app;
@@ -69,4 +70,22 @@ fn the_viewfinder_opens_only_with_the_permission() {
     app.tap("Open the viewfinder");
     app.settle();
     assert!(app.find("Flip").is_some());
+}
+
+#[test]
+fn the_user_of_the_link_is_signed_in_until_they_sign_out() {
+    let mut app = open();
+    app.tap("Sign in");
+    app.settle();
+    assert!(app.find("Not signed in").is_some());
+
+    sign_in_with(|page| {
+        let is_local = page.starts_with("http://127.0.0.1:");
+        is_local.then(|| "aratu-services://signed-in?user=Ana".to_owned())
+    });
+    app.tap("Sign in");
+    app.settle();
+    app.tap("Sign out, Ana");
+    app.settle();
+    assert!(app.find("Sign out").is_none());
 }

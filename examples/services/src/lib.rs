@@ -1,5 +1,7 @@
-//! What an app asks of the system: notifications, the camera, sharing, vibration and the disk.
+//! What an app asks of the system: notifications, the camera, an account, sharing, vibration and
+//! the disk.
 
+mod account;
 mod camera;
 mod notifications;
 mod permission;
@@ -52,6 +54,7 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
         .gap(24.0)
         .child(notifications::section_with(message))
         .child(camera::section_with(message, screens))
+        .child(account::section_with(message))
         .children(system::sections(message));
     let content = sections.shrink(0.0).padding_edges(|| {
         let sides = Insets {

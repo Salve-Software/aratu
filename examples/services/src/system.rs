@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use aratu::components::{caption, list_row, switch};
 use aratu::system::{
-    cache_directory, copy, open_url, paste, persisted, pick_photos, secret, share, share_file,
+    cache_directory, copy, open_url, paste, persisted, pick_photos, share, share_file,
 };
 use aratu::{Element, Fit, Haptic, Signal, column, haptic, image, on_cleanup, row, signal, spawn};
 
@@ -31,23 +31,7 @@ fn disk() -> Element {
     let is_on = persisted("switch", false);
     let count = list_row(move || format!("Opened {} times", opened.get()));
     let choice = list_row("A choice").trailing(switch(is_on).label("A choice"));
-    let token = secret("token");
-    let kept = list_row("A secret")
-        .trailing(caption(move || {
-            token.get().unwrap_or_else(|| "None yet".into())
-        }))
-        .on_tap(move || {
-            token.update(|token| {
-                *token = match token {
-                    Some(_) => None,
-                    None => Some(format!("since visit {}", opened.get_untracked())),
-                }
-            });
-        });
-    section(
-        "Kept on the disk",
-        [count.into(), choice.into(), kept.into()],
-    )
+    section("Kept on the disk", [count.into(), choice.into()])
 }
 
 fn sharing() -> Element {
