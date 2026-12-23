@@ -39,8 +39,9 @@ impl Arrangement {
         self.members.clear();
         self.groups.clear();
         self.motions.iter_mut().for_each(Motion::begin_frame);
-        for layer in changes.layers() {
-            self.motion(layer).content_changed();
+        for (layer, rects) in changes.by_layer() {
+            let area = rects.iter().map(|rect| rect.w * rect.h).sum();
+            self.motion(layer).content_changed(area);
         }
         self.start_group(Lead::Still { over: None }, scale, window);
         for (index, place) in raster.layers().filter(|(_, place)| place.opacity > 0.0) {

@@ -18,6 +18,7 @@ const SAME_EDGE: f32 = 0.01;
 #[derive(Clone, Default)]
 pub(crate) struct Motion {
     bounds: Option<Option<Rect>>,
+    area_changed: f32,
     pub(crate) place: Placement,
     before: Placement,
     pub(crate) drawn_fraction: [f32; 2],
@@ -71,10 +72,12 @@ fn pixels_in(area: &Area) -> u64 {
 impl Motion {
     pub(crate) fn begin_frame(&mut self) {
         self.was_seen = std::mem::take(&mut self.is_seen);
+        self.area_changed = 0.0;
     }
 
-    pub(crate) fn content_changed(&mut self) {
+    pub(crate) fn content_changed(&mut self, area: f32) {
         self.bounds = None;
+        self.area_changed += area;
     }
 
     pub(crate) fn is_scroller(&self) -> bool {
@@ -119,6 +122,11 @@ impl Motion {
         true
     }
 
+    fn is_drawn_again(&self) -> bool {
+        let whole = (self.bounds.flatten()).map_or(0.0, |bounds| bounds.w * bounds.h);
+        self.area_changed * 2.0 >= whole
+    }
+
     fn follow(&mut self, place: &Placement, scale: f32, is_large: bool) {
         let was = std::mem::replace(&mut self.place, *place);
         self.before = if self.was_seen { was } else { *place };
@@ -129,7 +137,7 @@ impl Motion {
             self.drawn_fraction = pixels.map(|side| side - side.round());
         }
         let fades_in = !self.was_seen && is_large && place.opacity < 1.0;
-        let starts = has_moved && (is_large || self.has_moved);
+        let starts = has_moved && (is_large || self.has_moved) && !self.is_drawn_again();
         let goes_on = self.moves && self.was_seen;
         let keeps_shape = has_same_shape(place, &self.before);
         self.moves = self.is_scroller() || keeps_shape && (fades_in || starts || goes_on);

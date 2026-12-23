@@ -73,6 +73,28 @@ fn a_row_that_changes_is_drawn_alone() {
 }
 
 #[test]
+fn a_field_that_the_layout_moves_with_its_text_stays_in_the_page() {
+    let mut window = Window::new();
+    let page = window.add_page();
+    let field = window.scene.push_layer();
+    let box_at = |y: f32| Rect::new(20.0, y, 280.0, 40.0);
+    let text_at = |y: f32| Rect::new(30.0, y + 12.0, 90.0, 16.0);
+    let white = QuadStyle::fill(Rgba::WHITE).radius(8.0);
+    let own = window.scene[page].quads.insert(box_at(420.0), white);
+    let text = (window.scene[field].quads).insert(text_at(420.0), QuadStyle::fill(Rgba::BLACK));
+    window.scene[field].set_clip(Some(box_at(420.0)));
+    window.frame();
+    for step in 1..=20 {
+        let y = 420.0 - 9.0 * step as f32;
+        window.scene[page].quads.set_rect(own, box_at(y));
+        window.scene[field].quads.set_rect(text, text_at(y));
+        window.scene[field].set_clip(Some(box_at(y)));
+        let (work, _) = window.frame();
+        assert_eq!(work.groups, 1, "nothing would be saved at step {step}");
+    }
+}
+
+#[test]
 fn a_screen_that_slides_away_is_drawn_once_more_at_most() {
     let mut window = Window::new();
     window.add_page();

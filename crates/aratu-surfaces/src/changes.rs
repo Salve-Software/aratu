@@ -33,9 +33,14 @@ impl Changes {
         self.layers.iter().map(|(layer, _)| *layer)
     }
 
+    pub(crate) fn by_layer(&self) -> impl Iterator<Item = (u32, &[Rect])> {
+        let parts = self.layers.iter();
+        parts.map(|(layer, rects)| (*layer, &self.rects[rects.clone()]))
+    }
+
     pub(crate) fn of(&self, layer: u32) -> impl Iterator<Item = Rect> {
-        let own = self.layers.iter().filter(move |(other, _)| *other == layer);
-        own.flat_map(|(_, rects)| self.rects[rects.clone()].iter().copied())
+        let own = self.by_layer().filter(move |(other, _)| *other == layer);
+        own.flat_map(|(_, rects)| rects.iter().copied())
     }
 }
 
