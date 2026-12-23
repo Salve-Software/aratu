@@ -32,7 +32,7 @@ pub(crate) struct Children {
 }
 
 impl Children {
-    pub(crate) fn push(&mut self, child: Element, field: Option<Box<FieldSpec>>) {
+    pub(crate) fn push(&mut self, child: &mut Element, field: Option<Box<FieldSpec>>) {
         let ends = self.ends;
         self.ends = Some(with(|host| {
             let node = host.add_draft(child, field);
@@ -136,12 +136,16 @@ impl Drafts {
 impl Element {
     pub(crate) fn into_draft(mut self) -> usize {
         let field = self.extract_field();
-        with(|host| host.add_draft(self, field))
+        with(|host| host.add_draft(&mut self, field))
     }
 }
 
 impl Host {
-    pub(super) fn add_draft(&mut self, element: Element, field: Option<Box<FieldSpec>>) -> usize {
+    pub(super) fn add_draft(
+        &mut self,
+        element: &mut Element,
+        field: Option<Box<FieldSpec>>,
+    ) -> usize {
         let node = self.alloc(QuadStyle::default());
         self.write_draft(node, element, field);
         node
@@ -150,7 +154,7 @@ impl Host {
     pub(super) fn write_draft(
         &mut self,
         node: usize,
-        mut element: Element,
+        element: &mut Element,
         field: Option<Box<FieldSpec>>,
     ) {
         let is_hit = field.is_some() || element.needs_hit_area();
@@ -161,7 +165,7 @@ impl Host {
         self.nodes.noted[node] =
             field.is_some() || element.decoration.is_some() || element.has_rare_properties();
         let is_plain = field.is_none() && element.is_plain();
-        let look = BoxLook::take_from(&mut element, is_hit);
+        let look = BoxLook::take_from(element, is_hit);
         self.boxes.styles[node] = look.style;
         let drafts = &mut self.drafts;
         let gradient = look.gradient.map(|read| Binding::Gradient(node, read));
@@ -189,13 +193,13 @@ impl Host {
                 rounding: element.rounding,
                 outer_border: look.outer_border,
                 decoration: look.decoration,
-                handlers: element.handlers,
-                motion: element.motion,
-                access: element.access,
-                media: element.media,
-                scroll: element.scroll,
-                show: element.show,
-                each: element.each,
+                handlers: element.handlers.take(),
+                motion: element.motion.take(),
+                access: element.access.take(),
+                media: element.media.take(),
+                scroll: element.scroll.take(),
+                show: element.show.take(),
+                each: element.each.take(),
                 field,
                 spans,
             };

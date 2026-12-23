@@ -80,8 +80,8 @@ impl Host {
         if matches!(heights, Heights::Measured(_)) {
             self.panes.measured.push(pane);
         }
-        let spacer = column().height(heights.extent(gap) as f32);
-        let spacer = self.add_draft(spacer, None);
+        let mut spacer = column().height(heights.extent(gap) as f32);
+        let spacer = self.add_draft(&mut spacer, None);
         self.attach(scene, pane, spacer, Some(node), bindings);
         self.panes[pane].rows = Some(Box::new(Rows {
             heights,

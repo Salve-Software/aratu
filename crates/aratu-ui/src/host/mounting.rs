@@ -379,7 +379,7 @@ pub(crate) fn mount_root(scene: &mut Scene, mut root: Element) {
     let field = root.extract_field();
     let bindings = with(|host| {
         host.reserve_root();
-        host.write_draft(ROOT, root, field);
+        host.write_draft(ROOT, &mut root, field);
         host.open_pane(scene, None, 0);
         host.pending.layout = true;
         host.panes.mounting = owner();
