@@ -74,7 +74,10 @@ fn change_at_random(
             let (id, _) = layers.remove(which);
             scene.remove_layer(id);
         }
-        2 => layer.set_offset([x - 90.0, y - 70.0]),
+        2 => {
+            let screens_away = random.pick(&[0.0, 0.0, 0.0, 0.0, 1.0, 9.0]);
+            layer.set_offset([x - 90.0, y - 70.0 - screens_away * 160.0]);
+        }
         3 => layer.set_opacity(random.pick(&[0.0, 0.5, 1.0])),
         4 => layer.set_clip((random.below(2) == 0).then(|| Rect::new(x, y, 70.0, 50.0))),
         5 => layer.set_transform(match random.below(3) {
