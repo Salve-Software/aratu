@@ -11,6 +11,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.webkit.RenderProcessGoneDetail;
@@ -39,6 +40,7 @@ final class PageView extends FrameLayout {
 
     private final long id;
     private WebView webView;
+    private FullScreen fullScreen;
     private int keyboardInset;
     private boolean isKeyboardMoving;
 
@@ -85,6 +87,18 @@ final class PageView extends FrameLayout {
                     FileChooserParams parameters) {
                 chooseFiles(parameters, onChosen);
                 return true;
+            }
+
+            @Override
+            public void onShowCustomView(View content, CustomViewCallback callback) {
+                fullScreen = new FullScreen(
+                        getContext(), content, callback::onCustomViewHidden);
+                fullScreen.show();
+            }
+
+            @Override
+            public void onHideCustomView() {
+                fullScreen.dismiss();
             }
         });
         addView(webView);
