@@ -3,6 +3,11 @@
 #import <WebKit/WebKit.h>
 
 #import "../../aratu-metal/tests/app_test.h"
+#import "../../aratu-metal/tests/touches.h"
+
+@interface WKWebView (Testing)
+- (void)_killWebContentProcess;
+@end
 
 static WKWebView *webView(void) {
     return (WKWebView *)findView(aratuView(), ^BOOL(UIView *view) {
@@ -103,7 +108,87 @@ static void testSheet(void) {
     });
 }
 
+static UIAlertController *shownDialog(void) {
+    UIViewController *shown = aratuView().window.rootViewController.presentedViewController;
+    BOOL isDialog = [shown isKindOfClass:UIAlertController.class] && !shown.isBeingPresented
+        && !shown.isBeingDismissed;
+    return isDialog ? (UIAlertController *)shown : nil;
+}
+
+static NSString *resultOf(NSString *script) {
+    __block NSString *result;
+    dispatch_semaphore_t isDone = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [webView() evaluateJavaScript:script completionHandler:^(id value, __unused NSError *error) {
+            result = [value description];
+            dispatch_semaphore_signal(isDone);
+        }];
+    });
+    dispatch_semaphore_wait(isDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    return result;
+}
+
+static void tapButton(NSString *title) {
+    __block UIWindow *window;
+    __block CGPoint point;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        UIView *label = findView(shownDialog().view, ^BOOL(UIView *view) {
+            return [view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqual:title];
+        });
+        window = label.window;
+        point = center([label convertRect:label.bounds toView:nil]);
+    });
+    drag(window, point, point, 0);
+}
+
+static void answerDialog(NSString *script, NSString *text, NSString *button, NSString *expected) {
+    resultOf([NSString stringWithFormat:@"setTimeout(() => { answer = %@ }); 0", script]);
+    waitUntil([script stringByAppendingString:@" shows a dialog"], ^BOOL {
+        return shownDialog() != nil;
+    });
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        shownDialog().textFields.firstObject.text = text;
+    });
+    tapButton(button);
+    waitUntil([button stringByAppendingString:@" closes it"], ^BOOL {
+        return aratuView().window.rootViewController.presentedViewController == nil;
+    });
+    NSString *answer = resultOf(@"String(answer)");
+    check([@"the script gets " stringByAppendingString:expected], ^BOOL {
+        return [answer isEqualToString:expected];
+    });
+}
+
+static void testDialogs(void) {
+    resultOf(@"var answer; 0");
+    answerDialog(@"alert('Tide')", nil, @"OK", @"undefined");
+    answerDialog(@"confirm('Leave?')", nil, @"OK", @"true");
+    answerDialog(@"confirm('Leave?')", nil, @"Cancel", @"false");
+    answerDialog(@"prompt('Name?', 'Crab')", @"Heron", @"OK", @"Heron");
+    answerDialog(@"prompt('Name?', 'Crab')", nil, @"Cancel", @"null");
+}
+
+static void testNewWindow(void) {
+    resultOf(@"let link = document.createElement('a'); link.target = '_blank';"
+             "link.href = 'data:text/html,<title>Another page</title>'; link.click(); 0");
+    waitUntil(@"a link to a new window opens in the page", ^BOOL {
+        return [webView().title isEqualToString:@"Another page"];
+    });
+}
+
+static void testLostProcess(void) {
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        [webView() _killWebContentProcess];
+    });
+    waitUntil(@"a page whose process ended is loaded again", ^BOOL {
+        return [webView().title isEqualToString:@"The mangrove"] && !webView().isLoading;
+    });
+}
+
 static void runTests(void) {
     testPage();
     testSheet();
+    testDialogs();
+    testNewWindow();
+    testLostProcess();
 }

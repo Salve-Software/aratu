@@ -14,6 +14,7 @@ mod unsupported;
 use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use aratu_ui::{Element, ReplySender, Signal, listen, native, reply, signal, untrack};
 
@@ -23,6 +24,8 @@ use android as platform;
 use apple as platform;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use unsupported as platform;
+
+const RESTORE_PAUSE: Duration = Duration::from_secs(10);
 
 /// Why a script returned no result.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -59,6 +62,12 @@ struct PageState {
     can_go_forward: bool,
 }
 
+#[derive(Debug)]
+enum PageEvent {
+    Changed(PageState),
+    ProcessEnded,
+}
+
 trait Execute {
     fn execute(&self, command: Command);
 }
@@ -69,6 +78,8 @@ struct Controller<V = platform::WebView> {
     web_view: Option<V>,
     queue: Vec<Command>,
     source: Option<Source>,
+    restored_at: Option<Instant>,
+    is_lost: bool,
 }
 
 impl<V> Default for Controller<V> {
@@ -77,14 +88,22 @@ impl<V> Default for Controller<V> {
             web_view: None,
             queue: Vec::new(),
             source: None,
+            restored_at: None,
+            is_lost: false,
         }
     }
 }
 
 impl<V: Execute> Controller<V> {
     fn execute(&mut self, command: Command) {
+        let is_retry = self.is_lost && matches!(command, Command::Reload);
+        let command = match self.source.clone().filter(|_| is_retry) {
+            Some(source) => Command::Load(source),
+            None => command,
+        };
         if let Command::Load(source) = &command {
             self.source = Some(source.clone());
+            self.is_lost = false;
         }
         match &self.web_view {
             Some(web_view) => web_view.execute(command),
@@ -116,6 +135,15 @@ impl<V: Execute> Controller<V> {
     )]
     fn detach(&mut self) {
         self.web_view = None;
+    }
+
+    // A page that keeps ending is left empty until it is told to reload.
+    fn restore(&mut self, now: Instant) {
+        let last = self.restored_at.replace(now);
+        self.is_lost = true;
+        if last.is_none_or(|last| now.saturating_duration_since(last) > RESTORE_PAUSE) {
+            self.execute(Command::Reload);
+        }
     }
 
     fn follow(&mut self, url: &str) {
@@ -166,8 +194,11 @@ impl Page {
 
     /// Returns the element that shows the page. Set its size, and mount only one at a time.
     pub fn element(self) -> Element {
-        let state = listen(move |state: PageState| self.update(state));
-        native(platform::native_view(self.controller(), state))
+        let events = listen(move |event| match event {
+            PageEvent::Changed(state) => self.update(state),
+            PageEvent::ProcessEnded => self.controller().borrow_mut().restore(Instant::now()),
+        });
+        native(platform::native_view(self.controller(), events))
     }
 
     pub fn load(self, url: impl Into<String>) {
@@ -346,6 +377,26 @@ mod tests {
         controller.follow("about:blank");
         controller.detach();
         assert_eq!(Recorded::shown_by(&mut controller), ["<h1>Tides</h1>"]);
+    }
+
+    #[test]
+    fn a_page_that_the_system_ended_comes_back_unless_it_keeps_ending() {
+        let view = Recorded::default();
+        let mut controller = Controller::default();
+        controller.execute(Command::Load(Source::Html("<h1>Tides</h1>".into())));
+        controller.attach(view.clone());
+        view.0.take();
+        let start = Instant::now();
+        controller.restore(start);
+        assert_eq!(view.0.take(), ["<h1>Tides</h1>"]);
+        controller.restore(start + Duration::from_secs(2));
+        assert!(view.0.take().is_empty(), "it would go on forever");
+        controller.execute(Command::Reload);
+        assert_eq!(view.0.take(), ["<h1>Tides</h1>"], "not an empty page");
+        controller.execute(Command::Reload);
+        assert_eq!(view.0.take(), ["Reload"]);
+        controller.restore(start + Duration::from_mins(1));
+        assert_eq!(view.0.take(), ["<h1>Tides</h1>"]);
     }
 
     #[test]

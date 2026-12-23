@@ -39,7 +39,6 @@ final class PageView extends FrameLayout {
 
     private final long id;
     private WebView webView;
-    private String crashedUrl;
     private int keyboardInset;
     private boolean isKeyboardMoving;
 
@@ -53,6 +52,8 @@ final class PageView extends FrameLayout {
 
     private static native void stateChanged(long id, String url, String title, int progress,
             boolean canGoBack, boolean canGoForward);
+
+    private static native void pageEnded(long id);
 
     private static native void scriptFinished(long id, long scriptId, String result);
 
@@ -78,7 +79,6 @@ final class PageView extends FrameLayout {
             public void onReceivedTitle(WebView view, String title) {
                 reportState();
             }
-        });
 
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> onChosen,
@@ -86,10 +86,10 @@ final class PageView extends FrameLayout {
                 chooseFiles(parameters, onChosen);
                 return true;
             }
+        });
         addView(webView);
     }
 
-    private void reportState() {
     private void chooseFiles(
             WebChromeClient.FileChooserParams parameters, ValueCallback<Uri[]> onChosen) {
         AratuActivity activity = (AratuActivity) getContext();
@@ -99,20 +99,18 @@ final class PageView extends FrameLayout {
         });
     }
 
-        String url = crashedUrl == null ? webView.getUrl() : crashedUrl;
-        stateChanged(id, url, webView.getTitle(), webView.getProgress(), webView.canGoBack(),
-                webView.canGoForward());
+    private void reportState() {
+        stateChanged(id, webView.getUrl(), webView.getTitle(), webView.getProgress(),
+                webView.canGoBack(), webView.canGoForward());
     }
 
     void load(String url) {
-        crashedUrl = null;
         if (!"javascript".equalsIgnoreCase(Uri.parse(url).getScheme())) {
             webView.loadUrl(url);
         }
     }
 
     void loadHtml(String html) {
-        crashedUrl = null;
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
 
@@ -125,11 +123,7 @@ final class PageView extends FrameLayout {
     }
 
     void reload() {
-        if (crashedUrl == null) {
-            webView.reload();
-        } else {
-            load(crashedUrl);
-        }
+        webView.reload();
     }
 
     void stop() {
@@ -230,11 +224,10 @@ final class PageView extends FrameLayout {
 
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            crashedUrl = view.getUrl();
             removeView(view);
             view.destroy();
             createWebView();
-            reportState();
+            pageEnded(id);
             return true;
         }
     }

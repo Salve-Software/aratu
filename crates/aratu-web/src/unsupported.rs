@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use aratu_ui::{NativeView, Sender};
 
-use crate::{Command, Controller, Execute, PageState};
+use crate::{Command, Controller, Execute, PageEvent};
 
 pub(crate) enum WebView {}
 
@@ -17,7 +17,7 @@ impl Execute for WebView {
 
 pub(crate) fn native_view(
     _controller: Rc<RefCell<Controller>>,
-    _state: Sender<PageState>,
+    _events: Sender<PageEvent>,
 ) -> NativeView {
     NativeView::default()
 }

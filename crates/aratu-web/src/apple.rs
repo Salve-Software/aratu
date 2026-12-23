@@ -1,5 +1,10 @@
 //! `WKWebView`, on iOS and macOS.
 
+mod delegate;
+mod dialog;
+#[cfg(target_os = "macos")]
+mod files;
+
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -12,7 +17,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::{Command, Controller, Error, Execute, PageState, Source, parse_result};
+use crate::{Command, Controller, Error, Execute, PageEvent, PageState, Source, parse_result};
+use delegate::Delegate;
 
 #[link(name = "WebKit", kind = "framework")]
 unsafe extern "C" {}
@@ -28,10 +34,10 @@ const OBSERVED_KEYS: [&str; 6] = [
 
 pub(crate) fn native_view(
     controller: Rc<RefCell<Controller>>,
-    state: Sender<PageState>,
+    events: Sender<PageEvent>,
 ) -> NativeView {
     NativeView::new(move |main| {
-        let web_view = WebView::new(main, state);
+        let web_view = WebView::new(main, events);
         let view = web_view.view.clone();
         controller.borrow_mut().attach(web_view);
         on_cleanup(move || controller.borrow_mut().detach());
@@ -44,7 +50,7 @@ define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuPageObserver"]
-    #[ivars = Sender<PageState>]
+    #[ivars = Sender<PageEvent>]
     struct Observer;
 
     impl Observer {
@@ -57,7 +63,7 @@ define_class!(
             _context: *mut c_void,
         ) {
             if let Some(web_view) = web_view {
-                self.ivars().send(state_of(web_view));
+                self.ivars().send(PageEvent::Changed(state_of(web_view)));
             }
         }
     }
@@ -84,11 +90,13 @@ fn state_of(web_view: &AnyObject) -> PageState {
 pub(crate) struct WebView {
     view: Retained<AnyObject>,
     observer: Retained<Observer>,
+    _delegate: Retained<Delegate>,
 }
 
 impl WebView {
-    fn new(main: MainThreadMarker, state: Sender<PageState>) -> Self {
-        let observer = Observer::alloc(main).set_ivars(state);
+    fn new(main: MainThreadMarker, events: Sender<PageEvent>) -> Self {
+        let delegate = Delegate::new(main, events.clone());
+        let observer = Observer::alloc(main).set_ivars(events);
         // SAFETY: these are the initializers of the two classes, on the main thread.
         let (view, observer) = unsafe {
             let observer: Retained<Observer> = msg_send![super(observer), init];
@@ -98,6 +106,11 @@ impl WebView {
                 msg_send![view, initWithFrame: CGRect::ZERO, configuration: &*configuration];
             (view, observer)
         };
+        // SAFETY: a `WKWebView` does not retain its delegates, and clears them when they go.
+        unsafe {
+            let () = msg_send![&*view, setUIDelegate: &*delegate];
+            let () = msg_send![&*view, setNavigationDelegate: &*delegate];
+        }
         for key in OBSERVED_KEYS {
             // SAFETY: the observer outlives the observation, which ends in `drop`.
             unsafe {
@@ -110,7 +123,11 @@ impl WebView {
                 ];
             }
         }
-        Self { view, observer }
+        Self {
+            view,
+            observer,
+            _delegate: delegate,
+        }
     }
 
     fn load(&self, url: &str) {

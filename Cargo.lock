@@ -468,6 +468,7 @@ name = "aratu-web"
 version = "0.0.1"
 dependencies = [
  "aratu-android",
+ "aratu-system",
  "aratu-ui",
  "block2 0.6.2",
  "jni",

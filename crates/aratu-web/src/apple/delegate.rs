@@ -1,0 +1,157 @@
+//! What a page asks of the app: dialogs, windows, files, and links to other apps.
+
+use aratu_ui::Sender;
+use block2::DynBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Bool, NSObject};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
+use objc2_foundation::{NSString, NSURL};
+
+use super::dialog::{Dialog, Kind, ask};
+use crate::PageEvent;
+
+const WEB_SCHEMES: [&str; 7] = [
+    "http",
+    "https",
+    "about",
+    "blob",
+    "data",
+    "file",
+    "javascript",
+];
+const CANCEL: isize = 0;
+const ALLOW: isize = 1;
+const LINK_TAPPED: isize = 0;
+
+define_class!(
+    // SAFETY: `NSObject` has no requirements for subclasses, and `Delegate` has no `Drop`.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AratuPageDelegate"]
+    #[ivars = Sender<PageEvent>]
+    pub(super) struct Delegate;
+
+    impl Delegate {
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn open_window(
+            &self,
+            page: &AnyObject,
+            _configuration: &AnyObject,
+            action: &AnyObject,
+            _features: &AnyObject,
+        ) -> Option<Retained<AnyObject>> {
+            // SAFETY: a `WKNavigationAction` and a `WKWebView`, on the main thread.
+            let _: Option<Retained<AnyObject>> = unsafe {
+                let request: Retained<AnyObject> = msg_send![action, request];
+                msg_send![page, loadRequest: &*request]
+            };
+            None
+        }
+
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn alert(
+            &self,
+            page: &AnyObject,
+            message: &NSString,
+            frame: &AnyObject,
+            on_close: &DynBlock<dyn Fn()>,
+        ) {
+            let on_close = on_close.copy();
+            let dialog = dialog_of(frame, message, Kind::Alert);
+            ask(page, &dialog, move |_| on_close.call(()));
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn confirm(
+            &self,
+            page: &AnyObject,
+            message: &NSString,
+            frame: &AnyObject,
+            on_answer: &DynBlock<dyn Fn(Bool)>,
+        ) {
+            let on_answer = on_answer.copy();
+            let dialog = dialog_of(frame, message, Kind::Confirm);
+            ask(page, &dialog, move |answer| {
+                on_answer.call((answer.is_some().into(),));
+            });
+        }
+
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn prompt(
+            &self,
+            page: &AnyObject,
+            message: &NSString,
+            text: Option<&NSString>,
+            frame: &AnyObject,
+            on_answer: &DynBlock<dyn Fn(*mut NSString)>,
+        ) {
+            let on_answer = on_answer.copy();
+            let text = text.map_or_else(NSString::new, NSString::retain);
+            let dialog = dialog_of(frame, message, Kind::Prompt { text });
+            ask(page, &dialog, move |answer| {
+                let answer = answer.map(|answer| NSString::from_str(&answer));
+                let answer = answer
+                    .as_deref()
+                    .map_or(std::ptr::null(), std::ptr::from_ref);
+                on_answer.call((answer.cast_mut(),));
+            });
+        }
+
+        #[cfg(target_os = "macos")]
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn choose_files(
+            &self,
+            page: &AnyObject,
+            parameters: &AnyObject,
+            _frame: &AnyObject,
+            on_chosen: &DynBlock<dyn Fn(*mut AnyObject)>,
+        ) {
+            super::files::choose(page, parameters, on_chosen);
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide(&self, _page: &AnyObject, action: &AnyObject, decide: &DynBlock<dyn Fn(isize)>) {
+            // SAFETY: a `WKNavigationAction` and its `NSURLRequest`, whose URL may be nil.
+            let (url, kind): (Option<Retained<NSURL>>, isize) = unsafe {
+                let request: Retained<AnyObject> = msg_send![action, request];
+                (msg_send![&*request, URL], msg_send![action, navigationType])
+            };
+            let scheme = url.as_ref().and_then(|url| url.scheme());
+            let is_for_page = scheme.is_none_or(|scheme| {
+                let scheme = scheme.to_string().to_lowercase();
+                WEB_SCHEMES.contains(&&*scheme)
+            });
+            let address = url.and_then(|url| url.absoluteString());
+            if let Some(address) = address.filter(|_| !is_for_page && kind == LINK_TAPPED) {
+                aratu_system::open_url(&address.to_string());
+            }
+            decide.call((if is_for_page { ALLOW } else { CANCEL },));
+        }
+
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn ended(&self, _page: &AnyObject) {
+            self.ivars().send(PageEvent::ProcessEnded);
+        }
+    }
+);
+
+impl Delegate {
+    pub(super) fn new(main: MainThreadMarker, events: Sender<PageEvent>) -> Retained<Self> {
+        let delegate = Self::alloc(main).set_ivars(events);
+        // SAFETY: `init` is the initializer of `NSObject`.
+        unsafe { msg_send![super(delegate), init] }
+    }
+}
+
+fn dialog_of(frame: &AnyObject, message: &NSString, kind: Kind) -> Dialog {
+    // SAFETY: a `WKFrameInfo`, which has the origin of its content.
+    let origin = unsafe {
+        let origin: Retained<AnyObject> = msg_send![frame, securityOrigin];
+        msg_send![&*origin, host]
+    };
+    Dialog {
+        origin,
+        message: message.retain(),
+        kind,
+    }
+}

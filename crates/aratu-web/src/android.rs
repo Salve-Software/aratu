@@ -12,11 +12,11 @@ use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::{Command, Controller, Error, Execute, PageState, Source, parse_result};
+use crate::{Command, Controller, Error, Execute, PageEvent, PageState, Source, parse_result};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
 
-const NATIVES: [NativeMethod; 2] = [
+const NATIVES: [NativeMethod; 3] = [
     native_method! {
         static fn state_changed(
             id: jlong,
@@ -28,13 +28,16 @@ const NATIVES: [NativeMethod; 2] = [
         ),
     },
     native_method! {
+        static fn page_ended(id: jlong),
+    },
+    native_method! {
         static fn script_finished(id: jlong, script_id: jlong, result: JString),
     },
 ];
 
 struct Client {
     id: jlong,
-    state: Sender<PageState>,
+    events: Sender<PageEvent>,
     scripts: Vec<(jlong, ScriptReply)>,
 }
 
@@ -43,13 +46,13 @@ static NEXT_ID: AtomicI64 = AtomicI64::new(0);
 
 pub(crate) fn native_view(
     controller: Rc<RefCell<Controller>>,
-    state: Sender<PageState>,
+    events: Sender<PageEvent>,
 ) -> NativeView {
     let id = next_id();
     let view = NativeView::new(move |env, activity| create_view(env, activity, id));
     clients().push(Client {
         id,
-        state,
+        events,
         scripts: Vec::new(),
     });
     controller.borrow_mut().attach(WebView {
@@ -165,7 +168,23 @@ fn state_changed<'local>(
         can_go_forward,
     };
     if let Some(client) = clients().iter().find(|client| client.id == id) {
-        client.state.send(state);
+        client.events.send(PageEvent::Changed(state));
+    }
+    Ok(())
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "`native_method!` only takes functions that return a `Result`"
+)]
+fn page_ended<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> errors::Result<()> {
+    if let Some(client) = clients().iter_mut().find(|client| client.id == id) {
+        client.scripts.clear();
+        client.events.send(PageEvent::ProcessEnded);
     }
     Ok(())
 }
