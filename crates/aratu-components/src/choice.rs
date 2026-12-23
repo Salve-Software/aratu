@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Appearance, Element, Icon, Rgba, Role, Shadow, Signal, Spring, Weight, appearance, column,
-    effect, icon, row, signal, spring, text, untrack,
+    Appearance, Element, Haptic, Icon, Rgba, Role, Shadow, Signal, Spring, Weight, appearance,
+    column, effect, haptic, icon, row, signal, spring, text, untrack,
 };
 
 use crate::text::body;
@@ -161,7 +161,12 @@ pub fn segmented<L: Into<String>>(
             .width_fraction(share)
             .slide([index as f32, 0.0])
             .center()
-            .on_tap(move || selected.set(index))
+            .on_tap(move || {
+                if selected.get_untracked() != index {
+                    haptic(Haptic::Selection);
+                    selected.set(index);
+                }
+            })
             .accessibility_role(Role::Button)
             .accessibility_label(label.clone())
             .accessibility_selected(move || selected.get() == index)

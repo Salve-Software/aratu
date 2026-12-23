@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring, effect, row, signal, spring,
-    untrack,
+    Element, Haptic, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring, effect, haptic, row,
+    signal, spring, untrack,
 };
 
 use crate::theme;
@@ -63,6 +63,7 @@ impl From<Switch> for Element {
             if is_on.get_untracked() == now {
                 return spring(position, place_of(now), MOTION);
             }
+            haptic(Haptic::Light);
             is_on.set(now);
             if let Some(on_change) = &mut on_change {
                 on_change(now);

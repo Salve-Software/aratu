@@ -4,7 +4,9 @@ use std::cell::RefCell;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use aratu_ui::{Element, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, row, signal};
+use aratu_ui::{
+    Element, Haptic, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, haptic, row, signal,
+};
 
 use crate::theme;
 
@@ -103,7 +105,12 @@ impl From<Slider> for Element {
         let drag = move |pan: Pan| {
             let from = *start.get_or_insert_with(|| scale.fraction_of(value.get_untracked()));
             let length = (pan.size[0] - KNOB_SIZE).max(1.0);
-            value.set(scale.value_at(from + pan.by[0] / length));
+            let before = value.get_untracked();
+            let now = scale.value_at(from + pan.by[0] / length);
+            value.set(now);
+            if now != before && scale.step.is_some() {
+                haptic(Haptic::Selection);
+            }
             if pan.phase != PanPhase::Moved {
                 start = None;
                 release();
