@@ -1,0 +1,65 @@
+# ADR-0069: Services of the system in crates of their own
+
+**Status:** Accepted
+**Date:** 2026-12-22
+**Version:** 1.0
+
+---
+
+## Context
+
+An app needs the camera, notifications, photos, links and a clipboard, and an app that does not need
+one of them should not pay for it: in size, in permissions, in entries of its manifest, or in the
+review of a store, which asks about every API in the binary.
+
+## Decision
+
+**What costs nothing is in `aratu-system`**: links, sharing, the clipboard, photos through the
+picker of the system, directories and values kept on the disk. A service with a permission, a
+dependency or a change to the manifest is a crate, and a feature of `aratu` with the same name.
+
+**A crate brings its part of the application.** `[package.metadata.aratu.android]` names its folders
+of Java and resources and a file with elements for `<application>`, and `ios` the entries of
+`Info.plist`. `cargo aratu build` merges them, the dependencies first and the app last, so that the
+app wins.
+
+**Java calls closures of Rust.** `aratu_android::callback` returns a `java.util.function.Consumer`
+that owns one, and `AratuActivity` has `startForResult` and `requestPermissions` with a consumer for
+the answer. A service needs no `native` method and no identifiers of its own.
+
+**An answer is a future.** The platform's side gets a `ReplySender`, usable from any thread, and the
+app awaits it.
+
+**A permission has one form.** `Permission` is `Undecided`, `Granted` or `Denied`, where denied
+means that the system will not ask again. `permission()` of each crate is reactive and is read again
+when the app comes back to the front, for instance from the page that `open_settings` shows. Android
+does not tell a permission that was never asked for from one that cannot be asked for again, so the
+activity remembers the first refusal.
+
+**In a headless app nothing happens.** The directories are temporary, and a test decides with
+`answer_requests_with` how the user answers.
+
+## Alternatives Considered
+
+- **One crate with everything.** The linker drops unused code, but not Java, permissions or manifest
+  entries, and iOS ends an app that uses the camera without a text that says why.
+- **Traits that an app implements in Swift or Kotlin.** It moves the work to whoever writes the app.
+- **Asking for permissions at launch.** Both systems advise against it, and users refuse more.
+
+## Consequences
+
+`examples/services` uses all of them. On the Android 17 emulator the camera was refused twice,
+allowed in the settings and shown as such on the way back. On the iOS simulator the states were
+read, and haptics, the camera and the settings were not tried on a phone.
+
+Each crate has code for four platforms, and Linux and Windows get only links, directories and stubs.
+
+Reading the state of notifications blocks the first caller on iOS, for up to 0.1 s if the system
+does not answer.
+
+## References
+
+- [ADR-0061](adr-0061-futures-on-the-uis-thread.md),
+  [ADR-0066](adr-0066-native-views-between-the-layers.md)
+- `crates/aratu-system/`, `crates/aratu-notifications/`, `crates/aratu-camera/`,
+  `crates/aratu-android/src/activity.rs`, `crates/aratu-android/src/permissions.rs`

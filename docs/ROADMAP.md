@@ -198,7 +198,7 @@ The goals beyond the phases:
 - [x] Android's `onTrimMemory` (ADR-0047)
 - [x] The backend's textures given back out of sight (ADR-0047)
 - [x] Requests over HTTP by the system, and images from addresses (ADR-0065)
-- [ ] The same on Linux and Windows; answers read as they come; sockets that stay open
+- [ ] The same on Linux and Windows
 
 ## Phase 9 — Template OTA
 
@@ -231,8 +231,8 @@ The goals beyond the phases:
 - [x] Notifications, now and later, that open a screen (`aratu-notifications`)
 - [x] A local database whose queries follow the changes (`aratu-database`)
 - [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
-- [ ] Permissions with one interface: ask, know, and open the settings
-- [ ] Sockets that stay open (WebSocket), and answers read as they come
+- [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
+- [x] Sockets that stay open, and answers read as they come (ADR-0065, ADR-0068)
 - [ ] A date and time picker
 - [ ] Signing in: with the browser of the system, and secrets in the keychain
 - [ ] Purchases inside the app

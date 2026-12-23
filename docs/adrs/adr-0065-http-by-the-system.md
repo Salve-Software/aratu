@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -18,26 +18,31 @@ by in a throw, and most have left before they come.
 
 ## Decision
 
-**The system asks.** `aratu-net` says what a request and an answer are, and why there may be none. Who
-sends one is a function: `NSURLSession` on Apple systems, in `aratu-metal`, and `HttpURLConnection` on
-Android, in `aratu-android`, on up to 16 threads of Java's that leave once idle. Each has a cache on
-disk of 64 MB for what servers let be kept. A request goes with the handle it gives: dropping that
-gives it up.
+**The system asks.** `aratu-net` says what a request and an answer are, and why there may be none.
+Who sends one is a function: `NSURLSession` on Apple systems, in `aratu-metal`, and
+`HttpURLConnection` on Android, in `aratu-android`, on up to 16 threads of Java's that leave once
+idle. Each has a cache on disk of 64 MB for what servers let be kept. A request goes with the handle
+it gives: dropping that gives it up.
 
-**One contract, checked against a server on the device.** `aratu_net::conformance` has 14 cases, as
+**A response is passed on in parts** (version 1.1). A platform tells its head, its bytes as they
+arrive and its end to a `Receive`, once each in that order. `fetch` collects the parts, `save_to`
+writes them to a file that appears once it is complete, and `stream` gives them to the app, as bytes
+or line by line. There is one way to send a request on each platform, not one for each use.
+
+**One contract, checked against a server on the device.** `aratu_net::conformance` has 17 cases, as
 the backends have theirs (ADR-0008). They run on macOS and in the iOS simulator as tests, and on
 Android in an app, `crates/aratu-android/examples/net`, as nothing else there has the system's
 connections. They hold both to the same: redirects are followed, also from one scheme to another, a
-POST that is sent elsewhere becomes a GET where browsers have it be, bodies come unpacked, cookies are
-neither kept nor sent, and a time limit is on silence, not on the whole.
+POST that is sent elsewhere becomes a GET where browsers have it be, bodies come unpacked, cookies
+are neither kept nor sent, and a time limit is on silence, not on the whole.
 
-**`fetch` is a future**, of an address or a `Request`. Nothing goes before it is awaited. It ends with
-the scope it was spawned in, and so does the request.
+**`fetch` is a future**, of an address or a `Request`. Nothing goes before it is awaited. It ends
+with the scope it was spawned in, and so does the request.
 
-**`ImageSource::url`** is an image that is asked for once it is near sight, on the way that files go:
-elements with one address share it, and what leaves before it came is given up. The answer goes to the
-decoder from the thread it comes on, and the UI hears of it as pixels. One that failed is asked for
-again the next time somebody shows it.
+**`ImageSource::url`** is an image that is asked for once it is near sight, on the way that files
+go: elements with one address share it, and what leaves before it came is given up. The answer goes
+to the decoder from the thread it comes on, and the UI hears of it as pixels. One that failed is
+asked for again the next time somebody shows it.
 
 **Tests ask nobody.** `net::respond_with` answers for the servers, and in a headless app without it
 nobody is there.
@@ -47,24 +52,27 @@ nobody is there.
 - **`ureq` or `hyper` with `rustls`**, the same code everywhere. Every app would carry it, and it
   trusts and goes through what the phone does not. It is the way to go for Linux and Windows, which
   have nothing yet.
-- **`HttpEngine`** on Android, which speaks HTTP/2 and 3, and is there from Android 14 on. Android 11
-  to 13 would need the other as well. It fits behind the same function.
-- **An image element with an address of its own**, or a loader an app plugs in. An address is one more
-  place that bytes come from.
+- **`HttpEngine`** on Android, which speaks HTTP/2 and 3, and is there from Android 14 on. Android
+  11 to 13 would need the other as well. It fits behind the same function.
+- **An image element with an address of its own**, or a loader an app plugs in. An address is one
+  more place that bytes come from.
 - **Keeping the bytes of images in memory** next to their pixels. The cache on disk has them.
-- **Cookies as the system keeps them.** Apple's would be kept and Android's not, and an app that sends
-  its own header would find another there.
+- **Cookies as the system keeps them.** Apple's would be kept and Android's not, and an app that
+  sends its own header would find another there.
 
 ## Consequences
 
 On the Android 17 emulator, a list of 2,000 images from a server on the Mac, thrown down 16 times,
 asked for 394 of them. Thrown back up to its start it asked for none.
 
-`libmail.so`, which asks for nothing, is 2,797,936 bytes, from 2,707,352 before parts of texts, fonts
-by design, sizes, keys and this.
+`libmail.so`, which asks for nothing, is 2,797,936 bytes, from 2,707,352 before parts of texts,
+fonts by design, sizes, keys and this.
 
-An answer is kept in memory whole: there is no way yet to read one as it comes, to send a file or to
-hear how far it got. There are no sockets that stay open.
+A body to send is in memory whole, and nothing tells how much of it is gone. A stream that the app
+reads slower than it arrives grows in memory.
+
+`NSURLSession` takes a chunked body that ends without its last chunk as complete. One with a
+`Content-Length` that is cut short is an error on both.
 
 Both phones refuse `http` unless the app's manifest says otherwise, which is `Error::Untrusted`. An
 Android app needs the `INTERNET` permission.
@@ -74,6 +82,7 @@ Android app needs the `INTERNET` permission.
 - [ADR-0008](adr-0008-one-backend-contract-with-conformance-tests.md),
   [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),
   [ADR-0061](adr-0061-futures-on-the-uis-thread.md)
-- `crates/aratu-net/src/lib.rs`, `crates/aratu-net/src/conformance.rs`,
+- [ADR-0068](adr-0068-websockets-with-a-protocol-of-our-own-on-android.md)
+- `crates/aratu-net/src/receive.rs`, `crates/aratu-net/src/conformance/requests.rs`,
   `crates/aratu-metal/src/net.rs`, `crates/aratu-android/src/net.rs`,
   `crates/aratu-android/java/dev/aratu/HttpClient.java`, `crates/aratu-ui/src/net.rs`
