@@ -17,6 +17,8 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
+import java.util.function.Consumer;
+
 /**
  * An invisible text field for the input method. The field that the user sees is drawn by native
  * code and mirrors this one.
@@ -26,6 +28,7 @@ final class Editor extends View {
     final TextMenu menu = new TextMenu(this);
     private final InsetsController insets;
     private AccessibilityNodeProvider accessNodes;
+    private Consumer<Boolean> onActiveChanged = active -> {};
     private boolean active;
     private int inputType = InputType.TYPE_CLASS_TEXT;
     private boolean editable = true;
@@ -41,6 +44,10 @@ final class Editor extends View {
         setFocusable(true);
         setFocusableInTouchMode(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    void setOnActiveChanged(Consumer<Boolean> onActiveChanged) {
+        this.onActiveChanged = onActiveChanged;
     }
 
     void setAccessNodes(AccessibilityNodeProvider nodes) {
@@ -113,6 +120,7 @@ final class Editor extends View {
         markReported();
         if (!active) {
             active = true;
+            onActiveChanged.accept(true);
             requestFocus();
             inputMethods().restartInput(this);
             insets.setKeyboardVisible(editable);
@@ -136,6 +144,7 @@ final class Editor extends View {
 
     private void finish() {
         active = false;
+        onActiveChanged.accept(false);
         menu.hide();
         content.clear();
         markReported();

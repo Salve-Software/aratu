@@ -42,6 +42,7 @@ final class NativeViews {
     private volatile int[] placements = {};
     private int[] surroundings = {};
     private NativeViewHost touched;
+    private boolean isEditing;
 
     NativeViews(Activity activity) {
         this.activity = activity;
@@ -101,6 +102,12 @@ final class NativeViews {
         updateTouchableRegion();
     }
 
+    // The system would take the keyboard from a field of the app for any touch on another window.
+    void setEditing(boolean isEditing) {
+        this.isEditing = isEditing;
+        updateTouchableRegion();
+    }
+
     private void updateTouchableRegion() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return;
@@ -112,7 +119,7 @@ final class NativeViews {
         Region openings = touchOpeningRegion();
         Region touchable = new Region(0, 0, Short.MAX_VALUE, Short.MAX_VALUE);
         touchable.op(openings, Region.Op.DIFFERENCE);
-        boolean coversWindow = openings.isEmpty() || hasAssistiveTechnology();
+        boolean coversWindow = isEditing || openings.isEmpty() || hasAssistiveTechnology();
         window.setTouchableRegion(coversWindow ? null : touchable);
     }
 
@@ -184,9 +191,8 @@ final class NativeViews {
         }
     }
 
-    // A touch on the window also gives it the focus, which belongs to the view that was touched.
-    void onWindowFocused() {
-        if (touched != null) {
+    void returnFocusToTouchedView() {
+        if (touched != null && touched.surfaceView.isFocused()) {
             touched.surfaceView.takeFocus();
         }
     }

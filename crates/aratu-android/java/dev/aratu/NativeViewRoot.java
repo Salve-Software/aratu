@@ -12,6 +12,7 @@ import android.view.WindowInsets;
 import android.widget.FrameLayout;
 
 import java.util.ArrayDeque;
+import java.util.function.Predicate;
 
 /**
  * The parent of a native view. It holds the end of a tap until the view has the window focus:
@@ -23,6 +24,7 @@ final class NativeViewRoot extends FrameLayout {
     static final long FOCUS_TIMEOUT_MILLIS = 400;
     static final long FOCUS_LOSS_MILLIS = 100;
     private static final float APP_SLOP_DP = 10;
+    private static final int HOLD_MILLIS = ViewConfiguration.getLongPressTimeout() - 100;
 
     private final Activity activity;
     private final NativeViewHost host;
@@ -33,6 +35,8 @@ final class NativeViewRoot extends FrameLayout {
     private final float horizontalSlop;
     private final PointF start = new PointF();
     private final PointF startOnScreen = new PointF();
+    private final Runnable takeFocus = this::takeFocus;
+    private boolean takesFocus;
     private boolean isUndecided;
     private boolean isForApp;
     private boolean holdsTouches;
@@ -70,8 +74,12 @@ final class NativeViewRoot extends FrameLayout {
             return false;
         }
         isUndecided = false;
+        removeCallbacks(takeFocus);
+        int direction = travel > 0 ? -1 : 1;
         isForApp = host.isAppDrag(isVertical, travel > 0)
-                && !canScroll(this, isVertical, travel > 0 ? -1 : 1, start.x, start.y);
+                && !hasViewAt(this, start.x, start.y, isVertical
+                        ? view -> view.canScrollVertically(direction)
+                        : view -> view.canScrollHorizontally(direction));
         if (isForApp) {
             host.returnTouch(MotionEvent.ACTION_DOWN, event.getPointerId(0), event.getDownTime(),
                     startOnScreen.x, startOnScreen.y);
@@ -104,8 +112,7 @@ final class NativeViewRoot extends FrameLayout {
         }
     }
 
-    private static boolean canScroll(
-            View view, boolean isVertical, int direction, float x, float y) {
+    private static boolean hasViewAt(View view, float x, float y, Predicate<View> isMeant) {
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int index = group.getChildCount() - 1; index >= 0; index--) {
@@ -114,30 +121,40 @@ final class NativeViewRoot extends FrameLayout {
                 float childY = y + group.getScrollY() - child.getTop();
                 boolean isInside = childX >= 0 && childX < child.getWidth()
                         && childY >= 0 && childY < child.getHeight();
-                if (isInside && canScroll(child, isVertical, direction, childX, childY)) {
+                if (isInside && hasViewAt(child, childX, childY, isMeant)) {
                     return true;
                 }
             }
         }
-        return isVertical
-                ? view.canScrollVertically(direction)
-                : view.canScrollHorizontally(direction);
+        return isMeant.test(view);
     }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (!host.surfaceView.isFocused()) {
-            host.surfaceView.requestFocus();
-        }
-        boolean isLast = event.getActionMasked() == MotionEvent.ACTION_UP;
-        if (isLast && !isForApp && !hasWindowFocus()) {
-            holdTouches(FOCUS_TIMEOUT_MILLIS);
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            float x = event.getX();
+            float y = event.getY();
+            takesFocus = hasViewAt(this, x, y, View::isFocusableInTouchMode);
+            postDelayed(takeFocus, HOLD_MILLIS);
+        } else if (action == MotionEvent.ACTION_UP && !isForApp) {
+            takeFocus();
+            if (takesFocus && !hasWindowFocus()) {
+                holdTouches(FOCUS_TIMEOUT_MILLIS);
+            }
         }
         if (holdsTouches) {
             heldEvents.add(MotionEvent.obtain(event));
             return true;
         }
         return super.dispatchTouchEvent(event);
+    }
+
+    private void takeFocus() {
+        removeCallbacks(takeFocus);
+        if (takesFocus && !host.surfaceView.isFocused()) {
+            host.surfaceView.requestFocus();
+        }
     }
 
     void holdTouches(long timeoutMillis) {

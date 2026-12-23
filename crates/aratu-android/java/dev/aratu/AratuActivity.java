@@ -57,6 +57,7 @@ public final class AratuActivity extends NativeActivity {
         editor = new Editor(this, insets);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         nativeViews = new NativeViews(this);
+        editor.setOnActiveChanged(nativeViews::setEditing);
         accessView = new AccessView(this, editor);
         addContentView(accessView, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -145,7 +146,7 @@ public final class AratuActivity extends NativeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
-            nativeViews.onWindowFocused();
+            nativeViews.returnFocusToTouchedView();
         }
     }
 

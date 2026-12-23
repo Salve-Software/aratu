@@ -162,10 +162,12 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         }
         boolean isLast = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
         views.onTouched(this, isLast);
-        if (action == MotionEvent.ACTION_DOWN && views.activity.hasWindowFocus()) {
-            surfaceView.takeFocus();
-        } else if (action == MotionEvent.ACTION_DOWN) {
-            root.holdTouches(NativeViewRoot.FOCUS_LOSS_MILLIS);
+        if (action == MotionEvent.ACTION_DOWN && surfaceView.isFocused()) {
+            if (views.activity.hasWindowFocus()) {
+                surfaceView.takeFocus();
+            } else {
+                root.holdTouches(NativeViewRoot.FOCUS_LOSS_MILLIS);
+            }
         }
         views.container.getLocationOnScreen(windowOnScreen);
         int count = pointerIds.length;
