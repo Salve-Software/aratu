@@ -1,5 +1,5 @@
-//! What an app asks of the system: links, sharing, the clipboard, photos, its directories and
-//! values kept on the disk. Nothing here needs a permission; the crates that do share
+//! What an app asks of the system: links, sharing, the clipboard, photos, its directories, values
+//! kept on the disk and secrets. Nothing here needs a permission; the crates that do share
 //! `Permission`. Linux and Windows have only links and directories.
 #![cfg_attr(
     target_vendor = "apple",
@@ -15,12 +15,15 @@ mod desktop;
 mod directories;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(target_vendor = "apple")]
+mod keychain;
 #[cfg(target_os = "macos")]
 mod macos;
 mod permission;
 mod persisted;
 #[cfg(target_os = "ios")]
 mod photo_picker;
+mod secret;
 
 use std::path::{Path, PathBuf};
 
@@ -43,6 +46,7 @@ pub use permission::{Permission, answer_requests_with, open_settings};
 #[doc(hidden)]
 pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
+pub use secret::secret;
 
 /// Opens an address in the browser, or in the app that has its scheme.
 pub fn open_url(url: &str) {

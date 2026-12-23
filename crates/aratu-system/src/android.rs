@@ -2,13 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use aratu_android::{callback, run_on_main_thread, with_activity};
+use aratu_android::{callback, load_class, run_on_main_thread, with_activity};
 use aratu_ui::ReplySender;
 use jni::objects::{JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
 
 const SERVICES: &JNIStr = jni_str!("dev/aratu/system/SystemServices");
+const SECRET_STORE: &JNIStr = jni_str!("dev.aratu.system.SecretStore");
 const PHOTO_PICKER: &JNIStr = jni_str!("dev/aratu/system/PhotoPicker");
 
 pub(crate) fn open_url(url: &str) {
@@ -39,6 +40,38 @@ fn call(method: &'static JNIStr, argument: &str) {
         let signature = jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V");
         let arguments = [JValue::Object(activity), JValue::Object(&argument)];
         env.call_static_method(services, method, signature, &arguments)?;
+        Ok(())
+    });
+}
+
+pub(crate) fn read_secret(key: &str) -> Option<String> {
+    with_activity(|env, activity| {
+        let store = load_class(env, activity, SECRET_STORE)?;
+        let key = env.new_string(key)?;
+        let signature = jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;");
+        let arguments = [JValue::Object(activity), JValue::Object(&key)];
+        let value = env.call_static_method(store, jni_str!("read"), signature, &arguments)?;
+        to_string(env, value.l()?)
+    })
+    .flatten()
+}
+
+pub(crate) fn write_secret(key: &str, value: Option<&str>) {
+    with_activity(|env, activity| {
+        let store = load_class(env, activity, SECRET_STORE)?;
+        let key = env.new_string(key)?;
+        let value = match value {
+            Some(value) => env.new_string(value)?.into(),
+            None => JObject::null(),
+        };
+        let signature =
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V");
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Object(&key),
+            JValue::Object(&value),
+        ];
+        env.call_static_method(store, jni_str!("write"), signature, &arguments)?;
         Ok(())
     });
 }

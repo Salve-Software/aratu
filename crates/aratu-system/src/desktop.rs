@@ -35,6 +35,14 @@ pub(crate) fn pick_photos(_limit: usize, sender: ReplySender<Vec<PathBuf>>) {
     sender.send(Vec::new());
 }
 
+pub(crate) fn read_secret(_key: &str) -> Option<String> {
+    None
+}
+
+pub(crate) fn write_secret(key: &str, _value: Option<&str>) {
+    eprintln!("the secret {key} is lost when the app ends: this platform has no key store");
+}
+
 pub(crate) fn data_directory() -> PathBuf {
     if cfg!(windows) {
         directory("APPDATA", "AppData/Roaming")

@@ -1,0 +1,108 @@
+//! The keychain, for `secret`.
+
+use std::fs::{self, File};
+use std::ptr;
+use std::sync::Once;
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSBundle, NSData, NSDictionary, NSNumber, NSString};
+
+use crate::data_directory;
+
+type Attributes = NSDictionary<NSString, AnyObject>;
+
+const SUCCESS: i32 = 0;
+const DUPLICATE_ITEM: i32 = -25_299;
+
+#[link(name = "Security", kind = "framework")]
+unsafe extern "C" {
+    static kSecClass: &'static NSString;
+    static kSecClassGenericPassword: &'static NSString;
+    static kSecAttrService: &'static NSString;
+    static kSecAttrAccount: &'static NSString;
+    static kSecAttrAccessible: &'static NSString;
+    static kSecAttrAccessibleAfterFirstUnlock: &'static NSString;
+    static kSecValueData: &'static NSString;
+    static kSecReturnData: &'static NSString;
+
+    fn SecItemAdd(attributes: &Attributes, result: *mut *mut AnyObject) -> i32;
+    fn SecItemUpdate(query: &Attributes, changes: &Attributes) -> i32;
+    fn SecItemCopyMatching(query: &Attributes, result: *mut *mut AnyObject) -> i32;
+    fn SecItemDelete(query: &Attributes) -> i32;
+}
+
+fn attributes(pairs: &[(&NSString, &AnyObject)]) -> Retained<Attributes> {
+    let service = NSBundle::mainBundle().bundleIdentifier();
+    let service = service.unwrap_or_else(|| NSString::from_str("aratu"));
+    // SAFETY: the framework exports these as immutable string constants.
+    let [class, password, of_service] =
+        unsafe { [kSecClass, kSecClassGenericPassword, kSecAttrService] };
+    let own = [(class, &**password), (of_service, &**service)];
+    let own: [(&NSString, &AnyObject); 2] = own.map(|(key, value)| (key, value.as_ref()));
+    let (keys, values): (Vec<_>, Vec<_>) = own.into_iter().chain(pairs.iter().copied()).unzip();
+    NSDictionary::from_slices(&keys, &values)
+}
+
+pub(crate) fn read_secret(key: &str) -> Option<String> {
+    forget_what_another_installation_kept();
+    let (key, yes) = (NSString::from_str(key), NSNumber::new_bool(true));
+    let mut found: *mut AnyObject = ptr::null_mut();
+    // SAFETY: the constants are immutable strings, and each has a value of the class it expects.
+    let status = unsafe {
+        let query = attributes(&[(kSecAttrAccount, &key), (kSecReturnData, &yes)]);
+        SecItemCopyMatching(&query, &raw mut found)
+    };
+    // SAFETY: a found item is returned with a reference that is ours, or null.
+    let found = unsafe { Retained::from_raw(found) }?;
+    let data = found
+        .downcast::<NSData>()
+        .ok()
+        .filter(|_| status == SUCCESS)?;
+    String::from_utf8(data.to_vec()).ok()
+}
+
+pub(crate) fn write_secret(key: &str, value: Option<&str>) {
+    let key = NSString::from_str(key);
+    let Some(value) = value else {
+        // SAFETY: the constant is an immutable string, and its value a string too.
+        unsafe { SecItemDelete(&attributes(&[(kSecAttrAccount, &key)])) };
+        return;
+    };
+    let value = NSData::with_bytes(value.as_bytes());
+    // SAFETY: the constants are immutable strings, and each has a value of the class it expects.
+    let status = unsafe {
+        let data: (&NSString, &AnyObject) = (kSecValueData, &value);
+        let added = SecItemAdd(
+            &attributes(&[
+                (kSecAttrAccount, &key),
+                (kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlock),
+                data,
+            ]),
+            ptr::null_mut(),
+        );
+        if added == DUPLICATE_ITEM {
+            let changes = NSDictionary::from_slices(&[data.0], &[data.1]);
+            SecItemUpdate(&attributes(&[(kSecAttrAccount, &key)]), &changes)
+        } else {
+            added
+        }
+    };
+    if status != SUCCESS {
+        eprintln!("cannot keep the secret {key}: the keychain returned {status}");
+    }
+}
+
+// The keychain outlives the app: without this, one installed again would find old tokens.
+fn forget_what_another_installation_kept() {
+    static CHECKED: Once = Once::new();
+    CHECKED.call_once(|| {
+        let mark = data_directory().join("has-secrets");
+        if !mark.exists() {
+            // SAFETY: the query names the items of this app only.
+            unsafe { SecItemDelete(&attributes(&[])) };
+            let _ = fs::create_dir_all(data_directory());
+            let _ = File::create(mark);
+        }
+    });
+}
