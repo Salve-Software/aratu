@@ -26,7 +26,7 @@ aratu-net = { workspace = true, features = ["conformance"] }
 
 # An app, which `test.sh` builds and runs.
 [[example]]
-name = "net"
+name = "in_app"
 crate-type = ["cdylib"]
 
 [lints]

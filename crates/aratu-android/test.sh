@@ -13,13 +13,13 @@ out="$root/target/$target/app-tests"
 mkdir -p "$out"
 
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/$target"30-clang
-cargo build --release -p aratu-android --example net --target "$target" \
+cargo build --release -p aratu-android --example in_app --target "$target" \
     --manifest-path "$root/Cargo.toml"
-net="$(sh "$root/scripts/apk.sh" "$out/Net.apk" "$here/examples/net/AndroidManifest.xml" \
-    "$here/java" "$root/target/$target/release/examples/libnet.so")"
-"$adb" install -r "$net" >/dev/null
+in_app="$(sh "$root/scripts/apk.sh" "$out/InApp.apk" "$here/examples/in_app/AndroidManifest.xml" \
+    "$here/java" "$root/target/$target/release/examples/libin_app.so")"
+"$adb" install -r "$in_app" >/dev/null
 "$adb" logcat -c
-"$adb" shell am start -W -n dev.aratu.net/dev.aratu.AratuActivity >/dev/null
+"$adb" shell am start -W -n dev.aratu.inapp/dev.aratu.AratuActivity >/dev/null
 output=""
 for _ in $(seq 60); do
     output="$("$adb" logcat -d -v raw -s RustStdoutStderr)"
@@ -29,7 +29,7 @@ for _ in $(seq 60); do
     sleep 1
 done
 echo "$output"
-"$adb" shell am force-stop dev.aratu.net
+"$adb" shell am force-stop dev.aratu.inapp
 echo "$output" | grep -q '^ok$'
 
 cd "$root"

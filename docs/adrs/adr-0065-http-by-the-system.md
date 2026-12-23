@@ -31,7 +31,7 @@ or line by line. There is one way to send a request on each platform, not one fo
 
 **One contract, checked against a server on the device.** `aratu_net::conformance` has 17 cases, as
 the backends have theirs (ADR-0008). They run on macOS and in the iOS simulator as tests, and on
-Android in an app, `crates/aratu-android/examples/net`, as nothing else there has the system's
+Android in an app, `crates/aratu-android/examples/in_app`, as nothing else there has the system's
 connections. They hold both to the same: redirects are followed, also from one scheme to another, a
 POST that is sent elsewhere becomes a GET where browsers have it be, bodies come unpacked, cookies
 are neither kept nor sent, and a time limit is on silence, not on the whole.
