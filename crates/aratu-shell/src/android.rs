@@ -340,12 +340,16 @@ impl<A: App> Runner<A> {
     }
 
     fn dispatch(&mut self, input: Input) {
+        self.dispatch_at(input, Instant::now());
+    }
+
+    fn dispatch_at(&mut self, input: Input, time: Instant) {
         let view = self.window.as_ref().map(|window| self.view(window));
         let Some(view) = view.or(self.last_view) else {
             return;
         };
         self.last_view = Some(view);
-        if self.session.input(view, input) {
+        if self.session.input(view, input, time) {
             self.request_frame();
         }
         self.apply_requests();

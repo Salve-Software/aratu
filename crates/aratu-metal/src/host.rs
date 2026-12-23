@@ -1,7 +1,7 @@
 //! The interface between the system's view and its owner, shared by UIKit and AppKit.
 
 use std::cell::RefCell;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::msg_send;
@@ -32,6 +32,15 @@ pub enum TouchPhase {
     Moved,
     Ended,
     Cancelled,
+}
+
+/// A touch in points from the top left, or the mouse if it has no finger number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Touch {
+    pub phase: TouchPhase,
+    pub finger: Option<u32>,
+    pub at: [f32; 2],
+    pub time: Instant,
 }
 
 /// Whether the app is active, visible or hidden.
@@ -107,9 +116,7 @@ pub trait Host {
     fn animates_with_keyboard(&self) -> bool {
         false
     }
-    /// A touch, identified by a finger number until it ends, or the mouse; in points from the top
-    /// left.
-    fn touch(&mut self, phase: TouchPhase, finger: Option<u32>, x: f32, y: f32);
+    fn touch(&mut self, touch: Touch);
     /// Returns the native view at a point, and the point in its coordinates.
     fn native_view_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
         let _ = at;

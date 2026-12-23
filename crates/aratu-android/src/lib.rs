@@ -22,7 +22,7 @@ pub use access::{AccessItem, AccessRole};
 pub use activity::{callback, load_class, perform_haptic, run_on_main_thread, with_activity};
 pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
 pub use bridge::Bridge;
-pub use choreographer::Choreographer;
+pub use choreographer::{Choreographer, instant};
 pub use commit::after_commit;
 pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
 pub use native_views::{

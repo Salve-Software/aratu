@@ -26,10 +26,11 @@ use objc2_foundation::{
 };
 use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 
+use crate::clock::instant;
 use crate::gpu::Error;
 use crate::host::{
-    AppState, FieldText, Geometry, Host, KeyPress, TouchPhase, ask_host, notify_host, set_host,
-    with_host,
+    AppState, FieldText, Geometry, Host, KeyPress, Touch, TouchPhase, ask_host, notify_host,
+    set_host, with_host,
 };
 
 pub use access::{access_changed, announce_changes, announce_screen, is_screen_reader_on};
@@ -459,8 +460,13 @@ impl AratuView {
     }
 
     fn mouse_event(&self, phase: TouchPhase, event: &NSEvent) {
-        let [x, y] = self.location_of(event);
-        with_host(|host| host.touch(phase, None, x, y));
+        let touch = Touch {
+            phase,
+            finger: None,
+            at: self.location_of(event),
+            time: instant(event.timestamp()),
+        };
+        with_host(|host| host.touch(touch));
     }
 
     fn pinch_event(&self, event: &NSEvent, scale: f32, turn: f32) {

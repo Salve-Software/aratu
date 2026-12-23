@@ -64,6 +64,7 @@ impl<A: App> Session<A> {
             view,
             requests: &mut self.requests,
             waker: &self.waker,
+            input_time: None,
         };
         self.app.start(&mut cx);
     }
@@ -92,13 +93,14 @@ impl<A: App> Session<A> {
         self.app.open_link(link);
     }
 
-    pub(crate) fn input(&mut self, view: View, input: Input) -> bool {
+    pub(crate) fn input(&mut self, view: View, input: Input, time: Instant) -> bool {
         let _part = trace::span(c"input");
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
             requests: &mut self.requests,
             waker: &self.waker,
+            input_time: Some(time),
         };
         self.app.input(&mut cx, input);
         self.apply_config();
@@ -201,6 +203,7 @@ impl<A: App> Session<A> {
             view,
             requests: &mut self.requests,
             waker: &self.waker,
+            input_time: None,
         };
         self.app.access_action(&mut cx, id, action);
         self.requests.frame || self.scene.is_dirty()
@@ -259,6 +262,7 @@ impl<A: App> Session<A> {
 
         let sync = in_span(c"upload", || renderer.sync(&mut self.scene, view.scale));
         let uploaded = Instant::now();
+            input_time: None,
 
         let background = self.config.background_in(view.appearance);
         let draw_calls = in_span(c"encode", || renderer.render(background));
@@ -444,6 +448,25 @@ mod tests {
             fn start(&mut self, _: &mut Cx) {}
 
             fn input(&mut self, cx: &mut Cx, _: Input) {
+    #[test]
+    fn an_app_knows_when_an_input_happened_even_if_it_was_busy() {
+        struct Times(Vec<Instant>);
+
+        impl App for Times {
+            fn start(&mut self, _: &mut Cx) {}
+
+            fn input(&mut self, cx: &mut Cx, _: Input) {
+                self.0.push(cx.input_time());
+            }
+        }
+
+        let mut session = Session::new(Config::default(), Times(vec![]), Waker::new(|| {}));
+        let before = Instant::now().checked_sub(Duration::from_millis(80));
+        let before = before.expect("the clock runs for longer");
+        session.input(VIEW, Input::Cancel, before);
+        assert_eq!(session.app.0, [before]);
+    }
+
                 self.0 += 1;
                 cx.screen_changed();
             }
@@ -455,7 +478,7 @@ mod tests {
 
         let mut session = Session::new(Config::default(), Screens(0), Waker::new(|| {}));
         assert!(!session.take_screen_change());
-        session.input(VIEW, Input::Back);
+        session.input(VIEW, Input::Back, Instant::now());
         let soon = Instant::now() + Duration::from_millis(1);
         assert!(
             session.access_changes(soon).is_some(),
@@ -464,7 +487,7 @@ mod tests {
         assert!(session.take_screen_change());
         assert!(!session.take_screen_change(), "once");
         session.app.0 -= 1;
-        session.input(VIEW, Input::Back);
+        session.input(VIEW, Input::Back, Instant::now());
         let later = soon + Duration::from_millis(200);
         assert!(
             session.access_changes(later).is_some(),
@@ -495,7 +518,7 @@ mod tests {
         let after = |millis| start + Duration::from_millis(millis);
         assert_eq!(session.access_changes(start), None, "nothing changed");
 
-        session.input(VIEW, Input::Resize);
+        session.input(VIEW, Input::Resize, Instant::now());
         let at = after(1).max(Instant::now());
         assert_eq!(session.access_changes(at), Some(&[][..]));
         let after = |millis| at + Duration::from_millis(millis);
@@ -503,7 +526,7 @@ mod tests {
             .app
             .0
             .push(access(7, None, Some(scroll(false, 10.0))));
-        session.input(VIEW, Input::Resize);
+        session.input(VIEW, Input::Resize, Instant::now());
         assert_eq!(
             session.access_changes(after(50)),
             None,
@@ -513,7 +536,7 @@ mod tests {
         let sent = session.access_changes(after(100)).expect("it is time");
         assert_eq!(sent, [access(7, None, Some(scroll(false, 10.0)))]);
 
-        session.input(VIEW, Input::Resize);
+        session.input(VIEW, Input::Resize, Instant::now());
         assert_eq!(
             session.access_changes(after(300)),
             None,
@@ -594,7 +617,7 @@ mod tests {
         for changes in [false, true] {
             let mut session = Session::new(Config::default(), Waits(changes), Waker::new(|| {}));
             session.start(VIEW);
-            assert_eq!(session.input(VIEW, Input::Woken), changes);
+            assert_eq!(session.input(VIEW, Input::Woken, Instant::now()), changes);
         }
     }
 
@@ -627,7 +650,7 @@ mod tests {
         let now = Instant::now();
         let mut session = Session::new(Config::default(), Asker(now), Waker::new(|| {}));
 
-        session.input(VIEW, Input::Text("a".into()));
+        session.input(VIEW, Input::Text("a".into()), Instant::now());
 
         assert_eq!(
             session.take_frame_at(),

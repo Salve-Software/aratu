@@ -55,6 +55,7 @@ impl<A: App> Runner<A> {
             return InputStatus::Handled;
         }
         let scale = self.scale();
+        let time = aratu_android::instant(event.event_time());
         let mouse = matches!(event.source(), Source::Mouse);
         let at = |index: usize| {
             let pointer = event.pointer_at_index(index);
@@ -73,7 +74,7 @@ impl<A: App> Runner<A> {
             MotionAction::Move => {
                 for index in 0..event.pointer_count() {
                     let (x, y, pointer) = at(index);
-                    self.dispatch(Input::Move { x, y, pointer });
+                    self.dispatch_at(Input::Move { x, y, pointer }, time);
                 }
                 return InputStatus::Handled;
             }
@@ -94,7 +95,7 @@ impl<A: App> Runner<A> {
             }
             _ => return InputStatus::Unhandled,
         };
-        self.dispatch(input);
+        self.dispatch_at(input, time);
         InputStatus::Handled
     }
 

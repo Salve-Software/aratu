@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_metal::host::{
-    self, AccessItem, AccessRole, FieldText, Geometry, Host, KeyPress, TouchPhase,
+    self, AccessItem, AccessRole, FieldText, Geometry, Host, KeyPress, Touch, TouchPhase,
 };
 use aratu_metal::{
     AdaptiveBackend, FrameClock, LayerBackend, MountedView, SceneView, SurfaceBackend,
@@ -190,8 +190,12 @@ impl<A: App> State<A> {
     }
 
     fn deliver(&mut self, input: Input) {
+        self.deliver_at(input, Instant::now());
+    }
+
+    fn deliver_at(&mut self, input: Input, time: Instant) {
         let view = self.view;
-        if self.session.input(view, input) {
+        if self.session.input(view, input, time) {
             self.request_frame();
         }
         self.apply_requests();
@@ -319,7 +323,7 @@ impl<A: App> Host for State<A> {
             renderer.resize(geometry.width, geometry.height);
         }
         let view = self.view;
-        self.session.input(view, Input::Resize);
+        self.session.input(view, Input::Resize, Instant::now());
         self.draw_frame();
     }
 
@@ -354,14 +358,16 @@ impl<A: App> Host for State<A> {
         renderer.is_some_and(|renderer| renderer.follows_animations())
     }
 
-    fn touch(&mut self, phase: TouchPhase, finger: Option<u32>, x: f32, y: f32) {
-        let pointer = finger.map_or(Pointer::Mouse, Pointer::Touch);
-        self.deliver(match phase {
+    fn touch(&mut self, touch: Touch) {
+        let [x, y] = touch.at;
+        let pointer = touch.finger.map_or(Pointer::Mouse, Pointer::Touch);
+        let input = match touch.phase {
             TouchPhase::Began => Input::Down { x, y, pointer },
             TouchPhase::Moved => Input::Move { x, y, pointer },
             TouchPhase::Ended => Input::Up { x, y, pointer },
             TouchPhase::Cancelled => Input::Cancel,
-        });
+        };
+        self.deliver_at(input, touch.time);
     }
 
     fn native_view_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {

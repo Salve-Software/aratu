@@ -169,7 +169,7 @@ impl<A: App> Runner<A> {
     fn dispatch(&mut self, input: Input) {
         let Some(gfx) = &self.gfx else { return };
         let view = gfx.view(self.session.config());
-        if self.session.input(view, input) {
+        if self.session.input(view, input, Instant::now()) {
             self.schedule();
         }
         self.apply_requests();

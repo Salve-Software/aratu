@@ -12,7 +12,8 @@ use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 use super::access::CACHE;
 use super::{Responder, View, editor, menu};
-use crate::host::{Geometry, TouchPhase, ask_host, notify_host, with_host};
+use crate::clock::instant;
+use crate::host::{Geometry, Touch, TouchPhase, ask_host, notify_host, with_host};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -242,10 +243,20 @@ impl AratuView {
         // SAFETY: `touches` is an `NSSet` of `UITouch`.
         let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
         for touch in &touches {
-            // SAFETY: `UITouch` has `locationInView:`, which takes a view and returns a point.
-            let point: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
-            let finger = self.finger_number(&touch, phase);
-            with_host(|host| host.touch(phase, Some(finger), point.x as f32, point.y as f32));
+            // SAFETY: `UITouch` has both, and `locationInView:` takes a view.
+            let (point, time): (CGPoint, f64) = unsafe {
+                (
+                    msg_send![&*touch, locationInView: self],
+                    msg_send![&*touch, timestamp],
+                )
+            };
+            let touch = Touch {
+                phase,
+                finger: Some(self.finger_number(&touch, phase)),
+                at: [point.x, point.y].map(|at| at as f32),
+                time: instant(time),
+            };
+            with_host(|host| host.touch(touch));
         }
     }
 

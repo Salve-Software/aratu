@@ -496,9 +496,15 @@ pub struct Cx<'a> {
     pub view: View,
     requests: &'a mut Requests,
     waker: &'a Waker,
+    input_time: Option<Instant>,
 }
 
 impl Cx<'_> {
+    /// Returns when the input being handled happened, which may be a while ago in a busy app.
+    pub fn input_time(&self) -> Instant {
+        self.input_time.unwrap_or_else(Instant::now)
+    }
+
     pub fn request_frame(&mut self) {
         self.requests.frame = true;
     }

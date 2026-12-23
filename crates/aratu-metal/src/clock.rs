@@ -5,7 +5,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send, sel};
 use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes};
-use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
+use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CAFrameRateRange};
 use raw_window_handle::RawWindowHandle;
 
 const RATE: CAFrameRateRange = CAFrameRateRange {
@@ -15,6 +15,13 @@ const RATE: CAFrameRateRange = CAFrameRateRange {
 };
 
 const DEFAULT_INTERVAL: Duration = Duration::from_nanos(16_666_667);
+
+// `UITouch` and `NSEvent` count from the same start as Core Animation.
+pub(crate) fn instant(media_time: f64) -> Instant {
+    let age = Duration::try_from_secs_f64(CACurrentMediaTime() - media_time);
+    let now = Instant::now();
+    now.checked_sub(age.unwrap_or_default()).unwrap_or(now)
+}
 
 struct TickerState {
     tick: Box<dyn Fn()>,

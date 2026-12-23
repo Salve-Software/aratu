@@ -22,7 +22,7 @@ mod mac {
     use std::time::Duration;
 
     use aratu_metal::appkit::{self, WindowOptions};
-    use aratu_metal::host::{AppState, Geometry, Host, TouchPhase, start_timer};
+    use aratu_metal::host::{AppState, Geometry, Host, Touch, start_timer};
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{NSBackingStoreType, NSFloatingWindowLevel, NSWindow, NSWindowStyleMask};
@@ -59,7 +59,7 @@ mod mac {
 
         fn resized(&mut self, _: Geometry) {}
 
-        fn touch(&mut self, _: TouchPhase, _: Option<u32>, _: f32, _: f32) {}
+        fn touch(&mut self, _: Touch) {}
 
         fn state_changed(&mut self, standing: AppState) {
             self.states.borrow_mut().push(standing);

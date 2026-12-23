@@ -87,7 +87,8 @@ fn clock_origin() -> (Instant, i64) {
     *ORIGIN
 }
 
-pub(crate) fn instant(monotonic_nanos: i64) -> Instant {
+/// Converts a time of `System.nanoTime`, as events have.
+pub fn instant(monotonic_nanos: i64) -> Instant {
     let (origin, origin_nanos) = clock_origin();
     let offset = Duration::from_nanos((monotonic_nanos - origin_nanos).unsigned_abs());
     let instant = if monotonic_nanos >= origin_nanos {

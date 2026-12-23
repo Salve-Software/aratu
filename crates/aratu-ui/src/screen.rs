@@ -119,7 +119,8 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
-        let now = self.started.elapsed().as_secs_f64();
+        let since_start = cx.input_time().saturating_duration_since(self.started);
+        let now = since_start.as_secs_f64();
         baking::update_signals(clock::now());
         let moves = matches!(
             input,
