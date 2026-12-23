@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use super::shown;
 use crate::{
-    Element, Headless, Image, ImageSource, NativeView, Rgba, Signal, Stack, after, column, context,
-    image, list, native, on_back, on_cleanup, provide, row, saved, scroll, show, signal, stack,
-    text, text_input,
+    Element, Headless, Image, ImageSource, NativeView, Rgba, Signal, Stack, after, code_version,
+    column, context, image, list, native, on_back, on_cleanup, provide, row, saved, scroll, show,
+    signal, stack, text, text_input,
 };
 
 fn busy_screen(title: &'static str, name: Signal<String>) -> Element {
@@ -127,6 +127,23 @@ fn a_root_that_panics_when_it_is_built_leaves_the_previous_one() {
     assert_eq!(result, Err("a mistake in the new version".into()));
     app.tap("0 taps");
     assert_eq!(app.read(), ["1 taps"]);
+}
+
+#[test]
+fn each_version_of_the_code_has_its_own_number() {
+    let mut app = app_with(|| text("Before"));
+    let first = code_version();
+    let failed = Rc::new(Cell::new(first));
+    let number = Rc::clone(&failed);
+    let result = app.replace_root(move || {
+        number.set(code_version());
+        panic!("a mistake in the new version")
+    });
+    assert!(result.is_err());
+    assert_ne!(failed.get(), first);
+    assert_eq!(code_version(), first);
+    app.restart(|| text("After"));
+    assert!(![first, failed.get()].contains(&code_version()));
 }
 
 #[test]

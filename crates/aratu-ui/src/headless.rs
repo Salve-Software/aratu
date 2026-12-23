@@ -42,6 +42,11 @@ impl Headless {
         app
     }
 
+    /// Returns whether this thread has an app without a window.
+    pub fn is_running() -> bool {
+        clock::is_overridden()
+    }
+
     /// Mounts `root` again with the values that `saved` signals and stacks had, as when the system
     /// ends the app in the background and the user comes back to it.
     pub fn restart(&mut self, root: impl FnOnce() -> Element + 'static) {

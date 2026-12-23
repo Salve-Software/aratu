@@ -22,6 +22,8 @@ pub(crate) struct NewVersion {
 
 thread_local! {
     static IS_RELOADING: Cell<bool> = const { Cell::new(false) };
+    static CODE_VERSION: Cell<u32> = const { Cell::new(0) };
+    static LAST_CODE_VERSION: Cell<u32> = const { Cell::new(0) };
     static NEW_ROOT: RefCell<Option<(Config, Build)>> = const { RefCell::new(None) };
     static NEW_VERSION: RefCell<Option<NewVersion>> = const { RefCell::new(None) };
 }
@@ -45,6 +47,18 @@ pub fn reload(
         (Ok(()), None) => on_done(Err("the new version does not call `run`".into())),
         (Err(reason), _) => on_done(Err(reason)),
     }
+}
+
+/// Returns a number that changes when the code of the app is replaced. A type of the app can have
+/// another layout in each version, with the same `TypeId`.
+pub fn code_version() -> u32 {
+    CODE_VERSION.get()
+}
+
+fn next_code_version() -> u32 {
+    let next = LAST_CODE_VERSION.get() + 1;
+    LAST_CODE_VERSION.set(next);
+    next
 }
 
 pub(crate) fn is_reloading() -> bool {
@@ -76,7 +90,9 @@ impl Root {
     pub(crate) fn replace(&mut self, scene: &mut Scene, build: Build) -> Result<(), String> {
         saved::restore(&saved::save());
         let (scope, ()) = scope(|| ());
+        let current_version = CODE_VERSION.replace(next_code_version());
         let element = catch_unwind(AssertUnwindSafe(|| scope.run(build))).map_err(|panic| {
+            CODE_VERSION.set(current_version);
             scope.dispose();
             message_of(&*panic)
         })?;

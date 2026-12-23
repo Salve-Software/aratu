@@ -81,7 +81,7 @@ pub use native::native;
 pub use net::fetch;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
-pub use root::reload;
+pub use root::{code_version, reload};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use spring::Spring;
