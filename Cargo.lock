@@ -134,6 +134,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-components",
  "aratu-dylib",
+ "aratu-notifications",
  "aratu-system",
  "aratu-ui",
  "aratu-web",
@@ -189,6 +190,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-components",
  "aratu-dev",
+ "aratu-notifications",
  "aratu-system",
  "aratu-ui",
  "aratu-web",
@@ -253,6 +255,19 @@ name = "aratu-net"
 version = "0.0.1"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "aratu-notifications"
+version = "0.0.1"
+dependencies = [
+ "aratu-android",
+ "aratu-metal",
+ "aratu-ui",
+ "block2 0.6.2",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

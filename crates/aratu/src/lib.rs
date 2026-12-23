@@ -2,6 +2,8 @@
 
 #[cfg(feature = "components")]
 pub use aratu_components as components;
+#[cfg(feature = "notifications")]
+pub use aratu_notifications as notifications;
 #[cfg(feature = "system")]
 pub use aratu_system as system;
 pub use aratu_ui::*;
@@ -9,7 +11,32 @@ pub use aratu_ui::*;
 pub use aratu_web as web;
 
 #[cfg(feature = "dynamic")]
-pub use aratu_dylib::{reload_entry, run, run_with};
+use aratu_dylib as runner;
+#[cfg(feature = "dynamic")]
+pub use aratu_dylib::reload_entry;
+#[cfg(not(feature = "dynamic"))]
+use aratu_ui as runner;
+
+/// Mounts the element returned by `root` in a window and runs until it closes.
+pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
+    prepare();
+    runner::run(config, root)
+}
+
+/// Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
+pub fn run_with(
+    config: Config,
+    root: impl FnOnce() -> Element + 'static,
+    on_frame: impl FnMut(Tick) -> bool + 'static,
+) -> Result<Report, Error> {
+    prepare();
+    runner::run_with(config, root, on_frame)
+}
+
+fn prepare() {
+    #[cfg(feature = "notifications")]
+    notifications::prepare();
+}
 
 /// Defines the entry points of an app from its `run` function, in the root of its library.
 ///

@@ -242,6 +242,11 @@ pub fn after_host(act: impl FnOnce() + 'static) {
     }
 }
 
+/// Gives a link to the app, as if it had been opened with it. Only for the main thread.
+pub fn open_link(link: String) {
+    notify_host(move |host| host.link_opened(&link));
+}
+
 pub(crate) fn notify_host(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
     if is_busy() {
         DispatchQueue::main().exec_async(move || with_host(f));

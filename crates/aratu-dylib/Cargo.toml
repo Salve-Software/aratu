@@ -11,12 +11,14 @@ crate-type = ["dylib"]
 
 [features]
 components = ["dep:aratu-components"]
+notifications = ["dep:aratu-notifications"]
 system = ["dep:aratu-system"]
 web = ["dep:aratu-web"]
 
 [dependencies]
 aratu-components = { workspace = true, optional = true }
 aratu-dev.workspace = true
+aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
