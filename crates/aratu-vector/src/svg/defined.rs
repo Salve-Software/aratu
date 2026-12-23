@@ -1,5 +1,8 @@
 //! What the shapes of an SVG name: colors, gradients by their `id`, and the looks of classes.
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
+
 use super::tags::{Kind, Tag, Tags};
 use super::{Gradient, Paint, parse_fraction, parse_transform};
 use crate::numbers::{Reader, leading_number};
@@ -7,12 +10,13 @@ use crate::{Affine, Color, ColorStops, Point, Shader, Spread};
 
 pub(super) struct Definitions<'a> {
     svg: &'a str,
+    tags: OnceCell<HashMap<&'a str, (Tag<'a>, Tags<'a>)>>,
     gradients: Vec<NamedTag<'a>>,
-    rules: Vec<(&'a str, &'a str)>,
+    gradients_by_id: HashMap<&'a str, usize>,
+    rules: HashMap<&'a str, Vec<&'a str>>,
 }
 
 struct NamedTag<'a> {
-    id: &'a str,
     tag: Tag<'a>,
     stops: Vec<Tag<'a>>,
 }
@@ -21,17 +25,15 @@ impl<'a> Definitions<'a> {
     pub(super) fn read(svg: &'a str) -> Self {
         let mut defined = Self {
             svg,
+            tags: OnceCell::new(),
             gradients: Vec::new(),
-            rules: Vec::new(),
+            gradients_by_id: HashMap::new(),
+            rules: HashMap::new(),
         };
         if svg.contains("Gradient") {
             for tag in Tags(svg).filter(|tag| tag.kind != Kind::Close) {
                 match (tag.name, defined.gradients.last_mut()) {
-                    ("linearGradient" | "radialGradient", _) => defined.gradients.push(NamedTag {
-                        id: tag.get("id").unwrap_or_default(),
-                        tag,
-                        stops: Vec::new(),
-                    }),
+                    ("linearGradient" | "radialGradient", _) => defined.add_gradient(tag),
                     ("stop", Some(last)) => last.stops.push(tag),
                     _ => {}
                 }
@@ -42,23 +44,42 @@ impl<'a> Definitions<'a> {
             let sheet = sheet.split("</").next().unwrap_or_default();
             for (names, looks) in sheet.split('}').filter_map(|rule| rule.split_once('{')) {
                 let classes = names.split(',').filter_map(|name| name.rsplit_once('.'));
-                let classes = classes.map(|(_, class)| (class.trim(), looks));
-                defined.rules.extend(classes);
+                for (_, class) in classes {
+                    defined.rules.entry(class.trim()).or_default().push(looks);
+                }
             }
         }
         defined
     }
 
+    fn add_gradient(&mut self, tag: Tag<'a>) {
+        let id = tag.get("id").unwrap_or_default();
+        let index = self.gradients.len();
+        self.gradients_by_id.entry(id).or_insert(index);
+        self.gradients.push(NamedTag {
+            tag,
+            stops: Vec::new(),
+        });
+    }
+
     pub(super) fn tag(&self, id: &str) -> Option<(Tag<'a>, Tags<'a>)> {
-        let mut tags = Tags(self.svg);
-        let tag = tags.find(|tag| tag.kind != Kind::Close && tag.get("id") == Some(id))?;
-        Some((tag, tags))
+        let tags = self.tags.get_or_init(|| {
+            let mut by_id = HashMap::new();
+            let mut tags = Tags(self.svg);
+            while let Some(tag) = tags.next() {
+                if let Some(id) = tag.get("id").filter(|_| tag.kind != Kind::Close) {
+                    by_id.entry(id).or_insert_with(|| (tag, tags.clone()));
+                }
+            }
+            by_id
+        });
+        tags.get(id).cloned()
     }
 
     pub(super) fn styles(&self, tag: &Tag<'a>) -> impl Iterator<Item = (&'a str, &'a str)> {
         let of_class = |class| {
-            let rules = self.rules.iter().filter(move |(name, _)| *name == class);
-            rules.flat_map(|(_, looks)| declarations(looks))
+            let rules = self.rules.get(class).into_iter().flatten();
+            rules.flat_map(|looks| declarations(looks))
         };
         let own = tag.get("style").into_iter().flat_map(declarations);
         tag.classes().flat_map(of_class).chain(own)
@@ -74,11 +95,8 @@ impl<'a> Definitions<'a> {
             {
                 Some(name) => {
                     let name = name.trim_matches(['"', '\'', ' ', '#']);
-                    let known = self
-                        .gradients
-                        .iter()
-                        .position(|gradient| gradient.id == name);
-                    known.map(|at| Paint::Gradient(at as u16))
+                    let known = self.gradients_by_id.get(name);
+                    known.map(|index| Paint::Gradient(*index as u16))
                 }
                 None => parse_color(value).map(Paint::Color).or(*paint),
             },
@@ -93,7 +111,7 @@ impl<'a> Definitions<'a> {
     fn referenced<'s>(&'s self, named: &'s NamedTag<'a>) -> impl Iterator<Item = &'s NamedTag<'a>> {
         let next = |named: &&'s NamedTag<'a>| {
             let id = named.tag.get("href")?.strip_prefix('#')?;
-            self.gradients.iter().find(|other| other.id == id)
+            Some(&self.gradients[*self.gradients_by_id.get(id)?])
         };
         std::iter::successors(Some(named), next).take(8)
     }

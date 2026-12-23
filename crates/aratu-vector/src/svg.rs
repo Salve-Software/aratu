@@ -69,25 +69,29 @@ impl Shape {
 
 const MAX_DEPTH: u32 = 48;
 const MAX_TAGS: u32 = 20_000;
+// A `use` repeats a path, so a small file can hold a drawing of any size.
+const MAX_STEPS: usize = 1 << 20;
 
 struct SvgReader<'a> {
     drawing: Drawing,
     defined: Definitions<'a>,
-    left: u32,
+    tags_left: u32,
+    steps_left: usize,
 }
 
 impl<'a> SvgReader<'a> {
     fn read_element(&mut self, tag: Tag<'a>, rest: &mut Tags<'a>, around: &PaintStyle, deep: u32) {
-        if self.left == 0 {
+        if self.tags_left == 0 || self.steps_left == 0 {
             return;
         }
-        self.left -= 1;
+        self.tags_left -= 1;
         let look = around.inherit(&tag, &self.defined);
         if tag.name == "use" {
             self.read_use(&tag, look, deep);
         }
         let mut steps = Vec::new();
         read_shape(&tag, &mut steps);
+        self.steps_left = self.steps_left.saturating_sub(steps.len());
         if !steps.is_empty() && !look.hidden {
             look.push_shapes(steps, &mut self.drawing.shapes);
         }
@@ -161,7 +165,8 @@ impl Drawing {
                 gradients: defined.gradients(size),
             },
             defined,
-            left: MAX_TAGS,
+            tags_left: MAX_TAGS,
+            steps_left: MAX_STEPS,
         };
         reading.read_element(root, &mut tags, &PaintStyle::default(), 0);
         Some(reading.drawing)
@@ -538,6 +543,15 @@ mod tests {
                 (black, 1.0, [7.0, 3.0]),
             ]
         );
+    }
+
+    #[test]
+    fn a_small_file_does_not_make_a_drawing_without_end() {
+        let steps = "h1".repeat(2_000);
+        let uses = "<use href='#a'/>".repeat(5_000);
+        let shapes = read(&format!("<path id='a' d='M0 0{steps}'/>{uses}"));
+        let steps: usize = shapes.iter().map(|shape| shape.steps.len()).sum();
+        assert!((MAX_STEPS..MAX_STEPS + 4_000).contains(&steps), "{steps}");
     }
 
     #[test]

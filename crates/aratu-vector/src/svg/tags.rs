@@ -56,6 +56,7 @@ fn local_name(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
+#[derive(Clone)]
 pub(super) struct Tags<'a>(pub &'a str);
 
 impl<'a> Iterator for Tags<'a> {

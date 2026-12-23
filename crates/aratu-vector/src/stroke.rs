@@ -1,8 +1,12 @@
 //! Turns strokes into outlines: segments, joins and caps, all with the same winding.
 
+use std::f32::consts::TAU;
+
 use crate::Point;
 use crate::path::PathCommand;
 use crate::raster::{flatten_cubic, flatten_quad};
+
+const MAX_PARTS_OF_A_TURN: f32 = 1024.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cap {
@@ -66,10 +70,11 @@ pub fn stroke_path(
     if half.is_nan() || half <= 0.0 {
         return;
     }
+    let turn = 2.0 * (1.0 - (tolerance / half).min(0.5)).acos();
     let mut stroker = Stroker {
         stroke,
         half,
-        turn: 2.0 * (1.0 - (tolerance / half).min(0.5)).acos(),
+        turn: turn.max(TAU / MAX_PARTS_OF_A_TURN),
         points: Vec::new(),
         draws: false,
         out,
@@ -258,7 +263,7 @@ impl<F: FnMut(PathCommand)> Stroker<'_, F> {
         let to_way = [to[0] - at[0], to[1] - at[1]];
         let mut turned = cross([x, y], to_way).atan2(dot([x, y], to_way));
         if turned > 0.0 {
-            turned -= std::f32::consts::TAU;
+            turned -= TAU;
         }
         let parts = (turned.abs() / self.turn).ceil().max(1.0);
         let around = (1..parts as u32).map(|part| {
@@ -324,6 +329,15 @@ mod tests {
             join,
             ..Stroke::default()
         }
+    }
+
+    #[test]
+    fn a_round_stroke_of_any_width_has_few_parts() {
+        let round = line(1e38, Cap::Round, Join::Round);
+        let mut commands = 0;
+        let steps = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].map(PathCommand::Line);
+        super::stroke_path(&steps, round, 0.01, &mut |_| commands += 1);
+        assert!((500..5_000).contains(&commands), "{commands} commands");
     }
 
     #[test]
