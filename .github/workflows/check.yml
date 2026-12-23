@@ -1,0 +1,55 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Format, structure and lints
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup target add aarch64-apple-ios-sim aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: sh scripts/check.sh --lint
+
+  test:
+    name: Tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+
+  damaged:
+    name: Damaged files
+    runs-on: macos-latest
+    env:
+      ARATU_DAMAGED_COPIES: 200000
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --workspace damaged
+
+  apps:
+    name: App for ${{ matrix.platform }}
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        platform: [android, desktop, ios]
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup target add aarch64-apple-ios-sim aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo aratu build ${{ matrix.platform }} --package services --profile ship

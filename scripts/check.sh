@@ -10,6 +10,12 @@ python3 -B scripts/check_source.py
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p aratu-shell --features wgpu --all-targets -- -D warnings
 
+# The build script of SQLite compiles C for Android.
+sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+ndk="$(ls -d "$sdk"/ndk/*/toolchains/llvm/prebuilt/*/bin 2>/dev/null | sort -V | tail -n 1)"
+export CC_aarch64_linux_android="$ndk/aarch64-linux-android30-clang"
+export AR_aarch64_linux_android="$ndk/llvm-ar"
+
 installed="$(rustup target list --installed)"
 for target in aarch64-apple-ios-sim aarch64-linux-android; do
     if echo "$installed" | grep -q "^$target$"; then

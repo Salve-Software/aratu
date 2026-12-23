@@ -1,0 +1,6 @@
+#!/bin/sh
+# Refuses a commit that the first checks of the CI would refuse. To use it:
+#   git config core.hooksPath .githooks
+set -eu
+cargo fmt --all --check >/dev/null || { echo "run cargo fmt --all"; exit 1; }
+python3 -B scripts/check_source.py
