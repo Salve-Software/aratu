@@ -1,0 +1,26 @@
+[package]
+name = "views"
+description = "Views of the system inside of a list that the app draws."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu]
+name = "Aratu Views"
+identifier = "dev.aratu.views"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
+
+[dependencies]
+aratu = { workspace = true, features = ["components", "web"] }
+support = { path = "../support" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+
+[lints]
+workspace = true

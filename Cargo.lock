@@ -2989,6 +2989,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "views"
+version = "0.0.1"
+dependencies = [
+ "aratu",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "support",
+]
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
