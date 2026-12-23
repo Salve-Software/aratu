@@ -17,6 +17,7 @@ mod exits;
 pub(crate) mod fields;
 #[cfg(any(target_os = "android", test))]
 mod fling;
+mod floats;
 pub(crate) mod flush;
 mod focus_ring;
 pub(crate) mod gestures;
@@ -57,6 +58,7 @@ use baking::Motions;
 use boxes::Boxes;
 use exits::Exits;
 use fields::Fields;
+use floats::Floats;
 use flush::PendingWork;
 use gestures::Pointers;
 use gestures::handlers::GestureHandlers;
@@ -77,6 +79,7 @@ pub(crate) struct Host {
     native_views: NativeViews,
     panes: Panes,
     overlays: AppOverlays,
+    floats: Floats,
     motions: Motions,
     lists: Lists,
     exits: Exits,

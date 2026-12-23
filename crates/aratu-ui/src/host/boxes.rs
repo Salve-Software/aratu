@@ -198,6 +198,41 @@ impl Host {
         Some(layer)
     }
 
+    pub(super) fn move_box(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        layer: LayerId,
+    ) -> Option<LayerId> {
+        let mut take = |from: LayerId, quad: QuadId| {
+            let (rect, style) = scene[from].quads.remove(quad).unwrap_or_default();
+            let taken = scene[layer].quads.insert(rect, style);
+            if let Some(node) = self.boxes.by_quad.remove(&(from, quad)) {
+                self.boxes.by_quad.insert((layer, taken), node);
+            }
+            taken
+        };
+        let mut before = None;
+        let mut trim = self.boxes.decorations.get_mut(&node);
+        if let Some(trim) = trim.as_deref_mut()
+            && let Some((shadow, _)) = &mut trim.shadow
+        {
+            *shadow = take(trim.layer, *shadow);
+        }
+        if let Some((from, quad)) = &mut self.boxes.quads[node] {
+            before = Some(*from);
+            (*from, *quad) = (layer, take(*from, *quad));
+        }
+        if let Some(trim) = trim {
+            let from = std::mem::replace(&mut trim.layer, layer);
+            before = Some(from);
+            for quad in trim.borders_mut() {
+                *quad = take(from, *quad);
+            }
+        }
+        before
+    }
+
     pub(super) fn insert_quad(
         &mut self,
         scene: &mut Scene,

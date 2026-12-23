@@ -95,6 +95,11 @@ impl PaneLayers {
 }
 
 impl Pane {
+    fn is_region(&self) -> bool {
+        let is_dynamic = self.region.is_some() || self.keyed.is_some();
+        is_dynamic && self.node.is_none() && self.carried.is_none()
+    }
+
     pub(super) fn placement(&self) -> Placement {
         Placement {
             offset: self.origin,
@@ -253,16 +258,67 @@ impl Host {
         scene.order().iter().rev().copied().find(inside)
     }
 
+    fn pane_around_regions(&self, mut pane: usize) -> usize {
+        while self.panes[pane].is_region() && !self.overlays.is_pane(self.panes[pane].parent) {
+            pane = self.panes[pane].parent;
+        }
+        pane
+    }
+
+    pub(super) fn overlay_around(&self, pane: usize) -> Option<usize> {
+        let pane = self.pane_around_regions(pane);
+        let is_overlay = pane != 0 && self.panes[self.panes[pane].parent].overlay == Some(pane);
+        is_overlay.then_some(pane).or(self.panes[pane].overlay)
+    }
+
     pub(super) fn overlay_pane(&mut self, scene: &mut Scene, pane: usize) -> usize {
-        if let Some(overlay) = self.panes[pane].overlay {
+        if let Some(overlay) = self.overlay_around(pane) {
             return overlay;
         }
+        let pane = self.pane_around_regions(pane);
         let sealed = self.panes[pane].sealed;
         let overlay = self.open_pane(scene, None, pane);
         self.panes[overlay].owner = self.panes[pane].owner;
         self.panes[pane].sealed = sealed;
         self.panes[pane].overlay = Some(overlay);
         overlay
+    }
+
+    pub(super) fn overlay_layer(
+        &mut self,
+        scene: &mut Scene,
+        overlay: usize,
+        at: usize,
+    ) -> LayerId {
+        if let Some(layer) = self.panes[overlay].layers.iter().nth(at) {
+            return layer;
+        }
+        let layer = scene.insert_layer(self.panes[overlay].layers.last());
+        self.add_layer(layer, overlay);
+        layer
+    }
+
+    pub(super) fn layers_by_pane(
+        &self,
+        scene: &Scene,
+        outer: usize,
+    ) -> FxHashMap<usize, Vec<LayerId>> {
+        let mut inside: FxHashMap<usize, Vec<LayerId>> = FxHashMap::default();
+        for layer in scene.order() {
+            let owner = self.panes.of_layer.get(layer).copied();
+            let parent = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
+            let mut panes = std::iter::successors(owner, parent);
+            if let Some(pane) = panes.find(|pane| *pane != 0 && self.panes[*pane].parent == outer) {
+                inside.entry(pane).or_default().push(*layer);
+            }
+        }
+        inside
+    }
+
+    pub(super) fn content_node(&self, pane: usize) -> usize {
+        let pane = &self.panes[pane];
+        let region = pane.region.as_ref().map(|region| region.wrapper);
+        pane.node.or(pane.carried).or(region).unwrap_or(0)
     }
 
     pub(super) fn open_pane(

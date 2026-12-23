@@ -26,6 +26,14 @@ pub(crate) struct LayoutAnimation {
     pub(crate) spring: Spring,
 }
 
+impl MotionSpec {
+    pub(crate) fn moves(&self) -> bool {
+        let is_shifted = self.offset.is_some() || self.slide.is_some();
+        let is_turned = self.scale.is_some() || self.rotation.is_some();
+        is_shifted || is_turned || self.layout_animation.is_some() || self.transition.is_some()
+    }
+}
+
 impl Element {
     pub(crate) fn take_layout_animation(&mut self) -> Option<LayoutAnimation> {
         let motion = self.motion.as_mut()?;

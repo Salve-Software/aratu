@@ -126,14 +126,19 @@ impl Host {
         self.track_item(pane, CulledItem::Image(node));
     }
 
-    pub(super) fn reset_picture_layer(&mut self, scene: &mut Scene, node: usize, layer: LayerId) {
-        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
-        if let Some(shown) = shown {
-            if let Some(picture) = shown.picture.take() {
-                scene[shown.layer].pictures.remove(picture);
-            }
-            shown.layer = layer;
+    pub(super) fn move_picture(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        layer: LayerId,
+    ) -> Option<LayerId> {
+        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_mut()?;
+        let from = std::mem::replace(&mut shown.layer, layer);
+        if let Some(picture) = shown.picture.take() {
+            scene[from].pictures.remove(picture);
         }
+        self.pending.unculled.push(CulledItem::Image(node));
+        Some(from)
     }
 
     pub(super) fn pane_of_image(&self, node: usize) -> Option<usize> {

@@ -1,6 +1,7 @@
 //! The elements that describe a screen, and their properties.
 
 pub(crate) mod access;
+pub(crate) mod content;
 pub(crate) mod decoration;
 pub(crate) mod fields;
 pub(crate) mod handlers;
@@ -35,7 +36,7 @@ pub struct Element {
     pub(crate) rounding: (f32, Corners),
     pub(crate) border: (f32, Prop<Rgba>),
     pub(crate) text: Option<TextSpec>,
-    pub(crate) overlay: bool,
+    pub(crate) floats: bool,
     pub(crate) is_over_app: bool,
     pub(crate) decoration: Option<Box<DecorationSpec>>,
     pub(crate) handlers: Option<Box<Handlers>>,
@@ -59,7 +60,7 @@ fn flex(direction: Axis) -> Element {
         rounding: (0.0, Corners::ALL),
         border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
         text: None,
-        overlay: false,
+        floats: false,
         is_over_app: false,
         decoration: None,
         handlers: None,
@@ -100,13 +101,17 @@ impl Element {
 
     #[track_caller]
     pub fn child(mut self, child: impl Into<Element>) -> Self {
-        self.children.push(child.into());
+        self.push(child.into());
         self
     }
 
     #[track_caller]
     pub fn children<E: Into<Element>>(mut self, children: impl IntoIterator<Item = E>) -> Self {
-        self.children.extend(children.into_iter().map(Into::into));
+        let children = children.into_iter();
+        self.children.reserve(children.size_hint().0);
+        for child in children {
+            self.push(child.into());
+        }
         self
     }
 }

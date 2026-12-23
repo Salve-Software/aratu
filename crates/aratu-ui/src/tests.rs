@@ -22,6 +22,7 @@ mod native;
 mod net;
 mod overlay;
 mod page;
+mod paint_order;
 mod panes;
 mod press;
 mod random;

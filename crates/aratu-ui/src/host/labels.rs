@@ -192,6 +192,21 @@ impl Host {
         self.pending.layout = true;
     }
 
+    pub(super) fn move_label(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        layer: LayerId,
+    ) -> Option<LayerId> {
+        let index = self.labels.of_node[node]?;
+        let label = self.labels.all[index].as_mut()?;
+        let from = std::mem::replace(&mut label.layer, layer);
+        label.remove_glyphs(&mut scene[from]);
+        label.shown_for = None;
+        self.pending.unculled.push(CulledItem::Text(index));
+        Some(from)
+    }
+
     pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
         let Some(index) = self.labels.of_node[node].take() else {
             return;

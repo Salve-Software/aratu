@@ -84,7 +84,7 @@ it went to 38,176.
   a device.
 - **The atlas has one channel.** Color glyphs are images of the scene (ADR-0029).
 - **All the text of a layer paints on top of all of its quads.** A panel that should cover a text
-  has to be in another layer.
+  has to be in another layer (ADR-0024).
 - **Changing a label costs 15 µs in a hot loop** (`time_a_label_change`: 13 shaping the text, 2 in
   layout and in the scene). Inside the app, at 120 Hz, the code runs cold every frame and costs
   more; how much has not been isolated.

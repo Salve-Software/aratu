@@ -13,7 +13,7 @@ use super::panes::BoxTransform;
 use super::{Host, with};
 use crate::element::Element;
 use crate::element::handlers::Handlers;
-use crate::element::lists::ScrollSpec;
+use crate::element::lists::{EachSpec, ScrollSpec};
 use crate::element::media::Media;
 use crate::element::motion::MotionSpec;
 use crate::element::props::Prop;
@@ -30,6 +30,7 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) -> usize {
         let field = element.extract_field();
+        let content = (element.floats && !element.is_over_app).then(|| element.content());
         let shift = element.take_layout_animation();
         let is_hit = field.is_some() || element.needs_hit_area();
         let look = BoxLook::take_from(&mut element, is_hit);
@@ -46,14 +47,18 @@ impl Host {
                 self.own_overlay(owner, node);
             }
             pane = root.pane;
-        } else if element.overlay {
+        } else if content.is_some() {
             pane = self.overlay_pane(scene, pane);
         }
+        let around = pane;
         if let Some(parent) = parent {
             self.nodes.tree.append(parent, node);
         }
         if let Some(motion) = element.motion.take() {
             pane = self.add_motion(scene, pane, node, *motion, bindings);
+        }
+        if let Some(content) = content {
+            pane = self.add_float(scene, node, [around, pane], content);
         }
         if let Some(shift) = shift {
             self.add_layout_animation(node, shift);
@@ -113,6 +118,9 @@ impl Host {
             self.panes[inside].region = Some(Box::new(ShowRegion::new(node, region.build)));
             bindings.push(Binding::Shown(inside, region.when));
         }
+        if keyed.is_some() {
+            self.panes[inside].keyed = Some(Box::new(KeyedChildren::new(node)));
+        }
         for child in children {
             self.add(scene, inside, child, Some(node), bindings);
         }
@@ -125,10 +133,12 @@ impl Host {
                 self.add_indicator(scene, inside, color);
             }
         }
-        if let Some(keyed) = keyed {
+        if let Some(EachSpec { list }) = keyed {
             let fixed = self.nodes.tree.children(node).collect();
-            self.panes[inside].keyed = Some(Box::new(KeyedChildren::new(node, fixed)));
-            bindings.push(Binding::Each(inside, keyed.list));
+            if let Some(keyed) = &mut self.panes[inside].keyed {
+                keyed.static_children = fixed;
+            }
+            bindings.push(Binding::Each(inside, list));
         }
     }
 
@@ -278,6 +288,7 @@ impl Host {
     }
 
     fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
+        self.floats.remove(node);
         self.remove_decoration(scene, node);
         self.remove_field(scene, node);
         self.remove_native_view(scene, node);

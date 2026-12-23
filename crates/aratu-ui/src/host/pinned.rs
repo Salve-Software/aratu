@@ -158,7 +158,7 @@ impl Host {
         let height = Length::Points(height);
         head.layout.set(Side::Height, height);
         let mut copy = column().child(head).offset([0.0, 0.0]);
-        copy.overlay = true;
+        copy.floats = true;
         make_absolute(&mut copy.layout);
         copy.layout.set(Side::Height, height);
         self.panes.mounting = Some(scope);

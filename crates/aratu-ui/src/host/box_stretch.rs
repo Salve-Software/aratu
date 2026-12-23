@@ -1,6 +1,6 @@
 //! The boxes of elements whose size is animated.
 
-use aratu_scene::{LayerId, Placement, QuadId, Rect, Scene};
+use aratu_scene::{LayerId, Placement, Rect, Scene};
 
 use super::Host;
 use super::flush::{intersection, snap};
@@ -59,30 +59,8 @@ impl Host {
         };
         let layer = scene.insert_layer_under(rest);
         self.panes.of_layer.insert(layer, own);
-        let mut take = |from: LayerId, quad: QuadId| {
-            let (rect, style) = scene[from].quads.remove(quad).unwrap_or_default();
-            let taken = scene[layer].quads.insert(rect, style);
-            if let Some(node) = self.boxes.by_quad.remove(&(from, quad)) {
-                self.boxes.by_quad.insert((layer, taken), node);
-            }
-            taken
-        };
-        let mut trim = self.boxes.decorations.get_mut(&node);
-        if let Some(trim) = trim.as_deref_mut()
-            && let Some((shadow, _)) = &mut trim.shadow
-        {
-            *shadow = take(trim.layer, *shadow);
-        }
-        if let Some((from, quad)) = &mut self.boxes.quads[node] {
-            (*from, *quad) = (layer, take(*from, *quad));
-        }
-        if let Some(trim) = trim {
-            let from = std::mem::replace(&mut trim.layer, layer);
-            for quad in trim.borders_mut() {
-                *quad = take(from, *quad);
-            }
-        }
-        self.reset_picture_layer(scene, node, layer);
+        self.move_box(scene, node, layer);
+        self.move_picture(scene, node, layer);
         self.panes[own].stretch = Some(Box::new(BoxStretch {
             node,
             layer,

@@ -55,6 +55,7 @@ impl Host {
         } else if std::mem::take(&mut self.pending.lifted) {
             placed = self.place(scene, scale, false);
         }
+        self.pile_floats(scene);
         if std::mem::take(&mut self.fields.revealing) && self.fields.focused.is_some() {
             self.reveal_caret();
         }
@@ -144,6 +145,7 @@ impl Host {
             if self.nodes.noted[node] {
                 self.place_decoration(scene, node, rect, scale);
                 self.place_native_view(scene, node, scale);
+                self.floats.note_change(node);
             }
             if let Some(label) = self.labels.of_node[node] {
                 let [left, top, right, bottom] = self.nodes.tree.style(node).padding;

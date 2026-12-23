@@ -23,6 +23,11 @@ impl Element {
         self
     }
 
+    fn shift<Kind>(mut self, side: Side, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.floats = true;
+        self.length(side, Length::Points, pixels)
+    }
+
     fn length<Kind>(
         mut self,
         side: Side,
@@ -131,28 +136,28 @@ impl Element {
         self
     }
 
-    /// Places the element with `top`, `right`, `bottom` and `left` inside its parent, above the
-    /// flow.
+    /// Places the element with `top`, `right`, `bottom` and `left` inside its parent. It covers
+    /// what is in the flow, and the absolute elements before it.
     pub fn absolute(mut self) -> Self {
         self.layout.absolute = true;
-        self.overlay = true;
+        self.floats = true;
         self
     }
 
     pub fn top<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Top, Length::Points, pixels)
+        self.shift(Side::Top, pixels)
     }
 
     pub fn right<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Right, Length::Points, pixels)
+        self.shift(Side::Right, pixels)
     }
 
     pub fn bottom<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Bottom, Length::Points, pixels)
+        self.shift(Side::Bottom, pixels)
     }
 
     pub fn left<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Left, Length::Points, pixels)
+        self.shift(Side::Left, pixels)
     }
 
     /// Sets the same distance from the four edges of the parent.

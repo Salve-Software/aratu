@@ -1,0 +1,149 @@
+mod piles;
+
+use aratu_scene::{Image, Scene};
+
+use crate::host::flush;
+use crate::{Element, Fit, Rgba, column, image, mount, row, show, signal, text};
+
+const RED: Rgba = Rgba::rgb(255, 0, 0);
+const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+const INK: Rgba = Rgba::BLACK;
+const SIDE: f32 = 200.0;
+
+#[derive(Debug, PartialEq)]
+enum Painted {
+    Nothing,
+    Box(Rgba),
+    Picture(Rgba),
+    Letter(Rgba),
+}
+
+fn painted_at(scene: &Scene, x: f32, y: f32) -> Painted {
+    for layer in scene.order().iter().rev() {
+        let layer = &scene[*layer];
+        let [dx, dy] = layer.offset();
+        let (x, y) = (x - dx, y - dy);
+        if let Some(letter) = layer.glyphs.hit_test(x, y) {
+            return Painted::Letter(layer.glyphs.style(letter).expect("a letter").color);
+        }
+        if let Some(picture) = layer.pictures.hit_test(x, y) {
+            let style = layer.pictures.style(picture).expect("a picture");
+            let (_, image) = scene.images.slot(style.image).expect("its image");
+            let texel = std::array::from_fn(|at| image.pixels()[at]);
+            return Painted::Picture(Rgba(texel));
+        }
+        let boxes = layer.quads.rects().iter().zip(layer.quads.styles());
+        let mut shown = boxes.filter(|(rect, style)| rect.contains(x, y) && style.fill.0[3] > 0);
+        if let Some((_, style)) = shown.next_back() {
+            return Painted::Box(style.fill);
+        }
+    }
+    Painted::Nothing
+}
+
+fn mounted(root: Element) -> Scene {
+    let mut scene = Scene::new();
+    mount(&mut scene, column().fill().child(root), SIDE, SIDE, 1.0);
+    scene
+}
+
+fn letters(color: Rgba) -> Element {
+    text("MMMMMMMM").font_size(40.0).color(color)
+}
+
+fn photo() -> Element {
+    let pixels = Image::new(1, 1, vec![255; 4]).expect("one texel");
+    image(pixels).fit(Fit::Fill)
+}
+
+fn over(color: Rgba) -> Element {
+    row().absolute().inset(0.0).background(color)
+}
+
+fn note() -> Element {
+    row()
+        .absolute()
+        .left(0.0)
+        .size(100.0, 50.0)
+        .background(BLUE)
+}
+
+#[test]
+fn an_absolute_box_covers_the_text_of_an_absolute_one_before_it() {
+    let card = row().size(100.0, 50.0);
+    let scene = mounted(card.child(over(RED).child(letters(INK))).child(over(BLUE)));
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(BLUE));
+}
+
+#[test]
+fn an_absolute_box_covers_an_absolute_picture_before_it() {
+    let card = row().size(100.0, 50.0);
+    let photo = photo().absolute().inset(0.0);
+    let scene = mounted(card.child(photo).child(over(BLUE)));
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(BLUE));
+}
+
+#[test]
+fn what_is_inside_a_picture_is_painted_over_it() {
+    let photo = photo().size(100.0, 50.0);
+    let scene = mounted(photo.child(row().size(40.0, 40.0).background(BLUE)));
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(BLUE));
+}
+
+#[test]
+fn a_pile_has_as_many_layers_as_levels_whatever_the_number_of_elements() {
+    let caption = || over(BLUE).child(letters(INK));
+    let card = |_| {
+        let card = row().size(100.0, 50.0);
+        card.child(photo().absolute().inset(0.0)).child(caption())
+    };
+    let scene = mounted(column().children((0..100).map(card)));
+    assert_eq!(
+        scene.order().len(),
+        3,
+        "the flow, the photos and the captions"
+    );
+
+    let badge = || row().size(10.0, 10.0).background(RED);
+    let photos = (0..100).map(|_| photo().size(100.0, 50.0).child(badge()));
+    let scene = mounted(column().children(photos));
+    assert_eq!(scene.order().len(), 2, "the photos and the badges");
+}
+
+#[test]
+fn an_element_shifted_over_the_one_before_it_covers_its_text() {
+    let avatars = row()
+        .child(row().size(50.0, 50.0).background(RED).child(letters(INK)))
+        .child(row().size(50.0, 50.0).background(BLUE).left(-40.0));
+    let scene = mounted(avatars);
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(BLUE));
+}
+
+#[test]
+fn an_absolute_box_that_comes_later_still_covers_the_ones_before_it() {
+    let shown = signal(false);
+    let card = row().size(100.0, 50.0);
+    let covered = over(RED).child(letters(INK));
+    let root = card.child(covered).child(show(move || shown.get(), note));
+    let mut scene = mounted(root);
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Letter(INK));
+    for _ in 0..3 {
+        shown.set(true);
+        flush::flush(&mut scene, SIDE, SIDE, 1.0);
+        assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(BLUE));
+        shown.set(false);
+        flush::flush(&mut scene, SIDE, SIDE, 1.0);
+        assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Letter(INK));
+    }
+}
+
+#[test]
+fn an_absolute_box_that_comes_later_stays_under_the_ones_after_it() {
+    let shown = signal(false);
+    let card = row().size(100.0, 50.0);
+    let root = card.child(show(move || shown.get(), note)).child(over(RED));
+    let mut scene = mounted(root);
+    shown.set(true);
+    flush::flush(&mut scene, SIDE, SIDE, 1.0);
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(RED));
+}

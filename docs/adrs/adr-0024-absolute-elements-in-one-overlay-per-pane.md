@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.0
+**Version:** 2.0
 
 ---
 
@@ -18,6 +18,10 @@ flow's layer, their quads would paint under the text they are meant to hide. Ope
 covering element, as `offset` and `opacity` do, costs a scene layer and a draw call each: a
 column of 1,000 cards with a badge would become 1,000 layers.
 
+Such elements also cover each other: a card over a card, a caption over a photo, one avatar over the
+next. In one layer the text of the lower card showed through the upper one, and a picture hid the
+box that was put over it. Until version 2.0 it was so.
+
 ## Decision
 
 `absolute()` sets taffy's `position: absolute` and paints the element in its pane's overlay: one
@@ -28,34 +32,68 @@ more pane made on the first absolute element and shared by all the others in tha
 - The overlay stays above everything the pane paints in the flow, including panes opened inside
   it later: `top_of` leaves the overlay out when finding where the flow's next layer goes, as it
   already did for the scroll indicator. The indicator stays above the overlay.
-- Inside the overlay, absolute elements paint as content in the flow does: their quads, then
-  their text, in the order they were added. An `offset`, `opacity` or scroll element inside an
-  absolute one opens its pane inside the overlay.
+- `show` and `each` have no overlay. An absolute element inside them goes to the one of the pane
+  around, so a menu covers what comes after it also when it comes later.
 - Every element is `position: relative` in taffy, as in React Native, so an absolute element is
   placed against its parent's padding box rather than against the nearest positioned ancestor.
 - The overlay is closed with its pane. Removing the last absolute element leaves it empty.
+
+**A pile has a layer for each level** (version 2.0, `host/floats.rs`). A *float* is an element that
+may cover others: an absolute one, one that `top`, `left`, `right` or `bottom` shift, and one with
+boxes inside a picture. Floats paint in the order of the tree, whenever they were mounted. They
+share the overlay's layer until one covers another. That one goes up a level, and each level has one
+layer:
+
+- After a layout that moved a float, the areas of the floats of its overlay are swept once for the
+  ones that overlap. When none do, that is all, and nothing asks for their order.
+- A float is a level above each float that it overlaps and that comes before it, or on the same
+  level if its layer already paints it above: letters over boxes, or a float with layers of its own.
+- One with something inside that needs a layer, as a scroll element or a text field does, has a pane
+  of its own, whose layers move together. If it has a motion it may be anywhere, so it counts as
+  over all that come before it, and under all that come after.
+- Boxes, texts and pictures are taken to the layer of their level. A layer left empty goes.
 
 ## Alternatives Considered
 
 - **A pane per absolute element.** Tree order among siblings, as React Native, SwiftUI and
   Flutter paint, at the cost of a layer per element.
+- **A pane for each absolute element but the first of its parent.** No areas to compare, but a
+  drawing made of 500 absolute boxes that do not touch would have 500 layers.
 - **Instances of every kind in one store per layer, in tree order.** One draw call per layer for
   any mix of quads, glyphs and images, but a store hands out the lowest free slot: text that grows
   or a row inserted later would take slots out of tree order, and keeping them in order means
   moving instances on insertion.
-- **Overlap-aware batching**, where an element waits for a later batch only when it covers
-  something drawn earlier, as GPUI orders its primitives. It needs every primitive's final bounds
-  each frame; the retained scene keeps none of that across frames.
+- **The same for every element, in the flow or not**, as GPUI orders its primitives. It needs the
+  bounds of everything on each frame, and what is in the flow does not overlap.
+- **A depth for each instance and a depth buffer.** Translucent edges still have to be drawn from
+  back to front, and the compositor's layers have none.
 
 ## Consequences
 
 A pane with absolute content costs one more scene layer and draw call, whatever the number of
-absolute elements in it: 100 rows with a badge each were 2 layers in the test.
+absolute elements in it: 100 rows with a badge each are 2 layers, and 100 photos under a caption
+each are 3.
+
+A page of 1,000 cards, on a MacBook M4 with `--release`, in µs:
+
+| | Mounted, 1.0 | Mounted, 2.0 | All moved, 1.0 | All moved, 2.0 |
+| --- | ---: | ---: | ---: | ---: |
+| No float | 935 to 974 | 942 to 1,070 | 65 | 66 |
+| A badge each | 955 to 1,028 | 1,007 to 1,064 | 65 | 77 |
+| A card under a caption each | 1,807 to 1,941 | 1,939 to 2,312 | 107 | 187 |
+
+The last row was painted wrong before.
+
+6,000 random piles, changed 30 times each, are painted as a walk through the tree says at each of
+1,024 points (`tests/paint_order/piles.rs`, which runs 60 of them).
 
 Absolute elements paint above later siblings in the flow, as in CSS, not in tree order as in React
-Native. Two absolute elements that overlap each other follow the rule inside any layer: all quads
-under all text. Content added in the flow after a nested pane still opens a new layer below the
+Native. Content in the flow that goes past the box of its element is under the text of the next one,
+as in CSS too. Content added in the flow after a nested pane still opens a new layer below the
 overlay.
+
+The area of a float is a rectangle around all that is in it. Two that only touch at an empty corner
+are piled, which costs a layer and changes nothing on the screen.
 
 `position: relative` is the default for every element, so `top`, `left`, `right` and `bottom` on an
 element in the flow shift it from where the flow put it.
@@ -65,4 +103,5 @@ element in the flow shift it from where the flow put it.
 - [ADR-0002](adr-0002-columnar-scene-with-dirty-pages.md)
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md)
 - [ADR-0013](adr-0013-mounting-after-the-screen-is-up.md)
-- `crates/aratu-ui/src/overlay_tests.rs`
+- `crates/aratu-ui/src/host/floats.rs`, `crates/aratu-ui/src/tests/overlay.rs`,
+  `crates/aratu-ui/src/tests/paint_order.rs`

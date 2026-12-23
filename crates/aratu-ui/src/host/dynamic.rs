@@ -42,7 +42,7 @@ pub(super) enum DeferredWork {
 
 pub(super) struct KeyedChildren {
     container: usize,
-    static_children: Vec<usize>,
+    pub(super) static_children: Vec<usize>,
     mounted: FxHashMap<u32, (usize, Scope)>,
     new_order: Option<Vec<u32>>,
     settled: bool,
@@ -51,17 +51,17 @@ pub(super) struct KeyedChildren {
 
 pub(super) struct ShowRegion {
     build: Rc<dyn Fn() -> Element>,
-    wrapper: usize,
+    pub(super) wrapper: usize,
     is_shown: bool,
     settled: bool,
     mounted: Option<(usize, Scope)>,
 }
 
 impl KeyedChildren {
-    pub(super) fn new(container: usize, fixed: Vec<usize>) -> Self {
+    pub(super) fn new(container: usize) -> Self {
         Self {
             container,
-            static_children: fixed,
+            static_children: Vec::new(),
             mounted: FxHashMap::default(),
             new_order: None,
             settled: false,
@@ -185,6 +185,9 @@ impl Host {
         let nodes = keyed.static_children.iter().copied().chain(listed);
         self.nodes.tree.set_children(container, nodes);
         keyed.builders.clear();
+        if let Some(overlay) = self.overlay_around(pane) {
+            self.floats.note_change_in(overlay);
+        }
         self.touch(container);
         self.pending.layout = true;
     }
