@@ -59,16 +59,29 @@ struct PageState {
     can_go_forward: bool,
 }
 
+trait Execute {
+    fn execute(&self, command: Command);
+}
+
 // A page has a web view only while it is on the screen. Commands wait for one, and a new one loads
 // what the last one showed.
-#[derive(Default)]
-struct Controller {
-    web_view: Option<platform::WebView>,
+struct Controller<V = platform::WebView> {
+    web_view: Option<V>,
     queue: Vec<Command>,
     source: Option<Source>,
 }
 
-impl Controller {
+impl<V> Default for Controller<V> {
+    fn default() -> Self {
+        Self {
+            web_view: None,
+            queue: Vec::new(),
+            source: None,
+        }
+    }
+}
+
+impl<V: Execute> Controller<V> {
     fn execute(&mut self, command: Command) {
         if let Command::Load(source) = &command {
             self.source = Some(source.clone());
@@ -83,7 +96,7 @@ impl Controller {
         not(any(target_vendor = "apple", target_os = "android")),
         expect(dead_code, reason = "this platform has no web view")
     )]
-    fn attach(&mut self, web_view: platform::WebView) {
+    fn attach(&mut self, web_view: V) {
         let has_load = self
             .queue
             .iter()
@@ -103,6 +116,12 @@ impl Controller {
     )]
     fn detach(&mut self) {
         self.web_view = None;
+    }
+
+    fn follow(&mut self, url: &str) {
+        if url.contains("://") {
+            self.source = Some(Source::Url(url.to_owned()));
+        }
     }
 }
 
@@ -219,9 +238,7 @@ impl Page {
     }
 
     fn update(self, state: PageState) {
-        if state.url.contains("://") {
-            self.controller().borrow_mut().source = Some(Source::Url(state.url.clone()));
-        }
+        self.controller().borrow_mut().follow(&state.url);
         self.url.set(state.url);
         self.title.set(state.title);
         self.progress.set(state.progress);
@@ -258,7 +275,95 @@ fn parse_result(json: String) -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
+    use aratu_ui::{Headless, column, spawn};
+
     use super::*;
+
+    #[derive(Clone, Default)]
+    struct Recorded(Rc<RefCell<Vec<String>>>);
+
+    impl Execute for Recorded {
+        fn execute(&self, command: Command) {
+            let told = match command {
+                Command::Load(Source::Url(url)) => url,
+                Command::Load(Source::Html(html)) => html,
+                other => format!("{other:?}"),
+            };
+            self.0.borrow_mut().push(told);
+        }
+    }
+
+    impl Recorded {
+        fn shown_by(controller: &mut Controller<Self>) -> Vec<String> {
+            let view = Self::default();
+            controller.attach(view.clone());
+            view.0.take()
+        }
+    }
+
+    fn url(url: &str) -> Command {
+        Command::Load(Source::Url(url.into()))
+    }
+
+    #[test]
+    fn what_a_page_is_told_before_it_is_shown_happens_in_order() {
+        let mut controller = Controller::default();
+        for command in [url("https://a.example"), Command::Reload, Command::Back] {
+            controller.execute(command);
+        }
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(told, ["https://a.example", "Reload", "Back"]);
+        assert!(controller.queue.is_empty());
+    }
+
+    #[test]
+    fn a_page_that_is_shown_again_is_where_it_was() {
+        let mut controller = Controller::default();
+        controller.execute(url("https://a.example"));
+        Recorded::shown_by(&mut controller);
+        controller.follow("https://a.example/news");
+        controller.detach();
+        assert_eq!(
+            Recorded::shown_by(&mut controller),
+            ["https://a.example/news"]
+        );
+
+        controller.detach();
+        controller.execute(url("https://b.example"));
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(
+            told,
+            ["https://b.example"],
+            "and not the last one before it"
+        );
+    }
+
+    #[test]
+    fn a_page_made_of_text_is_not_lost_for_its_address_without_a_place() {
+        let mut controller = Controller::default();
+        controller.execute(Command::Load(Source::Html("<h1>Tides</h1>".into())));
+        Recorded::shown_by(&mut controller);
+        controller.follow("about:blank");
+        controller.detach();
+        assert_eq!(Recorded::shown_by(&mut controller), ["<h1>Tides</h1>"]);
+    }
+
+    #[test]
+    fn a_script_for_a_page_that_ends_without_being_shown_returns() {
+        let result = signal(None);
+        let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+            let is_here = signal(true);
+            let page = move || {
+                let answer = Page::from_url("https://a.example").evaluate("1 + 1");
+                aratu_ui::unowned(|| spawn(async move { result.set(Some(answer.await)) }));
+                is_here.set(false);
+                column()
+            };
+            aratu_ui::show(move || is_here.get(), page)
+        });
+        app.settle();
+        assert_eq!(result.get(), Some(Err(Error::NotShown)));
+    }
 
     #[test]
     fn the_result_of_a_script_is_not_changed() {

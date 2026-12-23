@@ -12,7 +12,7 @@ use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::{Command, Controller, Error, PageState, Source, parse_result};
+use crate::{Command, Controller, Error, Execute, PageState, Source, parse_result};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
 
@@ -86,18 +86,6 @@ pub(crate) struct WebView {
 }
 
 impl WebView {
-    pub(crate) fn execute(&self, command: Command) {
-        match command {
-            Command::Load(Source::Url(url)) => self.call_with(jni_str!("load"), url),
-            Command::Load(Source::Html(html)) => self.call_with(jni_str!("loadHtml"), html),
-            Command::Back => self.call(jni_str!("goBack")),
-            Command::Forward => self.call(jni_str!("goForward")),
-            Command::Reload => self.call(jni_str!("reload")),
-            Command::Stop => self.call(jni_str!("stop")),
-            Command::Evaluate(script, reply) => self.evaluate(script, reply),
-        }
-    }
-
     fn call(&self, method: &'static JNIStr) {
         self.view.run(move |env, view| {
             env.call_method(view, method, jni_sig!("()V"), &[])?;
@@ -126,6 +114,20 @@ impl WebView {
             env.call_method(view, jni_str!("evaluate"), signature, &arguments)?;
             Ok(())
         });
+    }
+}
+
+impl Execute for WebView {
+    fn execute(&self, command: Command) {
+        match command {
+            Command::Load(Source::Url(url)) => self.call_with(jni_str!("load"), url),
+            Command::Load(Source::Html(html)) => self.call_with(jni_str!("loadHtml"), html),
+            Command::Back => self.call(jni_str!("goBack")),
+            Command::Forward => self.call(jni_str!("goForward")),
+            Command::Reload => self.call(jni_str!("reload")),
+            Command::Stop => self.call(jni_str!("stop")),
+            Command::Evaluate(script, reply) => self.evaluate(script, reply),
+        }
     }
 }
 

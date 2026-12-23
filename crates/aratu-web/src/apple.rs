@@ -12,7 +12,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::{Command, Controller, Error, PageState, Source, parse_result};
+use crate::{Command, Controller, Error, Execute, PageState, Source, parse_result};
 
 #[link(name = "WebKit", kind = "framework")]
 unsafe extern "C" {}
@@ -113,18 +113,6 @@ impl WebView {
         Self { view, observer }
     }
 
-    pub(crate) fn execute(&self, command: Command) {
-        match command {
-            Command::Load(Source::Url(url)) => self.load(&url),
-            Command::Load(Source::Html(html)) => self.load_html(&html),
-            Command::Evaluate(script, reply) => self.evaluate(&script, reply),
-            Command::Back => self.navigate(Navigation::Back),
-            Command::Forward => self.navigate(Navigation::Forward),
-            Command::Reload => self.navigate(Navigation::Reload),
-            Command::Stop => self.stop(),
-        }
-    }
-
     fn load(&self, url: &str) {
         let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
             return;
@@ -177,6 +165,20 @@ impl WebView {
                 evaluateJavaScript: &*NSString::from_str(script),
                 completionHandler: &*completion
             ];
+        }
+    }
+}
+
+impl Execute for WebView {
+    fn execute(&self, command: Command) {
+        match command {
+            Command::Load(Source::Url(url)) => self.load(&url),
+            Command::Load(Source::Html(html)) => self.load_html(&html),
+            Command::Evaluate(script, reply) => self.evaluate(&script, reply),
+            Command::Back => self.navigate(Navigation::Back),
+            Command::Forward => self.navigate(Navigation::Forward),
+            Command::Reload => self.navigate(Navigation::Reload),
+            Command::Stop => self.stop(),
         }
     }
 }

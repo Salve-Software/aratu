@@ -5,12 +5,12 @@ use std::rc::Rc;
 
 use aratu_ui::{NativeView, Sender};
 
-use crate::{Command, Controller, PageState};
+use crate::{Command, Controller, Execute, PageState};
 
 pub(crate) enum WebView {}
 
-impl WebView {
-    pub(crate) fn execute(&self, _command: Command) {
+impl Execute for WebView {
+    fn execute(&self, _command: Command) {
         match *self {}
     }
 }
