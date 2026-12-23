@@ -140,6 +140,11 @@ impl SceneMirror {
         &self.layers[index as usize]
     }
 
+    /// Returns whether a layer still moves along a track.
+    pub fn is_playing(&self) -> bool {
+        self.layers.iter().any(|layer| layer.track.is_some())
+    }
+
     pub fn layers_mut(&mut self) -> &mut [LayerMirror] {
         &mut self.layers
     }
