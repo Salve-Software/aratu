@@ -3,18 +3,18 @@
 mod box_nodes;
 mod images;
 mod layer_nodes;
+pub(crate) mod need;
 pub(crate) mod nodes;
 pub(crate) mod placement;
 mod scene_layer;
 mod sight;
 
 use std::rc::Rc;
-use std::time::Instant;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
-use aratu_scene::{Atlas, Images, Layer, Rect, Rgba, Scene};
+use aratu_scene::{Atlas, Images, Layer, Rgba, Scene};
 use objc2::rc::Retained;
-use objc2_core_foundation::{CGRect, CGSize};
+use objc2_core_foundation::CGRect;
 use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
@@ -27,7 +27,7 @@ use images::ImageSurfaces;
 use layer_nodes::Resources;
 use nodes::ORIGIN;
 use scene_layer::SceneLayer;
-use sight::{EVERYWHERE, Screen};
+use sight::Screen;
 
 // A frame that writes more than this has enough to do.
 const MAX_CALM_WRITES: u32 = 64;
@@ -129,7 +129,7 @@ impl LayerTree {
             images,
             surfaces: &mut self.images,
             colors: &mut self.colors,
-            screen: screen_of(&self.root),
+            screen: Screen::of(&self.root),
             scale,
         };
         let mut texels = 0;
@@ -171,6 +171,10 @@ impl LayerTree {
             shown.drop_if_blank(&mut self.pages);
         }
         CATransaction::commit();
+    }
+
+    pub(crate) fn screen(&self) -> Screen {
+        Screen::of(&self.root)
     }
 
     pub(crate) fn wants_frame(&self) -> bool {
@@ -243,19 +247,6 @@ impl LayerTree {
                 view.place(&frame, &layers[index], depth, track_changed, scale);
             }
         }
-    }
-}
-
-fn screen_of(root: &CALayer) -> Screen {
-    let CGSize { width, height } = root.bounds().size;
-    let rect = if width > 0.0 && height > 0.0 {
-        Rect::new(0.0, 0.0, width as f32, height as f32)
-    } else {
-        EVERYWHERE
-    };
-    Screen {
-        rect,
-        now: Instant::now(),
     }
 }
 
@@ -350,7 +341,7 @@ impl WindowRenderer for LayerBackend {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use aratu_scene::{GlyphStyle, Image, ImageStyle, Placement, QuadStyle, Track};
+    use aratu_scene::{GlyphStyle, Image, ImageStyle, Placement, QuadStyle, Rect, Track};
 
     use super::layer_nodes::LayerNodes;
     use super::nodes::bounds_of;

@@ -250,7 +250,6 @@ impl<S> Nodes<S> {
         self.unmade_groups == 0
     }
 
-    #[cfg(test)]
     pub(super) fn groups_made(&self) -> usize {
         self.groups.len() - self.unmade_groups
     }

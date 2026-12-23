@@ -10,7 +10,7 @@ use objc2_quartz_core::CALayer;
 use super::images::ImageSurfaces;
 use super::nodes::{Nodes, is_empty, new_node, set_rect};
 use super::placement::{NodePlacement, play_track, to_affine_transform, to_point};
-use super::sight::Screen;
+use super::sight::{Screen, holds};
 use crate::boxes::{self, ColorCache};
 use crate::pages::Pages;
 use crate::runs::Runs;
@@ -25,6 +25,7 @@ pub(super) const KEPT: f32 = 5.0;
 // Above all the groups of boxes, and above those of pictures.
 const PICTURES: f64 = 1e6;
 const TEXT: f64 = 2e6;
+const MAX_GROUPS_AHEAD: usize = 128;
 
 pub(super) struct Resources<'a> {
     pub(super) root: &'a CALayer,
@@ -275,6 +276,9 @@ impl LayerNodes {
             let made = (self.quads).make_in(area, *groups_left, quads, stretch, colors, stats);
             self.quads.attach_new();
             *groups_left -= made;
+            if self.quads.groups_made() >= MAX_GROUPS_AHEAD {
+                break;
+            }
             if *groups_left == 0 && !self.quads.has_all_made() {
                 return false;
             }
@@ -326,8 +330,4 @@ impl LayerNodes {
             },
         );
     }
-}
-
-fn holds(outer: Rect, inner: Rect) -> bool {
-    outer.union(inner) == outer
 }

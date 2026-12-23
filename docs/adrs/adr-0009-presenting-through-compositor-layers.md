@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.9
+**Version:** 2.0
 
 ---
 
@@ -220,8 +220,8 @@ images in both (ADR-0035):
 | A plain page that scrolls | 24.0 | 14.2 | 24.1 | 16.7 |
 | Cards with shadows and gradients | 6.2 | 3.1 | 16.2 | 16.7 |
 
-The policy still counts all the boxes of the scene, so a plain page of more than 4,096 goes to
-Metal.
+The policy counted all the boxes of the scene, so a plain page of more than 4,096 went to Metal
+until version 2.0.
 
 ### Step 4 was not built
 
@@ -239,6 +239,35 @@ that stays as it was, or as a new layer has it, is not set.
 128 boxes in groups of 16, in a window that nobody sees, from the first call to the end of the
 commit, medians in turns: 0.64 ms before and 0.53 after in a loop, and 0.67 and 0.53 after 80 ms of
 rest (MacBook M4, macOS 26.6.2).
+
+### What is far from the screen is not in Core Animation (version 2.0)
+
+A card that is turned or faded is a layer of the scene, and what follows it in the flow is another
+(ADR-0024). Each made five layers of Core Animation, 40 screens down the page as well, and one that
+the scene reused kept the nodes of all it had held. A page of 600 cards had 2,018 of them for the
+six cards on the screen. It has 105 now:
+
+- **A layer of the scene has nodes while something of it is within an eighth of a screen from
+  sight.** Those up to a screen away are made in the frames that follow, as groups of boxes are. It
+  lets go of them five screens away. Out of sight, its changes are forgotten, and it comes back as
+  it is then.
+- **Boxes five screens behind are let go**, a group at a time.
+- **An emptied layer keeps its nodes, hidden, until the app rests**, as what comes next often takes
+  its place.
+- **The policy counts the boxes within a screen of what is in sight.** A page is as large as its
+  densest part, so a long one stays on layers.
+
+The work of the frame that mounts a screen, in the iOS 27.0 simulator, in CPU cycles written as ms
+at 4.4 GHz, since the clock of an M4 varies more than the versions do. Medians of 14 each, in turns:
+
+| | Size M, before | after | Size L, before | after |
+| --- | ---: | ---: | ---: | ---: |
+| A plain page that scrolls | 5.2 | 2.0 | 10.7 | 4.8 |
+| Cards with shadows and gradients | 3.4 | 2.1 | 8.3 | 4.3 |
+| Tiles that wrap | 2.6 | 1.8 | 7.1 | 6.6 |
+
+A page of 20,000 boxes scrolled for 200 frames adds 2 MB to a process (`tests/rest.rs`). On Metal
+10,000 boxes take some 80.
 
 ---
 

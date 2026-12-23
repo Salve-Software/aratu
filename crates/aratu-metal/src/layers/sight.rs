@@ -3,6 +3,8 @@
 use std::time::Instant;
 
 use aratu_scene::{Layer, Placement, Rect};
+use objc2_core_foundation::CGSize;
+use objc2_quartz_core::CALayer;
 
 use super::nodes::{is_empty, stretched};
 
@@ -11,7 +13,7 @@ pub(super) const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 2e9, 2e9);
 const MAX_SLOTS_LOOKED_AT: usize = 256;
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct Screen {
+pub(crate) struct Screen {
     pub(super) rect: Rect,
     pub(super) now: Instant,
 }
@@ -29,12 +31,27 @@ pub(super) fn widened(rect: Rect, [aside, up]: [f32; 2]) -> Rect {
     )
 }
 
+pub(super) fn holds(outer: Rect, inner: Rect) -> bool {
+    outer.union(inner) == outer
+}
+
 pub(super) fn is_transparent(layer: &Layer, now: Instant) -> bool {
     let places = layer.placements_from(now);
     places.iter().all(|place| place.opacity <= 0.0)
 }
 
 impl Screen {
+    pub(super) fn of(root: &CALayer) -> Self {
+        let CGSize { width, height } = root.bounds().size;
+        let rect = if width > 0.0 && height > 0.0 {
+            Rect::new(0.0, 0.0, width as f32, height as f32)
+        } else {
+            EVERYWHERE
+        };
+        let now = Instant::now();
+        Self { rect, now }
+    }
+
     // In the coordinates of the layer, with this many screens more on each side.
     pub(super) fn part_of(&self, layer: &Layer, around: f32) -> Option<Rect> {
         let places = layer.placements_from(self.now);

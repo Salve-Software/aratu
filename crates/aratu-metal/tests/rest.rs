@@ -12,6 +12,8 @@ fn main() {
     println!("test a_large_scene_at_rest_keeps_only_what_it_shows ... ok");
     mac::frames_that_overlap_hold_no_more_memory_than_frames_apart();
     println!("test frames_that_overlap_hold_no_more_memory_than_frames_apart ... ok");
+    mac::a_long_page_needs_no_metal();
+    println!("test a_long_page_needs_no_metal ... ok");
 }
 
 #[cfg(target_os = "macos")]
@@ -26,6 +28,7 @@ mod mac {
     use objc2::MainThreadMarker;
     use objc2::rc::{Retained, autoreleasepool};
     use objc2_app_kit::NSView;
+    use objc2_foundation::NSSize;
     use objc2_quartz_core::CATransaction;
     use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 
@@ -65,8 +68,9 @@ mod mac {
     }
 
     impl Rig {
-        fn new(boxes: usize) -> Self {
+        fn new(boxes: usize, columns: usize) -> Self {
             let view = NSView::new(MainThreadMarker::new().expect("the main thread"));
+            view.setFrameSize(NSSize::new(f64::from(WIDTH), f64::from(HEIGHT)));
             let handle = AppKitWindowHandle::new(NonNull::from(&*view).cast());
             let window = RawWindowHandle::AppKit(handle);
             let backend = AdaptiveBackend::new(window, WIDTH, HEIGHT).expect("a layer");
@@ -74,7 +78,7 @@ mod mac {
             let layer = scene.push_layer();
             let style = QuadStyle::fill(Rgba::BLACK);
             let quads = (0..boxes).map(|at| {
-                let [x, y] = [at % 100, at / 100].map(|at| at as f32 * 10.0);
+                let [x, y] = [at % columns, at / columns].map(|at| at as f32 * 10.0);
                 scene[layer].quads.insert(Rect::new(x, y, 8.0, 8.0), style)
             });
             let quads = quads.collect();
@@ -122,7 +126,7 @@ mod mac {
     }
 
     pub(crate) fn a_scene_that_was_busy_rests_on_layers_with_no_metal() {
-        let mut rig = Rig::new(1_000);
+        let mut rig = Rig::new(1_000, 100);
         rig.frame();
         assert!(!rig.is_on_metal());
         let calm = footprint();
@@ -143,7 +147,7 @@ mod mac {
     }
 
     pub(crate) fn a_large_scene_at_rest_keeps_only_what_it_shows() {
-        let mut rig = Rig::new(10_000);
+        let mut rig = Rig::new(10_000, 100);
         rig.be_busy(PACE);
         let busy = footprint();
         assert!(!rig.backend.enter_idle(), "it stays on Metal");
@@ -152,8 +156,22 @@ mod mac {
         assert!(rested < busy - 0.9 * SURFACE, "{busy}, then {rested} MB");
         rig.be_busy(PACE);
     }
+
+    pub(crate) fn a_long_page_needs_no_metal() {
+        let before = settled();
+        let mut rig = Rig::new(20_000, 4);
+        for frame in 0..200_u16 {
+            rig.scene[rig.layer].set_offset([0.0, -25.0 * f32::from(frame)]);
+            rig.frame();
+            assert!(!rig.is_on_metal(), "frame {frame}");
+        }
+        let after = settled();
+        println!("{before:.0} MB, and {after:.0} with 20,000 boxes");
+        assert!(after < before + 20.0, "{before}, then {after} MB");
+    }
+
     pub(crate) fn frames_that_overlap_hold_no_more_memory_than_frames_apart() {
-        let mut rig = Rig::new(1_000);
+        let mut rig = Rig::new(1_000, 100);
         rig.be_busy(PACE);
         let apart = footprint();
         for _ in 0..10 {
