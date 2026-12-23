@@ -4,52 +4,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jni::objects::{JObject, JValue};
 use jni::refs::Global;
-use jni::sys::{jint, jlong};
-use jni::{Env, JavaVM, jni_sig, jni_str};
+use jni::sys::jint;
+use jni::{Env, jni_sig, jni_str};
 
-type Task = Box<dyn FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send>;
+use crate::activity::{Task, run_on_main_thread};
 
 type Factory =
     Box<dyn for<'a> FnOnce(&mut Env<'a>, &JObject<'a>) -> jni::errors::Result<JObject<'a>> + Send>;
 
-static ACTIVITY: Mutex<Option<(JavaVM, Global<JObject<'static>>)>> = Mutex::new(None);
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-pub(crate) fn connect(env: &mut Env, vm: &JavaVM, activity: &JObject) -> jni::errors::Result<()> {
-    let activity = env.new_global_ref(activity)?;
-    *lock(&ACTIVITY) = Some((vm.clone(), activity));
-    Ok(())
-}
-
-/// Runs `task` with the activity on the main thread. An exception in it ends the app.
-pub fn run_on_main_thread(
-    task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
-) {
-    let connected = lock(&ACTIVITY);
-    let Some((vm, activity)) = &*connected else {
-        return;
-    };
-    let task: Box<Task> = Box::new(Box::new(task));
-    let address = Box::into_raw(task).expose_provenance() as jlong;
-    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
-        let address = [JValue::Long(address)];
-        env.call_method(activity, jni_str!("postTask"), jni_sig!("(J)V"), &address)?;
-        Ok(())
-    });
-}
-
-pub(crate) fn run_task(
-    env: &mut Env,
-    activity: &JObject,
-    address: jlong,
-) -> jni::errors::Result<()> {
-    let task = std::ptr::with_exposed_provenance_mut::<Task>(address as usize);
-    // SAFETY: `run_on_main_thread` leaked the box at this address, and Java passes it back once.
-    let task = unsafe { Box::from_raw(task) };
-    task(env, activity)
 }
 
 #[derive(Default)]

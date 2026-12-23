@@ -37,5 +37,5 @@ final class Native {
 
     static native void nativeViewDrawn(long serial);
 
-    static native void runTask(Object activity, long task);
+    static native void runTask(Object argument, long task);
 }

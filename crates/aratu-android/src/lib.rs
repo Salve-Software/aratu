@@ -3,6 +3,7 @@
 #![expect(unsafe_code, reason = "the NDK and JNI are C")]
 
 mod access;
+mod activity;
 mod bridge;
 mod choreographer;
 mod commit;
@@ -16,6 +17,7 @@ pub mod trace;
 mod window;
 
 pub use access::{AccessItem, AccessRole};
+pub use activity::{callback, run_on_main_thread, with_activity};
 pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
 pub use bridge::Bridge;
 pub use choreographer::Choreographer;
@@ -23,7 +25,6 @@ pub use commit::after_commit;
 pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
 pub use native_views::{
     NativeView, NativeViewPlacement, Touch, TouchOpening, TouchPointer, ViewHandle,
-    run_on_main_thread,
 };
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use window::Window;

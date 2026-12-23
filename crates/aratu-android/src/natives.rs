@@ -11,9 +11,9 @@ use jni::refs::LoaderContext;
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, NativeMethod, jni_str, native_method};
 
+use crate::activity;
 use crate::choreographer::instant;
 use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
-use crate::native_views;
 
 const NATIVES: [NativeMethod; 17] = [
     native_method! {
@@ -71,7 +71,7 @@ const NATIVES: [NativeMethod; 17] = [
         static fn native_view_drawn(serial: jlong),
     },
     native_method! {
-        static fn run_task(activity: JObject, task: jlong),
+        static fn run_task(argument: JObject, task: jlong),
     },
 ];
 
@@ -260,8 +260,8 @@ fn native_view_drawn<'local>(
 fn run_task<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
-    activity: JObject<'local>,
+    argument: JObject<'local>,
     task: jlong,
 ) -> jni::errors::Result<()> {
-    native_views::run_task(env, &activity, task)
+    activity::run_task(env, &argument, task)
 }

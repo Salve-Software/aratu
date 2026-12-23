@@ -18,17 +18,21 @@ import android.view.ViewGroup;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
+import java.util.function.Consumer;
+
 /**
  * The activity that hosts an app. The native library draws and receives touches and keys; this
  * class forwards the rest: insets, the input method, accessibility and links.
  *
- * <p>Native code calls the package-private methods, from a thread of its own.
+ * <p>Native code calls the package-private methods, from a thread of its own. The public ones are
+ * for the Java code of other crates, on the main thread.
  */
 public final class AratuActivity extends NativeActivity {
     private static final long FIRST_FRAME_TIMEOUT_MILLIS = 2000;
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
 
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
+    private final ActivityRequests requests = new ActivityRequests(this);
     private InsetsController insets;
     private Editor editor;
     private NativeViews nativeViews;
@@ -99,6 +103,28 @@ public final class AratuActivity extends NativeActivity {
         if (link != null && connected) {
             Native.linkOpened(link);
         }
+    }
+
+    /** Starts an activity. The result is null if it was cancelled. */
+    public void startForResult(Intent intent, Consumer<Intent> onResult) {
+        requests.startForResult(intent, onResult);
+    }
+
+    /** Asks for the permissions that are missing, and tells whether all of them are given. */
+    public void requestPermissions(String[] names, Consumer<Boolean> onAnswer) {
+        requests.requestPermissions(names, onAnswer);
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        requests.finish(code, result, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        super.onRequestPermissionsResult(code, names, answers);
+        requests.answerPermissions(code, answers);
     }
 
     @Override
