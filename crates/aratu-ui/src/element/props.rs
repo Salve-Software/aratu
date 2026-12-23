@@ -1,4 +1,6 @@
-//! Property values: fixed, or closures that read signals.
+//! Property values: fixed, signals, or closures that read signals.
+
+use aratu_reactive::{Memo, Signal};
 
 pub(crate) enum Prop<T> {
     Fixed(T),
@@ -18,10 +20,23 @@ pub struct Fixed;
 
 pub struct Reactive;
 
-/// A value, or a closure that reads signals and runs again when they change.
-pub trait IntoProp<T, Kind> {
+pub struct FromSignal;
+
+/// A value, a signal, or a closure that reads signals and runs again when they change.
+pub trait IntoProp<T, Kind>: Sized {
     #[doc(hidden)]
     fn into_prop(self) -> PropBox<T>;
+
+    /// Returns a closure that reads the value, for a component that takes any of the three.
+    fn into_reader(self) -> Box<dyn Fn() -> T>
+    where
+        T: Clone + 'static,
+    {
+        match self.into_prop().0 {
+            Prop::Fixed(value) => Box::new(move || value.clone()),
+            Prop::Reactive(read) => read,
+        }
+    }
 }
 
 #[doc(hidden)]
@@ -42,5 +57,54 @@ impl IntoProp<String, Fixed> for &str {
 impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     fn into_prop(self) -> PropBox<T> {
         PropBox(Prop::Reactive(Box::new(self)))
+    }
+}
+
+impl<T: Clone + 'static> IntoProp<T, FromSignal> for Signal<T> {
+    fn into_prop(self) -> PropBox<T> {
+        PropBox(Prop::Reactive(Box::new(move || self.get())))
+    }
+}
+
+impl<T: Clone + 'static> IntoProp<T, FromSignal> for Memo<T> {
+    fn into_prop(self) -> PropBox<T> {
+        PropBox(Prop::Reactive(Box::new(move || self.get())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Element, Headless, IntoProp, column, memo, show, signal, text};
+
+    fn badge<Kind>(count: impl IntoProp<u32, Kind>) -> Element {
+        let count = count.into_reader();
+        text(move || format!("{} new", count()))
+    }
+
+    #[test]
+    fn a_property_takes_a_value_a_signal_a_memo_or_a_closure() {
+        let (name, count) = (signal("Ana".to_owned()), signal(1));
+        let greeting = memo(move || format!("Hi, {}", name.get()));
+        let mut app = Headless::new(400.0, 400.0, 1.0, move || {
+            column()
+                .child(text("Mail"))
+                .child(text(name))
+                .child(text(greeting))
+                .child(text(move || name.with(|name| name.to_uppercase())))
+                .child(badge(7))
+                .child(badge(count))
+                .child(show(true, move || badge(move || count.get() * 2)))
+        });
+        assert_eq!(
+            app.read().join(" "),
+            "Mail Ana Hi, Ana ANA 7 new 1 new 2 new"
+        );
+        name.set("Bia".into());
+        count.set(4);
+        app.settle();
+        assert_eq!(
+            app.read().join(" "),
+            "Mail Bia Hi, Bia BIA 7 new 4 new 8 new"
+        );
     }
 }

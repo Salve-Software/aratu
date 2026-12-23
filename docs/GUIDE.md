@@ -75,8 +75,8 @@ let items = scroll()
 
 ## 4. Change it
 
-A `signal` is a value that the interface follows. Give an element a closure instead of a value, and
-the closure runs again whenever a signal that it reads changes:
+A `signal` is a value that the interface follows. Give it to an element instead of a value, or give
+a closure that reads some: the closure runs again whenever a signal that it reads changes:
 
 ```rust
 .child(small("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))

@@ -83,23 +83,26 @@ pub fn horizontal_scroll() -> Element {
     element
 }
 
-/// Mounts `child` while `when` returns true.
+/// Mounts `child` while `when` is true.
 #[track_caller]
-pub fn show(when: impl Fn() -> bool + 'static, child: impl Fn() -> Element + 'static) -> Element {
+pub fn show<Kind>(
+    when: impl IntoProp<bool, Kind>,
+    child: impl Fn() -> Element + 'static,
+) -> Element {
     let mut element = flex(Axis::Vertical);
     element.layout.hidden = true;
     element.show = Some(Box::new(ShowSpec {
-        when: Box::new(when),
+        when: when.into_reader(),
         build: Rc::new(child),
     }));
     element
 }
 
-/// Mounts `child` over the whole app while `when` returns true, for sheets, dialogs and menus. It
+/// Mounts `child` over the whole app while `when` is true, for sheets, dialogs and menus. It
 /// can be anywhere in the tree, where it takes no space.
 #[track_caller]
-pub fn overlay(
-    when: impl Fn() -> bool + 'static,
+pub fn overlay<Kind>(
+    when: impl IntoProp<bool, Kind>,
     child: impl Fn() -> Element + 'static,
 ) -> Element {
     let mut element = show(when, child).absolute().inset(0.0);

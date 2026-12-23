@@ -78,7 +78,7 @@ impl From<Checkbox> for Element {
                     .opacity(move || shown.get().clamp(0.0, 1.0)),
             );
         let toggle = move || is_checked.update(|is_checked| *is_checked = !*is_checked);
-        choice_row(checkbox.label, mark, toggle).accessibility_checked(move || is_checked.get())
+        choice_row(checkbox.label, mark, toggle).accessibility_checked(is_checked)
     }
 }
 

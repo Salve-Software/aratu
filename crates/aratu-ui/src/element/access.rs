@@ -3,6 +3,7 @@
 use aratu_shell::Role;
 
 use super::Element;
+use super::props::IntoProp;
 
 #[derive(Default)]
 pub(crate) struct AccessSpec {
@@ -29,27 +30,27 @@ impl Element {
         self
     }
 
-    /// Reports the element as a switch that is on while `checked` returns true.
-    pub fn accessibility_checked(mut self, checked: impl Fn() -> bool + 'static) -> Self {
-        self.access.get_or_insert_default().checked = Some(Box::new(checked));
+    /// Reports the element as a switch that is on while `checked` is true.
+    pub fn accessibility_checked<Kind>(mut self, checked: impl IntoProp<bool, Kind>) -> Self {
+        self.access.get_or_insert_default().checked = Some(checked.into_reader());
         self
     }
 
-    /// Reports the element as disabled while `off` returns true. It cannot be activated then.
-    pub fn accessibility_disabled(mut self, off: impl Fn() -> bool + 'static) -> Self {
-        self.access.get_or_insert_default().disabled = Some(Box::new(off));
+    /// Reports the element as disabled while `off` is true. It cannot be activated then.
+    pub fn accessibility_disabled<Kind>(mut self, off: impl IntoProp<bool, Kind>) -> Self {
+        self.access.get_or_insert_default().disabled = Some(off.into_reader());
         self
     }
 
-    /// Reports the element as selected while `picked` returns true, as a tab.
-    pub fn accessibility_selected(mut self, picked: impl Fn() -> bool + 'static) -> Self {
-        self.access.get_or_insert_default().selected = Some(Box::new(picked));
+    /// Reports the element as selected while `picked` is true, as a tab.
+    pub fn accessibility_selected<Kind>(mut self, picked: impl IntoProp<bool, Kind>) -> Self {
+        self.access.get_or_insert_default().selected = Some(picked.into_reader());
         self
     }
 
     /// Sets the value read by assistive technologies, such as that of a slider.
-    pub fn accessibility_value(mut self, value: impl Fn() -> String + 'static) -> Self {
-        self.access.get_or_insert_default().value = Some(Box::new(value));
+    pub fn accessibility_value<Kind>(mut self, value: impl IntoProp<String, Kind>) -> Self {
+        self.access.get_or_insert_default().value = Some(value.into_reader());
         self
     }
 

@@ -81,11 +81,7 @@ pub(crate) fn viewfinder(message: Message, screens: Stack<Screen>) -> Element {
         .gap(12.0)
         .padding(16.0)
         .child(row().size(56.0, 56.0).child(last))
-        .child(
-            button("Take a photo")
-                .busy(move || is_taking.get())
-                .on_tap(take),
-        )
+        .child(button("Take a photo").busy(is_taking).on_tap(take))
         .child(button("Flip").kind(ButtonKind::Secondary).on_tap(flip));
     let bar = nav_bar("Viewfinder").on_back(move || {
         screens.pop();

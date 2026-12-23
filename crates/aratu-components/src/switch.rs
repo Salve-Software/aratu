@@ -110,7 +110,7 @@ impl From<Switch> for Element {
             })
             .on_tap(move || set.borrow_mut()(!is_on.get_untracked()))
             .on_pan(PanAxis::Horizontal, drag)
-            .accessibility_checked(move || is_on.get())
+            .accessibility_checked(is_on)
             .accessibility_label(switch.label.unwrap_or_else(|| "Switch".into()))
             .child(knob)
     }

@@ -96,7 +96,7 @@ fn header(
     let chevron = icon(CHEVRON)
         .font_size(18.0)
         .color(muted_color())
-        .rotation(move || rotation.get());
+        .rotation(rotation);
     row()
         .center()
         .gap(12.0)

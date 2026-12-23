@@ -126,7 +126,7 @@ impl From<ListRow> for Element {
                 .on_tap(on_tap);
         }
         if let Some(is_on) = list_row.is_on {
-            element = element.accessibility_checked(move || is_on.get());
+            element = element.accessibility_checked(is_on);
         }
         element
     }

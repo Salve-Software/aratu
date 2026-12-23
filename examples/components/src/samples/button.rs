@@ -14,9 +14,9 @@ pub(crate) fn sample() -> Element {
     };
     column()
         .gap(12.0)
-        .child(button("Save").on_tap(save).busy(move || is_saving.get()))
+        .child(button("Save").on_tap(save).busy(is_saving))
         .child(button("Cancel").kind(ButtonKind::Secondary))
         .child(button("Learn more").kind(ButtonKind::Plain))
         .child(button("Delete").kind(ButtonKind::Danger))
-        .child(button("Not now").small().disabled(|| true))
+        .child(button("Not now").small().disabled(true))
 }

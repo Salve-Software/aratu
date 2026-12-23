@@ -63,7 +63,7 @@ fn item_row(item: &Item) -> Element {
         .padding(4.0)
         .gap(8.0)
         .child(id)
-        .child(text(move || label.get()).font_size(14.0).color(TEXT_COLOR))
+        .child(text(label).font_size(14.0).color(TEXT_COLOR))
 }
 
 fn screen(items: Signal<Vec<Item>>) -> Element {

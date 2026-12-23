@@ -6,6 +6,8 @@ use std::rc::Rc;
 use aratu_reactive::{context, on_cleanup, untrack};
 use aratu_shell::BackPreview;
 
+use crate::IntoProp;
+
 pub(crate) struct Visibility(pub(crate) Box<dyn Fn() -> bool>);
 
 #[derive(Clone)]
@@ -23,8 +25,8 @@ thread_local! {
 
 /// Calls `go` on back while this scope is mounted and visible and `open` is true. The last handler
 /// registered has priority.
-pub fn on_back(open: impl Fn() -> bool + 'static, go: impl Fn() + 'static) {
-    add_handler(Rc::new(open), Rc::new(go), None);
+pub fn on_back<Kind>(open: impl IntoProp<bool, Kind>, go: impl Fn() + 'static) {
+    add_handler(open.into_reader().into(), Rc::new(go), None);
 }
 
 pub(crate) fn on_back_previewed(

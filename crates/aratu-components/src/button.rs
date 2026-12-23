@@ -124,15 +124,15 @@ impl Button {
         self
     }
 
-    /// Ignores taps while `disabled` returns true.
-    pub fn disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
-        self.state.disabled = Some(Box::new(disabled));
+    /// Ignores taps while `disabled` is true.
+    pub fn disabled<Kind>(mut self, disabled: impl IntoProp<bool, Kind>) -> Self {
+        self.state.disabled = Some(disabled.into_reader());
         self
     }
 
-    /// Shows a spinner instead of the label while `busy` returns true, and ignores taps.
-    pub fn busy(mut self, busy: impl Fn() -> bool + 'static) -> Self {
-        self.state.busy = Some(Box::new(busy));
+    /// Shows a spinner instead of the label while `busy` is true, and ignores taps.
+    pub fn busy<Kind>(mut self, busy: impl IntoProp<bool, Kind>) -> Self {
+        self.state.busy = Some(busy.into_reader());
         self
     }
 }
@@ -233,8 +233,8 @@ mod tests {
         let mut app = Headless::new(400.0, 800.0, 1.0, move || {
             let save = button("Save")
                 .on_tap(move || taps.update(|taps| *taps += 1))
-                .disabled(move || is_disabled.get())
-                .busy(move || is_busy.get());
+                .disabled(is_disabled)
+                .busy(is_busy);
             column().fill().child(save)
         });
         app.tap("Save");

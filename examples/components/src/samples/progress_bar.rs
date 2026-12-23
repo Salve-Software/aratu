@@ -13,6 +13,6 @@ pub(crate) fn sample() -> Element {
     };
     column()
         .gap(16.0)
-        .child(progress_bar(move || done.get()))
+        .child(progress_bar(done))
         .child(button("Go on").small().on_tap(go_on))
 }

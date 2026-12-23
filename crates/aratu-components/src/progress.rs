@@ -1,8 +1,9 @@
 //! How far something got, or that it is going on.
 
 use std::f32::consts::TAU;
+use std::rc::Rc;
 
-use aratu_ui::{Element, Icon, icon, repeat, row, signal};
+use aratu_ui::{Element, Icon, IntoProp, icon, repeat, row, signal};
 
 use crate::theme;
 
@@ -18,15 +19,15 @@ pub fn spinner() -> Element {
     icon(ARC)
         .font_size(24.0)
         .color(theme::accent)
-        .rotation(move || angle.get())
+        .rotation(angle)
         .accessibility_label("Loading")
 }
 
 /// A bar filled up to a fraction, from 0 to 1.
 #[track_caller]
-pub fn progress_bar(fraction: impl Fn() -> f32 + 'static) -> Element {
-    let fraction = std::rc::Rc::new(fraction);
-    let read = std::rc::Rc::clone(&fraction);
+pub fn progress_bar<Kind>(fraction: impl IntoProp<f32, Kind>) -> Element {
+    let fraction: Rc<dyn Fn() -> f32> = fraction.into_reader().into();
+    let read = Rc::clone(&fraction);
     let filled = row()
         .width_fraction(move || fraction().clamp(0.0, 1.0))
         .radius(BAR_HEIGHT / 2.0)

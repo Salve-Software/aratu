@@ -55,7 +55,7 @@ pub use element::lists::{
     horizontal_scroll, list, measured_list, overlay, scroll, show, variable_list,
 };
 pub use element::media::{Fit, ImageSource, image};
-pub use element::props::{Fixed, IntoProp, Reactive};
+pub use element::props::{Fixed, FromSignal, IntoProp, Reactive};
 pub use element::texts::{icon, text};
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};

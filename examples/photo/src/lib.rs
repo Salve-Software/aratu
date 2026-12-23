@@ -87,7 +87,7 @@ fn picture(source: ImageSource, zoom: Option<Signal<f32>>) -> Element {
         image
     };
     match zoom {
-        Some(zoom) => content.scale(move || zoom.get()),
+        Some(zoom) => content.scale(zoom),
         None => content.zoomable(MAX_ZOOM),
     }
 }

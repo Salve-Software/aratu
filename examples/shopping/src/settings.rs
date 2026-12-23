@@ -41,8 +41,8 @@ fn import_card() -> Element {
         .keyboard(Keyboard::Url);
     card()
         .child(field)
-        .child(caption(move || result.get()))
-        .child(button("Import").busy(move || is_loading.get()).on_tap(load))
+        .child(caption(result))
+        .child(button("Import").busy(is_loading).on_tap(load))
 }
 
 async fn import(address: String) -> Result<usize> {

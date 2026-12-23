@@ -62,9 +62,9 @@ impl TextField {
         self
     }
 
-    /// Shows what is wrong with the value, while `error` returns something.
-    pub fn error(mut self, error: impl Fn() -> Option<String> + 'static) -> Self {
-        self.error = Some(Box::new(error));
+    /// Shows what is wrong with the value, while `error` has something.
+    pub fn error<Kind>(mut self, error: impl IntoProp<Option<String>, Kind>) -> Self {
+        self.error = Some(error.into_reader());
         self
     }
 }

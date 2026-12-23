@@ -33,9 +33,7 @@ pub fn toast(message: Signal<Option<String>>) -> Element {
     overlay(
         move || is_mounted.get(),
         move || {
-            let label = text(move || last.get())
-                .font_size(15.0)
-                .color(theme::background);
+            let label = text(last).font_size(15.0).color(theme::background);
             let bubble = row()
                 .max_width(480.0)
                 .padding_edges(Insets::horizontal(18.0) + Insets::vertical(13.0))
