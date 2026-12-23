@@ -232,25 +232,52 @@ that can be used with VoiceOver and TalkBack.
 
 ## 10. Build it
 
+| Command                       | Result                                      |
+| ----------------------------- | ------------------------------------------- |
+| `aratu build android`         | an `.apk`, to install on phones             |
+| `aratu build android --store` | an `.aab`, for Google Play                  |
+| `aratu build ios`             | an app for the simulator                    |
+| `aratu build ios --store`     | an `.ipa`, for the App Store and TestFlight |
+| `aratu build desktop`         | an app for the Mac                          |
+
+Each prints the path of the result. The stores take only what is signed.
+
+For Google Play, make a key once and keep it safe, because an update has to be signed with the same
+one:
+
 ```sh
-aratu build android
-aratu build ios
-aratu build desktop
+keytool -genkeypair -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+export ARATU_KEYSTORE=$PWD/upload.jks ARATU_KEYSTORE_PASSWORD=…
+aratu build android --store
 ```
 
-Each prints the path of the result: an `.apk`, an app for the iOS simulator, or an app for the Mac.
-Builds for the stores, signed, do not exist yet.
+For the App Store, make a distribution certificate and a provisioning profile of the app in the site
+for developers of Apple. `security find-identity -v` shows the name of the certificate:
+
+```sh
+export ARATU_SIGNING_IDENTITY="Apple Distribution: …"
+export ARATU_PROVISIONING_PROFILE=$PWD/shopping.mobileprovision
+aratu build ios --store
+```
+
+A build for release does not have the names of its functions, which would make it larger. They are
+left beside it, in `shopping.symbols`. Keep them for each version that you publish: they put the
+names back in the report of a crash, and the bundle has them for the reports of Google Play.
+
+```sh
+aratu symbolicate crash.txt --symbols shopping.symbols
+```
 
 ## Where to look next
 
-| To | Use | Example |
-| --- | --- | --- |
-| pick from the ready-made controls | feature `components` | `components` |
-| animate | `spring`, `animate`, `Transition`, `animate_layout` | `cards` |
-| handle drags and pinches | `on_pan`, `on_pinch` | `photo` |
-| show a long list, or one with sections | `list`, `measured_list`, `section_list` | `list`, `mail` |
-| keep rows in a database | feature `database` | `notes` |
-| notify, take photos, share, sign in | features `notifications`, `camera`, `system`, `auth` | `services` |
-| read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket` | |
-| show a web page or a view of the system | feature `web`, `native` | `browser` |
-| know why something works as it does | [`docs/adrs`](adrs) | |
+| To                                                  | Use                                                  | Example        |
+| --------------------------------------------------- | ---------------------------------------------------- | -------------- |
+| pick from the ready-made controls                   | feature `components`                                 | `components`   |
+| animate                                             | `spring`, `animate`, `Transition`, `animate_layout`  | `cards`        |
+| handle drags and pinches                            | `on_pan`, `on_pinch`                                 | `photo`        |
+| show a long list, or one with sections              | `list`, `measured_list`, `section_list`              | `list`, `mail` |
+| keep rows in a database                             | feature `database`                                   | `notes`        |
+| notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
+| read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
+| show a web page or a view of the system             | feature `web`, `native`                              | `browser`      |
+| know why something works as it does                 | [`docs/adrs`](adrs)                                  |                |

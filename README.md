@@ -45,8 +45,8 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
-- **Tool.** `aratu new`, `aratu run` with several devices and reloading in half a second, and
-  `aratu build`.
+- **Tool.** `aratu new`, `aratu run` with several devices and reloading in half a second,
+  `aratu build` for devices and for the stores, and `aratu symbolicate` for the reports of crashes.
 
 ## Example
 

@@ -35,8 +35,8 @@ The goals beyond the phases:
 - [ ] Every suite again, after the refactoring of 2026-12-22
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
-- [x] The suites xplat-benchmarks, on both phones and macOS, and nitro-ui-desktop-bench, with NitroUI,
-  GPUI, SwiftUI and the native toolkits beside (`bench/rivals`)
+- [x] The suites xplat-benchmarks, on both phones and macOS, and nitro-ui-desktop-bench, with
+  NitroUI, GPUI, SwiftUI and the native toolkits beside (`bench/rivals`)
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
 - [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
 - [x] Frames paced by display link
@@ -45,8 +45,8 @@ The goals beyond the phases:
 - [x] Panning through the system compositor on the layers path (ADR-0009)
 - [ ] Panning through the system compositor on the Metal path: one surface per scene layer
 - [x] Memory: the Metal path takes 80 to 100 MB more than the layers path. The GPU's driver holds 56
-  of them and frees them 1.2 s after the last frame; three surfaces of the window hold the rest. What
-  was ours is gone (`docs/benchmarks/2026-12-22-metal-memory.md`)
+  of them and frees them 1.2 s after the last frame; three surfaces of the window hold the rest.
+  What was ours is gone (`docs/benchmarks/2026-12-22-metal-memory.md`)
 
 ## Phase 2 — Text
 
@@ -191,8 +191,8 @@ The goals beyond the phases:
 - [x] Accessibility on macOS (ADR-0027)
 - [x] Native views inside a screen, on iOS, Android and macOS, and a web view
 - [ ] Drags that start on a native view and scroll what is around it
-- [ ] The focus kept by a field of the app when a native view asks for it; dialogs and new windows of
-  a web page
+- [ ] The focus kept by a field of the app when a native view asks for it; dialogs and new windows
+  of a web page
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
 - [x] Android's `onTrimMemory` (ADR-0047)
@@ -240,9 +240,11 @@ The goals beyond the phases:
 
 ## Phase 13 — Production
 
-- [ ] `aratu build` makes a signed `.ipa`, for devices and the App Store
-- [ ] `aratu build` makes a signed `.aab`, for Google Play
-- [ ] Reports of crashes with the names of functions, although the app has no symbols
+- [ ] `aratu build` makes a signed `.ipa`, for devices and the App Store: made, but not signed with
+  a certificate yet (ADR-0072)
+- [x] `aratu build` makes a signed `.aab`, for Google Play (ADR-0072)
+- [x] Reports of crashes with the names of functions, although the app has no symbols
+  (`aratu symbolicate`, ADR-0072)
 - [ ] One app on TestFlight and on the internal testing of Google Play, used by 10 to 20 people for
   some weeks
 
