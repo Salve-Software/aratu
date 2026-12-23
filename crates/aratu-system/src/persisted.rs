@@ -23,7 +23,7 @@ const WRITE_DELAY: Duration = Duration::from_millis(200);
 
 struct Entry {
     signal: Box<dyn Any>,
-    to_json: Box<dyn Fn() -> Value>,
+    to_json: Box<dyn Fn() -> serde_json::Result<Value>>,
     is_changed: bool,
 }
 
@@ -99,12 +99,21 @@ fn write_in_background() {
 
 fn write_when_hidden() {
     effect(|| {
-        if app_state() == AppState::Hidden
-            && let Some(file) = with_store(Store::prepare_file)
-        {
-            file.write_pending();
+        if app_state() == AppState::Hidden {
+            write_now();
         }
     });
+}
+
+// Also what is already waiting for a thread, because the system can end a hidden app.
+fn write_now() {
+    let file = with_store(|store| {
+        store.prepare_file();
+        store.file.clone()
+    });
+    if let Some(file) = file {
+        file.write_pending();
+    }
 }
 
 impl Store {
@@ -137,7 +146,7 @@ impl Store {
 
     fn add<T: Serialize + 'static>(&mut self, key: &str, signal: Signal<T>) -> bool {
         let is_first = self.entries.is_empty();
-        let to_json = |value: &T| serde_json::to_value(value).unwrap_or_default();
+        let to_json = |value: &T| serde_json::to_value(value);
         let entry = Entry {
             signal: Box::new(signal),
             to_json: Box::new(move || signal.with_untracked(to_json)),
@@ -157,7 +166,10 @@ impl Store {
     fn update_values(&mut self) {
         for ((key, _), entry) in &mut self.entries {
             if std::mem::take(&mut entry.is_changed) {
-                self.values.insert(key.clone(), (entry.to_json)());
+                match (entry.to_json)() {
+                    Ok(value) => drop(self.values.insert(key.clone(), value)),
+                    Err(error) => eprintln!("cannot keep the value of {key:?}: {error}"),
+                }
             }
         }
     }
@@ -228,6 +240,85 @@ mod tests {
         assert_eq!(persisted("volume", 3).get(), 8);
         assert_eq!(persisted("names", Vec::<String>::new()).get(), ["Ana"]);
         assert_eq!(persisted("other", 1).get(), 1);
+        fs::remove_file(path).expect("the file of this test");
+    }
+
+    #[test]
+    fn a_value_is_written_though_another_is_read_before() {
+        let _app = app_with_file(Path::new(""));
+        persisted("volume", 3).set(8);
+        persisted("brightness", 5);
+        assert!(with_store(Store::prepare_file).is_some());
+    }
+
+    #[test]
+    fn a_value_that_json_cannot_hold_leaves_the_last_one() {
+        let mut app = app_with_file(Path::new(""));
+        let empty = HashMap::<(u8, u8), u8>::new();
+        let board = persisted("board", empty.clone());
+        board.update(|board| *board = empty.clone());
+        assert!(with_store(Store::prepare_file).is_some());
+        board.update(|board| {
+            board.insert((1, 2), 3);
+        });
+        assert!(with_store(Store::prepare_file).is_some());
+        let stored = with_store(|store| store.value("board"));
+        assert_eq!(stored, Some(Value::Object(serde_json::Map::new())));
+        app.settle();
+    }
+
+    #[test]
+    fn random_changes_are_all_there_after_a_restart() {
+        const KEYS: [&str; 5] = ["a", "b", "c", "d", "e"];
+        let path = std::env::temp_dir().join(format!("random-{}.json", std::process::id()));
+        for seed in 1..=24_u64 {
+            let mut state = seed;
+            let mut random = move |below: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % below
+            };
+            let _ = fs::remove_file(&path);
+            let mut app = app_with_file(&path);
+            let mut expected = HashMap::new();
+            for step in 0..40 {
+                let key = KEYS[random(5) as usize];
+                match random(8) {
+                    0..4 => {
+                        let value = random(4);
+                        persisted(key, 0).set(value);
+                        expected.insert(key, value);
+                    }
+                    4 | 5 => {
+                        let value = expected.get(key).copied().unwrap_or(0);
+                        assert_eq!(persisted(key, 0).get(), value, "seed {seed}, step {step}");
+                    }
+                    6 => app.advance(0.15),
+                    _ => {
+                        app.advance(0.3);
+                        app.settle();
+                        drop(app);
+                        app = app_with_file(&path);
+                    }
+                }
+            }
+            app.advance(0.3);
+            app.settle();
+        }
+        fs::remove_file(path).expect("the file of this test");
+    }
+
+    #[test]
+    fn hiding_the_app_writes_what_waits_for_a_thread() {
+        let path = std::env::temp_dir().join(format!("hidden-{}.json", std::process::id()));
+        let mut app = app_with_file(&path);
+        persisted("volume", 3).set(8);
+        with_store(Store::prepare_file).expect("something to write");
+        assert!(!path.exists());
+        write_now();
+        assert_eq!(fs::read(&path).expect("the file"), br#"{"volume":8}"#);
+        app.settle();
         fs::remove_file(path).expect("the file of this test");
     }
 
