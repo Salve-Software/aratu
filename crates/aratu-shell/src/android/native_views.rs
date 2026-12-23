@@ -2,12 +2,13 @@
 
 use aratu_android::input::{self, MotionAction, MotionEvent};
 use aratu_android::{
-    NativeViewPlacement, ReturnedTouch, Touch, TouchOpening, TouchPhase, TouchPointer,
+    NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, Touch, TouchPhase, TouchPointer,
 };
+use aratu_scene::{HitArea, Rgba};
 
 use super::Runner;
 use crate::native::NativeViewChange;
-use crate::touch_region::{TouchArea, inner_pixels, outer_pixels};
+use crate::surroundings::{Surroundings, inner_pixels, outer_pixels};
 use crate::view_placement::ViewPlacement;
 use crate::{App, Input, Pointer};
 
@@ -27,14 +28,20 @@ pub(super) fn to_native_placements(
 const FIRST_RETURNED_FINGER: u32 = 1 << 16;
 const DRAG_DIRECTIONS: [[f32; 2]; 4] = [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]];
 
-fn to_touch_opening(native: &TouchArea, scale: f32) -> TouchOpening {
-    let excluded = native.area.excluded.iter();
-    TouchOpening {
-        view: native.view,
-        app_drags: native.app_drags,
-        rect: inner_pixels(native.area.rect, scale),
+fn to_native_surroundings(around: &Surroundings, scale: f32) -> NativeViewSurroundings {
+    let HitArea { rect, excluded } = &around.touch_area;
+    let excluded = excluded.iter();
+    NativeViewSurroundings {
+        view: around.view,
+        color_under: to_argb(around.color_under),
+        app_drags: around.app_drags,
+        touch_area: inner_pixels(*rect, scale),
         excluded: excluded.map(|rect| outer_pixels(*rect, scale)).collect(),
     }
+}
+
+fn to_argb(Rgba([red, green, blue, alpha]): Rgba) -> i32 {
+    i32::from_be_bytes([alpha, red, green, blue])
 }
 
 fn to_touch(event: &MotionEvent) -> Touch {
@@ -65,10 +72,12 @@ fn to_touch_pointer(pointer: input::Pointer<'_>) -> TouchPointer {
 
 impl<A: App> Runner<A> {
     pub(super) fn update_native_views(&mut self, views: Vec<NativeViewChange>) {
+        let appearance = self.appearance();
         let Some(bridge) = &self.bridge else { return };
         for (number, view) in views {
             if let Some(view) = view {
-                bridge.add_native_view(number, self.painter.add_view(number), view);
+                let color_under = to_argb(self.session.color_under(number, appearance));
+                bridge.add_native_view(number, self.painter.add_view(number), view, color_under);
             } else {
                 self.painter.remove_view(number);
                 bridge.remove_native_view(number);
@@ -76,25 +85,31 @@ impl<A: App> Runner<A> {
         }
     }
 
-    pub(super) fn update_touch_region(&mut self, is_idle: bool) {
+    pub(super) fn update_surroundings(&mut self, is_idle: bool) {
         let scale = self.scale();
-        let areas = self.touch_areas();
+        let surroundings = self.surroundings_at_rest();
         let Some(bridge) = &self.bridge else { return };
-        if let Some(areas) = self.touch_region.update(areas, is_idle) {
-            let openings = areas.iter().map(|area| to_touch_opening(area, scale));
-            bridge.set_touch_openings(&openings.collect::<Vec<_>>());
+        if let Some(changed) = self.surroundings.update(surroundings, is_idle) {
+            let changed = changed.iter();
+            let changed = changed.map(|around| to_native_surroundings(around, scale));
+            bridge.set_native_view_surroundings(&changed.collect::<Vec<_>>());
         }
     }
 
-    fn touch_areas(&mut self) -> Vec<TouchArea> {
-        let areas = self.session.native_view_hit_areas().into_iter();
+    fn surroundings_at_rest(&mut self) -> Vec<Surroundings> {
+        let areas = self.session.native_view_hit_areas();
+        if areas.is_empty() {
+            return Vec::new();
+        }
+        let appearance = self.appearance();
         let session = &mut self.session;
-        let areas = areas.map(|(view, area)| TouchArea {
+        let surroundings = areas.into_iter().map(|(view, touch_area)| Surroundings {
             view,
-            area,
+            color_under: session.color_under(view, appearance),
             app_drags: DRAG_DIRECTIONS.map(|travel| session.can_drag_around(view, travel)),
+            touch_area,
         });
-        areas.collect()
+        surroundings.collect()
     }
 
     pub(super) fn touch_native_view(&mut self, event: &MotionEvent) -> bool {

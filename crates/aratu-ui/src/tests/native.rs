@@ -252,6 +252,23 @@ fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
 }
 
 #[test]
+fn the_color_under_a_view_is_that_of_the_boxes_that_it_is_in() {
+    let (red, veil) = (Rgba::rgb(255, 0, 0), Rgba::new(0, 0, 0, 51));
+    let card = signal(red);
+    let views = [view().background(veil), view()].map(|view| view.size(50.0, 20.0));
+    let inside = column().background(move || card.get()).children(views);
+    let root = column().child(inside).child(view().size(50.0, 20.0));
+    let mut scene = open(root);
+    let colors = || [0, 1, 2].map(native_views::color_under);
+    let veiled = Rgba::rgb(204, 0, 0);
+    assert_eq!(colors(), [veiled, red, Rgba::TRANSPARENT]);
+
+    card.set(WHITE);
+    flush(&mut scene);
+    assert_eq!(colors()[1], WHITE);
+}
+
+#[test]
 fn a_view_is_told_the_drags_that_move_what_is_around_it() {
     let height = signal(50.0);
     let list = scroll()

@@ -27,7 +27,7 @@ mod native;
 mod session;
 mod stats;
 #[cfg(any(target_os = "android", test))]
-mod touch_region;
+mod surroundings;
 pub mod trace;
 #[cfg(any(target_os = "android", test))]
 mod view_placement;
@@ -604,6 +604,12 @@ pub trait App {
     fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
         let _ = (view, travel);
         false
+    }
+
+    /// Returns the color painted under a native view, translucent if the background shows through.
+    fn color_under(&mut self, view: u32) -> Rgba {
+        let _ = view;
+        Rgba::TRANSPARENT
     }
 
     /// Performs an action for an assistive technology.

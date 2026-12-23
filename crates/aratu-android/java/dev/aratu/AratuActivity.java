@@ -286,8 +286,8 @@ public final class AratuActivity extends NativeActivity {
         asyncHandler.post(() -> Native.runTask(this, task));
     }
 
-    void addNativeView(int number, long serial, View view) {
-        nativeViews.add(number, serial, view);
+    void addNativeView(int number, long serial, View view, int colorUnder) {
+        nativeViews.add(number, serial, view, colorUnder);
     }
 
     void removeNativeView(int number) {
@@ -298,8 +298,8 @@ public final class AratuActivity extends NativeActivity {
         nativeViews.place(placements);
     }
 
-    void setTouchOpenings(int[] openings) {
-        asyncHandler.post(() -> nativeViews.setTouchOpenings(openings));
+    void setNativeViewSurroundings(int[] surroundings) {
+        asyncHandler.post(() -> nativeViews.setSurroundings(surroundings));
     }
 
     void touchNativeView(int number, long downTime, long eventTime, int action, int[] pointerIds,

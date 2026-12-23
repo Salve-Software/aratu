@@ -21,7 +21,7 @@ use crate::editor_mirror::EditorMirror;
 use crate::keyboard_animation::KeyboardAnimation;
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
-use crate::touch_region::TouchRegion;
+use crate::surroundings::SurroundingsOfViews;
 use crate::{App, AppState, Appearance, Config, Error, Input, Insets, View, Waker};
 use native_views::to_native_placements;
 use painter::Painter;
@@ -88,7 +88,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         wake_at: None,
         is_reader_on: false,
         access_ids: AccessIds::default(),
-        touch_region: TouchRegion::default(),
+        surroundings: SurroundingsOfViews::default(),
         touched_view: None,
         failure: None,
         text_scale: 1.0,
@@ -155,7 +155,7 @@ struct Runner<A> {
     wake_at: Option<Instant>,
     is_reader_on: bool,
     access_ids: AccessIds,
-    touch_region: TouchRegion,
+    surroundings: SurroundingsOfViews,
     touched_view: Option<u32>,
     failure: Option<Error>,
     text_scale: f32,
@@ -214,9 +214,13 @@ impl<A: App> Runner<A> {
         }
     }
 
-    fn update_bar_icons(&self) {
+    fn appearance(&self) -> Appearance {
         let config = self.session.config();
-        let background = config.background_in(config.appearance_in(self.system_appearance()));
+        config.appearance_in(self.system_appearance())
+    }
+
+    fn update_bar_icons(&self) {
+        let background = self.session.config().background_in(self.appearance());
         if let Some(bridge) = &self.bridge {
             bridge.set_dark_bar_icons(is_light(background));
         }
@@ -243,10 +247,7 @@ impl<A: App> Runner<A> {
                 left,
             },
             bottom_bar: bottom_bar.max(0) as f32 / scale,
-            appearance: self
-                .session
-                .config()
-                .appearance_in(self.system_appearance()),
+            appearance: self.appearance(),
             text_scale: self.session.config().text_scale_in(self.text_scale),
         }
     }
@@ -363,7 +364,7 @@ impl<A: App> Runner<A> {
         let mut on_change = |change| views.push(change);
         let step = self.session.frame(&mut self.painter, view, &mut on_change);
         self.update_native_views(views);
-        self.update_touch_region(matches!(step, FrameOutcome::Drawn { more: false }));
+        self.update_surroundings(matches!(step, FrameOutcome::Drawn { more: false }));
         if let Some(error) = self.painter.failure() {
             self.failure = Some(error);
             self.running = false;

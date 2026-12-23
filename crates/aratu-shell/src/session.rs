@@ -1,12 +1,15 @@
 use std::time::{Duration, Instant};
 
 use aratu_render::{FrameStart, WindowRenderer};
-use aratu_scene::{HitArea, Scene};
+use aratu_scene::{HitArea, Rgba, Scene};
 
 use crate::native::NativeViewChange;
 use crate::stats::{FrameSample, Report};
 use crate::trace::{self, in_span};
-use crate::{Access, AccessAction, App, Config, Cx, Input, Requests, TextInput, Tick, View, Waker};
+use crate::{
+    Access, AccessAction, App, Appearance, Config, Cx, Input, Requests, TextInput, Tick, View,
+    Waker,
+};
 
 const ACCESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -233,6 +236,15 @@ impl<A: App> Session<A> {
     )]
     pub(crate) fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
         self.app.can_drag_around(view, travel)
+    }
+
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(dead_code, reason = "what is under a view shows through it elsewhere")
+    )]
+    pub(crate) fn color_under(&mut self, view: u32, appearance: Appearance) -> Rgba {
+        let background = self.config.background_in(appearance);
+        self.app.color_under(view).over(background)
     }
 
     pub(crate) fn frame(

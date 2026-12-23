@@ -12,7 +12,7 @@ use jni::{Env, JavaVM, jni_sig, jni_str};
 
 use crate::access::AccessItem;
 use crate::events::{EditorState, Event, Listener};
-use crate::native_views::{NativeView, NativeViewPlacement, Touch, TouchOpening};
+use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings, Touch};
 use crate::{activity, natives};
 
 pub(crate) const NANOS_PER_MILLI: i64 = 1_000_000;
@@ -158,8 +158,8 @@ impl Bridge {
     }
 
     /// Adds a native view under the window. `Event::NativeViewDrawn` identifies it by `serial`.
-    pub fn add_native_view(&self, number: u32, serial: i64, view: NativeView) {
-        view.mount(number, serial);
+    pub fn add_native_view(&self, number: u32, serial: i64, view: NativeView, color_under: i32) {
+        view.mount(number, serial, color_under);
     }
 
     pub fn remove_native_view(&self, number: u32) {
@@ -182,13 +182,16 @@ impl Bridge {
         });
     }
 
-    /// Sets the parts of the window where touches go to the native views below.
-    pub fn set_touch_openings(&self, openings: &[TouchOpening]) {
+    /// Tells the native views at rest what is around them. The others get no touches.
+    pub fn set_native_view_surroundings(&self, surroundings: &[NativeViewSurroundings]) {
         self.call(|env, activity| {
-            let numbers = int_array(env, openings.iter().flat_map(TouchOpening::numbers))?;
+            let numbers = surroundings
+                .iter()
+                .flat_map(NativeViewSurroundings::numbers);
+            let numbers = int_array(env, numbers)?;
             env.call_method(
                 activity,
-                jni_str!("setTouchOpenings"),
+                jni_str!("setNativeViewSurroundings"),
                 jni_sig!("([I)V"),
                 &[JValue::Object(&numbers)],
             )?;

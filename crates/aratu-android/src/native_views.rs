@@ -95,7 +95,7 @@ impl NativeView {
         self
     }
 
-    pub(crate) fn mount(self, number: u32, serial: i64) {
+    pub(crate) fn mount(self, number: u32, serial: i64, color_under: i32) {
         let Self { factory, handle } = self;
         let Some(factory) = factory else { return };
         run_on_main_thread(move |env, activity| {
@@ -106,11 +106,12 @@ impl NativeView {
             env.call_method(
                 &activity,
                 jni_str!("addNativeView"),
-                jni_sig!("(IJLandroid/view/View;)V"),
+                jni_sig!("(IJLandroid/view/View;I)V"),
                 &[
                     JValue::Int(number as i32),
                     JValue::Long(serial),
                     JValue::Object(&view),
+                    JValue::Int(color_under),
                 ],
             )?;
             Ok(())
@@ -136,24 +137,26 @@ impl NativeViewPlacement {
     }
 }
 
-/// A part of the window that leaves touches to a native view, except in the excluded rectangles.
-///
-/// The app takes the drags to the left, to the right, up and down for which `app_drags` is true.
+/// What is around a native view that is at rest, in pixels of the window.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TouchOpening {
+pub struct NativeViewSurroundings {
     pub view: u32,
+    pub color_under: i32,
+    /// Whether the app takes a drag to the left, to the right, up and down.
     pub app_drags: [bool; 4],
-    pub rect: [i32; 4],
+    /// Touches here go straight to the view, except in the excluded rectangles.
+    pub touch_area: [i32; 4],
     pub excluded: Vec<[i32; 4]>,
 }
 
-impl TouchOpening {
+impl NativeViewSurroundings {
     pub(crate) fn numbers(&self) -> impl Iterator<Item = jint> {
         let bits = self.app_drags.iter().enumerate();
         let app_drags = bits.map(|(at, is_taken)| jint::from(*is_taken) << at).sum();
-        [self.view as jint, app_drags, self.excluded.len() as jint]
+        let count = self.excluded.len() as jint;
+        [self.view as jint, self.color_under, app_drags, count]
             .into_iter()
-            .chain(self.rect)
+            .chain(self.touch_area)
             .chain(self.excluded.iter().copied().flatten())
     }
 }

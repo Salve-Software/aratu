@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use aratu_scene::{HitArea, Scene};
+use aratu_scene::{HitArea, Rgba, Scene};
 use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Tick};
 use aratu_text::FontFamily;
 
@@ -194,6 +194,10 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
     fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
         native_views::can_drag_around(view, travel)
+    }
+
+    fn color_under(&mut self, view: u32) -> Rgba {
+        native_views::color_under(view)
     }
 
     fn save_state(&mut self) -> Vec<u8> {

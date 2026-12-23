@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class NativeViews {
     static final int PLACEMENT_SIZE = 11;
-    private static final int OPENING_SIZE = 7;
+    private static final int SURROUNDINGS_SIZE = 8;
     private static final long REMOVAL_DELAY_MILLIS = 200;
 
     final Activity activity;
@@ -39,7 +39,7 @@ final class NativeViews {
     private final AccessibilityStateChangeListener listener = enabled -> updateTouchableRegion();
     private final Runnable clearTouched = () -> touched = null;
     private volatile int[] placements = {};
-    private int[] touchOpenings = {};
+    private int[] surroundings = {};
     private NativeViewHost touched;
 
     NativeViews(Activity activity) {
@@ -58,8 +58,10 @@ final class NativeViews {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    void add(int number, long serial, View view) {
-        closeAfterItsLastFrame(hosts.put(number, new NativeViewHost(this, serial, view)));
+    void add(int number, long serial, View view, int colorUnder) {
+        NativeViewHost host = new NativeViewHost(this, serial, view);
+        host.setSurroundings(colorUnder, 0);
+        closeAfterItsLastFrame(hosts.put(number, host));
         place(placements);
     }
 
@@ -85,15 +87,15 @@ final class NativeViews {
         transaction.apply();
     }
 
-    void setTouchOpenings(int[] openings) {
-        touchOpenings = openings;
+    void setSurroundings(int[] surroundings) {
+        this.surroundings = surroundings;
         int at = 0;
-        while (at < openings.length) {
-            NativeViewHost host = hosts.get(openings[at]);
+        while (at < surroundings.length) {
+            NativeViewHost host = hosts.get(surroundings[at]);
             if (host != null) {
-                host.setAppDrags(openings[at + 1]);
+                host.setSurroundings(surroundings[at + 1], surroundings[at + 2]);
             }
-            at += OPENING_SIZE + 4 * openings[at + 2];
+            at += SURROUNDINGS_SIZE + 4 * surroundings[at + 3];
         }
         updateTouchableRegion();
     }
@@ -116,12 +118,12 @@ final class NativeViews {
     private Region touchOpeningRegion() {
         Region all = new Region();
         int at = 0;
-        while (at < touchOpenings.length) {
-            int excluded = touchOpenings[at + 2];
-            Region opening = new Region(rectAt(touchOpenings, at + 3));
-            at += OPENING_SIZE;
+        while (at < surroundings.length) {
+            int excluded = surroundings[at + 3];
+            Region opening = new Region(rectAt(surroundings, at + 4));
+            at += SURROUNDINGS_SIZE;
             for (int index = 0; index < excluded; index++) {
-                opening.op(rectAt(touchOpenings, at), Region.Op.DIFFERENCE);
+                opening.op(rectAt(surroundings, at), Region.Op.DIFFERENCE);
                 at += 4;
             }
             all.op(opening, Region.Op.UNION);

@@ -1,24 +1,29 @@
-//! The parts of the window where touches go to native views.
+//! What native views are told of the app around them.
 
-use aratu_scene::{HitArea, Rect};
+use aratu_scene::{HitArea, Rect, Rgba};
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct TouchArea {
+pub(crate) struct Surroundings {
     pub(crate) view: u32,
-    pub(crate) area: HitArea,
+    pub(crate) color_under: Rgba,
     pub(crate) app_drags: [bool; 4],
+    pub(crate) touch_area: HitArea,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct TouchRegion {
-    applied: Vec<TouchArea>,
-    latest: Vec<TouchArea>,
+pub(crate) struct SurroundingsOfViews {
+    applied: Vec<Surroundings>,
+    latest: Vec<Surroundings>,
 }
 
-impl TouchRegion {
-    pub(crate) fn update(&mut self, areas: Vec<TouchArea>, is_idle: bool) -> Option<&[TouchArea]> {
-        let is_stable = is_idle || areas == self.latest;
-        self.latest = areas;
+impl SurroundingsOfViews {
+    pub(crate) fn update(
+        &mut self,
+        new: Vec<Surroundings>,
+        is_idle: bool,
+    ) -> Option<&[Surroundings]> {
+        let is_stable = is_idle || new == self.latest;
+        self.latest = new;
         if self.latest == self.applied || (self.applied.is_empty() && !is_stable) {
             return None;
         }
@@ -48,19 +53,20 @@ pub(crate) fn outer_pixels(rect: Rect, scale: f32) -> [i32; 4] {
 mod tests {
     use super::*;
 
-    fn at(y: f32) -> Vec<TouchArea> {
-        let area = HitArea {
+    fn at(y: f32) -> Vec<Surroundings> {
+        let touch_area = HitArea {
             rect: Rect::new(0.0, y, 100.0, 100.0),
             excluded: vec![],
         };
-        vec![TouchArea {
+        vec![Surroundings {
             view: 0,
-            area,
+            color_under: Rgba::WHITE,
             app_drags: [false; 4],
+            touch_area,
         }]
     }
 
-    fn in_a_scroll(y: f32) -> Vec<TouchArea> {
+    fn in_a_scroll(y: f32) -> Vec<Surroundings> {
         let mut areas = at(y);
         areas[0].app_drags = [false, false, true, true];
         areas
@@ -68,7 +74,7 @@ mod tests {
 
     #[test]
     fn a_moving_native_view_gets_no_touches_until_it_stops() {
-        let mut region = TouchRegion::default();
+        let mut region = SurroundingsOfViews::default();
         assert_eq!(
             region.update(at(0.0), false),
             None,
@@ -85,7 +91,7 @@ mod tests {
 
     #[test]
     fn what_starts_to_scroll_around_a_native_view_is_told() {
-        let mut region = TouchRegion::default();
+        let mut region = SurroundingsOfViews::default();
         region.update(at(0.0), true);
         let around = in_a_scroll(0.0);
         assert_eq!(region.update(in_a_scroll(0.0), true), Some(&around[..]));

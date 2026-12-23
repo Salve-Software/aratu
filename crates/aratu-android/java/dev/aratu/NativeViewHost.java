@@ -37,6 +37,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     private int width;
     private int height;
     private int appDrags;
+    private int colorUnder;
 
     NativeViewHost(NativeViews views, long serial, View view) {
         this.views = views;
@@ -195,8 +196,12 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         return matrix;
     }
 
-    void setAppDrags(int directions) {
-        appDrags = directions;
+    void setSurroundings(int colorUnder, int appDrags) {
+        this.appDrags = appDrags;
+        if (this.colorUnder != colorUnder) {
+            this.colorUnder = colorUnder;
+            root.setBackgroundColor(colorUnder);
+        }
     }
 
     boolean hasAppDrags() {

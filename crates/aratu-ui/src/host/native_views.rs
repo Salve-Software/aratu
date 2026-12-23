@@ -1,6 +1,6 @@
 //! The native views of the screen, each in a layer of its own.
 
-use aratu_scene::{Corners, Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Scene};
+use aratu_scene::{Corners, Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
@@ -126,18 +126,39 @@ impl Host {
         areas
     }
 
-    pub(super) fn can_drag_around(&self, number: u32, travel: [f32; 2]) -> bool {
+    fn native_view_node(&self, number: u32) -> Option<(usize, &MountedView)> {
         let mut views = self.native_views.by_node.iter();
-        let view = views.find(|(_, view)| view.number == number);
+        let (node, view) = views.find(|(_, view)| view.number == number)?;
+        Some((*node, view))
+    }
+
+    pub(super) fn can_drag_around(&self, number: u32, travel: [f32; 2]) -> bool {
+        let view = self.native_view_node(number);
         view.is_some_and(|(node, view)| {
             let pane = self.panes.of_layer.get(&view.layer).copied();
-            self.target_of_travel(Some(*node), pane, travel).is_some()
+            self.target_of_travel(Some(node), pane, travel).is_some()
         })
+    }
+
+    pub(super) fn color_under(&self, number: u32) -> Rgba {
+        let node = self.native_view_node(number).map(|(node, _)| node);
+        let mut seen = Rgba::TRANSPARENT;
+        for node in self.ancestors(node) {
+            seen = seen.over(self.boxes.styles[node].fill);
+            if seen.0[3] == u8::MAX {
+                break;
+            }
+        }
+        seen
     }
 }
 
 pub(crate) fn can_drag_around(number: u32, travel: [f32; 2]) -> bool {
     with(|host| host.can_drag_around(number, travel))
+}
+
+pub(crate) fn color_under(number: u32) -> Rgba {
+    with(|host| host.color_under(number))
 }
 
 pub(crate) fn take_native_view_changes() -> Vec<(u32, Option<NativeView>)> {
