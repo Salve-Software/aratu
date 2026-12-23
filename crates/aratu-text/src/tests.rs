@@ -8,6 +8,7 @@ mod glyphs;
 mod icons;
 mod spans;
 mod style;
+mod timings;
 mod ways;
 mod wrap;
 
