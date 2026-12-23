@@ -1,11 +1,11 @@
 #!/bin/sh
-# Runs the tests of this crate on the booted iOS simulator, and the accessibility test, which
-# drives the `mail` example.
+# Runs the tests of this crate on the booted iOS simulator, and those that drive an example from
+# inside its process: `mail` as a screen reader does, and `views` with fingers.
 #   sh crates/aratu-metal/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-out="$root/target/aarch64-apple-ios-sim/accessibility"
+out="$root/target/aarch64-apple-ios-sim/app-tests"
 mkdir -p "$out"
 
 CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" \
@@ -13,11 +13,17 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" \
     --manifest-path "$root/Cargo.toml" --lib --test net --test quads --test text
 
 cd "$root"
-app="$(cargo aratu build ios --package mail)"
-xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
-    -target arm64-apple-ios17.0-simulator -framework UIKit -framework CoreGraphics \
-    "$here/tests/accessibility/accessibility.m" -o "$out/accessibility.dylib"
-xcrun simctl install booted "$app"
-SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$out/accessibility.dylib" xcrun simctl launch --console \
-    --terminate-running-process booted dev.aratu.mail | tee "$out/output.txt"
-grep -q '^ok$' "$out/output.txt"
+run_inside() {
+    example="$1"
+    library="$out/$example.dylib"
+    app="$(cargo aratu build ios --package "$example")"
+    xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
+        -target arm64-apple-ios17.0-simulator -framework UIKit -framework CoreGraphics \
+        -framework WebKit "$2" -o "$library"
+    xcrun simctl install booted "$app"
+    SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$library" xcrun simctl launch --console \
+        --terminate-running-process booted "dev.aratu.$example" | tee "$out/$example.txt"
+    grep -q '^ok$' "$out/$example.txt"
+}
+run_inside mail "$here/tests/accessibility/accessibility.m"
+run_inside views "$here/tests/native_drags.m"
