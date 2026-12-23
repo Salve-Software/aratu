@@ -257,6 +257,91 @@ fn disposing_a_scope_stops_its_effects_and_runs_cleanups() {
 }
 
 #[test]
+fn a_cleanup_reads_the_values_that_end_with_it() {
+    let read = Rc::new(RefCell::new(Vec::new()));
+    let cleaned = Rc::clone(&read);
+    let open = move |draft: i32| {
+        let cleaned = Rc::clone(&cleaned);
+        scope(move || {
+            let draft = signal(draft);
+            let double = memo(move || draft.get() * 2);
+            on_cleanup(move || cleaned.borrow_mut().push((draft.get(), double.get())));
+        })
+    };
+    let (screen, ()) = open(3);
+    screen.dispose();
+    let trigger = signal(4);
+    effect(move || {
+        open(trigger.get());
+    });
+    trigger.set(5);
+    assert_eq!(*read.borrow(), [(3, 6), (4, 8)]);
+}
+
+#[test]
+fn a_cleanup_wakes_only_the_effects_that_stay() {
+    let closed = signal(0);
+    let ((inside, bump_inside), (outside, bump_outside)) = (counter(), counter());
+    effect(move || {
+        closed.get();
+        bump_outside();
+    });
+    let (screen, ()) = scope(|| {
+        effect(move || {
+            closed.get();
+            bump_inside();
+        });
+        on_cleanup(move || closed.update(|closed| *closed += 1));
+    });
+    screen.dispose();
+    assert_eq!((inside.get(), outside.get()), (1, 2));
+}
+
+#[test]
+fn an_effect_does_not_depend_on_what_its_cleanup_reads() {
+    let (trigger, other) = (signal(0), signal(0));
+    let (runs, bump) = counter();
+    effect(move || {
+        trigger.get();
+        bump();
+        on_cleanup(move || {
+            other.get();
+        });
+    });
+    trigger.set(1);
+    other.set(1);
+    assert_eq!(runs.get(), 2);
+}
+
+#[test]
+fn dropping_a_value_can_change_a_signal() {
+    #[derive(PartialEq)]
+    struct Guard(Signal<i32>, i32);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            self.0.update(|dropped| *dropped += 1);
+        }
+    }
+    let dropped = signal(0);
+    let number = signal(0);
+    let (screen, ()) = scope(|| {
+        let guard = memo(move || Guard(dropped, number.get()));
+        guard.with(|_| ());
+        number.set(1);
+        guard.with(|_| ());
+        assert_eq!(dropped.get(), 1);
+        signal(Guard(dropped, 2));
+        provide(Guard(dropped, 3));
+        let guard = Guard(dropped, 4);
+        effect(move || {
+            let _ = &guard;
+        });
+    });
+    screen.dispose();
+    assert_eq!(dropped.get(), 5);
+}
+
+#[test]
 fn rerunning_an_effect_disposes_what_its_last_run_created() {
     let outer = signal(0);
     let inner = signal(0);

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use links::Link;
-use nodes::{Kind, Node, NodeId, State};
+use nodes::{Kind, Node, NodeId, Released, State};
 
 pub(crate) type Value = Rc<dyn Any>;
 pub(crate) type Compute = Box<dyn FnMut(Option<Value>) -> Computed>;
@@ -33,6 +33,7 @@ struct Runtime {
     owner: Option<NodeId>,
     pending: Vec<NodeId>,
     contexts: HashMap<u32, Vec<(TypeId, Value)>>,
+    released: Vec<Released>,
     batch_depth: u32,
     flushing: bool,
 }
@@ -42,7 +43,6 @@ struct Running {
     old: Option<Value>,
     observer: Option<NodeId>,
     owner: Option<NodeId>,
-    cleanups: Vec<Cleanup>,
 }
 
 thread_local! {
@@ -59,30 +59,21 @@ impl Runtime {
         let compute = node.compute.take()?;
         let old = node.value.clone();
         node.deps_tail = NONE;
-        let owned = std::mem::take(&mut node.owned);
-        let mut cleanups = std::mem::take(&mut node.cleanups);
-        for child in owned {
-            self.release(child, &mut cleanups);
-        }
-        self.contexts.remove(&id.index);
         Some(Running {
             compute,
             old,
             observer: self.observer.replace(id),
             owner: self.owner.replace(id),
-            cleanups,
         })
     }
 
-    fn finish(&mut self, id: NodeId, compute: Compute, computed: Computed) {
+    fn finish(&mut self, id: NodeId, compute: Compute, computed: Computed) -> Option<Released> {
         let Some(node) = self.node_mut(id) else {
-            return;
+            return Some((computed.value, Some(compute)));
         };
         node.compute = Some(compute);
         node.state = State::Clean;
-        if computed.value.is_some() {
-            node.value = computed.value;
-        }
+        let old = computed.value.and_then(|value| node.value.replace(value));
         self.drop_stale_links(id.index);
         if computed.changed {
             let mut link = self.nodes[id.index as usize].subs;
@@ -94,6 +85,7 @@ impl Runtime {
                 link = next_sub;
             }
         }
+        old.map(|old| (Some(old), None))
     }
 }
 
@@ -176,6 +168,9 @@ fn refresh(id: NodeId) {
 }
 
 fn recompute(id: NodeId) {
+    if with(|runtime| runtime.holds_anything(id)) {
+        dispose_owned(id);
+    }
     let Some(running) = with(|runtime| runtime.begin(id)) else {
         return;
     };
@@ -184,15 +179,11 @@ fn recompute(id: NodeId) {
         old,
         observer,
         owner,
-        cleanups,
     } = running;
     let end = OnDrop(|runtime| (runtime.observer, runtime.owner) = (observer, owner));
-    for cleanup in cleanups {
-        cleanup();
-    }
     let computed = compute(old);
     drop(end);
-    with(|runtime| runtime.finish(id, compute, computed));
+    drop(with(|runtime| runtime.finish(id, compute, computed)));
 }
 
 pub(crate) fn run_now(id: NodeId) {
@@ -267,10 +258,8 @@ pub(crate) fn owner() -> Option<NodeId> {
 
 pub(crate) fn on_cleanup(cleanup: impl FnOnce() + 'static) {
     with(|runtime| {
-        if let Some(owner) = runtime.owner
-            && let Some(owner) = runtime.node_mut(owner)
-        {
-            owner.cleanups.push(Box::new(cleanup));
+        if let Some(owner) = runtime.owner {
+            runtime.add_cleanup(owner, Box::new(cleanup));
         }
     });
 }
@@ -290,15 +279,43 @@ pub(crate) fn context<T: 'static>() -> Option<Rc<T>> {
 }
 
 pub(crate) fn dispose(id: NodeId) {
-    let mut cleanups = Vec::new();
-    with(|runtime| runtime.release(id, &mut cleanups));
-    for cleanup in cleanups {
-        cleanup();
+    releasing(|runtime| runtime.stop(id));
+    run_cleanups(id);
+    releasing(|runtime| runtime.release(id));
+}
+
+fn dispose_owned(id: NodeId) {
+    run_cleanups(id);
+    releasing(|runtime| {
+        runtime.release_owned(id);
+        runtime.forget_contexts(id);
+    });
+}
+
+fn run_cleanups(id: NodeId) {
+    let cleanups = with(|runtime| runtime.take_cleanups(id));
+    if !cleanups.is_empty() {
+        releasing(|runtime| runtime.stop_owned(id));
+        unowned(|| cleanups.into_iter().for_each(|cleanup| cleanup()));
     }
 }
 
+// Values and closures are dropped outside of the runtime, because their `Drop` can use it.
+fn releasing(f: impl FnOnce(&mut Runtime)) {
+    let mut released = with(|runtime| {
+        f(runtime);
+        std::mem::take(&mut runtime.released)
+    });
+    released.clear();
+    with(|runtime| {
+        if runtime.released.capacity() < released.capacity() {
+            runtime.released = released;
+        }
+    });
+}
+
 pub(crate) fn freeze(id: NodeId, kept: &[NodeId]) {
-    with(|runtime| runtime.freeze(id, kept));
+    releasing(|runtime| runtime.freeze(id, kept));
 }
 
 #[cfg(test)]
@@ -321,14 +338,14 @@ mod tests {
         let kept = runtime.create(Kind::Signal, None, None);
         for _ in 0..1024 {
             let child = runtime.create(Kind::Scope, None, None);
-            runtime.release(child, &mut Vec::new());
+            runtime.release(child);
         }
         let owned = &runtime.node(parent).expect("live parent").owned;
         assert!(owned.len() <= 8, "{} retained child IDs", owned.len());
         assert_eq!(owned[0], kept);
         runtime.owner = None;
         let unrelated = runtime.create(Kind::Scope, None, None);
-        runtime.release(parent, &mut Vec::new());
+        runtime.release(parent);
         assert!(runtime.node(kept).is_none());
         assert!(
             runtime.node(unrelated).is_some(),
