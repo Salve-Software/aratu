@@ -3,20 +3,14 @@ package dev.aratu;
 import android.content.Context;
 import android.net.http.HttpResponseCache;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
-import java.net.NoRouteToHostException;
-import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLConnection;
-import java.net.UnknownHostException;
-import java.net.UnknownServiceException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,19 +18,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import javax.net.ssl.SSLException;
 
 /** Sends HTTP requests for native code with {@link HttpURLConnection}, one thread for each. */
 final class HttpClient {
     private static final int MAX_THREADS = 16;
     private static final int MAX_REDIRECTS = 20;
     private static final long CACHE_BYTES = 64L << 20;
-
-    private static final int INVALID_URL = 1;
-    private static final int UNREACHABLE = 2;
-    private static final int TIMED_OUT = 3;
-    private static final int UNTRUSTED = 4;
-    private static final int OTHER = 5;
+    private static final int BUFFER_BYTES = 16 << 10;
 
     private static final ThreadPoolExecutor REQUESTS = newPool(MAX_THREADS);
     // Closing a connection can block, and the threads of the requests may all be busy.
@@ -67,9 +55,11 @@ final class HttpClient {
         }
     }
 
-    private static native void succeeded(long id, int status, String[] headers, byte[] body);
+    private static native void headArrived(long id, int status, String[] headers);
 
-    private static native void failed(long id, int error, String message);
+    private static native void bodyArrived(long id, byte[] buffer, int count);
+
+    private static native void ended(long id, int error, String message);
 
     private static synchronized void installCache(Context context) {
         if (HttpResponseCache.getInstalled() == null) {
@@ -117,15 +107,17 @@ final class HttpClient {
                 for (int count = 0; count < MAX_REDIRECTS && followRedirect(response); count++) {
                     response = request();
                 }
-                byte[] content = readBody(response);
-                int status = response.getResponseCode();
-                if (TASKS.remove(id) != null) {
-                    succeeded(id, status, headersOf(response), content);
-                }
+                headArrived(id, response.getResponseCode(), headersOf(response));
+                readBody(response, (buffer, count) -> bodyArrived(id, buffer, count));
+                end(NetworkErrors.NONE, "");
             } catch (IOException | IllegalArgumentException | SecurityException exception) {
-                if (TASKS.remove(id) != null) {
-                    failed(id, errorCode(exception), String.valueOf(exception.getMessage()));
-                }
+                end(NetworkErrors.codeOf(exception), String.valueOf(exception.getMessage()));
+            }
+        }
+
+        private void end(int error, String message) {
+            if (TASKS.remove(id) != null) {
+                ended(id, error, message);
             }
         }
 
@@ -167,7 +159,7 @@ final class HttpClient {
             if (location == null || !isRedirect) {
                 return false;
             }
-            readBody(response);
+            readBody(response, (buffer, count) -> {});
             url = new URL(response.getURL(), location).toString();
             if (!keepsMethod && !method.equals("HEAD")) {
                 method = "GET";
@@ -176,21 +168,23 @@ final class HttpClient {
             return true;
         }
 
-        private static byte[] readBody(HttpURLConnection response) throws IOException {
+        private interface BodyReader {
+            void read(byte[] buffer, int count);
+        }
+
+        private static void readBody(HttpURLConnection response, BodyReader reader)
+                throws IOException {
             InputStream stream = response.getResponseCode() >= 400
                     ? response.getErrorStream()
                     : response.getInputStream();
             if (stream == null) {
-                return new byte[0];
+                return;
             }
             try (InputStream in = stream) {
-                ByteArrayOutputStream content =
-                        new ByteArrayOutputStream(Math.max(response.getContentLength(), 1024));
-                byte[] buffer = new byte[16 << 10];
+                byte[] buffer = new byte[BUFFER_BYTES];
                 for (int count = in.read(buffer); count >= 0; count = in.read(buffer)) {
-                    content.write(buffer, 0, count);
+                    reader.read(buffer, count);
                 }
-                return content.toByteArray();
             }
         }
 
@@ -203,23 +197,6 @@ final class HttpClient {
                 }
             }
             return pairs.toArray(new String[0]);
-        }
-
-        private static int errorCode(Exception exception) {
-            if (exception instanceof MalformedURLException
-                    || exception instanceof IllegalArgumentException) {
-                return INVALID_URL;
-            } else if (exception instanceof UnknownHostException
-                    || exception instanceof ConnectException
-                    || exception instanceof NoRouteToHostException) {
-                return UNREACHABLE;
-            } else if (exception instanceof SocketTimeoutException) {
-                return TIMED_OUT;
-            } else if (exception instanceof SSLException
-                    || exception instanceof UnknownServiceException) {
-                return UNTRUSTED;
-            }
-            return OTHER;
         }
     }
 }

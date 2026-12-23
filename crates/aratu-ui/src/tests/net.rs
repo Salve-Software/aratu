@@ -66,6 +66,90 @@ fn a_fetched_text_or_its_error_is_shown() {
     assert_eq!(app.read(), ["low at six", "the request timed out"]);
 }
 
+fn answer<T: 'static>(ask: impl Future<Output = T> + 'static) -> T {
+    let answer = Rc::new(RefCell::new(None));
+    let place = Rc::clone(&answer);
+    let ask = RefCell::new(Some(ask));
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        if let Some(ask) = ask.take() {
+            let place = Rc::clone(&place);
+            spawn(async move {
+                place.replace(Some(ask.await));
+            });
+        }
+        column()
+    });
+    app.settle();
+    drop(app);
+    answer.take().expect("an answer")
+}
+
+fn respond_with_text(text: &'static str) {
+    net::respond_with(move |_| {
+        Ok(Response {
+            status: 200,
+            body: text.into(),
+            ..Response::default()
+        })
+    });
+}
+
+#[test]
+fn a_value_is_sent_and_read_as_json() {
+    net::respond_with(|request| {
+        Ok(Response {
+            status: 201,
+            body: request.body.clone(),
+            ..Response::default()
+        })
+    });
+    let note = answer(async {
+        let request = Request::post("https://tide.example/notes", "").json(&("low", 6))?;
+        fetch(request).await?.json::<(String, u8)>()
+    });
+    assert_eq!(note, Ok(("low".into(), 6)));
+}
+
+#[test]
+fn a_body_is_read_line_by_line() {
+    respond_with_text("low at six\r\n\nhigh at noon\nlow");
+    let lines = answer(async {
+        let mut response = fetch("https://tide.example/today").stream().await?;
+        assert!(response.is_ok());
+        let mut lines = Vec::new();
+        while let Some(line) = response.line().await? {
+            lines.push(line);
+        }
+        Ok::<_, Error>(lines)
+    });
+    let expected = ["low at six", "", "high at noon", "low"].map(String::from);
+    assert_eq!(lines, Ok(expected.to_vec()));
+}
+
+#[test]
+fn bytes_after_a_line_are_not_lost() {
+    respond_with_text("two\nlow at six");
+    let rest = answer(async {
+        let mut response = fetch("https://tide.example/today").stream().await?;
+        assert_eq!(response.line().await?.as_deref(), Some("two"));
+        let rest = response.chunk().await?;
+        assert_eq!(response.chunk().await?, None);
+        Ok::<_, Error>(rest)
+    });
+    assert_eq!(rest, Ok(Some(b"low at six".to_vec())));
+}
+
+#[test]
+fn a_download_goes_to_a_file() {
+    respond_with_text("low at six");
+    let file = std::env::temp_dir().join(format!("aratu-download-{}", std::process::id()));
+    let target = file.clone();
+    let response = answer(async { fetch("https://tide.example/today").save_to(target).await });
+    assert_eq!(response.map(|response| response.body), Ok(Vec::new()));
+    assert_eq!(std::fs::read(&file).expect("the file"), b"low at six");
+    std::fs::remove_file(file).expect("the file");
+}
+
 #[test]
 fn servers_are_unreachable_for_a_headless_app() {
     let result = signal(None);

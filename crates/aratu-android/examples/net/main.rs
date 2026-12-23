@@ -8,7 +8,8 @@ use aratu_android::{AndroidApp, Bridge, MainEvent, PollEvent, net};
 fn android_main(app: AndroidApp) {
     let bridge = Bridge::connect(&app, || (), |_| ()).expect("an `AratuActivity`");
     let tests = std::thread::spawn(|| {
-        aratu_net::conformance::run_all(net::send, |name| println!("  {name}"));
+        let report = |name| println!("  {name}");
+        aratu_net::request_cases!(cases_in_order(net::send, report));
         println!("ok");
     });
     let mut is_destroyed = false;

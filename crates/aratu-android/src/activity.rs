@@ -1,11 +1,12 @@
 //! Calls to the activity from any thread, and closures that Java calls back.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use jni::objects::{JObject, JValue};
-use jni::refs::Global;
+use jni::objects::{JClass, JObject, JValue};
+use jni::refs::{Global, LoaderContext};
+use jni::strings::JNIStr;
 use jni::sys::jlong;
-use jni::{Env, JavaVM, jni_sig, jni_str};
+use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str};
 
 pub(crate) type Task = Box<dyn FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send>;
 
@@ -33,6 +34,51 @@ pub fn with_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Resul
     drop(current);
     let Connection { vm, activity } = &*connection;
     vm.attach_current_thread(|env| f(env, activity)).ok()
+}
+
+pub(crate) struct NativeClass {
+    name: &'static JNIStr,
+    natives: fn() -> &'static [NativeMethod<'static>],
+    loaded: OnceLock<Global<JClass<'static>>>,
+}
+
+impl NativeClass {
+    pub(crate) const fn new(
+        name: &'static JNIStr,
+        natives: fn() -> &'static [NativeMethod<'static>],
+    ) -> Self {
+        Self {
+            name,
+            natives,
+            loaded: OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn with<T>(
+        &self,
+        f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>,
+    ) -> Option<T> {
+        with_activity(|env, activity| {
+            let class = if let Some(class) = self.loaded.get() {
+                class
+            } else {
+                let class = self.load(env, activity)?;
+                self.loaded.get_or_init(|| class)
+            };
+            f(env, class.as_ref(), activity)
+        })
+    }
+
+    fn load(
+        &self,
+        env: &mut Env,
+        activity: &JObject,
+    ) -> jni::errors::Result<Global<JClass<'static>>> {
+        let class = LoaderContext::FromObject(activity).load_class(env, self.name, true)?;
+        // SAFETY: `native_method!` checks each signature, and the class declares these methods.
+        unsafe { env.register_native_methods(&class, (self.natives)())? };
+        env.new_global_ref(class)
+    }
 }
 
 /// Runs `task` with the activity on the main thread. An exception in it ends the app.

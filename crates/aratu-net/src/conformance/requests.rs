@@ -1,0 +1,243 @@
+use std::net::TcpListener;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
+
+use super::TIMEOUT;
+use super::server::{LARGE, Server};
+use crate::{
+    Error, Headers, Method, Receive, Request, RequestHandle, Response, Result, Sender, collect,
+};
+
+fn start(send: Sender, request: Request) -> (RequestHandle, Receiver<Result<Response>>) {
+    let (results, received) = channel();
+    let callback = move |result| drop(results.send(result));
+    let handle = send(request, collect(Box::new(callback)));
+    (handle, received)
+}
+
+fn fetch(send: Sender, request: Request) -> Result<Response> {
+    let (_handle, received) = start(send, request);
+    received.recv_timeout(TIMEOUT).expect("a result")
+}
+
+pub fn a_response_has_its_status_headers_and_body(send: Sender) {
+    let server = Server::new();
+    let response = fetch(send, server.url("/hello").into()).expect("a response");
+    assert_eq!((response.status, response.is_ok()), (200, true));
+    assert_eq!(response.header("x-tide"), Some("low"));
+    assert_eq!(response.header("ETag"), Some("\"a\""));
+    assert_eq!(response.text().as_deref(), Ok("tide"));
+}
+
+pub fn the_server_receives_the_request_as_written(send: Sender) {
+    let server = Server::new();
+    let body = "caranguejo é bom".as_bytes().to_vec();
+    let request = Request::post(server.url("/echo?at=1%20am"), body.clone())
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .header("X-Note", "low")
+        .header("Cookie", "own=1");
+    let response = fetch(send, request).expect("a response");
+    assert_eq!((response.status, &response.body), (201, &body));
+    let request = &server.received()[0];
+    assert_eq!(request.line, "POST /echo?at=1%20am HTTP/1.1");
+    assert_eq!(
+        request.header("content-type"),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(request.header("x-note"), Some("low"));
+    assert_eq!(request.header("cookie"), Some("own=1"));
+    assert_eq!(request.body, body);
+}
+
+pub fn every_method_is_sent(send: Sender) {
+    let server = Server::new();
+    let methods = [
+        Method::Get,
+        Method::Head,
+        Method::Post,
+        Method::Put,
+        Method::Patch,
+        Method::Delete,
+    ];
+    for method in methods {
+        let request = Request::new(method, server.url("/hello"));
+        let has_body = !matches!(method, Method::Get | Method::Head);
+        let request = if has_body { request.body("a") } else { request };
+        let response = fetch(send, request).expect("a response");
+        assert_eq!(response.status, 200, "{method:?}");
+        let body = if method == Method::Head {
+            &b""[..]
+        } else {
+            b"tide"
+        };
+        assert_eq!(response.body, body, "{method:?}");
+    }
+    let received = server.received();
+    let names = received
+        .iter()
+        .map(|request| request.line.split(' ').next().unwrap_or(""));
+    assert!(names.eq(methods.map(Method::name)));
+}
+
+pub fn an_error_status_is_a_response(send: Sender) {
+    let server = Server::new();
+    let response = fetch(send, server.url("/missing").into()).expect("a response");
+    assert_eq!((response.status, response.is_ok()), (404, false));
+    assert_eq!(response.body, b"nothing here");
+}
+
+pub fn a_redirect_is_followed(send: Sender) {
+    let server = Server::new();
+    let response = fetch(send, server.url("/moved").into()).expect("a response");
+    assert_eq!((response.status, &*response.body), (200, &b"tide"[..]));
+}
+
+pub fn a_compressed_body_is_decompressed(send: Sender) {
+    let server = Server::new();
+    let response = fetch(send, server.url("/packed").into()).expect("a response");
+    let text = response.text().expect("a text");
+    assert_eq!(text, "low tide, high tide, low tide, high tide");
+}
+
+pub fn a_large_body_arrives_complete(send: Sender) {
+    let server = Server::new();
+    let response = fetch(send, server.url("/large").into()).expect("a response");
+    assert_eq!(response.body.len(), LARGE);
+    assert!(response.body.iter().all(|byte| *byte == 7));
+}
+
+pub fn many_requests_run_at_once(send: Sender) {
+    let server = Server::new();
+    let bodies: Vec<Vec<u8>> = (0..40_u8)
+        .map(|at| vec![at; 100 + usize::from(at)])
+        .collect();
+    let requests: Vec<_> = bodies
+        .iter()
+        .map(|body| start(send, Request::post(server.url("/echo"), body.clone())))
+        .collect();
+    for ((_handle, received), body) in requests.iter().zip(&bodies) {
+        let result = received.recv_timeout(TIMEOUT).expect("a result");
+        assert_eq!(result.expect("a response").body, *body);
+    }
+}
+
+pub fn a_cacheable_response_is_not_requested_again(send: Sender) {
+    let server = Server::new();
+    let first = fetch(send, server.url("/kept").into()).expect("a response");
+    std::thread::sleep(Duration::from_millis(300));
+    let again = fetch(send, server.url("/kept").into()).expect("a response");
+    assert_eq!(again.body, first.body);
+    assert_eq!(server.received().len(), 1);
+}
+
+pub fn cookies_are_not_stored(send: Sender) {
+    let server = Server::new();
+    for _ in 0..2 {
+        fetch(send, server.url("/cookie").into()).expect("a response");
+    }
+    assert!(
+        server
+            .received()
+            .iter()
+            .all(|request| request.header("cookie").is_none())
+    );
+}
+
+pub fn a_slow_response_times_out(send: Sender) {
+    let server = Server::new();
+    let request = Request::get(server.url("/late")).timeout(Duration::from_secs(1));
+    assert_eq!(fetch(send, request), Err(Error::TimedOut));
+}
+
+pub fn a_missing_server_is_unreachable(send: Sender) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let port = listener.local_addr().expect("its address").port();
+    drop(listener);
+    let refused = fetch(send, format!("http://127.0.0.1:{port}/").into());
+    assert_eq!(refused, Err(Error::Unreachable));
+    let unresolved = fetch(send, "http://nobody.invalid/".into());
+    assert_eq!(unresolved, Err(Error::Unreachable));
+}
+
+pub fn an_invalid_url_is_rejected(send: Sender) {
+    for url in ["", "tide", "http://", "nothing://tide.example/"] {
+        let result = fetch(send, url.into());
+        assert!(
+            matches!(result, Err(Error::InvalidUrl(_))),
+            "{url}: {result:?}"
+        );
+    }
+}
+
+pub fn a_dropped_request_is_cancelled(send: Sender) {
+    let server = Server::new();
+    let (handle, received) = start(send, server.url("/late").into());
+    std::thread::sleep(Duration::from_millis(100));
+    drop(handle);
+    let result = received.recv_timeout(Duration::from_secs(4));
+    assert!(result.is_err() || result.is_ok_and(|response| response.is_err()));
+}
+
+#[derive(Debug, PartialEq)]
+enum Part {
+    Head(u16),
+    Data(Vec<u8>),
+    End(Result<()>),
+}
+
+struct Parts(mpsc::Sender<Part>);
+
+impl Receive for Parts {
+    fn head(&mut self, status: u16, _: Headers) {
+        let _ = self.0.send(Part::Head(status));
+    }
+
+    fn data(&mut self, bytes: &[u8]) {
+        let _ = self.0.send(Part::Data(bytes.to_vec()));
+    }
+
+    fn end(self: Box<Self>, result: Result<()>) {
+        let _ = self.0.send(Part::End(result));
+    }
+}
+
+fn start_in_parts(send: Sender, url: String) -> (RequestHandle, Receiver<Part>) {
+    let (sender, parts) = channel();
+    let handle = send(url.into(), Box::new(Parts(sender)));
+    let next = || parts.recv_timeout(TIMEOUT).expect("a part");
+    assert_eq!(next(), Part::Head(200));
+    assert_eq!(next(), Part::Data(b"low ".to_vec()));
+    (handle, parts)
+}
+
+pub fn a_body_is_received_as_it_arrives(send: Sender) {
+    let server = Server::new();
+    let (_handle, parts) = start_in_parts(send, server.url("/parts"));
+    assert_eq!(parts.try_recv(), Err(mpsc::TryRecvError::Empty));
+    server.send_the_other_half();
+    let next = || parts.recv_timeout(TIMEOUT).expect("a part");
+    assert_eq!(next(), Part::Data(b"six".to_vec()));
+    assert_eq!(next(), Part::End(Ok(())));
+}
+
+pub fn a_connection_lost_halfway_is_an_error(send: Sender) {
+    let server = Server::new();
+    let (_handle, parts) = start_in_parts(send, server.url("/broken"));
+    server.send_the_other_half();
+    let end = parts.recv_timeout(TIMEOUT).expect("a part");
+    assert!(matches!(end, Part::End(Err(_))), "{end:?}");
+}
+
+pub fn a_request_dropped_halfway_receives_no_more(send: Sender) {
+    let server = Server::new();
+    let (handle, parts) = start_in_parts(send, server.url("/parts"));
+    drop(handle);
+    std::thread::sleep(Duration::from_millis(100));
+    server.send_the_other_half();
+    let after = parts.recv_timeout(Duration::from_secs(4));
+    let is_over = matches!(
+        after,
+        Err(RecvTimeoutError::Disconnected) | Ok(Part::End(Err(_)))
+    );
+    assert!(is_over, "{after:?}");
+}

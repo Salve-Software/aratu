@@ -1,105 +1,54 @@
 //! HTTP requests, sent by `HttpClient` in Java.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+mod registry;
 
-use aratu_net::{Callback, Error, Request, RequestHandle, Response};
+use aratu_net::{Error, Headers, Receive, Request, RequestHandle};
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
-use jni::refs::{Global, LoaderContext};
 use jni::sys::{jint, jlong};
-use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
+use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
 
-struct Client {
-    vm: JavaVM,
-    activity: Global<JObject<'static>>,
-    class: Option<Global<JClass<'static>>>,
-}
+use self::registry::Registry;
+use crate::activity::NativeClass;
 
-static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
-static NEXT_ID: AtomicI64 = AtomicI64::new(0);
-static CALLBACKS: Mutex<Option<HashMap<jlong, Callback>>> = Mutex::new(None);
+static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClient"), || {
+    const NATIVES: [NativeMethod; 3] = [
+        native_method! {
+            static fn head_arrived(id: jlong, status: jint, headers: JString[]),
+        },
+        native_method! {
+            static fn body_arrived(id: jlong, buffer: jbyte[], count: jint),
+        },
+        native_method! {
+            static fn ended(id: jlong, error: jint, message: JString),
+        },
+    ];
+    &NATIVES
+});
+static RECEIVERS: Registry<Box<dyn Receive>> = Registry::new();
 
-const NATIVES: [NativeMethod; 2] = [
-    native_method! {
-        static fn succeeded(id: jlong, status: jint, headers: JString[], body: jbyte[]),
-    },
-    native_method! {
-        static fn failed(id: jlong, error: jint, message: JString),
-    },
-];
-
-/// Sends a request. The callback runs on a Java thread.
-pub fn send(request: Request, callback: Callback) -> RequestHandle {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    lock(&CALLBACKS)
-        .get_or_insert_default()
-        .insert(id, callback);
-    let sent = with_client(|env, class, activity| call_send(env, class, activity, id, &request));
-    if let Err(error) = sent {
-        if let Some(callback) = take_callback(id) {
-            callback(Err(Error::Other(error.to_string())));
+/// Sends a request. The receiver is called on a Java thread.
+pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    let id = RECEIVERS.add(receiver);
+    let sent =
+        HTTP_CLIENT.with(|env, class, activity| call_send(env, class, activity, id, &request));
+    if sent.is_none() {
+        if let Some(receiver) = RECEIVERS.take(id) {
+            receiver.end(Err(Error::Other("the activity is not there".into())));
         }
         return RequestHandle::done();
     }
     RequestHandle::new(move || cancel(id))
 }
 
-pub(crate) fn connect(env: &mut Env, vm: &JavaVM, activity: &JObject) -> jni::errors::Result<()> {
-    *lock(&CLIENT) = Some(Client {
-        vm: vm.clone(),
-        activity: env.new_global_ref(activity)?,
-        class: None,
-    });
-    Ok(())
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn take_callback(id: jlong) -> Option<Callback> {
-    lock(&CALLBACKS).as_mut()?.remove(&id)
-}
-
 fn cancel(id: jlong) {
-    if take_callback(id).is_none() {
+    if !RECEIVERS.remove(id) {
         return;
     }
-    let _ = with_client(|env, class, _| {
+    HTTP_CLIENT.with(|env, class, _| {
         let id = [JValue::Long(id)];
         env.call_static_method(class, jni_str!("cancel"), jni_sig!("(J)V"), &id)?;
         Ok(())
     });
-}
-
-fn with_client(
-    run: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<()>,
-) -> jni::errors::Result<()> {
-    let mut client = lock(&CLIENT);
-    let Some(client) = &mut *client else {
-        return Err(jni::errors::Error::NullPtr("no activity"));
-    };
-    let Client {
-        vm,
-        activity,
-        class,
-    } = client;
-    vm.attach_current_thread(|env| {
-        let class = match class {
-            Some(class) => class,
-            None => class.insert(load_class(env, activity.as_ref())?),
-        };
-        run(env, class.as_ref(), activity.as_ref())
-    })
-}
-
-fn load_class(env: &mut Env, activity: &JObject) -> jni::errors::Result<Global<JClass<'static>>> {
-    let loader = LoaderContext::FromObject(activity);
-    let class = loader.load_class(env, jni_str!("dev.aratu.HttpClient"), true)?;
-    // SAFETY: `native_method!` checks each signature, and the class declares these methods.
-    unsafe { env.register_native_methods(&class, &NATIVES)? };
-    env.new_global_ref(class)
 }
 
 fn call_send(
@@ -122,7 +71,6 @@ fn call_send(
         env.delete_local_ref(word);
     }
     let body = env.byte_array_from_slice(&request.body)?;
-    let timeout_millis = i32::try_from(request.timeout.as_millis()).unwrap_or(i32::MAX);
     env.call_static_method(
         class,
         jni_str!("send"),
@@ -137,23 +85,41 @@ fn call_send(
             JValue::Object(&url),
             JValue::Object(&headers),
             JValue::Object(&body),
-            JValue::Int(timeout_millis),
+            JValue::Int(timeout_millis(request)),
         ],
     )?;
     Ok(())
 }
 
-fn succeeded<'local>(
+fn timeout_millis(request: &Request) -> jint {
+    jint::try_from(request.timeout.as_millis()).unwrap_or(jint::MAX)
+}
+
+fn bytes_of(env: &Env, buffer: &JByteArray, count: jint) -> jni::errors::Result<Vec<u8>> {
+    let mut bytes = vec![0; usize::try_from(count).unwrap_or(0)];
+    buffer.get_region(env, 0, &mut bytes)?;
+    Ok(bytes.into_iter().map(i8::cast_unsigned).collect())
+}
+
+fn to_result(env: &Env, error: jint, message: &JString) -> jni::errors::Result<Result<(), Error>> {
+    let message = message.try_to_string(env)?;
+    Ok(Err(match error {
+        0 => return Ok(Ok(())),
+        1 => Error::InvalidUrl(message),
+        2 => Error::Unreachable,
+        3 => Error::TimedOut,
+        4 => Error::Untrusted,
+        _ => Error::Other(message),
+    }))
+}
+
+fn head_arrived<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
     id: jlong,
     status: jint,
     headers: JObjectArray<'local, JString<'local>>,
-    body: JByteArray<'local>,
 ) -> jni::errors::Result<()> {
-    let Some(callback) = take_callback(id) else {
-        return Ok(());
-    };
     let mut words = Vec::new();
     for index in 0..headers.len(env)? {
         let word = headers.get_element(env, index)?;
@@ -161,32 +127,34 @@ fn succeeded<'local>(
         env.delete_local_ref(word);
     }
     let mut words = words.into_iter();
-    let headers = std::iter::from_fn(|| words.next().zip(words.next())).collect();
-    callback(Ok(Response {
-        status: u16::try_from(status).unwrap_or(0),
-        headers,
-        body: env.convert_byte_array(body)?,
-    }));
+    let headers: Headers = std::iter::from_fn(|| words.next().zip(words.next())).collect();
+    let status = u16::try_from(status).unwrap_or(0);
+    RECEIVERS.with(id, |receiver| receiver.head(status, headers));
     Ok(())
 }
 
-fn failed<'local>(
+fn body_arrived<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    buffer: JByteArray<'local>,
+    count: jint,
+) -> jni::errors::Result<()> {
+    let bytes = bytes_of(env, &buffer, count)?;
+    RECEIVERS.with(id, |receiver| receiver.data(&bytes));
+    Ok(())
+}
+
+fn ended<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
     id: jlong,
     error: jint,
     message: JString<'local>,
 ) -> jni::errors::Result<()> {
-    let Some(callback) = take_callback(id) else {
-        return Ok(());
-    };
-    let message = message.try_to_string(env)?;
-    callback(Err(match error {
-        1 => Error::InvalidUrl(message),
-        2 => Error::Unreachable,
-        3 => Error::TimedOut,
-        4 => Error::Untrusted,
-        _ => Error::Other(message),
-    }));
+    let result = to_result(env, error, &message)?;
+    if let Some(receiver) = RECEIVERS.take(id) {
+        receiver.end(result);
+    }
     Ok(())
 }

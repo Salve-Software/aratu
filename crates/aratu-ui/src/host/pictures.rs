@@ -322,7 +322,8 @@ impl Host {
             let source = Source::Bytes(bytes.into());
             decoder.submit(Request { id, source, size });
         };
-        crate::net::send(aratu_net::Request::get(url), Box::new(callback))
+        let receiver = aratu_net::collect(Box::new(callback));
+        crate::net::send(aratu_net::Request::get(url), receiver)
     }
 
     fn release(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {

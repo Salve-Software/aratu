@@ -13,7 +13,7 @@ use jni::{Env, JavaVM, jni_sig, jni_str};
 use crate::access::AccessItem;
 use crate::events::{self, EditorState, Event};
 use crate::native_views::{NativeView, NativeViewPlacement, Touch, TouchOpening};
-use crate::{activity, natives, net};
+use crate::{activity, natives};
 
 const NANOS_PER_MILLI: i64 = 1_000_000;
 
@@ -49,7 +49,6 @@ impl Bridge {
             let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
             let activity = env.new_global_ref(activity.as_ref())?;
             natives::register(env, activity.as_ref())?;
-            net::connect(env, &vm, activity.as_ref())?;
             activity::connect(env, &vm, activity.as_ref())?;
             Ok(activity)
         });

@@ -1,43 +1,119 @@
 //! HTTP requests through `NSURLSession`.
 
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use aratu_net::{Callback, Error, Request, RequestHandle, Response, Result};
-use block2::RcBlock;
-use objc2::AnyThread;
+use aratu_net::{Error, Headers, Receive, Request, RequestHandle};
+use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
+use objc2::runtime::{Bool, NSObject, ProtocolObject};
+use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_foundation::{
-    NSData, NSError, NSHTTPCookieAcceptPolicy, NSHTTPURLResponse, NSMutableURLRequest, NSString,
-    NSURL, NSURLCache, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
+    NSData, NSError, NSHTTPCookieAcceptPolicy, NSHTTPURLResponse, NSMutableURLRequest,
+    NSObjectProtocol, NSRange, NSString, NSURL, NSURLCache, NSURLResponse, NSURLSession,
+    NSURLSessionConfiguration, NSURLSessionDataDelegate, NSURLSessionDataTask,
+    NSURLSessionDelegate, NSURLSessionResponseDisposition, NSURLSessionTask,
+    NSURLSessionTaskDelegate,
 };
 
 const MEMORY_CACHE_BYTES: usize = 4 << 20;
 const DISK_CACHE_BYTES: usize = 64 << 20;
 
-/// Sends a request; the callback runs on a system thread.
-pub fn send(request: Request, callback: Callback) -> RequestHandle {
+type SharedReceiver = Mutex<Option<Box<dyn Receive>>>;
+
+define_class!(
+    // SAFETY: `NSObject` asks nothing of its subclasses, and `ResponseDelegate` has no `Drop`.
+    #[unsafe(super(NSObject))]
+    #[ivars = SharedReceiver]
+    struct ResponseDelegate;
+
+    // SAFETY: the protocol asks nothing.
+    unsafe impl NSObjectProtocol for ResponseDelegate {}
+
+    // SAFETY: the protocol asks nothing.
+    unsafe impl NSURLSessionDelegate for ResponseDelegate {}
+
+    // SAFETY: the method has the signature of the protocol.
+    unsafe impl NSURLSessionTaskDelegate for ResponseDelegate {
+        #[unsafe(method(URLSession:task:didCompleteWithError:))]
+        fn did_complete(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionTask,
+            error: Option<&NSError>,
+        ) {
+            if let Some(receiver) = self.receiver().take() {
+                receiver.end(error.map_or(Ok(()), |error| Err(to_error(error))));
+            }
+        }
+    }
+
+    // SAFETY: the methods have the signatures of the protocol.
+    unsafe impl NSURLSessionDataDelegate for ResponseDelegate {
+        #[unsafe(method(URLSession:dataTask:didReceiveResponse:completionHandler:))]
+        fn did_receive_response(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionDataTask,
+            response: &NSURLResponse,
+            answer: &DynBlock<dyn Fn(NSURLSessionResponseDisposition)>,
+        ) {
+            if let Some(receiver) = &mut *self.receiver()
+                && let Some(response) = response.downcast_ref::<NSHTTPURLResponse>()
+            {
+                let status = u16::try_from(response.statusCode()).unwrap_or(0);
+                receiver.head(status, headers_of(response));
+            }
+            answer.call((NSURLSessionResponseDisposition::Allow,));
+        }
+
+        #[unsafe(method(URLSession:dataTask:didReceiveData:))]
+        fn did_receive_data(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionDataTask,
+            data: &NSData,
+        ) {
+            if let Some(receiver) = &mut *self.receiver() {
+                for_each_part(data, |bytes| receiver.data(bytes));
+            }
+        }
+    }
+);
+
+impl ResponseDelegate {
+    fn new(receiver: Box<dyn Receive>) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(Mutex::new(Some(receiver)));
+        // SAFETY: `init` of `NSObject` has this signature.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn receiver(&self) -> MutexGuard<'_, Option<Box<dyn Receive>>> {
+        self.ivars().lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn for_each_part(data: &NSData, handle: impl FnMut(&[u8])) {
+    let handle = RefCell::new(handle);
+    let each = |bytes: NonNull<c_void>, range: NSRange, _stop: NonNull<Bool>| {
+        // SAFETY: `NSData` gives as many readable bytes as the range is long, during the call.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes.cast().as_ptr(), range.length) };
+        (handle.borrow_mut())(bytes);
+    };
+    data.enumerateByteRangesUsingBlock(&RcBlock::new(each));
+}
+
+/// Sends a request; the receiver is called on a system thread.
+pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
     let Some(url_request) = url_request(&request) else {
-        callback(Err(Error::InvalidUrl(request.url)));
+        receiver.end(Err(Error::InvalidUrl(request.url)));
         return RequestHandle::done();
     };
-    let callback = Mutex::new(Some(callback));
-    let completion = RcBlock::new(
-        move |body: *mut NSData, response: *mut NSURLResponse, error: *mut NSError| {
-            let callback = callback
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
-            if let Some(callback) = callback {
-                // SAFETY: each is an object that lives during the call, or null.
-                let (body, response, error) =
-                    unsafe { (body.as_ref(), response.as_ref(), error.as_ref()) };
-                callback(to_result(body, response, error));
-            }
-        },
-    );
-    // SAFETY: the block runs on any thread and holds only a `Mutex` of a `Send` closure.
-    let task =
-        unsafe { session().dataTaskWithRequest_completionHandler(&url_request, &completion) };
+    let task = session().dataTaskWithRequest(&url_request);
+    let delegate = ResponseDelegate::new(receiver);
+    task.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     task.resume();
     RequestHandle::new(move || task.cancel())
 }
@@ -75,28 +151,13 @@ fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     Some(url_request)
 }
 
-fn to_result(
-    body: Option<&NSData>,
-    response: Option<&NSURLResponse>,
-    error: Option<&NSError>,
-) -> Result<Response> {
-    if let Some(error) = error {
-        return Err(to_error(error));
-    }
-    let response = response.and_then(|response| response.downcast_ref::<NSHTTPURLResponse>());
-    let Some(response) = response else {
-        return Err(Error::Other("the response is not HTTP".into()));
-    };
+fn headers_of(response: &NSHTTPURLResponse) -> Headers {
     let (names, values) = response.allHeaderFields().to_vecs();
     let headers = names.iter().zip(&values).filter_map(|(name, value)| {
         let [name, value] = [name, value].map(|text| text.downcast_ref::<NSString>());
         Some((name?.to_string(), value?.to_string()))
     });
-    Ok(Response {
-        status: u16::try_from(response.statusCode()).unwrap_or(0),
-        headers: headers.collect(),
-        body: body.map_or_else(Vec::new, NSData::to_vec),
-    })
+    headers.collect()
 }
 
 fn to_error(error: &NSError) -> Error {

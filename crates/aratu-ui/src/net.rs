@@ -1,15 +1,20 @@
 //! HTTP requests.
 
+mod mailbox;
+mod stream;
+
 use std::cell::RefCell;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll};
 
-use aratu_net::{Callback, RequestHandle};
+use aratu_net::{Callback, Receive, RequestHandle, collect, save};
 pub use aratu_net::{Error, Method, Request, Response, Result};
+pub use stream::ResponseStream;
 
-use crate::{Reply, clock, reply};
+use crate::{clock, reply};
 
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
 
@@ -23,53 +28,76 @@ pub fn respond_with(responder: impl Fn(&Request) -> Result<Response> + 'static) 
     RESPONDER.set(Some(Rc::new(responder)));
 }
 
-pub(crate) fn send(request: Request, callback: Callback) -> RequestHandle {
+pub(crate) fn send(request: Request, mut receiver: Box<dyn Receive>) -> RequestHandle {
     let result = match RESPONDER.with_borrow(Clone::clone) {
         Some(responder) => responder(&request),
         None if clock::is_overridden() => Err(Error::Unreachable),
-        None => return aratu_shell::http()(request, callback),
+        None => return aratu_shell::http()(request, receiver),
     };
-    callback(result);
+    let end = result.map(|response| {
+        receiver.head(response.status, response.headers);
+        receiver.data(&response.body);
+    });
+    receiver.end(end);
     RequestHandle::done()
+}
+
+async fn whole(
+    request: Request,
+    receiver: impl FnOnce(Callback) -> Box<dyn Receive>,
+) -> Result<Response> {
+    let (sender, response) = reply();
+    let callback = Box::new(move |result| sender.send(result));
+    let _handle = send(request, receiver(callback));
+    let dropped = || Err(Error::Other("the callback was dropped".into()));
+    response.await.unwrap_or_else(dropped)
 }
 
 /// Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the
 /// `INTERNET` permission.
 pub fn fetch(request: impl Into<Request>) -> Fetch {
-    Fetch(State::Unsent(Some(request.into())))
+    Fetch {
+        unsent: Some(request.into()),
+        response: None,
+    }
 }
 
 /// The future of a `fetch` call.
 #[must_use = "nothing is sent before it is awaited"]
-pub struct Fetch(State);
+pub struct Fetch {
+    unsent: Option<Request>,
+    response: Option<Pin<Box<dyn Future<Output = Result<Response>>>>>,
+}
 
-enum State {
-    Unsent(Option<Request>),
-    Sent {
-        response: Reply<Result<Response>>,
-        _handle: RequestHandle,
-    },
+impl Fetch {
+    fn into_request(self) -> Result<Request> {
+        let sent = || Error::Other("the request was sent already".into());
+        self.unsent.ok_or_else(sent)
+    }
+
+    /// Writes the body of a successful response to a file, which appears once it is complete. The
+    /// response comes without it.
+    pub async fn save_to(self, file: impl Into<PathBuf>) -> Result<Response> {
+        let file = file.into();
+        whole(self.into_request()?, |callback| save(file, callback)).await
+    }
+
+    /// Returns the response as soon as it begins, to read its body as it arrives.
+    pub async fn stream(self) -> Result<ResponseStream> {
+        ResponseStream::open(self.into_request()?).await
+    }
 }
 
 impl Future for Fetch {
     type Output = Result<Response>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if let State::Unsent(request) = &mut self.0 {
-            let request = request.take().expect("it is sent once");
-            let (sender, response) = reply();
-            let handle = send(request, Box::new(move |result| sender.send(result)));
-            self.0 = State::Sent {
-                response,
-                _handle: handle,
-            };
+        if let Some(request) = self.unsent.take() {
+            self.response = Some(Box::pin(whole(request, collect)));
         }
-        let State::Sent { response, .. } = &mut self.0 else {
-            return Poll::Pending;
-        };
-        let dropped = || Err(Error::Other("the callback was dropped".into()));
-        Pin::new(response)
-            .poll(cx)
-            .map(|result| result.unwrap_or_else(dropped))
+        match &mut self.response {
+            Some(response) => response.as_mut().poll(cx),
+            None => Poll::Pending,
+        }
     }
 }
