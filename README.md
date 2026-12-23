@@ -138,6 +138,14 @@ python3 bench/android/run.py       # Android Views
 The reports in [`docs/benchmarks/`](docs/benchmarks) have the method, the raw data and the cases
 where Aratu loses. None of them was run on a physical phone.
 
+The public suite [xplat-benchmarks](https://github.com/triniwiz/xplat-benchmarks), on the iOS
+simulator and the Android emulator: how many times as long as Aratu each toolkit takes to mount and
+to change a screen, over 51 cases ([report](docs/benchmarks/2026-12-23-phones-xplat.md)):
+
+| UIKit | SwiftUI | Compose | Android Views | NitroUI, iOS | NitroUI, Android |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3.9 | 3.3 | 2.6 | 1.8 | 2.1 | 2.2 |
+
 The inbox of `examples/mail` against the same one in UIKit and SwiftUI, on the iOS simulator (M4,
 medians of five runs; [report](docs/benchmarks/2026-12-21-ios-inbox.md)):
 

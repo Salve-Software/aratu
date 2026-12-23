@@ -32,7 +32,8 @@ The goals beyond the phases:
 - [x] Android emulator: an inbox against a `ListView`
   (`docs/benchmarks/2026-12-21-android-inbox.md`)
 - [ ] Android: on a cheap device; a Compose arm
-- [ ] Every suite again, after the refactoring of 2026-12-22
+- [ ] Every suite again, after the refactoring of 2026-12-22: done on the phones
+  (`docs/benchmarks/2026-12-23-phones-xplat.md`), missing on macOS
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
 - [x] The suites xplat-benchmarks, on both phones and macOS, and nitro-ui-desktop-bench, with
