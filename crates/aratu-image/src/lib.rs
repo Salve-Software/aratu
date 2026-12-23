@@ -1,4 +1,5 @@
-//! Decodes images into premultiplied RGBA at the size they are shown, off the main thread.
+//! Decodes images into premultiplied RGBA at the size they are shown, off the main thread, and
+//! encodes them as PNG.
 
 mod decoder;
 mod jpeg;
@@ -83,6 +84,21 @@ pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image,
     Image::new(to_width, to_height, pixels).ok_or(Error::Empty)
 }
 
+/// Encodes an image as a PNG file.
+pub fn encode_png(image: &Image) -> Vec<u8> {
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, image.width(), image.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut rgba = image.pixels().to_vec();
+    unpremultiply(&mut rgba);
+    let mut writer = encoder.write_header().expect("an image with a size");
+    let written = writer.write_image_data(&rgba);
+    written.expect("as many pixels as its size says");
+    drop(writer);
+    file
+}
+
 fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -121,6 +137,19 @@ fn premultiply(rgba: &mut [u8]) {
         }
         for channel in &mut texel[..3] {
             *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+        }
+    }
+}
+
+fn unpremultiply(rgba: &mut [u8]) {
+    for texel in rgba.chunks_exact_mut(4) {
+        let alpha = u16::from(texel[3]);
+        if alpha == 0 || alpha == 255 {
+            continue;
+        }
+        for channel in &mut texel[..3] {
+            let straight = (u16::from(*channel) * 255 + alpha / 2) / alpha;
+            *channel = straight.min(255) as u8;
         }
     }
 }
@@ -170,6 +199,14 @@ mod tests {
         assert_eq!((image.width(), image.height()), (2, 1));
         assert_eq!(texel(&image, 0, 0), [128, 0, 0, 128]);
         assert_eq!(texel(&image, 1, 0), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn an_encoded_image_decodes_to_the_same_pixels() {
+        let every_alpha = (0..=255_u8).flat_map(|alpha| [alpha, alpha / 2, 0, alpha]);
+        let image = Image::new(16, 16, every_alpha.collect::<Vec<u8>>()).expect("256 texels");
+        let decoded = decode(&encode_png(&image), Size::Whole, None);
+        assert_eq!(decoded.expect("a PNG"), image);
     }
 
     #[test]
