@@ -4,9 +4,10 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_reactive::{Effect, Signal, untrack};
-use aratu_scene::{LayerId, Placement, Scene, Track};
+use aratu_scene::{LayerId, Placement, Rect, Scene, Track};
 
 use super::bindings::ReactiveMotion;
+use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
 use super::{Host, with};
@@ -17,6 +18,7 @@ use crate::spring::Responses;
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
 pub(super) const MAX_BAKED_STEPS: u32 = 600;
 const MIN_LOOP_STEPS: u32 = 120;
+const UNSEEN_LOOP_SPAN: Duration = Duration::from_hours(1);
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
 
@@ -49,6 +51,7 @@ type MovingPane = (usize, Rc<ReactiveMotion>);
 
 struct PanePath {
     pane: usize,
+    is_seen: bool,
     placements: Vec<Placement>,
     stretched: Vec<Placement>,
     indicator: Vec<Placement>,
@@ -113,6 +116,7 @@ impl Host {
             if is_moving[pane] {
                 paths.push(PanePath {
                     pane,
+                    is_seen: true,
                     placements: Vec::new(),
                     stretched: Vec::new(),
                     indicator: Vec::new(),
@@ -148,9 +152,48 @@ impl Host {
         }
     }
 
+    fn find_seen(&self, paths: &mut [PanePath]) {
+        let mut unseen = Vec::new();
+        for path in paths {
+            let pane = &self.panes[path.pane];
+            let is_as_its_parent = pane.node.is_none() && pane.carried.is_none();
+            path.is_seen = !(is_as_its_parent && unseen.contains(&pane.parent))
+                && self.is_ever_seen(path.pane, &path.placements);
+            if !path.is_seen {
+                unseen.push(path.pane);
+            }
+        }
+    }
+
+    fn is_ever_seen(&self, pane: usize, places: &[Placement]) -> bool {
+        let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
+        let carried = self.panes[pane].carried;
+        let content = carried.map(|node| thrice(self.bounds_with_children(node)));
+        places.iter().any(|place| {
+            let seen = match content {
+                Some(content) => place.visible_bounds(content),
+                None => place.clip.or(Some(window)).filter(|_| place.opacity > 0.0),
+            };
+            seen.is_some_and(|seen| overlap(seen, window))
+        })
+    }
+
+    fn bounds_with_children(&self, node: usize) -> Rect {
+        let mut bounds = self.nodes.frames[node];
+        let mut inside = vec![node];
+        while let Some(node) = inside.pop() {
+            bounds = bounds.union(self.nodes.frames[node]);
+            let pane = self.panes.of_node[node];
+            if pane.is_none_or(|pane| self.panes[pane].node.is_none()) {
+                inside.extend(self.nodes.tree.children(node));
+            }
+        }
+        bounds
+    }
+
     fn play_paths(&mut self, scene: &mut Scene, paths: Vec<PanePath>, start: Instant) {
-        let mut send = |layer: LayerId, places: &[Placement]| {
-            if places.windows(2).all(|pair| pair[0] == pair[1]) {
+        let mut send = |layer: LayerId, places: &[Placement], is_seen: bool| {
+            if !is_seen || places.windows(2).all(|pair| pair[0] == pair[1]) {
                 scene[layer].place(places[0]);
             } else {
                 scene.play_track(layer, Track::new(start, BAKE_STEP, places));
@@ -159,13 +202,13 @@ impl Host {
         for path in paths {
             let pane = &self.panes[path.pane];
             for layer in pane.layers.iter() {
-                send(layer, &path.placements);
+                send(layer, &path.placements, path.is_seen);
             }
             if let Some(stretch) = &pane.stretch {
-                send(stretch.layer, &path.stretched);
+                send(stretch.layer, &path.stretched, path.is_seen);
             }
             if let Some(indicator) = &pane.indicator {
-                send(indicator.layer, &path.indicator);
+                send(indicator.layer, &path.indicator, path.is_seen);
             }
         }
         self.pending.scroll = false;
@@ -274,16 +317,29 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         let now = start + BAKE_STEP * step;
         with(|host| host.record_step(&moving, &values, &mut paths, now, step == last));
     }
-    with(|host| {
+    let only_loops = trajectories
+        .iter()
+        .all(|(_, trajectory, _)| trajectory.repeats());
+    let may_rest = with(|host| {
         for path in &paths {
             host.note_scale(path.pane);
         }
+        host.find_seen(&mut paths);
+        let may_rest = only_loops && glides.is_empty() && paths.iter().all(|path| !path.is_seen);
         host.play_paths(scene, paths, start);
         host.motions.baked = moving;
         host.motions.glides = glides;
         host.update_culling(scene, host.view.2);
+        may_rest
     });
-    animation::set_baked(start, durations.into_iter().map(|steps| BAKE_STEP * steps));
+    let durations = durations.into_iter().map(|steps| {
+        if may_rest {
+            UNSEEN_LOOP_SPAN
+        } else {
+            BAKE_STEP * steps
+        }
+    });
+    animation::set_baked(start, durations);
     with(|host| {
         host.place_handles(scene, host.view.2);
         host.place_focus_ring(scene, host.view.2);

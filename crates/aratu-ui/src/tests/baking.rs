@@ -1,8 +1,10 @@
+use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
 use aratu_scene::{Placement, Scene, Track};
 
-use crate::host::{baking, detail, flush};
+use crate::host::{baking, detail, flush, scrolling};
+use crate::root::Root;
 use crate::{
     Element, Rgba, Spring, Stack, Transition, animate, animation, clock, column, mount, repeat,
     row, scroll, show, signal, spring, stack, text,
@@ -317,7 +319,7 @@ fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
     let spinner = row().size(20.0, 20.0).background(RED);
     let root = column().child(spinner.rotation(move || angle.get()));
     mount(&mut scene, root, 400.0, 800.0, 1.0);
-    repeat(angle, std::f32::consts::TAU, 0.8);
+    repeat(angle, TAU, 0.8);
     flush(&mut scene);
     assert!(baking::bake(&mut scene));
     let (layer, first) = tracks(&scene).remove(0);
@@ -336,6 +338,104 @@ fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
 }
 
 #[test]
+fn a_loop_out_of_sight_needs_no_frame_and_keeps_its_time() {
+    let angle = signal(0.0);
+    let mut scene = Scene::new();
+    let spinner = row().size(20.0, 20.0).shrink(0.0).background(RED);
+    let root = scroll()
+        .fill()
+        .overscroll(false)
+        .child(row().height(1_000.0).shrink(0.0))
+        .child(spinner.rotation(move || angle.get()));
+    mount(&mut scene, root, 400.0, 800.0, 1.0);
+    let start = Instant::now();
+    clock::set_override(Some(start));
+    repeat(angle, TAU, 0.8);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    assert!(!animation::needs_frames() && !scene.is_playing());
+    let wake = animation::next_wake().expect("it goes on");
+    assert!(wake - start > Duration::from_mins(10), "the app sleeps");
+
+    clock::set_override(Some(start + Duration::from_millis(200)));
+    assert!(scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 300.0));
+    flush(&mut scene);
+    assert!((angle.get() - TAU / 4.0).abs() < 0.01, "{}", angle.get());
+    assert!((0..60).any(|_| baking::bake(&mut scene)));
+    assert!(scene.is_playing(), "it is seen now");
+    clock::set_override(None);
+}
+
+#[test]
+fn a_loop_is_drawn_when_any_of_what_it_carries_is_ever_in_sight() {
+    let square = || row().size(20.0, 20.0).background(RED);
+    let turn = signal(0.0);
+    let far_child = square().absolute().top(-500.0);
+    let turning_list = scroll().size(20.0, 20.0).child(square().height(90.0));
+    let shown = show(|| true, move || row().size(20.0, 20.0).background(RED));
+    let cases = [
+        ("turns", square().rotation(move || turn.get()), false),
+        ("fades", square().opacity(move || turn.get()), false),
+        (
+            "moves near",
+            square().offset(move || [turn.get(), 0.0]),
+            false,
+        ),
+        (
+            "comes in",
+            square().offset(move || [0.0, -600.0 * turn.get()]),
+            true,
+        ),
+        (
+            "carries a box in sight",
+            row().child(far_child).offset(move || [turn.get(), 0.0]),
+            true,
+        ),
+        (
+            "carries a list and a region",
+            column()
+                .children([shown, turning_list])
+                .rotation(move || turn.get()),
+            false,
+        ),
+    ];
+    for (what, moving, is_drawn) in cases {
+        let mut scene = Scene::new();
+        let below = row().absolute().top(900.0).child(moving);
+        let root = Root::mount(&mut scene, || column().fill().child(below));
+        repeat(turn, 1.0, 0.8);
+        flush(&mut scene);
+        assert!(baking::bake(&mut scene), "{what}");
+        assert_eq!(scene.is_playing(), is_drawn, "{what}");
+        root.unmount(&mut scene);
+    }
+}
+
+#[test]
+fn an_animation_out_of_sight_ends_on_time() {
+    let (x, has_ended) = (signal(0.0), signal(false));
+    let mut scene = Scene::new();
+    let square = row().size(20.0, 20.0).background(RED);
+    let moving = square.absolute().top(900.0).offset(move || [x.get(), 0.0]);
+    mount(&mut scene, column().fill().child(moving), 400.0, 800.0, 1.0);
+    let start = Instant::now();
+    clock::set_override(Some(start));
+    animation::spring_then(x, 100.0, None, Spring::default(), move || {
+        has_ended.set(true);
+    });
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    assert!(!scene.is_playing());
+    let wake = animation::next_wake().expect("it ends");
+    assert!(wake - start < Duration::from_secs(5));
+    clock::set_override(Some(wake + Duration::from_millis(50)));
+    animation::advance_frame(1.0 / 120.0);
+    flush(&mut scene);
+    clock::set_override(None);
+    assert!(has_ended.get() && x.get() == 100.0);
+}
+
+#[test]
 fn an_animation_that_ends_is_baked_next_to_one_that_repeats() {
     let (angle, x) = (signal(0.0), signal(0.0));
     let mut scene = Scene::new();
@@ -344,7 +444,7 @@ fn an_animation_that_ends_is_baked_next_to_one_that_repeats() {
         .child(square().rotation(move || angle.get()))
         .child(square().offset(move || [x.get(), 0.0]));
     mount(&mut scene, root, 400.0, 800.0, 1.0);
-    repeat(angle, std::f32::consts::TAU, 0.8);
+    repeat(angle, TAU, 0.8);
     animate(x, 100.0, 0.05);
     flush(&mut scene);
     assert!(baking::bake(&mut scene));

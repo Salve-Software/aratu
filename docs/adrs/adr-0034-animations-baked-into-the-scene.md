@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -51,6 +51,12 @@ where it shows.
 **The app sleeps until the end**, when it is woken once to notify what reads the signals and to
 run what was waiting, such as unmounting the screen that left.
 
+**A track is sent only if some of it is seen.** The baked placements tell whether what a pane
+carries is ever inside its clip and the window. If not, its layer stays at the first placement: no
+frame is drawn, and the app still wakes at the end. When all that runs are loops out of sight, it
+wakes after an hour rather than every five seconds. Scrolling takes the animations back, so a loop
+comes into sight where its time has it.
+
 ## Alternatives Considered
 
 - **A render thread that evaluates the animations.** It would serve every backend, but Core
@@ -76,6 +82,9 @@ Opening and closing messages in `examples/mail` every 0.7 s, for 8.4 s (MacBook 
 | --- | ---: | ---: |
 | Process CPU | 355 (290 to 420) ms | 70 (70 to 70) ms |
 | Per transition | 29.6 ms | 5.8 ms |
+
+`examples/components` with its spinner below the fold (Pixel 10 emulator, Android 17): 49 frames a
+second at rest before version 1.2, and none after it.
 
 Fitting a spring of 97 placements takes 4 µs. In the frame that starts a transition of seven layers,
 0.1 to 0.5 ms go to its tracks, with the caches cold.

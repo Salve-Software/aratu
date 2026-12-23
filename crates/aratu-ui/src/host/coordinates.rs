@@ -63,9 +63,9 @@ impl Host {
         let outer_transform = outer.transform;
         self.panes[index].total_opacity = outer_fade * self.panes[index].opacity;
         let Some(node) = self.panes[index].node else {
-            let turned = self.panes[index]
-                .transform_values
-                .map(|turn| (turn, self.nodes.frames[turn.node]));
+            let turned = self.panes[index].transform_values;
+            let carried = self.panes[index].carried;
+            let turned = turned.zip(carried.map(|node| self.nodes.frames[node]));
             let stuck = self.panes[index]
                 .stick
                 .and_then(|stick| self.sticky_offset(stick));

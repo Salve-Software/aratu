@@ -10,7 +10,7 @@ use aratu_text::{Change, EmittedGlyph, Ink};
 use super::Host;
 use super::flush::intersection;
 use super::labels::Label;
-use super::panes::{BoxTransform, Pane};
+use super::panes::Pane;
 
 const MAX_WHOLE_ROWS: usize = 4;
 const MIN_STRIDE: f32 = 64.0;
@@ -64,9 +64,13 @@ fn is_empty(rect: Rect) -> bool {
     rect.w <= 0.0 || rect.h <= 0.0
 }
 
-fn overlap(a: Rect, b: Rect) -> bool {
+pub(super) fn overlap(a: Rect, b: Rect) -> bool {
     let across = a.x < b.x + b.w && b.x < a.x + a.w;
     across && a.y < b.y + b.h && b.y < a.y + a.h && !is_empty(a) && !is_empty(b)
+}
+
+pub(super) fn thrice(Rect { x, y, w, h }: Rect) -> Rect {
+    Rect::new(x - w, y - h, 3.0 * w, 3.0 * h)
 }
 
 fn covers(outer: Rect, inner: Rect) -> bool {
@@ -232,8 +236,8 @@ impl Host {
                 let wide = stretched(outer, Axis::Horizontal, across, across);
                 stretched(wide, Axis::Vertical, down, down)
             };
-            let wanted = match pane.transform_values {
-                Some(transform) if !is_empty(wanted) => self.all_or_nothing(transform, wanted),
+            let wanted = match pane.carried.filter(|_| pane.transform_values.is_some()) {
+                Some(turned) if !is_empty(wanted) => self.all_or_nothing(turned, wanted),
                 _ => wanted,
             };
             return (pane.drawn_area != Some(wanted)).then_some(wanted);
@@ -259,10 +263,8 @@ impl Host {
         Some(stretched(visible, pane.axis, margin, margin))
     }
 
-    fn all_or_nothing(&self, transform: BoxTransform, near: Rect) -> Rect {
-        let Rect { x, y, w, h } = self.nodes.frames[transform.node];
-        let around = Rect::new(x - w, y - h, 3.0 * w, 3.0 * h);
-        if overlap(around, near) {
+    fn all_or_nothing(&self, turned: usize, near: Rect) -> Rect {
+        if overlap(thrice(self.nodes.frames[turned]), near) {
             EVERYWHERE
         } else {
             Rect::default()

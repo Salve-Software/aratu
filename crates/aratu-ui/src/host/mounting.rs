@@ -161,9 +161,9 @@ impl Host {
         }
         let own = self.open_pane(scene, None, pane);
         self.panes.moved[node] = Some(own);
+        self.panes[own].carried = Some(node);
         if turned {
             self.panes[own].transform_values = Some(BoxTransform {
-                node,
                 scale: 1.0,
                 radians: 0.0,
                 slide: [0.0, 0.0],

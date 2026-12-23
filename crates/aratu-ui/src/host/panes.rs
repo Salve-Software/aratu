@@ -18,6 +18,7 @@ use super::{Host, culling};
 
 pub(super) struct Pane {
     pub(super) node: Option<usize>,
+    pub(super) carried: Option<usize>,
     pub(super) parent: usize,
     pub(super) layers: PaneLayers,
     pub(super) sealed: bool,
@@ -61,7 +62,6 @@ pub(super) struct Pane {
 
 #[derive(Clone, Copy)]
 pub(super) struct BoxTransform {
-    pub(super) node: usize,
     pub(super) scale: f32,
     pub(super) radians: f32,
     pub(super) slide: [f32; 2],
@@ -108,6 +108,7 @@ impl Pane {
     fn new(node: Option<usize>, parent: usize) -> Self {
         Self {
             node,
+            carried: None,
             parent,
             layers: PaneLayers::default(),
             sealed: false,
