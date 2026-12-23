@@ -11,7 +11,7 @@ use jni::sys::{jfloat, jint, jobject};
 use jni::{Env, JavaVM, jni_sig, jni_str};
 
 use crate::access::AccessItem;
-use crate::events::{self, EditorState, Event};
+use crate::events::{EditorState, Event, Listener};
 use crate::native_views::{NativeView, NativeViewPlacement, Touch, TouchOpening};
 use crate::{activity, natives};
 
@@ -31,6 +31,7 @@ fn int_array<'local>(
 pub struct Bridge {
     vm: JavaVM,
     activity: Global<JObject<'static>>,
+    listener: Listener,
 }
 
 impl Bridge {
@@ -55,15 +56,15 @@ impl Bridge {
         let bridge = Self {
             vm,
             activity: activity.ok()?,
+            listener: Listener::new(wake, present_frame),
         };
-        events::listen(wake, present_frame);
         bridge.send(jni_str!("connect"), jni_sig!("()V"), &[]);
         Some(bridge)
     }
 
     /// Returns the events since the last call.
     pub fn take_events(&self) -> Vec<Event> {
-        events::take()
+        self.listener.take()
     }
 
     /// Gives the input method a field to edit, with an `android.text.InputType`.

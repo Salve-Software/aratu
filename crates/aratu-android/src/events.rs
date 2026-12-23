@@ -73,6 +73,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 type PresentFrame = Arc<dyn Fn(Option<Instant>) + Send + Sync>;
 
 struct Queue {
+    listener: u64,
     events: Vec<Event>,
     wake: Option<Wake>,
     present_frame: Option<PresentFrame>,
@@ -80,6 +81,7 @@ struct Queue {
 
 // The native methods of a class get no context, so the process has one queue.
 static QUEUE: Mutex<Queue> = Mutex::new(Queue {
+    listener: 0,
     events: Vec::new(),
     wake: None,
     present_frame: None,
@@ -89,15 +91,33 @@ fn queue() -> MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn listen(
-    wake: impl Fn() + Send + Sync + 'static,
-    present_frame: impl Fn(Option<Instant>) + Send + Sync + 'static,
-) {
-    *queue() = Queue {
-        events: Vec::new(),
-        wake: Some(Arc::new(wake)),
-        present_frame: Some(Arc::new(present_frame)),
-    };
+// An activity that comes while the last one goes is the only one that takes the events.
+pub(crate) struct Listener(u64);
+
+impl Listener {
+    pub(crate) fn new(
+        wake: impl Fn() + Send + Sync + 'static,
+        present_frame: impl Fn(Option<Instant>) + Send + Sync + 'static,
+    ) -> Self {
+        let mut queue = queue();
+        let listener = queue.listener + 1;
+        *queue = Queue {
+            listener,
+            events: Vec::new(),
+            wake: Some(Arc::new(wake)),
+            present_frame: Some(Arc::new(present_frame)),
+        };
+        Self(listener)
+    }
+
+    pub(crate) fn take(&self) -> Vec<Event> {
+        let mut queue = queue();
+        if queue.listener == self.0 {
+            std::mem::take(&mut queue.events)
+        } else {
+            Vec::new()
+        }
+    }
 }
 
 pub(crate) fn push(event: Event) {
@@ -117,8 +137,4 @@ pub(crate) fn present_keyboard_frame(vsync: Option<Instant>) {
     if let Some(present_frame) = present_frame {
         present_frame(vsync);
     }
-}
-
-pub(crate) fn take() -> Vec<Event> {
-    std::mem::take(&mut queue().events)
 }
