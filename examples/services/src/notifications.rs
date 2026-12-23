@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
+use aratu::Element;
 use aratu::components::list_row;
-use aratu::notifications::{Notification, cancel, request_permission};
-use aratu::{Element, spawn};
+use aratu::notifications::{Notification, cancel, permission, request_permission};
 
+use crate::permission::permission_row;
 use crate::{Message, section};
 
 const TIDE: &str = "tide";
@@ -18,13 +19,6 @@ pub(crate) fn section_with(message: Message) -> Element {
             .id(TIDE)
     };
     let rows = [
-        list_row("Allow notifications").on_tap(move || {
-            spawn(async move {
-                let is_allowed = request_permission().await;
-                let answer = if is_allowed { "Allowed" } else { "Not allowed" };
-                message.set(Some(answer.into()));
-            });
-        }),
         list_row("Notify now").on_tap(move || tide().show()),
         list_row("Notify in 5 seconds").on_tap(move || {
             tide().show_after(Duration::from_secs(5));
@@ -32,5 +26,7 @@ pub(crate) fn section_with(message: Message) -> Element {
         }),
         list_row("Cancel it").on_tap(|| cancel(TIDE)),
     ];
-    section("Notifications", rows.map(Element::from))
+    let allow = permission_row("Show notifications", permission, request_permission);
+    let rows = std::iter::once(allow).chain(rows.map(Element::from));
+    section("Notifications", rows)
 }

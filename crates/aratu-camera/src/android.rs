@@ -2,7 +2,11 @@
 
 use std::path::PathBuf;
 
-use aratu_android::{ViewHandle, callback, run_on_main_thread};
+use aratu_android::{
+    PermissionState, ViewHandle, callback, permission_state, request_permissions,
+    run_on_main_thread,
+};
+use aratu_system::Permission;
 use aratu_ui::{NativeView, ReplySender, on_cleanup};
 use jni::objects::{JObject, JString, JValue};
 use jni::strings::JNIStr;
@@ -12,6 +16,7 @@ use crate::{Facing, Preview as SharedPreview};
 
 const CAMERA_VIEW: &JNIStr = jni_str!("dev/aratu/camera/CameraView");
 const SYSTEM_CAMERA: &JNIStr = jni_str!("dev/aratu/camera/SystemCamera");
+static PERMISSIONS: [&str; 1] = ["android.permission.CAMERA"];
 
 pub(crate) struct Preview {
     view: ViewHandle,
@@ -65,30 +70,25 @@ pub(crate) fn native_view(
     view
 }
 
-pub(crate) fn request_permission(sender: ReplySender<bool>) {
-    call_system_camera(jni_str!("requestPermission"), |env| {
-        callback(env, |env, answer| {
-            let value = env.call_method(answer, jni_str!("booleanValue"), jni_sig!("()Z"), &[])?;
-            sender.send(value.z()?);
-            Ok(())
-        })
-    });
+pub(crate) fn permission() -> Permission {
+    match permission_state(&PERMISSIONS) {
+        PermissionState::Undecided => Permission::Undecided,
+        PermissionState::Granted => Permission::Granted,
+        PermissionState::Denied => Permission::Denied,
+    }
+}
+
+pub(crate) fn request_permission(sender: ReplySender<()>) {
+    request_permissions(&PERMISSIONS, || sender.send(()));
 }
 
 pub(crate) fn open_camera(sender: ReplySender<Option<PathBuf>>) {
-    call_system_camera(jni_str!("takePhoto"), |env| send_path(env, sender));
-}
-
-fn call_system_camera(
-    method: &'static JNIStr,
-    on_answer: impl for<'a> FnOnce(&mut Env<'a>) -> errors::Result<JObject<'a>> + Send + 'static,
-) {
     run_on_main_thread(move |env, activity| {
-        let on_answer = on_answer(env)?;
+        let on_taken = send_path(env, sender)?;
         let class = env.find_class(SYSTEM_CAMERA)?;
         let signature = jni_sig!("(Ldev/aratu/AratuActivity;Ljava/util/function/Consumer;)V");
-        let arguments = [JValue::Object(activity), JValue::Object(&on_answer)];
-        env.call_static_method(class, method, signature, &arguments)?;
+        let arguments = [JValue::Object(activity), JValue::Object(&on_taken)];
+        env.call_static_method(class, jni_str!("takePhoto"), signature, &arguments)?;
         Ok(())
     });
 }

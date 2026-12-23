@@ -1,6 +1,5 @@
 package dev.aratu.notifications;
 
-import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -8,11 +7,8 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
 
 import dev.aratu.AratuActivity;
-
-import java.util.function.Consumer;
 
 /** Shows notifications, now or with an alarm. */
 final class Notifications {
@@ -20,15 +16,6 @@ final class Notifications {
     private static final String ICON = "aratu_notification";
 
     private Notifications() {}
-
-    static void requestPermission(AratuActivity activity, Consumer<Boolean> onAnswer) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            onAnswer.accept(managerOf(activity).areNotificationsEnabled());
-            return;
-        }
-        activity.requestPermissions(
-                new String[] {Manifest.permission.POST_NOTIFICATIONS}, onAnswer);
-    }
 
     static void show(Context context, String id, String title, String body, String link,
             long delayMillis) {

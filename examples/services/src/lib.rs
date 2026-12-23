@@ -2,6 +2,7 @@
 
 mod camera;
 mod notifications;
+mod permission;
 mod system;
 #[cfg(test)]
 mod tests;

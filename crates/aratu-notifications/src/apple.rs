@@ -1,10 +1,13 @@
 //! `UNUserNotificationCenter`.
 
 use std::cell::RefCell;
+use std::ptr::NonNull;
+use std::sync::mpsc::channel;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use aratu_metal::host::open_link;
+use aratu_system::Permission;
 use aratu_ui::ReplySender;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
@@ -21,6 +24,9 @@ const ALERT_AND_SOUND: usize = 1 << 2 | 1 << 1;
 const BANNER_LIST_AND_SOUND: usize = 1 << 4 | 1 << 3 | 1 << 1;
 const LINK: &str = "link";
 const SHORTEST_TRIGGER_SECONDS: f64 = 0.1;
+const LONGEST_WAIT_FOR_SETTINGS: Duration = Duration::from_millis(100);
+const NOT_DETERMINED: isize = 0;
+const DENIED: isize = 1;
 
 define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `CenterDelegate` has no `Drop`.
@@ -95,16 +101,35 @@ fn link_of(response: &AnyObject) -> Option<String> {
     link.map(|link| link.to_string())
 }
 
-pub(crate) fn request_permission(sender: ReplySender<bool>) {
+pub(crate) fn permission() -> Permission {
+    let Some(center) = center() else {
+        return Permission::Denied;
+    };
+    let (sender, status) = channel();
+    let on_settings = RcBlock::new(move |settings: NonNull<AnyObject>| {
+        // SAFETY: the settings live during the call, and their status is an `NSInteger`.
+        let status: isize = unsafe { msg_send![settings.as_ref(), authorizationStatus] };
+        let _ = sender.send(status);
+    });
+    // SAFETY: the center copies the block and calls it once, on a queue of its own.
+    unsafe {
+        let _: () =
+            msg_send![&*center, getNotificationSettingsWithCompletionHandler: &*on_settings];
+    }
+    match status.recv_timeout(LONGEST_WAIT_FOR_SETTINGS) {
+        Ok(NOT_DETERMINED) | Err(_) => Permission::Undecided,
+        Ok(DENIED) => Permission::Denied,
+        Ok(_) => Permission::Granted,
+    }
+}
+
+pub(crate) fn request_permission(sender: ReplySender<()>) {
     let Some(center) = center() else {
         return;
     };
     let sender = Mutex::new(Some(sender));
-    let on_answer = RcBlock::new(move |is_allowed: Bool, _error: *mut NSError| {
-        let mut sender = sender.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(sender) = sender.take() {
-            sender.send(is_allowed.as_bool());
-        }
+    let on_answer = RcBlock::new(move |_is_allowed: Bool, _error: *mut NSError| {
+        drop(sender.lock().unwrap_or_else(PoisonError::into_inner).take());
     });
     // SAFETY: the center copies the block and calls it once, on a queue of its own.
     unsafe {

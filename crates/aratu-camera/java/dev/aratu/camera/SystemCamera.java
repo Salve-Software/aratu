@@ -12,16 +12,12 @@ import dev.aratu.system.SharedFiles;
 import java.io.File;
 import java.util.function.Consumer;
 
-/** The permission for the camera, and photos taken with the camera app. */
+/** Takes photos with the camera app. */
 final class SystemCamera {
     private SystemCamera() {}
 
-    static void requestPermission(AratuActivity activity, Consumer<Boolean> onAnswer) {
-        activity.requestPermissions(new String[] {Manifest.permission.CAMERA}, onAnswer);
-    }
-
     static void takePhoto(AratuActivity activity, Consumer<String> onTaken) {
-        requestPermission(activity, isAllowed -> {
+        activity.requestPermissions(new String[] {Manifest.permission.CAMERA}, isAllowed -> {
             if (isAllowed) {
                 openApp(activity, onTaken);
             } else {

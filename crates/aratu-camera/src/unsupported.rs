@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use aratu_system::Permission;
 use aratu_ui::{NativeView, ReplySender};
 
 use crate::{Facing, Preview as SharedPreview};
@@ -22,8 +23,12 @@ pub(crate) fn native_view(_preview: SharedPreview, _options: (Facing, bool)) -> 
     NativeView::default()
 }
 
-pub(crate) fn request_permission(sender: ReplySender<bool>) {
-    sender.send(false);
+pub(crate) fn permission() -> Permission {
+    Permission::Denied
+}
+
+pub(crate) fn request_permission(sender: ReplySender<()>) {
+    sender.send(());
 }
 
 pub(crate) fn open_camera(sender: ReplySender<Option<PathBuf>>) {

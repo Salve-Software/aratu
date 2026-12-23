@@ -2,12 +2,13 @@
 
 use std::path::PathBuf;
 
-use aratu::camera::{Camera, Facing, open_camera, request_permission};
+use aratu::camera::{Camera, Facing, open_camera, permission, request_permission};
 use aratu::components::{ButtonKind, button, list_row, nav_bar};
 use aratu::{
     Element, Fit, Rgba, Signal, Stack, column, image, row, show, signal, spawn, system_bars,
 };
 
+use crate::permission::permission_row;
 use crate::{Message, Screen, section};
 
 pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element {
@@ -21,7 +22,7 @@ pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element 
     });
     let open = list_row("Open the viewfinder").chevron().on_tap(move || {
         spawn(async move {
-            if request_permission().await {
+            if request_permission().await.is_granted() {
                 screens.push(Screen::Viewfinder);
             } else {
                 message.set(Some("The camera is not allowed".into()));
@@ -39,7 +40,8 @@ pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element 
             column().padding(16.0).child(picture)
         },
     );
-    section("Camera", [take.into(), open.into(), taken])
+    let allow = permission_row("Use the camera", permission, request_permission);
+    section("Camera", [allow, take.into(), open.into(), taken])
 }
 
 pub(crate) fn viewfinder(message: Message, screens: Stack<Screen>) -> Element {

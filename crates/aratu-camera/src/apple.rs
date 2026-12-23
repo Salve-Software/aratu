@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use aratu_system::Permission;
 use aratu_system::cache_directory;
 use aratu_ui::{NativeView, ReplySender, on_cleanup};
 use block2::RcBlock;
@@ -302,13 +303,25 @@ fn view_of(session: &AnyObject, main: MainThreadMarker) -> Retained<AnyObject> {
     }
 }
 
-pub(crate) fn request_permission(sender: ReplySender<bool>) {
+const NOT_DETERMINED: isize = 0;
+const AUTHORIZED: isize = 3;
+
+pub(crate) fn permission() -> Permission {
+    // SAFETY: the class has this method, which returns an `NSInteger`.
+    let status: isize = unsafe {
+        msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: AVMediaTypeVideo]
+    };
+    match status {
+        NOT_DETERMINED => Permission::Undecided,
+        AUTHORIZED => Permission::Granted,
+        _ => Permission::Denied,
+    }
+}
+
+pub(crate) fn request_permission(sender: ReplySender<()>) {
     let sender = Mutex::new(Some(sender));
-    let on_answer = RcBlock::new(move |is_allowed: Bool| {
-        let mut sender = sender.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(sender) = sender.take() {
-            sender.send(is_allowed.as_bool());
-        }
+    let on_answer = RcBlock::new(move |_is_allowed: Bool| {
+        drop(sender.lock().unwrap_or_else(PoisonError::into_inner).take());
     });
     // SAFETY: the class copies the block and calls it once, on a queue of its own.
     unsafe {

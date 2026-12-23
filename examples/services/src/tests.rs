@@ -1,4 +1,5 @@
 use aratu::Headless;
+use aratu::system::{Permission, answer_requests_with};
 
 use super::app;
 
@@ -32,4 +33,40 @@ fn copying_shows_a_message() {
     app.tap("Copy a text");
     app.settle();
     assert!(app.find("Copied").is_some());
+}
+
+fn count(app: &Headless, text: &str) -> usize {
+    app.read()
+        .iter()
+        .filter(|read| read.ends_with(text))
+        .count()
+}
+
+#[test]
+fn a_permission_is_asked_for_once_and_then_only_the_settings_change_it() {
+    let mut app = open();
+    assert_eq!(count(&app, "Ask"), 2, "for notifications and the camera");
+
+    answer_requests_with(Permission::Granted);
+    app.tap("Show notifications");
+    app.settle();
+    assert_eq!([count(&app, "Ask"), count(&app, "Allowed")], [1, 1]);
+
+    answer_requests_with(Permission::Denied);
+    app.tap("Use the camera");
+    app.settle();
+    assert_eq!(count(&app, "Open the settings"), 1);
+}
+
+#[test]
+fn the_viewfinder_opens_only_with_the_permission() {
+    let mut app = open();
+    app.tap("Open the viewfinder");
+    app.settle();
+    assert!(app.find("The camera is not allowed").is_some());
+
+    answer_requests_with(Permission::Granted);
+    app.tap("Open the viewfinder");
+    app.settle();
+    assert!(app.find("Flip").is_some());
 }

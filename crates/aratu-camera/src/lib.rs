@@ -17,6 +17,8 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+pub use aratu_system::Permission;
+use aratu_system::ServicePermission;
 use aratu_ui::{Element, Headless, Signal, effect, native, reply, signal};
 
 #[cfg(target_os = "android")]
@@ -42,14 +44,19 @@ pub enum Facing {
     Front,
 }
 
-/// Asks the user to allow the camera, the first time. Returns whether it is allowed.
-pub async fn request_permission() -> bool {
-    if Headless::is_running() {
-        return false;
-    }
-    let (sender, is_allowed) = reply();
-    platform::request_permission(sender);
-    is_allowed.await.unwrap_or(false)
+thread_local! {
+    static PERMISSION: ServicePermission =
+        const { ServicePermission::new(platform::permission, platform::request_permission) };
+}
+
+/// Returns whether the user lets the app use the camera. Reactive: it follows the settings.
+pub fn permission() -> Permission {
+    PERMISSION.with(ServicePermission::get)
+}
+
+/// Asks the user to allow the camera, if that is undecided.
+pub async fn request_permission() -> Permission {
+    aratu_system::request_permission(&PERMISSION).await
 }
 
 /// Opens the camera of the system, and returns the photo that the user takes, in the cache
