@@ -19,7 +19,8 @@ export AR_aarch64_linux_android="$ndk/llvm-ar"
 installed="$(rustup target list --installed)"
 for target in aarch64-apple-ios-sim aarch64-linux-android; do
     if echo "$installed" | grep -q "^$target$"; then
-        cargo clippy --workspace --exclude desktop-bench --target "$target" -- -D warnings
+        cargo clippy --workspace --exclude aratu-cli --exclude desktop-bench --target "$target" \
+            -- -D warnings
     else
         echo "skipped $target, which is not installed"
     fi
