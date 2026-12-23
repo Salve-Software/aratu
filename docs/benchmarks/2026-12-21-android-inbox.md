@@ -62,6 +62,33 @@ The memory is 6.5 MB less, of which 4.6 the renderer of views and its OpenGL con
 the JPEG decoder (ADR-0046). Started apart, 24 of each in turns: 234 ms (215 to 269) against 244
 (227 to 335).
 
+## Again, on the GPU of the Mac and at 120 Hz (2026-12-23)
+
+The emulator with `-no-snapshot -vsync-rate 120 -gpu host`, and Aratu asking for the highest rate
+while something moves (ADR-0075). Commit `8df487b`, `--reps 5 --seconds 5`:
+
+| Measure | aratu | views |
+| --- | ---: | ---: |
+| Start, ms | 76 (75 to 88) | 78 (76 to 86) |
+| Frames shown, a second | 45.0 (44.7 to 45.8) | 23.7 (23.5 to 23.7) |
+| Process CPU, ms a frame | 0.7 (0.6 to 0.8) | 2.3 (2.2 to 2.4) |
+| Process CPU, ms a second | 32 (26 to 36) | 55 (51 to 57) |
+| SurfaceFlinger CPU, ms a second | 30 (30 to 38) | 26 (24 to 28) |
+| Memory, PSS, MB | 17.2 (17.1 to 17.3) | 15.8 (15.7 to 15.9) |
+| APK, MB | 2.90 | 0.02 |
+
+Where the memory differs, in KB of PSS after 6 s of throws (`dumpsys meminfo`):
+
+| | aratu | views |
+| --- | ---: | ---: |
+| Heap of native code | 8,368 | 9,218 |
+| Libraries of the system | 3,950 | 2,165 |
+| The library in the APK | 1,777 | 61 |
+| Everything else | 5,458 | 5,722 |
+
+Of the libraries of the system, 2,108 KB are the emulator's Vulkan driver, which no other process
+there uses. A phone's is shared with the compositor and the apps that draw with it.
+
 ## Reading them
 
 **CPU.** A frame of Aratu's takes a seventh of the CPU. A thread that needs nothing from the app
