@@ -707,6 +707,23 @@ pub fn http() -> aratu_net::Sender {
     }
 }
 
+/// Returns the function that opens WebSockets on this platform.
+pub fn websocket() -> aratu_net::websocket::Connector {
+    #[cfg(target_vendor = "apple")]
+    return aratu_metal::net::websocket::connect;
+    #[cfg(target_os = "android")]
+    return aratu_android::net::websocket::connect;
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    |_, listener| {
+        struct Closed;
+        impl aratu_net::websocket::Socket for Closed {
+            fn send(&self, _: aratu_net::websocket::Message) {}
+        }
+        listener.closed(Err(aratu_net::Error::Unsupported));
+        Box::new(Closed)
+    }
+}
+
 /// Runs the app until its window closes or `max_frames` is reached.
 pub fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     #[cfg(target_os = "android")]

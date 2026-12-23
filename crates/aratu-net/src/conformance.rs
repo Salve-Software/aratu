@@ -2,10 +2,12 @@
 
 mod requests;
 mod server;
+mod sockets;
 
 use std::time::Duration;
 
 pub use requests::*;
+pub use sockets::*;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -31,6 +33,25 @@ macro_rules! request_cases {
             a_body_is_received_as_it_arrives
             a_connection_lost_halfway_is_an_error
             a_request_dropped_halfway_receives_no_more
+        }
+    };
+}
+
+/// Gives the cases of a WebSocket `Connector` to `cases_as_tests` or `cases_in_order`.
+#[macro_export]
+macro_rules! socket_cases {
+    ($each:ident $subject:tt) => {
+        $crate::$each! { $subject
+            messages_arrive_whole_and_in_order
+            the_server_receives_the_headers_of_a_socket
+            a_ping_is_answered
+            a_socket_the_server_closes_ends_without_an_error
+            a_socket_whose_connection_is_lost_ends_with_an_error
+            a_dropped_socket_is_closed
+            a_server_that_refuses_a_socket_is_an_error
+            a_socket_to_a_missing_server_is_unreachable
+            a_socket_to_an_invalid_url_is_rejected
+            a_silent_socket_stays_open
         }
     };
 }

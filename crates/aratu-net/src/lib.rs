@@ -1,10 +1,11 @@
-//! HTTP requests and responses, and the interface a platform implements to send them.
+//! HTTP requests, WebSockets, and the interface a platform implements for them.
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
 mod receive;
 mod request;
 mod response;
+pub mod websocket;
 
 pub use receive::{Callback, Receive, collect, save};
 pub use request::{Method, Request};

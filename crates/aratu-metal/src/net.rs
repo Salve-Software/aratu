@@ -1,4 +1,6 @@
-//! HTTP requests through `NSURLSession`.
+//! HTTP requests and WebSockets through `NSURLSession`.
+
+pub mod websocket;
 
 use std::cell::RefCell;
 use std::ffi::c_void;

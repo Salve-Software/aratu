@@ -38,6 +38,7 @@ mod text;
 mod transform;
 mod transition;
 mod trim;
+mod websocket;
 
 use aratu_scene::{Atlas, QuadKind, QuadStyle, Rect, Scene};
 

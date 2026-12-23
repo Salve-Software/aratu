@@ -294,6 +294,7 @@ dependencies = [
 name = "aratu-net"
 version = "0.0.1"
 dependencies = [
+ "aratu-damage",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

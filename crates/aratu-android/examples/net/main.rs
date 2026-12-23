@@ -1,4 +1,4 @@
-//! Runs the conformance tests of the HTTP sender inside an app, on a device or an emulator.
+//! Runs the conformance tests of HTTP and WebSockets inside an app, on a device or an emulator.
 #![cfg(target_os = "android")]
 #![expect(unsafe_code, reason = "the activity finds `android_main` by its name")]
 
@@ -10,6 +10,7 @@ fn android_main(app: AndroidApp) {
     let tests = std::thread::spawn(|| {
         let report = |name| println!("  {name}");
         aratu_net::request_cases!(cases_in_order(net::send, report));
+        aratu_net::socket_cases!(cases_in_order(net::websocket::connect, report));
         println!("ok");
     });
     let mut is_destroyed = false;

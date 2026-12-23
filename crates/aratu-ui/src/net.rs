@@ -1,7 +1,8 @@
-//! HTTP requests.
+//! HTTP requests and WebSockets.
 
 mod mailbox;
 mod stream;
+mod websocket;
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -10,9 +11,11 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll};
 
+pub use aratu_net::websocket::Message;
 use aratu_net::{Callback, Receive, RequestHandle, collect, save};
 pub use aratu_net::{Error, Method, Request, Response, Result};
 pub use stream::ResponseStream;
+pub use websocket::{WebSocket, accept_sockets_with};
 
 use crate::{clock, reply};
 

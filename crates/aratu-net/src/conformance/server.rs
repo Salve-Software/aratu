@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
 
+use super::sockets;
+
 pub(super) const LARGE: usize = 3 << 20;
 const GZIPPED: [u8; 38] = [
     31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 203, 201, 47, 87, 40, 201, 76, 73, 213, 81, 200, 200, 76,
@@ -88,6 +90,10 @@ impl Server {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 
+    pub(super) fn socket_url(&self, path: &str) -> String {
+        format!("ws://127.0.0.1:{}{path}", self.port)
+    }
+
     pub(super) fn received(&self) -> Vec<ReceivedRequest> {
         (self.shared.received.lock().expect("a healthy lock")).clone()
     }
@@ -120,6 +126,9 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
     while let Some(request) = ReceivedRequest::read(&mut reader) {
         let count = REQUESTS.fetch_add(1, Ordering::Relaxed);
         (shared.received.lock().expect("a healthy lock")).push(request.clone());
+        if request.header("upgrade").is_some() {
+            return sockets::serve(&request, &mut reader, &mut writer);
+        }
         let (status, headers, body) = match request.path() {
             "/hello" => (
                 "200 OK",

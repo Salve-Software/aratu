@@ -1,6 +1,7 @@
-//! HTTP requests, sent by `HttpClient` in Java.
+//! HTTP requests, sent by `HttpClient` in Java, and WebSockets.
 
 mod registry;
+pub mod websocket;
 
 use aratu_net::{Error, Headers, Receive, Request, RequestHandle};
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
