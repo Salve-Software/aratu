@@ -62,6 +62,37 @@ fn a_button_is_named_by_the_texts_inside_it() {
 }
 
 #[test]
+fn a_control_inside_a_row_that_is_tapped_is_read_after_it() {
+    let mut scene = Scene::new();
+    let (wifi, edited) = (signal(false), signal(0));
+    let row = row()
+        .on_tap(|| {})
+        .child(column().child(text("Home")).child(text("Connected")))
+        .child(
+            row()
+                .on_tap(move || edited.set(1))
+                .accessibility_label("Edit")
+                .child(text("…")),
+        )
+        .child(
+            row()
+                .on_tap(move || wifi.set(true))
+                .size(50.0, 30.0)
+                .accessibility_label("Wi-Fi")
+                .accessibility_checked(move || wifi.get()),
+        );
+    mount(&mut scene, column().fill().child(row), 300.0, 400.0, 1.0);
+
+    let names: Vec<_> = read(&mut scene)
+        .into_iter()
+        .map(|(_, name, _)| name)
+        .collect();
+    assert_eq!(names, ["Home, Connected", "Edit", "Wi-Fi"]);
+    access::perform(find("Edit").id, AccessAction::Activate);
+    assert_eq!((edited.get(), wifi.get()), (1, false));
+}
+
+#[test]
 fn a_field_is_named_by_its_placeholder_and_valued_by_its_text() {
     let mut scene = Scene::new();
     let value = signal(String::from("Ana"));

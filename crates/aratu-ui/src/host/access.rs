@@ -25,9 +25,14 @@ struct AccessContext {
     row: u64,
     index: Option<u32>,
     scroller: Option<usize>,
+    is_in_control: bool,
 }
 
 const PAGE_FRACTION: f32 = 0.85;
+
+fn is_control(role: Role) -> bool {
+    matches!(role, Role::Button | Role::TextField | Role::NativeView(_))
+}
 
 impl AccessContext {
     fn visible_part(&self, frame: Rect) -> Option<Rect> {
@@ -69,6 +74,7 @@ impl Host {
                 row: 0,
                 index: None,
                 scroller: None,
+                is_in_control: false,
             };
             if let Some(modal) = self.modal_node() {
                 self.collect_access(
@@ -100,11 +106,15 @@ impl Host {
         let Some(visible) = context.visible_part(self.nodes.frames[node]) else {
             return;
         };
-        let role = spec.and_then(|spec| spec.role);
-        if let Some(role) = role.or_else(|| self.default_role(node)) {
+        if let Some(role) = self.role_of(node)
+            && (!context.is_in_control || is_control(role))
+        {
             elements.extend(self.labeled_element(node, role, visible, context));
             elements.extend(self.link_elements(node, visible, context));
-            return;
+            if role != Role::Button || self.handlers.steps.contains_key(&node) {
+                return;
+            }
+            context.is_in_control = true;
         }
         if let Some(index) = self.panes.of_node[node] {
             let pane = &self.panes[index];
@@ -285,6 +295,12 @@ impl Host {
             .is_some_and(untrack)
     }
 
+    fn role_of(&self, node: usize) -> Option<Role> {
+        let spec = self.accessibility.specs.get(&node);
+        let role = spec.and_then(|spec| spec.role);
+        role.or_else(|| self.default_role(node))
+    }
+
     fn default_role(&self, node: usize) -> Option<Role> {
         let field = self.fields.by_node.get(&node);
         if let Some(number) = self.native_views.number(node) {
@@ -305,6 +321,9 @@ impl Host {
         let mut texts = Vec::new();
         let mut pending = vec![node];
         while let Some(at) = pending.pop() {
+            if at != node && self.role_of(at).is_some_and(is_control) {
+                continue;
+            }
             if let Some(label) =
                 self.labels.of_node[at].and_then(|label| self.labels.all[label].as_ref())
                 && !label.content.is_empty()
