@@ -6,8 +6,8 @@ mod access;
 mod activity;
 mod breaks;
 mod bridge;
+mod buffers;
 mod choreographer;
-mod commit;
 mod events;
 pub mod fonts;
 pub mod images;
@@ -16,6 +16,7 @@ mod native_views;
 mod natives;
 pub mod net;
 mod permissions;
+mod surfaces;
 pub mod trace;
 mod window;
 
@@ -23,8 +24,8 @@ pub use access::{AccessItem, AccessRole};
 pub use activity::{callback, load_class, perform_haptic, run_on_main_thread, with_activity};
 pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
 pub use bridge::Bridge;
+pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, instant};
-pub use commit::after_commit;
 pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
 pub use native_views::{
     NativeView, NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, Touch, TouchPhase,
@@ -32,6 +33,7 @@ pub use native_views::{
 };
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use permissions::{PermissionState, open_settings, permission_state, request_permissions};
+pub use surfaces::{SurfaceControl, SurfaceTransaction, after_commit};
 pub use window::Window;
 
 /// Runs a function on the main thread as soon as the process starts, before the activity.

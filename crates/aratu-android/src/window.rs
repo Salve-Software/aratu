@@ -18,6 +18,10 @@ impl Window {
         [self.0.width(), self.0.height()].map(|side| side.max(0).unsigned_abs())
     }
 
+    pub(crate) fn raw(&self) -> *mut ndk_sys::ANativeWindow {
+        self.0.ptr().as_ptr()
+    }
+
     /// Asks the display for this many frames a second. With 0 the system chooses.
     pub fn set_frame_rate(&self, rate: f32) {
         let kind = FrameRateCompatibility::Default;

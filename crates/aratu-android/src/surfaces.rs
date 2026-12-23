@@ -1,0 +1,356 @@
+//! Surfaces that the system's compositor puts together, and changes to many of them at once.
+
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::io;
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::ptr::NonNull;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use aratu_scene::Rgba;
+use ndk_sys::{ADataSpace, AHardwareBuffer, ANativeWindow, ARect};
+
+use crate::Window;
+use crate::buffers::{Memory, SharedBuffer};
+
+#[repr(C)]
+struct RawControl([u8; 0]);
+#[repr(C)]
+struct RawTransaction([u8; 0]);
+#[repr(C)]
+struct RawStats([u8; 0]);
+
+type Callback = unsafe extern "C" fn(*mut c_void, *mut RawStats);
+type SetCallback = unsafe extern "C" fn(*mut RawTransaction, *mut c_void, Callback);
+type SetPosition = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, i32, i32);
+type SetCrop = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, *const ARect);
+
+unsafe extern "C" {
+    fn ASurfaceControl_createFromWindow(
+        window: *mut ANativeWindow,
+        name: *const c_char,
+    ) -> *mut RawControl;
+    fn ASurfaceControl_create(parent: *mut RawControl, name: *const c_char) -> *mut RawControl;
+    fn ASurfaceControl_release(control: *mut RawControl);
+    fn ASurfaceTransaction_create() -> *mut RawTransaction;
+    fn ASurfaceTransaction_delete(transaction: *mut RawTransaction);
+    fn ASurfaceTransaction_apply(transaction: *mut RawTransaction);
+    fn ASurfaceTransaction_setOnComplete(
+        transaction: *mut RawTransaction,
+        context: *mut c_void,
+        callback: Callback,
+    );
+    fn ASurfaceTransaction_reparent(
+        transaction: *mut RawTransaction,
+        control: *mut RawControl,
+        parent: *mut RawControl,
+    );
+    fn ASurfaceTransaction_setVisibility(
+        transaction: *mut RawTransaction,
+        control: *mut RawControl,
+        visibility: i8,
+    );
+    fn ASurfaceTransaction_setZOrder(
+        transaction: *mut RawTransaction,
+        control: *mut RawControl,
+        order: i32,
+    );
+    fn ASurfaceTransaction_setBuffer(
+        transaction: *mut RawTransaction,
+        control: *mut RawControl,
+        buffer: *mut AHardwareBuffer,
+        fence: c_int,
+    );
+    fn ASurfaceTransaction_setBufferTransparency(
+        transaction: *mut RawTransaction,
+        control: *mut RawControl,
+        transparency: i8,
+    );
+    fn ASurfaceTransaction_setBufferAlpha(
+        transaction: *mut RawTransaction,
+        control: *mut RawControl,
+        alpha: f32,
+    );
+    fn ASurfaceTransaction_setColor(
+        transaction: *mut RawTransaction,
+        control: *mut RawControl,
+        r: f32,
+        g: f32,
+        b: f32,
+        alpha: f32,
+        space: ADataSpace,
+    );
+    fn ASurfaceTransactionStats_getASurfaceControls(
+        stats: *mut RawStats,
+        controls: *mut *mut *mut RawControl,
+        count: *mut usize,
+    );
+    fn ASurfaceTransactionStats_releaseASurfaceControls(controls: *mut *mut RawControl);
+    fn ASurfaceTransactionStats_getPreviousReleaseFenceFd(
+        stats: *mut RawStats,
+        control: *mut RawControl,
+    ) -> c_int;
+}
+
+const TRANSPARENT: i8 = 1;
+const OPAQUE: i8 = 2;
+
+// Functions that came with Android 12, one version after the oldest that apps run on.
+#[derive(Clone, Copy)]
+struct Placing {
+    set_position: SetPosition,
+    set_crop: SetCrop,
+}
+
+fn find_function(name: &CStr) -> Option<NonNull<c_void>> {
+    // SAFETY: the name is a C string.
+    NonNull::new(unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) })
+}
+
+fn placing() -> Option<Placing> {
+    static PLACING: LazyLock<Option<Placing>> = LazyLock::new(|| {
+        let position = find_function(c"ASurfaceTransaction_setPosition")?;
+        let crop = find_function(c"ASurfaceTransaction_setCrop")?;
+        // SAFETY: the NDK declares both functions with these signatures.
+        unsafe {
+            Some(Placing {
+                set_position: std::mem::transmute::<*mut c_void, SetPosition>(position.as_ptr()),
+                set_crop: std::mem::transmute::<*mut c_void, SetCrop>(crop.as_ptr()),
+            })
+        }
+    });
+    *PLACING
+}
+
+// Before Android 12 there is no commit callback, and the one for the presented frame stands in.
+fn set_commit_callback() -> SetCallback {
+    static SETTER: LazyLock<SetCallback> = LazyLock::new(|| {
+        let Some(function) = find_function(c"ASurfaceTransaction_setOnCommit") else {
+            return ASurfaceTransaction_setOnComplete;
+        };
+        // SAFETY: the NDK declares this function with this signature.
+        unsafe { std::mem::transmute::<*mut c_void, SetCallback>(function.as_ptr()) }
+    });
+    *SETTER
+}
+
+struct Control {
+    raw: NonNull<RawControl>,
+    shown: Mutex<Option<Arc<Memory>>>,
+}
+
+// SAFETY: surface controls are references counted across threads, and the transactions that take
+// them may be made on any.
+unsafe impl Send for Control {}
+// SAFETY: as above.
+unsafe impl Sync for Control {}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        // SAFETY: `SurfaceControl` got this reference when it was created.
+        unsafe { ASurfaceControl_release(self.raw.as_ptr()) };
+    }
+}
+
+/// A surface of the compositor: with a buffer, with a color, or only to hold others.
+#[derive(Clone)]
+pub struct SurfaceControl(Arc<Control>);
+
+impl SurfaceControl {
+    fn new(raw: *mut RawControl) -> io::Result<Self> {
+        let raw = NonNull::new(raw).ok_or(io::ErrorKind::BrokenPipe)?;
+        Ok(Self(Arc::new(Control {
+            raw,
+            shown: Mutex::new(None),
+        })))
+    }
+
+    /// Creates a surface over the content of a window.
+    pub fn over_window(window: &Window, name: &CStr) -> io::Result<Self> {
+        // SAFETY: the window is alive, and the name is a C string.
+        Self::new(unsafe { ASurfaceControl_createFromWindow(window.raw(), name.as_ptr()) })
+    }
+
+    /// Creates a surface inside of another, which moves, cuts and fades it.
+    pub fn inside(parent: &Self, name: &CStr) -> io::Result<Self> {
+        // SAFETY: the parent is alive, and the name is a C string.
+        Self::new(unsafe { ASurfaceControl_create(parent.raw(), name.as_ptr()) })
+    }
+
+    fn raw(&self) -> *mut RawControl {
+        self.0.raw.as_ptr()
+    }
+}
+
+/// Changes to surfaces, which show together after `apply`.
+pub struct SurfaceTransaction {
+    raw: NonNull<RawTransaction>,
+    placing: Placing,
+    replaced: Vec<(Arc<Control>, Arc<Memory>)>,
+}
+
+// SAFETY: a transaction is only a list of changes until it is applied, from any thread.
+unsafe impl Send for SurfaceTransaction {}
+
+impl Drop for SurfaceTransaction {
+    fn drop(&mut self) {
+        // SAFETY: `new` created it.
+        unsafe { ASurfaceTransaction_delete(self.raw.as_ptr()) };
+    }
+}
+
+impl SurfaceTransaction {
+    /// Returns `None` before Android 12, whose surfaces cannot be moved one inside another.
+    pub fn new() -> Option<Self> {
+        let placing = placing()?;
+        // SAFETY: it has no arguments.
+        let raw = NonNull::new(unsafe { ASurfaceTransaction_create() })?;
+        Some(Self {
+            raw,
+            placing,
+            replaced: Vec::new(),
+        })
+    }
+
+    pub fn set_position(&mut self, surface: &SurfaceControl, [x, y]: [i32; 2]) {
+        // SAFETY: the transaction and the surface are alive.
+        unsafe { (self.placing.set_position)(self.raw.as_ptr(), surface.raw(), x, y) };
+    }
+
+    /// Cuts a surface and those inside of it, in its own pixels.
+    pub fn set_crop(&mut self, surface: &SurfaceControl, [left, top, right, bottom]: [i32; 4]) {
+        let crop = ARect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        // SAFETY: the transaction, the surface and the rectangle are alive.
+        unsafe { (self.placing.set_crop)(self.raw.as_ptr(), surface.raw(), &raw const crop) };
+    }
+
+    pub fn set_order(&mut self, surface: &SurfaceControl, order: i32) {
+        // SAFETY: the transaction and the surface are alive.
+        unsafe { ASurfaceTransaction_setZOrder(self.raw.as_ptr(), surface.raw(), order) };
+    }
+
+    pub fn set_opacity(&mut self, surface: &SurfaceControl, opacity: f32) {
+        // SAFETY: the transaction and the surface are alive.
+        unsafe { ASurfaceTransaction_setBufferAlpha(self.raw.as_ptr(), surface.raw(), opacity) };
+    }
+
+    pub fn set_visible(&mut self, surface: &SurfaceControl, is_visible: bool) {
+        let visibility = i8::from(is_visible);
+        // SAFETY: the transaction and the surface are alive.
+        unsafe { ASurfaceTransaction_setVisibility(self.raw.as_ptr(), surface.raw(), visibility) };
+    }
+
+    /// Fills a surface that has no buffer.
+    pub fn set_color(&mut self, surface: &SurfaceControl, Rgba(color): Rgba) {
+        let [r, g, b, alpha] = color.map(|side| f32::from(side) / 255.0);
+        let space = ADataSpace::ADATASPACE_SRGB;
+        // SAFETY: the transaction and the surface are alive.
+        unsafe {
+            ASurfaceTransaction_setColor(self.raw.as_ptr(), surface.raw(), r, g, b, alpha, space);
+        }
+    }
+
+    pub fn set_buffer(
+        &mut self,
+        surface: &SurfaceControl,
+        SharedBuffer(memory): &SharedBuffer,
+        is_opaque: bool,
+    ) {
+        let transparency = if is_opaque { OPAQUE } else { TRANSPARENT };
+        // SAFETY: the transaction, the surface and the buffer are alive, and the system takes the
+        // fence.
+        unsafe {
+            let (transaction, surface) = (self.raw.as_ptr(), surface.raw());
+            let fence = memory.take_written();
+            ASurfaceTransaction_setBuffer(transaction, surface, memory.raw().as_ptr(), fence);
+            ASurfaceTransaction_setBufferTransparency(transaction, surface, transparency);
+        }
+        memory.shown();
+        self.replace_shown(surface, Some(Arc::clone(memory)));
+    }
+
+    /// Takes a surface off the screen, with those inside of it.
+    pub fn remove(&mut self, surface: &SurfaceControl) {
+        // SAFETY: the transaction and the surface are alive, and the parent may be null.
+        unsafe {
+            ASurfaceTransaction_reparent(self.raw.as_ptr(), surface.raw(), std::ptr::null_mut());
+        }
+        self.replace_shown(surface, None);
+    }
+
+    fn replace_shown(&mut self, surface: &SurfaceControl, now: Option<Arc<Memory>>) {
+        let mut shown = (surface.0.shown.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(before) = std::mem::replace(&mut *shown, now) {
+            self.replaced.push((Arc::clone(&surface.0), before));
+        }
+    }
+
+    pub fn apply(&mut self) {
+        if !self.replaced.is_empty() {
+            let replaced = std::mem::take(&mut self.replaced);
+            let context = Box::into_raw(Box::new(replaced)).cast();
+            // SAFETY: the transaction is alive, and `context` lives until the callback.
+            unsafe {
+                ASurfaceTransaction_setOnComplete(self.raw.as_ptr(), context, release_replaced);
+            }
+        }
+        // SAFETY: the transaction is alive.
+        unsafe { ASurfaceTransaction_apply(self.raw.as_ptr()) };
+    }
+}
+
+unsafe extern "C" fn release_replaced(context: *mut c_void, stats: *mut RawStats) {
+    let (mut controls, mut count) = (std::ptr::null_mut(), 0);
+    // SAFETY: `stats` is valid in this callback, and the others for writes.
+    unsafe {
+        ASurfaceTransactionStats_getASurfaceControls(stats, &raw mut controls, &raw mut count);
+    }
+    let known = if controls.is_null() {
+        &[]
+    } else {
+        // SAFETY: the system made this list with this length.
+        unsafe { std::slice::from_raw_parts(controls, count) }
+    };
+    // SAFETY: `apply` leaked this box for this call alone.
+    let replaced = unsafe { Box::from_raw(context.cast::<Vec<(Arc<Control>, Arc<Memory>)>>()) };
+    for (control, memory) in *replaced {
+        let raw = control.raw.as_ptr();
+        let fence = if known.contains(&raw) {
+            // SAFETY: the surface is among those of the transaction.
+            unsafe { ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, raw) }
+        } else {
+            -1
+        };
+        // SAFETY: the system gave this descriptor to the callback, unless it is negative.
+        memory.released((fence >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fence) }));
+    }
+    if !controls.is_null() {
+        // SAFETY: the list came from the system, and is not used after.
+        unsafe { ASurfaceTransactionStats_releaseASurfaceControls(controls) };
+    }
+}
+
+/// Runs `callback`, on a system thread, after the compositor commits all the pending transactions.
+pub fn after_commit(callback: impl FnOnce() + Send + 'static) {
+    unsafe extern "C" fn run<F: FnOnce()>(callback: *mut c_void, _: *mut RawStats) {
+        // SAFETY: `after_commit` leaked this box for this call alone.
+        let callback = unsafe { Box::from_raw(callback.cast::<F>()) };
+        callback();
+    }
+    fn runner_of<F: FnOnce()>(_: &F) -> Callback {
+        run::<F>
+    }
+    let runner = runner_of(&callback);
+    let context = Box::into_raw(Box::new(callback)).cast();
+    // SAFETY: the transaction is only used here, and `context` lives until the callback.
+    unsafe {
+        let transaction = ASurfaceTransaction_create();
+        set_commit_callback()(transaction, context, runner);
+        ASurfaceTransaction_apply(transaction);
+        ASurfaceTransaction_delete(transaction);
+    }
+}
