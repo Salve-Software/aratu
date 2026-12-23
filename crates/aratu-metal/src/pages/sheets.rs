@@ -22,16 +22,16 @@ struct Sheet {
 
 struct Draft {
     sheet: usize,
-    texels: Vec<Texel>,
+    texels: Vec<u8>,
     across: usize,
     shelves: Shelves,
 }
 
 impl Draft {
-    fn new(sheet: usize, across: u32) -> Self {
+    fn new(sheet: usize, across: u32, ahead: u64) -> Self {
         Self {
             sheet,
-            texels: Vec::new(),
+            texels: Vec::with_capacity(ahead as usize * 5),
             across: across as usize,
             shelves: Shelves::new(across - 2 * MARGIN, MAX_ROWS - 2 * MARGIN),
         }
@@ -40,8 +40,8 @@ impl Draft {
     fn allocate(&mut self, [width, height]: [u32; 2]) -> Option<RunPlace> {
         let [x, y, width, height] = self.shelves.allocate(width, height)?;
         let rows = usize::from(y + height) + 2 * MARGIN as usize;
-        let used = rows * self.across;
-        self.texels.resize(self.texels.len().max(used), [0; 4]);
+        let used = rows * self.across * size_of::<Texel>();
+        self.texels.resize(self.texels.len().max(used), 0);
         let margin = MARGIN as u16;
         Some(RunPlace {
             page: self.sheet,
@@ -52,7 +52,8 @@ impl Draft {
 
 impl Texels for Draft {
     fn row(&mut self, [x, y]: [usize; 2], width: usize) -> &mut [Texel] {
-        &mut self.texels[y * self.across + x..][..width]
+        let texels: &mut [Texel] = bytemuck::cast_slice_mut(&mut self.texels);
+        &mut texels[y * self.across + x..][..width]
     }
 }
 
@@ -154,7 +155,8 @@ impl Pages {
             size: [0, 0],
             runs: 0,
         });
-        self.draft.insert(Draft::new(sheet, across)).allocate(size)
+        let draft = Draft::new(sheet, across, ahead);
+        self.draft.insert(draft).allocate(size)
     }
 
     fn finish_draft(&mut self) {
@@ -162,9 +164,9 @@ impl Pages {
             return;
         };
         if let Some(sheet) = &mut self.sheets[draft.sheet] {
-            let texels = bytemuck::cast_slice(&draft.texels);
-            sheet.image = image_of(texels, draft.across, Order::Bgra);
-            sheet.size = [draft.across, draft.texels.len() / draft.across];
+            let rows = draft.texels.len() / (draft.across * size_of::<Texel>());
+            sheet.size = [draft.across, rows];
+            sheet.image = image_of(draft.texels, sheet.size, Order::Bgra);
         }
     }
 }

@@ -45,7 +45,8 @@ impl ImageSurfaces {
 fn contents_of(image: &Image) -> Option<Retained<AnyObject>> {
     use crate::stills::{Order, image_of};
 
-    let still = image_of(image.pixels(), image.width() as usize, Order::Rgba)?;
+    let size = [image.width(), image.height()].map(|side| side as usize);
+    let still = image_of(image.pixels().to_vec(), size, Order::Rgba)?;
     let contents: &CFType = &still;
     let contents: &AnyObject = contents.as_ref();
     Some(contents.retain())
