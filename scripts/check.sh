@@ -28,4 +28,5 @@ done
 
 if [ "${1:-}" != "--lint" ]; then
     cargo test --workspace
+    cargo test -p aratu-metal --features stills --lib --test quads
 fi

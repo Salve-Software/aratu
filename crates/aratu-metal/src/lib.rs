@@ -9,6 +9,7 @@ mod boxes;
 mod breaks;
 mod clock;
 mod columns;
+#[cfg(not(stills))]
 mod fence;
 pub mod fonts;
 mod gpu;
@@ -26,6 +27,8 @@ pub mod pasteboard;
 mod quads;
 mod runs;
 mod slide;
+#[cfg(stills)]
+mod stills;
 mod surface;
 pub mod trace;
 mod tracks;

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -48,10 +48,27 @@ texel in that commit, and `IOSurfaceIsInUse` turns false for the first when the 
 moved on: 8 ms later at 120 Hz, two frames at most. The fence is raised when a sixteenth of the
 pages waits for it. If nobody is looking at the window, eight syncs do.
 
+**In the simulator a page is an image** (version 1.1, `pages/sheets.rs`). Core Animation asks about
+the attributes of a surface for each layer that shows it, when the layer is committed. On a system
+that answers from memory it shares. In the simulator each question goes to another process:
+
+| 100 new layers that show text, ms to commit | A surface they share | A new image they share | A new image each |
+| --- | ---: | ---: | ---: |
+| iOS 27.0 simulator | 13.5 to 14.8 | 1.3 | 2.1 |
+| macOS 26.6.2 | 0.5 | 2.9 | 3.3 |
+
+So there the runs that are new in a sync go together to an image as large as they need, which goes
+with the last of them. Nothing is written twice, so nothing waits for a fence. Pictures are images
+there too. The feature `stills` does the same on macOS, where the conformance cases compare its
+pixels.
+
 **The adaptive policy counts eight glyphs as a node.** A screen with 4,096 glyphs used to go to
 Metal and its 100 MB.
 
 ## Alternatives Considered
+
+- **Images everywhere.** One way for all, and no fence. On the systems that people use, a screen of
+  new text would take five times as long to commit, and its texels would be in memory twice.
 
 - **One sheet, replaced when full.** With a run or a word in place of a glyph, new text is new
   pictures, and the sheet filled up at every screenful. Replacing it points every layer at another
@@ -94,6 +111,19 @@ Text in a scrolling list costs about the same as before: the layers saved pay fo
 together. A label that changes on every frame costs a new picture each time, where a digit used to
 be another crop.
 
+In the simulator, the work of the frame that mounts a screen of xplat-benchmarks, in ms, with
+surfaces and with images. The least that a mount can take there is a frame of 16.7 ms:
+
+| | Work, surfaces | Work, images | Mount, surfaces | Mount, images |
+| --- | ---: | ---: | ---: | ---: |
+| A dashboard, S | 18.5 | 1.7 | 18.5 | 16.7 |
+| Tiles that wrap, S | 22.7 | 2.8 | 22.8 | 16.7 |
+| Tiles that wrap, L | 25.8 | 4.6 | 25.8 | 16.7 |
+| Cards with shadows and gradients, L | 36.8 | 19.4 | 46.1 | 19.6 |
+| A plain page that scrolls, L | 45.4 | 26.1 | 49.4 | 26.2 |
+
+None of this tells how long a phone takes.
+
 `IOSurfaceIsInUse` is documented for surfaces, not for commits. A test cannot see the compositor of
 the display, so the fence was checked by looking: recordings of flings on the iOS 27.0 simulator
 showed no text out of place.
@@ -109,4 +139,5 @@ of a page. Pages now have a clear margin of one texel.
   [ADR-0031](adr-0031-a-glyph-atlas-that-collects.md),
   [ADR-0034](adr-0034-animations-baked-into-the-scene.md)
 - `crates/aratu-metal/src/runs.rs`, `crates/aratu-metal/src/pages.rs`,
-  `crates/aratu-metal/src/fence.rs`, `crates/aratu-scene/src/shelves.rs`
+  `crates/aratu-metal/src/fence.rs`, `crates/aratu-metal/src/stills.rs`,
+  `crates/aratu-scene/src/shelves.rs`

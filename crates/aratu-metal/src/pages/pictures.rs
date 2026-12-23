@@ -121,12 +121,14 @@ impl Pictures {
         }
     }
 
+    #[cfg(not(stills))]
     pub(super) fn on_page(&self, page: usize) -> Vec<(u32, RunPlace)> {
         let shown = self.all.iter().zip(0..);
         let shown = shown.filter(|(picture, _)| picture.nodes > 0 && picture.place.page == page);
         shown.map(|(picture, id)| (id, picture.place)).collect()
     }
 
+    #[cfg(not(stills))]
     pub(super) fn move_to(&mut self, picture: u32, place: RunPlace) {
         self.all[picture as usize].place = place;
     }

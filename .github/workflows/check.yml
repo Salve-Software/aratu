@@ -30,6 +30,7 @@ jobs:
       - run: rustup update stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
+      - run: cargo test -p aratu-metal --features stills --lib --test quads
 
   damaged:
     name: Damaged files

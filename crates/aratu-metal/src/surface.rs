@@ -51,6 +51,32 @@ pub(crate) fn bgra_surface(width: u32, height: u32) -> Option<CFRetained<IOSurfa
     Some(surface)
 }
 
+#[cfg(not(stills))]
+pub(crate) fn surface_of(image: &aratu_scene::Image) -> Option<CFRetained<IOSurfaceRef>> {
+    let surface = bgra_surface(image.width(), image.height())?;
+    let options = IOSurfaceLockOptions::empty();
+    // SAFETY: a null seed is allowed.
+    if unsafe { surface.lock(options, std::ptr::null_mut()) } != 0 {
+        return None;
+    }
+    let stride = surface.bytes_per_row();
+    let base: NonNull<u8> = surface.base_address().cast();
+    let rows = image.pixels().chunks_exact(image.width() as usize * 4);
+    for (row, texels) in rows.enumerate() {
+        // SAFETY: the locked surface has a row of `stride` bytes for each one of the image, which is
+        // as wide.
+        let line = unsafe {
+            std::slice::from_raw_parts_mut(base.as_ptr().add(row * stride), texels.len())
+        };
+        for (to, from) in line.chunks_exact_mut(4).zip(texels.chunks_exact(4)) {
+            to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+        }
+    }
+    // SAFETY: the surface was locked above with these same options.
+    unsafe { surface.unlock(options, std::ptr::null_mut()) };
+    Some(surface)
+}
+
 /// An `IOSurface` that Core Animation can show, and the texture that draws into it.
 pub struct SurfaceTarget {
     surface: CFRetained<IOSurfaceRef>,

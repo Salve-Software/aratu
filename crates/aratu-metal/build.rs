@@ -15,7 +15,11 @@ const UNUSED_SIZES: u8 = 3;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    println!("cargo::rustc-check-cfg=cfg(aratu_metallib)");
+    println!("cargo::rustc-check-cfg=cfg(aratu_metallib, stills)");
+    let is_simulator = env::var("CARGO_CFG_TARGET_ABI").is_ok_and(|abi| abi == "sim");
+    if is_simulator || env::var_os("CARGO_FEATURE_STILLS").is_some() {
+        println!("cargo::rustc-cfg=stills");
+    }
     let Some(sdk) = Sdk::of(&env::var("TARGET").unwrap_or_default()) else {
         return;
     };

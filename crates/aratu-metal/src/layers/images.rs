@@ -1,20 +1,18 @@
-//! The images of a scene as surfaces that the compositor reads.
-
-use std::ptr::NonNull;
+//! The images of a scene, as what the compositor reads.
 
 use aratu_scene::{Image, ImageStyle, Images};
-use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
-use objc2_io_surface::{IOSurfaceLockOptions, IOSurfaceRef};
+use objc2::Message;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_core_foundation::{CFType, CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
-
-use crate::surface::bgra_surface;
 
 #[derive(Default)]
 pub(super) struct ImageSurfaces(Vec<Option<ImageSurface>>);
 
 struct ImageSurface {
     generation: u32,
-    surface: CFRetained<IOSurfaceRef>,
+    contents: Retained<AnyObject>,
     size: (u32, u32),
 }
 
@@ -43,39 +41,36 @@ impl ImageSurfaces {
     }
 }
 
+#[cfg(stills)]
+fn contents_of(image: &Image) -> Option<Retained<AnyObject>> {
+    use crate::stills::{Order, image_of};
+
+    let still = image_of(image.pixels(), image.width() as usize, Order::Rgba)?;
+    let contents: &CFType = &still;
+    let contents: &AnyObject = contents.as_ref();
+    Some(contents.retain())
+}
+
+#[cfg(not(stills))]
+fn contents_of(image: &Image) -> Option<Retained<AnyObject>> {
+    let surface = crate::surface::surface_of(image)?;
+    let contents: &CFType = &surface;
+    let contents: &AnyObject = contents.as_ref();
+    Some(contents.retain())
+}
+
 impl ImageSurface {
     fn new(generation: u32, image: &Image) -> Option<Self> {
-        let (width, height) = (image.width(), image.height());
-        let surface = bgra_surface(width, height)?;
-        let options = IOSurfaceLockOptions::empty();
-        // SAFETY: a null seed is allowed.
-        if unsafe { surface.lock(options, std::ptr::null_mut()) } != 0 {
-            return None;
-        }
-        let stride = surface.bytes_per_row();
-        let base: NonNull<u8> = surface.base_address().cast();
-        for (row, texels) in image.pixels().chunks_exact(width as usize * 4).enumerate() {
-            // SAFETY: the locked surface has `height` rows of `stride` bytes, `width` texels each.
-            let line = unsafe {
-                std::slice::from_raw_parts_mut(base.as_ptr().add(row * stride), texels.len())
-            };
-            for (to, from) in line.chunks_exact_mut(4).zip(texels.chunks_exact(4)) {
-                to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
-            }
-        }
-        // SAFETY: the surface was locked above with these same options.
-        unsafe { surface.unlock(options, std::ptr::null_mut()) };
         Some(Self {
             generation,
-            surface,
-            size: (width, height),
+            contents: contents_of(image)?,
+            size: (image.width(), image.height()),
         })
     }
 
     fn show(&self, node: &CALayer, style: &ImageStyle) {
-        let contents: &CFType = &self.surface;
-        // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
-        unsafe { node.setContents(Some(contents.as_ref())) };
+        // SAFETY: the contents are a surface or an image, which a layer accepts.
+        unsafe { node.setContents(Some(&self.contents)) };
         let [x, y, width, height] = style.source.map(f64::from);
         let (x, width) = inset(x, width, f64::from(self.size.0));
         let (y, height) = inset(y, height, f64::from(self.size.1));

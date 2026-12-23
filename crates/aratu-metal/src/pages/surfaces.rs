@@ -10,7 +10,7 @@ use objc2_quartz_core::CALayer;
 
 use super::compose::{Texel, Texels, compose};
 use super::pictures::Pictures;
-use super::{MARGIN, PAGE_WIDTH, RunContent, RunPlace, region_texels};
+use super::{MARGIN, PAGE_WIDTH, RunContent, RunPlace, padded_texels};
 use crate::fence::Fence;
 use crate::surface::bgra_surface;
 
@@ -29,6 +29,10 @@ struct Page {
     used_texels: u64,
     locked: bool,
     closing: bool,
+}
+
+fn region_texels([_, _, width, height]: [u16; 4]) -> u64 {
+    padded_texels([width, height].map(u32::from))
 }
 
 impl Page {
@@ -173,7 +177,7 @@ impl Pages {
         self.pictures.place(picture).page
     }
 
-    pub(crate) fn show(&self, node: &CALayer, picture: u32, replace: bool) {
+    pub(crate) fn show(&mut self, node: &CALayer, picture: u32, replace: bool) {
         let place = self.pictures.place(picture);
         let Some(page) = &self.pages[place.page] else {
             return;
@@ -319,7 +323,7 @@ impl Pages {
 mod tests {
     use aratu_scene::Rgba;
 
-    use super::super::{RunGlyph, padded_texels};
+    use super::super::RunGlyph;
     use super::*;
 
     const RED: Rgba = Rgba::rgb(255, 0, 0);

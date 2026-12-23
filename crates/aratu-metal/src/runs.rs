@@ -218,7 +218,7 @@ impl Runs {
         }
     }
 
-    pub(crate) fn move_off_page(&mut self, page: usize, pages: &Pages) {
+    pub(crate) fn move_off_page(&mut self, page: usize, pages: &mut Pages) {
         for node in 0..self.nodes.len() {
             if self.pages[node] != Some(page) {
                 continue;
