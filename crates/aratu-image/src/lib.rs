@@ -269,6 +269,37 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_file_is_an_image_or_an_error() {
+        let texels: Vec<u8> = (0..24 * 16 * 4).map(|at| (at * 7) as u8).collect();
+        let png = png(24, 16, png::ColorType::Rgba, &texels);
+        for original in [&png, JPEG] {
+            aratu_damage::read_damaged(original, |copy| {
+                if let Ok(image) = decode(copy, Size::Within(12, 12), None) {
+                    let size = image.width() * image.height() * 4;
+                    assert_eq!(image.pixels().len(), size as usize);
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_small_file_cannot_ask_for_all_the_memory() {
+        let mut huge = png(1, 1, png::ColorType::Rgba, &[0; 4]);
+        huge[16..24].copy_from_slice(&[0, 0, 0xff, 0xff, 0, 0, 0xff, 0xff]);
+        let checksum = crc32(&huge[12..29]);
+        huge[29..33].copy_from_slice(&checksum.to_be_bytes());
+        assert!(decode(&huge, Size::Within(12, 12), None).is_err());
+    }
+
+    fn crc32(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0, |crc, byte| {
+            (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+                crc >> 1 ^ if crc & 1 == 1 { 0xedb8_8320 } else { 0 }
+            })
+        })
+    }
+
+    #[test]
     fn the_decoder_reports_each_request_and_wakes_its_owner() {
         use std::sync::atomic::{AtomicU32, Ordering};
 

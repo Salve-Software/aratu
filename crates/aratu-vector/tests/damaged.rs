@@ -1,0 +1,46 @@
+//! A damaged SVG is refused or drawn in part: it never panics nor takes long.
+
+use aratu_damage::read_damaged_text;
+use aratu_vector::{Drawing, Rasterizer};
+
+const EVERYTHING: &str = r##"<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <style>.line { stroke: #f00; stroke-width: 2 } .sun { fill: url(#light) }</style>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1" spreadMethod="reflect">
+      <stop offset="0" stop-color="#14948a" stop-opacity=".5"/><stop offset="100%" stop-color="blue"/>
+    </linearGradient>
+    <radialGradient id="light" cx="12" cy="12" r="8" fx="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="white"/><stop offset="1" stop-color="rgb(255, 128, 0)"/>
+    </radialGradient>
+    <symbol id="leaf" viewBox="0 0 8 8"><path d="M0 0c4 0 8 4 8 8-4 0-8-4-8-8z"/></symbol>
+  </defs>
+  <rect width="24" height="24" rx="3" fill="url(#sky)"/>
+  <circle class="sun" cx="12" cy="12" r="5"/>
+  <g class="line" transform="translate(2 1) rotate(45, 12, 12) scale(.8)" stroke-linejoin="round">
+    <path d="M2 2h20v20H2Z M4 4q8 2 8 8t8 8 M5 9a3 5 30 1 0 6-6A2 2 0 0 1 9 9" fill-rule="evenodd"/>
+    <polyline points="1,1 5,9 9,1" stroke-linecap="square" stroke-miterlimit="8"/>
+    <polygon points="0 0 8 0 8 4" opacity=".4"/>
+    <ellipse cx="5" cy="5" rx="4" ry="2" stroke-opacity="50%"/>
+    <line x1="1" y1="1" x2="9" y2="1"/>
+  </g>
+  <use href="#leaf" x="4" y="4" width="6" height="6" fill="green"/>
+</svg>"##;
+
+#[test]
+fn a_damaged_drawing_is_painted_or_refused() {
+    let whole = Drawing::parse(EVERYTHING).expect("a drawing");
+    assert_eq!((whole.shapes.len(), whole.gradients.len()), (8, 2));
+    read_damaged_text(EVERYTHING, |copy| {
+        let Some(drawing) = Drawing::parse(copy) else {
+            return;
+        };
+        let map = drawing.fit_in([32.0, 24.0]);
+        assert_eq!(drawing.paint(map, [32, 24]).len(), 32 * 24 * 4);
+        let mut rasterizer = Rasterizer::default();
+        drawing.outline(map, &mut rasterizer);
+        if let Some(mask) = rasterizer.mask(256) {
+            assert_eq!(mask.texels.len(), (mask.width * mask.height) as usize);
+        }
+    });
+}

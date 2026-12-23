@@ -177,6 +177,20 @@ mod tests {
     }
 
     #[test]
+    fn damaged_bytes_restore_what_can_be_read() {
+        forget();
+        let (name, count) = (saved("name", String::from("crab")), saved("count", 7));
+        let bytes = save();
+        forget();
+        aratu_damage::read_damaged(&bytes, |copy| {
+            restore(copy);
+            saved("name", String::new());
+            saved("count", 0);
+        });
+        assert!(name.is_alive() && count.is_alive());
+    }
+
+    #[test]
     fn invalid_bytes_restore_nothing() {
         forget();
         for bytes in [&[][..], &[9, 1, 2], &[FORMAT_VERSION, 200, 0, 0, 0, b'a']] {

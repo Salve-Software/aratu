@@ -158,6 +158,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-camera"
+version = "0.0.1"
+dependencies = [
+ "aratu-android",
+ "aratu-system",
+ "aratu-ui",
+ "block2 0.6.2",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "aratu-cli"
 version = "0.0.1"
 dependencies = [
@@ -182,6 +198,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-damage"
+version = "0.0.1"
+
+[[package]]
 name = "aratu-database"
 version = "0.0.1"
 dependencies = [
@@ -196,6 +216,9 @@ dependencies = [
 [[package]]
 name = "aratu-dev"
 version = "0.0.1"
+dependencies = [
+ "aratu-damage",
+]
 
 [[package]]
 name = "aratu-dylib"
@@ -224,6 +247,7 @@ dependencies = [
 name = "aratu-image"
 version = "0.0.1"
 dependencies = [
+ "aratu-damage",
  "aratu-scene",
  "aratu-vector",
  "png",
@@ -343,6 +367,7 @@ dependencies = [
 name = "aratu-text"
 version = "0.0.1"
 dependencies = [
+ "aratu-damage",
  "aratu-fonts",
  "aratu-image",
  "aratu-scene",
@@ -359,6 +384,7 @@ dependencies = [
 name = "aratu-ui"
 version = "0.0.1"
 dependencies = [
+ "aratu-damage",
  "aratu-image",
  "aratu-layout",
  "aratu-net",
@@ -376,6 +402,9 @@ dependencies = [
 [[package]]
 name = "aratu-vector"
 version = "0.0.1"
+dependencies = [
+ "aratu-damage",
+]
 
 [[package]]
 name = "aratu-vulkan"

@@ -13,6 +13,7 @@ publish = false
 aratu = { path = "crates/aratu" }
 aratu-android = { path = "crates/aratu-android" }
 aratu-components = { path = "crates/aratu-components" }
+aratu-damage = { path = "crates/aratu-damage" }
 aratu-database = { path = "crates/aratu-database" }
 aratu-dev = { path = "crates/aratu-dev" }
 aratu-dylib = { path = "crates/aratu-dylib" }

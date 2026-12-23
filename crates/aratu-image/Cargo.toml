@@ -16,6 +16,7 @@ thiserror.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]
+aratu-damage.workspace = true
 zune-jpeg.workspace = true
 
 [lints]

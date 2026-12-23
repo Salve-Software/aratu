@@ -18,6 +18,7 @@ unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]
+aratu-damage.workspace = true
 aratu-image.workspace = true
 
 [lints]

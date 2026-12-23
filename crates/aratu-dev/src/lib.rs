@@ -107,6 +107,20 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_message_is_an_error_or_another_message() {
+        let mut message = Vec::new();
+        let library = ToApp::Library(vec![7; 100]);
+        library
+            .write_to(&mut message)
+            .expect("a vector to write to");
+        aratu_damage::read_damaged(&message, |mut copy| {
+            if let Ok(ToApp::Library(bytes)) = ToApp::read_from(&mut copy) {
+                assert!(bytes.len() < 200);
+            }
+        });
+    }
+
+    #[test]
     fn a_message_of_another_version_is_an_error() {
         for bytes in [&[9, 0, 0, 0, 0][..], &[0, 255, 255, 255, 255]] {
             let error = ToApp::read_from(&mut &*bytes).expect_err("not a message");
