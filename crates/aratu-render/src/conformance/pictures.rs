@@ -224,6 +224,24 @@ pub fn a_picture_of_a_removed_image_draws_nothing<S: TestBackend>() {
     assert_eq!(stage.screenshot(Rgba::BLACK).at(4, 4), Rgba::BLACK);
 }
 
+pub fn a_removed_picture_gets_no_size_from_the_stretch_of_its_layer<S: TestBackend>() {
+    let Some(mut stage) = S::open(32, 32, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quadrant_image(&mut scene, 255);
+    let layer = scene.push_layer();
+    let rect = Rect::new(20.0, 20.0, 8.0, 8.0);
+    let gone = scene[layer].pictures.insert(rect, whole(image));
+    scene[layer].pictures.insert(rect, whole(image));
+    scene[layer].pictures.remove(gone);
+    scene[layer].set_stretch([4.0, 4.0]);
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(Rgba::BLACK);
+    assert_eq!(shot.at(1, 1), Rgba::BLACK, "where a free slot is");
+    assert_eq!(shot.at(30, 30), WHITE, "the other is larger");
+}
+
 pub fn a_layer_fades_and_clips_its_pictures<S: TestBackend>() {
     let Some(mut stage) = S::open(64, 64, 1.0) else {
         return;
