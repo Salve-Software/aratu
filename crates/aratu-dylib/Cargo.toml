@@ -10,6 +10,7 @@ publish.workspace = true
 crate-type = ["dylib"]
 
 [features]
+auth = ["dep:aratu-auth"]
 camera = ["dep:aratu-camera"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
@@ -18,6 +19,7 @@ system = ["dep:aratu-system"]
 web = ["dep:aratu-web"]
 
 [dependencies]
+aratu-auth = { workspace = true, optional = true }
 aratu-camera = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }

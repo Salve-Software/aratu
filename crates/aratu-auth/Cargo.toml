@@ -1,0 +1,28 @@
+[package]
+name = "aratu-auth"
+description = "Signing in with a page in the browser of the system."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+
+[dependencies]
+aratu-ui.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+aratu-system.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+block2 = "0.6"
+objc2.workspace = true
+objc2-foundation.workspace = true
+
+[lints]
+workspace = true

@@ -5,6 +5,8 @@
 
 mod client;
 
+#[cfg(feature = "auth")]
+use aratu_auth as _;
 #[cfg(feature = "camera")]
 use aratu_camera as _;
 #[cfg(feature = "components")]
