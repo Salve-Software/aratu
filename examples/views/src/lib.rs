@@ -79,11 +79,12 @@ fn page(title: &'static str, html: &str) -> Element {
 }
 
 fn paragraphs(count: usize) -> String {
-    let head = "<meta name=viewport content='width=device-width'>";
-    let style = "margin:12px;font:16px sans-serif;background:#fef3c7";
+    let head = "<meta name=viewport content='width=device-width'><style>
+        body { margin: 12px; font: 16px sans-serif; background: #fef3c7; color: #451a03 }
+        @media (prefers-color-scheme: dark) { body { background: #451a03; color: #fef3c7 } }
+    </style>";
     let lines = (1..=count).map(|line| format!("<p>Line {line}</p>"));
-    let start = format!("{head}<body style='{style}'>");
-    iter::once(start).chain(lines).collect()
+    iter::once(head.into()).chain(lines).collect()
 }
 
 aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

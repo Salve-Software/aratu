@@ -242,10 +242,10 @@ impl Bridge {
         self.send(jni_str!("leaveApp"), jni_sig!("()V"), &[]);
     }
 
-    /// Sets whether the icons of the system bars are dark, for a light background.
-    pub fn set_dark_bar_icons(&self, dark: bool) {
-        let dark = [JValue::Bool(dark)];
-        self.send(jni_str!("setDarkBarIcons"), jni_sig!("(Z)V"), &dark);
+    /// Sets the theme of the native views and dialogs made from now on, and the icons of the bars.
+    pub fn set_appearance(&self, is_dark: bool, has_dark_bar_icons: bool) {
+        let appearance = [is_dark, has_dark_bar_icons].map(JValue::Bool);
+        self.send(jni_str!("setAppearance"), jni_sig!("(ZZ)V"), &appearance);
     }
 
     /// Returns the font scale that the user chose, or 1 if it is unknown.

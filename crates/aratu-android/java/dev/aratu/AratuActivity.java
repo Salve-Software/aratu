@@ -258,13 +258,18 @@ public final class AratuActivity extends NativeActivity {
         return getResources().getConfiguration().fontScale;
     }
 
-    void setDarkBarIcons(boolean dark) {
-        runOnUiThread(() -> {
+    // A web view reads whether the theme is dark when it gets the configuration.
+    void setAppearance(boolean isDark, boolean hasDarkBarIcons) {
+        asyncHandler.post(() -> {
+            setTheme(isDark
+                    ? android.R.style.Theme_DeviceDefault_NoActionBar
+                    : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+            nativeViews.dispatchConfiguration();
             WindowInsetsController bars = getWindow().getInsetsController();
             int darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             if (bars != null) {
-                bars.setSystemBarsAppearance(dark ? darkIcons : 0, darkIcons);
+                bars.setSystemBarsAppearance(hasDarkBarIcons ? darkIcons : 0, darkIcons);
             }
         });
     }

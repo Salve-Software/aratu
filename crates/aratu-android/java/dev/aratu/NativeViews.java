@@ -2,6 +2,7 @@ package dev.aratu;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.os.Build;
@@ -167,6 +168,13 @@ final class NativeViews {
     void onClosed(NativeViewHost host) {
         if (touched == host) {
             touched = null;
+        }
+    }
+
+    void dispatchConfiguration() {
+        Configuration configuration = activity.getResources().getConfiguration();
+        for (NativeViewHost host : hosts.values()) {
+            host.root.dispatchConfigurationChanged(configuration);
         }
     }
 

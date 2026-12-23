@@ -93,7 +93,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         failure: None,
         text_scale: 1.0,
     };
-    runner.update_bar_icons();
+    runner.update_appearance();
     runner.text_scale = runner
         .bridge
         .as_ref()
@@ -219,10 +219,11 @@ impl<A: App> Runner<A> {
         config.appearance_in(self.system_appearance())
     }
 
-    fn update_bar_icons(&self) {
-        let background = self.session.config().background_in(self.appearance());
+    fn update_appearance(&self) {
+        let appearance = self.appearance();
+        let background = self.session.config().background_in(appearance);
         if let Some(bridge) = &self.bridge {
-            bridge.set_dark_bar_icons(is_light(background));
+            bridge.set_appearance(appearance == Appearance::Dark, is_light(background));
         }
     }
 
@@ -260,7 +261,7 @@ impl<A: App> Runner<A> {
                 self.resize();
             }
             MainEvent::ConfigChanged { .. } => {
-                self.update_bar_icons();
+                self.update_appearance();
                 if let Some(bridge) = &self.bridge {
                     self.text_scale = bridge.font_scale();
                 }
