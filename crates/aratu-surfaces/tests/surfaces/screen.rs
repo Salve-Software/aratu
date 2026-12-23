@@ -1,7 +1,7 @@
 //! A compositor in memory, which puts its surfaces together when a test looks at the screen.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::rc::Rc;
 
@@ -78,7 +78,9 @@ pub(crate) struct Screen {
     places: BTreeMap<GroupId, GroupPlace>,
     tiles: BTreeMap<TileId, (Area, Shown)>,
     made: u32,
+    replaced: VecDeque<Vec<Shown>>,
     pub(crate) counts: Counts,
+    pub(crate) frames_held: usize,
 }
 
 impl Screen {
@@ -217,6 +219,7 @@ impl Compositor for Screen {
     }
 
     fn commit(&mut self) {
+        let mut replaced = Vec::new();
         for told in std::mem::take(&mut self.told) {
             match told {
                 Told::Place(group, place) => drop(self.places.insert(group, place)),
@@ -230,11 +233,14 @@ impl Compositor for Screen {
                         Some(shown) => self.tiles.insert(tile, shown),
                         None => self.tiles.remove(&tile),
                     };
-                    if let Some((_, before)) = before {
-                        before.hold(-1);
-                    }
+                    replaced.extend(before.map(|(_, before)| before));
                 }
             }
+        }
+        self.replaced.push_back(replaced);
+        while self.replaced.len() > self.frames_held {
+            let free = self.replaced.pop_front().into_iter().flatten();
+            free.for_each(|shown| shown.hold(-1));
         }
     }
 }

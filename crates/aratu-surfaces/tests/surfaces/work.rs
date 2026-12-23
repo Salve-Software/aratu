@@ -73,6 +73,26 @@ fn a_row_that_changes_is_drawn_alone() {
 }
 
 #[test]
+fn a_row_is_drawn_alone_also_when_the_system_reads_buffers_for_longer() {
+    let mut window = Window::new();
+    window.tree.compositor_mut().frames_held = 1;
+    window.add_page();
+    let (list, rows) = window.add_list(9);
+    window.frame();
+    let (mut drawn, mut made) = (Vec::new(), 0);
+    for shade in 1..=8 {
+        let style = QuadStyle::fill(Rgba::rgb(20 * shade, 0, 0)).radius(6.0);
+        window.scene[list].quads.set_style(rows[1], style);
+        let (work, told) = window.frame();
+        drawn.push(work.pixels);
+        made += told.buffers;
+    }
+    let row = 304 * 42;
+    assert!(drawn[2..].iter().all(|pixels| *pixels <= row), "{drawn:?}");
+    assert_eq!(made, 2, "three buffers take turns");
+}
+
+#[test]
 fn a_field_that_the_layout_moves_with_its_text_stays_in_the_page() {
     let mut window = Window::new();
     let page = window.add_page();

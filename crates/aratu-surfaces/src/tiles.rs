@@ -8,6 +8,7 @@ use crate::compositor::{Compositor, TileContent};
 // Buffers have sides of whole steps, so that one can be used again after what it shows grows.
 const SIDE_STEP: i32 = 64;
 const MOST_SPARE_BUFFERS: usize = 3;
+const MOST_HELD_BY_THE_SYSTEM: usize = 3;
 
 pub(crate) struct SpareBuffers<B>(Vec<([u32; 2], B)>);
 
@@ -54,7 +55,7 @@ pub(crate) struct Tile<C: Compositor> {
     pub(crate) damage: Area,
     surface: Option<C::Tile>,
     face: Face<C::Buffer>,
-    back: Option<Sheet<C::Buffer>>,
+    backs: Vec<Sheet<C::Buffer>>,
     is_shown: bool,
 }
 
@@ -97,7 +98,7 @@ impl<C: Compositor> Tile<C> {
             cell,
             surface: None,
             face: Face::Nothing,
-            back: None,
+            backs: Vec::new(),
             is_shown: false,
         }
     }
@@ -139,11 +140,11 @@ impl<C: Compositor> Tile<C> {
         if let Face::Sheet(old) = std::mem::replace(&mut self.face, face) {
             brush.spare.put(old.area.size(), old.buffer);
         }
-        self.drop_back(brush.spare);
+        self.drop_backs(brush.spare);
         Ok(())
     }
 
-    // The buffer on the screen cannot be drawn into. The one before it can, and lacks little.
+    // The buffer on the screen cannot be drawn into. Those before it can, and lack little.
     fn sheet_for(
         &mut self,
         content: &Area,
@@ -157,29 +158,24 @@ impl<C: Compositor> Tile<C> {
         let kept = front.as_ref().map(|front| front.area.clone());
         let kept = kept.filter(|area| has_room(area, content, &self.cell));
         let area = kept.unwrap_or_else(|| fitted(content, &self.cell));
-        let candidates = match front {
-            Some(front) if self.is_shown => {
-                let before = self.back.replace(front);
-                [before, None]
-            }
-            front => [front, self.back.take()],
-        };
-        if let Some(back) = &mut self.back {
-            back.stale = back.stale.around(damage).within(&back.area);
+        self.backs.extend(front);
+        for back in self.backs.extract_if(.., |back| back.area != area) {
+            brush.spare.put(back.area.size(), back.buffer);
         }
-        let mut found = None;
-        for mut sheet in candidates.into_iter().flatten() {
-            if found.is_none() && sheet.area == area && brush.compositor.is_free(&sheet.buffer) {
-                sheet.stale = sheet.stale.around(damage).within(&area);
-                found = Some(sheet);
-            } else {
-                brush.spare.put(sheet.area.size(), sheet.buffer);
-            }
-        }
-        if let Some(sheet) = found {
-            return Ok(sheet);
+        for back in &mut self.backs {
+            back.stale = back.stale.around(damage).within(&area);
         }
         let compositor = &mut *brush.compositor;
+        let free = (self.backs.iter().enumerate())
+            .filter(|(_, back)| compositor.is_free(&back.buffer))
+            .min_by_key(|(_, back)| pixels_in(&back.stale));
+        if let Some((at, _)) = free {
+            return Ok(self.backs.remove(at));
+        }
+        if self.backs.len() > MOST_HELD_BY_THE_SYSTEM {
+            let oldest = self.backs.remove(0);
+            brush.spare.put(oldest.area.size(), oldest.buffer);
+        }
         let spare = (brush.spare).take(area.size(), |buffer| compositor.is_free(buffer));
         Ok(Sheet {
             buffer: spare.map_or_else(|| compositor.create_buffer(area.size()), Ok)?,
@@ -231,14 +227,14 @@ impl<C: Compositor> Tile<C> {
         if let Some(surface) = self.surface.take() {
             compositor.remove_tile(surface);
         }
-        self.drop_back(spare);
+        self.drop_backs(spare);
         if let Face::Sheet(sheet) = self.face {
             spare.put(sheet.area.size(), sheet.buffer);
         }
     }
 
-    pub(crate) fn drop_back(&mut self, spare: &mut SpareBuffers<C::Buffer>) {
-        if let Some(back) = self.back.take() {
+    pub(crate) fn drop_backs(&mut self, spare: &mut SpareBuffers<C::Buffer>) {
+        for back in self.backs.drain(..) {
             spare.put(back.area.size(), back.buffer);
         }
     }

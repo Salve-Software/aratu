@@ -318,7 +318,7 @@ impl<C: Compositor> SurfaceTree<C> {
             self.show_scene()?;
         }
         for tile in self.groups.iter_mut().flat_map(|group| &mut group.tiles) {
-            tile.drop_back(&mut self.spare);
+            tile.drop_backs(&mut self.spare);
         }
         self.spare.clear();
         Ok(())

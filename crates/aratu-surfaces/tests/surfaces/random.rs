@@ -117,6 +117,7 @@ fn an_app_used_at_random_looks_as_if_drawn_whole() {
     for seed in 1..=4 {
         let mut random = Random(seed);
         let mut app = App::new();
+        app.window.tree.compositor_mut().frames_held = seed as usize % 3;
         app.window.frame();
         for _ in 0..80 {
             for _ in 0..=random.below(3) {
