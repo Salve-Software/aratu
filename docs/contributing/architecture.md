@@ -26,7 +26,8 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-ui`            | elements, gestures, lists, animation, text input              | shell, text, layout… |
 | `aratu-components`    | buttons, fields, sheets, tabs… with one theme                 | ui                   |
 | `aratu-web`           | the web view of the system as an element                      | ui, android          |
-| `aratu-system`        | links, sharing, clipboard, photos, values kept on the disk    | ui, android          |
+| `aratu-system`        | links, sharing, clipboard, photos, kept values and secrets    | ui, android          |
+| `aratu-auth`          | signing in with the browser of the system                     | ui, android          |
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
 | `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |

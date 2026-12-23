@@ -214,7 +214,7 @@ The goals beyond the phases:
 - [ ] An inspector of elements, over the running app
 - [x] Ready-made components: buttons, fields, switches, sliders, tabs, sheets, dialogs, menus
 - [ ] A gallery with every component beside its code
-- [ ] A short guide: install, a first screen, state, lists, navigation, publishing
+- [x] A short guide: install, a first screen, state, lists, navigation, publishing (`docs/GUIDE.md`)
 - [ ] A policy of versions, so that the API does not break without a notice
 - [x] What each frame did in the systems' own traces, Perfetto and Instruments (ADR-0048)
 

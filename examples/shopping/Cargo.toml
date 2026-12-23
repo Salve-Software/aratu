@@ -1,0 +1,22 @@
+[package]
+name = "shopping"
+description = "A shopping list in three screens: the app that docs/GUIDE.md builds."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu]
+name = "Shopping"
+identifier = "dev.aratu.shopping"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
+
+[package.metadata.aratu.android]
+permissions = ["android.permission.INTERNET"]
+
+[dependencies]
+aratu = { workspace = true, features = ["components", "system"] }
+serde.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,97 @@
+use aratu::net::{Response, respond_with};
+use aratu::{Headless, Key, Modifiers};
+
+use super::app;
+
+fn open() -> Headless {
+    Headless::new(390.0, 844.0, 2.0, app)
+}
+
+fn add(app: &mut Headless, name: &str) {
+    app.tap("Add an item");
+    app.type_text(name);
+    app.press_key(Key::Enter, Modifiers::default());
+    app.settle();
+}
+
+#[test]
+fn an_item_is_added_edited_and_bought() {
+    let mut app = open();
+    add(&mut app, "Milk");
+    add(&mut app, "Bread");
+    assert!(app.find("2 to buy").is_some());
+
+    app.tap("Edit");
+    app.settle();
+    app.tap("+");
+    app.tap("+");
+    assert!(app.go_back());
+    app.settle();
+    app.tap("3 × Milk");
+    app.settle();
+    assert!(app.find("1 to buy").is_some());
+}
+
+#[test]
+fn what_is_bought_can_be_hidden() {
+    let mut app = open();
+    add(&mut app, "Milk");
+    app.tap("Milk");
+    app.tap("Settings");
+    app.settle();
+    app.tap("Hide what is bought");
+    app.go_back();
+    app.settle();
+    assert!(app.find("Milk").is_none());
+}
+
+#[test]
+fn a_list_is_imported_from_an_address() {
+    respond_with(|request| {
+        assert_eq!(request.url, "https://tide.example/list.json");
+        Ok(Response {
+            status: 200,
+            body: br#"["Coffee", "Mangoes"]"#.to_vec(),
+            ..Response::default()
+        })
+    });
+    let mut app = open();
+    app.tap("Settings");
+    app.settle();
+    app.tap("Import a list");
+    app.type_text("https://tide.example/list.json");
+    app.tap("Import");
+    app.settle();
+    assert!(app.find("2 items added").is_some());
+    app.go_back();
+    app.settle();
+    assert!(app.find("Mangoes").is_some());
+}
+
+#[test]
+fn the_guide_quotes_this_app() {
+    let guide = include_str!("../../../docs/GUIDE.md");
+    let sources = [
+        include_str!("lib.rs"),
+        include_str!("item.rs"),
+        include_str!("list.rs"),
+        include_str!("settings.rs"),
+        include_str!("store.rs"),
+        include_str!("tests.rs"),
+    ];
+    let unindented = |code: &str| -> String {
+        let lines = code.lines().map(str::trim);
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let sources = sources.map(unindented);
+    let quotes = guide.split("```rust\n").skip(1);
+    let quotes: Vec<_> = quotes
+        .map(|rest| rest.split("\n```").next().unwrap_or(""))
+        .collect();
+    assert!(quotes.len() > 8);
+    for quote in quotes {
+        let code = unindented(quote);
+        let is_quoted = sources.iter().any(|source| source.contains(&code));
+        assert!(is_quoted, "not in the app anymore:\n{quote}");
+    }
+}

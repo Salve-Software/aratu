@@ -35,12 +35,18 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
 - **Navigation.** A stack of screens with the back gesture of each platform.
 - **Images.** The formats that the system decodes, from memory, files or URLs, decoded at the size
   they are shown.
+- **Components.** Buttons, fields, switches, sliders, tabs, sheets, dialogs, menus, a calendar and
+  more in `aratu-components`, with one theme.
 - **Async.** Futures that run on the UI thread and are cancelled with the component that started
-  them, background work, timers and HTTP through the system.
+  them, background work, timers, HTTP through the system, streamed answers and WebSockets.
+- **Services.** Notifications, the camera, sharing, haptics, the clipboard, photos, sign-in with the
+  browser, secrets, and SQLite with queries that follow the data.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
+- **Tool.** `aratu new`, `aratu run` with several devices and reloading in half a second, and
+  `aratu build`.
 
 ## Example
 
@@ -84,6 +90,9 @@ effect(move || {
 
 The effect runs again for each letter, which cancels the search that it started before.
 
+[`docs/GUIDE.md`](docs/GUIDE.md) builds a first app with three screens, from the installation to the
+tests.
+
 ## Running
 
 Aratu needs stable Rust, 1.95 or newer.
@@ -97,6 +106,10 @@ cargo run --release -p list        # 10,000 rows; -- --help for the other kinds 
 cargo run --release -p photo       # a picture to zoom; -- --file photo.jpg for yours
 cargo run --release -p search      # filters 100,000 names as you type
 cargo run --release -p tasks       # a to-do list with swipe to delete
+cargo run --release -p shopping    # the app of the guide
+cargo run --release -p components  # every ready-made component
+cargo run --release -p notes       # notes in a database
+cargo run --release -p services    # notifications, camera, sign in, sharing and secrets
 ```
 
 On the iOS simulator or on Android, which needs the SDK and the NDK, with reloading when a file is
@@ -212,24 +225,32 @@ scenes and in the list.
 
 ## Crates
 
-| Crate            | Contents                                                    |
-| ---------------- | ----------------------------------------------------------- |
-| `aratu-ui`       | elements, state, gestures, animation and lists              |
-| `aratu-web`      | the web view                                                |
-| `aratu-shell`    | windows, input and frame scheduling on each platform        |
-| `aratu-layout`   | incremental flexbox                                         |
-| `aratu-reactive` | signals, memos and effects                                  |
-| `aratu-text`     | shaping, line breaking and glyph rasterization              |
-| `aratu-fonts`    | font files, and the font functions of each platform         |
-| `aratu-vector`   | paths, strokes, SVG and gradients                           |
-| `aratu-image`    | image decoding on worker threads                            |
-| `aratu-net`      | the HTTP interface, and its conformance tests               |
-| `aratu-scene`    | the retained scene and what changed in it                   |
-| `aratu-render`   | the renderer and its shaders, for any GPU API               |
-| `aratu-metal`    | Metal and Core Animation, and the UIKit and AppKit hosts    |
-| `aratu-vulkan`   | Vulkan, for Android                                         |
-| `aratu-wgpu`     | wgpu, for Linux and Windows                                 |
-| `aratu-android`  | the Android activity, in Java, and its bridge               |
+| Crate | Contents |
+| --- | --- |
+| `aratu` | what an app depends on |
+| `aratu-ui` | elements, state, gestures, animation, lists, requests |
+| `aratu-components` | the ready-made components and their theme |
+| `aratu-system` | links, sharing, the clipboard, photos, values and secrets kept on the device |
+| `aratu-auth` | signing in with the browser of the system |
+| `aratu-camera` | the camera, live and for photos |
+| `aratu-database` | SQLite, with live queries |
+| `aratu-notifications` | notifications of the app itself |
+| `aratu-web` | the web view |
+| `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |
+| `aratu-shell` | windows, input and frame scheduling on each platform |
+| `aratu-layout` | incremental flexbox |
+| `aratu-reactive` | signals, memos and effects |
+| `aratu-text` | shaping, line breaking and glyph rasterization |
+| `aratu-fonts` | font files, and the font functions of each platform |
+| `aratu-vector` | paths, strokes, SVG and gradients |
+| `aratu-image` | image decoding on worker threads |
+| `aratu-net` | the HTTP and WebSocket interface, its protocol and its conformance tests |
+| `aratu-scene` | the retained scene and what changed in it |
+| `aratu-render` | the renderer and its shaders, for any GPU API |
+| `aratu-metal` | Metal and Core Animation, and the UIKit and AppKit hosts |
+| `aratu-vulkan` | Vulkan, for Android |
+| `aratu-wgpu` | wgpu, for Linux and Windows |
+| `aratu-android` | the Android activity, in Java, and its bridge |
 
 Design decisions are in [`docs/adrs/`](docs/adrs), and code conventions in
 [`docs/contributing/`](docs/contributing).

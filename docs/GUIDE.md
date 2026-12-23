@@ -1,0 +1,256 @@
+# A first app
+
+This guide builds a shopping list with three screens, for iOS, Android and the desktop. The finished
+app is [`examples/shopping`](../examples/shopping), and every piece of code here is taken from it.
+
+It assumes that you know Rust, and nothing about Aratu.
+
+## 1. Install
+
+You need stable Rust, 1.95 or newer. For phones you also need
+
+- iOS: a Mac with Xcode, and `rustup target add aarch64-apple-ios-sim`
+- Android: the SDK with the NDK, a JDK, and `rustup target add aarch64-linux-android`
+
+Aratu is not published yet. Clone the repository and install its tool from there:
+
+```sh
+cargo install --path crates/aratu-cli
+aratu doctor
+```
+
+`aratu doctor` lists what it found for each platform, and what is missing.
+
+## 2. Create and run
+
+```sh
+aratu new shopping
+cd shopping
+aratu run
+```
+
+A window opens with a small app. Change a text in `src/lib.rs` and save: the running app takes the
+new code in less than a second. `aratu run ios android` runs it on both phones at the same time.
+
+The app is a library, so that phones can load it. `src/lib.rs` has its entry point, and `Cargo.toml`
+its name, identifier and icon. This app uses the ready-made components and the disk, which are
+features, and `serde` for what is kept:
+
+```toml
+[dependencies]
+aratu = { path = "…", features = ["components", "system"] }
+serde = { version = "1", features = ["derive"] }
+```
+
+## 3. Describe a screen
+
+An interface is a tree of elements, made by functions. `column` and `row` arrange their children as
+flexbox does, and the components are made of them:
+
+```rust
+let fields = card()
+    .child(text_field(name).label("Name"))
+    .child(stepper)
+    .child(button("Remove").kind(ButtonKind::Danger).on_tap(remove));
+```
+
+There are no classes and no macros: a component of your own is a function that returns an `Element`.
+`examples/components` shows all the ready-made ones.
+
+Sizes are in points. An element takes its content's size, or a share of the free space with `flex`.
+`safe_area` is what the notch, the bars and the keyboard cover, and it changes with them:
+
+```rust
+let items = scroll()
+    .flex(1.0)
+    .padding_edges(|| Insets {
+        top: 0.0,
+        ..safe_area()
+    })
+```
+
+## 4. Change it
+
+A `signal` is a value that the interface follows. Give an element a closure instead of a value, and
+the closure runs again whenever a signal that it reads changes:
+
+```rust
+.child(small("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))
+.child(body(move || count.get().to_string()))
+.child(small("+").on_tap(move || count.update(|count| *count += 1)));
+```
+
+Three things to know:
+
+- **The function of a component runs once.** Only its closures run again, so read signals inside of
+  them. `body(count.get().to_string())` would show the first value forever.
+- Signals are `Copy`, and belong to the element that was being built. They end with it.
+- `memo` is a value made from others, computed when one of them changes. `effect` runs code when a
+  signal changes, for what is not on the screen.
+
+```rust
+let left =
+    memo(|| store::items().with(|items| items.iter().filter(|item| !item.is_bought).count()));
+```
+
+## 5. Keep it
+
+`persisted` is a signal that is kept on the disk. The same key gives the same signal everywhere, so
+this is all of the app's store:
+
+```rust
+pub(crate) fn items() -> Signal<Vec<Item>> {
+    persisted("items", Vec::new())
+}
+```
+
+```rust
+pub(crate) fn edit(id: u64, change: impl FnOnce(&mut Item)) {
+    items().update(|items| {
+        if let Some(item) = items.iter_mut().find(|item| item.id == id) {
+            change(item);
+        }
+    });
+}
+```
+
+An app with thousands of rows wants a database: see `examples/notes`, where a query is a signal too.
+Tokens and passwords go in `secret`, which the system encrypts.
+
+## 6. Show a list
+
+`each` makes one child for each item, and tells them apart by a key. When the items change, it adds,
+moves and removes only what is different:
+
+```rust
+.each(
+    visible_items,
+    |item| item.id,
+    move |item| row(item.id, screens),
+);
+```
+
+A child is built once for its key, so it reads its item through a signal:
+
+```rust
+fn row(id: u64, screens: Stack<Screen>) -> Element {
+    let item = memo(move || store::find(id).unwrap_or_default());
+    let edit = icon_button(EDIT, "Edit", move || screens.push(Screen::Item(id)));
+    let row = list_row(move || item::title_of(&item.get()))
+        .trailing(edit)
+        .on_tap(move || store::edit(id, |item| item.is_bought = !item.is_bought));
+```
+
+For more than some hundreds of rows use `list`, which mounts only the ones near the visible part.
+
+## 7. Go from screen to screen
+
+Screens are the values of an enum, on a stack:
+
+```rust
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum Screen {
+    List,
+    Item(u64),
+    Settings,
+}
+
+fn app() -> Element {
+    let screens = Stack::saved("screens", Screen::List);
+    stack(screens, move |screen| match screen {
+        Screen::List => list::screen(screens),
+        Screen::Item(id) => item::screen(screens, id),
+        Screen::Settings => settings::screen(screens),
+    })
+}
+```
+
+`screens.push` opens one and `screens.pop` goes back. The gestures and buttons of each phone work by
+themselves. `saved` keeps the open screens when the system ends the app out of sight, and also when
+`aratu run` reloads it, so you stay where you are while you work.
+
+## 8. Ask a server
+
+`fetch` sends a request through the system. It is a future, and `spawn` runs futures on the thread
+of the interface, where they can set signals:
+
+```rust
+async fn import(address: String) -> Result<usize> {
+    let names: Vec<String> = fetch(address).await?.json()?;
+    for name in &names {
+        store::add(name);
+    }
+    Ok(names.len())
+}
+```
+
+```rust
+let load = move || {
+    is_loading.set(true);
+    spawn(async move {
+        result.set(match import(address.get_untracked()).await {
+            Ok(count) => format!("{count} items added"),
+            Err(error) => error.to_string(),
+        });
+        is_loading.set(false);
+    });
+};
+```
+
+A future ends with the element that spawned it: leaving the screen cancels the request. Work that
+takes long goes to another thread with `background`, which is awaited in the same way.
+
+On Android the app has to ask for the network in its `Cargo.toml`:
+
+```toml
+[package.metadata.aratu.android]
+permissions = ["android.permission.INTERNET"]
+```
+
+## 9. Test it
+
+`Headless` runs the app without a window, and is driven like a user. Servers and permissions answer
+what the test tells them:
+
+```rust
+#[test]
+fn what_is_bought_can_be_hidden() {
+    let mut app = open();
+    add(&mut app, "Milk");
+    app.tap("Milk");
+    app.tap("Settings");
+    app.settle();
+    app.tap("Hide what is bought");
+    app.go_back();
+    app.settle();
+    assert!(app.find("Milk").is_none());
+}
+```
+
+It finds elements by what a screen reader would say, so an app that is tested this way is also one
+that can be used with VoiceOver and TalkBack.
+
+## 10. Build it
+
+```sh
+aratu build android
+aratu build ios
+aratu build desktop
+```
+
+Each prints the path of the result: an `.apk`, an app for the iOS simulator, or an app for the Mac.
+Builds for the stores, signed, do not exist yet.
+
+## Where to look next
+
+| To | Use | Example |
+| --- | --- | --- |
+| pick from the ready-made controls | feature `components` | `components` |
+| animate | `spring`, `animate`, `Transition`, `animate_layout` | `cards` |
+| handle drags and pinches | `on_pan`, `on_pinch` | `photo` |
+| show a long list, or one with sections | `list`, `measured_list`, `section_list` | `list`, `mail` |
+| keep rows in a database | feature `database` | `notes` |
+| notify, take photos, share, sign in | features `notifications`, `camera`, `system`, `auth` | `services` |
+| read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket` | |
+| show a web page or a view of the system | feature `web`, `native` | `browser` |
+| know why something works as it does | [`docs/adrs`](adrs) | |
