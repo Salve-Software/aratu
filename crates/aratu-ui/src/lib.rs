@@ -1,13 +1,5 @@
 //! Reactive user interfaces: elements, layout, gestures, animations and lists.
 
-#![cfg_attr(
-    target_os = "android",
-    allow(
-        clippy::missing_const_for_thread_local,
-        reason = "the macro expands to it where thread locals are not native"
-    )
-)]
-
 mod animation;
 mod back;
 mod background;

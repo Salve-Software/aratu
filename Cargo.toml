@@ -85,6 +85,8 @@ return_self_not_must_use = "allow"
 many_single_char_names = "allow"
 similar_names = "allow"
 unreadable_literal = "allow"
+# On Android `thread_local!` expands to what it flags, also with `const`.
+missing_const_for_thread_local = "allow"
 # Each of these flags correct code more often than wrong code.
 items_after_statements = "allow"
 match_same_arms = "allow"
