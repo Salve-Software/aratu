@@ -41,7 +41,7 @@ use macos as platform;
 pub use directories::{cache_directory, data_directory};
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
-pub use ios::present;
+pub use ios::{key_window, present};
 pub use permission::{Permission, answer_requests_with, open_settings};
 #[doc(hidden)]
 pub use permission::{ServicePermission, request_permission};

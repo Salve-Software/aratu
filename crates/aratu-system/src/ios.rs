@@ -55,12 +55,13 @@ pub fn present(shown: &AnyObject) {
     }
 }
 
-fn top_controller() -> Option<Retained<AnyObject>> {
+/// Returns the window that has the keyboard, for the crates with other services.
+pub fn key_window() -> Option<Retained<AnyObject>> {
     // SAFETY: the getters exist and may return nil, and this is the main thread.
     unsafe {
         let scenes: Retained<AnyObject> = msg_send![&*application(), connectedScenes];
         let scenes: Retained<NSArray<AnyObject>> = msg_send![&*scenes, allObjects];
-        let window = scenes.iter().find_map(|scene| {
+        scenes.iter().find_map(|scene| {
             let has_windows: bool = msg_send![&*scene, isKindOfClass: class!(UIWindowScene)];
             let window: Option<Retained<AnyObject>> = if has_windows {
                 msg_send![&*scene, keyWindow]
@@ -68,8 +69,15 @@ fn top_controller() -> Option<Retained<AnyObject>> {
                 None
             };
             window
-        });
-        let mut top: Option<Retained<AnyObject>> = msg_send![&*window?, rootViewController];
+        })
+    }
+}
+
+fn top_controller() -> Option<Retained<AnyObject>> {
+    let window = key_window()?;
+    // SAFETY: the getters exist and may return nil, and this is the main thread.
+    unsafe {
+        let mut top: Option<Retained<AnyObject>> = msg_send![&*window, rootViewController];
         while let Some(controller) = &top {
             let above: Option<Retained<AnyObject>> =
                 msg_send![&**controller, presentedViewController];
