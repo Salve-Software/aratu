@@ -13,6 +13,7 @@ pub mod images;
 mod native_views;
 mod natives;
 pub mod net;
+mod permissions;
 pub mod trace;
 mod window;
 
@@ -27,6 +28,7 @@ pub use native_views::{
     NativeView, NativeViewPlacement, Touch, TouchOpening, TouchPointer, ViewHandle,
 };
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
+pub use permissions::{PermissionState, open_settings, permission_state, request_permissions};
 pub use window::Window;
 
 /// Runs a function on the main thread as soon as the process starts, before the activity.

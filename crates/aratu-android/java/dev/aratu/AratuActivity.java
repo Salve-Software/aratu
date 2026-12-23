@@ -5,10 +5,12 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.view.SurfaceHolder;
@@ -113,6 +115,15 @@ public final class AratuActivity extends NativeActivity {
         requests.requestPermissions(names, onAnswer);
     }
 
+    int permissionState(String[] names) {
+        return requests.permissionState(names);
+    }
+
+    void openSettings() {
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", getPackageName(), null)));
+    }
+
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
@@ -122,7 +133,7 @@ public final class AratuActivity extends NativeActivity {
     @Override
     public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
         super.onRequestPermissionsResult(code, names, answers);
-        requests.answerPermissions(code, answers);
+        requests.answerPermissions(code, names, answers);
     }
 
     @Override
