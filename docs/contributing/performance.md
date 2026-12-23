@@ -8,7 +8,9 @@ explains why.
 
 The goal is 120 Hz on every platform (ADR-0075), and a frame that takes longer is a defect.
 
-- **Android:** start the emulator with `-no-snapshot -vsync-rate 120`. It shows 60 Hz otherwise.
+- **Android:** start the emulator with `-no-snapshot -vsync-rate 120 -gpu host`. Without them it
+  shows 60 Hz, and with no window it draws on the processor (`-gpu auto` picks lavapipe). For a
+  comparison let every app have the 120 Hz: `adb shell settings put system min_refresh_rate 120`.
 - **iOS:** the simulator only shows 60 Hz, so the work of the frame is what counts there.
 - **After a rest.** An app wakes a processor that is asleep, and the same frame takes three to four
   times as long as in a loop. Leave 100 ms between two samples.
