@@ -30,6 +30,14 @@ pub(crate) struct Content {
     pub(crate) moves: bool,
 }
 
+impl Content {
+    fn add(&mut self, other: Self) {
+        self.paints = self.paints.with(other.paints);
+        self.has_layers |= other.has_layers;
+        self.moves |= other.moves;
+    }
+}
+
 impl Element {
     pub(crate) fn content(&self) -> Content {
         let has_look = self.background.is_some() || self.border.0 > 0.0;
@@ -52,12 +60,7 @@ impl Element {
                 || motion.is_some(),
             moves: is_dynamic || motion.is_some_and(MotionSpec::moves),
         };
-        for child in self.children.iter().filter(|child| !child.floats) {
-            let inside = child.content();
-            content.paints = content.paints.with(inside.paints);
-            content.has_layers |= inside.has_layers;
-            content.moves |= inside.moves;
-        }
+        content.add(self.inside);
         content
     }
 
@@ -69,13 +72,18 @@ impl Element {
     fn stays_in_place(&self) -> bool {
         let moves = self.motion.as_deref().is_some_and(MotionSpec::moves);
         let is_dynamic = self.show.is_some() || self.each.is_some();
-        !moves && !is_dynamic && self.children.iter().all(Self::stays_in_place)
+        !moves && !is_dynamic && !self.has_restless_child
     }
 
     pub(super) fn push(&mut self, mut child: Self) {
         let is_picture = matches!(self.media.as_deref(), Some(Media::Image(_)));
-        child.floats |=
-            is_picture && matches!(child.content().paints, Paints::Boxes | Paints::Mixed);
-        self.children.push(child);
+        let content = child.content();
+        child.floats |= is_picture && matches!(content.paints, Paints::Boxes | Paints::Mixed);
+        if !child.floats {
+            self.inside.add(content);
+        }
+        self.has_restless_child |= !child.stays_in_place();
+        let field = child.extract_field();
+        self.children.push(child, field);
     }
 }

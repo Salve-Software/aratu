@@ -6,111 +6,161 @@ use aratu_reactive::{Signal, owner};
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, ReactiveMotion, bind};
-use super::boxes::BoxLook;
+use super::drafts::{DraftState, RareParts};
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
+use super::nodes::ROOT;
 use super::panes::{BoxTransform, Seal};
 use super::{Host, with};
 use crate::element::Element;
 use crate::element::handlers::Handlers;
-use crate::element::lists::{EachSpec, ScrollSpec};
+use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
 use crate::element::motion::MotionSpec;
 use crate::element::props::Prop;
 
-const ROOT: usize = 0;
+type DynamicParts = (
+    Option<Box<ScrollSpec>>,
+    Option<Box<ShowSpec>>,
+    Option<EachSpec>,
+);
 
 impl Host {
-    pub(super) fn add(
-        &mut self,
-        scene: &mut Scene,
-        mut pane: usize,
-        mut element: Element,
-        mut parent: Option<usize>,
-        bindings: &mut Vec<Binding>,
-    ) -> usize {
-        let field = element.extract_field();
-        let content = (element.floats && !element.is_over_app).then(|| element.content());
-        let only_fades = content.is_none() && element.only_fades();
-        let shift = element.take_layout_animation();
-        let is_hit = field.is_some() || element.needs_hit_area();
-        let look = BoxLook::take_from(&mut element, is_hit);
-        let node = self.alloc(look.style);
-        self.nodes.sources[node] = element.source;
-        self.nodes.noted[node] =
-            field.is_some() || look.has_decoration() || element.has_rare_properties();
-        self.nodes
-            .tree
-            .insert(node, element.layout, element.text.is_some());
-        if element.is_over_app {
-            let root = self.overlay_root(scene);
-            if let Some(owner) = parent.replace(root.node) {
-                self.own_overlay(owner, node);
-            }
-            pane = root.pane;
-        } else if content.is_some() {
-            pane = self.overlay_pane(scene, pane);
-        }
-        let (around, seal) = (pane, self.panes[pane].seal);
-        if let Some(parent) = parent {
-            self.nodes.tree.append(parent, node);
-        }
-        if let Some(motion) = element.motion.take() {
-            pane = self.add_motion(scene, pane, node, *motion, bindings);
-        }
-        if let Some(content) = content {
-            pane = self.add_float(scene, node, [around, pane], content);
-        }
-        if let Some(shift) = shift {
-            self.add_layout_animation(node, shift);
-        }
-        self.add_box_look(scene, pane, node, look, bindings);
-        if let Some(handlers) = element.handlers.take() {
-            self.add_handlers(node, *handlers);
-        }
-        if let Some(access) = element.access.take() {
-            self.accessibility.specs.insert(node, *access);
-        }
-        match element.media.take().map(|filling| *filling) {
-            Some(Media::Image(spec)) => {
-                self.add_picture(scene, (pane, node), spec, element.rounding, bindings);
-            }
-            Some(Media::NativeView(view)) => {
-                self.add_native_view(scene, pane, node, view, element.rounding);
-            }
-            None => {}
-        }
-        let restyles = element.layout_updates.drain(..);
-        bindings.extend(restyles.map(|restyle| Binding::Layout(node, restyle)));
-        match element.text.take() {
-            Some(spec) => self.add_label(scene, pane, node, spec, bindings),
-            None => self.add_inside(scene, pane, node, element, bindings),
-        }
-        if let Some(spec) = field {
-            self.add_field(node, *spec, bindings);
-        }
-        if only_fades {
-            self.panes[around].seal = seal.max(Seal::UnlessItSpreads);
-        }
-        node
-    }
-
-    fn add_inside(
+    pub(super) fn mount_draft(
         &mut self,
         scene: &mut Scene,
         pane: usize,
         node: usize,
-        element: Element,
+        parent: Option<usize>,
+    ) -> Vec<Binding> {
+        let mut inside = Vec::new();
+        self.attach(scene, pane, node, parent, &mut inside);
+        let mut bindings = self.drafts.take_mounted_bindings();
+        bindings.append(&mut inside);
+        bindings
+    }
+
+    pub(super) fn attach(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        parent: Option<usize>,
         bindings: &mut Vec<Binding>,
     ) {
-        let Element {
-            layout,
-            scroll,
-            show: region,
-            each: keyed,
-            children,
-            ..
-        } = element;
+        if let Some(parent) = parent {
+            self.nodes.tree.append(parent, node);
+        }
+        self.show_draft(scene, pane, node, bindings);
+    }
+
+    fn show_draft(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let (DraftState { has_box, .. }, rare) = self.drafts.take(node);
+        if let Some(rare) = rare {
+            return self.show_rare(scene, (pane, node), has_box, *rare, bindings);
+        }
+        if has_box {
+            self.add_box(scene, pane, node);
+        }
+        self.add_label(scene, pane, node);
+        self.show_children(scene, pane, node, bindings);
+    }
+
+    fn show_children(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let mut next = self.nodes.tree.first_child(node);
+        while let Some(child) = next {
+            next = self.nodes.tree.next_sibling(child);
+            self.show_draft(scene, pane, child, bindings);
+        }
+    }
+
+    fn show_rare(
+        &mut self,
+        scene: &mut Scene,
+        (mut pane, node): (usize, usize),
+        has_box: bool,
+        rare: RareParts,
+        bindings: &mut Vec<Binding>,
+    ) {
+        if rare.is_over_app {
+            pane = self.move_over_app(scene, node);
+        } else if rare.floating.is_some() {
+            pane = self.overlay_pane(scene, pane);
+        }
+        let (around, seal) = (pane, self.panes[pane].seal);
+        if let Some(mut motion) = rare.motion {
+            if let Some(shift) = motion.take_layout_animation() {
+                self.add_layout_animation(node, shift);
+            }
+            pane = self.add_motion(scene, pane, node, *motion, bindings);
+        }
+        if let Some(content) = rare.floating {
+            pane = self.add_float(scene, node, [around, pane], content);
+        }
+        if let Some(spec) = rare.decoration {
+            let (at, border) = ((pane, node), rare.outer_border);
+            self.add_decorated_box(scene, at, has_box, *spec, border, bindings);
+        } else if has_box {
+            self.add_box(scene, pane, node);
+        }
+        if let Some(handlers) = rare.handlers {
+            self.add_handlers(node, *handlers);
+        }
+        if let Some(access) = rare.access {
+            self.accessibility.specs.insert(node, *access);
+        }
+        match rare.media.map(|media| *media) {
+            Some(Media::Image(spec)) => {
+                self.add_picture(scene, (pane, node), spec, rare.rounding, bindings);
+            }
+            Some(Media::NativeView(view)) => {
+                self.add_native_view(scene, pane, node, view, rare.rounding);
+            }
+            None => {}
+        }
+        self.add_label(scene, pane, node);
+        if let Some(spans) = rare.spans {
+            self.show_spans(node, *spans, bindings);
+        }
+        let dynamic = (rare.scroll, rare.show, rare.each);
+        self.show_inside(scene, (pane, node), dynamic, bindings);
+        if let Some(spec) = rare.field {
+            self.add_field(node, *spec, bindings);
+        }
+        if rare.only_fades {
+            self.panes[around].seal = seal.max(Seal::UnlessItSpreads);
+        }
+    }
+
+    fn move_over_app(&mut self, scene: &mut Scene, node: usize) -> usize {
+        let root = self.overlay_root(scene);
+        if let Some(owner) = self.nodes.tree.parent(node) {
+            self.nodes.tree.detach(node);
+            self.own_overlay(owner, node);
+        }
+        self.nodes.tree.append(root.node, node);
+        root.pane
+    }
+
+    fn show_inside(
+        &mut self,
+        scene: &mut Scene,
+        (pane, node): (usize, usize),
+        (scroll, region, keyed): DynamicParts,
+        bindings: &mut Vec<Binding>,
+    ) {
         let mut inside = pane;
         if scroll.is_some() || region.is_some() || keyed.is_some() {
             inside = self.open_pane(scene, scroll.is_some().then_some(node), pane);
@@ -125,13 +175,10 @@ impl Host {
         if keyed.is_some() {
             self.panes[inside].keyed = Some(Box::new(KeyedChildren::new(node)));
         }
-        for child in children {
-            self.add(scene, inside, child, Some(node), bindings);
-        }
+        self.show_children(scene, inside, node, bindings);
         if let Some(scroll) = scroll {
             if let Some(rows) = scroll.rows {
-                let gap = layout.gap.max(0.0);
-                self.add_rows(scene, (inside, node), rows, gap, bindings);
+                self.add_rows(scene, (inside, node), rows, bindings);
             }
             if let Some(color) = scroll.indicator {
                 self.add_indicator(scene, inside, color);
@@ -279,16 +326,28 @@ impl Host {
         if !self.panes.all.is_empty() {
             self.remove(scene, ROOT);
         }
-        let old = std::mem::take(self);
-        self.labels.system = old.labels.system;
-        self.labels.font = old.labels.font;
+        let mut old = self.take_all_but_drafts();
+        std::mem::swap(&mut self.pictures.of_node, &mut old.pictures.of_node);
         self.pictures = old.pictures;
-        self.pictures.of_node.clear();
+        self.pictures.of_node.fill(None);
         self.native_views = old.native_views;
         self.fields.revision = old.fields.revision;
         self.fields.keyboard_height = old.fields.keyboard_height;
-        self.nodes.floor = old.nodes.generations.into_iter().max().unwrap_or(0);
         self.view = old.view;
+    }
+
+    fn take_all_but_drafts(&mut self) -> Self {
+        self.free_abandoned();
+        let mut old = std::mem::take(self);
+        self.labels.system = old.labels.system.take();
+        self.labels.font = old.labels.font;
+        if old.drafts.is_empty() {
+            let newest = old.nodes.generations.iter().max();
+            self.nodes.floor = newest.map_or(0, |newest| newest.wrapping_add(1));
+        } else {
+            self.take_drafts_from(&mut old);
+        }
+        old
     }
 
     fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
@@ -312,21 +371,19 @@ impl Host {
 }
 
 pub(crate) fn mount(scene: &mut Scene, root: Element) {
-    with(|host| {
-        let (font, waker) = (host.labels.font, host.pictures.waker.take());
-        *host = Host::default();
-        (host.labels.font, host.pictures.waker) = (font, waker);
-    });
+    reset();
     mount_root(scene, root);
 }
 
-pub(crate) fn mount_root(scene: &mut Scene, root: Element) {
+pub(crate) fn mount_root(scene: &mut Scene, mut root: Element) {
+    let field = root.extract_field();
     let bindings = with(|host| {
-        let mut bindings = Vec::new();
+        host.reserve_root();
+        host.write_draft(ROOT, root, field);
         host.open_pane(scene, None, 0);
         host.pending.layout = true;
         host.panes.mounting = owner();
-        host.add(scene, ROOT, root, None, &mut bindings);
+        let bindings = host.mount_draft(scene, 0, ROOT, None);
         host.panes.mounting = None;
         bindings
     });
@@ -341,5 +398,11 @@ pub(crate) fn clear(scene: &mut Scene) {
 }
 
 pub(crate) fn reset() {
-    with(|host| *host = Host::default());
+    with(|host| {
+        let old = host.take_all_but_drafts();
+        host.pictures.waker = old.pictures.waker;
+        if let Some(text) = &mut host.labels.system {
+            text.leave_scene();
+        }
+    });
 }

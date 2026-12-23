@@ -70,9 +70,9 @@ impl Host {
         scene: &mut Scene,
         (pane, node): (usize, usize),
         spec: RowSpec,
-        gap: f32,
         bindings: &mut Vec<Binding>,
     ) {
+        let gap = self.nodes.tree.style(node).gap.max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
         if read.is_some() || spec.keys.is_some() {
             bindings.push(Binding::Rows(pane, read, spec.keys.clone()));
@@ -81,7 +81,8 @@ impl Host {
             self.panes.measured.push(pane);
         }
         let spacer = column().height(heights.extent(gap) as f32);
-        let spacer = self.add(scene, pane, spacer, Some(node), bindings);
+        let spacer = self.add_draft(spacer, None);
+        self.attach(scene, pane, spacer, Some(node), bindings);
         self.panes[pane].rows = Some(Box::new(Rows {
             heights,
             keys: spec.keys,
@@ -104,31 +105,30 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         pane: usize,
-        mut row: Element,
+        node: usize,
         index: Signal<usize>,
         shows: usize,
         scope: Scope,
     ) -> Vec<Binding> {
-        let mut bindings = Vec::new();
         let Some(rows) = &self.panes[pane].rows else {
-            return bindings;
+            self.free_linked_drafts(node);
+            return Vec::new();
         };
         let spacer = rows.spacer;
         let lift = (rows.heights.offset(shows, rows.gap) - self.panes[pane].base) as f32;
-        make_absolute(&mut row.layout);
-        let height = if matches!(rows.heights, Heights::Measured(_)) {
-            if matches!(row.layout.length(Side::Height), Length::Fraction(_)) {
-                row.layout.set(Side::Height, Length::Auto);
+        let is_measured = matches!(rows.heights, Heights::Measured(_));
+        let height = (!is_measured).then(|| rows.heights.height(shows));
+        self.restyle_draft(node, |style| {
+            make_absolute(style);
+            match (height, style.length(Side::Height)) {
+                (Some(height), _) => style.set(Side::Height, Length::Points(height)),
+                (None, Length::Fraction(_)) => style.set(Side::Height, Length::Auto),
+                (None, _) => {}
             }
-            None
-        } else {
-            let height = rows.heights.height(shows);
-            row.layout.set(Side::Height, Length::Points(height));
-            Some(height)
-        };
+        });
 
         self.panes.mounting = Some(scope);
-        let node = self.add(scene, pane, row, Some(spacer), &mut bindings);
+        let bindings = self.mount_draft(scene, pane, node, Some(spacer));
         self.panes.mounting = None;
         self.nodes.lifts[node] = lift;
         self.pending.layout = true;

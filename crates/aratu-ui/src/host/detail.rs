@@ -52,7 +52,10 @@ impl Host {
             }
         }
         for label in 0..self.labels.all.len() {
-            let label_pane = self.labels.all[label].as_ref().and_then(|label| label.pane);
+            let place = self.labels.all[label]
+                .as_ref()
+                .and_then(|label| label.place);
+            let label_pane = place.map(|place| place.pane);
             if label_pane.is_some_and(|pane| changed.contains(&pane)) {
                 self.cull_item(scene, CulledItem::Text(label), scale);
             }

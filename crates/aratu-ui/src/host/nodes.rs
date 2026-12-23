@@ -6,7 +6,10 @@ use aratu_layout::{Length, Side, Style, Tree};
 use aratu_scene::{QuadStyle, Rect};
 
 use super::Host;
+use super::drafts::DraftState;
 use crate::element::source::Source;
+
+pub(super) const ROOT: usize = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodeRef {
@@ -51,7 +54,9 @@ impl Host {
         self.nodes.lifts[node] = 0.0;
         self.nodes.touched[node] = false;
         self.nodes.resized[node] = false;
-        self.nodes.free.push(node);
+        if node != ROOT {
+            self.nodes.free.push(node);
+        }
         self.nodes.freed_count += 1;
     }
 
@@ -61,12 +66,26 @@ impl Host {
             self.boxes.styles[node] = style;
             return node;
         }
+        self.reserve_root();
+        self.grow();
+        let node = self.nodes.frames.len() - 1;
+        self.boxes.styles[node] = style;
+        node
+    }
+
+    pub(super) fn reserve_root(&mut self) {
+        if self.nodes.frames.is_empty() {
+            self.grow();
+        }
+    }
+
+    fn grow(&mut self) {
         self.nodes.frames.push(Rect::default());
         self.nodes.lifts.push(0.0);
         self.nodes.noted.push(false);
         self.nodes.touched.push(false);
         self.nodes.resized.push(false);
-        self.boxes.styles.push(style);
+        self.boxes.styles.push(QuadStyle::default());
         self.boxes.quads.push(None);
         self.labels.of_node.push(None);
         self.pictures.of_node.push(None);
@@ -74,7 +93,7 @@ impl Host {
         self.panes.moved.push(None);
         self.nodes.generations.push(self.nodes.floor);
         self.nodes.sources.push(Source::default());
-        self.nodes.frames.len() - 1
+        self.drafts.states.push(DraftState::default());
     }
 
     pub(super) fn hide(&mut self, node: usize, hidden: bool) {

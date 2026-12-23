@@ -80,7 +80,12 @@ pub(super) fn current_text_scale() -> f32 {
 }
 
 pub(crate) fn set_font(font: Option<&'static FontFamily>) {
-    with(|host| host.labels.font = font);
+    with(|host| {
+        host.labels.font = font;
+        if let Some(text) = &mut host.labels.system {
+            text.set_family(font);
+        }
+    });
 }
 
 pub(crate) fn set_text_scale(now: f32) {

@@ -8,6 +8,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bindings::{Binding, bind};
 use super::panes::Seal;
+use super::pinned::pinned_copy;
 use super::{Host, with};
 use crate::animation::{spring, spring_then};
 use crate::element::Element;
@@ -96,17 +97,18 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         pane: usize,
-        content: Element,
+        child: usize,
         scope: Scope,
     ) -> Option<Vec<Binding>> {
-        let region = self.panes[pane].region.as_mut()?;
-        if !region.is_shown || region.mounted.is_some() {
+        let region = self.panes[pane].region.as_mut();
+        let is_open = |region: &&mut Box<ShowRegion>| region.is_shown && region.mounted.is_none();
+        let Some(region) = region.filter(is_open) else {
+            self.free_linked_drafts(child);
             return None;
-        }
+        };
         let wrapper = region.wrapper;
-        let mut bindings = Vec::new();
         self.panes.mounting = Some(scope);
-        let child = self.add(scene, pane, content, Some(wrapper), &mut bindings);
+        let bindings = self.mount_draft(scene, pane, child, Some(wrapper));
         self.panes.mounting = None;
         if let Some(region) = &mut self.panes[pane].region {
             region.mounted = Some((child, scope));
@@ -155,15 +157,15 @@ impl Host {
         scene: &mut Scene,
         pane: usize,
         id: u32,
-        child: Element,
+        node: usize,
         scope: Scope,
     ) -> Vec<Binding> {
-        let mut bindings = Vec::new();
         let Some(container) = self.panes[pane].keyed.as_ref().map(|keyed| keyed.container) else {
-            return bindings;
+            self.free_linked_drafts(node);
+            return Vec::new();
         };
         self.panes.mounting = Some(scope);
-        let node = self.add(scene, pane, child, Some(container), &mut bindings);
+        let bindings = self.mount_draft(scene, pane, node, Some(container));
         self.panes.mounting = None;
         if let Some(keyed) = &mut self.panes[pane].keyed {
             keyed.mounted.insert(id, (node, scope));
@@ -336,6 +338,8 @@ pub(super) fn run_deferred(
                     Some(owner) => owner.run(build_row),
                     None => unowned(build_row),
                 };
+                let row = if pinned { pinned_copy(row) } else { row };
+                let row = row.into_draft();
                 let bindings = with(|host| {
                     if pinned {
                         host.add_pinned(scene, pane, row, shown, index, scope)
@@ -356,6 +360,7 @@ pub(super) fn run_deferred(
                     None => unowned(|| scope(|| build())),
                 };
                 let transition = element.transition_state().filter(|_| animates);
+                let element = element.into_draft();
                 match with(|host| host.mount_region(scene, pane, element, content)) {
                     Some(bindings) => mount_entering(transition, || content.run(|| bind(bindings))),
                     None => content.dispose(),
@@ -385,6 +390,7 @@ pub(super) fn run_deferred(
                     None => unowned(|| scope(build)),
                 };
                 let transition = element.transition_state().filter(|_| animates);
+                let element = element.into_draft();
                 let bindings = with(|host| host.insert_child(scene, pane, id, element, content));
                 mount_entering(transition, || content.run(|| bind(bindings)));
             }

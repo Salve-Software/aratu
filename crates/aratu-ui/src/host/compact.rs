@@ -56,6 +56,8 @@ impl Host {
         truncate(&mut self.panes.of_node, end);
         truncate(&mut self.panes.moved, end);
         truncate(&mut self.nodes.generations, end);
+        truncate(&mut self.nodes.sources, end);
+        truncate(&mut self.drafts.states, end);
         self.nodes.free.retain(|node| *node < end);
         self.nodes.free.shrink_to_fit();
         let labels = used_len(&vacant_slots(self.labels.all.len(), &self.labels.free));

@@ -9,7 +9,7 @@ use aratu_text::{Change, EmittedGlyph, Ink};
 
 use super::Host;
 use super::flush::intersection;
-use super::labels::Label;
+use super::labels::{Label, LabelPlace};
 use super::panes::Pane;
 
 const MAX_WHOLE_ROWS: usize = 4;
@@ -186,7 +186,7 @@ impl Host {
 
     pub(super) fn pane_with(&self, item: CulledItem) -> Option<usize> {
         match item {
-            CulledItem::Text(label) => self.labels.all[label].as_ref()?.pane,
+            CulledItem::Text(label) => Some(self.labels.all[label].as_ref()?.place?.pane),
             CulledItem::Image(node) => self.pane_of_image(node),
         }
     }
@@ -346,6 +346,9 @@ impl Host {
             return;
         };
         let label = self.labels.all[label].as_mut().expect("mounted label");
+        let Some(LabelPlace { layer, .. }) = label.place else {
+            return;
+        };
         let rows = if is_empty(label.frame) {
             0..0
         } else {
@@ -362,19 +365,19 @@ impl Host {
         let emitted = &mut self.labels.emitted;
         let at = label.origin;
         if rows.is_empty() {
-            label.remove_glyphs(&mut scene[label.layer]);
+            label.remove_glyphs(&mut scene[layer]);
         } else if stay.is_empty() {
             text.emit(&label.paragraph, rows.clone(), scale, scene, emitted);
-            label.show_glyphs(&mut scene[label.layer], None, emitted);
+            label.show_glyphs(&mut scene[layer], None, emitted);
         } else {
-            let layer = &mut scene[label.layer];
+            let shown = &mut scene[layer];
             if label.rows != rows {
-                retain_rows(&mut layer.glyphs, &mut label.glyphs, &stay);
-                retain_rows(&mut layer.pictures, &mut label.pictures, &stay);
+                retain_rows(&mut shown.glyphs, &mut label.glyphs, &stay);
+                retain_rows(&mut shown.pictures, &mut label.pictures, &stay);
             }
             if label.drawn_at != at {
-                move_instances(&mut layer.glyphs, &label.glyphs, at);
-                move_instances(&mut layer.pictures, &label.pictures, at);
+                move_instances(&mut shown.glyphs, &label.glyphs, at);
+                move_instances(&mut shown.pictures, &label.pictures, at);
             }
             let changed = match change {
                 Change::Rows(rows) => rows.start.max(stay.start)..rows.end.min(stay.end),
@@ -383,7 +386,7 @@ impl Host {
             for part in [changed, rows.start..stay.start, stay.end..rows.end] {
                 if !part.is_empty() {
                     text.emit(&label.paragraph, part.clone(), scale, scene, emitted);
-                    label.show_glyphs(&mut scene[label.layer], Some(&part), emitted);
+                    label.show_glyphs(&mut scene[layer], Some(&part), emitted);
                 }
             }
         }

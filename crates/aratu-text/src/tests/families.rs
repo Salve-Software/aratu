@@ -108,7 +108,8 @@ fn a_system_with_a_family_sets_every_text_in_it() {
     let family = Some(georgia());
     let style = TextStyle { family, ..STYLE };
     let asked = with_every_font().measure("Low tide", style, None);
-    let mut system = with_every_font().with_family(family);
+    let mut system = with_every_font();
+    system.set_family(family);
     assert_eq!(system.measure("Low tide", STYLE, None), asked);
 }
 

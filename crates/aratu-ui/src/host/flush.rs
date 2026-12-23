@@ -28,6 +28,7 @@ pub(super) struct PendingWork {
 
 impl Host {
     fn flush(&mut self, scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+        self.free_abandoned();
         if self.panes.all.is_empty() {
             return 0;
         }
@@ -70,7 +71,10 @@ impl Host {
             let Some(label) = &self.labels.all[label] else {
                 continue;
             };
-            let glyphs = &mut scene[label.layer].glyphs;
+            let Some(place) = label.place else {
+                continue;
+            };
+            let glyphs = &mut scene[place.layer].glyphs;
             for glyph in &label.glyphs {
                 if let Some(mut style) = glyphs.style(glyph.slot) {
                     style.color = label.paragraph.color();

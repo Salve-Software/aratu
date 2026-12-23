@@ -9,6 +9,7 @@ pub(crate) mod compact;
 pub(crate) mod coordinates;
 mod culling;
 pub(crate) mod detail;
+pub(crate) mod drafts;
 mod dynamic;
 mod elastic;
 mod end_lag;
@@ -56,6 +57,7 @@ use std::cell::RefCell;
 use access::AccessibilityState;
 use baking::Motions;
 use boxes::Boxes;
+use drafts::Drafts;
 use exits::Exits;
 use fields::Fields;
 use floats::Floats;
@@ -73,6 +75,7 @@ use rows::Lists;
 #[derive(Default)]
 pub(crate) struct Host {
     nodes: Nodes,
+    drafts: Drafts,
     boxes: Boxes,
     labels: Labels,
     pictures: Pictures,

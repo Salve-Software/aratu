@@ -16,6 +16,10 @@ fn bytes<T>(column: &Vec<T>) -> usize {
     column.capacity() * size_of::<T>()
 }
 
+pub(crate) fn nodes_in_use() -> usize {
+    with(|host| host.nodes.frames.len() - host.nodes.free.len())
+}
+
 pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
     with(|host| {
         let columns = host.nodes.tree.bytes()
@@ -31,6 +35,8 @@ pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
             + bytes(&host.panes.of_node)
             + bytes(&host.panes.moved)
             + bytes(&host.nodes.generations)
+            + bytes(&host.nodes.sources)
+            + bytes(&host.drafts.states)
             + host.nodes.free.capacity() * size_of::<usize>();
         let labels = host.labels.all.iter().flatten();
         MemoryUse {

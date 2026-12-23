@@ -34,14 +34,13 @@ impl MotionSpec {
     }
 }
 
-impl Element {
+impl MotionSpec {
     pub(crate) fn take_layout_animation(&mut self) -> Option<LayoutAnimation> {
-        let motion = self.motion.as_mut()?;
-        let shift = motion.layout_animation.take()?;
-        motion.stretch = Some(shift.stretch);
-        let offset = motion.offset.take();
+        let shift = self.layout_animation.take()?;
+        self.stretch = Some(shift.stretch);
+        let offset = self.offset.take();
         let [across, down] = shift.offset;
-        motion.offset = Some(Prop::Reactive(Box::new(move || {
+        self.offset = Some(Prop::Reactive(Box::new(move || {
             let [x, y] = match &offset {
                 Some(Prop::Fixed(by)) => *by,
                 Some(Prop::Reactive(by)) => by(),
@@ -51,7 +50,9 @@ impl Element {
         })));
         Some(shift)
     }
+}
 
+impl Element {
     /// Moves the element by points, without affecting layout.
     pub fn offset<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.motion.get_or_insert_default().offset = Some(by.into_prop().0);

@@ -12,6 +12,7 @@ use super::culling::{CulledItem, Instance};
 use super::environment::current_text_scale;
 use crate::element::props::Prop;
 use crate::element::texts::{TextContent, TextSpec, TypefaceSpec};
+use crate::rich::Span;
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
 
@@ -71,8 +72,13 @@ pub(super) struct Label {
     pub(super) drawn_at: [f32; 2],
     pub(super) origin: [f32; 2],
     pub(super) frame: Rect,
+    pub(super) place: Option<LabelPlace>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct LabelPlace {
     pub(super) layer: LayerId,
-    pub(super) pane: Option<usize>,
+    pub(super) pane: usize,
 }
 
 #[derive(Default)]
@@ -87,34 +93,28 @@ pub(super) struct Labels {
 }
 
 impl Host {
-    pub(super) fn add_label(
+    pub(super) fn shape_label(
         &mut self,
-        scene: &mut Scene,
-        pane: usize,
         node: usize,
         spec: TextSpec,
-        bindings: &mut Vec<Binding>,
-    ) {
+    ) -> Option<Box<Prop<Vec<Span>>>> {
         let (mut content, mut icon, mut spans) = (String::new(), None, None);
+        let drafts = &mut self.drafts;
         match spec.content {
-            TextContent::Text(Prop::Fixed(words)) => content = words,
-            TextContent::Text(Prop::Reactive(words)) => bindings.push(Binding::Text(node, words)),
-            TextContent::Icon(shown) => match *shown {
-                Prop::Fixed(shown) => icon = Some(shown),
-                Prop::Reactive(shown) => {
-                    bindings.push(Binding::Icon(node, shown));
-                    icon = Some(Icon::new(""));
-                }
-            },
-            TextContent::Spans(shown) => spans = Some(*shown),
-        }
-        let color = match spec.color {
-            Prop::Fixed(color) => color,
-            Prop::Reactive(color) => {
-                bindings.push(Binding::Ink(node, color));
-                Rgba::TRANSPARENT
+            TextContent::Text(words) => {
+                let (words, read) = words.split(String::new());
+                content = words;
+                drafts.bind(node, read.map(|read| Binding::Text(node, read)));
             }
-        };
+            TextContent::Icon(shown) => {
+                let (shown, read) = shown.split(Icon::new(""));
+                icon = Some(shown);
+                drafts.bind(node, read.map(|read| Binding::Icon(node, read)));
+            }
+            TextContent::Spans(shown) => spans = Some(shown),
+        }
+        let (color, read) = spec.color.split(Rgba::TRANSPARENT);
+        drafts.bind(node, read.map(|read| Binding::Ink(node, read)));
         let line_height = spec
             .line_height
             .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
@@ -135,9 +135,8 @@ impl Host {
                 current_text_scale(),
             )
         };
-        let layer = self.layer_for(scene, pane);
         let font = self.labels.font;
-        let text = (self.labels.system).get_or_insert_with(|| text_system().with_family(font));
+        let text = (self.labels.system).get_or_insert_with(|| text_system(font));
         let index = self.labels.free.pop().unwrap_or_else(|| {
             self.labels.all.push(None);
             self.labels.all.len() - 1
@@ -153,8 +152,7 @@ impl Host {
             drawn_at: [0.0, 0.0],
             origin: [0.0, 0.0],
             frame: Rect::default(),
-            layer,
-            pane: None,
+            place: None,
         });
         debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
         match icon {
@@ -162,13 +160,19 @@ impl Host {
             None => text.reset(&mut label.paragraph, &content, style),
         }
         (label.content, label.written) = (content, written);
-        (label.layer, label.pane) = (layer, Some(pane));
         label.shown_for = None;
-        self.track_item(pane, CulledItem::Text(index));
         self.labels.of_node[node] = Some(index);
-        if let Some(spans) = spans {
-            self.show_spans(node, spans, bindings);
-        }
+        spans
+    }
+
+    pub(super) fn add_label(&mut self, scene: &mut Scene, pane: usize, node: usize) {
+        let Some(index) = self.labels.of_node[node] else {
+            return;
+        };
+        let layer = self.layer_for(scene, pane);
+        let label = self.labels.all[index].as_mut().expect("a shaped label");
+        label.place = Some(LabelPlace { layer, pane });
+        self.track_item(pane, CulledItem::Text(index));
     }
 
     pub(super) fn rescale_text(&mut self, scale: f32) {
@@ -200,7 +204,8 @@ impl Host {
     ) -> Option<LayerId> {
         let index = self.labels.of_node[node]?;
         let label = self.labels.all[index].as_mut()?;
-        let from = std::mem::replace(&mut label.layer, layer);
+        let place = label.place.as_mut()?;
+        let from = std::mem::replace(&mut place.layer, layer);
         label.remove_glyphs(&mut scene[from]);
         label.shown_for = None;
         self.pending.unculled.push(CulledItem::Text(index));
@@ -208,18 +213,31 @@ impl Host {
     }
 
     pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
+        let label = self.labels.of_node[node].and_then(|label| self.labels.all[label].as_mut());
+        let Some((label, place)) = label.and_then(|label| {
+            let place = label.place.take()?;
+            Some((label, place))
+        }) else {
+            return;
+        };
+        label.remove_glyphs(&mut scene[place.layer]);
+        self.free_label(node);
+        self.leave_layer(scene, place.layer);
+    }
+
+    pub(super) fn free_label(&mut self, node: usize) {
         let Some(index) = self.labels.of_node[node].take() else {
             return;
         };
-        let label = self.labels.all[index].as_mut().expect("mounted label");
-        let layer = label.layer;
-        label.remove_glyphs(&mut scene[layer]);
-        label.pane = None;
-        if label.byte_size() > VACANT_LABEL_BYTES {
-            self.labels.all[index] = None;
+        if let Some(label) = &mut self.labels.all[index] {
+            label.place = None;
+            label.glyphs.clear();
+            label.pictures.clear();
+            if label.byte_size() > VACANT_LABEL_BYTES {
+                self.labels.all[index] = None;
+            }
         }
         self.labels.free.push(index);
-        self.leave_layer(scene, layer);
     }
 
     pub(super) fn set_text_color(&mut self, node: usize, color: Rgba) {
@@ -305,8 +323,9 @@ fn scaled(
     }
 }
 
-fn text_system() -> TextSystem {
-    let text = TextSystem::new().with_platform(aratu_shell::text_platform());
+fn text_system(font: Option<&'static FontFamily>) -> TextSystem {
+    let mut text = TextSystem::new().with_platform(aratu_shell::text_platform());
+    text.set_family(font);
     text.with_picture_decoder(|png, [width, height]| {
         aratu_image::decode(png, aratu_image::Size::Covering(width, height), None).ok()
     })

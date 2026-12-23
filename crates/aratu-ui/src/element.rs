@@ -17,6 +17,7 @@ use aratu_layout::{Axis, Style};
 use aratu_scene::{Corners, Rgba};
 
 use access::AccessSpec;
+use content::Content;
 use decoration::DecorationSpec;
 use fields::FieldSpec;
 use handlers::Handlers;
@@ -27,6 +28,8 @@ use motion::MotionSpec;
 use props::Prop;
 use source::Source;
 use texts::{TextContent, TextSpec};
+
+use crate::host::drafts::Children;
 
 /// The description of an element and its children, consumed when it is mounted.
 pub struct Element {
@@ -47,7 +50,9 @@ pub struct Element {
     pub(crate) scroll: Option<Box<ScrollSpec>>,
     pub(crate) show: Option<Box<ShowSpec>>,
     pub(crate) each: Option<EachSpec>,
-    pub(crate) children: Vec<Element>,
+    pub(crate) children: Children,
+    pub(crate) inside: Content,
+    pub(crate) has_restless_child: bool,
     pub(crate) source: Source,
 }
 
@@ -71,7 +76,9 @@ fn flex(direction: Axis) -> Element {
         scroll: None,
         show: None,
         each: None,
-        children: Vec::new(),
+        children: Children::default(),
+        inside: Content::default(),
+        has_restless_child: false,
         source: Source::of_caller(),
     }
 }
@@ -107,8 +114,6 @@ impl Element {
 
     #[track_caller]
     pub fn children<E: Into<Element>>(mut self, children: impl IntoIterator<Item = E>) -> Self {
-        let children = children.into_iter();
-        self.children.reserve(children.size_hint().0);
         for child in children {
             self.push(child.into());
         }

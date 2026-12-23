@@ -95,6 +95,11 @@ impl GlyphCache {
         }
     }
 
+    pub(crate) fn clear(&mut self) {
+        self.known.clear();
+        self.color_bytes = 0;
+    }
+
     pub(crate) fn contains(&self, key: &GlyphKey) -> bool {
         self.known.contains_key(key)
     }

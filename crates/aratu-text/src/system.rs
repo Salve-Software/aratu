@@ -53,10 +53,14 @@ impl TextSystem {
         self
     }
 
-    /// Sets the default family; `None` is the interface font.
-    pub fn with_family(mut self, family: Option<&'static FontFamily>) -> Self {
+    /// Sets the default family of what is shaped from now on; `None` is the interface font.
+    pub fn set_family(&mut self, family: Option<&'static FontFamily>) {
         self.family = family;
-        self
+    }
+
+    /// Forgets the drawn glyphs, which are in the scene that `emit` got, to go on with another.
+    pub fn leave_scene(&mut self) {
+        self.glyphs.clear();
     }
 
     /// Sets the decoder for fonts that store their color glyphs as PNG.

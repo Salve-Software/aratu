@@ -25,6 +25,12 @@ pub(super) struct StickyRange {
     room: f64,
 }
 
+pub(super) fn pinned_copy(header: Element) -> Element {
+    let mut copy = column().child(header).offset([0.0, 0.0]);
+    copy.floats = true;
+    copy
+}
+
 impl Host {
     pub(super) fn sticky_offset(&self, stick: StickyRange) -> Option<(f32, f32, f64)> {
         let list = &self.panes[stick.list];
@@ -145,24 +151,26 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         pane: usize,
-        mut head: Element,
+        node: usize,
         index: Signal<usize>,
         shows: usize,
         scope: Scope,
     ) -> Vec<Binding> {
-        let mut bindings = Vec::new();
         let Some(rows) = &self.panes[pane].rows else {
-            return bindings;
+            self.free_linked_drafts(node);
+            return Vec::new();
         };
         let (spacer, height) = (rows.spacer, rows.heights.height(shows));
         let height = Length::Points(height);
-        head.layout.set(Side::Height, height);
-        let mut copy = column().child(head).offset([0.0, 0.0]);
-        copy.floats = true;
-        make_absolute(&mut copy.layout);
-        copy.layout.set(Side::Height, height);
+        self.restyle_draft(node, |style| {
+            make_absolute(style);
+            style.set(Side::Height, height);
+        });
+        if let Some(head) = self.nodes.tree.first_child(node) {
+            self.restyle_draft(head, |style| style.set(Side::Height, height));
+        }
         self.panes.mounting = Some(scope);
-        let node = self.add(scene, pane, copy, Some(spacer), &mut bindings);
+        let bindings = self.mount_draft(scene, pane, node, Some(spacer));
         self.panes.mounting = None;
         let own = self.panes.moved[node].expect("a copy moves in a pane of its own");
         if let Some(rows) = &mut self.panes[pane].rows {

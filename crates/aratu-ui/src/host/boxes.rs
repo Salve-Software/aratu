@@ -97,18 +97,18 @@ pub(super) fn add_shadow(
 
 pub(super) struct BoxLook {
     pub(super) style: QuadStyle,
-    has_box: bool,
-    line: Option<QuadStyle>,
-    trim: Option<Box<DecorationSpec>>,
-    gradients: Option<Box<dyn Fn() -> Gradient>>,
-    fills: Option<Box<dyn Fn() -> Rgba>>,
-    borders: Option<Box<dyn Fn() -> Rgba>>,
+    pub(super) has_box: bool,
+    pub(super) outer_border: Option<QuadStyle>,
+    pub(super) decoration: Option<Box<DecorationSpec>>,
+    pub(super) gradient: Option<Box<dyn Fn() -> Gradient>>,
+    pub(super) fill: Option<Box<dyn Fn() -> Rgba>>,
+    pub(super) border: Option<Box<dyn Fn() -> Rgba>>,
 }
 
 impl BoxLook {
     pub(super) fn take_from(element: &mut Element, is_hit: bool) -> Self {
-        let mut trim = element.decoration.take();
-        let gradient = trim.as_mut().and_then(|trim| trim.gradient.take());
+        let mut decoration = element.decoration.take();
+        let gradient = decoration.as_mut().and_then(|spec| spec.gradient.take());
         let fill = element.background.take();
         let nothing = (0.0, Prop::Fixed(Rgba::TRANSPARENT));
         let (width, border) = std::mem::replace(&mut element.border, nothing);
@@ -129,16 +129,12 @@ impl BoxLook {
         Self {
             style: round(style),
             has_box,
-            line: has_line.then(|| round(line)),
-            trim,
-            gradients,
-            fills,
-            borders,
+            outer_border: has_line.then(|| round(line)),
+            decoration,
+            gradient: gradients,
+            fill: fills,
+            border: borders,
         }
-    }
-
-    pub(super) fn has_decoration(&self) -> bool {
-        self.trim.is_some()
     }
 }
 
@@ -153,45 +149,44 @@ pub(super) struct Boxes {
 }
 
 impl Host {
-    pub(super) fn add_box_look(
+    pub(super) fn add_box(&mut self, scene: &mut Scene, pane: usize, node: usize) {
+        let layer = self.layer_for(scene, pane);
+        self.add_box_in(scene, layer, node);
+    }
+
+    fn add_box_in(&mut self, scene: &mut Scene, layer: LayerId, node: usize) {
+        let quad = self.insert_quad(scene, layer, node, self.boxes.styles[node]);
+        self.boxes.quads[node] = Some((layer, quad));
+    }
+
+    pub(super) fn add_decorated_box(
         &mut self,
         scene: &mut Scene,
-        pane: usize,
-        node: usize,
-        look: BoxLook,
+        (pane, node): (usize, usize),
+        has_box: bool,
+        spec: DecorationSpec,
+        border: Option<QuadStyle>,
         bindings: &mut Vec<Binding>,
     ) {
-        if look.has_box || look.trim.is_some() {
-            let spreads = look.trim.as_ref().is_some_and(|trim| trim.shadow.is_some());
-            let layer = if spreads {
-                self.layer_under(scene, pane, Seal::UnlessItSpreads)
-            } else {
-                self.layer_for(scene, pane)
-            };
-            let (shadow, edges) = look
-                .trim
-                .map_or((None, None), |trim| (trim.shadow, Some(trim.edges)));
-            let shadow = shadow.map(|shadow| add_shadow(scene, layer, node, shadow, bindings));
-            if look.has_box {
-                let quad = self.insert_quad(scene, layer, node, look.style);
-                self.boxes.quads[node] = Some((layer, quad));
-            }
-            if let Some(edges) = edges {
-                let border = look.line;
-                let border = border.map(|line| (self.insert_quad(scene, layer, node, line), line));
-                let edges = self.add_edges(scene, layer, node, edges, bindings);
-                let trim = Decoration {
-                    layer,
-                    shadow,
-                    border,
-                    edges,
-                };
-                self.boxes.decorations.insert(node, trim);
-            }
+        let layer = if spec.shadow.is_some() {
+            self.layer_under(scene, pane, Seal::UnlessItSpreads)
+        } else {
+            self.layer_for(scene, pane)
+        };
+        let shadow = spec.shadow;
+        let shadow = shadow.map(|shadow| add_shadow(scene, layer, node, shadow, bindings));
+        if has_box {
+            self.add_box_in(scene, layer, node);
         }
-        bindings.extend(look.gradients.map(|read| Binding::Gradient(node, read)));
-        bindings.extend(look.fills.map(|read| Binding::Fill(node, read)));
-        bindings.extend(look.borders.map(|read| Binding::Border(node, read)));
+        let border = border.map(|line| (self.insert_quad(scene, layer, node, line), line));
+        let edges = self.add_edges(scene, layer, node, spec.edges, bindings);
+        let decoration = Decoration {
+            layer,
+            shadow,
+            border,
+            edges,
+        };
+        self.boxes.decorations.insert(node, decoration);
     }
 
     pub(super) fn remove_box(&mut self, scene: &mut Scene, node: usize) -> Option<LayerId> {

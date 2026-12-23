@@ -94,7 +94,7 @@ impl Element {
         if field.target.is_some() {
             words.layout.padding[2] = CARET_WIDTH;
         }
-        self.children.push(match (field.multiline, most) {
+        self.push(match (field.multiline, most) {
             (false, _) => single_line(words),
             (true, None) => auto_height(words, field.min_lines, rows),
             (true, Some(most)) => scrolling_lines(words, [field.min_lines, most], rows),
