@@ -3,6 +3,7 @@
 mod apk;
 pub(crate) mod device;
 mod manifest;
+mod resources;
 pub(crate) mod sdk;
 
 use std::path::{Path, PathBuf};

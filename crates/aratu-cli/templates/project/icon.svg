@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#14948a"/>
+      <stop offset="1" stop-color="#0b5a54"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 0h512v512H0z" fill="url(#water)"/>
+  <g fill="none" stroke="#ea580c" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M168 306l-54 10l-26 40M176 338l-42 30l-10 44M196 364l-22 34l8 38"/>
+    <path d="M344 306l54 10l26 40M336 338l42 30l10 44M316 364l22 34l-8 38"/>
+    <path d="M170 268l-46 -30l6 -44M342 268l46 -30l-6 -44"/>
+  </g>
+  <path d="M222 226v-40M290 226v-40" fill="none" stroke="#fb923c" stroke-width="14" stroke-linecap="round"/>
+  <path d="M196 222h120c34 0 50 24 46 58l-8 50c-5 32 -26 50 -58 50h-80c-32 0 -53 -18 -58 -50l-8 -50c-4 -34 12 -58 46 -58z" fill="#fb923c"/>
+  <path d="M130 206c-36 -4 -54 -36 -42 -74c6 -18 18 -32 34 -40l6 46l34 -34c14 14 20 32 16 52c-6 32 -24 52 -48 50zM382 206c36 -4 54 -36 42 -74c-6 -18 -18 -32 -34 -40l-6 46l-34 -34c-14 14 -20 32 -16 52c6 32 24 52 48 50z" fill="#fb923c"/>
+  <path d="M222 158a22 22 0 1 0 0.1 0zM290 158a22 22 0 1 0 0.1 0z" fill="#ffffff"/>
+  <path d="M225 170a11 11 0 1 0 0.1 0zM287 170a11 11 0 1 0 0.1 0z" fill="#0b2b28"/>
+  <path d="M222 322c20 18 48 18 68 0" fill="none" stroke="#7c2d12" stroke-width="12" stroke-linecap="round"/>
+</svg>

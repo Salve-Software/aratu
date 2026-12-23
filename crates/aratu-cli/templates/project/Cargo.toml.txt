@@ -9,6 +9,7 @@ aratu = {framework}
 [package.metadata.aratu]
 name = "{name}"
 identifier = "{identifier}"
+icon = "icon.svg"
 
 # The framework is optimized in development too, so that the app runs smoothly.
 [profile.dev.package."*"]

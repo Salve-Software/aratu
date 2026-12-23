@@ -161,10 +161,12 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "aratu-dev",
+ "aratu-image",
  "cargo_metadata",
  "clap",
  "notify",
  "plist",
+ "png",
  "serde",
  "serde_json",
  "zip",

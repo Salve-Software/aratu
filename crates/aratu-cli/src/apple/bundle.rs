@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
+use super::icon;
 use crate::Platform;
 use crate::project::Project;
 
@@ -22,21 +23,29 @@ pub(crate) fn create(
     if bundle.exists() {
         fs::remove_dir_all(&bundle)?;
     }
-    let (contents, executables) = match platform {
-        Platform::Desktop => (bundle.join("Contents"), bundle.join("Contents/MacOS")),
-        _ => (bundle.clone(), bundle.clone()),
+    let (contents, executables, resources) = match platform {
+        Platform::Desktop => (
+            bundle.join("Contents"),
+            bundle.join("Contents/MacOS"),
+            bundle.join("Contents/Resources"),
+        ),
+        _ => (bundle.clone(), bundle.clone(), bundle.clone()),
     };
     fs::create_dir_all(&executables)?;
     let name = executable
         .file_name()
         .context("the executable has a name")?;
     fs::copy(executable, executables.join(name))?;
-    let info = information(project, &name.to_string_lossy(), platform)?;
-    info.to_file_xml(contents.join("Info.plist"))?;
+    let mut info = information(project, &name.to_string_lossy(), platform)?;
+    if let Some(source) = &project.icon {
+        let work = directory.join(format!("{}-icon", project.package));
+        icon::add_to_bundle(source, platform, &work, &resources, &mut info)?;
+    }
+    Value::Dictionary(info).to_file_xml(contents.join("Info.plist"))?;
     Ok(bundle)
 }
 
-fn information(project: &Project, executable: &str, platform: Platform) -> Result<Value> {
+fn information(project: &Project, executable: &str, platform: Platform) -> Result<Dictionary> {
     let is_ios = platform == Platform::Ios;
     let template = if is_ios { IOS_INFO } else { MACOS_INFO };
     let mut info: Dictionary = plist::from_bytes(template)?;
@@ -59,7 +68,7 @@ fn information(project: &Project, executable: &str, platform: Platform) -> Resul
             info.insert(key.clone(), plist::to_value(value)?);
         }
     }
-    Ok(Value::Dictionary(info))
+    Ok(info)
 }
 
 fn url_types(project: &Project) -> Value {
@@ -85,7 +94,6 @@ mod tests {
 
         project.links.insert("shopping".into());
         let info = information(&project, "shopping-list", Platform::Ios).expect("valid values");
-        let info = info.as_dictionary().expect("a dictionary");
         let text = |key: &str| info.get(key).and_then(Value::as_string);
         assert_eq!(text("CFBundleName"), Some("Shopping List"));
         assert_eq!(text("CFBundleIdentifier"), Some("com.example.shoppinglist"));

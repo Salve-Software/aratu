@@ -18,6 +18,7 @@ const FRAMEWORK: &str = "aratu";
 struct Settings {
     name: Option<String>,
     identifier: Option<String>,
+    icon: Option<PathBuf>,
     links: BTreeSet<String>,
     android: AndroidSettings,
     ios: IosSettings,
@@ -27,6 +28,7 @@ struct Settings {
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 struct AndroidSettings {
     java: Option<PathBuf>,
+    resources: Option<PathBuf>,
     permissions: BTreeSet<String>,
     application: Option<PathBuf>,
 }
@@ -43,10 +45,12 @@ pub(crate) struct Project {
     pub(crate) name: String,
     pub(crate) identifier: String,
     pub(crate) version: cargo_metadata::semver::Version,
+    pub(crate) icon: Option<PathBuf>,
     pub(crate) links: BTreeSet<String>,
     pub(crate) target_directory: PathBuf,
     pub(crate) sources: Vec<PathBuf>,
     pub(crate) java: Vec<PathBuf>,
+    pub(crate) resources: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
     pub(crate) application_elements: String,
     pub(crate) ios_info: Map<String, Value>,
@@ -68,16 +72,18 @@ impl Project {
                 .identifier
                 .unwrap_or_else(|| default_identifier(&app.name)),
             version: app.version.clone(),
+            icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             links: settings.links,
             target_directory: metadata.target_directory.clone().into(),
             sources: Vec::new(),
             java: Vec::new(),
+            resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
             ios_info: Map::new(),
         };
         check_identifier(&project.identifier)?;
-        for package in with_dependencies(&metadata, app) {
+        for package in with_dependencies(&metadata, app).into_iter().rev() {
             project.add(package)?;
         }
         Ok(project)
@@ -90,6 +96,9 @@ impl Project {
         self.ios_info.extend(settings.ios.info);
         let java = settings.android.java.map(|java| directory.join(java));
         self.java.extend(java);
+        let resources = settings.android.resources;
+        self.resources
+            .extend(resources.map(|resources| directory.join(resources)));
         if let Some(file) = settings.android.application {
             let file = directory.join(file);
             let elements = fs::read_to_string(&file);
@@ -239,10 +248,12 @@ pub(crate) mod tests {
             name: title_of(package),
             identifier: default_identifier(package),
             version: cargo_metadata::semver::Version::new(1, 2, 3),
+            icon: None,
             links: BTreeSet::new(),
             target_directory: "target".into(),
             sources: Vec::new(),
             java: Vec::new(),
+            resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
             ios_info: Map::new(),

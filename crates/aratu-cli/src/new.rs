@@ -17,6 +17,7 @@ const FILES: [(&str, &str); 4] = [
         ".gitignore",
         include_str!("../templates/project/gitignore.txt"),
     ),
+    ("icon.svg", include_str!("../templates/project/icon.svg")),
     (
         "src/lib.rs",
         include_str!("../templates/project/lib.rs.txt"),

@@ -3,11 +3,13 @@
 mod android;
 mod apple;
 mod build;
+mod cache;
 mod cargo;
 mod command;
 mod desktop;
 mod device;
 mod doctor;
+mod icon;
 mod new;
 mod output;
 mod project;

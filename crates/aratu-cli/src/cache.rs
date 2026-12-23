@@ -1,0 +1,85 @@
+//! Skips the steps whose files did not change.
+
+use std::fmt::Write;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use anyhow::{Context, Result};
+
+pub(crate) fn remake(
+    record: &Path,
+    inputs: &[PathBuf],
+    make: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let state = state_of(inputs)?;
+    if fs::read_to_string(record).is_ok_and(|before| before == state) {
+        return Ok(());
+    }
+    make()?;
+    fs::write(record, state)?;
+    Ok(())
+}
+
+fn state_of(files: &[PathBuf]) -> Result<String> {
+    let mut state = String::new();
+    for file in files {
+        let metadata = fs::metadata(file).with_context(|| file.display().to_string())?;
+        let modified = metadata.modified()?.duration_since(UNIX_EPOCH)?;
+        let (path, length) = (file.display(), metadata.len());
+        writeln!(state, "{path} {length} {}", modified.as_nanos())?;
+    }
+    Ok(state)
+}
+
+pub(crate) fn files_in(directory: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    collect(directory, &mut files)?;
+    files.sort();
+    Ok(files)
+}
+
+fn collect(directory: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+    let entries = fs::read_dir(directory).with_context(|| directory.display().to_string())?;
+    for entry in entries {
+        let entry = entry?;
+        let is_hidden = entry.file_name().to_string_lossy().starts_with('.');
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, files)?;
+        } else if !is_hidden {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_runs_again_only_when_its_files_change() {
+        let directory = std::env::temp_dir().join(format!("aratu-cache-{}", std::process::id()));
+        fs::create_dir_all(directory.join("inside")).expect("a directory");
+        let (input, record) = (directory.join("inside/input"), directory.join("record"));
+        fs::write(&input, "one").expect("an input");
+        fs::write(directory.join(".hidden"), "").expect("a hidden file");
+        let inputs = files_in(&directory).expect("the files");
+        assert_eq!(inputs, std::slice::from_ref(&input));
+
+        let mut runs = 0;
+        for content in ["one", "one", "three"] {
+            if content != "one" {
+                fs::write(&input, content).expect("another input");
+            }
+            remake(&record, &inputs, || {
+                runs += 1;
+                Ok(())
+            })
+            .expect("a step that works");
+        }
+        assert_eq!(runs, 2);
+        fs::remove_dir_all(directory).expect("the directory of this test");
+    }
+}

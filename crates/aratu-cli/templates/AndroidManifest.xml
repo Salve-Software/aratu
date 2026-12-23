@@ -7,7 +7,7 @@
 {permissions}    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
     <application
         android:name="dev.aratu.AratuApplication"
-        android:label="{name}"
+        android:label="{name}"{icon}
         android:debuggable="{debuggable}"
         android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="true">

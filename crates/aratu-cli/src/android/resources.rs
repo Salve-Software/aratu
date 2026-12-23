@@ -1,0 +1,60 @@
+//! The resources of an APK: the icon, and the directories of the crates.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::slice;
+
+use anyhow::Result;
+
+use super::sdk::Sdk;
+use crate::cache::{files_in, remake};
+use crate::command::run;
+use crate::icon::Icon;
+use crate::project::Project;
+
+const ADAPTIVE_ICON: &str = include_str!("../../templates/adaptive-icon.xml");
+// 108 points at the highest density.
+const ICON_SIDE: u32 = 432;
+
+// The last ones have priority.
+pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<PathBuf>> {
+    let mut compiled = Vec::new();
+    if let Some(source) = &project.icon {
+        let directory = parts.join("icon");
+        let record = parts.join("icon-source.txt");
+        let inputs = slice::from_ref(source);
+        remake(&record, inputs, || draw_icon(source, &directory))?;
+        compiled.push(compile_directory(&directory, "icon", sdk, parts)?);
+    }
+    for (number, directory) in project.resources.iter().enumerate() {
+        let name = format!("resources-{number}");
+        compiled.push(compile_directory(directory, &name, sdk, parts)?);
+    }
+    Ok(compiled)
+}
+
+fn draw_icon(source: &Path, directory: &Path) -> Result<()> {
+    let (adaptive, art) = (
+        directory.join("mipmap-anydpi-v26"),
+        directory.join("mipmap-xxxhdpi"),
+    );
+    fs::create_dir_all(&adaptive)?;
+    fs::create_dir_all(&art)?;
+    fs::write(adaptive.join("icon.xml"), ADAPTIVE_ICON)?;
+    fs::write(
+        art.join("icon_art.png"),
+        Icon::read(source)?.for_android(ICON_SIDE)?,
+    )?;
+    Ok(())
+}
+
+fn compile_directory(directory: &Path, name: &str, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
+    let archive = parts.join(format!("{name}.zip"));
+    let record = parts.join(format!("{name}.txt"));
+    remake(&record, &files_in(directory)?, || {
+        let mut compile = sdk.build_tool("aapt2")?;
+        compile.args(["compile", "--dir"]).arg(directory);
+        run(compile.arg("-o").arg(&archive)).map(drop)
+    })?;
+    Ok(archive)
+}

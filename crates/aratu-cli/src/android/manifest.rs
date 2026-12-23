@@ -16,6 +16,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     }
     TEMPLATE
         .replace("{elements}", &project.application_elements)
+        .replace("{icon}", icon_attribute(project))
         .replace("{identifier}", &project.identifier)
         .replace("{build}", &project.build_number().to_string())
         .replace("{version}", &project.version.to_string())
@@ -26,6 +27,13 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{name}", &escaped(&project.name))
         .replace("{debuggable}", &is_debuggable.to_string())
         .replace("{library}", &project.library())
+}
+
+fn icon_attribute(project: &Project) -> &'static str {
+    match project.icon {
+        Some(_) => "\n        android:icon=\"@mipmap/icon\"",
+        None => "",
+    }
 }
 
 fn permission_elements(permissions: &BTreeSet<String>) -> String {
