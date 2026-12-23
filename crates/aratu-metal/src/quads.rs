@@ -85,8 +85,7 @@ impl Pipelines {
         Ok(Self(made.expect("a pipeline for each shader")))
     }
 
-    // The first pass of a process takes the GPU over 10 ms, and a second one started meanwhile
-    // makes the driver keep 45 MB more.
+    // The first pass of a process takes the GPU over 10 ms.
     pub(crate) fn warm_up(&self, gpu: &Gpu, format: MTLPixelFormat) -> Result<(), Error> {
         autoreleasepool(|_| {
             let target = texture(&gpu.device, format, [16, 16], MTLTextureUsage::RenderTarget)?;

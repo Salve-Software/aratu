@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.6
+**Version:** 1.7
 
 ---
 
@@ -170,9 +170,8 @@ layers with one more frame, and a second later Metal goes, with all it held. A s
 layers keeps the surface it shows and lets go of the others. Surfaces are made as frames ask for them,
 up to three, so a frame alone has one.
 
-When a pass begins while the one before is on the GPU, the driver holds 45 MB more, and keeps them.
-The first pass of a process takes over 10 ms, so the second frame on Metal often began meanwhile. The
-thread that makes the pipelines now draws nothing with each of them, 16 pixels wide, and waits for it.
+The first pass of a process takes over 10 ms. The thread that makes the pipelines draws nothing with
+each of them, 16 pixels wide, and waits for it, so the first frame on Metal is not that late.
 
 Footprint of a process with a view of 2,000 by 1,500 pixels, whose surfaces take 12 MB each, at 8 ms a
 frame (`crates/aratu-metal/tests/rest.rs`, M4, macOS 26.6.2, `--release`), MB:
@@ -184,6 +183,22 @@ frame (`crates/aratu-metal/tests/rest.rs`, M4, macOS 26.6.2, `--release`), MB:
 | At rest | 11 | 82 |
 
 The next time it is busy, Metal is made on that thread again, in some 16 ms, while layers go on.
+
+### Nothing is copied on the GPU (version 1.7)
+
+The driver makes its 40 MB of regions once for render passes and once more for copies and compute
+(`docs/benchmarks/2026-12-22-metal-memory.md`). A frame that began while the one before was on the GPU
+wrote its columns through a copy encoder, and so held 50 MB more from then on, or far more with frames
+that overlap for long.
+
+Memory is shared with the GPU, so the CPU can do it. A buffer of columns that a frame in flight reads is
+swapped for a spare copy, which first receives the pages of 4 KB written since it was last in use. The
+copies are cached memory: write-combined memory is six times slower to read. A spare goes after 240
+frames without need.
+
+A surface also counts as busy until the frame drawn into it is done. The system does not say so: a
+surface that only the GPU uses is not "in use". Frames piled up behind a slow GPU, and one could draw
+over the surface on the screen.
 
 ### Step 4 was not built
 
@@ -241,8 +256,8 @@ into each surface. The layer tree covers the same scenes without any of that.
   created.
 - **Memory.** Measured: 5 to 6 MB more in the `tiles` window (864 x 1800) and 12 to 18 MB in the
   `rects` one (2400 x 1600), the size of one surface. With two, the next frame would find the
-  previous one still in use by the compositor. One surface per scene layer (step 2) multiplies that.
-  No mitigation defined.
+  previous one still in use by the compositor, which lets go of it some 3 ms after the frame starts.
+  One surface per scene layer (step 2) multiplies that. No mitigation defined.
 - **A frame with no free surface is skipped**, where `nextDrawable` used to wait. With the
   compositor running late, frame pacing drops in steps of one frame.
 - **Without a display link there is no frame pacing.** On macOS earlier than 14 the shell falls back
@@ -262,7 +277,7 @@ into each surface. The layer tree covers the same scenes without any of that.
 ## References
 
 - `docs/benchmarks/2026-12-19-macos-tiles.md`, `docs/benchmarks/2026-12-20-macos-surface.md`,
-  `docs/benchmarks/2026-12-20-macos-adaptive.md`
+  `docs/benchmarks/2026-12-20-macos-adaptive.md`, `docs/benchmarks/2026-12-22-metal-memory.md`
 - `bench/floor.py`, `bench/ab.py`, `bench/macos/present-floor/`
 - ADR-0005, ADR-0008, ADR-0016
 - Firefox's native layers on macOS (Core Animation with `IOSurface`), which started from the same

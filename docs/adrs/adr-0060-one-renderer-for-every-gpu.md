@@ -36,7 +36,8 @@ buffer of them.
 
 **Slots a frame still reads are changed by the GPU itself.** The renderer knows the last frame that
 read each store. If the GPU is done with it, the slots are written in place. If not, they go to a
-buffer that the next frame copies from before its pass. There is one set of buffers.
+buffer that the next frame copies from before its pass. There is one set of buffers. On Metal the CPU
+does it, on a spare copy, because of what the first copy of a process costs in memory (ADR-0009).
 
 **Where the app draws on its own thread,** `SceneRenderer` holds both ends of the message.
 

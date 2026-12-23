@@ -44,7 +44,9 @@ The goals beyond the phases:
 - [x] Per-scene choice between compositor layers and Metal (ADR-0009)
 - [x] Panning through the system compositor on the layers path (ADR-0009)
 - [ ] Panning through the system compositor on the Metal path: one surface per scene layer
-- [ ] Memory: the Metal path takes 80 to 100 MB more than the layers path, mostly in its drawables
+- [x] Memory: the Metal path takes 80 to 100 MB more than the layers path. The GPU's driver holds 56
+  of them and frees them 1.2 s after the last frame; three surfaces of the window hold the rest. What
+  was ours is gone (`docs/benchmarks/2026-12-22-metal-memory.md`)
 
 ## Phase 2 — Text
 
