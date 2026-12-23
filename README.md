@@ -45,7 +45,8 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
-- **Tool.** `aratu new`, `aratu run` with several devices and reloading in half a second,
+- **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
+  inspector that tells the line of code of each element,
   `aratu build` for devices and for the stores, and `aratu symbolicate` for the reports of crashes.
 
 ## Example
@@ -107,7 +108,7 @@ cargo run --release -p photo       # a picture to zoom; -- --file photo.jpg for 
 cargo run --release -p search      # filters 100,000 names as you type
 cargo run --release -p tasks       # a to-do list with swipe to delete
 cargo run --release -p shopping    # the app of the guide
-cargo run --release -p components  # every ready-made component
+cargo run --release -p components  # a gallery of the components, each beside its code
 cargo run --release -p notes       # notes in a database
 cargo run --release -p services    # notifications, camera, sign in, sharing and secrets
 ```
@@ -219,9 +220,9 @@ runs.
 | Frame interval p99                                                                 | 8.7 ms | 8.6 ms   |
 
 Aratu uses less CPU and starts faster in the twelve cases of these three suites. It uses more memory
-in eight of them: 19 to 24 MB against 17 to 18 MB, or about 130 MB against 17 to 27 MB for the scenes
-drawn with Metal. The 99th percentile of the frame interval is 0.03 to 0.44 ms longer in the small
-scenes and in the list.
+in eight of them: 19 to 24 MB against 17 to 18 MB, or about 130 MB against 17 to 27 MB for the
+scenes drawn with Metal. The 99th percentile of the frame interval is 0.03 to 0.44 ms longer in the
+small scenes and in the list.
 
 ## Crates
 

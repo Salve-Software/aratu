@@ -1,6 +1,6 @@
 [package]
 name = "components"
-description = "The ready-made components, in a form and a page of settings."
+description = "A gallery of the ready-made components, each beside its code."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,8 @@ identifier = "dev.aratu.components"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
 [dependencies]
-aratu = { workspace = true, features = ["components"] }
+aratu = { workspace = true, features = ["components", "system"] }
+serde.workspace = true
 support = { path = "../support" }
 
 [lints]

@@ -1,13 +1,13 @@
 //! A form that checks what is written.
 
-use aratu::components::{body, button, card, checkbox, nav_bar, text_field};
+use aratu::components::{body, button, card, checkbox, text_field};
 use aratu::{Element, Keyboard, column, saved, signal};
 
-use crate::{Message, page};
+use crate::Message;
 
 const MIN_PASSWORD: usize = 8;
 
-pub(crate) fn screen(message: Message) -> Element {
+pub(crate) fn content(message: Message) -> Element {
     let (name, email) = (saved("name", String::new()), saved("email", String::new()));
     let (password, accepts) = (signal(String::new()), signal(false));
     let is_email = move || email.with(|email| email.contains('@') && email.contains('.'));
@@ -48,5 +48,5 @@ pub(crate) fn screen(message: Message) -> Element {
                 .disabled(move || !is_valid())
                 .on_tap(move || message.set(Some(format!("Welcome, {}", name.get())))),
         );
-    page(nav_bar("New account"), column().child(fields))
+    column().child(fields)
 }

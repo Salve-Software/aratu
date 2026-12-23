@@ -1,0 +1,227 @@
+//! The samples of the gallery. Each has a file, which is also the code that its screen shows.
+
+mod button;
+mod calendar;
+mod card;
+mod checkbox;
+mod dialog;
+mod icon_button;
+mod list_row;
+mod menu;
+mod nav_bar;
+mod progress_bar;
+mod radio_group;
+mod segmented;
+mod sheet;
+mod slider;
+mod spinner;
+mod switch;
+mod tab_view;
+mod text;
+mod text_field;
+mod theme;
+mod time_picker;
+mod toast;
+mod wheel;
+
+use aratu::Element;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Sample {
+    pub(crate) name: &'static str,
+    pub(crate) summary: &'static str,
+    pub(crate) source: &'static str,
+    pub(crate) build: fn() -> Element,
+}
+
+const fn sample(
+    name: &'static str,
+    summary: &'static str,
+    source: &'static str,
+    build: fn() -> Element,
+) -> Sample {
+    Sample {
+        name,
+        summary,
+        source,
+        build,
+    }
+}
+
+const ACTIONS: &[Sample] = &[
+    sample(
+        "Button",
+        "Does something, can be busy with it, and says when it cannot.",
+        include_str!("samples/button.rs"),
+        button::sample,
+    ),
+    sample(
+        "Icon button",
+        "An action that everyone knows by its icon. Screen readers say its name.",
+        include_str!("samples/icon_button.rs"),
+        icon_button::sample,
+    ),
+    sample(
+        "Menu",
+        "Actions that are seldom needed, next to what opened them.",
+        include_str!("samples/menu.rs"),
+        menu::sample,
+    ),
+];
+
+const CHOICES: &[Sample] = &[
+    sample(
+        "Switch",
+        "Turns something on at once.",
+        include_str!("samples/switch.rs"),
+        switch::sample,
+    ),
+    sample(
+        "Checkbox",
+        "Marks what is wanted, among other answers of a form.",
+        include_str!("samples/checkbox.rs"),
+        checkbox::sample,
+    ),
+    sample(
+        "Radio group",
+        "One of a few options, all in sight.",
+        include_str!("samples/radio_group.rs"),
+        radio_group::sample,
+    ),
+    sample(
+        "Segmented control",
+        "One of a few ways to see the same thing.",
+        include_str!("samples/segmented.rs"),
+        segmented::sample,
+    ),
+    sample(
+        "Slider",
+        "An amount, by drag or by tap, in steps if they are few.",
+        include_str!("samples/slider.rs"),
+        slider::sample,
+    ),
+    sample(
+        "Wheel",
+        "One of many values in an order.",
+        include_str!("samples/wheel.rs"),
+        wheel::sample,
+    ),
+];
+
+const DATES: &[Sample] = &[
+    sample(
+        "Calendar",
+        "A day, in the language and the week of the user.",
+        include_str!("samples/calendar.rs"),
+        calendar::sample,
+    ),
+    sample(
+        "Time picker",
+        "An hour and its minutes, in 12 or 24 hours as the user has them.",
+        include_str!("samples/time_picker.rs"),
+        time_picker::sample,
+    ),
+];
+
+const WORDS: &[Sample] = &[
+    sample(
+        "Texts",
+        "The sizes of a screen, in the colors of the theme.",
+        include_str!("samples/text.rs"),
+        text::sample,
+    ),
+    sample(
+        "Text field",
+        "A line to write, with a name, a hint and what is wrong with it.",
+        include_str!("samples/text_field.rs"),
+        text_field::sample,
+    ),
+];
+
+const LISTS: &[Sample] = &[
+    sample(
+        "Card",
+        "Puts together what belongs together.",
+        include_str!("samples/card.rs"),
+        card::sample,
+    ),
+    sample(
+        "List row",
+        "A line of a list, with an icon, a second text, a switch or an arrow.",
+        include_str!("samples/list_row.rs"),
+        list_row::sample,
+    ),
+];
+
+const OVER_THE_APP: &[Sample] = &[
+    sample(
+        "Sheet",
+        "A task apart from the screen, which stays behind it.",
+        include_str!("samples/sheet.rs"),
+        sheet::sample,
+    ),
+    sample(
+        "Dialog",
+        "A question that has to be answered before going on.",
+        include_str!("samples/dialog.rs"),
+        dialog::sample,
+    ),
+    sample(
+        "Toast",
+        "Tells what has just happened, and leaves by itself.",
+        include_str!("samples/toast.rs"),
+        toast::sample,
+    ),
+];
+
+const PROGRESS: &[Sample] = &[
+    sample(
+        "Progress bar",
+        "How much is done, when it is known.",
+        include_str!("samples/progress_bar.rs"),
+        progress_bar::sample,
+    ),
+    sample(
+        "Spinner",
+        "Something is being done, and nobody knows for how long.",
+        include_str!("samples/spinner.rs"),
+        spinner::sample,
+    ),
+];
+
+const NAVIGATION: &[Sample] = &[
+    sample(
+        "Navigation bar",
+        "The name of a screen, the way back and its actions.",
+        include_str!("samples/nav_bar.rs"),
+        nav_bar::sample,
+    ),
+    sample(
+        "Tabs",
+        "The main places of an app. Each keeps its state.",
+        include_str!("samples/tab_view.rs"),
+        tab_view::sample,
+    ),
+    sample(
+        "Theme",
+        "The colors and the corners of every component, light and dark.",
+        include_str!("samples/theme.rs"),
+        theme::sample,
+    ),
+];
+
+pub(crate) const GROUPS: &[(&str, &[Sample])] = &[
+    ("Actions", ACTIONS),
+    ("Choices", CHOICES),
+    ("Dates", DATES),
+    ("Words", WORDS),
+    ("Lists", LISTS),
+    ("Over the app", OVER_THE_APP),
+    ("Progress", PROGRESS),
+    ("The whole app", NAVIGATION),
+];
+
+pub(crate) fn find(name: &str) -> Option<Sample> {
+    let mut all = GROUPS.iter().flat_map(|(_, samples)| *samples);
+    all.find(|sample| sample.name == name).copied()
+}

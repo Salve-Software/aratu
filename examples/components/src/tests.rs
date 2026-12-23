@@ -1,24 +1,72 @@
-use aratu::{Element, Headless, signal};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
 
-use super::app;
+use aratu::Headless;
 
-fn open() -> Headless {
-    Headless::new(390.0, 844.0, 2.0, app)
+use super::{app, samples};
+
+fn open_at(name: &str) -> Headless {
+    let mut app = Headless::new(390.0, 3_000.0, 2.0, app);
+    app.tap(name);
+    app.settle();
+    app
 }
 
 #[test]
-fn saving_shows_a_message_when_it_is_done() {
-    let mut app = open();
+fn every_file_of_a_sample_is_in_the_gallery() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/samples");
+    let files = fs::read_dir(directory).expect("the samples");
+    let files = files.map(|file| fs::read_to_string(file.expect("a file").path()));
+    let files: BTreeSet<String> = files.map(|file| file.expect("a text")).collect();
+    let shown = samples::GROUPS.iter().flat_map(|(_, samples)| *samples);
+    let shown: BTreeSet<String> = shown.map(|sample| sample.source.to_owned()).collect();
+    assert!(
+        files == shown,
+        "{} files, {} shown",
+        files.len(),
+        shown.len()
+    );
+}
+
+#[test]
+fn every_sample_fits_a_small_screen_and_has_its_code() {
+    for (_, samples) in samples::GROUPS {
+        for sample in *samples {
+            let mut app = Headless::new(320.0, 3_000.0, 2.0, app);
+            app.tap(sample.name);
+            app.settle();
+            let elements = app.elements();
+            let code = elements
+                .iter()
+                .find(|element| element.label.contains("fn sample()"));
+            assert!(code.is_some(), "{}: its code", sample.name);
+            for element in elements
+                .iter()
+                .filter(|element| !element.label.contains("fn sample()"))
+            {
+                let [x, _, width, _] = element.frame;
+                let fits = x >= 0.0 && x + width <= 320.5;
+                assert!(fits, "{}: {}", sample.name, element.label);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_button_is_busy_until_its_work_is_done() {
+    let mut app = open_at("Button");
     app.tap("Save");
-    app.advance(2.0);
-    assert_eq!(app.read().last().map(String::as_str), Some("Saved"));
+    app.advance(0.5);
+    let is_off = |app: &Headless| app.find("Save").expect("the button").state.disabled;
+    assert!(is_off(&app));
+    app.advance(1.5);
+    assert!(!is_off(&app));
 }
 
 #[test]
 fn an_account_needs_every_field() {
-    let mut app = open();
-    app.tap("Form");
-    app.settle();
+    let mut app = open_at("A form");
     let is_disabled = |app: &Headless| {
         let create = app.find("Create account").expect("the button");
         create.state.disabled
@@ -47,35 +95,15 @@ fn an_account_needs_every_field() {
 }
 
 #[test]
-fn a_date_and_a_time_are_chosen_in_sheets() {
-    let mut app = Headless::new(390.0, 1400.0, 2.0, app);
-    app.tap("Date, None");
-    app.settle();
+fn a_day_and_an_hour_are_chosen() {
+    let mut app = open_at("Calendar");
     app.tap("20 January 2026");
-    app.tap("Done");
     app.settle();
-    assert!(app.find("Date, 20 January 2026").is_some());
+    assert!(app.find("2026-01-20").is_some());
 
-    app.tap("Time, 09:30");
-    app.settle();
+    let mut app = open_at("Time picker");
     let [x, y, w, h] = app.find("Hour").expect("a wheel").frame;
     app.tap_at(x + w / 2.0, y + h / 2.0 - 38.0);
     app.settle();
-    app.tap("Done");
-    app.settle();
-    assert!(app.find("Time, 08:30").is_some());
-}
-
-#[test]
-fn every_tab_fits_a_small_screen() {
-    let _ = signal(());
-    for tab in ["Controls", "Form", "Settings"] {
-        let mut app = Headless::new(320.0, 568.0, 2.0, app as fn() -> Element);
-        app.tap(tab);
-        app.settle();
-        for element in app.elements() {
-            let [x, _, width, _] = element.frame;
-            assert!(x >= 0.0 && x + width <= 320.5, "{tab}: {}", element.label);
-        }
-    }
+    assert!(app.find("Wake me at 08:30").is_some());
 }
