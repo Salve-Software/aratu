@@ -16,6 +16,7 @@ mod project;
 mod run;
 mod session;
 mod sqlite;
+mod symbols;
 mod watch;
 
 use std::path::PathBuf;
@@ -65,6 +66,8 @@ enum Command {
         package: Option<String>,
         #[arg(long, default_value = "release", help = "The profile of cargo")]
         profile: String,
+        #[arg(long, help = "Build what the store takes: an `.aab` or an `.ipa`")]
+        store: bool,
     },
     #[command(about = "Lists the devices, simulators and emulators")]
     Devices,
@@ -77,6 +80,12 @@ enum Platform {
     Desktop,
     Ios,
     Android,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Destination {
+    Devices,
+    Store,
 }
 
 fn main() -> ExitCode {
@@ -102,8 +111,15 @@ fn execute(command: Command) -> Result<()> {
             platform,
             package,
             profile,
+            store,
         } => {
-            let path = build::build(&Project::load(package.as_deref())?, platform, &profile)?;
+            let project = Project::load(package.as_deref())?;
+            let to = if store {
+                Destination::Store
+            } else {
+                Destination::Devices
+            };
+            let path = build::build(&project, platform, to, &profile)?;
             println!("{}", path.display());
             Ok(())
         }

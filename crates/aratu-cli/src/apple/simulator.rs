@@ -8,8 +8,7 @@ use std::process::{Child, Command};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use super::bundle;
-use crate::Platform;
+use super::{System, bundle};
 use crate::cargo::Built;
 use crate::command::run;
 use crate::output::status;
@@ -95,7 +94,7 @@ impl Simulator {
             .file
             .parent()
             .context("an executable is in a directory")?;
-        let bundle = bundle::create(project, &built.file, Platform::Ios, directory)?;
+        let bundle = bundle::create(project, &built.file, System::Simulator, directory)?;
         status(
             "Installing",
             format!("{} on {}", project.identifier, self.name),

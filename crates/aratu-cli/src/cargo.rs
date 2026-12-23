@@ -66,10 +66,33 @@ impl Toolchain {
     ) -> Result<PathBuf> {
         let mut command = self.command(project, output);
         command.args(["--profile", profile]);
+        for setting in self.settings_for_symbols() {
+            command.args(["--config", &format!("profile.{profile}.{setting}")]);
+        }
         if project.dependencies.contains(sqlite::PACKAGE) {
             command.args(["--config", &sqlite::optimize_for_size(profile)]);
         }
         Ok(self.build(command, project, output)?.file)
+    }
+
+    // The names of functions are kept apart from the app, to read the reports of its crashes.
+    fn settings_for_symbols(&self) -> [&'static str; 3] {
+        let is_for_apple = self.target.map_or(cfg!(target_vendor = "apple"), |target| {
+            target.contains("-apple-")
+        });
+        if is_for_apple {
+            [
+                "debug='line-tables-only'",
+                "split-debuginfo='packed'",
+                "strip='symbols'",
+            ]
+        } else {
+            [
+                "debug='line-tables-only'",
+                "split-debuginfo='off'",
+                "strip='none'",
+            ]
+        }
     }
 
     pub(crate) fn standard_library_directory(&self) -> Result<PathBuf> {

@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
-use super::apk::{self, Contents};
+use super::apk;
+use super::package::Contents;
 use super::sdk::Sdk;
 use super::{ARM, INTEL, abi_of};
 use crate::cargo::{Built, Toolchain};

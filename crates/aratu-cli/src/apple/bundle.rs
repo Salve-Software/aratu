@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
-use super::icon;
-use crate::Platform;
+use super::{OLDEST_IOS, System, icon};
 use crate::project::Project;
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
@@ -16,15 +15,15 @@ const MACOS_INFO: &[u8] = include_bytes!("../../templates/Info-macOS.plist");
 pub(crate) fn create(
     project: &Project,
     executable: &Path,
-    platform: Platform,
+    system: System,
     directory: &Path,
 ) -> Result<PathBuf> {
     let bundle = directory.join(format!("{}.app", project.package));
     if bundle.exists() {
         fs::remove_dir_all(&bundle)?;
     }
-    let (contents, executables, resources) = match platform {
-        Platform::Desktop => (
+    let (contents, executables, resources) = match system {
+        System::Mac => (
             bundle.join("Contents"),
             bundle.join("Contents/MacOS"),
             bundle.join("Contents/Resources"),
@@ -36,17 +35,17 @@ pub(crate) fn create(
         .file_name()
         .context("the executable has a name")?;
     fs::copy(executable, executables.join(name))?;
-    let mut info = information(project, &name.to_string_lossy(), platform)?;
+    let mut info = information(project, &name.to_string_lossy(), system)?;
     if let Some(source) = &project.icon {
         let work = directory.join(format!("{}-icon", project.package));
-        icon::add_to_bundle(source, platform, &work, &resources, &mut info)?;
+        icon::add_to_bundle(source, system, &work, &resources, &mut info)?;
     }
     Value::Dictionary(info).to_file_xml(contents.join("Info.plist"))?;
     Ok(bundle)
 }
 
-fn information(project: &Project, executable: &str, platform: Platform) -> Result<Dictionary> {
-    let is_ios = platform == Platform::Ios;
+fn information(project: &Project, executable: &str, system: System) -> Result<Dictionary> {
+    let is_ios = system.is_ios();
     let template = if is_ios { IOS_INFO } else { MACOS_INFO };
     let mut info: Dictionary = plist::from_bytes(template)?;
     let version = project.version.to_string();
@@ -64,6 +63,7 @@ fn information(project: &Project, executable: &str, platform: Platform) -> Resul
         info.insert("CFBundleURLTypes".into(), url_types(project));
     }
     if is_ios {
+        info.insert("MinimumOSVersion".into(), OLDEST_IOS.into());
         for (key, value) in &project.ios_info {
             info.insert(key.clone(), plist::to_value(value)?);
         }
@@ -93,12 +93,12 @@ mod tests {
             .insert("NSCameraUsageDescription".into(), scan);
 
         project.links.insert("shopping".into());
-        let info = information(&project, "shopping-list", Platform::Ios).expect("valid values");
+        let info = information(&project, "shopping-list", System::Simulator).expect("valid values");
         let text = |key: &str| info.get(key).and_then(Value::as_string);
         assert_eq!(text("CFBundleName"), Some("Shopping List"));
         assert_eq!(text("CFBundleIdentifier"), Some("com.example.shoppinglist"));
         assert_eq!(text("NSCameraUsageDescription"), Some("To scan a code"));
-        assert_eq!(text("MinimumOSVersion"), Some("16.0"), "from the template");
+        assert_eq!(text("CFBundlePackageType"), Some("APPL"), "of the template");
         assert!(format!("{:?}", info.get("CFBundleURLTypes")).contains("shopping"));
     }
 }

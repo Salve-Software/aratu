@@ -7,10 +7,11 @@ use std::process::Command;
 use anyhow::Result;
 use plist::Dictionary;
 
-use crate::Platform;
 use crate::cache::{files_in, remake};
 use crate::command::run;
 use crate::icon::Icon;
+
+use super::{OLDEST_IOS, System};
 
 const ICON_SET: &str = r#"{
   "images": [
@@ -21,7 +22,7 @@ const ICON_SET: &str = r#"{
 
 pub(super) fn add_to_bundle(
     source: &Path,
-    platform: Platform,
+    system: System,
     work: &Path,
     resources: &Path,
     info: &mut Dictionary,
@@ -31,13 +32,13 @@ pub(super) fn add_to_bundle(
     fs::create_dir_all(resources)?;
     remake(&work.join("source.txt"), &[source.to_owned()], || {
         let icon = Icon::read(source)?;
-        if platform == Platform::Ios {
-            compile_catalog(&icon, work, &compiled)
+        if system.is_ios() {
+            compile_catalog(&icon, system, work, &compiled)
         } else {
             compile_icns(&icon, work, &compiled)
         }
     })?;
-    if platform == Platform::Ios {
+    if system.is_ios() {
         info.extend(plist::from_file::<_, Dictionary>(work.join("info.plist"))?);
     } else {
         info.insert("CFBundleIconFile".into(), "icon".into());
@@ -48,7 +49,12 @@ pub(super) fn add_to_bundle(
     Ok(())
 }
 
-fn compile_catalog(icon: &Icon, work: &Path, compiled: &Path) -> Result<()> {
+fn compile_catalog(icon: &Icon, system: System, work: &Path, compiled: &Path) -> Result<()> {
+    let platform = if system == System::Phone {
+        "iphoneos"
+    } else {
+        "iphonesimulator"
+    };
     let catalog = work.join("Assets.xcassets");
     let set = catalog.join("AppIcon.appiconset");
     fs::create_dir_all(&set)?;
@@ -56,9 +62,9 @@ fn compile_catalog(icon: &Icon, work: &Path, compiled: &Path) -> Result<()> {
     fs::write(set.join("icon.png"), icon.for_ios(1024)?)?;
     let mut compile = Command::new("xcrun");
     compile.arg("actool").arg(&catalog);
-    compile.args(["--app-icon", "AppIcon", "--platform", "iphonesimulator"]);
+    compile.args(["--app-icon", "AppIcon", "--platform", platform]);
     compile.args(["--target-device", "iphone", "--target-device", "ipad"]);
-    compile.args(["--minimum-deployment-target", "16.0", "--compile"]);
+    compile.args(["--minimum-deployment-target", OLDEST_IOS, "--compile"]);
     compile.arg(compiled).arg("--output-partial-info-plist");
     run(compile.arg(work.join("info.plist"))).map(drop)
 }

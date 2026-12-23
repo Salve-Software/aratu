@@ -1,20 +1,26 @@
-//! Android: the toolchain of cargo and the APK.
+//! Android: the toolchain of cargo, the APK and the bundle.
 
 mod apk;
+mod bundle;
 pub(crate) mod device;
 mod manifest;
+mod package;
 mod resources;
 pub(crate) mod sdk;
+mod signing;
 
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::Result;
 
 use crate::cargo::{Output, Toolchain};
+use crate::command::run;
 use crate::project::Project;
-use crate::sqlite;
+use crate::{Destination, sqlite, symbols};
 
-use apk::Contents;
+use package::Contents;
 use sdk::{Sdk, tool};
 
 const MIN_SDK: u32 = 30;
@@ -51,17 +57,49 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
             (format!("AR_{variable}"), tool(&compilers, "llvm-ar")),
             (sqlite::FLAGS_VARIABLE.into(), sqlite::flags().into()),
         ],
-        link_arguments: vec!["-Wl,--pack-dyn-relocs=relr".into(), "-Wl,--icf=all".into()],
+        link_arguments: vec![
+            "-Wl,--pack-dyn-relocs=relr".into(),
+            "-Wl,--icf=all".into(),
+            "-Wl,--build-id=sha1".into(),
+        ],
     })
 }
 
-pub(crate) fn build(project: &Project, profile: &str) -> Result<PathBuf> {
+pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result<PathBuf> {
+    let sdk = Sdk::find()?;
     let library = toolchain(ARM)?.build_for_release(project, Output::Library, profile)?;
     let directory = library.parent().unwrap_or(Path::new("."));
+    let (stripped, names) = split_symbols(project, &sdk, &library, directory)?;
     let contents = Contents {
-        libraries: vec![library.clone()],
+        libraries: vec![stripped],
         abi: abi_of(ARM),
         is_debuggable: false,
     };
-    apk::pack(project, &Sdk::find()?, &contents, directory)
+    match to {
+        Destination::Devices => apk::pack(project, &sdk, &contents, directory),
+        Destination::Store => bundle::pack(project, &sdk, &contents, &[names], directory),
+    }
+}
+
+fn split_symbols(
+    project: &Project,
+    sdk: &Sdk,
+    library: &Path,
+    directory: &Path,
+) -> Result<(PathBuf, PathBuf)> {
+    let copier = tool(&sdk.compilers()?, "llvm-objcopy");
+    let name = library.file_name().unwrap_or_default();
+    let copy = |kept: &str, copy: &Path| -> Result<()> {
+        fs::create_dir_all(copy.parent().unwrap_or(directory))?;
+        let mut copying = Command::new(&copier);
+        run(copying.arg(kept).args([library, copy])).map(drop)
+    };
+    let stripped = directory
+        .join(format!("{}-apk/lib", project.package))
+        .join(name);
+    copy("--strip-all", &stripped)?;
+    let mut names = symbols::directory_for(project, directory).join(name);
+    names.as_mut_os_string().push(".dbg");
+    copy("--only-keep-debug", &names)?;
+    Ok((stripped, names))
 }
