@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
@@ -10,6 +11,8 @@ use cargo_metadata::{
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
+
+use crate::command::run;
 
 const FRAMEWORK: &str = "aratu";
 
@@ -85,8 +88,11 @@ impl Project {
             ios_info: Map::new(),
         };
         check_identifier(&project.identifier)?;
+        let used = used_by(&app.name)?;
         for package in with_dependencies(&metadata, app).into_iter().rev() {
-            project.add(package)?;
+            if used.contains(&(package.name.to_string(), format!("v{}", package.version))) {
+                project.add(package)?;
+            }
         }
         Ok(project)
     }
@@ -183,6 +189,22 @@ fn current_app(metadata: &Metadata) -> Result<&Package> {
             bail!("choose an app with --package: {}", names.join(", "))
         }
     }
+}
+
+// The metadata has the features that any app of the workspace asks for, and one app may use fewer.
+fn used_by(package: &str) -> Result<HashSet<(String, String)>> {
+    let mut tree = Command::new("cargo");
+    tree.args(["tree", "--package", package, "--edges", "normal"]);
+    tree.args(["--target", "all", "--prefix", "none", "--format", "{p}"]);
+    Ok(packages_in(&run(&mut tree)?))
+}
+
+fn packages_in(tree: &str) -> HashSet<(String, String)> {
+    let package = |line: &str| {
+        let mut words = line.split_whitespace();
+        Some((words.next()?.to_owned(), words.next()?.to_owned()))
+    };
+    tree.lines().filter_map(package).collect()
 }
 
 fn with_dependencies<'a>(metadata: &'a Metadata, app: &'a Package) -> Vec<&'a Package> {
@@ -289,6 +311,15 @@ pub(crate) mod tests {
         ] {
             assert!(check_identifier(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn a_package_that_the_tree_repeats_is_used_once() {
+        let tree = "mail v0.0.1 (/home/me/mail)\n\naratu v0.0.1 (/home/me/aratu)\n\
+            serde v1.0.230\naratu v0.0.1 (/home/me/aratu) (*)\n";
+        let used = packages_in(tree);
+        assert_eq!(used.len(), 3);
+        assert!(used.contains(&("serde".into(), "v1.0.230".into())));
     }
 
     #[test]
