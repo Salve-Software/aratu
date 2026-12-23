@@ -120,10 +120,37 @@ mod surface {
     conformance_tests!(looks SurfaceStage);
 }
 
+// Core Animation commits the layers of every thread together, and one that another thread is still
+// changing may lose its animations.
+#[cfg(target_os = "macos")]
+mod turns {
+    use std::cell::RefCell;
+    use std::rc::{Rc, Weak};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    static TURN: Mutex<()> = Mutex::new(());
+
+    pub(super) type Turn = Rc<MutexGuard<'static, ()>>;
+
+    pub(super) fn wait_for_turn() -> Turn {
+        thread_local! {
+            static HELD: RefCell<Weak<MutexGuard<'static, ()>>> = const { RefCell::new(Weak::new()) };
+        }
+        HELD.with_borrow_mut(|held| {
+            held.upgrade().unwrap_or_else(|| {
+                let turn = Rc::new(TURN.lock().unwrap_or_else(PoisonError::into_inner));
+                *held = Rc::downgrade(&turn);
+                turn
+            })
+        })
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod layers {
     use aratu_metal::{LayerOffscreen, LayerTree};
 
+    use super::turns::{Turn, wait_for_turn};
     use super::*;
 
     struct LayerStage {
@@ -131,12 +158,14 @@ mod layers {
         target: LayerOffscreen,
         width: u32,
         scale: f32,
+        _turn: Turn,
     }
 
     impl TestBackend for LayerStage {
         const COUNTS_UPLOADS: bool = false;
 
         fn open(width: u32, height: u32, scale: f32) -> Option<Self> {
+            let turn = wait_for_turn();
             let tree = LayerTree::new();
             match LayerOffscreen::new(&tree, width, height, scale) {
                 Ok(target) => Some(Self {
@@ -144,6 +173,7 @@ mod layers {
                     target,
                     width,
                     scale,
+                    _turn: turn,
                 }),
                 Err(error) => {
                     eprintln!("skipping compositor test: {error}");
@@ -177,6 +207,8 @@ mod busy_app {
     use aratu_metal::{LayerOffscreen, LayerTree};
     use aratu_scene::{Placement, QuadStyle, Rect, Rgba, Scene, Track};
 
+    use super::turns::wait_for_turn;
+
     fn left_edge(pixels: &[u8], width: usize) -> usize {
         let row = &pixels[8 * width * 4..][..width * 4];
         let mut texels = row.chunks_exact(4);
@@ -187,6 +219,7 @@ mod busy_app {
 
     #[test]
     fn the_compositor_moves_a_layer_on_while_the_app_does_nothing() {
+        let _turn = wait_for_turn();
         let mut tree = LayerTree::new();
         let Ok(stage) = LayerOffscreen::new(&tree, 400, 16, 1.0) else {
             return;
