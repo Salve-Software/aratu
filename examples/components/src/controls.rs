@@ -8,7 +8,7 @@ use aratu::components::{
 };
 use aratu::{Align, Element, Icon, Signal, column, element_ref, row, signal, sleep, spawn};
 
-use crate::{Message, page};
+use crate::{Message, dates, page};
 
 const MORE: Icon = Icon::new(include_str!("../icons/more.svg"));
 const SHARE: Icon = Icon::new(include_str!("../icons/share.svg"));
@@ -20,6 +20,7 @@ pub(crate) fn screen(message: Message) -> Element {
         .gap(16.0)
         .child(buttons(message))
         .child(choices())
+        .child(dates::section())
         .child(progress(volume))
         .child(over_the_app(message));
     page(nav_bar("Controls"), content)

@@ -47,6 +47,26 @@ fn an_account_needs_every_field() {
 }
 
 #[test]
+fn a_date_and_a_time_are_chosen_in_sheets() {
+    let mut app = Headless::new(390.0, 1400.0, 2.0, app);
+    app.tap("Date, None");
+    app.settle();
+    app.tap("20 January 2026");
+    app.tap("Done");
+    app.settle();
+    assert!(app.find("Date, 20 January 2026").is_some());
+
+    app.tap("Time, 09:30");
+    app.settle();
+    let [x, y, w, h] = app.find("Hour").expect("a wheel").frame;
+    app.tap_at(x + w / 2.0, y + h / 2.0 - 38.0);
+    app.settle();
+    app.tap("Done");
+    app.settle();
+    assert!(app.find("Time, 08:30").is_some());
+}
+
+#[test]
 fn every_tab_fits_a_small_screen() {
     let _ = signal(());
     for tab in ["Controls", "Form", "Settings"] {

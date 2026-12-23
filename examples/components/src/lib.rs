@@ -1,6 +1,7 @@
 //! The ready-made components: a page with each control, a form and a page of settings.
 
 mod controls;
+mod dates;
 mod form;
 mod settings;
 #[cfg(test)]
