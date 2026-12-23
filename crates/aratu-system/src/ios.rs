@@ -35,7 +35,8 @@ pub(crate) fn open_url(url: &str) {
     }
 }
 
-pub(crate) fn present(shown: &AnyObject) {
+/// Shows a view controller over everything, for the crates with other services.
+pub fn present(shown: &AnyObject) {
     let on_done: Option<&DynBlock<dyn Fn()>> = None;
     if let Some(controller) = top_controller() {
         // SAFETY: both are view controllers, the block may be nil, and this is the main thread.

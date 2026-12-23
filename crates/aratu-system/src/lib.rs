@@ -41,6 +41,9 @@ use ios as platform;
 use macos as platform;
 
 pub use directories::{cache_directory, data_directory};
+#[cfg(target_os = "ios")]
+#[doc(hidden)]
+pub use ios::present;
 pub use persisted::persisted;
 
 /// Opens an address in the browser, or in the app that has its scheme.

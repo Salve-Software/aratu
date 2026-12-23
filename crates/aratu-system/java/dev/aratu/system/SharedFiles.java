@@ -15,12 +15,12 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.Locale;
 
-/** Lets another app read the files that the user shares with it. */
+/** Lets another app use the files that an intent gives it, for reading or for writing. */
 public final class SharedFiles extends ContentProvider {
     private static final String DATA = "data";
     private static final String CACHE = "cache";
 
-    static Uri uriOf(Context context, File file) {
+    public static Uri uriOf(Context context, File file) {
         String path = canonicalPathOf(file);
         String kind = path.startsWith(root(context, CACHE)) ? CACHE : DATA;
         String root = root(context, kind);
@@ -68,7 +68,7 @@ public final class SharedFiles extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        return ParcelFileDescriptor.open(fileOf(uri), ParcelFileDescriptor.MODE_READ_ONLY);
+        return ParcelFileDescriptor.open(fileOf(uri), ParcelFileDescriptor.parseMode(mode));
     }
 
     @Override

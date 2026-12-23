@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 aratu = { path = "crates/aratu" }
 aratu-android = { path = "crates/aratu-android" }
+aratu-camera = { path = "crates/aratu-camera" }
 aratu-components = { path = "crates/aratu-components" }
 aratu-damage = { path = "crates/aratu-damage" }
 aratu-database = { path = "crates/aratu-database" }

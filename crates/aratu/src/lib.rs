@@ -1,5 +1,7 @@
 //! Apps for iOS, Android and the desktop, with one code base in Rust.
 
+#[cfg(feature = "camera")]
+pub use aratu_camera as camera;
 #[cfg(feature = "components")]
 pub use aratu_components as components;
 #[cfg(feature = "database")]

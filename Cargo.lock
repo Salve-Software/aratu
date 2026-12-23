@@ -132,6 +132,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "aratu"
 version = "0.0.1"
 dependencies = [
+ "aratu-camera",
  "aratu-components",
  "aratu-database",
  "aratu-dylib",
@@ -224,6 +225,7 @@ dependencies = [
 name = "aratu-dylib"
 version = "0.0.1"
 dependencies = [
+ "aratu-camera",
  "aratu-components",
  "aratu-database",
  "aratu-dev",

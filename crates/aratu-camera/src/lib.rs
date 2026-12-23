@@ -1,0 +1,130 @@
+//! Photos taken with the camera of the system, or in a live preview inside the app.
+#![cfg_attr(
+    target_vendor = "apple",
+    expect(unsafe_code, reason = "AVFoundation and UIKit are Objective-C")
+)]
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_vendor = "apple")]
+mod apple;
+#[cfg(target_os = "ios")]
+mod system_camera;
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+mod unsupported;
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use aratu_ui::{Element, Headless, Signal, effect, native, reply, signal};
+
+#[cfg(target_os = "android")]
+use android as platform;
+#[cfg(target_vendor = "apple")]
+use apple as platform;
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+use unsupported as platform;
+
+/// Why there is no photo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("the camera is not on the screen, not allowed or missing")]
+    Closed,
+    #[error("the photo could not be taken")]
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Facing {
+    #[default]
+    Back,
+    Front,
+}
+
+/// Asks the user to allow the camera, the first time. Returns whether it is allowed.
+pub async fn request_permission() -> bool {
+    if Headless::is_running() {
+        return false;
+    }
+    let (sender, is_allowed) = reply();
+    platform::request_permission(sender);
+    is_allowed.await.unwrap_or(false)
+}
+
+/// Opens the camera of the system, and returns the photo that the user takes, in the cache
+/// directory. Desktops have none.
+pub async fn open_camera() -> Option<PathBuf> {
+    if Headless::is_running() {
+        return None;
+    }
+    let (sender, photo) = reply();
+    platform::open_camera(sender);
+    photo.await.flatten()
+}
+
+type Preview = Rc<RefCell<Option<platform::Preview>>>;
+
+/// A camera with a live preview, which is open while its element is on the screen. It needs the
+/// permission, and lives as long as the scope that created it.
+#[derive(Clone, Copy)]
+pub struct Camera {
+    facing: Signal<Facing>,
+    is_torch_on: Signal<bool>,
+    preview: Signal<Preview>,
+}
+
+impl Camera {
+    pub fn new(facing: Facing) -> Self {
+        Self {
+            facing: signal(facing),
+            is_torch_on: signal(false),
+            preview: signal(Rc::default()),
+        }
+    }
+
+    /// Returns the element with the preview, which covers it. Mount only one at a time.
+    pub fn element(self) -> Element {
+        let preview = self.preview.get_untracked();
+        let shown = Rc::clone(&preview);
+        effect(move || {
+            let (facing, is_torch_on) = (self.facing.get(), self.is_torch_on.get());
+            if let Some(shown) = &*shown.borrow() {
+                shown.set_facing(facing);
+                shown.set_torch(is_torch_on);
+            }
+        });
+        let options = (
+            self.facing.get_untracked(),
+            self.is_torch_on.get_untracked(),
+        );
+        native(platform::native_view(preview, options))
+    }
+
+    /// Takes a photo of what the preview shows, and writes it in the cache directory.
+    pub async fn take_photo(self) -> Result<PathBuf, Error> {
+        let (sender, photo) = reply();
+        match &*self.preview.get_untracked().borrow() {
+            Some(preview) => preview.take_photo(sender),
+            None => return Err(Error::Closed),
+        }
+        photo.await.flatten().ok_or(Error::Failed)
+    }
+
+    pub fn facing(self) -> Facing {
+        self.facing.get()
+    }
+
+    pub fn set_facing(self, facing: Facing) {
+        self.facing.set(facing);
+    }
+
+    pub fn is_torch_on(self) -> bool {
+        self.is_torch_on.get()
+    }
+
+    /// Lights the flash all the time, on cameras that have one.
+    pub fn set_torch(self, is_on: bool) {
+        self.is_torch_on.set(is_on);
+    }
+}
