@@ -5,7 +5,7 @@ use aratu_shell::AccessAction;
 use crate::host::{access, baking, flush, gestures};
 use crate::{column, list, mount, row, scroll, signal, text};
 
-const MAX_LINE_THICKNESS: Rgba = Rgba::rgb(57, 181, 0);
+const RING_COLOR: Rgba = Rgba::rgb(57, 181, 0);
 
 fn flush(scene: &mut Scene) {
     flush::flush(scene, 300.0, 400.0, 1.0);
@@ -15,7 +15,7 @@ fn mark(label: &str, width: f32) {
     let read = access::elements().into_iter();
     let mut named = read.filter(|one| one.label == label);
     let id = named.next_back().expect("it is read").id;
-    let color = MAX_LINE_THICKNESS;
+    let color = RING_COLOR;
     access::perform(id, AccessAction::SetFocusRing { color, width });
 }
 
@@ -23,7 +23,7 @@ fn line(scene: &Scene) -> Option<(&Layer, Rect)> {
     let layer = &scene[*scene.order().last()?];
     let rect = *layer.quads.rects().first()?;
     let style = layer.quads.styles().first()?;
-    (style.border_color == MAX_LINE_THICKNESS && rect.w > 0.0).then_some((layer, rect))
+    (style.border_color == RING_COLOR && rect.w > 0.0).then_some((layer, rect))
 }
 
 #[test]

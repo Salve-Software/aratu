@@ -6,7 +6,7 @@ use crate::{Corners, Gradient, Insets, Rgba, Shadow, column, mount, row, show, s
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
-const COVERED_SHADE: Rgba = Rgba::new(0, 0, 0, 80);
+const SHADE: Rgba = Rgba::new(0, 0, 0, 80);
 const NO_EDGE: Insets = Insets::all(0.0);
 
 fn quads(scene: &Scene) -> Vec<(Rect, QuadStyle)> {
@@ -30,7 +30,7 @@ fn flush(scene: &mut Scene) {
 fn a_shadow_is_under_its_element_moved_and_spread() {
     let mut scene = Scene::new();
     let shadow = Shadow {
-        color: COVERED_SHADE,
+        color: SHADE,
         blur: 6.0,
         offset: [3.0, 5.0],
         spread: 2.0,
@@ -39,7 +39,7 @@ fn a_shadow_is_under_its_element_moved_and_spread() {
     let card = card.corners(Corners::TOP).shadow(shadow);
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
 
-    let cast = QuadStyle::shadow(COVERED_SHADE, 6.0).radius(10.0);
+    let cast = QuadStyle::shadow(SHADE, 6.0).radius(10.0);
     let filled = QuadStyle::fill(RED).radius(8.0);
     assert_eq!(
         quads(&scene),
@@ -61,13 +61,13 @@ fn a_shadow_follows_its_signal_and_the_size_of_its_element() {
         .width(100.0)
         .height(move || height.get())
         .shadow(move || Shadow {
-            color: COVERED_SHADE,
+            color: SHADE,
             blur: raised.get() * 2.0,
             offset: [0.0, raised.get()],
             spread: 0.0,
         });
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
-    let cast = |blur| QuadStyle::shadow(COVERED_SHADE, blur);
+    let cast = |blur| QuadStyle::shadow(SHADE, blur);
     let at = |y, h| Rect::new(0.0, y, 100.0, h);
     assert_eq!(quads(&scene), [(at(1.0, 40.0), cast(2.0))], "nothing else");
 
@@ -85,7 +85,7 @@ fn a_hidden_element_has_no_shadow_however_much_it_spreads() {
     let mut scene = Scene::new();
     let hidden = signal(false);
     let shadow = Shadow {
-        color: COVERED_SHADE,
+        color: SHADE,
         spread: 4.0,
         ..Shadow::default()
     };
@@ -104,7 +104,7 @@ fn a_tap_goes_through_a_shadow_and_not_through_a_line() {
     let mut scene = Scene::new();
     let (under, card) = (signal(0), signal(0));
     let far = Shadow {
-        color: COVERED_SHADE,
+        color: SHADE,
         offset: [0.0, 50.0],
         ..Shadow::default()
     };
@@ -145,7 +145,7 @@ fn edges_are_lines_inside_the_sides_that_have_a_width() {
     let card = row()
         .size(100.0, 40.0)
         .border_edges(widths, BLUE)
-        .border_edges(left, move || if lit.get() { RED } else { COVERED_SHADE });
+        .border_edges(left, move || if lit.get() { RED } else { SHADE });
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
 
     let line = |x, y, w, h, color| (Rect::new(x, y, w, h), QuadStyle::fill(color));
@@ -157,7 +157,7 @@ fn edges_are_lines_inside_the_sides_that_have_a_width() {
     ];
     let shown = quads(&scene);
     assert_eq!(shown[..4], around);
-    assert_eq!(shown[4..], [line(0.0, 0.0, 5.0, 40.0, COVERED_SHADE)]);
+    assert_eq!(shown[4..], [line(0.0, 0.0, 5.0, 40.0, SHADE)]);
 
     lit.set(true);
     flush(&mut scene);
@@ -173,7 +173,7 @@ fn a_gradient_takes_the_place_of_a_background_under_the_border() {
     let band = row()
         .size(100.0, 40.0)
         .radius(6.0)
-        .background(COVERED_SHADE)
+        .background(SHADE)
         .border(2.0, move || edge.get())
         .gradient(move || Gradient {
             from: RED,
@@ -201,7 +201,7 @@ fn all_that_an_element_paints_leaves_with_it() {
     let mut scene = Scene::new();
     let there = signal(true);
     let shadow = Shadow {
-        color: COVERED_SHADE,
+        color: SHADE,
         blur: 3.0,
         ..Shadow::default()
     };

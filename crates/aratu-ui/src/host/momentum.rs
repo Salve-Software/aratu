@@ -3,7 +3,7 @@ use super::fling::Fling;
 
 const PAGE_SPRING_RATE: f32 = 25.0;
 const ARRIVAL_DISTANCE: f32 = 0.25;
-const SHARPEN_DELAY: f32 = 5.0;
+const ARRIVAL_SPEED: f32 = 5.0;
 
 #[derive(Clone, Copy)]
 struct PageSettle {
@@ -100,7 +100,7 @@ impl Momentum {
             let (before, _) = toward.at(toward.elapsed);
             toward.elapsed += dt;
             let (away, velocity) = toward.at(toward.elapsed);
-            let there = away.abs() < ARRIVAL_DISTANCE && velocity.abs() < SHARPEN_DELAY;
+            let there = away.abs() < ARRIVAL_DISTANCE && velocity.abs() < ARRIVAL_SPEED;
             if there {
                 self.toward = None;
             }

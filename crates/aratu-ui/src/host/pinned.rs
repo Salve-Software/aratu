@@ -87,7 +87,7 @@ impl Host {
                 }
                 None => wanted.push(DeferredWork::Row {
                     pane,
-                    index_signal: *head,
+                    index: *head,
                     build: rows.build.clone(),
                     owner,
                     pinned: true,

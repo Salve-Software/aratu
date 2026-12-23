@@ -285,7 +285,7 @@ impl Host {
                     }
                     None => wanted.push(DeferredWork::Row {
                         pane: index,
-                        index_signal: shows,
+                        index: shows,
                         build: Rc::clone(&rows.build),
                         owner: pane.owner,
                         pinned: false,

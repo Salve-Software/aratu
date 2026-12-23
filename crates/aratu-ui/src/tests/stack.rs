@@ -12,7 +12,7 @@ use crate::{
     text,
 };
 
-const THUMB_WIDTH: f32 = 400.0;
+const WIDTH: f32 = 400.0;
 const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 0, 0),
     Rgba::rgb(0, 255, 0),
@@ -42,7 +42,7 @@ fn screen(color: usize) -> Element {
 }
 
 fn flush(scene: &mut Scene) -> usize {
-    flush::flush(scene, THUMB_WIDTH, 800.0, 1.0)
+    flush::flush(scene, WIDTH, 800.0, 1.0)
 }
 
 fn settle(scene: &mut Scene) {
@@ -58,7 +58,7 @@ fn settle(scene: &mut Scene) {
 
 fn start(nav: Stack<usize>) -> Scene {
     let mut scene = Scene::new();
-    mount(&mut scene, stack(nav, screen), THUMB_WIDTH, 800.0, 1.0);
+    mount(&mut scene, stack(nav, screen), WIDTH, 800.0, 1.0);
     scene
 }
 
@@ -72,11 +72,11 @@ fn a_pushed_screen_slides_in_from_the_right_over_the_one_below() {
     flush(&mut scene);
     assert_eq!(
         shown(&scene),
-        [(0, 0.0), (1, THUMB_WIDTH)],
+        [(0, 0.0), (1, WIDTH)],
         "mounted out of sight"
     );
 
-    let mut last = THUMB_WIDTH;
+    let mut last = WIDTH;
     for _ in 0..6 {
         animation::advance(1.0 / 60.0);
         flush(&mut scene);
@@ -84,7 +84,7 @@ fn a_pushed_screen_slides_in_from_the_right_over_the_one_below() {
             panic!("{:?}", shown(&scene));
         };
         assert!(above < last, "{above} after {last}");
-        let aside = (THUMB_WIDTH - above) * 0.3;
+        let aside = (WIDTH - above) * 0.3;
         assert!((below + aside).abs() <= 1.0, "{below} against {aside}");
         last = above;
     }
@@ -117,7 +117,7 @@ fn a_popped_screen_slides_away_and_is_unmounted_at_the_end() {
         on_cleanup(move || sink.borrow_mut().push(color));
         screen(color)
     });
-    mount(&mut scene, root, THUMB_WIDTH, 800.0, 1.0);
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
     nav.push(1);
     settle(&mut scene);
 
@@ -147,7 +147,7 @@ fn a_covered_screen_keeps_its_state_and_its_layout() {
         }
         _ => screen(color),
     });
-    mount(&mut scene, root, THUMB_WIDTH, 800.0, 1.0);
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
     let taps = count.get().expect("built");
     nav.push(1);
     settle(&mut scene);
@@ -287,7 +287,7 @@ fn a_push_takes_the_place_of_a_screen_on_its_way_out() {
 
     nav.push(2);
     flush(&mut scene);
-    assert_eq!(shown(&scene), [(0, 0.0), (2, THUMB_WIDTH)]);
+    assert_eq!(shown(&scene), [(0, 0.0), (2, WIDTH)]);
     settle(&mut scene);
     assert_eq!((nav.depth(), shown(&scene)), (2, vec![(2, 0.0)]));
 }
@@ -301,7 +301,7 @@ fn going_back_reaches_the_stack_that_is_in_sight() {
         0 => column().fill().child(stack(inner, screen)),
         _ => screen(color),
     });
-    mount(&mut scene, root, THUMB_WIDTH, 800.0, 1.0);
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
     assert!(!can_go_back());
 
     inner.push(2);
@@ -331,12 +331,12 @@ fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
     let root = stack(nav, move |color| match color {
         0 => screen(0).child(
             row()
-                .size(THUMB_WIDTH, 100.0)
+                .size(WIDTH, 100.0)
                 .on_tap(move || taps.update(|taps| *taps += 1)),
         ),
         _ => screen(color),
     });
-    mount(&mut scene, root, THUMB_WIDTH, 800.0, 1.0);
+    mount(&mut scene, root, WIDTH, 800.0, 1.0);
     let tap = |scene: &mut Scene, at: f64| {
         testing::pointer_down(scene, 10.0, 50.0, true, at);
         testing::pointer_up(scene, 10.0, 50.0, at + 0.05);

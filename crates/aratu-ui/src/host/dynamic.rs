@@ -17,7 +17,7 @@ pub(super) enum DeferredWork {
     Index(Signal<usize>, usize),
     Row {
         pane: usize,
-        index_signal: usize,
+        index: usize,
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
         owner: Option<Scope>,
         pinned: bool,
@@ -304,7 +304,7 @@ pub(super) fn run_deferred(
             DeferredWork::Index(index, shows) => index.set(shows),
             DeferredWork::Row {
                 pane,
-                index_signal: index,
+                index,
                 build,
                 owner,
                 pinned,

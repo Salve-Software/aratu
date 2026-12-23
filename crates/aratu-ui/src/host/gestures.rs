@@ -50,7 +50,7 @@ impl Finger {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LiftOutcome {
     pub(crate) is_scrolling: bool,
     pub(crate) focuses_field: bool,
@@ -148,30 +148,26 @@ pub(crate) fn finger_move(pointer: Pointer, to: [f32; 2], now: f64) {
 }
 
 pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64) -> LiftOutcome {
-    const SHARPEN_DELAY: LiftOutcome = LiftOutcome {
-        is_scrolling: false,
-        focuses_field: false,
-    };
     let finger = with(|host| {
         let mut fingers = host.pointers.fingers.iter();
         let index = fingers.position(|finger| finger.pointer == pointer)?;
         Some(host.pointers.fingers.remove(index))
     });
     let Some(finger) = finger else {
-        return SHARPEN_DELAY;
+        return LiftOutcome::default();
     };
     if finger.selects
         && let Some(from_hold) = with(Host::release_handle)
     {
         return LiftOutcome {
             focuses_field: from_hold && with(|host| host.editing_field().is_some()),
-            ..SHARPEN_DELAY
+            ..LiftOutcome::default()
         };
     }
     if let Some(events) = with(|host| host.pinch_ended(scene, pointer, now)) {
         set_pressed(finger.aim.press, false);
         dispatch(events);
-        return SHARPEN_DELAY;
+        return LiftOutcome::default();
     }
     let release = with(|host| host.lift(scene, finger, at, now));
     let lifted = release.lifted;
