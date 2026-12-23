@@ -125,8 +125,16 @@ impl Tree {
     }
 
     pub fn children(&self, node: usize) -> impl Iterator<Item = usize> {
-        let next = |child: &usize| slot(self.nodes[*child].next);
-        std::iter::successors(slot(self.nodes[node].first), next)
+        let next = |child: &usize| self.next_sibling(*child);
+        std::iter::successors(self.first_child(node), next)
+    }
+
+    pub fn first_child(&self, node: usize) -> Option<usize> {
+        slot(self.nodes[node].first)
+    }
+
+    pub fn next_sibling(&self, node: usize) -> Option<usize> {
+        slot(self.nodes[node].next)
     }
 
     /// Returns the bytes allocated.
@@ -150,6 +158,24 @@ impl Tree {
         let node = &mut self.nodes[child];
         (node.parent, node.previous, node.next) = (parent as u32, last, NONE);
         self.mark_dirty(parent);
+    }
+
+    /// Links a node that has no parent after the last of others that have none, for `adopt`.
+    pub fn link(&mut self, last: usize, node: usize) {
+        self.nodes[last].next = node as u32;
+        self.nodes[node].previous = last as u32;
+    }
+
+    /// Gives a new node its children: all from `first` to `last`, linked before.
+    pub fn adopt(&mut self, parent: usize, [first, last]: [usize; 2]) {
+        let node = &mut self.nodes[parent];
+        (node.first, node.last) = (first as u32, last as u32);
+        let mut child = first as u32;
+        while child != NONE {
+            let node = &mut self.nodes[child as usize];
+            node.parent = parent as u32;
+            child = node.next;
+        }
     }
 
     /// Removes a node from its parent, keeping its children.

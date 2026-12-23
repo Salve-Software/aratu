@@ -71,9 +71,20 @@ impl LiveTree {
         self.words.of[plan.node].clone_from(&plan.words);
         self.tree
             .insert(plan.node, plan.style, !plan.words.is_empty());
-        for child in &mut plan.children {
-            let child = self.plant(child);
-            self.tree.append(plan.node, child);
+        let children = plan.children.iter_mut().map(|child| self.plant(child));
+        let children: Vec<usize> = children.collect();
+        match children[..] {
+            [first, .., last] if children.len() % 2 == 1 => {
+                for pair in children.windows(2) {
+                    self.tree.link(pair[0], pair[1]);
+                }
+                self.tree.adopt(plan.node, [first, last]);
+            }
+            _ => {
+                for child in children {
+                    self.tree.append(plan.node, child);
+                }
+            }
         }
         plan.node
     }
