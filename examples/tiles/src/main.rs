@@ -1,12 +1,12 @@
 //! A grid of tiles: tapping one repaints only that tile.
 
-mod screenshot;
-
+use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use aratu::{
-    Config, Element, Insets, Rgba, Signal, Tick, batch, column, memo, row, safe_area, signal, text,
+    Config, Element, Headless, Insets, Rgba, Signal, Tick, batch, column, memo, row, safe_area,
+    signal, text,
 };
 use support::Arguments;
 
@@ -14,8 +14,9 @@ const USAGE: &str = "\
   --count N        tiles on the screen (default 180)
   --churn N        with --auto, tiles toggled per frame (default 8)
   --spin           with --auto, rotate and scale every tile in each frame instead
-  --screenshot P   render one frame to a PNG file, on Apple systems, and exit";
+  --screenshot P   render one frame to a PNG file and exit";
 
+const SIZE: (f32, f32) = (432.0, 900.0);
 const BACKGROUND: Rgba = Rgba::hex(0x0f172a);
 const PANEL_COLOR: Rgba = Rgba::hex(0x1e293b);
 const OFF_COLOR: Rgba = Rgba::hex(0x334155);
@@ -35,15 +36,17 @@ fn main() -> ExitCode {
 
     let tiles: Vec<Signal<bool>> = (0..count).map(|_| signal(false)).collect();
     let clock = is_spinning.then(|| signal(1.0));
-    let result = if let Some(path) = screenshot_path {
+    let result: Result<(), Box<dyn Error>> = if let Some(path) = screenshot_path {
         for tile in tiles.iter().step_by(3) {
             tile.set(true);
         }
-        screenshot::save(&path, screen(tiles, clock))
+        let mut app = Headless::new(SIZE.0, SIZE.1, 2.0, || screen(tiles, clock));
+        app.set_background(BACKGROUND);
+        app.save_picture(path).map_err(Into::into)
     } else {
         let config = Config {
             title: format!("Aratu: {count} tiles"),
-            size: (432.0, 900.0),
+            size: SIZE,
             background: BACKGROUND,
             ..Config::default()
         };

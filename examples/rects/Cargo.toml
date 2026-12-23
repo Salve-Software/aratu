@@ -13,10 +13,11 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
 [dependencies]
 aratu.workspace = true
+aratu-image.workspace = true
+aratu-raster.workspace = true
 aratu-render.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true
-aratu-wgpu.workspace = true
 support = { path = "../support" }
 
 [lints]

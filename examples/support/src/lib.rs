@@ -4,7 +4,6 @@ mod arguments;
 pub mod script;
 
 use std::io::Write;
-use std::path::Path;
 
 use aratu::{Backend, Config, Element, Error, Report, Tick};
 
@@ -68,18 +67,4 @@ impl Options {
 fn print_first_frame() {
     println!("first-frame");
     let _ = std::io::stdout().flush();
-}
-
-/// Writes RGBA pixels to a PNG file.
-pub fn save_png(
-    path: &Path,
-    width: u32,
-    height: u32,
-    pixels: &[u8],
-) -> Result<(), png::EncodingError> {
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(pixels)
 }

@@ -1,11 +1,14 @@
 //! Renders one frame offscreen, without a window.
 
+use std::cell::RefCell;
 use std::error::Error;
+use std::fs;
 use std::path::Path;
 
-use aratu_render::Viewport;
+use aratu::Image;
+use aratu_raster::{Bitmap, Raster};
+use aratu_render::{SceneRenderer, Viewport};
 use aratu_scene::Scene;
-use aratu_wgpu::{Gpu, OFFSCREEN_FORMAT, Offscreen, QuadRenderer};
 use rects::{BACKGROUND, Board, Size};
 use support::Arguments;
 
@@ -29,12 +32,12 @@ pub(crate) fn save(path: &Path, mut arguments: Arguments) -> Result<(), Box<dyn 
     let mut scene = Scene::new();
     Board::new(&mut scene, count);
 
-    let gpu = Gpu::headless()?;
-    let target = Offscreen::new(&gpu, viewport.width, viewport.height);
-    let mut renderer = QuadRenderer::new(&gpu, OFFSCREEN_FORMAT);
+    let bitmap = RefCell::new(Bitmap::new(viewport.width, viewport.height));
+    let mut renderer = SceneRenderer::new(Raster::default());
     renderer.sync(&mut scene, viewport);
-    renderer.render(target.view(), BACKGROUND);
-    let pixels = target.read(&gpu);
-    support::save_png(path, viewport.width, viewport.height, &pixels)?;
+    renderer.draw(&bitmap, BACKGROUND)?;
+    let pixels = bitmap.borrow().as_bytes().to_vec();
+    let image = Image::new(viewport.width, viewport.height, pixels).ok_or("the size is empty")?;
+    fs::write(path, aratu_image::encode_png(&image))?;
     Ok(())
 }

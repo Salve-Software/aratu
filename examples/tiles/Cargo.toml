@@ -13,12 +13,7 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
 [dependencies]
 aratu.workspace = true
-aratu-render.workspace = true
-aratu-scene.workspace = true
 support = { path = "../support" }
-
-[target.'cfg(target_vendor = "apple")'.dependencies]
-aratu-metal.workspace = true
 
 [lints]
 workspace = true

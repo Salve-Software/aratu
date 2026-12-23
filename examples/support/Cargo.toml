@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 aratu.workspace = true
-png.workspace = true
 
 [lints]
 workspace = true
