@@ -224,10 +224,6 @@ impl Bridge {
         });
     }
 
-    pub fn perform_long_press_haptic(&self) {
-        self.send(jni_str!("performLongPressHaptic"), jni_sig!("()V"), &[]);
-    }
-
     /// Sets whether the back gesture navigates inside the app; if not, it leaves the app.
     pub fn set_can_go_back(&self, can_go_back: bool) {
         let can_go_back = [JValue::Bool(can_go_back)];

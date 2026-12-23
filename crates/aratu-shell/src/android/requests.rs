@@ -55,7 +55,6 @@ impl<A: App> Runner<A> {
         let aids = aids.map(|input| self.mirror.changed_overlays(input.as_ref()).collect());
         let aids: Vec<EditorOverlay> = aids.unwrap_or_default();
         let keyboard = self.session.take_keyboard();
-        let buzzes = self.session.take_long_press();
         let scale = self.scale();
         self.can_go_back = back.unwrap_or(self.can_go_back);
         let Some(bridge) = &self.bridge else { return };
@@ -91,9 +90,6 @@ impl<A: App> Runner<A> {
         }
         if keyboard {
             bridge.show_keyboard();
-        }
-        if buzzes {
-            bridge.perform_long_press_haptic();
         }
     }
 }

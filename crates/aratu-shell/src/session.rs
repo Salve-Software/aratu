@@ -138,14 +138,6 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(target_os = "android"),
-        expect(dead_code, reason = "only Android has a long press felt")
-    )]
-    pub(crate) fn take_long_press(&mut self) -> bool {
-        std::mem::take(&mut self.requests.long_press)
-    }
-
-    #[cfg_attr(
         not(any(target_vendor = "apple", target_os = "android", test)),
         expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]

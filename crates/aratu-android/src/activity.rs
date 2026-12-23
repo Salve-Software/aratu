@@ -46,6 +46,20 @@ pub fn run_on_main_thread(
     });
 }
 
+/// Performs a `HapticFeedbackConstants`.
+pub fn perform_haptic(constant: i32) {
+    with_activity(|env, activity| {
+        let constant = [JValue::Int(constant)];
+        env.call_method(
+            activity,
+            jni_str!("performHaptic"),
+            jni_sig!("(I)V"),
+            &constant,
+        )?;
+        Ok(())
+    });
+}
+
 /// Returns a `java.util.function.Consumer` that passes its first value to `f`, on the thread that
 /// calls it. Only for the main thread, where the classes of the app can be found.
 pub fn callback<'local>(

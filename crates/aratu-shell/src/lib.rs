@@ -19,6 +19,7 @@ mod desktop;
     )
 )]
 mod editor_mirror;
+mod haptic;
 #[cfg(any(target_os = "android", test))]
 mod keyboard_animation;
 mod native;
@@ -39,6 +40,7 @@ use aratu_scene::{HitArea, Rgba, Scene};
 #[cfg(target_os = "android")]
 pub use aratu_android::AndroidApp;
 pub use aratu_fonts::FontFamily;
+pub use haptic::{Haptic, haptic};
 pub use native::NativeView;
 pub use stats::{FrameSample, Report};
 
@@ -483,7 +485,6 @@ pub(crate) struct Requests {
     pub(crate) access_changed: bool,
     pub(crate) screen: bool,
     pub(crate) back: Option<bool>,
-    pub(crate) long_press: bool,
     pub(crate) views: Vec<native::NativeViewChange>,
     pub(crate) config: Option<Config>,
 }
@@ -534,11 +535,6 @@ impl Cx<'_> {
     /// Removes the native view with this number.
     pub fn remove_native_view(&mut self, number: u32) {
         self.requests.views.push((number, None));
-    }
-
-    /// Plays the haptic feedback of a long press, on Android.
-    pub fn long_pressed(&mut self) {
-        self.requests.long_press = true;
     }
 
     pub fn waker(&self) -> Waker {

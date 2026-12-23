@@ -11,7 +11,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.system.ErrnoException;
 import android.system.Os;
-import android.view.HapticFeedbackConstants;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
@@ -220,9 +219,8 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> accessView.update(data, texts, isNewScreen));
     }
 
-    void performLongPressHaptic() {
-        runOnUiThread(() -> getWindow().getDecorView()
-                .performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
+    void performHaptic(int constant) {
+        runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(constant));
     }
 
     String launchLink() {

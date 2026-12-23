@@ -2,6 +2,7 @@
 
 mod access;
 mod editor;
+pub mod haptics;
 mod keyboard;
 mod loupe;
 mod menu;

@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Scene};
-use aratu_shell::{Access, AccessAction, App, Cx, Input, Key, Tick};
+use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Tick};
 use aratu_text::FontFamily;
 
 use crate::host::{
@@ -213,8 +213,9 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         baking::update_signals(clock::now());
-        if gestures::fire_long_presses(self.started.elapsed().as_secs_f64()) {
-            cx.long_pressed();
+        let fired = gestures::fire_long_presses(self.started.elapsed().as_secs_f64());
+        if fired && cfg!(target_os = "android") {
+            aratu_shell::haptic(Haptic::Heavy);
         }
         text_input::autoscroll(clock::now());
         timer::run_due(clock::now());
