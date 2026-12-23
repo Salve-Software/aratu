@@ -67,11 +67,11 @@ impl Host {
         if moved || !self.pending.unculled.is_empty() || !self.motions.glides.is_empty() {
             in_span(c"light", || self.update_culling(scene, scale));
         }
-        for label in self.labels.recolored.drain(..) {
-            let Some(label) = &self.labels.all[label] else {
+        for index in self.labels.recolored.drain(..) {
+            let Some(label) = &self.labels.all[index] else {
                 continue;
             };
-            let Some(place) = label.place else {
+            let Some(place) = self.labels.spots[index].place else {
                 continue;
             };
             let glyphs = &mut scene[place.layer].glyphs;

@@ -96,8 +96,7 @@ impl Host {
         let inside = self.labels.of_node[child].is_none().then_some(child);
         let words = inside.map_or(Some(child), |inside| tree.children(inside).next());
         let words = words.expect("a field scrolls its text");
-        let label = self.labels.of_node[words].and_then(|label| self.labels.all[label].as_ref());
-        let place = label.and_then(|label| label.place);
+        let place = self.labels.of_node[words].and_then(|label| self.labels.spots[label].place);
         let layer = place.expect("mounted label").layer;
         let field = Field::new(spec, inside, words, layer);
         self.fields.by_node.insert(node, field);

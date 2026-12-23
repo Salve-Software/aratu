@@ -243,6 +243,7 @@ impl Host {
         self.drafts = std::mem::take(&mut old.drafts);
         self.boxes.styles = std::mem::take(&mut old.boxes.styles);
         self.labels.all = std::mem::take(&mut old.labels.all);
+        self.labels.spots = std::mem::take(&mut old.labels.spots);
         self.labels.free = std::mem::take(&mut old.labels.free);
         self.labels.of_node = std::mem::take(&mut old.labels.of_node);
         let count = self.nodes.frames.len();

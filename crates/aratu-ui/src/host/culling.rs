@@ -9,7 +9,7 @@ use aratu_text::{Change, EmittedGlyph, Ink};
 
 use super::Host;
 use super::flush::intersection;
-use super::labels::{Label, LabelPlace};
+use super::labels::{Label, LabelPlace, Spot};
 use super::panes::Pane;
 
 const MAX_WHOLE_ROWS: usize = 4;
@@ -130,7 +130,10 @@ impl Label {
             + self.pictures.capacity() * size_of::<Instance<ImageStyle>>()
     }
 
-    fn bounds(&self) -> Rect {
+    pub(super) fn bounds_in(&self, frame: Rect) -> Rect {
+        if is_empty(frame) {
+            return Rect::default();
+        }
         let rows = self.paragraph.rows();
         let across = if rows <= MAX_WHOLE_ROWS {
             self.paragraph.extent().0
@@ -138,19 +141,14 @@ impl Label {
             0.0
         };
         let down = rows as f32 * self.paragraph.line_height();
-        let Rect { w, h, .. } = self.frame;
         let [x, y] = self.origin;
-        if is_empty(self.frame) {
-            Rect::default()
-        } else {
-            Rect::new(x, y, w.max(across), h.max(down))
-        }
+        Rect::new(x, y, frame.w.max(across), frame.h.max(down))
     }
 
-    fn visible_rows(&self, area: Option<Rect>) -> Range<usize> {
+    fn visible_rows(&self, bounds: Rect, area: Option<Rect>) -> Range<usize> {
         let rows = self.paragraph.rows();
-        let Some(area) = area else { return 0..rows };
-        if !overlap(self.bounds(), area) {
+        let area = area.unwrap_or(EVERYWHERE);
+        if !overlap(bounds, area) {
             return 0..0;
         }
         if rows <= MAX_WHOLE_ROWS {
@@ -186,7 +184,7 @@ impl Host {
 
     pub(super) fn pane_with(&self, item: CulledItem) -> Option<usize> {
         match item {
-            CulledItem::Text(label) => Some(self.labels.all[label].as_ref()?.place?.pane),
+            CulledItem::Text(label) => Some(self.labels.spots[label].place?.pane),
             CulledItem::Image(node) => self.pane_of_image(node),
         }
     }
@@ -305,10 +303,7 @@ impl Host {
     fn is_near(&self, pane: &Pane, item: CulledItem) -> bool {
         let area = pane.drawn_area.unwrap_or_default();
         match item {
-            CulledItem::Text(label) => {
-                let label = self.labels.all[label].as_ref();
-                label.is_some_and(|label| overlap(label.bounds(), area))
-            }
+            CulledItem::Text(label) => overlap(self.labels.spots[label].bounds, area),
             CulledItem::Image(node) => {
                 let margin = IMAGE_MARGIN * pane.axis.component(area.w, area.h);
                 let area = stretched(area, pane.axis, margin, margin);
@@ -324,6 +319,10 @@ impl Host {
         let pane = &self.panes[pane];
         match item {
             CulledItem::Text(label) => {
+                let is_drawn = self.labels.spots[label].is_drawn;
+                if pane.culls && !is_drawn && !self.is_near(pane, item) {
+                    return;
+                }
                 let area = pane.culls.then(|| pane.drawn_area.unwrap_or_default());
                 let size = self.labels.all[label]
                     .as_ref()
@@ -345,15 +344,14 @@ impl Host {
         let Some(text) = self.labels.system.as_mut() else {
             return;
         };
+        let spot = &mut self.labels.spots[label];
         let label = self.labels.all[label].as_mut().expect("mounted label");
-        let Some(LabelPlace { layer, .. }) = label.place else {
+        let Spot { place, bounds, .. } = *spot;
+        let Some(LabelPlace { layer, .. }) = place else {
             return;
         };
-        let rows = if is_empty(label.frame) {
-            0..0
-        } else {
-            label.visible_rows(area)
-        };
+        let rows = label.visible_rows(bounds, area);
+        spot.is_drawn = !rows.is_empty();
         let change = label.paragraph.take_change();
         let shape = (label.paragraph.alignment_width(), scale);
         let as_shown = change != Change::All && label.shown_for == Some(shape);

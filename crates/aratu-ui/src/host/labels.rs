@@ -71,8 +71,6 @@ pub(super) struct Label {
     pub(super) shown_for: Option<(Option<f32>, f32)>,
     pub(super) drawn_at: [f32; 2],
     pub(super) origin: [f32; 2],
-    pub(super) frame: Rect,
-    pub(super) place: Option<LabelPlace>,
 }
 
 #[derive(Clone, Copy)]
@@ -81,10 +79,19 @@ pub(super) struct LabelPlace {
     pub(super) pane: usize,
 }
 
+// What culling asks of every label, apart from the rest of it, which is large.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Spot {
+    pub(super) place: Option<LabelPlace>,
+    pub(super) bounds: Rect,
+    pub(super) is_drawn: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Labels {
     pub(super) of_node: Vec<Option<usize>>,
     pub(super) all: Vec<Option<Label>>,
+    pub(super) spots: Vec<Spot>,
     pub(super) free: Vec<usize>,
     pub(super) system: Option<TextSystem>,
     pub(super) font: Option<&'static FontFamily>,
@@ -139,6 +146,7 @@ impl Host {
         let text = (self.labels.system).get_or_insert_with(|| text_system(font));
         let index = self.labels.free.pop().unwrap_or_else(|| {
             self.labels.all.push(None);
+            self.labels.spots.push(Spot::default());
             self.labels.all.len() - 1
         });
         let label = self.labels.all[index].get_or_insert_with(|| Label {
@@ -151,8 +159,6 @@ impl Host {
             shown_for: None,
             drawn_at: [0.0, 0.0],
             origin: [0.0, 0.0],
-            frame: Rect::default(),
-            place: None,
         });
         debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
         match icon {
@@ -170,8 +176,7 @@ impl Host {
             return;
         };
         let layer = self.layer_for(scene, pane);
-        let label = self.labels.all[index].as_mut().expect("a shaped label");
-        label.place = Some(LabelPlace { layer, pane });
+        self.labels.spots[index].place = Some(LabelPlace { layer, pane });
         self.track_item(pane, CulledItem::Text(index));
     }
 
@@ -204,7 +209,7 @@ impl Host {
     ) -> Option<LayerId> {
         let index = self.labels.of_node[node]?;
         let label = self.labels.all[index].as_mut()?;
-        let place = label.place.as_mut()?;
+        let place = self.labels.spots[index].place.as_mut()?;
         let from = std::mem::replace(&mut place.layer, layer);
         label.remove_glyphs(&mut scene[from]);
         label.shown_for = None;
@@ -213,24 +218,25 @@ impl Host {
     }
 
     pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
-        let label = self.labels.of_node[node].and_then(|label| self.labels.all[label].as_mut());
-        let Some((label, place)) = label.and_then(|label| {
-            let place = label.place.take()?;
-            Some((label, place))
-        }) else {
+        let Some(index) = self.labels.of_node[node] else {
             return;
         };
-        label.remove_glyphs(&mut scene[place.layer]);
+        let Some(LabelPlace { layer, .. }) = self.labels.spots[index].place.take() else {
+            return;
+        };
+        if let Some(label) = &mut self.labels.all[index] {
+            label.remove_glyphs(&mut scene[layer]);
+        }
         self.free_label(node);
-        self.leave_layer(scene, place.layer);
+        self.leave_layer(scene, layer);
     }
 
     pub(super) fn free_label(&mut self, node: usize) {
         let Some(index) = self.labels.of_node[node].take() else {
             return;
         };
+        self.labels.spots[index] = Spot::default();
         if let Some(label) = &mut self.labels.all[index] {
-            label.place = None;
             label.glyphs.clear();
             label.pictures.clear();
             if label.byte_size() > VACANT_LABEL_BYTES {
@@ -297,16 +303,16 @@ impl Host {
         }
     }
 
-    pub(super) fn place_label(&mut self, label: usize, frame: Rect, scale: f32) {
-        let label = self.labels.all[label].as_mut().expect("mounted label");
+    pub(super) fn place_label(&mut self, index: usize, frame: Rect, scale: f32) {
+        let label = self.labels.all[index].as_mut().expect("mounted label");
         label.origin = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
-        label.frame = frame;
         if let Some(text) = &mut self.labels.system
             && frame.w > 0.0
             && frame.h > 0.0
         {
             text.set_width(&mut label.paragraph, Some(frame.w));
         }
+        self.labels.spots[index].bounds = label.bounds_in(frame);
     }
 }
 

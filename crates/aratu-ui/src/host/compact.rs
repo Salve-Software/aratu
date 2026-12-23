@@ -62,6 +62,7 @@ impl Host {
         self.nodes.free.shrink_to_fit();
         let labels = used_len(&vacant_slots(self.labels.all.len(), &self.labels.free));
         truncate(&mut self.labels.all, labels);
+        truncate(&mut self.labels.spots, labels);
         self.labels.free.retain(|label| *label < labels);
         self.labels.free.shrink_to_fit();
         self.forget_slots_past(end, labels);
