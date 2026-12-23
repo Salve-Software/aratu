@@ -28,6 +28,7 @@ unsafe extern "C" {
         size: CGFloat,
         language: *const CFString,
     ) -> Option<NonNull<CFType>>;
+    #[cfg(target_os = "macos")]
     fn CTFontCreateWithName(
         name: &CFString,
         size: CGFloat,
