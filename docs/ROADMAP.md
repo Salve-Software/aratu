@@ -233,8 +233,8 @@ The goals beyond the phases:
 - [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
 - [x] Sockets that stay open, and answers read as they come (ADR-0065, ADR-0068)
-- [ ] A date and time picker
-- [ ] Signing in: with the browser of the system, and secrets in the keychain
+- [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
+- [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends
 
