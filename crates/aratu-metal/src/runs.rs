@@ -36,12 +36,6 @@ fn is_next_to(run: Rect, next: Rect) -> bool {
     level && gap <= MAX_GAP * reach && gap > -reach && next.x >= run.x
 }
 
-fn union(a: Rect, b: Rect) -> Rect {
-    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    let (right, bottom) = ((a.x + a.w).max(b.x + b.w), (a.y + a.h).max(b.y + b.h));
-    Rect::new(x, y, right - x, bottom - y)
-}
-
 fn split_runs(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
     runs.clear();
     let (rects, styles) = (store.rects(), store.styles());
@@ -59,7 +53,7 @@ fn split_runs(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
             && (rect.x + rect.w - run.rect.x) * scale <= MAX_RUN_WIDTH as f32
         {
             run.count += 1;
-            run.rect = union(run.rect, *rect);
+            run.rect = run.rect.union(*rect);
             continue;
         }
         runs.extend(open.take());

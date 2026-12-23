@@ -29,6 +29,15 @@ impl Default for Placement {
 }
 
 impl Placement {
+    /// Returns the bounds of what is seen of a box; `None` when nothing is.
+    pub fn visible_bounds(&self, rect: Rect) -> Option<Rect> {
+        let ([dx, dy], [wider, taller]) = (self.offset, self.stretch);
+        let there = Rect::new(rect.x + dx, rect.y + dy, rect.w + wider, rect.h + taller);
+        let there = self.transform.bounds(there);
+        let seen = there.intersection(self.clip.unwrap_or(there));
+        seen.filter(|_| self.opacity > 0.0)
+    }
+
     fn lerp(&self, next: &Self, by: f32) -> Self {
         let mix = |from: f32, to: f32| from + (to - from) * by;
         let point = |from: [f32; 2], to: [f32; 2]| [mix(from[0], to[0]), mix(from[1], to[1])];

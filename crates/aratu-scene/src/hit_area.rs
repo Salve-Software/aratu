@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use crate::{Hit, Placement, Rect, Scene};
+use crate::{Hit, Rect, Scene};
 
 const MAX_EXCLUDED: usize = 16;
 
@@ -20,28 +20,6 @@ impl HitArea {
     }
 }
 
-fn intersection(one: Rect, other: Rect) -> Option<Rect> {
-    let (left, top) = (one.x.max(other.x), one.y.max(other.y));
-    let right = (one.x + one.w).min(other.x + other.w);
-    let bottom = (one.y + one.h).min(other.y + other.h);
-    let is_some = right > left && bottom > top;
-    is_some.then(|| Rect::new(left, top, right - left, bottom - top))
-}
-
-fn around(one: Rect, other: Rect) -> Rect {
-    let (left, top) = (one.x.min(other.x), one.y.min(other.y));
-    let right = (one.x + one.w).max(other.x + other.w);
-    let bottom = (one.y + one.h).max(other.y + other.h);
-    Rect::new(left, top, right - left, bottom - top)
-}
-
-fn visible_bounds(place: &Placement, rect: Rect) -> Option<Rect> {
-    let ([dx, dy], [wider, taller]) = (place.offset, place.stretch);
-    let there = Rect::new(rect.x + dx, rect.y + dy, rect.w + wider, rect.h + taller);
-    let there = place.transform.bounds(there);
-    intersection(there, place.clip.unwrap_or(there)).filter(|_| place.opacity > 0.0)
-}
-
 impl Scene {
     /// Returns the hit area of a box; `None` when it is hidden or moving along a track.
     pub fn hit_area(&self, of: Hit) -> Option<HitArea> {
@@ -52,7 +30,8 @@ impl Scene {
         let [place] = own.placements_from(now) else {
             return None;
         };
-        let seen = visible_bounds(place, own.quads.rects()[slot]).filter(|_| own.hit_testable())?;
+        let seen = place.visible_bounds(own.quads.rects()[slot]);
+        let seen = seen.filter(|_| own.hit_testable())?;
         let mut excluded = Vec::new();
         for (above, id) in self.order[depth..].iter().enumerate() {
             let layer = &self[*id];
@@ -67,11 +46,9 @@ impl Scene {
                 }
                 let goes = places
                     .iter()
-                    .filter_map(|place| visible_bounds(place, *over));
-                match goes
-                    .reduce(around)
-                    .and_then(|over| intersection(over, seen))
-                {
+                    .filter_map(|place| place.visible_bounds(*over));
+                let covered = goes.reduce(Rect::union);
+                match covered.and_then(|over| over.intersection(seen)) {
                     Some(over) if over == seen => return None,
                     Some(over) => excluded.push(over),
                     None => {}
@@ -79,7 +56,11 @@ impl Scene {
             }
         }
         if excluded.len() > MAX_EXCLUDED {
-            excluded = excluded.into_iter().reduce(around).into_iter().collect();
+            excluded = excluded
+                .into_iter()
+                .reduce(Rect::union)
+                .into_iter()
+                .collect();
         }
         Some(HitArea {
             rect: seen,
@@ -93,7 +74,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::{LayerId, QuadStyle, Rgba, Track, Transform};
+    use crate::{LayerId, Placement, QuadStyle, Rgba, Track, Transform};
 
     const PAINT: QuadStyle = QuadStyle::fill(Rgba::rgb(20, 40, 60));
 
