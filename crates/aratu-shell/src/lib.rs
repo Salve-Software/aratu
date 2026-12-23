@@ -72,7 +72,8 @@ macro_rules! android_main {
     };
 }
 
-/// The backend that draws the window. `Auto` is `Adaptive` on Apple systems and `Wgpu` elsewhere.
+/// The backend that draws the window. `Auto` is `Adaptive` on Apple systems and Android, and `Wgpu`
+/// elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
     #[default]
@@ -80,6 +81,7 @@ pub enum Backend {
     Wgpu,
     Metal,
     Surface,
+    Vulkan,
     Layers,
     Adaptive,
 }
@@ -660,6 +662,12 @@ pub enum Error {
     #[cfg(target_os = "android")]
     #[error(transparent)]
     Vulkan(#[from] aratu_vulkan::Error),
+    #[cfg(target_os = "android")]
+    #[error("the surfaces of the window failed: {0}")]
+    Surfaces(#[from] std::io::Error),
+    #[cfg(not(target_os = "android"))]
+    #[error("the Vulkan backend only exists on Android")]
+    VulkanUnavailable,
     #[cfg(target_vendor = "apple")]
     #[error(transparent)]
     Metal(#[from] aratu_metal::Error),

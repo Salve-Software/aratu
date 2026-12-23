@@ -42,7 +42,7 @@ pub(crate) fn set_activity(activity: AndroidApp) {
 pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
     let activity = ACTIVITY.read().ok().and_then(|current| current.clone());
     let activity = activity.ok_or(Error::NoActivity)?;
-    let painter = Painter::start()?;
+    let painter = Painter::start(config.backend)?;
     let clock = Choreographer::new().ok_or(Error::NoActivity)?;
     let woken = Arc::new(AtomicBool::new(false));
     let waker = {

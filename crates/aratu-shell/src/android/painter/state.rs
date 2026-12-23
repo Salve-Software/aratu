@@ -8,8 +8,9 @@ use aratu_render::SceneChanges;
 use aratu_scene::{NativeViewFrame, Placement, Rgba};
 use aratu_vulkan::{QuadRenderer, RenderSurface};
 
-use crate::Error;
+use super::compositor::SharedTransaction;
 use crate::view_placement::ViewPlacement;
+use crate::{Backend, Error};
 
 const MAX_SAMPLE: Duration = Duration::from_millis(50);
 
@@ -84,8 +85,36 @@ impl ViewPlacements {
     }
 }
 
+// A frame that is drawn, but not on the screen yet. The thread of the keyboard may show it.
+#[derive(Default)]
+pub(super) struct Screen {
+    pub(super) swapchain: Option<RenderSurface>,
+    pub(super) surfaces: Option<SharedTransaction>,
+}
+
+impl Screen {
+    pub(super) fn max_queued(&self) -> usize {
+        (self.swapchain.as_ref()).map_or(0, RenderSurface::max_queued)
+    }
+
+    pub(super) fn show(&mut self) -> Result<(), aratu_vulkan::Error> {
+        self.show_with(RenderSurface::present)
+    }
+
+    fn show_with(
+        &mut self,
+        present: impl FnOnce(&mut RenderSurface) -> Result<(), aratu_vulkan::Error>,
+    ) -> Result<(), aratu_vulkan::Error> {
+        if let Some(surfaces) = &self.surfaces {
+            lock(surfaces).apply();
+        }
+        self.swapchain.as_mut().map_or(Ok(()), present)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct FrameState {
+    pub(super) backend: Backend,
     pub(super) requested: u64,
     pub(super) started: u64,
     pub(super) finished: u64,
@@ -105,6 +134,15 @@ pub(super) struct FrameState {
     pub(super) quit: bool,
     pub(super) failure: Option<Error>,
     pub(super) on_first_frame: Option<Box<dyn FnOnce() + Send>>,
+    pub(super) window_reader: WindowReader,
+}
+
+#[derive(Default)]
+pub(super) enum WindowReader {
+    #[default]
+    None,
+    Waiting(Box<dyn FnOnce() + Send>),
+    Reading,
 }
 
 pub(super) enum HeldFrame {
@@ -115,7 +153,7 @@ pub(super) enum HeldFrame {
 
 #[derive(Default)]
 pub(super) struct Shared {
-    pub(super) surface: Mutex<Option<RenderSurface>>,
+    pub(super) screen: Mutex<Screen>,
     pub(super) content: Mutex<FrameContent>,
     pub(super) placements: Mutex<ViewPlacements>,
     pub(super) state: Mutex<FrameState>,
@@ -124,13 +162,12 @@ pub(super) struct Shared {
 
 impl Shared {
     pub(super) fn present_held(&self) {
-        let mut surface = lock(&self.surface);
+        let mut screen = lock(&self.screen);
         if lock(&self.state).held.take().is_none() {
             return;
         }
         let began = Instant::now();
-        let surface = surface.as_mut();
-        let shown = surface.map_or(Ok(()), RenderSurface::present_awaited);
+        let shown = screen.show_with(RenderSurface::present_awaited);
         lock(&self.placements).apply();
         let mut orders = lock(&self.state);
         orders.present_time = smoothed(orders.present_time, began.elapsed());

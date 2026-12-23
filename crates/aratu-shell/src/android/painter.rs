@@ -1,6 +1,9 @@
 //! Renders on a thread of its own, so that animations go on while the app is busy.
 
+mod canvas;
+mod compositor;
 mod frame_rate;
+mod load;
 mod render_thread;
 pub(super) mod state;
 
@@ -12,10 +15,12 @@ use aratu_android::{ForeignLooper, Window};
 use aratu_render::{ChangeTracker, FrameStart, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
 
-use crate::Error;
 use crate::view_placement::ViewPlacement;
+use crate::{Backend, Error};
 use render_thread::{PREWARMED, RenderThread};
-use state::{FrameState, KeyboardSync, PresentTrigger, Shared, ViewEvent, WindowState, lock};
+use state::{
+    FrameState, KeyboardSync, PresentTrigger, Shared, ViewEvent, WindowReader, WindowState, lock,
+};
 
 const MAX_SYSTEM_WAIT: Duration = Duration::from_millis(250);
 
@@ -34,13 +39,14 @@ impl Painter {
         *lock(&PREWARMED) = RenderThread::new().ok();
     }
 
-    pub(super) fn start() -> Result<Self, Error> {
+    pub(super) fn start(backend: Backend) -> Result<Self, Error> {
         let ready = lock(&PREWARMED).take();
         let RenderThread {
             shared,
             looper,
             thread,
         } = ready.map_or_else(RenderThread::new, Ok)?;
+        lock(&shared.state).backend = backend;
         Ok(Self {
             shared,
             serials: Vec::new(),
@@ -67,6 +73,17 @@ impl Painter {
 
     pub(super) fn on_first_frame(&self, then: impl FnOnce() + Send + 'static) {
         lock(&self.shared.state).on_first_frame = Some(Box::new(then));
+    }
+
+    // Surfaces leave the window blank, so the scene goes to it before anyone reads its pixels.
+    pub(super) fn read_window(&self, read: impl FnOnce() + Send + 'static) {
+        lock(&self.shared.state).window_reader = WindowReader::Waiting(Box::new(read));
+        self.looper.wake();
+    }
+
+    pub(super) fn stop_reading_window(&self) {
+        lock(&self.shared.state).window_reader = WindowReader::None;
+        self.looper.wake();
     }
 
     pub(super) fn set_view_placer(&self, place: impl Fn(&[(u32, ViewPlacement)]) + Send + 'static) {

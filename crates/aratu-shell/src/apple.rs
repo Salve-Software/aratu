@@ -246,6 +246,7 @@ fn create_renderer(
             (Box::new(backend), stage)
         }
         Backend::Wgpu => return Err(Error::WgpuUnavailable),
+        Backend::Vulkan => return Err(Error::VulkanUnavailable),
     })
 }
 

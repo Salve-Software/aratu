@@ -30,6 +30,8 @@ libc = "0.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 aratu-android.workspace = true
+aratu-raster.workspace = true
+aratu-surfaces.workspace = true
 aratu-vulkan.workspace = true
 
 [target.'cfg(target_vendor = "apple")'.dependencies]

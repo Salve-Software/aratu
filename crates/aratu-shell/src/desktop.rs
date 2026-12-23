@@ -63,6 +63,7 @@ fn create_renderer(
             let renderer = aratu_wgpu::WindowBackend::new(window.clone(), width, height)?;
             Ok(Box::new(renderer))
         }
+        Backend::Vulkan => Err(Error::VulkanUnavailable),
         _ => Err(Error::MetalUnavailable),
     }
 }

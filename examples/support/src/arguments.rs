@@ -9,7 +9,8 @@ const SHARED_OPTIONS: &str = "\
   --auto           run a scripted sequence, without input
   --frames N       stop after N frames and print a report
   --json           print the report as one line of JSON
-  --backend NAME   wgpu, metal, surface, layers or adaptive (the default on macOS)";
+  --backend NAME   adaptive (the default on Apple systems and Android), layers, metal, surface,
+                   vulkan or wgpu";
 
 /// The arguments of a command line. An invalid one ends the process with a message.
 #[derive(Debug)]
@@ -74,6 +75,7 @@ fn backend(name: String) -> Backend {
         "wgpu" => Backend::Wgpu,
         "metal" => Backend::Metal,
         "surface" => Backend::Surface,
+        "vulkan" => Backend::Vulkan,
         "layers" => Backend::Layers,
         "adaptive" => Backend::Adaptive,
         _ => fail(&format!("--backend does not accept {name:?}")),
