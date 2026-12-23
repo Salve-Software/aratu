@@ -11,6 +11,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | --------------------- | ------------------------------------------------------------- | -------------------- |
 | `aratu-scene`         | the retained scene in columns, and what changed in it         |                      |
 | `aratu-reactive`      | signals, memos, effects, scopes                               |                      |
+| `aratu-reactive-c`    | the signals with an interface in C, for other languages       | reactive             |
 | `aratu-layout`        | incremental flexbox, in columns                               |                      |
 | `aratu-vector`        | paths, strokes, gradients and SVG, rasterized to coverage     |                      |
 | `aratu-net`           | HTTP types, and the conformance tests of a sender             |                      |

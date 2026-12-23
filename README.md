@@ -249,6 +249,7 @@ small scenes and in the list.
 | `aratu-shell` | windows, input and frame scheduling on each platform |
 | `aratu-layout` | incremental flexbox |
 | `aratu-reactive` | signals, memos and effects |
+| `aratu-reactive-c` | the same with an interface in C, for other languages and frameworks |
 | `aratu-text` | shaping, line breaking and glyph rasterization |
 | `aratu-fonts` | font files, and the font functions of each platform |
 | `aratu-vector` | paths, strokes, SVG and gradients |

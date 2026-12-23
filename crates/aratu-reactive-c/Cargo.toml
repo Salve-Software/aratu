@@ -1,0 +1,16 @@
+[package]
+name = "aratu-reactive-c"
+description = "The signals of Aratu with an interface in C, for other languages and frameworks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+aratu-reactive.workspace = true
+
+[lints]
+workspace = true

@@ -251,4 +251,5 @@ The goals beyond the phases:
 
 ## Phase 14 — The core for others
 
-- [ ] The signals as a library of their own with an interface in C, for other frameworks on top
+- [x] The signals as a library of their own with an interface in C, for other frameworks on top
+  (`crates/aratu-reactive-c`, ADR-0074)

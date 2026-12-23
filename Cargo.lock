@@ -349,6 +349,13 @@ name = "aratu-reactive"
 version = "0.0.1"
 
 [[package]]
+name = "aratu-reactive-c"
+version = "0.0.1"
+dependencies = [
+ "aratu-reactive",
+]
+
+[[package]]
 name = "aratu-render"
 version = "0.0.1"
 dependencies = [
