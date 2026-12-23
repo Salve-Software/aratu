@@ -51,34 +51,72 @@ impl Surface for Bitmap {
     }
 }
 
+/// An area of pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Area {
-    pub(crate) across: Range<i32>,
-    pub(crate) down: Range<i32>,
+pub struct Area {
+    pub across: Range<i32>,
+    pub down: Range<i32>,
 }
 
 impl Area {
-    pub(crate) const EMPTY: Self = Self {
+    pub const EMPTY: Self = Self {
         across: 0..0,
         down: 0..0,
     };
 
-    pub(crate) fn of([x, y, width, height]: [u32; 4]) -> Self {
-        let [x, y, width, height] = [x, y, width, height].map(|side| side as i32);
+    pub fn new([x, y]: [i32; 2], [width, height]: [u32; 2]) -> Self {
         Self {
-            across: x..x + width,
-            down: y..y + height,
+            across: x..x + width as i32,
+            down: y..y + height as i32,
         }
     }
 
-    pub(crate) fn within(&self, other: &Self) -> Self {
+    pub fn is_empty(&self) -> bool {
+        self.across.is_empty() || self.down.is_empty()
+    }
+
+    /// Returns its first pixel.
+    pub fn origin(&self) -> [i32; 2] {
+        [self.across.start, self.down.start]
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        [self.across.len() as u32, self.down.len() as u32]
+    }
+
+    /// Returns the part of it that is in another.
+    pub fn within(&self, other: &Self) -> Self {
         let across = cut(&self.across, &other.across);
-        let down = if across.is_empty() {
-            0..0
+        let down = cut(&self.down, &other.down);
+        if across.is_empty() || down.is_empty() {
+            Self::EMPTY
         } else {
-            cut(&self.down, &other.down)
+            Self { across, down }
+        }
+    }
+
+    /// Returns the smallest area with both in it.
+    pub fn around(&self, other: &Self) -> Self {
+        if self.is_empty() {
+            return other.clone();
+        }
+        if other.is_empty() {
+            return self.clone();
+        }
+        let join = |one: &Range<i32>, other: &Range<i32>| {
+            one.start.min(other.start)..one.end.max(other.end)
         };
-        Self { across, down }
+        Self {
+            across: join(&self.across, &other.across),
+            down: join(&self.down, &other.down),
+        }
+    }
+
+    pub fn moved(&self, [x, y]: [i32; 2]) -> Self {
+        Self {
+            across: self.across.start + x..self.across.end + x,
+            down: self.down.start + y..self.down.end + y,
+        }
     }
 }
 

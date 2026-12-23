@@ -8,7 +8,7 @@ use aratu_scene::{Corners, QuadKind, QuadStyle, Rect, Rgba};
 
 use crate::blend::{self, Color, mix, pack, premultiplied, unpacked};
 use crate::canvas::{Area, Canvas};
-use crate::mapping::{Mapping, pixels_between};
+use crate::mapping::{Mapping, whole_pixels_between};
 use crate::shadows::{self, ShadowMasks};
 use turned::each_turned_row;
 use upright::Upright;
@@ -157,15 +157,28 @@ impl Look {
 
 pub(crate) fn pixels_hidden_by(rect: Rect, style: &QuadStyle, mapping: Mapping) -> Area {
     let opaque = style.opaque_rect(mapping.stretched(rect));
-    let opaque = opaque.filter(|_| mapping.is_upright() && mapping.opacity >= 1.0);
-    let Some(Rect { x, y, w, h }) = opaque else {
+    let opaque = opaque.filter(|_| mapping.opacity >= 1.0);
+    opaque.map_or(Area::EMPTY, |rect| pixels_inside(rect, mapping))
+}
+
+pub(crate) fn pixels_filled_if_square(rect: Rect, style: &QuadStyle, mapping: Mapping) -> Area {
+    let is_square = style.corner_radius() <= 0.0 || style.rounded() == Corners::NONE;
+    if is_square {
+        pixels_inside(mapping.stretched(rect), mapping)
+    } else {
+        Area::EMPTY
+    }
+}
+
+fn pixels_inside(Rect { x, y, w, h }: Rect, mapping: Mapping) -> Area {
+    if !mapping.is_upright() {
         return Area::EMPTY;
-    };
+    }
     let ([left, top], [right, bottom]) =
         (mapping.to_pixels([x, y]), mapping.to_pixels([x + w, y + h]));
     Area {
-        across: pixels_between(left + 0.5, right - 0.5),
-        down: pixels_between(top + 0.5, bottom - 0.5),
+        across: whole_pixels_between(left, right),
+        down: whole_pixels_between(top, bottom),
     }
 }
 

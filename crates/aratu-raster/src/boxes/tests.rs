@@ -60,7 +60,7 @@ fn placed(transform: Transform, offset: [f32; 2], opacity: f32) -> Mapping {
         opacity,
         ..Placement::default()
     };
-    Mapping::new(&place, 1.0)
+    Mapping::new(&place, 1.0, [0, 0])
 }
 
 #[test]
@@ -71,7 +71,10 @@ fn a_box_painted_the_quick_way_has_the_color_of_each_pixel() {
         let [x, y, w, h] = [40, 30, 80, 60].map(|limit| random.side(limit));
         let (rect, style) = (Rect::new(x, y, w, h), random.style());
         let mapping = random.mapping();
-        let clip = Area::of(random.pick(&[[0, 0, WIDTH, HEIGHT], [13, 9, 50, 41]]));
+        let whole = Area::new([0, 0], [WIDTH, HEIGHT]);
+        let clip = random
+            .pick(&[&whole, &Area::new([13, 9], [50, 41])])
+            .clone();
         let Some(look) = Look::new(rect, &style, mapping) else {
             continue;
         };
@@ -110,9 +113,10 @@ fn what_a_later_box_hides_is_left_as_it_was() {
     );
     let style = QuadStyle::fill(Rgba::BLACK);
     let hidden = pixels_hidden_by(upper, &style, mapping);
+    assert_eq!(hidden, Area::new([11, 12], [29, 20]), "as large as it is");
     let look = Look::new(lower, &style.radius(4.0), mapping).expect("it paints");
     let mut bitmap = Bitmap::new(WIDTH, HEIGHT);
-    let whole = Area::of([0, 0, WIDTH, HEIGHT]);
+    let whole = Area::new([0, 0], [WIDTH, HEIGHT]);
     let masks = &mut ShadowMasks::default();
     look.paint(
         &mut Canvas::new(&mut bitmap),

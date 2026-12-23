@@ -1,47 +1,44 @@
 //! A scene as the last message left it, and the drawing of it.
 
-use std::ops::Range;
 use std::time::Instant;
 
-use aratu_render::{BoxPlan, ChangeTracker, FrameBackdrop, SceneChanges, Viewport};
+use aratu_render::{BoxPlan, ChangeTracker, SceneChanges, Viewport};
 use aratu_scene::{
     GlyphStyle, Image, ImageStyle, NativeViewFrame, Placement, QuadStyle, Rect, Rgba, Scene, Track,
 };
 
-use crate::blend::{pack, premultiplied};
-use crate::boxes::{self, Look};
-use crate::canvas::{Area, Canvas, Surface};
+use crate::canvas::{Area, Surface};
 use crate::columns::Columns;
-use crate::mapping::Mapping;
+use crate::part::Part;
 use crate::shadows::ShadowMasks;
-use crate::textures::{self, Atlas, Texels};
+use crate::textures::Atlas;
 
 /// Draws a scene with the processor, from its changes.
 #[derive(Default)]
 pub struct Raster {
     layers: Vec<LayerContent>,
     order: Vec<u32>,
-    atlas: Atlas,
-    images: Vec<Option<Image>>,
+    pub(crate) atlas: Atlas,
+    pub(crate) images: Vec<Option<Image>>,
     viewport: Option<Viewport>,
-    holes: Vec<u32>,
-    masks: ShadowMasks,
+    pub(crate) holes: Vec<u32>,
+    pub(crate) masks: ShadowMasks,
     tracker: ChangeTracker,
 }
 
 #[derive(Default)]
-struct LayerContent {
-    boxes: Columns<QuadStyle>,
-    plan: BoxPlan,
-    pictures: Columns<ImageStyle>,
-    glyphs: Columns<GlyphStyle>,
-    native_view: Option<NativeViewFrame>,
-    place: Placement,
+pub(crate) struct LayerContent {
+    pub(crate) boxes: Columns<QuadStyle>,
+    pub(crate) plan: BoxPlan,
+    pub(crate) pictures: Columns<ImageStyle>,
+    pub(crate) glyphs: Columns<GlyphStyle>,
+    pub(crate) native_view: Option<NativeViewFrame>,
+    pub(crate) place: Placement,
     track: Option<Track>,
 }
 
 impl LayerContent {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.boxes.is_empty() && self.pictures.is_empty() && self.glyphs.is_empty()
     }
 }
@@ -72,8 +69,16 @@ impl Raster {
             layer.native_view = change.native_view;
             let mut changed = |area| changed(change.index, area);
             (layer.boxes).apply(&change.quads, painted_by_box, &mut changed);
-            (layer.pictures).apply(&change.pictures, |rect, _| has_size(rect), &mut changed);
-            (layer.glyphs).apply(&change.glyphs, |rect, _| has_size(rect), &mut changed);
+            (layer.pictures).apply(
+                &change.pictures,
+                |rect, _| painted_by_texture(rect),
+                &mut changed,
+            );
+            (layer.glyphs).apply(
+                &change.glyphs,
+                |rect, _| painted_by_texture(rect),
+                &mut changed,
+            );
             layer.plan.resize(change.quads.slots as usize);
             for update in change.quads.runs() {
                 let slots = update.run.slots.clone();
@@ -106,7 +111,7 @@ impl Raster {
             for (index, layer) in self.layers.iter().enumerate() {
                 let pictures = layer.pictures.rects.iter().zip(&layer.pictures.styles);
                 let of_image = pictures.filter(|(_, style)| style.image == *slot);
-                let shown = of_image.filter_map(|(rect, _)| has_size(*rect));
+                let shown = of_image.filter_map(|(rect, _)| painted_by_texture(*rect));
                 shown.for_each(|rect| changed(index, rect));
             }
         }
@@ -120,7 +125,8 @@ impl Raster {
         }
     }
 
-    fn advance_tracks(&mut self, now: Instant) {
+    /// Moves the layers on a track to where they are at a time.
+    pub fn advance_tracks(&mut self, now: Instant) {
         for layer in &mut self.layers {
             let Some(track) = &layer.track else { continue };
             layer.place = track.at(now);
@@ -130,49 +136,43 @@ impl Raster {
         }
     }
 
+    /// Returns the layers in paint order, each with its place in the window.
+    pub fn layers(&self) -> impl Iterator<Item = (u32, Placement)> {
+        self.order
+            .iter()
+            .map(|index| (*index, self.layer(*index).place))
+    }
+
+    pub(crate) fn layer(&self, index: u32) -> &LayerContent {
+        &self.layers[index as usize]
+    }
+
+    // Before the first message nothing is drawn, so any scale will do.
+    pub(crate) fn scale(&self) -> f32 {
+        self.viewport.map_or(1.0, |viewport| viewport.scale)
+    }
+
     /// Draws the whole scene over a color.
     pub fn draw(&mut self, surface: &mut impl Surface, clear: Rgba) {
         self.advance_tracks(Instant::now());
-        let layers = self.order.iter().map(|index| &self.layers[*index as usize]);
-        let start = self.viewport.map(|viewport| {
-            let places = layers.map(|layer| (&layer.plan, &layer.place));
-            (viewport, FrameBackdrop::find(viewport, clear, places))
-        });
-        let size = surface.size();
-        let whole = Area::of([0, 0, size.0, size.1]);
-        let mut canvas = Canvas::new(surface);
-        let clear = start.map_or(clear, |(_, start)| start.clear);
-        canvas.fill(&whole, pack(premultiplied(clear, 1.0)));
-        let Some((viewport, start)) = start else {
-            return;
+        let layers: Vec<(u32, Placement)> = self.layers().collect();
+        let (width, height) = surface.size();
+        let part = Part {
+            layers: &layers,
+            clear,
+            corner: [0, 0],
+            area: Area::new([0, 0], [width, height]),
         };
-        let mut pen = Pen {
-            canvas,
-            viewport,
-            atlas: self.atlas.texels(),
-            images: &self.images,
-            masks: &mut self.masks,
-        };
-        for (at, index) in self.order.iter().enumerate().skip(start.layer) {
-            let layer = &self.layers[*index as usize];
-            let Some(clip) = pen.clip_of(&layer.place).filter(|_| !layer.is_empty()) else {
-                continue;
-            };
-            pen.draw_layer(layer, &clip, start.slot(at));
-            let hole = layer.native_view;
-            if let Some(view) = hole.filter(|view| self.holes.contains(&view.number)) {
-                pen.cut_hole(layer, &clip, view.slot as usize);
-            }
-        }
+        self.draw_part(surface, &part);
     }
 }
 
-fn has_size(rect: Rect) -> Option<Rect> {
+pub(crate) fn painted_by_texture(rect: Rect) -> Option<Rect> {
     (rect.w > 0.0 && rect.h > 0.0).then_some(rect)
 }
 
-// A box without a size may get one from the stretch of its layer.
-fn painted_by_box(rect: Rect, style: &QuadStyle) -> Option<Rect> {
+// A box with one side is no free slot: the stretch of its layer may give it the other.
+pub(crate) fn painted_by_box(rect: Rect, style: &QuadStyle) -> Option<Rect> {
     let is_free = rect.w <= 0.0 && rect.h <= 0.0;
     let past = style.shadow_margin();
     let painted = Rect::new(
@@ -182,69 +182,4 @@ fn painted_by_box(rect: Rect, style: &QuadStyle) -> Option<Rect> {
         rect.h + 2.0 * past,
     );
     (!is_free && !style.is_transparent()).then_some(painted)
-}
-
-struct Pen<'a> {
-    canvas: Canvas<'a>,
-    viewport: Viewport,
-    atlas: Texels<'a>,
-    images: &'a [Option<Image>],
-    masks: &'a mut ShadowMasks,
-}
-
-impl Pen<'_> {
-    fn clip_of(&self, place: &Placement) -> Option<[u32; 4]> {
-        let whole = [0, 0, self.viewport.width, self.viewport.height];
-        let clip = (place.clip).map_or(Some(whole), |clip| self.viewport.scissor(clip));
-        clip.filter(|_| place.opacity > 0.0)
-    }
-
-    fn draw_layer(&mut self, layer: &LayerContent, clip: &[u32; 4], from: u32) {
-        let (place, area) = (&layer.place, Area::of(*clip));
-        let mapping = Mapping::new(place, self.viewport.scale);
-        let sight = self.viewport.visible_rect(*clip, place);
-        layer.plan.runs(from, sight, place, |_, ahead, slots| {
-            self.draw_boxes(&layer.boxes, &area, mapping, slots, ahead as usize);
-        });
-        let pictures = layer.pictures.rects.iter().zip(&layer.pictures.styles);
-        for (rect, style) in pictures {
-            if let Some(Some(image)) = self.images.get(style.image as usize) {
-                let image = Texels::of(image);
-                textures::paint_picture(&mut self.canvas, &area, mapping, *rect, style, image);
-            }
-        }
-        let glyphs = layer.glyphs.rects.iter().zip(&layer.glyphs.styles);
-        for (rect, style) in glyphs {
-            textures::paint_glyph(&mut self.canvas, &area, mapping, *rect, style, self.atlas);
-        }
-    }
-
-    fn draw_boxes(
-        &mut self,
-        boxes: &Columns<QuadStyle>,
-        clip: &Area,
-        mapping: Mapping,
-        slots: Range<u32>,
-        ahead: usize,
-    ) {
-        for slot in slots.start as usize..slots.end as usize {
-            let (rect, style) = (boxes.rects[slot], &boxes.styles[slot]);
-            let is_free = rect.w <= 0.0 && rect.h <= 0.0;
-            let look = Look::new(rect, style, mapping).filter(|_| !is_free);
-            let Some(look) = look else { continue };
-            let hidden = if ahead > 0 {
-                let (rect, style) = (boxes.rects[slot + ahead], &boxes.styles[slot + ahead]);
-                boxes::pixels_hidden_by(rect, style, mapping)
-            } else {
-                Area::EMPTY
-            };
-            look.paint(&mut self.canvas, clip, mapping, hidden, self.masks);
-        }
-    }
-
-    fn cut_hole(&mut self, layer: &LayerContent, clip: &[u32; 4], slot: usize) {
-        let mapping = Mapping::new(&layer.place, self.viewport.scale);
-        let (rect, style) = (layer.boxes.rects[slot], &layer.boxes.styles[slot]);
-        boxes::erase(&mut self.canvas, &Area::of(*clip), mapping, rect, style);
-    }
 }

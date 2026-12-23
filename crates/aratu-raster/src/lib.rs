@@ -5,9 +5,11 @@ mod boxes;
 mod canvas;
 mod columns;
 mod mapping;
+mod part;
 mod raster;
 mod shadows;
 mod textures;
 
-pub use canvas::{Bitmap, Surface};
+pub use canvas::{Area, Bitmap, Surface};
+pub use part::{Content, Part};
 pub use raster::Raster;

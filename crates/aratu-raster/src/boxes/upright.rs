@@ -7,11 +7,10 @@ use aratu_scene::Corners;
 use super::{Look, Paint, SQUARE_RADIUS};
 use crate::blend::{self, over, pack, scaled};
 use crate::canvas::{Area, Canvas, cut};
-use crate::mapping::{Mapping, pixels_between};
+use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK, pixels_between};
 use crate::shadows::{self, ShadowMasks};
 
 const LEAST_VISIBLE_CHANGE: f32 = 1.0 / 1024.0;
-const WHOLE_PIXEL_SLACK: f32 = 0.02;
 const FIXED_ONE: f32 = 65_536.0;
 
 pub(super) struct Upright {

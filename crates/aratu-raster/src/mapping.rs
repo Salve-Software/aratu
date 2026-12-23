@@ -6,33 +6,36 @@ use aratu_scene::{Placement, Rect};
 
 use crate::canvas::Area;
 
+// An edge this close to a pixel's is on it.
+pub(crate) const WHOLE_PIXEL_SLACK: f32 = 0.02;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Mapping {
     pixels_right: [f32; 2],
     pixels_down: [f32; 2],
-    origin: [f32; 2],
+    origin: [f64; 2],
     stretch: [f32; 2],
     pub(crate) points_per_pixel: f32,
     pub(crate) opacity: f32,
 }
 
 impl Mapping {
-    pub(crate) fn new(place: &Placement, scale: f32) -> Self {
+    pub(crate) fn new(place: &Placement, scale: f32, surface_corner: [i32; 2]) -> Self {
         let Placement {
-            offset: [x, y],
-            transform,
-            ..
+            offset, transform, ..
         } = place;
         let [a, b, c, d] = transform.matrix.map(|side| side * scale);
         let from = transform.translate.map(|side| side * scale);
-        Self {
+        let mut mapping = Self {
             pixels_right: [a, b],
             pixels_down: [c, d],
-            origin: [from[0] + a * x + c * y, from[1] + b * x + d * y],
+            origin: [0, 1].map(|axis| f64::from(from[axis]) - f64::from(surface_corner[axis])),
             stretch: place.stretch,
             points_per_pixel: 1.0 / (scale * transform.scale()).max(f32::MIN_POSITIVE),
             opacity: place.opacity,
-        }
+        };
+        mapping.origin = mapping.to_exact_pixels(*offset);
+        mapping
     }
 
     pub(crate) fn is_upright(self) -> bool {
@@ -49,9 +52,18 @@ impl Mapping {
         }
     }
 
-    pub(crate) fn to_pixels(self, [x, y]: [f32; 2]) -> [f32; 2] {
-        let (right, down) = (self.pixels_right, self.pixels_down);
+    // In a long list, `f32` would round the same row in other ways for each surface it is in.
+    fn to_exact_pixels(self, point: [f32; 2]) -> [f64; 2] {
+        let [x, y] = point.map(f64::from);
+        let (right, down) = (
+            self.pixels_right.map(f64::from),
+            self.pixels_down.map(f64::from),
+        );
         [0, 1].map(|axis| self.origin[axis] + right[axis] * x + down[axis] * y)
+    }
+
+    pub(crate) fn to_pixels(self, point: [f32; 2]) -> [f32; 2] {
+        self.to_exact_pixels(point).map(|side| side as f32)
     }
 
     pub(crate) fn area_of(self, center: [f32; 2], half_size: [f32; 2]) -> Area {
@@ -63,6 +75,11 @@ impl Mapping {
             pixels_between(center[axis] - reach, center[axis] + reach)
         });
         Area { across, down }
+    }
+
+    pub(crate) fn area_of_rect(self, Rect { x, y, w, h }: Rect) -> Area {
+        let half_size = [w, h].map(|side| side / 2.0 + self.points_per_pixel);
+        self.area_of([x + w / 2.0, y + h / 2.0], half_size)
     }
 
     pub(crate) fn points_per_step(self) -> Option<[[f32; 2]; 2]> {
@@ -86,5 +103,11 @@ impl Mapping {
 
 pub(crate) fn pixels_between(low: f32, high: f32) -> Range<i32> {
     let [first, end] = [low, high].map(|edge| (edge - 0.5).ceil().clamp(-1e9, 1e9) as i32);
+    first..end.max(first)
+}
+
+pub(crate) fn whole_pixels_between(low: f32, high: f32) -> Range<i32> {
+    let first = (low - WHOLE_PIXEL_SLACK).ceil() as i32;
+    let end = (high + WHOLE_PIXEL_SLACK).floor() as i32;
     first..end.max(first)
 }

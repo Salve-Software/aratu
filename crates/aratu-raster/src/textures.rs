@@ -5,9 +5,7 @@ use aratu_scene::{AtlasRegion, Corners, GlyphStyle, Image, ImageStyle, Rect};
 
 use crate::blend::{self, Color, pack, premultiplied, put};
 use crate::canvas::{Area, Canvas};
-use crate::mapping::Mapping;
-
-const WHOLE_PIXEL_SLACK: f32 = 0.02;
+use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Texels<'a> {
