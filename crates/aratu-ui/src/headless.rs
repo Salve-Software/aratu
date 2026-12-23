@@ -1,14 +1,17 @@
 //! An app with no window, touched, typed into and read as a person would, for tests.
 
+mod pictures;
+
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use aratu_scene::Scene;
-use aratu_shell::{Access, Key, Modifiers, Pointer, Role};
+use aratu_scene::{Rgba, Scene};
+use aratu_shell::{Access, Appearance, Key, Modifiers, Pointer, Role};
 
 use crate::host::{access, environment, flush, gestures, mounting, scrolling, text_input};
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
+use pictures::Pen;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
 const TOUCH: Pointer = Pointer::Touch(0);
@@ -24,6 +27,8 @@ pub struct Headless {
     size: (f32, f32, f32),
     clock: f64,
     epoch: Instant,
+    background: Rgba,
+    pen: Option<Pen>,
 }
 
 impl Headless {
@@ -37,6 +42,8 @@ impl Headless {
         mounting::reset();
         animation::reset();
         environment::set_window_size([width, height]);
+        environment::set_appearance(Appearance::Light);
+        environment::set_text_scale(1.0);
         let mut scene = Scene::new();
         MOUNTED.set(Some((epoch, Root::mount(&mut scene, root))));
         let mut app = Self {
@@ -44,6 +51,8 @@ impl Headless {
             size: (width, height, scale),
             clock: 0.0,
             epoch,
+            background: Rgba::WHITE,
+            pen: None,
         };
         app.flush();
         app
@@ -76,6 +85,23 @@ impl Headless {
 
     pub fn scene(&self) -> &Scene {
         &self.scene
+    }
+
+    /// Changes the color behind the app, which is white, as `Config::background` does.
+    pub fn set_background(&mut self, color: Rgba) {
+        self.background = color;
+    }
+
+    /// Changes the system to light or dark mode.
+    pub fn set_appearance(&mut self, appearance: Appearance) {
+        environment::set_appearance(appearance);
+        self.flush();
+    }
+
+    /// Changes the text scale the user chose in the system.
+    pub fn set_text_scale(&mut self, scale: f32) {
+        environment::set_text_scale(scale);
+        self.flush();
     }
 
     /// Returns the visible elements in reading order, as an assistive technology gets them.

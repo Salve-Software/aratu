@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use aratu_image::encode_png;
 use aratu_scene::{Image, ImageStyle, Rect, Scene};
 use aratu_shell::Waker;
 
@@ -13,16 +14,8 @@ fn solid(width: u32, height: u32) -> Image {
 }
 
 fn png(width: u32, height: u32) -> Arc<[u8]> {
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().expect("a header");
-    writer
-        .write_image_data(&vec![200; (width * height * 4) as usize])
-        .expect("the texels");
-    writer.finish().expect("the end");
-    bytes.into()
+    let texels = vec![200; (width * height * 4) as usize];
+    encode_png(&Image::new(width, height, texels).expect("a valid size")).into()
 }
 
 fn pictures(scene: &Scene) -> Vec<(Rect, ImageStyle)> {

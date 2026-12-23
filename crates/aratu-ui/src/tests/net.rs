@@ -1,20 +1,17 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use aratu_image::encode_png;
+
 use crate::net::{self, Error, Request, Response};
 use crate::{
-    Element, Headless, ImageSource, column, fetch, image, list, row, show, signal, spawn, text,
+    Element, Headless, Image, ImageSource, column, fetch, image, list, row, show, signal, spawn,
+    text,
 };
 
 fn png(side: u32) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, side, side);
-    encoder.set_color(png::ColorType::Rgba);
-    let mut writer = encoder.write_header().expect("a header");
     let texels = vec![200; (side * side * 4) as usize];
-    writer.write_image_data(&texels).expect("its texels");
-    drop(writer);
-    bytes
+    encode_png(&Image::new(side, side, texels).expect("its texels"))
 }
 
 fn with_images() -> Rc<RefCell<Vec<String>>> {

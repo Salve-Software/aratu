@@ -14,7 +14,9 @@ inspector = []
 aratu-image.workspace = true
 aratu-layout.workspace = true
 aratu-net.workspace = true
+aratu-raster.workspace = true
 aratu-reactive.workspace = true
+aratu-render.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true
 aratu-text.workspace = true
@@ -25,7 +27,6 @@ unicode-segmentation.workspace = true
 
 [dev-dependencies]
 aratu-damage.workspace = true
-png.workspace = true
 
 [lints]
 workspace = true

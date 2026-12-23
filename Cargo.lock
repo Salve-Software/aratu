@@ -441,11 +441,12 @@ dependencies = [
  "aratu-image",
  "aratu-layout",
  "aratu-net",
+ "aratu-raster",
  "aratu-reactive",
+ "aratu-render",
  "aratu-scene",
  "aratu-shell",
  "aratu-text",
- "png",
  "rustc-hash 2.1.5",
  "serde",
  "serde_json",
@@ -2330,10 +2331,11 @@ name = "rects"
 version = "0.0.1"
 dependencies = [
  "aratu",
+ "aratu-image",
+ "aratu-raster",
  "aratu-render",
  "aratu-scene",
  "aratu-shell",
- "aratu-wgpu",
  "support",
 ]
 
@@ -2692,7 +2694,6 @@ name = "support"
 version = "0.0.1"
 dependencies = [
  "aratu",
- "png",
 ]
 
 [[package]]
@@ -2810,9 +2811,6 @@ name = "tiles"
 version = "0.0.1"
 dependencies = [
  "aratu",
- "aratu-metal",
- "aratu-render",
- "aratu-scene",
  "support",
 ]
 
