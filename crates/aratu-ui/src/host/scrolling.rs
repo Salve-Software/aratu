@@ -1,15 +1,39 @@
 //! Scroll offsets, moved by a wheel, a finger, inertia or the app.
 
+use std::time::{Duration, Instant};
+
 use aratu_layout::Axis;
 use aratu_reactive::Signal;
 use aratu_scene::Scene;
 
 use super::baking::unbake;
 use super::elastic::Elastic;
+use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::{Host, with};
+use crate::clock;
+
+const WHEEL_PAUSE: Duration = Duration::from_millis(150);
+
+// A wheel moves the same element until it pauses, even past its end.
+#[derive(Clone, Copy)]
+pub(crate) struct WheelRun {
+    element: NodeRef,
+    axis: Axis,
+    pointer: [f32; 2],
+    last: Instant,
+}
 
 impl Host {
+    fn pane_of_run(&self, axis: Axis, pointer: [f32; 2], now: Instant) -> Option<usize> {
+        let run = self.pointers.wheel?;
+        let goes_on = (run.axis, run.pointer) == (axis, pointer)
+            && now.saturating_duration_since(run.last) < WHEEL_PAUSE
+            && self.is_alive(run.element);
+        let pane = self.panes.of_node[run.element.node].filter(|_| goes_on)?;
+        (!self.panes[pane].is_exiting).then_some(pane)
+    }
+
     fn scroll(&mut self, pane: usize, by: f32) -> bool {
         let pane = &mut self.panes[pane];
         let scrolled = (pane.scrolled + f64::from(by)).clamp(0.0, pane.extent);
@@ -104,12 +128,20 @@ pub(super) fn publish_signals() -> bool {
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {
     let axis = Axis::dominant(dx, dy);
+    let (by, now) = (axis.component(dx, dy), clock::now());
     with(|host| {
-        let pane = host.pane_at(scene, x, y);
-        let Some(pane) = pane.and_then(|pane| host.scrollable_along(pane, axis)) else {
-            return false;
-        };
-        host.scroll(pane, axis.component(dx, dy))
+        let pane = host.pane_of_run(axis, [x, y], now).or_else(|| {
+            let pane = host.pane_at(scene, x, y)?;
+            host.wheel_target(pane, axis, by)
+        });
+        let element = pane.and_then(|pane| host.panes[pane].node);
+        host.pointers.wheel = element.map(|node| WheelRun {
+            element: host.node_ref(node),
+            axis,
+            pointer: [x, y],
+            last: now,
+        });
+        pane.is_some_and(|pane| host.scroll(pane, by))
     })
 }
 

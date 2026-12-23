@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{LayerId, Rect, Scene};
 
+use crate::clock;
 use crate::host::{flush, gestures, indicator, scrolling, testing};
 use crate::{Element, Rgba, Signal, horizontal_scroll, mount, row, scroll, show, signal};
 
@@ -432,23 +433,67 @@ fn a_throw_goes_one_box_on_however_short_or_fast() {
     assert!(most <= 400.0, "never past it: {most}");
 }
 
-#[test]
-fn a_list_at_its_end_leaves_the_next_drag_to_the_one_around_it() {
-    let (inner, outer) = (signal(0.0), signal(0.0));
-    let tall = |height| row().height(height).shrink(0.0).background(Rgba::BLACK);
-    let list = scroll().position(inner).height(60.0).shrink(0.0);
-    let page = scroll().position(outer).fill();
-    let root = page.child(list.child(tall(100.0))).child(tall(400.0));
-    let mut scene = Scene::new();
-    mount(&mut scene, root, 100.0, 100.0, 1.0);
-    let mut drag = |from: f32, to: f32| {
-        testing::drag_begin(&scene, 50.0, from, 0.0);
+struct Lists {
+    scene: Scene,
+    inner: Signal<f64>,
+    outer: Signal<f64>,
+}
+
+impl Lists {
+    fn new(shape: impl FnOnce(Element) -> Element) -> Self {
+        let (inner, outer) = (signal(0.0), signal(0.0));
+        let tall = |height| row().height(height).shrink(0.0).background(Rgba::BLACK);
+        let list = scroll().position(inner).height(60.0).shrink(0.0);
+        let page = scroll().position(outer).fill();
+        let root = page
+            .child(shape(list.child(tall(100.0))))
+            .child(tall(400.0));
+        let mut scene = Scene::new();
+        mount(&mut scene, root, 100.0, 100.0, 1.0);
+        Self {
+            scene,
+            inner,
+            outer,
+        }
+    }
+
+    fn drag(&mut self, from: f32, to: f32) -> (f64, f64) {
+        testing::drag_begin(&self.scene, 50.0, from, 0.0);
         testing::drag_move(50.0, from + (to - from).signum() * 10.0, 0.1);
         testing::drag_move(50.0, to, 0.2);
         testing::drag_end(1.0);
-        flush::flush(&mut scene, 100.0, 100.0, 1.0);
-        (inner.get(), outer.get())
+        self.positions()
+    }
+
+    fn wheel(&mut self, by: f32) -> (f64, f64) {
+        scrolling::scroll_at(&self.scene, 50.0, 5.0, 0.0, by);
+        self.positions()
+    }
+
+    fn positions(&mut self) -> (f64, f64) {
+        flush::flush(&mut self.scene, 100.0, 100.0, 1.0);
+        (self.inner.get(), self.outer.get())
+    }
+}
+
+#[test]
+fn a_list_at_its_end_leaves_the_next_drag_to_the_one_around_it() {
+    let mut lists = Lists::new(|list| list);
+    assert_eq!(lists.drag(55.0, 5.0), (40.0, 0.0), "the list first");
+    assert_eq!(lists.drag(55.0, 25.0), (40.0, 20.0), "then the page");
+}
+
+#[test]
+fn a_wheel_goes_on_to_the_list_around_only_after_a_pause() {
+    let start = Instant::now();
+    let turn = |lists: &mut Lists, by: f32, after: u64| {
+        clock::set_override(Some(start + Duration::from_millis(after)));
+        lists.wheel(by)
     };
-    assert_eq!(drag(55.0, 5.0), (40.0, 0.0), "the list first");
-    assert_eq!(drag(55.0, 25.0), (40.0, 20.0), "then the page");
+    let mut lists = Lists::new(|list| list);
+    assert_eq!(turn(&mut lists, 30.0, 0), (30.0, 0.0));
+    assert_eq!(turn(&mut lists, 30.0, 16), (40.0, 0.0), "to its end");
+    assert_eq!(turn(&mut lists, 30.0, 32), (40.0, 0.0), "the same turn");
+    assert_eq!(turn(&mut lists, 30.0, 400), (40.0, 30.0), "another one");
+    clock::set_override(None);
 }

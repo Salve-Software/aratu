@@ -11,6 +11,7 @@ use aratu_shell::Pointer;
 use super::links::tap_link;
 use super::nodes::NodeRef;
 use super::pinches::ActivePinch;
+use super::scrolling::WheelRun;
 use super::{Host, with};
 use drags::{Drag, DragOutcome, DragTarget};
 use handlers::{GestureEvents, call, dispatch, set_pressed, tap_at, tappable_at};
@@ -61,6 +62,7 @@ pub(super) struct Pointers {
     pub(super) fingers: Vec<Finger>,
     pub(super) pinch: Option<ActivePinch>,
     pub(super) last_presses: PressStreak,
+    pub(super) wheel: Option<WheelRun>,
 }
 
 struct TapOutcome {

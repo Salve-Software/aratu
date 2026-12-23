@@ -115,26 +115,40 @@ impl Host {
         let (from, to) = (self.to_pane(space, [0.0; 2]), self.to_pane(space, travel));
         let travel = [to[0] - from[0], to[1] - from[1]];
         let axis = Axis::dominant(travel[0], travel[1]);
+        let way = axis.component(travel[0], travel[1]);
         let mut at_its_end = None;
         for node in self.ancestors(hit) {
             let pan = self.handlers.pans.get(&node);
             if pan.is_some_and(|pan| pan.accepts(axis, travel)) {
                 return Some(DragTarget::Pan(self.node_ref(node)));
             }
-            let Some(scrolled) = self.panes.of_node[node].filter(|_| pane.is_some()) else {
-                continue;
-            };
-            let scrolls = &self.panes[scrolled];
-            if scrolls.axis == axis && scrolls.extent > 0.0 {
-                if self.can_scroll(scrolled, axis.component(travel[0], travel[1])) {
-                    return Some(DragTarget::Pane(scrolled));
-                }
-                at_its_end = at_its_end.or(Some(scrolled));
+            let scrolled = self.scroll_along(node, axis).filter(|_| pane.is_some());
+            if let Some(scrolled) = scrolled.filter(|scrolled| self.can_scroll(*scrolled, way)) {
+                return Some(DragTarget::Pane(scrolled));
             }
+            at_its_end = at_its_end.or(scrolled);
         }
         at_its_end
             .or_else(|| self.scrollable_along(pane?, axis))
             .map(DragTarget::Pane)
+    }
+
+    pub(crate) fn wheel_target(&self, pane: usize, axis: Axis, by: f32) -> Option<usize> {
+        let innermost = self.scrollable_along(pane, axis)?;
+        for node in self.ancestors(self.panes[innermost].node) {
+            let scrolled = self.scroll_along(node, axis);
+            if scrolled.is_some_and(|scrolled| self.can_scroll(scrolled, -by)) {
+                return scrolled;
+            }
+        }
+        Some(innermost)
+    }
+
+    fn scroll_along(&self, node: usize, axis: Axis) -> Option<usize> {
+        self.panes.of_node[node].filter(|pane| {
+            let pane = &self.panes[*pane];
+            pane.axis == axis && pane.extent > 0.0
+        })
     }
 
     fn free_drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
