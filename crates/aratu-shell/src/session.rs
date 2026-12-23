@@ -144,7 +144,9 @@ impl<A: App> Session<A> {
         expect(dead_code, reason = "winit's shell tells readers nothing yet")
     )]
     pub(crate) fn access_changes(&mut self, now: Instant) -> Option<&[Access]> {
-        if self.next_access_change().is_none_or(|at| now < at) {
+        let last = self.last_access_at;
+        let is_early = last.is_some_and(|last| now < last + ACCESS_INTERVAL);
+        if !self.requests.access_changed || is_early {
             return None;
         }
         self.requests.access_changed = false;
@@ -487,7 +489,7 @@ mod tests {
         let mut session = Session::new(Config::default(), Screens(0), Waker::new(|| {}));
         assert!(!session.take_screen_change());
         session.input(VIEW, Input::Back, Instant::now());
-        let soon = Instant::now() + Duration::from_millis(1);
+        let soon = Instant::now();
         assert!(
             session.access_changes(soon).is_some(),
             "news, as a screen came"
