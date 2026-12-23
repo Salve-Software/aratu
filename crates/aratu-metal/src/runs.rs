@@ -216,6 +216,7 @@ impl Runs {
                 self.nodes.set_rect(node, Rect::default(), stats);
             }
         }
+        self.nodes.attach_new();
     }
 
     pub(crate) fn move_off_page(&mut self, page: usize, pages: &mut Pages) {

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.8
+**Version:** 1.9
 
 ---
 
@@ -229,6 +229,16 @@ Rasterizing small damage on the CPU would reach about the same floor as the laye
 against 300 to 376 µs in the minimal program) but needs a second rasterizer matching the GPU pixel
 for pixel, damage tracking in the scene, and repainting the damage of the last two or three frames
 into each surface. The layer tree covers the same scenes without any of that.
+
+### New layers are hung when they are done (version 1.9)
+
+Core Animation takes note of each change of a layer that is on the screen. A group is made on its
+own, with its boxes placed and styled, and goes into the tree at the end of the sync. A property
+that stays as it was, or as a new layer has it, is not set.
+
+128 boxes in groups of 16, in a window that nobody sees, from the first call to the end of the
+commit, medians in turns: 0.64 ms before and 0.53 after in a loop, and 0.67 and 0.53 after 80 ms of
+rest (MacBook M4, macOS 26.6.2).
 
 ---
 

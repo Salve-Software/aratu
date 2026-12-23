@@ -38,21 +38,26 @@ fn clamp_radius(radius: f32, rect: Rect) -> f64 {
     f64::from(radius.min(rect.w.min(rect.h) * 0.5))
 }
 
-// Circles, as the other backends draw them. The default of the system changed in iOS 27.
-pub(crate) fn set_corners(
-    node: &CALayer,
-    radius: f32,
-    before: Corners,
-    corners: Corners,
-    rect: Rect,
-) {
-    node.setCornerRadius(clamp_radius(radius, rect));
-    if radius > 0.0 {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rounding {
+    pub(crate) radius: f32,
+    pub(crate) corners: Corners,
+    pub(crate) of: Rect,
+}
+
+// A new layer has square corners. Circles, as the other backends draw them: the default of the
+// system changed in iOS 27.
+pub(crate) fn set_rounding(node: &CALayer, before: Rounding, now: Rounding) {
+    let radius = clamp_radius(now.radius, now.of);
+    if clamp_radius(before.radius, before.of) != radius {
+        node.setCornerRadius(radius);
+    }
+    if before.radius <= 0.0 && now.radius > 0.0 {
         // SAFETY: a constant string of QuartzCore.
         node.setCornerCurve(unsafe { kCACornerCurveCircular });
     }
-    if before != corners {
-        node.setMaskedCorners(CACornerMask(usize::from(corners.bits())));
+    if before.corners != now.corners {
+        node.setMaskedCorners(CACornerMask(usize::from(now.corners.bits())));
     }
 }
 
@@ -96,15 +101,19 @@ pub(crate) fn apply_style(
     rect: Rect,
     colors: &mut ColorCache,
 ) {
-    let was = was.unwrap_or_default();
-    let (corners, was) = (was.rounded(), was.kind());
+    let before = was.unwrap_or_default();
+    let [was_round, is_round] = [&before, style].map(|style| Rounding {
+        radius: style.corner_radius(),
+        corners: style.rounded(),
+        of: rect,
+    });
+    set_rounding(node, was_round, is_round);
     let kind = style.kind();
-    set_corners(node, style.corner_radius(), corners, style.rounded(), rect);
-    if matches!(was, QuadKind::Shadow { .. }) && !style.is_shadow() {
+    if before.is_shadow() && !style.is_shadow() {
         node.setShadowOpacity(0.0);
         node.setShadowPath(None);
     }
-    if matches!(was, QuadKind::Gradient { .. })
+    if matches!(before.kind(), QuadKind::Gradient { .. })
         && !matches!(kind, QuadKind::Gradient { .. })
         && let Some(node) = node.downcast_ref::<CAGradientLayer>()
     {
@@ -113,9 +122,19 @@ pub(crate) fn apply_style(
     }
     match kind {
         QuadKind::Box => {
-            node.setBackgroundColor(Some(colors.get(style.fill)));
-            node.setBorderWidth(f64::from(style.border_width()));
-            node.setBorderColor(Some(colors.get(style.border_color)));
+            let was_box = matches!(before.kind(), QuadKind::Box);
+            if !was_box || before.fill != style.fill {
+                node.setBackgroundColor(Some(colors.get(style.fill)));
+            }
+            let width = style.border_width();
+            if !was_box || before.border_width() != width {
+                node.setBorderWidth(f64::from(width));
+            }
+            let has_line = width > 0.0;
+            let had_line = was_box && before.border_width() > 0.0;
+            if has_line && !(had_line && before.border_color == style.border_color) {
+                node.setBorderColor(Some(colors.get(style.border_color)));
+            }
         }
         QuadKind::Gradient { radians } => {
             node.setBackgroundColor(None);

@@ -128,6 +128,8 @@ impl LayerNodes {
         if self.track_changed {
             self.animate_stretch(layer, resources.scale);
         }
+        self.quads.attach_new();
+        self.pictures.attach_new();
     }
 
     fn outermost(&self) -> &CALayer {
@@ -231,6 +233,7 @@ impl LayerNodes {
                 colors,
                 stats,
             );
+            self.quads.attach_new();
             *groups_left -= made;
             if *groups_left == 0 {
                 return false;

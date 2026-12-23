@@ -9,23 +9,28 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
 
 use super::images::ImageSurfaces;
-use crate::boxes::{self, ColorCache};
+use crate::boxes::{self, ColorCache, Rounding};
 use crate::slide;
 use crate::tracks::{self, Timing};
 
 pub(super) const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 const NODES_PER_GROUP: usize = 16;
 
-pub(super) fn add_node(parent: &CALayer) -> Retained<CALayer> {
+fn new_node() -> Retained<CALayer> {
     let node = CALayer::new();
     node.setAnchorPoint(ORIGIN);
-    parent.addSublayer(&node);
     node
 }
 
-fn add_hidden_node(parent: &CALayer) -> Retained<CALayer> {
-    let node = add_node(parent);
+fn new_hidden_node() -> Retained<CALayer> {
+    let node = new_node();
     node.setHidden(true);
+    node
+}
+
+pub(super) fn add_node(parent: &CALayer) -> Retained<CALayer> {
+    let node = new_node();
+    parent.addSublayer(&node);
     node
 }
 
@@ -87,6 +92,8 @@ pub(crate) struct Nodes<S> {
     groups: Vec<Option<Retained<CALayer>>>,
     unmade_groups: usize,
     nodes: Vec<Option<Retained<CALayer>>>,
+    loose_groups: Vec<usize>,
+    loose_nodes: Vec<usize>,
     shown: Vec<(Rect, Option<S>)>,
     pub(super) made_around: Option<Rect>,
     pub(crate) lift: f32,
@@ -116,6 +123,8 @@ impl<S: Copy + PartialEq> Nodes<S> {
             groups: Vec::new(),
             unmade_groups: 0,
             nodes: Vec::new(),
+            loose_groups: Vec::new(),
+            loose_nodes: Vec::new(),
             shown: Vec::new(),
             made_around: None,
             lift: 0.0,
@@ -185,22 +194,43 @@ impl<S: Copy + PartialEq> Nodes<S> {
                     self.make_group(group);
                 }
             }
-            self.nodes
-                .push(self.groups[group].as_deref().map(add_hidden_node));
+            let is_made = self.groups[group].is_some();
+            if is_made {
+                self.loose_nodes.push(self.nodes.len());
+            }
+            self.nodes.push(is_made.then(new_hidden_node));
             self.shown.push((Rect::default(), None));
             self.made_around = None;
         }
     }
 
+    // Core Animation takes note of each change of a layer that is on the screen, so new ones go
+    // there when they are done.
+    pub(crate) fn attach_new(&mut self) {
+        for slot in self.loose_nodes.drain(..) {
+            let group = self.groups[slot / self.group_size].as_deref();
+            if let (Some(group), Some(node)) = (group, self.nodes[slot].as_deref()) {
+                group.addSublayer(node);
+            }
+        }
+        for group in self.loose_groups.drain(..) {
+            if let Some(group) = self.groups[group].as_deref() {
+                self.parent.addSublayer(group);
+            }
+        }
+    }
+
     fn make_group(&mut self, at: usize) {
-        let group = add_node(&self.parent);
+        let group = new_node();
         if self.waits_for_sight {
             group.setZPosition(at as f64);
         }
         for slot in self.slots_of(at) {
-            self.nodes[slot] = Some(add_hidden_node(&group));
+            let node = self.nodes[slot].insert(new_hidden_node());
+            group.addSublayer(node);
         }
         self.groups[at] = Some(group);
+        self.loose_groups.push(at);
         self.unmade_groups -= 1;
     }
 
@@ -314,12 +344,13 @@ impl Nodes<QuadStyle> {
     ) {
         let is_gradient = |style: &QuadStyle| matches!(style.kind(), QuadKind::Gradient { .. });
         for (slot, style) in (first..).zip(styles) {
-            let (rect, before) = self.shown[slot];
+            let (rect, mut before) = self.shown[slot];
             if before == Some(*style) || self.nodes[slot].is_none() {
                 continue;
             }
             if is_gradient(style) && !before.as_ref().is_some_and(is_gradient) {
                 self.replace_with_gradient(slot);
+                before = None;
             }
             boxes::apply_style(self.node(slot), before, style, rect, colors);
             self.shown[slot].1 = Some(*style);
@@ -332,9 +363,9 @@ impl Nodes<QuadStyle> {
         gradient.setAnchorPoint(ORIGIN);
         set_rect(&gradient, self.shown[slot].0);
         let old = self.nodes[slot].replace(gradient);
-        let group = self.groups[slot / self.group_size].as_deref();
+        let group = old.as_ref().and_then(|old| old.superlayer());
         if let (Some(group), Some(old)) = (group, old) {
-            // SAFETY: the old node is in the group its slot put it in, and the new one in none.
+            // SAFETY: the old node is in this layer, and the new one in none.
             unsafe { group.replaceSublayer_with(&old, self.node(slot)) };
         }
     }
@@ -373,8 +404,12 @@ impl Nodes<ImageStyle> {
             }
             let node = self.node(slot);
             surfaces.show(node, style, images);
-            let corners = before.unwrap_or_default().rounded();
-            boxes::set_corners(node, style.corner_radius(), corners, style.rounded(), rect);
+            let [before, now] = [before.unwrap_or_default(), *style].map(|style| Rounding {
+                radius: style.corner_radius(),
+                corners: style.rounded(),
+                of: rect,
+            });
+            boxes::set_rounding(node, before, now);
             node.setMasksToBounds(style.corner_radius() > 0.0);
             self.shown[slot].1 = Some(*style);
             stats.add(0);

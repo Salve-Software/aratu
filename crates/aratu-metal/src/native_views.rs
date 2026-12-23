@@ -12,7 +12,7 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
 use raw_window_handle::RawWindowHandle;
 
-use crate::boxes;
+use crate::boxes::{self, Rounding};
 use crate::gpu::Error;
 use crate::layers::placement::{NodePlacement, play_track, to_affine_transform, to_point};
 use crate::slide;
@@ -236,10 +236,15 @@ impl Mount {
         let node = pose.node();
         system::set_frame(&self.holder, to_point(node.position), size(rect));
         holder.setAffineTransform(to_affine_transform(node.transform));
-        let corners_before = before.map_or(QuadStyle::default(), |before| before.style);
-        let (radius, corners) = (pose.style.corner_radius(), pose.style.rounded());
-        boxes::set_corners(&holder, radius, corners_before.rounded(), corners, rect);
-        holder.setMasksToBounds(radius > 0.0);
+        let rounding = |style: QuadStyle, of: Rect| Rounding {
+            radius: style.corner_radius(),
+            corners: style.rounded(),
+            of,
+        };
+        let square = rounding(QuadStyle::default(), rect);
+        let was_round = before.map_or(square, |before| rounding(before.style, before.rect));
+        boxes::set_rounding(&holder, was_round, rounding(pose.style, rect));
+        holder.setMasksToBounds(pose.style.corner_radius() > 0.0);
         if let Some(before) = before {
             let clip_before = before.placement.clip.unwrap_or_default();
             slide::rect_changed(&clipper, clip_before, clip);
