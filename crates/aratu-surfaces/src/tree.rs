@@ -137,13 +137,14 @@ impl<C: Compositor> SurfaceTree<C> {
         self.changes.clear();
         let changes = &mut self.changes;
         (self.raster).apply(message, |layer, rect| changes.push(layer as u32, rect));
+        message.clear();
         self.raster.advance_tracks(now);
         self.clear = clear;
         self.show_scene()
     }
 
     fn show_scene(&mut self) -> Result<FrameWork, C::Error> {
-        let Some(viewport) = self.raster.viewport() else {
+        let Some(viewport) = self.raster.scene().viewport() else {
             return Ok(FrameWork::default());
         };
         if self.viewport.replace(viewport) != Some(viewport) {
@@ -257,7 +258,7 @@ impl<C: Compositor> SurfaceTree<C> {
                 gone.remove(brush.compositor, brush.spare);
                 continue;
             } else {
-                tile.hide(brush.compositor);
+                tile.hide(brush.compositor)?;
             }
             next += 1;
         }

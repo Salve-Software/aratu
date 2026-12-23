@@ -1,7 +1,7 @@
 //! Glyphs and pictures, which sample a texture.
 
-use aratu_render::AtlasChange;
-use aratu_scene::{AtlasRegion, Corners, GlyphStyle, Image, ImageStyle, Rect};
+use aratu_render::AtlasMirror;
+use aratu_scene::{Corners, GlyphStyle, Image, ImageStyle, Rect};
 
 use crate::blend::{self, Color, pack, premultiplied, put};
 use crate::canvas::{Area, Canvas};
@@ -15,6 +15,15 @@ pub(crate) struct Texels<'a> {
 }
 
 impl<'a> Texels<'a> {
+    pub(crate) fn of_letters(atlas: &'a AtlasMirror) -> Self {
+        let (width, height) = atlas.size();
+        Self {
+            size: [width, height].map(|side| side as usize),
+            bytes_each: 1,
+            bytes: atlas.texels(),
+        }
+    }
+
     pub(crate) fn of(image: &'a Image) -> Self {
         Self {
             size: [image.width(), image.height()].map(|side| side as usize),
@@ -42,36 +51,6 @@ impl<'a> Texels<'a> {
             let (above, below) = (a + (b - a) * across, c + (d - c) * across);
             (above + (below - above) * down) / 255.0
         })
-    }
-}
-
-// A copy of the scene's, whose thread writes the next letters while these are drawn.
-#[derive(Default)]
-pub(crate) struct Atlas {
-    size: [usize; 2],
-    coverage: Vec<u8>,
-}
-
-impl Atlas {
-    pub(crate) fn update(&mut self, part: &AtlasChange<'_>) {
-        if part.fresh {
-            self.size = [part.size.0, part.size.1].map(|side| side as usize);
-            self.coverage.clear();
-            self.coverage.resize(self.size[0] * self.size[1], 0);
-        }
-        let AtlasRegion { x, y, width, .. } = part.region;
-        let [x, y, width] = [x, y, width].map(|side| side as usize);
-        for (y, row) in (y..).zip(part.texels.chunks_exact(width.max(1))) {
-            self.coverage[y * self.size[0] + x..][..width].copy_from_slice(row);
-        }
-    }
-
-    pub(crate) fn texels(&self) -> Texels<'_> {
-        Texels {
-            size: self.size,
-            bytes_each: 1,
-            bytes: &self.coverage,
-        }
     }
 }
 
