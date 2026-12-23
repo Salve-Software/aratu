@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use aratu_raster::{Area, Raster};
-use aratu_render::{SceneChanges, Viewport};
+use aratu_render::{SceneChanges, SceneMirror, Viewport};
 use aratu_scene::{Placement, Rgba};
 
 use crate::arrangement::{Arrangement, Lead, Span};
@@ -123,8 +123,8 @@ impl<C: Compositor> SurfaceTree<C> {
     }
 
     /// Returns the scene as the last message left it.
-    pub fn scene(&self) -> &Raster {
-        &self.raster
+    pub fn scene(&self) -> &SceneMirror {
+        self.raster.scene()
     }
 
     /// Takes a message and shows the scene over a color.
@@ -141,6 +141,19 @@ impl<C: Compositor> SurfaceTree<C> {
         self.raster.advance_tracks(now);
         self.clear = clear;
         self.show_scene()
+    }
+
+    /// Takes a message while something else shows the scene.
+    pub fn follow(&mut self, message: &SceneChanges) {
+        self.raster.apply(message, |_, _| ());
+    }
+
+    /// Takes everything off the screen, until the next `render`.
+    pub fn clear(&mut self) {
+        self.remove_groups();
+        self.arrangement = Arrangement::default();
+        self.viewport = None;
+        self.compositor.commit();
     }
 
     fn show_scene(&mut self) -> Result<FrameWork, C::Error> {

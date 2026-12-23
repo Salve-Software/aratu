@@ -87,6 +87,10 @@ impl Screen {
         self.made
     }
 
+    pub(crate) fn shown_tiles(&self) -> usize {
+        self.tiles.len()
+    }
+
     pub(crate) fn shown_buffers(&self) -> usize {
         let is_buffer = |shown: &&(Area, Shown)| matches!(shown.1, Shown::Buffer(..));
         self.tiles.values().filter(is_buffer).count()

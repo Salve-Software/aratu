@@ -48,6 +48,12 @@ impl Window {
         (work, self.tree.compositor().counts)
     }
 
+    pub(crate) fn follow(&mut self) {
+        (self.tracker).collect(&mut self.scene, VIEWPORT, &mut self.message);
+        self.tree.follow(&self.message);
+        self.message.clear();
+    }
+
     pub(crate) fn expect_the_scene(&mut self) {
         let mut raster = Raster::default();
         for layer in self.scene.layers_mut() {

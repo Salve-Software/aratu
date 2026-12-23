@@ -138,3 +138,20 @@ fn a_layer_over_a_list_is_not_cut_with_it() {
         assert_eq!(work.groups, 3, "the page, the list and what is over it");
     }
 }
+
+#[test]
+fn a_scene_shown_by_something_else_for_a_while_comes_back_as_it_is_now() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, rows) = window.add_list(100);
+    window.frame();
+
+    window.tree.clear();
+    assert_eq!(window.tree.compositor().shown_tiles(), 0);
+    let red = QuadStyle::fill(Rgba::rgb(200, 0, 0));
+    window.scene[list].quads.set_style(rows[4], red);
+    window.follow();
+    window.scene[list].set_offset([0.0, -70.0]);
+    let (work, _) = window.frame();
+    assert_eq!(work.pixels, 4 * TILE_PIXELS, "all that is in sight");
+}
