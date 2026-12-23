@@ -67,6 +67,7 @@ impl Device {
 
     pub(crate) fn toolchain(&self, project: &Project) -> Result<Toolchain> {
         match self {
+            Self::Desktop if cfg!(target_os = "macos") => Ok(apple::desktop_toolchain()),
             Self::Desktop => Ok(Toolchain::default()),
             Self::Simulator(_) => apple::development_toolchain(project),
             Self::Android(device) => android::toolchain(device.target()?),

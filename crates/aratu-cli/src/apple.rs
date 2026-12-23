@@ -22,6 +22,8 @@ pub(crate) const SIMULATOR: &str = if cfg!(target_arch = "aarch64") {
     "x86_64-apple-ios"
 };
 const PHONE: &str = "aarch64-apple-ios";
+// The linker of Xcode refuses the libraries that Rust stripped, if their names are not aligned.
+const UNSTRIPPED: &str = "profile.dev.package.aratu-dylib.strip='none'";
 const OLDEST_IOS: &str = "16.0";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,8 +57,16 @@ impl System {
     }
 }
 
+pub(crate) fn desktop_toolchain() -> Toolchain {
+    Toolchain {
+        development_config: vec![UNSTRIPPED.into()],
+        ..Toolchain::default()
+    }
+}
+
 pub(crate) fn development_toolchain(project: &Project) -> Result<Toolchain> {
     let mut toolchain = System::Simulator.toolchain(project)?;
+    toolchain.development_config.push(UNSTRIPPED.into());
     let directory = toolchain.standard_library_directory()?;
     let search_path = format!("-Wl,-rpath,{}", directory.display());
     toolchain.link_arguments.push(search_path);
