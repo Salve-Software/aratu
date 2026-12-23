@@ -193,7 +193,7 @@ impl<C: Compositor> Tile<C> {
         if self.is_shown {
             return Ok(());
         }
-        let surface = match (&self.surface, &self.face) {
+        let surface = match (&mut self.surface, &self.face) {
             (None, Face::Nothing) => return Ok(()),
             (Some(surface), _) => surface,
             (None, _) => {
@@ -214,15 +214,16 @@ impl<C: Compositor> Tile<C> {
                 (area, TileContent::Buffer { buffer, is_opaque })
             }
         };
-        brush.compositor.show(surface, area, content);
+        brush.compositor.show(surface, area, content)?;
         self.is_shown = true;
         Ok(())
     }
 
-    pub(crate) fn hide(&mut self, compositor: &mut C) {
+    pub(crate) fn hide(&mut self, compositor: &mut C) -> Result<(), C::Error> {
         let is_shown = std::mem::take(&mut self.is_shown);
-        if let Some(surface) = self.surface.as_ref().filter(|_| is_shown) {
-            compositor.show(surface, &self.cell, TileContent::Nothing);
+        match self.surface.as_mut().filter(|_| is_shown) {
+            Some(surface) => compositor.show(surface, &self.cell, TileContent::Nothing),
+            None => Ok(()),
         }
     }
 

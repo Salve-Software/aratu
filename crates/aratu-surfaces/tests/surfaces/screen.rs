@@ -189,7 +189,12 @@ impl Compositor for Screen {
         self.told.push(Told::Place(*group, place.clone()));
     }
 
-    fn show(&mut self, tile: &TileId, area: &Area, content: TileContent<'_, Buffer>) {
+    fn show(
+        &mut self,
+        tile: &mut TileId,
+        area: &Area,
+        content: TileContent<'_, Buffer>,
+    ) -> Result<(), Infallible> {
         self.counts.shown += 1;
         let shown = match content {
             TileContent::Nothing => None,
@@ -204,6 +209,7 @@ impl Compositor for Screen {
         }
         let shown = shown.map(|shown| (area.clone(), shown));
         self.told.push(Told::Show(*tile, shown));
+        Ok(())
     }
 
     fn commit(&mut self) {

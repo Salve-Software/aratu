@@ -34,7 +34,12 @@ pub trait Compositor {
     fn place(&mut self, group: &Self::Group, place: &GroupPlace);
 
     /// Shows something else in a tile, at `area` of its group.
-    fn show(&mut self, tile: &Self::Tile, area: &Area, content: TileContent<'_, Self::Buffer>);
+    fn show(
+        &mut self,
+        tile: &mut Self::Tile,
+        area: &Area,
+        content: TileContent<'_, Self::Buffer>,
+    ) -> Result<(), Self::Error>;
 
     fn commit(&mut self);
 }
