@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1 (2026-12-23: drags, and the color under a view)
+**Version:** 1.1 (2026-12-23: drags, the focus, and the color under a view)
 
 ---
 
@@ -47,6 +47,13 @@ finger decides once, when the finger has moved some points:
 - A touch that the view does not want, as on a label, is for the element around it.
 - `contain_drags` on an element keeps what starts in it from moving what is around it.
 
+**The keyboard has one owner.** A field of the app is left (`Input::FocusLost`) when a native view
+takes the keyboard: on iOS when the hidden field of the app is not the first responder anymore, on
+Android when the view that stands for it loses the focus. An alert only borrows the keyboard. On
+Android a native view gets the focus if it takes it in touch mode, and only at the end of a tap.
+While a field of the app is edited, touches are passed on by the app: the system would give the
+focus to any window that is touched.
+
 **A view on Android gets the color under it**, from the boxes of the elements that it is in, because
 through the hole nothing of the app can show. A picture or a gradient there is not seen.
 
@@ -67,7 +74,8 @@ The library of an app that has no native views grew from 2,797,936 to 2,844,656 
 CPU, and the memory is 15.7 and 15.9 MB.
 
 A web page that takes drags in its scripts, but does not scroll, loses them to the app without
-`contain_drags`. A field of the app keeps its focus when a field of the view takes the keyboard.
+`contain_drags`. On Android the keyboard shows other keys for some frames while the focus goes from
+a field of the app to one of a web page.
 
 Android 11 to 13 use other paths in the code, and were not tested: the emulator here has Android 17.
 
