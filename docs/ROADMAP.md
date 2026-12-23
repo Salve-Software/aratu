@@ -41,6 +41,9 @@ The goals beyond the phases:
 - [x] Measure the floor of presenting a frame on macOS (`bench/floor.py`)
 - [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
 - [x] Frames paced by display link
+- [x] Android: the highest rate of the display while something moves (ADR-0075)
+- [ ] Every screen of xplat-benchmarks in a frame of 8.33 ms, also the largest, after a rest
+- [ ] Android: tell the scheduler how long a frame may take (`APerformanceHint`), on a phone
 - [x] Small, calm scenes shown as compositor layers, with no GPU work in the process (ADR-0009)
 - [x] Per-scene choice between compositor layers and Metal (ADR-0009)
 - [x] Panning through the system compositor on the layers path (ADR-0009)
