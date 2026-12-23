@@ -15,7 +15,7 @@ use crate::events::{self, EditorState, Event};
 use crate::native_views::{NativeView, NativeViewPlacement, Touch, TouchOpening};
 use crate::{activity, natives};
 
-const NANOS_PER_MILLI: i64 = 1_000_000;
+pub(crate) const NANOS_PER_MILLI: i64 = 1_000_000;
 
 fn int_array<'local>(
     env: &mut Env<'local>,

@@ -600,6 +600,12 @@ pub trait App {
         Vec::new()
     }
 
+    /// Returns whether a drag that starts on a native view can move something around it.
+    fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
+        let _ = (view, travel);
+        false
+    }
+
     /// Performs an action for an assistive technology.
     fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
         let _ = (cx, id, action);

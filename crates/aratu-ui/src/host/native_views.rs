@@ -123,6 +123,19 @@ impl Host {
         areas.sort_unstable_by_key(|(number, _)| *number);
         areas
     }
+
+    pub(super) fn can_drag_around(&self, number: u32, travel: [f32; 2]) -> bool {
+        let mut views = self.native_views.by_node.iter();
+        let view = views.find(|(_, view)| view.number == number);
+        view.is_some_and(|(node, view)| {
+            let pane = self.panes.of_layer.get(&view.layer).copied();
+            self.target_of_travel(Some(*node), pane, travel).is_some()
+        })
+    }
+}
+
+pub(crate) fn can_drag_around(number: u32, travel: [f32; 2]) -> bool {
+    with(|host| host.can_drag_around(number, travel))
 }
 
 pub(crate) fn take_native_view_changes() -> Vec<(u32, Option<NativeView>)> {

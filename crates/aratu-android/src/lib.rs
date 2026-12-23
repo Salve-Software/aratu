@@ -26,7 +26,8 @@ pub use choreographer::{Choreographer, instant};
 pub use commit::after_commit;
 pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
 pub use native_views::{
-    NativeView, NativeViewPlacement, Touch, TouchOpening, TouchPointer, ViewHandle,
+    NativeView, NativeViewPlacement, ReturnedTouch, Touch, TouchOpening, TouchPhase, TouchPointer,
+    ViewHandle,
 };
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use permissions::{PermissionState, open_settings, permission_state, request_permissions};

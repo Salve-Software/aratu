@@ -1,9 +1,11 @@
 package dev.aratu;
 
 import android.graphics.Insets;
+import android.graphics.Matrix;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.SurfaceControl;
 import android.view.SurfaceControlViewHost;
@@ -31,8 +33,10 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     private boolean closed;
     private final Rect sourceCrop = new Rect();
     private final Rect destFrame = new Rect();
+    private final int[] windowOnScreen = new int[2];
     private int width;
     private int height;
+    private int appDrags;
 
     NativeViewHost(NativeViews views, long serial, View view) {
         this.views = views;
@@ -162,6 +166,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         } else if (action == MotionEvent.ACTION_DOWN) {
             root.holdTouches(NativeViewRoot.FOCUS_LOSS_MILLIS);
         }
+        views.container.getLocationOnScreen(windowOnScreen);
         int count = pointerIds.length;
         MotionEvent.PointerProperties[] pointers = new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
@@ -169,23 +174,44 @@ final class NativeViewHost implements SurfaceHolder.Callback {
             pointers[index] = new MotionEvent.PointerProperties();
             pointers[index].id = pointerIds[index];
             pointers[index].toolType = MotionEvent.TOOL_TYPE_FINGER;
-            coords[index] = toLocal(pointerCoords[4 * index], pointerCoords[4 * index + 1]);
+            coords[index] = new MotionEvent.PointerCoords();
+            coords[index].x = pointerCoords[4 * index] + windowOnScreen[0];
+            coords[index].y = pointerCoords[4 * index + 1] + windowOnScreen[1];
             coords[index].pressure = pointerCoords[4 * index + 2];
             coords[index].size = pointerCoords[4 * index + 3];
         }
         MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, count, pointers,
                 coords, 0, 0, 1, 1, device, 0, source, 0);
+        event.transform(screenToLocal());
         root.dispatchTouchEvent(event);
         event.recycle();
     }
 
-    private synchronized MotionEvent.PointerCoords toLocal(float x, float y) {
-        float scaleX = (float) sourceCrop.width() / Math.max(destFrame.width(), 1);
-        float scaleY = (float) sourceCrop.height() / Math.max(destFrame.height(), 1);
-        MotionEvent.PointerCoords local = new MotionEvent.PointerCoords();
-        local.x = sourceCrop.left + (x - destFrame.left) * scaleX;
-        local.y = sourceCrop.top + (y - destFrame.top) * scaleY;
-        return local;
+    private synchronized Matrix screenToLocal() {
+        RectF onScreen = new RectF(destFrame);
+        onScreen.offset(windowOnScreen[0], windowOnScreen[1]);
+        Matrix matrix = new Matrix();
+        matrix.setRectToRect(onScreen, new RectF(sourceCrop), Matrix.ScaleToFit.FILL);
+        return matrix;
+    }
+
+    void setAppDrags(int directions) {
+        appDrags = directions;
+    }
+
+    boolean hasAppDrags() {
+        return appDrags != 0;
+    }
+
+    boolean isAppDrag(boolean isVertical, boolean isForward) {
+        int direction = (isVertical ? 2 : 0) + (isForward ? 1 : 0);
+        return (appDrags >> direction & 1) != 0;
+    }
+
+    void returnTouch(int action, int finger, long timeMillis, float screenX, float screenY) {
+        views.container.getLocationOnScreen(windowOnScreen);
+        Native.touchReturned(action, finger, timeMillis, screenX - windowOnScreen[0],
+                screenY - windowOnScreen[1]);
     }
 
     void close() {

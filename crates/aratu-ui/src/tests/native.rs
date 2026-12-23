@@ -1,7 +1,9 @@
 use aratu_scene::{NativeViewFrame, Rect, Scene};
 
 use crate::host::{flush, native_views, testing};
-use crate::{Element, NativeView, Rgba, column, mount, native, row, scroll, show, signal, text};
+use crate::{
+    Element, NativeView, PanAxis, Rgba, column, mount, native, row, scroll, show, signal, text,
+};
 
 const WHITE: Rgba = Rgba::rgb(255, 255, 255);
 
@@ -26,6 +28,19 @@ fn shown_views(scene: &Scene) -> Vec<(NativeViewFrame, [f32; 2])> {
         Some((view, [view.rect.x + x, view.rect.y + y]))
     });
     shown.collect()
+}
+
+fn directions_around(view: u32) -> Vec<&'static str> {
+    let directions = [
+        ("left", [-10.0, 0.0]),
+        ("right", [10.0, 0.0]),
+        ("up", [0.0, -10.0]),
+        ("down", [0.0, 10.0]),
+    ];
+    let taken = directions
+        .into_iter()
+        .filter_map(|(name, travel)| native_views::can_drag_around(view, travel).then_some(name));
+    taken.collect()
 }
 
 fn view_changes() -> (Vec<u32>, Vec<u32>) {
@@ -216,4 +231,27 @@ fn a_view_is_reached_around_what_is_over_it_and_not_while_it_goes() {
     assert!(testing::coast(0.016));
     flush(&mut scene);
     assert_eq!(reach(&scene), None, "a touch would stop it");
+}
+
+#[test]
+fn a_view_is_told_the_drags_that_move_what_is_around_it() {
+    let height = signal(50.0);
+    let list = scroll()
+        .size(200.0, 100.0)
+        .child(view().size(50.0, 20.0))
+        .child(row().height(height));
+    let swiped = row().on_pan(PanAxis::Horizontal, |_| {});
+    let root = column()
+        .child(list)
+        .child(swiped.child(view().size(50.0, 20.0)))
+        .child(view().size(50.0, 20.0));
+    let mut scene = open(root);
+    assert_eq!(directions_around(0), [""; 0], "the list is short");
+    assert_eq!(directions_around(1), ["left", "right"]);
+    assert_eq!(directions_around(2), [""; 0], "nothing around it moves");
+    assert_eq!(directions_around(9), [""; 0], "there is no such view");
+
+    height.set(500.0);
+    flush(&mut scene);
+    assert_eq!(directions_around(0), ["up", "down"]);
 }

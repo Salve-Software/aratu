@@ -105,35 +105,41 @@ impl Host {
         }
     }
 
-    fn drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
-        let space = drag.pane.unwrap_or(0);
-        let (from, to) = (self.to_pane(space, drag.origin), self.to_pane(space, to));
+    pub(crate) fn target_of_travel(
+        &self,
+        hit: Option<usize>,
+        pane: Option<usize>,
+        travel: [f32; 2],
+    ) -> Option<DragTarget> {
+        let space = pane.unwrap_or(0);
+        let (from, to) = (self.to_pane(space, [0.0; 2]), self.to_pane(space, travel));
         let travel = [to[0] - from[0], to[1] - from[1]];
         let axis = Axis::dominant(travel[0], travel[1]);
         let mut at_its_end = None;
-        for node in self.ancestors(drag.hit) {
+        for node in self.ancestors(hit) {
             let pan = self.handlers.pans.get(&node);
             if pan.is_some_and(|pan| pan.accepts(axis, travel)) {
                 return Some(DragTarget::Pan(self.node_ref(node)));
             }
-            let Some(pane) = self.panes.of_node[node].filter(|_| drag.pane.is_some()) else {
+            let Some(scrolled) = self.panes.of_node[node].filter(|_| pane.is_some()) else {
                 continue;
             };
-            let scrolls = &self.panes[pane];
+            let scrolls = &self.panes[scrolled];
             if scrolls.axis == axis && scrolls.extent > 0.0 {
-                if self.can_scroll(pane, axis.component(travel[0], travel[1])) {
-                    return Some(DragTarget::Pane(at_its_end.unwrap_or(pane)));
+                if self.can_scroll(scrolled, axis.component(travel[0], travel[1])) {
+                    return Some(DragTarget::Pane(at_its_end.unwrap_or(scrolled)));
                 }
-                at_its_end = at_its_end.or(Some(pane));
+                at_its_end = at_its_end.or(Some(scrolled));
             }
         }
         at_its_end
-            .or_else(|| self.scrollable_along(drag.pane?, axis))
+            .or_else(|| self.scrollable_along(pane?, axis))
             .map(DragTarget::Pane)
     }
 
     fn free_drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
-        let follower = self.drag_target(drag, to)?;
+        let travel = [to[0] - drag.origin[0], to[1] - drag.origin[1]];
+        let follower = self.target_of_travel(drag.hit, drag.pane, travel)?;
         let mut others = self.pointers.fingers.iter();
         let follows = others.any(|other| other.drag_target() == Some(follower));
         (!follows).then_some(follower)

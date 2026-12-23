@@ -12,10 +12,13 @@ use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, NativeMethod, jni_str, native_method};
 
 use crate::activity;
+use crate::bridge::NANOS_PER_MILLI;
 use crate::choreographer::instant;
 use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
+use crate::input::MotionAction;
+use crate::native_views::{ReturnedTouch, TouchPhase};
 
-const NATIVES: [NativeMethod; 17] = [
+const NATIVES: [NativeMethod; 18] = [
     native_method! {
         static fn insets_changed(insets: jint[], bottom_bar: jint),
     },
@@ -69,6 +72,15 @@ const NATIVES: [NativeMethod; 17] = [
     },
     native_method! {
         static fn native_view_drawn(serial: jlong),
+    },
+    native_method! {
+        static fn touch_returned(
+            action: jint,
+            finger: jint,
+            time_millis: jlong,
+            x: jfloat,
+            y: jfloat,
+        ),
     },
     native_method! {
         static fn run_task(argument: JObject, task: jlong),
@@ -254,6 +266,30 @@ fn native_view_drawn<'local>(
     serial: jlong,
 ) -> jni::errors::Result<()> {
     events::push(Event::NativeViewDrawn { serial });
+    Ok(())
+}
+
+fn touch_returned<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    action: jint,
+    finger: jint,
+    time_millis: jlong,
+    x: jfloat,
+    y: jfloat,
+) -> jni::errors::Result<()> {
+    let phase = match MotionAction::from(action as u32) {
+        MotionAction::Down | MotionAction::PointerDown => TouchPhase::Down,
+        MotionAction::Up | MotionAction::PointerUp => TouchPhase::Up,
+        MotionAction::Move => TouchPhase::Move,
+        _ => TouchPhase::Cancel,
+    };
+    events::push(Event::TouchReturned(ReturnedTouch {
+        phase,
+        finger: finger as u32,
+        at: [x, y],
+        time: instant(time_millis * NANOS_PER_MILLI),
+    }));
     Ok(())
 }
 

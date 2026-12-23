@@ -1,6 +1,7 @@
 //! Views of the system shown under the window, each through a hole in the drawing.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use jni::objects::{JObject, JValue};
 use jni::refs::Global;
@@ -136,18 +137,42 @@ impl NativeViewPlacement {
 }
 
 /// A part of the window that leaves touches to a native view, except in the excluded rectangles.
+///
+/// The app takes the drags to the left, to the right, up and down for which `app_drags` is true.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TouchOpening {
+    pub view: u32,
+    pub app_drags: [bool; 4],
     pub rect: [i32; 4],
     pub excluded: Vec<[i32; 4]>,
 }
 
 impl TouchOpening {
     pub(crate) fn numbers(&self) -> impl Iterator<Item = jint> {
-        std::iter::once(self.excluded.len() as jint)
+        let bits = self.app_drags.iter().enumerate();
+        let app_drags = bits.map(|(at, is_taken)| jint::from(*is_taken) << at).sum();
+        [self.view as jint, app_drags, self.excluded.len() as jint]
+            .into_iter()
             .chain(self.rect)
             .chain(self.excluded.iter().copied().flatten())
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchPhase {
+    Down,
+    Move,
+    Up,
+    Cancel,
+}
+
+/// A touch that a native view did not take, in pixels of the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReturnedTouch {
+    pub phase: TouchPhase,
+    pub finger: u32,
+    pub at: [f32; 2],
+    pub time: Instant,
 }
 
 /// A `MotionEvent` over a native view, in pixels of the window and nanoseconds.

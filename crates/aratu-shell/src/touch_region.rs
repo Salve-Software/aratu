@@ -2,18 +2,21 @@
 
 use aratu_scene::{HitArea, Rect};
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TouchArea {
+    pub(crate) view: u32,
+    pub(crate) area: HitArea,
+    pub(crate) app_drags: [bool; 4],
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct TouchRegion {
-    applied: Vec<(u32, HitArea)>,
-    latest: Vec<(u32, HitArea)>,
+    applied: Vec<TouchArea>,
+    latest: Vec<TouchArea>,
 }
 
 impl TouchRegion {
-    pub(crate) fn update(
-        &mut self,
-        areas: Vec<(u32, HitArea)>,
-        is_idle: bool,
-    ) -> Option<&[(u32, HitArea)]> {
+    pub(crate) fn update(&mut self, areas: Vec<TouchArea>, is_idle: bool) -> Option<&[TouchArea]> {
         let is_stable = is_idle || areas == self.latest;
         self.latest = areas;
         if self.latest == self.applied || (self.applied.is_empty() && !is_stable) {
@@ -45,12 +48,22 @@ pub(crate) fn outer_pixels(rect: Rect, scale: f32) -> [i32; 4] {
 mod tests {
     use super::*;
 
-    fn at(y: f32) -> Vec<(u32, HitArea)> {
+    fn at(y: f32) -> Vec<TouchArea> {
         let area = HitArea {
             rect: Rect::new(0.0, y, 100.0, 100.0),
             excluded: vec![],
         };
-        vec![(0, area)]
+        vec![TouchArea {
+            view: 0,
+            area,
+            app_drags: [false; 4],
+        }]
+    }
+
+    fn in_a_scroll(y: f32) -> Vec<TouchArea> {
+        let mut areas = at(y);
+        areas[0].app_drags = [false, false, true, true];
+        areas
     }
 
     #[test]
@@ -68,6 +81,15 @@ mod tests {
         assert_eq!(region.update(at(30.0), true), Some(&at(30.0)[..]));
         assert_eq!(region.update(vec![], true), Some(&[][..]), "it left");
         assert_eq!(region.update(vec![], true), None);
+    }
+
+    #[test]
+    fn what_starts_to_scroll_around_a_native_view_is_told() {
+        let mut region = TouchRegion::default();
+        region.update(at(0.0), true);
+        let around = in_a_scroll(0.0);
+        assert_eq!(region.update(in_a_scroll(0.0), true), Some(&around[..]));
+        assert_eq!(region.update(in_a_scroll(0.0), true), None);
     }
 
     #[test]

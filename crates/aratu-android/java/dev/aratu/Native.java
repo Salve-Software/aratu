@@ -37,5 +37,8 @@ final class Native {
 
     static native void nativeViewDrawn(long serial);
 
+    static native void touchReturned(
+            int action, int finger, long timeMillis, float x, float y);
+
     static native void runTask(Object argument, long task);
 }

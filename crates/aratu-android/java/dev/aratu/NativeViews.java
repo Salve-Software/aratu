@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class NativeViews {
     static final int PLACEMENT_SIZE = 11;
+    private static final int OPENING_SIZE = 7;
     private static final long REMOVAL_DELAY_MILLIS = 200;
 
     final Activity activity;
@@ -86,6 +87,14 @@ final class NativeViews {
 
     void setTouchOpenings(int[] openings) {
         touchOpenings = openings;
+        int at = 0;
+        while (at < openings.length) {
+            NativeViewHost host = hosts.get(openings[at]);
+            if (host != null) {
+                host.setAppDrags(openings[at + 1]);
+            }
+            at += OPENING_SIZE + 4 * openings[at + 2];
+        }
         updateTouchableRegion();
     }
 
@@ -108,9 +117,9 @@ final class NativeViews {
         Region all = new Region();
         int at = 0;
         while (at < touchOpenings.length) {
-            int excluded = touchOpenings[at];
-            Region opening = new Region(rectAt(touchOpenings, at + 1));
-            at += 5;
+            int excluded = touchOpenings[at + 2];
+            Region opening = new Region(rectAt(touchOpenings, at + 3));
+            at += OPENING_SIZE;
             for (int index = 0; index < excluded; index++) {
                 opening.op(rectAt(touchOpenings, at), Region.Op.DIFFERENCE);
                 at += 4;

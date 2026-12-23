@@ -93,6 +93,10 @@ impl<A: App> Runner<A> {
                 self.painter.view_drawn(serial);
                 None
             }
+            Event::TouchReturned(touch) => {
+                self.take_returned_touch(touch);
+                None
+            }
         }
     }
 }

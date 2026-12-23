@@ -192,6 +192,10 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         native_views::native_view_hit_areas(scene)
     }
 
+    fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
+        native_views::can_drag_around(view, travel)
+    }
+
     fn save_state(&mut self) -> Vec<u8> {
         saved::save()
     }

@@ -225,6 +225,14 @@ impl<A: App> Session<A> {
         self.app.native_view_hit_areas(&self.scene)
     }
 
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(dead_code, reason = "a wheel goes on to what is around by itself")
+    )]
+    pub(crate) fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
+        self.app.can_drag_around(view, travel)
+    }
+
     pub(crate) fn frame(
         &mut self,
         renderer: &mut dyn WindowRenderer,
@@ -254,6 +262,7 @@ impl<A: App> Session<A> {
             view,
             requests: &mut self.requests,
             waker: &self.waker,
+            input_time: None,
         };
         let animating = in_span(c"update", || self.app.frame(&mut cx, tick));
         self.requests.views.drain(..).for_each(views);
@@ -262,7 +271,6 @@ impl<A: App> Session<A> {
 
         let sync = in_span(c"upload", || renderer.sync(&mut self.scene, view.scale));
         let uploaded = Instant::now();
-            input_time: None,
 
         let background = self.config.background_in(view.appearance);
         let draw_calls = in_span(c"encode", || renderer.render(background));
@@ -441,14 +449,6 @@ mod tests {
     }
 
     #[test]
-    fn another_screen_is_told_once_with_the_news_it_brings() {
-        struct Screens(u64);
-
-        impl App for Screens {
-            fn start(&mut self, _: &mut Cx) {}
-
-            fn input(&mut self, cx: &mut Cx, _: Input) {
-    #[test]
     fn an_app_knows_when_an_input_happened_even_if_it_was_busy() {
         struct Times(Vec<Instant>);
 
@@ -467,6 +467,14 @@ mod tests {
         assert_eq!(session.app.0, [before]);
     }
 
+    #[test]
+    fn another_screen_is_told_once_with_the_news_it_brings() {
+        struct Screens(u64);
+
+        impl App for Screens {
+            fn start(&mut self, _: &mut Cx) {}
+
+            fn input(&mut self, cx: &mut Cx, _: Input) {
                 self.0 += 1;
                 cx.screen_changed();
             }

@@ -3,6 +3,8 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::native_views::ReturnedTouch;
+
 /// The content of a text field, with its ranges in UTF-16 units.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditorState {
@@ -54,6 +56,7 @@ pub enum Event {
     AccessibilityAction { id: i32, action: AccessAction },
     FocusRingChanged { id: i32, color: i32, width: i32 },
     NativeViewDrawn { serial: i64 },
+    TouchReturned(ReturnedTouch),
 }
 
 impl Event {

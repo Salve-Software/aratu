@@ -1,14 +1,15 @@
 //! Native views and their touches.
 
-use aratu_android::input::{MotionAction, MotionEvent, Pointer};
-use aratu_android::{NativeViewPlacement, Touch, TouchOpening, TouchPointer};
-use aratu_scene::HitArea;
+use aratu_android::input::{self, MotionAction, MotionEvent};
+use aratu_android::{
+    NativeViewPlacement, ReturnedTouch, Touch, TouchOpening, TouchPhase, TouchPointer,
+};
 
 use super::Runner;
-use crate::App;
 use crate::native::NativeViewChange;
-use crate::touch_region::{inner_pixels, outer_pixels};
+use crate::touch_region::{TouchArea, inner_pixels, outer_pixels};
 use crate::view_placement::ViewPlacement;
+use crate::{App, Input, Pointer};
 
 pub(super) fn to_native_placements(
     placements: &[(u32, ViewPlacement)],
@@ -22,10 +23,16 @@ pub(super) fn to_native_placements(
     placements.iter().map(convert).collect()
 }
 
-fn to_touch_opening(area: &HitArea, scale: f32) -> TouchOpening {
-    let excluded = area.excluded.iter();
+// Each window numbers its own fingers, and a native view is in another one.
+const FIRST_RETURNED_FINGER: u32 = 1 << 16;
+const DRAG_DIRECTIONS: [[f32; 2]; 4] = [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]];
+
+fn to_touch_opening(native: &TouchArea, scale: f32) -> TouchOpening {
+    let excluded = native.area.excluded.iter();
     TouchOpening {
-        rect: inner_pixels(area.rect, scale),
+        view: native.view,
+        app_drags: native.app_drags,
+        rect: inner_pixels(native.area.rect, scale),
         excluded: excluded.map(|rect| outer_pixels(*rect, scale)).collect(),
     }
 }
@@ -46,7 +53,7 @@ fn to_touch(event: &MotionEvent) -> Touch {
     }
 }
 
-fn to_touch_pointer(pointer: Pointer<'_>) -> TouchPointer {
+fn to_touch_pointer(pointer: input::Pointer<'_>) -> TouchPointer {
     TouchPointer {
         id: pointer.pointer_id(),
         x: pointer.x(),
@@ -71,15 +78,23 @@ impl<A: App> Runner<A> {
 
     pub(super) fn update_touch_region(&mut self, is_idle: bool) {
         let scale = self.scale();
-        let areas = self.session.native_view_hit_areas();
+        let areas = self.touch_areas();
         let Some(bridge) = &self.bridge else { return };
         if let Some(areas) = self.touch_region.update(areas, is_idle) {
-            let openings: Vec<TouchOpening> = areas
-                .iter()
-                .map(|(_, area)| to_touch_opening(area, scale))
-                .collect();
-            bridge.set_touch_openings(&openings);
+            let openings = areas.iter().map(|area| to_touch_opening(area, scale));
+            bridge.set_touch_openings(&openings.collect::<Vec<_>>());
         }
+    }
+
+    fn touch_areas(&mut self) -> Vec<TouchArea> {
+        let areas = self.session.native_view_hit_areas().into_iter();
+        let session = &mut self.session;
+        let areas = areas.map(|(view, area)| TouchArea {
+            view,
+            area,
+            app_drags: DRAG_DIRECTIONS.map(|travel| session.can_drag_around(view, travel)),
+        });
+        areas.collect()
     }
 
     pub(super) fn touch_native_view(&mut self, event: &MotionEvent) -> bool {
@@ -99,5 +114,17 @@ impl<A: App> Runner<A> {
             self.touched_view = None;
         }
         true
+    }
+
+    pub(super) fn take_returned_touch(&mut self, touch: ReturnedTouch) {
+        let [x, y] = touch.at.map(|at| at / self.scale());
+        let pointer = Pointer::Touch(FIRST_RETURNED_FINGER + touch.finger);
+        let input = match touch.phase {
+            TouchPhase::Down => Input::Down { x, y, pointer },
+            TouchPhase::Move => Input::Move { x, y, pointer },
+            TouchPhase::Up => Input::Up { x, y, pointer },
+            TouchPhase::Cancel => Input::Cancel,
+        };
+        self.dispatch_at(input, touch.time);
     }
 }
