@@ -22,6 +22,7 @@ mod editor_mirror;
 mod haptic;
 #[cfg(any(target_os = "android", test))]
 mod keyboard_animation;
+mod locale;
 mod native;
 mod session;
 mod stats;
@@ -41,6 +42,7 @@ use aratu_scene::{HitArea, Rgba, Scene};
 pub use aratu_android::AndroidApp;
 pub use aratu_fonts::FontFamily;
 pub use haptic::{Haptic, haptic};
+pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::NativeView;
 pub use stats::{FrameSample, Report};
 

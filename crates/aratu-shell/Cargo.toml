@@ -25,6 +25,9 @@ winit.workspace = true
 aratu-wgpu = { workspace = true, optional = true }
 winit = { workspace = true, optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "android")'.dependencies]
 aratu-android.workspace = true
 aratu-vulkan.workspace = true

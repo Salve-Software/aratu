@@ -10,6 +10,7 @@ mod commit;
 mod events;
 pub mod fonts;
 pub mod images;
+pub mod locale;
 mod native_views;
 mod natives;
 pub mod net;

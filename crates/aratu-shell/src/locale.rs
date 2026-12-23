@@ -1,0 +1,163 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// How dates and times are written in the language and region of the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Locale {
+    /// The language and the region, such as `pt-BR`.
+    pub tag: String,
+    /// The names of the months, as over a calendar.
+    pub months: [String; 12],
+    /// The short names of the days of the week, from Monday.
+    pub weekdays: [String; 7],
+    /// The day a week starts with, where Monday is 0.
+    pub first_weekday: u8,
+    pub uses_24_hours: bool,
+}
+
+impl Default for Locale {
+    fn default() -> Self {
+        let months = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        Self {
+            tag: "en".into(),
+            months: months.map(String::from),
+            weekdays: weekdays.map(String::from),
+            first_weekday: 0,
+            uses_24_hours: true,
+        }
+    }
+}
+
+/// The date and the time on the clock of the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: i32,
+    /// From 1 to 12.
+    pub month: u8,
+    /// From 1 to 31.
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "android", test))]
+fn from_parts(words: Vec<String>, first_weekday: u8, uses_24_hours: bool) -> Option<Locale> {
+    let mut words = words.into_iter();
+    let tag = words.next()?;
+    let months: Vec<String> = words.by_ref().take(12).collect();
+    let weekdays: Vec<String> = words.collect();
+    Some(Locale {
+        tag,
+        months: months.try_into().ok()?,
+        weekdays: weekdays.try_into().ok()?,
+        first_weekday: first_weekday % 7,
+        uses_24_hours,
+    })
+}
+
+/// Reads the locale from the system. Linux and Windows have only the default one, in English.
+pub fn locale() -> Locale {
+    #[cfg(target_vendor = "apple")]
+    let system = Some(aratu_metal::locale::read());
+    #[cfg(target_os = "android")]
+    let system = aratu_android::locale::read();
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    if let Some(locale) = system.and_then(|(words, first, is_24)| from_parts(words, first, is_24)) {
+        return locale;
+    }
+    Locale::default()
+}
+
+/// Reads the clock of the system, in the time zone of the user. Windows gives it in UTC.
+pub fn local_time() -> LocalTime {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    time_at(now.unwrap_or_default().as_secs())
+}
+
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "the time zone is in the C library")]
+fn time_at(seconds: u64) -> LocalTime {
+    let seconds = seconds as libc::time_t;
+    // SAFETY: zeros are a valid `tm`, and both pointers are valid during the call.
+    let time = unsafe {
+        let mut time: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&raw const seconds, &raw mut time);
+        time
+    };
+    LocalTime {
+        year: time.tm_year + 1_900,
+        month: time.tm_mon as u8 + 1,
+        day: time.tm_mday as u8,
+        hour: time.tm_hour as u8,
+        minute: time.tm_min as u8,
+        second: time.tm_sec as u8,
+    }
+}
+
+// From March 1 of the year 0 to January 1 of 1970.
+#[cfg(not(unix))]
+const DAYS_FROM_YEAR_0: u64 = 719_468;
+
+#[cfg(not(unix))]
+fn time_at(seconds: u64) -> LocalTime {
+    let (days, seconds) = (seconds / 86_400, seconds % 86_400);
+    let days = days + DAYS_FROM_YEAR_0;
+    let (era, day) = (days / 146_097, days % 146_097);
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let year = era * 400 + year + u64::from(month >= 10);
+    LocalTime {
+        year: year as i32,
+        month: ((month + 2) % 12 + 1) as u8,
+        day: (day - (153 * month + 2) / 5 + 1) as u8,
+        hour: (seconds / 3_600) as u8,
+        minute: (seconds / 60 % 60) as u8,
+        second: (seconds % 60) as u8,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_locale_has_every_month_and_day() {
+        let locale = locale();
+        assert!(!locale.tag.is_empty());
+        let names = locale.months.iter().chain(&locale.weekdays);
+        assert!(names.clone().all(|name| !name.is_empty()), "{locale:?}");
+        assert!(locale.first_weekday < 7);
+    }
+
+    #[test]
+    fn a_list_without_all_the_names_is_no_locale() {
+        let words = |count: usize| (0..count).map(|at| at.to_string()).collect::<Vec<_>>();
+        let whole = from_parts(words(20), 6, true).expect("a locale");
+        assert_eq!((&*whole.months[0], &*whole.weekdays[6]), ("1", "19"));
+        assert_eq!(from_parts(words(19), 6, true), None);
+        assert_eq!(from_parts(Vec::new(), 0, true), None);
+    }
+
+    #[test]
+    fn the_local_time_is_less_than_a_day_from_the_universal_one() {
+        let noon = 1_798_632_000;
+        let time = time_at(noon);
+        assert_eq!((time.year, time.month, time.minute % 15), (2026, 12, 0));
+        assert!((29..=31).contains(&time.day), "{time:?}");
+    }
+}
