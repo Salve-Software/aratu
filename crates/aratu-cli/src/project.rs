@@ -1,8 +1,8 @@
 //! The package of the app, and what its dependencies add to it.
 
 use std::collections::{BTreeSet, HashSet};
-use std::env;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{
@@ -28,6 +28,7 @@ struct Settings {
 struct AndroidSettings {
     java: Option<PathBuf>,
     permissions: BTreeSet<String>,
+    application: Option<PathBuf>,
 }
 
 #[derive(Default, Deserialize)]
@@ -47,6 +48,7 @@ pub(crate) struct Project {
     pub(crate) sources: Vec<PathBuf>,
     pub(crate) java: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
+    pub(crate) application_elements: String,
     pub(crate) ios_info: Map<String, Value>,
 }
 
@@ -71,6 +73,7 @@ impl Project {
             sources: Vec::new(),
             java: Vec::new(),
             permissions: BTreeSet::new(),
+            application_elements: String::new(),
             ios_info: Map::new(),
         };
         check_identifier(&project.identifier)?;
@@ -87,6 +90,12 @@ impl Project {
         self.ios_info.extend(settings.ios.info);
         let java = settings.android.java.map(|java| directory.join(java));
         self.java.extend(java);
+        if let Some(file) = settings.android.application {
+            let file = directory.join(file);
+            let elements = fs::read_to_string(&file);
+            let elements = elements.with_context(|| file.display().to_string())?;
+            self.application_elements.push_str(&elements);
+        }
         if package.source.is_none() {
             self.sources.push(directory.to_owned());
         }
@@ -235,6 +244,7 @@ pub(crate) mod tests {
             sources: Vec::new(),
             java: Vec::new(),
             permissions: BTreeSet::new(),
+            application_elements: String::new(),
             ios_info: Map::new(),
         }
     }

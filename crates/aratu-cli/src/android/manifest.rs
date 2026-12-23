@@ -8,12 +8,14 @@ use crate::project::Project;
 const TEMPLATE: &str = include_str!("../../templates/AndroidManifest.xml");
 const LINK_FILTER: &str = include_str!("../../templates/link-filter.xml");
 const INTERNET: &str = "android.permission.INTERNET";
+
 pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     let mut permissions = project.permissions.clone();
     if is_debuggable {
         permissions.insert(INTERNET.into());
     }
     TEMPLATE
+        .replace("{elements}", &project.application_elements)
         .replace("{identifier}", &project.identifier)
         .replace("{build}", &project.build_number().to_string())
         .replace("{version}", &project.version.to_string())
@@ -60,6 +62,7 @@ fn escaped(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::tests::project;
 
     #[test]
     fn a_name_can_have_any_character() {
@@ -76,6 +79,17 @@ mod tests {
         let filters = link_filters(&BTreeSet::from(["notes".into(), "notes-beta".into()]));
         assert_eq!(filters.matches("android.intent.action.VIEW").count(), 2);
         assert!(filters.contains("<data android:scheme=\"notes-beta\" />"));
+    }
+
+    #[test]
+    fn the_elements_of_a_dependency_have_the_identifier_of_the_app() {
+        let mut project = project("shopping-list");
+        project.application_elements =
+            "<provider android:authorities=\"{identifier}.shared\" />\n".into();
+        let manifest = render(&project, false);
+        let application = manifest.split("</activity>").nth(1).expect("an activity");
+        let element = "<provider android:authorities=\"com.example.shoppinglist.shared\" />";
+        assert!(application.contains(element));
     }
 
     #[test]
