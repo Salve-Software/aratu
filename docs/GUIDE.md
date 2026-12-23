@@ -234,6 +234,12 @@ fn what_is_bought_can_be_hidden() {
 It finds elements by what a screen reader would say, so an app that is tested this way is also one
 that can be used with VoiceOver and TalkBack.
 
+`app.assert_looks_like("tests/home.png")` compares the whole screen with a picture kept beside the
+tests. `ARATU_WRITE_PICTURES=1 cargo test` makes the picture, and makes it again after a change that
+was meant. When it fails, the screen is left in `tests/home.new.png`. The processor draws it, so it
+needs no simulator and no GPU. Letters come from the fonts of the system, so a picture is for the
+system it was made on. `app.save_picture("home.png")` just writes it, for you to look at.
+
 ## 10. Build it
 
 | Command                       | Result                                      |

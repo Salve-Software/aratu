@@ -45,6 +45,10 @@ A new feature of the host or of a backend adds its changes to them.
 on the screen, `drag`, `type_text` and `go_back` send the input that the shell sends, and `settle`
 runs the animations to their end. See `examples/mail/src/tests.rs`.
 
+`picture` returns the pixels of the screen, drawn by `aratu-raster`, and `save_picture` writes them to
+a PNG file. **Look at the picture of a screen you changed** before saying that it looks right. No
+picture of letters is kept in the repository, for each system draws them in its own way.
+
 ## Performance is tested with counts, not with a clock
 
 Time depends on the machine; bytes and draw calls do not. A test that counts locks in the rule that
