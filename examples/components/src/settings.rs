@@ -1,8 +1,6 @@
 //! A page of settings, in rows.
 
-use aratu::components::{
-    Theme, caption, card, list_row, nav_bar, segmented, separator, set_theme, switch,
-};
+use aratu::components::{Theme, caption, card, list_row, nav_bar, segmented, separator, set_theme};
 use aratu::{Element, Insets, Rgba, Signal, column, effect, saved};
 
 use crate::page;
@@ -54,11 +52,9 @@ fn group(title: &'static str, content: Element) -> Element {
 }
 
 fn rows<const N: usize>(toggles: [(&'static str, &'static str, Signal<bool>); N]) -> Element {
-    let rows = toggles.into_iter().map(|(title, subtitle, is_on)| {
-        list_row(title)
-            .subtitle(subtitle)
-            .trailing(switch(is_on).label(title))
-    });
+    let rows = toggles
+        .into_iter()
+        .map(|(title, subtitle, is_on)| list_row(title).subtitle(subtitle).switch(is_on));
     divided(rows.map(Element::from))
 }
 

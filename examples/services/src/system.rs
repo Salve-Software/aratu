@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use aratu::components::{caption, list_row, switch};
+use aratu::components::{caption, list_row};
 use aratu::system::{
     cache_directory, copy, open_url, paste, persisted, pick_photos, share, share_file,
 };
@@ -30,7 +30,7 @@ fn disk() -> Element {
     opened.update(|opened| *opened += 1);
     let is_on = persisted("switch", false);
     let count = list_row(move || format!("Opened {} times", opened.get()));
-    let choice = list_row("A choice").trailing(switch(is_on).label("A choice"));
+    let choice = list_row("A choice").switch(is_on);
     section("Kept on the disk", [count.into(), choice.into()])
 }
 

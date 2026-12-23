@@ -1,8 +1,11 @@
 //! Cards, separators and the rows of a list.
 
-use aratu_ui::{Element, Icon, Insets, IntoProp, column, icon, row, signal};
+use aratu_ui::{
+    Element, Haptic, Icon, Insets, IntoProp, Signal, column, haptic, icon, row, signal,
+};
 
 use crate::button::show_press;
+use crate::switch::switch;
 use crate::text::{body, caption};
 use crate::theme;
 
@@ -31,6 +34,7 @@ pub struct ListRow {
     leading: Option<Element>,
     trailing: Option<Element>,
     has_chevron: bool,
+    is_on: Option<Signal<bool>>,
     on_tap: Option<Box<dyn FnMut()>>,
 }
 
@@ -42,6 +46,7 @@ pub fn list_row<Kind>(title: impl IntoProp<String, Kind>) -> ListRow {
         leading: None,
         trailing: None,
         has_chevron: false,
+        is_on: None,
         on_tap: None,
     }
 }
@@ -66,6 +71,16 @@ impl ListRow {
     pub fn trailing(mut self, element: impl Into<Element>) -> Self {
         self.trailing = Some(element.into());
         self
+    }
+
+    /// Ends the row with a switch, which changes with a tap anywhere on the row.
+    pub fn switch(mut self, is_on: Signal<bool>) -> Self {
+        self.is_on = Some(is_on);
+        self.trailing(Element::from(switch(is_on)).accessibility_hidden())
+            .on_tap(move || {
+                haptic(Haptic::Light);
+                is_on.update(|is_on| *is_on = !*is_on);
+            })
     }
 
     /// Shows that a tap opens another screen.
@@ -106,6 +121,9 @@ impl From<ListRow> for Element {
                 .on_press(move |is_down| show_press(press, is_down))
                 .on_tap(on_tap);
         }
+        if let Some(is_on) = list_row.is_on {
+            element = element.accessibility_checked(move || is_on.get());
+        }
         element
     }
 }
@@ -134,5 +152,23 @@ mod tests {
         assert_eq!(app.read().len(), 1);
         app.tap("Account");
         assert_eq!(taps.get(), 1);
+    }
+
+    #[test]
+    fn a_row_with_a_switch_is_one_switch() {
+        let is_on = signal(false);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            column().fill().child(list_row("Wi-Fi").switch(is_on))
+        });
+        assert_eq!(app.read(), ["Wi-Fi"]);
+        app.tap("Wi-Fi");
+        assert!(is_on.get());
+        app.tap_at(360.0, 26.0);
+        app.settle();
+        assert!(!is_on.get(), "a tap on the switch itself counts once");
+        app.tap("Wi-Fi");
+        app.settle();
+        let row = app.find("Wi-Fi").expect("the row");
+        assert_eq!(row.state.checked, Some(true));
     }
 }
