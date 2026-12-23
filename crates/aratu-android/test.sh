@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the tests that need an app, on a device or an emulator: the conformance tests of the HTTP
-# sender, and the accessibility test, which drives the `mail` example.
+# sender, and those that drive an example: `mail` as a screen reader does, and `views` with fingers.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -33,13 +33,16 @@ echo "$output"
 echo "$output" | grep -q '^ok$'
 
 cd "$root"
-mail="$(cargo aratu build android --package mail)"
-test="$(sh "$root/scripts/apk.sh" "$out/Accessibility.apk" \
-    "$here/tests/accessibility/AndroidManifest.xml" "$here/tests/accessibility")"
-# An app that is replaced while in the foreground restarts, which would disturb the test.
-"$adb" shell am force-stop dev.aratu.mail
-for apk in "$mail" "$test"; do
+tests="$(sh "$root/scripts/apk.sh" "$out/Tests.apk" "$here/tests/apps/AndroidManifest.xml" \
+    "$here/tests/apps")"
+"$adb" install -r "$tests" >/dev/null
+drive() {
+    apk="$(cargo aratu build android --package "$1")"
+    # An app that is replaced while in the foreground restarts, which would disturb the test.
+    "$adb" shell am force-stop "dev.aratu.$1"
     "$adb" install -r "$apk" >/dev/null
-done
-"$adb" shell am instrument -w dev.aratu.accessibility/.AccessibilityTest | tee "$out/output.txt"
-grep -q '^ok$' "$out/output.txt"
+    "$adb" shell am instrument -w "dev.aratu.tests/.$2" | tee "$out/$2.txt"
+    grep -q '^ok$' "$out/$2.txt"
+}
+drive mail AccessibilityTest
+drive views TouchTest

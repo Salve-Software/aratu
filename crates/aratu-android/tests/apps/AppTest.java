@@ -1,0 +1,149 @@
+package dev.aratu.tests;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.content.Intent;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
+/** A test that drives an app from outside, and reads its screen from the accessibility nodes. */
+abstract class AppTest extends Instrumentation {
+    protected static final long TIMEOUT_MILLIS = 8_000;
+    private static final long REPLACEMENT_MILLIS = 700;
+
+    protected final String app;
+    protected UiAutomation ui;
+    private final StringBuilder log = new StringBuilder();
+
+    protected AppTest(String app) {
+        this.app = app;
+    }
+
+    protected abstract void runTests();
+
+    @Override
+    public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        start();
+    }
+
+    @Override
+    public void onStart() {
+        ui = getUiAutomation();
+        Bundle result = new Bundle();
+        try {
+            runTests();
+            result.putString("stream", log + "ok\n");
+            finish(Activity.RESULT_OK, result);
+        } catch (AssertionError | RuntimeException failure) {
+            result.putString("stream", log + "FAILED: " + failure + "\n" + describeScreen());
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    protected void openApp() {
+        getContext().startActivity(new Intent()
+                .setClassName(app, "dev.aratu.AratuActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        SystemClock.sleep(REPLACEMENT_MILLIS);
+    }
+
+    protected static String textOf(AccessibilityNodeInfo node) {
+        return String.valueOf(node.getText());
+    }
+
+    protected static Rect boundsOf(AccessibilityNodeInfo node) {
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        return bounds;
+    }
+
+    protected List<AccessibilityNodeInfo> findAll(Predicate<AccessibilityNodeInfo> predicate) {
+        List<AccessibilityNodeInfo> found = new ArrayList<>();
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        long deadline = SystemClock.uptimeMillis() + TIMEOUT_MILLIS;
+        while (root == null && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(50);
+            root = ui.getRootInActiveWindow();
+        }
+        if (root != null && app.contentEquals(root.getPackageName())) {
+            collect(root, predicate, found);
+        }
+        return found;
+    }
+
+    private static void collect(AccessibilityNodeInfo node,
+            Predicate<AccessibilityNodeInfo> predicate, List<AccessibilityNodeInfo> found) {
+        if (predicate.test(node)) {
+            found.add(node);
+        }
+        for (int index = 0; index < node.getChildCount(); index++) {
+            AccessibilityNodeInfo child = node.getChild(index);
+            if (child != null) {
+                collect(child, predicate, found);
+            }
+        }
+    }
+
+    protected AccessibilityNodeInfo findFirst(Predicate<AccessibilityNodeInfo> predicate) {
+        List<AccessibilityNodeInfo> found = findAll(predicate);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    protected AccessibilityNodeInfo findText(String text) {
+        return findFirst(node -> node.getText() != null && textOf(node).equals(text));
+    }
+
+    protected void check(String what, boolean condition) {
+        if (!condition) {
+            throw new AssertionError("expected that " + what);
+        }
+        log.append("  ").append(what).append('\n');
+    }
+
+    protected void checkEquals(String what, String expected, String actual) {
+        if (!actual.equals(expected)) {
+            throw new AssertionError(what + ": expected " + expected + ", found " + actual);
+        }
+        log.append("  ").append(what).append(": ").append(actual).append('\n');
+    }
+
+    protected AccessibilityNodeInfo waitFor(String what, Supplier<AccessibilityNodeInfo> find) {
+        long deadline = SystemClock.uptimeMillis() + TIMEOUT_MILLIS;
+        while (SystemClock.uptimeMillis() < deadline) {
+            AccessibilityNodeInfo found = find.get();
+            if (found != null) {
+                return found;
+            }
+            SystemClock.sleep(50);
+        }
+        throw new AssertionError("timed out waiting for " + what);
+    }
+
+    protected boolean becomesIdle(long silenceMillis) {
+        try {
+            ui.waitForIdle(silenceMillis, TIMEOUT_MILLIS);
+            return true;
+        } catch (TimeoutException neverIdle) {
+            return false;
+        }
+    }
+
+    private String describeScreen() {
+        StringBuilder nodes = new StringBuilder("On the screen:\n");
+        for (AccessibilityNodeInfo node : findAll(node -> true)) {
+            nodes.append("  ").append(node.getClassName()).append(' ').append(node.getText())
+                    .append(' ').append(boundsOf(node).toShortString()).append('\n');
+        }
+        return nodes.toString();
+    }
+}

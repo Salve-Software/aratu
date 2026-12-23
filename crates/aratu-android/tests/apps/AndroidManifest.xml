@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.aratu.accessibility"
+    package="dev.aratu.tests"
     android:versionCode="1"
     android:versionName="0.0.1">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
     <queries>
         <package android:name="dev.aratu.mail" />
+        <package android:name="dev.aratu.views" />
     </queries>
-    <application android:label="Aratu accessibility test" />
+    <application android:label="Aratu tests" />
     <instrumentation
         android:name=".AccessibilityTest"
-        android:targetPackage="dev.aratu.accessibility" />
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".TouchTest"
+        android:targetPackage="dev.aratu.tests" />
 </manifest>

@@ -145,4 +145,4 @@ window that was going, read that empty one; `test.sh` now stops `mail` before it
 - `crates/aratu-ui/src/host/access.rs`, `crates/aratu-ui/src/host/mark.rs`,
   `crates/aratu-metal/src/uikit.rs`, `crates/aratu-metal/src/appkit.rs`,
   `crates/aratu-android/java/dev/aratu/AratuActivity.java`
-- `crates/aratu-android/tests/accessibility`, `crates/aratu-metal/tests/accessibility`
+- `crates/aratu-android/tests/apps`, `crates/aratu-metal/tests/accessibility`
