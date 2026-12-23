@@ -41,7 +41,9 @@ pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element 
         },
     );
     let allow = permission_row("Use the camera", permission, request_permission);
-    section("Camera", [allow, take.into(), open.into(), taken])
+    column()
+        .child(section("Camera", [allow, take.into(), open.into()]))
+        .child(taken)
 }
 
 pub(crate) fn viewfinder(message: Message, screens: Stack<Screen>) -> Element {
