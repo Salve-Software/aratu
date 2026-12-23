@@ -11,8 +11,13 @@ tests, and every test runs without a user.
 - A test of the public API → `crates/<crate>/tests/`
 - A drawing test → a case in `crates/aratu-render/src/conformance/<subject>.rs`, listed in
   `conformance_tests!`, which each backend runs from its `tests/` on the real GPU
-- A test that needs an app on a phone → `test.sh` in `aratu-metal`, `aratu-android` or `aratu-web`,
-  which build an example and drive it from inside or with the accessibility services
+- A test that needs an app on a phone → `test.sh` in `aratu-metal`, `aratu-android`, `aratu-web` or
+  `aratu-system`, which build an example and drive it from inside or with the accessibility services
+- What every platform's network must do → a case in `crates/aratu-net/src/conformance/`, which
+  `request_cases!` and `socket_cases!` run on each of them against a server in the test
+- Reading data from outside → damaged copies of a good file, from `aratu-damage`: each one is read
+  or is an error, and none ends the app
+- The code in `docs/GUIDE.md` → `examples/shopping`, whose test finds every block in its source
 
 ## Pixels
 
