@@ -6,6 +6,7 @@ use rustc_hash::FxHashMap;
 
 use super::flush::snap;
 use super::{Host, with};
+use crate::clock;
 
 struct MountedView {
     number: u32,
@@ -96,8 +97,9 @@ impl Host {
         let pane = *self.panes.of_layer.get(&view.layer)?;
         let parent = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut ancestors = std::iter::successors(Some(pane), parent);
-        let is_moving =
-            scene[view.layer].track().is_some() || ancestors.any(|pane| self.has_inertia(pane));
+        let track = scene[view.layer].track();
+        let is_moving = track.is_some_and(|track| clock::now() < track.end())
+            || ancestors.any(|pane| self.has_inertia(pane));
         (!is_moving).then_some(pane)
     }
 

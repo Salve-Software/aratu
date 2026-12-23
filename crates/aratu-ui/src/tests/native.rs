@@ -1,6 +1,9 @@
+use std::time::{Duration, Instant};
+
 use aratu_scene::{NativeViewFrame, Rect, Scene};
 
-use crate::host::{flush, native_views, testing};
+use crate::clock;
+use crate::host::{baking, flush, native_views, testing};
 use crate::{
     Element, NativeView, PanAxis, Rgba, column, mount, native, row, scroll, show, signal, text,
 };
@@ -166,6 +169,21 @@ fn a_touch_on_content_that_goes_on_by_itself_stops_it() {
         native_views::native_view_at(&scene, 50.0, 50.0).is_some(),
         "at rest"
     );
+}
+
+#[test]
+fn a_view_is_reached_again_once_it_has_glided_to_a_stop() {
+    let position = signal(0.0);
+    let views = (0..30).map(|_| view().size(200.0, 50.0));
+    let mut scene = open(scroll().position(position).fill().children(views));
+    crate::fling(position, 1_000.0);
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(10));
+    clock::set_override(long_ago);
+    assert!(baking::bake(&mut scene));
+    assert_eq!(native_views::native_view_at(&scene, 50.0, 50.0), None);
+    clock::set_override(None);
+    assert!(native_views::native_view_at(&scene, 50.0, 50.0).is_some());
+    assert!(!native_views::native_view_hit_areas(&scene).is_empty());
 }
 
 #[test]
