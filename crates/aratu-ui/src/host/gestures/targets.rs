@@ -10,7 +10,7 @@ use crate::host::nodes::NodeRef;
 const LONG_PRESS_SECONDS: f64 = 0.5;
 const REPEAT_TAP_SECONDS: f64 = 0.4;
 
-/// A tap, with its position relative to the center of the element, in points.
+/// Where an element was tapped, relative to its center, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TapPosition {
     pub about: [f32; 2],
@@ -98,6 +98,14 @@ impl Host {
             start: at,
             touch,
         }
+    }
+
+    pub(crate) fn center_of(&self, target: NodeRef) -> Option<TapPosition> {
+        let frame = self.nodes.frames.get(target.node)?;
+        Some(TapPosition {
+            about: [0.0, 0.0],
+            size: [frame.w, frame.h],
+        })
     }
 
     pub(crate) fn tap_position(&self, target: NodeRef, at: [f32; 2]) -> Option<TapPosition> {

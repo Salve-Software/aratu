@@ -5,7 +5,7 @@ use aratu_scene::Scene;
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{flush, gestures, mounting};
-use crate::{row, signal, text};
+use crate::{Headless, row, scroll, signal, text};
 
 #[test]
 fn a_tap_reaches_the_nearest_handler_up_the_tree() {
@@ -82,4 +82,25 @@ fn a_tap_handler_can_write_the_signal_that_paints_it() {
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
 
     assert_eq!(quad_at(&scene, 5.0, 5.0).1.fill, GREEN);
+}
+
+#[test]
+fn a_tap_tells_where_it_was_on_the_element() {
+    let last = signal(None);
+    let board = row().size(200.0, 100.0).on_tap_at(move |tap| {
+        last.set(Some(tap));
+    });
+    let scrolled = signal(40.0_f64);
+    let page = move || {
+        let above = row().height(60.0).shrink(0.0);
+        let below = row().height(900.0).shrink(0.0);
+        let board = row().shrink(0.0).child(board).child(row().flex(1.0));
+        let list = scroll().fill().position(scrolled);
+        list.child(above).child(board).child(below)
+    };
+    let mut app = Headless::new(300.0, 400.0, 1.0, page);
+    app.settle();
+    app.tap_at(150.0, 30.0);
+    let tap = last.get().expect("a tap");
+    assert_eq!((tap.about, tap.size), ([50.0, -40.0], [200.0, 100.0]));
 }

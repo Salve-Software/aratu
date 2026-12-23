@@ -2,17 +2,19 @@
 
 use super::Element;
 use crate::element_ref::ElementRef;
-use crate::host::gestures::handlers::{DoubleTapHandler, PressHandler, StepHandler, TapHandler};
+use crate::host::gestures::handlers::{
+    PositionedTapHandler, PressHandler, StepHandler, TapHandler,
+};
 use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
 use crate::host::gestures::targets::TapPosition;
 use crate::host::pinches::{Pinch, PinchHandler};
 
 #[derive(Default)]
 pub(crate) struct Handlers {
-    pub(crate) tap: Option<TapHandler>,
+    pub(crate) tap: Option<PositionedTapHandler>,
     pub(crate) press: Option<PressHandler>,
     pub(crate) long_press: Option<TapHandler>,
-    pub(crate) double_tap: Option<DoubleTapHandler>,
+    pub(crate) double_tap: Option<PositionedTapHandler>,
     pub(crate) pan: Option<PanSpec>,
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) step: Option<StepHandler>,
@@ -31,7 +33,12 @@ impl Handlers {
 }
 
 impl Element {
-    pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
+    pub fn on_tap(self, mut handler: impl FnMut() + 'static) -> Self {
+        self.on_tap_at(move |_| handler())
+    }
+
+    /// Like `on_tap`, and tells where the tap was. One of a screen reader is at the center.
+    pub fn on_tap_at(mut self, handler: impl FnMut(TapPosition) + 'static) -> Self {
         self.handlers.get_or_insert_default().tap = Some(Box::new(handler));
         self
     }

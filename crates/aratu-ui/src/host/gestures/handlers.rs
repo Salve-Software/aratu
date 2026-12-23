@@ -12,7 +12,7 @@ use crate::host::{Host, with};
 
 pub(crate) type TapHandler = Box<dyn FnMut()>;
 
-pub(crate) type DoubleTapHandler = Box<dyn FnMut(TapPosition)>;
+pub(crate) type PositionedTapHandler = Box<dyn FnMut(TapPosition)>;
 
 pub(crate) type StepHandler = Box<dyn FnMut(bool)>;
 
@@ -44,11 +44,11 @@ impl GestureEvents {
 
 #[derive(Default)]
 pub(crate) struct GestureHandlers {
-    pub(crate) taps: FxHashMap<usize, TapHandler>,
+    pub(crate) taps: FxHashMap<usize, PositionedTapHandler>,
     pub(crate) presses: FxHashMap<usize, PressHandler>,
     pub(crate) links: FxHashMap<usize, Vec<Link>>,
     pub(crate) long_presses: FxHashMap<usize, TapHandler>,
-    pub(crate) double_taps: FxHashMap<usize, DoubleTapHandler>,
+    pub(crate) double_taps: FxHashMap<usize, PositionedTapHandler>,
     pub(crate) steps: FxHashMap<usize, StepHandler>,
     pub(crate) pans: FxHashMap<usize, PanSpec>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
@@ -76,7 +76,19 @@ pub(crate) fn call<H>(
 }
 
 pub(crate) fn tap(target: NodeRef) {
-    call(target, |host| &mut host.handlers.taps, |tap| tap());
+    let center = with(|host| host.center_of(target));
+    call_tap(target, center);
+}
+
+pub(crate) fn tap_at(target: NodeRef, at: [f32; 2]) {
+    let position = with(|host| host.tap_position(target, at));
+    call_tap(target, position);
+}
+
+fn call_tap(target: NodeRef, position: Option<TapPosition>) {
+    if let Some(position) = position {
+        call(target, |host| &mut host.handlers.taps, |tap| tap(position));
+    }
 }
 
 pub(crate) fn set_pressed(target: Option<NodeRef>, down: bool) {

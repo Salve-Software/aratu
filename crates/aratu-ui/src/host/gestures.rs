@@ -13,7 +13,7 @@ use super::nodes::NodeRef;
 use super::pinches::ActivePinch;
 use super::{Host, with};
 use drags::{Drag, DragOutcome, DragTarget};
-use handlers::{GestureEvents, call, dispatch, set_pressed, tap, tappable_at};
+use handlers::{GestureEvents, call, dispatch, set_pressed, tap_at, tappable_at};
 use pans::{Pan, PanPhase};
 use targets::{PressStreak, PressTargets, TapPosition};
 
@@ -76,7 +76,7 @@ impl TapOutcome {
         if let Some(target) = self.aim.tap
             && tappable_at(scene, at[0], at[1]) == Some(target)
         {
-            tap(target);
+            tap_at(target, at);
         }
         let link_there = |host: &mut Host| host.link_at(host.node_at(scene, at[0], at[1])?, at);
         if let Some(link) = self.aim.link
