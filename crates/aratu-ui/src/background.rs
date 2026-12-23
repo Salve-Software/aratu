@@ -30,6 +30,7 @@ static POOL: Pool = Pool::new(32, Duration::from_secs(5));
 
 thread_local! {
     static PENDING: Cell<usize> = const { Cell::new(0) };
+    static GUARDS: Arc<()> = Arc::new(());
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -162,8 +163,18 @@ impl<T> Drop for Background<T> {
     }
 }
 
+/// Work in progress on a thread of its own. `Headless::settle` waits until the guard is dropped.
+#[derive(Clone, Debug)]
+#[must_use = "the work ends when it is dropped"]
+pub struct WorkGuard(#[expect(dead_code, reason = "only its count matters")] Arc<()>);
+
+/// Creates a guard for work that does not go through `background`, which has its own.
+pub fn work_guard() -> WorkGuard {
+    WorkGuard(GUARDS.with(Arc::clone))
+}
+
 pub(crate) fn is_any_pending() -> bool {
-    PENDING.get() > 0
+    PENDING.get() > 0 || GUARDS.with(|guards| Arc::strong_count(guards) > 1)
 }
 
 #[cfg(test)]

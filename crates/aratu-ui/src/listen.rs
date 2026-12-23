@@ -81,6 +81,11 @@ impl<T> ReplySender<T> {
     pub fn send(self, value: T) {
         lock(&self.0).value = Some(value);
     }
+
+    /// Returns whether the `Reply` still exists.
+    pub fn is_awaited(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
 }
 
 impl<T> Drop for ReplySender<T> {
@@ -98,6 +103,12 @@ impl<T> Drop for ReplySender<T> {
 /// A future completed by its `ReplySender`. It resolves to `None` if the `ReplySender` is dropped first.
 #[must_use = "it waits for nothing until it is awaited"]
 pub struct Reply<T>(Arc<Mutex<Slot<T>>>);
+
+impl<T> std::fmt::Debug for Reply<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reply")
+    }
+}
 
 impl<T> Future for Reply<T> {
     type Output = Option<T>;

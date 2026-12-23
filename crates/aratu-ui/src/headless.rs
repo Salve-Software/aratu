@@ -208,7 +208,7 @@ impl Headless {
         }
     }
 
-    /// Advances the clock until only repeated animations move and no `background` work is pending.
+    /// Advances the clock until only repeated animations move and no work is pending on other threads.
     /// Timers do not run.
     pub fn settle(&mut self) {
         let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
@@ -219,7 +219,11 @@ impl Headless {
                     "still moving after {MAX_SETTLE_SECONDS} seconds"
                 );
             }
-            if !background::is_any_pending() {
+            let is_waiting = background::is_any_pending();
+            if task::is_any_ready() {
+                continue;
+            }
+            if !is_waiting {
                 return;
             }
             let waited = began.elapsed().as_secs_f64();
@@ -265,7 +269,26 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::{Role, Signal, after, animate, column, list, row, signal, text, text_input};
+    use crate::{
+        Role, Signal, after, animate, column, list, listen, row, signal, text, text_input,
+        work_guard,
+    };
+
+    #[test]
+    fn settling_waits_for_the_work_of_other_threads() {
+        let answer = signal(None);
+        let mut app = Headless::new(100.0, 100.0, 1.0, || text("App"));
+        let sender = listen(move |value| answer.set(Some(value)));
+        let guard = work_guard();
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            sender.send(7);
+            drop(guard);
+        });
+        app.settle();
+        assert_eq!(answer.get(), Some(7));
+        thread.join().expect("the other thread");
+    }
 
     #[test]
     fn a_closed_app_does_not_react_anymore() {
