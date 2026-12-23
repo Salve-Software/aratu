@@ -42,10 +42,12 @@ The goals beyond the phases:
 - [x] Present through `IOSurface` in place of `CAMetalLayer` (ADR-0009, step 1)
 - [x] Frames paced by display link
 - [x] Android: the highest rate of the display while something moves (ADR-0075)
-- [ ] Every screen of xplat-benchmarks in a frame of 8.33 ms, also the largest, after a rest
+- [ ] Every screen of xplat-benchmarks in a frame of 8.33 ms, also the largest, after a rest: done
+  on Android; five of the largest go past it on the iOS simulator
 - [ ] Android: tell the scheduler how long a frame may take (`APerformanceHint`), on a phone
 - [x] Small, calm scenes shown as compositor layers, with no GPU work in the process (ADR-0009)
 - [x] Per-scene choice between compositor layers and Metal (ADR-0009)
+- [x] Long pages on compositor layers, with only what is near the screen in them (ADR-0009)
 - [x] Panning through the system compositor on the layers path (ADR-0009)
 - [ ] Panning through the system compositor on the Metal path: one surface per scene layer
 - [x] Memory: the Metal path takes 80 to 100 MB more than the layers path. The GPU's driver holds 56
@@ -162,6 +164,8 @@ The goals beyond the phases:
 - [x] Boxes drawn by the simplest shader that draws them, without what others hide (ADR-0056)
 - [x] One renderer and one module of shaders for Metal, Vulkan and wgpu (ADR-0060)
 - [ ] Culling and draw call assembly on the GPU
+- [ ] Small, calm screens on Android with no Vulkan: drawn by the processor into surfaces that the
+  compositor moves, as on Apple systems. Most of a small app's memory is the driver's
 - [ ] Alternative path for bad Vulkan drivers
 
 ## Phase 8 — Platform
