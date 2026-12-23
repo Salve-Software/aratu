@@ -1,5 +1,7 @@
 //! The changes of a scene, collected into a message for a renderer on another thread.
 
+mod whole;
+
 use std::marker::PhantomData;
 use std::ops::Range;
 use std::time::Instant;

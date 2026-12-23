@@ -6,6 +6,7 @@ mod changes;
 #[cfg(feature = "conformance")]
 pub mod conformance;
 mod gpu;
+mod mirror;
 mod renderer;
 mod staging;
 
@@ -17,6 +18,7 @@ pub use blocks::{Allocation, BlockAllocator};
 pub use box_plan::{BoxPlan, BoxShader, FrameBackdrop};
 pub use changes::{AtlasChange, ChangeTracker, LayerChange, RunChange, SceneChanges, StoreChange};
 pub use gpu::{Gpu, LayerConstants, Pass, Shader, TexelFormat};
+pub use mirror::{AtlasMirror, Columns, LayerMirror, SceneMirror, SlotStyle};
 pub use renderer::{Renderer, SceneRenderer};
 pub use staging::Staging;
 

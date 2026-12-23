@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 
 use crate::quad::Rounding;
-use crate::{Corners, Store};
+use crate::{Corners, Rect, Store};
 
 /// The image a picture shows, the part of it in texels, and its rounded corners.
 #[repr(C)]
@@ -53,22 +53,29 @@ pub struct PictureRun {
     pub image: u32,
 }
 
-impl Store<ImageStyle> {
-    /// Collects the runs in slot order, without the empty slots.
-    pub fn runs(&self, runs: &mut Vec<PictureRun>) {
+impl PictureRun {
+    /// Collects the runs of some slots in their order, without the empty ones.
+    pub fn collect(rects: &[Rect], styles: &[ImageStyle], runs: &mut Vec<Self>) {
         runs.clear();
-        for (slot, (rect, style)) in self.rects.iter().zip(&self.styles).enumerate() {
+        for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
             if rect.w <= 0.0 || rect.h <= 0.0 {
                 continue;
             }
             match runs.last_mut() {
                 Some(run) if run.image == style.image => run.count = slot + 1 - run.first,
-                _ => runs.push(PictureRun {
+                _ => runs.push(Self {
                     first: slot,
                     count: 1,
                     image: style.image,
                 }),
             }
         }
+    }
+}
+
+impl Store<ImageStyle> {
+    /// Collects the runs in slot order, without the empty slots.
+    pub fn runs(&self, runs: &mut Vec<PictureRun>) {
+        PictureRun::collect(&self.rects, &self.styles, runs);
     }
 }

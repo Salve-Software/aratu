@@ -6,7 +6,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use aratu_render::{
-    ChangeTracker, Gpu, LayerConstants, Pass, Renderer, SceneChanges, Shader, TexelFormat, Viewport,
+    ChangeTracker, Gpu, LayerConstants, Pass, Renderer, SceneChanges, SceneMirror, Shader,
+    TexelFormat, Viewport,
 };
 use aratu_scene::{
     Atlas, AtlasChange, AtlasRegion, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId,
@@ -519,20 +520,50 @@ fn a_frame_shows_the_scene_it_was_told_of_however_late_it_runs() {
                 gpu.run();
             }
         }
-        let gpu = renderer.gpu_mut();
-        while !gpu.frames.is_empty() {
-            gpu.run();
+        expect_frames(renderer.gpu_mut(), &expected, seed);
+    }
+}
+
+fn expect_frames(gpu: &mut Fake, expected: &[Vec<Thing>], seed: u32) {
+    while !gpu.frames.is_empty() {
+        gpu.run();
+    }
+    assert_eq!(gpu.shown.len(), expected.len());
+    for (frame, (shown, wanted)) in gpu.shown.iter().zip(expected).enumerate() {
+        let same = shown.iter().zip(wanted).take_while(|(a, b)| a == b).count();
+        assert!(
+            shown == wanted,
+            "seed {seed}, frame {frame}: {:?} instead of {:?}",
+            shown.get(same),
+            wanted.get(same)
+        );
+    }
+}
+
+#[test]
+fn another_renderer_goes_on_from_a_copy_of_the_scene() {
+    for seed in 0..40 {
+        let mut screen = Screen::new(seed);
+        let mut renderer = Renderer::new(Fake::default());
+        let (mut tracker, mut changes) = (ChangeTracker::default(), SceneChanges::default());
+        let mut copy = SceneMirror::default();
+        let mut expected = Vec::new();
+        for _ in 0..60 {
+            for _ in 0..screen.random.below(4) {
+                screen.change();
+            }
+            tracker.collect(&mut screen.scene, VIEWPORT, &mut changes);
+            copy.apply(&changes, |_, _, _| ());
+            if screen.random.below(8) == 0 {
+                expect_frames(renderer.gpu_mut(), &expected, seed);
+                expected.clear();
+                renderer = Renderer::new(Fake::default());
+                changes = copy.whole();
+            }
+            expected.push(wanted(&screen.scene));
+            assert!(renderer.draw(&(), Rgba::WHITE, &mut changes).is_ok());
         }
-        assert_eq!(gpu.shown.len(), expected.len());
-        for (frame, (shown, wanted)) in gpu.shown.iter().zip(&expected).enumerate() {
-            let same = shown.iter().zip(wanted).take_while(|(a, b)| a == b).count();
-            assert!(
-                shown == wanted,
-                "seed {seed}, frame {frame}: {:?} instead of {:?}",
-                shown.get(same),
-                wanted.get(same)
-            );
-        }
+        expect_frames(renderer.gpu_mut(), &expected, seed);
     }
 }
 
