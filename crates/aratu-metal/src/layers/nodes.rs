@@ -1,36 +1,22 @@
 //! The `CALayer`s that show a scene, called nodes to tell them from the layers of the scene.
 
-use std::ops::Range;
-
 use aratu_render::SyncStats;
-use aratu_scene::{ImageStyle, Images, QuadKind, QuadStyle, Rect, Store, Track};
+use aratu_scene::{Rect, Track};
 use objc2::rc::Retained;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
 
-use super::images::ImageSurfaces;
-use crate::boxes::{self, ColorCache, Rounding};
 use crate::slide;
 use crate::tracks::{self, Timing};
 
 pub(super) const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
-const NODES_PER_GROUP: usize = 16;
+// As a power of two: groups of 16, or all of them in one.
+const GROUPED: u32 = 4;
+const TOGETHER: u32 = usize::BITS - 1;
 
-fn new_node() -> Retained<CALayer> {
+pub(super) fn new_node() -> Retained<CALayer> {
     let node = CALayer::new();
     node.setAnchorPoint(ORIGIN);
-    node
-}
-
-fn new_hidden_node() -> Retained<CALayer> {
-    let node = new_node();
-    node.setHidden(true);
-    node
-}
-
-pub(super) fn add_node(parent: &CALayer) -> Retained<CALayer> {
-    let node = new_node();
-    parent.addSublayer(&node);
     node
 }
 
@@ -61,7 +47,7 @@ fn set_position(node: &CALayer, rect: Rect) {
     });
 }
 
-fn stretched(rect: Rect, [wider, taller]: [f32; 2]) -> Rect {
+pub(super) fn stretched(rect: Rect, [wider, taller]: [f32; 2]) -> Rect {
     if rect.w <= 0.0 && rect.h <= 0.0 {
         return rect;
     }
@@ -72,83 +58,138 @@ fn stretched(rect: Rect, [wider, taller]: [f32; 2]) -> Rect {
     }
 }
 
-fn overlap(a: Rect, b: Rect) -> bool {
-    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+// A hidden node stays where it was shown last, with the shape it had there.
+pub(super) struct Node<S> {
+    pub(super) layer: Retained<CALayer>,
+    pub(super) rect: Rect,
+    pub(super) is_hidden: bool,
+    pub(super) content: Option<S>,
 }
 
-pub(super) fn widened(rect: Rect, [aside, up]: [f32; 2]) -> Rect {
-    Rect::new(
-        rect.x - aside,
-        rect.y - up,
-        rect.w + 2.0 * aside,
-        rect.h + 2.0 * up,
-    )
+impl<S> Node<S> {
+    fn hidden() -> Self {
+        let layer = new_node();
+        layer.setHidden(true);
+        Self {
+            layer,
+            rect: Rect::default(),
+            is_hidden: true,
+            content: None,
+        }
+    }
+
+    fn hide(&mut self) -> bool {
+        let was_shown = !std::mem::replace(&mut self.is_hidden, true);
+        if was_shown {
+            self.layer.setHidden(true);
+        }
+        was_shown
+    }
+
+    pub(super) fn set_rect(&mut self, rect: Rect, lift: f32, stats: &mut SyncStats) {
+        if is_empty(rect) {
+            if self.hide() {
+                stats.add(0);
+            }
+            return;
+        }
+        let was_hidden = std::mem::take(&mut self.is_hidden);
+        let before = std::mem::replace(&mut self.rect, rect);
+        if !was_hidden && before == rect {
+            return;
+        }
+        if was_hidden {
+            self.layer.setHidden(false);
+        }
+        if [before.x, before.y] != [rect.x, rect.y] {
+            set_position(&self.layer, rect);
+        }
+        if [before.w, before.h] != [rect.w, rect.h] {
+            self.layer.setBounds(bounds_of(rect));
+        }
+        if was_hidden {
+            slide::node_appeared(&self.layer, lift);
+        } else {
+            slide::rect_changed(&self.layer, before, rect);
+        }
+        stats.add(0);
+    }
+}
+
+struct Group<S> {
+    layer: Retained<CALayer>,
+    nodes: Vec<Node<S>>,
+    hung_nodes: usize,
+    is_hung: bool,
 }
 
 pub(crate) struct Nodes<S> {
-    parent: Retained<CALayer>,
-    group_size: usize,
+    container: Retained<CALayer>,
+    lowest: f64,
+    shift: u32,
     waits_for_sight: bool,
-    groups: Vec<Option<Retained<CALayer>>>,
+    groups: Vec<Option<Group<S>>>,
     unmade_groups: usize,
-    nodes: Vec<Option<Retained<CALayer>>>,
-    loose_groups: Vec<usize>,
-    loose_nodes: Vec<usize>,
-    shown: Vec<(Rect, Option<S>)>,
+    slots: usize,
+    loose: Vec<usize>,
     pub(super) made_around: Option<Rect>,
     pub(crate) lift: f32,
 }
 
-impl<S: Copy + PartialEq> Nodes<S> {
-    pub(super) fn new(container: &CALayer) -> Self {
-        Self::with_group_size(container, NODES_PER_GROUP)
-    }
-
-    pub(super) fn made_in_sight(container: &CALayer) -> Self {
+impl<S> Nodes<S> {
+    pub(super) fn new(container: &Retained<CALayer>, lowest: f64) -> Self {
         Self {
-            waits_for_sight: true,
-            ..Self::new(container)
-        }
-    }
-
-    pub(crate) fn ungrouped(container: &CALayer) -> Self {
-        Self::with_group_size(container, usize::MAX)
-    }
-
-    fn with_group_size(container: &CALayer, group_size: usize) -> Self {
-        Self {
-            parent: add_node(container),
-            group_size,
+            container: container.clone(),
+            lowest,
+            shift: GROUPED,
             waits_for_sight: false,
             groups: Vec::new(),
             unmade_groups: 0,
-            nodes: Vec::new(),
-            loose_groups: Vec::new(),
-            loose_nodes: Vec::new(),
-            shown: Vec::new(),
+            slots: 0,
+            loose: Vec::new(),
             made_around: None,
             lift: 0.0,
         }
     }
 
+    pub(super) fn made_in_sight(container: &Retained<CALayer>, lowest: f64) -> Self {
+        Self {
+            waits_for_sight: true,
+            ..Self::new(container, lowest)
+        }
+    }
+
+    pub(crate) fn ungrouped(container: &Retained<CALayer>, lowest: f64) -> Self {
+        Self {
+            shift: TOGETHER,
+            ..Self::new(container, lowest)
+        }
+    }
+
     pub(crate) fn len(&self) -> usize {
-        self.nodes.len()
+        self.slots
+    }
+
+    pub(super) fn get(&self, slot: usize) -> Option<&Node<S>> {
+        let group = self.groups[slot >> self.shift].as_ref()?;
+        Some(&group.nodes[slot & ((1 << self.shift) - 1)])
+    }
+
+    pub(super) fn get_mut(&mut self, slot: usize) -> Option<&mut Node<S>> {
+        let group = self.groups[slot >> self.shift].as_mut()?;
+        Some(&mut group.nodes[slot & ((1 << self.shift) - 1)])
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = (usize, &Node<S>)> {
+        let groups = self.groups.iter().enumerate();
+        groups.flat_map(|(at, group)| {
+            let nodes = group.iter().flat_map(|group| &group.nodes);
+            (at << self.shift..).zip(nodes)
+        })
     }
 
     pub(crate) fn node(&self, slot: usize) -> &CALayer {
-        self.nodes[slot].as_deref().expect("a node made before")
-    }
-
-    pub(crate) fn content(&self, slot: usize) -> Option<S> {
-        self.shown[slot].1
-    }
-
-    pub(crate) fn set_content(&mut self, slot: usize, content: Option<S>) {
-        self.shown[slot].1 = content;
-    }
-
-    pub(crate) fn is_hidden(&self, slot: usize) -> bool {
-        self.shown[slot].0 == Rect::default()
+        &self.get(slot).expect("a node made before").layer
     }
 
     pub(crate) fn clear(&mut self, slot: usize) {
@@ -156,87 +197,112 @@ impl<S: Copy + PartialEq> Nodes<S> {
         unsafe { self.node(slot).setContents(None) };
     }
 
+    pub(crate) fn is_hidden(&self, slot: usize) -> bool {
+        self.get(slot).is_none_or(|node| node.is_hidden)
+    }
+
     pub(crate) fn set_rect(&mut self, slot: usize, rect: Rect, stats: &mut SyncStats) {
-        let before = self.shown[slot].0;
-        if before == rect {
-            return;
+        let lift = self.lift;
+        if let Some(node) = self.get_mut(slot) {
+            node.set_rect(rect, lift, stats);
         }
-        let node = self.node(slot);
-        if is_empty(rect) {
-            node.setHidden(true);
-        } else if before.w == rect.w && before.h == rect.h {
-            set_position(node, rect);
-        } else {
-            set_rect(node, rect);
-        }
-        if is_empty(before) {
-            slide::node_appeared(node, self.lift);
-        } else {
-            slide::rect_changed(node, before, rect);
-        }
-        self.shown[slot].0 = rect;
-        stats.add(0);
     }
 
     pub(crate) fn resize(&mut self, slots: usize) {
-        for slot in slots..self.nodes.len() {
-            if self.shown[slot].0 != Rect::default() {
-                self.node(slot).setHidden(true);
-                self.shown[slot].0 = Rect::default();
+        for slot in slots..self.slots {
+            if let Some(node) = self.get_mut(slot) {
+                node.hide();
             }
         }
-        while self.nodes.len() < slots {
-            let group = self.nodes.len() / self.group_size;
-            if group == self.groups.len() {
+        if slots <= self.slots {
+            return;
+        }
+        self.slots = slots;
+        self.made_around = None;
+        let last = (slots - 1) >> self.shift;
+        for at in self.groups.len().saturating_sub(1)..=last {
+            if at == self.groups.len() {
                 self.groups.push(None);
                 self.unmade_groups += 1;
                 if !self.waits_for_sight {
-                    self.make_group(group);
+                    self.make_group(at);
                 }
+            } else {
+                self.fill_group(at);
             }
-            let is_made = self.groups[group].is_some();
-            if is_made {
-                self.loose_nodes.push(self.nodes.len());
-            }
-            self.nodes.push(is_made.then(new_hidden_node));
-            self.shown.push((Rect::default(), None));
-            self.made_around = None;
+        }
+    }
+
+    pub(super) fn slots_of(&self, group: usize) -> std::ops::Range<usize> {
+        let first = group << self.shift;
+        first..first.saturating_add(1 << self.shift).min(self.slots)
+    }
+
+    pub(super) fn group_count(&self) -> usize {
+        self.groups.len()
+    }
+
+    pub(super) fn is_made(&self, group: usize) -> bool {
+        self.groups[group].is_some()
+    }
+
+    pub(super) fn has_all_made(&self) -> bool {
+        self.unmade_groups == 0
+    }
+
+    #[cfg(test)]
+    pub(super) fn groups_made(&self) -> usize {
+        self.groups.len() - self.unmade_groups
+    }
+
+    pub(super) fn make_group(&mut self, at: usize) {
+        let layer = new_node();
+        let height = self.lowest + at as f64;
+        if height != 0.0 {
+            layer.setZPosition(height);
+        }
+        self.groups[at] = Some(Group {
+            layer,
+            nodes: Vec::new(),
+            hung_nodes: 0,
+            is_hung: false,
+        });
+        self.unmade_groups -= 1;
+        self.fill_group(at);
+    }
+
+    fn fill_group(&mut self, at: usize) {
+        let count = self.slots_of(at).len();
+        if let Some(group) = &mut self.groups[at]
+            && group.nodes.len() < count
+        {
+            group.nodes.resize_with(count, Node::hidden);
+            self.loose.push(at);
+        }
+    }
+
+    pub(super) fn drop_group(&mut self, at: usize) {
+        if let Some(group) = self.groups[at].take() {
+            group.layer.removeFromSuperlayer();
+            self.unmade_groups += 1;
         }
     }
 
     // Core Animation takes note of each change of a layer that is on the screen, so new ones go
     // there when they are done.
     pub(crate) fn attach_new(&mut self) {
-        for slot in self.loose_nodes.drain(..) {
-            let group = self.groups[slot / self.group_size].as_deref();
-            if let (Some(group), Some(node)) = (group, self.nodes[slot].as_deref()) {
-                group.addSublayer(node);
+        for at in self.loose.drain(..) {
+            let Some(group) = &mut self.groups[at] else {
+                continue;
+            };
+            for node in &group.nodes[group.hung_nodes..] {
+                group.layer.addSublayer(&node.layer);
+            }
+            group.hung_nodes = group.nodes.len();
+            if !std::mem::replace(&mut group.is_hung, true) {
+                self.container.addSublayer(&group.layer);
             }
         }
-        for group in self.loose_groups.drain(..) {
-            if let Some(group) = self.groups[group].as_deref() {
-                self.parent.addSublayer(group);
-            }
-        }
-    }
-
-    fn make_group(&mut self, at: usize) {
-        let group = new_node();
-        if self.waits_for_sight {
-            group.setZPosition(at as f64);
-        }
-        for slot in self.slots_of(at) {
-            let node = self.nodes[slot].insert(new_hidden_node());
-            group.addSublayer(node);
-        }
-        self.groups[at] = Some(group);
-        self.loose_groups.push(at);
-        self.unmade_groups -= 1;
-    }
-
-    fn slots_of(&self, group: usize) -> Range<usize> {
-        let first = group.saturating_mul(self.group_size);
-        first..first.saturating_add(self.group_size).min(self.nodes.len())
     }
 
     pub(super) fn animate_stretch(
@@ -245,182 +311,33 @@ impl<S: Copy + PartialEq> Nodes<S> {
         along: Option<(&Track, Timing)>,
         animate_content: impl Fn(&CALayer, &S, &[Rect], Timing),
     ) {
-        for (slot, node) in self.nodes.iter().enumerate() {
-            let Some(node) = node else { continue };
-            let (shown, content) = &self.shown[slot];
+        for (slot, node) in self.iter() {
             let rect = rects.get(slot).copied().unwrap_or_default();
             let (Some((track, timing)), Some(content), true) =
-                (along, content, rect.w.max(rect.h) > 0.0)
+                (along, &node.content, rect.w.max(rect.h) > 0.0)
             else {
-                tracks::stop(node);
-                node.setHidden(is_empty(*shown));
+                tracks::stop(&node.layer);
+                node.layer.setHidden(node.is_hidden);
                 continue;
             };
             let places = track.places().iter();
             let sizes: Vec<Rect> = places.map(|place| stretched(rect, place.stretch)).collect();
             let bounds: Vec<CGRect> = sizes.iter().map(|size| bounds_of(*size)).collect();
-            node.setHidden(false);
-            tracks::play_bounds(node, &bounds, timing);
-            animate_content(node, content, &sizes, timing);
+            node.layer.setHidden(false);
+            tracks::play_bounds(&node.layer, &bounds, timing);
+            animate_content(&node.layer, content, &sizes, timing);
         }
     }
 }
 
-impl Nodes<QuadStyle> {
-    pub(super) fn make_in(
-        &mut self,
-        area: Rect,
-        most: usize,
-        quads: &Store<QuadStyle>,
-        stretch: [f32; 2],
-        colors: &mut ColorCache,
-        stats: &mut SyncStats,
-    ) -> usize {
-        let mut made = 0;
-        for group in 0..self.groups.len() {
-            let slots = self.slots_of(group);
-            let slots = slots.start..slots.end.min(quads.slots());
-            if self.groups[group].is_some() || slots.is_empty() {
-                continue;
-            }
-            let rects = &quads.rects()[slots.clone()];
-            let styles = &quads.styles()[slots.clone()];
-            let is_in_area = |(rect, style): (&Rect, &QuadStyle)| {
-                let around = widened(stretched(*rect, stretch), [style.shadow_margin(); 2]);
-                !is_empty(*rect) && overlap(around, area)
-            };
-            if !rects.iter().zip(styles).any(is_in_area) {
-                continue;
-            }
-            if made == most {
-                break;
-            }
-            made += 1;
-            self.make_group(group);
-            self.place(slots.start, rects, stretch, stats);
-            self.set_styles(slots.start, styles, colors, stats);
-        }
-        made
+impl<S: Copy> Nodes<S> {
+    pub(crate) fn content(&self, slot: usize) -> Option<S> {
+        self.get(slot).and_then(|node| node.content)
     }
 
-    #[cfg(test)]
-    pub(super) fn groups_made(&self) -> usize {
-        self.groups.len() - self.unmade_groups
-    }
-
-    pub(super) fn has_all_made(&self) -> bool {
-        self.unmade_groups == 0
-    }
-
-    pub(super) fn place(
-        &mut self,
-        first: usize,
-        rects: &[Rect],
-        stretch: [f32; 2],
-        stats: &mut SyncStats,
-    ) {
-        for (slot, rect) in (first..).zip(rects) {
-            if self.nodes[slot].is_none() {
-                self.made_around = None;
-                continue;
-            }
-            let rect = stretched(*rect, stretch);
-            let (before, style) = self.shown[slot];
-            self.set_rect(slot, rect, stats);
-            if let Some(style) = style
-                && (before.w, before.h) != (rect.w, rect.h)
-            {
-                boxes::update_size(self.node(slot), &style, before, rect);
-            }
-        }
-    }
-
-    pub(super) fn set_styles(
-        &mut self,
-        first: usize,
-        styles: &[QuadStyle],
-        colors: &mut ColorCache,
-        stats: &mut SyncStats,
-    ) {
-        let is_gradient = |style: &QuadStyle| matches!(style.kind(), QuadKind::Gradient { .. });
-        for (slot, style) in (first..).zip(styles) {
-            let (rect, mut before) = self.shown[slot];
-            if before == Some(*style) || self.nodes[slot].is_none() {
-                continue;
-            }
-            if is_gradient(style) && !before.as_ref().is_some_and(is_gradient) {
-                self.replace_with_gradient(slot);
-                before = None;
-            }
-            boxes::apply_style(self.node(slot), before, style, rect, colors);
-            self.shown[slot].1 = Some(*style);
-            stats.add(0);
-        }
-    }
-
-    fn replace_with_gradient(&mut self, slot: usize) {
-        let gradient = boxes::gradient_layer();
-        gradient.setAnchorPoint(ORIGIN);
-        set_rect(&gradient, self.shown[slot].0);
-        let old = self.nodes[slot].replace(gradient);
-        let group = old.as_ref().and_then(|old| old.superlayer());
-        if let (Some(group), Some(old)) = (group, old) {
-            // SAFETY: the old node is in this layer, and the new one in none.
-            unsafe { group.replaceSublayer_with(&old, self.node(slot)) };
-        }
-    }
-}
-
-impl Nodes<ImageStyle> {
-    pub(super) fn place(
-        &mut self,
-        first: usize,
-        rects: &[Rect],
-        stretch: [f32; 2],
-        stats: &mut SyncStats,
-    ) {
-        for (slot, rect) in (first..).zip(rects) {
-            let rect = stretched(*rect, stretch);
-            let (before, style) = self.shown[slot];
-            self.set_rect(slot, rect, stats);
-            if let Some(style) = style {
-                boxes::update_radius(self.node(slot), style.corner_radius(), before, rect);
-            }
-        }
-    }
-
-    pub(super) fn set_styles(
-        &mut self,
-        first: usize,
-        styles: &[ImageStyle],
-        images: &Images,
-        surfaces: &mut ImageSurfaces,
-        stats: &mut SyncStats,
-    ) {
-        for (slot, style) in (first..).zip(styles) {
-            let (rect, before) = self.shown[slot];
-            if before == Some(*style) {
-                continue;
-            }
-            let node = self.node(slot);
-            surfaces.show(node, style, images);
-            let [before, now] = [before.unwrap_or_default(), *style].map(|style| Rounding {
-                radius: style.corner_radius(),
-                corners: style.rounded(),
-                of: rect,
-            });
-            boxes::set_rounding(node, before, now);
-            node.setMasksToBounds(style.corner_radius() > 0.0);
-            self.shown[slot].1 = Some(*style);
-            stats.add(0);
-        }
-    }
-
-    pub(super) fn reload(&self, images: &Images, surfaces: &mut ImageSurfaces) {
-        for (node, (_, style)) in self.nodes.iter().zip(&self.shown) {
-            if let (Some(node), Some(style)) = (node, style) {
-                surfaces.show(node, style, images);
-            }
+    pub(crate) fn set_content(&mut self, slot: usize, content: Option<S>) {
+        if let Some(node) = self.get_mut(slot) {
+            node.content = content;
         }
     }
 }

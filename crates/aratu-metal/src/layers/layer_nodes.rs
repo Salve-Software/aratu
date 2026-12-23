@@ -8,24 +8,30 @@ use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use super::images::ImageSurfaces;
-use super::nodes::{Nodes, add_node, is_empty, set_rect, widened};
+use super::nodes::{Nodes, is_empty, new_node, set_rect};
 use super::placement::{NodePlacement, play_track, to_affine_transform, to_point};
-use super::sight::sight_of;
+use super::sight::Screen;
 use crate::boxes::{self, ColorCache};
+use crate::pages::Pages;
 use crate::runs::Runs;
 use crate::slide;
 use crate::tracks::Timing;
 
-// In parts of what is in sight, on each side: made at once, and made in the frames that follow.
-const NEAR: f32 = 0.125;
-const AHEAD: [f32; 2] = [1.0, 4.0];
+// In screens on each side of what is in sight: made at once, made in the frames that follow, and
+// let go beyond it.
+pub(super) const NEAR: f32 = 0.125;
+pub(super) const AHEAD: [f32; 2] = [1.0, 4.0];
+pub(super) const KEPT: f32 = 5.0;
+// Above all the groups of boxes, and above those of pictures.
+const PICTURES: f64 = 1e6;
+const TEXT: f64 = 2e6;
 
 pub(super) struct Resources<'a> {
     pub(super) root: &'a CALayer,
     pub(super) images: &'a Images,
     pub(super) surfaces: &'a mut ImageSurfaces,
     pub(super) colors: &'a mut ColorCache,
-    pub(super) screen: Rect,
+    pub(super) screen: Screen,
     pub(super) scale: f32,
 }
 
@@ -33,6 +39,7 @@ pub(super) struct LayerNodes {
     clipper: Option<Retained<CALayer>>,
     clip: Rect,
     container: Retained<CALayer>,
+    is_hung: bool,
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
     pub(super) runs: Runs,
@@ -40,37 +47,48 @@ pub(super) struct LayerNodes {
     stretch: [f32; 2],
     is_stretching: bool,
     placement: NodePlacement,
-    is_misplaced: bool,
-    track_changed: bool,
     is_ahead_of: Option<Rect>,
 }
 
 impl LayerNodes {
-    pub(super) fn new(root: &CALayer) -> Self {
-        let container = add_node(root);
+    pub(super) fn new() -> Self {
+        let container = new_node();
         Self {
-            quads: Nodes::made_in_sight(&container),
-            pictures: Nodes::new(&container),
-            runs: Runs::new(&container),
+            quads: Nodes::made_in_sight(&container, 0.0),
+            pictures: Nodes::new(&container, PICTURES),
+            runs: Runs::new(&container, TEXT),
             container,
+            is_hung: false,
             clipper: None,
             clip: Rect::default(),
             opacity: 1.0,
             stretch: [0.0, 0.0],
             is_stretching: false,
             placement: NodePlacement::ORIGIN,
-            is_misplaced: false,
-            track_changed: false,
             is_ahead_of: None,
         }
     }
 
-    pub(super) fn set_depth(&self, depth: usize) {
-        self.outermost().setZPosition(depth as f64);
+    // Goes there at once, also while what is around slides with the keyboard.
+    pub(super) fn put(&mut self, place: &Placement, root: &CALayer) {
+        self.clip_to(place.clip, root);
+        self.move_to(NodePlacement::new(place, [0.0, 0.0]));
     }
 
-    pub(super) fn track_changed(&self) -> bool {
-        self.track_changed
+    pub(super) fn hang(&mut self, root: &CALayer, depth: usize) {
+        if !std::mem::replace(&mut self.is_hung, true) {
+            self.set_depth(depth);
+            root.addSublayer(self.outermost());
+        }
+    }
+
+    pub(super) fn leave(mut self, pages: &mut Pages) {
+        self.runs.release_all(pages);
+        self.outermost().removeFromSuperlayer();
+    }
+
+    pub(super) fn set_depth(&self, depth: usize) {
+        self.outermost().setZPosition(depth as f64);
     }
 
     pub(super) fn reload_images(&self, images: &Images, surfaces: &mut ImageSurfaces) {
@@ -83,6 +101,17 @@ impl LayerNodes {
     }
 
     #[cfg(test)]
+    pub(super) fn corner_radius(&self, slot: usize) -> f64 {
+        self.quads.node(slot).cornerRadius()
+    }
+
+    #[cfg(test)]
+    pub(super) fn places(&self) -> Vec<[f32; 2]> {
+        let nodes = self.quads.iter();
+        nodes.map(|(_, node)| [node.rect.x, node.rect.y]).collect()
+    }
+
+    #[cfg(test)]
     pub(super) fn groups_made(&self) -> usize {
         self.quads.groups_made()
     }
@@ -90,6 +119,7 @@ impl LayerNodes {
     pub(super) fn sync(
         &mut self,
         layer: &mut Layer,
+        track_changed: bool,
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
@@ -109,12 +139,15 @@ impl LayerNodes {
             self.opacity = layer.opacity();
             self.outermost().setOpacity(self.opacity);
         }
-        self.sync_placement(layer, moved || clipped);
-        if moved && !is_bare(layer) {
+        if moved || clipped {
+            let to = NodePlacement::new(&layer.placement(), [0.0, 0.0]);
+            let before = self.move_to(to);
+            slide::position_changed(&self.container, before.position, to.position);
+        }
+        if moved {
             stats.add(0);
         }
-        self.track_changed = layer.take_track_change();
-        if self.track_changed {
+        if track_changed {
             let clipper = self.clipper.as_deref();
             let track = layer.track();
             play_track(&self.container, clipper, track, resources.scale, [0.0; 2]);
@@ -125,7 +158,7 @@ impl LayerNodes {
         let resized = std::mem::replace(&mut self.stretch, stretch) != stretch;
         self.sync_quads(layer, resized, resources, stats);
         self.sync_pictures(layer, resized, resources, stats);
-        if self.track_changed {
+        if track_changed {
             self.animate_stretch(layer, resources.scale);
         }
         self.quads.attach_new();
@@ -137,43 +170,55 @@ impl LayerNodes {
     }
 
     fn sync_clip(&mut self, layer: &Layer, root: &CALayer) -> f32 {
-        if layer.clip().is_none() && self.clipper.is_none() {
+        let clip = layer.clip();
+        let before = self.clip_to(clip, root);
+        let Some(clipper) = &self.clipper else {
             return 0.0;
-        }
-        let container = &self.container;
-        let clipper = self
-            .clipper
-            .get_or_insert_with(|| insert_clipper(root, container));
-        clipper.setMasksToBounds(layer.clip().is_some());
-        let clip = layer.clip().unwrap_or_default();
-        set_rect(clipper, clip);
-        let before = std::mem::replace(&mut self.clip, clip);
-        slide::rect_changed(clipper, before, clip);
-        clipper.setHidden(layer.track().is_none() && layer.clip().is_some_and(is_empty));
-        slide::lift_between(before, clip)
+        };
+        slide::rect_changed(clipper, before, self.clip);
+        clipper.setHidden(layer.track().is_none() && clip.is_some_and(is_empty));
+        slide::lift_between(before, self.clip)
     }
 
-    fn sync_placement(&mut self, layer: &Layer, changed: bool) {
-        let was_misplaced = std::mem::take(&mut self.is_misplaced);
-        if !changed && !was_misplaced {
-            return;
+    fn clip_to(&mut self, clip: Option<Rect>, root: &CALayer) -> Rect {
+        if clip.is_none() && self.clipper.is_none() {
+            return Rect::default();
         }
-        if is_bare(layer) {
-            self.is_misplaced = true;
-            return;
+        if self.clipper.is_none() {
+            self.clipper = Some(self.insert_clipper(root));
         }
-        let placement = NodePlacement::new(&layer.placement(), [0.0, 0.0]);
-        let before = std::mem::replace(&mut self.placement, placement);
-        if placement.position != before.position {
-            self.container.setPosition(to_point(placement.position));
-            if !was_misplaced {
-                slide::position_changed(&self.container, before.position, placement.position);
-            }
+        let now = clip.unwrap_or_default();
+        if let Some(clipper) = &self.clipper {
+            clipper.setMasksToBounds(clip.is_some());
+            set_rect(clipper, now);
         }
-        if placement.transform != before.transform {
-            let transform = to_affine_transform(placement.transform);
+        std::mem::replace(&mut self.clip, now)
+    }
+
+    fn insert_clipper(&self, root: &CALayer) -> Retained<CALayer> {
+        let clipper = new_node();
+        let container = &self.container;
+        if self.is_hung {
+            clipper.setZPosition(container.zPosition());
+            container.setZPosition(0.0);
+            root.addSublayer(&clipper);
+        }
+        clipper.setOpacity(container.opacity());
+        container.setOpacity(1.0);
+        clipper.addSublayer(container);
+        clipper
+    }
+
+    fn move_to(&mut self, to: NodePlacement) -> NodePlacement {
+        let before = std::mem::replace(&mut self.placement, to);
+        if to.position != before.position {
+            self.container.setPosition(to_point(to.position));
+        }
+        if to.transform != before.transform {
+            let transform = to_affine_transform(to.transform);
             self.container.setAffineTransform(transform);
         }
+        before
     }
 
     fn sync_quads(
@@ -195,10 +240,13 @@ impl LayerNodes {
         if quads.has_all_made() {
             return;
         }
-        if let Some(sight) = sight_of(layer, resources.screen)
-            && !quads.made_around.is_some_and(|made| holds(made, sight))
-        {
-            let near = widened(sight, [NEAR * sight.w, NEAR * sight.h]);
+        let Some(sight) = resources.screen.part_of(layer, 0.0) else {
+            return;
+        };
+        if quads.made_around.is_some_and(|made| holds(made, sight)) {
+            return;
+        }
+        if let Some(near) = resources.screen.part_of(layer, NEAR) {
             let colors = &mut *resources.colors;
             quads.make_in(near, usize::MAX, &layer.quads, stretch, colors, stats);
             quads.made_around = Some(near);
@@ -213,33 +261,28 @@ impl LayerNodes {
         groups_left: &mut usize,
         stats: &mut SyncStats,
     ) -> bool {
-        if self.quads.has_all_made() {
-            return true;
-        }
-        let Some(sight) = sight_of(layer, resources.screen) else {
+        let screen = &resources.screen;
+        let Some(sight) = screen.part_of(layer, 0.0) else {
             return true;
         };
         if self.is_ahead_of.is_some_and(|ahead| holds(ahead, sight)) {
             return true;
         }
-        for screens in AHEAD {
-            let area = widened(sight, [screens * sight.w, screens * sight.h]);
+        let areas = AHEAD.map(|screens| screen.part_of(layer, screens));
+        for area in areas.into_iter().flatten() {
             let colors = &mut *resources.colors;
-            let made = (self.quads).make_in(
-                area,
-                *groups_left,
-                &layer.quads,
-                self.stretch,
-                colors,
-                stats,
-            );
+            let (quads, stretch) = (&layer.quads, self.stretch);
+            let made = (self.quads).make_in(area, *groups_left, quads, stretch, colors, stats);
             self.quads.attach_new();
             *groups_left -= made;
-            if *groups_left == 0 {
+            if *groups_left == 0 && !self.quads.has_all_made() {
                 return false;
             }
         }
-        self.is_ahead_of = Some(widened(sight, [sight.w, sight.h]));
+        if let Some(kept) = screen.part_of(layer, KEPT) {
+            (self.quads).drop_outside(kept, &layer.quads, self.stretch);
+        }
+        self.is_ahead_of = areas[0];
         true
     }
 
@@ -287,18 +330,4 @@ impl LayerNodes {
 
 fn holds(outer: Rect, inner: Rect) -> bool {
     outer.union(inner) == outer
-}
-
-fn is_bare(layer: &Layer) -> bool {
-    layer.quads.is_empty() && layer.pictures.is_empty() && layer.glyphs.is_empty()
-}
-
-fn insert_clipper(root: &CALayer, container: &CALayer) -> Retained<CALayer> {
-    let clipper = add_node(root);
-    clipper.setZPosition(container.zPosition());
-    clipper.setOpacity(container.opacity());
-    container.setZPosition(0.0);
-    container.setOpacity(1.0);
-    clipper.addSublayer(container);
-    clipper
 }

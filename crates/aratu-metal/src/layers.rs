@@ -1,12 +1,15 @@
 //! A scene shown with Core Animation.
 
+mod box_nodes;
 mod images;
 mod layer_nodes;
 pub(crate) mod nodes;
 pub(crate) mod placement;
+mod scene_layer;
 mod sight;
 
 use std::rc::Rc;
+use std::time::Instant;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
 use aratu_scene::{Atlas, Images, Layer, Rect, Rgba, Scene};
@@ -21,9 +24,10 @@ use crate::host::host_layer;
 use crate::native_views::SceneView;
 use crate::pages::Pages;
 use images::ImageSurfaces;
-use layer_nodes::{LayerNodes, Resources};
+use layer_nodes::Resources;
 use nodes::ORIGIN;
-use sight::EVERYWHERE;
+use scene_layer::SceneLayer;
+use sight::{EVERYWHERE, Screen};
 
 // A frame that writes more than this has enough to do.
 const MAX_CALM_WRITES: u32 = 64;
@@ -34,7 +38,7 @@ const GROUPS_AHEAD_PER_FRAME: usize = 8;
 pub struct LayerTree {
     root: Retained<CALayer>,
     view: Option<Rc<SceneView>>,
-    layers: Vec<LayerNodes>,
+    layers: Vec<SceneLayer>,
     order: Vec<usize>,
     colors: ColorCache,
     pages: Pages,
@@ -120,72 +124,57 @@ impl LayerTree {
         let (layers, atlas, images) = scene.split_mut();
         self.reload_images(images);
 
-        let screen = self.screen();
-        let mut pending_texels = 0;
+        let mut resources = Resources {
+            root: &self.root,
+            images,
+            surfaces: &mut self.images,
+            colors: &mut self.colors,
+            screen: screen_of(&self.root),
+            scale,
+        };
+        let mut texels = 0;
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {
-                self.layers.push(LayerNodes::new(&self.root));
+                self.layers.push(SceneLayer::default());
                 layer.invalidate();
             }
-            let mut resources = Resources {
-                root: &self.root,
-                images,
-                surfaces: &mut self.images,
-                colors: &mut self.colors,
-                screen,
-                scale,
-            };
-            let nodes = &mut self.layers[index];
-            nodes.sync(layer, &mut resources, &mut stats);
-            pending_texels += (nodes.runs).plan(&mut layer.glyphs, &mut self.pages, scale);
+            let shown = &mut self.layers[index];
+            texels += shown.sync(layer, &mut resources, &mut self.pages, &mut stats);
         }
-        self.make_ahead(layers, images, screen, scale, &mut stats);
-        self.show_text(layers, atlas, scale, pending_texels, &mut stats);
+        let is_calm = stats.writes <= MAX_CALM_WRITES;
+        let mut groups_left = if is_calm { GROUPS_AHEAD_PER_FRAME } else { 0 };
+        self.is_ahead = true;
+        for (shown, layer) in self.layers.iter_mut().zip(&mut *layers) {
+            let (left, pages) = (&mut groups_left, &mut self.pages);
+            let (is_done, more) = shown.make_ahead(layer, &mut resources, pages, left, &mut stats);
+            self.is_ahead &= is_done;
+            texels += more;
+        }
+        self.show_text(layers, atlas, scale, texels, &mut stats);
         if reordered {
             for (depth, &index) in self.order.iter().enumerate() {
                 self.layers[index].set_depth(depth);
             }
+        }
+        for shown in &mut self.layers {
+            shown.hang(&self.root);
         }
         self.place_native_views(layers, scale);
         CATransaction::commit();
         stats
     }
 
-    fn make_ahead(
-        &mut self,
-        layers: &[Layer],
-        images: &Images,
-        screen: Rect,
-        scale: f32,
-        stats: &mut SyncStats,
-    ) {
-        let is_calm = stats.writes <= MAX_CALM_WRITES;
-        let mut groups_left = if is_calm { GROUPS_AHEAD_PER_FRAME } else { 0 };
-        self.is_ahead = true;
-        for (nodes, layer) in self.layers.iter_mut().zip(layers) {
-            let mut resources = Resources {
-                root: &self.root,
-                images,
-                surfaces: &mut self.images,
-                colors: &mut self.colors,
-                screen,
-                scale,
-            };
-            self.is_ahead &= nodes.make_ahead(layer, &mut resources, &mut groups_left, stats);
+    pub(crate) fn drop_blank(&mut self) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        for shown in &mut self.layers {
+            shown.drop_if_blank(&mut self.pages);
         }
+        CATransaction::commit();
     }
 
     pub(crate) fn wants_frame(&self) -> bool {
         !self.is_ahead
-    }
-
-    fn screen(&self) -> Rect {
-        let CGSize { width, height } = self.root.bounds().size;
-        if width > 0.0 && height > 0.0 {
-            Rect::new(0.0, 0.0, width as f32, height as f32)
-        } else {
-            EVERYWHERE
-        }
     }
 
     fn begin_text(&mut self, atlas: &mut Atlas) {
@@ -227,12 +216,18 @@ impl LayerTree {
         stats: &mut SyncStats,
     ) {
         let pages = &mut self.pages;
-        for (nodes, layer) in self.layers.iter_mut().zip(layers) {
-            let glyphs = &layer.glyphs;
-            (nodes.runs).show(glyphs, atlas, pages, scale, &mut pending_texels, stats);
+        for (shown, layer) in self.layers.iter_mut().zip(layers) {
+            if let Some(nodes) = &mut shown.nodes {
+                let glyphs = &layer.glyphs;
+                (nodes.runs).show(glyphs, atlas, pages, scale, &mut pending_texels, stats);
+            }
         }
         if let Some(closed) = pages.end_sync() {
-            for nodes in &mut self.layers {
+            for nodes in self
+                .layers
+                .iter_mut()
+                .filter_map(|shown| shown.nodes.as_mut())
+            {
                 nodes.runs.move_off_page(closed, pages);
             }
         }
@@ -244,10 +239,23 @@ impl LayerTree {
         };
         for (depth, &index) in self.order.iter().enumerate() {
             if let Some(frame) = layers[index].native_view() {
-                let track_changed = self.layers[index].track_changed();
+                let track_changed = self.layers[index].track_changed;
                 view.place(&frame, &layers[index], depth, track_changed, scale);
             }
         }
+    }
+}
+
+fn screen_of(root: &CALayer) -> Screen {
+    let CGSize { width, height } = root.bounds().size;
+    let rect = if width > 0.0 && height > 0.0 {
+        Rect::new(0.0, 0.0, width as f32, height as f32)
+    } else {
+        EVERYWHERE
+    };
+    Screen {
+        rect,
+        now: Instant::now(),
     }
 }
 
@@ -327,6 +335,15 @@ impl WindowRenderer for LayerBackend {
     }
 
     fn present(&mut self) {}
+
+    fn enter_idle(&mut self) -> bool {
+        self.tree.drop_blank();
+        false
+    }
+
+    fn free_memory(&mut self) {
+        self.tree.drop_blank();
+    }
 }
 
 #[cfg(test)]
@@ -335,8 +352,10 @@ mod tests {
 
     use aratu_scene::{GlyphStyle, Image, ImageStyle, Placement, QuadStyle, Track};
 
+    use super::layer_nodes::LayerNodes;
     use super::nodes::bounds_of;
     use super::*;
+    use crate::runs::Runs;
 
     fn write(scene: &mut Scene, layer: aratu_scene::LayerId, text: &str, at: [f32; 2]) {
         for (index, letter) in text.char_indices() {
@@ -361,7 +380,7 @@ mod tests {
         for down in 1..=3 {
             scene[layer].set_offset([0.0, 10.0 * down as f32]);
             tree.sync(&mut scene, 1.0);
-            assert_eq!(tree.layers[0].position(), [0.0, 0.0], "nothing to move");
+            assert!(tree.layers[0].nodes.is_none(), "nothing to move");
         }
 
         let style = QuadStyle::fill(Rgba::BLACK);
@@ -369,7 +388,13 @@ mod tests {
             .quads
             .insert(Rect::new(0.0, 0.0, 10.0, 10.0), style);
         tree.sync(&mut scene, 1.0);
-        assert_eq!(tree.layers[0].position(), [0.0, 30.0]);
+        let nodes = tree.layers[0].nodes.as_ref().expect("a box to show");
+        assert_eq!(nodes.position(), [0.0, 30.0]);
+    }
+
+    fn groups_made(tree: &LayerTree) -> usize {
+        let nodes = tree.layers[0].nodes.as_ref();
+        nodes.map_or(0, LayerNodes::groups_made)
     }
 
     fn long_page(rows: u16) -> (Scene, aratu_scene::LayerId, LayerTree) {
@@ -389,11 +414,11 @@ mod tests {
     fn a_long_page_has_nodes_for_what_is_in_sight() {
         let (mut scene, layer, mut tree) = long_page(16 * 100);
         tree.sync(&mut scene, 1.0);
-        assert_eq!(tree.layers[0].groups_made(), 2, "20 rows and a few more");
+        assert_eq!(groups_made(&tree), 2, "20 rows and a few more");
 
         scene[layer].set_offset([0.0, -8_000.0]);
         tree.sync(&mut scene, 1.0);
-        assert_eq!(tree.layers[0].groups_made(), 2 + 3, "50 to 52");
+        assert_eq!(groups_made(&tree), 2 + 3, "50 to 52");
     }
 
     #[test]
@@ -402,18 +427,150 @@ mod tests {
         tree.sync(&mut scene, 1.0);
         let mut frames = 0;
         while tree.wants_frame() {
-            let before = tree.layers[0].groups_made();
+            let before = groups_made(&tree);
             tree.sync(&mut scene, 1.0);
-            assert!(tree.layers[0].groups_made() <= before + GROUPS_AHEAD_PER_FRAME);
+            assert!(groups_made(&tree) <= before + GROUPS_AHEAD_PER_FRAME);
             frames += 1;
             assert!(frames < 10, "it goes on for ever");
         }
-        let made = tree.layers[0].groups_made();
+        let made = groups_made(&tree);
         assert_eq!(made, 7, "a thousand points down");
 
         scene[layer].set_offset([0.0, -100.0]);
         tree.sync(&mut scene, 1.0);
-        assert!(!tree.wants_frame() && tree.layers[0].groups_made() == made);
+        assert!(!tree.wants_frame() && groups_made(&tree) == made);
+    }
+
+    fn cards(count: u16) -> (Scene, Vec<aratu_scene::LayerId>, LayerTree) {
+        let mut scene = Scene::new();
+        let place = |scene: &mut Scene| {
+            let layer = scene.push_layer();
+            scene[layer].set_clip(Some(Rect::new(0.0, 0.0, 100.0, 200.0)));
+            layer
+        };
+        let layers: Vec<_> = (0..count).map(|_| place(&mut scene)).collect();
+        for (row, layer) in (0..count).zip(&layers) {
+            let rect = Rect::new(0.0, 100.0 * f32::from(row), 100.0, 90.0);
+            let style = QuadStyle::fill(Rgba::rgb(9, 9, 9));
+            scene[*layer].quads.insert(rect, style);
+        }
+        let tree = LayerTree::new();
+        tree.resize(bounds_of(Rect::new(0.0, 0.0, 100.0, 200.0)));
+        (scene, layers, tree)
+    }
+
+    fn shown(tree: &LayerTree) -> Vec<usize> {
+        let layers = tree.layers.iter().enumerate();
+        let shown = layers.filter(|(_, layer)| layer.nodes.is_some());
+        shown.map(|(at, _)| at).collect()
+    }
+
+    fn sublayers(tree: &LayerTree) -> usize {
+        // SAFETY: nothing changes the layers while they are counted.
+        let all = unsafe { tree.root().sublayers() };
+        all.map_or(0, |all| all.len())
+    }
+
+    #[test]
+    fn a_layer_is_in_core_animation_while_it_is_near_the_screen() {
+        let (mut scene, layers, mut tree) = cards(100);
+        let before = sublayers(&tree);
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(
+            shown(&tree),
+            [0, 1, 2, 3],
+            "two in sight, and a screen more"
+        );
+        assert_eq!(sublayers(&tree), before + 4, "nothing for the others");
+
+        for layer in &layers {
+            scene[*layer].set_offset([0.0, -5_000.0]);
+        }
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(
+            shown(&tree),
+            [48, 49, 50, 51, 52, 53],
+            "the others were let go"
+        );
+    }
+
+    #[test]
+    fn a_layer_changed_out_of_sight_comes_as_it_is_then() {
+        let (mut scene, layers, mut tree) = cards(30);
+        tree.sync(&mut scene, 1.0);
+        let last = layers[29];
+        let [_, moved] = [50.0, 60.0].map(|x| {
+            let rect = Rect::new(x, 2_900.0, 40.0, 90.0);
+            let style = QuadStyle::fill(Rgba::WHITE);
+            let quad = scene[last].quads.insert(rect, style);
+            tree.sync(&mut scene, 1.0);
+            quad
+        });
+        scene[last].quads.set_position(moved, 5.0, 2_910.0);
+        scene[last].set_opacity(0.5);
+        tree.sync(&mut scene, 1.0);
+        assert!(!scene.is_dirty(), "though nothing of it was shown");
+        for layer in &layers {
+            scene[*layer].set_offset([0.0, -2_800.0]);
+        }
+        tree.sync(&mut scene, 1.0);
+        let nodes = tree.layers[29].nodes.as_ref().expect("in sight now");
+        assert_eq!(nodes.position(), [0.0, -2_800.0]);
+        assert_eq!(
+            nodes.places(),
+            [[0.0, 2_900.0], [50.0, 2_900.0], [5.0, 2_910.0]]
+        );
+    }
+
+    #[test]
+    fn an_empty_layer_keeps_its_nodes_until_the_app_rests() {
+        let (mut scene, layers, mut tree) = cards(2);
+        let before = sublayers(&tree);
+        tree.sync(&mut scene, 1.0);
+        for layer in layers {
+            scene.remove_layer(layer);
+        }
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(shown(&tree), [0, 1], "what comes next may use them");
+        tree.drop_blank();
+        assert_eq!(shown(&tree), [0; 0]);
+        assert_eq!(sublayers(&tree), before);
+    }
+
+    #[test]
+    fn a_square_box_in_the_place_of_a_round_one_is_square() {
+        let (mut scene, _, mut tree) = cards(0);
+        let radius = |tree: &LayerTree| {
+            let nodes = tree.layers[0].nodes.as_ref().expect("a box to show");
+            nodes.corner_radius(0)
+        };
+        let rect = Rect::new(0.0, 0.0, 50.0, 50.0);
+        let square = QuadStyle::fill(Rgba::BLACK);
+        let layer = scene.push_layer();
+        scene[layer].quads.insert(rect, square.radius(3.0));
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(radius(&tree), 3.0);
+
+        scene.remove_layer(layer);
+        tree.sync(&mut scene, 1.0);
+        let layer = scene.push_layer();
+        let quad = scene[layer].quads.insert(Rect::default(), square);
+        tree.sync(&mut scene, 1.0);
+        scene[layer].quads.set_rect(quad, rect);
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(radius(&tree), 0.0);
+    }
+
+    #[test]
+    fn boxes_far_behind_are_let_go() {
+        let (mut scene, layer, mut tree) = long_page(16 * 1_000);
+        let mut most = 0;
+        for step in 0..600_u16 {
+            scene[layer].set_offset([0.0, -100.0 * f32::from(step)]);
+            tree.sync(&mut scene, 1.0);
+            most = most.max(groups_made(&tree));
+        }
+        assert!((8..=16).contains(&most), "{most} groups of 160 points");
     }
 
     #[test]
@@ -426,7 +583,7 @@ mod tests {
         let track = Track::new(Instant::now(), Duration::from_secs(1), places);
         scene.play_track(layer, track);
         tree.sync(&mut scene, 1.0);
-        assert!(tree.layers[0].groups_made() >= 5_000 / 160);
+        assert!(groups_made(&tree) >= 5_000 / 160);
     }
 
     #[test]
@@ -445,6 +602,10 @@ mod tests {
         assert!(stats.writes > 0);
     }
 
+    fn runs(tree: &LayerTree) -> &Runs {
+        &tree.layers[0].nodes.as_ref().expect("text to show").runs
+    }
+
     #[test]
     fn text_takes_a_node_per_run_and_keeps_it_while_the_run_stays() {
         let mut scene = Scene::new();
@@ -460,12 +621,8 @@ mod tests {
         let mut tree = LayerTree::new();
 
         tree.sync(&mut scene, 1.0);
-        assert_eq!(
-            tree.layers[0].runs.run_count(),
-            4,
-            "a wide gap in the second"
-        );
-        let made = tree.layers[0].runs.node_count();
+        assert_eq!(runs(&tree).run_count(), 4, "a wide gap in the second");
+        let made = runs(&tree).node_count();
 
         let last = scene[layer].glyphs.len() - 1;
         let glyphs = &mut scene[layer].glyphs;
@@ -473,8 +630,8 @@ mod tests {
         glyphs.remove(id);
         let stats = tree.sync(&mut scene, 1.0);
         assert_eq!(scene[layer].glyphs.len(), last);
-        assert_eq!(tree.layers[0].runs.run_count(), 4);
-        assert_eq!(tree.layers[0].runs.node_count(), made, "no node more");
+        assert_eq!(runs(&tree).run_count(), 4);
+        assert_eq!(runs(&tree).node_count(), made, "no node more");
         assert!(stats.writes <= 3, "one run changed: {}", stats.writes);
     }
 

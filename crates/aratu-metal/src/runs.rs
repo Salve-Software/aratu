@@ -2,6 +2,7 @@
 
 use aratu_render::SyncStats;
 use aratu_scene::{Atlas, GlyphStyle, PAGE_SLOTS, Rect, Store};
+use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use crate::layers::nodes::Nodes;
@@ -91,9 +92,9 @@ impl Runs {
         &mut self.nodes.lift
     }
 
-    pub(crate) fn new(container: &CALayer) -> Self {
+    pub(crate) fn new(container: &Retained<CALayer>, lowest: f64) -> Self {
         Self {
-            nodes: Nodes::ungrouped(container),
+            nodes: Nodes::ungrouped(container, lowest),
             pages: Vec::new(),
             free_nodes: Vec::new(),
             blank_nodes: Vec::new(),
@@ -217,6 +218,14 @@ impl Runs {
             }
         }
         self.nodes.attach_new();
+    }
+
+    pub(crate) fn release_all(&mut self, pages: &mut Pages) {
+        for node in 0..self.nodes.len() {
+            if let Some(picture) = self.nodes.content(node) {
+                pages.release(picture);
+            }
+        }
     }
 
     pub(crate) fn move_off_page(&mut self, page: usize, pages: &mut Pages) {

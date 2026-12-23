@@ -344,6 +344,7 @@ impl WindowRenderer for AdaptiveBackend {
             (Mode::Surface, Some(surface)) => surface.enter_idle(),
             _ => {
                 self.drop_surface();
+                self.tree.drop_blank();
                 false
             }
         }
@@ -354,6 +355,7 @@ impl WindowRenderer for AdaptiveBackend {
             surface.free_memory();
         } else {
             self.drop_surface();
+            self.tree.drop_blank();
         }
     }
 }

@@ -1,35 +1,87 @@
-//! The part of a layer that is in sight, now and along its track.
+//! What of a layer is in sight, now and along its track.
 
 use std::time::Instant;
 
 use aratu_scene::{Layer, Placement, Rect};
 
-pub(super) const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 2e9, 2e9);
+use super::nodes::{is_empty, stretched};
 
-pub(super) fn sight_of(layer: &Layer, screen: Rect) -> Option<Rect> {
-    let track = layer.track().filter(|track| Instant::now() < track.end());
-    let Some(track) = track else {
-        return seen_at(&layer.placement(), screen);
-    };
-    let places = track.places();
-    if places.iter().any(|place| place.stretch != [0.0, 0.0]) {
-        return Some(EVERYWHERE);
-    }
-    let seen = places.iter().filter_map(|place| seen_at(place, screen));
-    seen.reduce(Rect::union)
+pub(super) const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 2e9, 2e9);
+// A layer with more slots than this may be anywhere, as looking at each would take longer.
+const MAX_SLOTS_LOOKED_AT: usize = 256;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Screen {
+    pub(super) rect: Rect,
+    pub(super) now: Instant,
 }
 
-fn seen_at(place: &Placement, screen: Rect) -> Option<Rect> {
-    if place.opacity <= 0.0 {
-        return None;
+pub(super) fn overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+pub(super) fn widened(rect: Rect, [aside, up]: [f32; 2]) -> Rect {
+    Rect::new(
+        rect.x - aside,
+        rect.y - up,
+        rect.w + 2.0 * aside,
+        rect.h + 2.0 * up,
+    )
+}
+
+pub(super) fn is_transparent(layer: &Layer, now: Instant) -> bool {
+    let places = layer.placements_from(now);
+    places.iter().all(|place| place.opacity <= 0.0)
+}
+
+impl Screen {
+    // In the coordinates of the layer, with this many screens more on each side.
+    pub(super) fn part_of(&self, layer: &Layer, around: f32) -> Option<Rect> {
+        let places = layer.placements_from(self.now);
+        let stretches = |place: &Placement| place.stretch != [0.0, 0.0];
+        if places.len() > 1 && places.iter().any(stretches) {
+            return Some(EVERYWHERE);
+        }
+        let seen = places
+            .iter()
+            .filter_map(|place| self.part_at(place, around));
+        seen.reduce(Rect::union)
     }
-    let through = match place.clip {
-        Some(clip) => clip.intersection(screen)?,
-        None => screen,
-    };
-    let seen = place.transform.bounds_before(through)?;
-    let [x, y] = place.offset;
-    Some(seen.at(seen.x - x, seen.y - y))
+
+    fn part_at(&self, place: &Placement, around: f32) -> Option<Rect> {
+        let more = [around * self.rect.w, around * self.rect.h];
+        let screen = widened(self.rect, more);
+        let through = match place.clip {
+            Some(clip) => widened(clip, more).intersection(screen)?,
+            None => screen,
+        };
+        let seen = place.transform.bounds_before(through)?;
+        let [x, y] = place.offset;
+        Some(seen.at(seen.x - x, seen.y - y))
+    }
+}
+
+pub(super) fn content_of(layer: &Layer) -> Rect {
+    let Layer {
+        quads,
+        pictures,
+        glyphs,
+        ..
+    } = layer;
+    if quads.slots() + pictures.slots() + glyphs.slots() > MAX_SLOTS_LOOKED_AT {
+        return EVERYWHERE;
+    }
+    let boxes = quads.rects().iter().zip(quads.styles());
+    let boxes = boxes.map(|(rect, style)| (*rect, style.shadow_margin()));
+    let others = pictures.rects().iter().chain(glyphs.rects());
+    let all = boxes.chain(others.map(|rect| (*rect, 0.0)));
+    let filled = all.filter(|(rect, _)| !is_empty(*rect));
+    let areas = filled.map(|(rect, margin)| widened(rect, [margin; 2]));
+    areas.reduce(Rect::union).unwrap_or_default()
+}
+
+pub(super) fn is_content_in(content: Rect, layer: &Layer, area: Rect) -> bool {
+    overlap(stretched(content, layer.stretch()), area)
 }
 
 #[cfg(test)]
@@ -40,13 +92,18 @@ mod tests {
 
     use super::*;
 
-    const SCREEN: Rect = Rect::new(0.0, 0.0, 100.0, 200.0);
-
-    fn seen(place: Placement) -> Option<Rect> {
+    fn seen(place: Placement, around: f32) -> Option<Rect> {
         let mut scene = Scene::new();
         let layer = scene.push_layer();
         scene[layer].place(place);
-        sight_of(&scene[layer], SCREEN)
+        screen().part_of(&scene[layer], around)
+    }
+
+    fn screen() -> Screen {
+        Screen {
+            rect: Rect::new(0.0, 0.0, 100.0, 200.0),
+            now: Instant::now(),
+        }
     }
 
     #[test]
@@ -56,17 +113,25 @@ mod tests {
             clip: Some(Rect::new(0.0, 50.0, 100.0, 500.0)),
             ..Placement::default()
         };
-        assert_eq!(seen(place), Some(Rect::new(0.0, 350.0, 100.0, 150.0)));
+        assert_eq!(seen(place, 0.0), Some(Rect::new(0.0, 350.0, 100.0, 150.0)));
         let transform = Transform::around([0.0, 0.0], 0.5, 0.0);
         let small = Placement { transform, ..place };
-        assert_eq!(seen(small), Some(Rect::new(0.0, 400.0, 200.0, 300.0)));
-        let faded = Placement {
-            opacity: 0.0,
-            ..place
-        };
-        assert_eq!(seen(faded), None);
+        assert_eq!(seen(small, 0.0), Some(Rect::new(0.0, 400.0, 200.0, 300.0)));
         let clip = Some(Rect::new(0.0, 200.0, 100.0, 50.0));
-        assert_eq!(seen(Placement { clip, ..place }), None);
+        assert_eq!(seen(Placement { clip, ..place }, 0.0), None);
+    }
+
+    #[test]
+    fn a_page_beside_the_screen_is_within_a_screen_of_it() {
+        let place = Placement {
+            offset: [100.0, 0.0],
+            clip: Some(Rect::new(100.0, 0.0, 100.0, 200.0)),
+            ..Placement::default()
+        };
+        assert_eq!(seen(place, 0.0), None);
+        let near = seen(place, 1.0).expect("a part of it");
+        let page = Rect::new(0.0, 0.0, 100.0, 200.0);
+        assert_eq!(near.union(page), near, "all of the page");
     }
 
     #[test]
@@ -79,7 +144,7 @@ mod tests {
         });
         let track = Track::new(Instant::now(), Duration::from_secs(5), places);
         scene.play_track(layer, track);
-        let seen = sight_of(&scene[layer], SCREEN);
+        let seen = screen().part_of(&scene[layer], 0.0);
         assert_eq!(seen, Some(Rect::new(0.0, 0.0, 100.0, 1_100.0)));
     }
 }
