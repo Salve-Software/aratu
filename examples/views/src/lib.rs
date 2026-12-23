@@ -85,3 +85,5 @@ fn paragraphs(count: usize) -> String {
     let start = format!("{head}<body style='{style}'>");
     iter::once(start).chain(lines).collect()
 }
+
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
