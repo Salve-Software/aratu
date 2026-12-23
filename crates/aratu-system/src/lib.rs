@@ -1,15 +1,9 @@
-//! What an app asks of the system without a permission: links, sharing, the clipboard, photos, its
-//! directories and values kept on the disk. Linux and Windows have only links and directories.
+//! What an app asks of the system: links, sharing, the clipboard, photos, its directories and
+//! values kept on the disk. Nothing here needs a permission; the crates that do share
+//! `Permission`. Linux and Windows have only links and directories.
 #![cfg_attr(
     target_vendor = "apple",
     expect(unsafe_code, reason = "UIKit and AppKit are Objective-C")
-)]
-#![cfg_attr(
-    target_os = "android",
-    allow(
-        clippy::missing_const_for_thread_local,
-        reason = "the macro expands to it where thread locals are not native"
-    )
 )]
 
 #[cfg(target_os = "android")]
@@ -23,6 +17,7 @@ mod directories;
 mod ios;
 #[cfg(target_os = "macos")]
 mod macos;
+mod permission;
 mod persisted;
 #[cfg(target_os = "ios")]
 mod photo_picker;
@@ -44,6 +39,9 @@ pub use directories::{cache_directory, data_directory};
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
 pub use ios::present;
+pub use permission::{Permission, answer_requests_with, open_settings};
+#[doc(hidden)]
+pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
 
 /// Opens an address in the browser, or in the app that has its scheme.

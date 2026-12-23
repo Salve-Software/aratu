@@ -35,6 +35,10 @@ pub(crate) fn open_url(url: &str) {
     }
 }
 
+pub(crate) fn open_settings() {
+    open_url("app-settings:");
+}
+
 /// Shows a view controller over everything, for the crates with other services.
 pub fn present(shown: &AnyObject) {
     let on_done: Option<&DynBlock<dyn Fn()>> = None;

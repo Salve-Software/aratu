@@ -15,6 +15,10 @@ pub(crate) fn open_url(url: &str) {
     call(jni_str!("openUrl"), url);
 }
 
+pub(crate) fn open_settings() {
+    aratu_android::open_settings();
+}
+
 pub(crate) fn share_text(text: &str) {
     call(jni_str!("shareText"), text);
 }

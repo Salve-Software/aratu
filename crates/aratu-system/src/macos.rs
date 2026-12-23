@@ -26,6 +26,10 @@ pub(crate) fn open_url(url: &str) {
     };
 }
 
+pub(crate) fn open_settings() {
+    open_url("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension");
+}
+
 pub(crate) fn share_text(text: &str) {
     share(&apple::text_items(text));
 }

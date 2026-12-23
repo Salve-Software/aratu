@@ -19,6 +19,8 @@ pub(crate) fn open_url(url: &str) {
     }
 }
 
+pub(crate) fn open_settings() {}
+
 pub(crate) fn share_text(_text: &str) {}
 
 pub(crate) fn share_file(_path: &Path) {}
