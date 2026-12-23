@@ -320,8 +320,9 @@ impl<A: App> Session<A> {
             return FrameOutcome::Finished;
         }
         let playing = self.scene.is_playing() && !renderer.plays_tracks();
+        let wanted = self.requests.frame || renderer.wants_frame();
         FrameOutcome::Drawn {
-            more: animating || playing || self.requests.frame || self.scene.is_dirty(),
+            more: animating || playing || wanted || self.scene.is_dirty(),
         }
     }
 }

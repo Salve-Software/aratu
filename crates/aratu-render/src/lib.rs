@@ -116,6 +116,11 @@ pub trait WindowRenderer {
         false
     }
 
+    /// Returns whether it needs another frame, to prepare what may come in sight.
+    fn wants_frame(&self) -> bool {
+        false
+    }
+
     /// Returns whether layout changes can be animated along with the platform's keyboard.
     fn follows_animations(&self) -> bool {
         false

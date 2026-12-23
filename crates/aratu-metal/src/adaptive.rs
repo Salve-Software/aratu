@@ -259,6 +259,10 @@ impl WindowRenderer for AdaptiveBackend {
         self.mode == Mode::Layers
     }
 
+    fn wants_frame(&self) -> bool {
+        self.mode == Mode::Layers && self.tree.wants_frame()
+    }
+
     fn follows_animations(&self) -> bool {
         self.mode == Mode::Layers
     }

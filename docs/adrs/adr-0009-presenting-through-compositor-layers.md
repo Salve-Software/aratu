@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.7
+**Version:** 1.8
 
 ---
 
@@ -167,14 +167,14 @@ surfaces, for as long as no frame came: frames were what was counted.
 
 The shell now tells the renderer a second after the last frame. A scene small enough goes back to
 layers with one more frame, and a second later Metal goes, with all it held. A scene too large for
-layers keeps the surface it shows and lets go of the others. Surfaces are made as frames ask for them,
-up to three, so a frame alone has one.
+layers keeps the surface it shows and lets go of the others. Surfaces are made as frames ask for
+them, up to three, so a frame alone has one.
 
 The first pass of a process takes over 10 ms. The thread that makes the pipelines draws nothing with
 each of them, 16 pixels wide, and waits for it, so the first frame on Metal is not that late.
 
-Footprint of a process with a view of 2,000 by 1,500 pixels, whose surfaces take 12 MB each, at 8 ms a
-frame (`crates/aratu-metal/tests/rest.rs`, M4, macOS 26.6.2, `--release`), MB:
+Footprint of a process with a view of 2,000 by 1,500 pixels, whose surfaces take 12 MB each, at 8 ms
+a frame (`crates/aratu-metal/tests/rest.rs`, M4, macOS 26.6.2, `--release`), MB:
 
 | | 1,000 boxes | 10,000 boxes |
 | --- | ---: | ---: |
@@ -187,18 +187,41 @@ The next time it is busy, Metal is made on that thread again, in some 16 ms, whi
 ### Nothing is copied on the GPU (version 1.7)
 
 The driver makes its 40 MB of regions once for render passes and once more for copies and compute
-(`docs/benchmarks/2026-12-22-metal-memory.md`). A frame that began while the one before was on the GPU
-wrote its columns through a copy encoder, and so held 50 MB more from then on, or far more with frames
-that overlap for long.
+(`docs/benchmarks/2026-12-22-metal-memory.md`). A frame that began while the one before was on the
+GPU wrote its columns through a copy encoder, and so held 50 MB more from then on, or far more with
+frames that overlap for long.
 
-Memory is shared with the GPU, so the CPU can do it. A buffer of columns that a frame in flight reads is
-swapped for a spare copy, which first receives the pages of 4 KB written since it was last in use. The
-copies are cached memory: write-combined memory is six times slower to read. A spare goes after 240
-frames without need.
+Memory is shared with the GPU, so the CPU can do it. A buffer of columns that a frame in flight
+reads is swapped for a spare copy, which first receives the pages of 4 KB written since it was last
+in use. The copies are cached memory: write-combined memory is six times slower to read. A spare
+goes after 240 frames without need.
 
 A surface also counts as busy until the frame drawn into it is done. The system does not say so: a
-surface that only the GPU uses is not "in use". Frames piled up behind a slow GPU, and one could draw
-over the surface on the screen.
+surface that only the GPU uses is not "in use". Frames piled up behind a slow GPU, and one could
+draw over the surface on the screen.
+
+### Boxes become layers as they come in sight (version 1.8)
+
+A plain page made a layer for each of its boxes, however far down, and a new `CALayer` costs some 18
+µs by the end of its first commit. Text and pictures were already left out of the scene there
+(ADR-0040), but boxes are not, since a draw call takes thousands of them for nothing.
+
+Nodes are in groups of 16. A group is made when one of its boxes is in sight, or an eighth of a
+screen from it, in the commit that brings it there, so nothing shows late. For a layer on a track,
+that is all that its way goes past. What is up to four screens away is made in the frames that
+follow, nearest first, eight groups in each frame that has little else to do, which takes 1 to 2 ms.
+A fling then finds most of its way made. `WindowRenderer::wants_frame` asks for those frames.
+
+xplat-benchmarks in the iOS 27.0 simulator, size L, ms. Runs one after the other, with text shown as
+images in both (ADR-0035):
+
+| | Work of the frame that mounts it, before | after | Mount, before | after |
+| --- | ---: | ---: | ---: | ---: |
+| A plain page that scrolls | 24.0 | 14.2 | 24.1 | 16.7 |
+| Cards with shadows and gradients | 6.2 | 3.1 | 16.2 | 16.7 |
+
+The policy still counts all the boxes of the scene, so a plain page of more than 4,096 goes to
+Metal.
 
 ### Step 4 was not built
 

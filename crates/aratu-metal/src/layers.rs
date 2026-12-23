@@ -4,13 +4,14 @@ mod images;
 mod layer_nodes;
 pub(crate) mod nodes;
 pub(crate) mod placement;
+mod sight;
 
 use std::rc::Rc;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
-use aratu_scene::{Atlas, Images, Layer, Rgba, Scene};
+use aratu_scene::{Atlas, Images, Layer, Rect, Rgba, Scene};
 use objc2::rc::Retained;
-use objc2_core_foundation::CGRect;
+use objc2_core_foundation::{CGRect, CGSize};
 use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
@@ -22,6 +23,12 @@ use crate::pages::Pages;
 use images::ImageSurfaces;
 use layer_nodes::{LayerNodes, Resources};
 use nodes::ORIGIN;
+use sight::EVERYWHERE;
+
+// A frame that writes more than this has enough to do.
+const MAX_CALM_WRITES: u32 = 64;
+// Some 128 nodes, which take 1 to 2 ms with their commit.
+const GROUPS_AHEAD_PER_FRAME: usize = 8;
 
 /// A scene shown as `CALayer`s: one per quad, picture and text run.
 pub struct LayerTree {
@@ -35,6 +42,7 @@ pub struct LayerTree {
     image_removals: u64,
     atlas_generation: u32,
     reveal: bool,
+    is_ahead: bool,
 }
 
 impl Default for LayerTree {
@@ -70,6 +78,7 @@ impl LayerTree {
             image_removals: 0,
             atlas_generation: 0,
             reveal: false,
+            is_ahead: true,
         }
     }
 
@@ -111,6 +120,7 @@ impl LayerTree {
         let (layers, atlas, images) = scene.split_mut();
         self.reload_images(images);
 
+        let screen = self.screen();
         let mut pending_texels = 0;
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {
@@ -122,12 +132,14 @@ impl LayerTree {
                 images,
                 surfaces: &mut self.images,
                 colors: &mut self.colors,
+                screen,
                 scale,
             };
             let nodes = &mut self.layers[index];
             nodes.sync(layer, &mut resources, &mut stats);
             pending_texels += (nodes.runs).plan(&mut layer.glyphs, &mut self.pages, scale);
         }
+        self.make_ahead(layers, images, screen, scale, &mut stats);
         self.show_text(layers, atlas, scale, pending_texels, &mut stats);
         if reordered {
             for (depth, &index) in self.order.iter().enumerate() {
@@ -137,6 +149,43 @@ impl LayerTree {
         self.place_native_views(layers, scale);
         CATransaction::commit();
         stats
+    }
+
+    fn make_ahead(
+        &mut self,
+        layers: &[Layer],
+        images: &Images,
+        screen: Rect,
+        scale: f32,
+        stats: &mut SyncStats,
+    ) {
+        let is_calm = stats.writes <= MAX_CALM_WRITES;
+        let mut groups_left = if is_calm { GROUPS_AHEAD_PER_FRAME } else { 0 };
+        self.is_ahead = true;
+        for (nodes, layer) in self.layers.iter_mut().zip(layers) {
+            let mut resources = Resources {
+                root: &self.root,
+                images,
+                surfaces: &mut self.images,
+                colors: &mut self.colors,
+                screen,
+                scale,
+            };
+            self.is_ahead &= nodes.make_ahead(layer, &mut resources, &mut groups_left, stats);
+        }
+    }
+
+    pub(crate) fn wants_frame(&self) -> bool {
+        !self.is_ahead
+    }
+
+    fn screen(&self) -> Rect {
+        let CGSize { width, height } = self.root.bounds().size;
+        if width > 0.0 && height > 0.0 {
+            Rect::new(0.0, 0.0, width as f32, height as f32)
+        } else {
+            EVERYWHERE
+        }
     }
 
     fn begin_text(&mut self, atlas: &mut Atlas) {
@@ -258,6 +307,10 @@ impl WindowRenderer for LayerBackend {
         true
     }
 
+    fn wants_frame(&self) -> bool {
+        self.tree.wants_frame()
+    }
+
     fn follows_animations(&self) -> bool {
         true
     }
@@ -278,8 +331,11 @@ impl WindowRenderer for LayerBackend {
 
 #[cfg(test)]
 mod tests {
-    use aratu_scene::{GlyphStyle, Image, ImageStyle, QuadStyle, Rect};
+    use std::time::{Duration, Instant};
 
+    use aratu_scene::{GlyphStyle, Image, ImageStyle, Placement, QuadStyle, Track};
+
+    use super::nodes::bounds_of;
     use super::*;
 
     fn write(scene: &mut Scene, layer: aratu_scene::LayerId, text: &str, at: [f32; 2]) {
@@ -314,6 +370,63 @@ mod tests {
             .insert(Rect::new(0.0, 0.0, 10.0, 10.0), style);
         tree.sync(&mut scene, 1.0);
         assert_eq!(tree.layers[0].position(), [0.0, 30.0]);
+    }
+
+    fn long_page(rows: u16) -> (Scene, aratu_scene::LayerId, LayerTree) {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        for row in 0..rows {
+            let rect = Rect::new(0.0, 10.0 * f32::from(row), 100.0, 10.0);
+            let style = QuadStyle::fill(Rgba::rgb(9, 9, 9));
+            scene[layer].quads.insert(rect, style);
+        }
+        let tree = LayerTree::new();
+        tree.resize(bounds_of(Rect::new(0.0, 0.0, 100.0, 200.0)));
+        (scene, layer, tree)
+    }
+
+    #[test]
+    fn a_long_page_has_nodes_for_what_is_in_sight() {
+        let (mut scene, layer, mut tree) = long_page(16 * 100);
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(tree.layers[0].groups_made(), 2, "20 rows and a few more");
+
+        scene[layer].set_offset([0.0, -8_000.0]);
+        tree.sync(&mut scene, 1.0);
+        assert_eq!(tree.layers[0].groups_made(), 2 + 3, "50 to 52");
+    }
+
+    #[test]
+    fn what_is_near_is_made_a_few_nodes_a_frame() {
+        let (mut scene, layer, mut tree) = long_page(16 * 1_000);
+        tree.sync(&mut scene, 1.0);
+        let mut frames = 0;
+        while tree.wants_frame() {
+            let before = tree.layers[0].groups_made();
+            tree.sync(&mut scene, 1.0);
+            assert!(tree.layers[0].groups_made() <= before + GROUPS_AHEAD_PER_FRAME);
+            frames += 1;
+            assert!(frames < 10, "it goes on for ever");
+        }
+        let made = tree.layers[0].groups_made();
+        assert_eq!(made, 7, "a thousand points down");
+
+        scene[layer].set_offset([0.0, -100.0]);
+        tree.sync(&mut scene, 1.0);
+        assert!(!tree.wants_frame() && tree.layers[0].groups_made() == made);
+    }
+
+    #[test]
+    fn a_page_that_glides_has_nodes_all_along_the_way() {
+        let (mut scene, layer, mut tree) = long_page(16 * 100);
+        let places = [0.0, -4_800.0].map(|y| Placement {
+            offset: [0.0, y],
+            ..Placement::default()
+        });
+        let track = Track::new(Instant::now(), Duration::from_secs(1), places);
+        scene.play_track(layer, track);
+        tree.sync(&mut scene, 1.0);
+        assert!(tree.layers[0].groups_made() >= 5_000 / 160);
     }
 
     #[test]

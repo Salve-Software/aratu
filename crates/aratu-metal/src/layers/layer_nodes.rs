@@ -8,18 +8,24 @@ use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use super::images::ImageSurfaces;
-use super::nodes::{Nodes, add_node, is_empty, set_rect};
+use super::nodes::{Nodes, add_node, is_empty, set_rect, widened};
 use super::placement::{NodePlacement, play_track, to_affine_transform, to_point};
+use super::sight::sight_of;
 use crate::boxes::{self, ColorCache};
 use crate::runs::Runs;
 use crate::slide;
 use crate::tracks::Timing;
+
+// In parts of what is in sight, on each side: made at once, and made in the frames that follow.
+const NEAR: f32 = 0.125;
+const AHEAD: [f32; 2] = [1.0, 4.0];
 
 pub(super) struct Resources<'a> {
     pub(super) root: &'a CALayer,
     pub(super) images: &'a Images,
     pub(super) surfaces: &'a mut ImageSurfaces,
     pub(super) colors: &'a mut ColorCache,
+    pub(super) screen: Rect,
     pub(super) scale: f32,
 }
 
@@ -36,13 +42,14 @@ pub(super) struct LayerNodes {
     placement: NodePlacement,
     is_misplaced: bool,
     track_changed: bool,
+    is_ahead_of: Option<Rect>,
 }
 
 impl LayerNodes {
     pub(super) fn new(root: &CALayer) -> Self {
         let container = add_node(root);
         Self {
-            quads: Nodes::new(&container),
+            quads: Nodes::made_in_sight(&container),
             pictures: Nodes::new(&container),
             runs: Runs::new(&container),
             container,
@@ -54,6 +61,7 @@ impl LayerNodes {
             placement: NodePlacement::ORIGIN,
             is_misplaced: false,
             track_changed: false,
+            is_ahead_of: None,
         }
     }
 
@@ -72,6 +80,11 @@ impl LayerNodes {
     #[cfg(test)]
     pub(super) fn position(&self) -> [f32; 2] {
         self.placement.position
+    }
+
+    #[cfg(test)]
+    pub(super) fn groups_made(&self) -> usize {
+        self.quads.groups_made()
     }
 
     pub(super) fn sync(
@@ -177,6 +190,54 @@ impl LayerNodes {
         layer.quads.flush_styles(|first, styles| {
             quads.set_styles(first, styles, resources.colors, stats);
         });
+        if quads.has_all_made() {
+            return;
+        }
+        if let Some(sight) = sight_of(layer, resources.screen)
+            && !quads.made_around.is_some_and(|made| holds(made, sight))
+        {
+            let near = widened(sight, [NEAR * sight.w, NEAR * sight.h]);
+            let colors = &mut *resources.colors;
+            quads.make_in(near, usize::MAX, &layer.quads, stretch, colors, stats);
+            quads.made_around = Some(near);
+            self.is_ahead_of = None;
+        }
+    }
+
+    pub(super) fn make_ahead(
+        &mut self,
+        layer: &Layer,
+        resources: &mut Resources<'_>,
+        groups_left: &mut usize,
+        stats: &mut SyncStats,
+    ) -> bool {
+        if self.quads.has_all_made() {
+            return true;
+        }
+        let Some(sight) = sight_of(layer, resources.screen) else {
+            return true;
+        };
+        if self.is_ahead_of.is_some_and(|ahead| holds(ahead, sight)) {
+            return true;
+        }
+        for screens in AHEAD {
+            let area = widened(sight, [screens * sight.w, screens * sight.h]);
+            let colors = &mut *resources.colors;
+            let made = (self.quads).make_in(
+                area,
+                *groups_left,
+                &layer.quads,
+                self.stretch,
+                colors,
+                stats,
+            );
+            *groups_left -= made;
+            if *groups_left == 0 {
+                return false;
+            }
+        }
+        self.is_ahead_of = Some(widened(sight, [sight.w, sight.h]));
+        true
     }
 
     fn sync_pictures(
@@ -219,6 +280,10 @@ impl LayerNodes {
             },
         );
     }
+}
+
+fn holds(outer: Rect, inner: Rect) -> bool {
+    outer.union(inner) == outer
 }
 
 fn is_bare(layer: &Layer) -> bool {
