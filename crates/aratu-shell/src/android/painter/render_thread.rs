@@ -9,6 +9,7 @@ use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, Window};
 use aratu_render::SceneChanges;
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
+use super::frame_rate::FrameRate;
 use super::state::{
     FrameState, HeldFrame, KeyboardSync, Shared, ViewEvent, WindowState, lock, notify_collected,
     smoothed,
@@ -50,6 +51,7 @@ impl RenderThread {
                 native_views: Vec::new(),
                 changes: SceneChanges::default(),
                 clock,
+                frame_rate: FrameRate::default(),
                 is_playing: false,
                 drew_this_refresh: false,
                 is_frame_ahead: false,
@@ -75,6 +77,7 @@ struct PaintLoop {
     native_views: Vec<(u32, bool)>,
     changes: SceneChanges,
     clock: Choreographer,
+    frame_rate: FrameRate,
     is_playing: bool,
     drew_this_refresh: bool,
     is_frame_ahead: bool,
@@ -87,16 +90,21 @@ impl PaintLoop {
     fn run(mut self, looper: &ThreadLooper) {
         let mut waiting = false;
         loop {
-            let polled = if waiting {
-                looper.poll_once_timeout(OWED_FRAME_GRACE)
+            let patience = if waiting {
+                Some(OWED_FRAME_GRACE)
             } else {
-                looper.poll_once()
+                self.frame_rate.time_held()
+            };
+            let polled = match patience {
+                Some(patience) => looper.poll_once_timeout(patience),
+                None => looper.poll_once(),
             };
             let late = waiting && matches!(polled, Ok(Poll::Timeout) | Err(_));
             let ticked = self.clock.take_vsync().is_some();
             let Some((brought, owed)) = self.take_requests() else {
                 return;
             };
+            self.frame_rate.release_when_still();
             let already = if ticked {
                 std::mem::take(&mut self.drew_this_refresh)
             } else {
@@ -122,7 +130,7 @@ impl PaintLoop {
         let mut orders = lock(&self.shared.state);
         loop {
             let coming = match &orders.window {
-                WindowState::Attaching(window) => Some(window.clone()),
+                WindowState::Attaching(window, rate) => Some((window.clone(), *rate)),
                 WindowState::Detaching => None,
                 WindowState::Detached | WindowState::Attached => break,
             };
@@ -136,15 +144,17 @@ impl PaintLoop {
                 quads.free_memory();
                 self.request_full_scene();
             }
-            let attached = coming.map(|window| {
+            self.frame_rate = FrameRate::default();
+            let attached = coming.map(|(window, highest_rate)| {
                 let surface = in_span(c"attach", || self.create_surface(&window, size))?;
                 *lock(&self.shared.surface) = Some(surface);
+                self.frame_rate = FrameRate::of(window, highest_rate);
                 Ok::<_, aratu_vulkan::Error>(())
             });
             orders = lock(&self.shared.state);
             match attached {
                 Some(Ok(())) => {
-                    if matches!(orders.window, WindowState::Attaching(_)) {
+                    if matches!(orders.window, WindowState::Attaching(..)) {
                         orders.window = WindowState::Attached;
                     }
                 }
@@ -159,7 +169,11 @@ impl PaintLoop {
         let (width, height) = orders.size;
         let next = (!orders.quit).then_some((orders.finished < orders.requested, orders.is_owed));
         let events = std::mem::take(&mut orders.view_events);
+        let is_moving = std::mem::take(&mut orders.is_moving);
         drop(orders);
+        if is_moving || self.is_playing {
+            self.frame_rate.hold();
+        }
         for (number, event) in events {
             self.set_native_view(number, event);
         }

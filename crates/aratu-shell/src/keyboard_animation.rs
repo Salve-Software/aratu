@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+const SHORTEST_REFRESH: Duration = Duration::from_millis(4);
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct KeyboardAnimation {
     pub(crate) from: i32,
@@ -47,9 +49,61 @@ impl KeyboardAnimation {
     }
 }
 
+// A display that was slow at rest may get faster while the keyboard is on its way.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RefreshPeriod {
+    length: Duration,
+    latest: Option<Instant>,
+}
+
+impl RefreshPeriod {
+    pub(crate) fn new(length: Duration) -> Self {
+        let length = length.max(SHORTEST_REFRESH);
+        Self {
+            length,
+            latest: None,
+        }
+    }
+
+    pub(crate) fn length(&self) -> Duration {
+        self.length
+    }
+
+    pub(crate) fn see(&mut self, refresh: Instant) {
+        if let Some(before) = self.latest.replace(refresh) {
+            let apart = refresh.saturating_duration_since(before);
+            if apart >= SHORTEST_REFRESH {
+                self.length = self.length.min(apart);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refresh_is_as_short_as_the_display_shows() {
+        let began = Instant::now();
+        let at = |micros| began + Duration::from_micros(micros);
+        let mut period = RefreshPeriod::new(Duration::from_micros(16_667));
+        period.see(at(0));
+        period.see(at(33_333));
+        assert_eq!(
+            period.length(),
+            Duration::from_micros(16_667),
+            "one was lost"
+        );
+        period.see(at(41_667));
+        assert_eq!(
+            period.length(),
+            Duration::from_micros(8_334),
+            "at 120 Hz now"
+        );
+        period.see(at(41_700));
+        assert_eq!(period.length(), Duration::from_micros(8_334), "told twice");
+    }
 
     #[test]
     fn a_keyboard_is_where_its_curve_has_it() {

@@ -13,6 +13,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.view.Display;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
@@ -53,6 +54,7 @@ public final class AratuActivity extends NativeActivity {
         setDevelopmentEnvironment(getIntent());
         super.onCreate(state);
         drawEdgeToEdge();
+        leaveFrameRateToNativeCode();
         insets = new InsetsController(this, asyncHandler);
         editor = new Editor(this, insets);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
@@ -92,6 +94,12 @@ public final class AratuActivity extends NativeActivity {
         window.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         getWindow().setAttributes(window);
+    }
+
+    private void leaveFrameRateToNativeCode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            getWindow().setFrameRatePowerSavingsBalanced(false);
+        }
     }
 
     private static String linkOf(Intent intent) {
@@ -257,6 +265,19 @@ public final class AratuActivity extends NativeActivity {
 
     float fontScale() {
         return getResources().getConfiguration().fontScale;
+    }
+
+    float highestRefreshRate() {
+        Display.Mode current = getDisplay().getMode();
+        float highest = current.getRefreshRate();
+        for (Display.Mode mode : getDisplay().getSupportedModes()) {
+            boolean hasSameSize = mode.getPhysicalWidth() == current.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight();
+            if (hasSameSize) {
+                highest = Math.max(highest, mode.getRefreshRate());
+            }
+        }
+        return highest;
     }
 
     // A web view reads whether the theme is dark when it gets the configuration.

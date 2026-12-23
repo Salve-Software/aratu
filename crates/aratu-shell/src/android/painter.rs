@@ -1,5 +1,6 @@
 //! Renders on a thread of its own, so that animations go on while the app is busy.
 
+mod frame_rate;
 mod render_thread;
 pub(super) mod state;
 
@@ -96,10 +97,10 @@ impl Painter {
         lock(&self.shared.state).view_events.push((number, fate));
     }
 
-    pub(super) fn attach_window(&self, window: Window) {
+    pub(super) fn attach_window(&self, window: Window, highest_rate: f32) {
         let mut orders = lock(&self.shared.state);
         orders.size = window.size().into();
-        orders.window = WindowState::Attaching(window);
+        orders.window = WindowState::Attaching(window, highest_rate);
         drop(orders);
         self.looper.wake();
     }
@@ -152,6 +153,15 @@ impl Painter {
         lock(&self.shared.state).is_owed = true;
     }
 
+    pub(super) fn keep_rate_high(&self) {
+        lock(&self.shared.state).is_moving = true;
+    }
+
+    pub(super) fn raise_rate(&self) {
+        self.keep_rate_high();
+        self.looper.wake();
+    }
+
     pub(super) fn wait_for_frame(&self) {
         let done = &self.shared.done;
         let mut orders = lock(&self.shared.state);
@@ -188,7 +198,7 @@ impl WindowRenderer for Painter {
     fn begin_frame(&mut self) -> FrameStart {
         let orders = lock(&self.shared.state);
         self.wait_while(orders, |orders| {
-            matches!(orders.window, WindowState::Attaching(_))
+            matches!(orders.window, WindowState::Attaching(..))
         });
         match lock(&self.shared.state).window {
             WindowState::Attached => FrameStart::Ready,

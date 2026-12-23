@@ -51,6 +51,11 @@ impl<A: App> Runner<A> {
     }
 
     fn handle_motion(&mut self, event: &MotionEvent) -> InputStatus {
+        match event.action() {
+            MotionAction::Down | MotionAction::PointerDown => self.painter.raise_rate(),
+            MotionAction::Move => self.painter.keep_rate_high(),
+            _ => {}
+        }
         if self.touch_native_view(event) {
             return InputStatus::Handled;
         }

@@ -18,7 +18,7 @@ use aratu_scene::Rgba;
 
 use crate::access_ids::AccessIds;
 use crate::editor_mirror::EditorMirror;
-use crate::keyboard_animation::KeyboardAnimation;
+use crate::keyboard_animation::{KeyboardAnimation, RefreshPeriod};
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::surroundings::SurroundingsOfViews;
@@ -78,7 +78,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         frame_started: None,
         keyboard: None,
         drawn_for: Instant::now(),
-        refresh: Duration::ZERO,
+        refresh_period: RefreshPeriod::default(),
         mirror: EditorMirror::default(),
         can_go_back: false,
         started: false,
@@ -145,7 +145,7 @@ struct Runner<A> {
     frame_started: Option<Instant>,
     keyboard: Option<KeyboardAnimation>,
     drawn_for: Instant,
-    refresh: Duration,
+    refresh_period: RefreshPeriod,
     mirror: EditorMirror,
     can_go_back: bool,
     started: bool,
@@ -302,7 +302,9 @@ impl<A: App> Runner<A> {
             self.painter
                 .on_first_frame(move || bridge.first_frame_shown());
         }
-        self.painter.attach_window(window.clone());
+        let bridge = self.bridge.as_ref();
+        let highest_rate = bridge.map_or(0.0, |bridge| bridge.highest_refresh_rate());
+        self.painter.attach_window(window.clone(), highest_rate);
         let view = self.view(&window);
         (self.window, self.last_view) = (Some(window), Some(view));
         if !std::mem::replace(&mut self.started, true) {
@@ -341,6 +343,11 @@ impl<A: App> Runner<A> {
         }
     }
 
+    fn request_next_frame(&mut self) {
+        self.painter.keep_rate_high();
+        self.request_frame();
+    }
+
     fn dispatch(&mut self, input: Input) {
         self.dispatch_at(input, Instant::now());
     }
@@ -371,7 +378,8 @@ impl<A: App> Runner<A> {
             self.running = false;
         }
         match step {
-            FrameOutcome::Drawn { more: true } | FrameOutcome::Retry => self.request_frame(),
+            FrameOutcome::Drawn { more: true } => self.request_next_frame(),
+            FrameOutcome::Retry => self.request_frame(),
             FrameOutcome::Drawn { more: false } | FrameOutcome::Skipped => {}
             FrameOutcome::Finished => {
                 self.running = false;

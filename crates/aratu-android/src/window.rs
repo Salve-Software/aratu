@@ -1,4 +1,4 @@
-use ndk::native_window::NativeWindow;
+use ndk::native_window::{FrameRateCompatibility, NativeWindow};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
@@ -16,6 +16,12 @@ impl Window {
     /// Returns the width and the height in pixels.
     pub fn size(&self) -> [u32; 2] {
         [self.0.width(), self.0.height()].map(|side| side.max(0).unsigned_abs())
+    }
+
+    /// Asks the display for this many frames a second. With 0 the system chooses.
+    pub fn set_frame_rate(&self, rate: f32) {
+        let kind = FrameRateCompatibility::Default;
+        let _ = self.0.set_frame_rate(rate, kind);
     }
 }
 

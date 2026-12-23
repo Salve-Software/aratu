@@ -259,6 +259,18 @@ impl Bridge {
         scale
     }
 
+    /// Returns the most frames a second that the display can show, or 0 if it is unknown.
+    pub fn highest_refresh_rate(&self) -> f32 {
+        let mut rate = 0.0;
+        self.call(|env, activity| {
+            let method = jni_str!("highestRefreshRate");
+            let value = env.call_method(activity, method, jni_sig!("()F"), &[])?;
+            rate = value.f()?;
+            Ok(())
+        });
+        rate
+    }
+
     /// Returns the link that opened the app. The next ones are events.
     pub fn take_first_link(&self) -> Option<String> {
         let mut link = None;
