@@ -15,7 +15,7 @@ iOS, and 8.3 on Android.
 - **Aratu**, `bench/rivals/xplat`
 - **UIKit**, with Auto Layout and stack views, and **SwiftUI**
 - **Views**, with Kotlin, and **Compose**
-- **NitroUI** 0.2.0, with React 19.3 on Static Hermes
+- **NitroUI** 0.7.0, with React 19.3 on Static Hermes; the suite asks for 0.2.0, an older one
 
 The arms are those of the suite, built as it says. Medians of ten measures a round, after three that
 do not count: two rounds each on Android, and on iOS one, and three of Aratu. In ms. The sizes S, M
