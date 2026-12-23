@@ -185,6 +185,7 @@ impl SurfaceControl {
 pub struct SurfaceTransaction {
     raw: NonNull<RawTransaction>,
     placing: Placing,
+    has_changes: bool,
     replaced: Vec<(Arc<Control>, Arc<Memory>)>,
 }
 
@@ -207,13 +208,19 @@ impl SurfaceTransaction {
         Some(Self {
             raw,
             placing,
+            has_changes: false,
             replaced: Vec::new(),
         })
     }
 
+    fn change(&mut self) -> *mut RawTransaction {
+        self.has_changes = true;
+        self.raw.as_ptr()
+    }
+
     pub fn set_position(&mut self, surface: &SurfaceControl, [x, y]: [i32; 2]) {
         // SAFETY: the transaction and the surface are alive.
-        unsafe { (self.placing.set_position)(self.raw.as_ptr(), surface.raw(), x, y) };
+        unsafe { (self.placing.set_position)(self.change(), surface.raw(), x, y) };
     }
 
     /// Cuts a surface and those inside of it, in its own pixels.
@@ -225,23 +232,23 @@ impl SurfaceTransaction {
             bottom,
         };
         // SAFETY: the transaction, the surface and the rectangle are alive.
-        unsafe { (self.placing.set_crop)(self.raw.as_ptr(), surface.raw(), &raw const crop) };
+        unsafe { (self.placing.set_crop)(self.change(), surface.raw(), &raw const crop) };
     }
 
     pub fn set_order(&mut self, surface: &SurfaceControl, order: i32) {
         // SAFETY: the transaction and the surface are alive.
-        unsafe { ASurfaceTransaction_setZOrder(self.raw.as_ptr(), surface.raw(), order) };
+        unsafe { ASurfaceTransaction_setZOrder(self.change(), surface.raw(), order) };
     }
 
     pub fn set_opacity(&mut self, surface: &SurfaceControl, opacity: f32) {
         // SAFETY: the transaction and the surface are alive.
-        unsafe { ASurfaceTransaction_setBufferAlpha(self.raw.as_ptr(), surface.raw(), opacity) };
+        unsafe { ASurfaceTransaction_setBufferAlpha(self.change(), surface.raw(), opacity) };
     }
 
     pub fn set_visible(&mut self, surface: &SurfaceControl, is_visible: bool) {
         let visibility = i8::from(is_visible);
         // SAFETY: the transaction and the surface are alive.
-        unsafe { ASurfaceTransaction_setVisibility(self.raw.as_ptr(), surface.raw(), visibility) };
+        unsafe { ASurfaceTransaction_setVisibility(self.change(), surface.raw(), visibility) };
     }
 
     /// Fills a surface that has no buffer.
@@ -250,7 +257,7 @@ impl SurfaceTransaction {
         let space = ADataSpace::ADATASPACE_SRGB;
         // SAFETY: the transaction and the surface are alive.
         unsafe {
-            ASurfaceTransaction_setColor(self.raw.as_ptr(), surface.raw(), r, g, b, alpha, space);
+            ASurfaceTransaction_setColor(self.change(), surface.raw(), r, g, b, alpha, space);
         }
     }
 
@@ -264,7 +271,7 @@ impl SurfaceTransaction {
         // SAFETY: the transaction, the surface and the buffer are alive, and the system takes the
         // fence.
         unsafe {
-            let (transaction, surface) = (self.raw.as_ptr(), surface.raw());
+            let (transaction, surface) = (self.change(), surface.raw());
             let fence = memory.take_written();
             ASurfaceTransaction_setBuffer(transaction, surface, memory.raw().as_ptr(), fence);
             ASurfaceTransaction_setBufferTransparency(transaction, surface, transparency);
@@ -277,7 +284,7 @@ impl SurfaceTransaction {
     pub fn remove(&mut self, surface: &SurfaceControl) {
         // SAFETY: the transaction and the surface are alive, and the parent may be null.
         unsafe {
-            ASurfaceTransaction_reparent(self.raw.as_ptr(), surface.raw(), std::ptr::null_mut());
+            ASurfaceTransaction_reparent(self.change(), surface.raw(), std::ptr::null_mut());
         }
         self.replace_shown(surface, None);
     }
@@ -290,6 +297,9 @@ impl SurfaceTransaction {
     }
 
     pub fn apply(&mut self) {
+        if !std::mem::take(&mut self.has_changes) {
+            return;
+        }
         if !self.replaced.is_empty() {
             let replaced = std::mem::take(&mut self.replaced);
             let context = Box::into_raw(Box::new(replaced)).cast();
