@@ -56,6 +56,7 @@ pub(crate) struct Tile<C: Compositor> {
     surface: Option<C::Tile>,
     face: Face<C::Buffer>,
     backs: Vec<Sheet<C::Buffer>>,
+    pub(crate) drawn_in: u64,
     is_shown: bool,
 }
 
@@ -66,6 +67,7 @@ pub(crate) struct Brush<'a, C: Compositor> {
     pub(crate) group: &'a C::Group,
     pub(crate) layers: &'a [(u32, Placement)],
     pub(crate) clear: Rgba,
+    pub(crate) frame: u64,
     pub(crate) pixels_drawn: u64,
 }
 
@@ -99,6 +101,7 @@ impl<C: Compositor> Tile<C> {
             surface: None,
             face: Face::Nothing,
             backs: Vec::new(),
+            drawn_in: 0,
             is_shown: false,
         }
     }
@@ -131,6 +134,7 @@ impl<C: Compositor> Tile<C> {
                 brush.raster.draw_part(&mut pixels, &part);
                 drop(pixels);
                 sheet.is_opaque = is_opaque;
+                self.drawn_in = brush.frame;
                 self.face = Face::Sheet(sheet);
                 self.is_shown = false;
                 return Ok(());
@@ -234,7 +238,19 @@ impl<C: Compositor> Tile<C> {
     }
 
     pub(crate) fn drop_backs(&mut self, spare: &mut SpareBuffers<C::Buffer>) {
-        for back in self.backs.drain(..) {
+        self.keep_backs(0, spare);
+    }
+
+    pub(crate) fn drop_backs_but_the_freshest(&mut self, spare: &mut SpareBuffers<C::Buffer>) {
+        let lacks = |back: &Sheet<C::Buffer>| pixels_in(&back.stale);
+        self.backs.sort_by_key(lacks);
+        let first = self.backs.first();
+        let is_fresh = first.is_some_and(|back| 2 * lacks(back) < pixels_in(&back.area));
+        self.keep_backs(usize::from(is_fresh), spare);
+    }
+
+    fn keep_backs(&mut self, count: usize, spare: &mut SpareBuffers<C::Buffer>) {
+        for back in self.backs.drain(count..) {
             spare.put(back.area.size(), back.buffer);
         }
     }

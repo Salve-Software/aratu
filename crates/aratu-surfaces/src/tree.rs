@@ -28,6 +28,7 @@ pub struct SurfaceTree<C: Compositor> {
     spare: SpareBuffers<C::Buffer>,
     viewport: Option<Viewport>,
     clear: Rgba,
+    frame: u64,
 }
 
 struct Group<C: Compositor> {
@@ -111,6 +112,7 @@ impl<C: Compositor> SurfaceTree<C> {
             spare: SpareBuffers::default(),
             viewport: None,
             clear: Rgba::TRANSPARENT,
+            frame: 0,
         }
     }
 
@@ -166,6 +168,7 @@ impl<C: Compositor> SurfaceTree<C> {
         let window = Area::new([0, 0], [viewport.width, viewport.height]);
         (self.arrangement).update(&self.raster, viewport.scale, &window, &self.changes);
         self.match_groups()?;
+        self.frame += 1;
         let mut pixels = 0;
         for at in 0..self.groups.len() {
             let span = self.arrangement.groups[at].clone();
@@ -259,6 +262,7 @@ impl<C: Compositor> SurfaceTree<C> {
             group: &group.surface,
             layers: &group.members,
             clear: group.clear,
+            frame: self.frame,
             pixels_drawn: 0,
         };
         let mut next = 0;
@@ -298,6 +302,7 @@ impl<C: Compositor> SurfaceTree<C> {
                     group: &group.surface,
                     layers: &group.members,
                     clear: group.clear,
+                    frame: self.frame,
                     pixels_drawn: 0,
                 };
                 let mut tiles = group.tiles.iter_mut();
@@ -310,18 +315,29 @@ impl<C: Compositor> SurfaceTree<C> {
         Ok(false)
     }
 
-    /// Frees what only frames in a row need, and puts what no longer moves back together.
+    /// Frees the buffers that only frames in a row need, except where the next change is likely, and
+    /// puts what no longer moves back together.
     pub fn rest(&mut self) -> Result<(), C::Error> {
         if !self.arrangement.has_settled() {
             self.arrangement.settle();
             self.changes.clear();
             self.show_scene()?;
         }
+        let mut changed_last = self.tiles().map(|tile| tile.drawn_in).max();
         for tile in self.groups.iter_mut().flat_map(|group| &mut group.tiles) {
-            tile.drop_backs(&mut self.spare);
+            let is_last = changed_last.take_if(|frame| *frame == tile.drawn_in);
+            if is_last.is_some() {
+                tile.drop_backs_but_the_freshest(&mut self.spare);
+            } else {
+                tile.drop_backs(&mut self.spare);
+            }
         }
         self.spare.clear();
         Ok(())
+    }
+
+    fn tiles(&self) -> impl Iterator<Item = &Tile<C>> {
+        self.groups.iter().flat_map(|group| &group.tiles)
     }
 
     fn remove_groups(&mut self) {
@@ -329,13 +345,6 @@ impl<C: Compositor> SurfaceTree<C> {
             group.remove(&mut self.compositor, &mut self.spare);
         }
         self.spare.clear();
-    }
-
-    /// Takes everything off the screen, and returns the compositor.
-    pub fn into_compositor(mut self) -> C {
-        self.remove_groups();
-        self.compositor.commit();
-        self.compositor
     }
 }
 

@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use aratu_raster::{Area, Surface};
 use aratu_scene::Rgba;
@@ -78,6 +78,7 @@ pub(crate) struct Screen {
     places: BTreeMap<GroupId, GroupPlace>,
     tiles: BTreeMap<TileId, (Area, Shown)>,
     made: u32,
+    buffers: Vec<Weak<Memory>>,
     replaced: VecDeque<Vec<Shown>>,
     pub(crate) counts: Counts,
     pub(crate) frames_held: usize,
@@ -96,6 +97,11 @@ impl Screen {
     pub(crate) fn shown_buffers(&self) -> usize {
         let is_buffer = |shown: &&(Area, Shown)| matches!(shown.1, Shown::Buffer(..));
         self.tiles.values().filter(is_buffer).count()
+    }
+
+    pub(crate) fn kept_buffers(&self) -> usize {
+        let is_kept = |buffer: &&Weak<Memory>| buffer.strong_count() > 0;
+        self.buffers.iter().filter(is_kept).count()
     }
 
     pub(crate) fn picture(&self, [width, height]: [u32; 2]) -> Vec<u8> {
@@ -171,11 +177,13 @@ impl Compositor for Screen {
 
     fn create_buffer(&mut self, size: [u32; 2]) -> Result<Buffer, Infallible> {
         self.counts.buffers += 1;
-        Ok(Buffer(Rc::new(Memory {
+        let memory = Rc::new(Memory {
             size,
             pixels: RefCell::new(vec![NEVER_DRAWN; (size[0] * size[1]) as usize]),
             showings: Cell::new(0),
-        })))
+        });
+        self.buffers.push(Rc::downgrade(&memory));
+        Ok(Buffer(memory))
     }
 
     fn is_free(&self, buffer: &Buffer) -> bool {

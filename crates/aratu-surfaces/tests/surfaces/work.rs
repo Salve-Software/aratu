@@ -93,6 +93,30 @@ fn a_row_is_drawn_alone_also_when_the_system_reads_buffers_for_longer() {
 }
 
 #[test]
+fn a_clock_is_drawn_alone_also_when_the_screen_rests_between_its_ticks() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, rows) = window.add_list(9);
+    window.frame();
+    let Ok(()) = window.tree.rest();
+    let shown = window.tree.compositor().shown_buffers();
+    assert_eq!(window.tree.compositor().kept_buffers(), shown);
+
+    let mut drawn = Vec::new();
+    for tick in 1..=4 {
+        let style = QuadStyle::fill(Rgba::rgb(20 * tick, 0, 0)).radius(6.0);
+        window.scene[list].quads.set_style(rows[1], style);
+        let (work, _) = window.frame();
+        drawn.push(work.pixels);
+        window.frame();
+        let Ok(()) = window.tree.rest();
+        assert_eq!(window.tree.compositor().kept_buffers(), shown + 1);
+    }
+    let row = 304 * 42;
+    assert!(drawn[1..].iter().all(|pixels| *pixels <= row), "{drawn:?}");
+}
+
+#[test]
 fn a_field_that_the_layout_moves_with_its_text_stays_in_the_page() {
     let mut window = Window::new();
     let page = window.add_page();
