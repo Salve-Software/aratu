@@ -1,0 +1,19 @@
+[package]
+name = "services"
+description = "What an app asks of the system: sharing, photos, the clipboard and the disk."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu]
+name = "Aratu Services"
+identifier = "dev.aratu.services"
+links = ["aratu-services"]
+
+[dependencies]
+aratu = { workspace = true, features = ["components", "system"] }
+support = { path = "../support" }
+
+[lints]
+workspace = true
