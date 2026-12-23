@@ -10,17 +10,16 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBlendFactor, MTLBlitCommandEncoder, MTLClearColor, MTLCommandBuffer, MTLCommandBufferStatus,
-    MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction,
-    MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder,
-    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
-    MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLBlendFactor, MTLBlitCommandEncoder, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder,
+    MTLCommandQueue, MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat,
+    MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder, MTLRenderPassDescriptor,
+    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLStorageMode,
+    MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
-use crate::gpu::{Buffer, Error, Gpu, shared_buffer, write};
+use crate::gpu::{Buffer, Commands, Error, Gpu, is_done, shared_buffer, write};
 
 type Pipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
-type Commands = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
 type Encoder = ProtocolObject<dyn MTLRenderCommandEncoder>;
 
 const RECTS: usize = 0;
@@ -165,11 +164,7 @@ impl FramesInFlight {
     }
 
     fn update(&mut self) {
-        let is_done = |commands: &mut Commands| {
-            let status = commands.status();
-            status == MTLCommandBufferStatus::Completed || status == MTLCommandBufferStatus::Error
-        };
-        while self.commands.pop_front_if(is_done).is_some() {
+        while self.commands.pop_front_if(|frame| is_done(frame)).is_some() {
             self.completed += 1;
         }
     }

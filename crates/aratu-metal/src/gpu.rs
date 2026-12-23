@@ -3,7 +3,8 @@ use std::ptr::NonNull;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
-    MTLBuffer, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLResourceOptions,
+    MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue,
+    MTLCreateSystemDefaultDevice, MTLDevice, MTLResourceOptions,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +26,7 @@ pub enum Error {
 pub(crate) type Device = Retained<ProtocolObject<dyn MTLDevice>>;
 pub(crate) type CommandQueue = Retained<ProtocolObject<dyn MTLCommandQueue>>;
 pub(crate) type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
+pub(crate) type Commands = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
 
 /// A connection to the GPU; one per process.
 pub struct Gpu {
@@ -44,6 +46,11 @@ impl Gpu {
     pub(crate) fn shared_buffer(&self, bytes: usize) -> Result<Buffer, Error> {
         shared_buffer(&self.device, bytes)
     }
+}
+
+pub(crate) fn is_done(commands: &Commands) -> bool {
+    let status = commands.status();
+    status == MTLCommandBufferStatus::Completed || status == MTLCommandBufferStatus::Error
 }
 
 pub(crate) fn shared_buffer(

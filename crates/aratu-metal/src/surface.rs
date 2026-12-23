@@ -19,7 +19,7 @@ use objc2_metal::{
 use objc2_quartz_core::{CALayer, CATransaction};
 use raw_window_handle::RawWindowHandle;
 
-use crate::gpu::{Error, Gpu};
+use crate::gpu::{Commands, Error, Gpu, is_done};
 use crate::host::host_layer;
 use crate::quads::{Pipelines, QuadRenderer};
 
@@ -125,9 +125,20 @@ impl SurfaceTarget {
     }
 }
 
+struct WindowSurface {
+    target: SurfaceTarget,
+    drawn_by: Option<Commands>,
+}
+
+impl WindowSurface {
+    fn is_free(&self) -> bool {
+        self.drawn_by.as_ref().is_none_or(is_done) && !self.target.surface.is_in_use()
+    }
+}
+
 struct Pending {
-    target: usize,
-    commands: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
+    surface: usize,
+    commands: Option<Commands>,
 }
 
 /// Presents frames by swapping the `contents` of a `CALayer`, without `CAMetalLayer` (ADR-0009).
@@ -136,7 +147,7 @@ pub struct SurfaceBackend {
     quads: QuadRenderer,
     host: Retained<CALayer>,
     layer: Retained<CALayer>,
-    targets: Vec<SurfaceTarget>,
+    surfaces: Vec<WindowSurface>,
     size: (u32, u32),
     shown: Option<usize>,
     pending: Option<Pending>,
@@ -176,7 +187,7 @@ impl SurfaceBackend {
             quads,
             host: host.retain(),
             layer,
-            targets: Vec::new(),
+            surfaces: Vec::new(),
             size: (0, 0),
             shown: None,
             pending: None,
@@ -209,7 +220,7 @@ impl WindowRenderer for SurfaceBackend {
         self.size = (width, height);
         self.shown = None;
         self.pending = None;
-        self.targets.clear();
+        self.surfaces.clear();
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.layer.setFrame(self.host.bounds());
@@ -221,22 +232,25 @@ impl WindowRenderer for SurfaceBackend {
     }
 
     fn begin_frame(&mut self) -> FrameStart {
-        let free = (0..self.targets.len())
-            .find(|&index| self.shown != Some(index) && !self.targets[index].surface.is_in_use());
-        let target = match free {
-            Some(target) => target,
-            None if self.targets.len() == MAX_SURFACES => return FrameStart::Retry,
+        let free = (0..self.surfaces.len())
+            .find(|&index| self.shown != Some(index) && self.surfaces[index].is_free());
+        let surface = match free {
+            Some(surface) => surface,
+            None if self.surfaces.len() == MAX_SURFACES => return FrameStart::Retry,
             None => {
                 let (width, height) = self.size;
                 let Ok(target) = SurfaceTarget::new(&self.gpu, width, height) else {
                     return FrameStart::Skip;
                 };
-                self.targets.push(target);
-                self.targets.len() - 1
+                self.surfaces.push(WindowSurface {
+                    target,
+                    drawn_by: None,
+                });
+                self.surfaces.len() - 1
             }
         };
         self.pending = Some(Pending {
-            target,
+            surface,
             commands: None,
         });
         FrameStart::Ready
@@ -254,8 +268,8 @@ impl WindowRenderer for SurfaceBackend {
 
     fn enter_idle(&mut self) -> bool {
         if let Some(shown) = &mut self.shown {
-            self.targets.swap(0, std::mem::take(shown));
-            self.targets.truncate(1);
+            self.surfaces.swap(0, std::mem::take(shown));
+            self.surfaces.truncate(1);
         }
         false
     }
@@ -271,7 +285,7 @@ impl WindowRenderer for SurfaceBackend {
         let Some(commands) = self.gpu.queue.commandBuffer() else {
             return 0;
         };
-        let target = &self.targets[pending.target];
+        let target = &self.surfaces[pending.surface].target;
         let draw_calls = self.quads.encode(&commands, &target.texture, clear);
         pending.commands = Some(commands);
         draw_calls
@@ -285,7 +299,8 @@ impl WindowRenderer for SurfaceBackend {
             return;
         };
         let layer = self.layer.clone();
-        let surface = self.targets[pending.target].surface.clone();
+        let drawn = &mut self.surfaces[pending.surface];
+        let surface = drawn.target.surface.clone();
         let cover = self.cover.take();
         let show = RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
             let contents: &CFType = &surface;
@@ -302,6 +317,56 @@ impl WindowRenderer for SurfaceBackend {
         // alive.
         unsafe { commands.addScheduledHandler(RcBlock::as_ptr(&show)) };
         commands.commit();
-        self.shown = Some(pending.target);
+        drawn.drawn_by = Some(commands);
+        self.shown = Some(pending.surface);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aratu_scene::{QuadStyle, Rect};
+    use objc2_metal::MTLSharedEvent;
+
+    use super::*;
+
+    fn draw(backend: &mut SurfaceBackend, scene: &mut Scene) -> FrameStart {
+        let start = backend.begin_frame();
+        if start == FrameStart::Ready {
+            backend.sync(scene, 1.0);
+            backend.render(Rgba::WHITE);
+            backend.present();
+        }
+        start
+    }
+
+    #[test]
+    fn a_frame_waits_while_the_gpu_is_behind_on_every_surface() {
+        let Ok(prepared) = SurfaceBackend::prepare() else {
+            return;
+        };
+        let host = CALayer::new();
+        let mut backend = SurfaceBackend::attach(prepared, &host, None, 64, 64).expect("a layer");
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let square = Rect::new(0.0, 0.0, 8.0, 8.0);
+        scene[layer]
+            .quads
+            .insert(square, QuadStyle::fill(Rgba::BLACK));
+        let gate = backend.gpu.device.newSharedEvent().expect("an event");
+        let blocked = backend.gpu.queue.commandBuffer().expect("commands");
+        blocked.encodeWaitForEvent_value(ProtocolObject::from_ref(&*gate), 1);
+        blocked.commit();
+
+        for frame in 0..MAX_SURFACES {
+            let start = draw(&mut backend, &mut scene);
+            assert_eq!(start, FrameStart::Ready, "frame {frame}");
+        }
+        assert_eq!(draw(&mut backend, &mut scene), FrameStart::Retry);
+
+        gate.setSignaledValue(1);
+        let last = backend.gpu.queue.commandBuffer().expect("commands");
+        last.commit();
+        last.waitUntilCompleted();
+        assert_eq!(draw(&mut backend, &mut scene), FrameStart::Ready);
     }
 }
