@@ -36,7 +36,7 @@ a weight and an optical size, and glyphs are known by their cut. HarfRust 0.16 s
 model of `read-fonts`, which it is made on, has the character map, metrics, outlines and color glyphs.
 Mapping a file is the one `unsafe` call, in a crate for it (`aratu-fonts`).
 
-**The platform names the font, and is asked for what the font does not tell.** `Platform` is eight
+**The platform names the font, and is asked for what the font does not tell.** `Platform` is nine
 functions, each of which a system may not have:
 
 - `find_fallback` names the fonts for a text in a weight, a slant and a size: the file, which of its
@@ -50,13 +50,19 @@ functions, each of which a system may not have:
   "medium" at 510, "semibold" at 590 and "heavy" at 860.
 - `installed_fonts` lists the font files, for systems with no such answers. Linux and Windows look
   through them for the font with the most of what is missing, nearest in weight.
-- `line_breaks` tells where a line may break in a language written without spaces between words.
+- `line_breaks` tells where a line may break in a language written without spaces between words, and
+  `word_breaks` where its words begin and end.
 
 **The dictionaries are the system's** (version 1.4). Unicode leaves it to a dictionary where a line
 breaks in Thai, Lao, Burmese and Khmer. Only a line with such letters is asked about, once, when it
 is laid out, and only the breaks between two such letters are taken. Each word then comes from the
 cache like any other. `CFStringTokenizer` answers on Apple systems, and on Android the system's ICU,
 which the NDK has since Android 12. Its Java class answers on Android 11.
+
+A word that is selected or crossed in a field is one of the dictionary too, in these languages,
+Chinese and Japanese. By Unicode's rules alone each letter would be one. Only the letters around it,
+up to a space or a sign, are asked about: macOS takes 4 µs a letter in Thai and 10 in Chinese.
+Android answers in Java, as nobody waits for one word.
 
 **Fonts an app brings come before the interface font.** A `FontFamily` is the bytes of its files,
 which `include_bytes!` has at build time. An app names one for all its texts (`Config::font`) or for

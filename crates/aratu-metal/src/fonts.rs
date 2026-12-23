@@ -20,7 +20,7 @@ use objc2_core_graphics::{
     CGInterpolationQuality, CGPath, CGPathElement, CGPathElementType, kCGColorSpaceSRGB,
 };
 
-use crate::breaks::line_breaks;
+use crate::breaks::{line_breaks, word_breaks};
 
 const SYSTEM_FONT: u32 = 2;
 const DEFAULT_ORIENTATION: u32 = 0;
@@ -44,6 +44,7 @@ pub const PLATFORM: Platform = Platform {
     weight_axis: Some(weight_axis),
     installed_fonts: None,
     line_breaks: Some(line_breaks),
+    word_breaks: Some(word_breaks),
 };
 
 #[link(name = "CoreText", kind = "framework")]

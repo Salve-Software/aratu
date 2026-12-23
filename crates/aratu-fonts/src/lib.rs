@@ -69,6 +69,8 @@ pub struct Platform {
     pub installed_fonts: Option<fn() -> Vec<PathBuf>>,
     /// Where lines may break. Only asked for languages written without spaces between words.
     pub line_breaks: Option<FindBreaks>,
+    /// Where words begin and end. Asked for the same languages, Chinese and Japanese.
+    pub word_breaks: Option<FindBreaks>,
 }
 
 /// Converts offsets in UTF-16, given in order, into offsets in bytes.

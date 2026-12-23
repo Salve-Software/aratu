@@ -5,6 +5,7 @@
 
 use aratu_android::fonts::PLATFORM;
 use aratu_android::{AndroidApp, Bridge, MainEvent, PollEvent, net};
+use aratu_fonts::FindBreaks;
 
 #[unsafe(no_mangle)]
 extern "Rust" fn android_main(app: AndroidApp) {
@@ -14,6 +15,7 @@ extern "Rust" fn android_main(app: AndroidApp) {
         aratu_net::request_cases!(cases_in_order(net::send, report));
         aratu_net::socket_cases!(cases_in_order(net::websocket::connect, report));
         a_line_without_spaces_may_break_between_its_words();
+        words_without_spaces_are_told_apart();
         println!("ok");
     });
     let mut is_destroyed = false;
@@ -25,18 +27,26 @@ extern "Rust" fn android_main(app: AndroidApp) {
     drop((tests, bridge));
 }
 
+fn parts(text: &str, find_breaks: Option<FindBreaks>) -> Vec<&str> {
+    let mut start = 0;
+    let ends = find_breaks.expect("a dictionary")(text).into_iter();
+    ends.map(|end| &text[std::mem::replace(&mut start, end)..end])
+        .collect()
+}
+
 fn a_line_without_spaces_may_break_between_its_words() {
-    let find_breaks = PLATFORM.line_breaks.expect("a dictionary");
-    let words = |line: &str| {
-        let mut start = 0;
-        let ends = find_breaks(line).into_iter();
-        let words = ends.map(|end| line[std::mem::replace(&mut start, end)..end].to_owned());
-        words.collect::<Vec<_>>()
-    };
-    assert_eq!(words("ภาษาไทย เป็น"), ["ภาษา", "ไทย ", "เป็น"]);
-    assert_eq!(words("👍🏽 ພາສາລາວ"), ["👍🏽 ", "ພາສາ", "ລາວ"]);
-    assert_eq!(words("ភាសាកំណើត"), ["ភាសា", "កំណើត"]);
-    assert_eq!(words("မြန်မာဘာသာစကား"), ["မြန်မာဘာသာ", "စကား"]);
-    assert!(words("").is_empty());
+    let lines = |text| parts(text, PLATFORM.line_breaks);
+    assert_eq!(lines("ภาษาไทย เป็น"), ["ภาษา", "ไทย ", "เป็น"]);
+    assert_eq!(lines("👍🏽 ພາສາລາວ"), ["👍🏽 ", "ພາສາ", "ລາວ"]);
+    assert_eq!(lines("ភាសាកំណើត"), ["ភាសា", "កំណើត"]);
+    assert_eq!(lines("မြန်မာဘာသာစကား"), ["မြန်မာဘာသာ", "စကား"]);
+    assert!(lines("").is_empty());
     println!("  a line without spaces may break between its words");
+}
+
+fn words_without_spaces_are_told_apart() {
+    let words = |text| parts(text, PLATFORM.word_breaks);
+    assert_eq!(words("ฉันชอบ 👍🏽"), ["ฉัน", "ชอบ", " ", "👍🏽"]);
+    assert_eq!(words("今天天气"), ["今天", "天气"]);
+    println!("  words without spaces are told apart");
 }

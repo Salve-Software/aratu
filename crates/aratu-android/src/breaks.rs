@@ -1,4 +1,5 @@
-//! Where lines may break in languages written without spaces, by the system's dictionaries.
+//! Where lines may break and words end in languages written without spaces, by the system's
+//! dictionaries.
 
 mod icu;
 
@@ -8,19 +9,23 @@ use jni::{jni_sig, jni_str};
 
 use crate::activity::{load_class, with_activity};
 
-pub(crate) fn line_breaks(line: &str) -> Vec<usize> {
-    icu::line_breaks(line).unwrap_or_else(|| line_breaks_in_java(line))
+pub(crate) fn line_breaks(text: &str) -> Vec<usize> {
+    icu::line_breaks(text).unwrap_or_else(|| find_in_java(text, false))
 }
 
-fn line_breaks_in_java(text: &str) -> Vec<usize> {
+pub(crate) fn word_breaks(text: &str) -> Vec<usize> {
+    find_in_java(text, true)
+}
+
+fn find_in_java(text: &str, of_words: bool) -> Vec<usize> {
     let breaks = with_activity(|env, activity| {
-        let class = load_class(env, activity, jni_str!("dev.aratu.LineBreaks"))?;
-        let line = env.new_string(text)?;
+        let class = load_class(env, activity, jni_str!("dev.aratu.TextBreaks"))?;
+        let string = env.new_string(text)?;
         let breaks = env.call_static_method(
             &class,
-            jni_str!("in"),
-            jni_sig!("(Ljava/lang/String;)[I"),
-            &[JValue::Object(&line)],
+            jni_str!("find"),
+            jni_sig!("(Ljava/lang/String;Z)[I"),
+            &[JValue::Object(&string), JValue::Bool(of_words)],
         )?;
         let breaks = env.cast_local::<JIntArray>(breaks.l()?)?;
         let mut units = vec![0; breaks.len(env)?];

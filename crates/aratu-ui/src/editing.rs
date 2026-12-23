@@ -18,6 +18,15 @@ pub(crate) struct Editing {
     pub(crate) anchor: usize,
 }
 
+// Unicode's rules would end a word after each letter of these: Thai, Lao, Burmese, Khmer, Chinese
+// and Japanese.
+fn needs_dictionary(letter: char) -> bool {
+    matches!(letter,
+        '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
+        | '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+        | '\u{20000}'..='\u{3ffff}')
+}
+
 impl Editing {
     pub(crate) fn new(text: String) -> Self {
         let end = text.len();
@@ -110,10 +119,26 @@ impl Editing {
         let line = self.line_at(at);
         let words = self.text[line.clone()].split_word_bound_indices();
         let words = words.map(|(start, word)| line.start + start..line.start + start + word.len());
-        words
-            .take_while(|word| word.start <= at)
-            .last()
-            .unwrap_or(line)
+        let word = words.take_while(|word| word.start <= at).last();
+        let word = word.unwrap_or(line);
+        let of_dictionary = self.dictionary_word(at.min(word.end.saturating_sub(1)));
+        of_dictionary.unwrap_or(word)
+    }
+
+    fn dictionary_word(&self, at: usize) -> Option<Range<usize>> {
+        let at = self.text.floor_char_boundary(at);
+        let (before, after) = self.text.split_at(at);
+        if !after.starts_with(needs_dictionary) {
+            return None;
+        }
+        let find_breaks = aratu_shell::text_platform().word_breaks?;
+        let start = before.trim_end_matches(needs_dictionary).len();
+        let end = self.text.len() - after.trim_start_matches(needs_dictionary).len();
+        let breaks = find_breaks(&self.text[start..end]).into_iter();
+        let is_before = |word: &usize| *word <= at;
+        let (before, after): (Vec<_>, Vec<_>) =
+            breaks.map(|word| start + word).partition(is_before);
+        Some(*before.last().unwrap_or(&start)..*after.first().unwrap_or(&end))
     }
 
     pub(crate) fn line_at(&self, at: usize) -> Range<usize> {
@@ -150,7 +175,10 @@ impl Editing {
                 .split_word_bound_indices()
                 .rev()
                 .find(|(_, part)| !part.trim().is_empty())
-                .map_or(0, |(start, _)| start),
+                .map_or(0, |(start, part)| {
+                    let word = self.dictionary_word(start + part.len() - 1);
+                    word.map_or(start, |word| word.start)
+                }),
             Unit::Line(line) => line.start.min(at),
         }
     }
@@ -162,7 +190,10 @@ impl Editing {
             Unit::Word => tail
                 .split_word_bound_indices()
                 .find(|(_, part)| !part.trim().is_empty())
-                .map_or(self.text.len(), |(start, part)| at + start + part.len()),
+                .map_or(self.text.len(), |(start, part)| {
+                    let word = self.dictionary_word(at + start);
+                    word.map_or(at + start + part.len(), |word| word.end)
+                }),
             Unit::Line(line) => line.end.max(at),
         }
     }
@@ -256,6 +287,36 @@ mod tests {
         assert_eq!(editing.cursor, 11);
         editing.right(Unit::Word, false);
         assert_eq!(editing.cursor, 16);
+    }
+
+    #[test]
+    #[cfg(target_vendor = "apple")]
+    fn words_without_spaces_between_are_told_apart_by_the_dictionary() {
+        let text = "ฉันชอบภาษา (今天天气) ok";
+        let bytes = |word: &str| {
+            let start = text.find(word).expect("a word of the text");
+            start..start + word.len()
+        };
+        let mut editing = at(text, bytes("ภาษา").start + 3);
+        for word in ["ฉัน", "ชอบ", "ภาษา", "今天", "天气", "ok"] {
+            assert_eq!(editing.word_at(bytes(word).start), bytes(word));
+            assert_eq!(editing.word_at(bytes(word).end - 1), bytes(word));
+        }
+        editing.left(Unit::Word, false);
+        assert_eq!(editing.cursor, bytes("ภาษา").start);
+        editing.left(Unit::Word, false);
+        assert_eq!(editing.cursor, bytes("ชอบ").start);
+        editing.right(Unit::Word, true);
+        assert_eq!(editing.selected(), "ชอบ");
+
+        let mut editing = Editing::new("ฉันชอบ".into());
+        assert_eq!(
+            &editing.text[editing.word_at(99)],
+            "ชอบ",
+            "the last, at the end"
+        );
+        editing.backspace(Unit::Word);
+        assert_eq!(editing.text, "ฉัน");
     }
 
     #[test]
