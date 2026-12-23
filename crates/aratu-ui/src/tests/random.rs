@@ -100,8 +100,8 @@ fn say(words: usize) -> String {
 }
 
 fn bubble(id: u32) -> Element {
-    let at = f32::from(u16::try_from(id % 7).unwrap_or(0));
-    let place = row().absolute().left(at * 31.0).top(at * 17.0);
+    let place = row().absolute().left((id % 5 * 50) as f32);
+    let place = place.top((id / 5 % 18 * 22) as f32);
     place
         .padding(3.0)
         .background(COLORS[1])

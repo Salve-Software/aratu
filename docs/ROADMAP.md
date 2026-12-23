@@ -103,7 +103,7 @@ The goals beyond the phases:
 - [x] Keyed children: one child per item of a list, built once per key (`each`, ADR-0013)
 - [x] Measure edits to mounted keyed rows against AppKit views and layers (ADR-0015)
 - [x] Absolute elements above the flow, in one overlay per pane (ADR-0024)
-- [ ] Z-order that does not depend on mount order
+- [x] What covers what follows the order of the tree, whenever it was mounted (ADR-0024)
 - [ ] `view!` macro, which resolves at build time what is static
 - [x] Clipping per layer (ADR-0012)
 - [x] Opacity per layer (ADR-0012)

@@ -172,7 +172,7 @@ impl Host {
         bindings
     }
 
-    fn reorder_children(&mut self, pane: usize) {
+    fn reorder_children(&mut self, scene: &mut Scene, pane: usize) {
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
         };
@@ -185,11 +185,24 @@ impl Host {
         let nodes = keyed.static_children.iter().copied().chain(listed);
         self.nodes.tree.set_children(container, nodes);
         keyed.builders.clear();
+        self.stack_children(scene, pane, container);
         if let Some(overlay) = self.overlay_around(pane) {
             self.floats.note_change_in(overlay);
         }
         self.touch(container);
         self.pending.layout = true;
+    }
+
+    fn stack_children(&self, scene: &mut Scene, pane: usize, container: usize) {
+        let children = self.nodes.tree.children(container);
+        let mut panes = children
+            .filter_map(|child| self.panes.moved[child])
+            .peekable();
+        if panes.peek().is_some() {
+            let mut inside = self.layers_by_pane(scene, pane);
+            let layers = panes.filter_map(|pane| inside.remove(&pane)).flatten();
+            scene.arrange(&layers.collect::<Vec<_>>());
+        }
     }
 
     fn update_list(&mut self, scene: &mut Scene, pane: usize, work: &mut Vec<DeferredWork>) {
@@ -374,7 +387,7 @@ pub(super) fn run_deferred(
                 let bindings = with(|host| host.insert_child(scene, pane, id, element, content));
                 mount_entering(transition, || content.run(|| bind(bindings)));
             }
-            DeferredWork::Reorder(pane) => with(|host| host.reorder_children(pane)),
+            DeferredWork::Reorder(pane) => with(|host| host.reorder_children(scene, pane)),
         }
     }
     with(|host| {

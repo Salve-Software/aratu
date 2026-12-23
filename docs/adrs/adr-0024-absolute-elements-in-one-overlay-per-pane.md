@@ -53,6 +53,9 @@ layer:
   over all that come before it, and under all that come after.
 - Boxes, texts and pictures are taken to the layer of their level. A layer left empty goes.
 
+The children of an `each` that have a pane each are put in the order of the list when it changes, as
+one that came later was painted over the ones after it.
+
 ## Alternatives Considered
 
 - **A pane per absolute element.** Tree order among siblings, as React Native, SwiftUI and

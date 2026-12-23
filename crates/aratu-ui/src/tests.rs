@@ -114,8 +114,36 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
             mark(view.rect, 2, [view.style.corner_radius(), 0.0, 0.0, 0.0]);
         }
     }
+    marks.extend(topmost(&marks));
     marks.sort_unstable();
     marks
+}
+
+fn topmost(marks: &[[i64; 11]]) -> Vec<[i64; 11]> {
+    let at = |[x, y]: [i64; 2]| {
+        let is_on_top = |mark: &&[i64; 11]| {
+            let [kind, left, top, w, h, fill, ..] = **mark;
+            let holds = (left..left + w).contains(&x) && (top..top + h).contains(&y);
+            holds && (kind != 0 || fill != 0)
+        };
+        let mark = marks.iter().rfind(is_on_top)?;
+        Some([
+            100 + mark[0],
+            x,
+            y,
+            mark[5],
+            mark[6],
+            mark[7],
+            0,
+            0,
+            0,
+            0,
+            0,
+        ])
+    };
+    let down = (0..40).map(|row| 340 * row + 100);
+    let points = down.flat_map(|y| (0..26).map(move |column| [320 * column + 100, y]));
+    points.filter_map(at).collect()
 }
 
 fn ink(atlas: &Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
