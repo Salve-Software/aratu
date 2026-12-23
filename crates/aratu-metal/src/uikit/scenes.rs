@@ -11,6 +11,7 @@ use objc2::{MainThreadMarker, MainThreadOnly, class, define_class, extern_protoc
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSString};
 
+use super::drags::recognize_drags;
 use super::keyboard::observe_keyboard;
 use super::view::AratuView;
 use super::{Responder, VIEW};
@@ -141,6 +142,7 @@ define_class!(
                 if let Some(view) = &view {
                     let _: () = msg_send![&**view, setMultipleTouchEnabled: true];
                     view.add_probe();
+                    recognize_drags(view, mtm);
                 }
                 observe_keyboard();
                 let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];

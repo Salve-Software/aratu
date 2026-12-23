@@ -226,7 +226,7 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(target_os = "android"),
+        not(any(target_os = "ios", target_os = "android")),
         expect(dead_code, reason = "a wheel goes on to what is around by itself")
     )]
     pub(crate) fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {

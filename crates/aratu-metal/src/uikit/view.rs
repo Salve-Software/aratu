@@ -252,7 +252,7 @@ impl AratuView {
             };
             let touch = Touch {
                 phase,
-                finger: Some(self.finger_number(&touch, phase)),
+                finger: Some(self.finger_number(std::ptr::from_ref(&*touch).addr(), phase)),
                 at: [point.x, point.y].map(|at| at as f32),
                 time: instant(time),
             };
@@ -260,8 +260,11 @@ impl AratuView {
         }
     }
 
-    fn finger_number(&self, touch: &AnyObject, phase: TouchPhase) -> u32 {
-        let touch = std::ptr::from_ref(touch).addr();
+    pub(super) fn follows(&self, touch: usize) -> bool {
+        self.ivars().fingers.borrow().contains(&touch)
+    }
+
+    pub(super) fn finger_number(&self, touch: usize, phase: TouchPhase) -> u32 {
         let mut fingers = self.ivars().fingers.borrow_mut();
         let known = fingers.iter().position(|finger| *finger == touch);
         let number = known

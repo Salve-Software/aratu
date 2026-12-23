@@ -122,6 +122,11 @@ pub trait Host {
         let _ = at;
         None
     }
+    /// Returns whether a drag that starts on the native view at a point can move what is around it.
+    fn can_drag_around(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool {
+        let _ = (at, travel);
+        false
+    }
     /// Returns the native view with this number.
     fn native_view(&mut self, number: u32) -> Option<MountedView> {
         let _ = number;

@@ -1,6 +1,7 @@
 //! The iOS host: one full-screen view.
 
 mod access;
+mod drags;
 mod editor;
 pub mod haptics;
 mod keyboard;
