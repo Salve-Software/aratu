@@ -203,6 +203,12 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         self.dirty_styles.mark_all(self.styles.len());
     }
 
+    /// Marks everything clean without giving it to anyone.
+    pub fn forget_changes(&mut self) {
+        self.dirty_rects.clear();
+        self.dirty_styles.clear();
+    }
+
     pub fn flush_rects(&mut self, mut upload: impl FnMut(usize, &[Rect])) {
         let rects = &self.rects;
         self.dirty_rects

@@ -103,7 +103,8 @@ impl Layer {
         }
     }
 
-    pub(crate) fn placements_from(&self, now: Instant) -> &[Placement] {
+    /// Returns the placements the layer goes through from a time on; one, when it has no track.
+    pub fn placements_from(&self, now: Instant) -> &[Placement] {
         match &self.track {
             Some(track) if now < track.end() => track.placements_from(now),
             _ => std::slice::from_ref(&self.placement),
@@ -199,6 +200,17 @@ impl Layer {
         self.dirty_native_view = true;
     }
 
+    /// Marks everything clean, for a backend that shows nothing of the layer for now.
+    pub fn forget_changes(&mut self) {
+        self.quads.forget_changes();
+        self.pictures.forget_changes();
+        self.glyphs.forget_changes();
+        self.dirty_offset = false;
+        self.dirty_clip = false;
+        self.dirty_track = false;
+        self.dirty_native_view = false;
+    }
+
     /// Returns whether the placement changed since a backend last took the change.
     pub fn offset_changed(&self) -> bool {
         self.dirty_offset
@@ -241,6 +253,19 @@ mod tests {
     use crate::store::tests::flushed_rect_runs;
 
     const RED: QuadStyle = QuadStyle::fill(Rgba::rgb(255, 0, 0));
+
+    #[test]
+    fn a_layer_with_its_changes_forgotten_is_clean_until_the_next_one() {
+        let mut layer = Layer::default();
+        let quad = layer.quads.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
+        layer.invalidate();
+        layer.forget_changes();
+        assert!(!layer.is_dirty());
+        assert!(!layer.take_track_change() && !layer.take_native_view_change());
+
+        layer.quads.set_position(quad, 5.0, 5.0);
+        assert_eq!(flushed_rect_runs(&mut layer.quads).len(), 1);
+    }
 
     #[test]
     fn moving_the_layer_changes_no_instance_data() {

@@ -51,6 +51,11 @@ impl DirtyPages {
         self.any = true;
     }
 
+    pub fn clear(&mut self) {
+        self.words.fill(0);
+        self.any = false;
+    }
+
     /// Iterates over the pages marked in either set, in order.
     pub fn union<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = usize> + 'a {
         let words = self.words.len().max(other.words.len());
