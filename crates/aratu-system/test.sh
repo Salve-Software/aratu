@@ -11,7 +11,7 @@ cd "$root"
 app="$(cargo aratu build ios --package services)"
 xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
     -target arm64-apple-ios17.0-simulator -framework UIKit -framework CoreGraphics \
-    "$here/tests/services.m" -o "$out/services.dylib"
+    -framework UserNotifications "$here/tests/services.m" -o "$out/services.dylib"
 xcrun simctl uninstall booted dev.aratu.services
 xcrun simctl install booted "$app"
 export SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$out/services.dylib"

@@ -1,5 +1,7 @@
-// Tests the `services` example from inside its process: what it shows of the system, and the values
-// it keeps for the next launch.
+// Tests the `services` example from inside its process: what it shows of the system, its
+// notifications, and the values it keeps for the next launch.
+#import <UserNotifications/UserNotifications.h>
+
 #import "../../aratu-metal/tests/app_test.h"
 
 @interface PickedPhoto : NSObject
@@ -13,6 +15,14 @@
 - (void)picker:(id)picker didFinishPicking:(NSArray *)results;
 @end
 
+// UserNotifications makes the real one only when the user taps.
+@interface TapOnNotification : NSObject
+@property (strong) UNNotification *notification;
+@end
+
+@implementation TapOnNotification
+@end
+
 static UIViewController *presented(NSString *class) {
     UIViewController *shown = aratuView().window.rootViewController.presentedViewController;
     return [shown isKindOfClass:NSClassFromString(class)] ? shown : nil;
@@ -22,6 +32,13 @@ static void tap(NSString *label) {
     check([label stringByAppendingString:@" can be tapped"], ^BOOL {
         return [elementLabeled(label) accessibilityActivate];
     });
+}
+
+static void scroll(UIAccessibilityScrollDirection direction) {
+    check(@"the page scrolls", ^BOOL {
+        return [elementLabeled(@"Clipboard") accessibilityScroll:direction];
+    });
+    usleep(600000);
 }
 
 static void dismiss(NSString *class) {
@@ -58,6 +75,71 @@ static void choose(NSArray *photos) {
     waitUntil(@"the photo picker closes", ^BOOL { return presented(picker) == nil; });
 }
 
+static UNUserNotificationCenter *center(void) {
+    return [UNUserNotificationCenter currentNotificationCenter];
+}
+
+static void allowQuietNotifications(void) {
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    UNAuthorizationOptions options = UNAuthorizationOptionAlert | UNAuthorizationOptionSound
+        | UNAuthorizationOptionProvisional;
+    [center() requestAuthorizationWithOptions:options
+                            completionHandler:^(BOOL granted, __unused NSError *error) {
+        if (!granted) {
+            fail(@"quiet notifications are not allowed");
+        }
+        dispatch_semaphore_signal(answered);
+    }];
+    dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+}
+
+static UNNotification *deliveredNotification(void) {
+    __block UNNotification *delivered = nil;
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    [center() getDeliveredNotificationsWithCompletionHandler:^(NSArray *notifications) {
+        delivered = notifications.firstObject;
+        dispatch_semaphore_signal(answered);
+    }];
+    dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+    return delivered;
+}
+
+static UNNotification *waitForNotification(NSString *what) {
+    UNNotification *delivered = nil;
+    for (int attempt = 0; attempt < 160 && delivered == nil; attempt++) {
+        usleep(50000);
+        delivered = deliveredNotification();
+    }
+    check(what, ^BOOL {
+        return [delivered.request.content.title isEqualToString:@"High tide"]
+            && [delivered.request.identifier isEqualToString:@"tide"];
+    });
+    return delivered;
+}
+
+static void testNotifications(void) {
+    allowQuietNotifications();
+    tap(@"Notify now");
+    UNNotification *notification = waitForNotification(@"the notification is shown");
+    check(@"a tap on it opens the app with its link", ^BOOL {
+        TapOnNotification *response = [TapOnNotification new];
+        response.notification = notification;
+        [center().delegate userNotificationCenter:center()
+                   didReceiveNotificationResponse:(UNNotificationResponse *)response
+                            withCompletionHandler:^{}];
+        return YES;
+    });
+    waitUntil(@"the app got the link", ^BOOL {
+        return elementLabeled(@"Opened by aratu-services://tide") != nil;
+    });
+
+    tap(@"Cancel it");
+    tap(@"Notify in 5 seconds");
+    check(@"it is not shown at once", ^BOOL { return deliveredNotification() == nil; });
+    waitForNotification(@"it is shown later");
+    tap(@"Cancel it");
+}
+
 static void testFirstLaunch(void) {
     waitUntil(@"the app is open", ^BOOL { return elementLabeled(@"Opened 1 times") != nil; });
     tap(@"Copy a text");
@@ -70,10 +152,12 @@ static void testFirstLaunch(void) {
         });
         dismiss(@"UIActivityViewController");
     }
+    scroll(UIAccessibilityScrollDirectionDown);
     choose(@[ photo(@"red.png", UIColor.redColor), photo(@"blue.png", UIColor.blueColor) ]);
     waitUntil(@"both photos are there", ^BOOL { return elementLabeled(@"2 chosen") != nil; });
     choose(@[]);
     check(@"cancelling keeps them", ^BOOL { return elementLabeled(@"2 chosen") != nil; });
+    scroll(UIAccessibilityScrollDirectionUp);
 }
 
 static void testNextLaunch(void) {
@@ -85,6 +169,7 @@ static void testNextLaunch(void) {
 static void runTests(void) {
     if (getenv("NEXT_LAUNCH") == NULL) {
         testFirstLaunch();
+        testNotifications();
     } else {
         testNextLaunch();
     }

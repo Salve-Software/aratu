@@ -1,11 +1,12 @@
-//! What an app asks of the system: sharing, photos, the clipboard, vibration and the disk.
+//! What an app asks of the system: notifications, sharing, photos, vibration and the disk.
 
+mod notifications;
 mod system;
 #[cfg(test)]
 mod tests;
 
 use aratu::components::{Theme, card, heading, nav_bar, separator, toast};
-use aratu::{Config, Element, Error, Insets, Signal, column, safe_area, scroll, signal};
+use aratu::{Config, Element, Error, Insets, Signal, column, on_link, safe_area, scroll, signal};
 use support::Arguments;
 
 /// Runs the example with the options of a command line.
@@ -26,7 +27,11 @@ type Message = Signal<Option<String>>;
 
 fn app() -> Element {
     let message: Message = signal(None);
-    let sections = column().gap(24.0).children(system::sections(message));
+    on_link(move |link| message.set(Some(format!("Opened by {link}"))));
+    let sections = column()
+        .gap(24.0)
+        .child(notifications::section_with(message))
+        .children(system::sections(message));
     let content = sections.shrink(0.0).padding_edges(|| {
         let sides = Insets {
             top: 0.0,
