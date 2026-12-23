@@ -1,5 +1,6 @@
 //! An app with no window, touched, typed into and read as a person would, for tests.
 
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
@@ -13,10 +14,13 @@ const FRAME_SECONDS: f64 = 1.0 / 120.0;
 const TOUCH: Pointer = Pointer::Touch(0);
 const MAX_SETTLE_SECONDS: f64 = 20.0;
 
+thread_local! {
+    static MOUNTED: RefCell<Option<(Instant, Root)>> = const { RefCell::new(None) };
+}
+
 /// An app without a window, with a clock moved by its methods, for tests. There is one per thread.
 pub struct Headless {
     scene: Scene,
-    root: Root,
     size: (f32, f32, f32),
     clock: f64,
     epoch: Instant,
@@ -25,14 +29,17 @@ pub struct Headless {
 impl Headless {
     /// Mounts `root` in a view of this size, replacing what the thread had mounted.
     pub fn new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element) -> Self {
+        if let Some((_, previous)) = MOUNTED.take() {
+            previous.dispose();
+        }
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
         mounting::reset();
         animation::reset();
         environment::set_window_size([width, height]);
         let mut scene = Scene::new();
+        MOUNTED.set(Some((epoch, Root::mount(&mut scene, root))));
         let mut app = Self {
-            root: Root::mount(&mut scene, root),
             scene,
             size: (width, height, scale),
             clock: 0.0,
@@ -59,7 +66,10 @@ impl Headless {
         &mut self,
         root: impl FnOnce() -> Element + 'static,
     ) -> Result<(), String> {
-        let result = self.root.replace(&mut self.scene, Box::new(root));
+        let mounted = MOUNTED.take().filter(|(epoch, _)| *epoch == self.epoch);
+        let (epoch, mut current) = mounted.expect("an app that another did not replace");
+        let result = current.replace(&mut self.scene, Box::new(root));
+        MOUNTED.set(Some((epoch, current)));
         self.flush();
         result
     }
@@ -241,7 +251,12 @@ impl Headless {
 
 impl Drop for Headless {
     fn drop(&mut self) {
-        clock::set_override(None);
+        let is_mounted = |(epoch, _): &mut (Instant, Root)| *epoch == self.epoch;
+        let mounted = MOUNTED.with_borrow_mut(|mounted| mounted.take_if(is_mounted));
+        if let Some((_, root)) = mounted.filter(|_| !std::thread::panicking()) {
+            root.unmount(&mut self.scene);
+            clock::set_override(None);
+        }
     }
 }
 
@@ -251,6 +266,32 @@ mod tests {
 
     use super::*;
     use crate::{Role, Signal, after, animate, column, list, row, signal, text, text_input};
+
+    #[test]
+    fn a_closed_app_does_not_react_anymore() {
+        let count = signal(0);
+        let runs = signal(0);
+        let open = || {
+            Headless::new(100.0, 100.0, 1.0, move || {
+                text(move || {
+                    runs.update(|runs| *runs += 1);
+                    format!("{} taps", count.get())
+                })
+            })
+        };
+        drop(open());
+        count.set(1);
+        assert_eq!(runs.get(), 1);
+        let first = open();
+        let second = open();
+        count.set(2);
+        assert_eq!(runs.get(), 4);
+        drop(first);
+        assert!(Headless::is_running());
+        assert_eq!(second.read(), ["2 taps"]);
+        drop(second);
+        assert!(!Headless::is_running());
+    }
 
     #[test]
     fn a_label_is_found_tapped_and_read_again() {

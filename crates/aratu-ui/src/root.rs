@@ -108,8 +108,12 @@ impl Root {
         })
     }
 
-    fn unmount(&self, scene: &mut Scene) {
+    pub(crate) fn dispose(&self) {
         self.0.dispose();
+    }
+
+    pub(crate) fn unmount(&self, scene: &mut Scene) {
+        self.dispose();
         animation::reset();
         mounting::clear(scene);
     }
