@@ -1,6 +1,7 @@
 //! iOS and macOS: the toolchain of cargo and the app bundles.
 
 mod bundle;
+mod entitlements;
 mod icon;
 pub(crate) mod simulator;
 
@@ -18,11 +19,16 @@ pub(crate) const SIMULATOR: &str = if cfg!(target_arch = "aarch64") {
     "x86_64-apple-ios"
 };
 
-pub(crate) fn simulator_toolchain() -> Result<Toolchain> {
-    let mut toolchain = Toolchain {
+fn simulator_toolchain(project: &Project) -> Result<Toolchain> {
+    Ok(Toolchain {
         target: Some(SIMULATOR),
+        link_arguments: entitlements::link_arguments(project)?,
         ..Toolchain::default()
-    };
+    })
+}
+
+pub(crate) fn development_toolchain(project: &Project) -> Result<Toolchain> {
+    let mut toolchain = simulator_toolchain(project)?;
     let directory = toolchain.standard_library_directory()?;
     let search_path = format!("-Wl,-rpath,{}", directory.display());
     toolchain.link_arguments.push(search_path);
@@ -30,10 +36,9 @@ pub(crate) fn simulator_toolchain() -> Result<Toolchain> {
 }
 
 pub(crate) fn build(project: &Project, platform: Platform, profile: &str) -> Result<PathBuf> {
-    let target = (platform == Platform::Ios).then_some(SIMULATOR);
-    let toolchain = Toolchain {
-        target,
-        ..Toolchain::default()
+    let toolchain = match platform {
+        Platform::Ios => simulator_toolchain(project)?,
+        _ => Toolchain::default(),
     };
     let executable = toolchain.build_for_release(project, Output::Executable, profile)?;
     let directory = executable.parent().unwrap_or(Path::new("."));

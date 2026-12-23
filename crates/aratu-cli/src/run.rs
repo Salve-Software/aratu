@@ -33,7 +33,7 @@ pub(crate) fn run(project: Project, devices: &[String], once: bool) -> Result<()
     let mut sessions = Vec::new();
     for (number, query) in devices.iter().enumerate() {
         let app_events = events.clone();
-        let mut session = Session::new(device::find(query)?, move |event| {
+        let mut session = Session::new(device::find(query)?, &project, move |event| {
             let _ = app_events.send(Event::App(number, event));
         })?;
         session.launch(&project)?;

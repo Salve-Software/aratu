@@ -40,6 +40,7 @@ pub(crate) struct Session {
 impl Session {
     pub(crate) fn new(
         mut device: Device,
+        project: &Project,
         on_event: impl Fn(AppEvent) + Send + 'static,
     ) -> Result<Self> {
         device.start()?;
@@ -51,7 +52,7 @@ impl Session {
             }
         });
         Ok(Self {
-            toolchain: device.toolchain()?,
+            toolchain: device.toolchain(project)?,
             device,
             address,
             app: App::Closed,

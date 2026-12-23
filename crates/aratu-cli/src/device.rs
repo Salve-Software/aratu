@@ -65,10 +65,10 @@ impl Device {
         }
     }
 
-    pub(crate) fn toolchain(&self) -> Result<Toolchain> {
+    pub(crate) fn toolchain(&self, project: &Project) -> Result<Toolchain> {
         match self {
             Self::Desktop => Ok(Toolchain::default()),
-            Self::Simulator(_) => apple::simulator_toolchain(),
+            Self::Simulator(_) => apple::development_toolchain(project),
             Self::Android(device) => android::toolchain(device.target()?),
         }
     }
