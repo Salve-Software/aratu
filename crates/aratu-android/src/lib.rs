@@ -18,7 +18,7 @@ pub mod trace;
 mod window;
 
 pub use access::{AccessItem, AccessRole};
-pub use activity::{callback, perform_haptic, run_on_main_thread, with_activity};
+pub use activity::{callback, load_class, perform_haptic, run_on_main_thread, with_activity};
 pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
 pub use bridge::Bridge;
 pub use choreographer::Choreographer;

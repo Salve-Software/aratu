@@ -36,6 +36,15 @@ pub fn with_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Resul
     vm.attach_current_thread(|env| f(env, activity)).ok()
 }
 
+/// Finds a class of the app, on any thread, by its name with dots.
+pub fn load_class<'local>(
+    env: &mut Env<'local>,
+    activity: &JObject,
+    name: &'static JNIStr,
+) -> jni::errors::Result<JClass<'local>> {
+    LoaderContext::FromObject(activity).load_class(env, name, true)
+}
+
 pub(crate) struct NativeClass {
     name: &'static JNIStr,
     natives: fn() -> &'static [NativeMethod<'static>],
@@ -74,7 +83,7 @@ impl NativeClass {
         env: &mut Env,
         activity: &JObject,
     ) -> jni::errors::Result<Global<JClass<'static>>> {
-        let class = LoaderContext::FromObject(activity).load_class(env, self.name, true)?;
+        let class = load_class(env, activity, self.name)?;
         // SAFETY: `native_method!` checks each signature, and the class declares these methods.
         unsafe { env.register_native_methods(&class, (self.natives)())? };
         env.new_global_ref(class)
