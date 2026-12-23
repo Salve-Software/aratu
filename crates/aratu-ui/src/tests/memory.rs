@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use aratu_scene::Scene;
 
+use crate::element::source::Source;
 use crate::host::{access, compact, flush, memory};
 use crate::{Element, Rgba, Stack, animation, column, mount, row, scroll, stack, text};
 
@@ -89,5 +90,7 @@ fn what_left_is_never_named_by_what_came_in_its_slots() {
 
 #[test]
 fn an_element_is_small_enough_to_be_handed_from_one_call_to_the_next() {
-    assert!(size_of::<Element>() <= 352, "{}", size_of::<Element>());
+    let only_in_development = size_of::<Source>();
+    let size = size_of::<Element>() - only_in_development;
+    assert!(size <= 352, "{size}");
 }
