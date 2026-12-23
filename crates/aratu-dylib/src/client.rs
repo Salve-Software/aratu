@@ -4,6 +4,7 @@ use std::env;
 use std::fs;
 use std::net::{Shutdown, TcpStream};
 use std::process;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 
@@ -14,12 +15,16 @@ const ENTRY_POINT: &[u8] = b"aratu_main";
 
 type EntryPoint = fn() -> Result<(), String>;
 
-pub(crate) struct Connection(TcpStream);
+pub(crate) struct Connection {
+    stream: TcpStream,
+    is_app_over: Arc<AtomicBool>,
+}
 
 // The process can go on after the app, as when it panics on Android.
 impl Drop for Connection {
     fn drop(&mut self) {
-        let _ = self.0.shutdown(Shutdown::Both);
+        self.is_app_over.store(true, Ordering::Relaxed);
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
 
@@ -29,18 +34,32 @@ pub(crate) fn connect() -> Option<Connection> {
     if IS_CONNECTED.swap(true, Ordering::Relaxed) {
         return None;
     }
-    let connected = receive_from(&address);
+    let connected = receive_from(&address, close_orphan_window);
     if let Err(error) = &connected {
         eprintln!("cannot connect to `aratu run` at {address}: {error}");
     }
     connected.ok()
 }
 
-fn receive_from(address: &str) -> std::io::Result<Connection> {
+fn close_orphan_window() {
+    if !cfg!(any(target_os = "ios", target_os = "android")) {
+        process::exit(0);
+    }
+}
+
+fn receive_from(
+    address: &str,
+    mut on_tool_closed: impl FnMut() + 'static,
+) -> std::io::Result<Connection> {
     let mut stream = TcpStream::connect(address)?;
     stream.set_nodelay(true)?;
     let answers = stream.try_clone()?;
-    let connection = Connection(stream.try_clone()?);
+    let is_app_over = Arc::new(AtomicBool::new(false));
+    let connection = Connection {
+        stream: stream.try_clone()?,
+        is_app_over: Arc::clone(&is_app_over),
+    };
+    let closed = aratu_ui::listen(move |()| on_tool_closed());
     let versions = aratu_ui::listen(move |library: Vec<u8>| {
         let answers = answers.try_clone();
         load(&library, move |result| {
@@ -55,6 +74,9 @@ fn receive_from(address: &str) -> std::io::Result<Connection> {
         .spawn(move || {
             while let Ok(ToApp::Library(bytes)) = ToApp::read_from(&mut stream) {
                 versions.send(bytes);
+            }
+            if !is_app_over.load(Ordering::Relaxed) {
+                closed.send(());
             }
         })?;
     Ok(connection)
@@ -86,4 +108,68 @@ fn open(library: &[u8]) -> Result<EntryPoint, Box<dyn std::error::Error>> {
     let entry = unsafe { *library.get::<EntryPoint>(ENTRY_POINT)? };
     std::mem::forget(library);
     Ok(entry)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::net::TcpListener;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use aratu_ui::{Headless, text};
+
+    use super::*;
+
+    struct App {
+        headless: Headless,
+        tool: TcpStream,
+        connection: Connection,
+        is_closed: Rc<Cell<bool>>,
+    }
+
+    fn app_connected_to_a_tool() -> App {
+        let headless = Headless::new(100.0, 100.0, 1.0, || text("App"));
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = listener.local_addr().expect("its address").to_string();
+        let is_closed = Rc::new(Cell::new(false));
+        let closed = Rc::clone(&is_closed);
+        let connection = receive_from(&address, move || closed.set(true));
+        App {
+            headless,
+            tool: listener.accept().expect("the app").0,
+            connection: connection.expect("a connection"),
+            is_closed,
+        }
+    }
+
+    #[test]
+    fn the_app_knows_when_the_tool_is_gone() {
+        let mut app = app_connected_to_a_tool();
+        app.headless.settle();
+        assert!(!app.is_closed.get());
+        drop(app.tool);
+        for _ in 0..500 {
+            thread::sleep(Duration::from_millis(2));
+            app.headless.advance(0.01);
+            if app.is_closed.get() {
+                return;
+            }
+        }
+        panic!("the app did not notice");
+    }
+
+    #[test]
+    fn an_app_that_ends_first_does_not_wait_for_the_tool() {
+        let App {
+            mut headless,
+            tool: _tool,
+            connection,
+            is_closed,
+        } = app_connected_to_a_tool();
+        drop(connection);
+        thread::sleep(Duration::from_millis(50));
+        headless.advance(0.01);
+        assert!(!is_closed.get());
+    }
 }
