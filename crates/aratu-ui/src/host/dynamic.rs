@@ -32,7 +32,7 @@ pub(super) enum DeferredWork {
     Bind(Scope, Vec<Binding>),
     Insert {
         pane: usize,
-        id: u32,
+        id: u64,
         build: Box<dyn FnOnce() -> Element>,
         owner: Option<Scope>,
         animates: bool,
@@ -43,10 +43,10 @@ pub(super) enum DeferredWork {
 pub(super) struct KeyedChildren {
     pub(super) container: usize,
     pub(super) static_children: Vec<usize>,
-    mounted: FxHashMap<u32, (usize, Scope)>,
-    new_order: Option<Vec<u32>>,
+    mounted: FxHashMap<u64, (usize, Scope)>,
+    new_order: Option<Vec<u64>>,
     settled: bool,
-    builders: FxHashMap<u32, Box<dyn FnOnce() -> Element>>,
+    builders: FxHashMap<u64, Box<dyn FnOnce() -> Element>>,
 }
 
 pub(super) struct ShowRegion {
@@ -88,6 +88,12 @@ impl Host {
             region.settled |= !is_shown;
             self.pending.regions |= region.is_shown != is_shown;
             region.is_shown = is_shown;
+        }
+    }
+
+    pub(super) fn renew_region(&mut self, pane: usize, build: Rc<dyn Fn() -> Element>) {
+        if let Some(region) = &mut self.panes[pane].region {
+            region.build = build;
         }
     }
 
@@ -150,7 +156,7 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         pane: usize,
-        id: u32,
+        id: u64,
         node: usize,
         scope: Scope,
     ) -> Vec<Binding> {
@@ -214,8 +220,8 @@ impl Host {
             return;
         };
         let animates = std::mem::replace(&mut keyed.settled, true);
-        let ids: FxHashSet<u32> = list.iter().copied().collect();
-        let removed_ids: Vec<u32> = keyed
+        let ids: FxHashSet<u64> = list.iter().copied().collect();
+        let removed_ids: Vec<u64> = keyed
             .mounted
             .keys()
             .copied()

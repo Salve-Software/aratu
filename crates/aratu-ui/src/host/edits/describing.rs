@@ -252,6 +252,7 @@ impl Host {
         } = renewal;
         self.renew_media(scene, node, rare.media.take(), &mut bindings);
         self.renew_scroll(scene, node, rare.scroll.take(), &mut bindings);
+        self.renew_content(node, &mut rare, &mut bindings);
         self.renew_box(scene, (node, has_box), &mut rare, &mut bindings);
         if let Some((spec, words)) = rare.field.take().zip(words) {
             self.renew_field(scene, node, *spec, words, &mut bindings);
@@ -346,7 +347,7 @@ impl Host {
                 return self.close_pane(scene, pane);
             }
         };
-        let Some(spec) = spec else {
+        let Some(mut spec) = spec else {
             return;
         };
         if self.panes[pane].axis != spec.axis {
@@ -354,9 +355,25 @@ impl Host {
         }
         self.set_scroll(pane, &spec, bindings);
         self.renew_indicator(scene, pane, spec.indicator);
+        if let Some(rows) = spec.rows.take() {
+            self.renew_rows(pane, rows, bindings);
+        }
         self.panes[pane].needs_extent = true;
         self.touch_inside(node);
         self.pending.layout = true;
+    }
+
+    fn renew_content(&mut self, node: usize, rare: &mut RareParts, bindings: &mut Vec<Binding>) {
+        let Some(pane) = self.panes.of_node[node] else {
+            return;
+        };
+        if let Some(spec) = rare.show.take() {
+            self.renew_region(pane, spec.build);
+            bindings.push(Binding::Shown(pane, spec.when));
+        }
+        if let Some(spec) = rare.each.take() {
+            bindings.push(Binding::Each(pane, spec.list));
+        }
     }
 
     fn renew_box(

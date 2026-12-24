@@ -6,7 +6,7 @@ use std::rc::Rc;
 use aratu_layout::{Axis, Justify};
 use aratu_reactive::Signal;
 use aratu_scene::Rgba;
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashSet};
 
 use super::props::{IntoProp, Prop};
 use super::{Element, flex};
@@ -65,7 +65,9 @@ impl ScrollSpec {
     }
 }
 
-pub(crate) type KeyedList = Vec<(u32, Option<Box<dyn FnOnce() -> Element>>)>;
+type BuildOnce = Box<dyn FnOnce() -> Element>;
+
+pub(crate) type KeyedList = Vec<(u64, Option<BuildOnce>)>;
 
 pub(crate) struct EachSpec {
     pub(crate) list: Box<dyn FnMut() -> KeyedList>,
@@ -323,36 +325,31 @@ impl Element {
     }
 
     /// Adds one child per item, identified by key and kept in the order of the items.
-    pub fn each<T: 'static, K: Eq + Hash + 'static>(
+    pub fn each<T: 'static, K: Hash>(
         mut self,
         items: impl Fn() -> Vec<T> + 'static,
         key: impl Fn(&T) -> K + 'static,
         child: impl Fn(T) -> Element + 'static,
     ) -> Self {
         let child = Rc::new(child);
-        let mut ids: FxHashMap<K, u32> = FxHashMap::default();
-        let mut next = 0_u32;
+        let mut known: FxHashSet<u64> = FxHashSet::default();
         let list = move || {
             let items = items();
-            let mut seen = FxHashMap::with_capacity_and_hasher(items.len(), FxBuildHasher);
+            let mut seen = FxHashSet::with_capacity_and_hasher(items.len(), FxBuildHasher);
             let mut list: KeyedList = Vec::with_capacity(items.len());
             for item in items {
-                let key = key(&item);
-                if seen.contains_key(&key) {
+                let id = FxBuildHasher.hash_one(key(&item));
+                if !seen.insert(id) {
                     continue;
                 }
-                let id = if let Some(id) = ids.get(&key) {
-                    list.push((*id, None));
-                    *id
-                } else {
+                let is_new = !known.contains(&id);
+                let build = is_new.then(|| {
                     let child = Rc::clone(&child);
-                    list.push((next, Some(Box::new(move || child(item)))));
-                    next += 1;
-                    next - 1
-                };
-                seen.insert(key, id);
+                    Box::new(move || child(item)) as BuildOnce
+                });
+                list.push((id, build));
             }
-            ids = seen;
+            known = seen;
             list
         };
         self.each = Some(EachSpec {

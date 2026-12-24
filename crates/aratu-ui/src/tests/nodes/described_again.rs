@@ -9,8 +9,8 @@ use super::super::{BLUE, GREEN, RED, quad_at};
 use super::{card, screen};
 use crate::host::native_views;
 use crate::{
-    Headless, NativeView, Node, Shadow, column, memo, native, on_cleanup, row, scroll, signal,
-    text, text_input,
+    Headless, NativeView, Node, Shadow, Signal, column, list, memo, native, on_cleanup, row,
+    scroll, show, signal, text, text_input,
 };
 
 fn fill(app: &Headless, y: f32) -> crate::Rgba {
@@ -117,6 +117,45 @@ fn what_it_did_and_read_before_ends() {
     card.remove();
     app.settle();
     assert_eq!(ended.get(), 1);
+}
+
+#[test]
+fn what_it_shows_stays_and_follows_the_new_one() {
+    let (mut app, all) = screen();
+    let (count, items, is_open) = (signal(1_usize), signal(vec![7]), signal(true));
+    let words =
+        |name: &'static str, index: Signal<usize>| move || format!("{name} {}", index.get());
+    let rows = move |name| {
+        let row = move |index| text(words(name, index));
+        list(move || count.get(), 20.0, row).height(60.0)
+    };
+    let each = move |name| {
+        let child = move |item| text(format!("{name} {item}"));
+        column().each(move || items.get(), |item| *item, child)
+    };
+    let view = move |name| show(move || is_open.get(), move || text(name)).height(20.0);
+    let [a_list, some, one] = [rows("row"), each("item"), view("shown")].map(Node::new);
+    for node in [a_list, some, one] {
+        all.append(node);
+    }
+    app.settle();
+    let first = ["row 0", "item 7", "shown"];
+    assert_eq!(app.read(), first);
+    a_list.describe(rows("line"));
+    some.describe(each("thing"));
+    one.describe(view("seen"));
+    app.settle();
+    assert_eq!(app.read(), first);
+    count.set(2);
+    items.set(vec![8, 7]);
+    is_open.set(false);
+    app.settle();
+    assert_eq!(app.read(), ["row 0", "line 1", "thing 8", "item 7"]);
+    assert_eq!(all.frame().map(|frame| frame.h), Some(400.0));
+    is_open.set(true);
+    a_list.describe(list(1, 20.0, move |index| text(words("last", index))).height(60.0));
+    app.settle();
+    assert_eq!(app.read(), ["row 0", "thing 8", "item 7", "seen"]);
 }
 
 #[test]

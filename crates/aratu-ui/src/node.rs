@@ -40,7 +40,7 @@ impl Node {
     }
 
     /// Describes the element again. It keeps its place, its children, its focus and how far it
-    /// scrolled, and all the rest becomes what `element` says. A list keeps its rows.
+    /// scrolled, and all the rest becomes what `element` says. The rows that a list has stay.
     pub fn describe(self, element: impl Into<Element>) {
         edits::describe(self.0, element.into());
     }

@@ -107,14 +107,7 @@ impl Host {
         }
         let gap = self.nodes.tree.style(node).gaps[1].max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
-        if read.is_some() || spec.keys.is_some() || spec.kinds.is_some() {
-            let sources = RowSources {
-                heights: read,
-                keys: spec.keys.clone(),
-                kinds: spec.kinds.clone(),
-            };
-            bindings.push(Binding::Rows(pane, sources));
-        }
+        bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
         if matches!(heights, Heights::Measured(_)) {
             self.panes.measured.push(pane);
         }
@@ -139,6 +132,24 @@ impl Host {
             pinned: Vec::new(),
             pinned_for: None,
         }));
+    }
+
+    // Those that are mounted stay, and the new description says how others are built.
+    pub(super) fn renew_rows(&mut self, pane: usize, spec: RowSpec, bindings: &mut Vec<Binding>) {
+        if let Some((list, node)) = spec.reordered.zip(self.panes[pane].node) {
+            list.set(self.node_ref(node));
+        }
+        let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
+        let has_fixed_heights = read.is_none();
+        bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
+        if let Some(rows) = &mut self.panes[pane].rows {
+            (rows.keys, rows.kinds, rows.build) = (spec.keys, spec.kinds, spec.build);
+            rows.headers = spec.headers.filter(|_| spec.sticky);
+            rows.pinned_for = None;
+        }
+        if has_fixed_heights {
+            self.set_heights(pane, heights);
+        }
     }
 
     pub(super) fn add_row(
@@ -400,6 +411,22 @@ impl Host {
         }
         self.lists.scratch.placements = placements;
     }
+}
+
+fn binding_of_rows(
+    pane: usize,
+    heights: Option<Box<dyn Fn() -> Heights>>,
+    [keys, kinds]: [&Option<Keys>; 2],
+) -> Option<Binding> {
+    let is_read = heights.is_some() || keys.is_some() || kinds.is_some();
+    is_read.then(|| {
+        let sources = RowSources {
+            heights,
+            keys: keys.clone(),
+            kinds: kinds.clone(),
+        };
+        Binding::Rows(pane, sources)
+    })
 }
 
 pub(super) fn make_absolute(layout: &mut Style) {
