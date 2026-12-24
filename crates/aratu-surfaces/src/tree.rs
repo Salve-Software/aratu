@@ -38,7 +38,7 @@ pub struct SurfaceTree<C: Compositor> {
     frame: u64,
 }
 
-/// What a frame took: the pixels it drew and for how long, without waiting for buffers, the groups
+/// What a frame took: the pixels it drew, for how long until the system had them back, the groups
 /// there are, and the buffers that were drawn in for the first time, which has to be all of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameWork {
@@ -270,9 +270,10 @@ impl<C: Compositor> SurfaceTree<C> {
         let pixels = parts.iter().map(|(_, part)| pixels_in(&part.area)).sum();
         let began = Instant::now();
         if pixels > 0 {
-            let parts = parts.iter_mut().map(|(pixels, part)| (pixels, &*part));
-            self.raster.draw_parts(parts);
+            let drawn = parts.iter_mut().map(|(pixels, part)| (pixels, &*part));
+            self.raster.draw_parts(drawn);
         }
+        drop(parts);
         Ok((pixels, began.elapsed()))
     }
 
