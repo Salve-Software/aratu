@@ -204,6 +204,7 @@ impl Host {
         inside.end = spec.sticks_to_end.then(Box::default);
         inside.keyboard_dismiss = spec.keyboard_dismiss;
         inside.position = spec.position;
+        inside.watches = spec.watches.as_slice().into();
         let position = spec.position.map(|to| Binding::Position(pane, to));
         bindings.extend(position);
     }

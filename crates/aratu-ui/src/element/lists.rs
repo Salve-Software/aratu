@@ -11,6 +11,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap};
 use super::props::{IntoProp, Prop};
 use super::{Element, flex};
 use crate::heights::Heights;
+use crate::host::edge_watch::{Edge, EdgeWatch};
 
 /// What dragging the content of a scroll element does to the soft keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,6 +33,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) keyboard_dismiss: KeyboardDismiss,
     pub(crate) indicator: Option<Rgba>,
     pub(crate) position: Option<Signal<f64>>,
+    pub(crate) watches: Vec<EdgeWatch>,
     pub(crate) rows: Option<RowSpec>,
 }
 
@@ -54,6 +56,7 @@ impl ScrollSpec {
             keyboard_dismiss: KeyboardDismiss::Never,
             indicator: None,
             position: None,
+            watches: Vec::new(),
             rows: None,
         }
     }
@@ -258,6 +261,29 @@ impl Element {
     pub fn position(mut self, position: Signal<f64>) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.position = Some(position);
+        }
+        self
+    }
+
+    /// Tells a signal whether the start of the content is in sight, or no farther than `within`
+    /// points.
+    pub fn near_start(self, within: f32, is_near: Signal<bool>) -> Self {
+        self.watch(Edge::Start, within, is_near)
+    }
+
+    /// Tells a signal whether the end of the content is in sight, or no farther than `within`
+    /// points.
+    pub fn near_end(self, within: f32, is_near: Signal<bool>) -> Self {
+        self.watch(Edge::End, within, is_near)
+    }
+
+    fn watch(mut self, edge: Edge, within: f32, is_near: Signal<bool>) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.watches.push(EdgeWatch {
+                edge,
+                within: f64::from(within),
+                is_near,
+            });
         }
         self
     }

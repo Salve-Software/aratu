@@ -52,8 +52,12 @@ struct Page {
     scrolled: [f64; 5],
 }
 
+// The marks on the screen, where each list is, and whether their ends are near.
+type Seen = (Vec<[i64; 11]>, [f64; 5], [bool; 4]);
+
 #[derive(Clone, Copy)]
 struct Live {
+    near: [Signal<bool>; 4],
     scrolled: [Signal<f64>; 5],
     note: Signal<String>,
 }
@@ -63,6 +67,7 @@ impl Live {
         Self {
             scrolled: page.scrolled.map(signal),
             note: signal(page.note.clone()),
+            near: std::array::from_fn(|_| signal(false)),
         }
     }
 }
@@ -209,7 +214,7 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
         .position(position)
 }
 
-fn talk(page: Signal<Page>, position: Signal<f64>) -> Element {
+fn talk(page: Signal<Page>, position: Signal<f64>, near: [Signal<bool>; 2]) -> Element {
     let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
     let heights = move || {
         let tall = |entry: &u32| 12.0 + (entry % 4) as f32 * 5.0;
@@ -230,6 +235,8 @@ fn talk(page: Signal<Page>, position: Signal<f64>) -> Element {
         .padding_edges(move || Insets::bottom(page.get().gap))
         .shrink(0.0)
         .position(position)
+        .near_start(30.0, near[0])
+        .near_end(30.0, near[1])
 }
 
 fn viewer(page: Signal<Page>) -> Element {
@@ -249,7 +256,12 @@ fn viewer(page: Signal<Page>) -> Element {
         .bottom(4.0)
 }
 
-fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
+fn screen(page: Signal<Page>, live: Live) -> Element {
+    let Live {
+        scrolled,
+        note,
+        near,
+    } = live;
     let rows = move |index: Signal<usize>| {
         row()
             .background(move || COLORS[index.get() % 4])
@@ -282,6 +294,8 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                 .grow(1.0)
                 .scroll_indicator(COLORS[3])
                 .position(scrolled[0])
+                .near_start(0.0, near[2])
+                .near_end(200.0, near[3])
                 .child(text(move || say(page.get().story)).font_size(15.0))
                 .each(
                     move || page.get().items,
@@ -296,7 +310,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                 .position(scrolled[1]),
         )
         .child(entries(page, scrolled[3]))
-        .child(talk(page, scrolled[4]))
+        .child(talk(page, scrolled[4], [near[0], near[1]]))
         .child(column().shrink(0.0).each(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             |shape| *shape,
@@ -317,7 +331,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
         .child(viewer(page))
 }
 
-fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 5])>) {
+fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
     testing::set_culling(false);
     for page in pages {
         mounting::reset();
@@ -332,7 +346,8 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 5])>) {
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
         let at = live.scrolled.map(Signal::get);
-        if shows.send((shown(&scene), at)).is_err() {
+        let near = live.near.map(Signal::get);
+        if shows.send((shown(&scene), at, near)).is_err() {
             break;
         }
     }
@@ -544,12 +559,7 @@ fn flush(scene: &mut Scene) {
     flush::flush(scene, width, height, scale);
 }
 
-fn compare(
-    seed: u32,
-    rounds: u32,
-    pages: &Sender<Page>,
-    shows: &Receiver<(Vec<[i64; 11]>, [f64; 5])>,
-) -> [usize; 3] {
+fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>) -> [usize; 3] {
     let mut random = Random(seed);
     let mut ids = 5;
     let mut now = Page {
@@ -611,11 +621,12 @@ fn compare(
         now.scrolled = scrolled.map(Signal::get);
 
         pages.send(now.clone()).expect("the other thread is there");
-        let (anew, at) = shows.recv().expect("it mounted the page");
+        let (anew, at, near) = shows.recv().expect("it mounted the page");
         let here = shown(&scene);
         let last = &story[story.len().saturating_sub(6)..];
         assert_eq!(
-            at, now.scrolled,
+            (at, near),
+            (now.scrolled, live.near.map(Signal::get)),
             "seed {seed}, round {round}, after {last:?}"
         );
         if here != anew {

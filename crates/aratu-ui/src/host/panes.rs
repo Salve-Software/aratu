@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 use super::box_stretch::BoxStretch;
 use super::culling::PackedItem;
 use super::dynamic::{KeyedChildren, ShowRegion};
+use super::edge_watch::EdgeWatch;
 use super::elastic::Elastic;
 use super::end_anchor::EndAnchor;
 use super::end_lag::EndLag;
@@ -55,6 +56,7 @@ pub(super) struct Pane {
     pub(super) position: Option<Signal<f64>>,
     pub(super) position_effect: Option<Effect>,
     pub(super) published_offset: f64,
+    pub(super) watches: Box<[EdgeWatch]>,
     overlay: Option<usize>,
     pub(super) transform_values: Option<BoxTransform>,
     pub(super) stretch: Option<Box<BoxStretch>>,
@@ -164,6 +166,7 @@ impl Pane {
             position: None,
             position_effect: None,
             published_offset: 0.0,
+            watches: Box::default(),
             overlay: None,
             transform_values: None,
             stretch: None,

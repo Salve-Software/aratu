@@ -11,6 +11,7 @@ mod culling;
 pub(crate) mod detail;
 pub(crate) mod drafts;
 mod dynamic;
+pub(crate) mod edge_watch;
 mod elastic;
 mod end_anchor;
 mod end_lag;

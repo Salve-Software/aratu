@@ -5,6 +5,7 @@ mod box_stretch;
 mod boxes;
 mod drafts;
 mod dynamic;
+mod edge_watch;
 mod end;
 mod environment;
 mod field;

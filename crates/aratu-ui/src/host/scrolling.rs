@@ -120,16 +120,19 @@ impl Host {
 }
 
 pub(super) fn publish_signals() -> bool {
-    let (moved, mut refocused) =
-        with(|host| (host.changed_positions(), host.changed_focus_signals()));
+    let (moved, mut told) = with(|host| {
+        let mut told = host.changed_focus_signals();
+        told.extend(host.edges_near());
+        (host.changed_positions(), told)
+    });
     for (position, to) in &moved {
         position.set(*to);
     }
-    refocused.retain(|(focused, is)| focused.is_alive() && focused.get_untracked() != *is);
-    for (focused, is) in &refocused {
-        focused.set(*is);
+    told.retain(|(signal, is)| signal.is_alive() && signal.get_untracked() != *is);
+    for (signal, is) in &told {
+        signal.set(*is);
     }
-    !(moved.is_empty() && refocused.is_empty())
+    !(moved.is_empty() && told.is_empty())
 }
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {

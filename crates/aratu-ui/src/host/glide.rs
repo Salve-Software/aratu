@@ -52,6 +52,17 @@ impl Glide {
         self.at_step(self.positions.len() - 1)
     }
 
+    pub(super) fn first_time_after(
+        &self,
+        now: Instant,
+        is_reached: impl Fn(f64) -> bool,
+    ) -> Option<Instant> {
+        let from = self.step_at(now);
+        let mut steps = self.positions[from..].iter();
+        let step = steps.position(|position| is_reached(position.scrolled))?;
+        Some(self.at_step(from + step))
+    }
+
     fn span(&self, now: Instant, reach: Duration) -> (f64, f64) {
         let steps = self.step_at(now)..=self.step_at(now + reach);
         let positions = self.positions[steps].iter();
@@ -260,14 +271,12 @@ impl Host {
                 } = glide.positions[*step];
                 !self.is_ready_at(glide.pane, scrolled + overscroll)
             });
-            match unready {
-                Some(step) => glide
-                    .at_step(step)
-                    .checked_sub(MOUNT_LEAD)
-                    .unwrap()
-                    .max(now),
-                None => glide.end(),
-            }
+            let mount = unready.map_or(glide.end(), |step| {
+                let shows = glide.at_step(step).checked_sub(MOUNT_LEAD);
+                shows.unwrap().max(now)
+            });
+            let edge = self.next_edge(glide, now);
+            edge.map_or(mount, |edge| edge.min(mount))
         };
         self.motions.glides.iter().map(due).min()
     }
