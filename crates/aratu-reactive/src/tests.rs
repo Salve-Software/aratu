@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::{
-    Signal, batch, context, effect, memo, on_cleanup, owner, provide, runtime, scope, signal,
+    Memo, Signal, batch, context, effect, memo, on_cleanup, owner, provide, runtime, scope, signal,
     unowned, untrack,
 };
 
@@ -149,6 +149,18 @@ fn an_effect_skips_a_memo_whose_value_did_not_change() {
 
     a.set(4);
     assert_eq!(runs.get(), 2);
+}
+
+#[test]
+fn a_memo_that_reads_itself_sees_its_last_value() {
+    let number = signal(1);
+    let own = Rc::new(Cell::new(None::<Memo<i32>>));
+    let slot = Rc::clone(&own);
+    let sum = memo(move || number.get() + slot.get().map_or(0, Memo::get));
+    assert_eq!(sum.get(), 1);
+    own.set(Some(sum));
+    number.set(5);
+    assert_eq!([sum.get(), sum.get()], [6, 6], "it does not wake itself");
 }
 
 #[test]
@@ -572,6 +584,67 @@ fn values_stay_current_while_dependencies_keep_changing() {
     }
     let live = chosen(mask.get_untracked()).count() + 4;
     assert_eq!(runtime::links().0, live, "one link per dependency in use");
+}
+
+#[test]
+fn an_effect_disposed_while_it_runs_depends_on_nothing_more() {
+    for disposes_from_inside in [false, true] {
+        let (runs, count) = counter();
+        let (first, second) = (signal(0), signal(0));
+        let own = Rc::new(Cell::new(None::<Effect>));
+        let slot = Rc::clone(&own);
+        let outer = effect(move || {
+            count();
+            if first.get() == 1 {
+                let me = slot.get().expect("the effect");
+                if disposes_from_inside {
+                    effect(move || me.dispose());
+                } else {
+                    me.dispose();
+                }
+            }
+            second.get();
+        });
+        own.set(Some(outer));
+        let before = runtime::links().0;
+        first.set(1);
+        second.set(1);
+        first.set(2);
+        assert_eq!(runs.get(), 2, "from inside: {disposes_from_inside}");
+        assert_eq!(
+            runtime::links().0,
+            before - 2,
+            "it gave its links back and took none"
+        );
+    }
+}
+
+#[test]
+fn what_an_ended_effect_reads_as_it_is_dropped_is_not_read_by_the_next() {
+    struct ReadsOnDrop(Signal<i32>);
+    impl Drop for ReadsOnDrop {
+        fn drop(&mut self) {
+            self.0.get();
+        }
+    }
+    let (runs, count) = counter();
+    let (number, seen_on_drop) = (signal(0), signal(0));
+    let own = Rc::new(Cell::new(None::<Effect>));
+    let (slot, held) = (Rc::clone(&own), ReadsOnDrop(seen_on_drop));
+    own.set(Some(effect(move || {
+        let _held = &held;
+        if number.get() == 1 {
+            slot.get().expect("the effect").dispose();
+        }
+    })));
+    effect(move || {
+        number.get();
+        count();
+    });
+    number.set(1);
+    assert_eq!(runs.get(), 2);
+    seen_on_drop.set(1);
+    assert_eq!(runs.get(), 2);
 }
 
 #[test]

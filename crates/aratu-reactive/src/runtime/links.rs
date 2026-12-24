@@ -14,30 +14,30 @@ pub(super) struct Link {
 }
 
 impl Runtime {
-    pub(super) fn track(&mut self, source: NodeId) {
-        let Some(observer) = self.observer else {
-            return;
-        };
-        if observer == source || self.node(observer).is_none() || self.node(source).is_none() {
+    pub(super) fn track(&mut self, source: u32) {
+        let observer = self.context.observer.index;
+        if observer == NONE || observer == source {
             return;
         }
-        let (observer, source) = (observer.index, source.index);
-        let tail = self.nodes[observer as usize].deps_tail;
-        let next = match tail {
-            NONE => self.nodes[observer as usize].deps,
-            tail => {
-                let tail = self.links[tail as usize];
-                if tail.source == source {
-                    return;
-                }
-                tail.next_dep
+        let node = &mut self.nodes[observer as usize];
+        let tail = node.deps_tail;
+        let next = if tail == NONE {
+            node.deps
+        } else {
+            let tail = &self.links[tail as usize];
+            if tail.source == source {
+                return;
             }
+            tail.next_dep
         };
         if next != NONE && self.links[next as usize].source == source {
-            self.nodes[observer as usize].deps_tail = next;
-            return;
+            node.deps_tail = next;
+        } else {
+            self.add_link(source, observer, [tail, next]);
         }
+    }
 
+    fn add_link(&mut self, source: u32, observer: u32, [tail, next]: [u32; 2]) {
         let prev_sub = self.nodes[source as usize].subs_tail;
         let link = Link {
             source,
@@ -116,6 +116,17 @@ impl Runtime {
         }
     }
 
+    pub(super) fn mark_readers_dirty(&mut self, source: u32) {
+        let mut link = self.nodes[source as usize].subs;
+        while link != NONE {
+            let Link {
+                observer, next_sub, ..
+            } = self.links[link as usize];
+            self.nodes[observer as usize].state = State::Dirty;
+            link = next_sub;
+        }
+    }
+
     pub(super) fn dependency(&self, link: u32) -> (NodeId, u32) {
         let Link {
             source, next_dep, ..
@@ -128,16 +139,15 @@ impl Runtime {
         (source, next_dep)
     }
 
-    pub(super) fn notify(&mut self, source: NodeId) {
-        let Some(node) = self.node(source) else {
-            return;
-        };
-        let mut link = node.subs;
+    pub(super) fn notify(&mut self, source: u32) {
+        let mut link = self.nodes[source as usize].subs;
         while link != NONE {
             let Link {
                 observer, next_sub, ..
             } = self.links[link as usize];
-            self.mark(observer, State::Dirty);
+            if self.mark(observer, State::Dirty) {
+                self.mark_readers(observer);
+            }
             link = next_sub;
         }
     }
@@ -162,28 +172,29 @@ impl Runtime {
         Some(readers)
     }
 
-    fn mark(&mut self, index: u32, state: State) {
-        if !self.mark_node(index, state) {
+    fn mark_readers(&mut self, index: u32) {
+        let subs = self.nodes[index as usize].subs;
+        if subs == NONE {
             return;
         }
         let mut walk = std::mem::take(&mut self.walk);
-        walk.push(self.nodes[index as usize].subs);
+        walk.push(subs);
         while let Some(link) = walk.pop() {
-            if link == NONE {
-                continue;
-            }
             let Link {
                 observer, next_sub, ..
             } = self.links[link as usize];
-            walk.push(next_sub);
-            if self.mark_node(observer, State::Check) {
-                walk.push(self.nodes[observer as usize].subs);
+            if next_sub != NONE {
+                walk.push(next_sub);
+            }
+            let subs = self.nodes[observer as usize].subs;
+            if self.mark(observer, State::Check) && subs != NONE {
+                walk.push(subs);
             }
         }
         self.walk = walk;
     }
 
-    fn mark_node(&mut self, index: u32, state: State) -> bool {
+    fn mark(&mut self, index: u32, state: State) -> bool {
         let node = &mut self.nodes[index as usize];
         let was = node.state;
         if was == State::Dirty || was == state {

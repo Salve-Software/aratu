@@ -5,7 +5,7 @@ pub(crate) mod nodes;
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use links::Link;
@@ -22,49 +22,112 @@ pub(crate) struct Computed {
     pub changed: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy)]
+struct Context {
+    observer: NodeId,
+    owner: NodeId,
+}
+
+impl Context {
+    const OUTSIDE: Self = Self {
+        observer: NodeId::NONE,
+        owner: NodeId::NONE,
+    };
+}
+
 struct Runtime {
     nodes: Vec<Node>,
     free: Vec<u32>,
     links: Vec<Link>,
     free_links: Vec<u32>,
     walk: Vec<u32>,
-    observer: Option<NodeId>,
-    owner: Option<NodeId>,
+    context: Context,
     pending: Vec<NodeId>,
-    contexts: HashMap<u32, Vec<(TypeId, Value)>>,
+    flushed: usize,
+    provided: BTreeMap<u32, Vec<(TypeId, Value)>>,
     released: Vec<Released>,
     batch_depth: u32,
     flushing: bool,
 }
 
 struct Running {
+    id: NodeId,
     compute: Compute,
     old: Option<Value>,
-    observer: Option<NodeId>,
-    owner: Option<NodeId>,
+}
+
+enum Step {
+    CheckSources(NodeId),
+    Clean(NodeId),
+    Run(Running),
 }
 
 thread_local! {
-    static RUNTIME: RefCell<Runtime> = RefCell::new(Runtime::default());
+    static RUNTIME: RefCell<Runtime> = const { RefCell::new(Runtime::new()) };
 }
 
+#[inline]
 fn with<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
-    RUNTIME.with_borrow_mut(f)
+    let result = RUNTIME.try_with(|runtime| f(&mut runtime.borrow_mut()));
+    result.expect("a thread that has not ended")
 }
 
 impl Runtime {
-    fn begin(&mut self, id: NodeId) -> Option<Running> {
+    const fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            free: Vec::new(),
+            links: Vec::new(),
+            free_links: Vec::new(),
+            walk: Vec::new(),
+            context: Context::OUTSIDE,
+            pending: Vec::new(),
+            flushed: 0,
+            provided: BTreeMap::new(),
+            released: Vec::new(),
+            batch_depth: 0,
+            flushing: false,
+        }
+    }
+
+    fn enter(&mut self, context: Context) -> Context {
+        std::mem::replace(&mut self.context, context)
+    }
+
+    fn restore(&mut self, context: Context) {
+        self.context = context;
+        if self.node(context.observer).is_none() {
+            self.context.observer = NodeId::NONE;
+        }
+    }
+
+    fn next_step(&mut self, id: NodeId) -> Option<Step> {
         let node = self.node_mut(id)?;
+        match node.state {
+            State::Clean => return None,
+            State::Check => return Some(Step::CheckSources(id)),
+            State::Dirty if node.holds_anything() => return Some(Step::Clean(id)),
+            State::Dirty => {}
+        }
         let compute = node.compute.take()?;
         let old = node.value.clone();
         node.deps_tail = NONE;
-        Some(Running {
-            compute,
-            old,
-            observer: self.observer.replace(id),
-            owner: self.owner.replace(id),
-        })
+        self.context = Context {
+            observer: id,
+            owner: id,
+        };
+        Some(Step::Run(Running { id, compute, old }))
+    }
+
+    fn next_pending(&mut self) -> Option<Step> {
+        loop {
+            let id = *self.pending.get(self.flushed)?;
+            self.flushed += 1;
+            let step = self.next_step(id);
+            if step.is_some() {
+                return step;
+            }
+        }
     }
 
     fn finish(&mut self, id: NodeId, compute: Compute, computed: Computed) -> Option<Released> {
@@ -76,16 +139,23 @@ impl Runtime {
         let old = computed.value.and_then(|value| node.value.replace(value));
         self.drop_stale_links(id.index);
         if computed.changed {
-            let mut link = self.nodes[id.index as usize].subs;
-            while link != NONE {
-                let Link {
-                    observer, next_sub, ..
-                } = self.links[link as usize];
-                self.nodes[observer as usize].state = State::Dirty;
-                link = next_sub;
-            }
+            self.mark_readers_dirty(id.index);
         }
         old.map(|old| (Some(old), None))
+    }
+
+    fn begin_flush(&mut self) -> Option<Context> {
+        if self.batch_depth > 0 || self.flushing || self.pending.is_empty() {
+            return None;
+        }
+        self.flushing = true;
+        Some(self.context)
+    }
+
+    fn end_flush(&mut self) {
+        self.pending.clear();
+        self.flushed = 0;
+        self.flushing = false;
     }
 }
 
@@ -99,11 +169,12 @@ pub(crate) fn is_alive(id: NodeId) -> bool {
 
 pub(crate) fn read(id: NodeId, tracked: bool) -> Option<Value> {
     let settled = with(|runtime| {
-        if tracked {
-            runtime.track(id);
-        }
         let node = runtime.node(id)?;
-        (node.state == State::Clean).then(|| node.value.clone())
+        let value = (node.state == State::Clean).then(|| node.value.clone());
+        if tracked {
+            runtime.track(id.index);
+        }
+        value
     });
     settled.unwrap_or_else(|| {
         refresh(id);
@@ -124,91 +195,101 @@ pub(crate) fn put(id: NodeId, value: Value) {
 }
 
 pub(crate) fn write(id: NodeId, value: Value) {
-    with(|runtime| {
-        if let Some(node) = runtime.node_mut(id) {
-            node.value = Some(value);
-            runtime.notify(id);
-        }
+    let around = with(|runtime| {
+        runtime.node_mut(id)?.value = Some(value);
+        runtime.notify(id.index);
+        runtime.begin_flush()
     });
-    flush();
+    if let Some(around) = around {
+        flush(around);
+    }
 }
 
 fn refresh(id: NodeId) {
-    let state = with(|runtime| runtime.node(id).map(|node| node.state));
-    if state == Some(State::Check) {
-        let mut cursor = with(|runtime| runtime.node(id).map(|node| (node.deps, node.revision)));
-        while let Some((link, revision)) = cursor
-            && link != NONE
-        {
-            let (source, next) = with(|runtime| runtime.dependency(link));
-            refresh(source);
-            cursor = with(|runtime| {
-                let node = runtime.node_mut(id)?;
-                if node.state != State::Check {
-                    return None;
-                }
-                if node.revision != revision {
-                    node.state = State::Dirty;
-                    return None;
-                }
-                Some((next, revision))
-            });
-        }
-    }
-    let state = with(|runtime| runtime.node(id).map(|node| node.state));
-    match state {
-        Some(State::Dirty) => recompute(id),
-        Some(State::Check) => with(|runtime| {
-            if let Some(node) = runtime.node_mut(id) {
-                node.state = State::Clean;
+    let (around, step) = with(|runtime| (runtime.context, runtime.next_step(id)));
+    settle(step, around);
+}
+
+fn settle(mut step: Option<Step>, around: Context) {
+    while let Some(now) = step {
+        step = match now {
+            Step::Run(running) => return run(running, around, |_| ()),
+            Step::CheckSources(id) => {
+                check_sources(id);
+                with(|runtime| runtime.next_step(id))
             }
-        }),
-        _ => {}
+            Step::Clean(id) => {
+                dispose_owned(id);
+                with(|runtime| runtime.next_step(id))
+            }
+        };
     }
 }
 
-fn recompute(id: NodeId) {
-    if with(|runtime| runtime.holds_anything(id)) {
-        dispose_owned(id);
+fn check_sources(id: NodeId) {
+    let mut cursor = with(|runtime| runtime.node(id).map(|node| (node.deps, node.revision)));
+    while let Some((link, revision)) = cursor
+        && link != NONE
+    {
+        let (source, next) = with(|runtime| runtime.dependency(link));
+        refresh(source);
+        cursor = with(|runtime| {
+            let node = runtime.node_mut(id)?;
+            if node.state != State::Check {
+                return None;
+            }
+            if node.revision != revision {
+                node.state = State::Dirty;
+                return None;
+            }
+            Some((next, revision))
+        });
     }
-    let Some(running) = with(|runtime| runtime.begin(id)) else {
-        return;
-    };
+    with(|runtime| {
+        if let Some(node) = runtime.node_mut(id)
+            && node.state == State::Check
+        {
+            node.state = State::Clean;
+        }
+    });
+}
+
+fn run<R>(running: Running, around: Context, then: impl FnOnce(&mut Runtime) -> R) -> R {
     let Running {
+        id,
         mut compute,
         old,
-        observer,
-        owner,
     } = running;
-    let end = OnDrop(|runtime| (runtime.observer, runtime.owner) = (observer, owner));
+    let if_it_panics = OnDrop(|runtime| runtime.restore(around));
     let computed = compute(old);
-    drop(end);
-    drop(with(|runtime| runtime.finish(id, compute, computed)));
+    std::mem::forget(if_it_panics);
+    let finished = with(|runtime| {
+        runtime.restore(around);
+        match runtime.finish(id, compute, computed) {
+            None => Ok(then(runtime)),
+            Some(released) => Err((released, then)),
+        }
+    });
+    finished.unwrap_or_else(|(released, then)| {
+        drop(released);
+        with(then)
+    })
 }
 
 pub(crate) fn run_now(id: NodeId) {
     refresh(id);
 }
 
-fn flush() {
-    let ready = with(|runtime| {
-        if runtime.batch_depth > 0 || runtime.flushing {
-            return false;
-        }
-        runtime.flushing = true;
-        true
-    });
-    if !ready {
-        return;
-    }
-    let _end = OnDrop(|runtime| {
-        runtime.pending.clear();
-        runtime.flushing = false;
-    });
-    let mut next = 0;
-    while let Some(effect) = with(|runtime| runtime.pending.get(next).copied()) {
-        next += 1;
-        refresh(effect);
+fn flush(around: Context) {
+    let _end = OnDrop(Runtime::end_flush);
+    let mut step = with(Runtime::next_pending);
+    while let Some(now) = step {
+        step = if let Step::Run(running) = now {
+            run(running, around, Runtime::next_pending)
+        } else {
+            settle(Some(now), around);
+            with(Runtime::next_pending)
+        };
     }
 }
 
@@ -226,42 +307,42 @@ pub(crate) fn batch<R>(f: impl FnOnce() -> R) -> R {
     let end = OnDrop(|runtime| runtime.batch_depth -= 1);
     let result = f();
     drop(end);
-    flush();
+    if let Some(around) = with(Runtime::begin_flush) {
+        flush(around);
+    }
     result
 }
 
 pub(crate) fn untrack<R>(f: impl FnOnce() -> R) -> R {
-    let owner = owner();
+    let owner = with(|runtime| runtime.context.owner);
     within(owner, f)
 }
 
 pub(crate) fn unowned<R>(f: impl FnOnce() -> R) -> R {
-    within(None, f)
+    within(NodeId::NONE, f)
 }
 
 pub(crate) fn scoped<R>(owner: NodeId, f: impl FnOnce() -> R) -> R {
-    within(Some(owner), f)
+    within(owner, f)
 }
 
-fn within<R>(owner: Option<NodeId>, f: impl FnOnce() -> R) -> R {
-    let (observer, owner) = with(|runtime| {
-        let owner = std::mem::replace(&mut runtime.owner, owner);
-        (runtime.observer.take(), owner)
-    });
-    let _end = OnDrop(|runtime| (runtime.observer, runtime.owner) = (observer, owner));
+fn within<R>(owner: NodeId, f: impl FnOnce() -> R) -> R {
+    let inside = Context {
+        observer: NodeId::NONE,
+        owner,
+    };
+    let around = with(|runtime| runtime.enter(inside));
+    let _end = OnDrop(|runtime| runtime.restore(around));
     f()
 }
 
 pub(crate) fn owner() -> Option<NodeId> {
-    with(|runtime| runtime.owner)
+    let owner = with(|runtime| runtime.context.owner);
+    (owner != NodeId::NONE).then_some(owner)
 }
 
 pub(crate) fn on_cleanup(cleanup: impl FnOnce() + 'static) {
-    with(|runtime| {
-        if let Some(owner) = runtime.owner {
-            runtime.add_cleanup(owner, Box::new(cleanup));
-        }
-    });
+    with(|runtime| runtime.add_cleanup(runtime.context.owner, Box::new(cleanup)));
 }
 
 pub(crate) fn effects_reading(id: NodeId) -> Option<Vec<NodeId>> {
@@ -332,9 +413,9 @@ mod tests {
 
     #[test]
     fn a_long_lived_scope_does_not_accumulate_disposed_children() {
-        let mut runtime = Runtime::default();
+        let mut runtime = Runtime::new();
         let parent = runtime.create(Kind::Scope, None, None);
-        runtime.owner = Some(parent);
+        runtime.context.owner = parent;
         let kept = runtime.create(Kind::Signal, None, None);
         for _ in 0..1024 {
             let child = runtime.create(Kind::Scope, None, None);
@@ -343,7 +424,7 @@ mod tests {
         let owned = &runtime.node(parent).expect("live parent").owned;
         assert!(owned.len() <= 8, "{} retained child IDs", owned.len());
         assert_eq!(owned[0], kept);
-        runtime.owner = None;
+        runtime.context.owner = NodeId::NONE;
         let unrelated = runtime.create(Kind::Scope, None, None);
         runtime.release(parent);
         assert!(runtime.node(kept).is_none());

@@ -10,6 +10,11 @@ pub(crate) struct NodeId {
 }
 
 impl NodeId {
+    pub(super) const NONE: Self = Self {
+        index: NONE,
+        generation: 0,
+    };
+
     pub(crate) fn to_bits(self) -> u64 {
         u64::from(self.generation) << 32 | u64::from(self.index)
     }
@@ -56,6 +61,12 @@ pub(super) struct Node {
     has_contexts: bool,
 }
 
+impl Node {
+    pub(super) fn holds_anything(&self) -> bool {
+        !self.owned.is_empty() || self.has_cleanups_inside || self.has_contexts
+    }
+}
+
 // What a node had, dropped outside the runtime because its `Drop` can use it.
 pub(super) type Released = (Option<Value>, Option<Compute>);
 
@@ -83,7 +94,7 @@ impl Runtime {
         } else {
             State::Clean
         };
-        let owner = self.owner.map_or(NONE, |owner| owner.index);
+        let owner = self.context.owner;
         let fresh = |generation| Node {
             generation,
             alive: true,
@@ -96,7 +107,7 @@ impl Runtime {
             subs: NONE,
             subs_tail: NONE,
             revision: 0,
-            owner,
+            owner: owner.index,
             owned: Vec::new(),
             cleanups: Vec::new(),
             has_cleanups_inside: false,
@@ -113,9 +124,7 @@ impl Runtime {
                 generation: 0,
             }
         };
-        if let Some(owner) = self.owner {
-            self.adopt(owner, id);
-        }
+        self.adopt(owner, id);
         id
     }
 
@@ -171,13 +180,6 @@ impl Runtime {
         self.nodes[id.index as usize].owned = owned;
     }
 
-    pub(super) fn holds_anything(&self, id: NodeId) -> bool {
-        self.node(id).is_some_and(|node| {
-            let is_empty = node.owned.is_empty();
-            node.compute.is_some() && (!is_empty || node.has_cleanups_inside || node.has_contexts)
-        })
-    }
-
     pub(super) fn stop(&mut self, id: NodeId) {
         if let Some(node) = self.node_mut(id).filter(|node| node.kind == Kind::Effect) {
             let compute = node.compute.take();
@@ -219,6 +221,9 @@ impl Runtime {
             self.unlink(self.nodes[index].subs);
         }
         self.forget_contexts(id);
+        if self.context.observer == id {
+            self.context.observer = NodeId::NONE;
+        }
         let node = &mut self.nodes[index];
         node.alive = false;
         node.generation = node.generation.wrapping_add(1);
@@ -245,11 +250,11 @@ impl Runtime {
     }
 
     pub(super) fn provide(&mut self, kind: TypeId, value: Value) {
-        let owner = self.owner.map_or(NONE, |owner| owner.index);
+        let owner = self.context.owner.index;
         if let Some(node) = self.nodes.get_mut(owner as usize) {
             node.has_contexts = true;
         }
-        let provided = self.contexts.entry(owner).or_default();
+        let provided = self.provided.entry(owner).or_default();
         provided.retain(|(known, _)| *known != kind);
         provided.push((kind, value));
     }
@@ -257,19 +262,19 @@ impl Runtime {
     pub(super) fn forget_contexts(&mut self, id: NodeId) {
         let node = self.node_mut(id);
         if node.is_some_and(|node| std::mem::take(&mut node.has_contexts)) {
-            let provided = self.contexts.remove(&id.index).into_iter().flatten();
+            let provided = self.provided.remove(&id.index).into_iter().flatten();
             let values = provided.map(|(_, value)| (Some(value), None));
             self.released.extend(values);
         }
     }
 
     pub(super) fn context(&self, kind: TypeId) -> Option<Value> {
-        if self.contexts.is_empty() {
+        if self.provided.is_empty() {
             return None;
         }
-        let mut at = self.owner.map_or(NONE, |owner| owner.index);
+        let mut at = self.context.owner.index;
         loop {
-            let provided = self.contexts.get(&at).into_iter().flatten();
+            let provided = self.provided.get(&at).into_iter().flatten();
             if let Some((_, value)) = provided.into_iter().find(|(known, _)| *known == kind) {
                 return Some(Rc::clone(value));
             }
