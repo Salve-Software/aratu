@@ -199,6 +199,12 @@ impl Host {
             }
             if let Some(key) = &wanted {
                 self.acquire(scene, key, node);
+                if stays.is_none() && !self.is_ready(key) {
+                    stays = self.other_size_of(key, scene);
+                    if let Some(other) = &stays {
+                        self.acquire(scene, other, node);
+                    }
+                }
             }
             if let Some(shown) = self.pictures.shown[index].as_mut() {
                 (shown.key, shown.last) = (wanted, stays);
@@ -243,6 +249,17 @@ impl Host {
             }
             (None, None) => {}
         }
+    }
+
+    fn other_size_of(&self, key: &ImageKey, scene: &Scene) -> Option<ImageKey> {
+        let entries = self.pictures.entries.keys();
+        let ready = entries.filter(|other| other.origin == key.origin);
+        let ready = ready.filter_map(|other| {
+            let image = scene.images.get(self.image_ready(other)?)?;
+            Some((image.pixels().len(), other))
+        });
+        let largest = ready.max_by_key(|(bytes, _)| *bytes);
+        largest.map(|(_, other)| other.clone())
     }
 
     fn image_ready(&self, key: &ImageKey) -> Option<ImageId> {

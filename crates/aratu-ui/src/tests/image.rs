@@ -7,7 +7,7 @@ use aratu_scene::{Image, ImageStyle, Rect, Scene};
 use aratu_shell::Waker;
 
 use crate::host::{detail, environment, flush, pictures};
-use crate::{Fit, Headless, ImageSource, column, image, signal};
+use crate::{Fit, Headless, ImageSource, column, image, show, signal};
 
 fn solid(width: u32, height: u32) -> Image {
     Image::new(width, height, vec![255; (width * height * 4) as usize]).expect("a valid size")
@@ -467,4 +467,37 @@ fn an_app_that_has_settled_shows_its_images() {
         .iter()
         .map(|layer| layer.pictures.len());
     assert_eq!(shown.sum::<usize>(), 1);
+}
+
+#[test]
+fn an_image_shows_in_a_size_it_has_until_its_own_is_decoded() {
+    let is_open = signal(false);
+    let small = png(640, 480);
+    let large = Arc::clone(&small);
+    let photo = move || image(Arc::clone(&large)).size(160.0, 120.0);
+    let root = column()
+        .fill()
+        .child(image(small).size(32.0, 24.0))
+        .child(show(move || is_open.get(), photo));
+    let mut scene = Scene::new();
+    crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
+    settle(&mut scene, 200.0, 200.0, 1.0);
+
+    is_open.set(true);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
+    let images = |scene: &Scene| -> Vec<u32> {
+        let shown = pictures(scene).into_iter();
+        shown.map(|(_, style)| style.image).collect()
+    };
+    let [first, second] = images(&scene)[..] else {
+        panic!("both show at once: {:?}", images(&scene));
+    };
+    assert_eq!(first, second);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while images(&scene)[1] == first && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+        flush::flush(&mut scene, 200.0, 200.0, 1.0);
+    }
+    let (_, own) = scene.images.slot(images(&scene)[1]).expect("its image");
+    assert!(own.width() >= 160, "{} texels", own.width());
 }
