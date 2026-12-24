@@ -55,16 +55,15 @@ impl Brush<'_> {
         let columns = mask.width as usize;
         for (row, covers) in (mask.top..).zip(mask.texels.chunks_exact(columns)) {
             let start = (row as usize * width + mask.left as usize) * 4;
-            let below = texels[start..][..columns * 4].chunks_exact_mut(4);
-            for ((column, cover), below) in (mask.left..).zip(covers).zip(below) {
-                if *cover == 0 {
-                    continue;
-                }
-                match self {
-                    Self::Solid(color) => blend_solid(below, *color, *cover),
-                    Self::Shader(shader, back) => {
-                        let at = back.apply([column as f32 + 0.5, row as f32 + 0.5]);
-                        blend(below, shader.color_at(at), *cover);
+            let (below, _) = texels[start..][..columns * 4].as_chunks_mut();
+            match self {
+                Self::Solid(color) => blend_solid(below, *color, covers),
+                Self::Shader(shader, back) => {
+                    for ((column, cover), below) in (mask.left..).zip(covers).zip(below) {
+                        if *cover > 0 {
+                            let at = back.apply([column as f32 + 0.5, row as f32 + 0.5]);
+                            blend(below, shader.color_at(at), *cover);
+                        }
                     }
                 }
             }
@@ -72,15 +71,18 @@ impl Brush<'_> {
     }
 }
 
-fn blend_solid(below: &mut [u8], color: [u8; 3], cover: u8) {
-    let cover = u32::from(cover);
-    let share = |value: u32| ((value + 127) / 255) as u8;
-    for (below, color) in below.iter_mut().zip(color.into_iter().chain([255])) {
-        *below = share(u32::from(color) * cover + u32::from(*below) * (255 - cover));
+fn blend_solid(row: &mut [[u8; 4]], [red, green, blue]: [u8; 3], covers: &[u8]) {
+    let color = [red, green, blue, 255].map(u16::from);
+    for (below, cover) in row.iter_mut().zip(covers) {
+        let cover = u16::from(*cover);
+        for (below, color) in below.iter_mut().zip(color) {
+            let sum = color * cover + u16::from(*below) * (255 - cover) + 128;
+            *below = ((sum + (sum >> 8)) >> 8) as u8;
+        }
     }
 }
 
-fn blend(below: &mut [u8], color: Color, cover: u8) {
+fn blend(below: &mut [u8; 4], color: Color, cover: u8) {
     let cover = f32::from(cover) / 255.0;
     let keep = 1.0 - color[3] * cover;
     for (below, color) in below.iter_mut().zip(color) {
