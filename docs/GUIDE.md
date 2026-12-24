@@ -302,4 +302,5 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
 | show a web page                                     | feature `web`                                        | `browser`      |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
+| change elements by hand, from a tree of your own    | `Node`                                               |                |
 | know why something works as it does                 | [`docs/adrs`](adrs)                                  |                |
