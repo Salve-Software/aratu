@@ -7,6 +7,8 @@ use crate::{Affine, Point};
 /// The most a flattened curve deviates from the real one, in pixels.
 pub const TOLERANCE: f32 = 0.02;
 const MAX_SEGMENTS: f32 = 64.0;
+const BLOCK: usize = 16;
+const LEAST_SHARE: f32 = 0.5 / 256.0;
 
 /// The coverage of each pixel in a box, in rows from the top.
 #[derive(Debug, PartialEq)]
@@ -214,17 +216,39 @@ fn clip_line(from: Point, to: Point, [low, high]: [Point; 2], mut push: impl FnM
 impl OutlineRange {
     fn blend_row(&self, changes: &[f32], below: &mut [u8]) {
         let mut covered = 0.0_f32;
-        for (change, below) in changes.iter().zip(below) {
-            covered += change;
-            let inside = if self.even_odd {
-                1.0 - (covered.rem_euclid(2.0) - 1.0).abs()
-            } else {
-                covered.abs().min(1.0)
-            };
-            let was = f32::from(*below);
-            *below = (was + (255.0 - was) * inside * self.opacity + 0.5) as u8;
+        for (changes, below) in changes.chunks(BLOCK).zip(below.chunks_mut(BLOCK)) {
+            let bits = changes
+                .iter()
+                .fold(0, |bits, change| bits | change.to_bits());
+            if bits == 0 {
+                let share = self.share_of(covered);
+                if share >= LEAST_SHARE {
+                    for below in below {
+                        *below = cover(*below, share);
+                    }
+                }
+                continue;
+            }
+            for (change, below) in changes.iter().zip(below) {
+                covered += change;
+                *below = cover(*below, self.share_of(covered));
+            }
         }
     }
+
+    fn share_of(&self, covered: f32) -> f32 {
+        let inside = if self.even_odd {
+            1.0 - (covered.rem_euclid(2.0) - 1.0).abs()
+        } else {
+            covered.abs().min(1.0)
+        };
+        inside * self.opacity
+    }
+}
+
+fn cover(below: u8, share: f32) -> u8 {
+    let below = f32::from(below);
+    (below + (255.0 - below) * share + 0.5) as u8
 }
 
 pub(crate) fn flatten_quad(
@@ -455,6 +479,26 @@ mod tests {
                 let even = row.iter().zip(mirrored).all(|(a, b)| a.abs_diff(*b) <= 1);
                 assert!(even, "radius {radius}: {row:?}");
             }
+        }
+    }
+
+    #[test]
+    fn wide_parts_with_no_edge_are_covered_as_their_sides() {
+        let mut rasterizer = Rasterizer::default();
+        for (outer, inner) in [(90.7, 40.0), (71.0, 23.2), (33.4, 18.6)] {
+            let mut draw = |ends: bool| {
+                rasterizer.begin(Affine::default());
+                contour(&mut rasterizer, &square(0.3, outer));
+                let mut hole = square(2.5, inner);
+                hole.reverse();
+                contour(&mut rasterizer, &hole);
+                if ends {
+                    rasterizer.end(false, 1.0);
+                }
+                let mask = rasterizer.mask(LONGEST).expect("a frame");
+                mask.texels.to_vec()
+            };
+            assert_eq!(draw(true), draw(false), "{outer} around {inner}");
         }
     }
 
