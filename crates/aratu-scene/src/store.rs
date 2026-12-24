@@ -1,9 +1,11 @@
+use std::cmp::Ordering;
 use std::marker::PhantomData;
 
 use crate::free_slots::FreeSlots;
 use crate::{DirtyPages, GlyphStyle, ImageStyle, PAGE_SLOTS, QuadStyle, Rect, SlotRun};
 
-/// The id of an item, which stops resolving once the item is removed.
+/// The id of an item, which stops resolving once the item is removed. One that is painted over
+/// another is greater.
 pub struct SlotId<S> {
     pub(crate) slot: u32,
     generation: u32,
@@ -31,6 +33,18 @@ impl<S> PartialEq for SlotId<S> {
 }
 
 impl<S> Eq for SlotId<S> {}
+
+impl<S> PartialOrd for SlotId<S> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<S> Ord for SlotId<S> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.slot, self.generation).cmp(&(other.slot, other.generation))
+    }
+}
 
 impl<S> std::hash::Hash for SlotId<S> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
