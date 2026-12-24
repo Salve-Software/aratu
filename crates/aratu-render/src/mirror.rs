@@ -192,6 +192,7 @@ impl SceneMirror {
         for slot in message.removed_images() {
             if let Some(image) = self.images.get_mut(*slot as usize) {
                 *image = None;
+                self.each_picture_of(*slot, &mut changed);
             }
         }
         for (slot, image) in message.images() {
@@ -200,14 +201,16 @@ impl SceneMirror {
                 self.images.resize(at + 1, None);
             }
             self.images[at] = Some(image.clone());
-            for (index, layer) in self.layers.iter().enumerate() {
-                let Columns { rects, styles, .. } = &layer.pictures;
-                let of_image = rects
-                    .iter()
-                    .zip(styles)
-                    .filter(|(_, style)| style.image == *slot);
-                for (rect, style) in of_image {
-                    changed(index, *rect, SlotStyle::Picture(*style));
+            self.each_picture_of(*slot, &mut changed);
+        }
+    }
+
+    fn each_picture_of(&self, image: u32, visit: &mut impl FnMut(usize, Rect, SlotStyle)) {
+        for (index, layer) in self.layers.iter().enumerate() {
+            let Columns { rects, styles, .. } = &layer.pictures;
+            for (rect, style) in rects.iter().zip(styles) {
+                if style.image == image {
+                    visit(index, *rect, SlotStyle::Picture(*style));
                 }
             }
         }
