@@ -53,6 +53,30 @@ impl Default for Stroke {
 }
 
 impl Stroke {
+    pub fn new(width: f32) -> Self {
+        Self {
+            width,
+            ..Self::default()
+        }
+    }
+
+    /// Rounds the ends and the corners.
+    pub fn rounded(self) -> Self {
+        Self {
+            cap: Cap::Round,
+            join: Join::Round,
+            ..self
+        }
+    }
+
+    /// Draws and skips these lengths in turns.
+    pub fn dashed(self, lengths: impl Into<Vec<f32>>) -> Self {
+        Self {
+            dashes: lengths.into(),
+            ..self
+        }
+    }
+
     pub(crate) fn reach(&self) -> f32 {
         let corner = match self.join {
             Join::Miter => self.miter.max(1.0),
