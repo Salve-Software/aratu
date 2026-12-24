@@ -9,6 +9,7 @@ use super::dynamic::run_deferred;
 use super::end_lag::laggards;
 use super::exits::{animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
+use super::nodes::Reach;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
@@ -136,8 +137,9 @@ impl Host {
                 self.animate_from_last(scene, node, [x, y], frame);
             }
             let before = self.nodes.frames[node];
-            let inherited = parent.is_some_and(|parent| self.nodes.resized[parent]);
-            if !(everything || inherited || self.nodes.touched[node] || frame != before) {
+            let around = parent.map_or(Reach::Itself, |parent| self.nodes.reach[parent]);
+            let is_reached = around != Reach::Itself;
+            if !(everything || is_reached || self.nodes.touched[node] || frame != before) {
                 continue;
             }
             let first = pending.len();
@@ -146,10 +148,18 @@ impl Host {
             placed += 1;
             self.nodes.frames[node] = frame;
             self.nodes.touched[node] = false;
-            self.nodes.resized[node] = frame.w != before.w || frame.h != before.h;
 
             let corner = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
-            self.pending.scroll |= self.panes.set_corner(node, corner);
+            let has_moved = self.panes.set_corner(node, corner);
+            self.pending.scroll |= has_moved;
+            let is_carried = around == Reach::All && !self.panes.has_corner(node);
+            self.nodes.reach[node] = if has_moved || is_carried {
+                Reach::All
+            } else if (frame.w, frame.h) != (before.w, before.h) {
+                Reach::Children
+            } else {
+                Reach::Itself
+            };
             if let Some((layer, quad)) = self.boxes.quads[node] {
                 let rect = snap_from(self.panes.corner_of(layer), frame, scale);
                 scene[layer].quads.set_rect(quad, rect);

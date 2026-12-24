@@ -32,6 +32,16 @@ impl NodeRef {
     }
 }
 
+// Which of the elements inside have to be placed again after one was. Quads are written from the
+// corner of their pane, so all of them are when it moves, also those that stay in the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Reach {
+    #[default]
+    Itself,
+    Children,
+    All,
+}
+
 #[derive(Default)]
 pub(super) struct Nodes {
     pub(super) tree: Tree,
@@ -40,7 +50,7 @@ pub(super) struct Nodes {
     pub(super) lifts: Vec<f32>,
     pub(super) noted: Vec<bool>,
     pub(super) touched: Vec<bool>,
-    pub(super) resized: Vec<bool>,
+    pub(super) reach: Vec<Reach>,
     pub(super) generations: Vec<u32>,
     pub(super) sources: Vec<Source>,
     pub(super) floor: u32,
@@ -67,7 +77,7 @@ impl Host {
         self.nodes.tree.remove(node);
         self.nodes.lifts[node] = 0.0;
         self.nodes.touched[node] = false;
-        self.nodes.resized[node] = false;
+        self.nodes.reach[node] = Reach::Itself;
         if node != ROOT {
             self.nodes.free.push(node);
         }
@@ -98,7 +108,7 @@ impl Host {
         self.nodes.lifts.push(0.0);
         self.nodes.noted.push(false);
         self.nodes.touched.push(false);
-        self.nodes.resized.push(false);
+        self.nodes.reach.push(Reach::Itself);
         self.boxes.styles.push(QuadStyle::default());
         self.boxes.quads.push(None);
         self.labels.of_node.push(None);

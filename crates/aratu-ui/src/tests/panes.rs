@@ -2,7 +2,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at, settle};
 use crate::host::{flush, mounting, scrolling, testing};
-use crate::{Element, Headless, column, row, scroll, show, signal, text};
+use crate::{Element, Headless, Insets, column, row, scroll, show, signal, text};
 
 fn framed_list() -> Element {
     column()
@@ -32,6 +32,32 @@ fn a_scroll_element_shows_its_children_only_inside_its_box() {
         GREEN,
         "the rows that do not fit are cut where the footer starts"
     );
+}
+
+#[test]
+fn what_stays_while_its_scroll_element_moves_is_drawn_where_it_is() {
+    let beside = signal(0.0);
+    let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+        let card = row().size(50.0, 20.0).background(RED);
+        let card = card.child(row().size(10.0, 10.0).background(BLUE));
+        let left = move || Insets {
+            left: 40.0 - beside.get(),
+            ..Insets::default()
+        };
+        row()
+            .fill()
+            .child(row().width(beside))
+            .child(scroll().grow(1.0).padding_edges(left).child(card))
+    });
+    let drawn = |app: &Headless| {
+        let [card, mark] = [45.0, 12.0].map(|x| quad_at(app.scene(), 40.0 + x, 5.0).0);
+        (card, mark)
+    };
+    let before = drawn(&app);
+    assert_eq!(before.0, Rect::new(40.0, 0.0, 50.0, 20.0));
+    beside.set(40.0);
+    app.settle();
+    assert_eq!(drawn(&app), before);
 }
 
 #[test]

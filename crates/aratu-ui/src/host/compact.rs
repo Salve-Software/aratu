@@ -48,7 +48,7 @@ impl Host {
         truncate(&mut self.nodes.lifts, end);
         truncate(&mut self.nodes.noted, end);
         truncate(&mut self.nodes.touched, end);
-        truncate(&mut self.nodes.resized, end);
+        truncate(&mut self.nodes.reach, end);
         truncate(&mut self.boxes.styles, end);
         truncate(&mut self.boxes.quads, end);
         truncate(&mut self.labels.of_node, end);

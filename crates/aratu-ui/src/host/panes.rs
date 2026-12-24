@@ -249,6 +249,11 @@ impl Panes {
         pane.map_or([0.0, 0.0], |pane| self.corner(pane))
     }
 
+    pub(super) fn has_corner(&self, node: usize) -> bool {
+        let scrolls = |pane: usize| self[pane].node.is_some();
+        self.moved[node].is_some() || self.of_node[node].is_some_and(scrolls)
+    }
+
     pub(super) fn set_corner(&mut self, node: usize, corner: [f32; 2]) -> bool {
         let inside = self.of_node[node].filter(|pane| self[*pane].node.is_some());
         let mut has_moved = false;

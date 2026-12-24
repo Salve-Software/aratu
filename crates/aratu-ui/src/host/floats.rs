@@ -187,7 +187,7 @@ impl Host {
                 let float = self.floats.by_node.get(&node);
                 ranked.extend(float.filter(|float| float.overlay == overlay).map(|_| node));
             }
-            if node == root || !self.has_own_floats(node) {
+            if node == root || !self.panes.has_corner(node) {
                 let first = pending.len();
                 pending.extend(self.nodes.tree.children(node));
                 pending[first..].reverse();
@@ -217,11 +217,6 @@ impl Host {
 
     fn is_float(&self, node: usize) -> bool {
         self.nodes.noted[node] && self.floats.by_node.contains_key(&node)
-    }
-
-    fn has_own_floats(&self, node: usize) -> bool {
-        let scrolls = |pane: usize| self.panes[pane].node.is_some();
-        self.panes.moved[node].is_some() || self.panes.of_node[node].is_some_and(scrolls)
     }
 
     fn arrange_floats(

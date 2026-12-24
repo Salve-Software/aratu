@@ -27,7 +27,7 @@ pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
             + bytes(&host.nodes.lifts)
             + bytes(&host.nodes.noted)
             + bytes(&host.nodes.touched)
-            + bytes(&host.nodes.resized)
+            + bytes(&host.nodes.reach)
             + bytes(&host.boxes.styles)
             + bytes(&host.boxes.quads)
             + bytes(&host.labels.of_node)
