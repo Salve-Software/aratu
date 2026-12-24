@@ -4,6 +4,7 @@ pub(crate) mod drags;
 pub(crate) mod handlers;
 pub(crate) mod pans;
 pub(crate) mod targets;
+mod touched;
 
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
@@ -117,7 +118,7 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
             host.fields.selecting = host.fields.focused.filter(|_| finger.selects);
         }
         finger.hit = host.node_at(scene, at[0], at[1]);
-        let (drag, caught) = host.start_drag(scene, finger.hit, at, touch, now);
+        let (drag, caught) = host.start_drag(finger.hit, at, touch, now);
         finger.drag = drag;
         finger.aim = match finger.hit.filter(|_| !caught) {
             Some(hit) => host.press_targets(scene, hit, at, touch, now),
@@ -166,7 +167,7 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
             ..LiftOutcome::default()
         };
     }
-    if let Some(events) = with(|host| host.pinch_ended(scene, pointer, now)) {
+    if let Some(events) = with(|host| host.pinch_ended(pointer, now)) {
         set_pressed(finger.aim.press, false);
         dispatch(events);
         return LiftOutcome::default();
@@ -314,13 +315,13 @@ impl Host {
         events.panned[second] = panned;
     }
 
-    pub(super) fn resume_single_gesture(&mut self, scene: &Scene, pointer: Pointer, now: f64) {
+    pub(super) fn resume_single_gesture(&mut self, pointer: Pointer, now: f64) {
         let mut fingers = self.pointers.fingers.iter();
         let Some(index) = fingers.position(|finger| finger.pointer == pointer) else {
             return;
         };
         let Finger { hit, at, .. } = self.pointers.fingers[index];
-        let (drag, _) = self.start_drag(scene, hit, at, true, now);
+        let (drag, _) = self.start_drag(hit, at, true, now);
         self.pointers.fingers[index].drag = drag;
     }
 }

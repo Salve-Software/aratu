@@ -1,7 +1,6 @@
 //! Drags: a pointer that moved past the slop scrolls a pane or pans an element.
 
 use aratu_layout::Axis;
-use aratu_scene::Scene;
 
 use super::Finger;
 use super::pans::{Pan, PanPhase};
@@ -77,17 +76,12 @@ impl Host {
 
     pub(crate) fn start_drag(
         &mut self,
-        scene: &Scene,
         hit: Option<usize>,
         at: [f32; 2],
         touch: bool,
         now: f64,
     ) -> (Option<Drag>, bool) {
-        let pane = if touch {
-            self.pane_at(scene, at[0], at[1])
-        } else {
-            None
-        };
+        let pane = touch.then(|| self.pane_around(hit)).flatten();
         let pans = &self.handlers.pans;
         let pans = self.ancestors(hit).any(|node| pans.contains_key(&node));
         let drag = (pane.is_some() || pans).then(|| Drag {

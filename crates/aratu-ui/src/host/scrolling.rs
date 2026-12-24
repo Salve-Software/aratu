@@ -143,7 +143,7 @@ pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool
     let (by, now) = (axis.component(dx, dy), clock::now());
     with(|host| {
         let pane = host.pane_of_run(axis, [x, y], now).or_else(|| {
-            let pane = host.pane_at(scene, x, y)?;
+            let pane = host.pane_around(host.node_at(scene, x, y))?;
             host.wheel_target(pane, axis, by)
         });
         let element = pane.and_then(|pane| host.panes[pane].node);

@@ -131,11 +131,6 @@ impl Host {
         std::iter::successors(node, |node| self.nodes.tree.parent(*node))
     }
 
-    pub(crate) fn node_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
-        let hit = scene.hit_test(x, y)?;
-        self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied()
-    }
-
     pub(crate) fn handler_node<H>(
         &self,
         mut node: usize,

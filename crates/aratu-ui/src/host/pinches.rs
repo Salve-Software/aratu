@@ -168,17 +168,12 @@ impl Host {
         }
     }
 
-    pub(super) fn pinch_ended(
-        &mut self,
-        scene: &Scene,
-        pointer: Pointer,
-        now: f64,
-    ) -> Option<GestureEvents> {
+    pub(super) fn pinch_ended(&mut self, pointer: Pointer, now: f64) -> Option<GestureEvents> {
         let pinch = self.pointers.pinch.take_if(|pinch| pinch.has(pointer))?;
         pinch.began?;
         let mut fingers = pinch.fingers.into_iter().flatten();
         if let Some(left) = fingers.find(|finger| *finger != pointer) {
-            self.resume_single_gesture(scene, left, now);
+            self.resume_single_gesture(left, now);
         }
         let pinched = self.pinched(&pinch, PanPhase::Released, now);
         Some(GestureEvents::of_pinch(pinched))

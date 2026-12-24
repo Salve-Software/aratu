@@ -1,7 +1,7 @@
 //! The position of the panes in the window, and conversions between their coordinates.
 
 use aratu_layout::Axis;
-use aratu_scene::{LayerId, Rect, Scene, Transform};
+use aratu_scene::{Rect, Scene, Transform};
 
 use super::flush::intersection;
 use super::nodes::NodeRef;
@@ -183,30 +183,6 @@ impl Host {
 
     pub(super) fn to_pane(&self, pane: usize, point: [f32; 2]) -> [f32; 2] {
         self.panes[pane].transform.invert(point).unwrap_or(point)
-    }
-
-    pub(super) fn pane_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
-        let scrolls = |index: &usize| {
-            let pane = &self.panes[*index];
-            let seen =
-                pane.total_opacity > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
-            seen && self.takes_drags(*index) && !pane.is_exiting
-        };
-        let mut panes = self.panes.order.iter().rev().copied().filter(scrolls);
-        let Some(hit) = scene.hit_test(x, y) else {
-            return panes.next();
-        };
-        let node = self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied();
-        let inside = |node: usize| self.panes.of_node[node].filter(scrolls);
-        if let Some(pane) = self.ancestors(node).find_map(inside) {
-            return Some(pane);
-        }
-        let height = |layer: LayerId| scene.order().iter().position(|id| *id == layer);
-        let hit = height(hit.layer);
-        panes.find(|pane| {
-            let top = self.panes[*pane].layers.last();
-            top.is_none_or(|top| height(top) > hit)
-        })
     }
 
     // Content that all fits has nowhere to go, but may still be pulled, or take the keyboard along.

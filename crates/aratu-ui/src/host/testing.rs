@@ -98,7 +98,7 @@ pub(crate) fn pointer_up(scene: &Scene, x: f32, y: f32, now: f64) -> LiftOutcome
 pub(crate) fn drag_begin(scene: &Scene, x: f32, y: f32, at: f64) -> bool {
     with(|host| {
         let hit = host.node_at(scene, x, y);
-        let (drag, caught) = host.start_drag(scene, hit, [x, y], true, at);
+        let (drag, caught) = host.start_drag(hit, [x, y], true, at);
         let mut finger = Finger::new(Pointer::Touch(0), [x, y]);
         (finger.hit, finger.drag) = (hit, drag);
         host.pointers.fingers = vec![finger];
