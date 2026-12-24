@@ -132,20 +132,10 @@ fn topmost(marks: &[[i64; 11]]) -> Vec<[i64; 11]> {
             let holds = (left..left + w).contains(&x) && (top..top + h).contains(&y);
             holds && (kind != 0 || fill != 0)
         };
-        let mark = marks.iter().rfind(is_on_top)?;
-        Some([
-            100 + mark[0],
-            x,
-            y,
-            mark[5],
-            mark[6],
-            mark[7],
-            0,
-            0,
-            0,
-            0,
-            0,
-        ])
+        let [kind, _, _, _, _, fill, look, corners, ..] = *marks.iter().rfind(is_on_top)?;
+        let is_letter = kind == 1;
+        let look = if is_letter { 0 } else { look };
+        Some([100 + kind, x, y, fill, look, corners, 0, 0, 0, 0, 0])
     };
     let down = (0..40).map(|row| 340 * row + 100);
     let points = down.flat_map(|y| (0..26).map(move |column| [320 * column + 100, y]));
