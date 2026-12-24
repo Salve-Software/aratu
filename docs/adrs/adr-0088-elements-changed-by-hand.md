@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -22,7 +22,7 @@ node, put it before that one, change its text and take a third one out. Over sig
 with its children in it or without, and gives a number of 8 bytes. `append`, `insert_before` and
 `remove` put it in place, and `set_text`, `set_color`, `set_background`, `set_border`, `set_radius`,
 `set_layout`, `set_offset`, `set_opacity`, `set_scale` and `set_rotation` change it. It does nothing
-once the element is gone.
+once the element is removed.
 
 There is no other tree. A new node is a draft (ADR-0076), as any child is before its parent is
 mounted, so making one costs what describing it costs. `Element::node` puts one in a description,
@@ -48,17 +48,33 @@ inside go there in paint order, and keep their focus and their scrolling. The sa
 element is put in another parent. An element on the screen may go into a new one, whichever is put
 first. Each commit places what came or moved from the outside in, so that nothing is carried twice.
 
+**A node lasts until it is removed.** `Element::node` puts one in what is described: a row of a
+list, an item of `each`, a page. When that goes by itself the node leaves it and waits, with its
+focus gone and all the rest as it was: its texts, how far it scrolled, what is written in it. It may
+then be put anywhere, also in a description again, so a list can take its cells from a pool, and a
+view that opens again shows what it had. What fades out takes its nodes along until it is gone.
+`Node::remove` is the other way around: it removes all that is in the node.
+
+What waits is not in the tree. It is painted in a pane of its own with no opacity, which no backend
+draws, no touch finds and no screen reader reads, and nothing there is laid out. A node of an
+element that is not shown yet waits there too.
+
 **An element can be described again.** `Node::describe` takes another description for an element
 that is there. The element keeps what no description says: its place, its children, its focus, how
-far it scrolled and the rows that it made. All the rest becomes what the new one says, so a layer
-needs no function for each property. Layout, words, handlers and what screen readers get change at
-once. What takes a layer changes with the next flush, and only once, however many times it was
-described.
+far it scrolled and the rows that it made. All the rest becomes what the new one says, also how many
+rows there are and how those to come are built, so a layer needs no function for each property.
+Layout, words, handlers and what screen readers get change at once. What takes a layer changes with
+the next flush, and only once, however many times it was described.
 
 **What a node reads ends with it.** A description with signals, `show` or a list works in a node.
 Its effects belong to a scope of the node, made only for those that have any, which ends when the
 element is described again. `Node::build` is for descriptions that create signals or effects, and
-those have another scope that lasts as long as the node.
+those have another scope that lasts as long as the node. Neither ends with the row or the view that
+the node is in.
+
+**A node that is an overlay has a place in the tree.** What is over the app leaves the tree when it
+is shown. So the node is an element that takes no room and has the overlay in it: it can go before
+others, move and wait as any node, and what is told to it is told to the overlay.
 
 ## Alternatives Considered
 
@@ -70,6 +86,10 @@ those have another scope that lasts as long as the node.
   and a layer more per 1,000 parents.
 - **Slots in the exact order of the tree**, so that also siblings that cover each other are painted
   in order. Putting one row first would move the boxes of all others.
+- **Nodes that end with the scope that they were made in**, as signals do. A layer makes what is in
+  a row while the row is built, and that is what has to outlive it.
+- **Turning a node that waits into a draft again.** It would have no layer, and each property,
+  effect and pane would need a way back.
 
 ## Consequences
 
@@ -90,10 +110,13 @@ ms.
 
 - **Siblings that cover each other** in the flow, as those that overflow do, are painted in the
   order they came, and not in that of the tree. Absolute elements are painted in order, as before.
-- A node that was made and never put in place stays in memory until `remove`.
+- A node stays in memory until `remove`, also if it was never put in place, or if what it was in is
+  gone. One made for a row that is not used again needs `on_cleanup(move || node.remove())`.
+- 18 rows of 6 elements that all change their kind in each frame take 1.4 µs each with cells that
+  wait for their turn, 1.8 with cells that are made again and 1.2 when they are described. It is the
+  same with 1,000 more nodes that wait.
 - An element that first moves or fades once it is there is painted over the ones after it in the
   flow from then on, also those that it did not cover before. One described with an `offset` is not.
-- An element on the screen that goes into one that is never put there is an error at the next frame.
 - A text that is described again stays a text, and a field a field. Transitions, screens and shared
   elements stay as they were first described, and so does a text that can be selected.
 - What `show`, `each` and lists make in a node comes with the frame, so `Node::frame` before that is
