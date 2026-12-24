@@ -6,9 +6,13 @@
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
     <queries>
         <package android:name="dev.aratu.mail" />
+        <package android:name="dev.aratu.notes" />
         <package android:name="dev.aratu.views" />
     </queries>
     <application android:label="Aratu tests" />
+    <instrumentation
+        android:name=".ActionsTest"
+        android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".AccessibilityTest"
         android:targetPackage="dev.aratu.tests" />

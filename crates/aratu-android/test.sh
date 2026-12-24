@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the tests that need Android, on a device or an emulator: those of what the shell has only
-# there, the conformance tests of the HTTP sender, and those that drive an example: `mail` as a
-# screen reader does, and `views` with fingers.
+# there, the conformance tests of the HTTP sender, and those that drive an example: `mail` and `notes`
+# as a screen reader does, and `views` with fingers.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -49,4 +49,5 @@ drive() {
     grep -q '^ok$' "$out/$2.txt"
 }
 drive mail AccessibilityTest
+drive notes ActionsTest
 drive views TouchTest
