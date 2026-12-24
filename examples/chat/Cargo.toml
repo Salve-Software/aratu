@@ -1,0 +1,19 @@
+[package]
+name = "chat"
+description = "A conversation that starts at its last message, over a keyboard that is dragged away."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu]
+name = "Aratu Chat"
+identifier = "dev.aratu.chat"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
+
+[dependencies]
+aratu.workspace = true
+support = { path = "../support" }
+
+[lints]
+workspace = true
