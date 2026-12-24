@@ -1,12 +1,12 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
-use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Tick};
+use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Tick};
 use aratu_text::FontFamily;
 
 use crate::host::{
-    access, baking, compact, detail, environment, flush, gestures, glide, indicator, native_views,
-    pictures, pinches, scrolling, text_input,
+    access, baking, compact, detail, environment, flush, gestures, glide, indicator, keyboard,
+    native_views, pictures, pinches, scrolling, text_input,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
 use crate::{animation, back, clock, link, saved, task, timer};
@@ -195,6 +195,10 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
     fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
         native_views::can_drag_around(view, travel)
+    }
+
+    fn keyboard_reach(&mut self, pointer: Pointer, to: [f32; 2]) -> Option<f32> {
+        keyboard::keyboard_reach(pointer, to)
     }
 
     fn color_under(&mut self, view: u32) -> Rgba {

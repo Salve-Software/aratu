@@ -6,6 +6,7 @@ use aratu_scene::{LayerId, Rect, Scene, Transform};
 use super::flush::intersection;
 use super::nodes::NodeRef;
 use super::{Host, with};
+use crate::element::lists::KeyboardDismiss;
 
 impl Host {
     fn extent(&self, node: usize, axis: Axis) -> f64 {
@@ -171,7 +172,7 @@ impl Host {
             let pane = &self.panes[*index];
             let seen =
                 pane.total_opacity > 0.0 && pane.clip.is_some_and(|clip| clip.contains(x, y));
-            seen && pane.extent > 0.0 && !pane.is_exiting
+            seen && self.takes_drags(*index) && !pane.is_exiting
         };
         let mut panes = self.panes.order.iter().rev().copied().filter(scrolls);
         let Some(hit) = scene.hit_test(x, y) else {
@@ -190,10 +191,15 @@ impl Host {
         })
     }
 
+    // Content that all fits has nowhere to go, but may still take the keyboard along.
+    pub(super) fn takes_drags(&self, pane: usize) -> bool {
+        self.panes[pane].extent > 0.0 || self.keyboard_dismiss(pane) != KeyboardDismiss::Never
+    }
+
     pub(super) fn scrollable_along(&self, mut pane: usize, axis: Axis) -> Option<usize> {
         while pane != 0 {
             let current = &self.panes[pane];
-            if current.axis == axis && current.extent > 0.0 {
+            if current.axis == axis && self.takes_drags(pane) {
                 return Some(pane);
             }
             pane = current.parent;

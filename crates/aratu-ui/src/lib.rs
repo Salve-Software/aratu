@@ -52,7 +52,7 @@ pub use background::{Background, WorkGuard, background, work_guard};
 pub use element::decoration::{Gradient, Shadow};
 pub use element::fields::{text_area, text_input};
 pub use element::lists::{
-    horizontal_scroll, list, measured_list, overlay, scroll, show, variable_list,
+    KeyboardDismiss, horizontal_scroll, list, measured_list, overlay, scroll, show, variable_list,
 };
 pub use element::media::{Fit, ImageSource, image};
 pub use element::props::{Fixed, FromSignal, IntoProp, Reactive};

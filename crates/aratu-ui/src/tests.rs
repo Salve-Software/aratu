@@ -16,6 +16,7 @@ mod handle;
 mod icon;
 mod image;
 mod key;
+mod keyboard;
 mod layout;
 mod layout_animation;
 mod list;

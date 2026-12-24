@@ -17,6 +17,7 @@ use super::momentum::Momentum;
 use super::pinned::StickyRange;
 use super::rows::Rows;
 use super::{Host, culling};
+use crate::element::lists::KeyboardDismiss;
 use crate::transition::Presence;
 
 pub(super) struct Pane {
@@ -65,6 +66,7 @@ pub(super) struct Pane {
     pub(super) scale: f32,
     pub(super) detail: f32,
     pub(super) paged: bool,
+    pub(super) keyboard_dismiss: KeyboardDismiss,
     pub(super) stick: Option<StickyRange>,
 }
 
@@ -173,6 +175,7 @@ impl Pane {
             scale: 1.0,
             detail: 1.0,
             paged: false,
+            keyboard_dismiss: KeyboardDismiss::Never,
             stick: None,
         }
     }

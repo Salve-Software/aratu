@@ -5,6 +5,7 @@ use aratu_scene::Scene;
 
 use super::Finger;
 use super::pans::{Pan, PanPhase};
+use crate::element::lists::KeyboardDismiss;
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
@@ -36,7 +37,11 @@ pub(crate) enum DragOutcome {
 }
 
 pub(crate) fn is_past_slop(from: [f32; 2], to: [f32; 2]) -> bool {
-    (to[0] - from[0]).abs().max((to[1] - from[1]).abs()) >= SLOP
+    is_apart(from, to, SLOP)
+}
+
+pub(crate) fn is_apart(from: [f32; 2], to: [f32; 2], least: f32) -> bool {
+    (to[0] - from[0]).abs().max((to[1] - from[1]).abs()) >= least
 }
 
 impl Host {
@@ -151,13 +156,11 @@ impl Host {
     }
 
     fn scroll_along(&self, node: usize, axis: Axis) -> Option<usize> {
-        self.panes.of_node[node].filter(|pane| {
-            let pane = &self.panes[*pane];
-            pane.axis == axis && pane.extent > 0.0
-        })
+        self.panes.of_node[node]
+            .filter(|pane| self.panes[*pane].axis == axis && self.takes_drags(*pane))
     }
 
-    fn free_drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
+    pub(crate) fn free_drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
         let travel = [to[0] - drag.origin[0], to[1] - drag.origin[1]];
         let follower = self.target_of_travel(drag.hit, drag.pane, travel)?;
         let mut others = self.pointers.fingers.iter();
@@ -182,6 +185,11 @@ impl Host {
                 };
             };
             (drag.target, drag.origin, drag.last) = (Some(follower), to, to);
+            if let DragTarget::Pane(pane) = follower
+                && self.keyboard_dismiss(pane) == KeyboardDismiss::OnDrag
+            {
+                self.leave_field();
+            }
         }
         let before = std::mem::replace(&mut drag.last, to);
         drag.trail.retain(|(then, _)| now - then <= VELOCITY_WINDOW);

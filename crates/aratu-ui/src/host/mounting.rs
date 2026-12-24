@@ -202,6 +202,7 @@ impl Host {
         inside.elastic = spec.elastic.then(Elastic::default);
         inside.paged = spec.paged;
         inside.end = spec.sticks_to_end.then(Box::default);
+        inside.keyboard_dismiss = spec.keyboard_dismiss;
         inside.position = spec.position;
         let position = spec.position.map(|to| Binding::Position(pane, to));
         bindings.extend(position);

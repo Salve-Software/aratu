@@ -12,12 +12,24 @@ use super::props::{IntoProp, Prop};
 use super::{Element, flex};
 use crate::heights::Heights;
 
+/// What dragging the content of a scroll element does to the soft keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyboardDismiss {
+    #[default]
+    Never,
+    /// It goes away as the content starts to move.
+    OnDrag,
+    /// It follows a finger that goes down into it, and leaves if it is let go on its way down.
+    Interactive,
+}
+
 pub(crate) struct ScrollSpec {
     pub(crate) axis: Axis,
     pub(crate) only_clips: bool,
     pub(crate) elastic: bool,
     pub(crate) paged: bool,
     pub(crate) sticks_to_end: bool,
+    pub(crate) keyboard_dismiss: KeyboardDismiss,
     pub(crate) indicator: Option<Rgba>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
@@ -39,6 +51,7 @@ impl ScrollSpec {
             elastic: cfg!(target_os = "ios"),
             paged: false,
             sticks_to_end: false,
+            keyboard_dismiss: KeyboardDismiss::Never,
             indicator: None,
             position: None,
             rows: None,
@@ -229,6 +242,14 @@ impl Element {
         if let Some(scroll) = &mut self.scroll {
             scroll.sticks_to_end = true;
             self.layout.justify = Justify::SafeEnd;
+        }
+        self
+    }
+
+    /// Sets how dragging the content puts the soft keyboard away. By default it stays.
+    pub fn keyboard_dismiss(mut self, dismiss: KeyboardDismiss) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.keyboard_dismiss = dismiss;
         }
         self
     }

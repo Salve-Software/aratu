@@ -610,6 +610,13 @@ pub trait App {
         false
     }
 
+    /// Returns how far above the soft keyboard a finger takes hold of it, in points, or `None` if one
+    /// that goes `to` this point does not drag it.
+    fn keyboard_reach(&mut self, pointer: Pointer, to: [f32; 2]) -> Option<f32> {
+        let _ = (pointer, to);
+        None
+    }
+
     /// Returns the color painted under a native view, translucent if the background shows through.
     fn color_under(&mut self, view: u32) -> Rgba {
         let _ = view;

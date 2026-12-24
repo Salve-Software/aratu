@@ -29,6 +29,7 @@ pub(crate) mod handles;
 pub(crate) mod indicator;
 #[cfg(feature = "inspector")]
 pub(crate) mod inspector;
+pub(crate) mod keyboard;
 mod keyed_rows;
 mod labels;
 pub(crate) mod layout_animation;

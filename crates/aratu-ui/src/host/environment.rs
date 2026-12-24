@@ -141,7 +141,9 @@ pub(crate) fn set_safe_area(insets: Insets) {
         if untrack(|| area.get()) != insets {
             area.set(insets);
             with(|host| {
-                (host.fields.keyboard_height, host.fields.revealing) = (insets.bottom, true);
+                let covers_more = insets.bottom > host.fields.keyboard_height;
+                host.fields.revealing |= covers_more && !host.is_dragging();
+                host.fields.keyboard_height = insets.bottom;
                 host.fields.blink_from = clock::now();
             });
         }
