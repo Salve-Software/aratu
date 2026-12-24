@@ -245,20 +245,26 @@ mod tests {
         }
     }
 
+    #[inline(never)]
+    fn landmark(number: u64) -> u64 {
+        std::hint::black_box(number)
+    }
+
     #[test]
     fn an_address_in_an_executable_has_the_name_of_its_function() {
+        assert_eq!(landmark(7), 7);
         let executable = std::env::current_exe().expect("this test");
         let bytes = fs::read(&executable).expect("its bytes");
         let object = object::File::parse(&*bytes).expect("an executable");
-        let is_of_this_test = |symbol: &object::Symbol<'_, '_>| {
+        let is_landmark = |symbol: &object::Symbol<'_, '_>| {
             let name = symbol.name().unwrap_or_default();
-            name.contains("an_address_in_an_executable") && symbol.is_definition()
+            name.contains("landmark") && symbol.is_definition()
         };
-        let symbol = object.symbols().find(is_of_this_test).expect("this test");
+        let symbol = object.symbols().find(is_landmark).expect("the landmark");
 
         let files = SymbolFile::find(&[executable]).expect("the symbols of this test");
         let names = functions_at(&files[0].symbols, symbol.address() + 4);
-        let has_it = |name: &String| name.contains("an_address_in_an_executable");
+        let has_it = |name: &String| name.contains("landmark");
         assert!(names.iter().any(has_it), "{names:?}");
     }
 }
