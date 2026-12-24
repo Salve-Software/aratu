@@ -117,7 +117,10 @@ impl Host {
         })
     }
 
-    fn moving_paths(&self, moved: &[usize]) -> Option<Vec<PanePath>> {
+    fn moving_paths(&mut self, scene: &mut Scene, moved: &[usize]) -> Option<Vec<PanePath>> {
+        for pane in moved {
+            self.first_layer(scene, *pane);
+        }
         let mut is_moving = vec![false; self.panes.all.len()];
         let mut paths = Vec::new();
         for &pane in &self.panes.order {
@@ -133,7 +136,9 @@ impl Host {
                 });
             }
         }
-        (paths.len() <= MAX_BAKED_PANES).then_some(paths)
+        let is_drawn = |path: &&PanePath| self.panes[path.pane].layers.first.is_some();
+        let drawn = paths.iter().filter(is_drawn).count();
+        (drawn <= MAX_BAKED_PANES).then_some(paths)
     }
 
     fn record_step(
@@ -301,7 +306,8 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         .and_then(|(rest, moving)| {
             let moved = moving.iter().map(|(pane, _)| *pane);
             let moved: Vec<usize> = moved.chain(scrolling).collect();
-            Some((rest, with(|host| host.moving_paths(&moved))?, moving))
+            let paths = with(|host| host.moving_paths(scene, &moved));
+            Some((rest, paths?, moving))
         });
     let Some((rest, mut paths, moving)) = plan else {
         unbake();

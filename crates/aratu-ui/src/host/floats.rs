@@ -85,10 +85,10 @@ impl Host {
             self.panes[pane].carried = Some(node);
         }
         self.panes[overlay].seal = Seal::Open;
-        let shared = self.panes[overlay]
-            .layers
-            .last()
-            .filter(|_| pane == overlay);
+        let shared = (pane == overlay).then(|| {
+            let first = self.first_layer(scene, overlay);
+            self.panes[overlay].layers.last().unwrap_or(first)
+        });
         let float = Float {
             overlay,
             place: shared.map_or(Place::Pane(pane), Place::Layer),
@@ -231,6 +231,11 @@ impl Host {
         nodes: &[usize],
         levels: &[usize],
     ) {
+        for node in nodes {
+            if let Place::Pane(pane) = self.floats.by_node[node].place {
+                self.first_layer(scene, pane);
+            }
+        }
         let mut inside = self.layers_by_pane(scene, overlay);
         let (mut arranged, mut left) = (Vec::new(), Vec::new());
         let mut own_layers = 0;
@@ -259,7 +264,7 @@ impl Host {
                 }
             }
         }
-        scene.arrange(&arranged);
+        self.arrange_layers(scene, overlay, &arranged);
         for layer in left {
             self.leave_layer(scene, layer);
         }

@@ -30,6 +30,7 @@ mod net;
 mod overlay;
 mod page;
 mod paint_order;
+mod pane_order;
 mod panes;
 mod press;
 mod pull;

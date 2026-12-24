@@ -50,7 +50,9 @@ impl Host {
     }
 
     fn place_beside_tracks(&self, scene: &mut Scene, pane: &Pane, corner: [f32; 2]) -> bool {
-        let outer = self.panes[pane.parent].layers.first;
+        let outward = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
+        let mut around = std::iter::successors(Some(pane.parent), outward);
+        let outer = around.find_map(|pane| self.panes[pane].layers.first);
         let mut has_strayed = outer.is_some_and(|layer| scene[layer].track().is_some());
         for (layer, place) in pane.layer_placements(corner) {
             let there = &mut scene[layer];

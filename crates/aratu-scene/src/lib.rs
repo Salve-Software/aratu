@@ -77,7 +77,7 @@ impl Scene {
     /// Adds a layer right above `below`, or under every other one.
     pub fn insert_layer(&mut self, below: Option<LayerId>) -> LayerId {
         let at = below
-            .and_then(|below| self.order.iter().position(|id| *id == below))
+            .and_then(|below| self.order.iter().rposition(|id| *id == below))
             .map_or(0, |at| at + 1);
         let id = self.allocate();
         self.order.insert(at, id);

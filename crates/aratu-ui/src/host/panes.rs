@@ -15,6 +15,7 @@ use super::end_lag::EndLag;
 use super::flights::Flight;
 use super::indicator::Indicator;
 use super::momentum::Momentum;
+use super::pane_order::WaitingPanes;
 use super::pinned::StickyRange;
 use super::pull::Pull;
 use super::rows::Rows;
@@ -27,6 +28,7 @@ pub(super) struct Pane {
     pub(super) carried: Option<usize>,
     pub(super) parent: usize,
     pub(super) layers: PaneLayers,
+    pub(super) waits_on: Option<Option<LayerId>>,
     pub(super) seal: Seal,
     pub(super) axis: Axis,
     pub(super) only_clips: bool,
@@ -59,7 +61,7 @@ pub(super) struct Pane {
     pub(super) position_effect: Option<Effect>,
     pub(super) published_offset: f64,
     pub(super) watches: Box<[EdgeWatch]>,
-    overlay: Option<usize>,
+    pub(super) overlay: Option<usize>,
     pub(super) transform_values: Option<BoxTransform>,
     pub(super) stretch: Option<Box<BoxStretch>>,
     pub(super) closed: f32,
@@ -143,6 +145,7 @@ impl Pane {
             carried: None,
             parent,
             layers: PaneLayers::default(),
+            waits_on: None,
             seal: Seal::Open,
             axis: Axis::Vertical,
             only_clips: false,
@@ -226,6 +229,7 @@ pub(super) struct Panes {
     pub(super) of_node: Vec<Option<usize>>,
     pub(super) moved: Vec<Option<usize>>,
     pub(super) of_layer: PaneOfLayer,
+    pub(super) waiting: WaitingPanes,
     pub(super) painted: Vec<u32>,
     pub(super) mounting: Option<Scope>,
 }
@@ -279,7 +283,7 @@ impl Host {
         let layer = match self.panes[pane].layers.last() {
             Some(layer) if self.panes[pane].seal < seal => layer,
             _ => {
-                let layer = scene.insert_layer(self.top_layer(scene, pane));
+                let layer = self.insert_layer_over(scene, pane);
                 self.add_layer(layer, pane);
                 let pane = &mut self.panes[pane];
                 pane.seal = Seal::Open;
@@ -291,7 +295,8 @@ impl Host {
         layer
     }
 
-    fn add_layer(&mut self, layer: LayerId, pane: usize) {
+    pub(super) fn add_layer(&mut self, layer: LayerId, pane: usize) {
+        self.stop_waiting(pane);
         let at = layer.index();
         if at >= self.panes.painted.len() {
             self.panes.painted.resize(at + 1, 0);
@@ -321,33 +326,7 @@ impl Host {
             *seal = Seal::Closed;
         }
         layers.rest.remove(at);
-        self.panes.of_layer.remove(layer);
-        scene.remove_layer(layer);
-    }
-
-    pub(super) fn top_layer(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
-        let overlay = self.panes[pane].overlay;
-        let inside = |layer: &LayerId| {
-            if self.panes[pane]
-                .indicator
-                .as_ref()
-                .is_some_and(|thumb| thumb.layer == *layer)
-            {
-                return false;
-            }
-            let mut owner = self.panes.of_layer.get(*layer);
-            while let Some(index) = owner {
-                if index == pane {
-                    return true;
-                }
-                if Some(index) == overlay || self.overlays.is_pane(index) {
-                    return false;
-                }
-                owner = (index != 0).then(|| self.panes[index].parent);
-            }
-            false
-        };
-        scene.order().iter().rev().copied().find(inside)
+        self.remove_layer(scene, layer);
     }
 
     fn pane_around_regions(&self, mut pane: usize) -> usize {
@@ -385,7 +364,7 @@ impl Host {
         if let Some(layer) = self.panes[overlay].layers.iter().nth(at) {
             return layer;
         }
-        let layer = scene.insert_layer(self.panes[overlay].layers.last());
+        let layer = self.insert_layer_over(scene, overlay);
         self.add_layer(layer, overlay);
         layer
     }
@@ -413,27 +392,26 @@ impl Host {
         pane.node.or(pane.carried).or(region).unwrap_or(0)
     }
 
-    pub(super) fn open_pane(
-        &mut self,
-        scene: &mut Scene,
-        node: Option<usize>,
-        parent: usize,
-    ) -> usize {
-        let below = if self.panes.all.is_empty() {
-            None
-        } else {
-            self.top_layer(scene, parent)
-        };
-        self.open_pane_above(scene, node, parent, below)
+    pub(super) fn open_root_pane(&mut self, scene: &mut Scene) {
+        let root = self.add_pane(None, 0);
+        self.first_layer(scene, root);
     }
 
-    pub(super) fn open_pane_above(
-        &mut self,
-        scene: &mut Scene,
-        node: Option<usize>,
-        parent: usize,
-        below: Option<LayerId>,
-    ) -> usize {
+    pub(super) fn open_pane(&mut self, scene: &Scene, node: Option<usize>, parent: usize) -> usize {
+        let spot = self.spot_over(scene, parent);
+        let pane = self.add_pane(node, parent);
+        self.wait_at(pane, spot);
+        pane
+    }
+
+    pub(super) fn open_pane_over_all(&mut self, scene: &Scene) -> usize {
+        let spot = self.spot_over_all(scene);
+        let pane = self.add_pane(None, 0);
+        self.wait_at(pane, spot);
+        pane
+    }
+
+    fn add_pane(&mut self, node: Option<usize>, parent: usize) -> usize {
         let mut pane = Pane::new(node, parent);
         let within = self.panes.all.get(parent).is_some_and(|outer| outer.culls);
         pane.culls = culling::may_cull() && (node.is_some() || within);
@@ -456,8 +434,6 @@ impl Host {
         if node.is_some() {
             self.panes.scrollers.push(index);
         }
-        let layer = scene.insert_layer(below);
-        self.add_layer(layer, index);
         index
     }
 
@@ -506,16 +482,15 @@ impl Host {
         if let Some(overlay) = self.panes[pane].overlay.take() {
             self.close_pane(scene, overlay);
         }
+        self.stop_waiting(pane);
         if let Some(thumb) = self.panes[pane].indicator.take() {
-            self.panes.of_layer.remove(thumb.layer);
-            scene.remove_layer(thumb.layer);
+            self.remove_layer(scene, thumb.layer);
         }
         let layers = std::mem::take(&mut self.panes[pane].layers);
         let stretch = self.panes[pane].stretch.take();
         let stretched = stretch.map(|stretch| stretch.layer);
         for layer in layers.iter().chain(stretched) {
-            self.panes.of_layer.remove(layer);
-            scene.remove_layer(layer);
+            self.remove_layer(scene, layer);
         }
         self.panes.order.retain(|listed| *listed != pane);
         self.panes.scrollers.retain(|listed| *listed != pane);

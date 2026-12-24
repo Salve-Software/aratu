@@ -168,6 +168,9 @@ impl Host {
             inside = self.open_pane(scene, scroll.is_some().then_some(node), pane);
             self.panes.of_node[node] = Some(inside);
         }
+        if scroll.as_ref().is_some_and(|scroll| !scroll.only_clips) {
+            self.first_layer(scene, inside);
+        }
         if let Some(scroll) = &scroll {
             self.set_scroll(inside, scroll, bindings);
         } else if let Some(region) = region {
@@ -419,7 +422,7 @@ pub(crate) fn mount_root(scene: &mut Scene, mut root: Element) {
     let bindings = with(|host| {
         host.reserve_root();
         host.write_draft(ROOT, &mut root, field);
-        host.open_pane(scene, None, 0);
+        host.open_root_pane(scene);
         host.pending.layout = true;
         host.panes.mounting = owner();
         let bindings = host.mount_draft(scene, 0, ROOT, None);

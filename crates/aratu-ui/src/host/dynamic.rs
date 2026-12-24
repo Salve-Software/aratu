@@ -7,7 +7,6 @@ use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bindings::{Binding, bind};
-use super::panes::Seal;
 use super::pinned::pinned_copy;
 use super::{Host, with};
 use crate::element::Element;
@@ -128,11 +127,7 @@ impl Host {
         self.remove_or_exit(scene, (child, scope), container, work);
         self.hide(wrapper, true);
         self.touch(wrapper);
-        for layer in self.panes[pane].layers.take_extra() {
-            self.panes.of_layer.remove(layer);
-            scene.remove_layer(layer);
-        }
-        self.panes[pane].seal = Seal::Open;
+        self.wait_again(scene, pane);
     }
 
     pub(super) fn set_list(&mut self, pane: usize, list: KeyedList) {
@@ -194,15 +189,19 @@ impl Host {
         self.pending.layout = true;
     }
 
-    fn stack_children(&self, scene: &mut Scene, pane: usize, container: usize) {
+    fn stack_children(&mut self, scene: &mut Scene, pane: usize, container: usize) {
         let children = self.nodes.tree.children(container);
-        let mut panes = children
+        let panes: Vec<usize> = children
             .filter_map(|child| self.panes.moved[child])
-            .peekable();
-        if panes.peek().is_some() {
+            .collect();
+        for pane in &panes {
+            self.first_layer(scene, *pane);
+        }
+        if !panes.is_empty() {
             let mut inside = self.layers_by_pane(scene, pane);
-            let layers = panes.filter_map(|pane| inside.remove(&pane)).flatten();
-            scene.arrange(&layers.collect::<Vec<_>>());
+            let layers = panes.iter().filter_map(|pane| inside.remove(pane));
+            let layers: Vec<_> = layers.flatten().collect();
+            self.arrange_layers(scene, pane, &layers);
         }
     }
 

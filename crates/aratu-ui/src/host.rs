@@ -43,6 +43,7 @@ pub(crate) mod mounting;
 pub(crate) mod native_views;
 pub(crate) mod nodes;
 mod overlays;
+mod pane_order;
 mod panes;
 pub(crate) mod pictures;
 pub(crate) mod pinches;

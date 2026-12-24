@@ -1,0 +1,173 @@
+//! Where the layers of a pane go among the others. A pane has none until something is painted in it.
+//! Until then it waits right over the layer that was on top when it opened, and the layers of the
+//! panes inside of it come right over that one too.
+
+use aratu_scene::{LayerId, Scene};
+use rustc_hash::FxHashMap;
+
+use super::Host;
+use super::panes::Seal;
+
+#[derive(Clone, Copy)]
+pub(super) struct Spot {
+    on: Option<LayerId>,
+    after: usize,
+}
+
+// The panes without a layer, by the one right under them, back to front.
+#[derive(Default)]
+pub(super) struct WaitingPanes(FxHashMap<Option<LayerId>, Vec<usize>>);
+
+impl WaitingPanes {
+    fn at(&self, on: Option<LayerId>) -> &[usize] {
+        self.0.get(&on).map_or(&[], Vec::as_slice)
+    }
+
+    fn insert(&mut self, pane: usize, Spot { on, after }: Spot) {
+        self.0.entry(on).or_default().insert(after, pane);
+    }
+
+    fn take_after(&mut self, Spot { on, after }: Spot) -> Vec<usize> {
+        let waiting = self.0.get_mut(&on);
+        waiting.map_or_else(Vec::new, |waiting| waiting.split_off(after))
+    }
+
+    fn remove(&mut self, pane: usize, on: Option<LayerId>) {
+        if let Some(waiting) = self.0.get_mut(&on) {
+            waiting.retain(|other| *other != pane);
+            if waiting.is_empty() {
+                self.0.remove(&on);
+            }
+        }
+    }
+}
+
+impl Host {
+    fn is_inside(&self, mut other: usize, pane: usize) -> bool {
+        let overlay = self.panes[pane].overlay;
+        while other != pane {
+            if other == 0 || Some(other) == overlay || self.overlays.is_pane(other) {
+                return false;
+            }
+            other = self.panes[other].parent;
+        }
+        true
+    }
+
+    pub(super) fn top_layer(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
+        let thumb = self.panes[pane].indicator.as_ref().map(|thumb| thumb.layer);
+        let inside = |layer: &&LayerId| {
+            let owner = self.panes.of_layer.get(**layer);
+            Some(**layer) != thumb && owner.is_some_and(|owner| self.is_inside(owner, pane))
+        };
+        let order = scene.order();
+        let Some(on) = self.panes[pane].waits_on else {
+            return order.iter().rev().find(inside).copied();
+        };
+        let under = order.iter().rposition(|layer| Some(*layer) == on);
+        let over = under.map_or(0, |under| under + 1);
+        order[over..].iter().take_while(inside).last().copied()
+    }
+
+    fn spot_after_those_in(&self, pane: usize, on: Option<LayerId>) -> Spot {
+        let mut waiting = self.panes.waiting.at(on).iter();
+        let last = waiting.rposition(|other| self.is_inside(*other, pane));
+        let after = last.map_or(0, |last| last + 1);
+        Spot { on, after }
+    }
+
+    pub(super) fn spot_over(&self, scene: &Scene, pane: usize) -> Spot {
+        let waits_on = self.panes[pane].waits_on.flatten();
+        self.spot_after_those_in(pane, self.top_layer(scene, pane).or(waits_on))
+    }
+
+    pub(super) fn spot_over_all(&self, scene: &Scene) -> Spot {
+        let on = scene.order().last().copied();
+        Spot {
+            on,
+            after: self.panes.waiting.at(on).len(),
+        }
+    }
+
+    pub(super) fn wait_at(&mut self, pane: usize, spot: Spot) {
+        self.panes.waiting.insert(pane, spot);
+        self.panes[pane].waits_on = Some(spot.on);
+    }
+
+    fn wait_on(&mut self, panes: Vec<usize>, on: Option<LayerId>) {
+        if panes.is_empty() {
+            return;
+        }
+        for pane in &panes {
+            self.panes[*pane].waits_on = Some(on);
+        }
+        self.panes.waiting.0.entry(on).or_default().extend(panes);
+    }
+
+    pub(super) fn stop_waiting(&mut self, pane: usize) {
+        if let Some(on) = self.panes[pane].waits_on.take() {
+            self.panes.waiting.remove(pane, on);
+        }
+    }
+
+    fn insert_layer_at(&mut self, scene: &mut Scene, spot: Spot) -> LayerId {
+        let layer = scene.insert_layer(spot.on);
+        let over = self.panes.waiting.take_after(spot);
+        self.wait_on(over, Some(layer));
+        layer
+    }
+
+    pub(super) fn insert_layer_over(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
+        let spot = self.spot_over(scene, pane);
+        self.insert_layer_at(scene, spot)
+    }
+
+    // It goes under all that is in the pane, also if that was painted first.
+    pub(super) fn first_layer(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
+        if let Some(layer) = self.panes[pane].layers.first {
+            return layer;
+        }
+        let on = self.panes[pane].waits_on.flatten();
+        let mut waiting = self.panes.waiting.at(on).iter();
+        let at = waiting.position(|other| *other == pane);
+        let after = at.map_or(0, |at| at + 1);
+        let layer = self.insert_layer_at(scene, Spot { on, after });
+        self.add_layer(layer, pane);
+        layer
+    }
+
+    pub(super) fn remove_layer(&mut self, scene: &mut Scene, layer: LayerId) {
+        if let Some(waiting) = self.panes.waiting.0.remove(&Some(layer)) {
+            let mut order = scene.order().iter();
+            let at = order.position(|other| *other == layer).unwrap_or(0);
+            let under = at.checked_sub(1).map(|under| scene.order()[under]);
+            self.wait_on(waiting, under);
+        }
+        self.panes.of_layer.remove(layer);
+        scene.remove_layer(layer);
+    }
+
+    pub(super) fn arrange_layers(&mut self, scene: &mut Scene, pane: usize, layers: &[LayerId]) {
+        let mut over_all = Vec::new();
+        for layer in layers {
+            let spot = self.spot_after_those_in(pane, Some(*layer));
+            over_all.extend(self.panes.waiting.take_after(spot));
+        }
+        scene.arrange(layers);
+        let top = self.top_layer(scene, pane);
+        self.wait_on(over_all, top);
+    }
+
+    pub(super) fn wait_again(&mut self, scene: &mut Scene, pane: usize) {
+        for layer in self.panes[pane].layers.take_extra() {
+            self.remove_layer(scene, layer);
+        }
+        if let Some(first) = self.panes[pane].layers.first.take() {
+            let waiting = self.panes.waiting.0.entry(Some(first)).or_default();
+            waiting.insert(0, pane);
+            self.panes[pane].waits_on = Some(Some(first));
+            self.remove_layer(scene, first);
+        }
+        self.panes[pane].seal = Seal::Open;
+    }
+}

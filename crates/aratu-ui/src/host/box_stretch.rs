@@ -69,10 +69,10 @@ impl Host {
         let Some(own) = self.panes.moved[node] else {
             return;
         };
-        let pane = &self.panes[own];
-        let Some(rest) = pane.layers.first.filter(|_| pane.stretch.is_none()) else {
+        if self.panes[own].stretch.is_some() {
             return;
-        };
+        }
+        let rest = self.first_layer(scene, own);
         let layer = scene.insert_layer_under(rest);
         self.panes.of_layer.insert(layer, own);
         self.move_box(scene, node, layer);
