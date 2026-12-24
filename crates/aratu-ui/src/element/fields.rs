@@ -1,6 +1,6 @@
 //! Text fields and selectable text.
 
-use aratu_layout::{Align, Axis, Length, Side, Style};
+use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::Signal;
 use aratu_scene::Rgba;
 use aratu_shell::Keyboard;
@@ -194,8 +194,7 @@ fn single_line(mut words: Element) -> Element {
 fn auto_height(mut words: Element, least: u32, rows: impl Fn(u32) -> Length + 'static) -> Element {
     (words.layout.grow, words.layout.shrink) = (1.0, 1.0);
     words.layout.set(Side::MinWidth, Length::Points(0.0));
-    let lines = move |style: &mut Style| style.set(Side::MinHeight, rows(least));
-    words.layout_updates.push(Box::new(lines));
+    words.update_layout(move |style| style.set(Side::MinHeight, rows(least)));
     words
 }
 
@@ -207,11 +206,9 @@ fn scrolling_lines(
     let mut inside = scroll().child(words);
     inside.layout.grow = 1.0;
     inside.layout.set(Side::MinWidth, Length::Points(0.0));
-    inside
-        .layout_updates
-        .push(Box::new(move |style: &mut Style| {
-            style.set(Side::MinHeight, rows(least));
-            style.set(Side::MaxHeight, rows(most.max(least)));
-        }));
+    inside.update_layout(move |style| {
+        style.set(Side::MinHeight, rows(least));
+        style.set(Side::MaxHeight, rows(most.max(least)));
+    });
     inside
 }

@@ -360,7 +360,8 @@ impl Host {
         drafts.bind(node, gradient);
         drafts.bind(node, look.fill.map(|read| Binding::Fill(node, read)));
         drafts.bind(node, look.border.map(|read| Binding::Border(node, read)));
-        for update in element.layout_updates.drain(..) {
+        let updates = element.layout_updates.take();
+        for update in updates.into_iter().flat_map(|updates| updates.0) {
             drafts.bind(node, Some(Binding::Layout(node, update)));
         }
         let text = element.text.take();

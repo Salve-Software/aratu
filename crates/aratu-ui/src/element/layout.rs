@@ -8,7 +8,15 @@ use super::props::{IntoProp, Prop};
 
 pub(crate) type LayoutUpdate = Box<dyn Fn(&mut Style)>;
 
+#[derive(Default)]
+pub(crate) struct LayoutUpdates(pub(crate) Vec<LayoutUpdate>);
+
 impl Element {
+    pub(super) fn update_layout(&mut self, update: impl Fn(&mut Style) + 'static) {
+        let updates = self.layout_updates.get_or_insert_default();
+        updates.0.push(Box::new(update));
+    }
+
     fn layout_prop<T: 'static, Kind>(
         mut self,
         value: impl IntoProp<T, Kind>,
@@ -16,9 +24,7 @@ impl Element {
     ) -> Self {
         match value.into_prop().0 {
             Prop::Fixed(value) => apply(&mut self.layout, value),
-            Prop::Reactive(value) => self
-                .layout_updates
-                .push(Box::new(move |style| apply(style, value()))),
+            Prop::Reactive(value) => self.update_layout(move |style| apply(style, value())),
         }
         self
     }
@@ -36,9 +42,9 @@ impl Element {
     ) -> Self {
         match value.into_prop().0 {
             Prop::Fixed(value) => self.layout.set(side, length(value)),
-            Prop::Reactive(value) => self
-                .layout_updates
-                .push(Box::new(move |style| style.set(side, length(value())))),
+            Prop::Reactive(value) => {
+                self.update_layout(move |style| style.set(side, length(value())));
+            }
         }
         self
     }
