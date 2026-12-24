@@ -106,6 +106,22 @@ impl Scene {
         self.reordered = true;
     }
 
+    /// Moves layers right over another, in the order that they have here.
+    pub fn raise(&mut self, layers: &[LayerId], over: LayerId) {
+        if layers.is_empty() {
+            return;
+        }
+        let mut is_listed = vec![false; self.layers.len()];
+        for layer in layers {
+            is_listed[layer.index()] = true;
+        }
+        self.order.retain(|id| !is_listed[id.index()]);
+        let under = self.order.iter().position(|id| *id == over);
+        let at = under.map_or(0, |under| under + 1);
+        self.order.splice(at..at, layers.iter().copied());
+        self.reordered = true;
+    }
+
     /// Gives groups of layers a new paint order among themselves. Each goes whole to where the
     /// lowest layer of one of them was.
     pub fn arrange(&mut self, groups: &[Vec<LayerId>]) {
@@ -440,6 +456,17 @@ mod tests {
 
         scene.arrange(&[vec![fourth], vec![second]]);
         assert!(!scene.take_reorder(), "they are in that order already");
+    }
+
+    #[test]
+    fn layers_are_raised_right_over_another() {
+        let mut scene = Scene::new();
+        let [first, second, third, fourth] = std::array::from_fn(|_| scene.push_layer());
+        scene.raise(&[first, second], third);
+        assert_eq!(scene.order(), [third, first, second, fourth]);
+        scene.take_reorder();
+        scene.raise(&[], third);
+        assert!(!scene.take_reorder());
     }
 
     #[test]
