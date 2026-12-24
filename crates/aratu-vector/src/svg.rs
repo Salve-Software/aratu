@@ -2,6 +2,7 @@
 
 mod colors;
 mod defined;
+mod rules;
 mod shapes;
 mod stencils;
 mod style;

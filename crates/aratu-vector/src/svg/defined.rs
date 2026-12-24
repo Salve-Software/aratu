@@ -1,10 +1,11 @@
-//! What the shapes of an SVG name: colors, gradients by their `id`, and the looks of classes.
+//! What the tags of an SVG name: other tags, gradients and the rules of its styles.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use super::MAX_DEPTH;
 use super::colors::{CssColor, parse_color};
+use super::rules::Rules;
 use super::tags::{Kind, Tag, Tags};
 use super::values::{parse_fraction, parse_reference, parse_transform};
 use crate::numbers::leading_number;
@@ -15,7 +16,7 @@ pub(super) struct Definitions<'a> {
     names: OnceCell<Names<'a>>,
     gradients: Vec<NamedTag<'a>>,
     gradients_by_id: HashMap<&'a str, usize>,
-    rules: HashMap<&'a str, Vec<&'a str>>,
+    rules: Rules<'a>,
 }
 
 #[derive(Default)]
@@ -43,7 +44,7 @@ impl<'a> Definitions<'a> {
             names: OnceCell::new(),
             gradients: Vec::new(),
             gradients_by_id: HashMap::new(),
-            rules: HashMap::new(),
+            rules: Rules::read(svg),
         };
         if svg.contains("Gradient") {
             for tag in Tags(svg).filter(|tag| tag.kind != Kind::Close) {
@@ -51,16 +52,6 @@ impl<'a> Definitions<'a> {
                     ("linearGradient" | "radialGradient", _) => defined.add_gradient(tag),
                     ("stop", Some(last)) => last.stops.push(tag),
                     _ => {}
-                }
-            }
-        }
-        for sheet in svg.split("<style").skip(1) {
-            let sheet = sheet.split_once('>').map_or("", |(_, sheet)| sheet);
-            let sheet = sheet.split("</").next().unwrap_or_default();
-            for (names, looks) in sheet.split('}').filter_map(|rule| rule.split_once('{')) {
-                let classes = names.split(',').filter_map(|name| name.rsplit_once('.'));
-                for (_, class) in classes {
-                    defined.rules.entry(class.trim()).or_default().push(looks);
                 }
             }
         }
@@ -113,13 +104,11 @@ impl<'a> Definitions<'a> {
         })
     }
 
-    pub(super) fn styles(&self, tag: &Tag<'a>) -> impl Iterator<Item = (&'a str, &'a str)> {
-        let of_class = |class| {
-            let rules = self.rules.get(class).into_iter().flatten();
-            rules.flat_map(|looks| declarations(looks))
-        };
-        let own = tag.get("style").into_iter().flat_map(declarations);
-        tag.classes().flat_map(of_class).chain(own)
+    pub(super) fn attributes(
+        &self,
+        tag: &Tag<'a>,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
+        tag.attributes().chain(self.rules.declarations(tag))
     }
 
     pub(super) fn parse_paint(&self, value: &str, paint: &mut Option<(Paint, f32)>) {
@@ -207,7 +196,7 @@ impl<'a> Definitions<'a> {
             channels: [0; 3],
             alpha: 1.0,
         };
-        for (name, value) in stop.attributes().chain(self.styles(stop)) {
+        for (name, value) in self.attributes(stop) {
             match name {
                 "offset" => at = parse_fraction(value).unwrap_or(at),
                 "stop-color" => color = parse_color(value).unwrap_or(color),
@@ -220,11 +209,6 @@ impl<'a> Definitions<'a> {
         let [red, green, blue] = channels.map(|channel| channel / 255.0 * alpha);
         (at, [red, green, blue, alpha])
     }
-}
-
-fn declarations(style: &str) -> impl Iterator<Item = (&str, &str)> {
-    let parts = style.split(';').filter_map(|part| part.split_once(':'));
-    parts.map(|(name, value)| (name.trim(), value.trim()))
 }
 
 #[cfg(test)]

@@ -65,7 +65,7 @@ impl PaintStyle {
             mask: None,
             is_alpha_mask: false,
         };
-        for (name, value) in tag.attributes().chain(defined.styles(tag)) {
+        for (name, value) in defined.attributes(tag) {
             match name {
                 "opacity" if self.is_clip => {}
                 "opacity" => effects.opacity = parse_fraction(value).unwrap_or(1.0),
