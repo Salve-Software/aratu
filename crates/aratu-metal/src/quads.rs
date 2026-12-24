@@ -4,7 +4,7 @@ use std::ptr::NonNull;
 use aratu_render::{
     LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
 };
-use aratu_scene::{AtlasRegion, Rgba, Scene};
+use aratu_scene::{AtlasRegion, Image, Rgba, Scene};
 use objc2::Message;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
@@ -19,6 +19,7 @@ use objc2_metal::{
 
 use crate::columns::Columns;
 use crate::gpu::{Buffer, Commands, Error, Gpu, is_done, shared_buffer, write};
+use crate::shared_image::surface_of;
 
 type Pipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
 type Encoder = ProtocolObject<dyn MTLRenderCommandEncoder>;
@@ -119,19 +120,23 @@ impl Pipelines {
     }
 }
 
+fn texture_descriptor(format: MTLPixelFormat, size: [u32; 2]) -> Retained<MTLTextureDescriptor> {
+    let [width, height] = size.map(|side| side as usize);
+    // SAFETY: the formats are plain ones of 8 bits a channel and the size is a valid 2D extent.
+    unsafe {
+        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            format, width, height, false,
+        )
+    }
+}
+
 fn texture(
     device: &ProtocolObject<dyn MTLDevice>,
     format: MTLPixelFormat,
     size: [u32; 2],
     usage: MTLTextureUsage,
 ) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, Error> {
-    let [width, height] = size.map(|side| side as usize);
-    // SAFETY: the formats are plain ones of 8 bits and the size is a valid 2D extent.
-    let descriptor = unsafe {
-        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-            format, width, height, false,
-        )
-    };
+    let descriptor = texture_descriptor(format, size);
     descriptor.setUsage(usage);
     descriptor.setStorageMode(MTLStorageMode::Shared);
     let texture = device.newTextureWithDescriptor(&descriptor);
@@ -248,6 +253,19 @@ impl aratu_render::Gpu for MetalGpu {
         Ok(Texture {
             texture,
             bytes_per_texel: each,
+        })
+    }
+
+    fn texture_over(&self, image: &Image) -> Option<Texture> {
+        let surface = surface_of(image)?;
+        let size = [image.width(), image.height()];
+        let descriptor = texture_descriptor(MTLPixelFormat::BGRA8Unorm, size);
+        descriptor.setUsage(MTLTextureUsage::ShaderRead);
+        let texture =
+            (self.device).newTextureWithDescriptor_iosurface_plane(&descriptor, surface, 0);
+        Some(Texture {
+            texture: texture?,
+            bytes_per_texel: 4,
         })
     }
 

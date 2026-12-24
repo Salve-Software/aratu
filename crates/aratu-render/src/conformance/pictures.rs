@@ -10,7 +10,7 @@ use super::{
 };
 use crate::SyncStats;
 
-pub(super) fn quadrant_image(scene: &mut Scene, alpha: u8) -> ImageId {
+pub(super) fn quadrant_image(alpha: u8) -> Image {
     let mut pixels = Vec::with_capacity(8 * 8 * 4);
     for y in 0..8 {
         for x in 0..8 {
@@ -24,9 +24,11 @@ pub(super) fn quadrant_image(scene: &mut Scene, alpha: u8) -> ImageId {
             pixels.extend_from_slice(&[scale(r), scale(g), scale(b), alpha]);
         }
     }
-    scene
-        .images
-        .insert(Image::new(8, 8, pixels).expect("8 x 8 texels"))
+    Image::new(8, 8, pixels).expect("8 x 8 texels")
+}
+
+pub(super) fn insert_image<S: TestBackend>(scene: &mut Scene, alpha: u8) -> ImageId {
+    scene.images.insert(S::place(quadrant_image(alpha)))
 }
 
 pub(super) fn whole(image: ImageId) -> ImageStyle {
@@ -38,7 +40,7 @@ pub fn a_picture_shows_its_image_across_its_rect<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     scene[layer]
         .pictures
@@ -61,7 +63,7 @@ pub fn a_picture_shows_only_its_source<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let green = ImageStyle::new(image.slot(), [4, 0, 4, 4]);
     scene[layer]
@@ -81,7 +83,7 @@ pub fn a_rounded_picture_leaves_its_corners_clear<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let rounded = whole(image).radius(16.0);
     scene[layer]
@@ -102,7 +104,7 @@ pub fn only_the_corners_asked_for_of_a_picture_are_round<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let top = whole(image).radius(12.0).corners(Corners::TOP);
     scene[layer]
@@ -124,7 +126,7 @@ pub fn pictures_paint_above_quads_and_under_glyphs<S: TestBackend>() {
     };
     let mut scene = Scene::new();
     scene.atlas = Atlas::new(16, 16);
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let glyph = solid_glyph(&mut scene, 4, 4, 255, BLUE);
     scene[layer]
@@ -153,7 +155,7 @@ pub fn a_translucent_image_blends_with_what_is_below<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 128);
+    let image = insert_image::<S>(&mut scene, 128);
     let layer = scene.push_layer();
     scene[layer]
         .pictures
@@ -174,7 +176,7 @@ pub fn an_image_is_uploaded_once_and_a_move_is_one_rect<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let first = scene[layer]
         .pictures
@@ -210,7 +212,7 @@ pub fn a_picture_of_a_removed_image_draws_nothing<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     scene[layer]
         .pictures
@@ -219,7 +221,7 @@ pub fn a_picture_of_a_removed_image_draws_nothing<S: TestBackend>() {
     assert_eq!(stage.screenshot(Rgba::BLACK).at(4, 4), RED);
 
     scene.images.remove(image);
-    let replaced = quadrant_image(&mut scene, 255);
+    let replaced = insert_image::<S>(&mut scene, 255);
     assert_eq!(replaced.slot(), image.slot(), "the slot is given out again");
     scene.images.remove(replaced);
     stage.sync(&mut scene);
@@ -232,7 +234,7 @@ pub fn a_removed_picture_gets_no_size_from_the_stretch_of_its_layer<S: TestBacke
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let rect = Rect::new(20.0, 20.0, 8.0, 8.0);
     let gone = scene[layer].pictures.insert(rect, whole(image));
@@ -250,7 +252,7 @@ pub fn a_layer_fades_and_clips_its_pictures<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     scene[layer]
         .pictures
@@ -274,7 +276,7 @@ pub fn a_removed_layer_takes_its_pictures_along<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let square = Rect::new(8.0, 8.0, 32.0, 32.0);
     scene[layer].pictures.insert(square, whole(image));
@@ -291,7 +293,7 @@ pub fn a_picture_is_cut_anew_where_its_layer_changes_its_shape<S: TestBackend>()
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let square = Rect::new(0.0, 0.0, 16.0, 16.0);
     for (y, style) in [
         (0.0, whole(image).keeps_proportions()),
@@ -323,7 +325,7 @@ pub fn a_picture_is_cut_along_the_track_of_its_layer<S: TestBackend>() {
         return;
     };
     let mut scene = Scene::new();
-    let image = quadrant_image(&mut scene, 255);
+    let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
     let square = Rect::new(0.0, 0.0, 16.0, 16.0);
     let style = whole(image).keeps_proportions();

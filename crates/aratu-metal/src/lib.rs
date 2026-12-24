@@ -26,6 +26,7 @@ mod pages;
 pub mod pasteboard;
 mod quads;
 mod runs;
+mod shared_image;
 mod slide;
 #[cfg(stills)]
 mod stills;
@@ -45,5 +46,6 @@ pub use layers::{LayerBackend, LayerTree};
 pub use native_views::{MountedView, NativeView, SceneView};
 pub use offscreen::Offscreen;
 pub use quads::QuadRenderer;
+pub use shared_image::share_image;
 pub use surface::{SurfaceBackend, SurfaceTarget};
 pub use window::WindowBackend;

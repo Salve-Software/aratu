@@ -724,6 +724,15 @@ pub fn image_decoder() -> Option<ImageDecoder> {
     None
 }
 
+/// Moves the pixels of an image to where the system's compositor and the GPU read them, if there is
+/// such a place here.
+pub fn share_image(image: aratu_scene::Image) -> aratu_scene::Image {
+    #[cfg(target_vendor = "apple")]
+    return aratu_metal::share_image(image);
+    #[cfg(not(target_vendor = "apple"))]
+    image
+}
+
 /// Returns the function that sends HTTP requests on this platform.
 pub fn http() -> aratu_net::Sender {
     #[cfg(target_vendor = "apple")]

@@ -5,7 +5,7 @@ use aratu_scene::{
     Rgba, Scene, Transform,
 };
 
-use super::pictures::{quadrant_image, whole};
+use super::pictures::{insert_image, quadrant_image, whole};
 use super::{COMPOSITOR_SLACK, TestBackend, WHITE};
 
 pub(super) struct Random(pub u32);
@@ -154,7 +154,7 @@ fn rebuild(scene: &Scene) -> Scene {
     let all = copy.atlas.allocate(width, height).expect("as large");
     let texels = scene.atlas.texels().rows(all.into()).flatten();
     copy.atlas.write(all, &texels.copied().collect::<Vec<_>>());
-    quadrant_image(&mut copy, 255);
+    copy.images.insert(quadrant_image(255));
     for id in scene.order() {
         let (from, to) = (&scene[*id], copy.push_layer());
         let to = &mut copy[to];
@@ -198,7 +198,7 @@ pub fn random_changes_look_as_if_drawn_anew<S: TestBackend>() {
         let mut scene = Scene::new();
         scene.atlas = Atlas::new(256, 64);
         let mut letters = rasterize_letters(&mut scene);
-        let image = quadrant_image(&mut scene, 255);
+        let image = insert_image::<S>(&mut scene, 255);
         let mut layers = Vec::new();
         for round in 0..60 {
             for _ in 0..=random.below(6) {

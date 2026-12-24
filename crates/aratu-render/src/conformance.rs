@@ -10,7 +10,7 @@ pub mod random;
 pub mod tracks;
 pub mod uploads;
 
-use aratu_scene::{Rgba, Scene};
+use aratu_scene::{Image, Rgba, Scene};
 
 use crate::SyncStats;
 
@@ -57,6 +57,11 @@ pub trait TestBackend: Sized {
     fn sync(&mut self, scene: &mut Scene) -> SyncStats;
 
     fn screenshot(&mut self, clear: Rgba) -> Screenshot;
+
+    /// Puts an image where the backend reads it best, as the platform does with a decoded one.
+    fn place(image: Image) -> Image {
+        image
+    }
 
     /// Shows or hides the hole of a native view, in the backends that use holes.
     fn set_hole(&mut self, view: u32, open: bool) {

@@ -46,7 +46,7 @@ impl Submitter {
     }
 }
 
-/// A pool of decoding threads; `done` runs on a worker after each result.
+/// A pool of decoding threads. On a worker, each image goes through `place`, and then `done` runs.
 pub struct Decoder {
     requests: Submitter,
     results: Receiver<Decoded>,
@@ -58,6 +58,7 @@ impl Decoder {
     pub fn new(
         threads: usize,
         system: Option<System>,
+        place: fn(Image) -> Image,
         done: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (requests, queue) = channel::<Request>();
@@ -73,7 +74,7 @@ impl Decoder {
                 let done = Arc::clone(&done);
                 std::thread::Builder::new()
                     .name(format!("aratu-decode-{index}"))
-                    .spawn(move || work(&queue, &cancelled, system, &report, &*done))
+                    .spawn(move || work(&queue, &cancelled, (system, place), &report, &*done))
                     .ok()
             })
             .collect();
@@ -124,7 +125,7 @@ impl Drop for Decoder {
 fn work(
     queue: &Mutex<Receiver<Request>>,
     cancelled: &Mutex<HashSet<u64>>,
-    system: Option<System>,
+    (system, place): (Option<System>, fn(Image) -> Image),
     report: &Sender<Decoded>,
     done: &dyn Fn(),
 ) {
@@ -153,7 +154,7 @@ fn work(
         if report
             .send(Decoded {
                 id: request.id,
-                image,
+                image: image.map(place),
             })
             .is_err()
         {
@@ -165,6 +166,8 @@ fn work(
 
 #[cfg(test)]
 mod tests {
+    use std::convert::identity;
+
     use super::*;
 
     const JPEG: &[u8] = include_bytes!("../tests/fixtures/halves.jpg");
@@ -187,7 +190,8 @@ mod tests {
         }
         drop(requests);
 
-        work(&Mutex::new(queue), &cancelled, None, &report, &|| {});
+        let how = (None, identity as fn(Image) -> Image);
+        work(&Mutex::new(queue), &cancelled, how, &report, &|| {});
 
         let ids: Vec<u64> = results.try_iter().map(|decoded| decoded.id).collect();
         assert_eq!(ids, [1, 3]);
@@ -199,7 +203,7 @@ mod tests {
 
     #[test]
     fn a_decoder_that_is_gone_does_not_wait_for_who_may_still_ask() {
-        let decoder = Decoder::new(2, None, || {});
+        let decoder = Decoder::new(2, None, identity, || {});
         let submitter = decoder.submitter();
         drop(decoder);
         submitter.submit(request(1));
@@ -207,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_result_that_came_back_after_its_cancel_is_left_out() {
-        let decoder = Decoder::new(1, None, || {});
+        let decoder = Decoder::new(1, None, identity, || {});
         decoder.submit(request(7));
         let mut waited = 0;
         while decoder.results.try_recv().is_err() && waited < 5_000 {

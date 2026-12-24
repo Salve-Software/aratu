@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -46,8 +46,22 @@ made to fit in its box rather than to cover it; an element whose box changes siz
 the last size until the next is ready; and an element at rest grown has its images made finer
 (ADR-0045).
 
+### In memory once, on Apple systems (version 1.3)
+
+Pixels were copied into each backend's surface or texture, so an image that showed cost them twice,
+and the copy for Core Animation was made on the main thread, in the frame in which it came.
+
+Now the thread that decodes an image puts it in a BGRA `IOSurface` before it hands it over. That
+surface is what the layers show, and what Metal samples, through a texture made over it. `Image`
+keeps either pixels of its own or some that a backend shares with the system (`SharedPixels`);
+whoever else asks for them gets a copy. Without a window nothing but the processor reads them, and
+they stay where they were. So they do in the simulator, where a layer shows a `CGImage` (ADR-0035).
+
 ## Alternatives Considered
 
+- **Dropping the pixels once they were uploaded**, on every platform. When the scene goes from Core
+  Animation to Metal, or a device is lost, each image would be decoded again, and the screen would
+  be without them meanwhile.
 - **RGBA atlas pages, as for glyphs.** One draw call per layer, but a page is allocated whole
   (16 MB at 2,048 x 2,048), a photo can fill one, and freeing an image leaves a hole that an
   allocator with deallocation has to manage.
@@ -69,10 +83,18 @@ A layer showing several images issues a draw call per run of the same image, so 
 on screen are about ten draw calls. A box that changes size decodes again, at the new size; there
 are no mipmaps, so a box that shrinks after the decode samples a larger image. When the last element
 waiting for an image leaves before its decode is done, the request is cancelled (version 1.1):
-skipped if no worker took it, its result dropped otherwise. Pixels are copied once into each
-backend's texture or surface, so a shown image costs its pixels twice: in the scene and in the
-backend. An element with `on_tap` and no background gets a transparent quad, so an image in it takes
-taps.
+skipped if no worker took it, its result dropped otherwise. With Vulkan and wgpu, and where the app
+gives the pixels itself, a shown image costs them twice: in the scene and in the backend. Android's
+own path draws from the scene's (ADR-0078). An element with `on_tap` and no background gets a
+transparent quad, so an image in it takes taps.
+
+What version 1.3 changed, on a MacBook M4, macOS 26.6.2, `--release`, runs in turns:
+
+| | Before | After |
+| --- | ---: | ---: |
+| `examples/gallery --auto`, 60 pictures: memory | 47 MB | 38 MB |
+| The same: main thread in a frame, median of 44 | 1.34 ms | 0.45 ms |
+| `examples/feed`, 16 avatars of 96 pixels: memory | 22.05 MB | 21.71 MB |
 
 ## References
 

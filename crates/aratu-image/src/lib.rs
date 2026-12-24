@@ -342,7 +342,7 @@ mod tests {
 
         let woken = Arc::new(AtomicU32::new(0));
         let counter = Arc::clone(&woken);
-        let decoder = Decoder::new(2, None, move || {
+        let decoder = Decoder::new(2, None, std::convert::identity, move || {
             counter.fetch_add(1, Ordering::SeqCst);
         });
         let bytes: Arc<[u8]> = Arc::from(JPEG);

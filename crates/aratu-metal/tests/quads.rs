@@ -1,10 +1,10 @@
 //! Runs the conformance tests on the Metal and Core Animation backends.
 #![cfg(target_vendor = "apple")]
 
-use aratu_metal::{Gpu, Offscreen, QuadRenderer, SurfaceTarget};
+use aratu_metal::{Gpu, Offscreen, QuadRenderer, SurfaceTarget, share_image};
 use aratu_render::conformance::{Screenshot, TestBackend};
 use aratu_render::{SyncStats, Viewport, conformance_tests};
-use aratu_scene::{Rgba, Scene};
+use aratu_scene::{Image, Rgba, Scene};
 
 struct MetalStage {
     gpu: Gpu,
@@ -35,6 +35,10 @@ impl TestBackend for MetalStage {
             target,
             viewport,
         })
+    }
+
+    fn place(image: Image) -> Image {
+        share_image(image)
     }
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
@@ -96,6 +100,10 @@ mod surface {
                 target,
                 viewport,
             })
+        }
+
+        fn place(image: Image) -> Image {
+            share_image(image)
         }
 
         fn sync(&mut self, scene: &mut Scene) -> SyncStats {
@@ -180,6 +188,10 @@ mod layers {
                     None
                 }
             }
+        }
+
+        fn place(image: Image) -> Image {
+            share_image(image)
         }
 
         fn sync(&mut self, scene: &mut Scene) -> SyncStats {

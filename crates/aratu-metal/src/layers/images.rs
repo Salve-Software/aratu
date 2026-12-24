@@ -7,6 +7,8 @@ use objc2::runtime::AnyObject;
 use objc2_core_foundation::{CFType, CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
 
+#[cfg(not(stills))]
+use crate::shared_image::{surface_of, surface_with};
 use crate::tracks::{self, Timing};
 
 #[derive(Default)]
@@ -89,7 +91,8 @@ fn contents_of(image: &Image) -> Option<Retained<AnyObject>> {
 
 #[cfg(not(stills))]
 fn contents_of(image: &Image) -> Option<Retained<AnyObject>> {
-    let surface = crate::surface::surface_of(image)?;
+    let shared = surface_of(image).cloned();
+    let surface = shared.or_else(|| surface_with(image))?;
     let contents: &CFType = &surface;
     let contents: &AnyObject = contents.as_ref();
     Some(contents.retain())

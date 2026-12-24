@@ -75,10 +75,16 @@ pub(super) struct Pictures {
 impl Pictures {
     fn decoder(&mut self) -> &Decoder {
         let waker = self.waker.clone();
+        let has_window = waker.is_some();
+        let place = if has_window {
+            aratu_shell::share_image
+        } else {
+            std::convert::identity
+        };
         self.decoder.get_or_insert_with(|| {
             let threads = std::thread::available_parallelism()
                 .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
-            Decoder::new(threads, aratu_shell::image_decoder(), move || {
+            Decoder::new(threads, aratu_shell::image_decoder(), place, move || {
                 if let Some(waker) = &waker {
                     waker.wake();
                 }
