@@ -8,10 +8,11 @@ use aratu_scene::Rgba;
 
 use crate::arrangement::Arrangement;
 use crate::backdrop::Backdrop;
+use crate::buffers::{SpareBuffers, pixels_in};
 use crate::changes::{Changes, Damage};
 use crate::compositor::Compositor;
 use crate::group::{Group, regroup};
-use crate::tiles::{SpareBuffers, Tile, TileContext, pixels_in};
+use crate::tiles::{Tile, TileContext};
 use crate::view::View;
 
 const NEXT_FRAME: Duration = Duration::from_millis(8);

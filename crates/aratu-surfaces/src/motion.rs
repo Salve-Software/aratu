@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use aratu_scene::{Placement, Rect, Track};
 
+use crate::buffers::pixels_in;
 use crate::space::{Space, differs_in_size_only, growth_between};
-use crate::tiles::pixels_in;
 use crate::view::View;
 
 const SMALLEST_LARGE_PART: u64 = 16;

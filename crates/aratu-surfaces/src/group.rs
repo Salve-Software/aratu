@@ -6,9 +6,10 @@ use aratu_raster::{Area, Content};
 use aratu_scene::Placement;
 
 use crate::arrangement::{Arrangement, Lead, Span};
+use crate::buffers::{SpareBuffers, pixels_in};
 use crate::changes::{Changes, Damage};
 use crate::compositor::{Compositor, GroupPlace};
-use crate::tiles::{SpareBuffers, Tile, parts_outside, pixels_in};
+use crate::tiles::{Tile, parts_outside};
 use crate::view::View;
 
 type Member = (u32, Placement);

@@ -3,6 +3,7 @@
 
 mod arrangement;
 mod backdrop;
+mod buffers;
 mod changes;
 mod compositor;
 mod group;
