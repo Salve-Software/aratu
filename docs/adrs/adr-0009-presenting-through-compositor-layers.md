@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 2.0
+**Version:** 2.1
 
 ---
 
@@ -268,6 +268,40 @@ at 4.4 GHz, since the clock of an M4 varies more than the versions do. Medians o
 
 A page of 20,000 boxes scrolled for 200 frames adds 2 MB to a process (`tests/rest.rs`). On Metal
 10,000 boxes take some 80.
+
+### Little takes no groups, and one box no container (version 2.1)
+
+A tile that turned was three layers of Core Animation, where AppKit has one: a container that moves,
+a group and the box. A card had a group for its boxes, one for its pictures and one for its texts.
+
+- **A box alone in its layer is its own container.** Its corner goes into the position, the
+  transform and the tracks of the container. When something else comes into the layer, the box stays
+  as it is, a new container takes its place, and it becomes the first node inside.
+- **The first 16 boxes, pictures and texts of a layer hang on its container.** There are groups for
+  what comes after, which is where they save the walk past the others.
+
+What a change costs, in thousands of CPU cycles for each layer, setter and commit together. A
+program changes one property of 180 layers in every frame (MacBook M4, macOS 26.6.2, on the
+efficiency cores):
+
+| `position` | `bounds` | `opacity` | `zPosition` | `contentsRect` | `transform` | `cornerRadius` | `backgroundColor` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.6 | 2.0 | 2.3 | 2.8 | 3.3 | 3.9 to 4.4 | 8.0 | 8.8 |
+
+A new look converts the colors of the fill, the border and the shadow again. A layer that knows of
+no border and no shadow, or whose colors are in the color space of the window, saves a tenth of it,
+which was not worth a special case.
+
+| | Before | After |
+| --- | ---: | ---: |
+| 180 tiles that turn, main thread in a frame | 520 µs | 435 µs |
+| 60 new cards of two boxes, a picture and two texts, to the end of the commit | 3.9 ms | 3.6 ms |
+| The same, instructions | 33.2 M | 27.5 M |
+| Layers of Core Animation in `examples/cards` | 403 | 275 |
+| Layers of Core Animation in `examples/gallery` | 170 | 120 |
+
+AppKit takes 306 µs for the tiles. The rest of the difference is in the effects and the placing of
+panes, before Core Animation sees anything (`docs/benchmarks/2026-12-24-macos-suites.md`).
 
 ---
 

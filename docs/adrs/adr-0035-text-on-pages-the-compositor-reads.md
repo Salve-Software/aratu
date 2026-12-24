@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -44,6 +44,23 @@ many such columns as 1,280 texels hold. Every page was 1,280 texels wide, and be
 nothing else fits, so a third of the memory of a long text was never written. A text area on macOS
 peaks at 24.3 MB in place of 27.5, and a long text that is read at 25.2 in place of 26.7. A list of
 short texts takes what it took.
+
+**A page is made once its runs have their places** (version 1.3). Its size was a guess from the runs
+about to come, and a text shown forty times counted as forty. Now the runs that no open page has
+room for get their places on a page with no surface yet, the tallest first, which takes a fifth
+fewer rows. At the end of the sync the surface is made with the rows they took, half more for the
+first page and a quarter more for the others, and at least 512 by 62 texels, so that a label that
+changes finds room.
+
+| Texels open, in thousands | Before | After | Shown |
+| --- | ---: | ---: | ---: |
+| `list`, 1,000 rows, scrolled | 320 | 160 to 200 | 61 to 83 |
+| `feed`, 1,000 posts, scrolled | 570 | 550 | 299 to 342 |
+| `feed`, 1,000 posts, flung | 652 | 550 to 625 | 302 to 339 |
+| `tiles`, a title and a label that changes | 79 | 35 | 6 |
+
+The peak memory of `list` goes from 18.8 to 18.5 MB, and that of the others stays within what runs
+differ by.
 
 **A free layer waits for text on its own page**, since going to another surface is what costs. New
 text goes first to the page with the most free layers.
