@@ -208,7 +208,7 @@ impl<C: Compositor> SurfaceTree<C> {
 
     fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<(), C::Error> {
         let group = &mut self.groups[at];
-        let sight = group.crop();
+        let sight = group.sight.clone();
         for cell in cells_in(&sight, tile) {
             if group.has_content_in(&cell) {
                 group.tile_at(cell);

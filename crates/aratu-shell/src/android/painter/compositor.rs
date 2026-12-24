@@ -18,6 +18,7 @@ pub(super) struct WindowCompositor {
 
 pub(super) struct Group {
     surface: SurfaceControl,
+    place: Option<GroupPlace>,
 }
 
 // A surface gives back neither its buffer nor its color, but for another of the same kind.
@@ -95,7 +96,10 @@ impl Compositor for WindowCompositor {
         let window = self.window.as_ref().ok_or(io::ErrorKind::NotConnected)?;
         let surface = SurfaceControl::inside(window, c"group")?;
         lock(&self.transaction).set_visible(&surface, true);
-        Ok(Group { surface })
+        Ok(Group {
+            surface,
+            place: None,
+        })
     }
 
     fn remove_group(&mut self, group: Group) {
@@ -127,13 +131,34 @@ impl Compositor for WindowCompositor {
         buffer.lock().map(Pixels)
     }
 
-    fn place(&mut self, group: &Group, place: &GroupPlace) {
+    fn place(
+        &mut self,
+        Group {
+            surface,
+            place: told,
+        }: &mut Group,
+        place: &GroupPlace,
+    ) {
         let mut transaction = lock(&self.transaction);
-        transaction.set_order(&group.surface, place.order);
-        transaction.set_position(&group.surface, place.position);
-        transaction.set_scale(&group.surface, place.scale);
-        transaction.set_crop(&group.surface, edges(&place.crop));
-        transaction.set_opacity(&group.surface, place.opacity);
+        let told = told.replace(place.clone());
+        let is_new = |has: fn(&GroupPlace, &GroupPlace) -> bool| {
+            !told.as_ref().is_some_and(|told| has(told, place))
+        };
+        if is_new(|told, place| told.order == place.order) {
+            transaction.set_order(surface, place.order);
+        }
+        if is_new(|told, place| told.position == place.position) {
+            transaction.set_position(surface, place.position);
+        }
+        if is_new(|told, place| told.scale == place.scale) {
+            transaction.set_scale(surface, place.scale);
+        }
+        if is_new(|told, place| told.crop == place.crop) {
+            transaction.set_crop(surface, edges(&place.crop));
+        }
+        if is_new(|told, place| told.opacity == place.opacity) {
+            transaction.set_opacity(surface, place.opacity);
+        }
     }
 
     fn show(

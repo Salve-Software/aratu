@@ -31,8 +31,8 @@ impl<C: Compositor> Backdrop<C> {
         if let Some(shown) = &mut self.0 {
             return shown.recolor(compositor, window, color);
         }
-        let group = compositor.create_group()?;
-        compositor.place(&group, &GroupPlace::at_rest(UNDER_THE_GROUPS, window));
+        let mut group = compositor.create_group()?;
+        compositor.place(&mut group, &GroupPlace::at_rest(UNDER_THE_GROUPS, window));
         let shown = self.0.insert(Shown {
             tile: compositor.create_tile(&group)?,
             group,

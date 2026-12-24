@@ -34,7 +34,7 @@ pub trait Compositor {
     fn pixels<'a>(&mut self, buffer: &'a mut Self::Buffer)
     -> Result<Self::Pixels<'a>, Self::Error>;
 
-    fn place(&mut self, group: &Self::Group, place: &GroupPlace);
+    fn place(&mut self, group: &mut Self::Group, place: &GroupPlace);
 
     /// Shows something else in `area` of the group of a tile, and nothing past it.
     fn show(

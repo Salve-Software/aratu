@@ -248,7 +248,7 @@ impl Compositor for Screen {
         })
     }
 
-    fn place(&mut self, group: &GroupId, place: &GroupPlace) {
+    fn place(&mut self, group: &mut GroupId, place: &GroupPlace) {
         self.counts.placed += 1;
         self.told.push(Told::Place(*group, place.clone()));
     }
