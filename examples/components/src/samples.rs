@@ -12,6 +12,7 @@ mod nav_bar;
 mod progress_bar;
 mod radio_group;
 mod refresh;
+mod reorder;
 mod segmented;
 mod sheet;
 mod slider;
@@ -164,6 +165,12 @@ const LISTS: &[Sample] = &[
         "What a row can do, beside it. A long swipe does the first of a side.",
         include_str!("samples/swipe.rs"),
         swipe::sample,
+    ),
+    sample(
+        "Rows in order",
+        "Hold a row, or take it by its handle, and put it in another place.",
+        include_str!("samples/reorder.rs"),
+        reorder::sample,
     ),
 ];
 

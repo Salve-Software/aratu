@@ -107,3 +107,15 @@ fn a_day_and_an_hour_are_chosen() {
     app.settle();
     assert!(app.find("Wake me at 08:30").is_some());
 }
+
+#[test]
+fn a_boat_is_put_in_another_place_by_its_handle() {
+    let mut app = open_at("Rows in order");
+    let place = |app: &Headless, boat: &str| app.find(boat).expect("a boat").frame;
+    let [_, first, ..] = place(&app, "Albatross");
+    let [x, y, width, height] = place(&app, "Curlew");
+    let handle = [x + width + 30.0, y + height / 2.0];
+    app.drag(handle, [handle[0], first], 0.3);
+    app.settle();
+    assert_eq!(place(&app, "Curlew")[1], first);
+}
