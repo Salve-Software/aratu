@@ -248,15 +248,19 @@ pub(crate) fn play_shadows(
 }
 
 pub(crate) fn stop(node: &CALayer) {
-    let properties = [
-        POSITION,
-        BOUNDS,
-        TRANSFORM,
-        OPACITY,
-        RADIUS,
-        SHADOW,
-        CONTENTS_RECT,
-    ];
+    stop_moves(node);
+    stop_sizes(node);
+}
+
+pub(crate) fn stop_moves(node: &CALayer) {
+    remove(node, &[POSITION, TRANSFORM, OPACITY]);
+}
+
+pub(crate) fn stop_sizes(node: &CALayer) {
+    remove(node, &[BOUNDS, RADIUS, SHADOW, CONTENTS_RECT]);
+}
+
+fn remove(node: &CALayer, properties: &[&str]) {
     for property in properties {
         node.removeAnimationForKey(&NSString::from_str(property));
     }

@@ -54,8 +54,12 @@ pub(crate) fn rect_changed(layer: &CALayer, before: Rect, now: Rect) {
     });
 }
 
+// Added to what the change of a rectangle animates, for a layer may be both.
 pub(crate) fn position_changed(layer: &CALayer, before: [f32; 2], now: [f32; 2]) {
-    with_slide(|slide| slide.animate_y(layer, counter_shift(slide.distance, before, now)));
+    with_slide(|slide| {
+        let by = counter_shift(slide.distance, before, now);
+        slide.animate(layer, "position", "shift", by, |y| CGPoint { x: 0.0, y });
+    });
 }
 
 pub(crate) fn lift_between(before: Rect, now: Rect) -> f32 {
@@ -91,18 +95,19 @@ fn counter_shift(distance: f64, before: [f32; 2], now: [f32; 2]) -> f32 {
 impl Slide {
     fn animate_y(&self, layer: &CALayer, by: f32) {
         let point = |y| CGPoint { x: 0.0, y };
-        self.animate(layer, "position", by, point);
+        self.animate(layer, "position", "position", by, point);
     }
 
     fn animate_height(&self, layer: &CALayer, by: f32) {
         let size = |height| CGSize { width: 0.0, height };
-        self.animate(layer, "bounds.size", by, size);
+        self.animate(layer, "bounds.size", "bounds.size", by, size);
     }
 
     fn animate<T: 'static + Copy + Encode>(
         &self,
         layer: &CALayer,
         property: &str,
+        name: &str,
         by: f32,
         value: impl Fn(f64) -> T,
     ) {
@@ -121,7 +126,7 @@ impl Slide {
         }
         animation.setKeyPath(Some(&NSString::from_str(property)));
         animation.setAdditive(true);
-        let key = NSString::from_str(&format!("{property} {}", self.number));
+        let key = NSString::from_str(&format!("{name} {}", self.number));
         layer.addAnimation_forKey(&animation, Some(&key));
     }
 }

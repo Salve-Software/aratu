@@ -8,7 +8,7 @@ use super::nodes::{Node, Nodes, ORIGIN, is_empty, set_rect, stretched};
 use super::sight::{overlap, widened};
 use crate::boxes::{self, ColorCache, Rounding};
 
-fn is_gradient(style: &QuadStyle) -> bool {
+pub(super) fn is_gradient(style: &QuadStyle) -> bool {
     matches!(style.kind(), QuadKind::Gradient { .. })
 }
 
@@ -77,11 +77,7 @@ impl Nodes<QuadStyle> {
             };
             let before = node.rect;
             node.set_rect(stretched(*rect, stretch), lift, stats);
-            if let Some(style) = &node.content
-                && [before.w, before.h] != [node.rect.w, node.rect.h]
-            {
-                boxes::update_size(&node.layer, style, before, node.rect);
-            }
+            node.follow_size(before);
         }
     }
 
@@ -93,25 +89,47 @@ impl Nodes<QuadStyle> {
         stats: &mut SyncStats,
     ) {
         for (slot, style) in (first..).zip(styles) {
-            let Some(node) = self.get_mut(slot) else {
-                continue;
-            };
-            let mut before = node.content;
-            if before == Some(*style) {
-                continue;
+            if let Some(node) = self.get_mut(slot) {
+                node.set_style(style, colors, stats);
             }
-            if is_gradient(style) && !before.as_ref().is_some_and(is_gradient) {
-                node.become_gradient();
-                before = None;
-            }
-            boxes::apply_style(&node.layer, before, style, node.rect, colors);
-            node.content = Some(*style);
-            stats.add(0);
         }
     }
 }
 
 impl Node<QuadStyle> {
+    pub(super) fn set_size(&mut self, rect: Rect, lift: f32, stats: &mut SyncStats) {
+        let before = self.rect;
+        self.show_without_moving(rect, lift, stats);
+        self.follow_size(before);
+    }
+
+    fn follow_size(&self, before: Rect) {
+        if let Some(style) = &self.content
+            && [before.w, before.h] != [self.rect.w, self.rect.h]
+        {
+            boxes::update_size(&self.layer, style, before, self.rect);
+        }
+    }
+
+    pub(super) fn set_style(
+        &mut self,
+        style: &QuadStyle,
+        colors: &mut ColorCache,
+        stats: &mut SyncStats,
+    ) {
+        let mut before = self.content;
+        if before == Some(*style) {
+            return;
+        }
+        if is_gradient(style) && !before.as_ref().is_some_and(is_gradient) {
+            self.become_gradient();
+            before = None;
+        }
+        boxes::apply_style(&self.layer, before, style, self.rect, colors);
+        self.content = Some(*style);
+        stats.add(0);
+    }
+
     fn become_gradient(&mut self) {
         let gradient = boxes::gradient_layer();
         gradient.setAnchorPoint(ORIGIN);

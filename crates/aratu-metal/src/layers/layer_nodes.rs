@@ -1,15 +1,15 @@
 //! The nodes of one layer of the scene.
 
 use aratu_render::SyncStats;
-use aratu_scene::{ImageStyle, Images, Layer, Placement, QuadStyle, Rect};
+use aratu_scene::{ImageStyle, Images, Layer, QuadStyle, Rect};
+use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
-use super::holder::{Holder, PlaceChange};
+use super::holder::{Along, PlaceChange};
 use super::images::ImageSurfaces;
-use super::nodes::{Nodes, new_node};
+use super::nodes::{Node, Nodes};
 use super::sight::{Screen, holds};
 use crate::boxes::{self, ColorCache};
-use crate::pages::Pages;
 use crate::runs::Runs;
 
 // In screens on each side of what is in sight: made at once, made in the frames that follow, and
@@ -32,7 +32,6 @@ pub(super) struct Resources<'a> {
 }
 
 pub(super) struct LayerNodes {
-    holder: Holder,
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
     pub(super) runs: Runs,
@@ -40,47 +39,31 @@ pub(super) struct LayerNodes {
 }
 
 impl LayerNodes {
-    pub(super) fn new() -> Self {
-        let container = new_node();
+    pub(super) fn new(container: &Retained<CALayer>) -> Self {
         Self {
-            quads: Nodes::made_in_sight(&container, 0.0),
-            pictures: Nodes::new(&container, PICTURES),
-            runs: Runs::new(&container, TEXT),
-            holder: Holder::new(container),
+            quads: Nodes::made_in_sight(container, 0.0),
+            pictures: Nodes::new(container, PICTURES),
+            runs: Runs::new(container, TEXT),
             is_ahead_of: None,
         }
     }
 
-    pub(super) fn put(&mut self, place: &Placement, root: &CALayer) {
-        self.holder.put(place, root);
+    pub(super) fn adopt(&mut self, first: Node<QuadStyle>) {
+        self.quads.adopt(first);
     }
 
-    pub(super) fn hang(&mut self, root: &CALayer, depth: usize) {
-        self.holder.hang(root, depth);
-    }
-
-    pub(super) fn leave(mut self, pages: &mut Pages) {
-        self.runs.release_all(pages);
-        self.holder.leave();
-    }
-
-    pub(super) fn set_depth(&self, depth: usize) {
-        self.holder.set_depth(depth);
-    }
-
-    pub(super) fn reload_images(&self, images: &Images, surfaces: &mut ImageSurfaces) {
-        self.pictures
-            .reload(self.holder.stretch(), images, surfaces);
+    pub(super) fn reload_images(
+        &self,
+        stretch: [f32; 2],
+        images: &Images,
+        surfaces: &mut ImageSurfaces,
+    ) {
+        self.pictures.reload(stretch, images, surfaces);
     }
 
     #[cfg(test)]
-    pub(super) fn position(&self) -> [f32; 2] {
-        self.holder.position()
-    }
-
-    #[cfg(test)]
-    pub(super) fn corner_radius(&self, slot: usize) -> f64 {
-        self.quads.node(slot).cornerRadius()
+    pub(super) fn first_box(&self) -> Option<&Node<QuadStyle>> {
+        self.quads.get(0)
     }
 
     #[cfg(test)]
@@ -97,31 +80,15 @@ impl LayerNodes {
     pub(super) fn sync(
         &mut self,
         layer: &mut Layer,
-        track_changed: bool,
+        &PlaceChange { is_stretched, lift }: &PlaceChange,
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
-        let PlaceChange {
-            is_moved,
-            is_stretched,
-            lift,
-        } = self.holder.sync(layer, resources.root);
         self.quads.lift = lift;
         self.pictures.lift = lift;
         *self.runs.lift_mut() = lift;
-        if is_moved {
-            stats.add(0);
-        }
-        if track_changed {
-            self.holder.play(layer.track(), resources.scale);
-            stats.add(0);
-        }
-
         self.sync_quads(layer, is_stretched, resources, stats);
         self.sync_pictures(layer, is_stretched, resources, stats);
-        if track_changed {
-            self.animate_stretch(layer, resources);
-        }
         self.quads.attach_new();
         self.pictures.attach_new();
     }
@@ -133,7 +100,7 @@ impl LayerNodes {
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
-        let (quads, stretch) = (&mut self.quads, self.holder.stretch());
+        let (quads, stretch) = (&mut self.quads, layer.stretch());
         quads.resize(layer.quads.slots());
         if is_stretched {
             quads.place(0, layer.quads.rects(), stretch, stats);
@@ -176,7 +143,7 @@ impl LayerNodes {
         let areas = AHEAD.map(|screens| screen.part_of(layer, screens));
         for area in areas.into_iter().flatten() {
             let colors = &mut *resources.colors;
-            let (quads, stretch) = (&layer.quads, self.holder.stretch());
+            let (quads, stretch) = (&layer.quads, layer.stretch());
             let made = (self.quads).make_in(area, *groups_left, quads, stretch, colors, stats);
             self.quads.attach_new();
             *groups_left -= made;
@@ -188,7 +155,7 @@ impl LayerNodes {
             }
         }
         if let Some(kept) = screen.part_of(layer, KEPT) {
-            (self.quads).drop_outside(kept, &layer.quads, self.holder.stretch());
+            (self.quads).drop_outside(kept, &layer.quads, layer.stretch());
         }
         self.is_ahead_of = areas[0];
         true
@@ -201,7 +168,7 @@ impl LayerNodes {
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
-        let (pictures, stretch) = (&mut self.pictures, self.holder.stretch());
+        let (pictures, stretch) = (&mut self.pictures, layer.stretch());
         let Resources {
             images, surfaces, ..
         } = resources;
@@ -217,20 +184,19 @@ impl LayerNodes {
         });
     }
 
-    fn animate_stretch(&mut self, layer: &Layer, resources: &Resources<'_>) {
-        let Some(along) = self.holder.follow_stretch(layer, resources.scale) else {
-            return;
-        };
-        let resize = |node: &CALayer, style: &QuadStyle, _, sizes: &[Rect], timing| {
-            boxes::animate_size(node, style, sizes, timing);
-        };
-        (self.quads).animate_stretch(layer.quads.rects(), along, resize);
+    pub(super) fn animate_stretch(
+        &self,
+        layer: &Layer,
+        along: Along<'_>,
+        surfaces: &ImageSurfaces,
+    ) {
+        (self.quads).animate_stretch(layer.quads.rects(), along, boxes::animate_size);
         (self.pictures).animate_stretch(
             layer.pictures.rects(),
             along,
             |node, style, laid_out, sizes, timing| {
                 boxes::animate_radius(node, style.corner_radius(), sizes, timing);
-                (resources.surfaces).animate_cut(node, style, laid_out, sizes, timing);
+                surfaces.animate_cut(node, style, laid_out, sizes, timing);
             },
         );
     }

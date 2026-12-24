@@ -68,7 +68,7 @@ pub(super) struct Node<S> {
 }
 
 impl<S> Node<S> {
-    fn hidden() -> Self {
+    pub(super) fn hidden() -> Self {
         let layer = new_node();
         layer.setHidden(true);
         Self {
@@ -88,6 +88,14 @@ impl<S> Node<S> {
     }
 
     pub(super) fn set_rect(&mut self, rect: Rect, lift: f32, stats: &mut SyncStats) {
+        let before = self.rect;
+        self.show_without_moving(rect, lift, stats);
+        if [before.x, before.y] != [self.rect.x, self.rect.y] {
+            set_position(&self.layer, rect);
+        }
+    }
+
+    pub(super) fn show_without_moving(&mut self, rect: Rect, lift: f32, stats: &mut SyncStats) {
         if is_empty(rect) {
             if self.hide() {
                 stats.add(0);
@@ -102,9 +110,6 @@ impl<S> Node<S> {
         if was_hidden {
             self.layer.setHidden(false);
         }
-        if [before.x, before.y] != [rect.x, rect.y] {
-            set_position(&self.layer, rect);
-        }
         if [before.w, before.h] != [rect.w, rect.h] {
             self.layer.setBounds(bounds_of(rect));
         }
@@ -114,6 +119,27 @@ impl<S> Node<S> {
             slide::rect_changed(&self.layer, before, rect);
         }
         stats.add(0);
+    }
+
+    pub(super) fn animate_stretch(
+        &self,
+        rect: Rect,
+        along: Along<'_>,
+        animate_content: impl Fn(&CALayer, &S, Rect, &[Rect], Timing),
+    ) {
+        let (Some((track, timing)), Some(content), true) =
+            (along, &self.content, rect.w.max(rect.h) > 0.0)
+        else {
+            tracks::stop_sizes(&self.layer);
+            self.layer.setHidden(self.is_hidden);
+            return;
+        };
+        let places = track.places().iter();
+        let sizes: Vec<Rect> = places.map(|place| stretched(rect, place.stretch)).collect();
+        let bounds: Vec<CGRect> = sizes.iter().map(|size| bounds_of(*size)).collect();
+        self.layer.setHidden(false);
+        tracks::play_bounds(&self.layer, &bounds, timing);
+        animate_content(&self.layer, content, rect, &sizes, timing);
     }
 }
 
@@ -271,6 +297,17 @@ impl<S> Nodes<S> {
         self.fill_group(at);
     }
 
+    pub(super) fn adopt(&mut self, first: Node<S>) {
+        self.slots = 1;
+        self.groups.push(Some(Group {
+            layer: new_node(),
+            nodes: vec![first],
+            hung_nodes: 0,
+            is_hung: false,
+        }));
+        self.loose.push(0);
+    }
+
     fn fill_group(&mut self, at: usize) {
         let count = self.slots_of(at).len();
         if let Some(group) = &mut self.groups[at]
@@ -313,19 +350,7 @@ impl<S> Nodes<S> {
     ) {
         for (slot, node) in self.iter() {
             let rect = rects.get(slot).copied().unwrap_or_default();
-            let (Some((track, timing)), Some(content), true) =
-                (along, &node.content, rect.w.max(rect.h) > 0.0)
-            else {
-                tracks::stop(&node.layer);
-                node.layer.setHidden(node.is_hidden);
-                continue;
-            };
-            let places = track.places().iter();
-            let sizes: Vec<Rect> = places.map(|place| stretched(rect, place.stretch)).collect();
-            let bounds: Vec<CGRect> = sizes.iter().map(|size| bounds_of(*size)).collect();
-            node.layer.setHidden(false);
-            tracks::play_bounds(&node.layer, &bounds, timing);
-            animate_content(&node.layer, content, rect, &sizes, timing);
+            node.animate_stretch(rect, along, &animate_content);
         }
     }
 }

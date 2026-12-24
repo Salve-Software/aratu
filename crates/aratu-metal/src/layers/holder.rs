@@ -1,16 +1,19 @@
 //! What puts a layer of the scene in its place: a container, inside another that cuts it where
-//! there is a clip.
+//! there is a clip. A box alone in its layer is its own container, at a corner that is not that of
+//! the layer.
 
 use std::time::Instant;
 
+use aratu_render::SyncStats;
 use aratu_scene::{Layer, Placement, Rect, Track};
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
+use super::layer_nodes::Resources;
 use super::nodes::{is_empty, new_node, set_rect};
 use super::placement::{NodePlacement, play_track, to_affine_transform, to_point};
 use crate::slide;
-use crate::tracks::Timing;
+use crate::tracks::{self, Timing};
 
 pub(super) type Along<'a> = Option<(&'a Track, Timing)>;
 
@@ -18,15 +21,16 @@ pub(super) struct Holder {
     clipper: Option<Retained<CALayer>>,
     clip: Rect,
     container: Retained<CALayer>,
+    corner: [f32; 2],
     is_hung: bool,
     opacity: f32,
     stretch: [f32; 2],
     is_stretching: bool,
+    origin: [f32; 2],
     placement: NodePlacement,
 }
 
 pub(super) struct PlaceChange {
-    pub(super) is_moved: bool,
     pub(super) is_stretched: bool,
     pub(super) lift: f32,
 }
@@ -37,16 +41,18 @@ impl Holder {
             clipper: None,
             clip: Rect::default(),
             container,
+            corner: [0.0, 0.0],
             is_hung: false,
             opacity: 1.0,
             stretch: [0.0, 0.0],
             is_stretching: false,
+            origin: [0.0, 0.0],
             placement: NodePlacement::ORIGIN,
         }
     }
 
-    pub(super) fn stretch(&self) -> [f32; 2] {
-        self.stretch
+    pub(super) fn corner(&self) -> [f32; 2] {
+        self.corner
     }
 
     #[cfg(test)]
@@ -57,7 +63,34 @@ impl Holder {
     // Goes there at once, also while what is around slides with the keyboard.
     pub(super) fn put(&mut self, place: &Placement, root: &CALayer) {
         self.clip_to(place.clip, root);
-        self.move_to(NodePlacement::new(place, [0.0, 0.0]));
+        self.move_to(place);
+    }
+
+    pub(super) fn insert_container(
+        &mut self,
+        place: &Placement,
+        root: &CALayer,
+    ) -> Retained<CALayer> {
+        let inner = std::mem::replace(&mut self.container, new_node());
+        let container = &self.container;
+        tracks::stop_moves(&inner);
+        if let Some(clipper) = &self.clipper {
+            clipper.addSublayer(container);
+        } else {
+            container.setOpacity(self.opacity);
+            container.setZPosition(inner.zPosition());
+            inner.setOpacity(1.0);
+            inner.setZPosition(0.0);
+            if self.is_hung {
+                root.addSublayer(container);
+            }
+        }
+        inner.setAffineTransform(to_affine_transform(NodePlacement::ORIGIN.transform));
+        inner.setPosition(to_point(self.corner));
+        self.corner = [0.0, 0.0];
+        self.placement = NodePlacement::ORIGIN;
+        self.move_to(place);
+        self.container.clone()
     }
 
     pub(super) fn hang(&mut self, root: &CALayer, depth: usize) {
@@ -75,12 +108,20 @@ impl Holder {
         self.outermost().setZPosition(depth as f64);
     }
 
-    pub(super) fn sync(&mut self, layer: &mut Layer, root: &CALayer) -> PlaceChange {
+    pub(super) fn sync(
+        &mut self,
+        layer: &mut Layer,
+        corner: [f32; 2],
+        track_changed: bool,
+        resources: &Resources<'_>,
+        stats: &mut SyncStats,
+    ) -> PlaceChange {
         layer.take_native_view_change();
         let is_moved = layer.take_offset_change();
         let is_clipped = layer.take_clip_change();
+        let has_new_corner = std::mem::replace(&mut self.corner, corner) != corner;
         let lift = if is_clipped {
-            self.sync_clip(layer, root)
+            self.sync_clip(layer, resources.root)
         } else {
             0.0
         };
@@ -88,22 +129,23 @@ impl Holder {
             self.opacity = layer.opacity();
             self.outermost().setOpacity(self.opacity);
         }
-        if is_moved || is_clipped {
-            let to = NodePlacement::new(&layer.placement(), [0.0, 0.0]);
-            let before = self.move_to(to);
-            slide::position_changed(&self.container, before.position, to.position);
+        if is_moved || is_clipped || has_new_corner {
+            let before = self.origin;
+            self.move_to(&layer.placement());
+            slide::position_changed(&self.container, before, self.origin);
+            stats.add(0);
+        }
+        let track = layer.track();
+        if track_changed || (has_new_corner && track.is_some()) {
+            let clipper = self.clipper.as_deref();
+            play_track(&self.container, clipper, track, resources.scale, corner);
+            stats.add(0);
         }
         let stretch = layer.stretch();
         PlaceChange {
-            is_moved,
             is_stretched: std::mem::replace(&mut self.stretch, stretch) != stretch,
             lift,
         }
-    }
-
-    pub(super) fn play(&self, track: Option<&Track>, scale: f32) {
-        let clipper = self.clipper.as_deref();
-        play_track(&self.container, clipper, track, scale, [0.0; 2]);
     }
 
     // The way of a track that changes the size of what is inside; `None` if there was none before
@@ -162,7 +204,9 @@ impl Holder {
         clipper
     }
 
-    fn move_to(&mut self, to: NodePlacement) -> NodePlacement {
+    fn move_to(&mut self, place: &Placement) {
+        self.origin = NodePlacement::new(place, [0.0, 0.0]).position;
+        let to = NodePlacement::new(place, self.corner);
         let before = std::mem::replace(&mut self.placement, to);
         if to.position != before.position {
             self.container.setPosition(to_point(to.position));
@@ -171,6 +215,5 @@ impl Holder {
             let transform = to_affine_transform(to.transform);
             self.container.setAffineTransform(transform);
         }
-        before
     }
 }

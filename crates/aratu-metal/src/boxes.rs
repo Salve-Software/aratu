@@ -77,7 +77,13 @@ pub(crate) fn update_size(node: &CALayer, style: &QuadStyle, before: Rect, now: 
     }
 }
 
-pub(crate) fn animate_size(node: &CALayer, style: &QuadStyle, sizes: &[Rect], timing: Timing) {
+pub(crate) fn animate_size(
+    node: &CALayer,
+    style: &QuadStyle,
+    _: Rect,
+    sizes: &[Rect],
+    timing: Timing,
+) {
     let radius = style.corner_radius();
     if style.is_shadow() {
         let edge = |rect| outline(radius, style.rounded(), rect);

@@ -1,17 +1,18 @@
-//! A layer of the scene, whose nodes are there while something of it is near sight.
+//! A layer of the scene, which Core Animation has while something of it is near sight.
 
 use aratu_render::SyncStats;
 use aratu_scene::{Images, Layer, Placement, Rect};
 use objc2_quartz_core::CALayer;
 
 use super::images::ImageSurfaces;
-use super::layer_nodes::{AHEAD, KEPT, LayerNodes, NEAR, Resources};
+use super::layer_nodes::{AHEAD, KEPT, NEAR, Resources};
+use super::shown::Shown;
 use super::sight::{Screen, content_of, is_content_in, is_transparent};
 use crate::pages::{NewText, Pages};
 
 #[derive(Default)]
 pub(super) struct SceneLayer {
-    pub(super) nodes: Option<LayerNodes>,
+    pub(super) shown: Option<Shown>,
     content: Rect,
     placed: Option<Placement>,
     is_blank: bool,
@@ -31,44 +32,43 @@ impl SceneLayer {
         self.track_changed = layer.take_track_change();
         let was_blank = std::mem::replace(&mut self.is_blank, is_bare(layer));
         if self.is_blank {
-            self.placed = None;
             if !was_blank {
-                self.sync_nodes(layer, resources, pages, stats);
+                self.sync_shown(layer, resources, pages, stats);
             }
+            self.placed = None;
             layer.forget_changes();
             return NewText::default();
         }
-        let Layer {
-            quads,
-            pictures,
-            glyphs,
-            ..
-        } = &*layer;
-        if was_blank || quads.is_dirty() || pictures.is_dirty() || glyphs.is_dirty() {
+        if was_blank || has_new_content(layer) {
             self.content = content_of(layer);
         }
-        if was_blank && let Some(nodes) = &mut self.nodes {
-            nodes.put(&layer.placement(), resources.root);
+        if was_blank && let Some(shown) = &mut self.shown {
+            shown.holder.put(&layer.placement(), resources.root);
             self.renew(layer);
         }
         self.follow_sight(layer, resources, pages);
-        self.placed = Some(layer.placement());
-        self.sync_nodes(layer, resources, pages, stats)
+        self.sync_shown(layer, resources, pages, stats)
     }
 
-    fn sync_nodes(
+    fn sync_shown(
         &mut self,
         layer: &mut Layer,
         resources: &mut Resources<'_>,
         pages: &mut Pages,
         stats: &mut SyncStats,
     ) -> NewText {
-        let Some(nodes) = &mut self.nodes else {
+        let placement = layer.placement();
+        let before = self.placed.replace(placement).unwrap_or(placement);
+        let Some(shown) = &mut self.shown else {
             layer.forget_changes();
             return NewText::default();
         };
-        nodes.sync(layer, self.track_changed, resources, stats);
-        nodes.runs.plan(&mut layer.glyphs, pages, resources.scale)
+        let changed = (has_new_content(layer), self.track_changed);
+        shown.sync(layer, &before, changed, resources, stats);
+        let runs = shown.runs();
+        runs.map_or_else(NewText::default, |runs| {
+            runs.plan(&mut layer.glyphs, pages, resources.scale)
+        })
     }
 
     fn renew(&mut self, layer: &mut Layer) {
@@ -83,14 +83,14 @@ impl SceneLayer {
         pages: &mut Pages,
     ) {
         let screen = &resources.screen;
-        if self.nodes.is_none() {
+        if self.shown.is_none() {
             if self.is_within(NEAR, layer, screen) {
                 self.make(layer, resources.root);
             }
         } else if !self.is_kept(layer, screen)
-            && let Some(nodes) = self.nodes.take()
+            && let Some(shown) = self.shown.take()
         {
-            nodes.leave(pages);
+            shown.leave(pages);
         }
     }
 
@@ -106,9 +106,8 @@ impl SceneLayer {
     }
 
     fn make(&mut self, layer: &mut Layer, root: &CALayer) {
-        let mut nodes = LayerNodes::new();
-        nodes.put(&self.placed.unwrap_or(layer.placement()), root);
-        self.nodes = Some(nodes);
+        let place = self.placed.unwrap_or(layer.placement());
+        self.shown = Some(Shown::new(layer, &place, root));
         self.renew(layer);
     }
 
@@ -125,7 +124,7 @@ impl SceneLayer {
         if self.is_blank {
             return (true, new_text);
         }
-        if self.nodes.is_none() {
+        if self.shown.is_none() {
             if !self.is_within(AHEAD[0], layer, &resources.screen) {
                 return (true, new_text);
             }
@@ -134,44 +133,53 @@ impl SceneLayer {
             }
             *groups_left -= 1;
             self.make(layer, resources.root);
-            new_text = self.sync_nodes(layer, resources, pages, stats);
+            new_text = self.sync_shown(layer, resources, pages, stats);
         }
-        let Some(nodes) = &mut self.nodes else {
+        let Some(shown) = &mut self.shown else {
             return (true, new_text);
         };
-        let is_done = nodes.make_ahead(layer, resources, groups_left, stats);
+        let is_done = shown.make_ahead(layer, resources, groups_left, stats);
         (is_done, new_text)
     }
 
     pub(super) fn set_depth(&mut self, depth: usize) {
         if std::mem::replace(&mut self.depth, depth) != depth
-            && let Some(nodes) = &self.nodes
+            && let Some(shown) = &self.shown
         {
-            nodes.set_depth(depth);
+            shown.holder.set_depth(depth);
         }
     }
 
     pub(super) fn hang(&mut self, root: &CALayer) {
-        if let Some(nodes) = &mut self.nodes {
-            nodes.hang(root, self.depth);
+        if let Some(shown) = &mut self.shown {
+            shown.holder.hang(root, self.depth);
         }
     }
 
     pub(super) fn drop_if_blank(&mut self, pages: &mut Pages) {
         if self.is_blank
-            && let Some(nodes) = self.nodes.take()
+            && let Some(shown) = self.shown.take()
         {
-            nodes.leave(pages);
+            shown.leave(pages);
         }
     }
 
-    pub(super) fn reload_images(&self, images: &Images, surfaces: &mut ImageSurfaces) {
-        if let Some(nodes) = &self.nodes {
-            nodes.reload_images(images, surfaces);
+    pub(super) fn reload_images(
+        &self,
+        layer: &Layer,
+        images: &Images,
+        surfaces: &mut ImageSurfaces,
+    ) {
+        if let Some(shown) = &self.shown {
+            shown.reload_images(layer.stretch(), images, surfaces);
         }
     }
 }
 
 fn is_bare(layer: &Layer) -> bool {
     layer.quads.is_empty() && layer.pictures.is_empty() && layer.glyphs.is_empty()
+}
+
+fn has_new_content(layer: &Layer) -> bool {
+    layer.quads.is_dirty() || layer.pictures.is_dirty() || layer.glyphs.is_dirty()
 }

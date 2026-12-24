@@ -8,6 +8,7 @@ pub(crate) mod need;
 pub(crate) mod nodes;
 pub(crate) mod placement;
 mod scene_layer;
+mod shown;
 mod sight;
 
 use std::rc::Rc;
@@ -28,6 +29,7 @@ use images::ImageSurfaces;
 use layer_nodes::Resources;
 use nodes::ORIGIN;
 use scene_layer::SceneLayer;
+use shown::Shown;
 use sight::Screen;
 
 // A frame that writes more than this has enough to do.
@@ -123,7 +125,7 @@ impl LayerTree {
         self.begin_text(&mut scene.atlas);
         let reordered = self.sync_order(scene);
         let (layers, atlas, images) = scene.split_mut();
-        self.reload_images(images);
+        self.reload_images(layers, images);
 
         let mut resources = Resources {
             root: &self.root,
@@ -202,13 +204,13 @@ impl LayerTree {
         reordered
     }
 
-    fn reload_images(&mut self, images: &Images) {
+    fn reload_images(&mut self, layers: &[Layer], images: &Images) {
         if images.removals() == self.image_removals {
             return;
         }
         self.image_removals = images.removals();
-        for layer in &self.layers {
-            layer.reload_images(images, &mut self.images);
+        for (shown, layer) in self.layers.iter().zip(layers) {
+            shown.reload_images(layer, images, &mut self.images);
         }
     }
 
@@ -222,18 +224,14 @@ impl LayerTree {
     ) {
         let pages = &mut self.pages;
         for (shown, layer) in self.layers.iter_mut().zip(layers) {
-            if let Some(nodes) = &mut shown.nodes {
-                let glyphs = &layer.glyphs;
-                (nodes.runs).show(glyphs, atlas, pages, scale, &mut new_text, stats);
+            if let Some(runs) = shown.shown.as_mut().and_then(Shown::runs) {
+                runs.show(&layer.glyphs, atlas, pages, scale, &mut new_text, stats);
             }
         }
         if let Some(closed) = pages.end_sync() {
-            for nodes in self
-                .layers
-                .iter_mut()
-                .filter_map(|shown| shown.nodes.as_mut())
-            {
-                nodes.runs.move_off_page(closed, pages);
+            let shown = (self.layers.iter_mut()).filter_map(|layer| layer.shown.as_mut());
+            for runs in shown.filter_map(Shown::runs) {
+                runs.move_off_page(closed, pages);
             }
         }
     }
@@ -343,6 +341,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use aratu_scene::{GlyphStyle, Image, ImageStyle, Placement, QuadStyle, Rect, Track};
+    use objc2_foundation::NSArray;
 
     use super::layer_nodes::LayerNodes;
     use super::nodes::bounds_of;
@@ -372,7 +371,7 @@ mod tests {
         for down in 1..=3 {
             scene[layer].set_offset([0.0, 10.0 * down as f32]);
             tree.sync(&mut scene, 1.0);
-            assert!(tree.layers[0].nodes.is_none(), "nothing to move");
+            assert!(tree.layers[0].shown.is_none(), "nothing to move");
         }
 
         let style = QuadStyle::fill(Rgba::BLACK);
@@ -380,12 +379,12 @@ mod tests {
             .quads
             .insert(Rect::new(0.0, 0.0, 10.0, 10.0), style);
         tree.sync(&mut scene, 1.0);
-        let nodes = tree.layers[0].nodes.as_ref().expect("a box to show");
-        assert_eq!(nodes.position(), [0.0, 30.0]);
+        let shown = tree.layers[0].shown.as_ref().expect("a box to show");
+        assert_eq!(shown.holder.position(), [0.0, 30.0]);
     }
 
     fn groups_made(tree: &LayerTree) -> usize {
-        let nodes = tree.layers[0].nodes.as_ref();
+        let nodes = tree.layers[0].shown.as_ref().and_then(Shown::nodes);
         nodes.map_or(0, LayerNodes::groups_made)
     }
 
@@ -453,7 +452,7 @@ mod tests {
 
     fn shown(tree: &LayerTree) -> Vec<usize> {
         let layers = tree.layers.iter().enumerate();
-        let shown = layers.filter(|(_, layer)| layer.nodes.is_some());
+        let shown = layers.filter(|(_, layer)| layer.shown.is_some());
         shown.map(|(at, _)| at).collect()
     }
 
@@ -461,6 +460,31 @@ mod tests {
         // SAFETY: nothing changes the layers while they are counted.
         let all = unsafe { tree.root().sublayers() };
         all.map_or(0, |all| all.len())
+    }
+
+    fn all_under(layer: &CALayer) -> usize {
+        // SAFETY: nothing changes the layers while they are counted.
+        let inside = unsafe { layer.sublayers() };
+        let each = |inside: Retained<NSArray<CALayer>>| {
+            (inside.iter()).map(|layer| 1 + all_under(&layer)).sum()
+        };
+        inside.map_or(0, each)
+    }
+
+    #[test]
+    fn a_box_alone_in_its_layer_takes_a_single_node() {
+        let mut scene = Scene::new();
+        let mut tree = LayerTree::new();
+        tree.sync(&mut scene, 1.0);
+        let before = all_under(tree.root());
+        let layer = scene.push_layer();
+        let style = QuadStyle::fill(Rgba::BLACK);
+        for (x, nodes) in [(0.0, 1), (20.0, 4)] {
+            let quads = &mut scene[layer].quads;
+            quads.insert(Rect::new(x, 0.0, 10.0, 10.0), style);
+            tree.sync(&mut scene, 1.0);
+            assert_eq!(all_under(tree.root()) - before, nodes);
+        }
     }
 
     #[test]
@@ -506,10 +530,10 @@ mod tests {
             scene[*layer].set_offset([0.0, -2_800.0]);
         }
         tree.sync(&mut scene, 1.0);
-        let nodes = tree.layers[29].nodes.as_ref().expect("in sight now");
-        assert_eq!(nodes.position(), [0.0, -2_800.0]);
+        let shown = tree.layers[29].shown.as_ref().expect("in sight now");
+        assert_eq!(shown.holder.position(), [0.0, -2_800.0]);
         assert_eq!(
-            nodes.places(),
+            shown.nodes().expect("three boxes").places(),
             [[0.0, 2_900.0], [50.0, 2_900.0], [5.0, 2_910.0]]
         );
     }
@@ -533,8 +557,9 @@ mod tests {
     fn a_square_box_in_the_place_of_a_round_one_is_square() {
         let (mut scene, _, mut tree) = cards(0);
         let radius = |tree: &LayerTree| {
-            let nodes = tree.layers[0].nodes.as_ref().expect("a box to show");
-            nodes.corner_radius(0)
+            let shown = tree.layers[0].shown.as_ref().expect("a box to show");
+            let node = shown.first_box().expect("a box to show");
+            node.layer.cornerRadius()
         };
         let rect = Rect::new(0.0, 0.0, 50.0, 50.0);
         let square = QuadStyle::fill(Rgba::BLACK);
@@ -595,7 +620,8 @@ mod tests {
     }
 
     fn runs(tree: &LayerTree) -> &Runs {
-        &tree.layers[0].nodes.as_ref().expect("text to show").runs
+        let shown = tree.layers[0].shown.as_ref().expect("text to show");
+        &shown.nodes().expect("text to show").runs
     }
 
     #[test]
