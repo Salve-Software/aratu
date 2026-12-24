@@ -227,3 +227,19 @@ fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
     };
     (median(&mut effects), median(&mut placing))
 }
+
+#[test]
+fn what_is_absolute_in_a_turned_element_shows_wherever_that_is() {
+    let glyphs = |size: f32| {
+        let mark = text("mark").absolute().left(60.0);
+        let turned = row().size(size, size).rotation(0.1).child(mark);
+        let page = scroll().fill().child(turned.offset([-80.0, 40.0]));
+        let mut scene = Scene::new();
+        mount(&mut scene, page, 200.0, 200.0, 1.0);
+        let layers = scene.order().iter();
+        layers
+            .map(|layer| scene[*layer].glyphs.len())
+            .sum::<usize>()
+    };
+    assert_eq!([0.0, 8.0].map(glyphs), [4, 4]);
+}

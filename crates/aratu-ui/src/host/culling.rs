@@ -234,9 +234,11 @@ impl Host {
                 let wide = stretched(outer, Axis::Horizontal, across, across);
                 stretched(wide, Axis::Vertical, down, down)
             };
-            let wanted = match pane.carried.filter(|_| pane.transform_values.is_some()) {
-                Some(turned) if !is_empty(wanted) => self.all_or_nothing(turned, wanted),
-                _ => wanted,
+            let is_turned = pane.transform_values.is_some() && !is_empty(wanted);
+            let wanted = match pane.carried.filter(|_| is_turned) {
+                Some(turned) if self.is_any_of_it_near(turned, wanted) => EVERYWHERE,
+                Some(_) => Rect::default(),
+                None => wanted,
             };
             return (pane.drawn_area != Some(wanted)).then_some(wanted);
         }
@@ -261,12 +263,11 @@ impl Host {
         Some(stretched(visible, pane.axis, margin, margin))
     }
 
-    fn all_or_nothing(&self, turned: usize, near: Rect) -> Rect {
-        if overlap(thrice(self.nodes.frames[turned]), near) {
-            EVERYWHERE
-        } else {
-            Rect::default()
-        }
+    // Only what is absolute in it may be far from it.
+    fn is_any_of_it_near(&self, turned: usize, area: Rect) -> bool {
+        let own = self.panes.moved[turned];
+        let has_floats = own.is_some_and(|own| self.panes[own].overlay.is_some());
+        has_floats || overlap(thrice(self.nodes.frames[turned]), area)
     }
 
     pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
