@@ -95,7 +95,7 @@ fn only_what_is_drawn_takes_memory_and_only_while_it_is_near_sight() {
         size.set(side as f32);
         app.advance(0.02);
     }
-    assert_eq!(bytes(&app), 60 * 60 * 4, "of the last one only");
+    assert_eq!(bytes(&app), 120 * 80 * 4, "one image, with room to grow");
     position.set(3_000.0);
     app.settle();
     assert_eq!(bytes(&app), 0);
@@ -134,6 +134,36 @@ fn a_part_that_moves_leaves_the_rest_as_if_it_were_drawn_anew() {
 }
 
 #[test]
+fn a_line_that_is_written_changes_only_a_part_of_its_image() {
+    let count = signal(1);
+    let pad = canvas(move |canvas| {
+        let points = (0..count.get()).map(|at| [at as f32, 20.0 + 9.0 * (at as f32 / 5.0).sin()]);
+        canvas.stroke(
+            &Path::line([[0.0, 1.0], [60.0, 1.0]]),
+            Stroke::new(1.0),
+            BLUE,
+        );
+        canvas.stroke(&Path::line(points), Stroke::new(2.0).rounded(), RED);
+    });
+    let mut scene = Scene::new();
+    mount(&mut scene, pad.size(60.0, 40.0), 60.0, 40.0, 1.0);
+    let mut write = |to| {
+        count.set(to);
+        flush::flush(&mut scene, 60.0, 40.0, 1.0);
+        scene.images.take_updates()
+    };
+    (2..6).for_each(|to| drop(write(to)));
+    for to in 6..60 {
+        let updates = write(to);
+        let [(_, region)] = updates[..] else {
+            panic!("{updates:?} for {to} points");
+        };
+        assert!(region.width * region.height <= 48, "{region:?}");
+    }
+    assert_eq!(scene.images.len(), 1);
+}
+
+#[test]
 fn another_drawing_in_the_same_place_is_a_change_of_the_scene() {
     let color = signal(RED);
     let square = canvas(move |canvas| {
@@ -143,16 +173,23 @@ fn another_drawing_in_the_same_place_is_a_change_of_the_scene() {
     let mut scene = Scene::new();
     mount(&mut scene, square.size(20.0, 20.0), 60.0, 40.0, 1.0);
     let layers = scene.order().to_vec();
-    let is_dirty = |scene: &Scene| layers.iter().any(|layer| scene[*layer].pictures.is_dirty());
-    assert!(is_dirty(&scene));
-    for layer in &layers {
-        scene[*layer].pictures.forget_changes();
+    let is_changed = |scene: &mut Scene| {
+        let mut layers = layers.iter();
+        let is_other = layers.any(|layer| scene[*layer].pictures.is_dirty());
+        let is_updated = !scene.images.take_updates().is_empty();
+        for layer in scene.layers_mut() {
+            layer.pictures.forget_changes();
+        }
+        is_other || is_updated
+    };
+    assert!(is_changed(&mut scene));
+    flush::flush(&mut scene, 60.0, 40.0, 1.0);
+    assert!(!is_changed(&mut scene), "nothing changed");
+    for other in [BLUE, RED, BLUE] {
+        color.set(other);
+        flush::flush(&mut scene, 60.0, 40.0, 1.0);
+        assert!(is_changed(&mut scene));
     }
-    flush::flush(&mut scene, 60.0, 40.0, 1.0);
-    assert!(!is_dirty(&scene), "nothing changed");
-    color.set(BLUE);
-    flush::flush(&mut scene, 60.0, 40.0, 1.0);
-    assert!(is_dirty(&scene));
 }
 
 #[test]

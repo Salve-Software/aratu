@@ -193,7 +193,7 @@ impl Host {
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
         let wanted = is_wanted.then(|| key_of(&shown.source, shown.fit, frame, scale * detail));
-        if shown.key != wanted {
+        if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
             let mut stays = None;
@@ -221,6 +221,56 @@ impl Host {
             }
         }
         self.show_picture(scene, node, scale);
+    }
+
+    // Whether the image of a canvas could change along with it, which nothing else may show.
+    fn repaint(&mut self, scene: &mut Scene, node: usize, wanted: Option<&ImageKey>) -> bool {
+        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_ref());
+        let (Some(shown), Some(wanted)) = (shown, wanted) else {
+            return false;
+        };
+        let ShownImage {
+            source: ImageSource::Drawing(sketch),
+            key: Some(key),
+            last: None,
+            ..
+        } = shown
+        else {
+            return false;
+        };
+        let (sketch, key) = (sketch.clone(), key.clone());
+        let (Origin::Canvas(_, before), Origin::Canvas(_, scale)) = (&key.origin, &wanted.origin)
+        else {
+            return false;
+        };
+        let entry = self.pictures.entries.get(&key);
+        let Some(CachedImage {
+            state: LoadState::Ready(image),
+            part: Some(part),
+            users: 1,
+            ..
+        }) = entry.filter(|_| before == scale)
+        else {
+            return false;
+        };
+        let (image, scale) = ((*image, *part), f32::from_bits(*scale));
+        let Some((image, part)) = self.repaint_sketch(scene, node, image, &sketch, scale) else {
+            return false;
+        };
+        let pictures = &mut self.pictures;
+        let entry = pictures.entries.remove(&key).map(|entry| CachedImage {
+            state: LoadState::Ready(image),
+            part: Some(part),
+            ..entry
+        });
+        pictures
+            .entries
+            .extend(entry.map(|entry| (wanted.clone(), entry)));
+        let index = pictures.of_node[node];
+        if let Some(shown) = index.and_then(|at| pictures.shown[at].as_mut()) {
+            shown.key = Some(wanted.clone());
+        }
+        true
     }
 
     fn show_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {

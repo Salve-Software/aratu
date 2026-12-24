@@ -90,6 +90,15 @@ impl Painted {
     pub fn bytes(&self) -> &[u8] {
         self.canvas.texels.as_flattened()
     }
+
+    /// Iterates over the rows of a part, given as `changed` gives it.
+    pub fn rows(&self, [corner, size]: [[u32; 2]; 2]) -> impl Iterator<Item = &[u8]> {
+        let [left, top] = corner.map(|side| side as usize);
+        let [width, height] = size.map(|side| side as usize);
+        let rows = self.canvas.texels.chunks_exact(self.canvas.width);
+        let rows = rows.skip(top).take(height);
+        rows.map(move |row| row[left..left + width].as_flattened())
+    }
 }
 
 impl Drawing {

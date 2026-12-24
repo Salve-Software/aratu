@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Corners, Image, ImageId, Rect, Scene};
+use aratu_scene::{Corners, Image, ImageId, Rect, Scene, TexelRegion};
 use aratu_vector::Painted;
 
 use super::{Host, with};
@@ -42,6 +42,37 @@ pub(super) struct LastSketch {
     until: Instant,
 }
 
+impl LastSketch {
+    fn new(node: usize, sketch: &Sketch, painted: Painted) -> Self {
+        Self {
+            node,
+            sketch: sketch.clone(),
+            painted,
+            until: clock::now() + KEPT_FOR,
+        }
+    }
+}
+
+fn place_of(painted: &Painted) -> Rect {
+    let [x, y] = painted.corner().map(|side| side as f32 / painted.scale());
+    let [width, height] = painted.size().map(|side| side as f32 / painted.scale());
+    Rect::new(x, y, width, height)
+}
+
+fn is_updated(scene: &mut Scene, image: ImageId, painted: &Painted) -> bool {
+    let Some(changed) = painted.changed() else {
+        return true;
+    };
+    let [[x, y], [width, height]] = changed;
+    let region = TexelRegion {
+        x,
+        y,
+        width,
+        height,
+    };
+    (scene.images).update(image, region, painted.rows(changed))
+}
+
 impl Host {
     pub(super) fn paint_sketch(
         &mut self,
@@ -51,35 +82,50 @@ impl Host {
         scale: f32,
     ) -> Option<(ImageId, Rect)> {
         let was_shown = self.pictures.was_shown(node);
-        let pictures = &mut self.pictures;
-        let rasterizer = &mut pictures.rasterizer;
-        let last = pictures.last_sketch.take();
-        let last = last.filter(|last| last.node == node && last.painted.scale() == scale);
-        let painted = match last {
-            Some(LastSketch {
-                sketch: before,
-                painted,
-                ..
-            }) => painted.update(&before.drawing, &sketch.drawing, rasterizer)?,
-            None => Painted::new(&sketch.drawing, scale, rasterizer)?,
-        };
-        let [x, y] = painted.corner().map(|side| side as f32 / scale);
-        let [width, height] = painted.size();
-        let part = Rect::new(x, y, width as f32 / scale, height as f32 / scale);
-        let image = if pictures.waker.is_some() {
-            aratu_shell::share_pixels(width, height, painted.bytes())
-        } else {
-            Image::new(width, height, painted.bytes())
-        };
+        let rasterizer = &mut self.pictures.rasterizer;
+        let painted = Painted::new(&sketch.drawing, scale, rasterizer)?;
+        let image = self.image_of(&painted)?;
+        let part = place_of(&painted);
         if was_shown {
-            pictures.last_sketch = Some(LastSketch {
-                node,
-                sketch: sketch.clone(),
-                painted,
-                until: clock::now() + KEPT_FOR,
-            });
+            let last = LastSketch::new(node, sketch, painted);
+            self.pictures.last_sketch = Some(last);
         }
-        Some((scene.images.insert(image?), part))
+        Some((scene.images.insert(image), part))
+    }
+
+    // Changes the image of a canvas where its drawing changed, and returns it with its place.
+    pub(super) fn repaint_sketch(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        (image, part): (ImageId, Rect),
+        sketch: &Sketch,
+        scale: f32,
+    ) -> Option<(ImageId, Rect)> {
+        let last = self.pictures.last_sketch.take();
+        let last = last.filter(|last| last.node == node && last.painted.scale() == scale)?;
+        let (before, now) = (&last.sketch.drawing, &sketch.drawing);
+        let rasterizer = &mut self.pictures.rasterizer;
+        let painted = last.painted.update(before, now, rasterizer)?;
+        let place = place_of(&painted);
+        let image = if place == part && is_updated(scene, image, &painted) {
+            image
+        } else {
+            let other = self.image_of(&painted)?;
+            scene.images.remove(image);
+            scene.images.insert(other)
+        };
+        self.pictures.last_sketch = Some(LastSketch::new(node, sketch, painted));
+        Some((image, place))
+    }
+
+    fn image_of(&self, painted: &Painted) -> Option<Image> {
+        let ([width, height], pixels) = (painted.size(), painted.bytes());
+        if self.pictures.waker.is_some() {
+            aratu_shell::share_pixels(width, height, pixels)
+        } else {
+            Image::new(width, height, pixels)
+        }
     }
 
     pub(super) fn forget_last_sketch(&mut self, now: Instant) {
