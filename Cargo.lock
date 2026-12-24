@@ -439,6 +439,7 @@ dependencies = [
  "harfrust",
  "read-fonts",
  "rustc-hash 2.1.5",
+ "smallvec",
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",

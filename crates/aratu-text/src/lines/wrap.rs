@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use super::shaped_row::clusters;
-use super::{Line, Lines, Row, Word};
+use super::{Line, Lines, Row, Rows, Word};
 use crate::words::Shaper;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,7 +103,7 @@ impl OpenRow {
         self.valid_limits.fits(width, self.limit)
     }
 
-    fn end(&self, to: u32, width: f32, line: &Line, rows: &mut Vec<Row>) {
+    fn end(&self, to: u32, width: f32, line: &Line, rows: &mut Rows) {
         if self.start.byte < to {
             rows.push(Row {
                 start: self.start.byte,
@@ -138,12 +138,7 @@ impl Lines {
         self.rows = rows;
     }
 
-    pub(super) fn rebreak(
-        &mut self,
-        lines: Range<usize>,
-        shaper: &mut Shaper,
-        rows: &mut Vec<Row>,
-    ) {
+    pub(super) fn rebreak(&mut self, lines: Range<usize>, shaper: &mut Shaper, rows: &mut Rows) {
         for line in lines {
             self.lines[line].valid_limits = self.break_line(line, self.limit, shaper, rows);
         }
@@ -169,7 +164,7 @@ impl Lines {
         &mut self,
         width: Option<f32>,
         shaper: &mut Shaper,
-        scratch: &mut Vec<Row>,
+        scratch: &mut Rows,
     ) -> (f32, usize) {
         let limit = limit_for(width);
         scratch.clear();
@@ -194,7 +189,7 @@ impl Lines {
         &self,
         width: Option<f32>,
         shaper: &mut Shaper,
-        scratch: &mut Vec<Row>,
+        scratch: &mut Rows,
     ) -> Option<Row> {
         let limit = limit_for(width);
         if self.holds_at(limit) {
@@ -210,7 +205,7 @@ impl Lines {
         line: usize,
         limit: f32,
         shaper: &mut Shaper,
-        rows: &mut Vec<Row>,
+        rows: &mut Rows,
     ) -> LimitRange {
         let word = self.first_word(line) as u32;
         let line = &self.lines[line];
@@ -238,7 +233,7 @@ impl Lines {
         first: u32,
         limit: f32,
         shaper: &mut Shaper,
-        rows: &mut Vec<Row>,
+        rows: &mut Rows,
     ) -> LimitRange {
         let mut next = Place {
             byte: line.start,
@@ -276,7 +271,7 @@ impl Lines {
         at: Place,
         line: &Line,
         shaper: &mut Shaper,
-        rows: &mut Vec<Row>,
+        rows: &mut Rows,
     ) -> OpenRow {
         if word.is_joined() {
             return self.break_clusters(open, word, at, line, shaper, rows);
@@ -316,7 +311,7 @@ impl Lines {
         at: Place,
         line: &Line,
         shaper: &mut Shaper,
-        rows: &mut Vec<Row>,
+        rows: &mut Rows,
     ) -> OpenRow {
         let mut glyphs = Vec::new();
         self.shape_word(word, at.byte as usize, shaper, &mut glyphs);
@@ -347,7 +342,7 @@ impl Lines {
         open
     }
 
-    fn ellipsize(&self, limit: f32, shaper: &mut Shaper, rows: &mut Vec<Row>) -> bool {
+    fn ellipsize(&self, limit: f32, shaper: &mut Shaper, rows: &mut Rows) -> bool {
         let Some(keep) = self.max_lines.map(|lines| lines.max(1) as usize) else {
             return false;
         };

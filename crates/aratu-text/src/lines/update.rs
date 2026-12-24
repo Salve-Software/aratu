@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use super::{Lines, Row};
+use smallvec::{Array, SmallVec};
+
+use super::{Lines, Row, Rows};
 use crate::Change;
 use crate::words::Shaper;
 
@@ -51,10 +53,10 @@ impl Lines {
         let last = (self.rows).partition_point(|row| row.start as usize <= bytes.end);
         let fresh_lines = lines.start..lines.start + fresh.lines.len();
         self.replace_lines(lines, bytes, fresh, grown);
-        let mut rows = Vec::new();
+        let mut rows = Rows::new();
         self.rebreak(fresh_lines, shaper, &mut rows);
         let count = rows.len();
-        let old_rows: Vec<Row> = self.rows.splice(first..last, rows).collect();
+        let old_rows = replace(&mut self.rows, first..last, &rows);
         self.update_widths();
 
         if count != old_rows.len() {
@@ -108,10 +110,28 @@ impl Lines {
         make_room(&mut self.words, fresh.words.len());
         self.level_runs.splice(from..to, fresh.level_runs);
         self.words.splice(words, fresh.words);
-        self.lines.splice(lines, fresh.lines);
+        replace(&mut self.lines, lines, &fresh.lines);
         self.measured = [None; 2];
         self.space_width = self.space_width.max(fresh.space_width);
     }
+}
+
+fn replace<T: Copy, const INLINE: usize>(
+    all: &mut SmallVec<[T; INLINE]>,
+    range: Range<usize>,
+    fresh: &[T],
+) -> Vec<T>
+where
+    [T; INLINE]: Array<Item = T>,
+{
+    let old = all[range.clone()].to_vec();
+    if old.len() == fresh.len() {
+        all[range].copy_from_slice(fresh);
+    } else {
+        all.drain(range.clone());
+        all.insert_from_slice(range.start, fresh);
+    }
+    old
 }
 
 // A long text would take twice its room for the first word typed in it.

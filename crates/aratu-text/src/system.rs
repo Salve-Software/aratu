@@ -8,7 +8,7 @@ use aratu_scene::{Image, Rect};
 use crate::glyph_cache::GlyphCache;
 use crate::icons::Icon;
 use crate::lines;
-use crate::lines::Row;
+use crate::lines::Rows;
 use crate::paragraph::{Change, Paragraph, Position};
 use crate::spans::Span;
 use crate::style::TextStyle;
@@ -18,7 +18,7 @@ use crate::typesetter::Typesetter;
 pub struct TextSystem {
     pub(crate) typesetter: RefCell<Typesetter>,
     pub(crate) glyphs: GlyphCache,
-    rows: Vec<Row>,
+    rows: Rows,
 }
 
 /// Decodes a PNG to the size, in pixels, at which it is shown.
@@ -40,7 +40,7 @@ impl TextSystem {
         Self {
             typesetter: RefCell::new(Typesetter::new()),
             glyphs: GlyphCache::new(),
-            rows: Vec::new(),
+            rows: Rows::new(),
         }
     }
 

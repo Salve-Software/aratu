@@ -125,7 +125,7 @@ impl Label {
     }
 
     pub(super) fn byte_size(&self) -> usize {
-        self.paragraph.byte_size()
+        self.paragraph.heap_size()
             + self.glyphs.capacity() * size_of::<Instance<GlyphStyle>>()
             + self.pictures.capacity() * size_of::<Instance<ImageStyle>>()
     }

@@ -13,6 +13,7 @@ aratu-vector.workspace = true
 harfrust = "0.16.2"
 read-fonts = "0.47.0"
 rustc-hash.workspace = true
+smallvec.workspace = true
 unicode-bidi.workspace = true
 unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true

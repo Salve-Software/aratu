@@ -154,12 +154,12 @@ impl Paragraph {
         (self.lines.width(), height)
     }
 
-    /// Returns the memory of its text and its layout.
-    pub fn byte_size(&self) -> usize {
+    /// Returns the bytes that its text and its layout take in the heap.
+    pub fn heap_size(&self) -> usize {
         let text = match &self.content.text {
             Cow::Owned(text) => text.capacity(),
             Cow::Borrowed(_) => 0,
         };
-        text + self.lines.byte_size()
+        text + self.lines.heap_size()
     }
 }

@@ -10,6 +10,8 @@ mod wrap;
 
 use std::ops::Range;
 
+use smallvec::SmallVec;
+
 use wrap::{LimitRange, Measurement};
 
 const BLANK: u32 = 1 << 31;
@@ -105,6 +107,8 @@ pub(crate) struct Row {
     rtl: bool,
 }
 
+pub(crate) type Rows = SmallVec<[Row; 1]>;
+
 impl Row {
     fn bytes(&self) -> Range<usize> {
         self.start as usize..self.end as usize
@@ -118,9 +122,9 @@ impl Row {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Lines {
     words: Vec<Word>,
-    lines: Vec<Line>,
+    lines: SmallVec<[Line; 1]>,
     level_runs: Vec<LevelRun>,
-    rows: Vec<Row>,
+    rows: Rows,
     size: f32,
     space_width: f32,
     max_lines: Option<u32>,
@@ -180,11 +184,20 @@ impl Lines {
         &self.rows[index]
     }
 
-    pub(crate) fn byte_size(&self) -> usize {
-        self.words.capacity() * size_of::<Word>()
-            + self.lines.capacity() * size_of::<Line>()
-            + self.level_runs.capacity() * size_of::<LevelRun>()
-            + self.rows.capacity() * size_of::<Row>()
+    pub(crate) fn heap_size(&self) -> usize {
+        let of_lines = if self.lines.spilled() {
+            self.lines.capacity() * size_of::<Line>()
+        } else {
+            0
+        };
+        let of_rows = if self.rows.spilled() {
+            self.rows.capacity() * size_of::<Row>()
+        } else {
+            0
+        };
+        let words = self.words.capacity() * size_of::<Word>();
+        let level_runs = self.level_runs.capacity() * size_of::<LevelRun>();
+        words + of_lines + level_runs + of_rows
     }
 
     pub(crate) fn has_rtl(&self) -> bool {
