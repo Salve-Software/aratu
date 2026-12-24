@@ -396,3 +396,24 @@ fn a_box_that_grows_is_drawn_again_near_the_edge_that_moved() {
         assert!(work.pixels <= rows * u64::from(WIDTH), "{}", work.pixels);
     }
 }
+
+#[test]
+fn a_box_that_goes_on_growing_takes_few_new_buffers() {
+    let mut window = Window::new();
+    window.tree.compositor_mut().frames_held = 1;
+    let layer = window.scene.push_layer();
+    let round = QuadStyle::fill(Rgba::BLACK).radius(6.0);
+    let bar = |width: u32| Rect::new(0.0, 70.0, width as f32, 12.0);
+    let quad = window.scene[layer].quads.insert(bar(20), round);
+    let mut resize = |widths: &mut dyn Iterator<Item = u32>| {
+        let made = widths.map(|width| {
+            window.scene[layer].quads.set_rect(quad, bar(width));
+            window.frame().1.buffers
+        });
+        made.sum::<u32>()
+    };
+    let (three_buffers, sizes) = (3, [64, 256, 320].len() as u32);
+    assert_eq!(resize(&mut (21..=300).step_by(3)), three_buffers * sizes);
+    resize(&mut (20..300).rev().step_by(3));
+    assert_eq!(resize(&mut (21..=300).step_by(3)), 0, "they are used again");
+}

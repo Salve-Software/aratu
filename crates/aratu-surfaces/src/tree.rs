@@ -174,6 +174,8 @@ impl<C: Compositor> SurfaceTree<C> {
         if before.is_some_and(|before| before != viewport) {
             self.remove_groups();
         }
+        self.spare
+            .make_room(tile_size([viewport.width, viewport.height]));
         self.arrange(Area::new([0, 0], [viewport.width, viewport.height]));
         self.frame += 1;
         let mut first_uses = 0;

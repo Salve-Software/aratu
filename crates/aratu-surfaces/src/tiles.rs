@@ -3,7 +3,7 @@
 use aratu_raster::{Area, Content, Raster};
 use aratu_scene::{Placement, Rgba};
 
-use crate::buffers::{SpareBuffers, fitted, has_room, pixels_in};
+use crate::buffers::{SpareBuffers, fitted, fitted_with_room, has_room, pixels_in};
 use crate::compositor::{Compositor, TileContent};
 
 const MOST_HELD_BY_THE_SYSTEM: usize = 3;
@@ -152,9 +152,11 @@ impl<C: Compositor> Tile<C> {
             Face::Sheet(front) => Some(front),
             _ => None,
         };
-        let kept = front.as_ref().map(|front| front.area.clone());
-        let kept = kept.filter(|area| has_room(area, content, &self.cell));
-        let area = kept.unwrap_or_else(|| fitted(content, &self.cell));
+        let area = match &front {
+            Some(front) if has_room(&front.area, content, &self.cell) => front.area.clone(),
+            Some(front) => fitted_with_room(content, &front.shown, &self.cell),
+            None => fitted(content, &self.cell),
+        };
         self.backs.extend(front);
         for back in self.backs.extract_if(.., |back| back.area != area) {
             context.spare.put(back.area.size(), back.buffer);
