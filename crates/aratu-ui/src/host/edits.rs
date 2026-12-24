@@ -12,7 +12,7 @@ use aratu_reactive::{Scope, scope, unowned};
 use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
 use rustc_hash::FxHashMap;
 
-use super::bindings::{Binding, Pose};
+use super::bindings::{Binding, Pose, bind};
 use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
 use super::{Host, with};
@@ -24,6 +24,7 @@ use poses::Stance;
 pub(super) struct Edits {
     pub(super) app: Option<Scope>,
     arriving: Vec<NodeRef>,
+    has_new_sizes: bool,
     leaving: Vec<NodeRef>,
     unboxed: Vec<NodeRef>,
     lined: Vec<(NodeRef, QuadStyle)>,
@@ -75,6 +76,7 @@ impl Host {
         };
         let next = next.and_then(|next| self.live(next));
         self.expect_a_place(parent, node, next);
+        self.edits.has_new_sizes = true;
         let was_in = self.nodes.tree.parent(node);
         self.nodes.tree.detach(node);
         match next {
@@ -331,6 +333,9 @@ pub(crate) fn rotation(node: NodeRef, radians: f32) {
 }
 
 pub(crate) fn frame_at_once(node: NodeRef) -> Option<Rect> {
+    for (scope, bindings) in with(Host::take_sizes) {
+        scope.run(|| bind(bindings));
+    }
     with(|host| host.frame_at_once(node))
 }
 

@@ -291,6 +291,13 @@ impl Drafts {
         self.rare.extend(rare.map(|rare| (node, rare)));
     }
 
+    pub(super) fn swap_bindings(
+        &mut self,
+        bindings: Vec<(usize, Binding)>,
+    ) -> Vec<(usize, Binding)> {
+        std::mem::replace(&mut self.bindings, bindings)
+    }
+
     pub(super) fn forget_what_was_dropped(&mut self) {
         let states = &self.states;
         self.bindings.retain(|(node, _)| states[*node].is_waiting);

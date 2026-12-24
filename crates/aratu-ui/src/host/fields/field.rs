@@ -13,6 +13,10 @@ use crate::element::fields::{FieldSpec, Submit};
 
 const MASK_CHARACTER: &str = "\u{2022}";
 
+pub(crate) fn mask(text: &str) -> String {
+    MASK_CHARACTER.repeat(text.graphemes(true).count())
+}
+
 fn selection_color(tint: Rgba) -> Rgba {
     let Rgba([red, green, blue, _]) = tint;
     Rgba::new(red, green, blue, 64)
@@ -187,7 +191,7 @@ impl Field {
 
     fn masked(&self, text: &str) -> String {
         if self.secure {
-            MASK_CHARACTER.repeat(text.graphemes(true).count())
+            mask(text)
         } else {
             text.to_owned()
         }

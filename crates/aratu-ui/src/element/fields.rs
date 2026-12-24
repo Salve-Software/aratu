@@ -1,7 +1,7 @@
 //! Text fields and selectable text.
 
 use aratu_layout::{Align, Axis, Length, Side};
-use aratu_reactive::Signal;
+use aratu_reactive::{Signal, untrack};
 use aratu_scene::Rgba;
 use aratu_shell::Keyboard;
 use aratu_text::TextStyle;
@@ -11,6 +11,7 @@ use super::props::Prop;
 use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
 use crate::host::fields::caret::CARET_WIDTH;
+use crate::host::fields::field::mask;
 
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
@@ -46,6 +47,20 @@ impl FieldSpec {
             color: Rgba::BLACK,
             reactive_color: None,
             tint: None,
+        }
+    }
+
+    fn first_text(&self) -> String {
+        let text = match &self.value {
+            Prop::Fixed(text) => text.clone(),
+            Prop::Reactive(read) => untrack(read),
+        };
+        if text.is_empty() {
+            self.placeholder.clone()
+        } else if self.secure {
+            mask(&text)
+        } else {
+            text
         }
     }
 
@@ -88,6 +103,9 @@ impl Element {
         let mut field = self.field.take()?;
         let mut text = self.text.take()?;
         field.take_color(&mut text);
+        if !field.shows_spans {
+            text.content = TextContent::Text(Prop::Fixed(field.first_text()));
+        }
         let most = text.max_lines.take();
         let rows = field.lines_height(&text);
         let mut words = flex(Axis::Horizontal);

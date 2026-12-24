@@ -97,6 +97,13 @@ impl Binding {
         }
     }
 
+    pub(super) fn decides_size(&self) -> bool {
+        matches!(
+            self,
+            Self::Layout(..) | Self::Text(..) | Self::Icon(..) | Self::Spans(..)
+        )
+    }
+
     pub(super) fn pane(&self) -> Option<usize> {
         match self {
             Self::Rows(pane, ..)

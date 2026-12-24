@@ -8,6 +8,8 @@ use crate::host::Host;
 use crate::host::bindings::Binding;
 use crate::host::nodes::ROOT;
 
+use super::describing::Renewal;
+
 impl Host {
     pub(super) fn holder_of(&self, node: usize) -> Option<usize> {
         let mut around = self.ancestors(Some(node));
@@ -41,6 +43,44 @@ impl Host {
         let new = self.new_scope();
         self.edits.own_scopes.insert(node, new);
         new
+    }
+
+    pub(super) fn by_scope(&mut self, bindings: Vec<Binding>) -> Vec<(Scope, Vec<Binding>)> {
+        let mut by_scope: Vec<(Scope, Vec<Binding>)> = Vec::new();
+        for binding in bindings {
+            let of = self.node_of(&binding);
+            let scope = match self.holder_of(of) {
+                Some(holder) if holder != of => self.scope_of(holder),
+                _ => self.own_scope(of),
+            };
+            let last = by_scope.last_mut();
+            match last.filter(|(last, _)| last.id() == scope.id()) {
+                Some((_, bindings)) => bindings.push(binding),
+                None => by_scope.push((scope, vec![binding])),
+            }
+        }
+        by_scope
+    }
+
+    // What the elements that are new, or described again, read for their size.
+    pub(super) fn take_sizes(&mut self) -> Vec<(Scope, Vec<Binding>)> {
+        if !std::mem::take(&mut self.edits.has_new_sizes) {
+            return Vec::new();
+        }
+        let is_in_place = |host: &Self, node: usize| {
+            let holder = host.holder_of(node);
+            holder.is_some_and(|holder| host.is_attached(holder))
+        };
+        let mut waiting = self.drafts.swap_bindings(Vec::new());
+        let decides = |(node, binding): &mut (usize, Binding)| {
+            binding.decides_size() && is_in_place(self, *node)
+        };
+        let sizes = waiting.extract_if(.., decides).map(|(_, binding)| binding);
+        let mut sizes: Vec<Binding> = sizes.collect();
+        self.drafts.swap_bindings(waiting);
+        let renewals = self.edits.renewals.values_mut();
+        sizes.extend(renewals.flat_map(Renewal::take_sizes));
+        self.by_scope(sizes)
     }
 
     pub(crate) fn owner_by_hand(&mut self, node: usize) -> Option<Scope> {

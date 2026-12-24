@@ -78,6 +78,38 @@ fn a_place_is_told_before_anything_is_drawn() {
 }
 
 #[test]
+fn what_an_element_reads_for_its_size_counts_before_it_is_drawn() {
+    let (mut app, all) = screen();
+    let (words, width) = (signal("two words".to_owned()), signal(70.0));
+    let reads = Rc::new(Cell::new(0));
+    let read = Rc::clone(&reads);
+    let line = Node::new(row().child(text(move || {
+        read.set(read.get() + 1);
+        words.get()
+    })));
+    let bar = Node::new(row().size(5.0, 5.0));
+    bar.append(Node::new(row().width(width).height(3.0)));
+    let field = Node::build(|| text_input(signal("Hi".into())));
+    let hint = Node::build(|| text_input(signal(String::new())).placeholder("a name"));
+    let nodes = [line, bar, field, hint];
+    let away = Node::new(text(move || words.get()));
+    for node in nodes {
+        let holder = Node::new(row());
+        holder.append(node);
+        all.append(holder);
+    }
+    let before = nodes.map(|node| node.frame().expect("it is in place"));
+    assert!(before[0].w > 40.0 && before[2].w > 10.0 && before[3].w > 30.0);
+    assert_eq!((away.frame(), reads.get()), (None, 1));
+    app.settle();
+    let after = nodes.map(|node| node.frame().expect("it is there"));
+    assert_eq!((before, reads.get()), (after, 1));
+    words.set("one".into());
+    assert_eq!(app.read()[0], "one");
+    assert_eq!(reads.get(), 2);
+}
+
+#[test]
 fn a_place_in_what_scrolls_is_where_it_shows() {
     let (mut app, all) = screen();
     let rows = Node::new(scroll().height(100.0));

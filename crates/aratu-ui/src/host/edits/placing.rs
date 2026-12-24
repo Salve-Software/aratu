@@ -1,10 +1,8 @@
 //! What came, moved, changed and left by hand since the last flush, in the scene.
 
-use aratu_reactive::Scope;
 use aratu_scene::Scene;
 
 use crate::host::Host;
-use crate::host::bindings::Binding;
 use crate::host::dynamic::DeferredWork;
 use crate::host::nodes::{NodeRef, ROOT};
 
@@ -91,22 +89,7 @@ impl Host {
         self.touch(node);
         self.touch(parent);
         self.edits.stacked.push(self.node_ref(node));
-        let mut by_scope: Vec<(Scope, Vec<Binding>)> = Vec::new();
-        for binding in bindings {
-            let of = self.node_of(&binding);
-            let scope = match self.holder_of(of) {
-                Some(holder) if holder != of => self.scope_of(holder),
-                _ => self.own_scope(of),
-            };
-            match by_scope
-                .last_mut()
-                .filter(|(last, _)| last.id() == scope.id())
-            {
-                Some((_, bindings)) => bindings.push(binding),
-                None => by_scope.push((scope, vec![binding])),
-            }
-        }
         let bind = |(scope, bindings)| DeferredWork::Bind(scope, bindings);
-        work.extend(by_scope.into_iter().map(bind));
+        work.extend(self.by_scope(bindings).into_iter().map(bind));
     }
 }

@@ -218,3 +218,21 @@ fn what_was_described_in_another_is_not_described_apart() {
     let (_app, all) = screen();
     all.describe(column());
 }
+
+#[test]
+fn what_a_new_description_reads_counts_before_it_is_drawn() {
+    let (mut app, all) = screen();
+    let holder = Node::new(row());
+    let line = Node::new(text("one"));
+    holder.append(line);
+    all.append(holder);
+    app.settle();
+    let width = |line: Node| line.frame().expect("it is there").w;
+    let short = width(line);
+    let words = signal("one more word".to_owned());
+    line.describe(text(move || words.get()));
+    let told = width(line);
+    assert!(told > 2.0 * short);
+    app.settle();
+    assert_eq!(width(line), told);
+}

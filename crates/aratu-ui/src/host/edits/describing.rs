@@ -44,6 +44,10 @@ impl Renewal {
         self.words
     }
 
+    pub(super) fn take_sizes(&mut self) -> impl Iterator<Item = Binding> {
+        (self.bindings).extract_if(.., |binding| binding.decides_size())
+    }
+
     pub(super) fn outer_line(&mut self) -> Option<&mut QuadStyle> {
         self.rare.outer_border.as_mut()
     }
@@ -58,6 +62,7 @@ impl Host {
     ) -> Option<Scope> {
         let node = self.live(target)?;
         self.expect_the_same_kind(node, element, field.is_some());
+        self.edits.has_new_sizes = true;
         let words = element.children.take_ends().map(|[first, _]| first);
         if self.drafts.is_waiting(node) {
             self.describe_draft(node, element, field, words);
