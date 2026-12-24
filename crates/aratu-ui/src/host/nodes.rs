@@ -3,7 +3,9 @@
 use std::time::Instant;
 
 use aratu_layout::{Length, Side, Style, Tree};
+use aratu_reactive::Signal;
 use aratu_scene::{QuadStyle, Rect};
+use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::drafts::DraftState;
@@ -45,9 +47,21 @@ pub(super) struct Nodes {
     pub(super) free: Vec<usize>,
     pub(super) freed_count: usize,
     pub(super) sparse_since: Option<Instant>,
+    pub(super) measured: FxHashMap<usize, Signal<[f32; 2]>>,
 }
 
 impl Host {
+    pub(super) fn changed_sizes(&self) -> Vec<(Signal<[f32; 2]>, [f32; 2])> {
+        let sizes = self.nodes.measured.iter().map(|(node, told)| {
+            let Rect { w, h, .. } = self.nodes.frames[*node];
+            (*told, [w, h])
+        });
+        let is_new = |(told, size): &(Signal<[f32; 2]>, [f32; 2])| {
+            told.is_alive() && told.get_untracked() != *size
+        };
+        sizes.filter(is_new).collect()
+    }
+
     pub(super) fn free(&mut self, node: usize) {
         self.nodes.generations[node] = self.nodes.generations[node].wrapping_add(1);
         self.nodes.tree.remove(node);

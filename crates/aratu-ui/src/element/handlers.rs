@@ -1,5 +1,7 @@
 //! Gesture handlers.
 
+use aratu_reactive::Signal;
+
 use super::Element;
 use crate::element_ref::ElementRef;
 use crate::host::gestures::handlers::{
@@ -19,6 +21,7 @@ pub(crate) struct Handlers {
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) step: Option<StepHandler>,
     pub(crate) reference: Option<ElementRef>,
+    pub(crate) measured: Option<Signal<[f32; 2]>>,
     pub(crate) contains_drags: bool,
 }
 
@@ -34,6 +37,12 @@ impl Handlers {
 }
 
 impl Element {
+    /// Tells a signal the size that the layout gives the element, in points.
+    pub fn measure(mut self, size: Signal<[f32; 2]>) -> Self {
+        self.handlers.get_or_insert_default().measured = Some(size);
+        self
+    }
+
     pub fn on_tap(self, mut handler: impl FnMut() + 'static) -> Self {
         self.on_tap_at(move |_| handler())
     }

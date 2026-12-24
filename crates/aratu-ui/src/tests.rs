@@ -22,6 +22,7 @@ mod keyboard;
 mod layout;
 mod layout_animation;
 mod list;
+mod measured;
 mod memory;
 mod native;
 mod net;

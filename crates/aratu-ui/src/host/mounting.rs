@@ -314,6 +314,9 @@ impl Host {
         if let Some(reference) = handlers.reference {
             reference.set(self.node_ref(node));
         }
+        if let Some(size) = handlers.measured {
+            self.nodes.measured.insert(node, size);
+        }
     }
 
     pub(super) fn remove(&mut self, scene: &mut Scene, root: usize) {
@@ -388,6 +391,7 @@ impl Host {
         self.handlers.drag_containers.remove(&node);
         self.exits.layout_animations.remove(&node);
         self.exits.transitions.remove(&node);
+        self.nodes.measured.remove(&node);
     }
 }
 
