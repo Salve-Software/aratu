@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use aratu_layout::Align;
+use aratu_layout::{Align, Length};
 use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS};
@@ -51,6 +51,14 @@ impl Random {
             .map(|sizes| self.pick(sizes)),
             grow: self.pick(&[0.0, 0.0, 1.0]),
             padding: self.pick(&[0.0, 3.0, 8.5]),
+            margin: self.pick(&[
+                Length::Points(0.0),
+                Length::Points(0.0),
+                Length::Points(0.0),
+                Length::Points(4.5),
+                Length::Points(-3.0),
+                Length::Auto,
+            ]),
             gap: self.pick(&[0.0, 0.0, 5.0]),
             align: self.pick(&[Align::Stretch, Align::Start, Align::Center]),
             place: (self.below(5) == 0).then_some(place),
@@ -167,6 +175,7 @@ impl Look {
             size: other.size,
             grow: other.grow,
             padding: other.padding,
+            margin: other.margin,
             gap: other.gap,
             align: other.align,
             place: other.place,

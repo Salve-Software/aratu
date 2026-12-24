@@ -12,7 +12,7 @@ use crate::host::memory::nodes_in_use;
 use crate::host::{flush, testing};
 use crate::{
     Element, Headless, ImageSource, NativeView, Node, column, effect, element_ref, image, list,
-    memo, native, on_cleanup, row, scroll, show, signal, text, text_input,
+    memo, mount, native, on_cleanup, row, scroll, show, signal, text, text_input,
 };
 
 const VIEW: (f32, f32) = (400.0, 800.0);
@@ -195,6 +195,21 @@ fn an_element_that_fades_and_moves_late_keeps_what_goes_on_in_it() {
     app.type_text("c");
     assert_eq!(value.get(), "abc");
     assert_eq!(top(lines[0]), scrolled + 7.0);
+}
+
+#[test]
+fn what_an_element_shows_goes_along_when_it_moves_late() {
+    let shown = element_ref();
+    let mark = || row().size(9.0, 11.0).background(RED);
+    let faded = column().padding(3.0).margin(-3.0).opacity(0.9);
+    let root = faded.child(show(|| true, mark).reference(shown));
+    let mut scene = Scene::new();
+    mount(&mut scene, root, VIEW.0, VIEW.1, 1.0);
+    let node = shown.node().expect("it is mounted");
+    node.set_offset([0.0, 25.0]);
+    flush(&mut scene);
+    let (mark, _) = quad_at(&scene, 7.0, 32.0);
+    assert_eq!(mark, Rect::new(0.0, 25.0, 9.0, 11.0));
 }
 
 #[test]

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use aratu_layout::Align;
+use aratu_layout::{Align, Length, Side};
 use aratu_scene::{Image, Rect};
 
 use crate::{
@@ -42,6 +42,7 @@ pub(super) struct Look {
     pub(super) size: [Option<f32>; 2],
     pub(super) grow: f32,
     pub(super) padding: f32,
+    pub(super) margin: Length,
     pub(super) gap: f32,
     pub(super) align: Align,
     pub(super) place: Option<[f32; 2]>,
@@ -79,6 +80,7 @@ impl fmt::Debug for Look {
         let [width, height] = self.size;
         write!(to, "{width:?} x {height:?} grow {}", self.grow)?;
         write!(to, " pad {} gap {}", self.padding, self.gap)?;
+        write!(to, " apart {:?}", self.margin)?;
         write!(to, " {:?} at {:?}", self.align, self.place)?;
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
         write!(to, " round {}", self.radius)?;
@@ -146,6 +148,9 @@ impl Look {
         }
         if let Some([left, top]) = self.place {
             element = element.absolute().left(left).top(top);
+        }
+        for side in Side::MARGINS {
+            element = element.length(side, self.margin);
         }
         let element = element.grow(self.grow).padding(self.padding);
         element.gap(self.gap).align(self.align)

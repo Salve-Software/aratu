@@ -86,7 +86,7 @@ impl Host {
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
             self.touch(node);
-            if !self.panes.has_corner(node) {
+            if node == root || !self.panes.has_corner(node) {
                 pending.extend(self.nodes.tree.children(node));
             }
         }
