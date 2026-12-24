@@ -1,10 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use aratu_scene::Scene;
+use aratu_shell::AccessAction;
 
-use crate::host::{flush, scrolling, testing};
-use crate::{Element, PanAxis, Rgba, column, fling, list, mount, row, scroll, signal};
+use crate::host::{access, flush, scrolling, testing};
+use crate::{Element, PanAxis, Rgba, column, effect, fling, list, mount, row, scroll, signal};
 
 fn flush(scene: &mut Scene) {
     flush::flush(scene, 300.0, 400.0, 1.0);
@@ -86,7 +87,7 @@ fn a_throw_that_reaches_the_start_is_not_a_pull() {
     let (pull, position) = (signal(0.0), signal(300.0));
     let most = Rc::new(Cell::new(0.0_f32));
     let seen = Rc::clone(&most);
-    crate::effect(move || seen.set(seen.get().max(pull.get())));
+    effect(move || seen.set(seen.get().max(pull.get())));
     let list = rows(20).overscroll(true).position(position);
     let mut scene = open(list.pull(pull));
     fling(position, -4_000.0);
@@ -116,4 +117,38 @@ fn content_that_is_pulled_keeps_the_drag_from_what_is_around_it() {
         testing::pointer_up(&scene, 50.0, 105.0, 0.06);
         assert_eq!(pans.get() > 0, !is_pulled);
     }
+}
+
+#[test]
+fn a_screen_reader_that_goes_back_from_the_start_pulls_the_content() {
+    let (pull, position) = (signal(0.0), signal(100.0));
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&told);
+    effect(move || seen.borrow_mut().push(pull.get()));
+    let mut scene = open(rows(20).position(position).pull(pull));
+    let mut go_back = || {
+        let list = access::elements()
+            .into_iter()
+            .find(|one| one.scroll.is_some());
+        access::perform(list.expect("the list").id, AccessAction::ScrollBackward);
+        flush(&mut scene);
+    };
+    go_back();
+    assert_eq!((position.get(), told.borrow().len()), (0.0, 1), "a page");
+    go_back();
+    let [_, pulled, after] = told.borrow()[..] else {
+        panic!("a pull and its end, not {told:?}");
+    };
+    assert!(pulled > 100.0 && after == 0.0, "{pulled}, then {after}");
+    assert_eq!(position.get(), 0.0);
+}
+
+#[test]
+fn a_screen_reader_finds_content_that_all_fits_if_it_can_be_pulled() {
+    let small = || row().height(100.0).background(Rgba::BLACK);
+    let found = || access::elements().iter().any(|one| one.scroll.is_some());
+    let _still = open(scroll().fill().child(small()));
+    assert!(!found());
+    let _pulled = open(scroll().fill().child(small()).pull(signal(0.0)));
+    assert!(found());
 }

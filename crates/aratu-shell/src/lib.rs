@@ -444,16 +444,17 @@ pub struct AccessScroll {
     pub horizontal: bool,
     pub scrolled: f64,
     pub extent: f64,
+    pub can_be_pulled: bool,
     pub rows: Option<u32>,
 }
 
 impl AccessScroll {
-    /// Returns whether it can scroll forward, or backward.
+    /// Returns whether it can scroll forward, or backward. Going back at the start is a pull.
     pub fn can_scroll(&self, on: bool) -> bool {
         if on {
             self.scrolled < self.extent
         } else {
-            self.scrolled > 0.0
+            self.scrolled > 0.0 || self.can_be_pulled
         }
     }
 }

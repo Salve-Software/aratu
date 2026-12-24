@@ -66,6 +66,7 @@ fn scroll_state(pane: &Pane) -> AccessScroll {
         horizontal: pane.axis == Axis::Horizontal,
         scrolled: pane.scrolled.clamp(0.0, pane.extent),
         extent: pane.extent,
+        can_be_pulled: pane.pull.is_some(),
         rows: rows.map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
     }
 }
@@ -121,7 +122,8 @@ impl Host {
         }
         if let Some(index) = self.panes.of_node[node] {
             let pane = &self.panes[index];
-            let scroller = (pane.node.is_some() && pane.extent > 0.0).then_some(elements.len());
+            let moves = pane.extent > 0.0 || pane.pull.is_some();
+            let scroller = (pane.node.is_some() && moves).then_some(elements.len());
             if scroller.is_some() {
                 elements.push(Access {
                     scroll: Some(scroll_state(pane)),
@@ -228,13 +230,14 @@ impl Host {
         elements.collect()
     }
 
+    pub(super) fn scroller_of(&self, target: NodeRef) -> Option<usize> {
+        let is_there = self.is_alive(target) && !self.is_removed(target.node);
+        let pane = is_there.then(|| self.panes.of_node[target.node]).flatten();
+        pane.filter(|pane| self.panes[*pane].node.is_some())
+    }
+
     pub(super) fn scroll_page(&mut self, target: NodeRef, on: bool) {
-        let pane = if self.is_alive(target) && !self.is_removed(target.node) {
-            self.panes.of_node[target.node]
-        } else {
-            None
-        };
-        let Some(index) = pane.filter(|pane| self.panes[*pane].node.is_some()) else {
+        let Some(index) = self.scroller_of(target) else {
             return;
         };
         let frame = self.nodes.frames[target.node];
@@ -373,7 +376,13 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
                 tap(target);
             }
         }
-        AccessAction::ScrollBackward => with(|host| host.scroll_page(target, false)),
+        AccessAction::ScrollBackward => match with(|host| host.pull_at_start(target)) {
+            Some((told, distance)) => {
+                told.set(distance);
+                told.set(0.0);
+            }
+            None => with(|host| host.scroll_page(target, false)),
+        },
         AccessAction::ScrollForward => with(|host| host.scroll_page(target, true)),
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Adjust(up) => {

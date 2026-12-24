@@ -4,6 +4,7 @@ use aratu_reactive::Signal;
 
 use super::Host;
 use super::elastic::compress;
+use super::nodes::NodeRef;
 
 pub(super) struct Pull {
     told: Signal<f32>,
@@ -32,6 +33,15 @@ impl Host {
         if let Some(pull) = &mut self.panes[index].pull {
             pull.by = 0.0;
         }
+    }
+
+    pub(super) fn pull_at_start(&self, target: NodeRef) -> Option<(Signal<f32>, f32)> {
+        let index = self.scroller_of(target)?;
+        let pane = &self.panes[index];
+        let told = pane.pull.as_ref()?.told;
+        let whole_view = f64::from(self.viewport_axis(index));
+        let can_pull = pane.scrolled <= 0.0 && told.is_alive();
+        can_pull.then(|| (told, compress(whole_view, whole_view) as f32))
     }
 
     pub(super) fn changed_pulls(&self) -> Vec<(Signal<f32>, f32)> {

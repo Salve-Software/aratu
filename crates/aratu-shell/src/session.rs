@@ -467,6 +467,7 @@ mod tests {
             horizontal,
             scrolled,
             extent: 100.0,
+            can_be_pulled: false,
             rows: None,
         }
     }
@@ -598,6 +599,22 @@ mod tests {
         assert_eq!(turned(2, Some(true), false), None);
         assert_eq!(turned(3, None, true), None);
         assert_eq!(turned(9, None, true), None);
+    }
+
+    #[test]
+    fn content_that_can_be_pulled_goes_back_from_its_start() {
+        let pulled = AccessScroll {
+            can_be_pulled: true,
+            ..scroll(false, 0.0)
+        };
+        let page = access(1, None, Some(scroll(false, 50.0)));
+        let read = [
+            page,
+            access(2, Some(0), Some(pulled)),
+            access(3, Some(1), None),
+        ];
+        let turned = scroller_around(&read, 2, Some(false), false);
+        assert_eq!(turned.map(|one| one.id), Some(2));
     }
 
     #[test]
