@@ -445,3 +445,18 @@ fn gaps_between_lines_are_apart_from_those_in_a_line() {
     assert_eq!(screen.tree.rect(boxes[1])[..2], [70.0, 0.0]);
     assert_eq!(screen.tree.rect(boxes[2])[..2], [0.0, 36.0]);
 }
+
+#[test]
+fn what_is_only_linked_is_taken_out_before_it_has_a_parent() {
+    let mut tree = Tree::new();
+    for node in 0..5 {
+        tree.insert(node, Style::default(), false);
+    }
+    for [before, after] in [[1, 2], [2, 3], [3, 4]] {
+        tree.link(before, after);
+    }
+    tree.detach(2);
+    tree.adopt(0, [1, 4]);
+    assert_eq!(tree.children(0).collect::<Vec<_>>(), [1, 3, 4]);
+    assert_eq!((tree.parent(2), tree.next_sibling(2)), (None, None));
+}

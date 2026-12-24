@@ -236,7 +236,7 @@ impl Tree {
         }
     }
 
-    /// Removes a node from its parent, keeping its children.
+    /// Removes a node from its parent, or from those that it is linked to, keeping its children.
     pub fn detach(&mut self, child: usize) {
         let Node {
             parent,
@@ -244,20 +244,21 @@ impl Tree {
             next,
             ..
         } = self.nodes[child];
-        if parent == NONE {
-            return;
+        if let Some(before) = slot(previous) {
+            self.nodes[before].next = next;
+        } else if let Some(parent) = slot(parent) {
+            self.nodes[parent].first = next;
         }
-        match previous {
-            NONE => self.nodes[parent as usize].first = next,
-            previous => self.nodes[previous as usize].next = next,
-        }
-        match next {
-            NONE => self.nodes[parent as usize].last = previous,
-            next => self.nodes[next as usize].previous = previous,
+        if let Some(after) = slot(next) {
+            self.nodes[after].previous = previous;
+        } else if let Some(parent) = slot(parent) {
+            self.nodes[parent].last = previous;
         }
         let node = &mut self.nodes[child];
         (node.parent, node.previous, node.next) = (NONE, NONE, NONE);
-        self.mark_dirty(parent as usize);
+        if let Some(parent) = slot(parent) {
+            self.mark_dirty(parent);
+        }
     }
 
     /// Replaces the children of a node.
