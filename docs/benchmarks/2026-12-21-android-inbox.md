@@ -153,6 +153,10 @@ that change took another 16 ± 4 off it.
 A message that opens draws 3.0 million pixels in one frame, and one that closes 3.1. The evening
 before they drew 13.5 and 15.8 million in six frames and more, the longest of 15 and 26 ms.
 
+At `64733aa`, later the same morning, with no glyphs kept in a paragraph (ADR-0023, version 1.4),
+the same command with `--seconds 5` gave 15.4 (15.3 to 15.6) MB against 15.6 (15.6 to 15.7) for
+Views, and a start of 84 (77 to 109) ms against 103 (95 to 114).
+
 ## Reading the first run
 
 **CPU.** A frame of Aratu's takes a seventh of the CPU. A thread that needs nothing from the app

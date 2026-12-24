@@ -152,3 +152,19 @@ The page is made of surfaces that the system's compositor moves now, drawn by th
 
 **Reading.** The memory that was behind by 8 to 12 MB is ahead by 1 to 6. The compositor works more
 a second, for it is given twice the frames, and as much for each: 0.7 and 0.9 ms.
+
+### With no glyphs kept in a paragraph
+
+The same command at `64733aa`, later the same morning: paragraphs keep how their text breaks and not
+each glyph (ADR-0023, version 1.4), and text pages are as wide as their lines (ADR-0035, version
+1.2).
+
+| Memory, PSS, MB | aratu | views | aratu before |
+| --- | ---: | ---: | ---: |
+| `whole` | 14.4 (14.4 to 14.7) | 21.6 (21.6 to 21.8) | 17.5 |
+| `labels` | 14.9 (14.8 to 15.1) | 18.7 (18.6 to 18.7) | 18.2 |
+| `written` | 15.0 (14.9 to 25.1) | 18.9 (18.2 to 19.6) | 19.7 |
+
+Both sides took about twice the CPU for each frame that they took above, 2.4 and 3.3 ms in
+`written`: the Mac had been alone all night and runs slower then. The build of `4a94bf7` and this
+one, installed in turns four times each, took 2.4 ms both, and 17.1 against 15.2 MB.
