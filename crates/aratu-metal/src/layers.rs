@@ -1,6 +1,7 @@
 //! A scene shown with Core Animation.
 
 mod box_nodes;
+mod holder;
 mod images;
 mod layer_nodes;
 pub(crate) mod need;

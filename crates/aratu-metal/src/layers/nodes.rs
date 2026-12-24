@@ -1,11 +1,12 @@
 //! The `CALayer`s that show a scene, called nodes to tell them from the layers of the scene.
 
 use aratu_render::SyncStats;
-use aratu_scene::{Rect, Track};
+use aratu_scene::Rect;
 use objc2::rc::Retained;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
 
+use super::holder::Along;
 use crate::slide;
 use crate::tracks::{self, Timing};
 
@@ -307,7 +308,7 @@ impl<S> Nodes<S> {
     pub(super) fn animate_stretch(
         &self,
         rects: &[Rect],
-        along: Option<(&Track, Timing)>,
+        along: Along<'_>,
         animate_content: impl Fn(&CALayer, &S, Rect, &[Rect], Timing),
     ) {
         for (slot, node) in self.iter() {
