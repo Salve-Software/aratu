@@ -12,6 +12,7 @@ mod events;
 pub mod fonts;
 pub mod images;
 pub mod locale;
+mod memory;
 mod native_views;
 mod natives;
 pub mod net;
@@ -27,6 +28,7 @@ pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, instant};
 pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
+pub use memory::release_unused_memory;
 pub use native_views::{
     NativeView, NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, Touch, TouchPhase,
     TouchPointer, ViewHandle,

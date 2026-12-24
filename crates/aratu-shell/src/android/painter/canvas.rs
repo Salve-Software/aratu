@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use aratu_android::{SharedBuffer, Window};
+use aratu_android::{SharedBuffer, Window, release_unused_memory};
 use aratu_render::SceneChanges;
 use aratu_scene::Rgba;
 use aratu_surfaces::{SurfaceTree, tile_size};
@@ -377,6 +377,7 @@ impl Canvas {
         if !std::mem::replace(&mut self.has_rested, true) {
             tree.rest()?;
             lock(&self.shared.screen).show()?;
+            release_unused_memory();
         }
         Ok(None)
     }
