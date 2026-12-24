@@ -1,5 +1,6 @@
 //! Scenes shown as surfaces, on a compositor in memory.
 
+mod cards;
 mod pages;
 mod random;
 mod scenes;

@@ -10,6 +10,7 @@ use crate::compositor::GroupPlace;
 use crate::motion::{Motion, is_same_edge, is_whole, position};
 use crate::view::{View, pixels_of};
 
+const MOST_GROUPS: usize = 100;
 const PIXEL_PARTS: f32 = 64.0;
 const FAR: f32 = 1e6;
 
@@ -103,8 +104,10 @@ impl Arrangement {
             Some(Lead::Still { over }) => over,
             None => None,
         };
-        self.motion(index).rides = None;
-        if moves {
+        let leads = moves && self.groups.len() < MOST_GROUPS;
+        let own = self.motion(index);
+        (own.rides, own.leads) = (None, leads);
+        if leads {
             Lead::Moving(index)
         } else {
             Lead::Still { over }

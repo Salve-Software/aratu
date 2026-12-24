@@ -21,9 +21,10 @@ pub(crate) struct Motion {
     area_changed: f32,
     pub(crate) place: Placement,
     before: Placement,
-    next: Option<Placement>,
+    ahead: Option<[Placement; 3]>,
     pub(crate) drawn_at: [f32; 2],
     pub(crate) rides: Option<u32>,
+    pub(crate) leads: bool,
     pub(crate) scrolls: [bool; 2],
     pub(crate) moves: bool,
     has_moved: bool,
@@ -86,7 +87,7 @@ impl Motion {
 
     pub(crate) fn settle(&mut self) {
         self.moves = self.is_scroller();
-        self.has_moved = false;
+        (self.has_moved, self.leads) = (false, false);
     }
 
     // A layer that comes to rest in sight counts from the start of its track, so that it is drawn
@@ -116,7 +117,8 @@ impl Motion {
             is_past(&shown.down, &reached.down),
         ];
         let is_large = pixels_in(&shown) * SMALLEST_LARGE_PART >= pixels_in(&view.window);
-        self.next = track.map(|track| track.at(view.next_frame_at));
+        let ahead = |track: &Track| [track.at(view.next_frame_at), track.at(view.soon), end];
+        self.ahead = track.map(ahead);
         self.follow(place, is_large);
         self.anchor(&end, view.scale());
         true
@@ -142,52 +144,65 @@ impl Motion {
     fn follow(&mut self, place: &Placement, is_large: bool) {
         let was = std::mem::replace(&mut self.place, *place);
         self.before = if self.was_seen { was } else { *place };
-        let is_leaving = (self.next).is_some_and(|next| looks(&next) != looks(place));
+        let ahead = || self.ahead.iter().flatten();
+        let is_leaving = ahead().any(|later| looks(later) != looks(place));
         let has_moved = is_leaving || looks(place) != looks(&self.before);
         let is_drawn_again = self.was_seen && self.is_drawn_again();
-        let lasts = is_large || is_leaving || self.has_moved;
+        let lasts = is_large || self.has_moved;
         let fades_in = !self.was_seen && is_large && place.opacity < 1.0;
-        let starts = has_moved && lasts && !is_drawn_again;
+        let starts = is_leaving || has_moved && lasts && !is_drawn_again;
         let goes_on = self.moves && self.was_seen;
-        let mut others = [Some(self.before), self.next].into_iter().flatten();
-        let keeps_shape = others.all(|other| has_same_shape(place, &other));
+        let mut others = ahead().chain([&self.before]);
+        let keeps_shape = others.all(|other| has_same_shape(place, other));
         self.moves = self.is_scroller() || keeps_shape && (fades_in || starts || goes_on);
         self.has_moved = has_moved;
     }
 
     pub(crate) fn rides_with(&self, leader: u32, lead: &Self) -> bool {
-        let is_see_through = (lead.expected_step().iter()).any(|place| !is_whole(place.opacity));
+        let steps = lead.steps();
+        let is_see_through = (steps.iter().flatten()).any(|place| !is_whole(place.opacity));
         let is_cut = !is_inside(self.place.clip, lead.place.clip);
-        if self.is_scroller() || is_see_through || is_cut {
+        if self.is_scroller() || self.leads && self.was_seen || is_see_through || is_cut {
             return false;
         }
-        if self.next.is_some() || lead.next.is_some() {
-            return self.moves_along(lead);
-        }
-        if !self.was_seen {
+        let is_on_a_track = self.ahead.is_some() || lead.ahead.is_some();
+        if !is_on_a_track && !self.was_seen {
             return lead.place.clip.is_some();
         }
-        if lead.was_seen && (self.has_moved || lead.has_moved) {
+        if (is_on_a_track || lead.was_seen) && (self.goes_somewhere() || lead.goes_somewhere()) {
             return self.moves_along(lead);
         }
         self.rides == Some(leader)
     }
 
-    fn expected_step(&self) -> [Placement; 2] {
-        let last = [self.before, self.place];
-        self.next.map_or(last, |next| [self.place, next])
+    fn goes_somewhere(&self) -> bool {
+        let stays = Placement::default();
+        (self.steps().iter()).any(|step| !is_same_step(step, &[stays; 2]))
+    }
+
+    fn steps(&self) -> [[Placement; 2]; 3] {
+        match self.ahead {
+            Some(ahead) => ahead.map(|later| [self.place, later]),
+            None => [[self.before, self.place], [self.place; 2], [self.place; 2]],
+        }
     }
 
     fn moves_along(&self, lead: &Self) -> bool {
-        let (own, of_lead) = (self.expected_step(), lead.expected_step());
-        let moved = |[from, to]: &[Placement; 2]| {
-            let ([old_x, old_y], [x, y]) = (position(from), position(to));
-            [x - old_x, y - old_y]
-        };
-        let ([x, y], [lead_x, lead_y]) = (moved(&own), moved(&of_lead));
-        let shares = [0, 1].map(|at| own[at].opacity / of_lead[at].opacity.max(f32::EPSILON));
-        (x - lead_x).abs() < SAME_POSITION
-            && (y - lead_y).abs() < SAME_POSITION
-            && (shares[0] - shares[1]).abs() < SAME_OPACITY
+        let (own, of_lead) = (self.steps(), lead.steps());
+        own.iter()
+            .zip(&of_lead)
+            .all(|(own, lead)| is_same_step(own, lead))
     }
+}
+
+fn is_same_step(own: &[Placement; 2], lead: &[Placement; 2]) -> bool {
+    let moved = |[from, to]: &[Placement; 2]| {
+        let ([old_x, old_y], [x, y]) = (position(from), position(to));
+        [x - old_x, y - old_y]
+    };
+    let ([x, y], [lead_x, lead_y]) = (moved(own), moved(lead));
+    let shares = [0, 1].map(|at| own[at].opacity / lead[at].opacity.max(f32::EPSILON));
+    (x - lead_x).abs() < SAME_POSITION
+        && (y - lead_y).abs() < SAME_POSITION
+        && (shares[0] - shares[1]).abs() < SAME_OPACITY
 }

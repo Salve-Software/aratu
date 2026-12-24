@@ -9,6 +9,7 @@ pub(crate) struct View<'a> {
     pub(crate) raster: &'a Raster,
     pub(crate) window: Area,
     pub(crate) next_frame_at: Instant,
+    pub(crate) soon: Instant,
 }
 
 pub(crate) fn pixels_of(clip: Rect, scale: f32) -> Area {

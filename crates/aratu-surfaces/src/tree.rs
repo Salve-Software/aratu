@@ -15,6 +15,7 @@ use crate::tiles::{SpareBuffers, Tile, TileContext, pixels_in};
 use crate::view::View;
 
 const NEXT_FRAME: Duration = Duration::from_millis(8);
+const SOON: Duration = Duration::from_millis(100);
 const TILES_DOWN_THE_WINDOW: u32 = 4;
 const TILE_STEP: u32 = 64;
 const TILES_AHEAD: i32 = 1;
@@ -185,6 +186,7 @@ impl<C: Compositor> SurfaceTree<C> {
             raster: &self.raster,
             window,
             next_frame_at: self.now + NEXT_FRAME,
+            soon: self.now + SOON,
         };
         self.arrangement.update(&view, &self.changes);
         let (compositor, spans) = (&mut self.compositor, &self.arrangement.groups);
