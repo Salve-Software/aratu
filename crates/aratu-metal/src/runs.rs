@@ -1,7 +1,7 @@
 //! Groups the glyphs of a line into runs, each shown by one layer.
 
 use aratu_render::SyncStats;
-use aratu_scene::{Atlas, GlyphStyle, PAGE_SLOTS, Rect, Store};
+use aratu_scene::{Atlas, GlyphStyle, LazyStore, PAGE_SLOTS, Rect, Store};
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
@@ -109,7 +109,7 @@ impl Runs {
 
     pub(crate) fn plan(
         &mut self,
-        store: &mut Store<GlyphStyle>,
+        store: &mut LazyStore<GlyphStyle>,
         pages: &mut Pages,
         scale: f32,
     ) -> NewText {

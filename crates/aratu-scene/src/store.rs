@@ -57,18 +57,28 @@ pub struct Store<S> {
     pub(crate) changes: u32,
 }
 
-impl<S> Default for Store<S> {
-    fn default() -> Self {
+impl<S: 'static> Store<S> {
+    pub(crate) const EMPTY: &'static Self = &Self::new();
+}
+
+impl<S> Store<S> {
+    const fn new() -> Self {
         Self {
             rects: Vec::new(),
             styles: Vec::new(),
             generations: Vec::new(),
             free: BinaryHeap::new(),
             live: 0,
-            dirty_rects: DirtyPages::default(),
-            dirty_styles: DirtyPages::default(),
+            dirty_rects: DirtyPages::new(),
+            dirty_styles: DirtyPages::new(),
             changes: 0,
         }
+    }
+}
+
+impl<S> Default for Store<S> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

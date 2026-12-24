@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use aratu_layout::Axis;
-use aratu_scene::{GlyphStyle, ImageStyle, Layer, Rect, Scene, SlotId, Store};
+use aratu_scene::{GlyphStyle, ImageStyle, Layer, LazyStore, Rect, Scene, SlotId};
 use aratu_text::{Change, EmittedGlyph, Ink};
 
 use super::Host;
@@ -432,7 +432,7 @@ fn places<S>(instances: &[Instance<S>], rows: &Range<usize>) -> Range<usize> {
 }
 
 fn replace_instances<'a, S: Copy + Default + PartialEq>(
-    store: &mut Store<S>,
+    store: &mut LazyStore<S>,
     instances: &mut Vec<Instance<S>>,
     places: Range<usize>,
     mut emitted: impl Iterator<Item = (&'a EmittedGlyph, S)>,
@@ -464,7 +464,7 @@ fn replace_instances<'a, S: Copy + Default + PartialEq>(
 }
 
 fn retain_rows<S: Copy + Default + PartialEq>(
-    store: &mut Store<S>,
+    store: &mut LazyStore<S>,
     instances: &mut Vec<Instance<S>>,
     rows: &Range<usize>,
 ) {
@@ -478,7 +478,7 @@ fn retain_rows<S: Copy + Default + PartialEq>(
 }
 
 fn move_instances<S: Copy + Default + PartialEq>(
-    store: &mut Store<S>,
+    store: &mut LazyStore<S>,
     instances: &[Instance<S>],
     [x, y]: [f32; 2],
 ) {

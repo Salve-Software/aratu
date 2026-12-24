@@ -1,8 +1,8 @@
 # ADR-0002: Columnar Scene, with Stable Slots and Dirty Pages
 
 **Status:** Accepted
-**Date:** 2026-12-19
-**Version:** 1.0
+**Date:** 2026-12-19, amended 2026-12-24
+**Version:** 1.1
 
 ---
 
@@ -32,6 +32,11 @@ cannot cost 100,000 quads.
 - **Per-layer offset.** The layer's translation goes into a 32-byte uniform, and the vertex shader
   adds it. Scroll and pan touch no rect at all.
 - **A free slot is an empty rect**, which the vertex shader collapses.
+- **A layer fits in a line of the cache** (version 1.1). It is walked several times in a frame, to
+  place it, to look for changes and to show it, and most layers have boxes only. So the columns of
+  its boxes, pictures and glyphs are made when something is put in them. A layer takes 120 bytes and
+  took 664, and placing 180 of them that turn takes 32,000 cycles of a slow core, not 82,000
+  (MacBook M4, `examples/tiles --spin`, `--release`).
 
 Measured in the tests of `crates/aratu-render/tests/quads.rs` and in the `rects` example
 (MacBook M4, 2026-12-19):

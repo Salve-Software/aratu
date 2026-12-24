@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use aratu_render::{ChangeTracker, SceneChanges, StoreChange, SyncStats, Viewport};
 use aratu_scene::{
-    Atlas, GlyphStyle, Image, ImageStyle, Layer, LayerId, NativeViewFrame, PAGE_SLOTS, PictureRun,
-    Placement, QuadStyle, Rect, Rgba, Scene, Store, TexelRegion, Track,
+    Atlas, GlyphStyle, Image, ImageStyle, Layer, LayerId, LazyStore, NativeViewFrame, PAGE_SLOTS,
+    PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -192,7 +192,7 @@ impl Random {
 
     fn change<S: Copy + Default + PartialEq>(
         &mut self,
-        store: &mut Store<S>,
+        store: &mut LazyStore<S>,
         ids: &mut Vec<aratu_scene::SlotId<S>>,
         mut style: impl FnMut(&mut Self) -> S,
     ) {

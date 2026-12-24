@@ -1,6 +1,8 @@
 use std::time::Instant;
 
-use crate::{GlyphStyle, ImageStyle, Placement, QuadId, QuadStyle, Rect, Store, Track, Transform};
+use crate::{
+    GlyphStyle, ImageStyle, LazyStore, Placement, QuadId, QuadStyle, Rect, Track, Transform,
+};
 
 /// A native view shown inside a layer, on top of the layer's own content.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,11 +16,11 @@ pub struct NativeViewFrame {
 /// Content that moves, fades and is clipped together. Quads paint first, then pictures, then
 /// glyphs.
 pub struct Layer {
-    pub quads: Store<QuadStyle>,
-    pub pictures: Store<ImageStyle>,
-    pub glyphs: Store<GlyphStyle>,
+    pub quads: LazyStore<QuadStyle>,
+    pub pictures: LazyStore<ImageStyle>,
+    pub glyphs: LazyStore<GlyphStyle>,
     placement: Placement,
-    track: Option<Track>,
+    track: Option<Box<Track>>,
     native_view: Option<(u32, QuadId)>,
     dirty_offset: bool,
     dirty_clip: bool,
@@ -27,12 +29,14 @@ pub struct Layer {
     hit_testable: bool,
 }
 
+const _: () = assert!(size_of::<Layer>() <= 128, "a line of the cache");
+
 impl Default for Layer {
     fn default() -> Self {
         Self {
-            quads: Store::default(),
-            pictures: Store::default(),
-            glyphs: Store::default(),
+            quads: LazyStore::default(),
+            pictures: LazyStore::default(),
+            glyphs: LazyStore::default(),
             placement: Placement::default(),
             track: None,
             native_view: None,
@@ -112,12 +116,12 @@ impl Layer {
     }
 
     pub fn track(&self) -> Option<&Track> {
-        self.track.as_ref()
+        self.track.as_deref()
     }
 
     pub(crate) fn set_track(&mut self, track: Track) {
         self.place(track.last());
-        self.track = Some(track);
+        self.track = Some(Box::new(track));
         self.dirty_track = true;
     }
 
@@ -264,20 +268,23 @@ mod tests {
         assert!(!layer.take_track_change() && !layer.take_native_view_change());
 
         layer.quads.set_position(quad, 5.0, 5.0);
-        assert_eq!(flushed_rect_runs(&mut layer.quads).len(), 1);
+        assert_eq!(
+            flushed_rect_runs(layer.quads.as_mut().expect("a box")).len(),
+            1
+        );
     }
 
     #[test]
     fn moving_the_layer_changes_no_instance_data() {
         let mut layer = Layer::default();
         layer.quads.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
-        flushed_rect_runs(&mut layer.quads);
+        flushed_rect_runs(layer.quads.as_mut().expect("a box"));
         layer.quads.flush_styles(|_, _| {});
         assert!(!layer.take_offset_change());
 
         layer.set_offset([0.0, -300.0]);
         assert!(layer.is_dirty());
-        assert_eq!(flushed_rect_runs(&mut layer.quads), []);
+        assert_eq!(flushed_rect_runs(layer.quads.as_mut().expect("a box")), []);
         assert!(
             layer.offset_changed(),
             "reading leaves the change for the backend"
@@ -314,7 +321,7 @@ mod tests {
     fn quads_and_glyphs_keep_separate_slots_and_dirty_pages() {
         let mut layer = Layer::default();
         layer.quads.insert(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
-        flushed_rect_runs(&mut layer.quads);
+        flushed_rect_runs(layer.quads.as_mut().expect("a box"));
         layer.quads.flush_styles(|_, _| {});
 
         let glyph = GlyphStyle::new(0, 0, 8, 8, Rgba::WHITE);

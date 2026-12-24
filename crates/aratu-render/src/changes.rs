@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{
-    Atlas, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, NativeViewFrame, PictureRun,
-    Placement, QuadStyle, Rect, Scene, SlotRun, Store, TexelRegion, Track,
+    Atlas, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, LazyStore, NativeViewFrame,
+    PictureRun, Placement, QuadStyle, Rect, Scene, SlotRun, Store, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -363,7 +363,7 @@ impl SceneChanges {
 
     fn store<S: Pod + Default + PartialEq>(
         &mut self,
-        store: &mut Store<S>,
+        store: &mut LazyStore<S>,
         room: &mut u32,
         whole: bool,
         stats: &mut SyncStats,

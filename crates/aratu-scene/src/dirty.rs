@@ -19,6 +19,13 @@ pub struct DirtyPages {
 }
 
 impl DirtyPages {
+    pub(crate) const fn new() -> Self {
+        Self {
+            words: Vec::new(),
+            any: false,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         !self.any
     }

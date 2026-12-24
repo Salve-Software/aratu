@@ -7,6 +7,7 @@ mod glyph;
 mod hit_area;
 mod images;
 mod layer;
+mod lazy_store;
 mod picture;
 mod quad;
 mod rect;
@@ -26,6 +27,7 @@ pub use glyph::GlyphStyle;
 pub use hit_area::HitArea;
 pub use images::{Image, ImageId, Images, SharedPixels};
 pub use layer::{Layer, NativeViewFrame};
+pub use lazy_store::LazyStore;
 pub use picture::{ImageStyle, PictureRun};
 pub use quad::{Corners, QuadKind, QuadStyle};
 pub use rect::Rect;
@@ -172,7 +174,9 @@ impl Scene {
         let room = self.atlas.make_room(need, &used)?;
         if let AtlasChange::Packed(moves) = &room {
             for layer in &mut self.layers {
-                layer.glyphs.apply_moves(moves);
+                if let Some(glyphs) = layer.glyphs.as_mut() {
+                    glyphs.apply_moves(moves);
+                }
             }
         }
         Some(room)
