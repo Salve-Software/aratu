@@ -131,7 +131,8 @@ def main():
         if path.suffix == ".java":
             found.extend(check_java(path, lines))
         else:
-            found.extend(check_rust(path, lines, types[crate_of(path)]))
+            own = visibility("\n".join(lines))
+            found.extend(check_rust(path, lines, {**types[crate_of(path)], **own}))
             found.extend(check_modules(path, lines))
     for where, problem, what in found:
         print(f"{where}: {problem}: {what}")
