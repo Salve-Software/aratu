@@ -19,10 +19,10 @@ fn icon(system: &mut TextSystem, icon: Icon, size: f32) -> Paragraph {
 fn an_icon_is_a_glyph_as_large_as_its_text() {
     let mut system = TextSystem::new();
     let mut scene = Scene::new();
-    let mut half = icon(&mut system, HALF, 20.0);
+    let half = icon(&mut system, HALF, 20.0);
     assert_eq!(half.extent(), (20.0, 20.0));
     assert_eq!((half.min_width(), half.rows()), (20.0, 1));
-    assert_eq!(system.baseline_at(&mut half, None), 20.0);
+    assert_eq!(system.baseline_at(&half, None), 20.0);
 
     let [(rect, style)] = emitted(&mut system, &half, &mut scene)[..] else {
         panic!("one glyph");

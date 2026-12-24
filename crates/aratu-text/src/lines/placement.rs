@@ -1,21 +1,19 @@
-//! Places the glyphs of each row, in visual order.
-
-use std::ops::Range;
+//! Places the glyphs of a row, in visual order.
 
 use aratu_scene::Rgba;
 
+use super::shaped_row::ShapedRow;
 use super::{Lines, Row};
 use crate::Align;
 use crate::fonts::Fonts;
 use crate::glyph_cache::GlyphKey;
 use crate::spans::{Decoration, Span};
-use crate::words::Glyph;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PlacedGlyph {
     pub row: usize,
     pub baseline: i32,
-    pub glyph: usize,
+    pub byte: usize,
     pub key: GlyphKey,
     pub left: i32,
     pub down: i32,
@@ -48,129 +46,74 @@ pub(crate) struct RowAlignment {
     pub width: Option<f32>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct DirectionRun {
-    pub(super) glyphs: Range<usize>,
-    pub(super) byte: usize,
-    level: u8,
-}
-
-impl DirectionRun {
-    pub(super) fn is_rtl(&self) -> bool {
-        self.level % 2 == 1
-    }
-}
-
 pub(crate) fn baseline(line_height: f32, (ascent, descent): (f32, f32)) -> f32 {
     (line_height - (ascent + descent)) / 2.0 + ascent
 }
 
+impl ShapedRow {
+    pub(crate) fn extremes(&self, size: f32, fonts: &Fonts) -> (f32, f32) {
+        let mut ascent = 0.0_f32;
+        let mut descent = 0.0_f32;
+        let mut last = None;
+        for glyph in &self.glyphs {
+            if last.replace(glyph.font) != Some(glyph.font) {
+                let font = fonts.instance(glyph.font);
+                ascent = ascent.max(size * font.ascent);
+                descent = descent.max(size * font.descent);
+            }
+        }
+        (ascent, descent)
+    }
+}
+
 impl Lines {
-    pub(crate) fn place_rows(
+    pub(crate) fn place_row(
         &self,
-        rows: Range<usize>,
+        index: usize,
+        shaped: &ShapedRow,
         across: RowAlignment,
-        line_height: f32,
-        scale: f32,
+        [line_height, scale]: [f32; 2],
         fonts: &Fonts,
         mut place: impl FnMut(PlacedGlyph),
     ) {
         let size = self.size;
-        let first = rows.start;
-        for (at, row) in (first..).zip(&self.rows[rows]) {
-            let top = at as f32 * line_height;
-            let baseline = baseline(line_height, self.row_extremes(row, fonts));
-            let baseline = ((top + baseline) * scale).round() as i32;
-            let mut x = self.row_left(row, across);
-            let mut put = |(number, glyph): (usize, &Glyph)| {
+        let row = &self.rows[index];
+        let top = index as f32 * line_height;
+        let baseline = baseline(line_height, shaped.extremes(size, fonts));
+        let baseline = ((top + baseline) * scale).round() as i32;
+        let mut x = self.row_left(row, across);
+        for run in &shaped.runs {
+            let glyphs = &shaped.glyphs[run.glyphs.clone()];
+            let is_rtl = run.is_rtl();
+            let mut byte = run.byte;
+            if is_rtl {
+                byte += glyphs
+                    .iter()
+                    .map(|glyph| usize::from(glyph.bytes))
+                    .sum::<usize>();
+            }
+            for at in 0..glyphs.len() {
+                let glyph = &glyphs[if is_rtl { glyphs.len() - 1 - at } else { at }];
+                let bytes = usize::from(glyph.bytes);
+                byte -= if is_rtl { bytes } else { 0 };
                 let [right, up] = glyph.offset();
                 let drawn = fonts.drawn_size(glyph.font, size) * scale;
                 let (key, left) = GlyphKey::new(glyph, drawn, (x + size * right) * scale, scale);
                 let from = x;
                 x += size * glyph.advance;
                 place(PlacedGlyph {
-                    row: at,
+                    row: index,
                     baseline,
-                    glyph: number,
+                    byte,
                     key,
                     left,
                     down: (-size * up * scale).round() as i32,
                     from,
                     to: x,
                 });
-            };
-            let ellipsis = if row.ellipsis {
-                self.ellipsis.as_slice()
-            } else {
-                &[]
-            };
-            let past = row.glyphs.end;
-            let ellipsis = ellipsis.iter().map(|glyph| (past, glyph));
-            if self.level_runs.is_empty() {
-                let glyphs = row.glyphs.clone().zip(&self.glyphs[row.glyphs.clone()]);
-                glyphs.chain(ellipsis).for_each(put);
-                continue;
-            }
-            if row.rtl {
-                ellipsis.clone().for_each(&mut put);
-            }
-            for run in self.direction_runs(row) {
-                let glyphs = self.glyphs[run.glyphs.clone()].iter();
-                let numbered = run.glyphs.clone().zip(glyphs);
-                if run.is_rtl() {
-                    numbered.rev().for_each(&mut put);
-                } else {
-                    numbered.for_each(&mut put);
-                }
-            }
-            if !row.rtl {
-                ellipsis.for_each(&mut put);
+                byte += if is_rtl { 0 } else { bytes };
             }
         }
-    }
-
-    pub(super) fn direction_runs(&self, row: &Row) -> Vec<DirectionRun> {
-        let Range { start, end } = row.glyphs;
-        let mut solid = end;
-        while solid > start && self.is_blank(solid - 1) {
-            solid -= 1;
-        }
-        let mut runs: Vec<DirectionRun> = Vec::new();
-        let mut byte = row.start as usize;
-        let mut add = |glyphs: Range<usize>, level: u8| {
-            if glyphs.is_empty() {
-                return;
-            }
-            let bytes = self.glyphs[glyphs.clone()].iter();
-            let from = byte;
-            byte += bytes.map(|glyph| usize::from(glyph.bytes)).sum::<usize>();
-            match runs.last_mut() {
-                Some(last) if last.level == level => last.glyphs.end = glyphs.end,
-                _ => runs.push(DirectionRun {
-                    glyphs,
-                    byte: from,
-                    level,
-                }),
-            }
-        };
-        let mut at = start;
-        let first = self
-            .level_runs
-            .partition_point(|level_runs| level_runs.to as usize <= at);
-        for level_runs in &self.level_runs[first..] {
-            let [from, to] = [level_runs.from, level_runs.to].map(|glyph| glyph as usize);
-            if from >= solid {
-                break;
-            }
-            let (from, to) = (from.max(at), to.min(solid));
-            add(at..from, 0);
-            add(from..to, level_runs.level);
-            at = to;
-        }
-        add(at..solid, 0);
-        add(solid..end, u8::from(row.rtl));
-        reorder_visually(&mut runs);
-        runs
     }
 
     pub(super) fn row_left(&self, row: &Row, RowAlignment { align, width }: RowAlignment) -> f32 {
@@ -182,35 +125,6 @@ impl Lines {
             (Align::Start, false) | (Align::End, true) => 0.0,
             (Align::Center, _) => left() / 2.0,
             (Align::Start, true) | (Align::End, false) => left(),
-        }
-    }
-
-    pub(super) fn row_extremes(&self, row: &Row, fonts: &Fonts) -> (f32, f32) {
-        let ellipsis = if row.ellipsis {
-            self.ellipsis.as_slice()
-        } else {
-            &[]
-        };
-        let glyphs = self.glyphs[row.glyphs.clone()].iter().chain(ellipsis);
-        let (mut extremes, mut last) = ((0.0_f32, 0.0_f32), None);
-        for glyph in glyphs {
-            if last.replace(glyph.font) != Some(glyph.font) {
-                let cut = fonts.instance(glyph.font);
-                extremes.0 = extremes.0.max(self.size * cut.ascent);
-                extremes.1 = extremes.1.max(self.size * cut.descent);
-            }
-        }
-        extremes
-    }
-}
-
-fn reorder_visually(runs: &mut [DirectionRun]) {
-    let highest = runs.iter().map(|run| run.level).max();
-    for level in (1..=highest.unwrap_or(0)).rev() {
-        for runs in runs.chunk_by_mut(|one, next| (one.level >= level) == (next.level >= level)) {
-            if runs[0].level >= level {
-                runs.reverse();
-            }
         }
     }
 }

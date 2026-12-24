@@ -14,6 +14,7 @@ mod style;
 mod system;
 #[cfg(test)]
 mod tests;
+mod typesetter;
 mod words;
 
 pub use aratu_fonts::FontFamily;

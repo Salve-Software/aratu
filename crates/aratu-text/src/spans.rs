@@ -27,18 +27,10 @@ impl Span {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Spans {
-    pub all: Vec<(usize, Span)>,
-    pub ends: Vec<u32>,
-}
-
-impl Spans {
-    pub(crate) fn at_glyph(&self, glyph: usize) -> Option<&Span> {
-        let at = self.ends.partition_point(|end| *end as usize <= glyph);
-        let (_, span) = self.all.get(at).or(self.all.last())?;
-        Some(span)
-    }
+pub(crate) fn span_at(spans: &[(usize, Span)], byte: usize) -> Option<&Span> {
+    let at = spans.partition_point(|(end, _)| *end <= byte);
+    let (_, span) = spans.get(at).or(spans.last())?;
+    Some(span)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

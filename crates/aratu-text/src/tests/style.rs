@@ -61,7 +61,7 @@ fn tabular_figures_are_all_as_wide() {
 fn each_weight_shapes_a_word_of_its_own() {
     let mut system = TextSystem::new();
     system.paragraph("crab", STYLE);
-    let known = system.words.len();
+    let known = system.typesetter.get_mut().words.len();
 
     system.paragraph(
         "crab",
@@ -71,7 +71,7 @@ fn each_weight_shapes_a_word_of_its_own() {
         },
     );
 
-    assert_eq!(system.words.len(), known + 1);
+    assert_eq!(system.typesetter.get_mut().words.len(), known + 1);
 }
 
 #[test]

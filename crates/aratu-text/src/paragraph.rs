@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ops::Range;
 
 use aratu_scene::Rgba;
@@ -5,8 +6,9 @@ use aratu_scene::Rgba;
 use crate::icons::Icon;
 use crate::lines::Lines;
 use crate::lines::placement::RowAlignment;
-use crate::spans::Spans;
+use crate::spans::Span;
 use crate::style::{Align, TextStyle};
+use crate::words::StyleRun;
 
 /// A caret position. At a row break, `upstream` means the end of the row before.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -24,13 +26,19 @@ impl From<usize> for Position {
     }
 }
 
+pub(crate) struct Content {
+    pub(crate) text: Cow<'static, str>,
+    pub(crate) style: TextStyle,
+    pub(crate) icon: Option<Icon>,
+    pub(crate) spans: Vec<(usize, Span)>,
+    pub(crate) font_style: u16,
+    pub(crate) style_runs: Vec<StyleRun>,
+}
+
 /// A text already laid out, which can be measured and emitted without laying it out again.
 pub struct Paragraph {
-    pub(crate) text: String,
-    pub(crate) style: TextStyle,
+    pub(crate) content: Content,
     pub(crate) width: Option<f32>,
-    pub(crate) icon: Option<Icon>,
-    pub(crate) spans: Spans,
     pub(crate) lines: Lines,
     pub(crate) change: Change,
 }
@@ -60,26 +68,34 @@ impl Paragraph {
     /// Creates an empty paragraph.
     pub fn new(style: TextStyle) -> Self {
         Self {
-            text: String::new(),
-            style,
+            content: Content {
+                text: Cow::Borrowed(""),
+                style,
+                icon: None,
+                spans: Vec::new(),
+                font_style: 0,
+                style_runs: Vec::new(),
+            },
             width: None,
-            icon: None,
-            spans: Spans::default(),
             lines: Lines::default(),
             change: Change::All,
         }
     }
 
+    /// Returns the text, which is empty when there is an icon in its place.
     pub fn text(&self) -> &str {
-        &self.text
+        match self.content.icon {
+            Some(_) => "",
+            None => &self.content.text,
+        }
     }
 
     pub fn has_spans(&self) -> bool {
-        !self.spans.all.is_empty()
+        !self.content.spans.is_empty()
     }
 
     pub fn icon(&self) -> Option<Icon> {
-        self.icon
+        self.content.icon
     }
 
     /// Returns the rows that changed since the last call. A new width alone does not count.
@@ -87,37 +103,31 @@ impl Paragraph {
         std::mem::take(&mut self.change)
     }
 
-    pub(crate) fn wrap(&mut self) {
-        if self.lines.wrap(self.width) {
-            self.change = Change::All;
-        }
-    }
-
     /// Returns the width the rows are aligned in, or `None` when they all start at the left.
     pub fn alignment_width(&self) -> Option<f32> {
-        let from_left = self.style.align == Align::Start && !self.lines.has_rtl();
+        let from_left = self.content.style.align == Align::Start && !self.lines.has_rtl();
         self.width.filter(|_| !from_left)
     }
 
     pub(crate) fn alignment(&self) -> RowAlignment {
         RowAlignment {
-            align: self.style.align,
+            align: self.content.style.align,
             width: self.width,
         }
     }
 
     /// Returns the font size in points.
     pub fn font_size(&self) -> f32 {
-        self.style.size
+        self.content.style.size
     }
 
     pub fn style(&self) -> TextStyle {
-        self.style
+        self.content.style
     }
 
     /// Returns the height of a row in points.
     pub fn line_height(&self) -> f32 {
-        self.style.line_height
+        self.content.style.line_height
     }
 
     /// Returns the number of rows.
@@ -126,12 +136,12 @@ impl Paragraph {
     }
 
     pub fn color(&self) -> Rgba {
-        self.style.color
+        self.content.style.color
     }
 
     /// Sets the color of the glyphs emitted from now on.
     pub fn set_color(&mut self, color: Rgba) {
-        self.style.color = color;
+        self.content.style.color = color;
     }
 
     /// Returns the width of the widest word, the least that breaks no word.
@@ -140,7 +150,16 @@ impl Paragraph {
     }
 
     pub fn extent(&self) -> (f32, f32) {
-        let height = self.lines.rows() as f32 * self.style.line_height;
+        let height = self.lines.rows() as f32 * self.line_height();
         (self.lines.width(), height)
+    }
+
+    /// Returns the memory of its text and its layout.
+    pub fn byte_size(&self) -> usize {
+        let text = match &self.content.text {
+            Cow::Owned(text) => text.capacity(),
+            Cow::Borrowed(_) => 0,
+        };
+        text + self.lines.byte_size()
     }
 }

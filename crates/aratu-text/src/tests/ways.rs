@@ -208,10 +208,10 @@ fn a_tab_goes_to_the_next_stop() {
 fn a_word_is_shaped_for_the_way_it_runs() {
     let mut system = with_every_font();
     system.paragraph("(a", STYLE);
-    let known = system.words.len();
+    let known = system.typesetter.get_mut().words.len();
     system.paragraph("שלום (", STYLE);
     let alone = system.paragraph("(", STYLE);
     let turned = system.paragraph("ש(", STYLE);
-    assert!(system.words.len() > known);
+    assert!(system.typesetter.get_mut().words.len() > known);
     assert!(alone.extent().0 > 0.0 && turned.extent().0 > alone.extent().0);
 }

@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
+use super::shaped_row::clusters;
 use super::{Line, Lines, Row, Word};
-use crate::fonts::Fonts;
-use crate::words::Glyph;
+use crate::words::Shaper;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct LimitRange {
@@ -62,49 +62,123 @@ pub(super) fn widest(rows: &[Row]) -> f32 {
     rows.iter().fold(0.0, |widest, row| widest.max(row.width))
 }
 
-impl Lines {
-    pub(crate) fn wrap(&mut self, width: Option<f32>) -> bool {
-        self.limit = limit_for(width);
-        let broken = !self.rows.is_empty() && self.valid_limits.contains(self.limit);
-        if !broken {
-            let mut rows = std::mem::take(&mut self.rows);
-            rows.clear();
-            self.rebreak(0..self.lines.len(), &mut rows);
-            if self.ellipsize(self.limit, &mut rows) {
-                self.valid_limits = LimitRange::exactly(self.limit);
-            }
-            self.rows = rows;
+#[derive(Clone, Copy)]
+struct Place {
+    byte: u32,
+    word: u32,
+    skipped: u32,
+}
+
+impl Place {
+    fn after(self, word: Word) -> Self {
+        Self {
+            byte: self.byte - self.skipped + word.bytes(),
+            word: self.word + 1,
+            skipped: 0,
         }
-        !broken
+    }
+}
+
+#[derive(Clone, Copy)]
+struct OpenRow {
+    start: Place,
+    taken: f32,
+    before_blank: Option<(u32, f32)>,
+    limit: f32,
+    valid_limits: LimitRange,
+}
+
+impl OpenRow {
+    fn new(start: Place, limit: f32) -> Self {
+        Self {
+            start,
+            taken: 0.0,
+            before_blank: None,
+            limit,
+            valid_limits: LimitRange::default(),
+        }
     }
 
-    pub(super) fn rebreak(&mut self, lines: Range<usize>, rows: &mut Vec<Row>) {
+    fn fits(&mut self, width: f32) -> bool {
+        self.valid_limits.fits(width, self.limit)
+    }
+
+    fn end(&self, to: u32, width: f32, line: &Line, rows: &mut Vec<Row>) {
+        if self.start.byte < to {
+            rows.push(Row {
+                start: self.start.byte,
+                end: to,
+                word: self.start.word,
+                skipped: self.start.skipped,
+                width,
+                ellipsis: false,
+                rtl: line.rtl,
+            });
+        }
+    }
+}
+
+impl Lines {
+    fn holds_at(&self, limit: f32) -> bool {
+        !self.rows.is_empty() && self.valid_limits.contains(limit)
+    }
+
+    pub(crate) fn keeps_rows_at(&mut self, width: Option<f32>) -> bool {
+        self.limit = limit_for(width);
+        self.holds_at(self.limit)
+    }
+
+    pub(crate) fn wrap(&mut self, shaper: &mut Shaper) {
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.clear();
+        self.rebreak(0..self.lines.len(), shaper, &mut rows);
+        if self.ellipsize(self.limit, shaper, &mut rows) {
+            self.valid_limits = LimitRange::exactly(self.limit);
+        }
+        self.rows = rows;
+    }
+
+    pub(super) fn rebreak(
+        &mut self,
+        lines: Range<usize>,
+        shaper: &mut Shaper,
+        rows: &mut Vec<Row>,
+    ) {
         for line in lines {
-            self.lines[line].valid_limits = self.break_line(line, self.limit, rows);
+            self.lines[line].valid_limits = self.break_line(line, self.limit, shaper, rows);
         }
         let valid_limits = self.lines.iter().map(|line| line.valid_limits);
         self.valid_limits = valid_limits.fold(LimitRange::default(), LimitRange::intersect);
     }
 
-    pub(crate) fn size_at(&mut self, width: Option<f32>, scratch: &mut Vec<Row>) -> (f32, usize) {
+    pub(crate) fn known_size_at(&self, width: Option<f32>) -> Option<(f32, usize)> {
         let limit = limit_for(width);
-        let cut = (self.max_lines).is_some_and(|most| self.lines.len() > most.max(1) as usize);
-        if self.unwrapped_width <= limit && !cut {
-            return (self.unwrapped_width, self.lines.len());
+        let is_cut = (self.max_lines).is_some_and(|most| self.lines.len() > most.max(1) as usize);
+        if self.unwrapped_width <= limit && !is_cut {
+            return Some((self.unwrapped_width, self.lines.len()));
         }
-        if !self.rows.is_empty() && self.valid_limits.contains(limit) {
-            return (self.width(), self.rows.len());
+        if self.holds_at(limit) {
+            return Some((self.width(), self.rows.len()));
         }
-        let mut known = self.measured.iter().flatten();
-        if let Some(known) = known.find(|known| known.valid_limits.contains(limit)) {
-            return (known.width, known.rows as usize);
-        }
+        let mut measured = self.measured.iter().flatten();
+        let known = measured.find(|known| known.valid_limits.contains(limit))?;
+        Some((known.width, known.rows as usize))
+    }
+
+    pub(crate) fn measure_at(
+        &mut self,
+        width: Option<f32>,
+        shaper: &mut Shaper,
+        scratch: &mut Vec<Row>,
+    ) -> (f32, usize) {
+        let limit = limit_for(width);
         scratch.clear();
         let mut valid_limits = LimitRange::default();
         for line in 0..self.lines.len() {
-            valid_limits = valid_limits.intersect(self.break_line(line, limit, scratch));
+            let valid_for_line = self.break_line(line, limit, shaper, scratch);
+            valid_limits = valid_limits.intersect(valid_for_line);
         }
-        if self.ellipsize(limit, scratch) {
+        if self.ellipsize(limit, shaper, scratch) {
             valid_limits = LimitRange::exactly(limit);
         }
         let measured = Measurement {
@@ -116,117 +190,161 @@ impl Lines {
         (measured.width, scratch.len())
     }
 
-    pub(crate) fn first_row_extremes(
+    pub(crate) fn first_row_at(
         &self,
         width: Option<f32>,
-        fonts: &Fonts,
+        shaper: &mut Shaper,
         scratch: &mut Vec<Row>,
-    ) -> Option<(f32, f32)> {
+    ) -> Option<Row> {
         let limit = limit_for(width);
-        scratch.clear();
-        if self.rows.is_empty() || !self.valid_limits.contains(limit) {
-            self.break_line(0, limit, scratch);
+        if self.holds_at(limit) {
+            return self.rows.first().copied();
         }
-        let row = scratch.first().or(self.rows.first())?;
-        (!row.glyphs.is_empty()).then(|| self.row_extremes(row, fonts))
+        scratch.clear();
+        self.break_line(0, limit, shaper, scratch);
+        scratch.first().copied()
     }
 
-    fn break_line(&self, line: usize, limit: f32, rows: &mut Vec<Row>) -> LimitRange {
-        let Line {
-            start,
-            end,
-            width,
-            unbroken_width: whole,
-            rtl,
-            ..
-        } = self.lines[line];
-        if whole > limit {
-            return self.break_words(line, limit, rows);
+    fn break_line(
+        &self,
+        line: usize,
+        limit: f32,
+        shaper: &mut Shaper,
+        rows: &mut Vec<Row>,
+    ) -> LimitRange {
+        let word = self.first_word(line) as u32;
+        let line = &self.lines[line];
+        if line.unbroken_width > limit {
+            return self.break_words(line, word, limit, shaper, rows);
         }
-        let first = self.words_before(line);
         rows.push(Row {
-            start,
-            glyphs: self.glyph_start(first)..self.glyph_start(end as usize),
-            width,
+            start: line.start,
+            end: line.start + line.length,
+            word,
+            skipped: 0,
+            width: line.width,
             ellipsis: false,
-            rtl,
+            rtl: line.rtl,
         });
         LimitRange {
-            from: whole,
+            from: line.unbroken_width,
             ..LimitRange::default()
         }
     }
 
-    fn break_words(&self, line: usize, limit: f32, rows: &mut Vec<Row>) -> LimitRange {
-        let first = self.words_before(line);
-        let Line {
-            start, end, rtl, ..
-        } = self.lines[line];
-        let before = rows.len();
-        let mut end_row = |(from, start): (usize, u32), to: usize, width: f32| {
-            if from < to {
-                rows.push(Row {
-                    start,
-                    glyphs: from..to,
-                    width,
-                    ellipsis: false,
-                    rtl,
-                });
-            }
+    fn break_words(
+        &self,
+        line: &Line,
+        first: u32,
+        limit: f32,
+        shaper: &mut Shaper,
+        rows: &mut Vec<Row>,
+    ) -> LimitRange {
+        let mut next = Place {
+            byte: line.start,
+            word: first,
+            skipped: 0,
         };
-        let mut valid_limits = LimitRange::default();
-        let first_glyph = self.glyph_start(first);
-        let mut next = (first_glyph, start);
-        let mut row = next;
-        let mut taken = 0.0_f32;
-        let mut before_blank = None;
-        for word in &self.words[first..end as usize] {
-            let Word { width, blank, .. } = *word;
-            let at = std::mem::replace(&mut next, (word.end as usize, word.byte));
-            let needed = if blank { taken } else { taken + width };
-            if valid_limits.fits(needed, limit) {
-                before_blank = blank.then_some((at.0, taken));
-                taken += width;
-                continue;
-            }
-            let whole = valid_limits.fits(width, limit);
-            if taken > 0.0 {
-                let without_blank = before_blank.filter(|_| whole);
-                let (to, width) = without_blank.unwrap_or((at.0, taken));
-                let to = if to == first_glyph { at.0 } else { to };
-                end_row(row, to, width);
-                (row, taken) = (at, 0.0);
-            }
-            before_blank = None;
-            if whole {
-                (row, taken) = if blank { (next, 0.0) } else { (at, width) };
-                continue;
-            }
-            let mut byte = at.1;
-            for glyph in at.0..next.0 {
-                let advance = self.size * self.glyphs[glyph].advance;
-                if !valid_limits.fits(taken + advance, limit) {
-                    end_row(row, glyph, taken);
-                    (row, taken) = ((glyph, byte), 0.0);
-                }
-                taken += advance;
-                byte += u32::from(self.glyphs[glyph].bytes);
+        let mut open = OpenRow::new(next, limit);
+        for word in &self.words[first as usize..line.end_word as usize] {
+            let at = next;
+            next = at.after(*word);
+            let needed = if word.is_blank() {
+                open.taken
+            } else {
+                open.taken + word.width
+            };
+            if open.fits(needed) {
+                open.before_blank = if word.is_blank() {
+                    Some((at.byte, open.taken))
+                } else {
+                    word.before_space(at.byte, needed)
+                };
+                open.taken += self.advance(*word);
+            } else {
+                open = self.overflow(open, *word, at, line, shaper, rows);
             }
         }
-        end_row(row, next.0, taken);
-        if rows.len() == before {
-            rows.push(Row {
-                start,
-                glyphs: row.0..row.0,
-                width: 0.0,
-                ellipsis: false,
-                rtl,
-            });
-        }
-        valid_limits
+        open.end(next.byte, open.taken, line, rows);
+        open.valid_limits
     }
 
-    fn ellipsize(&self, limit: f32, rows: &mut Vec<Row>) -> bool {
+    fn overflow(
+        &self,
+        mut open: OpenRow,
+        word: Word,
+        at: Place,
+        line: &Line,
+        shaper: &mut Shaper,
+        rows: &mut Vec<Row>,
+    ) -> OpenRow {
+        let fits_alone = open.fits(word.width);
+        if open.taken > 0.0 {
+            let without_blank = open.before_blank.filter(|_| fits_alone);
+            let (to, width) = without_blank.unwrap_or((at.byte, open.taken));
+            open.end(
+                if to == line.start { at.byte } else { to },
+                width,
+                line,
+                rows,
+            );
+            open.start = at;
+            open.taken = 0.0;
+        }
+        open.before_blank = None;
+        if !fits_alone {
+            return self.break_clusters(open, word, at, line, shaper, rows);
+        }
+        if word.is_blank() {
+            open.start = at.after(word);
+            return open;
+        }
+        open.start = at;
+        open.before_blank = word.before_space(at.byte, word.width);
+        open.taken = self.advance(word);
+        open
+    }
+
+    #[inline(never)]
+    fn break_clusters(
+        &self,
+        mut open: OpenRow,
+        word: Word,
+        at: Place,
+        line: &Line,
+        shaper: &mut Shaper,
+        rows: &mut Vec<Row>,
+    ) -> OpenRow {
+        let mut glyphs = Vec::new();
+        self.shape_word(word, at.byte as usize, shaper, &mut glyphs);
+        let mut cluster = at;
+        for (bytes, advance) in clusters(&glyphs) {
+            let width = self.size * advance;
+            if !open.fits(open.taken + width) {
+                open.end(cluster.byte, open.taken, line, rows);
+                open.start = cluster;
+                open.taken = 0.0;
+            }
+            open.taken += width;
+            cluster.byte += bytes as u32;
+            cluster.skipped += bytes as u32;
+        }
+        if !word.has_space() {
+            return open;
+        }
+        if open.fits(open.taken) {
+            open.before_blank = Some((cluster.byte, open.taken));
+            open.taken += self.space_width;
+            return open;
+        }
+        open.end(cluster.byte, open.taken, line, rows);
+        let fits_alone = open.fits(self.space_width);
+        open.start = if fits_alone { at.after(word) } else { cluster };
+        open.taken = if fits_alone { 0.0 } else { self.space_width };
+        open
+    }
+
+    fn ellipsize(&self, limit: f32, shaper: &mut Shaper, rows: &mut Vec<Row>) -> bool {
         let Some(keep) = self.max_lines.map(|lines| lines.max(1) as usize) else {
             return false;
         };
@@ -234,29 +352,40 @@ impl Lines {
             return false;
         }
         rows.truncate(keep);
-        let size = self.size;
-        let across = |glyphs: &[Glyph]| {
-            let widths = glyphs.iter().map(|glyph| size * glyph.advance);
-            widths.fold(0.0_f32, |sum, width| sum + width)
-        };
-        let ellipsis = across(&self.ellipsis);
         let last = rows.last_mut().expect("at least one row is kept");
-        let mut kept = last.glyphs.start;
-        let mut taken = 0.0_f32;
-        for glyph in last.glyphs.clone() {
-            taken += size * self.glyphs[glyph].advance;
-            if taken + ellipsis > limit {
-                break;
-            }
-            kept = glyph + 1;
-        }
-        while kept > last.glyphs.start && self.is_blank(kept - 1) {
-            kept -= 1;
-        }
-        last.glyphs.end = kept;
-        last.width = across(&self.glyphs[last.glyphs.clone()]) + ellipsis;
+        let (end, width) = self.cut_before_ellipsis(last, limit, shaper);
+        last.end = end as u32;
+        last.width = width + self.ellipsis_width;
         last.ellipsis = true;
         true
+    }
+
+    fn cut_before_ellipsis(&self, row: &Row, limit: f32, shaper: &mut Shaper) -> (usize, f32) {
+        let mut kept = (row.start as usize, 0.0);
+        let mut taken = 0.0_f32;
+        let mut glyphs = Vec::new();
+        for (word, bytes) in self.words_of(row) {
+            glyphs.clear();
+            self.shape_word(word, bytes.start, shaper, &mut glyphs);
+            let mut byte = bytes.start;
+            for (length, advance) in clusters(&glyphs) {
+                byte += length;
+                if byte <= row.start as usize {
+                    continue;
+                }
+                taken += self.size * advance;
+                if taken + self.ellipsis_width > limit || byte > row.end as usize {
+                    return kept;
+                }
+                if !word.is_blank() {
+                    kept = (byte, taken);
+                }
+            }
+            if word.has_space() {
+                taken += self.space_width;
+            }
+        }
+        kept
     }
 }
 

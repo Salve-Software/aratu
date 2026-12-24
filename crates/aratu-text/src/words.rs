@@ -1,6 +1,7 @@
-//! A cache of shaped words, bounded by dropping the older of two generations.
+//! Shapes the words of a text, and keeps the last ones in a cache.
 
-use std::hash::Hasher;
+use std::hash::{Hash, Hasher};
+use std::ops::Range;
 
 use harfrust::Script;
 use rustc_hash::{FxHashMap, FxHasher};
@@ -62,18 +63,23 @@ fn to_offset_units(offset: [f32; 2]) -> [i16; 2] {
     offset.map(|by| (by * OFFSET_UNITS).round() as i16)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct StyleRun {
     pub end: usize,
     pub style: u16,
     pub icon: Option<(u16, u16)>,
 }
 
+pub(crate) const NO_GLYPH: u16 = u16::MAX;
+const ELLIPSIS: &str = "\u{2026}";
+
 pub(crate) struct Shaper<'a> {
+    pub text: &'a str,
     pub fonts: &'a mut Fonts,
     pub words: &'a mut WordCache,
     pub styles: &'a [FontStyle],
     pub style_runs: &'a [StyleRun],
+    pub base_style: u16,
     pub style_index: u16,
     pub size: f32,
     pub tracking: f32,
@@ -87,121 +93,152 @@ impl<'a> Shaper<'a> {
         &self.styles[usize::from(self.style_index)]
     }
 
-    pub(crate) fn set_style(&mut self, style_index: u16) {
+    fn set_style(&mut self, style_index: u16) {
         if self.style_index != style_index {
-            (self.style_index, self.space) = (style_index, None);
-            self.tracking =
-                self.fonts.tracking(self.style().fonts[0], self.size) + self.letter_spacing;
+            self.style_index = style_index;
+            self.space = None;
+            let own = self.fonts.tracking(self.style().fonts[0], self.size);
+            self.tracking = own + self.letter_spacing;
         }
     }
 
     fn enter_run_at(&mut self, byte: usize) -> Option<StyleRun> {
-        while let [first, _, ..] = self.style_runs
-            && first.end <= byte
-        {
-            self.style_runs = &self.style_runs[1..];
-        }
-        let run = *self.style_runs.first()?;
+        let last = self.style_runs.last()?;
+        let at = (self.style_runs).partition_point(|run| run.end <= byte);
+        let run = *self.style_runs.get(at).unwrap_or(last);
         self.set_style(run.style);
         Some(run)
     }
 
-    pub(crate) fn append_at(
-        &mut self,
-        at: usize,
-        word: &str,
-        rtl: bool,
-        out: &mut Vec<Glyph>,
-    ) -> f32 {
+    pub(crate) fn measure(&mut self, bytes: Range<usize>, rtl: bool) -> f32 {
+        let text = self.text;
         if self.style_runs.is_empty() {
-            return self.append(word, rtl, out);
+            return self.measure_word(&text[bytes], rtl);
         }
-        let (mut at, mut rest, mut width) = (at, word, 0.0);
-        while !rest.is_empty()
-            && let Some(StyleRun { end, icon, .. }) = self.enter_run_at(at)
-        {
-            let left = end.checked_sub(at).filter(|left| *left > 0);
-            let left = left.map_or(rest.len(), |left| left.min(rest.len()));
-            let (part, after) = rest.split_at(left);
-            width += match icon {
-                Some(icon) => {
-                    out.push(Glyph::em_wide(icon, part.len()));
-                    self.size
-                }
-                None => self.append(part, rtl, out),
-            };
-            (at, rest) = (at + left, after);
-        }
-        width
-    }
-
-    pub(crate) fn append_space_at(&mut self, at: usize, out: &mut Vec<Glyph>) -> f32 {
-        if !self.style_runs.is_empty() {
-            self.enter_run_at(at);
-        }
-        self.append_space(out)
-    }
-
-    pub(crate) fn append(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) -> f32 {
-        let style = 2 * self.style_index + u16::from(rtl);
-        let hash = hash_word(style, word);
-        let cached = self.words.young.find(hash, style, word);
-        let cached = cached.unwrap_or_else(|| self.cache_word(hash, style, word, rtl));
-        self.misses_glyphs |= cached.misses_glyphs;
-        let glyphs = self.words.young.glyphs(cached).iter();
         let mut width = 0.0;
-        let mut add = |glyph: Glyph| {
-            width += self.size * glyph.advance;
-            glyph
-        };
+        self.each_part(bytes, |shaper, part, icon| {
+            width += match icon {
+                Some(_) => shaper.size,
+                None => shaper.measure_word(part, rtl),
+            };
+        });
+        width
+    }
+
+    pub(crate) fn shape(&mut self, bytes: Range<usize>, rtl: bool, out: &mut Vec<Glyph>) {
+        let text = self.text;
+        if self.style_runs.is_empty() {
+            return self.shape_word(&text[bytes], rtl, out);
+        }
+        self.each_part(bytes, |shaper, part, icon| match icon {
+            Some(icon) => out.push(Glyph::em_wide(icon, part.len())),
+            None => shaper.shape_word(part, rtl, out),
+        });
+    }
+
+    fn each_part(
+        &mut self,
+        bytes: Range<usize>,
+        mut each: impl FnMut(&mut Self, &'a str, Option<(u16, u16)>),
+    ) {
+        let text = self.text;
+        let mut at = bytes.start;
+        while at < bytes.end
+            && let Some(run) = self.enter_run_at(at)
+        {
+            let end = if run.end > at { run.end } else { bytes.end };
+            let part = &text[at..end.min(bytes.end)];
+            each(self, part, run.icon);
+            at += part.len();
+        }
+    }
+
+    pub(crate) fn measure_space(&mut self, at: usize) -> f32 {
+        let space = self.space_at(at);
+        space.map_or(0.0, |space| self.size * space.advance)
+    }
+
+    pub(crate) fn space_at(&mut self, at: usize) -> Option<Glyph> {
+        self.enter_run_at(at);
+        if self.space.is_none() {
+            let cached = self.find_word(" ", false);
+            let space = self.words.young.glyphs(cached).first();
+            self.space = space.map(|space| Glyph {
+                id: NO_GLYPH,
+                ..self.spaced(space)
+            });
+        }
+        self.space
+    }
+
+    pub(crate) fn measure_ellipsis(&mut self) -> f32 {
+        self.set_style(self.base_style);
+        self.measure_word(ELLIPSIS, false)
+    }
+
+    pub(crate) fn shape_ellipsis(&mut self, out: &mut Vec<Glyph>) {
+        self.set_style(self.base_style);
+        self.shape_word(ELLIPSIS, false, out);
+    }
+
+    fn find_word(&mut self, word: &str, rtl: bool) -> CachedWord {
+        let key = WordKey::new(2 * self.style_index + u16::from(rtl), word);
+        let cached = self.words.young.find(key, word);
+        let cached = cached.unwrap_or_else(|| self.cache_word(key, word, rtl));
+        self.misses_glyphs |= cached.misses_glyphs;
+        cached
+    }
+
+    fn measure_word(&mut self, word: &str, rtl: bool) -> f32 {
+        let cached = self.find_word(word, rtl);
         if cached.uses_first_font {
-            out.extend(glyphs.map(|glyph| add(glyph.with_spacing(self.tracking))));
-            return width;
+            return self.size * (cached.advance + cached.spaced * self.tracking);
         }
-        let own = self.styles[usize::from(self.style_index)].fonts[0];
-        out.extend(glyphs.map(|glyph| {
-            if glyph.font == own {
-                add(glyph.with_spacing(self.tracking))
-            } else {
-                add(glyph
-                    .positioned(self.fonts, self.size)
-                    .with_spacing(self.letter_spacing))
-            }
-        }));
-        width
+        let glyphs = self.words.young.glyphs(cached).iter();
+        glyphs.fold(0.0, |width, glyph| {
+            width + self.size * self.spaced(glyph).advance
+        })
     }
 
-    pub(crate) fn append_space(&mut self, out: &mut Vec<Glyph>) -> f32 {
-        if let Some(space) = self.space {
-            out.push(space);
-            return self.size * space.advance;
+    fn shape_word(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) {
+        let cached = self.find_word(word, rtl);
+        let glyphs = self.words.young.glyphs(cached).iter();
+        let tracking = self.tracking;
+        if cached.uses_first_font {
+            out.extend(glyphs.map(|glyph| glyph.with_spacing(tracking)));
+        } else {
+            out.extend(glyphs.map(|glyph| self.spaced(glyph)));
         }
-        let before = out.len();
-        let width = self.append(" ", false, out);
-        if let [space] = out[before..] {
-            self.space = Some(space);
-        }
-        width
     }
 
-    fn cache_word(&mut self, hash: u64, style: u16, word: &str, rtl: bool) -> CachedWord {
+    fn spaced(&self, glyph: &Glyph) -> Glyph {
+        if glyph.font == self.style().fonts[0] {
+            return glyph.with_spacing(self.tracking);
+        }
+        let placed = glyph.positioned(self.fonts, self.size);
+        placed.with_spacing(self.letter_spacing)
+    }
+
+    fn cache_word(&mut self, key: WordKey, word: &str, rtl: bool) -> CachedWord {
         self.words.rotate();
-        if let Some(cached) = self.words.old.find(hash, style, word) {
+        if let Some(cached) = self.words.old.find(key, word) {
             let WordCache { young, old, .. } = &mut *self.words;
             let glyphs = old.glyphs(cached);
-            return young.insert(hash, word, cached, |all| all.extend_from_slice(glyphs));
+            return young.insert(key, word, cached, |all| all.extend_from_slice(glyphs));
         }
         let mut shaped = std::mem::take(&mut self.words.shaped);
         shaped.clear();
-        let misses_glyphs = self.shape(word, rtl, &mut shaped);
+        let misses_glyphs = self.shape_anew(word, rtl, &mut shaped);
         let own = self.style().fonts[0];
+        let is_spaced = |glyph: &&ShapedGlyph| glyph.advance > 0.0;
         let cached = CachedWord {
-            style,
+            advance: shaped.iter().map(|glyph| glyph.advance).sum(),
+            spaced: shaped.iter().filter(is_spaced).count() as f32,
             misses_glyphs,
             uses_first_font: shaped.iter().all(|glyph| glyph.font == own),
             ..CachedWord::default()
         };
-        let cached = self.words.young.insert(hash, word, cached, |glyphs| {
+        let cached = self.words.young.insert(key, word, cached, |glyphs| {
             let mut from = 0;
             glyphs.extend(shaped.iter().enumerate().map(|(at, glyph)| {
                 let next = shaped.get(at + 1).map_or(word.len(), |next| next.start);
@@ -220,7 +257,7 @@ impl<'a> Shaper<'a> {
         cached
     }
 
-    fn shape(&mut self, word: &str, rtl: bool, shaped: &mut Vec<ShapedGlyph>) -> bool {
+    fn shape_anew(&mut self, word: &str, rtl: bool, shaped: &mut Vec<ShapedGlyph>) -> bool {
         let style = self.style();
         let features = &style.features;
         if let Some(script) = single_script(word) {
@@ -283,36 +320,85 @@ fn single_script(word: &str) -> Option<Option<Script>> {
     Some(whole)
 }
 
-fn hash_word(style: u16, word: &str) -> u64 {
-    let mut hasher = FxHasher::default();
-    hasher.write(word.as_bytes());
-    hasher.write_u16(style);
-    hasher.finish()
+// Every letter of a word of up to 16 bytes, or a hash of a longer one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct WordKey {
+    ends: [u64; 2],
+    length: u32,
+    style: u16,
+}
+
+const MAX_KEY_BYTES: usize = 16;
+
+impl WordKey {
+    fn new(style: u16, word: &str) -> Self {
+        let letters = word.as_bytes();
+        Self {
+            ends: ends_of(letters),
+            length: letters.len() as u32,
+            style,
+        }
+    }
+
+    fn holds_word(&self) -> bool {
+        self.length as usize <= MAX_KEY_BYTES
+    }
+}
+
+fn ends_of(letters: &[u8]) -> [u64; 2] {
+    if letters.len() > MAX_KEY_BYTES {
+        let mut hasher = FxHasher::default();
+        hasher.write(letters);
+        return [hasher.finish(), 0];
+    }
+    if let (Some(first), Some(last)) = (letters.first_chunk(), letters.last_chunk()) {
+        return [u64::from_le_bytes(*first), u64::from_le_bytes(*last)];
+    }
+    if let (Some(first), Some(last)) = (letters.first_chunk(), letters.last_chunk()) {
+        return [*first, *last].map(|end| u64::from(u32::from_le_bytes(end)));
+    }
+    let letter = |at: usize| letters.get(at).map_or(0, |letter| u64::from(*letter));
+    [letter(0) | letter(1) << 8, letter(2)]
+}
+
+impl Hash for WordKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        const MIX: [u64; 2] = [0x9e37_79b9_7f4a_7c15, 0xc2b2_ae3d_27d4_eb4f];
+        let rest = u64::from(self.length) << 16 | u64::from(self.style);
+        let first = self.ends[0] ^ MIX[0];
+        let last = (self.ends[1] ^ MIX[1]).wrapping_add(rest.wrapping_mul(MIX[0]));
+        let mixed = u128::from(first) * u128::from(last);
+        state.write_u64(mixed as u64 ^ (mixed >> 64) as u64);
+    }
 }
 
 #[derive(Clone, Copy, Default)]
 struct CachedWord {
-    text: [u32; 2],
+    letters: u32,
     glyphs: [u32; 2],
-    style: u16,
+    advance: f32,
+    spaced: f32,
     misses_glyphs: bool,
     uses_first_font: bool,
 }
 
 #[derive(Default)]
 struct Generation {
-    words: FxHashMap<u64, CachedWord>,
-    letters: Vec<u8>,
+    words: FxHashMap<WordKey, CachedWord>,
+    long_words: Vec<u8>,
     glyphs: Vec<Glyph>,
     learned: usize,
 }
 
 impl Generation {
-    fn find(&self, hash: u64, style: u16, word: &str) -> Option<CachedWord> {
-        let cached = *self.words.get(&hash)?;
-        let [from, to] = cached.text.map(|at| at as usize);
-        let is_same = cached.style == style && self.letters[from..to] == *word.as_bytes();
-        is_same.then_some(cached)
+    fn find(&self, key: WordKey, word: &str) -> Option<CachedWord> {
+        let cached = *self.words.get(&key)?;
+        if key.holds_word() {
+            return Some(cached);
+        }
+        let from = cached.letters as usize;
+        let letters = &self.long_words[from..from + word.len()];
+        (letters == word.as_bytes()).then_some(cached)
     }
 
     fn glyphs(&self, cached: CachedWord) -> &[Glyph] {
@@ -322,27 +408,30 @@ impl Generation {
 
     fn insert(
         &mut self,
-        hash: u64,
+        key: WordKey,
         word: &str,
         cached: CachedWord,
         add: impl FnOnce(&mut Vec<Glyph>),
     ) -> CachedWord {
-        let (letter, glyph) = (self.letters.len(), self.glyphs.len());
-        self.letters.extend_from_slice(word.as_bytes());
+        let letters = self.long_words.len() as u32;
+        let glyph = self.glyphs.len() as u32;
+        if !key.holds_word() {
+            self.long_words.extend_from_slice(word.as_bytes());
+        }
         add(&mut self.glyphs);
         let cached = CachedWord {
-            text: [letter, self.letters.len()].map(|at| at as u32),
-            glyphs: [glyph, self.glyphs.len()].map(|at| at as u32),
+            letters,
+            glyphs: [glyph, self.glyphs.len() as u32],
             ..cached
         };
-        self.words.insert(hash, cached);
+        self.words.insert(key, cached);
         self.learned += 1;
         cached
     }
 
     fn clear(&mut self) {
         self.words.clear();
-        self.letters.clear();
+        self.long_words.clear();
         self.glyphs.clear();
         self.learned = 0;
     }

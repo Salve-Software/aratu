@@ -5,8 +5,10 @@ use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::placement::RowAlignment;
+use super::shaped_row::{self, ShapedRow};
 use super::{Lines, Row};
 use crate::Position;
+use crate::words::Shaper;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Cluster {
@@ -38,32 +40,27 @@ fn covered_ranges(clusters: &[Cluster], text: &str, range: &Range<usize>) -> Vec
 }
 
 impl Lines {
-    fn clusters(&self, row: &Row, across: RowAlignment) -> Vec<Cluster> {
+    fn clusters(&self, row: &Row, shaped: &ShapedRow, across: RowAlignment) -> Vec<Cluster> {
         let mut x = self.row_left(row, across);
-        if row.rtl && row.ellipsis {
-            let ellipsis = self.ellipsis.iter().map(|glyph| self.size * glyph.advance);
-            x += ellipsis.sum::<f32>();
-        }
-        let mut clusters: Vec<Cluster> = Vec::new();
-        for run in self.direction_runs(row) {
-            let rtl = run.is_rtl();
-            let first = clusters.len();
-            let (mut byte, mut width) = (run.byte, 0.0);
-            for glyph in &self.glyphs[run.glyphs] {
-                width += self.size * glyph.advance;
-                if glyph.bytes > 0 {
-                    let bytes = byte..byte + usize::from(glyph.bytes);
-                    byte = bytes.end;
-                    clusters.push(Cluster {
-                        bytes,
-                        left: 0.0,
-                        width,
-                        rtl,
-                    });
-                    width = 0.0;
-                }
+        let mut clusters: Vec<Cluster> = Vec::with_capacity(shaped.glyphs.len());
+        for run in &shaped.runs {
+            if run.is_ellipsis {
+                x += self.ellipsis_width;
+                continue;
             }
-            if rtl {
+            let first = clusters.len();
+            let mut byte = run.byte;
+            for (length, advance) in shaped_row::clusters(&shaped.glyphs[run.glyphs.clone()]) {
+                let bytes = byte..byte + length;
+                byte = bytes.end;
+                clusters.push(Cluster {
+                    bytes,
+                    left: 0.0,
+                    width: self.size * advance,
+                    rtl: run.is_rtl(),
+                });
+            }
+            if run.is_rtl() {
                 clusters[first..].reverse();
             }
             for cluster in &mut clusters[first..] {
@@ -74,122 +71,96 @@ impl Lines {
         clusters
     }
 
-    pub(crate) fn caret(&self, text: &str, at: Position, across: RowAlignment) -> (usize, f32) {
-        let row = self.row_at(at);
-        let shown = &self.rows[row];
-        if !self.level_runs.is_empty() {
-            let caret = caret_in_clusters(&self.clusters(shown, across), text, at);
-            return (row, caret.unwrap_or_else(|| self.row_left(shown, across)));
-        }
-        let mut x = self.row_left(shown, across);
-        let mut byte = shown.start as usize;
-        for glyph in &self.glyphs[shown.glyphs.clone()] {
-            if at.byte <= byte {
-                break;
-            }
-            let next = byte + usize::from(glyph.bytes);
-            x += self.size * glyph.advance * fraction_before(&text[byte..next], at.byte - byte);
-            byte = next;
-        }
-        (row, x)
+    pub(crate) fn caret(
+        &self,
+        row: usize,
+        at: Position,
+        across: RowAlignment,
+        shaper: &mut Shaper,
+        shaped: &mut ShapedRow,
+    ) -> f32 {
+        let row = &self.rows[row];
+        self.shape_row(row, shaper, shaped);
+        let clusters = self.clusters(row, shaped, across);
+        let caret = caret_in_clusters(&clusters, shaper.text, at);
+        caret.unwrap_or_else(|| self.row_left(row, across))
     }
 
     pub(crate) fn position_at(
         &self,
-        text: &str,
         row: usize,
         x: f32,
         across: RowAlignment,
+        shaper: &mut Shaper,
+        shaped: &mut ShapedRow,
     ) -> Position {
-        let row = row.min(self.rows.len() - 1);
-        let shown = &self.rows[row];
-        let next = self.rows.get(row + 1).map(|next| next.start as usize);
-        if !self.level_runs.is_empty() {
-            let place = position_in_clusters(&self.clusters(shown, across), text, x, next);
-            return place.unwrap_or_else(|| (shown.start as usize).into());
-        }
-        let mut x = x - self.row_left(shown, across);
-        let mut byte = shown.start as usize;
-        let mut wide = 0.0;
-        for glyph in &self.glyphs[shown.glyphs.clone()] {
-            wide += self.size * glyph.advance;
-            if glyph.bytes == 0 {
-                continue;
-            }
-            let next = byte + usize::from(glyph.bytes);
-            if x < wide {
-                byte += bytes_before(&text[byte..next], x / wide);
-                break;
-            }
-            x -= wide;
-            (wide, byte) = (0.0, next);
-        }
-        Position {
-            byte,
-            upstream: next == Some(byte),
-        }
+        let index = row.min(self.rows.len() - 1);
+        let row = &self.rows[index];
+        let next = self.rows.get(index + 1).map(|next| next.start as usize);
+        self.shape_row(row, shaper, shaped);
+        let clusters = self.clusters(row, shaped, across);
+        let position = position_in_clusters(&clusters, shaper.text, x, next);
+        position.unwrap_or_else(|| (row.start as usize).into())
     }
 
-    pub(crate) fn highlight(
-        &self,
-        text: &str,
-        range: Range<usize>,
-        across: RowAlignment,
-        mut each: impl FnMut(usize, f32, f32),
-    ) {
+    pub(crate) fn rows_over(&self, range: &Range<usize>) -> Range<usize> {
         if range.is_empty() {
-            return;
+            return 0..0;
         }
         let first = self.row_at(range.start.into());
-        for row in first..self.rows.len() {
-            let shown = &self.rows[row];
-            if shown.start as usize >= range.end && row > first {
-                break;
-            }
-            let next = self.rows.get(row + 1).map(|next| next.start as usize);
-            let goes_on = next.is_some_and(|next| range.end >= next);
-            let edge = || across.width.unwrap_or_else(|| self.width());
-            if !self.level_runs.is_empty() {
-                let clusters = self.clusters(shown, across);
-                let taken = covered_ranges(&clusters, text, &range);
-                let end = shown.width + self.row_left(shown, across);
-                let past = match (goes_on, shown.rtl) {
-                    (false, _) => None,
-                    (true, true) => Some([0.0, self.row_left(shown, across)]),
-                    (true, false) => Some([end, edge().max(end)]),
-                };
-                for [from, to] in join_adjacent(taken, past) {
-                    each(row, from, to);
-                }
-                continue;
-            }
-            let from = if row == first {
-                self.caret(text, range.start.into(), across).1
-            } else {
-                self.row_left(shown, across)
-            };
-            let to = if goes_on {
-                edge().max(from)
-            } else {
-                self.caret(text, range.end.into(), across).1
-            };
-            each(row, from, to);
-        }
+        let after = (self.rows).partition_point(|row| (row.start as usize) < range.end);
+        first..after.max(first + 1)
     }
 
-    fn row_at(&self, at: Position) -> usize {
-        let after = self
-            .rows
-            .partition_point(|row| row.start as usize <= at.byte);
-        let row = after.saturating_sub(1);
-        let broke_here = || {
-            let before = &self.rows[row - 1];
-            let bytes = self.glyphs[before.glyphs.clone()].iter();
-            let length: usize = bytes.map(|glyph| usize::from(glyph.bytes)).sum();
-            before.start as usize + length == at.byte
+    pub(crate) fn highlight_row(
+        &self,
+        index: usize,
+        range: &Range<usize>,
+        across: RowAlignment,
+        shaper: &mut Shaper,
+        shaped: &mut ShapedRow,
+    ) -> Vec<[f32; 2]> {
+        let row = &self.rows[index];
+        let left = self.row_left(row, across);
+        let next = self.rows.get(index + 1).map(|next| next.start as usize);
+        let goes_on = next.is_some_and(|next| range.end >= next);
+        let edge = across.width.unwrap_or_else(|| self.width());
+        let starts_before = range.start <= row.start as usize;
+        let runs_one_way = self.level_runs.is_empty();
+        if runs_one_way && starts_before && goes_on {
+            return vec![[left, edge.max(left)]];
+        }
+        self.shape_row(row, shaper, shaped);
+        let clusters = self.clusters(row, shaped, across);
+        if runs_one_way {
+            let x_at = |byte: usize| {
+                let caret = caret_in_clusters(&clusters, shaper.text, byte.into());
+                caret.unwrap_or(left)
+            };
+            let from = if starts_before {
+                left
+            } else {
+                x_at(range.start)
+            };
+            let to = if goes_on { edge } else { x_at(range.end) };
+            return vec![[from, to.max(from)]];
+        }
+        let taken = covered_ranges(&clusters, shaper.text, range);
+        let end = row.width + left;
+        let past = match (goes_on, row.rtl) {
+            (false, _) => None,
+            (true, true) => Some([0.0, left]),
+            (true, false) => Some([end, edge.max(end)]),
         };
+        join_adjacent(taken, past)
+    }
+
+    pub(crate) fn row_at(&self, at: Position) -> usize {
+        let after = (self.rows).partition_point(|row| row.start as usize <= at.byte);
+        let row = after.saturating_sub(1);
         let starts_here = self.rows[row].start as usize == at.byte;
-        if at.upstream && row > 0 && starts_here && broke_here() {
+        let is_at_break = row > 0 && starts_here && self.rows[row - 1].end as usize == at.byte;
+        if at.upstream && is_at_break {
             row - 1
         } else {
             row

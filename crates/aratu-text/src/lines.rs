@@ -1,28 +1,73 @@
-//! The words of a text and the rows they are broken into.
+//! The words of a text and the rows they are broken into, with no glyph: those of a row are shaped
+//! when it is drawn.
 
 mod build;
 mod carets;
 pub(crate) mod placement;
+pub(crate) mod shaped_row;
 mod update;
 mod wrap;
 
 use std::ops::Range;
 
-use crate::words::Glyph;
-use wrap::{LimitRange, Measurement, widest};
+use wrap::{LimitRange, Measurement};
 
+const BLANK: u32 = 1 << 31;
+const SPACED: u32 = 1 << 30;
+
+// A word with the space after it, or another character of white space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Word {
-    end: u32,
-    byte: u32,
+    length: u32,
     width: f32,
-    blank: bool,
+}
+
+impl Word {
+    fn new(bytes: usize, width: f32) -> Self {
+        let length = bytes as u32;
+        Self { length, width }
+    }
+
+    fn blank(bytes: usize, width: f32) -> Self {
+        let length = bytes as u32 | BLANK;
+        Self { length, width }
+    }
+
+    fn may_take_space(self) -> bool {
+        self.length & (BLANK | SPACED) == 0
+    }
+
+    fn take_space(&mut self) {
+        self.length = (self.length + 1) | SPACED;
+    }
+
+    fn bytes(self) -> u32 {
+        self.length & !(BLANK | SPACED)
+    }
+
+    fn bytes_before_space(self) -> u32 {
+        self.bytes() - u32::from(self.has_space())
+    }
+
+    fn before_space(self, from: u32, width: f32) -> Option<(u32, f32)> {
+        self.has_space()
+            .then_some((from + self.bytes_before_space(), width))
+    }
+
+    fn has_space(self) -> bool {
+        self.length & SPACED != 0
+    }
+
+    fn is_blank(self) -> bool {
+        self.length & BLANK != 0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Line {
     start: u32,
-    end: u32,
+    length: u32,
+    end_word: u32,
     width: f32,
     unbroken_width: f32,
     widest_word: f32,
@@ -37,39 +82,52 @@ struct LevelRun {
     level: u8,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Row {
     start: u32,
-    glyphs: Range<usize>,
+    end: u32,
+    word: u32,
+    skipped: u32,
     width: f32,
     ellipsis: bool,
     rtl: bool,
 }
 
+impl Row {
+    fn bytes(&self) -> Range<usize> {
+        self.start as usize..self.end as usize
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.start == self.end
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Lines {
-    glyphs: Vec<Glyph>,
     words: Vec<Word>,
     lines: Vec<Line>,
     level_runs: Vec<LevelRun>,
     rows: Vec<Row>,
-    ellipsis: Vec<Glyph>,
     size: f32,
+    space_width: f32,
     max_lines: Option<u32>,
+    ellipsis_width: f32,
     limit: f32,
     valid_limits: LimitRange,
     unwrapped_width: f32,
     widest_word: f32,
     has_plain_endings: bool,
-    misses_glyphs: bool,
     measured: [Option<Measurement>; 2],
 }
 
 impl Lines {
     #[cfg(test)]
     pub(crate) fn unmeasured(&self) -> Self {
+        let has_spaces = self.words.iter().any(|word| word.has_space());
         Self {
             measured: [None; 2],
+            space_width: if has_spaces { self.space_width } else { 0.0 },
             ..self.clone()
         }
     }
@@ -86,7 +144,7 @@ impl Lines {
 
     #[cfg(test)]
     pub(crate) fn row_lengths(&self) -> impl Iterator<Item = usize> + '_ {
-        self.rows.iter().map(|row| row.glyphs.len())
+        self.rows.iter().map(|row| row.bytes().len())
     }
 
     #[cfg(test)]
@@ -94,62 +152,68 @@ impl Lines {
         self.rows.iter().any(|row| row.ellipsis)
     }
 
-    pub(crate) fn misses_glyphs(&self) -> bool {
-        self.misses_glyphs
-    }
-
     pub(crate) fn widest_word(&self) -> f32 {
         self.widest_word
     }
 
     pub(crate) fn width(&self) -> f32 {
-        widest(&self.rows)
+        wrap::widest(&self.rows)
     }
 
     pub(crate) fn rows(&self) -> usize {
         self.rows.len()
     }
 
+    pub(crate) fn row(&self, index: usize) -> &Row {
+        &self.rows[index]
+    }
+
+    pub(crate) fn byte_size(&self) -> usize {
+        self.words.capacity() * size_of::<Word>()
+            + self.lines.capacity() * size_of::<Line>()
+            + self.level_runs.capacity() * size_of::<LevelRun>()
+            + self.rows.capacity() * size_of::<Row>()
+    }
+
     pub(crate) fn has_rtl(&self) -> bool {
-        self.lines.iter().any(|line| line.rtl)
+        !self.level_runs.is_empty() && self.lines.iter().any(|line| line.rtl)
     }
 
-    pub(crate) fn glyphs_before(&self, bytes: impl IntoIterator<Item = usize>) -> Vec<u32> {
-        let (mut line, mut glyph, mut byte) = (0, 0, 0);
-        let before = |wanted: usize| {
-            while line < self.lines.len() {
-                let end = self.glyph_start(self.lines[line].end as usize);
-                if glyph == self.glyph_start(self.words_before(line)) {
-                    byte = self.lines[line].start as usize;
-                }
-                while glyph < end && byte < wanted {
-                    byte += usize::from(self.glyphs[glyph].bytes);
-                    glyph += 1;
-                }
-                if glyph < end || byte >= wanted {
-                    break;
-                }
-                line += 1;
-            }
-            glyph as u32
-        };
-        bytes.into_iter().map(before).collect()
+    fn words_of(&self, row: &Row) -> impl Iterator<Item = (Word, Range<usize>)> + '_ {
+        let mut next = (row.start - row.skipped) as usize;
+        let end = row.end as usize;
+        let words = self.words[row.word as usize..].iter().map(move |word| {
+            let from = next;
+            next += word.bytes() as usize;
+            (*word, from..next)
+        });
+        words.take_while(move |(_, bytes)| bytes.start < end)
     }
 
-    fn words_before(&self, line: usize) -> usize {
+    fn first_word(&self, line: usize) -> usize {
         let before = line.checked_sub(1);
-        before.map_or(0, |line| self.lines[line].end as usize)
+        before.map_or(0, |line| self.lines[line].end_word as usize)
     }
 
-    fn glyph_start(&self, word: usize) -> usize {
-        let before = word.checked_sub(1);
-        before.map_or(0, |before| self.words[before].end as usize)
-    }
-
-    fn is_blank(&self, glyph: usize) -> bool {
-        let word = self
-            .words
-            .partition_point(|word| word.end as usize <= glyph);
-        self.words.get(word).is_some_and(|word| word.blank)
+    fn each_level(&self, bytes: Range<usize>, mut each: impl FnMut(Range<usize>, u8)) {
+        if self.level_runs.is_empty() {
+            return each(bytes, 0);
+        }
+        let mut at = bytes.start;
+        let first = (self.level_runs).partition_point(|run| run.to as usize <= at);
+        for run in &self.level_runs[first..] {
+            let from = (run.from as usize).max(at);
+            if from >= bytes.end {
+                break;
+            }
+            if at < from {
+                each(at..from, 0);
+            }
+            at = bytes.end.min(run.to as usize);
+            each(from..at, run.level);
+        }
+        if at < bytes.end {
+            each(at..bytes.end, 0);
+        }
     }
 }

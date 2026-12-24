@@ -127,20 +127,22 @@ fn a_script_first_typed_in_a_long_text_finds_its_font() {
     system.set_text(&mut edited, &typed);
     let written = system.paragraph(&typed, STYLE);
     assert_eq!(edited.extent(), written.extent());
-    let lines = &edited.lines;
-    assert!(!lines.misses_glyphs());
 }
 
 #[test]
 fn a_word_is_shaped_once_for_every_size() {
     let mut system = TextSystem::new();
     system.paragraph("crab crab", STYLE);
-    let known = system.words.len();
+    let known = system.typesetter.get_mut().words.len();
 
     system.paragraph("crab", TextStyle::new(12.0, Rgba::BLACK));
 
     assert_eq!(known, 2, "the word and the space");
-    assert_eq!(system.words.len(), known, "no new entry");
+    assert_eq!(
+        system.typesetter.get_mut().words.len(),
+        known,
+        "no new entry"
+    );
 }
 
 #[test]
@@ -150,11 +152,14 @@ fn the_word_cache_keeps_two_generations_at_most() {
         system.paragraph(format!("w{word}"), STYLE);
     }
     assert!(
-        system.words.len() <= 2 * 2048,
+        system.typesetter.get_mut().words.len() <= 2 * 2048,
         "{} words",
-        system.words.len()
+        system.typesetter.get_mut().words.len()
     );
-    assert!(system.words.len() > 2048, "the younger generation is full");
+    assert!(
+        system.typesetter.get_mut().words.len() > 2048,
+        "the younger generation is full"
+    );
 }
 
 #[test]

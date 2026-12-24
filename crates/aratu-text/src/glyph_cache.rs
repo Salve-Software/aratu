@@ -1,5 +1,7 @@
 //! The glyphs already drawn: masks in the atlas and color glyphs among the images of a scene.
 
+use std::hash::{Hash, Hasher};
+
 use aratu_scene::{
     Atlas, GlyphStyle, Image, ImageId, ImageStyle, Images, RegionMoves, Rgba, Scene,
 };
@@ -17,7 +19,7 @@ const HALF_PIXEL_SCALE: f32 = 2.5;
 const SOLID_WIDTH: u16 = 64;
 const COLOR_BUDGET: usize = 4 << 20;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GlyphKey {
     font: u16,
     glyph: u16,
@@ -41,8 +43,21 @@ impl GlyphKey {
         (key, subpixel.div_euclid(4))
     }
 
+    pub(crate) fn is_blank(self) -> bool {
+        self.glyph == crate::words::NO_GLYPH
+    }
+
     fn size(self) -> f32 {
         f32::from_bits(self.size)
+    }
+}
+
+// One write in place of four, for it runs once per glyph drawn.
+impl Hash for GlyphKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let glyph = u64::from(self.font) << 16 | u64::from(self.glyph);
+        let size = u64::from(self.size) << 32;
+        state.write_u64((glyph | size) ^ u64::from(self.subpixel) << 30);
     }
 }
 
@@ -100,26 +115,12 @@ impl GlyphCache {
         self.color_bytes = 0;
     }
 
-    pub(crate) fn contains(&self, key: &GlyphKey) -> bool {
-        self.known.contains_key(key)
-    }
-
-    #[expect(clippy::inline_always, reason = "it runs once per glyph")]
-    #[inline(always)]
-    pub(crate) fn get(
-        &mut self,
-        fonts: &Fonts,
-        key: GlyphKey,
-        scene: &mut Scene,
-    ) -> Result<Option<CachedGlyph>, AtlasFull> {
-        match self.known.get(&key) {
-            Some(known) => Ok(*known),
-            None => self.rasterize(fonts, key, scene),
-        }
+    pub(crate) fn find(&self, key: &GlyphKey) -> Option<&Option<CachedGlyph>> {
+        self.known.get(key)
     }
 
     #[inline(never)]
-    fn rasterize(
+    pub(crate) fn rasterize(
         &mut self,
         fonts: &Fonts,
         key: GlyphKey,
@@ -133,7 +134,10 @@ impl GlyphCache {
         }
         if fonts.is_icon_font(key.font) && key.subpixel != 0 {
             let on_pixel = GlyphKey { subpixel: 0, ..key };
-            let cached = self.get(fonts, on_pixel, scene)?;
+            let cached = match self.find(&on_pixel) {
+                Some(known) => *known,
+                None => self.rasterize(fonts, on_pixel, scene)?,
+            };
             self.known.insert(key, cached);
             return Ok(cached);
         }

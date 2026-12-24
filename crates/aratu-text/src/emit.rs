@@ -8,9 +8,9 @@ use crate::fonts::Fonts;
 use crate::glyph_cache::{AtlasFull, GlyphCache};
 use crate::lines::placement::PlacedGlyph;
 use crate::paragraph::Paragraph;
-use crate::spans::Decoration;
-use crate::style::TextStyle;
+use crate::spans::{Decoration, span_at};
 use crate::system::TextSystem;
+use crate::typesetter::Typesetter;
 
 /// How a glyph is drawn: a mask tinted with the color of the text, or an image in its own colors.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,7 +28,6 @@ pub struct EmittedGlyph {
 }
 
 struct Emitter<'a> {
-    fonts: &'a Fonts,
     glyphs: &'a mut GlyphCache,
     scene: &'a mut Scene,
     scale: f32,
@@ -36,48 +35,41 @@ struct Emitter<'a> {
     result: Result<(), AtlasFull>,
 }
 
-impl<'a> Emitter<'a> {
-    fn new(
-        fonts: &'a Fonts,
-        glyphs: &'a mut GlyphCache,
-        scene: &'a mut Scene,
-        scale: f32,
-        out: &'a mut Vec<EmittedGlyph>,
-    ) -> Self {
-        Self {
-            fonts,
-            glyphs,
-            scene,
-            scale,
-            out,
-            result: Ok(()),
-        }
-    }
-
+impl Emitter<'_> {
     #[expect(clippy::inline_always, reason = "it runs once per glyph")]
     #[inline(always)]
-    fn add(&mut self, placed: PlacedGlyph, color: Rgba) {
-        if self.result.is_err() && !self.glyphs.contains(&placed.key) {
+    fn add(&mut self, fonts: &Fonts, placed: PlacedGlyph, color: Rgba) {
+        if placed.key.is_blank() {
             return;
         }
-        match self.glyphs.get(self.fonts, placed.key, self.scene) {
-            Ok(Some(raster)) => {
-                let [width, height] = raster.size;
-                let rect = Rect::new(
-                    (placed.left + raster.left) as f32 / self.scale,
-                    (placed.baseline + placed.down - raster.top) as f32 / self.scale,
-                    f32::from(width) / self.scale,
-                    f32::from(height) / self.scale,
-                );
-                self.out.push(EmittedGlyph {
-                    row: placed.row as u32,
-                    rect,
-                    ink: raster.ink(color),
-                });
-            }
-            Ok(None) => {}
-            Err(full) => self.result = Err(full),
-        }
+        let rasterized;
+        let known = match self.glyphs.find(&placed.key) {
+            Some(known) => known,
+            None if self.result.is_err() => return,
+            None => match self.glyphs.rasterize(fonts, placed.key, self.scene) {
+                Ok(raster) => {
+                    rasterized = raster;
+                    &rasterized
+                }
+                Err(full) => {
+                    self.result = Err(full);
+                    return;
+                }
+            },
+        };
+        let Some(raster) = known else {
+            return;
+        };
+        let [width, height] = raster.size.map(i32::from);
+        let left = placed.left + raster.left;
+        let top = placed.baseline + placed.down - raster.top;
+        let [x, y, w, h] = [left, top, width, height].map(|side| side as f32 / self.scale);
+        let rect = Rect::new(x, y, w, h);
+        self.out.push(EmittedGlyph {
+            row: placed.row as u32,
+            rect,
+            ink: raster.ink(color),
+        });
     }
 }
 
@@ -118,45 +110,37 @@ impl TextSystem {
         scene: &mut Scene,
         out: &mut Vec<EmittedGlyph>,
     ) -> Result<(), AtlasFull> {
-        if paragraph.has_spans() {
-            return self.emit_spans(paragraph, rows, scale, scene, out);
+        let mut emitter = Emitter {
+            glyphs: &mut self.glyphs,
+            scene,
+            scale,
+            out,
+            result: Ok(()),
+        };
+        let typesetter = self.typesetter.get_mut();
+        let style = paragraph.style();
+        let spans = &paragraph.content.spans;
+        if spans.is_empty() {
+            place_rows(typesetter, paragraph, rows, scale, |fonts, placed| {
+                emitter.add(fonts, placed, style.color);
+            });
+            return emitter.result;
         }
-        let (lines, style) = (&paragraph.lines, &paragraph.style);
-        let mut emitter = Emitter::new(&self.fonts, &mut self.glyphs, scene, scale, out);
-        let (across, height) = (paragraph.alignment(), style.line_height);
-        lines.place_rows(rows, across, height, scale, &self.fonts, |placed| {
-            emitter.add(placed, style.color);
-        });
-        emitter.result
-    }
-
-    fn emit_spans(
-        &mut self,
-        paragraph: &Paragraph,
-        rows: Range<usize>,
-        scale: f32,
-        scene: &mut Scene,
-        out: &mut Vec<EmittedGlyph>,
-    ) -> Result<(), AtlasFull> {
-        let (lines, style) = (&paragraph.lines, &paragraph.style);
-        let mut emitter = Emitter::new(&self.fonts, &mut self.glyphs, scene, scale, out);
-        let (across, height) = (paragraph.alignment(), style.line_height);
         let mut bars = Vec::new();
-        lines.place_rows(rows, across, height, scale, &self.fonts, |placed| {
-            let span = paragraph.spans.at_glyph(placed.glyph);
-            let span = span.copied().unwrap_or_default();
+        place_rows(typesetter, paragraph, rows, scale, |fonts, placed| {
+            let span = span_at(spans, placed.byte).copied().unwrap_or_default();
             let color = span.color.unwrap_or(style.color);
             placed.add_decorations(&span, color, &mut bars);
-            emitter.add(placed, color);
+            emitter.add(fonts, placed, color);
         });
         emitter.result?;
-        self.emit_decorations(&bars, *style, scale, scene, out)
+        self.emit_decorations(&bars, paragraph, scale, scene, out)
     }
 
     fn emit_decorations(
         &mut self,
         bars: &[Decoration],
-        style: TextStyle,
+        paragraph: &Paragraph,
         scale: f32,
         scene: &mut Scene,
         out: &mut Vec<EmittedGlyph>,
@@ -164,12 +148,12 @@ impl TextSystem {
         if bars.is_empty() {
             return Ok(());
         }
-        let number = self.font_style(style);
-        let font = self.styles[usize::from(number)].fonts[0];
-        let measures = self
-            .fonts
+        let size = paragraph.font_size();
+        let typesetter = self.typesetter.get_mut();
+        let font = typesetter.first_font(&paragraph.content);
+        let measures = (typesetter.fonts)
             .decoration_metrics(font)
-            .map(|bar| bar.map(|side| side * style.size * scale));
+            .map(|bar| bar.map(|side| side * size * scale));
         for bar in bars {
             let [top, thick] = measures[usize::from(bar.is_strike)];
             let thick = (thick.round() as u16).max(1);
@@ -194,5 +178,25 @@ impl TextSystem {
             }
         }
         Ok(())
+    }
+}
+
+fn place_rows(
+    typesetter: &mut Typesetter,
+    paragraph: &Paragraph,
+    rows: Range<usize>,
+    scale: f32,
+    mut place: impl FnMut(&Fonts, PlacedGlyph),
+) {
+    let lines = &paragraph.lines;
+    let across = paragraph.alignment();
+    let line_height = paragraph.line_height();
+    let (mut shaper, shaped) = typesetter.shaper(&paragraph.content);
+    for row in rows {
+        lines.shape_row(lines.row(row), &mut shaper, shaped);
+        let fonts = &*shaper.fonts;
+        lines.place_row(row, shaped, across, [line_height, scale], fonts, |placed| {
+            place(fonts, placed);
+        });
     }
 }

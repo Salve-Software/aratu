@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
-use super::{LevelRun, Lines, Row};
+use super::{Lines, Row};
 use crate::Change;
-use crate::words::{Glyph, Shaper};
+use crate::words::Shaper;
 
 #[derive(Clone, Copy)]
 struct Shift(isize);
@@ -24,7 +24,8 @@ impl Shift {
 }
 
 impl Lines {
-    pub(crate) fn update(&mut self, old: &str, text: &str, shaper: &mut Shaper) -> Option<Change> {
+    pub(crate) fn update(&mut self, old: &str, shaper: &mut Shaper) -> Option<Change> {
+        let text = shaper.text;
         let [before, after] = changed_ranges(old.as_bytes(), text.as_bytes());
         let plain = self.has_plain_endings && !text.as_bytes()[after].contains(&b'\r');
         if !plain || self.max_lines.is_some() || self.rows.is_empty() {
@@ -34,101 +35,89 @@ impl Lines {
             let after = (self.lines).partition_point(|line| line.start as usize <= byte);
             after - 1
         };
-        let (first, last) = (line_of(before.start), line_of(before.end));
-        let start = self.lines[first].start as usize;
-        let next = self.lines.get(last + 1);
-        let end = next.map_or(old.len(), |line| line.start as usize - 1);
+        let lines = line_of(before.start)..line_of(before.end) + 1;
+        let last = &self.lines[lines.end - 1];
+        let bytes = self.lines[lines.start].start as usize..(last.start + last.length) as usize;
         let grown = Shift::between(old.len(), text.len());
-        let changed = &text[start..grown.apply(end)];
         let mut fresh = Self {
             size: self.size,
             ..Self::default()
         };
-        fresh.reserve_for(changed);
-        fresh.add_lines(start, changed, shaper);
+        fresh.add_lines(bytes.start..grown.apply(bytes.end), shaper);
         if shaper.misses_glyphs {
             return None;
         }
-        Some(self.splice(first..last + 1, start..end, fresh, grown))
-    }
-
-    fn splice(
-        &mut self,
-        lines: Range<usize>,
-        bytes: Range<usize>,
-        mut fresh: Self,
-        grown: Shift,
-    ) -> Change {
-        let words = self.words_before(lines.start)..self.words_before(lines.end);
-        let glyphs = self.glyph_start(words.start)..self.glyph_start(words.end);
-        let more_glyphs = Shift::between(glyphs.len(), fresh.glyphs.len());
-        let more_words = Shift::between(words.len(), fresh.words.len());
-        for word in &mut fresh.words {
-            word.end += glyphs.start as u32;
-        }
-        for word in &mut self.words[words.end..] {
-            (word.end, word.byte) = (more_glyphs.apply_u32(word.end), grown.apply_u32(word.byte));
-        }
-        for line in &mut fresh.lines {
-            line.end += words.start as u32;
-        }
-        for line in &mut self.lines[lines.end..] {
-            (line.end, line.start) = (more_words.apply_u32(line.end), grown.apply_u32(line.start));
-        }
-        for level_runs in &mut fresh.level_runs {
-            level_runs.from += glyphs.start as u32;
-            level_runs.to += glyphs.start as u32;
-        }
-        let level_runs = [glyphs.start, glyphs.end].map(|glyph| {
-            let before = |level_runs: &LevelRun| (level_runs.from as usize) < glyph;
-            self.level_runs.partition_point(before)
-        });
-        for level_runs in &mut self.level_runs[level_runs[1]..] {
-            (level_runs.from, level_runs.to) = (
-                more_glyphs.apply_u32(level_runs.from),
-                more_glyphs.apply_u32(level_runs.to),
-            );
-        }
-        self.level_runs
-            .splice(level_runs[0]..level_runs[1], fresh.level_runs);
-        let count = fresh.lines.len();
-        let from = glyphs.start;
-        let old_glyphs: Vec<Glyph> = self.glyphs.splice(glyphs, fresh.glyphs).collect();
-        self.words.splice(words, fresh.words);
-        self.lines.splice(lines.clone(), fresh.lines);
-        self.measured = [None; 2];
-
-        let before = self.rows.len();
         let first = (self.rows).partition_point(|row| (row.start as usize) < bytes.start);
         let last = (self.rows).partition_point(|row| row.start as usize <= bytes.end);
-        for row in &mut self.rows[last..] {
-            row.start = grown.apply_u32(row.start);
-            row.glyphs = more_glyphs.apply(row.glyphs.start)..more_glyphs.apply(row.glyphs.end);
-        }
+        let fresh_lines = lines.start..lines.start + fresh.lines.len();
+        self.replace_lines(lines, bytes, fresh, grown);
         let mut rows = Vec::new();
-        self.rebreak(lines.start..lines.start + count, &mut rows);
+        self.rebreak(fresh_lines, shaper, &mut rows);
+        let count = rows.len();
         let old_rows: Vec<Row> = self.rows.splice(first..last, rows).collect();
         self.update_widths();
 
-        let rows = &self.rows[first..][..self.rows.len() + old_rows.len() - before];
-        if rows.len() != old_rows.len() {
-            return Change::All;
+        if count != old_rows.len() {
+            return Some(Change::All);
         }
-        let same = |(old, new): (&Row, &Row)| {
-            let glyphs = &old_glyphs[old.glyphs.start - from..old.glyphs.end - from];
-            let alike = old.width == new.width && old.rtl == new.rtl;
-            alike && self.level_runs.is_empty() && *glyphs == self.glyphs[new.glyphs.clone()]
+        let same = |(before, after): (&Row, &Row)| {
+            let alike = before.width == after.width && before.rtl == after.rtl;
+            alike && self.level_runs.is_empty() && old[before.bytes()] == text[after.bytes()]
         };
+        let rows = &self.rows[first..first + count];
         let ahead = old_rows.iter().zip(rows).take_while(|pair| same(*pair));
         let ahead = ahead.count();
         let behind = old_rows.iter().zip(rows).skip(ahead).rev();
         let behind = behind.take_while(|pair| same(*pair)).count();
         let others = first + ahead..last - behind;
-        if others.is_empty() {
+        Some(if others.is_empty() {
             Change::None
         } else {
             Change::Rows(others)
+        })
+    }
+
+    fn replace_lines(
+        &mut self,
+        lines: Range<usize>,
+        bytes: Range<usize>,
+        mut fresh: Self,
+        grown: Shift,
+    ) {
+        let words = self.first_word(lines.start)..self.first_word(lines.end);
+        let more_words = Shift::between(words.len(), fresh.words.len());
+        for line in &mut fresh.lines {
+            line.end_word += words.start as u32;
         }
+        for line in &mut self.lines[lines.end..] {
+            line.start = grown.apply_u32(line.start);
+            line.end_word = more_words.apply_u32(line.end_word);
+        }
+        let [from, to] = [bytes.start, bytes.end]
+            .map(|byte| (self.level_runs).partition_point(|run| (run.from as usize) < byte));
+        for run in &mut self.level_runs[to..] {
+            run.from = grown.apply_u32(run.from);
+            run.to = grown.apply_u32(run.to);
+        }
+        let after = (self.rows).partition_point(|row| row.start as usize <= bytes.end);
+        for row in &mut self.rows[after..] {
+            row.start = grown.apply_u32(row.start);
+            row.end = grown.apply_u32(row.end);
+            row.word = more_words.apply_u32(row.word);
+        }
+        make_room(&mut self.words, fresh.words.len());
+        self.level_runs.splice(from..to, fresh.level_runs);
+        self.words.splice(words, fresh.words);
+        self.lines.splice(lines, fresh.lines);
+        self.measured = [None; 2];
+        self.space_width = self.space_width.max(fresh.space_width);
+    }
+}
+
+// A long text would take twice its room for the first word typed in it.
+fn make_room<T>(all: &mut Vec<T>, more: usize) {
+    if all.capacity() - all.len() < more {
+        all.reserve_exact(more + all.len() / 16);
     }
 }
 

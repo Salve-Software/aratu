@@ -315,14 +315,14 @@ fn an_emoji_is_as_large_and_as_low_as_the_system_draws_it() {
         (20.0, 22.0, 1.21, 3.5),
         (32.0, 32.0, 1.696, 4.0),
     ] {
-        let mut paragraph = system.paragraph("🎉", TextStyle::new(size, Rgba::BLACK));
+        let paragraph = system.paragraph("🎉", TextStyle::new(size, Rgba::BLACK));
         let mut out = Vec::new();
         system.emit(&paragraph, 0..1, 3.0, &mut scene, &mut out);
         let [emoji] = out[..] else {
             panic!("one emoji, not {}", out.len());
         };
         assert!(matches!(emoji.ink, Ink::Color(_)));
-        let baseline = system.baseline_at(&mut paragraph, None);
+        let baseline = system.baseline_at(&paragraph, None);
         let bottom = emoji.rect.y + emoji.rect.h - baseline;
         let under = if cfg!(target_os = "ios") {
             under + size / 40.0
