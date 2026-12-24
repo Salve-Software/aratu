@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.10
+**Version:** 1.11
 
 ---
 
@@ -79,6 +79,20 @@ on to the next box in its way, a slower release to the nearest, never two boxes.
 critically damped at 25 radians a second, some 0.35 s, and no faster than it gets there without
 passing it. It is a way of the coasting, so it is told to the scene as a throw is (ADR-0036): a
 test finds frames on the way that was told, never past the page, and the last one on it.
+
+### Where a finger finds it, and pulls (version 1.11)
+
+A hit test of the scene finds boxes, and a scroll element draws none. It is touched wherever it is
+seen all the same, unless a box is drawn over it: by drags, taps, pinches and the wheel. Until this
+version a finger between two texts of a list found the card behind the list. The page scrolled in
+its place, and a shelf stayed where it was.
+
+`pull(signal)` tells how far a finger holds the content past its start, in points, resisted as on
+iOS. The content goes along where the elastic effect is on, and stays in its place elsewhere, as
+under Android's `SwipeRefreshLayout`. What can be pulled keeps such a drag from a sheet or a page
+around it, also if its content all fits. A throw that comes to the start is not a pull, nor is the
+wheel; a page back asked by VoiceOver at the start is one. `refreshable`, in `aratu-components`, is
+made of this signal.
 
 ### One axis per pane (version 1.4)
 
