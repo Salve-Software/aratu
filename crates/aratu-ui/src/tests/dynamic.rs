@@ -51,6 +51,20 @@ fn show_mounts_and_unmounts_its_child_with_the_condition() {
 }
 
 #[test]
+fn what_comes_in_an_element_with_no_size_at_the_corner_of_the_window_shows() {
+    let mut scene = Scene::new();
+    let open = signal(false);
+    let badge = || row().size(20.0, 20.0).absolute().left(30.0).background(RED);
+    let anchor = move || column().absolute().left(0.0).child(column().child(badge()));
+    let all = column().fill().child(show(move || open.get(), anchor));
+    mounting::mount(&mut scene, all);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    open.set(true);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(quad_at(&scene, 40.0, 10.0).0.x, 30.0);
+}
+
+#[test]
 fn what_show_mounts_paints_between_what_is_around_it() {
     let mut scene = Scene::new();
     let open = signal(false);

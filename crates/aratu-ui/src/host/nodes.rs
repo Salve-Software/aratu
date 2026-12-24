@@ -37,6 +37,7 @@ impl NodeRef {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Reach {
     #[default]
+    Unplaced,
     Itself,
     Children,
     All,
@@ -77,7 +78,7 @@ impl Host {
         self.nodes.tree.remove(node);
         self.nodes.lifts[node] = 0.0;
         self.nodes.touched[node] = false;
-        self.nodes.reach[node] = Reach::Itself;
+        self.nodes.reach[node] = Reach::Unplaced;
         self.drafts.states[node] = DraftState::default();
         if node != ROOT {
             self.nodes.free.push(node);
@@ -109,7 +110,7 @@ impl Host {
         self.nodes.lifts.push(0.0);
         self.nodes.noted.push(false);
         self.nodes.touched.push(false);
-        self.nodes.reach.push(Reach::Itself);
+        self.nodes.reach.push(Reach::Unplaced);
         self.boxes.styles.push(QuadStyle::default());
         self.boxes.quads.push(None);
         self.labels.of_node.push(None);

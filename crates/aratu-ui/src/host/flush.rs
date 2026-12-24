@@ -143,7 +143,8 @@ impl Host {
             }
             let before = self.nodes.frames[node];
             let around = parent.map_or(Reach::Itself, |parent| self.nodes.reach[parent]);
-            let is_reached = around != Reach::Itself;
+            let is_new = self.nodes.reach[node] == Reach::Unplaced;
+            let is_reached = is_new || around != Reach::Itself;
             if !(everything || is_reached || self.nodes.touched[node] || frame != before) {
                 continue;
             }
