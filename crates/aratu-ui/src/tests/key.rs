@@ -222,6 +222,28 @@ fn what_is_in_sight_stays_there_when_rows_come_or_go_above_it() {
 }
 
 #[test]
+fn a_row_that_is_leaving_stays_in_place_when_others_come_above_it() {
+    let items = signal((1..=1_000).collect::<Vec<u32>>());
+    let position = signal(0.0);
+    let mut scene = open(tiles(items).fill().position(position));
+    position.set(2_000.0);
+    flush(&mut scene);
+    items.update(|items| items.retain(|id| *id != 43));
+    flush(&mut scene);
+    pass(&mut scene, 0.1);
+    let (leaving, below) = (at(&scene, 43), at(&scene, 44));
+    let (y, shows) = leaving.expect("on its way out");
+    assert!(y == 100.0 && shows > 0.0 && shows < 1.0, "{y}, {shows}");
+
+    items.update(|items| drop(items.splice(0..0, 5_000..5_100)));
+    flush(&mut scene);
+    assert_eq!(position.get(), 7_000.0);
+    assert_eq!((at(&scene, 43), at(&scene, 44)), (leaving, below));
+    pass(&mut scene, 0.05);
+    assert_eq!(at(&scene, 43).map(|(y, _)| y), Some(100.0));
+}
+
+#[test]
 fn the_row_at_the_top_that_leaves_has_the_ones_below_come_up() {
     let items = signal((1..=100).collect::<Vec<u32>>());
     let position = signal(0.0);
