@@ -179,6 +179,21 @@ impl Tree {
         self.mark_dirty(parent);
     }
 
+    /// Adds a node right before another that has a parent.
+    pub fn insert_before(&mut self, next: usize, child: usize) {
+        let Node {
+            parent, previous, ..
+        } = self.nodes[next];
+        self.nodes[next].previous = child as u32;
+        match previous {
+            NONE => self.nodes[parent as usize].first = child as u32,
+            previous => self.nodes[previous as usize].next = child as u32,
+        }
+        let node = &mut self.nodes[child];
+        (node.parent, node.previous, node.next) = (parent, previous, next as u32);
+        self.mark_dirty(parent as usize);
+    }
+
     /// Links a node that has no parent after the last of others that have none, for `adopt`.
     pub fn link(&mut self, last: usize, node: usize) {
         self.nodes[last].next = node as u32;

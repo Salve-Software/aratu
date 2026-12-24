@@ -164,7 +164,12 @@ impl Grower {
         let mut at = self.random.below(count(plan) as u32) as usize;
         let it = nth_node(plan, &mut at).expect("a box that is there");
         let node = it.node;
-        match self.random.below(6) {
+        let among =
+            |live: &mut LiveTree, others: &[Plan], at: usize, child: usize| match others.get(at) {
+                Some(next) => live.tree.insert_before(next.node, child),
+                None => live.tree.append(node, child),
+            };
+        match self.random.below(7) {
             0 | 1 if !it.words.is_empty() => {
                 let count = 1 + self.random.below(7);
                 it.words = (0..count).map(|_| self.random.between(5, 60)).collect();
@@ -178,8 +183,9 @@ impl Grower {
             3 if it.words.is_empty() => {
                 let mut child = self.grow(1);
                 let grown = live.plant(&mut child);
-                live.tree.append(node, grown);
-                it.children.push(child);
+                let place = self.random.below(it.children.len() as u32 + 1) as usize;
+                among(live, &it.children, place, grown);
+                it.children.insert(place, child);
             }
             4 if !it.children.is_empty() => {
                 let child = self.random.below(it.children.len() as u32) as usize;
@@ -190,6 +196,14 @@ impl Grower {
                 it.children.rotate_left(turn);
                 let order = it.children.iter().map(|child| child.node);
                 live.tree.set_children(node, order);
+            }
+            6 if !it.children.is_empty() => {
+                let count = it.children.len() as u32;
+                let child = it.children.remove(self.random.below(count) as usize);
+                live.tree.detach(child.node);
+                let place = self.random.below(count) as usize;
+                among(live, &it.children, place, child.node);
+                it.children.insert(place, child);
             }
             _ => {}
         }
