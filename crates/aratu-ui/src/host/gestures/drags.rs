@@ -22,6 +22,7 @@ pub(crate) enum DragTarget {
 pub(crate) struct Drag {
     hit: Option<usize>,
     pane: Option<usize>,
+    pub(crate) down: [f32; 2],
     pub(crate) origin: [f32; 2],
     pub(crate) last: [f32; 2],
     pub(crate) target: Option<DragTarget>,
@@ -87,6 +88,7 @@ impl Host {
         let drag = (pane.is_some() || pans).then(|| Drag {
             hit,
             pane,
+            down: at,
             origin: at,
             last: at,
             target: None,

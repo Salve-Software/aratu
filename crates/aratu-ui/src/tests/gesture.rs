@@ -42,6 +42,26 @@ fn tall(first: Element) -> Element {
 }
 
 #[test]
+fn a_pan_tells_where_the_finger_is_on_the_element() {
+    let (seen, card) = card(PanAxis::Vertical);
+    let position = signal(30.0);
+    let page = scroll().fill().position(position);
+    let above = row().size(200.0, 70.0).shrink(0.0);
+    let below = row().size(200.0, 400.0).shrink(0.0);
+    let card = card.shrink(0.0).offset(|| [15.0, 5.0]);
+    let mut scene = screen(page.child(above).child(card).child(below));
+
+    testing::pointer_down(&mut scene, 60.0, 50.0, true, 0.0);
+    testing::pointer_move(61.0, 65.0, 0.02);
+    testing::pointer_move(58.0, 95.0, 0.04);
+    testing::pointer_up(&scene, 58.0, 95.0, 0.05);
+    let places = |pan: &Pan| (pan.from, pan.at);
+    let found: Vec<_> = seen.borrow().iter().map(places).collect();
+    let end = ([45.0, 5.0], [43.0, 50.0]);
+    assert_eq!(found, [([45.0, 5.0], [46.0, 20.0]), end, end]);
+}
+
+#[test]
 fn a_pan_reports_its_travel_from_where_it_was_recognized() {
     let (seen, card) = card(PanAxis::Any);
     let mut scene = screen(column().fill().child(card));

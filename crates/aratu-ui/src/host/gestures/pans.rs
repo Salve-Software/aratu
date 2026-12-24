@@ -29,10 +29,13 @@ pub enum PanPhase {
     Cancelled,
 }
 
-/// A pan, in points and points per second. `by` is measured from where the pan started.
+/// A pan, in points and points per second. The finger went down at `from` and is `at`, from the top
+/// left corner of the element. `by` is how far it went since the drag was taken for a pan.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pan {
     pub phase: PanPhase,
+    pub from: [f32; 2],
+    pub at: [f32; 2],
     pub by: [f32; 2],
     pub speed: [f32; 2],
     pub size: [f32; 2],
@@ -70,8 +73,15 @@ impl Host {
         let from = self.to_pane(space, drag.origin);
         let to = self.to_pane(space, drag.last);
         let frame = self.nodes.frames[target.node];
+        let own = self.panes.moved[target.node].unwrap_or(space);
+        let on_element = |point: [f32; 2]| {
+            let [x, y] = self.to_content(own, point).unwrap_or(point);
+            [x - frame.x, y - frame.y]
+        };
         Pan {
             phase,
+            from: on_element(drag.down),
+            at: on_element(drag.last),
             by: [to[0] - from[0], to[1] - from[1]],
             speed: match phase {
                 PanPhase::Cancelled => [0.0, 0.0],
