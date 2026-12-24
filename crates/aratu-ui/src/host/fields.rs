@@ -102,6 +102,19 @@ impl Host {
         self.fields.by_node.insert(node, field);
         if !is_followed {
             self.set_field_value(node, text);
+            self.follow_spans(words);
+        }
+    }
+
+    pub(super) fn follow_spans(&mut self, words: usize) {
+        let field = self.ancestors(Some(words)).find(|node| {
+            let field = self.fields.by_node.get(node);
+            field.is_some_and(|field| field.shows_spans && field.words == words)
+        });
+        let label = self.labels.of_node[words].and_then(|label| self.labels.all[label].as_ref());
+        if let (Some(field), Some(label)) = (field, label) {
+            let text = label.paragraph.text().to_owned();
+            self.set_field_value(field, text);
         }
     }
 
@@ -150,13 +163,16 @@ impl Host {
         let Some(field) = self.fields.by_node.get(&node) else {
             return;
         };
-        let (shown, words) = (field.shown_text(), field.words);
+        let words = field.words;
+        let shown = (!field.shows_spans).then(|| field.shown_text());
         let ink = if field.shows_placeholder() {
             placeholder_color(field.ink)
         } else {
             field.ink
         };
-        self.set_text(words, shown);
+        if let Some(shown) = shown {
+            self.set_text(words, shown);
+        }
         self.set_text_color(words, ink);
         self.fields_changed();
     }

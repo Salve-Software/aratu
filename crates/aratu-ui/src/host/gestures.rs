@@ -270,6 +270,7 @@ impl Host {
         let stays = !aim.is_past_slop(at);
         if finger.selects && !stays {
             aim.tap = None;
+            aim.link = None;
         }
         let before = self.current_selection();
         let field = aim.touch && stays && self.press_field_at(scene, at, true, now);

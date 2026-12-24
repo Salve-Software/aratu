@@ -1,5 +1,5 @@
 use aratu_scene::{Rect, Scene};
-use aratu_shell::Pointer;
+use aratu_shell::{Key, Modifiers, Pointer};
 
 use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
@@ -115,4 +115,12 @@ pub(crate) fn drag_end(at: f64) -> bool {
         let finger = host.pointers.fingers.pop();
         host.drag_end(finger.and_then(|finger| finger.drag), at).0
     })
+}
+
+pub(crate) fn copied() -> Option<String> {
+    let copy = Modifiers {
+        command: true,
+        ..Modifiers::default()
+    };
+    with(|host| host.apply_key(Key::Character('c'), copy).copy)
 }

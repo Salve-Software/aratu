@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -72,7 +72,8 @@ MacBook M4, `--release`, a label of 23 letters given another text, laid out and 
 
 The lines go through the letters that hang below them, where browsers leave a gap.
 
-A text of several spans cannot be selected yet, nor written in.
+With `selectable`, the text is selected and copied as one, without its icons. A click on a link opens
+it and a drag over it selects. A text of several spans cannot be written in.
 
 Letters that join do so only within a span of one font. A color alone does not part them.
 

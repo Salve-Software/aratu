@@ -81,6 +81,7 @@ impl Host {
         self.pending.layout = true;
         self.nodes.tree.mark_dirty(node);
         self.touch(node);
+        self.follow_spans(node);
     }
 
     fn link_boxes(&self, link: LinkRef) -> Option<Vec<Rect>> {

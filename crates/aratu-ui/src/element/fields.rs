@@ -23,6 +23,7 @@ pub(crate) struct FieldSpec {
     pub(crate) keyboard: Keyboard,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
+    pub(crate) shows_spans: bool,
     pub(crate) min_lines: u32,
     pub(crate) color: Rgba,
     pub(crate) reactive_color: Option<Box<dyn Fn() -> Rgba>>,
@@ -40,6 +41,7 @@ impl FieldSpec {
             keyboard: Keyboard::Text,
             secure: false,
             multiline: false,
+            shows_spans: false,
             min_lines: 1,
             color: Rgba::BLACK,
             reactive_color: None,
@@ -163,15 +165,18 @@ impl Element {
         self
     }
 
-    /// Allows a `text` to be selected and copied.
+    /// Allows a `text` or a `rich` to be selected and copied.
     pub fn selectable(mut self) -> Self {
         let text = self.text.as_mut().filter(|_| self.field.is_none());
-        let Some(TextContent::Text(words)) = text.map(|text| &mut text.content) else {
-            return self;
+        let nothing = Prop::Fixed(String::new());
+        let (shows, shows_spans) = match text.map(|text| &mut text.content) {
+            Some(TextContent::Text(words)) => (std::mem::replace(words, nothing), false),
+            Some(TextContent::Spans(_)) => (nothing, true),
+            Some(TextContent::Icon(_)) | None => return self,
         };
-        let shows = std::mem::replace(words, Prop::Fixed(String::new()));
         self.field = Some(Box::new(FieldSpec {
             multiline: true,
+            shows_spans,
             ..FieldSpec::new(shows, None)
         }));
         self

@@ -215,7 +215,9 @@ impl Host {
     }
 
     fn link_elements(&self, node: usize, visible: Rect, context: AccessContext) -> Vec<Access> {
-        let elements = self.links_of(node).filter_map(|(link, frame, text)| {
+        let field = self.fields.by_node.get(&node);
+        let words = field.map_or(node, |field| field.words);
+        let elements = self.links_of(words).filter_map(|(link, frame, text)| {
             let visible = intersection(context.bounds(frame), visible);
             (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
                 id: link.id(),

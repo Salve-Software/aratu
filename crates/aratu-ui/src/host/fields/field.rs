@@ -30,6 +30,7 @@ pub(crate) struct Field {
     pub(crate) keyboard: Keyboard,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
+    pub(crate) shows_spans: bool,
     pub(crate) ink: Rgba,
     tint: Option<Rgba>,
     pub(crate) inside: Option<usize>,
@@ -61,6 +62,7 @@ impl Field {
             keyboard: spec.keyboard,
             secure: spec.secure,
             multiline: spec.multiline,
+            shows_spans: spec.shows_spans,
             ink: spec.color,
             tint: spec.tint,
             inside,
@@ -139,10 +141,13 @@ impl Field {
     }
 
     pub(crate) fn drag_to(&mut self, to: Position) -> bool {
-        let (before, upstream) = (self.editing.clone(), self.upstream);
-        let pulled = self.extend(before.anchor, to);
+        let anchor = self.editing.anchor;
+        let cursor = self.cursor();
+        let pulled = self.extend(anchor, to);
         if self.editing.selection().is_empty() {
-            (self.editing, self.upstream) = (before, upstream);
+            self.editing.anchor = anchor;
+            self.editing.cursor = cursor.byte;
+            self.upstream = cursor.upstream;
             return false;
         }
         pulled

@@ -3,11 +3,12 @@ use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
 
 use crate::host::handles::HandleStyle;
 use crate::host::{access, flush, gestures, testing, text_input};
-use crate::{Element, column, mount, signal, text, text_area};
+use crate::{Element, Icon, Signal, Span, column, mount, rich, signal, span, text, text_area};
 
 const TEXT: &str = "The crabs climb the roots when the tide comes in, and come down to eat \
                     when it leaves the mud to the sun and to them.";
 const TINT: Rgba = Rgba::rgb(0, 90, 200);
+const CRAB: Icon = Icon::new("<svg viewBox='0 0 1 1'><path d='M0 0h1v1H0z'/></svg>");
 const VIEW: (f32, f32) = (300.0, 400.0);
 const COMMAND: Modifiers = Modifiers {
     shift: false,
@@ -267,10 +268,90 @@ fn it_adds_no_layer_to_the_scene() {
     assert_eq!(layers(page(false).child(scrolls)), layers(page(false)) + 1);
 }
 
+fn terms(opened: Signal<u32>) -> Element {
+    let open = move || opened.update(|opened| *opened += 1);
+    let spans = [
+        span("By going on you agree to ").bold(),
+        span("the terms of the tide").on_tap(open),
+        Span::from(CRAB),
+        span("."),
+    ];
+    rich(spans)
+        .font_size(16.0)
+        .line_height(20.0)
+        .selectable()
+        .tint(TINT)
+}
+
 fn click(scene: &mut Scene, [x, y]: [f32; 2], now: f64) {
     testing::pointer_down(scene, x, y, false, now);
     testing::pointer_up(scene, x, y, now + 0.1);
     flush(scene);
+}
+
+#[test]
+fn a_text_in_spans_is_selected_as_one_without_its_icons() {
+    let glyphs = |scene: &Scene| -> usize {
+        let layers = scene.layers().iter();
+        layers.map(|layer| layer.glyphs.len()).sum()
+    };
+    let mut scene = open(page(terms(signal(0))), HandleStyle::Drops);
+    let before = glyphs(&scene);
+    click(&mut scene, point(4), 0.0);
+    text_input::key(Key::Character('a'), COMMAND);
+    flush(&mut scene);
+
+    let copied = testing::copied().expect("something is selected");
+    assert_eq!(copied, "By going on you agree to the terms of the tide.");
+    assert_eq!(glyphs(&scene), before, "it looks as it did");
+}
+
+#[test]
+fn a_click_on_a_link_opens_it_and_a_drag_over_it_selects() {
+    let opened = signal(0);
+    let mut scene = open(page(terms(opened)), HandleStyle::Drops);
+    let link = "By going on you agree to ".len();
+    click(&mut scene, point(link + 3), 0.0);
+    assert_eq!(opened.get(), 1);
+    tap(&mut scene, point(link + 3), 2.0);
+    assert_eq!(opened.get(), 2);
+
+    let [x, y] = point(link + 1);
+    testing::pointer_down(&mut scene, x, y, false, 4.0);
+    let [x, y] = point(link + 9);
+    testing::pointer_move(x, y, 4.1);
+    testing::pointer_up(&scene, x, y, 4.2);
+    flush(&mut scene);
+    assert_eq!(opened.get(), 2, "it was let go over the same link");
+    assert_eq!(testing::copied().as_deref(), Some("he terms"));
+}
+
+#[test]
+fn a_reader_finds_the_links_of_a_text_that_can_be_selected() {
+    let opened = signal(0);
+    let _scene = open(page(terms(opened)), HandleStyle::Drops);
+    let elements = access::elements();
+    let read: Vec<(&str, Role)> = elements
+        .iter()
+        .map(|element| (element.label.as_str(), element.role))
+        .collect();
+    let words = "By going on you agree to the terms of the tide.";
+    let link = "the terms of the tide";
+    assert_eq!(read, [(words, Role::Text), (link, Role::Button)]);
+    access::perform(elements[1].id, AccessAction::Activate);
+    assert_eq!(opened.get(), 1);
+}
+
+#[test]
+fn spans_that_change_are_selected_as_they_are_then() {
+    let count = signal(2);
+    let words = rich(move || vec![span(count.get().to_string()).bold(), span(" crabs")]);
+    let mut scene = open(page(words.selectable()), HandleStyle::Drops);
+    count.set(12);
+    flush(&mut scene);
+    click(&mut scene, point(4), 0.0);
+    text_input::key(Key::Character('a'), COMMAND);
+    assert_eq!(testing::copied().as_deref(), Some("12 crabs"));
 }
 
 #[test]

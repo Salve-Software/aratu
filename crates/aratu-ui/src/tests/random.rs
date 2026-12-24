@@ -9,8 +9,8 @@ use super::shown;
 use crate::host::{baking, flush, mounting, testing, text_input};
 use crate::{
     Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
-    Spring, Transition, animation, batch, column, fling, list, mount, native, overlay, row, scroll,
-    section_list, show, signal, text, text_area, variable_list,
+    Spring, Transition, animation, batch, column, fling, list, mount, native, overlay, rich, row,
+    scroll, section_list, show, signal, span, text, text_area, variable_list,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -221,7 +221,9 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
         .child(show(
             move || page.get().header.is_some(),
             move || {
-                let header = text(move || say(page.get().header.unwrap_or(0))).font_size(20.0);
+                let words = move || say(page.get().header.unwrap_or(0));
+                let header = rich(move || vec![span("Part ").bold(), span(words())]);
+                let header = header.font_size(20.0).selectable();
                 header.transition(Transition::fade())
             },
         ))

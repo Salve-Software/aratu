@@ -11,6 +11,7 @@ use crate::editing::Unit;
 use crate::element::fields::Submit;
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
+use crate::rich::OBJECT;
 
 #[derive(Default)]
 pub(crate) struct EditOutcome {
@@ -92,7 +93,7 @@ impl Field {
                 Some(FieldRequest::Nothing)
             }
             'c' | 'x' if !self.secure => {
-                let copied = self.editing.selected().to_owned();
+                let copied = self.editing.selected().replace(OBJECT, "");
                 if letter == 'x' {
                     self.editing.insert("");
                 }
