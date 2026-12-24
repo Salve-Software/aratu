@@ -1,5 +1,7 @@
 //! System settings as signals.
 
+use std::cell::Cell;
+
 use aratu_reactive::{Signal, context, provide, signal, unowned, untrack};
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Insets};
@@ -15,6 +17,7 @@ thread_local! {
     static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
     static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
+    static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
 }
 
 /// Returns the width and the height of the window, in points. Reactive.
@@ -73,6 +76,15 @@ pub fn light_dark(light: Rgba, dark: Rgba) -> impl Fn() -> Rgba + Copy {
 /// Returns the text scale the user chose in the system. Texts already follow it. Reactive.
 pub fn text_scale() -> f32 {
     TEXT_SCALE.with(|scale| scale.get())
+}
+
+pub(crate) fn set_window_colors(light: Rgba, dark: Rgba) {
+    WINDOW_COLORS.set([light, dark]);
+}
+
+pub(crate) fn window_color() -> Rgba {
+    let [light, dark] = WINDOW_COLORS.get();
+    untrack(light_dark(light, dark))
 }
 
 pub(super) fn current_text_scale() -> f32 {

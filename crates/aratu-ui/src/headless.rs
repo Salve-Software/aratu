@@ -47,6 +47,7 @@ impl Headless {
         environment::set_window_size([width, height]);
         environment::set_appearance(Appearance::Light);
         environment::set_text_scale(1.0);
+        environment::set_window_colors(Rgba::WHITE, Rgba::WHITE);
         let mut scene = Scene::new();
         MOUNTED.set(Some((epoch, Root::mount(&mut scene, root))));
         let mut app = Self {
@@ -94,6 +95,7 @@ impl Headless {
     /// Changes the color behind the app, which is white, as `Config::background` does.
     pub fn set_background(&mut self, color: Rgba) {
         self.background = color;
+        environment::set_window_colors(color, color);
     }
 
     /// Changes the system to light or dark mode.

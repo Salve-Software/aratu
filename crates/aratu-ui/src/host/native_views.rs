@@ -142,15 +142,7 @@ impl Host {
     }
 
     pub(super) fn color_under(&self, number: u32) -> Rgba {
-        let node = self.native_view_node(number).map(|(node, _)| node);
-        let mut seen = Rgba::TRANSPARENT;
-        for node in self.ancestors(node) {
-            seen = seen.over(self.boxes.styles[node].fill);
-            if seen.0[3] == u8::MAX {
-                break;
-            }
-        }
-        seen
+        self.color_behind(self.native_view_node(number).map(|(node, _)| node))
     }
 }
 

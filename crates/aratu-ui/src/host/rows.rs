@@ -72,6 +72,13 @@ impl Host {
         spec: RowSpec,
         bindings: &mut Vec<Binding>,
     ) {
+        if let Some(list) = spec.reordered {
+            assert!(
+                spec.keys.is_some(),
+                "a list that is reorderable needs `keys`"
+            );
+            list.set(self.node_ref(node));
+        }
         let gap = self.nodes.tree.style(node).gap.max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
         if read.is_some() || spec.keys.is_some() {

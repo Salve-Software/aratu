@@ -314,6 +314,17 @@ impl Host {
         }
     }
 
+    pub(super) fn color_behind(&self, node: Option<usize>) -> Rgba {
+        let mut seen = Rgba::TRANSPARENT;
+        for node in self.ancestors(node) {
+            seen = seen.over(self.boxes.styles[node].fill);
+            if seen.0[3] == u8::MAX {
+                break;
+            }
+        }
+        seen
+    }
+
     pub(super) fn set_gradient(&mut self, node: usize, gradient: Gradient) {
         let style = &mut self.boxes.styles[node];
         let next = gradient_style(gradient);

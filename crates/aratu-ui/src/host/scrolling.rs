@@ -36,7 +36,7 @@ impl Host {
         (!self.panes[pane].is_exiting).then_some(pane)
     }
 
-    fn scroll(&mut self, pane: usize, by: f32) -> bool {
+    pub(super) fn scroll(&mut self, pane: usize, by: f32) -> bool {
         let pane = &mut self.panes[pane];
         let scrolled = (pane.scrolled + f64::from(by)).clamp(0.0, pane.extent);
         let reset = pane.elastic.as_mut().is_some_and(Elastic::reset);

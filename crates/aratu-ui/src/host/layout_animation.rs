@@ -5,6 +5,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::Host;
 use super::flush::intersection;
+use super::nodes::NodeRef;
 use crate::Spring;
 use crate::element::motion::LayoutAnimation;
 
@@ -34,6 +35,16 @@ impl Host {
         self.exits
             .layout_animations
             .insert(node, AnimatedLayout { shift, place: None });
+    }
+
+    pub(super) fn layout_shifts(&self, of: NodeRef) -> Option<[Signal<f32>; 4]> {
+        let animated = self.exits.layout_animations.get(&of.node);
+        let LayoutAnimation {
+            offset: [across, down],
+            stretch: [wide, tall],
+            ..
+        } = animated.filter(|_| self.is_alive(of))?.shift;
+        Some([across, down, wide, tall])
     }
 
     pub(super) fn reset_layout_animation(&mut self, node: usize) {

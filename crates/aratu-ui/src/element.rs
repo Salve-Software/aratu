@@ -101,6 +101,16 @@ impl Element {
             || text.is_some_and(|text| matches!(text.content, TextContent::Spans(_)))
     }
 
+    pub(crate) fn into_box(self) -> Self {
+        let is_dynamic = self.show.is_some() || self.each.is_some() || self.scroll.is_some();
+        let is_leaf = self.text.is_some() || self.media.is_some() || self.field.is_some();
+        if is_dynamic || is_leaf {
+            column().child(self.grow(1.0))
+        } else {
+            self
+        }
+    }
+
     pub(crate) fn has_rare_properties(&self) -> bool {
         let shows_view = matches!(self.media.as_deref(), Some(Media::NativeView(_)));
         self.motion.is_some() || self.handlers.is_some() || self.access.is_some() || shows_view

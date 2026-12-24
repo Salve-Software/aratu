@@ -22,6 +22,10 @@ impl ElementRef {
         window_frame(self.0.get_untracked()?)
     }
 
+    pub(crate) fn node(self) -> Option<NodeRef> {
+        self.0.get_untracked()
+    }
+
     pub(crate) fn set(self, node: NodeRef) {
         self.0.set_untracked(Some(node));
     }

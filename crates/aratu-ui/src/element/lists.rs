@@ -10,6 +10,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::props::{IntoProp, Prop};
 use super::{Element, flex};
+use crate::element_ref::ElementRef;
 use crate::heights::Heights;
 use crate::host::edge_watch::{Edge, EdgeWatch};
 
@@ -83,6 +84,7 @@ pub(crate) struct RowSpec {
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(crate) headers: Option<Rc<[usize]>>,
     pub(crate) sticky: bool,
+    pub(crate) reordered: Option<ElementRef>,
 }
 
 /// A column that scrolls vertically.
@@ -194,6 +196,7 @@ pub(crate) fn virtualized<T: 'static>(
             build: Rc::new(row),
             headers: None,
             sticky: false,
+            reordered: None,
         });
     }
     element

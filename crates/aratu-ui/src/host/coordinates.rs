@@ -170,7 +170,7 @@ impl Host {
         pane.transform.bounds(rect.at(rect.x + x, rect.y + y))
     }
 
-    fn window_frame(&self, target: NodeRef) -> Option<Rect> {
+    pub(super) fn window_frame(&self, target: NodeRef) -> Option<Rect> {
         if !self.is_alive(target) || self.is_removed(target.node) {
             return None;
         }

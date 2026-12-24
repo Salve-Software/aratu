@@ -16,6 +16,7 @@ mod listen;
 mod locale;
 mod native;
 pub mod net;
+mod reorder;
 mod rich;
 mod root;
 mod saved;
@@ -33,7 +34,7 @@ mod zoom;
 
 use aratu_scene::Scene;
 
-use crate::host::{flush, mounting};
+use crate::host::{environment, flush, mounting};
 use crate::screen::ScreenApp;
 
 pub use aratu_layout::{Align, Justify};
@@ -108,6 +109,8 @@ pub fn run_with(
     root: impl FnOnce() -> Element + 'static,
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
+    let [light, dark] = [Appearance::Light, Appearance::Dark].map(|now| config.background_in(now));
+    environment::set_window_colors(light, dark);
     if root::is_reloading() {
         root::set_new_root(config, Box::new(root));
         return Ok(Report::default());

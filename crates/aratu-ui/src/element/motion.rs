@@ -108,6 +108,26 @@ impl Element {
         self
     }
 
+    pub(crate) fn animate_layout_or(self, model: Spring) -> Self {
+        let has_own = (self.motion.as_ref()).is_some_and(|own| own.layout_animation.is_some());
+        if has_own {
+            self
+        } else {
+            self.animate_layout(model)
+        }
+    }
+
+    pub(crate) fn fade_too(mut self, by: impl Fn() -> f32 + 'static) -> Self {
+        let motion = self.motion.get_or_insert_default();
+        let own = motion.opacity.take();
+        motion.opacity = Some(Prop::Reactive(Box::new(move || match &own {
+            Some(Prop::Fixed(own)) => own * by(),
+            Some(Prop::Reactive(own)) => own() * by(),
+            None => by(),
+        })));
+        self
+    }
+
     /// Shows only the element in front of those with a key. It comes from the place of the one
     /// behind it, and goes back, with its transition or its screen, or else with a spring.
     pub fn shared_element<K: Hash>(self, key: impl Fn() -> K + 'static, model: Spring) -> Self {
