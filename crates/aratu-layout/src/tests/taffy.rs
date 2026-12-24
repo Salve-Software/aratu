@@ -57,9 +57,11 @@ fn taffy_style(style: &Style) -> taffy::Style {
         } else {
             Position::Relative
         },
-        flex_direction: match style.direction {
-            Axis::Horizontal => FlexDirection::Row,
-            Axis::Vertical => FlexDirection::Column,
+        flex_direction: match (style.direction, style.reversed) {
+            (Axis::Horizontal, false) => FlexDirection::Row,
+            (Axis::Horizontal, true) => FlexDirection::RowReverse,
+            (Axis::Vertical, false) => FlexDirection::Column,
+            (Axis::Vertical, true) => FlexDirection::ColumnReverse,
         },
         flex_wrap: if style.wraps {
             FlexWrap::Wrap
@@ -91,7 +93,10 @@ fn taffy_style(style: &Style) -> taffy::Style {
             top,
             bottom,
         },
-        gap: Size::length(style.gap),
+        gap: Size {
+            width: LengthPercentage::length(style.gaps[0]),
+            height: LengthPercentage::length(style.gaps[1]),
+        },
         flex_basis: taffy_length(style.length(Side::Basis)),
         flex_grow: style.grow,
         flex_shrink: style.shrink,
@@ -186,6 +191,13 @@ fn padding_size(style: &Style) -> [f32; 2] {
     [left + right, top + bottom]
 }
 
+fn has_height(style: &Style) -> bool {
+    let sides = [Side::Height, Side::MaxHeight, Side::Top, Side::Bottom];
+    sides
+        .into_iter()
+        .any(|side| style.length(side) != Length::Auto)
+}
+
 fn is_in_flow(style: &Style) -> bool {
     !style.absolute && !style.hidden
 }
@@ -267,7 +279,7 @@ fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) ->
     let mut is_odd = is_cut && !style.hidden;
     for child in &plan.children {
         let mut own = places.by_ref().peekable();
-        let [x, _, wide, tall] = *own.peek().expect("a place for each");
+        let [x, y, wide, tall] = *own.peek().expect("a place for each");
         let inside = if child.style.absolute {
             width
         } else {
@@ -285,7 +297,10 @@ fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) ->
         } else {
             floats_up_or_down(&child.style) && outer[1] > height - down + 0.01
         };
-        is_odd |= is_swallowed | sticks_out | child_breaks_own_rules(child, &mut own);
+        let is_as_tall_as_needed = style.absolute && !has_height(style);
+        let is_too_short = is_as_tall_as_needed && y + tall + bottom > height + 0.01;
+        is_odd |= is_swallowed | sticks_out | (is_too_short && is_in_flow(&child.style));
+        is_odd |= child_breaks_own_rules(child, &mut own);
     }
     is_odd
 }

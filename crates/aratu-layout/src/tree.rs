@@ -91,15 +91,17 @@ impl Tree {
 
     /// Adds a node without parent or children; `measured` means it has content of its own.
     pub fn insert(&mut self, node: usize, style: Style, measured: bool) {
-        if node >= self.nodes.len() {
-            self.nodes.resize(node + 1, Node::NEW);
-            self.styles.make_room(node + 1);
-        }
-        self.nodes[node] = Node {
+        let new = Node {
             measured,
             ..Node::NEW
         };
-        self.styles.set(node, &style);
+        if let Some(slot) = self.nodes.get_mut(node) {
+            *slot = new;
+        } else {
+            self.nodes.resize(node, Node::NEW);
+            self.nodes.push(new);
+        }
+        self.styles.insert(node, &style);
     }
 
     /// Drops every slot from `len` on, and frees their memory.

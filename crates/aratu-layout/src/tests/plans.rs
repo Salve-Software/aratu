@@ -52,9 +52,9 @@ impl Random {
     }
 }
 
-pub(super) const FEATURES: [&str; 13] = [
+pub(super) const FEATURES: [&str; 14] = [
     "align", "justify", "parts", "limits", "flex", "wrap", "apart", "hidden", "moved", "floats",
-    "scroll", "baseline", "margins",
+    "scroll", "baseline", "margins", "reversed",
 ];
 
 pub(super) const NOT_IN_TAFFY: [&str; 2] = ["ratio", "piles"];
@@ -109,7 +109,7 @@ impl Grower {
             style.padding = [0; 4].map(|_| self.random.between(0, 12));
         }
         if self.random.one_in(3) {
-            style.gap = self.random.between(1, 12);
+            style.gaps = [0; 2].map(|_| self.random.between(0, 12));
         }
         let aligns = [Align::Stretch, Align::Start, Align::Center, Align::End];
         if self.has("align", 2) {
@@ -157,6 +157,7 @@ impl Grower {
                 style.set(side, margin);
             }
         }
+        style.reversed = self.has("reversed", 6);
         if self.has("scroll", 8) {
             style.scrolls = Some(style.direction);
         }
@@ -262,9 +263,10 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
         style.set(side, plain.length(side));
         resets.push(style);
     }
-    let simpler: [fn(&mut Style); 12] = [
+    let simpler: [fn(&mut Style); 13] = [
         |style| style.padding = [0.0; 4],
-        |style| style.gap = 0.0,
+        |style| style.gaps = [0.0; 2],
+        |style| style.reversed = false,
         |style| style.grow = 0.0,
         |style| style.shrink = 0.0,
         |style| style.ratio = 0.0,
@@ -310,10 +312,11 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     out += &lengths.concat();
     let _ = writeln!(
         out,
-        " padding={:?} gap={} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
+        " reversed={} padding={:?} gaps={:?} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
          absolute={} hidden={} {:?}",
+        style.reversed,
         style.padding,
-        style.gap,
+        style.gaps,
         style.grow,
         style.shrink,
         style.ratio,

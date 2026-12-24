@@ -11,12 +11,13 @@ const SIZES: usize = 2;
 pub(crate) struct Common {
     pub(crate) size: [f32; SIZES],
     pub(crate) padding: [f32; 4],
-    pub(crate) gap: f32,
+    pub(crate) gaps: [f32; 2],
     pub(crate) grow: f32,
     pub(crate) shrink: f32,
     rare: u32,
     pub(crate) size_fractions: u8,
     pub(crate) direction: Axis,
+    pub(crate) reversed: bool,
     pub(crate) justify: Justify,
     pub(crate) align: Align,
     pub(crate) align_self: Option<Align>,
@@ -73,12 +74,13 @@ impl Common {
         Self {
             size: [width, height],
             padding: style.padding,
-            gap: style.gap,
+            gaps: style.gaps,
             grow: style.grow,
             shrink: style.shrink,
             rare,
             size_fractions: style.lengths.fractions as u8 & 0b11,
             direction: style.direction,
+            reversed: style.reversed,
             justify: style.justify,
             align: style.align,
             align_self: style.align_self,
@@ -127,19 +129,29 @@ pub(crate) struct Styles {
 }
 
 impl Styles {
-    pub(crate) fn make_room(&mut self, len: usize) {
-        self.common.resize(len, Common::of(&Style::DEFAULT, NONE));
+    pub(crate) fn insert(&mut self, node: usize, style: &Style) {
+        if node < self.common.len() {
+            return self.set(node, style);
+        }
+        if node > self.common.len() {
+            let plain = Common::of(&Style::DEFAULT, NONE);
+            self.common.resize(node, plain);
+        }
+        let rare = self.keep_rare(NONE, style);
+        self.common.push(Common::of(style, rare));
     }
 
     pub(crate) fn set(&mut self, node: usize, style: &Style) {
-        let before = self.common[node].rare;
-        let rare = if style.has_rare_lengths() || style.ratio != 0.0 {
-            self.keep(before, Rare::of(style))
-        } else {
-            self.vacate(before);
-            NONE
-        };
+        let rare = self.keep_rare(self.common[node].rare, style);
         self.common[node] = Common::of(style, rare);
+    }
+
+    fn keep_rare(&mut self, before: u32, style: &Style) -> u32 {
+        if style.has_rare_lengths() || style.ratio != 0.0 {
+            return self.keep(before, Rare::of(style));
+        }
+        self.vacate(before);
+        NONE
     }
 
     fn keep(&mut self, before: u32, rare: Rare) -> u32 {
@@ -209,10 +221,11 @@ impl Styles {
             lengths,
             ratio: rare.map_or(0.0, |rare| rare.ratio),
             padding: common.padding,
-            gap: common.gap,
+            gaps: common.gaps,
             grow: common.grow,
             shrink: common.shrink,
             direction: common.direction,
+            reversed: common.reversed,
             justify: common.justify,
             align: common.align,
             align_self: common.align_self,
@@ -243,7 +256,7 @@ mod tests {
     #[test]
     fn a_style_comes_back_as_it_was_set() {
         let mut styles = Styles::default();
-        styles.make_room(2);
+        styles.insert(1, &Style::default());
         let mut style = Style::new(Axis::Vertical);
         style.set(Side::Height, Length::Fraction(0.5));
         (style.grow, style.align_self) = (2.0, Some(Align::End));
@@ -267,7 +280,7 @@ mod tests {
     #[test]
     fn what_few_boxes_say_is_given_back_with_them() {
         let mut styles = Styles::default();
-        styles.make_room(20);
+        styles.insert(19, &Style::default());
         let mut style = Style::default();
         style.set(Side::Left, Length::Points(1.0));
         for _ in 0..3 {

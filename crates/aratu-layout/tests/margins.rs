@@ -77,7 +77,7 @@ fn tree_of(screen: Style, boxes: impl IntoIterator<Item = Style>) -> Tree {
 #[test]
 fn margins_keep_a_box_apart_from_what_is_around_it() {
     let screen = Style {
-        gap: 10.0,
+        gaps: [10.0; 2],
         padding: [5.0; 4],
         ..row()
     };

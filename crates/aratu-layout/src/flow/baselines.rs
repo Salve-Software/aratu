@@ -28,12 +28,17 @@ impl<C: Measure> Flow<'_, C> {
     }
 
     // From margin to margin, wherever its insets move it.
-    fn span_in_row(&self, node: usize, inside: [f32; 2]) -> [f32; 2] {
+    fn span_in_row(&self, node: usize, inside: [f32; 2], reversed: bool) -> [f32; 2] {
         let asks = self.style(node);
         let [x, _, width, _] = self.nodes[node].place;
         let [before, _, after, _] = asks.margins(inside[0]);
         let start = x - asks.relative_offset(inside)[0];
-        [start - before, start + width + after]
+        let [start, end] = [start - before, start + width + after];
+        if reversed {
+            [-end, -start]
+        } else {
+            [start, end]
+        }
     }
 
     fn first_child_baseline(&mut self, node: usize, size: [f32; 2], definite: bool) -> f32 {
@@ -49,7 +54,7 @@ impl<C: Measure> Flow<'_, C> {
             let asks = self.style(next as usize);
             if asks.in_flow() {
                 if style.wraps {
-                    let [start, end] = self.span_in_row(next as usize, inside);
+                    let [start, end] = self.span_in_row(next as usize, inside, style.reversed);
                     if start < line_end - EPSILON {
                         break;
                     }
@@ -57,11 +62,17 @@ impl<C: Measure> Flow<'_, C> {
                 }
                 let is_by_baseline = asks.align_self.unwrap_or(style.align) == Align::Baseline;
                 let is_held = asks.margins.count_auto(VERTICAL) == 0;
-                if style.direction == Axis::Vertical || (is_by_baseline && is_held) {
+                let is_column = style.direction == Axis::Vertical;
+                if is_column && !style.reversed || !is_column && is_by_baseline && is_held {
                     first = next;
                     break;
                 }
-                first = if first == NONE { next } else { first };
+                let is_higher = is_column && style.reversed;
+                first = if first == NONE || is_higher {
+                    next
+                } else {
+                    first
+                };
             }
             next = self.nodes[next as usize].next;
         }

@@ -168,8 +168,14 @@ impl<'a> PixelStyle<'a> {
         [left + right, top + bottom]
     }
 
-    pub(crate) fn gap_size(self) -> f32 {
-        self.grid().pixels(self.common.gap)
+    pub(crate) fn main_gap(self) -> f32 {
+        self.grid()
+            .pixels(self.common.gaps[self.common.direction as usize])
+    }
+
+    pub(crate) fn cross_gap(self) -> f32 {
+        self.grid()
+            .pixels(self.common.gaps[1 - self.common.direction as usize])
     }
 
     pub(crate) fn width_by_ratio(self, height: f32) -> f32 {
@@ -217,7 +223,7 @@ impl<'a> PixelStyle<'a> {
         self.is_rounded_by(length, is_fraction, whole)
     }
 
-    pub(crate) fn gap_rounded_by(self) -> f32 {
-        self.is_rounded_by(self.common.gap, false, 0.0)
+    pub(crate) fn main_gap_rounded_by(self) -> f32 {
+        self.is_rounded_by(self.common.gaps[self.common.direction as usize], false, 0.0)
     }
 }

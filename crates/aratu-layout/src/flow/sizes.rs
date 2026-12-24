@@ -139,7 +139,7 @@ impl<C: Measure> Flow<'_, C> {
         if style.wraps && room == AvailableWidth::MinContent {
             widest
         } else {
-            sum + style.gap_size() * (count.max(1) - 1) as f32
+            sum + style.main_gap() * (count.max(1) - 1) as f32
         }
     }
 
@@ -196,7 +196,7 @@ impl<C: Measure> Flow<'_, C> {
                 Axis::Horizontal => self.break_lines(from, style, inside),
                 Axis::Vertical => {
                     let mains = self.items[from..].iter().map(Item::outer_main);
-                    mains.sum::<f32>() + total_gap(self.items.len() - from, style.gap_size())
+                    mains.sum::<f32>() + total_gap(self.items.len() - from, style.main_gap())
                 }
             };
             self.items.truncate(from);

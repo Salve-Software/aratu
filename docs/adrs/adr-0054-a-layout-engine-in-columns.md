@@ -21,7 +21,7 @@ and baselines. taffy also has grids, blocks, floats and calculated lengths.
 ## Decision
 
 **A crate of our own, `aratu-layout`, that does flexbox alone.** It depends on nothing. A box is 92
-bytes of links, place and answers, and 52 of style, in two columns by the slot the host gives it.
+bytes of links, place and answers, and 56 of style, in two columns by the slot the host gives it.
 The links are the only copy: `aratu-ui` asks the tree for parents and children.
 
 **What few boxes say is apart** (version 1.2). Limits, insets, margins, a basis and a ratio are 60
@@ -107,7 +107,7 @@ A tree costs what it has, not how deep it is: 156 ns a box with every feature on
 levels. Of 500,000 random trees, the 237,305 that keep to the rules both share came out the same. So
 did three million with margins.
 
-With what few say apart, 7,000 boxes in rows of 7 take 168 bytes each instead of 215, and are laid
+With what few say apart, 7,000 boxes in rows of 7 take 173 bytes each instead of 215, and are laid
 out in the same 0.30 ms. Margins on four boxes of each row add 0.07 ms: 18 ns for each.
 `aratu-ui` has 279 lines less, and a stripped app 66 to 83 KB less.
 

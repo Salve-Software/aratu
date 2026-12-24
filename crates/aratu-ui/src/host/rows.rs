@@ -79,7 +79,7 @@ impl Host {
             );
             list.set(self.node_ref(node));
         }
-        let gap = self.nodes.tree.style(node).gap.max(0.0);
+        let gap = self.nodes.tree.style(node).gaps[1].max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
         if read.is_some() || spec.keys.is_some() {
             bindings.push(Binding::Rows(pane, read, spec.keys.clone()));

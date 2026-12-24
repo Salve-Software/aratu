@@ -66,7 +66,7 @@ fn in_first_line(tree: &Tree, count: usize) -> usize {
 fn boxes_of_one_size_are_the_same_wherever_they_are() {
     let grid = Style {
         wraps: true,
-        gap: 11.0,
+        gaps: [11.0; 2],
         padding: [7.0; 4],
         justify: Justify::Center,
         align: Align::Start,
@@ -122,7 +122,7 @@ fn as_many_boxes_fit_in_a_line_as_an_app_works_out() {
         for (gap, padding) in [(8.0, 16.0), (12.0, 17.0), (11.0, 13.0), (0.0, 0.5)] {
             let page = Style {
                 wraps: true,
-                gap,
+                gaps: [gap; 2],
                 padding: [padding; 4],
                 ..row()
             };

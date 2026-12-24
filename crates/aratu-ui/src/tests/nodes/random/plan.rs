@@ -44,6 +44,7 @@ pub(super) struct Look {
     pub(super) padding: f32,
     pub(super) margin: Length,
     pub(super) gap: f32,
+    pub(super) is_reversed: bool,
     pub(super) align: Align,
     pub(super) place: Option<[f32; 2]>,
     pub(super) words: usize,
@@ -85,6 +86,7 @@ impl fmt::Debug for Look {
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
         write!(to, " round {}", self.radius)?;
         let marks = [
+            (self.is_reversed, " reversed"),
             (self.is_raised, " raised"),
             (self.is_shaded, " shaded"),
             (self.is_cut, " cut"),
@@ -151,6 +153,9 @@ impl Look {
         }
         for side in Side::MARGINS {
             element = element.length(side, self.margin);
+        }
+        if self.is_reversed {
+            element = element.reverse();
         }
         let element = element.grow(self.grow).padding(self.padding);
         element.gap(self.gap).align(self.align)

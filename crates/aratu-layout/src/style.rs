@@ -131,17 +131,18 @@ pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
     if size.is_nan() { or } else { size }
 }
 
-/// The layout style of a node. The padding is left, top, right and bottom; an aspect ratio of zero
-/// means none.
+/// The layout style of a node. The padding is left, top, right and bottom, the gaps are between
+/// columns and between rows, and an aspect ratio of zero means none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub lengths: Lengths,
     pub padding: [f32; 4],
-    pub gap: f32,
+    pub gaps: [f32; 2],
     pub grow: f32,
     pub shrink: f32,
     pub ratio: f32,
     pub direction: Axis,
+    pub reversed: bool,
     pub justify: Justify,
     pub align: Align,
     pub align_self: Option<Align>,
@@ -163,11 +164,12 @@ impl Style {
     pub(crate) const DEFAULT: Self = Self {
         lengths: Lengths::UNSET,
         padding: [0.0; 4],
-        gap: 0.0,
+        gaps: [0.0; 2],
         grow: 0.0,
         shrink: 0.0,
         ratio: 0.0,
         direction: Axis::Horizontal,
+        reversed: false,
         justify: Justify::Start,
         align: Align::Stretch,
         align_self: None,
@@ -216,10 +218,12 @@ impl Style {
     /// Whether it may be over its neighbors: absolute, moved by an inset, or pulled by a margin that
     /// is less than zero.
     pub fn may_cover(&self) -> bool {
+        if self.absolute || !self.has_rare_lengths() {
+            return self.absolute;
+        }
         let insets = 0b1111 << Side::Left as usize;
         let margins = &self.lengths.values[Side::MarginLeft as usize..];
-        let is_moved = self.lengths.given & insets != 0;
-        self.absolute || is_moved || margins.iter().any(|margin| *margin < 0.0)
+        self.lengths.given & insets != 0 || margins.iter().any(|margin| *margin < 0.0)
     }
 
     // Whether it says more of its lengths than its size.

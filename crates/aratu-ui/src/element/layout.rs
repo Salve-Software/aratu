@@ -218,7 +218,23 @@ impl Element {
     }
 
     pub fn gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.gap = pixels)
+        self.layout_prop(pixels, |style, pixels| style.gaps = [pixels; 2])
+    }
+
+    /// Sets the gap between children side by side, apart from the one between those over others.
+    pub fn column_gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.gaps[0] = pixels)
+    }
+
+    /// Sets the gap between children over others, apart from the one between those side by side.
+    pub fn row_gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.layout_prop(pixels, |style, pixels| style.gaps[1] = pixels)
+    }
+
+    /// Lays the children out from the other end, the first one last.
+    pub fn reverse(mut self) -> Self {
+        self.layout.reversed = true;
+        self
     }
 
     /// Aligns the children across the main axis. By default they fill it.

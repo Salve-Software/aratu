@@ -69,6 +69,16 @@ fn children_sit_along_a_row_where_it_says() {
 }
 
 #[test]
+fn a_reversed_row_ends_where_it_starts() {
+    let tags = row().fill().reverse().wrap().column_gap(20.0).row_gap(5.0);
+    let tags = tags
+        .align(Align::Start)
+        .children([80.0; 3].map(|width| block(width, 30.0)));
+    let corners: Vec<_> = laid_out(tags).iter().map(|[x, y, ..]| [*x, *y]).collect();
+    assert_eq!(corners, [[120.0, 0.0], [20.0, 0.0], [120.0, 53.0]]);
+}
+
+#[test]
 fn a_child_can_sit_apart_from_the_others() {
     let children = column().fill().align(Align::Center);
     let children = children

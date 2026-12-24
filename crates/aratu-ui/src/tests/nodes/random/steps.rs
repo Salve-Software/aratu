@@ -60,6 +60,7 @@ impl Random {
                 Length::Auto,
             ]),
             gap: self.pick(&[0.0, 0.0, 5.0]),
+            is_reversed: self.below(8) == 0,
             align: self.pick(&[Align::Stretch, Align::Start, Align::Center]),
             place: (self.below(5) == 0).then_some(place),
             words: self.below(WORDS.len()),
@@ -177,6 +178,7 @@ impl Look {
             padding: other.padding,
             margin: other.margin,
             gap: other.gap,
+            is_reversed: other.is_reversed,
             align: other.align,
             place: other.place,
             ..self.clone()

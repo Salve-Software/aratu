@@ -81,7 +81,7 @@ impl Host {
             text: label.map_or_else(String::new, |label| label.paragraph.text().to_owned()),
             frame: context.bounds(self.nodes.frames[node]),
             padding: style.padding,
-            gap: style.gap,
+            gap: style.gaps[style.direction as usize],
             font_size: label.map(|label| label.paragraph.style().size),
             source: self.nodes.sources[node].place,
         }

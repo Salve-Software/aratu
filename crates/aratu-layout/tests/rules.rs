@@ -104,7 +104,10 @@ fn sized(style: Style, [width, height]: [f32; 2]) -> Style {
 
 #[test]
 fn children_that_grow_share_the_room_that_is_left() {
-    let mut screen = Screen::new(Style { gap: 10.0, ..row() });
+    let mut screen = Screen::new(Style {
+        gaps: [10.0; 2],
+        ..row()
+    });
     let fixed = screen.add(0, sized(row(), [50.0, 30.0]));
     let one = screen.add(0, Style { grow: 1.0, ..row() });
     let three = screen.add(0, Style { grow: 3.0, ..row() });
@@ -208,7 +211,7 @@ fn a_box_out_of_the_flow_goes_by_its_insets() {
 #[test]
 fn a_hidden_box_leaves_no_room_and_has_no_size() {
     let mut screen = Screen::new(Style {
-        gap: 10.0,
+        gaps: [10.0; 2],
         ..column()
     });
     let hidden = screen.add(0, sized(column(), [50.0, 50.0]));
@@ -344,7 +347,7 @@ fn list(cards: usize) -> (Screen, Vec<usize>) {
             let card = screen.add(
                 0,
                 Style {
-                    gap: 4.0,
+                    gaps: [4.0; 2],
                     ..column()
                 },
             );
@@ -400,4 +403,45 @@ fn a_slot_used_again_knows_nothing_of_the_box_that_had_it() {
     assert_eq!(screen.tree.rect(after), [0.0, 0.0, 300.0, 20.0]);
     assert_eq!(screen.tree.rect(wide), [0.0, 20.0, 300.0, 20.0]);
     assert!(screen.tree.children(0).eq([after, wide]));
+}
+
+#[test]
+fn a_reversed_row_starts_at_its_other_end() {
+    let mut screen = Screen::new(Style {
+        reversed: true,
+        gaps: [10.0; 2],
+        padding: [1.0, 2.0, 3.0, 4.0],
+        ..row()
+    });
+    let first = screen.add(0, sized(row(), [50.0, 30.0]));
+    let apart = with(
+        sized(row(), [50.0, 30.0]),
+        Side::MarginLeft,
+        Length::Points(5.0),
+    );
+    let second = screen.add(0, apart);
+    let third = screen.add(0, sized(row(), [20.0, 30.0]));
+    screen.lay_out();
+    assert_eq!(screen.tree.rect(first), [247.0, 2.0, 50.0, 30.0]);
+    assert_eq!(screen.tree.rect(second), [187.0, 2.0, 50.0, 30.0]);
+    assert_eq!(screen.tree.rect(third), [152.0, 2.0, 20.0, 30.0]);
+}
+
+#[test]
+fn gaps_between_lines_are_apart_from_those_in_a_line() {
+    let mut screen = Screen::new(column());
+    let grid = screen.add(
+        0,
+        Style {
+            wraps: true,
+            align: Align::Start,
+            gaps: [20.0, 6.0],
+            ..with(row(), Side::Width, Length::Points(130.0))
+        },
+    );
+    let boxes = [50.0; 3].map(|width| screen.add(grid, sized(row(), [width, 30.0])));
+    screen.lay_out();
+    assert_eq!(screen.tree.rect(grid)[3], 66.0);
+    assert_eq!(screen.tree.rect(boxes[1])[..2], [70.0, 0.0]);
+    assert_eq!(screen.tree.rect(boxes[2])[..2], [0.0, 36.0]);
 }

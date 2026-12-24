@@ -142,9 +142,9 @@ impl Host {
         if self.nodes.tree.style(node) != style {
             if let Some(pane) = self.panes.of_node[node]
                 && let Some(rows) = &mut self.panes[pane].rows
-                && rows.gap != style.gap.max(0.0)
+                && rows.gap != style.gaps[1].max(0.0)
             {
-                rows.gap = style.gap.max(0.0);
+                rows.gap = style.gaps[1].max(0.0);
                 self.resize_spacer(pane);
             }
             self.nodes.tree.restyle(node, style);

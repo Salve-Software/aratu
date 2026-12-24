@@ -39,6 +39,8 @@ impl InsetArea {
         let own = asks.align_self;
         let side = if is_free && axis == style.direction as usize {
             match style.justify {
+                Justify::Start | Justify::Between if style.reversed => Align::End,
+                Justify::End | Justify::SafeEnd if style.reversed => Align::Start,
                 Justify::Start | Justify::Between => Align::Start,
                 Justify::End | Justify::SafeEnd => Align::End,
                 _ => Align::Center,
@@ -157,7 +159,7 @@ impl<C: Measure> Flow<'_, C> {
             (start, taken) = (line.end, taken + line.cross);
         }
         let count = self.lines.len() - lines;
-        let gap = style.gap_size();
+        let gap = style.cross_gap();
         let free = inside[cross] - taken - gap * (count - 1) as f32;
         let mut across = style.pads()[cross];
         start = from;
@@ -184,7 +186,7 @@ impl<C: Measure> Flow<'_, C> {
         [across, room]: [f32; 2],
     ) {
         let main = style.direction as usize;
-        let (count, gap) = (line.end - from, style.gap_size());
+        let (count, gap) = (line.end - from, style.main_gap());
         let (mut free, mut autos) = (inside[main] - total_gap(count, gap), 0);
         for item in &self.items[from..line.end] {
             free -= item.outer_main();
@@ -194,9 +196,19 @@ impl<C: Measure> Flow<'_, C> {
         let ((lead, between), share) = if free > 0.0 && autos > 0 {
             ((0.0, 0.0), free / autos as f32)
         } else {
-            (justify_offsets(style.justify, free, count), 0.0)
+            (
+                justify_offsets(style.justify, free, count, style.reversed),
+                0.0,
+            )
         };
-        let mut along = style.pads()[main] + lead;
+        let pads = style.pads();
+        let whole = pads[main] + inside[main] + pads[main + 2];
+        let mut along = lead
+            + if style.reversed {
+                pads[main + 2]
+            } else {
+                pads[main]
+            };
         for at in from..line.end {
             let item = self.items[at];
             let child = item.node as usize;
@@ -217,13 +229,26 @@ impl<C: Measure> Flow<'_, C> {
                 Align::End => left,
                 Align::Baseline => or_if_nan(line.rise - item.rise, 0.0),
             };
-            let [before, aside, after] = if item.margins.are_given() {
-                item.with_margins(asks.margins(inside[0]), main, [share, left], aside)
-            } else {
-                [0.0, aside, 0.0]
-            };
+            let mut around = [0.0, aside, 0.0];
+            if item.margins.are_given() {
+                around = item.room_before_aside_and_after(
+                    asks.margins(inside[0]),
+                    main,
+                    [share, left],
+                    aside,
+                );
+            }
+            let [mut before, aside, mut after] = around;
+            if style.reversed {
+                std::mem::swap(&mut before, &mut after);
+            }
             along += before;
-            let mut place = [along.round(); 2];
+            let start = if style.reversed {
+                whole - along - item.main
+            } else {
+                along
+            };
+            let mut place = [start.round(); 2];
             place[1 - main] = (across + aside).round();
             along += item.main + after + between + gap;
             let by = asks.relative_offset(inside);

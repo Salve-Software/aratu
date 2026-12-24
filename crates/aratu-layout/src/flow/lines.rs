@@ -56,8 +56,7 @@ impl Item {
         self.cross + self.cross_margins
     }
 
-    // The room before it in its line, at its side and after it.
-    pub(super) fn with_margins(
+    pub(super) fn room_before_aside_and_after(
         &self,
         margins: [f32; 4],
         main: usize,
@@ -274,7 +273,7 @@ impl<C: Measure> Flow<'_, C> {
             let line = self.next_line(start, to, style, width);
             (start, height, count) = (line.end, height + line.cross, count + 1);
         }
-        height + style.gap_size() * (count.max(1) - 1) as f32
+        height + style.cross_gap() * (count.max(1) - 1) as f32
     }
 
     pub(super) fn next_line(
@@ -329,7 +328,7 @@ impl<C: Measure> Flow<'_, C> {
         if !style.wraps || room.is_nan() {
             return to;
         }
-        let (gap, mut taken) = (style.gap_size(), self.items[from].outer_main());
+        let (gap, mut taken) = (style.main_gap(), self.items[from].outer_main());
         for at in from + 1..to {
             taken += gap + self.items[at].outer_main();
             if taken > room + EPSILON && taken > room + self.slack_of(from..at + 1, style, room) {
@@ -343,7 +342,7 @@ impl<C: Measure> Flow<'_, C> {
     // the pixels that they and what is around them are rounded to.
     fn slack_of(&self, items: Range<usize>, style: PixelStyle<'_>, room: f32) -> f32 {
         let axis = style.direction as usize;
-        let gaps = style.gap_rounded_by() * (items.len() - 1) as f32;
+        let gaps = style.main_gap_rounded_by() * (items.len() - 1) as f32;
         let own = self.items[items].iter();
         let own = own.map(|item| {
             self.style(item.node as usize)
@@ -363,7 +362,7 @@ impl<C: Measure> Flow<'_, C> {
     }
 
     fn flex_items(&mut self, from: usize, to: usize, style: PixelStyle<'_>, room: f32) {
-        let mut apart = total_gap(to - from, style.gap_size());
+        let mut apart = total_gap(to - from, style.main_gap());
         let (mut taken, mut grow, mut shrink) = (0.0, 0.0, 0.0);
         for item in &self.items[from..to] {
             apart += item.main_margins;
@@ -471,16 +470,22 @@ impl<C: Measure> Flow<'_, C> {
     }
 }
 
-pub(super) fn justify_offsets(justify: Justify, free: f32, count: usize) -> (f32, f32) {
+pub(super) fn justify_offsets(
+    justify: Justify,
+    free: f32,
+    count: usize,
+    reversed: bool,
+) -> (f32, f32) {
     let (open, count) = (free.max(0.0), count as f32);
+    let safe_start = if reversed { free.min(0.0) } else { 0.0 };
     match justify {
         Justify::Start => (0.0, 0.0),
         Justify::Center => (free / 2.0, 0.0),
         Justify::End => (free, 0.0),
         Justify::SafeEnd => (open, 0.0),
-        Justify::Between if count < 2.0 => (0.0, 0.0),
-        Justify::Between => (0.0, open / (count - 1.0)),
-        Justify::Around => (open / count / 2.0, open / count),
-        Justify::Evenly => (open / (count + 1.0), open / (count + 1.0)),
+        Justify::Between if count < 2.0 => (safe_start, 0.0),
+        Justify::Between => (safe_start, open / (count - 1.0)),
+        Justify::Around => (safe_start + open / count / 2.0, open / count),
+        Justify::Evenly => (safe_start + open / (count + 1.0), open / (count + 1.0)),
     }
 }
