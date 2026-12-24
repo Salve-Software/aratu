@@ -97,7 +97,7 @@ impl<C: Compositor> SurfaceTree<C> {
 
     /// Takes a buffer that was made ahead, for the first tile of its size.
     pub fn stock(&mut self, size: [u32; 2], buffer: C::Buffer) {
-        self.spare.put(size, buffer);
+        self.spare.stock(size, buffer);
     }
 
     /// Returns the scene as the last message left it.
