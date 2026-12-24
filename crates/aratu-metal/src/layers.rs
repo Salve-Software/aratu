@@ -22,7 +22,7 @@ use crate::boxes::ColorCache;
 use crate::gpu::Error;
 use crate::host::host_layer;
 use crate::native_views::SceneView;
-use crate::pages::Pages;
+use crate::pages::{NewText, Pages};
 use images::ImageSurfaces;
 use layer_nodes::Resources;
 use nodes::ORIGIN;
@@ -132,14 +132,14 @@ impl LayerTree {
             screen: Screen::of(&self.root),
             scale,
         };
-        let mut texels = 0;
+        let mut new_text = NewText::default();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {
                 self.layers.push(SceneLayer::default());
                 layer.invalidate();
             }
             let shown = &mut self.layers[index];
-            texels += shown.sync(layer, &mut resources, &mut self.pages, &mut stats);
+            new_text.add(shown.sync(layer, &mut resources, &mut self.pages, &mut stats));
         }
         let is_calm = stats.writes <= MAX_CALM_WRITES;
         let mut groups_left = if is_calm { GROUPS_AHEAD_PER_FRAME } else { 0 };
@@ -148,9 +148,9 @@ impl LayerTree {
             let (left, pages) = (&mut groups_left, &mut self.pages);
             let (is_done, more) = shown.make_ahead(layer, &mut resources, pages, left, &mut stats);
             self.is_ahead &= is_done;
-            texels += more;
+            new_text.add(more);
         }
-        self.show_text(layers, atlas, scale, texels, &mut stats);
+        self.show_text(layers, atlas, scale, new_text, &mut stats);
         if reordered {
             for (depth, &index) in self.order.iter().enumerate() {
                 self.layers[index].set_depth(depth);
@@ -216,14 +216,14 @@ impl LayerTree {
         layers: &[Layer],
         atlas: &Atlas,
         scale: f32,
-        mut pending_texels: u64,
+        mut new_text: NewText,
         stats: &mut SyncStats,
     ) {
         let pages = &mut self.pages;
         for (shown, layer) in self.layers.iter_mut().zip(layers) {
             if let Some(nodes) = &mut shown.nodes {
                 let glyphs = &layer.glyphs;
-                (nodes.runs).show(glyphs, atlas, pages, scale, &mut pending_texels, stats);
+                (nodes.runs).show(glyphs, atlas, pages, scale, &mut new_text, stats);
             }
         }
         if let Some(closed) = pages.end_sync() {

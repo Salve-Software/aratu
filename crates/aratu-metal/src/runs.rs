@@ -6,7 +6,7 @@ use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use crate::layers::nodes::Nodes;
-use crate::pages::{MAX_RUN_WIDTH, Pages, RunContent, RunGlyph, padded_texels};
+use crate::pages::{MAX_RUN_WIDTH, NewText, Pages, RunContent, RunGlyph};
 
 // In heights of the tallest glyph so far: about a space.
 const MAX_GAP: f32 = 1.0;
@@ -112,9 +112,10 @@ impl Runs {
         store: &mut Store<GlyphStyle>,
         pages: &mut Pages,
         scale: f32,
-    ) -> u64 {
+    ) -> NewText {
+        let mut new = NewText::default();
         if !store.is_dirty() && store.slots() == self.slots {
-            return 0;
+            return new;
         }
         self.planned = true;
         self.slots = store.slots();
@@ -130,7 +131,6 @@ impl Runs {
 
         std::mem::swap(&mut self.runs, &mut self.previous);
         split_runs(store, scale, &mut self.runs);
-        let mut ahead = 0;
         let mut old = 0;
         for at in 0..self.runs.len() {
             let run = self.runs[at];
@@ -152,13 +152,13 @@ impl Runs {
                 old += 1;
             }
             if self.runs[at].stale {
-                ahead += padded_texels(texel_size(run.rect, scale));
+                new.add_run(texel_size(run.rect, scale));
             }
         }
         for gone in old..self.previous.len() {
             self.free_node(self.previous[gone].node, pages);
         }
-        ahead
+        new
     }
 
     pub(crate) fn show(
@@ -167,7 +167,7 @@ impl Runs {
         atlas: &Atlas,
         pages: &mut Pages,
         scale: f32,
-        ahead: &mut u64,
+        new: &mut NewText,
         stats: &mut SyncStats,
     ) {
         if !std::mem::take(&mut self.planned) {
@@ -186,8 +186,8 @@ impl Runs {
             };
             let near = run.node.and_then(|node| self.pages[node]);
             let near = near.or_else(|| self.page_with_most_free());
-            let picture = pages.acquire(atlas, spelling, near, *ahead);
-            *ahead = ahead.saturating_sub(padded_texels(size));
+            let picture = pages.acquire(atlas, spelling, near, *new);
+            new.remove_run(size);
             let Some(picture) = picture else { continue };
             let page = pages.page_of(picture);
             let node = self.pick_node(run.node, page, pages);

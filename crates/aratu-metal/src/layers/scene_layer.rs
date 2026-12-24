@@ -7,7 +7,7 @@ use objc2_quartz_core::CALayer;
 use super::images::ImageSurfaces;
 use super::layer_nodes::{AHEAD, KEPT, LayerNodes, NEAR, Resources};
 use super::sight::{Screen, content_of, is_content_in, is_transparent};
-use crate::pages::Pages;
+use crate::pages::{NewText, Pages};
 
 #[derive(Default)]
 pub(super) struct SceneLayer {
@@ -27,7 +27,7 @@ impl SceneLayer {
         resources: &mut Resources<'_>,
         pages: &mut Pages,
         stats: &mut SyncStats,
-    ) -> u64 {
+    ) -> NewText {
         self.track_changed = layer.take_track_change();
         let was_blank = std::mem::replace(&mut self.is_blank, is_bare(layer));
         if self.is_blank {
@@ -36,7 +36,7 @@ impl SceneLayer {
                 self.sync_nodes(layer, resources, pages, stats);
             }
             layer.forget_changes();
-            return 0;
+            return NewText::default();
         }
         let Layer {
             quads,
@@ -62,10 +62,10 @@ impl SceneLayer {
         resources: &mut Resources<'_>,
         pages: &mut Pages,
         stats: &mut SyncStats,
-    ) -> u64 {
+    ) -> NewText {
         let Some(nodes) = &mut self.nodes else {
             layer.forget_changes();
-            return 0;
+            return NewText::default();
         };
         nodes.sync(layer, self.track_changed, resources, stats);
         nodes.runs.plan(&mut layer.glyphs, pages, resources.scale)
@@ -112,7 +112,7 @@ impl SceneLayer {
         self.renew(layer);
     }
 
-    // Returns whether all that is near was made, and how many texels its new text takes.
+    // Returns whether all that is near was made.
     pub(super) fn make_ahead(
         &mut self,
         layer: &mut Layer,
@@ -120,27 +120,27 @@ impl SceneLayer {
         pages: &mut Pages,
         groups_left: &mut usize,
         stats: &mut SyncStats,
-    ) -> (bool, u64) {
-        let mut texels = 0;
+    ) -> (bool, NewText) {
+        let mut new_text = NewText::default();
         if self.is_blank {
-            return (true, texels);
+            return (true, new_text);
         }
         if self.nodes.is_none() {
             if !self.is_within(AHEAD[0], layer, &resources.screen) {
-                return (true, texels);
+                return (true, new_text);
             }
             if *groups_left == 0 {
-                return (false, texels);
+                return (false, new_text);
             }
             *groups_left -= 1;
             self.make(layer, resources.root);
-            texels = self.sync_nodes(layer, resources, pages, stats);
+            new_text = self.sync_nodes(layer, resources, pages, stats);
         }
         let Some(nodes) = &mut self.nodes else {
-            return (true, texels);
+            return (true, new_text);
         };
         let is_done = nodes.make_ahead(layer, resources, groups_left, stats);
-        (is_done, texels)
+        (is_done, new_text)
     }
 
     pub(super) fn set_depth(&mut self, depth: usize) {

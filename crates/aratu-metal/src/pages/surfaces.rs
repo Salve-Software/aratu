@@ -10,7 +10,7 @@ use objc2_quartz_core::CALayer;
 
 use super::compose::{Texel, Texels, compose};
 use super::pictures::Pictures;
-use super::{MARGIN, PAGE_WIDTH, RunContent, RunPlace, padded_texels};
+use super::{MARGIN, NewText, RunContent, RunPlace, padded_texels};
 use crate::fence::Fence;
 use crate::surface::bgra_surface;
 
@@ -158,12 +158,12 @@ impl Pages {
         atlas: &Atlas,
         run: RunContent,
         near: Option<usize>,
-        ahead: u64,
+        new: NewText,
     ) -> Option<u32> {
         if let Some(known) = self.pictures.acquire(run) {
             return Some(known);
         }
-        let place = self.allocate(run.size, near, ahead)?;
+        let place = self.allocate(run.size, near, new)?;
         let page = self.pages[place.page].as_mut()?;
         compose(page, place.region, atlas, run, &mut self.opacities);
         Some(self.pictures.insert(run, place))
@@ -224,7 +224,7 @@ impl Pages {
         closed
     }
 
-    fn allocate(&mut self, size: [u32; 2], near: Option<usize>, ahead: u64) -> Option<RunPlace> {
+    fn allocate(&mut self, size: [u32; 2], near: Option<usize>, new: NewText) -> Option<RunPlace> {
         for page in near.into_iter().chain(0..self.pages.len()) {
             if let Some(open) = &mut self.pages[page]
                 && let Some(region) = open.allocate(size)
@@ -232,12 +232,13 @@ impl Pages {
                 return Some(RunPlace { page, region });
             }
         }
-        let page = self.open_page(size, ahead)?;
+        let page = self.open_page(size, new)?;
         let region = self.pages[page].as_mut()?.allocate(size)?;
         Some(RunPlace { page, region })
     }
 
-    fn open_page(&mut self, [width, height]: [u32; 2], ahead: u64) -> Option<usize> {
+    fn open_page(&mut self, size: [u32; 2], mut new: NewText) -> Option<usize> {
+        new.widest = new.widest.max(size[0]);
         let held: u64 = self
             .pages
             .iter()
@@ -245,12 +246,12 @@ impl Pages {
             .map(|page| page.used_texels)
             .sum();
         let wanted = match held {
-            0 => ahead * 7 / 4,
-            _ => ahead.max(held / 8) * 5 / 4,
+            0 => new.texels * 7 / 4,
+            _ => new.texels.max(held / 8) * 5 / 4,
         };
-        let across = PAGE_WIDTH.max((width + 2 * MARGIN).next_power_of_two());
+        let across = new.page_width();
         let rows = wanted.div_ceil(u64::from(across)) as u32;
-        let rows = rows.min(MAX_ROWS).max(height) + 2 * MARGIN;
+        let rows = rows.min(MAX_ROWS).max(size[1]) + 2 * MARGIN;
         let page = Page::new(across, rows.next_multiple_of(ROW_STEP))?;
         let vacant = self.pages.iter().position(Option::is_none);
         let at = vacant.unwrap_or(self.pages.len());
@@ -281,17 +282,23 @@ impl Pages {
         if !page.closing {
             return;
         }
-        let mut ahead = page.used_texels;
         let leaving = self.pictures.on_page(closing);
-        for (picture, place) in leaving {
+        let size_of = |place: &RunPlace| {
             let [_, _, width, height] = place.region.map(u32::from);
-            let Some(next) = self.allocate([width, height], None, ahead) else {
+            [width, height]
+        };
+        let mut moving = NewText::default();
+        for (_, place) in &leaving {
+            moving.add_run(size_of(place));
+        }
+        for (picture, place) in leaving {
+            let Some(next) = self.allocate(size_of(&place), None, moving) else {
                 if let Some(page) = &mut self.pages[closing] {
                     page.closing = false;
                 }
                 return;
             };
-            ahead = ahead.saturating_sub(region_texels(place.region));
+            moving.remove_run(size_of(&place));
             self.move_image(place, next);
             self.pictures.move_to(picture, next);
         }
@@ -353,12 +360,17 @@ mod tests {
         square: RunGlyph,
         colors: std::ops::Range<u32>,
     ) -> Vec<u32> {
-        let mut ahead = u64::from(colors.end - colors.start) * padded_texels([SIDE; 2]);
+        let [.., width, height] = square.region.map(u32::from);
+        let size = [width, height];
+        let mut new = NewText::default();
+        for _ in colors.clone() {
+            new.add_run(size);
+        }
         let shown = colors.map(|color| {
             let [red, green, ..] = color.to_le_bytes();
             let color = Rgba::rgb(red, green, 9);
-            let picture = pages.acquire(atlas, run(color, &[square], [SIDE; 2]), None, ahead);
-            ahead -= padded_texels([SIDE; 2]);
+            let picture = pages.acquire(atlas, run(color, &[square], size), None, new);
+            new.remove_run(size);
             picture.expect("a surface")
         });
         shown.collect()
@@ -375,7 +387,9 @@ mod tests {
         let mut pages = pages();
         let mut take = |color, letters: &[RunGlyph], size| {
             let run = run(color, letters, size);
-            pages.acquire(&atlas, run, None, 0).expect("a surface")
+            let mut new = NewText::default();
+            new.add_run(size);
+            pages.acquire(&atlas, run, None, new).expect("a surface")
         };
 
         let red = take(RED, &[a, b], [17, 8]);
@@ -384,7 +398,7 @@ mod tests {
 
         assert!(red != blue && red != alone && blue != alone);
         assert_eq!(take(RED, &[a, b], [17, 8]), red);
-        assert_eq!(pages.open_texels(), u64::from(PAGE_WIDTH * ROW_STEP));
+        assert_eq!(pages.pages.len(), 1);
     }
 
     #[test]
@@ -406,7 +420,7 @@ mod tests {
             pages.end_sync();
         }
 
-        assert_eq!(first, 1280 * 128, "three quarters more than what is shown");
+        assert_eq!(first, 1_273 * 128, "three quarters more than what is shown");
         let open = pages.open_texels();
         assert!(open <= first * 4, "{open} texels after 6,400 runs");
     }
@@ -447,9 +461,25 @@ mod tests {
         let mut atlas = Atlas::new(2048, 2048);
         let huge = letter(&mut atlas, 1500);
         let mut pages = pages();
-        let found = pages.acquire(&atlas, run(RED, &[huge], [1500, 1500]), None, 0);
+        let found = pages.acquire(
+            &atlas,
+            run(RED, &[huge], [1500, 1500]),
+            None,
+            NewText::default(),
+        );
         assert!(found.is_some());
-        assert_eq!(pages.open_texels(), 2048 * 1536);
+        assert_eq!(pages.open_texels(), 1503 * 1536);
+    }
+
+    #[test]
+    fn a_page_leaves_nothing_beside_lines_of_one_width() {
+        let mut atlas = Atlas::new(1024, 1024);
+        let region = atlas.allocate(780, 30).expect("room in the atlas");
+        let line = RunGlyph { region, at: [0, 0] };
+        let mut pages = pages();
+        fill(&mut pages, &atlas, line, 0..30);
+        let (across, _) = pages.pages[0].as_ref().expect("a page").size;
+        assert_eq!(across, 783);
     }
 
     #[test]
@@ -474,7 +504,8 @@ mod tests {
             let started = std::time::Instant::now();
             for color in 0..400 {
                 let color = Rgba::rgb(round, (color / 256) as u8, (color % 256) as u8);
-                let picture = pages.acquire(&atlas, run(color, &letters, size), None, 0);
+                let picture =
+                    pages.acquire(&atlas, run(color, &letters, size), None, NewText::default());
                 pages.release(picture.expect("a surface"));
             }
             let spent = started.elapsed();

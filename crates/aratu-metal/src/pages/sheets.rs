@@ -9,7 +9,7 @@ use objc2_quartz_core::CALayer;
 
 use super::compose::{Texel, Texels, compose};
 use super::pictures::Pictures;
-use super::{MARGIN, PAGE_WIDTH, RunContent, RunPlace, padded_texels};
+use super::{MARGIN, NewText, RunContent, RunPlace, padded_texels};
 use crate::stills::{Order, image_of};
 
 const MAX_ROWS: u32 = 8192;
@@ -88,12 +88,12 @@ impl Pages {
         atlas: &Atlas,
         run: RunContent,
         _near: Option<usize>,
-        ahead: u64,
+        new: NewText,
     ) -> Option<u32> {
         if let Some(known) = self.pictures.acquire(run) {
             return Some(known);
         }
-        let place = self.allocate(run.size, ahead)?;
+        let place = self.allocate(run.size, new)?;
         let draft = self.draft.as_mut()?;
         compose(draft, place.region, atlas, run, &mut self.opacities);
         self.sheets[place.page].as_mut()?.runs += 1;
@@ -136,15 +136,19 @@ impl Pages {
             .sum()
     }
 
-    fn allocate(&mut self, size: [u32; 2], ahead: u64) -> Option<RunPlace> {
+    fn allocate(&mut self, size: [u32; 2], mut new: NewText) -> Option<RunPlace> {
         let place = self.draft.as_mut().and_then(|draft| draft.allocate(size));
         if place.is_some() {
             return place;
         }
         self.finish_draft();
-        let wide = size[0] + 2 * MARGIN;
-        let is_alone = ahead <= padded_texels(size);
-        let across = if is_alone { wide } else { wide.max(PAGE_WIDTH) };
+        let is_alone = new.texels <= padded_texels(size);
+        new.widest = new.widest.max(size[0]);
+        let across = if is_alone {
+            size[0] + 2 * MARGIN
+        } else {
+            new.page_width()
+        };
         let vacant = self.sheets.iter().position(Option::is_none);
         let sheet = vacant.unwrap_or(self.sheets.len());
         if sheet == self.sheets.len() {
@@ -155,7 +159,7 @@ impl Pages {
             size: [0, 0],
             runs: 0,
         });
-        let draft = Draft::new(sheet, across, ahead);
+        let draft = Draft::new(sheet, across, new.texels);
         self.draft.insert(draft).allocate(size)
     }
 
@@ -211,17 +215,25 @@ mod tests {
         })
     }
 
-    fn show(pages: &mut Pages, atlas: &Atlas, letters: &[RunGlyph], ahead: u64) -> Vec<u32> {
+    fn show(pages: &mut Pages, atlas: &Atlas, letters: &[RunGlyph]) -> Vec<u32> {
         let node = CALayer::new();
-        let shown = letters.iter().map(|letter| {
+        let size_of = |letter: &RunGlyph| {
             let [.., width, height] = letter.region.map(u32::from);
+            [width, height]
+        };
+        let mut new = NewText::default();
+        for letter in letters {
+            new.add_run(size_of(letter));
+        }
+        let shown = letters.iter().map(|letter| {
             let run = RunContent {
                 color: Rgba::rgb(9, 1, 143),
                 glyphs: std::slice::from_ref(letter),
-                size: [width, height],
+                size: size_of(letter),
             };
-            let picture = pages.acquire(atlas, run, None, ahead).expect("room");
+            let picture = pages.acquire(atlas, run, None, new).expect("room");
             pages.show(&node, picture, true);
+            new.remove_run(size_of(letter));
             picture
         });
         let shown = shown.collect();
@@ -234,14 +246,14 @@ mod tests {
         let mut atlas = Atlas::new(512, 512);
         let mut pages = Pages::new(&CALayer::new());
         let some = letters(&mut atlas, [20, 30, 25]);
-        let first = show(&mut pages, &atlas, &some, 10_000);
+        let first = show(&mut pages, &atlas, &some);
         let screen = pages.open_texels();
-        assert_eq!(screen, 1_280 * (1 + 30 + 1 + 20 + 1));
+        assert_eq!(screen, (41 * 31 + 2) * (1 + 30 + 1 + 20 + 1));
 
         let alone = letters(&mut atlas, [40]);
-        let last = show(&mut pages, &atlas, &alone, 0);
+        let last = show(&mut pages, &atlas, &alone);
         assert_eq!(pages.open_texels(), screen + 42 * 42);
-        assert_eq!(show(&mut pages, &atlas, &some, 0), first, "known already");
+        assert_eq!(show(&mut pages, &atlas, &some), first, "known already");
         assert_eq!(pages.open_texels(), screen + 42 * 42);
 
         pages.release(last[0]);
@@ -250,14 +262,14 @@ mod tests {
     }
 
     #[test]
-    fn a_run_wider_than_a_page_and_more_runs_than_fit_go_to_other_images() {
+    fn a_run_wider_than_a_page_has_an_image_that_holds_it() {
         let mut atlas = Atlas::new(2_048, 4_096);
         let mut pages = Pages::new(&CALayer::new());
         let wide = letters(&mut atlas, [30, 1_500, 30]);
-        show(&mut pages, &atlas, &wide, 10_000);
-        assert_eq!(pages.sheets.iter().flatten().count(), 2);
-        let image = pages.sheets[1].as_ref().expect("the wide one");
-        assert_eq!(image.size[0], 1_502);
-        assert!(image.image.is_some());
+        show(&mut pages, &atlas, &wide);
+        let images: Vec<_> = pages.sheets.iter().flatten().collect();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].size[0], 1_503);
+        assert!(images[0].image.is_some());
     }
 }
