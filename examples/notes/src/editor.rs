@@ -4,14 +4,13 @@ use std::rc::Rc;
 
 use aratu::components::{nav_bar, theme};
 use aratu::{
-    Element, Icon, Insets, Stack, column, effect, on_cleanup, safe_area, scroll, signal, text_area,
+    Element, Insets, Stack, column, effect, on_cleanup, safe_area, scroll, signal, text_area,
     text_input,
 };
 
 use crate::Screen;
+use crate::overview::DELETE;
 use crate::store::{Note, Notes};
-
-const DELETE: Icon = Icon::new(include_str!("../icons/delete.svg"));
 
 pub(crate) fn screen(screens: Stack<Screen>, id: i64) -> Element {
     let store = Notes::of_app();

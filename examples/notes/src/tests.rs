@@ -62,3 +62,19 @@ fn a_deleted_note_leaves_the_list() {
     app.settle();
     assert!(app.find("No notes yet").is_some());
 }
+
+#[test]
+fn a_swipe_deletes_a_note() {
+    let mut app = open();
+    write_note(&mut app, "Groceries", "Mangoes");
+    write_note(&mut app, "Beach", "Sunscreen");
+    let [x, y, width, height] = app.find("Beach").expect("the row").frame;
+    let [right, middle] = [x + width - 10.0, y + height / 2.0];
+    app.drag([right, middle], [right - 320.0, middle], 0.3);
+    app.settle();
+    assert!(app.find("Beach").is_none());
+
+    app.act("Groceries", "Delete");
+    app.settle();
+    assert!(app.find("No notes yet").is_some());
+}
