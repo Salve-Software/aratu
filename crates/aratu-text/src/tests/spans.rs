@@ -264,6 +264,18 @@ fn parts_stay_apart_in_another_style_and_go_with_another_text() {
 }
 
 #[test]
+fn a_long_text_in_parts_is_forgotten_with_its_fonts() {
+    let mut system = with_every_font();
+    let line = "The crabs climb the roots when the tide comes in.\n".repeat(20);
+    let mut paragraph = set(&mut system, &[(&line, bold())]);
+
+    let text = line + "Mud.";
+    system.set_text(&mut paragraph, &text);
+
+    assert_eq!(paragraph.extent(), system.measure(&text, style(), None));
+}
+
+#[test]
 fn a_text_cut_short_ends_in_the_color_of_what_is_left_out() {
     let mut system = with_every_font();
     let style = TextStyle {

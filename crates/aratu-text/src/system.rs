@@ -123,9 +123,11 @@ impl TextSystem {
     /// Replaces the text of a paragraph. In a long one, only the lines that changed are shaped
     /// again.
     pub fn set_text(&mut self, paragraph: &mut Paragraph, text: impl Into<String>) {
-        (paragraph.icon, paragraph.spans) = (None, Spans::default());
+        paragraph.icon = None;
+        let spans = std::mem::take(&mut paragraph.spans.all);
         let old = std::mem::replace(&mut paragraph.text, text.into());
-        if old.len() < MIN_INCREMENTAL_BYTES || !self.shape_changes(paragraph, &old) {
+        let may_keep_lines = spans.is_empty() && old.len() >= MIN_INCREMENTAL_BYTES;
+        if !may_keep_lines || !self.shape_changes(paragraph, &old) {
             self.shape(paragraph);
         }
     }
