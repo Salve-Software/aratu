@@ -1,7 +1,6 @@
 //! Image decoding with Image I/O: JPEG, HEIC, WebP and the other formats of the system.
 
 use std::ptr::NonNull;
-use std::sync::Arc;
 
 use aratu_scene::Image;
 use objc2_core_foundation::{
@@ -96,14 +95,14 @@ fn create_thumbnail(source: &CFType, longer: u32) -> Option<CFRetained<CGImage>>
 fn convert_to_srgb(image: &CGImage) -> Option<Image> {
     let (columns, rows) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
     let bytes = columns.checked_mul(rows)?.checked_mul(4)?;
-    let mut texels: Arc<[u8]> = std::iter::repeat_n(0, bytes).collect();
+    let mut texels = vec![0_u8; bytes];
     // SAFETY: the name is a Core Graphics constant.
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
     let layout = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
     // SAFETY: `texels` has room for `rows * columns` texels and outlives the context.
     let context = unsafe {
         CGBitmapContextCreate(
-            Arc::get_mut(&mut texels)?.as_mut_ptr().cast(),
+            texels.as_mut_ptr().cast(),
             columns,
             rows,
             8,

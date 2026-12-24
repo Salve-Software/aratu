@@ -13,7 +13,7 @@ pub trait SharedPixels: Any + Send + Sync {
 
 #[derive(Clone)]
 enum Pixels {
-    Own(Arc<[u8]>),
+    Own(Arc<Vec<u8>>),
     Shared(Arc<dyn SharedPixels>),
 }
 
@@ -45,7 +45,7 @@ impl fmt::Debug for Image {
 
 impl Image {
     /// Returns `None` when a side is zero or the length does not match the size.
-    pub fn new(width: u32, height: u32, pixels: impl Into<Arc<[u8]>>) -> Option<Self> {
+    pub fn new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self> {
         let pixels = pixels.into();
         let expected = (width as usize)
             .checked_mul(height as usize)?
@@ -53,7 +53,7 @@ impl Image {
         (width > 0 && height > 0 && pixels.len() == expected).then_some(Self {
             width,
             height,
-            pixels: Pixels::Own(pixels),
+            pixels: Pixels::Own(Arc::new(pixels)),
         })
     }
 
@@ -77,7 +77,7 @@ impl Image {
     /// Returns the pixels, copied if they are shared with the system.
     pub fn pixels(&self) -> Cow<'_, [u8]> {
         match &self.pixels {
-            Pixels::Own(pixels) => Cow::Borrowed(pixels),
+            Pixels::Own(pixels) => Cow::Borrowed(pixels.as_slice()),
             Pixels::Shared(pixels) => Cow::Owned(pixels.copy()),
         }
     }
@@ -193,6 +193,15 @@ mod tests {
 
     fn opaque(width: u32, height: u32) -> Image {
         Image::new(width, height, vec![255; (width * height * 4) as usize]).expect("valid size")
+    }
+
+    #[test]
+    fn an_image_keeps_the_memory_it_is_given() {
+        let pixels = vec![9; 64 * 64 * 4];
+        let place = pixels.as_ptr() as usize;
+        let image = Image::new(64, 64, pixels).expect("valid size");
+        assert_eq!(image.address(), place);
+        assert_eq!(image.clone().address(), place);
     }
 
     #[test]

@@ -1,7 +1,6 @@
 //! Images decoded by the system: JPEG, HEIF, WebP and the other formats it supports.
 
 use std::ptr::NonNull;
-use std::sync::Arc;
 
 use aratu_scene::Image;
 use ndk_sys::{
@@ -81,15 +80,15 @@ impl<'a> Decoder<'a> {
         check(unsafe { AImageDecoder_setTargetSize(self.decoder.as_ptr(), width, height) })
     }
 
-    fn decode(&self, stride: usize, rows: usize) -> Option<Arc<[u8]>> {
+    fn decode(&self, stride: usize, rows: usize) -> Option<Vec<u8>> {
         let decoder = self.decoder.as_ptr();
         // SAFETY: the decoder is alive.
         if unsafe { AImageDecoder_getMinimumStride(decoder) } != stride {
             return None;
         }
         let length = stride.checked_mul(rows)?;
-        let mut pixels: Arc<[u8]> = std::iter::repeat_n(0, length).collect();
-        let buffer = Arc::get_mut(&mut pixels)?.as_mut_ptr().cast();
+        let mut pixels = vec![0_u8; length];
+        let buffer = pixels.as_mut_ptr().cast();
         // SAFETY: the decoder is alive, and `buffer` is valid for writes of `length` bytes.
         check(unsafe { AImageDecoder_decodeImage(decoder, buffer, stride, length) })?;
         Some(pixels)
