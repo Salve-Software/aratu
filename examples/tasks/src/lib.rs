@@ -6,10 +6,11 @@ mod tests;
 
 use std::time::Duration;
 
+use aratu::components::{swipe_action, swipeable};
 use aratu::{
-    Align, Config, Element, Error, Icon, Insets, Memo, Pan, PanAxis, PanPhase, Rgba, Role, Signal,
-    Spring, Transition, batch, column, icon, light_dark, measured_list, memo, rich, row, safe_area,
-    signal, sleep, span, spawn, spring, spring_from, text, text_input,
+    Align, Config, Element, Error, Icon, Insets, Memo, Rgba, Role, Signal, Spring, Transition,
+    batch, column, icon, light_dark, measured_list, memo, rich, row, safe_area, signal, span, text,
+    text_input,
 };
 use support::{Arguments, script};
 
@@ -22,14 +23,10 @@ const OPEN: Icon = Icon::new(include_str!("../icons/open.svg"));
 const DONE: Icon = Icon::new(include_str!("../icons/done.svg"));
 const DELETE: Icon = Icon::new(include_str!("../icons/delete.svg"));
 
-const RED: Rgba = Rgba::hex(0xdc2626);
 const ACCENT: Rgba = Rgba::hex(0x0d9488);
 const DARK_BACKGROUND: Rgba = Rgba::hex(0x0f172a);
 
 const SPRING: Spring = Spring::new(2.8, 0.95);
-const DELETE_DISTANCE: f32 = 0.35;
-const DELETE_SPEED: f32 = 700.0;
-const DELETE_DURATION: Duration = Duration::from_millis(160);
 const SCRIPT_INTERVAL: Duration = Duration::from_millis(800);
 
 /// Runs the example with the options of a command line.
@@ -78,50 +75,17 @@ fn separator() -> Element {
         .background(light_dark(Rgba::hex(0xe2e8f0), Rgba::hex(0x1e293b)))
 }
 
-fn swipe(pan: Pan, offset: Signal<f32>, delete: impl FnOnce() + 'static) {
-    let distance = pan.by[0].min(0.0);
-    let speed = pan.speed[0];
-    let width = pan.size[0];
-    let is_far = distance < -DELETE_DISTANCE * width;
-    let is_fast = distance < 0.0 && speed < -DELETE_SPEED;
-    match pan.phase {
-        PanPhase::Moved => offset.set(distance),
-        PanPhase::Released if is_far || is_fast => {
-            spring_from(offset, -width, speed, SPRING);
-            spawn(async move {
-                sleep(DELETE_DURATION).await;
-                delete();
-            });
-        }
-        PanPhase::Released | PanPhase::Cancelled => spring(offset, 0.0, SPRING),
-    }
-}
-
 fn task_row(tasks: Tasks, index: Signal<usize>) -> Element {
     let task = memo(move || tasks.at(index.get()).unwrap_or_default());
-    let offset = signal(0.0);
-    column()
-        .animate_layout(SPRING)
-        .transition(Transition::fade().spring(SPRING))
-        .child(delete_background(offset))
-        .child(task_content(tasks, task, offset))
-        .child(separator())
+    let id = move || task.with(|task| task.id);
+    let delete = swipe_action("Delete", move || tasks.remove(id())).icon(DELETE);
+    let row = column().child(task_content(tasks, task)).child(separator());
+    let row = swipeable(row).trailing(delete.destructive()).item(id);
+    let fold = Transition::still().height_fraction(0.0).spring(SPRING);
+    Element::from(row).animate_layout(SPRING).transition(fold)
 }
 
-fn delete_background(offset: Signal<f32>) -> Element {
-    row()
-        .absolute()
-        .inset(0.0)
-        .align(Align::Center)
-        .padding(18.0)
-        .background(RED)
-        .opacity(move || if offset.get() < 0.0 { 1.0 } else { 0.0 })
-        .accessibility_hidden()
-        .child(row().grow(1.0))
-        .child(icon(DELETE).font_size(22.0).color(Rgba::WHITE))
-}
-
-fn task_content(tasks: Tasks, task: Memo<Task>, offset: Signal<f32>) -> Element {
+fn task_content(tasks: Tasks, task: Memo<Task>) -> Element {
     let is_done = move || task.with(|task| task.is_done);
     let id = move || task.with_untracked(|task| task.id);
     let muted = muted_color();
@@ -144,11 +108,7 @@ fn task_content(tasks: Tasks, task: Memo<Task>, offset: Signal<f32>) -> Element 
         .gap(12.0)
         .padding(14.0)
         .background(light_dark(Rgba::WHITE, DARK_BACKGROUND))
-        .offset(move || [offset.get(), 0.0])
         .on_tap(move || tasks.toggle(id()))
-        .on_pan(PanAxis::Horizontal, move |pan| {
-            swipe(pan, offset, move || tasks.remove(id()));
-        })
         .accessibility_role(Role::Button)
         .accessibility_checked(is_done)
         .child(check)

@@ -50,11 +50,9 @@ fn completed_tasks_go_below_the_others_and_back() {
 #[test]
 fn a_task_swiped_far_enough_is_deleted() {
     let (mut app, tasks) = open();
-    swipe_left(&mut app, SAMPLES[2], 60.0, 0.6);
+    swipe_left(&mut app, SAMPLES[2], 25.0, 0.6);
     assert_eq!(visible_tasks(&mut app).len(), 9, "not far enough");
-    swipe_left(&mut app, SAMPLES[2], 250.0, 0.3);
-    app.advance(0.05);
-    assert_eq!(tasks.remaining(), 9, "it slides out first");
+    swipe_left(&mut app, SAMPLES[2], 280.0, 0.3);
     let visible = visible_tasks(&mut app);
     assert_eq!((tasks.remaining(), visible.len()), (8, 8));
     assert!(!visible.contains(&SAMPLES[2].to_owned()));

@@ -12,7 +12,7 @@ identifier = "dev.aratu.tasks"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
 [dependencies]
-aratu.workspace = true
+aratu = { workspace = true, features = ["components"] }
 support = { path = "../support" }
 
 [lints]
