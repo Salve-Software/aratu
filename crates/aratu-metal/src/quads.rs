@@ -185,6 +185,11 @@ impl FramesInFlight {
 pub(crate) struct Texture {
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
     bytes_per_texel: usize,
+    #[expect(
+        dead_code,
+        reason = "the surface of an image that lives is not written"
+    )]
+    image: Option<Image>,
 }
 
 struct TexelCopy {
@@ -300,6 +305,7 @@ impl aratu_render::Gpu for MetalGpu {
         Ok(Texture {
             texture,
             bytes_per_texel: each,
+            image: None,
         })
     }
 
@@ -313,6 +319,7 @@ impl aratu_render::Gpu for MetalGpu {
         Some(Texture {
             texture: texture?,
             bytes_per_texel: 4,
+            image: Some(image.clone()),
         })
     }
 

@@ -11,6 +11,19 @@ use crate::TexelRegion;
 pub trait SharedPixels: Any + Send + Sync {
     /// Copies them as `Image::new` takes them.
     fn copy(&self) -> Vec<u8>;
+
+    /// Returns the same pixels with other rows in a region, unless it takes a copy of all of them.
+    fn with_rows(
+        self: Arc<Self>,
+        region: TexelRegion,
+        rows: &mut dyn Iterator<Item = &[u8]>,
+    ) -> Option<Arc<dyn SharedPixels>> {
+        let _ = (region, rows);
+        None
+    }
+
+    /// Frees what is kept to change them again.
+    fn settle(&self) {}
 }
 
 #[derive(Clone)]
@@ -96,18 +109,26 @@ impl Image {
     }
 
     /// Replaces the rows of a region, but not in the copies of this image. Returns whether it
-    /// could: not if the pixels are shared with the system or the region goes past them.
+    /// could: not if the region goes past the image, or the system that shares it cannot.
     pub fn write<'a>(
         &mut self,
         region: TexelRegion,
         rows: impl IntoIterator<Item = &'a [u8]>,
     ) -> bool {
-        let Pixels::Own(pixels) = &mut self.pixels else {
-            return false;
-        };
         if !region.is_within([self.width, self.height]) {
             return false;
         }
+        let pixels = match &mut self.pixels {
+            Pixels::Own(pixels) => pixels,
+            Pixels::Shared(pixels) => {
+                let changed = Arc::clone(pixels).with_rows(region, &mut rows.into_iter());
+                let Some(changed) = changed else {
+                    return false;
+                };
+                *pixels = changed;
+                return true;
+            }
+        };
         let (first, length) = (region.x as usize * 4, region.width as usize * 4);
         let kept = Arc::make_mut(pixels).chunks_exact_mut(self.width as usize * 4);
         let kept = kept.skip(region.y as usize).take(region.height as usize);
@@ -214,6 +235,13 @@ impl Images {
             None => self.updates.push((id.slot, region)),
         }
         true
+    }
+
+    /// Frees what is kept to update an image, once it does not change anymore.
+    pub fn settle(&self, id: ImageId) {
+        if let Some(Pixels::Shared(pixels)) = self.get(id).map(|image| &image.pixels) {
+            pixels.settle();
+        }
     }
 
     /// Returns the regions updated since the last call, with the slots of their images.

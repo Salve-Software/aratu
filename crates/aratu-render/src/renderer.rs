@@ -185,7 +185,10 @@ impl<T> Textures<T> {
             if at >= self.images.len() {
                 self.images.resize_with(at + 1, || None);
             }
-            self.images[at] = Some(Self::upload_image(memory, image)?);
+            let uploaded = Self::upload_image(memory, image)?;
+            if let Some(old) = self.images[at].replace(uploaded) {
+                memory.retire(old.used, Retired::Texture(old.texture));
+            }
         }
         for change in changes.image_changes() {
             if let Some(held) = self.image(change.slot) {

@@ -483,7 +483,7 @@ impl Host {
     }
 
     pub(super) fn drop_spares(&mut self, scene: &mut Scene) {
-        self.pictures.last_sketch = None;
+        self.forget_last_sketch(scene, |_| true);
         self.trim_spares_to(scene, 0);
     }
 

@@ -231,24 +231,34 @@ pub fn a_picture_of_a_removed_image_draws_nothing<S: TestBackend>() {
 }
 
 pub fn an_image_that_changes_in_part_is_sent_in_part<S: TestBackend>() {
+    change_in_part::<S>(quadrant_image(255));
+}
+
+pub fn an_image_where_the_backend_keeps_it_changes_in_part<S: TestBackend>() {
+    change_in_part::<S>(S::place(quadrant_image(255)));
+}
+
+fn change_in_part<S: TestBackend>(image: Image) {
     let Some(mut stage) = S::open(48, 48, 1.0) else {
         return;
     };
+    let is_shared = image.shared_pixels().is_some();
     let mut scene = Scene::new();
-    let image = scene.images.insert(quadrant_image(255));
+    let image = scene.images.insert(image);
     let layer = scene.push_layer();
     let rect = Rect::new(8.0, 8.0, 32.0, 32.0);
     scene[layer].pictures.insert(rect, whole(image));
     stage.sync(&mut scene);
     let before = stage.screenshot(Rgba::BLACK);
 
-    for color in [BLUE, WHITE] {
+    for color in [BLUE, WHITE, BLUE, WHITE, BLUE] {
         let right = TexelRegion::from([5, 0, 3, 4]);
         let row = [color.0; 3];
         assert!(scene.images.update(image, right, [row.as_flattened(); 4]));
         assert!(scene.is_dirty());
         let sent = stage.sync(&mut scene);
-        expect_bytes::<S>(sent, 3 * 4 * 4, "the texels that changed");
+        let bytes = if is_shared { 0 } else { 3 * 4 * 4 };
+        expect_bytes::<S>(sent, bytes, "the texels that changed");
         let shot = stage.screenshot(Rgba::BLACK);
         assert_eq!(shot.at(32, 12), color, "what changed");
         for (x, y) in (0..48).flat_map(|y| (0..48).map(move |x| (x, y))) {

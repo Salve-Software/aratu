@@ -259,7 +259,11 @@ impl ChangeTracker {
             return;
         }
         let first = changes.texels.len();
-        for row in image.rows(region).into_iter().flatten() {
+        let Some(rows) = image.rows(region) else {
+            changes.images.push((slot, image.clone()));
+            return;
+        };
+        for row in rows {
             changes.texels.extend_from_slice(row);
         }
         let texels = first..changes.texels.len();
@@ -440,7 +444,7 @@ impl SceneChanges {
         &self.gone
     }
 
-    /// Returns the images shown for the first time, by slot.
+    /// Returns the images shown for the first time, or that have other pixels now, by slot.
     pub fn images(&self) -> &[(u32, Image)] {
         &self.images
     }

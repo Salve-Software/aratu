@@ -38,15 +38,17 @@ pub(super) fn corners_in(frame: Rect, part: Rect, corners: Corners) -> Corners {
 pub(super) struct LastSketch {
     node: usize,
     sketch: Sketch,
+    image: ImageId,
     painted: Painted,
     until: Instant,
 }
 
 impl LastSketch {
-    fn new(node: usize, sketch: &Sketch, painted: Painted) -> Self {
+    fn new(node: usize, sketch: &Sketch, image: ImageId, painted: Painted) -> Self {
         Self {
             node,
             sketch: sketch.clone(),
+            image,
             painted,
             until: clock::now() + KEPT_FOR,
         }
@@ -85,12 +87,13 @@ impl Host {
         let rasterizer = &mut self.pictures.rasterizer;
         let painted = Painted::new(&sketch.drawing, scale, rasterizer)?;
         let image = self.image_of(&painted)?;
-        let part = place_of(&painted);
+        let (image, part) = (scene.images.insert(image), place_of(&painted));
         if was_shown {
-            let last = LastSketch::new(node, sketch, painted);
+            self.forget_last_sketch(scene, |_| true);
+            let last = LastSketch::new(node, sketch, image, painted);
             self.pictures.last_sketch = Some(last);
         }
-        Some((scene.images.insert(image), part))
+        Some((image, part))
     }
 
     // Changes the image of a canvas where its drawing changed, and returns it with its place.
@@ -102,8 +105,10 @@ impl Host {
         sketch: &Sketch,
         scale: f32,
     ) -> Option<(ImageId, Rect)> {
-        let last = self.pictures.last_sketch.take();
-        let last = last.filter(|last| last.node == node && last.painted.scale() == scale)?;
+        self.forget_last_sketch(scene, |last| {
+            last.node != node || last.painted.scale() != scale
+        });
+        let last = self.pictures.last_sketch.take()?;
         let (before, now) = (&last.sketch.drawing, &sketch.drawing);
         let rasterizer = &mut self.pictures.rasterizer;
         let painted = last.painted.update(before, now, rasterizer)?;
@@ -115,7 +120,7 @@ impl Host {
             scene.images.remove(image);
             scene.images.insert(other)
         };
-        self.pictures.last_sketch = Some(LastSketch::new(node, sketch, painted));
+        self.pictures.last_sketch = Some(LastSketch::new(node, sketch, image, painted));
         Some((image, place))
     }
 
@@ -128,8 +133,19 @@ impl Host {
         }
     }
 
-    pub(super) fn forget_last_sketch(&mut self, now: Instant) {
-        self.pictures.last_sketch.take_if(|last| last.until <= now);
+    pub(super) fn forget_old_sketch(&mut self, scene: &Scene) {
+        let now = clock::now();
+        self.forget_last_sketch(scene, |last| last.until <= now);
+    }
+
+    pub(super) fn forget_last_sketch(
+        &mut self,
+        scene: &Scene,
+        is_forgotten: impl FnOnce(&mut LastSketch) -> bool,
+    ) {
+        if let Some(last) = self.pictures.last_sketch.take_if(is_forgotten) {
+            scene.images.settle(last.image);
+        }
     }
 }
 
