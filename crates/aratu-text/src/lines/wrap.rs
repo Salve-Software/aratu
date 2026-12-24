@@ -278,6 +278,9 @@ impl Lines {
         shaper: &mut Shaper,
         rows: &mut Vec<Row>,
     ) -> OpenRow {
+        if word.is_joined() {
+            return self.break_clusters(open, word, at, line, shaper, rows);
+        }
         let fits_alone = open.fits(word.width);
         if open.taken > 0.0 {
             let without_blank = open.before_blank.filter(|_| fits_alone);

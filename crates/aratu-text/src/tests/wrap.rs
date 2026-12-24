@@ -143,6 +143,35 @@ fn a_width_the_lines_fit_in_keeps_the_unwrapped_layout() {
 }
 
 #[test]
+fn a_letter_stays_in_the_row_of_its_accent() {
+    let mut system = TextSystem::new();
+    let text = "b\u{301}".repeat(12);
+    let mut paragraph = system.paragraph(&text, STYLE);
+    for width in 1..60 {
+        system.set_width(&mut paragraph, Some(width as f32));
+        for row in 0..paragraph.rows() {
+            let middle = (row as f32 + 0.5) * paragraph.line_height();
+            let start = system.position_at(&paragraph, -1.0, middle).byte;
+            assert_eq!(start % "b\u{301}".len(), 0, "row {row} in {width} points");
+        }
+    }
+}
+
+#[test]
+fn a_word_longer_than_any_row_is_shaped_in_parts() {
+    let mut system = TextSystem::new();
+    let text = format!("before {} after", "w".repeat(20_000));
+    let mut paragraph = system.paragraph(&text, STYLE);
+    let letter = system.measure("w", STYLE, None).0;
+    system.set_width(&mut paragraph, Some(letter * 10.5));
+
+    assert_eq!(paragraph.rows(), 1 + 2_000 + 1, "ten letters in each row");
+    assert_eq!(paragraph.min_width(), letter * 20_000.0);
+    let longest = system.typesetter.get_mut().words.longest();
+    assert!(longest <= 256, "{longest} glyphs");
+}
+
+#[test]
 fn widening_a_wrapped_paragraph_restores_its_lines() {
     let mut system = TextSystem::new();
     let mut paragraph = system.paragraph("one two three", STYLE);

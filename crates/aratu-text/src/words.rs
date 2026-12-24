@@ -456,6 +456,15 @@ impl WordCache {
         self.young.words.len() + self.old.words.len()
     }
 
+    #[cfg(test)]
+    pub(crate) fn longest(&self) -> usize {
+        let words = self.young.words.values().chain(self.old.words.values());
+        words
+            .map(|word| (word.glyphs[1] - word.glyphs[0]) as usize)
+            .max()
+            .unwrap_or(0)
+    }
+
     fn rotate(&mut self) {
         if self.young.learned >= WORDS_PER_GENERATION {
             std::mem::swap(&mut self.young, &mut self.old);

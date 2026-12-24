@@ -3,9 +3,10 @@
 use std::ops::Range;
 
 use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::wrap::LimitRange;
-use super::{LevelRun, Line, Lines, Word};
+use super::{LevelRun, Line, Lines, MAX_WORD_BYTES, Word};
 use crate::breaks::{self, Segment};
 use crate::words::Shaper;
 
@@ -80,6 +81,7 @@ impl Lines {
         let bidi = (!one_way).then(|| BidiInfo::new(line, None));
         let levels = bidi.as_ref().map(|bidi| bidi.levels.as_slice());
         let first = self.words.len();
+        let mut widest_word = 0.0_f32;
         let find_breaks = shaper.fonts.platform.line_breaks;
         breaks::segments(line, find_breaks, |segment| {
             let Segment {
@@ -89,13 +91,13 @@ impl Lines {
             } = segment;
             if start < blank_start {
                 let word = bytes.start + start..bytes.start + blank_start;
-                let width = match levels {
-                    None => shaper.measure(word, false),
-                    Some(levels) => {
-                        self.measure_runs(word.start, &levels[start..blank_start], shaper)
-                    }
+                let levels = levels.map(|levels| &levels[start..blank_start]);
+                let width = if levels.is_none() && word.len() <= MAX_WORD_BYTES {
+                    self.add_word(word, shaper)
+                } else {
+                    self.add_word_in_parts(word, levels, shaper)
                 };
-                self.words.push(Word::new(blank_start - start, width));
+                widest_word = widest_word.max(width);
             }
             for (at, blank) in line[blank_start..end].char_indices() {
                 let at = blank_start + at;
@@ -109,7 +111,60 @@ impl Lines {
             }
         });
         let base = bidi.and_then(|bidi| bidi.paragraphs.first().map(|line| line.level.is_rtl()));
-        self.finish_line(bytes, first, base.unwrap_or(false));
+        let mut width = 0.0;
+        let mut unbroken_width = 0.0;
+        for word in &self.words[first..] {
+            unbroken_width = if word.is_blank() {
+                width
+            } else {
+                width + word.width
+            };
+            width += self.advance(*word);
+        }
+        self.lines.push(Line {
+            start: bytes.start as u32,
+            length: bytes.len() as u32,
+            end_word: self.words.len() as u32,
+            width,
+            unbroken_width,
+            widest_word,
+            valid_limits: LimitRange::default(),
+            rtl: base.unwrap_or(false),
+        });
+    }
+
+    fn add_word(&mut self, bytes: Range<usize>, shaper: &mut Shaper) -> f32 {
+        let length = bytes.len();
+        let width = shaper.measure(bytes, false);
+        self.words.push(Word::new(length, width));
+        width
+    }
+
+    #[inline(never)]
+    fn add_word_in_parts(
+        &mut self,
+        bytes: Range<usize>,
+        levels: Option<&[Level]>,
+        shaper: &mut Shaper,
+    ) -> f32 {
+        let mut whole_width = 0.0;
+        let mut from = 0;
+        while from < bytes.len() {
+            let start = bytes.start + from;
+            let length = part_length(&shaper.text[start..bytes.end]);
+            let width = match levels {
+                None => shaper.measure(start..start + length, false),
+                Some(levels) => self.measure_runs(start, &levels[from..from + length], shaper),
+            };
+            self.words.push(if from == 0 {
+                Word::new(length, width)
+            } else {
+                Word::joined(length, width)
+            });
+            whole_width += width;
+            from += length;
+        }
+        whole_width
     }
 
     fn add_blank(&mut self, blank: char, width: f32, first: usize) {
@@ -130,30 +185,6 @@ impl Lines {
         } else {
             word.width
         }
-    }
-
-    fn finish_line(&mut self, bytes: Range<usize>, first: usize, rtl: bool) {
-        let mut width = 0.0;
-        let mut unbroken_width = 0.0;
-        let mut widest_word = 0.0_f32;
-        for word in &self.words[first..] {
-            unbroken_width = width;
-            if !word.is_blank() {
-                unbroken_width += word.width;
-                widest_word = widest_word.max(word.width);
-            }
-            width += self.advance(*word);
-        }
-        self.lines.push(Line {
-            start: bytes.start as u32,
-            length: bytes.len() as u32,
-            end_word: self.words.len() as u32,
-            width,
-            unbroken_width,
-            widest_word,
-            valid_limits: LimitRange::default(),
-            rtl,
-        });
     }
 
     fn measure_runs(&mut self, from: usize, levels: &[Level], shaper: &mut Shaper) -> f32 {
@@ -201,6 +232,18 @@ impl Lines {
             _ => self.level_runs.push(LevelRun { from, to, level }),
         }
     }
+}
+
+fn part_length(word: &str) -> usize {
+    if word.len() <= MAX_WORD_BYTES {
+        return word.len();
+    }
+    let mut ends = word
+        .grapheme_indices(true)
+        .map(|(at, letter)| at + letter.len());
+    let first = ends.next().unwrap_or(word.len());
+    let last = ends.take_while(|end| *end <= MAX_WORD_BYTES).last();
+    last.unwrap_or(first)
 }
 
 // `fold` compiles to vector instructions, unlike `Iterator::max` and `any` over the bytes.

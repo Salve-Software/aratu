@@ -14,8 +14,11 @@ use wrap::{LimitRange, Measurement};
 
 const BLANK: u32 = 1 << 31;
 const SPACED: u32 = 1 << 30;
+const JOINED: u32 = 1 << 29;
+const MAX_WORD_BYTES: usize = 256;
 
-// A word with the space after it, or another character of white space.
+// A word with the space after it, or another character of white space. A long word is in parts, all
+// but the first joined to the one before.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Word {
     length: u32,
@@ -25,6 +28,11 @@ struct Word {
 impl Word {
     fn new(bytes: usize, width: f32) -> Self {
         let length = bytes as u32;
+        Self { length, width }
+    }
+
+    fn joined(bytes: usize, width: f32) -> Self {
+        let length = bytes as u32 | JOINED;
         Self { length, width }
     }
 
@@ -42,7 +50,7 @@ impl Word {
     }
 
     fn bytes(self) -> u32 {
-        self.length & !(BLANK | SPACED)
+        self.length & !(BLANK | SPACED | JOINED)
     }
 
     fn bytes_before_space(self) -> u32 {
@@ -56,6 +64,10 @@ impl Word {
 
     fn has_space(self) -> bool {
         self.length & SPACED != 0
+    }
+
+    fn is_joined(self) -> bool {
+        self.length & JOINED != 0
     }
 
     fn is_blank(self) -> bool {
