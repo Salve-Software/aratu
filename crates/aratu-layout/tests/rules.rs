@@ -216,7 +216,7 @@ fn a_hidden_box_leaves_no_room_and_has_no_size() {
     let after = screen.text(0, column(), 3);
     screen.lay_out();
     assert_eq!(screen.tree.rect(after), [0.0, 60.0, 300.0, 20.0]);
-    let style = *screen.tree.style(hidden);
+    let style = screen.tree.style(hidden);
     let gone = Style {
         hidden: true,
         ..style
@@ -240,7 +240,7 @@ fn a_hidden_root_has_no_size_until_it_shows() {
     let text = screen.text(0, column(), 3);
     assert_eq!(screen.lay_out(), 0);
     assert_eq!(screen.tree.rect(text), [0.0; 4]);
-    let style = *screen.tree.style(0);
+    let style = screen.tree.style(0);
     let hidden = false;
     screen.tree.restyle(0, Style { hidden, ..style });
     screen.lay_out();
@@ -310,7 +310,7 @@ fn what_is_left_between_children_goes_where_the_parent_says() {
         (Justify::Around, [25.0, 125.0, 225.0]),
         (Justify::Evenly, [37.5, 125.0, 212.5]),
     ] {
-        let style = *screen.tree.style(0);
+        let style = screen.tree.style(0);
         screen.tree.restyle(0, Style { justify, ..style });
         screen.lay_out();
         let placed = boxes.map(|node| screen.tree.rect(node)[0]);

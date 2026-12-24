@@ -79,14 +79,16 @@ pub enum Justify {
 /// The lengths of a style, by `Side`; NaN when set by the content.
 #[derive(Clone, Copy, Debug)]
 pub struct Lengths {
-    pub(crate) values: [f32; 11],
-    fractions: u32,
+    pub(crate) values: [f32; Style::LENGTHS],
+    pub(crate) fractions: u16,
+    pub(crate) given: u16,
 }
 
 impl Lengths {
-    const AUTO: Self = Self {
-        values: [f32::NAN; 11],
+    pub(crate) const AUTO: Self = Self {
+        values: [f32::NAN; Style::LENGTHS],
         fractions: 0,
+        given: 0,
     };
 }
 
@@ -102,13 +104,6 @@ impl PartialEq for Lengths {
         self.fractions == other.fractions && self.values.iter().zip(&other.values).all(same)
     }
 }
-
-pub(crate) const SIZE: usize = Side::Width as usize;
-pub(crate) const MIN: usize = Side::MinWidth as usize;
-pub(crate) const MAX: usize = Side::MaxWidth as usize;
-pub(crate) const INSET_START: usize = Side::Left as usize;
-pub(crate) const INSET_END: usize = Side::Right as usize;
-pub(crate) const BASIS: usize = Side::Basis as usize;
 
 pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
     if size.is_nan() { or } else { size }
@@ -142,7 +137,9 @@ impl Default for Style {
 }
 
 impl Style {
-    const DEFAULT: Self = Self {
+    pub(crate) const LENGTHS: usize = Side::Basis as usize + 1;
+
+    pub(crate) const DEFAULT: Self = Self {
         lengths: Lengths::AUTO,
         padding: [0.0; 4],
         gap: 0.0,
@@ -170,7 +167,7 @@ impl Style {
     pub fn length(&self, side: Side) -> Length {
         let at = side as usize;
         let value = self.lengths.values[at];
-        match self.is_fraction(at) {
+        match self.lengths.fractions & 1 << at != 0 {
             true => Length::Fraction(value),
             false if value.is_nan() => Length::Auto,
             false => Length::Points(value),
@@ -184,31 +181,20 @@ impl Style {
             Length::Points(points) => (points, false),
             Length::Fraction(part) => (part, true),
         };
-        let Lengths { values, fractions } = &mut self.lengths;
+        let Lengths {
+            values,
+            fractions,
+            given,
+        } = &mut self.lengths;
         values[at] = value;
-        *fractions = *fractions & !(1 << at) | u32::from(is_fraction) << at;
+        *fractions = *fractions & !(1 << at) | u16::from(is_fraction) << at;
+        *given = *given & !(1 << at) | u16::from(!value.is_nan()) << at;
     }
 
-    pub(crate) fn is_fraction(&self, at: usize) -> bool {
-        self.lengths.fractions & (1 << at) != 0
-    }
-
-    pub(crate) fn in_flow(&self) -> bool {
-        !self.absolute && !self.hidden
-    }
-
-    pub(crate) fn is_auto(&self, at: usize) -> bool {
-        self.lengths.values[at].is_nan()
-    }
-
-    pub(crate) fn has_insets(&self) -> bool {
-        let insets = &self.lengths.values[INSET_START..BASIS];
-        insets.iter().any(|inset| !inset.is_nan())
-    }
-
-    pub(crate) fn stretches(&self, parent: &Self, axis: usize) -> bool {
-        let align = self.align_self.unwrap_or(parent.align);
-        align == Align::Stretch && !self.margin_auto && self.is_auto(SIZE + axis)
+    // Whether it says more of its lengths than its size.
+    pub(crate) fn has_rare_lengths(&self) -> bool {
+        let sizes = 1 << Side::Width as usize | 1 << Side::Height as usize;
+        self.lengths.given & !sizes != 0
     }
 }
 
@@ -242,10 +228,5 @@ mod tests {
         style.set(Side::Basis, Length::Auto);
         assert_eq!(style.length(Side::Basis), Length::Auto);
         assert_eq!(style.length(Side::Left), Length::Fraction(1.0));
-    }
-
-    #[test]
-    fn a_style_takes_less_than_a_hundred_bytes() {
-        assert!(size_of::<Style>() <= 96, "{}", size_of::<Style>());
     }
 }

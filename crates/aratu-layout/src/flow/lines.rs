@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
-use crate::style::{Align, Axis, BASIS, Justify, MAX, MIN, SIZE, or_if_nan};
+use crate::style::{Align, Axis, Justify, or_if_nan};
 use crate::tree::NONE;
 
 // Whole pixels add up exactly; the shares of a line do not.
@@ -87,9 +87,9 @@ impl<C: Measure> Flow<'_, C> {
     ) -> Item {
         let asks = self.style(child);
         let pads = asks.padding_size();
-        let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
-        let limits = [asks.resolve_pair(MIN, whole), asks.resolve_pair(MAX, whole)];
-        let [least, most] = limits.map(|limit| asks.apply_ratio(limit));
+        let [across, down] = asks.apply_ratio(asks.size(whole));
+        let limits = [asks.least(whole), asks.most(whole)];
+        let (least, most) = (asks.apply_ratio(limits[0]), asks.apply_ratio(limits[1]));
         let stretched = asks.stretches(&style, VERTICAL);
         let mut tall = clamp_size(down, least[1], most[1]).max(pads[1]);
         if stretched && !style.wraps {
@@ -98,9 +98,9 @@ impl<C: Measure> Flow<'_, C> {
         } else if down.is_nan() {
             tall = f32::NAN;
         }
-        let basis = asks.resolve(BASIS, whole[0]);
+        let basis = asks.basis(whole[0]);
         let mut base = or_if_nan(basis, across);
-        if base.is_nan() && asks.ratio > 0.0 {
+        if base.is_nan() && asks.ratio() > 0.0 {
             base = asks.width_by_ratio(tall);
         }
         if base.is_nan() {
@@ -115,7 +115,7 @@ impl<C: Measure> Flow<'_, C> {
             floor = self.min_content_width(child, across, most[0], tall);
         }
         let main = clamp_size(base, or_if_nan(floor, least[0]).max(least[0]), most[0]).max(pads[0]);
-        let is_by_ratio = asks.ratio > 0.0 && asks.is_auto(SIZE + VERTICAL);
+        let is_by_ratio = asks.ratio() > 0.0 && !asks.is_sized(VERTICAL);
         Item {
             node: child as u32,
             align: asks.align_self.unwrap_or(style.align),
@@ -157,9 +157,9 @@ impl<C: Measure> Flow<'_, C> {
     ) -> Item {
         let asks = self.style(child);
         let pads = asks.padding_size();
-        let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
-        let limits = [asks.resolve_pair(MIN, whole), asks.resolve_pair(MAX, whole)];
-        let [least, most] = limits.map(|limit| asks.apply_ratio(limit));
+        let [across, down] = asks.apply_ratio(asks.size(whole));
+        let limits = [asks.least(whole), asks.most(whole)];
+        let (least, most) = (asks.apply_ratio(limits[0]), asks.apply_ratio(limits[1]));
         let stretched = asks.stretches(&style, HORIZONTAL);
         let wide = match (stretched && !style.wraps, across.is_nan()) {
             (true, _) => clamp_size(inside[0], limits[0][0], limits[1][0]),
@@ -171,9 +171,9 @@ impl<C: Measure> Flow<'_, C> {
             }
         };
         let wide = wide.max(pads[0]);
-        let basis = asks.resolve(BASIS, whole[1]);
+        let basis = asks.basis(whole[1]);
         let mut base = or_if_nan(basis, down);
-        if base.is_nan() && asks.ratio > 0.0 {
+        if base.is_nan() && asks.ratio() > 0.0 {
             base = asks.height_by_ratio(wide);
         }
         let is_definite = !base.is_nan();
@@ -212,7 +212,7 @@ impl<C: Measure> Flow<'_, C> {
             stretched,
             floats: asks.margin_auto,
             definite: is_definite || !whole[1].is_nan(),
-            by_ratio: asks.ratio > 0.0 && !stretched && asks.is_auto(SIZE + HORIZONTAL),
+            by_ratio: asks.ratio() > 0.0 && !stretched && !asks.is_sized(HORIZONTAL),
             frozen: false,
             grow: asks.grow,
             shrink: asks.shrink,
@@ -301,10 +301,13 @@ impl<C: Measure> Flow<'_, C> {
     // An app that works out how large items have to be for so many to fit in a line does not know of
     // the pixels that they and what is around them are rounded to.
     fn slack_of(&self, items: Range<usize>, style: PixelStyle<'_>, room: f32) -> f32 {
-        let size = SIZE + style.direction as usize;
+        let axis = style.direction as usize;
         let gaps = style.gap_rounded_by() * (items.len() - 1) as f32;
         let own = self.items[items].iter();
-        let own = own.map(|item| self.style(item.node as usize).rounded_by(size, room));
+        let own = own.map(|item| {
+            self.style(item.node as usize)
+                .main_size_rounded_by(axis, room)
+        });
         let rounded_by = own.fold(gaps, |sum, by| sum + by);
         if rounded_by > EPSILON {
             rounded_by + 1.0
@@ -409,10 +412,10 @@ impl<C: Measure> Flow<'_, C> {
         if grows {
             return item.pads;
         }
-        let own = if asks.is_auto(SIZE + style.direction as usize) {
-            f32::NAN
-        } else {
+        let own = if asks.is_sized(style.direction as usize) {
             item.base
+        } else {
+            f32::NAN
         };
         let least = match style.direction {
             Axis::Horizontal => self.min_content_width(child, own, item.most, item.cross),

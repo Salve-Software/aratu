@@ -123,7 +123,7 @@ impl Host {
     }
 
     pub(super) fn hide(&mut self, node: usize, hidden: bool) {
-        let style = *self.nodes.tree.style(node);
+        let style = self.nodes.tree.style(node);
         self.set_layout_style(node, Style { hidden, ..style });
     }
 
@@ -138,7 +138,7 @@ impl Host {
     }
 
     pub(super) fn set_layout_style(&mut self, node: usize, style: Style) {
-        if *self.nodes.tree.style(node) != style {
+        if self.nodes.tree.style(node) != style {
             if let Some(pane) = self.panes.of_node[node]
                 && let Some(rows) = &mut self.panes[pane].rows
                 && rows.gap != style.gap.max(0.0)
@@ -153,7 +153,7 @@ impl Host {
     }
 
     pub(super) fn set_layout_height(&mut self, node: usize, height: f32) {
-        let mut style = *self.nodes.tree.style(node);
+        let mut style = self.nodes.tree.style(node);
         style.set(Side::Height, Length::Points(height));
         self.set_layout_style(node, style);
     }

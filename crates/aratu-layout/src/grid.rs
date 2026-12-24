@@ -3,7 +3,8 @@
 
 use std::ops::Deref;
 
-use crate::style::{BASIS, INSET_END, INSET_START, Style, or_if_nan};
+use crate::style::{Side, or_if_nan};
+use crate::styles::{Common, Rare, Styles};
 
 // Texts give their height as so many lines, a product that may be a little over a whole number.
 const HEIGHT_SLACK: f32 = 1.0 / 256.0;
@@ -54,38 +55,89 @@ impl Grid {
 
 #[derive(Clone, Copy)]
 pub(crate) struct PixelStyle<'a> {
-    style: &'a Style,
-    grid: Grid,
+    common: &'a Common,
+    styles: &'a Styles,
 }
 
 impl Deref for PixelStyle<'_> {
-    type Target = Style;
+    type Target = Common;
 
-    fn deref(&self) -> &Style {
-        self.style
+    fn deref(&self) -> &Common {
+        self.common
     }
 }
 
 impl<'a> PixelStyle<'a> {
-    pub(crate) fn new(style: &'a Style, grid: Grid) -> Self {
-        Self { style, grid }
+    pub(crate) fn new(common: &'a Common, styles: &'a Styles) -> Self {
+        Self { common, styles }
     }
 
-    pub(crate) fn resolve(self, at: usize, whole: f32) -> f32 {
-        let value = self.style.lengths.values[at];
-        if self.style.is_fraction(at) {
+    fn grid(self) -> Grid {
+        self.styles.grid
+    }
+
+    fn rare(self) -> &'a Rare {
+        self.styles.rare_of(self.common)
+    }
+
+    fn resolve(self, value: f32, is_fraction: bool, whole: f32) -> f32 {
+        if is_fraction {
             (value * whole).round()
         } else {
-            self.grid.pixels(value)
+            self.grid().pixels(value)
         }
     }
 
-    pub(crate) fn resolve_pair(self, at: usize, whole: [f32; 2]) -> [f32; 2] {
-        [self.resolve(at, whole[0]), self.resolve(at + 1, whole[1])]
+    fn pair(self, [across, down]: [f32; 2], fractions: u16, whole: [f32; 2]) -> [f32; 2] {
+        [
+            self.resolve(across, fractions & 1 != 0, whole[0]),
+            self.resolve(down, fractions & 2 != 0, whole[1]),
+        ]
+    }
+
+    pub(crate) fn size(self, whole: [f32; 2]) -> [f32; 2] {
+        self.pair(self.common.size, self.common.size_fractions.into(), whole)
+    }
+
+    fn rare_pair(self, side: Side, whole: [f32; 2]) -> [f32; 2] {
+        if self.common.is_plain() {
+            return [f32::NAN, f32::NAN];
+        }
+        let Rare {
+            lengths, fractions, ..
+        } = self.rare();
+        let at = side as usize - Side::MinWidth as usize;
+        self.pair([lengths[at], lengths[at + 1]], fractions >> at, whole)
+    }
+
+    pub(crate) fn least(self, whole: [f32; 2]) -> [f32; 2] {
+        self.rare_pair(Side::MinWidth, whole)
+    }
+
+    pub(crate) fn most(self, whole: [f32; 2]) -> [f32; 2] {
+        self.rare_pair(Side::MaxWidth, whole)
+    }
+
+    pub(crate) fn insets_before(self, whole: [f32; 2]) -> [f32; 2] {
+        self.rare_pair(Side::Left, whole)
+    }
+
+    pub(crate) fn insets_after(self, whole: [f32; 2]) -> [f32; 2] {
+        self.rare_pair(Side::Right, whole)
+    }
+
+    pub(crate) fn basis(self, whole: f32) -> f32 {
+        let rare = self.rare();
+        let at = Side::Basis as usize - Side::MinWidth as usize;
+        self.resolve(rare.lengths[at], rare.fractions & 1 << at != 0, whole)
+    }
+
+    pub(crate) fn ratio(self) -> f32 {
+        self.rare().ratio
     }
 
     pub(crate) fn pads(self) -> [f32; 4] {
-        self.style.padding.map(|side| self.grid.pixels(side))
+        self.common.padding.map(|side| self.grid().pixels(side))
     }
 
     pub(crate) fn padding_size(self) -> [f32; 2] {
@@ -94,19 +146,19 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn gap_size(self) -> f32 {
-        self.grid.pixels(self.style.gap)
+        self.grid().pixels(self.common.gap)
     }
 
     pub(crate) fn width_by_ratio(self, height: f32) -> f32 {
-        (height * self.style.ratio).round()
+        (height * self.ratio()).round()
     }
 
     pub(crate) fn height_by_ratio(self, width: f32) -> f32 {
-        (width / self.style.ratio).round()
+        (width / self.ratio()).round()
     }
 
     pub(crate) fn apply_ratio(self, [width, height]: [f32; 2]) -> [f32; 2] {
-        if self.style.ratio <= 0.0 || width.is_nan() == height.is_nan() {
+        if self.common.is_plain() || self.ratio() <= 0.0 || width.is_nan() == height.is_nan() {
             return [width, height];
         }
         if width.is_nan() {
@@ -117,26 +169,32 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn relative_offset(self, whole: [f32; 2]) -> [f32; 2] {
-        let (before, after) = (
-            self.resolve_pair(INSET_START, whole),
-            self.resolve_pair(INSET_END, whole),
-        );
+        let (before, after) = (self.insets_before(whole), self.insets_after(whole));
         [0, 1].map(|axis| or_if_nan(before[axis], or_if_nan(-after[axis], 0.0)))
     }
 
-    pub(crate) fn rounded_by(self, size: usize, whole: f32) -> f32 {
-        let has_basis = !self.style.is_auto(BASIS);
-        let at = if has_basis { BASIS } else { size };
-        let value = self.style.lengths.values[at];
-        let exact = if self.style.is_fraction(at) {
-            value * whole
+    fn is_rounded_by(self, value: f32, is_fraction: bool, whole: f32) -> f32 {
+        let scale = if is_fraction {
+            whole
         } else {
-            value * self.grid.scale
+            self.grid().scale
         };
-        (self.resolve(at, whole) - exact).abs()
+        (self.resolve(value, is_fraction, whole) - value * scale).abs()
+    }
+
+    pub(crate) fn main_size_rounded_by(self, axis: usize, whole: f32) -> f32 {
+        let basis = Side::Basis as usize - Side::MinWidth as usize;
+        let rare = self.rare();
+        if rare.lengths[basis].is_nan() {
+            let is_fraction = self.common.size_fractions & 1 << axis != 0;
+            self.is_rounded_by(self.common.size[axis], is_fraction, whole)
+        } else {
+            let is_fraction = rare.fractions & 1 << basis != 0;
+            self.is_rounded_by(rare.lengths[basis], is_fraction, whole)
+        }
     }
 
     pub(crate) fn gap_rounded_by(self) -> f32 {
-        (self.gap_size() - self.style.gap * self.grid.scale).abs()
+        self.is_rounded_by(self.common.gap, false, 0.0)
     }
 }

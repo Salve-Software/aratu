@@ -9,7 +9,8 @@ use taffy::style::Overflow;
 
 use super::plans::Plan;
 use super::{LINE, longest_word, places, wrap_words};
-use crate::grid::{Grid, PixelStyle};
+use crate::grid::Grid;
+use crate::styles::{Common, NONE};
 use crate::{Align, Axis, Justify, Length, Side, Style};
 
 const PIXELS_TOO_SMALL_TO_MATTER: f32 = 1024.0;
@@ -179,7 +180,8 @@ fn taffy_rects(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
 }
 
 fn padding_size(style: &Style) -> [f32; 2] {
-    PixelStyle::new(style, Grid::default()).padding_size()
+    let [left, top, right, bottom] = style.padding;
+    [left + right, top + bottom]
 }
 
 fn bends(plan: &Plan) -> bool {
@@ -208,7 +210,10 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
         above.bends && !is_set(along[0]) && along[1..].iter().any(|side| is_set(*side));
     let is_rigid = above.bends && row && !matches!(style.length(Side::Width), Length::Points(_));
     let known = match style.length(Side::Width) {
-        Length::Auto => above.known && !row && !style.absolute && style.stretches(above.style, 0),
+        Length::Auto => {
+            let [own, around] = [style, above.style].map(|style| Common::of(style, NONE));
+            above.known && !row && !style.absolute && own.stretches(&around, 0)
+        }
         Length::Points(_) => true,
         Length::Fraction(_) => above.known,
     };

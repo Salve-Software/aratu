@@ -6,8 +6,9 @@ pub(crate) mod lines;
 mod placing;
 mod sizes;
 
-use crate::grid::{Grid, PixelStyle};
-use crate::style::{Axis, MAX, MIN, SIZE, Style};
+use crate::grid::PixelStyle;
+use crate::style::Axis;
+use crate::styles::{Common, Styles};
 use crate::tree::{MeasureCache, Node};
 use lines::{Item, Line};
 
@@ -31,8 +32,7 @@ pub trait Measure {
 
 pub(crate) struct Flow<'a, C> {
     pub nodes: &'a mut [Node],
-    pub styles: &'a [Style],
-    pub grid: Grid,
+    pub styles: &'a Styles,
     pub items: &'a mut Vec<Item>,
     pub lines: &'a mut Vec<Line>,
     pub contents: &'a mut C,
@@ -48,8 +48,7 @@ fn clamp_size(size: f32, least: f32, most: f32) -> f32 {
 
 impl<'a, C: Measure> Flow<'a, C> {
     fn style(&self, node: usize) -> PixelStyle<'a> {
-        let styles: &'a [Style] = self.styles;
-        PixelStyle::new(&styles[node], self.grid)
+        self.styles.of(node)
     }
 
     pub(crate) fn layout_root(&mut self, root: usize, window: [f32; 2]) {
@@ -57,13 +56,13 @@ impl<'a, C: Measure> Flow<'a, C> {
         if style.hidden {
             return self.collapse(root);
         } else if style.absolute {
-            let around = Style::default();
-            return self.place_absolute(root, style, PixelStyle::new(&around, self.grid), window);
+            let around = PixelStyle::new(&Common::PLAIN, self.styles);
+            return self.place_absolute(root, style, around, window);
         }
         let pads = style.padding_size();
-        let least = style.apply_ratio(style.resolve_pair(MIN, window));
-        let most = style.apply_ratio(style.resolve_pair(MAX, window));
-        let [width, height] = style.apply_ratio(style.resolve_pair(SIZE, window));
+        let least = style.apply_ratio(style.least(window));
+        let most = style.apply_ratio(style.most(window));
+        let [width, height] = style.apply_ratio(style.size(window));
         let height = clamp_size(height, least[1], most[1]);
         let mut width = clamp_size(width, least[0], most[0]);
         if width.is_nan() {
@@ -97,7 +96,7 @@ impl<'a, C: Measure> Flow<'a, C> {
         let it = &mut self.nodes[node];
         let old = std::mem::replace(&mut it.answers, MeasureCache::NONE);
         let looked = std::mem::take(&mut it.looks);
-        if old.lost || self.styles[node].hidden {
+        if old.lost || self.styles.common(node).hidden {
             return false;
         }
         let ([widest, for_widest], [narrowest, for_narrowest]) = (old.widest, old.narrowest);

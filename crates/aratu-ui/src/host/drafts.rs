@@ -400,7 +400,7 @@ impl Host {
     }
 
     pub(super) fn restyle_draft(&mut self, node: usize, change: impl FnOnce(&mut Style)) {
-        let mut style = *self.nodes.tree.style(node);
+        let mut style = self.nodes.tree.style(node);
         change(&mut style);
         self.nodes.tree.restyle(node, style);
     }

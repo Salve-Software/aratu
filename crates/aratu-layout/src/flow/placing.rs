@@ -1,7 +1,7 @@
 use super::lines::{EPSILON, Line, justify_offsets, total_gap};
 use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
-use crate::style::{Align, Axis, INSET_END, INSET_START, Justify, MAX, MIN, SIZE, or_if_nan};
+use crate::style::{Align, Axis, Justify, or_if_nan};
 use crate::tree::{MeasureCache, NONE};
 
 struct InsetArea {
@@ -217,10 +217,8 @@ impl<C: Measure> Flow<'_, C> {
             let mut place = [(along + margin).round(); 2];
             place[1 - main] = (across + aside).round();
             along += margin + item.main + margin + between + gap;
-            if asks.has_insets() {
-                let by = asks.relative_offset(inside);
-                place = [place[0] + by[0], place[1] + by[1]];
-            }
+            let by = asks.relative_offset(inside);
+            place = [place[0] + by[0], place[1] + by[1]];
             self.place_node(child, place, size, item.definite);
         }
     }
@@ -247,17 +245,14 @@ impl<C: Measure> Flow<'_, C> {
         whole: [f32; 2],
     ) {
         let pads = asks.padding_size();
-        let (before, after) = (
-            asks.resolve_pair(INSET_START, whole),
-            asks.resolve_pair(INSET_END, whole),
-        );
-        let least = asks.apply_ratio(asks.resolve_pair(MIN, whole));
+        let (before, after) = (asks.insets_before(whole), asks.insets_after(whole));
+        let least = asks.apply_ratio(asks.least(whole));
         let least = [least[0].max(pads[0]), least[1].max(pads[1])];
-        let most = asks.apply_ratio(asks.resolve_pair(MAX, whole));
+        let most = asks.apply_ratio(asks.most(whole));
         let spots = [HORIZONTAL, VERTICAL].map(|axis| {
             InsetArea::new(axis, [before[axis], after[axis]], whole[axis], asks, style)
         });
-        let mut size = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
+        let mut size = asks.apply_ratio(asks.size(whole));
         for axis in [HORIZONTAL, VERTICAL] {
             size = [0, 1].map(|axis| clamp_size(size[axis], least[axis], most[axis]));
             if size[axis].is_nan() && spots[axis].stretches {

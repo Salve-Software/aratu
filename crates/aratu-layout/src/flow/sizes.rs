@@ -1,6 +1,6 @@
 use super::lines::total_gap;
 use super::{AvailableWidth, Flow, Measure, VERTICAL, clamp_size};
-use crate::style::{Axis, BASIS, MAX, MIN, SIZE, or_if_nan};
+use crate::style::{Axis, or_if_nan};
 use crate::tree::{NONE, Node};
 
 impl<C: Measure> Flow<'_, C> {
@@ -70,11 +70,13 @@ impl<C: Measure> Flow<'_, C> {
 
     fn text_width(&mut self, node: usize, room: AvailableWidth) -> f32 {
         let room = match room {
-            AvailableWidth::Definite(width) => AvailableWidth::Definite(self.grid.points(width)),
+            AvailableWidth::Definite(width) => {
+                AvailableWidth::Definite(self.styles.grid.points(width))
+            }
             room => room,
         };
         let width = self.contents.width(node, room);
-        self.grid.pixels_that_fit_width(width)
+        self.styles.grid.pixels_that_fit_width(width)
     }
 
     fn row_content_width(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
@@ -88,17 +90,17 @@ impl<C: Measure> Flow<'_, C> {
             if !asks.in_flow() {
                 continue;
             }
-            let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, [f32::NAN, height]));
-            let least = asks.apply_ratio(asks.resolve_pair(MIN, [f32::NAN, height]));
-            let most = asks.apply_ratio(asks.resolve_pair(MAX, [f32::NAN, height]));
+            let [across, down] = asks.apply_ratio(asks.size([f32::NAN, height]));
+            let least = asks.apply_ratio(asks.least([f32::NAN, height]));
+            let most = asks.apply_ratio(asks.most([f32::NAN, height]));
             let is_stretched = asks.stretches(&style, VERTICAL) && !style.wraps;
             let down = clamp_size(if is_stretched { height } else { down }, least[1], most[1]);
-            let across = if across.is_nan() && asks.ratio > 0.0 {
+            let across = if across.is_nan() && asks.ratio() > 0.0 {
                 asks.width_by_ratio(down)
             } else {
                 across
             };
-            let basis = asks.resolve(BASIS, f32::NAN);
+            let basis = asks.basis(f32::NAN);
             let base = or_if_nan(basis, across);
             let mut width = across;
             if width.is_nan() {
@@ -111,7 +113,7 @@ impl<C: Measure> Flow<'_, C> {
                 width = self.content_width(child, room, down);
                 self.nodes[node].looks |= self.nodes[child].looks;
             }
-            self.nodes[node].looks |= asks.ratio > 0.0;
+            self.nodes[node].looks |= asks.ratio() > 0.0;
             if !base.is_nan() {
                 width = if asks.grow == 0.0 {
                     width.min(base)
@@ -144,9 +146,9 @@ impl<C: Measure> Flow<'_, C> {
             if !asks.in_flow() {
                 continue;
             }
-            let [mut width, down] = asks.apply_ratio(asks.resolve_pair(SIZE, [f32::NAN, height]));
-            let least = asks.apply_ratio(asks.resolve_pair(MIN, [f32::NAN, height]));
-            let most = asks.apply_ratio(asks.resolve_pair(MAX, [f32::NAN, height]));
+            let [mut width, down] = asks.apply_ratio(asks.size([f32::NAN, height]));
+            let least = asks.apply_ratio(asks.least([f32::NAN, height]));
+            let most = asks.apply_ratio(asks.most([f32::NAN, height]));
             if width.is_nan() {
                 let room = match room {
                     AvailableWidth::Definite(width) => {
@@ -157,7 +159,7 @@ impl<C: Measure> Flow<'_, C> {
                 width = self.content_width(child, room, clamp_size(down, least[1], most[1]));
                 self.nodes[node].looks |= self.nodes[child].looks;
             }
-            self.nodes[node].looks |= asks.ratio > 0.0;
+            self.nodes[node].looks |= asks.ratio() > 0.0;
             widest = widest.max(clamp_size(width, least[0], most[0]).max(asks.padding_size()[0]));
         }
         widest
@@ -173,8 +175,8 @@ impl<C: Measure> Flow<'_, C> {
         let inside = (width - pads[0]).max(0.0);
         let it = &self.nodes[node];
         let height = if it.measured {
-            let height = self.contents.height(node, self.grid.points(inside));
-            self.grid.pixels_that_fit_height(height)
+            let height = self.contents.height(node, self.styles.grid.points(inside));
+            self.styles.grid.pixels_that_fit_height(height)
         } else if it.first == NONE {
             0.0
         } else {

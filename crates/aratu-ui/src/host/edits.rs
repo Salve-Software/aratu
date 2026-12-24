@@ -231,14 +231,14 @@ impl Host {
         if self.drafts.is_waiting(node) {
             return self.nodes.tree.restyle(node, style);
         }
-        if self.nodes.tree.style(node).absolute != style.absolute {
+        if self.nodes.tree.is_absolute(node) != style.absolute {
             self.edits.floated.push(target);
         }
         self.set_layout_style(node, style);
     }
 
     fn node_layout(&self, target: NodeRef) -> Option<Style> {
-        self.live(target).map(|node| *self.nodes.tree.style(node))
+        self.live(target).map(|node| self.nodes.tree.style(node))
     }
 }
 

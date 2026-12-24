@@ -2,8 +2,9 @@ use std::collections::BinaryHeap;
 
 use crate::flow::lines::{Item, Line};
 use crate::flow::{AvailableWidth, Flow, Measure};
-use crate::grid::{Grid, PixelStyle};
+use crate::grid::Grid;
 use crate::style::Style;
+use crate::styles::Styles;
 
 pub(crate) const NONE: u32 = u32::MAX;
 
@@ -75,13 +76,12 @@ impl Node {
 #[derive(Default)]
 pub struct Tree {
     nodes: Vec<Node>,
-    styles: Vec<Style>,
+    styles: Styles,
     items: Vec<Item>,
     lines: Vec<Line>,
     changed: Vec<u32>,
     climbing: BinaryHeap<(u32, u32)>,
     settled: Vec<u32>,
-    grid: Grid,
 }
 
 impl Tree {
@@ -93,13 +93,13 @@ impl Tree {
     pub fn insert(&mut self, node: usize, style: Style, measured: bool) {
         if node >= self.nodes.len() {
             self.nodes.resize(node + 1, Node::NEW);
-            self.styles.resize(node + 1, Style::default());
+            self.styles.make_room(node + 1);
         }
         self.nodes[node] = Node {
             measured,
             ..Node::NEW
         };
-        self.styles[node] = style;
+        self.styles.set(node, &style);
     }
 
     /// Drops every slot from `len` on, and frees their memory.
@@ -107,24 +107,27 @@ impl Tree {
         self.nodes.truncate(len);
         self.nodes.shrink_to_fit();
         self.styles.truncate(len);
-        self.styles.shrink_to_fit();
         self.changed.shrink_to_fit();
         (self.items, self.lines, self.settled) = (Vec::new(), Vec::new(), Vec::new());
         self.climbing = BinaryHeap::new();
     }
 
-    pub fn style(&self, node: usize) -> &Style {
-        &self.styles[node]
+    pub fn style(&self, node: usize) -> Style {
+        self.styles.get(node)
+    }
+
+    pub fn is_absolute(&self, node: usize) -> bool {
+        self.styles.common(node).absolute
     }
 
     /// Returns the position in the parent and the size, from the last layout: whole pixels, in points.
     pub fn rect(&self, node: usize) -> [f32; 4] {
-        (self.nodes[node].place).map(|pixels| self.grid.points(pixels))
+        (self.nodes[node].place).map(|pixels| self.styles.grid.points(pixels))
     }
 
     /// Returns the padding as the layout rounds it: left, top, right and bottom.
     pub fn padding(&self, node: usize) -> [f32; 4] {
-        (self.pads(node)).map(|pixels| self.grid.points(pixels))
+        (self.pads(node)).map(|pixels| self.styles.grid.points(pixels))
     }
 
     /// Returns where the content of a node is in it, padding excluded, and its size.
@@ -132,11 +135,11 @@ impl Tree {
         let [_, _, width, height] = self.nodes[node].place;
         let [left, top, right, bottom] = self.pads(node);
         let (width, height) = (width - left - right, height - top - bottom);
-        [left, top, width.max(0.0), height.max(0.0)].map(|pixels| self.grid.points(pixels))
+        [left, top, width.max(0.0), height.max(0.0)].map(|pixels| self.styles.grid.points(pixels))
     }
 
     fn pads(&self, node: usize) -> [f32; 4] {
-        PixelStyle::new(&self.styles[node], self.grid).pads()
+        self.styles.of(node).pads()
     }
 
     pub fn parent(&self, node: usize) -> Option<usize> {
@@ -158,11 +161,11 @@ impl Tree {
 
     /// Returns the bytes allocated.
     pub fn bytes(&self) -> usize {
-        self.nodes.capacity() * size_of::<Node>() + self.styles.capacity() * size_of::<Style>()
+        self.nodes.capacity() * size_of::<Node>() + self.styles.bytes()
     }
 
     pub fn restyle(&mut self, node: usize, style: Style) {
-        self.styles[node] = style;
+        self.styles.set(node, &style);
         self.mark_dirty(node);
         self.mark_parent(node);
     }
@@ -254,6 +257,7 @@ impl Tree {
     /// Clears the slot of a detached node.
     pub fn remove(&mut self, node: usize) {
         self.nodes[node] = Node::NEW;
+        self.styles.clear(node);
     }
 
     /// Marks the content of a node as changed.
@@ -295,7 +299,7 @@ impl Tree {
     }
 
     fn start_again(&mut self, grid: Grid) {
-        self.grid = grid;
+        self.styles.grid = grid;
         for node in &mut self.nodes {
             (node.place, node.answers) = ([0.0; 4], MeasureCache::NONE);
             (node.fresh, node.unplaced, node.looks) = (true, true, false);
@@ -309,7 +313,7 @@ impl Tree {
         window: [f32; 2],
         contents: &mut impl Measure,
     ) {
-        if self.grid != grid {
+        if self.styles.grid != grid {
             self.start_again(grid);
         }
         let mut changed = std::mem::take(&mut self.changed);
@@ -324,7 +328,6 @@ impl Tree {
         let mut flow = Flow {
             nodes: &mut self.nodes,
             styles: &self.styles,
-            grid,
             items: &mut self.items,
             lines: &mut self.lines,
             contents,
