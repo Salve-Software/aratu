@@ -1,5 +1,6 @@
 mod aside;
 mod described_again;
+mod overlays;
 mod random;
 
 use std::cell::{Cell, RefCell};

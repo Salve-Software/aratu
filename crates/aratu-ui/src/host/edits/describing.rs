@@ -136,6 +136,10 @@ impl Host {
             is_field || element.children.is_empty(),
             "an element that is described again keeps its children: put others in it"
         );
+        assert!(
+            element.is_over_app == self.is_over_app(node),
+            "an overlay stays an overlay"
+        );
         let has_rows = element
             .scroll
             .as_ref()

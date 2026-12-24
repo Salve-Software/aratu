@@ -4,6 +4,7 @@
 mod aside;
 pub(super) mod describing;
 mod looks;
+mod overlays;
 mod placing;
 pub(super) mod poses;
 mod scopes;
@@ -39,6 +40,7 @@ pub(super) struct Edits {
     renewed: Vec<NodeRef>,
     renewals: FxHashMap<usize, Renewal>,
     pub(super) aside: Aside,
+    overlays: FxHashMap<usize, usize>,
     pub(super) has_nodes: bool,
     pub(super) scopes: FxHashMap<usize, Scope>,
     own_scopes: FxHashMap<usize, Scope>,
@@ -63,6 +65,7 @@ impl Host {
         self.edits.stances.remove(&node);
         self.edits.renewals.remove(&node);
         self.edits.aside.forget(node);
+        self.edits.overlays.remove(&node);
     }
 
     // The text that a field shows until the new one that it was described with does.
@@ -76,6 +79,7 @@ impl Host {
     }
 
     fn put(&mut self, parent: NodeRef, child: NodeRef, next: Option<NodeRef>) {
+        let parent = self.shown_by(parent);
         let (Some(parent), Some(node)) = (self.live(parent), self.live(child)) else {
             return;
         };
@@ -273,11 +277,22 @@ impl Host {
 
 pub(crate) fn add(mut element: Element) -> NodeRef {
     let field = element.extract_field();
+    let is_over_app = element.is_over_app;
     with(|host| {
-        let node = host.add_draft(&mut element, field);
+        let mut node = host.add_draft(&mut element, field);
+        if is_over_app {
+            node = host.hold_place_of(node);
+        }
         host.drafts.hold_by_hand(node);
         host.edits.has_nodes = true;
         host.node_ref(node)
+    })
+}
+
+fn with_shown<R>(node: NodeRef, act: impl FnOnce(&mut Host, NodeRef) -> R) -> R {
+    with(|host| {
+        let shown = host.shown_by(node);
+        act(host, shown)
     })
 }
 
@@ -294,7 +309,7 @@ pub(crate) fn copy(mold: &mut Mold) -> NodeRef {
 
 pub(crate) fn describe(node: NodeRef, mut element: Element) {
     let field = element.extract_field();
-    let ended = with(|host| host.describe(node, &mut element, field));
+    let ended = with_shown(node, |host, node| host.describe(node, &mut element, field));
     if let Some(ended) = ended {
         ended.dispose();
     }
@@ -319,15 +334,15 @@ pub(crate) fn take_out(node: NodeRef) {
 }
 
 pub(crate) fn fill(node: NodeRef, color: Rgba) {
-    with(|host| host.fill(node, color));
+    with_shown(node, |host, node| host.fill(node, color));
 }
 
 pub(crate) fn border(node: NodeRef, width: f32, color: Rgba) {
-    with(|host| host.border(node, width, color));
+    with_shown(node, |host, node| host.border(node, width, color));
 }
 
 pub(crate) fn round(node: NodeRef, radius: f32) {
-    with(|host| host.round(node, radius));
+    with_shown(node, |host, node| host.round(node, radius));
 }
 
 pub(crate) fn write(node: NodeRef, content: String) {
@@ -347,34 +362,38 @@ pub(crate) fn ink(node: NodeRef, color: Rgba) {
 }
 
 pub(crate) fn layout(node: NodeRef) -> Option<Style> {
-    with(|host| host.node_layout(node))
+    with_shown(node, |host, node| host.node_layout(node))
 }
 
 pub(crate) fn set_layout(node: NodeRef, layout: Style) {
-    with(|host| host.set_node_layout(node, layout));
+    with_shown(node, |host, node| host.set_node_layout(node, layout));
+}
+
+fn pose(node: NodeRef, pose: Pose) {
+    with_shown(node, |host, node| host.pose_by_hand(node, pose));
 }
 
 pub(crate) fn offset(node: NodeRef, by: [f32; 2]) {
-    with(|host| host.pose_by_hand(node, Pose::Offset(by)));
+    pose(node, Pose::Offset(by));
 }
 
 pub(crate) fn opacity(node: NodeRef, opacity: f32) {
-    with(|host| host.pose_by_hand(node, Pose::Opacity(opacity)));
+    pose(node, Pose::Opacity(opacity));
 }
 
 pub(crate) fn scale(node: NodeRef, by: f32) {
-    with(|host| host.pose_by_hand(node, Pose::Scale(by)));
+    pose(node, Pose::Scale(by));
 }
 
 pub(crate) fn rotation(node: NodeRef, radians: f32) {
-    with(|host| host.pose_by_hand(node, Pose::Rotation(radians)));
+    pose(node, Pose::Rotation(radians));
 }
 
 pub(crate) fn frame_at_once(node: NodeRef) -> Option<Rect> {
     for (scope, bindings) in with(Host::take_sizes) {
         scope.run(|| bind(bindings));
     }
-    with(|host| host.frame_at_once(node))
+    with_shown(node, Host::frame_at_once)
 }
 
 pub(crate) fn is_alive(node: NodeRef) -> bool {

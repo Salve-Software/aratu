@@ -64,6 +64,11 @@ impl Host {
         root
     }
 
+    pub(super) fn is_over_app(&self, node: usize) -> bool {
+        let rare = self.drafts.rare(node);
+        rare.is_some_and(|rare| rare.is_over_app) || self.overlays.owner(node).is_some()
+    }
+
     pub(super) fn own_overlay(&mut self, owner: usize, overlay: usize) {
         self.overlays
             .by_owner
